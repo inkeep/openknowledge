@@ -25,13 +25,13 @@ export async function stopListeningAndHoldPort(server: Server): Promise<HeldPort
     localAddress: host,
     localPort: port,
   });
+  holder.once('close', () => keeper.close());
   await once(holder, 'connect');
   const kept = await accepted;
   return {
     release() {
       holder.resetAndDestroy();
       kept.destroy();
-      keeper.close();
     },
   };
 }

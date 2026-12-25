@@ -615,11 +615,18 @@ test('a downloaded file that cannot be moved into place is reported and leaves n
   expect(await readdir(join(folder, 'd.png'))).toEqual(['z.png']);
 });
 
+function statUnlessRemoved(path: string) {
+  return stat(path).catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+}
+
 async function partialCopy(temp: string, byteLength: number) {
   for (;;) {
     for (const folder of await readdir(temp)) {
       for (const name of await readdir(join(temp, folder))) {
-        if ((await stat(join(temp, folder, name))).size === byteLength)
+        if ((await statUnlessRemoved(join(temp, folder, name)))?.size === byteLength)
           return { folder: join(temp, folder), name };
       }
     }
@@ -653,7 +660,12 @@ test('while a body is still arriving its bytes are held under a temporary name, 
         timeoutMs: () => 60_000,
       },
     );
-    held = await partialCopy(temp, PNG.byteLength);
+    held = await Promise.race([
+      partialCopy(temp, PNG.byteLength),
+      pending.then((settled) => {
+        throw new Error(`The download ended before its bytes arrived: ${JSON.stringify(settled)}`);
+      }),
+    ]);
     expect(held.name).not.toBe('slow.png');
     expect(await readdir(held.folder)).not.toContain('slow.png');
     cancel.abort();
@@ -1252,10 +1264,7 @@ describe.skipIf(process.platform === 'win32')('read_asset --out access settings'
       signal.throwIfAborted();
       for (const entry of await readdir(folder)) {
         if (entry === name) continue;
-        const held = await stat(join(folder, entry)).catch((error: unknown) => {
-          if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-          throw error;
-        });
+        const held = await statUnlessRemoved(join(folder, entry));
         if (held?.size === FIRST.byteLength) return { entry, held };
       }
       if (settled)

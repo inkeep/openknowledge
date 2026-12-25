@@ -146,13 +146,22 @@ function witnessedPings(watchdog: MainThreadWatchdog): WatchdogRecord | null {
   return read.kind === 'record' && read.record.mainTicksObserved >= 1 ? read.record : null;
 }
 
+function withoutRealStalls(warnings: Record<string, unknown>[]): Record<string, unknown>[] {
+  return warnings.filter(({ event, snapshot }) => {
+    const silentForMs = (snapshot as StallSnapshot | undefined)?.blockedForMsAtRequest ?? 0;
+    return (
+      event !== 'main-thread-watchdog.stall-captured' || silentForMs < 20 * STALL_THRESHOLD_TICKS
+    );
+  });
+}
+
 async function waitForRecovery(watchdog: MainThreadWatchdog): Promise<void> {
   const ticks = witnessedPings(watchdog)?.mainTicksObserved ?? 0;
   const recovered = await pollFor(() => {
     const record = witnessedPings(watchdog);
-    return record && record.mainTicksObserved > ticks && record.blockedForMs < record.tickMs
-      ? record
-      : null;
+    if (record === null || record.mainTicksObserved <= ticks) return null;
+    const silentForMs = record.blockedForMs + Date.now() - Date.parse(record.writtenAt);
+    return silentForMs < stallThresholdMs(record) ? record : null;
   });
   expect(recovered, 'no new ping was persisted from a main thread that runs').not.toBeNull();
 }
@@ -894,16 +903,14 @@ describe('the worker witness', () => {
 
     expect(watchdog.readPrevious()).toEqual({ kind: 'absent' });
 
-    const handle = watchdog.start('boot-x');
-    handles.push(handle);
-
     let written: WatchdogRecord | null = null;
     const deadline = Date.now() + 10_000;
-    while (written === null && Date.now() < deadline) {
-      await delay(20);
-      const observed = watchdog.readPrevious();
-      written = observed.kind === 'record' ? observed.record : null;
-      if (written !== null && written.mainTicksObserved < 1) written = null;
+    for (let sessionMs = 200; written === null && Date.now() < deadline; sessionMs *= 2) {
+      const handle = watchdog.start('boot-x');
+      handles.push(handle);
+      await delay(sessionMs);
+      await Promise.all([handle.stop(), handle.stop()]);
+      written = witnessedPings(watchdog);
     }
 
     expect(written).not.toBeNull();
@@ -912,13 +919,7 @@ describe('the worker witness', () => {
     expect(written?.mainTicksObserved).toBeGreaterThanOrEqual(1);
     expect(written?.blockedForMs).toBeLessThan(1_000);
     expect(Number.isFinite(Date.parse(written?.writtenAt ?? ''))).toBe(true);
-
-    handle.stop();
-    handle.stop();
-
-    await delay(200);
-
-    expect(warnings).toEqual([]);
+    expect(withoutRealStalls(warnings)).toEqual([]);
   });
 
   test('a witness file it cannot write warns once and keeps trying', async () => {

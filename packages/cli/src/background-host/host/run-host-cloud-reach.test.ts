@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { Socket } from 'node:net';
 import type { MenuBarReply } from '@inkeep/openknowledge-core/server';
@@ -63,10 +64,8 @@ async function fakeIssuer(): Promise<FakeIssuer> {
       });
       const listening = server;
       heldPort?.release();
-      await new Promise<void>((resolve, reject) => {
-        listening.once('error', reject);
-        listening.listen(port, '127.0.0.1', resolve);
-      });
+      listening.listen(port, '127.0.0.1');
+      await once(listening, 'listening');
       const address = listening.address();
       if (address === null || typeof address === 'string')
         throw new Error('The issuer has no TCP address');

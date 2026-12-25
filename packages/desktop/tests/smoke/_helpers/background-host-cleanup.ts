@@ -464,13 +464,7 @@ async function stopOwner(
     ask === 'quit' && startedInCase !== undefined
       ? backgroundAppToEnd(home, owner.discovery.pid, startedInCase)
       : null;
-  let hostClosed = false;
-  const closed = new Promise<void>((resolve) =>
-    owner.control.onClose(() => {
-      hostClosed = true;
-      resolve();
-    }),
-  );
+  const closed = new Promise<void>((resolve) => owner.control.onClose(resolve));
   const requestedAt = Date.now();
   const deadline = requestedAt + stopWaitMs;
   const [kind, params] = stopRequest(ask);
@@ -485,7 +479,6 @@ async function stopOwner(
             return null;
           },
           (error: unknown) => {
-            if (hostClosed) return null;
             if (error instanceof LostControlCall) return error;
             throw error;
           },

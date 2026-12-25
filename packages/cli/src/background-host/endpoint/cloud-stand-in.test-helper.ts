@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { once } from 'node:events';
 import {
   createServer,
   type IncomingHttpHeaders,
@@ -383,10 +384,8 @@ export async function startCloudStandIn(
       for (const check of upgradeWaiters) check();
     });
     heldPort?.release();
-    await new Promise<void>((resolve, reject) => {
-      listening.once('error', reject);
-      listening.listen(port, '127.0.0.1', resolve);
-    });
+    listening.listen(port, '127.0.0.1');
+    await once(listening, 'listening');
     const address = listening.address();
     if (address && typeof address !== 'string') port = address.port;
     server = listening;

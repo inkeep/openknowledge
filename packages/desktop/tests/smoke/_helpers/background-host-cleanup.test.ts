@@ -89,10 +89,14 @@ async function startHost(
   return paths;
 }
 
+function endAfterReply(discoveryPath: string): void {
+  setImmediate(() => void server?.close().then(() => rmSync(discoveryPath, { force: true })));
+}
+
 test('stops the isolated host and waits for its discovery lock to be released', async () => {
   const stopping = Promise.withResolvers<void>();
   const paths = await startHost(() => {
-    stopping.resolve();
+    setImmediate(stopping.resolve);
     return null;
   });
   const lockObserved = Promise.withResolvers<void>();
@@ -151,7 +155,7 @@ test.skipIf(process.platform !== 'win32').for([
     reader = fs.openSync(paths.discoveryPath, 'r');
     fs.closeSync(fs.openSync(paths.discoveryPath, fs.constants.O_RDONLY | windowsDeleteOnClose));
     if (releaseOwnership) ownerLease.release();
-    void server?.close();
+    setImmediate(() => void server?.close());
     return { outcome: 'quitting' };
   });
   writeFileSync(paths.ownerLockPath, '');
@@ -516,6 +520,7 @@ test('waits for a host that is stopping to exit, then accepts the home', async (
 test.skipIf(process.platform === 'win32').for([
   {
     name: 'accepts a host that was already ending when asked, once it has exited',
+    takesRequest: false,
     removesRecord: true,
     exits: true,
     stopWaitMs: 20_000,
@@ -523,6 +528,7 @@ test.skipIf(process.platform === 'win32').for([
   },
   {
     name: 'fails when a host drops the stop request and keeps running',
+    takesRequest: false,
     removesRecord: true,
     exits: false,
     stopWaitMs: 300,
@@ -530,12 +536,21 @@ test.skipIf(process.platform === 'win32').for([
   },
   {
     name: 'fails when a host drops the stop request and dies without a clean stop',
+    takesRequest: false,
     removesRecord: false,
     exits: true,
     stopWaitMs: 20_000,
     failure: 'ended without removing',
   },
-])('$name', async ({ removesRecord, exits, stopWaitMs, failure }) => {
+  {
+    name: 'fails when a host takes the stop request and dies without a clean stop',
+    takesRequest: true,
+    removesRecord: false,
+    exits: true,
+    stopWaitMs: 20_000,
+    failure: 'ended without removing',
+  },
+])('$name', async ({ takesRequest, removesRecord, exits, stopWaitMs, failure }) => {
   const host = spawn(
     process.execPath,
     ['-e', "process.stdin.resume(); process.stdout.write('1');"],
@@ -549,16 +564,17 @@ test.skipIf(process.platform === 'win32').for([
   ensurePrivateRunDir(paths);
   let dropped = false;
   const connected = Promise.withResolvers<Socket>();
+  const drop = (connection: Socket) => {
+    connection.destroy();
+    dropped = true;
+    if (removesRecord) rmSync(paths.discoveryPath);
+  };
   server = await serveControlSocket(paths, {
     hello: () => {
-      void connected.promise.then((connection) => {
-        connection.destroy();
-        dropped = true;
-        if (removesRecord) rmSync(paths.discoveryPath);
-      });
+      if (!takesRequest) void connected.promise.then(drop);
       return { pid, port: 24819, version: 'test', host: 'app' };
     },
-    handlers: {},
+    handlers: { stop: () => connected.promise.then(drop) },
   });
   server.server.on('connection', connected.resolve);
   writeFileSync(
@@ -588,7 +604,9 @@ test.skipIf(process.platform === 'win32').for([
     } else {
       await expect(cleanup).rejects.toMatchObject({
         message: expect.stringContaining(failure),
-        cause: expect.objectContaining({ message: 'write EPIPE' }),
+        cause: expect.objectContaining({
+          message: takesRequest ? 'Control socket closed.' : 'write EPIPE',
+        }),
       });
       expect(isProcessAlive(pid)).toBe(!exits);
     }
@@ -614,7 +632,7 @@ test('stops the host in every test dir before they are removed, so none is stran
   const stopped: string[] = [];
   const paths = await startHost((_params, kind) => {
     stopped.push(kind);
-    void server?.close().then(() => rmSync(paths.discoveryPath, { force: true }));
+    endAfterReply(paths.discoveryPath);
     return null;
   });
   const otherDir = mkdtempSync(join(tmpdir(), 'ok-smoke-host-cleanup-other-'));
@@ -630,7 +648,7 @@ test('stops the host in every test dir before they are removed, so none is stran
 async function recordingHost(asked: Record<string, unknown>[]) {
   const paths = await startHost((params, kind) => {
     asked.push({ kind, ...params });
-    void server?.close().then(() => rmSync(paths.discoveryPath, { force: true }));
+    endAfterReply(paths.discoveryPath);
     return kind === QUIT_REQUEST ? { outcome: 'quitting' } : null;
   });
   return paths;
@@ -759,7 +777,7 @@ function stoppingHost(stopped: string[]) {
   return async () => {
     const paths = await startHost((_params, kind) => {
       stopped.push(kind);
-      void server?.close().then(() => rmSync(paths.discoveryPath, { force: true }));
+      endAfterReply(paths.discoveryPath);
       return null;
     });
     return paths;
