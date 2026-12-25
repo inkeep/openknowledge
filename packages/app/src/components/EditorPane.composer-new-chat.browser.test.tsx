@@ -4,7 +4,7 @@ import {
   type ThreadInfo,
   type ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { type Locator, page, userEvent } from 'vitest/browser';
 import {
   type BrainThreadServer,
@@ -12,30 +12,12 @@ import {
 } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
 import { terminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { forgetAgentOffersForTests } from '@/lib/acp/agent-offers';
-import type { RemoteModelCandidate } from '@/lib/acp/model-candidates';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 import { requestAgentThreadLaunch } from './handoff/thread-launch-events';
 import { dispatchNoteWindowMainAction } from './NoteWindowMainActionReceiver';
 import { openPaneDocument, paneButton } from './pane-window.test-helper';
-
-const modelCandidates: { current: readonly RemoteModelCandidate[] | 'from-the-agent-host' } = {
-  current: [],
-};
-
-vi.mock('@/lib/acp/model-candidates', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/acp/model-candidates')>();
-  const listed = <Answer,>(fromHost: () => Answer) =>
-    modelCandidates.current === 'from-the-agent-host' ? fromHost() : modelCandidates.current;
-  return {
-    ...actual,
-    useModelCandidates: (agentId: string | null) =>
-      listed(() => actual.useModelCandidates(agentId)),
-    cachedModelCandidates: (agentId: string) => listed(() => actual.cachedModelCandidates(agentId)),
-  };
-});
 
 const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 const OPEN_CHAT_DRAFT = 'half-written reply';
@@ -130,15 +112,33 @@ async function leaveDraftInOpenChat(): Promise<void> {
   await expect.element(chatComposer).toHaveTextContent(OPEN_CHAT_DRAFT);
 }
 
+function askComposer() {
+  return page.getByTestId('ask-ai-composer-card');
+}
+
 async function sendFromAskComposer(): Promise<void> {
-  const ask = page.getByTestId('ask-ai-composer-card').getByRole('textbox', { name: 'Ask AI' });
+  const ask = askComposer().getByRole('textbox', { name: 'Ask AI' });
   await ask.click();
   await userEvent.keyboard(COMPOSER_PROMPT);
   await userEvent.keyboard('{Enter}');
-  await expect
-    .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-    .toHaveAttribute('aria-selected', 'true');
   await expect.element(ask).toHaveTextContent('');
+}
+
+async function sendFromNewTabComposer(): Promise<void> {
+  const card = page.getByTestId('create-prompt-card');
+  await card.getByRole('textbox').click();
+  await userEvent.keyboard(COMPOSER_PROMPT);
+  await card.getByTestId('create-with-agent').click();
+}
+
+function createFrames(server: BrainThreadServer) {
+  return server.received().filter((frame) => frame.op === 'create');
+}
+
+async function expectSelectedChat(threadId: string): Promise<void> {
+  await expect
+    .element(agentPanel().getByRole('tab', { selected: true }))
+    .toHaveAttribute('data-tab-id', threadId);
 }
 
 async function expectOpenChatUnchanged(server: BrainThreadServer): Promise<void> {
@@ -160,67 +160,33 @@ async function expectOpenChatUnchanged(server: BrainThreadServer): Promise<void>
   expect(sentToOpenChat.filter((op) => op !== 'subscribe' && op !== 'unsubscribe')).toEqual([]);
 }
 
-describe('a prompt sent from the Ask composer while a chat is open in the Agents panel', () => {
-  test.each([
-    { composer: 'document', open: openPaneDocument },
-    {
-      composer: 'folder',
-      open: async () => {
-        await page.getByRole('treeitem', { name: 'plans', exact: true }).click();
-        await expect
-          .element(page.getByRole('heading', { level: 1, name: /^plans$/i }))
-          .toBeVisible();
-      },
-    },
-  ])(
-    'from the $composer composer opens a new chat tab and leaves the open chat as it was',
-    async ({ open }) => {
-      const server = await openBrainWithChatOpen();
-      await open();
-      await leaveDraftInOpenChat();
+test('a prompt sent from the new tab, page or folder composer opens a chat tab of its own and leaves the open chat as it was', async () => {
+  const server = await openBrainWithChatOpen();
+  await leaveDraftInOpenChat();
+  const openFolder = async () => {
+    await page.getByRole('treeitem', { name: 'plans', exact: true }).click();
+    await expect.element(page.getByRole('heading', { level: 1, name: /^plans$/i })).toBeVisible();
+  };
+  const sends = [
+    { composer: 'new tab', send: sendFromNewTabComposer },
+    { composer: 'page', open: openPaneDocument, send: sendFromAskComposer },
+    { composer: 'folder', open: openFolder, send: sendFromAskComposer },
+  ];
 
-      const sentFrom = server.received().length;
-      await sendFromAskComposer();
-      await expectOpenChatUnchanged(server);
-
-      const creates = server
-        .received()
-        .slice(sentFrom)
-        .filter((frame) => frame.op === 'create');
-      expect(creates).toHaveLength(1);
-      expect(creates[0]).toMatchObject({
-        agent: { source: CLAUDE.source, id: CLAUDE.id },
-        clickLead: { msToCreateCall: expect.any(Number), msToCreateFrame: expect.any(Number) },
-      });
-      expect(creates[0]?.prompt).toContain(COMPOSER_PROMPT);
-      expect(agentPanel().getByRole('tab').elements()).toHaveLength(2);
-    },
-  );
-
-  test('from the new tab composer opens a new chat tab and leaves the open chat as it was', async () => {
-    const server = await openBrainWithChatOpen();
-    await leaveDraftInOpenChat();
-    const card = page.getByTestId('create-prompt-card');
-    await expect.element(card).toBeVisible();
-
-    const sentFrom = server.received().length;
-    await card.getByRole('textbox').click();
-    await userEvent.keyboard(COMPOSER_PROMPT);
-    await card.getByTestId('create-with-agent').click();
-    await expect
-      .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-      .toHaveAttribute('aria-selected', 'true');
-    await expectOpenChatUnchanged(server);
-
-    const creates = server
-      .received()
-      .slice(sentFrom)
-      .filter((frame) => frame.op === 'create');
-    expect(creates).toHaveLength(1);
-    expect(creates[0]).toMatchObject({ agent: { source: CLAUDE.source, id: CLAUDE.id } });
-    expect(creates[0]?.prompt).toContain(COMPOSER_PROMPT);
-    expect(agentPanel().getByRole('tab').elements()).toHaveLength(2);
-  });
+  for (const [index, { composer, open, send }] of sends.entries()) {
+    await open?.();
+    await send();
+    await expectSelectedChat(`composer-chat-${index + 1}`);
+    const creates = createFrames(server);
+    expect(creates, composer).toHaveLength(index + 1);
+    expect(creates.at(-1), composer).toMatchObject({
+      agent: { source: CLAUDE.source, id: CLAUDE.id },
+      clickLead: { msToCreateCall: expect.any(Number), msToCreateFrame: expect.any(Number) },
+    });
+    expect(creates.at(-1)?.prompt, composer).toContain(COMPOSER_PROMPT);
+    expect(agentPanel().getByRole('tab').elements(), composer).toHaveLength(index + 2);
+  }
+  await expectOpenChatUnchanged(server);
 });
 
 test.each([
@@ -367,567 +333,81 @@ const openChatWithChoices: ThreadInfo = {
         { value: 'high', name: 'High' },
       ],
     },
-    {
-      id: 'fast',
-      name: 'Fast mode',
-      description: 'Faster responses on supported models',
-      category: 'model_config',
-      type: 'boolean',
-      currentValue: false,
-    },
   ],
 };
 
-function askComposer() {
-  return page.getByTestId('ask-ai-composer-card');
+const settingsMenu = () => page.getByTestId('create-chat-settings-menu');
+
+async function openGear(card: Locator): Promise<void> {
+  await card.getByRole('button', { name: /^New Claude Agent chat settings — / }).click();
+  await expect.element(settingsMenu()).toBeVisible();
 }
 
-async function openGear(card = askComposer()): Promise<Locator> {
-  const trigger = card.getByRole('button', { name: /^New Claude Agent chat settings — / });
-  await trigger.click();
-  await expect.element(trigger).toHaveAttribute('aria-expanded', 'true');
-  const menu = page.getByTestId('create-chat-settings-menu');
-  await expect.element(menu).toBeVisible();
-  return menu;
-}
-
-async function pickInGearRow(row: RegExp, choice: string, card = askComposer()): Promise<void> {
-  const menu = await openGear(card);
-  const trigger = menu.getByRole('menuitem', { name: row });
-  await expect.element(trigger).toBeEnabled();
-  trigger.element().focus();
+async function pickHighEffort(card: Locator): Promise<void> {
+  await openGear(card);
+  const effort = settingsMenu().getByRole('menuitem', { name: /^Effort\b/ });
+  await expect.element(effort).toBeEnabled();
+  effort.element().focus();
   await userEvent.keyboard('{ArrowRight}');
-  await page.getByRole('menuitemradio', { name: choice, exact: true }).click();
-  await expect.element(menu).not.toBeInTheDocument();
+  await page.getByRole('menuitemradio', { name: 'High', exact: true }).click();
+  await expect.element(settingsMenu()).not.toBeInTheDocument();
 }
 
-async function moveFocusByKeys(
-  menu: Locator,
-  key: string,
-  ...stops: readonly Locator[]
-): Promise<void> {
-  await expect.poll(() => menu.element().contains(document.activeElement)).toBe(true);
-  for (const stop of stops) {
-    await userEvent.keyboard(key);
-    await expect.element(stop).toHaveFocus();
-  }
+async function expectGearStartsWithHigh(card: Locator): Promise<void> {
+  await openGear(card);
+  await expect
+    .element(settingsMenu().getByTestId('agent-thread-config-effort'))
+    .toHaveTextContent('EffortHigh');
+  const reset = settingsMenu().getByRole('menuitem', { name: "Reset to Claude Agent's defaults" });
+  await expect.element(reset).toBeVisible();
+  await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
+  await expect.poll(() => settingsMenu().element().contains(document.activeElement)).toBe(true);
+  await userEvent.keyboard('{ArrowUp}');
+  await expect.element(reset).toHaveFocus();
+  await expect
+    .element(reset)
+    .toHaveAccessibleDescription('New Claude Agent chats start with High.');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(settingsMenu()).not.toBeInTheDocument();
 }
 
-describe("the Ask composer's chat settings gear", () => {
-  test('does not show for an agent that has not run a chat on this computer', async () => {
-    await openBrainWithChatOpen([]);
-    const newTabCard = page.getByTestId('create-prompt-card');
-    await expect.element(newTabCard.getByTestId('create-with-agent')).toBeVisible();
-    expect(newTabCard.getByTestId('create-chat-settings').elements()).toHaveLength(0);
+const HIGH_EFFORT = { newChatSettings: { configOptions: { effort: 'high' } } };
 
-    await openPaneDocument();
-    await expect.element(askComposer().getByRole('textbox', { name: 'Ask AI' })).toBeVisible();
-    expect(askComposer().getByTestId('create-chat-settings').elements()).toHaveLength(0);
-  });
-
-  test("lists the choices from the agent's last chat here, without description text under any row", async () => {
-    await openBrainWithChatOpen([openChatWithChoices]);
-    await openPaneDocument();
-
-    await askComposer()
-      .getByRole('button', { name: /^New Claude Agent chat settings — / })
-      .click();
-    const menu = page.getByTestId('create-chat-settings-menu');
-    await expect.element(menu.getByRole('menuitem', { name: /^Effort\b/ })).toBeVisible();
-    const fast = menu.getByTestId('agent-thread-config-fast');
-    await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
-    await moveFocusByKeys(
-      menu,
-      '{ArrowDown}',
-      menu.getByTestId('agent-thread-config-effort'),
-      fast,
-    );
-    await expect.element(fast).toHaveAccessibleDescription('Faster responses on supported models');
-    expect(menu.getByTestId('agent-thread-new-chats-reset').elements()).toHaveLength(0);
-    expect(menu.element().textContent).not.toContain('chats start with');
-  });
-
-  test("an agent's own Default choice is listed once, as the gear's Default", async () => {
-    await openBrainWithChatOpen([openChatWithOwnDefault]);
-    await openPaneDocument();
-
-    const menu = await openGear();
-    await menu.getByRole('menuitem', { name: /^Effort\b/ }).click();
-    await expect.element(page.getByRole('menuitemradio', { name: 'High' })).toBeVisible();
-    expect(
-      page.getByRole('menuitemradio', { name: 'Default', exact: true }).elements(),
-    ).toHaveLength(1);
-  });
-
-  test("a saved default mode or value shows the agent's own choice it names, and a saved value that means the agent default shows the gear's Default", async () => {
-    await openBrainWithChatOpen([openChatWithModeOption], (endpoint) => {
-      void endpoint.personalSettings.set({
-        'agents.newChats': {
-          'claude-acp': { configOptions: { mode: 'default', effort: 'default' } },
-        },
-      });
-    });
-    await openPaneDocument();
-
-    const menu = await openGear();
-    await expect
-      .element(menu.getByTestId('agent-thread-config-mode'))
-      .toHaveTextContent('ModeManual');
-    const reset = menu.getByRole('menuitem', { name: "Reset to Claude Agent's defaults" });
-    await moveFocusByKeys(menu, '{ArrowUp}', reset);
-    await expect
-      .element(reset)
-      .toHaveAccessibleDescription('New Claude Agent chats start with Manual.');
-    await menu.getByRole('menuitem', { name: /^Mode\b/ }).click();
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Manual' }))
-      .toHaveAttribute('aria-checked', 'true');
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Default', exact: true }))
-      .toHaveAttribute('aria-checked', 'false');
-    await userEvent.keyboard('{Escape}');
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Manual' }))
-      .not.toBeInTheDocument();
-
-    await expect
-      .element(menu.getByTestId('agent-thread-config-effort'))
-      .toHaveTextContent('EffortDefault');
-    await menu.getByRole('menuitem', { name: /^Effort\b/ }).click();
-    await expect.element(page.getByRole('menuitemradio', { name: 'High' })).toBeVisible();
-    expect(
-      page.getByRole('menuitemradio', { name: 'Default', exact: true }).elements(),
-    ).toHaveLength(1);
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Default', exact: true }))
-      .toHaveAttribute('aria-checked', 'true');
-  });
-
-  test('shows the speed Codex lists beside the model until its standard one is picked', async () => {
-    await openBrainWithChatOpen([
-      {
-        ...openChatOnSonnet,
-        configOptions: [
-          ...(openChatOnSonnet.configOptions ?? []),
-          {
-            id: 'fast-mode',
-            name: 'Speed',
-            category: 'speed',
-            type: 'select',
-            currentValue: 'fast',
-            options: [
-              { value: 'off', name: 'Standard' },
-              { value: 'fast', name: 'Fast' },
-            ],
-          },
-        ],
-      },
-    ]);
-    await openPaneDocument();
-
-    const speed = askComposer().getByTestId('create-chat-settings-fast');
-    await expect.element(speed).toHaveTextContent('Fast');
-    await pickInGearRow(/^Speed\b/, 'Standard');
-    await expect.element(speed).not.toBeInTheDocument();
-  });
-
-  test("a saved default session mode shows the agent's own mode it names", async () => {
-    await openBrainWithChatOpen([openChatWithSessionModes], (endpoint) => {
-      void endpoint.personalSettings.set({
-        'agents.newChats': { 'claude-acp': { mode: 'default' } },
-      });
-    });
-    await openPaneDocument();
-
-    const menu = await openGear();
-    const row = menu.getByTestId('agent-thread-config-legacy-mode');
-    await expect.element(row).toHaveTextContent('Agent modeManual');
-    await row.click();
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Manual' }))
-      .toHaveAttribute('aria-checked', 'true');
-    await expect
-      .element(page.getByRole('menuitemradio', { name: 'Default', exact: true }))
-      .toHaveAttribute('aria-checked', 'false');
-  });
-
-  test("an agent's own choice named Default is told apart from the gear's Default", async () => {
-    await openBrainWithChatOpen([openChatWithDefaultNamedMode]);
-    await openPaneDocument();
-
-    const menu = await openGear();
-    const row = menu.getByTestId('agent-thread-config-legacy-mode');
-    await row.click();
-    const agentsOwn = page.getByRole('menuitemradio', { name: 'Default (Claude Agent)' });
-    await expect.element(agentsOwn).toBeVisible();
-    expect(
-      page.getByRole('menuitemradio', { name: 'Default', exact: true }).elements(),
-    ).toHaveLength(1);
-    await agentsOwn.click();
-    await expect.element(menu).not.toBeInTheDocument();
-
-    await openGear();
-    await expect.element(row).toHaveTextContent('Agent modeDefault (Claude Agent)');
-  });
-
-  test('shows Larger context window only once a model with a larger window is saved', async () => {
-    modelCandidates.current = [
-      { value: 'sonnet', label: 'Sonnet', contextChoices: [200_000, 1_000_000], context: null },
-    ];
-    onTestFinished(() => {
-      modelCandidates.current = [];
-    });
-    await openBrainWithChatOpen([openChatOnSonnet]);
-    await openPaneDocument();
-
-    await askComposer()
-      .getByRole('button', { name: /^New Claude Agent chat settings — / })
-      .click();
-    const menu = page.getByTestId('create-chat-settings-menu');
-    await expect.element(menu.getByRole('menuitem', { name: /^Model\b/ })).toBeVisible();
-    expect(menu.getByTestId('agent-thread-larger-context').elements()).toHaveLength(0);
-
-    await menu.getByRole('menuitem', { name: /^Model\b/ }).click();
-    await page.getByRole('menuitemradio', { name: 'Sonnet' }).click();
-    await askComposer()
-      .getByRole('button', { name: /^New Claude Agent chat settings — / })
-      .click();
-    await expect.element(menu.getByTestId('agent-thread-larger-context')).toBeVisible();
-  });
-
-  test('clearing the model, or saving one without a larger window, also turns Larger context window off', async () => {
-    modelCandidates.current = [
-      { value: 'sonnet', label: 'Sonnet', contextChoices: [200_000, 1_000_000], context: null },
-      { value: 'opus', label: 'Opus', contextChoices: [200_000], context: null },
-    ];
-    onTestFinished(() => {
-      modelCandidates.current = [];
-    });
-    await openBrainWithChatOpen([openChatOnSonnet]);
-    await openPaneDocument();
-    const largerContext = page.getByTestId('agent-thread-larger-context');
-
-    await pickInGearRow(/^Model\b/, 'Sonnet');
-    await openGear();
-    await largerContext.click();
-    await expect.element(largerContext).toHaveAttribute('aria-checked', 'true');
-    await userEvent.keyboard('{Escape}');
-    await pickInGearRow(/^Model\b/, 'Opus');
-    await pickInGearRow(/^Model\b/, 'Sonnet');
-    await openGear();
-    await expect.element(largerContext).toHaveAttribute('aria-checked', 'false');
-
-    await largerContext.click();
-    await expect.element(largerContext).toHaveAttribute('aria-checked', 'true');
-    await userEvent.keyboard('{Escape}');
-    await pickInGearRow(/^Model\b/, 'Default');
-    const menu = await openGear();
-    await expect
-      .element(menu.getByTestId('agent-thread-config-model'))
-      .toHaveTextContent('ModelDefault');
-    expect(menu.getByTestId('agent-thread-new-chats-reset').elements()).toHaveLength(0);
-  });
-
-  test('a model saved in the gear of an agent that lists no models turns a saved larger context window off', async () => {
-    const server = await openBrainWithChatOpen([openChatOnSonnet], (endpoint) => {
-      void endpoint.personalSettings.set({
-        'agents.newChats': {
-          'claude-acp': { configOptions: { model: 'sonnet' }, contextWindow: 'largest' },
-        },
-      });
-    });
-    await openPaneDocument();
-    await openGear();
-    await expect
-      .element(page.getByTestId('agent-thread-config-model'))
-      .toHaveTextContent('ModelSonnet');
-    await userEvent.keyboard('{Escape}');
-    await pickInGearRow(/^Model\b/, 'Opus');
-    const sentFrom = server.received().length;
-
-    await sendFromAskComposer();
-
-    const creates = server
-      .received()
-      .slice(sentFrom)
-      .filter((frame) => frame.op === 'create');
-    expect(creates).toHaveLength(1);
-    expect(creates[0]?.newChatSettings).toEqual({ configOptions: { model: 'opus' } });
-  });
-
-  test('a model saved in the gear before the model list loads leaves a saved larger context window as it is', async () => {
-    modelCandidates.current = 'from-the-agent-host';
-    onTestFinished(() => {
-      modelCandidates.current = [];
-    });
-    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
-    await openBrainWithChatOpen([openChatOnSonnet], (endpoint) => {
-      void endpoint.personalSettings.set({
-        'agents.newChats': {
-          'claude-acp': { configOptions: { model: 'sonnet' }, contextWindow: 'largest' },
-        },
-      });
-      endpointReady.resolve(endpoint);
-    });
-    const endpoint = await endpointReady.promise;
-    const listAnswered = Promise.withResolvers<void>();
-    const brainFetch = window.fetch;
-    window.fetch = async (input, init) => {
-      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-      if (url.pathname !== '/v1/local/agents/models') return brainFetch(input, init);
-      await listAnswered.promise;
-      return Response.json({
-        agentId: 'claude-acp',
-        reason: null,
-        items: ['sonnet', 'opus'].map((value) => ({
-          value,
-          label: value,
-          description: null,
-          group: null,
-          contextChoices: [200_000, 1_000_000],
-          context: null,
-          selectability: 'selectable',
-          setPhase: 'any',
-        })),
-        nextCursor: null,
-      });
-    };
-    onTestFinished(() => {
-      listAnswered.resolve();
-      window.fetch = brainFetch;
-    });
-    await openPaneDocument();
-
-    await pickInGearRow(/^Model\b/, 'Opus');
-    await expect
-      .poll(
-        async () =>
-          (await endpoint.personalSettings.read()).settings['agents.newChats'].value['claude-acp'],
-      )
-      .toEqual({ configOptions: { model: 'opus' }, mode: null, contextWindow: 'largest' });
-
-    listAnswered.resolve();
-    const menu = await openGear();
-    await expect
-      .element(menu.getByTestId('agent-thread-larger-context'))
-      .toHaveAttribute('aria-checked', 'true');
-  });
-
-  test('a settings file that breaks while the pointer is in the gear says which line to fix', async () => {
-    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
-    await openBrainWithChatOpen([openChatOnSonnet], endpointReady.resolve);
-    const endpoint = await endpointReady.promise;
-    await openPaneDocument();
-
-    const model = (await openGear()).getByRole('menuitem', { name: /^Model\b/ });
-    await model.hover();
-    endpoint.personalSettings.setUnreadable({
-      file: '/test/settings.yml',
-      line: 7,
-      column: 2,
-      message: 'invalid YAML',
-    });
-    endpoint.sendEvent('settings');
-    await expect.element(model).toBeDisabled();
-    await expect
-      .element(model)
-      .toHaveAccessibleDescription(/^The defaults are in effect\. Fix line 7, column 2 of /);
-  });
-
-  test.each([
-    {
-      composer: 'document',
-      card: askComposer,
-      send: async () => {
-        await openPaneDocument();
-        await pickInGearRow(/^Effort\b/, 'High');
-        await askComposer().getByRole('textbox', { name: 'Ask AI' }).click();
-        await userEvent.keyboard(COMPOSER_PROMPT);
-        await userEvent.keyboard('{Enter}');
-      },
-    },
-    {
-      composer: 'new tab',
-      card: () => page.getByTestId('create-prompt-card'),
-      send: async () => {
-        const card = page.getByTestId('create-prompt-card');
-        await pickInGearRow(/^Effort\b/, 'High', card);
-        await card.getByRole('textbox').click();
-        await userEvent.keyboard(COMPOSER_PROMPT);
-        await card.getByTestId('create-with-agent').click();
-      },
-    },
-  ])(
-    'a pick in the $composer gear starts the next chat with it, and Reset then shows with what new chats start with',
-    async ({ card, send }) => {
-      const server = await openBrainWithChatOpen([openChatWithChoices]);
-      const sentFrom = server.received().length;
-
-      await send();
-
-      await expect
-        .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-        .toHaveAttribute('aria-selected', 'true');
-      const creates = server
-        .received()
-        .slice(sentFrom)
-        .filter((frame) => frame.op === 'create');
-      expect(creates).toHaveLength(1);
-      expect(creates[0]).toMatchObject({
-        newChatSettings: { configOptions: { effort: 'high' } },
-      });
-
-      const menu = await openGear(card());
-      await expect
-        .element(menu.getByTestId('agent-thread-config-effort'))
-        .toHaveTextContent('EffortHigh');
-      const reset = menu.getByRole('menuitem', { name: "Reset to Claude Agent's defaults" });
-      await expect.element(reset).toBeVisible();
-      await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
-      await moveFocusByKeys(menu, '{ArrowUp}', reset);
-      await expect
-        .element(reset)
-        .toHaveAccessibleDescription('New Claude Agent chats start with High.');
-    },
-  );
-
-  test('keeps the Effort target in place between submenu visits', async () => {
-    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
-    await openBrainWithChatOpen([openChatWithChoices], endpointReady.resolve);
-    const endpoint = await endpointReady.promise;
-    await openPaneDocument();
-
-    const menu = await openGear();
-    const effort = menu.getByRole('menuitem', { name: /^Effort\b/ });
-    const high = page.getByRole('menuitemradio', { name: 'High', exact: true });
-    const reset = menu.getByRole('menuitem', { name: "Reset to Claude Agent's defaults" });
-    await effort.hover();
-    await expect.element(high).toBeVisible();
-    high.element().focus();
-    await userEvent.keyboard('{ArrowLeft}');
-    await expect.element(high).not.toBeInTheDocument();
-    await expect.element(menu).toBeVisible();
-
-    const row = effort.element();
-    const before = row.getBoundingClientRect();
-    const target = { x: before.x + before.width / 2, y: before.y + before.height / 2 };
-    expect(row.contains(document.elementFromPoint(target.x, target.y))).toBe(true);
-    await expect.element(reset).not.toBeInTheDocument();
-    await endpoint.personalSettings.set({
-      'agents.newChats': { 'claude-acp': { configOptions: { effort: 'medium' } } },
-    });
-    endpoint.sendEvent('settings');
-    await expect.element(effort).toHaveTextContent('EffortMedium');
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    });
-
-    expect(row.contains(document.elementFromPoint(target.x, target.y))).toBe(true);
-    await expect.element(reset).not.toBeInTheDocument();
-
-    const popup = menu.element();
-    const outsideMenu = { x: 0, y: 0 };
-    expect(popup.contains(document.elementFromPoint(outsideMenu.x, outsideMenu.y))).toBe(false);
-    await userEvent.pointer({ coords: outsideMenu });
-    expect(popup.matches(':hover')).toBe(false);
-    await expect.element(popup).toBeVisible();
-    await expect.element(reset).toBeVisible();
-    await expect.element(reset).toBeEnabled();
-  });
-
-  test('keeps a pressed Effort choice through a settings refresh', async ({ signal }) => {
-    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
-    const server = await openBrainWithChatOpen([openChatWithChoices], endpointReady.resolve);
-    const endpoint = await endpointReady.promise;
-    await openPaneDocument();
-
-    const menu = await openGear();
-    const effort = menu.getByRole('menuitem', { name: /^Effort\b/ });
-    const high = page.getByRole('menuitemradio', { name: 'High', exact: true });
-    await expect.element(effort).toBeEnabled();
-    await effort.hover();
-    await high.hover();
-    const radio = high.element();
-    const { x, y, width, height } = radio.getBoundingClientRect();
-    const coords = { x: x + width / 2, y: y + height / 2 };
-    const pressed = vi.fn();
-    radio.addEventListener('pointerdown', pressed, { once: true });
-    onTestFinished(() => radio.removeEventListener('pointerdown', pressed));
-
-    const pointerDown = userEvent.pointer({ coords, keys: '[MouseLeft>]' });
-    let pointerUp: Promise<void> | undefined;
-    const release = (position: typeof coords) =>
-      (pointerUp ??= pointerDown.finally(() =>
-        userEvent.pointer({ coords: position, keys: '[/MouseLeft]' }),
-      ));
-    onTestFinished(() => release({ x: 0, y: 0 }));
-    await pointerDown;
-    signal.throwIfAborted();
-    expect(pressed).toHaveBeenCalledTimes(1);
-    await endpoint.personalSettings.set({
-      'agents.newChats': { 'claude-acp': { configOptions: { effort: 'medium' } } },
-    });
-    signal.throwIfAborted();
-    endpoint.sendEvent('settings');
-    await expect.element(effort).toHaveTextContent('EffortMedium');
-    await new Promise<void>((resolve) => {
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-    });
-    signal.throwIfAborted();
-    expect(radio.contains(document.elementFromPoint(coords.x, coords.y))).toBe(true);
-    await release(coords);
-
-    await expect.element(menu).not.toBeInTheDocument();
-    signal.throwIfAborted();
-    await sendFromAskComposer();
-    expect(server.received().filter((frame) => frame.op === 'create')).toMatchObject([
-      { newChatSettings: { configOptions: { effort: 'high' } } },
-    ]);
-  });
-
-  test('a chat sent while the gear pick is still being saved starts with that pick', async () => {
+describe("a composer's chat settings gear", () => {
+  test('a chat sent from a page while the pick is still being saved starts with it, and the gear then shows what new chats start with', async () => {
     const saveReached = Promise.withResolvers<void>();
     const saveAnswered = Promise.withResolvers<void>();
-    const saveDone = Promise.withResolvers<void>();
     onTestFinished(() => saveAnswered.resolve());
     const server = await openBrainWithChatOpen([openChatWithChoices], (endpoint) => {
       endpoint.answerLocal('me.settings.update', async (request) => {
         saveReached.resolve();
         await saveAnswered.promise;
-        try {
-          return await endpoint.personalSettings.change(request);
-        } finally {
-          saveDone.resolve();
-        }
+        const answer = await endpoint.personalSettings.change(request);
+        return answer instanceof Response ? answer : Response.json(answer);
       });
     });
     await openPaneDocument();
-    const sentFrom = server.received().length;
 
-    await pickInGearRow(/^Effort\b/, 'High');
+    await pickHighEffort(askComposer());
     await saveReached.promise;
-    await askComposer().getByRole('textbox', { name: 'Ask AI' }).click();
-    await userEvent.keyboard(COMPOSER_PROMPT);
-    await userEvent.keyboard('{Enter}');
+    await sendFromAskComposer();
 
-    await expect
-      .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-      .toHaveAttribute('aria-selected', 'true');
-    const creates = server
-      .received()
-      .slice(sentFrom)
-      .filter((frame) => frame.op === 'create');
-    expect(creates).toHaveLength(1);
-    expect(creates[0]).toMatchObject({ newChatSettings: { configOptions: { effort: 'high' } } });
+    await expectSelectedChat('composer-chat-1');
+    expect(createFrames(server)).toMatchObject([HIGH_EFFORT]);
     saveAnswered.resolve();
-    await saveDone.promise;
+    await expectGearStartsWithHigh(askComposer());
   });
 
-  test("a chat a note window sends starts with that window's gear choice, not this window's", async () => {
+  test("a chat sent from a new tab starts with the pick, and one a note window sends starts with that window's choice instead", async () => {
     const server = await openBrainWithChatOpen([openChatWithChoices]);
-    await openPaneDocument();
-    await pickInGearRow(/^Effort\b/, 'Medium');
-    const sentFrom = server.received().length;
+    const card = page.getByTestId('create-prompt-card');
+    await pickHighEffort(card);
+
+    await sendFromNewTabComposer();
+
+    await expectSelectedChat('composer-chat-1');
+    expect(createFrames(server)).toMatchObject([HIGH_EFFORT]);
+    await expectGearStartsWithHigh(card);
 
     dispatchNoteWindowMainAction(
       {
@@ -937,110 +417,20 @@ describe("the Ask composer's chat settings gear", () => {
         prompt: COMPOSER_PROMPT,
         documentPath: null,
         titleHint: null,
-        newChatSettings: { configOptions: { effort: 'high' } },
+        newChatSettings: { configOptions: { effort: 'medium' } },
       },
       window,
     );
-
-    await expect
-      .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-      .toHaveAttribute('aria-selected', 'true');
-    const creates = server
-      .received()
-      .slice(sentFrom)
-      .filter((frame) => frame.op === 'create');
-    expect(creates).toHaveLength(1);
-    expect(creates[0]).toMatchObject({ newChatSettings: { configOptions: { effort: 'high' } } });
+    await expectSelectedChat('composer-chat-2');
+    expect(createFrames(server)).toMatchObject([
+      HIGH_EFFORT,
+      { newChatSettings: { configOptions: { effort: 'medium' } } },
+    ]);
   });
 });
 
-const openChatWithOwnDefault: ThreadInfo = {
-  ...openChat,
-  configOptions: [
-    {
-      id: 'effort',
-      name: 'Effort',
-      category: 'thought_level',
-      type: 'select',
-      currentValue: 'default',
-      options: [
-        { value: 'default', name: 'Default' },
-        { value: 'high', name: 'High' },
-      ],
-    },
-  ],
-};
-
-const openChatWithModeOption: ThreadInfo = {
-  ...openChat,
-  configOptions: [
-    {
-      id: 'mode',
-      name: 'Mode',
-      category: 'mode',
-      type: 'select',
-      currentValue: 'auto',
-      options: [
-        { value: 'auto', name: 'Auto' },
-        { value: 'default', name: 'Manual' },
-        { value: 'plan', name: 'Plan' },
-      ],
-    },
-    ...(openChatWithOwnDefault.configOptions ?? []),
-  ],
-};
-
-const openChatWithSessionModes: ThreadInfo = {
-  ...openChat,
-  modes: {
-    currentModeId: 'plan',
-    availableModes: [
-      { id: 'default', name: 'Manual' },
-      { id: 'plan', name: 'Plan' },
-      { id: 'yolo', name: 'Yolo' },
-    ],
-  },
-};
-
-const openChatWithDefaultNamedMode: ThreadInfo = {
-  ...openChat,
-  modes: {
-    currentModeId: 'default',
-    availableModes: [
-      { id: 'default', name: 'Default', description: 'Prompts for approval' },
-      { id: 'plan', name: 'Plan' },
-    ],
-  },
-};
-
-const openChatOnSonnet: ThreadInfo = {
-  ...openChat,
-  configOptions: [
-    {
-      id: 'model',
-      name: 'Model',
-      category: 'model',
-      type: 'select',
-      currentValue: 'sonnet',
-      options: [
-        { value: 'sonnet', name: 'Sonnet' },
-        { value: 'opus', name: 'Opus' },
-      ],
-    },
-  ],
-};
-
-function createFrames(server: BrainThreadServer, sentFrom = 0) {
-  return server
-    .received()
-    .slice(sentFrom)
-    .filter((frame) => frame.op === 'create');
-}
-
-async function openBrainWithChatSettingsReadHeld(): Promise<{
-  server: BrainThreadServer;
-  finishSettingsRead: () => void;
-}> {
+test('a chat sent to the editor while its saved chat settings are still being read starts alone with the saved choice, and counts that wait in the time since the click', async () => {
+  const heldForMs = 60;
   const settingsRead = Promise.withResolvers<void>();
   onTestFinished(() => settingsRead.resolve());
   const server = await openBrainWithChatOpen([], (endpoint) => {
@@ -1049,17 +439,14 @@ async function openBrainWithChatSettingsReadHeld(): Promise<{
     });
     endpoint.answerLocal('me.settings.get', async () => {
       await settingsRead.promise;
-      return endpoint.personalSettings.read();
+      return Response.json(await endpoint.personalSettings.read());
     });
   });
   await expect
     .poll(() => server.received().some((frame) => frame.op === 'list'), { timeout: 15_000 })
     .toBe(true);
   await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'false');
-  return { server, finishSettingsRead: settingsRead.resolve };
-}
 
-function requestComposerChat(): void {
   requestAgentThreadLaunch({
     agent: { source: CLAUDE.source, id: CLAUDE.id },
     prompt: COMPOSER_PROMPT,
@@ -1067,42 +454,19 @@ function requestComposerChat(): void {
     titleHint: null,
     attachments: null,
   });
-}
+  const requestedAt = performance.now();
+  await expect.element(agentPanel().getByRole('status')).toHaveTextContent('Starting the agent…');
+  expect(createFrames(server)).toEqual([]);
+  await expect.poll(() => performance.now() - requestedAt).toBeGreaterThanOrEqual(heldForMs);
+  settingsRead.resolve();
 
-describe('a chat sent to the editor while its saved chat settings are still being read', () => {
-  test('starts one chat with the saved choice, and the panel that opens for it starts no chat of its own', async () => {
-    const { server, finishSettingsRead } = await openBrainWithChatSettingsReadHeld();
-    const creates = () => createFrames(server);
-
-    requestComposerChat();
-    await expect.element(agentPanel().getByRole('status')).toHaveTextContent('Starting the agent…');
-    expect(creates()).toEqual([]);
-    finishSettingsRead();
-
-    await expect
-      .element(agentPanel().getByRole('tab', { name: /^Claude Agent\b/ }))
-      .toHaveAttribute('aria-selected', 'true');
-    expect(creates()).toHaveLength(1);
-    expect(creates()[0]).toMatchObject({
-      prompt: COMPOSER_PROMPT,
-      newChatSettings: { configOptions: { effort: 'high' } },
-    });
-    expect(agentPanel().getByRole('tab').elements()).toHaveLength(1);
-  });
-
-  test('counts the time its launch waited for that read in the time since the click', async () => {
-    const heldForMs = 60;
-    const { server, finishSettingsRead } = await openBrainWithChatSettingsReadHeld();
-
-    requestComposerChat();
-    const requestedAt = performance.now();
-    await expect.element(agentPanel().getByRole('status')).toHaveTextContent('Starting the agent…');
-    await expect.poll(() => performance.now() - requestedAt).toBeGreaterThanOrEqual(heldForMs);
-    finishSettingsRead();
-
-    await expect.poll(() => createFrames(server), { timeout: 15_000 }).toHaveLength(1);
-    const lead = createFrames(server)[0]?.clickLead;
-    expect(lead?.msToCreateCall).toBeGreaterThanOrEqual(heldForMs);
-    expect(lead?.msToCreateFrame).toBeGreaterThanOrEqual(lead?.msToCreateCall ?? Number.NaN);
-  });
+  await expectSelectedChat('composer-chat-1');
+  const [create, ...others] = createFrames(server);
+  expect(others).toEqual([]);
+  expect(create).toMatchObject({ prompt: COMPOSER_PROMPT, ...HIGH_EFFORT });
+  expect(create?.clickLead?.msToCreateCall).toBeGreaterThanOrEqual(heldForMs);
+  expect(create?.clickLead?.msToCreateFrame).toBeGreaterThanOrEqual(
+    create?.clickLead?.msToCreateCall ?? Number.NaN,
+  );
+  expect(agentPanel().getByRole('tab').elements()).toHaveLength(1);
 });

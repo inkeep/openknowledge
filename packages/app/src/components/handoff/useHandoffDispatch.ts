@@ -6,12 +6,10 @@ import {
   type BrainReadRoute,
   type ComposeSelection,
   type CreateScenario,
-  composeAskPrompt,
   composeCreatePrompt,
   composeEmptySpacePrompt,
   composeFilePrompt,
   composeFolderPrompt,
-  composeSelectionPrompt,
   composeSkillPrompt,
   composeTerminalBareLaunchPrompt,
   composeThreadBareLaunchPrompt,
@@ -49,17 +47,6 @@ import '@/lib/desktop-bridge-types';
 import { getCloudBrain } from '@/lib/brain-capabilities';
 import { getBrainScope, getShownBrain } from '@/lib/brain-scope';
 
-interface SelectionContext {
-  readonly relativePath: string;
-  readonly instruction: string;
-  readonly selectionMarkdown: string;
-}
-
-interface AskContext {
-  readonly relativePath: string;
-  readonly instruction: string;
-}
-
 type ComposeContext =
   | {
       readonly scope: 'doc';
@@ -83,14 +70,11 @@ type ComposeContext =
 export interface HandoffDispatchInput {
   readonly docContext: DocContext | null;
   readonly folderRelativePath?: string;
-  readonly selection?: SelectionContext;
   readonly skill?: { readonly name: string; readonly scope: SkillScope };
-  readonly ask?: AskContext;
   readonly compose?: ComposeContext;
   readonly createDescription?: string;
   readonly createScenario?: CreateScenario;
   readonly createMentions?: readonly string[];
-  readonly instruction?: string;
   readonly attachments?: readonly AttachmentPart[];
   readonly attachmentDraftId?: string;
   readonly projectDir: string;
@@ -191,28 +175,6 @@ export function buildFolderHandoffInput(args: {
   };
 }
 
-export function buildSelectionHandoffInput(args: {
-  readonly documentPath: string | null;
-  readonly workspace: Brain | null;
-  readonly instruction: string;
-  readonly selectionMarkdown: string;
-}): HandoffDispatchInput | null {
-  if (!args.documentPath || !args.workspace) return null;
-  if (!args.selectionMarkdown) return null;
-  const relativePath = args.documentPath;
-  const { contentDir, pathSeparator } = args.workspace;
-  return {
-    docContext: null,
-    selection: {
-      relativePath,
-      instruction: args.instruction,
-      selectionMarkdown: args.selectionMarkdown,
-    },
-    projectDir: contentDir,
-    docPath: joinBrainPath(contentDir, relativePath, pathSeparator),
-  };
-}
-
 export function buildSkillHandoffInput(args: {
   readonly skillName: string;
   readonly scope: SkillScope;
@@ -224,25 +186,6 @@ export function buildSkillHandoffInput(args: {
     skill: { name: args.skillName, scope: args.scope },
     projectDir: args.workspace.contentDir,
     docPath: '',
-  };
-}
-
-export function buildAskHandoffInput(args: {
-  readonly documentPath: string | null;
-  readonly workspace: Brain | null;
-  readonly instruction: string;
-}): HandoffDispatchInput | null {
-  if (!args.documentPath || !args.workspace) return null;
-  const relativePath = args.documentPath;
-  const { contentDir, pathSeparator } = args.workspace;
-  return {
-    docContext: null,
-    ask: {
-      relativePath,
-      instruction: args.instruction,
-    },
-    projectDir: contentDir,
-    docPath: joinBrainPath(contentDir, relativePath, pathSeparator),
   };
 }
 
@@ -307,15 +250,6 @@ export function buildComposerHandoffInput(
         : '',
     ...cloudBrainField(workspace),
   };
-}
-
-export function buildSelectionOrDocHandoffInput(args: {
-  readonly documentPath: string | null;
-  readonly workspace: Brain | null;
-  readonly instruction: string;
-  readonly selectionMarkdown: string;
-}): HandoffDispatchInput | null {
-  return buildSelectionHandoffInput(args) ?? buildHandoffInput(args);
 }
 
 export interface ToastAction {
@@ -420,25 +354,14 @@ export function selectScopedPrompt(
       composeContextToAssembleInput(input.compose, target, transport, route),
     );
   }
-  if (input.selection) {
-    return composeSelectionPrompt({
-      ...input.selection,
-      target,
-      transport,
-      ...(route === undefined ? {} : { route }),
-    });
-  }
   if (input.skill) {
     return composeSkillPrompt(input.skill.name, input.skill.scope, route);
   }
-  if (input.ask) {
-    return composeAskPrompt(input.ask.relativePath, input.ask.instruction, target, transport);
-  }
   const directive =
     input.docContext !== null
-      ? composeFilePrompt(input.docContext.relativePath, input.instruction, transport)
+      ? composeFilePrompt(input.docContext.relativePath, undefined, transport)
       : input.folderRelativePath
-        ? composeFolderPrompt(input.folderRelativePath, input.instruction, transport)
+        ? composeFolderPrompt(input.folderRelativePath, undefined, transport)
         : input.createDescription !== undefined
           ? composeCreatePrompt(
               input.createDescription,
@@ -446,7 +369,7 @@ export function selectScopedPrompt(
               input.createMentions ?? [],
               transport,
             )
-          : composeEmptySpacePrompt(input.instruction, transport);
+          : composeEmptySpacePrompt(undefined, transport);
   return withSkillPointer(directive, route);
 }
 
@@ -457,12 +380,10 @@ export function composeTerminalLaunchPrompt(
 ): string {
   if (input.createScenario === 'home' && input.createDescription !== undefined)
     return composeThreadCreatePrompt(input.createDescription, input.createMentions ?? []);
-  const hasInstruction = typeof input.instruction === 'string' && input.instruction.trim() !== '';
   if (
     input.compose !== undefined ||
     input.createDescription !== undefined ||
-    input.skill !== undefined ||
-    hasInstruction
+    input.skill !== undefined
   ) {
     return `${OK_TERMINAL_SURFACE_PREAMBLE} ${selectScopedPrompt(input, TERMINAL_CLIS[cli].handoffTarget, 'terminal', route)}`;
   }
@@ -472,8 +393,7 @@ export function composeTerminalLaunchPrompt(
 function composeThreadLaunchPrompt(input: HandoffDispatchInput): string {
   if (input.createDescription !== undefined)
     return composeThreadCreatePrompt(input.createDescription, input.createMentions ?? []);
-  const hasInstruction = typeof input.instruction === 'string' && input.instruction.trim() !== '';
-  if (input.compose !== undefined || input.skill !== undefined || hasInstruction) {
+  if (input.compose !== undefined || input.skill !== undefined) {
     return `${OK_THREAD_SURFACE_PREAMBLE} ${selectScopedPrompt(input, 'claude-code', 'terminal')}`;
   }
   return composeThreadBareLaunchPrompt(input.docContext?.relativePath ?? null);
@@ -485,17 +405,8 @@ function documentPathFromInput(input: HandoffDispatchInput): string | null {
 }
 
 export function threadTitleHintFromInput(input: HandoffDispatchInput): string | null {
-  const candidates = [
-    input.compose?.instruction,
-    input.selection?.instruction,
-    input.ask?.instruction,
-    input.createDescription,
-    input.instruction,
-  ];
-  for (const candidate of candidates) {
-    if (typeof candidate === 'string' && candidate.trim() !== '') return candidate;
-  }
-  return null;
+  const typed = input.compose?.instruction ?? input.createDescription ?? '';
+  return typed.trim() === '' ? null : typed;
 }
 
 export function startAgentThreadForInput(
@@ -546,8 +457,7 @@ export async function runHandoffDispatch(
   const host: HandoffHost = deps.isElectronHost() ? 'electron' : 'web';
   const ts = deps.now().toISOString();
   const compose = input.compose;
-  const shipsSelection =
-    input.selection != null || (compose?.scope === 'doc' && compose.selection !== undefined);
+  const shipsSelection = compose?.scope === 'doc' && compose.selection !== undefined;
   const line = buildStatsLine(target, outcome, host, ts, shipsSelection ? 'selection' : undefined);
   await deps.recordHandoff(line);
 

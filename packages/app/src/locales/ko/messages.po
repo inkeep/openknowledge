@@ -8277,9 +8277,6 @@ msgstr "\"{title}\" 미해결 링크 삽입"
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "CodeMirror 기본 키맵을 통해 소스 편집기 줄을 삽입, 삭제, 이동, 복사하고 들여씁니다."
 
-msgid "Install {brand} →"
-msgstr "{brand} 설치 →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Git을 설치하거나 설치를 복구하세요. Git을 사용할 수 있을 때까지 동기화가 일시 중지됩니다."
 
@@ -11260,12 +11257,6 @@ msgstr "AI {displayName} Desktop으로 열기"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "AI {displayName} Desktop, {hint}(으)로 열기"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "AI로 {targetDisplayName} 열기"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "AI로 {targetDisplayName} 열기, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "CodeMirror 자동 완성 제안을 열고 탐색하고 수락하거나 닫습니다."
 
@@ -13046,9 +13037,6 @@ msgstr "이 컴퓨터에서 생성한 보고서입니다. 다시 보내거나 �
 
 msgid "Repository"
 msgstr "저장소"
-
-msgid "Requires {brand}."
-msgstr "{brand} 필요."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "폴더를 다시 검사하고 동기화되지 않는 모든 파일을 다시 연결합니다. 삭제되는 것은 없으며, 파일이 클라우드 사본과 다르면 어느 쪽을 유지할지 묻습니다."

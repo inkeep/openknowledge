@@ -16,7 +16,7 @@ import { isWorkerServerStopAllowance, type WorkerServerLaunch } from './worker-s
 
 export type WorkerServerProcess = ChildProcess & { readonly [WORKER_SERVER_HANDLE]: true };
 
-type OwnerControl = 'stop' | 'crash' | 'disown-sandbox' | 'release';
+type OwnerControl = 'stop' | 'release';
 
 export interface WorkerServerLifetimeEvent {
   readonly at: number;
@@ -334,22 +334,9 @@ export function workerServerLifetimeHistory(
   return lifetimeOf(proc).history();
 }
 
-export function stopWorkerServer(proc: WorkerServerProcess, timeoutMs: number): Promise<void> {
-  return endWorkerServer(proc, timeoutMs, 'stop');
-}
-
-export function crashWorkerServer(proc: WorkerServerProcess, timeoutMs: number): Promise<void> {
-  return endWorkerServer(proc, timeoutMs, 'crash');
-}
-
-export function disownWorkerSandbox(proc: WorkerServerProcess): void {
-  lifetimeOf(proc).sendToOwner('disown-sandbox');
-}
-
-async function endWorkerServer(
+export async function stopWorkerServer(
   proc: WorkerServerProcess,
   timeoutMs: number,
-  control: 'stop' | 'crash',
 ): Promise<void> {
   const lifetime = lifetimeOf(proc);
   if (!(timeoutMs >= lifetime.stopCapMs)) {
@@ -358,7 +345,7 @@ async function endWorkerServer(
     );
   }
   if (lifetime.ownerExited()) return lifetime.exited;
-  lifetime.sendToOwner(control);
+  lifetime.sendToOwner('stop');
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     await Promise.race([

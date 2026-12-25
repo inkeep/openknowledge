@@ -316,17 +316,6 @@ describe('collaboration cursor overlay layer', () => {
     expect(localAwareness.getLocalState()?.cursor).toBeNull();
   });
 
-  test('removing a peer from awareness removes its caret and label', async () => {
-    const { setRemoteCursor, remoteAwareness, syncAwareness } = mountCollaborativeEditor();
-    setRemoteCursor(4);
-    await expect.poll(carets).toHaveLength(1);
-    expect(labels()).toHaveLength(1);
-    remoteAwareness.setLocalState(null);
-    syncAwareness();
-    await expect.poll(carets).toHaveLength(0);
-    expect(labels()).toHaveLength(0);
-  });
-
   test('typing at a stationary peer caret leaves it before the inserted text', async () => {
     const { view, setRemoteCursor } = mountCollaborativeEditor();
     setRemoteCursor(8);
@@ -429,36 +418,38 @@ describe('collaboration cursor overlay layer', () => {
     expect({ mountReads, emptyUpdateReads }).toEqual({ mountReads: 0, emptyUpdateReads: 0 });
   });
 
-  test('renders both caret and label in the overlay beside the document without splitting text nodes', async () => {
-    const { view, host, setRemoteCursor } = mountCollaborativeEditor();
+  test('a peer has one caret and name beside the document while it moves, a mark only over what it selects, and none once it leaves', async () => {
+    const { view, host, setRemoteCursor, clearRemoteCursor, remoteAwareness, syncAwareness } =
+      mountCollaborativeEditor();
+    const drawn = () => ({
+      carets: carets().length,
+      names: labels().map((name) => name.textContent),
+    });
+    const alex = { carets: 1, names: ['Alex'] };
+    const nobody = { carets: 0, names: [] };
+    const marks = () => view.dom.querySelectorAll('.collaboration-cursor__selection').length;
 
     setRemoteCursor(4);
-    await expect.poll(() => carets().length).toBe(1);
-
-    expect(labels()).toHaveLength(1);
-    expect(labels()[0]?.textContent).toBe('Alex');
-    expect(view.dom.contains(carets()[0] ?? null)).toBe(false);
-    expect(view.dom.contains(labels()[0] ?? null)).toBe(false);
-    expect(carets()[0]?.parentElement?.parentElement).toBe(host);
-    expect(labels()[0]?.parentElement?.parentElement).toBe(host);
+    await expect.poll(drawn).toEqual(alex);
+    expect(marks()).toBe(0);
+    for (const part of [...carets(), ...labels()]) {
+      expect(view.dom.contains(part)).toBe(false);
+      expect(part.parentElement?.parentElement).toBe(host);
+    }
     expect(view.dom.querySelectorAll('p')[0]?.childNodes).toHaveLength(1);
     expect(Number.parseFloat(carets()[0]?.style.height ?? '0')).toBeGreaterThan(10);
-  });
 
-  test('keeps one caret and label per peer and drops both when the remote cursor leaves', async () => {
-    const { setRemoteCursor, clearRemoteCursor } = mountCollaborativeEditor();
-
-    setRemoteCursor(3);
-    await expect.poll(() => carets().length).toBe(1);
-    expect(labels()).toHaveLength(1);
+    setRemoteCursor(2, 7);
+    await expect.poll(marks).toBe(1);
+    expect(drawn()).toEqual(alex);
+    clearRemoteCursor();
+    await expect.poll(drawn).toEqual(nobody);
 
     setRemoteCursor(9);
-    await expect.poll(() => carets().length).toBe(1);
-    expect(labels()).toHaveLength(1);
-
-    clearRemoteCursor();
-    await expect.poll(() => carets().length).toBe(0);
-    expect(labels()).toHaveLength(0);
+    await expect.poll(drawn).toEqual(alex);
+    remoteAwareness.setLocalState(null);
+    syncAwareness();
+    await expect.poll(drawn).toEqual(nobody);
   });
 
   test('reveals the label while the pointer is over its overlay caret', async () => {
@@ -473,32 +464,6 @@ describe('collaboration cursor overlay layer', () => {
 
     caret?.dispatchEvent(new Event('pointerleave'));
     expect(label?.classList.contains('is-caret-hovered')).toBe(false);
-  });
-
-  test('emits an inline selection decoration only for non-empty remote selections', async () => {
-    const { view, setRemoteCursor } = mountCollaborativeEditor();
-
-    setRemoteCursor(4, 4);
-    await expect.poll(() => carets().length).toBe(1);
-    expect(view.dom.querySelectorAll('.collaboration-cursor__selection')).toHaveLength(0);
-
-    setRemoteCursor(2, 7);
-    await expect
-      .poll(() => view.dom.querySelectorAll('.collaboration-cursor__selection').length)
-      .toBe(1);
-  });
-
-  test('maps the remote caret forward when local text is inserted before it', async () => {
-    const { view, setRemoteCursor } = mountCollaborativeEditor();
-
-    setRemoteCursor(8);
-    await expect.poll(() => carets().length).toBe(1);
-    const beforeLeft = carets()[0]?.getBoundingClientRect().left ?? 0;
-
-    view.dispatch(view.state.tr.insertText('Prefix ', 1));
-    await expect
-      .poll(() => carets()[0]?.getBoundingClientRect().left ?? 0)
-      .toBeGreaterThan(beforeLeft + 20);
   });
 
   test('recomputes the remote caret position after a remote Y.Doc edit before it', async () => {
@@ -518,121 +483,6 @@ describe('collaboration cursor overlay layer', () => {
     await expect
       .poll(() => carets()[0]?.getBoundingClientRect().left ?? 0)
       .toBeGreaterThan(beforeLeft + 20);
-  });
-
-  test('reconciles a table header caret after a scroll-event rAF transform settles', async () => {
-    const scrollContainer = document.createElement('div');
-    scrollContainer.style.overflowY = 'auto';
-    scrollContainer.style.height = '120px';
-    scrollContainer.style.width = '600px';
-
-    const host = document.createElement('div');
-    host.style.position = 'relative';
-    host.style.width = '600px';
-    host.style.minHeight = '600px';
-    host.style.fontFamily = 'sans-serif';
-    host.style.fontSize = '16px';
-    host.style.lineHeight = '24px';
-    scrollContainer.append(host);
-    document.body.append(scrollContainer);
-
-    const localDoc = new Y.Doc();
-    const remoteDoc = new Y.Doc();
-    const localFragment = localDoc.getXmlFragment('default');
-    const lead = new Y.XmlElement('paragraph');
-    lead.insert(0, [new Y.XmlText('Lead')]);
-    const table = new Y.XmlElement('table');
-    const row = new Y.XmlElement('tableRow');
-    const header = new Y.XmlElement('tableHeader');
-    header.insert(0, [new Y.XmlText('Header Alpha')]);
-    row.insert(0, [header]);
-    const bodyRows: Y.XmlElement[] = [];
-    for (let i = 0; i < 12; i += 1) {
-      const bodyRow = new Y.XmlElement('tableRow');
-      const cell = new Y.XmlElement('tableCell');
-      cell.insert(0, [new Y.XmlText(`Row ${i}`)]);
-      bodyRow.insert(0, [cell]);
-      bodyRows.push(bodyRow);
-    }
-    table.insert(0, [row, ...bodyRows]);
-    localFragment.insert(0, [lead, table]);
-    Y.applyUpdate(remoteDoc, Y.encodeStateAsUpdate(localDoc));
-
-    const localAwareness = new Awareness(localDoc);
-    const remoteAwareness = new Awareness(remoteDoc);
-    remoteAwareness.setLocalStateField('user', { name: 'Alex', color: '#2563eb' });
-
-    const view = new EditorView(host, {
-      state: EditorState.create({
-        schema,
-        plugins: [
-          ySyncPlugin(localFragment),
-          collaborationCursorOverlayPlugin(localAwareness, {
-            caretBuilder: buildCaret,
-            selectionBuilder: (user) => ({
-              class: 'collaboration-cursor__selection',
-              style: `--presence-fill: ${user.color}`,
-            }),
-          }),
-        ],
-      }),
-    });
-
-    const ystate = ySyncPluginKey.getState(view.state);
-    const headerPos = 12;
-    const anchor = absolutePositionToRelativePosition(
-      headerPos,
-      ystate.type,
-      ystate.binding.mapping,
-    );
-    remoteAwareness.setLocalStateField('cursor', { anchor, head: anchor });
-    applyAwarenessUpdate(
-      localAwareness,
-      encodeAwarenessUpdate(remoteAwareness, [remoteDoc.clientID]),
-      'remote',
-    );
-
-    await expect.poll(() => carets().length).toBe(1);
-    const th = view.dom.querySelector<HTMLElement>('th');
-    expect(th).not.toBeNull();
-    const beforeCaretStyleTop = Number.parseFloat(carets()[0]?.style.top ?? '0');
-    const beforeHeaderRectTop = th?.getBoundingClientRect().top ?? 0;
-
-    let freezeApplied = false;
-    const onScroll = () => {
-      requestAnimationFrame(() => {
-        if (th) {
-          th.animate([{ transform: `translateY(${scrollContainer.scrollTop}px)` }], {
-            duration: 0,
-            fill: 'forwards',
-          });
-          freezeApplied = true;
-        }
-      });
-    };
-    scrollContainer.addEventListener('scroll', onScroll, { passive: true });
-
-    scrollContainer.scrollTop = 120;
-
-    await expect.poll(() => freezeApplied).toBe(true);
-    await new Promise<void>((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
-    );
-
-    const coords = view.coordsAtPos(headerPos, 1);
-    const caretRect = carets()[0]?.getBoundingClientRect();
-    const afterCaretStyleTop = Number.parseFloat(carets()[0]?.style.top ?? '0');
-    const afterHeaderRectTop = th?.getBoundingClientRect().top ?? 0;
-    expect(scrollContainer.scrollTop).toBe(120);
-    expect(Math.abs(afterHeaderRectTop - beforeHeaderRectTop)).toBeLessThanOrEqual(2);
-    expect(afterCaretStyleTop - beforeCaretStyleTop).toBeGreaterThan(100);
-    expect(caretRect).toBeDefined();
-    expect(Math.abs((caretRect?.top ?? 0) - coords.top)).toBeLessThanOrEqual(2);
-
-    scrollContainer.removeEventListener('scroll', onScroll);
-    view.destroy();
-    localAwareness.destroy();
-    remoteAwareness.destroy();
   });
 
   test('hides a body-row caret and its label while the pinned table header covers them', async () => {

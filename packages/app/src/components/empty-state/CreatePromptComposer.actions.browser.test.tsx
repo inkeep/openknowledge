@@ -13,6 +13,7 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { subscribeToCreateTopLevelFile } from '@/lib/create-file-events';
 import { queryClient } from '@/lib/data/query-client';
+import { clickWithPointer } from '../../../tests/foundation/native-pointer.test-helper';
 
 vi.mock('@/lib/use-brain', () => ({
   useBrain: () => ({ contentDir: '/tmp/field-notes', pathSeparator: '/' }),
@@ -91,7 +92,7 @@ afterEach(() => {
 
 describe('the create composer offers a new file beside it', () => {
   test.each(['new-project', 'existing-repo'] as const)(
-    'with an agent installed, in the %s scenario',
+    'with an agent installed (%s)',
     async (scenario) => {
       registerCodex();
       const started = vi.fn();
@@ -175,9 +176,7 @@ describe('the blob at the composer of a new tab', () => {
     expect(above).toBeGreaterThan(HOME_BLOB_SIZE / 2);
     expect(above).toBeLessThan(HOME_BLOB_SIZE);
 
-    await userEvent.click(page.elementLocator(blob), {
-      position: { x: HOME_BLOB_SIZE / 2, y: above / 2 },
-    });
+    await clickWithPointer(blob, { x: HOME_BLOB_SIZE / 2, y: above / 2 });
     await expect.element(page.getByTestId('home-blob-out')).toBeVisible();
     expect(blob.isConnected).toBe(false);
   });

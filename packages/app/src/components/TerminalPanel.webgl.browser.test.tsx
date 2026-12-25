@@ -1,4 +1,5 @@
-import { expect, test } from 'vitest';
+import { Terminal } from '@xterm/xterm';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import {
   liveTerminalPaneAnswers,
@@ -35,7 +36,7 @@ async function redPixels(): Promise<number> {
   return red;
 }
 
-test('the terminal panel draws with WebGL, and written text appears on its screen', async () => {
+async function openPanelDrawnWithWebgl() {
   const shells = liveTerminalPaneAnswers();
   renderWithI18n(
     <div className="h-60 w-[40rem]">
@@ -47,9 +48,53 @@ test('the terminal panel draws with WebGL, and written text appears on its scree
     .toEqual(['live-terminal-1']);
 
   expect(rendererInUse()).toBe('webgl');
+  return shells;
+}
+
+test('the terminal panel draws with WebGL, and written text appears on its screen', async () => {
+  const shells = await openPanelDrawnWithWebgl();
   expect(await redPixels()).toBe(0);
 
   shells.print('live-terminal-1', '\x1b[31mred text\x1b[0m');
 
   await expect.poll(redPixels, WHILE_DRAWN_IN_SOFTWARE).toBeGreaterThan(0);
+});
+
+test('a canvas cleared because its size in device pixels changed is drawn again before the next frame', async () => {
+  const terminals: Terminal[] = [];
+  const open = Terminal.prototype.open;
+  vi.spyOn(Terminal.prototype, 'open').mockImplementation(function (this: Terminal, parent) {
+    terminals.push(this);
+    open.call(this, parent);
+  });
+  const canvasResized: (() => void)[] = [];
+  vi.stubGlobal(
+    'ResizeObserver',
+    class extends ResizeObserver {
+      readonly resized: ResizeObserverCallback;
+      constructor(resized: ResizeObserverCallback) {
+        super(resized);
+        this.resized = resized;
+      }
+      override observe(target: Element, options?: ResizeObserverOptions) {
+        if (target instanceof HTMLCanvasElement && options?.box === 'device-pixel-content-box')
+          canvasResized.push(() => this.resized([], this));
+        super.observe(target, options);
+      }
+    },
+  );
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+  await openPanelDrawnWithWebgl();
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  let drawn = 0;
+  terminals[0]?.onRender(() => {
+    drawn += 1;
+  });
+
+  for (const resized of canvasResized) resized();
+
+  expect(drawn).toBe(1);
 });

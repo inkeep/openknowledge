@@ -192,8 +192,10 @@ test.for(['running', 'awaiting_permission'] as const)(
       expect(banner).not.toHaveBeenCalled();
     }
     if (status === 'awaiting_permission') {
-      await answerPermissionRequest(pClient, threadId, signal);
-      await threadStatusReached(pClient, threadId, 'ready', signal);
+      await Promise.all([
+        threadStatusReached(pClient, threadId, 'ready', signal),
+        answerPermissionRequest(pClient, threadId, signal),
+      ]);
       await expect
         .poll(observeP, hostWait())
         .toEqual({ connections: 1, subscribed: 1, removed: 1 });

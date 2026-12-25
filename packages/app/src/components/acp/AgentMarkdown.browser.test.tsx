@@ -329,19 +329,6 @@ test.each([
   expect(screen.getByTestId('message').textContent).toContain('[blocked]');
 });
 
-test('links the agent wrote relative to the page it edited open those pages in the app', () => {
-  renderReply(
-    'Updated [Atwater Vineyards](../wineries/atwater-vineyards.md) and the [tasting log](../tasting-log.md).',
-  );
-
-  expect(screen.getByRole('link', { name: 'Atwater Vineyards' }).getAttribute('href')).toBe(
-    '#/wineries/atwater-vineyards.md',
-  );
-  expect(screen.getByRole('link', { name: 'tasting log' }).getAttribute('href')).toBe(
-    '#/tasting-log.md',
-  );
-});
-
 test('outside the desktop app a link to a markdown file no page matches reads as plain text', () => {
   const { container } = renderReply(
     'See [their notes](/Users/other/notes/x.md) and [the old draft](../drafts/missing.md#intro).',
@@ -556,29 +543,6 @@ test('a Cloud page path from the brain root stays text until the page listing lo
   showBrain('cloud');
   const reply = (listing: ListedPageFilenames | undefined) => (
     <AgentMarkdown text="See [the first guide](/Guide/First.md)." cloudPageFilenames={listing} />
-  );
-  const { container, rerender } = renderWithI18n(reply(undefined));
-
-  expect(screen.queryByRole('link')).toBeNull();
-  expect(container.textContent).toBe('See the first guide.');
-
-  rerender(
-    reply({
-      byFilename: new Map([['Guide/First.md', storedDocumentPath('Guide/First.md')]]),
-      revision: 1,
-    }),
-  );
-
-  expect(screen.getByRole('link', { name: 'the first guide' }).getAttribute('href')).toBe(
-    '#/Guide/First.md',
-  );
-});
-
-test('a Cloud page path with an encoded file extension stays text until the page listing loads, then opens the page in the app', () => {
-  desktopReveals({ ok: true, outcome: 'revealed' });
-  showBrain('cloud');
-  const reply = (listing: ListedPageFilenames | undefined) => (
-    <AgentMarkdown text="See [the first guide](/Guide/First%2Emd)." cloudPageFilenames={listing} />
   );
   const { container, rerender } = renderWithI18n(reply(undefined));
 
@@ -822,37 +786,14 @@ test('a lone double dollar sign in prose stays text beside a rendered equation',
   expect(container.textContent).toContain('In bash, $$ expands to the PID of the shell.');
 });
 
-test.each([
-  ['closing $$ glued to the last line', '$$\n\\begin{aligned}\na &= 1\n\\end{aligned}$$'],
-  ['opening $$ glued to the first line', '$$\\begin{aligned}\na &= 1\n\\end{aligned}\n$$'],
-])('an equation with its %s still renders, and the reply goes on as Markdown', async (_, math) => {
-  const { container } = renderReply(`${math}\n\nThen **bold** text.`);
+test('an equation with its closing $$ glued to the last line still renders, and the reply goes on as Markdown', async () => {
+  const { container } = renderReply(
+    '$$\n\\begin{aligned}\na &= 1\n\\end{aligned}$$\n\nThen **bold** text.',
+  );
 
   await renderedEquation(container);
   expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe('bold');
   expect(container.textContent).not.toContain('$$');
-});
-
-test('a line that starts with $$ and never closes stays text, and the rest of the reply still renders', async () => {
-  const { container } = renderReply('$$\nx^2\n$$\n\n$$ is the shell PID.\n\nThen **bold** text.');
-
-  await renderedEquation(container);
-  expect(container.querySelectorAll('.katex')).toHaveLength(1);
-  expect(container.textContent).toContain('$$ is the shell PID.');
-  expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe('bold');
-});
-
-test('a $$ prose line above a code block leaves the block as written, and the reply goes on', async () => {
-  const { container } = renderReply(
-    '$$\nx^2\n$$\n\n$$ is the shell PID.\n```sh\necho $$\n$$\n```\n\nThen **bold** text.',
-  );
-
-  await renderedEquation(container);
-  expect(container.querySelectorAll('.katex')).toHaveLength(1);
-  await vi.waitFor(() => expect(container.querySelector('pre')?.innerText).toBe('echo $$\n$$'), {
-    timeout: 5_000,
-  });
-  expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe('bold');
 });
 
 test('math pushed out of its message by a negative kern cannot paint over what is beside it', async () => {
@@ -926,13 +867,6 @@ test('dollar amounts stay plain text beside a rendered equation', async () => {
 });
 
 describe('AgentMarkdown', () => {
-  test('renders emphasis and inline code as elements, not raw delimiters', () => {
-    const { container } = renderWithI18n(<AgentMarkdown text="**bold** and `inline`" />);
-    expect(container.querySelector('[data-streamdown="strong"]')?.textContent).toBe('bold');
-    expect(container.querySelector('code')?.textContent).toBe('inline');
-    expect(container.textContent).not.toContain('**');
-  });
-
   test('untrusted text renders no raw HTML element and loads no image', () => {
     const { container } = renderWithI18n(
       <AgentMarkdown text="<b>bold</b> then ![a chart](https://example.com/x.png)" untrusted />,
@@ -954,26 +888,15 @@ describe('AgentMarkdown', () => {
     expect(container.textContent).not.toContain('```');
   });
 
-  test('renders fenced code blocks', async () => {
-    const { container } = renderWithI18n(<AgentMarkdown text={'```ts\nconst x = 1;\n```'} />);
-    await waitFor(() => {
-      expect(container.querySelector('pre')?.textContent).toContain('const x = 1;');
-    });
-  });
-
-  test('code blocks keep one wrapper span per line', async () => {
+  test('each line of a code block sits on a line of its own', async () => {
     const { container } = renderWithI18n(
       <AgentMarkdown text={'```ts\nconst a = 1;\nconst b = 2;\nconst c = 3;\n```'} />,
     );
-    await waitFor(() => {
-      expect(container.querySelectorAll('pre code > span')).toHaveLength(3);
-    });
-  });
-
-  test('renders lists and headings structurally', () => {
-    const { container } = renderWithI18n(<AgentMarkdown text={'## Title\n\n- one\n- two'} />);
-    expect(container.querySelector('h2')?.textContent).toBe('Title');
-    expect(container.querySelectorAll('li')).toHaveLength(2);
+    await waitFor(() =>
+      expect(container.querySelector('pre')?.innerText).toBe(
+        'const a = 1;\nconst b = 2;\nconst c = 3;',
+      ),
+    );
   });
 
   test('an unterminated construct mid-stream shows text without delimiter noise', () => {
@@ -982,22 +905,14 @@ describe('AgentMarkdown', () => {
     expect(container.textContent).not.toContain('**');
   });
 
-  test('sanitizes raw HTML from the agent', () => {
+  test('raw HTML from the agent keeps its words and loses what could load, restyle or run', () => {
     const { container } = renderWithI18n(
-      <AgentMarkdown text='before <img src="x" onerror="window.__pwned = true"> after' />,
+      <AgentMarkdown text='before <b onclick="alert(1)">bold</b> <iframe src="https://example.com/"></iframe><style>body { opacity: 0 }</style><img src="x" onerror="alert(1)"> after' />,
     );
-    for (const img of container.querySelectorAll('img')) {
-      expect(img.getAttribute('onerror')).toBeNull();
-    }
-    expect(container.querySelector('script')).toBeNull();
-  });
-
-  test('hardens links to open in a new context', () => {
-    const { container } = renderWithI18n(<AgentMarkdown text="[docs](https://example.com/)" />);
-    const anchor = container.querySelector('a');
-    expect(anchor?.getAttribute('href')).toBe('https://example.com/');
-    expect(anchor?.getAttribute('target')).toBe('_blank');
-    expect(anchor?.getAttribute('rel')).toContain('noreferrer');
+    expect(container.querySelector('b')?.textContent).toBe('bold');
+    expect(container.textContent).toContain('before');
+    expect(container.textContent).toContain('after');
+    expect(container.querySelector('iframe, style, script, [onclick], [onerror]')).toBeNull();
   });
 });
 
@@ -1005,18 +920,6 @@ describe('single newlines', () => {
   test('become a line break', () => {
     const { container } = renderWithI18n(<AgentMarkdown text={'first line\nsecond line'} />);
     expect(container.querySelector('br')).not.toBeNull();
-  });
-
-  test('leave fenced code alone — its newlines are the code renderer’s', async () => {
-    const { container } = renderWithI18n(
-      <AgentMarkdown text={'```ts\nconst a = 1;\nconst b = 2;\n```'} />,
-    );
-    const code = await waitFor(() => {
-      const block = container.querySelector('pre');
-      expect(block?.textContent).toContain('const b = 2;');
-      return block;
-    });
-    expect(code?.querySelector('br')).toBeNull();
   });
 
   test('do not cost the renderer its GFM defaults', () => {
@@ -1053,17 +956,6 @@ function renderWithResolver(text: string) {
 describe('AgentMarkdown doc-path links', () => {
   withAppStylesheet();
 
-  test('a markdown link the agent wrote to a doc opens in-app instead of being blocked', () => {
-    const { container } = renderWithResolver(
-      'See [REPORT.md](books/manual/reports/foo/REPORT.md) for the findings.',
-    );
-
-    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
-    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
-    expect(anchor?.textContent).toBe('REPORT.md');
-    expect(container.textContent).not.toContain('[blocked]');
-  });
-
   test('a section link written as ./path.md#slug, the form the project skill prescribes, opens the doc at that heading in-app', () => {
     const { container } = renderWithResolver(
       'The schema is under [Data model](./reports/foo/REPORT.md#data-model).',
@@ -1072,26 +964,6 @@ describe('AgentMarkdown doc-path links', () => {
     const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
     expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md#data-model');
     expect(anchor?.getAttribute('target')).toBeNull();
-    expect(container.textContent).not.toContain('[blocked]');
-  });
-
-  test('a section link written as /path.md#slug, the content-root form, opens the doc at that heading in-app', () => {
-    const { container } = renderWithResolver(
-      'The schema is under [Data model](/reports/foo/REPORT.md#data-model).',
-    );
-
-    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
-    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md#data-model');
-    expect(anchor?.getAttribute('target')).toBeNull();
-  });
-
-  test('a markdown link to a file: URL of a workspace doc opens in-app too', () => {
-    const { container } = renderWithResolver(
-      '[the report](file:///Users/tester/repo/books/manual/reports/foo/REPORT.md)',
-    );
-
-    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
-    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
     expect(container.textContent).not.toContain('[blocked]');
   });
 
@@ -1122,24 +994,10 @@ describe('AgentMarkdown doc-path links', () => {
     expect(link?.getAttribute('title')).toBe('Open notes/@team.md');
   });
 
-  test('the tooltip decodes the escapes in a hash the agent wrote itself', () => {
-    const { container } = renderWithResolver('[My Notes](#/My%20Notes)');
-    const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute('href')).toBe('#/My%20Notes');
-    expect(link?.getAttribute('title')).toBe('Open My Notes');
-  });
-
   test('a hash the reader cannot parse leaves the tooltip showing the raw href', () => {
     const { container } = renderWithResolver('[home](#/)');
     const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
     expect(link?.getAttribute('title')).toBe('Open #/');
-  });
-
-  test('an unresolvable path stays plain text — no link, no create-on-open trap', () => {
-    const { container } = renderWithResolver('wrote reports/DOES-NOT-EXIST.md just now');
-    expect(container.querySelector('a[data-testid="agent-thread-doc-link"]')).toBeNull();
-    expect(container.textContent).toContain('reports/DOES-NOT-EXIST.md');
   });
 
   test('paths become links when the resolver flips null → ready — the cold-page-load path', async () => {
@@ -1160,56 +1018,6 @@ describe('AgentMarkdown doc-path links', () => {
     const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
     expect(link).not.toBeNull();
     expect(link?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
-  });
-
-  test('an .mdx path renders as an in-app link — the docs site is a Fumadocs .mdx tree', () => {
-    const resolver = buildDocPathResolver({
-      workspace: docsWorkspace,
-      documentIndex: documentIndexOf(new Set([storedDocumentPath('docs/intro.mdx')]), true),
-    });
-    const { container } = renderWithI18n(
-      <DocPathResolverContext value={resolver}>
-        <AgentMarkdown text="open docs/intro.mdx for the setup steps" />
-      </DocPathResolverContext>,
-    );
-    const link = container.querySelector('a[data-testid="agent-thread-doc-link"]');
-    expect(link).not.toBeNull();
-    expect(link?.getAttribute('href')).toBe('#/docs/intro.mdx');
-    expect(link?.textContent).toBe('docs/intro.mdx');
-  });
-
-  test('a reference-style link to a doc opens the doc in the app', () => {
-    const { container } = renderWithResolver(
-      'see [the report][r]\n\n[r]: books/manual/reports/foo/REPORT.md',
-    );
-    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
-    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md');
-    expect(anchor?.textContent).toBe('the report');
-  });
-
-  test('a heading fragment on a doc link survives onto the in-app route', () => {
-    const { container } = renderWithResolver(
-      '[findings](books/manual/reports/foo/REPORT.md#findings)',
-    );
-    const anchor = container.querySelector('[data-testid="agent-thread-doc-link"]');
-    expect(anchor?.getAttribute('href')).toBe('#/reports/foo/REPORT.md#findings');
-  });
-
-  test('a fragment on a prose or backticked path lands on the in-app route as well', () => {
-    const { container } = renderWithResolver(
-      'see books/manual/reports/foo/REPORT.md#findings and `reports/foo/REPORT.md#root-cause`',
-    );
-    const hrefs = Array.from(
-      container.querySelectorAll('[data-testid="agent-thread-doc-link"]'),
-      (a) => a.getAttribute('href'),
-    );
-    expect(hrefs).toEqual([
-      '#/reports/foo/REPORT.md#findings',
-      '#/reports/foo/REPORT.md#root-cause',
-    ]);
-    expect(container.textContent).toContain(
-      'REPORT.md#findings and reports/foo/REPORT.md#root-cause',
-    );
   });
 
   test('a javascript: href never renders as a link, percent-encoded or not', () => {

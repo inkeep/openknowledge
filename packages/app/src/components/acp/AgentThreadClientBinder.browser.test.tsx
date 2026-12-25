@@ -59,7 +59,9 @@ vi.mock('@/editor/DocumentContext', () => ({
   useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
 }));
 
-const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
+const BRAIN_ID =
+  parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+  expect.unreachable('the brain id parses');
 if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
 
 class ThreadServerStandIn {
@@ -958,7 +960,9 @@ describe('a Cloud folder window whose desktop agent host has no endpoint for it'
 });
 
 describe('a Cloud window that switches brains before main takes its window report', () => {
-  const SECOND_BRAIN_ID = parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77');
+  const SECOND_BRAIN_ID =
+    parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77') ??
+    expect.unreachable('the brain id parses');
   if (SECOND_BRAIN_ID === undefined) throw new Error('the second fixture brain id was refused');
   const hostOf = (brainId: string) => ({
     threadUrl: `ws://agent-host.test/${brainId}/thread`,

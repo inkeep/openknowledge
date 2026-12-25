@@ -6,6 +6,7 @@ import type { ReactElement } from 'react';
 import { beforeEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { __resetComposerDraftForTests } from '@/components/composer-draft-store';
 import { CreatePromptComposer } from '@/components/empty-state/CreatePromptComposer';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
@@ -34,6 +35,8 @@ import {
 } from '@/lib/unified-agent-store';
 import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+
+composerArrivesAtRest();
 
 const BRAIN_DIR = '/tmp/agent-selection-fixture';
 const PROMPT = 'Summarize the field notes';

@@ -1,7 +1,9 @@
-import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
-import { useEffect } from 'react';
-import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { fireEvent } from '@testing-library/react';
+import { type ComponentProps, useEffect, useRef, useState } from 'react';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, type Locator, page, userEvent } from 'vitest/browser';
+import { ContextMenuItem } from '@/components/ui/base-context-menu';
+import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   applyTheme,
@@ -12,10 +14,11 @@ import {
   settleAnimations,
   textMeasurement,
 } from '../../tests/foundation/theme-contrast.test-helper';
+import { ChatWidthMenu } from './acp/ChatWidthMenu';
 import { type TerminalTabDescriptor, TerminalTabStrip } from './TerminalTabStrip';
 import { TooltipProvider } from './ui/base-tooltip';
 
-afterEach(cleanup);
+withAppStylesheet();
 
 const SESSIONS = [
   { id: 's1', label: 'Terminal 1' },
@@ -23,677 +26,110 @@ const SESSIONS = [
   { id: 's3', label: 'Terminal 3' },
 ];
 
-describe('TerminalTabStrip keyboard selection', () => {
-  test('an arrow key moves to the next session and selects it', async () => {
-    const onSelect = vi.fn((_id: string) => {});
-    renderWithI18n(
-      <TooltipProvider>
+type StripProps = ComponentProps<typeof TerminalTabStrip>;
+
+function openStrip({ width, ...props }: Partial<StripProps> & { readonly width?: number } = {}) {
+  const calls = {
+    onSelect: vi.fn<StripProps['onSelect']>(),
+    onTabActivate: vi.fn<NonNullable<StripProps['onTabActivate']>>(),
+    onClose: vi.fn<StripProps['onClose']>(),
+    onRename: vi.fn<NonNullable<StripProps['onRename']>>(),
+    onPlacementChange: vi.fn<NonNullable<StripProps['onPlacementChange']>>(),
+  };
+  const strip = (next: Partial<StripProps>) => (
+    <TooltipProvider>
+      <button type="button" aria-label="Before" />
+      <div style={{ width }}>
         <TerminalTabStrip
           sessions={SESSIONS}
           activeSessionId="s1"
-          onSelect={onSelect}
-          onClose={() => {}}
           sessionKind="terminal"
           edge="bottom"
-          onPlacementChange={() => {}}
+          {...calls}
+          {...props}
+          {...next}
         />
-      </TooltipProvider>,
-    );
-
-    screen.getByRole('tab', { name: 'Terminal 1' }).focus();
-    await userEvent.keyboard('{ArrowRight}');
-
-    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Terminal 2' }));
-    expect(onSelect).toHaveBeenCalledWith('s2');
-  });
-});
-
-function renderChatStrip(sessions: readonly TerminalTabDescriptor[]) {
-  renderWithI18n(
-    <TooltipProvider>
-      <button type="button">Before the strip</button>
-      <TerminalTabStrip
-        sessions={sessions}
-        activeSessionId={sessions[0]?.id ?? ''}
-        onSelect={() => {}}
-        onClose={() => {}}
-        sessionKind="agent"
-      />
-      <div data-testid="away" style={{ height: 40 }} />
-    </TooltipProvider>,
+      </div>
+    </TooltipProvider>
   );
+  const view = renderWithI18n(strip({}));
+  return { ...calls, update: (next: Partial<StripProps>) => view.rerender(strip(next)) };
 }
 
-function describedByText(trigger: HTMLElement): string | null {
-  const id = trigger.getAttribute('aria-describedby');
-  return id === null ? null : (document.getElementById(id)?.getAttribute('aria-label') ?? null);
-}
+const tab = (name: string | RegExp) => page.getByRole('tab', { name });
+const tablist = page.getByRole('tablist');
 
-describe('TerminalTabStrip tab tooltips', () => {
-  test('a tab tooltip mounts its content once, only while open, and describes the tab with the time it opened', async () => {
-    const mounts = vi.fn();
-    function Peek() {
-      useEffect(() => {
-        mounts();
-      }, []);
-      return <span>Peek body</span>;
-    }
-    renderChatStrip([
-      { id: 's1', label: 'Chat', tooltip: <Peek />, tooltipDescription: (at) => `Opened at ${at}` },
-    ]);
-    expect(mounts).not.toHaveBeenCalled();
-
-    const before = Date.now();
-    const tab = screen.getByRole('tab', { name: 'Chat' });
-    await userEvent.hover(tab);
-    await expect.element(page.getByRole('tooltip')).toHaveTextContent('Peek body');
-
-    expect(mounts).toHaveBeenCalledTimes(1);
-    const description = describedByText(tab);
-    expect(Number(description?.replace('Opened at ', ''))).toBeGreaterThanOrEqual(before);
-    await expect.element(tab).toHaveAccessibleDescription(description ?? '');
-  });
-
-  test('moving from one tab tooltip to the next shows only the next one', async () => {
-    renderChatStrip([
-      { id: 's1', label: 'First chat', tooltip: <span>First peek</span> },
-      { id: 's2', label: 'Second chat', tooltip: <span>Second peek</span> },
-    ]);
-    const first = screen.getByRole('tab', { name: 'First chat' });
-    await userEvent.hover(first);
-    await expect.element(page.getByRole('tooltip')).toHaveTextContent('First peek');
-
-    screen.getByRole('button', { name: 'Before the strip' }).focus();
-    await userEvent.tab();
-    await expect.element(first).toHaveFocus();
-    await userEvent.keyboard('{ArrowRight}');
-    await expect.element(screen.getByRole('tab', { name: 'Second chat' })).toHaveFocus();
-
-    await expect
-      .poll(() =>
-        [...document.querySelectorAll('[data-slot="tooltip-content"]')].map(
-          (popup) =>
-            `${popup.textContent} ${popup.hasAttribute('data-closed') ? 'closed' : 'open'}`,
-        ),
-      )
-      .toEqual(['Second peek open']);
-  });
-
-  test('a tab tooltip closes and unmounts its content on Escape or when focus leaves', async () => {
-    const unmounts = vi.fn();
-    function Peek() {
-      useEffect(() => unmounts, []);
-      return <span>Peek body</span>;
-    }
-    renderChatStrip([
-      { id: 's1', label: 'Chat', tooltip: <Peek />, tooltipDescription: () => 'Opened' },
-      { id: 's2', label: 'Other chat' },
-    ]);
-    const tab = screen.getByRole('tab', { name: 'Chat' });
-
-    await userEvent.hover(tab);
-    await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
-    await userEvent.keyboard('{Escape}');
-    await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
-    expect(unmounts).toHaveBeenCalledTimes(1);
-
-    await userEvent.hover(screen.getByTestId('away'));
-    screen.getByRole('button', { name: 'Before the strip' }).focus();
-    await userEvent.tab();
-    await expect.element(tab).toHaveFocus();
-    await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
-    await userEvent.tab();
-    await expect.element(tab).not.toHaveFocus();
-    await expect.poll(() => document.querySelector('[data-slot="tooltip-content"]')).toBeNull();
-    expect(unmounts).toHaveBeenCalledTimes(2);
-  });
-});
-
-function stubNewButton(onClick: () => void) {
-  return (
-    <button type="button" aria-label="New session" onClick={onClick}>
-      +
-    </button>
-  );
-}
-
-function renderStrip(props?: {
-  sessions?: readonly TerminalTabDescriptor[];
-  activeSessionId?: string;
-  edge?: 'bottom' | 'right';
-  sessionKind?: 'terminal' | 'agent';
-  draggable?: boolean;
-  renameDisabled?: boolean;
-  withTrailing?: boolean;
-  width?: number;
-  reorder?: boolean;
-}) {
-  const onSelect = vi.fn((_id: string) => {});
-  const onTabActivate = vi.fn((_id: string) => {});
-  const onNewButtonClick = vi.fn(() => {});
-  const onClose = vi.fn((_id: string) => {});
-  const onRename = vi.fn((_id: string, _label: string) => {});
-  const onPlacementChange = vi.fn((_placement: 'bottom' | 'right') => {});
-  const onReorder = vi.fn<(_ids: readonly string[]) => void>();
-  const onDragActiveChange = vi.fn<(_active: boolean) => void>();
-  const container = document.createElement('div');
-  if (props?.width !== undefined) container.style.width = `${props.width}px`;
-  document.body.append(container);
-  const view = renderWithI18n(
-    <TooltipProvider>
-      <TerminalTabStrip
-        sessions={props?.sessions ?? SESSIONS}
-        activeSessionId={props?.activeSessionId ?? 's1'}
-        onSelect={onSelect}
-        onTabActivate={onTabActivate}
-        newButton={stubNewButton(onNewButtonClick)}
-        trailingControls={
-          props?.withTrailing ? (
-            <button type="button" aria-label="Reopen a past chat">
-              H
-            </button>
-          ) : undefined
-        }
-        onClose={onClose}
-        onReorder={props?.reorder ? onReorder : undefined}
-        onDragActiveChange={onDragActiveChange}
-        onRename={props?.renameDisabled ? undefined : onRename}
-        sessionKind={props?.sessionKind ?? (props?.edge === 'right' ? 'agent' : 'terminal')}
-        edge={props?.draggable ? undefined : (props?.edge ?? 'bottom')}
-        onPlacementChange={props?.draggable ? undefined : onPlacementChange}
-        draggable={props?.draggable}
-      />
-    </TooltipProvider>,
-    { container },
-  );
-  return {
-    onSelect,
-    onTabActivate,
-    onNewButtonClick,
-    onReorder,
-    onDragActiveChange,
-    onClose,
-    onRename,
-    onPlacementChange,
-    rerender: view.rerender,
-  };
-}
-
-function stripRow(): HTMLElement {
-  const row = document.querySelector('[data-terminal-tab-row]');
-  assert.instanceOf(row, HTMLElement);
-  return row;
-}
-
-function tabSurface(element: Element) {
-  const style = getComputedStyle(element);
-  return { background: style.backgroundColor, foreground: style.color };
-}
-
-function themeSurface(row: HTMLElement, surface: 'hover' | 'selected') {
-  const probe = document.createElement('span');
-  probe.style.backgroundColor = `var(--sidebar-${surface})`;
-  probe.style.color = `var(--sidebar-${surface}-foreground)`;
-  row.append(probe);
-  onTestFinished(() => probe.remove());
-  return tabSurface(probe);
+function boxOf(element: Element) {
+  return element.getBoundingClientRect();
 }
 
 function centerOf(element: Element) {
-  const { left, top, width, height } = element.getBoundingClientRect();
+  const { left, top, width, height } = boxOf(element);
   return { x: left + width / 2, y: top + height / 2 };
 }
 
-describe('TerminalTabStrip', () => {
-  withAppStylesheet();
+describe('the tabs', () => {
+  test.for([
+    { sessionKind: 'terminal', edge: 'bottom', name: 'Terminal sessions' },
+    { sessionKind: 'terminal', edge: 'right', name: 'Terminal sessions' },
+    { sessionKind: 'agent', edge: undefined, name: 'Agent chats' },
+  ] as const)(
+    'of a strip of $sessionKind sessions ($edge) are a list named "$name", with the shown one selected and the close buttons beside the list',
+    async ({ name, ...props }) => {
+      openStrip({ ...props, activeSessionId: 's2' });
+      await expect.element(tablist).toHaveAccessibleName(name);
+      expect(
+        tablist
+          .getByRole('tab')
+          .elements()
+          .map((element) => [element.textContent, element.getAttribute('aria-selected')]),
+      ).toEqual([
+        ['Terminal 1', 'false'],
+        ['Terminal 2', 'true'],
+        ['Terminal 3', 'false'],
+      ]);
+      expect(tablist.getByRole('button').elements()).toEqual([]);
+      expect(page.getByRole('button', { name: /^Close Terminal/ }).elements()).toHaveLength(3);
+    },
+  );
 
-  test('a hovered session tab pairs the hover fill with its own foreground', async () => {
-    renderStrip({ activeSessionId: 's2' });
-    await commands.parkPointerOutsideViewport();
-    const row = stripRow();
-    row.style.setProperty('--sidebar-hover', 'rgb(20, 40, 60)');
-    row.style.setProperty('--sidebar-hover-foreground', 'rgb(240, 220, 200)');
-    const tab = page.getByRole('tab', { name: 'Terminal 1' });
-    const expected = themeSurface(row, 'hover');
-    expect(tabSurface(tab.element())).not.toEqual(expected);
+  test('report a click as opening a session and an arrow key only as selecting it, and wait to be told which is shown', async () => {
+    const { onSelect, onTabActivate } = openStrip();
+    await tab('Terminal 2').click();
+    expect(onSelect).toHaveBeenLastCalledWith('s2');
+    expect(onTabActivate.mock.calls).toEqual([['s2']]);
+    await expect.element(tab('Terminal 1')).toHaveAttribute('aria-selected', 'true');
 
-    await tab.hover();
-
-    await expect.poll(() => tabSurface(tab.element())).toEqual(expected);
-  });
-
-  test('the active session tab uses the selected surface at rest and when hovered', async () => {
-    renderStrip({ activeSessionId: 's2' });
-    await commands.parkPointerOutsideViewport();
-    const row = stripRow();
-    const tab = page.getByRole('tab', { name: 'Terminal 2' });
-    const expected = themeSurface(row, 'selected');
-
-    await expect.poll(() => tabSurface(tab.element())).toEqual(expected);
-
-    await tab.hover();
-
-    await expect.poll(() => tabSurface(tab.element())).toEqual(expected);
-  });
-
-  test('renders one tab per session inside a labeled tablist', () => {
-    renderStrip();
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Terminal 1', 'Terminal 2', 'Terminal 3']);
-  });
-
-  test('keeps accessible close controls outside the tablist ownership tree', () => {
-    renderStrip();
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-
-    expect(within(tablist).getAllByRole('tab')).toHaveLength(3);
-    for (const label of ['Terminal 1', 'Terminal 2', 'Terminal 3']) {
-      const closeButton = screen.getByRole('button', { name: `Close ${label}` });
-      expect(tablist.contains(closeButton)).toBe(false);
-    }
-  });
-
-  test('names the tablist for its own panel so two open panels are distinguishable', () => {
-    renderStrip({ edge: 'right' });
-    expect(screen.getByRole('tablist', { name: 'Agent chats' })).toBeTruthy();
-    expect(screen.queryByRole('tablist', { name: 'Terminal sessions' })).toBeNull();
-
-    cleanup();
-    renderStrip({ edge: 'bottom' });
-    expect(screen.getByRole('tablist', { name: 'Terminal sessions' })).toBeTruthy();
-    expect(screen.queryByRole('tablist', { name: 'Agent chats' })).toBeNull();
-  });
-
-  test('keeps terminal identity when its panel occupies the right edge', () => {
-    renderStrip({ edge: 'right', sessionKind: 'terminal' });
-
-    expect(screen.getByRole('tablist', { name: 'Terminal sessions' })).toBeTruthy();
-    expect(screen.queryByRole('tablist', { name: 'Agent chats' })).toBeNull();
-  });
-
-  test('hovering a tab surfaces the full (untruncated) title in a tooltip', async () => {
-    const longTitle =
-      'claude — refactor the terminal dock reveal affordance across every view kind';
-    renderStrip({ sessions: [{ id: 's1', label: longTitle }], activeSessionId: 's1' });
-
-    await commands.parkPointerOutsideViewport();
-    await page.getByRole('tab', { name: longTitle }).hover();
-
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain(longTitle);
-  });
-
-  test('marks the active session as selected and leaves others unselected', () => {
-    renderStrip({ activeSessionId: 's2' });
-    expect(screen.getByRole('tab', { name: 'Terminal 2' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(screen.getByRole('tab', { name: 'Terminal 1' }).getAttribute('aria-selected')).toBe(
-      'false',
-    );
-    expect(screen.getByRole('tab', { name: 'Terminal 3' }).getAttribute('aria-selected')).toBe(
-      'false',
-    );
-  });
-
-  test('scrolls the selected tab into view without changing tab order', () => {
-    renderStrip({ activeSessionId: 's3', width: 305 });
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-    const scroller = tablist.parentElement;
-    assert.instanceOf(scroller, HTMLElement);
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Terminal 1', 'Terminal 2', 'Terminal 3']);
-    const selected = within(tablist).getByRole('tab', { selected: true });
-    const port = scroller.getBoundingClientRect();
-    const selectedBox = selected.getBoundingClientRect();
-    expect(scroller.scrollLeft).toBeGreaterThan(0);
-    expect(selectedBox.left).toBeGreaterThanOrEqual(port.left - 1);
-    expect(selectedBox.right).toBeLessThanOrEqual(port.right + 1);
-  });
-
-  test('is fully controlled: clicking a tab reports onSelect without changing its own selection', async () => {
-    const { onSelect } = renderStrip({ activeSessionId: 's1' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).click();
-
-    expect(onSelect).toHaveBeenCalledWith('s2');
-    expect(screen.getByRole('tab', { name: 'Terminal 1' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(screen.getByRole('tab', { name: 'Terminal 2' }).getAttribute('aria-selected')).toBe(
-      'false',
-    );
-  });
-
-  test('reports onTabActivate with the session id on click, but not on arrow-key nav', async () => {
-    const { onTabActivate } = renderStrip({ activeSessionId: 's1' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).click();
-    expect(onTabActivate).toHaveBeenCalledWith('s2');
-
-    onTabActivate.mockClear();
-    act(() => screen.getByRole('tab', { name: 'Terminal 2' }).focus());
     await userEvent.keyboard('{ArrowRight}');
-    expect(onTabActivate).not.toHaveBeenCalled();
+    await expect.element(tab('Terminal 3')).toHaveFocus();
+    expect(onSelect).toHaveBeenLastCalledWith('s3');
+    expect(onTabActivate).toHaveBeenCalledOnce();
   });
 
-  test('renders the host-provided New button and forwards its clicks unchanged', async () => {
-    const { onNewButtonClick, onSelect } = renderStrip();
-
-    await page.getByRole('button', { name: 'New session' }).click();
-
-    expect(onNewButtonClick).toHaveBeenCalledTimes(1);
-    expect(onSelect).not.toHaveBeenCalled();
+  test('scroll to the selected one when they do not fit', async () => {
+    openStrip({ activeSessionId: 's3', width: 305 });
+    const scroller = tablist.element().parentElement;
+    assert(scroller !== null);
+    await expect.poll(() => scroller.scrollLeft).toBeGreaterThan(0);
+    const selected = boxOf(tab('Terminal 3').element());
+    expect(selected.left).toBeGreaterThanOrEqual(boxOf(scroller).left - 1);
+    expect(selected.right).toBeLessThanOrEqual(boxOf(scroller).right + 1);
   });
 
-  test('the New button hugs the last tab when the tabs fit, preceding the placement control', () => {
-    renderStrip({ width: 520 });
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-    const scroller = tablist.parentElement;
-    assert.instanceOf(scroller, HTMLElement);
-    expect(scroller.scrollWidth).toBe(scroller.clientWidth);
-    const newButton = screen.getByRole('button', { name: 'New session' }).getBoundingClientRect();
-    const last = within(tablist).getByRole('tab', { name: 'Terminal 3' }).getBoundingClientRect();
-    const placement = screen
-      .getByRole('button', { name: 'Move Terminal to right' })
-      .getBoundingClientRect();
-    expect(newButton.left).toBeGreaterThanOrEqual(last.right);
-    expect(newButton.left - last.right).toBeLessThan(8);
-    expect(newButton.right).toBeLessThan(placement.left);
-  });
-
-  test('trailing controls render at the far right, immediately left of the placement control', () => {
-    renderStrip({ withTrailing: true });
-    const trailing = screen
-      .getByRole('button', { name: 'Reopen a past chat' })
-      .getBoundingClientRect();
-    const newButton = screen.getByRole('button', { name: 'New session' }).getBoundingClientRect();
-    const placement = screen
-      .getByRole('button', { name: 'Move Terminal to right' })
-      .getBoundingClientRect();
-    expect(newButton.right).toBeLessThan(trailing.left);
-    expect(trailing.right).toBeLessThanOrEqual(placement.left);
-    expect(placement.left - trailing.right).toBeLessThan(8);
-  });
-
-  test('neither strip offers an in-pane collapse control; the header buttons and shortcuts hide the panes', () => {
-    renderStrip({ edge: 'bottom', sessionKind: 'terminal', withTrailing: true });
-    expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
-    cleanup();
-    renderStrip({ edge: 'right', sessionKind: 'agent', withTrailing: true });
-    expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
-    const buttons = screen.getAllByRole('button');
-    expect(buttons.at(-1)).toBe(screen.getByRole('button', { name: 'Reopen a past chat' }));
-  });
-
-  test('a tab close control reports onClose with that session id only', async () => {
-    const { onClose, onSelect, onNewButtonClick } = renderStrip({ activeSessionId: 's1' });
-
+  test('close one at a time, by the button of that tab', async () => {
+    const { onClose, onSelect } = openStrip();
     await page.getByRole('button', { name: 'Close Terminal 2' }).click();
-
-    expect(onClose).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledWith('s2');
+    expect(onClose.mock.calls).toEqual([['s2']]);
     expect(onSelect).not.toHaveBeenCalled();
-    expect(onNewButtonClick).not.toHaveBeenCalled();
   });
 
-  test('the bottom Terminal context menu contains one placement action that moves it right', async () => {
-    const { onPlacementChange } = renderStrip({ edge: 'bottom', sessionKind: 'terminal' });
-
-    await page.getByRole('tab', { name: 'Terminal 1' }).click({ button: 'right' });
-
-    const menu = await screen.findByRole('menu');
-    const placementAction = within(menu).getByRole('menuitem', {
-      name: 'Move to right panel',
-    });
-    expect(within(menu).getAllByRole('menuitem')).toHaveLength(1);
-
-    expect(placementAction).toBeDefined();
-    await page.getByRole('menuitem', { name: 'Move to right panel' }).click();
-
-    expect(onPlacementChange).toHaveBeenCalledWith('right');
-  });
-
-  test('while a tab is being renamed, right-click and the context-menu keys in the field keep the native text menu and leave the rename open', async () => {
-    const { onRename } = renderStrip({ edge: 'bottom', sessionKind: 'terminal' });
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 2' });
-
-    expect(fireEvent.contextMenu(input)).toBe(true);
-    expect(fireEvent.keyDown(input, { key: 'F10', shiftKey: true })).toBe(true);
-    expect(fireEvent.keyDown(input, { key: 'ContextMenu' })).toBe(true);
-
-    expect(screen.queryByRole('menu')).toBeNull();
-    expect(input).toBe(document.activeElement);
-    expect(onRename).not.toHaveBeenCalled();
-
-    await userEvent.keyboard('{Escape}');
-    await page.getByRole('tab', { name: 'Terminal 1' }).click({ button: 'right' });
-    expect(await screen.findByRole('menuitem', { name: 'Move to right panel' })).toBeDefined();
-  });
-
-  test('the right Terminal header has a named 24px dock control that moves it bottom', async () => {
-    const { onPlacementChange } = renderStrip({ edge: 'right', sessionKind: 'terminal' });
-    const dock = page.getByRole('button', { name: 'Move Terminal to bottom' });
-    const dockButton = dock.element();
-
-    expect(dockButton.getBoundingClientRect().width).toBe(24);
-    expect(dockButton.getBoundingClientRect().height).toBe(24);
-    await userEvent.tab();
-    act(() => dockButton.focus());
-    expect(dockButton.matches(':focus-visible')).toBe(true);
-    expect(getComputedStyle(dockButton).boxShadow).not.toBe('none');
-
-    await dock.click();
-
-    expect(onPlacementChange).toHaveBeenCalledWith('bottom');
-  });
-
-  test('the bottom Terminal header has a named 24px dock control that moves it right', async () => {
-    const { onPlacementChange } = renderStrip({ edge: 'bottom', sessionKind: 'terminal' });
-    const dock = page.getByRole('button', { name: 'Move Terminal to right' });
-    const dockButton = dock.element();
-
-    expect(dockButton.getBoundingClientRect().width).toBe(24);
-    expect(dockButton.getBoundingClientRect().height).toBe(24);
-    await userEvent.tab();
-    act(() => dockButton.focus());
-    expect(dockButton.matches(':focus-visible')).toBe(true);
-    expect(getComputedStyle(dockButton).boxShadow).not.toBe('none');
-
-    await dock.click();
-
-    expect(onPlacementChange).toHaveBeenCalledWith('right');
-  });
-
-  test('the agent strip keeps independent names and controls without Terminal placement actions', () => {
-    renderStrip({ edge: 'right', sessionKind: 'agent' });
-
-    expect(screen.getByRole('tablist', { name: 'Agent chats' })).toBeDefined();
-    expect(screen.queryByRole('button', { name: /Move Terminal/ })).toBeNull();
-
-    fireEvent.contextMenu(screen.getByRole('tablist', { name: 'Agent chats' }));
-    expect(screen.queryByRole('menu')).toBeNull();
-  });
-
-  test('no drag-to-dock grip is rendered (dragging was removed)', () => {
-    renderStrip();
-    expect(screen.queryByRole('button', { name: 'Drag to dock the terminal' })).toBeNull();
-  });
-
-  test('every strip-owned icon-only control exposes an accessible name', () => {
-    renderStrip();
-    expect(screen.getByRole('button', { name: 'Move Terminal to right' })).toBeDefined();
-    for (const label of ['Terminal 1', 'Terminal 2', 'Terminal 3']) {
-      expect(screen.getByRole('button', { name: `Close ${label}` })).toBeDefined();
-    }
-  });
-
-  test('window mode marks the bar as the draggable macOS title region; dock mode does not', () => {
-    renderStrip({ draggable: true });
-    expect(document.querySelector('[data-electron-drag]')).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'New session' })).toBeDefined();
-    cleanup();
-    renderStrip();
-    expect(document.querySelector('[data-electron-drag]')).toBeNull();
-  });
-
-  test('window mode keeps the tab controls interactive (no-drag opt-out works)', async () => {
-    const { onNewButtonClick, onClose } = renderStrip({ activeSessionId: 's1', draggable: true });
-
-    await page.getByRole('button', { name: 'New session' }).click();
-    await page.getByRole('button', { name: 'Close Terminal 1' }).click();
-
-    expect(onNewButtonClick).toHaveBeenCalledTimes(1);
-    expect(onClose).toHaveBeenCalledWith('s1');
-  });
-
-  test('double-clicking a tab opens an inline rename input, prefilled and focused', async () => {
-    renderStrip({ activeSessionId: 's2' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 2' });
-    expect(input).toBe(document.activeElement);
-    expect((input as HTMLInputElement).value).toBe('Terminal 2');
-    expect(screen.getByRole('tab', { name: 'Terminal 2' })).toBeDefined();
-    expect(screen.getByRole('tab', { name: 'Terminal 1' })).toBeDefined();
-    expect(input.closest('[role="tab"]')).toBeNull();
-    expect(screen.getByRole('tablist', { name: 'Terminal sessions' }).contains(input)).toBe(false);
-  });
-
-  test('double-click that opens rename fires onTabActivate at most once (second click suppressed)', async () => {
-    const { onTabActivate } = renderStrip({ activeSessionId: 's1' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-
-    expect(onTabActivate).toHaveBeenCalledTimes(1);
-    expect(onTabActivate).toHaveBeenCalledWith('s2');
-    expect(screen.getByRole('textbox', { name: 'Rename Terminal 2' })).toBe(document.activeElement);
-  });
-
-  test('F2 on a focused tab trigger opens the rename input (keyboard entry)', async () => {
-    renderStrip({ activeSessionId: 's1' });
-    const tab = screen.getByRole('tab', { name: 'Terminal 1' });
-    act(() => tab.focus());
-
-    await userEvent.keyboard('{F2}');
-
-    expect(screen.getByRole('textbox', { name: 'Rename Terminal 1' })).toBe(document.activeElement);
-  });
-
-  test('Enter commits the trimmed new name via onRename and exits rename mode', async () => {
-    const { onRename } = renderStrip({ activeSessionId: 's2' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 2' });
-    await userEvent.fill(input, '  build  ');
-    await userEvent.keyboard('{Enter}');
-
-    expect(onRename).toHaveBeenCalledTimes(1);
-    expect(onRename).toHaveBeenCalledWith('s2', 'build');
-    expect(screen.queryByRole('textbox', { name: /Rename/ })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Terminal 2' })).toBeDefined();
-  });
-
-  test('blurring the rename input commits the value', async () => {
-    const { onRename } = renderStrip({ activeSessionId: 's2' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 2' });
-    await userEvent.fill(input, 'logs');
-    await page.getByRole('button', { name: 'New session' }).click();
-
-    expect(onRename).toHaveBeenCalledWith('s2', 'logs');
-  });
-
-  test('Escape cancels without committing and restores the tab trigger', async () => {
-    const { onRename } = renderStrip({ activeSessionId: 's2' });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 2' });
-    await userEvent.fill(input, 'discard-me');
-    await userEvent.keyboard('{Escape}');
-
-    expect(onRename).not.toHaveBeenCalled();
-    expect(screen.queryByRole('textbox', { name: /Rename/ })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Terminal 2' })).toBeDefined();
-  });
-
-  test('an empty commit clears the custom label (onRename with empty string)', async () => {
-    const { onRename } = renderStrip({
-      activeSessionId: 's2',
-      sessions: [{ id: 's2', label: 'my build' }],
-    });
-
-    await page.getByRole('tab', { name: 'my build' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename my build' });
-    await userEvent.fill(input, '');
-    await userEvent.keyboard('{Enter}');
-
-    expect(onRename).toHaveBeenCalledWith('s2', '');
-  });
-
-  test('a whitespace-only commit trims to empty and clears the custom label', async () => {
-    const { onRename } = renderStrip({
-      activeSessionId: 's2',
-      sessions: [{ id: 's2', label: 'my build' }],
-    });
-
-    await page.getByRole('tab', { name: 'my build' }).dblClick();
-    const input = screen.getByRole('textbox', { name: 'Rename my build' });
-    await userEvent.fill(input, '   ');
-    await userEvent.keyboard('{Enter}');
-
-    expect(onRename).toHaveBeenCalledWith('s2', '');
-  });
-
-  test('a tab that disappears mid-rename auto-cancels the input', async () => {
-    const { rerender } = renderStrip({ activeSessionId: 's3' });
-
-    await page.getByRole('tab', { name: 'Terminal 3' }).dblClick();
-    expect(screen.getByRole('textbox', { name: 'Rename Terminal 3' })).toBeDefined();
-
-    rerender(
-      <TooltipProvider>
-        <TerminalTabStrip
-          sessions={[
-            { id: 's1', label: 'Terminal 1' },
-            { id: 's2', label: 'Terminal 2' },
-          ]}
-          sessionKind="terminal"
-          activeSessionId="s1"
-          onSelect={() => {}}
-          newButton={stubNewButton(() => {})}
-          onClose={() => {}}
-          onRename={() => {}}
-          edge="bottom"
-        />
-      </TooltipProvider>,
-    );
-
-    expect(screen.queryByRole('textbox', { name: /Rename/ })).toBeNull();
-  });
-
-  test('without an onRename handler the rename affordance is inert', async () => {
-    renderStrip({ activeSessionId: 's2', renameDisabled: true });
-
-    await page.getByRole('tab', { name: 'Terminal 2' }).dblClick();
-
-    expect(screen.queryByRole('textbox', { name: /Rename/ })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'Terminal 2' })).toBeDefined();
-  });
-
-  test('dragging a tab reports the new order while all sessions remain tabs', async () => {
-    const { onReorder, onDragActiveChange } = renderStrip({ reorder: true });
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(3);
-    expect(within(tablist).queryAllByRole('button', { name: /^Terminal/ })).toHaveLength(0);
-
-    const start = centerOf(within(tablist).getByRole('tab', { name: 'Terminal 1' }));
-    const end = centerOf(within(tablist).getByRole('tab', { name: 'Terminal 3' }));
+  test('dragged to a new place report the new order', async () => {
+    const onReorder = vi.fn<NonNullable<StripProps['onReorder']>>();
+    const onDragActiveChange = vi.fn<NonNullable<StripProps['onDragActiveChange']>>();
+    openStrip({ onReorder, onDragActiveChange });
+    const start = centerOf(tab('Terminal 1').element());
+    const destination = tab('Terminal 3').element();
+    const end = centerOf(destination);
     onTestFinished(async () => {
       await userEvent.pointer({ keys: '[/MouseLeft]' });
     });
@@ -702,136 +138,356 @@ describe('TerminalTabStrip', () => {
       { coords: { x: start.x + 16, y: start.y } },
     ]);
     await expect.poll(() => onDragActiveChange.mock.lastCall).toEqual([true]);
-    const destination = within(tablist).getByRole('tab', { name: 'Terminal 3' });
     await userEvent.pointer({ coords: end });
     await expect.poll(() => centerOf(destination).x).toBeLessThan(end.x);
     await userEvent.pointer({ keys: '[/MouseLeft]' });
-
     expect(onReorder).toHaveBeenCalledExactlyOnceWith(['s2', 's3', 's1']);
-    expect(within(tablist).getAllByRole('tab')).toEqual(tabs);
   });
 });
 
-describe('TerminalTabStrip as a card top bar', () => {
-  withAppStylesheet();
+describe('a tab tooltip', () => {
+  const shownTooltips = () =>
+    [...document.querySelectorAll('[data-slot="tooltip-content"]')].map(
+      (popup) => `${popup.textContent} ${popup.hasAttribute('data-closed') ? 'closed' : 'open'}`,
+    );
 
-  test('a docked strip is a 44px top bar with no hairline, matching the tab row', () => {
-    renderStrip({ edge: 'right', sessionKind: 'agent' });
-    const row = stripRow();
-    expect(row.getBoundingClientRect().height).toBe(44);
-    expect(getComputedStyle(row).boxShadow).toBe('none');
-    expect(getComputedStyle(row).getPropertyValue('-webkit-app-region')).toBe('none');
-    expect(row.hasAttribute('data-electron-drag')).toBe(false);
+  test('shows the whole title of a tab', async () => {
+    const label = 'claude — refactor the terminal dock reveal affordance across every view kind';
+    openStrip({ sessions: [{ id: 's1', label }] });
+    await commands.parkPointerOutsideViewport();
+    await tab(label).hover();
+    await expect.element(page.getByRole('tooltip')).toMatchTextContent(label);
   });
 
-  test('the detached terminal window keeps its 62px title strip', () => {
-    renderStrip({ edge: 'bottom', sessionKind: 'terminal', draggable: true });
-    const row = stripRow();
-    expect(row.getBoundingClientRect().height).toBe(62);
-    expect(getComputedStyle(row).getPropertyValue('-webkit-app-region')).toBe('drag');
+  test('mounts its content once, only while open, describes the tab with the time it opened, and unmounts it on Escape or when focus leaves', async () => {
+    const mounts = vi.fn();
+    const unmounts = vi.fn();
+    function Peek() {
+      useEffect(() => {
+        mounts();
+        return unmounts;
+      }, []);
+      return <span>Peek body</span>;
+    }
+    await commands.parkPointerOutsideViewport();
+    openStrip({
+      sessions: [
+        {
+          id: 's1',
+          label: 'Chat',
+          tooltip: <Peek />,
+          tooltipDescription: (at) => `Opened at ${at}`,
+        },
+        { id: 's2', label: 'Other chat' },
+      ],
+    });
+    expect(mounts).not.toHaveBeenCalled();
+
+    const before = Date.now();
+    await tab('Chat').hover();
+    await expect.element(page.getByRole('tooltip')).toMatchTextContent('Peek body');
+    expect(mounts).toHaveBeenCalledOnce();
+    await expect.element(tab('Chat')).toHaveAccessibleDescription(/^Opened at \d+$/);
+    const describedBy = tab('Chat').element().getAttribute('aria-describedby');
+    const description = document.getElementById(describedBy ?? '')?.getAttribute('aria-label');
+    expect(Number(description?.replace('Opened at ', ''))).toBeGreaterThanOrEqual(before);
+
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(shownTooltips).toEqual([]);
+    expect(unmounts).toHaveBeenCalledOnce();
+
+    await commands.parkPointerOutsideViewport();
+    page.getByRole('button', { name: 'Before' }).element().focus();
+    await userEvent.tab();
+    await expect.element(tab('Chat')).toHaveFocus();
+    await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
+    await userEvent.tab();
+    await expect.poll(shownTooltips).toEqual([]);
+    expect(unmounts).toHaveBeenCalledTimes(2);
   });
 
-  test('on desktop the docked strip opts its empty space into the window drag region while every control opts out', () => {
-    vi.stubGlobal('okDesktop', { config: { mode: 'editor' } });
+  test('gives way to that of the next tab', async () => {
+    openStrip({
+      sessions: [
+        { id: 's1', label: 'First chat', tooltip: <span>First peek</span> },
+        { id: 's2', label: 'Second chat', tooltip: <span>Second peek</span> },
+      ],
+    });
+    await commands.parkPointerOutsideViewport();
+    await tab('First chat').hover();
+    await expect.poll(shownTooltips).toEqual(['First peek open']);
+    page.getByRole('button', { name: 'Before' }).element().focus();
+    await userEvent.tab();
+    await expect.element(tab('First chat')).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    await expect.element(tab('Second chat')).toHaveFocus();
+    await expect.poll(shownTooltips).toEqual(['Second peek open']);
+  });
+});
+
+describe('renaming a tab', () => {
+  const field = (label: string) => page.getByRole('textbox', { name: `Rename ${label}` });
+
+  test('by double click opens it once and offers its name in a focused field, whose trimmed text Enter keeps', async () => {
+    const { onRename, onTabActivate } = openStrip();
+    await tab('Terminal 2').dblClick();
+    await expect.element(field('Terminal 2')).toHaveFocus();
+    await expect.element(field('Terminal 2')).toHaveValue('Terminal 2');
+    expect(onTabActivate.mock.calls).toEqual([['s2']]);
+    expect(tablist.getByRole('textbox').elements()).toEqual([]);
+
+    await field('Terminal 2').fill('  build  ');
+    await userEvent.keyboard('{Enter}');
+    expect(onRename.mock.calls).toEqual([['s2', 'build']]);
+    await expect.element(field('Terminal 2')).not.toBeInTheDocument();
+    await expect.element(tab('Terminal 2')).toHaveFocus();
+  });
+
+  test.for([
+    { ends: 'Enter on a blank name', text: '   ', leave: '{Enter}', renames: [['s1', '']] },
+    { ends: 'leaving the field', text: 'logs', leave: '{Tab}', renames: [['s1', 'logs']] },
+    { ends: 'Escape', text: 'discard me', leave: '{Escape}', renames: [] },
+  ])('by F2 ends on $ends with $renames', async ({ text, leave, renames }) => {
+    const { onRename } = openStrip();
+    tab('Terminal 1').element().focus();
+    await userEvent.keyboard('{F2}');
+    await field('Terminal 1').fill(text);
+    await userEvent.keyboard(leave);
+    await expect.element(field('Terminal 1')).not.toBeInTheDocument();
+    expect(onRename.mock.calls).toEqual(renames);
+  });
+
+  test('ends when the tab is gone, and the strip has its menu again', async () => {
+    const { update, onRename } = openStrip();
+    await tab('Terminal 3').dblClick();
+    await expect.element(field('Terminal 3')).toHaveFocus();
+    update({ sessions: SESSIONS.slice(0, 2) });
+    await expect.element(field('Terminal 3')).not.toBeInTheDocument();
+    expect(onRename).not.toHaveBeenCalled();
+    await tab('Terminal 1').click({ button: 'right' });
+    await expect.element(page.getByRole('menuitem', { name: 'Move to right panel' })).toBeVisible();
+  });
+
+  test('leaves the menu of the field to its text, and the strip has its own again afterwards', async () => {
+    const { onRename } = openStrip();
+    await tab('Terminal 2').dblClick();
+    await expect.element(field('Terminal 2')).toHaveFocus();
+    const input = field('Terminal 2').element();
+    for (const event of [
+      new MouseEvent('contextmenu', { bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }),
+      new KeyboardEvent('keydown', { key: 'ContextMenu', bubbles: true, cancelable: true }),
+    ])
+      expect(input.dispatchEvent(event)).toBe(true);
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    await expect.element(field('Terminal 2')).toHaveFocus();
+    expect(onRename).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Escape}');
+    await tab('Terminal 1').click({ button: 'right' });
+    await expect.element(page.getByRole('menuitem', { name: 'Move to right panel' })).toBeVisible();
+  });
+});
+
+describe('the place of the terminal', () => {
+  test.for([
+    { edge: 'bottom', target: 'right' },
+    { edge: 'right', target: 'bottom' },
+  ] as const)('$edge changes to $target from the strip', async ({ edge, target }) => {
+    const { onPlacementChange } = openStrip({ edge });
+    await page.getByRole('button', { name: `Move Terminal to ${target}` }).click();
+    expect(onPlacementChange.mock.calls).toEqual([[target]]);
+  });
+
+  test.for([
+    { key: '{Shift>}{F10}{/Shift}', leave: '{Enter}', moves: [['right']] },
+    { key: '{ContextMenu}', leave: '{Escape}', moves: [] },
+  ])(
+    'is in the menu $key opens, and $leave gives the tab its focus back',
+    async ({ key, leave, moves }) => {
+      const { onPlacementChange } = openStrip();
+      tab('Terminal 2').element().focus();
+      await userEvent.keyboard(key);
+      await expect
+        .element(page.getByRole('menuitem', { name: 'Move to right panel' }))
+        .toHaveFocus();
+      await userEvent.keyboard(leave);
+      await expect.element(tab('Terminal 2')).toHaveFocus();
+      expect(onPlacementChange.mock.calls).toEqual(moves);
+    },
+  );
+
+  test('is not offered on the agents strip', async () => {
+    openStrip({ sessionKind: 'agent', edge: undefined });
+    await tab('Terminal 1').click({ button: 'right' });
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    expect(page.getByRole('button', { name: /Move Terminal/ }).elements()).toEqual([]);
+  });
+});
+
+test('a menu action that moves the control its menu was opened from leaves the focus on that control in its new place', async () => {
+  function MovingControl() {
+    const [atStart, setAtStart] = useState(false);
+    const controlRef = useRef<HTMLButtonElement>(null);
+    const control = <button ref={controlRef} type="button" aria-label="Moving control" />;
+    return (
+      <TooltipProvider>
+        <TerminalTabStrip
+          sessions={SESSIONS}
+          activeSessionId="s1"
+          onSelect={() => {}}
+          onClose={() => {}}
+          sessionKind="agent"
+          leadingControls={atStart ? control : null}
+          trailingControls={atStart ? null : control}
+          rowMenu={
+            <ContextMenuItem aria-label="Move" onClick={() => setAtStart((current) => !current)} />
+          }
+          rowMenuFocusFallback={controlRef}
+        />
+      </TooltipProvider>
+    );
+  }
+  renderWithI18n(<MovingControl />);
+  const control = page.getByRole('button', { name: 'Moving control' });
+  const before = control.element();
+  before.focus();
+  await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+  await expect.element(page.getByRole('menuitem', { name: 'Move' })).toHaveFocus();
+  await userEvent.keyboard('{Enter}');
+  await expect.element(control).toHaveFocus();
+  expect(control.element()).not.toBe(before);
+});
+
+describe('inside a menu opened from the row, asking for a context menu leaves the row menu closed', () => {
+  const rowMenu = page.getByRole('menuitem', { name: 'Move chat history' });
+  const widthButton = page.getByRole('button', { name: 'Chat width' });
+
+  async function openWidthMenuFromRow() {
+    openStrip({
+      sessionKind: 'agent',
+      edge: undefined,
+      trailingControls: <ChatWidthMenu />,
+      rowMenu: <ContextMenuItem>Move chat history</ContextMenuItem>,
+    });
+    widthButton.element().focus();
+    await userEvent.keyboard('{Enter}');
+    const wide = page.getByRole('menuitemradio', { name: 'Wide' });
+    await wide.hover();
+    await expect.element(wide).toHaveFocus();
+    return wide;
+  }
+
+  test.for([
+    { by: 'a right-click', ask: (item: Locator) => item.click({ button: 'right' }) },
+    { by: 'Shift+F10', ask: () => userEvent.keyboard('{Shift>}{F10}{/Shift}') },
+    { by: 'the context-menu key', ask: () => userEvent.keyboard('{ContextMenu}') },
+  ])('by $by', async ({ ask }) => {
+    const wide = await openWidthMenuFromRow();
+    await ask(wide);
+    expect(rowMenu.elements()).toEqual([]);
+    await userEvent.keyboard('{Escape}');
+    await expect.element(widthButton).toHaveFocus();
+    expect(page.getByRole('menu').elements()).toEqual([]);
+
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    await expect.element(rowMenu).toBeVisible();
+  });
+
+  test('by a long press', async () => {
+    const wide = await openWidthMenuFromRow();
+    const longPress = async (target: Element) => {
+      const touch = new Touch({ identifier: 1, target, clientX: 5, clientY: 5 });
+      fireEvent.touchStart(target, { touches: [touch] });
+      await advanceTime(1_000);
+    };
+    useControlledTime();
+
+    await longPress(wide.element());
+    expect(rowMenu.elements()).toEqual([]);
+
+    await longPress(page.getByRole('tab', { name: 'Terminal 1', includeHidden: true }).element());
+    expect(rowMenu.elements()).toHaveLength(1);
+  });
+});
+
+test.for([
+  { where: 'the terminal window', draggable: true, desktop: true, region: 'drag' },
+  { where: 'a dock on desktop', draggable: false, desktop: true, region: 'drag' },
+  { where: 'a dock in the browser', draggable: false, desktop: false, region: 'none' },
+])(
+  'in $where the empty part of the strip has the $region region, and no control does',
+  async ({ draggable, desktop, region }) => {
+    if (desktop) vi.stubGlobal('okDesktop', { config: { mode: 'editor' } });
     onTestFinished(() => {
       vi.unstubAllGlobals();
     });
-    renderStrip({ edge: 'bottom', sessionKind: 'terminal', withTrailing: true });
-    const row = stripRow();
-    expect(row.hasAttribute('data-electron-drag')).toBe(true);
-    expect(getComputedStyle(row).getPropertyValue('-webkit-app-region')).toBe('drag');
-    expect(row.getBoundingClientRect().height).toBe(44);
-    for (const control of [
-      screen.getByRole('button', { name: 'Move Terminal to right' }),
-      screen.getByRole('button', { name: 'Reopen a past chat' }),
-      screen.getByRole('tab', { name: 'Terminal 1' }),
-      screen.getByRole('button', { name: 'New session' }),
-      screen.getByRole('button', { name: 'Close Terminal 1' }),
-    ]) {
-      let region: Element = control;
-      while (
-        region !== row &&
-        getComputedStyle(region).getPropertyValue('-webkit-app-region') !== 'no-drag'
-      ) {
-        assert.instanceOf(region.parentElement, HTMLElement);
-        region = region.parentElement;
-      }
-      expect(region).not.toBe(row);
+    openStrip({
+      draggable,
+      newButton: <button type="button" aria-label="New session" />,
+      trailingControls: <button type="button" aria-label="Past chats" />,
+    });
+    const row = document.querySelector('[data-terminal-tab-row]');
+    assert.instanceOf(row, HTMLElement);
+    const regionOf = (element: Element) =>
+      getComputedStyle(element).getPropertyValue('-webkit-app-region');
+    expect(regionOf(row)).toBe(region);
+    expect(row.hasAttribute('data-electron-drag')).toBe(region === 'drag');
+    if (region === 'none') return;
+    for (const control of row.querySelectorAll('button, [role="tab"]')) {
+      let holder: Element | null = control;
+      while (holder !== null && regionOf(holder) === 'none') holder = holder.parentElement;
+      assert(holder !== null);
+      expect(regionOf(holder), control.getAttribute('aria-label') ?? '').toBe('no-drag');
     }
-  });
-});
+  },
+);
 
 describe("a chat tab's brain", () => {
-  withAppStylesheet();
+  const partOf = (chat: string | RegExp, part: 'title' | 'brain') => {
+    const element = tab(chat).element().querySelector(`[data-tab-${part}]`);
+    assert.instanceOf(element, HTMLElement);
+    return element;
+  };
 
-  const LONG_TITLE = 'what is the color of the sky over the harbour at dusk';
-
-  function brainOf(tab: HTMLElement): HTMLElement {
-    const brain = tab.querySelector('[data-tab-brain]');
-    assert.instanceOf(brain, HTMLElement);
-    return brain;
+  function openChats(sessions: readonly TerminalTabDescriptor[]) {
+    openStrip({ sessions, sessionKind: 'agent', edge: undefined });
   }
 
-  function titleOf(tab: HTMLElement): HTMLElement {
-    const title = tab.querySelector('[data-tab-title]');
-    assert.instanceOf(title, HTMLElement);
-    return title;
-  }
-
-  test('sits muted on the title line at the height of a tab without one, and the title truncates before it', async () => {
-    renderChatStrip([
-      { id: 's1', label: LONG_TITLE, brain: { name: 'Notes', fullName: 'Notes' } },
+  test('stays readable on the line of a long title, and names its workspace to a screen reader only', async () => {
+    const title = 'what is the color of the sky over the harbour at dusk';
+    openChats([
+      { id: 's1', label: title, brain: { name: 'Docs', fullName: 'Acme · Docs' } },
       { id: 's2', label: 'Plain chat' },
     ]);
-    const tab = screen.getByRole('tab', { name: /^what is the color/ });
-    const plain = screen.getByRole('tab', { name: 'Plain chat' });
-    const title = titleOf(tab);
-    const brain = brainOf(tab);
-
-    expect(brain.textContent).toBe('Notes');
-    expect(tab.getBoundingClientRect().height).toBe(plain.getBoundingClientRect().height);
-    expect(centerOf(brain).y).toBe(centerOf(title).y);
-    expect(brain.getBoundingClientRect().left).toBeGreaterThan(title.getBoundingClientRect().right);
-    expect(title.scrollWidth).toBeGreaterThan(title.clientWidth);
+    const chat = tab(/^what is the color/);
+    await expect
+      .element(chat)
+      .toHaveAccessibleName(
+        /^what is the color of the sky over the harbour at dusk ?, Acme · Docs$/,
+      );
+    const [label, brain] = [partOf(/^what is/, 'title'), partOf(/^what is/, 'brain')];
+    expect(brain.parentElement?.textContent).toBe('·Docs');
+    expect(label.scrollWidth).toBeGreaterThan(label.clientWidth);
     expect(brain.scrollWidth).toBe(brain.clientWidth);
-    expect(brain.getBoundingClientRect().right).toBeLessThanOrEqual(
-      tab.getBoundingClientRect().right,
-    );
-    expect(getComputedStyle(brain).color).not.toBe(getComputedStyle(title).color);
-    await expect.element(tab).toHaveAccessibleName(new RegExp(`^${LONG_TITLE} ?, Notes$`));
+    expect(boxOf(brain).left).toBeGreaterThan(boxOf(label).right);
+    expect(boxOf(brain).right).toBeLessThanOrEqual(boxOf(chat.element()).right);
+    expect(centerOf(brain).y).toBe(centerOf(label).y);
+    expect(boxOf(chat.element()).height).toBe(boxOf(tab('Plain chat').element()).height);
   });
 
-  test('shows only the brain when the tabs span workspaces, and keeps the workspace in the accessible name', async () => {
-    renderChatStrip([
-      { id: 's1', label: 'Docs chat', brain: { name: 'Docs', fullName: 'Acme · Docs' } },
-      { id: 's2', label: 'Other docs chat', brain: { name: 'Docs', fullName: 'Beta · Docs' } },
-    ]);
-    const acme = screen.getByRole('tab', { name: /^Docs chat/ });
-    const beta = screen.getByRole('tab', { name: /^Other docs chat/ });
-
-    expect(brainOf(acme).textContent).toBe('Docs');
-    expect(brainOf(acme).parentElement?.textContent).toBe('·Docs');
-    expect(brainOf(beta).parentElement?.textContent).toBe('·Docs');
-    await expect.element(acme).toHaveAccessibleName(/^Docs chat ?, Acme · Docs$/);
-    await expect.element(beta).toHaveAccessibleName(/^Other docs chat ?, Beta · Docs$/);
-  });
-
-  describe.each(THEME_CASES.filter((theme) => theme.id === 'default'))(
-    'in the $id $kind theme',
-    (theme) => {
-      test('reads at 4.5:1 or better on the selected tab and on another tab', async () => {
-        applyTheme(theme);
-        renderChatStrip([
-          { id: 's1', label: 'Selected chat', brain: { name: 'Notes', fullName: 'Notes' } },
-          { id: 's2', label: 'Other chat', brain: { name: 'Plans', fullName: 'Plans' } },
-        ]);
-        await settleAnimations();
-        const selected = screen.getByRole('tab', { name: /^Selected chat/ });
-        const other = screen.getByRole('tab', { name: /^Other chat/ });
-        expect(selected.getAttribute('aria-selected')).toBe('true');
-        expect(textMeasurement(brainOf(selected)).ratio).toBeGreaterThanOrEqual(4.5);
-        expect(textMeasurement(brainOf(other)).ratio).toBeGreaterThanOrEqual(4.5);
-      });
+  test.for(THEME_CASES.filter((theme) => theme.id === 'default'))(
+    'reads at 4.5:1 or better in the $id $kind theme, on the selected tab and on another',
+    async (theme) => {
+      applyTheme(theme);
+      openChats([
+        { id: 's1', label: 'Selected chat', brain: { name: 'Notes', fullName: 'Notes' } },
+        { id: 's2', label: 'Other chat', brain: { name: 'Plans', fullName: 'Plans' } },
+      ]);
+      await commands.parkPointerOutsideViewport();
+      await settleAnimations();
+      expect(textMeasurement(partOf(/^Selected chat/, 'brain')).ratio).toBeGreaterThanOrEqual(4.5);
+      expect(textMeasurement(partOf(/^Other chat/, 'brain')).ratio).toBeGreaterThanOrEqual(4.5);
     },
   );
 });

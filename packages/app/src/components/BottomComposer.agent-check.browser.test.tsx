@@ -16,6 +16,7 @@ import { cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import { DesktopTerminalLaunchProvider } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
@@ -23,6 +24,8 @@ import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
 import { queryClient } from '@/lib/data/query-client';
+
+composerArrivesAtRest();
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),

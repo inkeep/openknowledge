@@ -16,6 +16,7 @@ import { expectUnclippedFocus } from '../../../tests/foundation/unclipped-focus.
 import {
   connectThreads,
   echoThread,
+  framesOf,
   leaveFocusOnNothing,
   mountThread,
   receive,
@@ -52,6 +53,14 @@ function toolCall(
     update: { sessionUpdate: 'tool_call', toolCallId, title, kind, status },
     ts,
   };
+}
+
+function withOutput(event: ThreadEvent, text: string): ThreadEvent {
+  if (event.kind !== 'session_update' || event.update.sessionUpdate !== 'tool_call') {
+    throw new Error('Expected a tool call');
+  }
+  const content = [{ type: 'content' as const, content: { type: 'text' as const, text } }];
+  return { ...event, update: { ...event.update, content } };
 }
 
 function settled(toolCallId: string, status: 'completed' | 'failed', ts: number): ThreadEvent {
@@ -191,7 +200,7 @@ describe('a label too long for its line', () => {
     },
   );
 
-  test('in a 240 px chat, opening the run shows its whole label on the line without a tooltip', async () => {
+  test('in a 240 px chat, a cut-off label leaves the failures in view, and opening the run shows it whole without a tooltip', async () => {
     const info = echoThread({ status: 'ready' });
     connectThreads([info]);
     getAgentThreadClient().receiveServerFrame(
@@ -203,7 +212,7 @@ describe('a label too long for its line', () => {
           ...turnStarted(NOW - 10_000),
           toolCall('grid', 'execute', 'bash ./scripts/run-grid.sh', 'completed', NOW - 9_000),
           toolCall('notes', 'edit', 'Edit notes.md', 'completed', NOW - 8_000),
-          toolCall('readme', 'read', 'Read README.md', 'completed', NOW - 7_000),
+          toolCall('readme', 'read', 'Read README.md', 'failed', NOW - 7_000),
         ],
       }),
     );
@@ -214,12 +223,21 @@ describe('a label too long for its line', () => {
 
     const shown = screen.getByTestId('agent-thread-step-run-label');
     expect(shown.scrollWidth > shown.clientWidth).toBe(true);
+    const failed = screen.getByTestId('agent-thread-step-run-failed');
+    expect(failed.textContent).toBe('1 failed');
+    expect(failed.scrollWidth > failed.clientWidth).toBe(false);
+    expect(runToggle().getBoundingClientRect().right).toBeLessThanOrEqual(
+      screen.getByTestId('agent-thread-frame').getBoundingClientRect().right,
+    );
+    expect(failed.getBoundingClientRect().right).toBeLessThanOrEqual(
+      runToggle().getBoundingClientRect().right,
+    );
 
     await userEvent.click(runToggle());
     await expect.element(runToggle()).toHaveAttribute('aria-expanded', 'true');
 
     const opened = screen.getByTestId('agent-thread-step-run-label');
-    expect(opened.textContent).toBe(label);
+    expect(opened.textContent).toBe('Ran 1 command, edited 1 file, and tried to read 1 file');
     expect(opened.scrollWidth > opened.clientWidth).toBe(false);
     expect(opened.getBoundingClientRect().right).toBeLessThanOrEqual(
       runToggle().getBoundingClientRect().right,
@@ -313,21 +331,30 @@ test('activating the line lists every step in order, each call closed, and activ
   expect(screen.queryAllByTestId('agent-thread-tool-call')).toEqual([]);
 });
 
-test('a run stays expanded when further calls join it', async () => {
+test('a run stays expanded when further calls join it, and when they fail only the call you opened shows its error', async () => {
   const info = echoThread({ status: 'running' });
   const events = [
     ...turnStarted(NOW - 10_000),
     toolCall('grid', 'execute', 'bash ./scripts/run-grid.sh', 'completed', NOW - 9_000),
-    toolCall('lint', 'execute', 'pnpm lint', 'in_progress', NOW - 8_000),
+    withOutput(
+      toolCall('lint', 'execute', 'pnpm lint', 'in_progress', NOW - 8_000),
+      'lint exploded',
+    ),
   ];
   mountThread(info, events);
   await userEvent.click(runToggle());
+  await userEvent.click(screen.getByRole('button', { name: /^pnpm lint/ }));
 
   await receive({
     op: 'events',
     threadId: info.threadId,
     fromSeq: events.length,
-    events: [toolCall('test', 'execute', 'pnpm test', 'in_progress', NOW - 7_000)],
+    events: [
+      withOutput(
+        toolCall('test', 'execute', 'pnpm test', 'in_progress', NOW - 7_000),
+        'test exploded',
+      ),
+    ],
   });
 
   expect(runToggle().getAttribute('aria-expanded')).toBe('true');
@@ -336,6 +363,28 @@ test('a run stays expanded when further calls join it', async () => {
     'pnpm lint',
     'pnpm test',
   ]);
+  expect(screen.getByRole('button', { name: /^pnpm test.*running$/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length + 1,
+    events: [settled('lint', 'failed', NOW - 6_000), settled('test', 'failed', NOW - 5_000)],
+  });
+
+  expect(screen.getByRole('button', { name: /^pnpm lint.*failed$/ })).toHaveAttribute(
+    'aria-expanded',
+    'true',
+  );
+  expect(screen.getByText('lint exploded').checkVisibility()).toBe(true);
+  expect(screen.getByRole('button', { name: /^pnpm test.*failed$/ })).toHaveAttribute(
+    'aria-expanded',
+    'false',
+  );
+  expect(screen.queryByText('test exploded')).toBeNull();
 });
 
 test('the line is reached with Tab, toggles on Enter and on Space, and keeps focus', async () => {
@@ -591,8 +640,9 @@ test('consecutive thoughts show as one thinking line that expands to each though
   ).toEqual(['Thought for 5sCheck the grid script.', 'Thought for 7sThen the lint config.']);
 });
 
-test('an unanswered permission and the call it waits on stay visible as their own rows, and the prompt can still be answered', async () => {
-  mountThread(echoThread({ status: 'awaiting_permission' }), [
+test('an unanswered permission and the call it waits on stay visible as their own rows, and rejoin the summary once you answer', async () => {
+  const info = echoThread({ status: 'awaiting_permission' });
+  const events: ThreadEvent[] = [
     ...turnStarted(NOW - 10_000),
     toolCall('grid', 'execute', 'bash ./scripts/run-grid.sh', 'completed', NOW - 9_000),
     toolCall('notes', 'read', 'Read notes.md', 'completed', NOW - 8_500),
@@ -604,7 +654,8 @@ test('an unanswered permission and the call it waits on stay visible as their ow
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
       ts: NOW - 7_000,
     },
-  ]);
+  ];
+  mountThread(info, events);
 
   expect(runLabels()).toEqual(['Ran 1 command and read 1 file']);
   const run = screen.getByTestId('agent-thread-step-run');
@@ -613,8 +664,33 @@ test('an unanswered permission and the call it waits on stay visible as their ow
   expect(toolTitles(waiting)).toEqual(['pnpm lint']);
   expect(run.contains(waiting)).toBe(false);
   expect(run.contains(prompt)).toBe(false);
-  const allow = within(prompt).getByRole('button', { name: 'Allow' });
-  expect(allow.hasAttribute('disabled')).toBe(false);
+
+  await userEvent.click(within(prompt).getByRole('button', { name: 'Allow' }));
+
+  expect(framesOf('permission_response')).toMatchObject([
+    {
+      threadId: info.threadId,
+      requestId: 'approve-lint',
+      outcome: { kind: 'selected', optionId: 'allow' },
+    },
+  ]);
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [
+      {
+        kind: 'permission_resolved',
+        requestId: 'approve-lint',
+        optionId: 'allow',
+        auto: false,
+        ts: NOW - 6_000,
+      },
+      settled('lint', 'completed', NOW - 5_000),
+    ],
+  });
+  expect(runLabels()).toEqual(['Ran 2 commands and read 1 file']);
+  expect(screen.queryByTestId('agent-thread-permission')).toBeNull();
 });
 
 function approvalAsked(toolCallId: string, ts: number): ThreadEvent {
@@ -799,15 +875,43 @@ test('calls that joined an expanded run stay expanded when an earlier call leave
   ]);
 });
 
-test('calls shown as stopped in an archived chat read as tried, neither running nor done', async () => {
+test('in an archived chat whose turn never ended, the calls left running read as tried or stopped, their terminals too', async () => {
   mountThread(echoThread({ status: 'exited', archived: true }), [
     ...turnStarted(NOW - 10_000),
     toolCall('grid', 'execute', 'bash ./scripts/run-grid.sh', 'completed', NOW - 9_000),
     toolCall('lint', 'execute', 'pnpm lint', 'in_progress', NOW - 8_000),
+    reply('Both ran, now the tests.', NOW - 7_000),
+    {
+      kind: 'terminal_created',
+      terminalId: 't1',
+      command: 'pnpm',
+      args: ['test'],
+      ts: NOW - 6_000,
+    },
+    {
+      kind: 'session_update',
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: 'test',
+        title: 'Run the tests',
+        kind: 'execute',
+        status: 'in_progress',
+        content: [{ type: 'terminal', terminalId: 't1' }],
+      },
+      ts: NOW - 6_000,
+    },
   ]);
   await act(async () => {});
 
   expect(runLabels()).toEqual(['Ran 1 command and tried to run 1 command']);
+  const lone = screen.getByRole('button', { name: /^Run the tests/ });
+  expect(lone).toHaveAccessibleName(/stopped$/);
+  expect(screen.getByTestId('agent-thread-tool-stopped').checkVisibility()).toBe(true);
+  expect(screen.queryByTestId('agent-thread-tool-spinner')).toBeNull();
+
+  await userEvent.click(lone);
+
+  expect(screen.getByTestId('agent-thread-terminal-stopped').checkVisibility()).toBe(true);
 });
 
 describe('focus ring', () => {

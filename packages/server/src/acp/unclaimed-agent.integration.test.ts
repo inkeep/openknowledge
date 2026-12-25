@@ -1525,6 +1525,26 @@ test(
   TEST_TIMEOUT_MS,
 );
 
+test.skipIf(process.platform === 'win32')(
+  'an intent for an installed binary agent starts it early, and a create claims that process',
+  async () => {
+    const agent = { source: 'registry', id: 'installed-binary-agent' } as const;
+    const h = await harness({ installedBinaryAgents: [agent.id] });
+    await h.registry.getCatalog();
+
+    h.manager.startOnIntent({ agent }, h.owner);
+    const early = await unclaimedAgentReady(h);
+    const created = await h.manager.createThread({ agent, prompt: 'hello' }, h.owner);
+    await h.firstMessage();
+
+    expect(created.threadId).toBe(early.threadId);
+    expect(h.manager.earlyStartOf(created)).toBe('claimed');
+    expect(h.received()).toEqual([{ pid: early.pid, text: expect.stringContaining('hello') }]);
+    expect(h.started()).toEqual([early]);
+  },
+  TEST_TIMEOUT_MS,
+);
+
 test.each([
   [
     'withdrawn',

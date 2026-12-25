@@ -28,7 +28,10 @@ class Socket {
   }
 }
 
-const request: ThreadEvent = {
+type Request = Extract<ThreadEvent, { kind: 'elicitation_request' }>;
+type Field = Request['fields'][number];
+
+const request: Request = {
   kind: 'elicitation_request',
   requestId: 'upgrade-plan',
   message: 'Upgrade plan for team-wiki',
@@ -62,7 +65,7 @@ function item(...later: ThreadEvent[]) {
   return rendered;
 }
 
-function question(fields: Extract<ThreadEvent, { kind: 'elicitation_request' }>['fields']) {
+function question(fields: Request['fields']) {
   const rendered = buildThreadRenderModel([{ ...request, fields }], null).items[0];
   if (rendered?.kind !== 'elicitation') throw new Error('missing elicitation');
   return rendered;
@@ -224,6 +227,7 @@ describe('agent question form', () => {
   test('Submit with a required choice unanswered says so at the question and moves there', async () => {
     renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable />);
     const group = page.getByRole('radiogroup', { name: 'Where should team-wiki go?' });
+    await expect.element(group).toBeRequired();
     await expect.element(group).toHaveAccessibleDescription('Example Team keeps Git sync');
 
     await userEvent.click(page.getByRole('button', { name: 'Submit', exact: true }));
@@ -238,10 +242,9 @@ describe('agent question form', () => {
     await expect.element(group).toHaveAccessibleDescription('Example Team keeps Git sync');
   });
 
-  type Fields = Parameters<typeof question>[0];
   const text = { key: 'q', label: 'Q', required: true, kind: 'text' } as const;
   const number = { key: 'q', label: 'Q', required: true, kind: 'number', integer: false } as const;
-  const files = {
+  const files: Extract<Field, { kind: 'multi_choice' }> = {
     key: 'q',
     label: 'Q',
     required: true,
@@ -250,8 +253,8 @@ describe('agent question form', () => {
       { value: 'a', label: 'a.md' },
       { value: 'b', label: 'b.md' },
     ],
-  } as const;
-  test.each<{ said: string; field: Fields[number]; typed?: string; picked?: string[] }>([
+  };
+  test.each<{ said: string; field: Field; typed?: string; picked?: string[] }>([
     { said: 'Enter an answer.', field: text },
     { said: 'Use 3 characters or more.', field: { ...text, minLength: 3 }, typed: 'ab' },
     { said: 'Use 3 characters or fewer.', field: { ...text, maxLength: 3 }, typed: 'abcd' },
@@ -313,19 +316,6 @@ describe('agent question form', () => {
     await userEvent.click(page.getByRole('button', { name: 'Decline', exact: true }));
     await expect.element(page.getByRole('button', { name: 'Decline', exact: true })).toBeEnabled();
     expect(screen.queryByText('Sending your answer…')).toBeNull();
-    expect(responses().map((frame) => frame.outcome)).toEqual([{ action: 'decline' }]);
-  });
-
-  test('tells assistive technology which answers are required and what they mean', async () => {
-    renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable />);
-    const group = page.getByRole('radiogroup', { name: 'Where should team-wiki go?' });
-    await expect.element(group).toBeRequired();
-    await expect.element(group).toHaveAccessibleDescription('Example Team keeps Git sync');
-  });
-
-  test('declining sends no answers', async () => {
-    renderWithI18n(<ElicitationPrompt item={item()} threadId="thread" actionable />);
-    await userEvent.click(page.getByRole('button', { name: 'Decline', exact: true }));
     expect(responses().map((frame) => frame.outcome)).toEqual([{ action: 'decline' }]);
   });
 

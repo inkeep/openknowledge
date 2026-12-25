@@ -10,7 +10,7 @@ import type { ReactNode } from 'react';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { DesktopAppName } from '@/components/handoff/agent-launcher-labels';
 import type { UnavailableTerminals } from '@/components/handoff/launcher/use-clis-without-terminal';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { cliIconTargetId } from '@/components/handoff/terminal-cli-display';
 import { Button } from '@/components/ui/base-button';
 import { ButtonGroup } from '@/components/ui/base-button-group';

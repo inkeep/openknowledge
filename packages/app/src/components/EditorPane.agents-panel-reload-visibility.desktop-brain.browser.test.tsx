@@ -4,7 +4,7 @@ import * as actualLinguiMacro from '@lingui/react/macro';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -254,8 +254,12 @@ function makeThread(overrides: Partial<ThreadInfo> & { threadId: string }): Thre
   };
 }
 
-const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301');
-if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
+function issued<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('a fixture value was refused');
+  return value;
+}
+
+const BRAIN_ID = issued(parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301'));
 
 function installDesktopBridge(
   getDockState: () => Promise<DockStatePayload>,
@@ -326,7 +330,7 @@ describe('EditorPane agents-panel reload visibility', () => {
       attachSessionHosts = true;
       await renderPane(3);
       const header = renderWithI18n(<Button data-header-pane-button="editor">Editor</Button>);
-      const editor = header.getByRole('button', { name: 'Editor', exact: true });
+      const editor = header.getByRole('button', { name: 'Editor' });
       editor.focus();
       expect(editor).toHaveFocus();
 
@@ -417,33 +421,6 @@ describe('EditorPane agents-panel reload visibility', () => {
       viewMenuStates.filter((state) => key in state).map((state) => state[key]);
     expect(levels('agentPanelVisible').at(-1)).toBe(true);
     expect(levels('terminalVisible').at(-1)).toBe(true);
-  });
-
-  test('desktop: a toggle during a pending dock restore survives settlement with the toggled level', async () => {
-    const pendingDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => pendingDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
-
-    await renderPane(6);
-
-    await act(async () => {
-      paneVisibilityStore.request('agents', true);
-    });
-
-    expect(screen.queryByTestId('agents-column')).not.toBeNull();
-
-    await act(async () => {
-      pendingDockState.resolve({ terminalVisible: false, agentPanelVisible: false });
-    });
-
-    expect(screen.queryByTestId('agents-column')).not.toBeNull();
-
-    const levelPublish = [...viewMenuStates]
-      .reverse()
-      .find((state) => 'agentPanelVisible' in state);
-    expect(levelPublish?.agentPanelVisible).toBe(true);
   });
 
   test('desktop: a live thread after the dock restore settles reveals the persisted-closed panel', async () => {
@@ -588,93 +565,66 @@ describe('EditorPane agents-panel reload visibility', () => {
     }
   });
 
-  test('desktop: a panel opened and closed before an ABANDONED settle publishes the closed level, and the untouched terminal level stays withheld', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const hungDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => hungDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
+  const UNREAD_DOCK_STATES = [
+    {
+      restore: 'hangs past its deadline',
+      end: () => vi.advanceTimersByTime(5_000),
+    },
+    {
+      restore: 'fails',
+      end: (read: PromiseWithResolvers<DockStatePayload>) =>
+        read.reject(new Error('dock-state ipc failed')),
+    },
+  ] as const;
 
-    try {
+  test.each(
+    UNREAD_DOCK_STATES.flatMap((row) => [
+      { ...row, agents: 'open', agentsSteps: [true] },
+      { ...row, agents: 'closed again', agentsSteps: [true, false] },
+    ]),
+  )(
+    'desktop: when the dock-state read $restore, Agents left $agents and Terminal left open meanwhile stay so and are published',
+    async ({ end, agentsSteps }) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      onTestFinished(() => {
+        vi.useRealTimers();
+        vi.restoreAllMocks();
+      });
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const pendingDockState = Promise.withResolvers<DockStatePayload>();
+      const viewMenuStates: Array<Record<string, unknown>> = [];
+      installDesktopBridge(() => pendingDockState.promise, {
+        onViewMenuStateChanged: (state) => viewMenuStates.push(state),
+      });
+      const published = () =>
+        viewMenuStates.filter(
+          (state) => 'agentPanelVisible' in state || 'terminalVisible' in state,
+        );
+      const agentsOpen = agentsSteps.at(-1);
       await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
       renderWithI18n(<EditorPane />);
       await act(async () => {});
 
-      await act(async () => {
-        paneVisibilityStore.request('agents', true);
-      });
-      await act(async () => {
-        paneVisibilityStore.request('agents', false);
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: true,
-        wideIntent: { agentPanelVisible: true },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
+      for (const open of agentsSteps)
+        await act(async () => paneVisibilityStore.request('agents', open));
+      await act(async () => emitLocalMenuAction('toggle-terminal'));
+      expect(screen.queryAllByTestId('agents-column')).toHaveLength(agentsOpen ? 1 : 0);
+      expect(published()).toEqual([]);
 
-      await act(async () => {
-        vi.advanceTimersByTime(5_000);
-      });
+      await act(async () => end(pendingDockState));
 
-      expect(viewMenuStates).toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        terminalVisible: false,
-        wideIntent: { terminalVisible: false },
-      });
-    } finally {
-      vi.useRealTimers();
-      warnSpy.mockRestore();
-    }
-  });
-
-  test('desktop: a panel opened and closed before a REJECTED read publishes the closed level too', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failingDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => failingDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
-
-    try {
-      await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(<EditorPane />);
-      await act(async () => {});
-
-      await act(async () => {
-        paneVisibilityStore.request('agents', true);
-      });
-      await act(async () => {
-        paneVisibilityStore.request('agents', false);
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
-
-      await act(async () => {
-        failingDockState.reject(new Error('dock-state ipc failed'));
-      });
-
-      expect(viewMenuStates).toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        terminalVisible: false,
-        wideIntent: { terminalVisible: false },
-      });
-    } finally {
-      errorSpy.mockRestore();
-    }
-  });
+      expect(screen.queryAllByTestId('agents-column')).toHaveLength(agentsOpen ? 1 : 0);
+      expect(paneVisibilityStore.getSnapshot().terminal?.open).toBe(true);
+      expect(published()).toHaveLength(2);
+      expect(published()).toEqual(
+        expect.arrayContaining([
+          { terminalVisible: true, wideIntent: { terminalVisible: true } },
+          { agentPanelVisible: agentsOpen, wideIntent: { agentPanelVisible: agentsOpen } },
+        ]),
+      );
+    },
+  );
 
   test('desktop: a rejection landing after the force-settle deadline does not re-gate later levels', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -727,89 +677,6 @@ describe('EditorPane agents-panel reload visibility', () => {
     } finally {
       vi.useRealTimers();
       warnSpy.mockRestore();
-      errorSpy.mockRestore();
-    }
-  });
-
-  test('desktop: a toggle during a pending dock restore survives the force-settle deadline with the toggled level', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const hungDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => hungDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
-
-    try {
-      await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(<EditorPane />);
-      await act(async () => {});
-
-      await act(async () => {
-        paneVisibilityStore.request('agents', true);
-      });
-
-      expect(screen.queryByTestId('agents-column')).not.toBeNull();
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: true,
-        wideIntent: { agentPanelVisible: true },
-      });
-
-      await act(async () => {
-        vi.advanceTimersByTime(5_000);
-      });
-
-      expect(screen.queryByTestId('agents-column')).not.toBeNull();
-      expect(viewMenuStates).toContainEqual({
-        agentPanelVisible: true,
-        wideIntent: { agentPanelVisible: true },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
-    } finally {
-      vi.useRealTimers();
-      warnSpy.mockRestore();
-    }
-  });
-
-  test('desktop: a toggle during a pending dock restore survives a restore rejection with the toggled level', async () => {
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const failingDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => failingDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
-
-    try {
-      await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      renderWithI18n(<EditorPane />);
-      await act(async () => {});
-
-      await act(async () => {
-        paneVisibilityStore.request('agents', true);
-      });
-
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: true,
-        wideIntent: { agentPanelVisible: true },
-      });
-
-      await act(async () => {
-        failingDockState.reject(new Error('dock-state ipc failed'));
-      });
-
-      expect(screen.queryByTestId('agents-column')).not.toBeNull();
-      expect(viewMenuStates).toContainEqual({
-        agentPanelVisible: true,
-        wideIntent: { agentPanelVisible: true },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        agentPanelVisible: false,
-        wideIntent: { agentPanelVisible: false },
-      });
-    } finally {
       errorSpy.mockRestore();
     }
   });

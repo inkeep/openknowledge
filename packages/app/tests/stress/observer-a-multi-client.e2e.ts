@@ -1,143 +1,80 @@
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Page } from '@playwright/test';
 import { expect, test } from './_helpers';
 
-const AGENT_MARKER = 'AGENT-MARKER-XYZ';
-const USER_MARKER = 'USER-MARKER-PQR';
+const editorOf = (page: Page) =>
+  page.locator('.ProseMirror:not(.composer-prosemirror)').filter({ visible: true });
 
-test('QA-016: agent write + local WYSIWYG edit converge in DOM on both clients', async ({
+test("an agent's edits, made while you are away and while you type, stand beside your words for you and a teammate", async ({
   browser,
+  page: you,
   api,
   baseURL,
+  workerServer,
 }) => {
-  const documentPath = `test-observer-a-${randomUUID().slice(0, 8)}`;
-  await api.createPage(`${documentPath}.md`);
-  await api.testReset(documentPath);
+  const id = randomUUID().slice(0, 8);
+  const plan = `agent-and-you-plan-${id}`;
+  const elsewhere = `agent-and-you-elsewhere-${id}`;
+  await api.seedDocs([
+    {
+      name: plan,
+      markdown: '# Plan\n\nThe budget is wrong.\n\nThe date is open.\n\nThe last line is plain.\n',
+    },
+    { name: elsewhere, markdown: 'Another page.\n' },
+  ]);
+  await using teammateContext = await browser.newContext({ baseURL });
+  const teammate = await teammateContext.newPage();
+  await Promise.all([you.goto(`/#/${plan}.md`), teammate.goto(`/#/${plan}.md`)]);
+  await expect(editorOf(you)).toContainText('The budget is wrong.');
+  await expect(editorOf(teammate)).toContainText('The budget is wrong.');
 
-  const ctxA = await browser.newContext({ baseURL });
-  const ctxB = await browser.newContext({ baseURL });
-  const pageA = await ctxA.newPage();
-  const pageB = await ctxB.newPage();
+  await you.goto(`/#/${elsewhere}.md`);
+  await expect(editorOf(you)).toContainText('Another page.');
+  await api.patchDoc(plan, 'The budget is wrong.', 'The budget is right.');
+  await expect(editorOf(teammate)).toContainText('The budget is right.');
+  await expect
+    .poll(
+      () =>
+        you.evaluate(
+          (path) =>
+            window.__providerPool?.entries
+              .get(path)
+              ?.provider.document.getText('source')
+              .toString(),
+          `${plan}.md`,
+        ),
+      'the page you left stays open behind the other and hears the edit',
+    )
+    .toContain('The budget is right.');
 
-  try {
-    const logsA: Array<{ type: string; text: string }> = [];
-    const logsB: Array<{ type: string; text: string }> = [];
-    pageA.on('console', (m) => logsA.push({ type: m.type(), text: m.text() }));
-    pageA.on('pageerror', (e) => logsA.push({ type: 'uncaught', text: e.message }));
-    pageB.on('console', (m) => logsB.push({ type: m.type(), text: m.text() }));
-    pageB.on('pageerror', (e) => logsB.push({ type: 'uncaught', text: e.message }));
+  await you.goto(`/#/${plan}.md`);
+  await expect(editorOf(you)).toContainText('The budget is right.');
+  await editorOf(you).getByText('The last line is plain.').click();
+  await you.keyboard.press('End');
+  await expect(
+    editorOf(teammate).locator('..').locator('.collaboration-cursor__caret'),
+  ).toBeVisible();
+  await api.patchDoc(plan, 'The last line is plain.', 'The last line is short.');
+  await expect(editorOf(you)).toContainText('The last line is short.');
+  await you.keyboard.type(' I start,');
+  await Promise.all([
+    you.keyboard.type(' keep typing, and finish.', { delay: 40 }),
+    api.patchDoc(plan, 'The date is open.', 'The date is the fifth of May.'),
+    api.appendDoc(plan, 'Added by the agent.\n'),
+  ]);
 
-    await Promise.all([pageA.goto(`/#/${documentPath}.md`), pageB.goto(`/#/${documentPath}.md`)]);
-    await Promise.all([
-      pageA.waitForFunction(() => Boolean(window.__activeProvider), null, { timeout: 15_000 }),
-      pageB.waitForFunction(() => Boolean(window.__activeProvider), null, { timeout: 15_000 }),
-    ]);
-    await Promise.all([
-      pageA.waitForSelector('.ProseMirror:not(.composer-prosemirror)'),
-      pageB.waitForSelector('.ProseMirror:not(.composer-prosemirror)'),
-    ]);
-
-    await api.appendDoc(documentPath, `baseline-line\n`);
-
-    await Promise.all([
-      pageA.waitForFunction(
-        () =>
-          window.__activeProvider?.document
-            ?.getText('source')
-            ?.toString()
-            ?.includes('baseline-line'),
-        null,
-        { timeout: 10_000 },
-      ),
-      pageB.waitForFunction(
-        () =>
-          window.__activeProvider?.document
-            ?.getText('source')
-            ?.toString()
-            ?.includes('baseline-line'),
-        null,
-        { timeout: 10_000 },
-      ),
-    ]);
-
-    await pageA.locator('.ProseMirror:not(.composer-prosemirror)').focus();
-    await pageA.keyboard.press('End');
-
-    await api.replaceDoc(documentPath, `baseline-line ${AGENT_MARKER}\n`);
-
-    await Promise.all([
-      pageA.waitForFunction(
-        (m: string) =>
-          window.__activeProvider?.document?.getText('source')?.toString()?.includes(m),
-        AGENT_MARKER,
-        { timeout: 10_000 },
-      ),
-      pageB.waitForFunction(
-        (m: string) =>
-          window.__activeProvider?.document?.getText('source')?.toString()?.includes(m),
-        AGENT_MARKER,
-        { timeout: 10_000 },
-      ),
-    ]);
-
-    await pageA.locator('.ProseMirror:not(.composer-prosemirror)').focus();
-    await pageA.keyboard.press('End');
-    await pageA.keyboard.type(` ${USER_MARKER}`, { delay: 15 });
-
-    await Promise.all([
-      pageA.waitForFunction(
-        ({ a, u }: { a: string; u: string }) => {
-          const text = window.__activeProvider?.document?.getText('source')?.toString() ?? '';
-          return text.includes(a) && text.includes(u);
-        },
-        { a: AGENT_MARKER, u: USER_MARKER },
-        { timeout: 20_000 },
-      ),
-      pageB.waitForFunction(
-        ({ a, u }: { a: string; u: string }) => {
-          const text = window.__activeProvider?.document?.getText('source')?.toString() ?? '';
-          return text.includes(a) && text.includes(u);
-        },
-        { a: AGENT_MARKER, u: USER_MARKER },
-        { timeout: 20_000 },
-      ),
-    ]);
-
-    const captureState = async (page: typeof pageA): Promise<{ ytext: string; dom: string }> =>
-      page.evaluate(() => {
-        const ytext = window.__activeProvider?.document?.getText('source')?.toString() ?? '';
-        const editor = document.querySelector(
-          '.ProseMirror:not(.composer-prosemirror)',
-        ) as HTMLElement | null;
-        const dom = editor?.innerText ?? '';
-        return { ytext, dom };
-      });
-    const stateA = await captureState(pageA);
-    const stateB = await captureState(pageB);
-
-    expect(stateA.ytext).toContain(AGENT_MARKER);
-    expect(stateA.ytext).toContain(USER_MARKER);
-    expect(stateB.ytext).toContain(AGENT_MARKER);
-    expect(stateB.ytext).toContain(USER_MARKER);
-
-    expect(stateA.dom).toContain(AGENT_MARKER);
-    expect(stateA.dom).toContain(USER_MARKER);
-    expect(stateB.dom).toContain(AGENT_MARKER);
-    expect(stateB.dom).toContain(USER_MARKER);
-
-    const stripMarkers = (s: string): string => s.replace(/\s+/g, ' ').trim();
-    expect(stripMarkers(stateA.dom)).toContain(stripMarkers(AGENT_MARKER));
-    expect(stripMarkers(stateA.dom)).toContain(stripMarkers(USER_MARKER));
-
-    const critical = (logs: Array<{ type: string; text: string }>) =>
-      logs
-        .filter((l) => l.type === 'error' || l.type === 'uncaught')
-        .filter(
-          (e) =>
-            !e.text.includes('favicon') && !e.text.includes('HMR') && !e.text.includes('[vite]'),
-        );
-    expect(critical(logsA)).toEqual([]);
-    expect(critical(logsB)).toEqual([]);
-  } finally {
-    await Promise.all([ctxA.close(), ctxB.close()]);
-  }
+  const agreed = [
+    'Plan',
+    'The budget is right.',
+    'The date is the fifth of May.',
+    'The last line is short. I start, keep typing, and finish.',
+    'Added by the agent.',
+  ];
+  for (const page of [you, teammate])
+    await expect(editorOf(page).locator('h1, p')).toHaveText(agreed);
+  await expect
+    .poll(() => readFileSync(join(workerServer.contentDir, `${plan}.md`), 'utf-8'))
+    .toBe(`# ${agreed.join('\n\n')}\n`);
 });

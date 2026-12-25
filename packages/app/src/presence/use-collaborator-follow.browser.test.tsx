@@ -111,7 +111,17 @@ function withHalfClock(json: unknown): unknown {
   };
 }
 
+test('the caret of a collaborator stays at its text when words are put before it', () => {
+  const { view, caretAt } = boundPage('hello world');
+  const caret = caretAt(7);
+
+  view.dispatch(view.state.tr.insertText('well ', 1));
+
+  expect(remoteCaretPosition(view, { cursor: { anchor: caret, head: caret } })).toBe(12);
+});
+
 test.for<(caretAt: (pos: number) => unknown) => unknown>([
+  () => undefined,
   () => ({}),
   () => ({ item: { client: 7, clock: -1 } }),
   () => ({ type: { client: 7, clock: -1 } }),
@@ -123,6 +133,7 @@ test.for<(caretAt: (pos: number) => unknown) => unknown>([
 
   const head = unplaced(caretAt);
   expect(remoteCaretPosition(view, { cursor: { anchor: head, head } })).toBeNull();
+  expect(remoteCaretPosition(view, { cursor: null }), 'out of the editor').toBeNull();
 });
 
 class FakeAwareness {

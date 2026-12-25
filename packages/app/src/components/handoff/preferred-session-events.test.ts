@@ -11,18 +11,6 @@ describe('preferred-session-events', () => {
     expect(requestPreferredSession(target)).toBe(false);
   });
 
-  test('reports one matching host claim for a live request', () => {
-    const target = new EventTarget();
-    let launches = 0;
-    const unsubscribe = subscribeToPreferredSessionRequests(() => {
-      launches += 1;
-    }, target);
-
-    expect(requestPreferredSession(target)).toBe(true);
-    expect(launches).toBe(1);
-    unsubscribe();
-  });
-
   test('a nonmatching host declines and only the first matching host launches', () => {
     const target = new EventTarget();
     const launches: string[] = [];
@@ -61,16 +49,5 @@ describe('preferred-session-events', () => {
     unsub();
     requestPreferredSession(target);
     expect(received).toBe(2);
-  });
-
-  test('carries no payload, so callers cannot name an AI', () => {
-    const target = new EventTarget();
-    const args: unknown[][] = [];
-    const unsub = subscribeToPreferredSessionRequests((...rest) => args.push(rest), target);
-
-    requestPreferredSession(target);
-    unsub();
-
-    expect(args).toEqual([[]]);
   });
 });

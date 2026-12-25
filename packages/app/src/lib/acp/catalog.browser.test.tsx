@@ -96,39 +96,22 @@ describe('useHydrateRegisteredAgentMeta', () => {
   });
 });
 
-describe('useAgentCatalogEnabled', () => {
-  function installDesktop(mcpLauncher: 'cloud'): void {
+test.for([
+  { given: 'a server that runs agents', agentThreads: true, desktop: false, fetches: true },
+  { given: 'a server that runs none', agentThreads: false, desktop: false, fetches: false },
+  {
+    given: 'a server that runs none, in a desktop window that hosts them',
+    agentThreads: false,
+    desktop: true,
+    fetches: true,
+  },
+])('with $given, the agent catalog is fetched: $fetches', ({ agentThreads, desktop, fetches }) => {
+  if (desktop)
     vi.stubGlobal('okDesktop', {
-      config: { mcpLauncher },
+      config: { mcpLauncher: 'cloud' },
       agents: { endpoint: async () => ({ brainId: null, endpoint: null }) },
     });
-  }
-
-  test('a local project fetches the catalog', () => {
-    expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(true);
-  });
-
-  test('a cloud project in the Cloud desktop app fetches the catalog with no lab choice', () => {
-    installDesktop('cloud');
-    setBrainRuntime(true);
-    expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(true);
-  });
-
-  test('a store-backed folder whose server runs agents fetches the catalog', () => {
-    setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ agentThreads: true });
-    expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(true);
-  });
-
-  test('a standard server that runs no agents does not fetch the catalog', () => {
-    setBrainRuntime(false);
-    setAdvertisedServerCapabilities({ agentThreads: false });
-    expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(false);
-  });
-
-  test('a cloud project in the browser does not fetch the catalog', () => {
-    setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ agentThreads: false });
-    expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(false);
-  });
+  setBrainRuntime(true);
+  setAdvertisedServerCapabilities({ agentThreads });
+  expect(renderHook(() => useAgentCatalogEnabled()).result.current).toBe(fetches);
 });

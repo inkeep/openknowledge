@@ -29,11 +29,25 @@ function toolCall(
 }
 
 function thought(messageId: string): RenderedItem {
-  return { kind: 'message', role: 'thought', text: 'Weighing it up', messageId, turn: 1 };
+  return {
+    kind: 'message',
+    role: 'thought',
+    text: 'Weighing it up',
+    messageId,
+    turn: 1,
+    sentAt: 2,
+  };
 }
 
 function agentMessage(messageId: string): RenderedItem {
-  return { kind: 'message', role: 'agent', text: 'Here is what I found', messageId, turn: 1 };
+  return {
+    kind: 'message',
+    role: 'agent',
+    text: 'Here is what I found',
+    messageId,
+    turn: 1,
+    sentAt: 2,
+  };
 }
 
 function userMessage(messageId: string, sentAt?: number): RenderedItem {
@@ -60,7 +74,7 @@ function permission(
   };
 }
 
-function errorNotice(): RenderedItem {
+function errorNotice(): Extract<RenderedItem, { kind: 'notice' }> {
   return { kind: 'notice', text: 'The agent stopped', tone: 'error', failure: null, attempts: 1 };
 }
 
@@ -586,9 +600,9 @@ describe('transcriptSegments', () => {
       toolCall('a', 'read'),
       errorNotice(),
       toolCall('b', 'read'),
-      { ...errorNotice(), tone: 'info' } satisfies RenderedItem,
+      { ...errorNotice(), tone: 'info' as const },
       toolCall('c', 'read'),
-      { ...errorNotice(), superseded: true } satisfies RenderedItem,
+      { ...errorNotice(), superseded: true },
       toolCall('d', 'read'),
       agentMessage('m1'),
     ];

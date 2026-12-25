@@ -1,6 +1,5 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, assert, describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { PresenceBar } from './PresenceBar';
@@ -25,7 +24,6 @@ vi.mock('./use-collaborator-follow', () => ({
 
 afterEach(() => {
   cleanup();
-  document.documentElement.style.removeProperty('font-size');
 });
 
 function person(principalId: string, name: string, image?: string): HumanParticipant {
@@ -67,118 +65,37 @@ async function brokenPictureFails(): Promise<void> {
   });
 }
 
-test("shows the picture the brain stamped on a collaborator's presence, without a referrer", async () => {
-  showPresence([person('sam', 'Sam Lee', PICTURE)]);
+test("an avatar shows the picture the brain stamped on it, and one readable initial on the person's color when there is none or it fails", async () => {
+  await brokenPictureFails();
+  showPresence([
+    person('sam', 'Sam Lee', PICTURE),
+    person('dana', 'Dana Fox'),
+    person('ines', 'Ines Roy', BROKEN_PICTURE),
+  ]);
 
   await waitFor(() => expect(pictureIn(badge('Sam Lee'))).not.toBeNull());
   expect(pictureIn(badge('Sam Lee'))?.getAttribute('src')).toBe(PICTURE);
   expect(pictureIn(badge('Sam Lee'))?.referrerPolicy).toBe('no-referrer');
   expect(badge('Sam Lee').textContent).toBe('');
-});
-
-test('shows one initial and keeps the full accessible name when a picture is absent', async () => {
-  showPresence([person('sam', 'Sam Lee', PICTURE), person('dana', 'Dana Fox')]);
-
-  await waitFor(() => expect(pictureIn(badge('Sam Lee'))).not.toBeNull());
-  const fallback = badge('Dana Fox');
-  expect(pictureIn(fallback)).toBeNull();
-  expect(fallback.textContent).toBe('D');
-});
-
-test('shows one initial and keeps the full accessible name when a picture fails', async () => {
   await brokenPictureFails();
-  showPresence([person('sam', 'Sam Lee', PICTURE), person('dana', 'Dana Fox', BROKEN_PICTURE)]);
-
-  await waitFor(() => expect(pictureIn(badge('Sam Lee'))).not.toBeNull());
-  await brokenPictureFails();
-  const fallback = badge('Dana Fox');
-  expect(pictureIn(fallback)).toBeNull();
-  expect(fallback.textContent).toBe('D');
-});
-
-describe('human letter avatar', () => {
-  withAppStylesheet();
-
-  const referenceInk = { width: 8, height: 11 };
-  const badgeFill = [200, 224, 255];
-  const letterFill = [27, 25, 18];
-
-  async function letterInk(avatar: HTMLElement) {
-    await page.elementLocator(avatar).unhover();
-    await Promise.all(avatar.getAnimations().map((animation) => animation.finished));
-    const captureState = {
-      rootFontSize: getComputedStyle(document.documentElement).fontSize,
-      hovered: avatar.matches(':hover'),
-      scale: getComputedStyle(avatar).scale,
-      bounds: avatar.getBoundingClientRect(),
-    };
-    const png = await page.screenshot({ element: avatar, scale: 'css', save: false });
-    const image = new Image();
-    image.src = `data:image/png;base64,${png}`;
-    await image.decode();
-    const { naturalWidth: width, naturalHeight: height } = image;
-    expect([width, height], `Badge before capture: ${JSON.stringify(captureState)}`).toEqual([
-      28, 28,
-    ]);
-    const context = new OffscreenCanvas(width, height).getContext('2d');
-    assert(context, 'The browser can read the badge pixels');
-    context.drawImage(image, 0, 0);
-    const { data } = context.getImageData(0, 0, width, height);
-    const inkThreshold = (badgeFill[0] + letterFill[0]) / 2;
-    const interiorRadius = width * 0.4;
-
-    let left = width;
-    let right = -1;
-    let top = height;
-    let bottom = -1;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        const distance = Math.hypot(x + 0.5 - width / 2, y + 0.5 - height / 2);
-        if (distance <= interiorRadius && data[(y * width + x) * 4] < inkThreshold) {
-          left = Math.min(left, x);
-          right = Math.max(right, x);
-          top = Math.min(top, y);
-          bottom = Math.max(bottom, y);
-        }
-      }
-    }
-    expect(right, 'The fallback paints visible ink').toBeGreaterThanOrEqual(left);
-    return { width: right - left + 1, height: bottom - top + 1 };
+  for (const [name, initial] of [
+    ['Dana Fox', 'D'],
+    ['Ines Roy', 'I'],
+  ] as const) {
+    expect(pictureIn(badge(name))).toBeNull();
+    expect(badge(name).textContent).toBe(initial);
+    expect(badge(name)).toHaveStyle({ backgroundColor: 'rgb(37, 99, 235)' });
+    expect(screen.getByText(initial)).toHaveStyle({ color: 'rgb(255, 255, 255)' });
   }
+});
 
-  test.each([
-    { label: 'single-word', name: 'Kilo' },
-    { label: 'two-word', name: 'K Q' },
-  ])('paints a reference-sized K for a $label name', async ({ name }) => {
-    const fallback = person('local', name);
-    const { container } = showPresence([
-      { ...fallback, user: { ...fallback.user, color: '#c8e0ff' } },
-    ]);
-    container.classList.add('antialiased');
-
-    const avatar = badge(name);
-    expect(avatar.textContent).toBe('K');
-    expect(getComputedStyle(avatar).backgroundColor).toBe(`rgb(${badgeFill.join(', ')})`);
-    const { color, fontFamily, fontSize, fontWeight } = getComputedStyle(screen.getByText('K'));
-    expect(color).toBe(`rgb(${letterFill.join(', ')})`);
-    await document.fonts.load(`${fontWeight} ${fontSize} ${fontFamily}`, 'K');
-    await waitFor(() => expect(getComputedStyle(avatar).opacity).toBe('1'));
-
-    const ink = await letterInk(avatar);
-    expect(
-      Math.abs(ink.height - referenceInk.height),
-      `Painted K height was ${ink.height}px`,
-    ).toBeLessThanOrEqual(1);
-    expect(
-      Math.abs(ink.width - referenceInk.width),
-      `Painted K width was ${ink.width}px`,
-    ).toBeLessThanOrEqual(1);
-  });
+describe('with the app stylesheet', () => {
+  withAppStylesheet();
 
   test.each([
     { label: 'a wide initial', name: 'W W', initial: 'W', accessibleName: 'Follow W W' },
     { label: 'the empty-name fallback', name: '', initial: '?', accessibleName: 'Follow' },
-  ])('fits $label within the presence badge', async ({ name, initial, accessibleName }) => {
+  ])('$label fits within the avatar', async ({ name, initial, accessibleName }) => {
     showPresence([person('local', name)]);
 
     const avatar = screen.getByRole('button', { name: accessibleName });

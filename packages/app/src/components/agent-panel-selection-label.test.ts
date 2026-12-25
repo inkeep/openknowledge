@@ -10,12 +10,8 @@ function contextWith(viewMenuState: PaletteCommandContext['viewMenuState']): Pal
 const agentPanelRow = PALETTE_COMMANDS.find((cmd) => cmd.menuActionId === 'toggle-agent-panel');
 
 describe('agents-panel label tracks selection, not just visibility', () => {
-  test('the row exists and is the one ⌘L drives', () => {
-    expect(agentPanelRow).toBeDefined();
+  test('with no selection it reads as the plain visibility toggle, beside its shortcut', () => {
     expect(agentPanelRow?.shortcutId).toBe('toggle-agent-panel');
-  });
-
-  test('with no selection it reads as the plain visibility toggle', () => {
     expect(agentPanelRow?.label(contextWith({ agentPanelVisible: false }))).toBe('Show Agents');
     expect(agentPanelRow?.label(contextWith({ agentPanelVisible: true }))).toBe('Hide Agents');
   });

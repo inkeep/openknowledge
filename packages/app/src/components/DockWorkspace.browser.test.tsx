@@ -494,7 +494,7 @@ describe('DockWorkspace', () => {
     ).toEqual([]);
   });
 
-  test('a pointer drag previews the move and commits it once on release', () => {
+  test('a pointer drag previews the move, stops at a minimum, comes back from it, and commits once on release', () => {
     const onTreeChange = vi.fn();
     render(<Workspace tree={DEFAULT_DOCK_TREE} onTreeChange={onTreeChange} />);
     const seam = screen.getByRole('separator', { name: 'Resize Agents' });
@@ -502,8 +502,12 @@ describe('DockWorkspace', () => {
     fireEvent.pointerDown(seam, { button: 0, pointerId: 1, clientX: before });
     fireEvent.pointerMove(seam, { pointerId: 1, clientX: before - 100 });
     expect(px(unit('editor'), 'width')).toBe(before - 100);
+    fireEvent.pointerMove(seam, { pointerId: 1, clientX: WIDTH });
+    expect(px(unit('agents'), 'width')).toBe(MINS.agents.width);
+    fireEvent.pointerMove(seam, { pointerId: 1, clientX: before - 50 });
+    expect(px(unit('editor'), 'width')).toBe(before - 50);
     expect(onTreeChange).not.toHaveBeenCalled();
-    fireEvent.pointerUp(seam, { pointerId: 1, clientX: before - 100 });
+    fireEvent.pointerUp(seam, { pointerId: 1, clientX: before - 50 });
     expect(onTreeChange).toHaveBeenCalledTimes(1);
   });
 

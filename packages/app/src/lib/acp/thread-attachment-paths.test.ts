@@ -21,10 +21,6 @@ describe('threadAttachmentPaths', () => {
     expect(threadAttachmentPaths(items)).toEqual(['specs/a.md', 'plan.md', 'notes.md']);
   });
 
-  test('a thread with no attachments yields nothing', () => {
-    expect(threadAttachmentPaths([user('m1', [])])).toEqual([]);
-  });
-
   test('only file and folder attachments carry a path; images and blobs are skipped', () => {
     const item: RenderedItem = {
       kind: 'message',

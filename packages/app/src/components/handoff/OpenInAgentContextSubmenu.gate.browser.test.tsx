@@ -12,6 +12,7 @@ import {
 } from '@/components/ui/base-context-menu';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
 import { queryClient } from '@/lib/data/query-client';
+import { schemeStatesToTargetStates } from '@/lib/handoff/install-detect';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FileTreeRowMenu } from '../file-tree-row-menu';
 import { terminalAgentSnapshot } from '../terminal-agent-connections.test-helper';
@@ -71,6 +72,7 @@ const input = {
 
 function states(codexInstalled: boolean | null): Record<HandoffTarget, InstallState> {
   return {
+    ...schemeStatesToTargetStates({}),
     'claude-code': { installed: false, lastChecked: 1 },
     codex: { installed: codexInstalled, lastChecked: 1 },
     cursor: { installed: false, lastChecked: 1 },
@@ -89,7 +91,6 @@ function FileTreeMenu({ codexInstalled }: { codexInstalled: boolean | null }) {
           <OpenInAgentContextSubmenu
             input={input}
             installStates={states(codexInstalled)}
-            isElectronHost
             dispatch={dispatch}
             onBeforeLaunch={close}
             restoreFocus={() =>

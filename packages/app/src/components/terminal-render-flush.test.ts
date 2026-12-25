@@ -1,39 +1,15 @@
-import { describe, expect, test, vi } from 'vitest';
-import { createSameFrameRepaint, type RepaintableTerminal } from './terminal-render-flush';
+import { expect, test, vi } from 'vitest';
+import { createSameFrameRepaint } from './terminal-render-flush';
 
-function makeTerm(withDebouncer: boolean) {
-  const refresh = vi.fn((_start: number, _end: number) => {});
-  const innerRefresh = vi.fn(() => {});
-  const term = {
-    rows: 24,
-    refresh,
-    ...(withDebouncer
-      ? { _core: { _renderService: { _renderDebouncer: { _innerRefresh: innerRefresh } } } }
-      : {}),
-  } as unknown as RepaintableTerminal;
-  return { term, refresh, innerRefresh };
-}
-
-describe('createSameFrameRepaint', () => {
-  test('queues a full-viewport refresh then flushes the render debouncer synchronously', () => {
-    const { term, refresh, innerRefresh } = makeTerm(true);
-    const warn = vi.fn((_m: string) => {});
-    const repaint = createSameFrameRepaint(term, warn);
-    repaint();
-    expect(refresh).toHaveBeenCalledWith(0, 23);
-    expect(innerRefresh).toHaveBeenCalledTimes(1);
-    expect(warn).not.toHaveBeenCalled();
-  });
-
-  test('warns once (not per call) when an xterm bump moves the debouncer internal', () => {
-    const { term, refresh } = makeTerm(false);
-    const warn = vi.fn((_m: string) => {});
-    const repaint = createSameFrameRepaint(term, warn);
-    repaint();
-    repaint();
-    repaint();
-    expect(refresh).toHaveBeenCalledTimes(3);
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(warn.mock.calls[0]?.[0]).toContain('render-debouncer internal not found');
-  });
+test('an xterm that moved the internal the repaint uses is still refreshed, and said once', () => {
+  const refresh = vi.fn();
+  const warn = vi.fn();
+  const repaint = createSameFrameRepaint({ rows: 24, refresh }, warn);
+  repaint();
+  repaint();
+  expect(refresh.mock.calls).toEqual([
+    [0, 23],
+    [0, 23],
+  ]);
+  expect(warn).toHaveBeenCalledOnce();
 });

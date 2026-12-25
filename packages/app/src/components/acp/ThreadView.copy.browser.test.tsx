@@ -1,18 +1,20 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { I18nProvider } from '@lingui/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
-import { i18n } from '@/lib/i18n';
 import {
   advanceTime,
   clickAndFlush,
   transitionsSettled,
   useControlledTime,
 } from '../../../tests/foundation/controlled-time.test-helper';
-import { ThreadView } from './ThreadView';
+import {
+  echoThread,
+  mountThread,
+  receive,
+  resetThreadView,
+  type ThreadHost,
+} from './thread-view-socket.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),
@@ -21,64 +23,26 @@ vi.mock('@/editor/DocumentContext', () => ({
 
 const MANUAL_COPY_INSTRUCTION = /^Couldn't copy\. Select the text and press .+ to copy it\.$/;
 
-class Socket {
-  static OPEN = 1;
-  readyState = 1;
-  send(): void {}
-  close(): void {
-    this.readyState = 3;
-  }
-}
-
-let query: QueryClient | null = null;
-
 afterEach(() => {
-  cleanup();
-  query?.clear();
-  query = null;
-  getAgentThreadClient().setUrl(null);
-  vi.unstubAllGlobals();
+  resetThreadView();
   vi.restoreAllMocks();
 });
 
-function mountThread(events: ThreadEvent[], overrides: Partial<ThreadInfo> = {}) {
-  vi.stubGlobal('WebSocket', Socket);
-  const info: ThreadInfo = {
-    threadId: `copy-${crypto.randomUUID()}`,
-    agent: { id: 'echo', source: 'custom', name: 'Echo' },
-    title: 'Chat',
-    status: 'ready',
-    createdAt: 1,
-    lastActivityAt: 1,
-    lastSeq: events.length - 1,
-    modes: null,
-    configOptions: null,
-    ...overrides,
-  };
-  const client = getAgentThreadClient();
-  client.setUrl('ws://copy-controls/collab/thread');
-  client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [info] }));
-  client.receiveServerFrame(
-    JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events }),
-  );
-  query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={query}>
-        <div className="h-[40rem] w-[40rem]">
-          <ThreadView info={info} />
-        </div>
-      </QueryClientProvider>
-      <div data-testid="elsewhere" className="fixed right-0 bottom-0 size-8" />
-    </I18nProvider>,
-  );
+const besideElsewhere: ThreadHost = (tree) => (
+  <>
+    {tree}
+    <div data-testid="elsewhere" className="fixed right-0 bottom-0 size-8" />
+  </>
+);
+
+function mountChat(events: ThreadEvent[], overrides: Partial<ThreadInfo> = {}): ThreadInfo {
+  const info = echoThread({ lastSeq: events.length - 1, ...overrides });
+  mountThread(info, events, true, besideElsewhere);
   return info;
 }
 
-function deliver(info: ThreadInfo, fromSeq: number, events: ThreadEvent[]): void {
-  getAgentThreadClient().receiveServerFrame(
-    JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq, events }),
-  );
+function deliver(info: ThreadInfo, fromSeq: number, events: ThreadEvent[]): Promise<void> {
+  return receive({ op: 'events', threadId: info.threadId, fromSeq, events });
 }
 
 function clipboardAccepts() {
@@ -135,28 +99,29 @@ const failedToolCall = (text: string): ThreadEvent => ({
   ts: 3,
 });
 
-const signIn = (code: string) => {
-  const events: ThreadEvent[] = [
+async function mountSignIn(code: string): Promise<void> {
+  const info = mountChat([
     {
       kind: 'status',
       status: 'auth_required',
       failure: { reason: 'auth-required', authMethods: [{ id: 'device', name: 'Device code' }] },
       ts: 1,
     },
-  ];
-  return {
-    events,
+  ]);
+  await receive({
+    op: 'info',
     info: {
-      status: 'authenticating' as const,
+      ...info,
+      status: 'authenticating',
       signInOutput: [`[acp/auth] Enter this code in your browser: ${code}`],
     },
-  };
-};
+  });
+}
 
 describe('copying your own message in an agent thread', () => {
   test('says "Copied" by the message and puts its exact text on the clipboard', async () => {
     const write = clipboardAccepts();
-    mountThread([userMessage('Summarize **the launch plan**', 1)]);
+    mountChat([userMessage('Summarize **the launch plan**', 1)]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy message' }));
 
@@ -168,7 +133,7 @@ describe('copying your own message in an agent thread', () => {
 
   test('a refused copy says it could not copy', async () => {
     clipboardRefuses();
-    mountThread([userMessage('Summarize the launch plan', 1)]);
+    mountChat([userMessage('Summarize the launch plan', 1)]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy message' }));
 
@@ -179,7 +144,7 @@ describe('copying your own message in an agent thread', () => {
 
   test('an earlier message shows its copy icon on hover and keeps it shown while "Copied" lasts', async () => {
     clipboardAccepts();
-    mountThread([userMessage('First question', 1), userMessage('Second question', 2)]);
+    mountChat([userMessage('First question', 1), userMessage('Second question', 2)]);
     await userEvent.hover(screen.getByTestId('elsewhere'));
     const [earlier] = await screen.findAllByRole('button', { name: 'Copy message' });
     if (earlier === undefined) throw new Error('no copy button on the earlier message');
@@ -241,7 +206,7 @@ const REPLY = 'Here is **the plan**:\n\n- one\n- two';
 describe('copying an agent reply', () => {
   test('says "Copied" by the reply and puts its exact Markdown on the clipboard', async () => {
     const write = clipboardAccepts();
-    mountThread([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
+    mountChat([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy reply' }));
 
@@ -253,7 +218,7 @@ describe('copying an agent reply', () => {
 
   test('a refused copy says it could not copy', async () => {
     clipboardRefuses();
-    mountThread([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
+    mountChat([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy reply' }));
 
@@ -268,18 +233,18 @@ describe('copying an agent reply', () => {
       { kind: 'turn_started', ts: 2 },
       agentSays(REPLY, 3),
     ];
-    const info = mountThread(events, { status: 'running' });
+    const info = mountChat(events, { status: 'running' });
     await replyShows('the plan');
     expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
 
-    deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 4 }]);
+    await deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 4 }]);
 
     expect(await screen.findByRole('button', { name: 'Copy reply' })).toBeVisible();
   });
 
   test('a turn with tool work between its replies gets one copy, under the last reply, holding every reply', async () => {
     const write = clipboardAccepts();
-    mountThread([
+    mountChat([
       userMessage('Check the tests', 1),
       agentSays('First I ran **the tests**.', 2),
       completedToolCall('tool-1', 3),
@@ -300,7 +265,7 @@ describe('copying an agent reply', () => {
 
   test('each turn copies only its own replies', async () => {
     const write = clipboardAccepts();
-    mountThread([
+    mountChat([
       userMessage('Plan it', 1),
       agentSays(REPLY, 2),
       userMessage('Shorter', 3),
@@ -324,11 +289,11 @@ describe('copying an agent reply', () => {
       agentSays('First I ran **the tests**.', 3),
       completedToolCall('tool-1', 4),
     ];
-    const info = mountThread(events, { status: 'running' });
+    const info = mountChat(events, { status: 'running' });
     await screen.findByText('the tests');
     expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
 
-    deliver(info, events.length, [
+    await deliver(info, events.length, [
       agentSays('All **green**.', 5),
       { kind: 'turn_ended', stopReason: 'end_turn', ts: 6 },
     ]);
@@ -350,11 +315,11 @@ describe('copying an agent reply', () => {
       userMessage('Also cover testing', 4),
       agentSays('Second part.', 5),
     ];
-    const info = mountThread(events, { status: 'running' });
+    const info = mountChat(events, { status: 'running' });
     await replyShows('Second part.');
     expect(screen.queryByRole('button', { name: 'Copy reply' })).toBeNull();
 
-    deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 6 }]);
+    await deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 6 }]);
 
     const copies = await screen.findAllByRole('button', { name: 'Copy reply' });
     expect(copies).toHaveLength(1);
@@ -373,12 +338,12 @@ describe('copying an agent reply', () => {
       { kind: 'turn_started', ts: 6 },
       agentSays('A new plan.', 7),
     ];
-    const info = mountThread(events, { status: 'running' });
+    const info = mountChat(events, { status: 'running' });
     await replyShows('A new plan.');
     const earlier = await screen.findAllByRole('button', { name: 'Copy reply' });
     expect(earlier).toHaveLength(1);
 
-    deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 8 }]);
+    await deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 8 }]);
 
     await vi.waitFor(() =>
       expect(screen.getAllByRole('button', { name: 'Copy reply' })).toHaveLength(2),
@@ -390,7 +355,7 @@ describe('copying an agent reply', () => {
 
   test('the copy icon is hidden until the reply is hovered', async () => {
     clipboardAccepts();
-    mountThread([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
+    mountChat([userMessage('Plan it', 1), agentSays(REPLY, 2)]);
     await userEvent.hover(screen.getByTestId('elsewhere'));
     const copy = await screen.findByRole('button', { name: 'Copy reply' });
     await vi.waitFor(() => expect(shownOpacity(copy)).toBe(0));
@@ -415,7 +380,7 @@ describe('the time an agent reply arrived', () => {
     'a reply from %s shows its time next to Copy the way a user message from then does',
     async (_age, age) => {
       const sent = Date.now() - age;
-      mountThread([userMessage('Plan it', sent), agentSays(REPLY, sent)]);
+      mountChat([userMessage('Plan it', sent), agentSays(REPLY, sent)]);
 
       const actions = await screen.findByTestId('agent-thread-agent-reply-actions');
       const replyTime = within(actions).getByTestId(REPLY_TIME);
@@ -429,7 +394,7 @@ describe('the time an agent reply arrived', () => {
   );
 
   test('a turn shows one time, when its last reply finished arriving', async () => {
-    mountThread([
+    mountChat([
       userMessage('Check the tests', at(0)),
       { kind: 'turn_started', ts: at(1) },
       agentSays('First I ran **the tests**.', at(10)),
@@ -449,11 +414,11 @@ describe('the time an agent reply arrived', () => {
       { kind: 'turn_started', ts: at(1) },
       agentSays(REPLY, at(5)),
     ];
-    const info = mountThread(events, { status: 'running' });
+    const info = mountChat(events, { status: 'running' });
     await replyShows('the plan');
     expect(screen.queryByTestId(REPLY_TIME)).toBeNull();
 
-    deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: at(9) }]);
+    await deliver(info, events.length, [{ kind: 'turn_ended', stopReason: 'end_turn', ts: at(9) }]);
 
     const actions = await screen.findByTestId('agent-thread-agent-reply-actions');
     expect(within(actions).getByRole('button', { name: 'Copy reply' })).toBeVisible();
@@ -463,7 +428,7 @@ describe('the time an agent reply arrived', () => {
   });
 
   test('the time is hidden and shown on hover together with Copy', async () => {
-    mountThread([userMessage('Plan it', at(0)), agentSays(REPLY, at(5))]);
+    mountChat([userMessage('Plan it', at(0)), agentSays(REPLY, at(5))]);
     await userEvent.hover(screen.getByTestId('elsewhere'));
     const time = await screen.findByTestId(REPLY_TIME);
     const copy = screen.getByRole('button', { name: 'Copy reply' });
@@ -478,7 +443,7 @@ describe('the time an agent reply arrived', () => {
 describe('copying a failed tool call', () => {
   test('says "Copied" by the error and puts the raw error on the clipboard', async () => {
     const write = clipboardAccepts();
-    mountThread([userMessage('Run the tests', 1), failedToolCall('Error: exit code 2')]);
+    mountChat([userMessage('Run the tests', 1), failedToolCall('Error: exit code 2')]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy error' }));
 
@@ -490,7 +455,7 @@ describe('copying a failed tool call', () => {
 
   test('a refused copy says it could not copy', async () => {
     clipboardRefuses();
-    mountThread([userMessage('Run the tests', 1), failedToolCall('Error: exit code 2')]);
+    mountChat([userMessage('Run the tests', 1), failedToolCall('Error: exit code 2')]);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy error' }));
 
@@ -503,8 +468,7 @@ describe('copying a failed tool call', () => {
 describe('copying the agent sign-in code', () => {
   test('says "Copied" at the code and puts the code on the clipboard', async () => {
     const write = clipboardAccepts();
-    const { events, info } = signIn('CRQT-NXNT');
-    mountThread(events, info);
+    await mountSignIn('CRQT-NXNT');
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy the code CRQT-NXNT' }));
 
@@ -516,8 +480,7 @@ describe('copying the agent sign-in code', () => {
 
   test('a refused copy selects the code and says under it how to copy it by hand', async () => {
     clipboardRefuses();
-    const { events, info } = signIn('CRQT-NXNT');
-    mountThread(events, info);
+    await mountSignIn('CRQT-NXNT');
 
     await userEvent.click(await screen.findByRole('button', { name: 'Copy the code CRQT-NXNT' }));
 

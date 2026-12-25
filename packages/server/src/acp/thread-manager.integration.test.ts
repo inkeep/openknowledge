@@ -650,6 +650,7 @@ describe('AcpThreadManager (real subprocess)', () => {
       15_000,
     );
 
+    const askedAt = manager.getInfo(info.threadId)?.lastActivityAt ?? Number.NaN;
     manager.sendPrompt(info.threadId, 'Improve my project please');
 
     await waitFor(() => events.some((e) => e.event.kind === 'permission_request'), 20_000);
@@ -666,6 +667,7 @@ describe('AcpThreadManager (real subprocess)', () => {
     const turnEnd = events.find((e) => e.event.kind === 'turn_ended')?.event;
     if (turnEnd?.kind !== 'turn_ended') throw new Error('unreachable');
     expect(turnEnd.stopReason).toBe('end_turn');
+    expect(manager.listThreads()[0]?.lastActivityAt).toBeGreaterThan(askedAt);
 
     expect(events.some((e) => e.event.kind === 'session_update')).toBe(true);
     const seqs = events.map((e) => e.seq);
@@ -4341,7 +4343,7 @@ describe('AcpThreadManager persistence + resume', () => {
     await manager.closeThread(threadId);
   }, 45_000);
 
-  test('resume-unsupported: no capability, and expired sessions, both stay archived', async () => {
+  test('resume-unsupported: no capability, and expired sessions, both stay archived and keep the message each one was sent', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     writeResumableAgentEntry(localDir, 'fake-none', { FAKE_CAPS: '' });
@@ -4350,19 +4352,30 @@ describe('AcpThreadManager persistence + resume', () => {
     const threadId = await runOneTurn(manager, 'fake-none', 'first message');
     await manager.closeThread(threadId);
 
-    await expect(manager.resumeThread(threadId, 'again')).rejects.toMatchObject({
+    await expect(manager.resumeThread(threadId, 'sent with no capability')).rejects.toMatchObject({
       code: 'resume-unsupported',
     });
     expect(manager.getInfo(threadId)?.archived).toBe(true);
 
     writeResumableAgentEntry(localDir, 'fake-none', { FAKE_CAPS: 'load', FAIL_LOAD: '1' });
-    await expect(manager.resumeThread(threadId, 'again')).rejects.toMatchObject({
+    await expect(
+      manager.resumeThread(threadId, 'sent to an expired session'),
+    ).rejects.toMatchObject({
       code: 'resume-unsupported',
     });
     expect(manager.getInfo(threadId)?.archived).toBe(true);
     const replayed: Collected = [];
     await manager.subscribe(threadId, 0, collector(replayed));
-    expect(agentChunks(replayed)).toContain(notedEcho(localDir, 'first message'));
+    expect(agentChunks(replayed)).toEqual([notedEcho(localDir, 'first message')]);
+    expect(
+      replayed.flatMap(({ event }) =>
+        event.kind === 'user_message' ? [[event.content, event.beforeReady ?? false]] : [],
+      ),
+    ).toEqual([
+      ['first message', false],
+      ['sent with no capability', false],
+      ['sent to an expired session', false],
+    ]);
   }, 45_000);
 
   test('an agent that drops its resume capability retires the offer instead of repeating it', async () => {
@@ -5916,7 +5929,9 @@ describe('AcpThreadManager terminals + permission effects', () => {
     });
     await waitUntil(() => agentText(events).includes('cat='), 20_000, 'the answer');
     expect(agentText(events)).toContain('cat=allow;');
-    expect(events.some((e) => e.event.kind === 'permission_resolved' && e.event.auto)).toBe(false);
+    expect(events.map((e) => e.event).filter((e) => e.kind === 'permission_resolved')).toEqual([
+      expect.objectContaining({ requestId: request.requestId, optionId: 'allow', auto: false }),
+    ]);
     await manager.closeThread(info.threadId);
   }, 60_000);
 
@@ -6074,6 +6089,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
 `,
     );
     const manager = makeManager(contentDir, localDir);
+    await manager.init();
     const info = await manager.createThread({ agent: { source: 'custom', id: 'terminal-agent' } });
     const events: Collected = [];
     await manager.subscribe(info.threadId, 0, collect(events));
@@ -6094,6 +6110,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
     const created = events.find((e) => e.event.kind === 'terminal_created')?.event;
     if (created?.kind !== 'terminal_created') throw new Error('no terminal_created event');
     expect(created.command).toContain('node');
+    expect(created.args).toEqual(['-e', "process.stdout.write('terminal says hi')"]);
     const chunks = events
       .map((e) => e.event)
       .filter(
@@ -6105,6 +6122,10 @@ describe('AcpThreadManager terminals + permission effects', () => {
     expect(exited.exitCode).toBe(0);
 
     await manager.closeThread(info.threadId);
+    const saved = readFileSync(join(localDir, 'threads', `${info.threadId}.ndjson`), 'utf8');
+    for (const kind of ['terminal_created', 'terminal_output', 'terminal_exit']) {
+      expect(saved).toContain(`"kind":"${kind}"`);
+    }
   }, 45_000);
 
   const TERMINAL_COMMAND_LIFETIME_MS = 120_000;
@@ -6141,7 +6162,7 @@ describe('AcpThreadManager terminals + permission effects', () => {
     return { release };
   }
 
-  test('closeThread stops a command still running in a terminal the agent never released', async () => {
+  test('a running command is in the saved log before its turn ends, and closeThread stops one the agent never released', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     const commandPidFile = join(localDir, 'terminal-command.pid');
@@ -6149,19 +6170,37 @@ describe('AcpThreadManager terminals + permission effects', () => {
       localDir,
       'terminal-holder',
       `
-  await request('terminal/create', {
+  const { terminalId } = await request('terminal/create', {
     command: process.execPath,
     args: ['-e', ${JSON.stringify(longRunningCommand(commandPidFile))}],
+  });
+  notify({
+    sessionUpdate: 'tool_call',
+    toolCallId: 'held-command',
+    title: 'Run the command',
+    kind: 'execute',
+    status: 'in_progress',
+    content: [{ type: 'terminal', terminalId }],
   });
   await new Promise(() => {});
 `,
     );
     const manager = makeManager(contentDir, localDir);
+    await manager.init();
     const info = await manager.createThread({ agent: { source: 'custom', id: 'terminal-holder' } });
     await waitUntil(() => manager.getInfo(info.threadId)?.status === 'ready', 15_000, 'ready');
     manager.sendPrompt(info.threadId, 'start the command');
     const commandPid = await publishedPid(commandPidFile, 'the terminal command');
     expect(isProcessAlive(commandPid)).toBe(true);
+    const savedLog = join(localDir, 'threads', `${info.threadId}.ndjson`);
+    const saved = () => (existsSync(savedLog) ? readFileSync(savedLog, 'utf8') : '');
+    await waitUntil(
+      () =>
+        saved().includes('"kind":"terminal_created"') &&
+        saved().includes('"toolCallId":"held-command"'),
+      5_000,
+      'the running command in the saved log',
+    );
 
     await manager.closeThread(info.threadId);
 
@@ -7697,7 +7736,7 @@ describe('AcpThreadManager prompt queueing', () => {
     expect(manager.getInfo(info.threadId)?.queue).toBeUndefined();
   }, 40_000);
 
-  test('closing a thread mid-turn closes that turn in its archived log', async () => {
+  test('a running turn is saved as it goes, and closing its thread closes it in the archived log', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     writeGateAgent(localDir, join(localDir, 'release-turn'));
@@ -7709,6 +7748,12 @@ describe('AcpThreadManager prompt queueing', () => {
 
     manager.sendPrompt(info.threadId, 'WAIT at the gate');
     await waitUntil(() => internals(manager).turnActive(info.threadId), 5_000, 'turn active');
+    const savedLog = join(localDir, 'threads', `${info.threadId}.ndjson`);
+    await waitUntil(
+      () => existsSync(savedLog) && readFileSync(savedLog, 'utf8').includes('WAIT at the gate;'),
+      5_000,
+      'what the running turn said in its saved log',
+    );
 
     await manager.closeThread(info.threadId);
 
@@ -10991,7 +11036,7 @@ describe('AcpThreadManager retry', () => {
     expect(internals(manager).pendingPermissionCount(info.threadId)).toBe(0);
   }, 30_000);
 
-  test('a failed start retries in place and succeeds once the cause is fixed', async () => {
+  test('a failed start retries in place once the cause is fixed, and its first message goes only when the person sends it', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     const marker = join(tmp(), 'installed');
@@ -10999,7 +11044,10 @@ describe('AcpThreadManager retry', () => {
 
     const manager = makeManager(contentDir, localDir);
     const seen: ThreadEvent[] = [];
-    const info = await manager.createThread({ agent: { source: 'custom', id: 'gated' } });
+    const info = await manager.createThread({
+      agent: { source: 'custom', id: 'gated' },
+      prompt: 'Summarize the notes',
+    });
     await manager.subscribe(info.threadId, 0, (frame: ThreadServerFrame) => {
       if (frame.op === 'event') seen.push(frame.event);
       if (frame.op === 'events') seen.push(...frame.events);
@@ -11017,13 +11065,23 @@ describe('AcpThreadManager retry', () => {
     const retried = await manager.retryThread(info.threadId);
     expect(retried.status).toBe('ready');
     expect(manager.getInfo(info.threadId)?.status).toBe('ready');
+    expect(internals(manager).turnActive(info.threadId)).toBe(false);
 
-    manager.sendPrompt(info.threadId, 'hello');
+    manager.sendPrompt(info.threadId, 'Summarize the notes');
     await waitUntil(
       () => seen.some((e) => e.kind === 'turn_ended'),
       15_000,
       'the first turn to finish',
     );
+    expect(
+      seen.flatMap((event) =>
+        event.kind === 'user_message' ? [[event.content, event.beforeReady ?? false]] : [],
+      ),
+    ).toEqual([
+      ['Summarize the notes', true],
+      ['Summarize the notes', false],
+    ]);
+    expect(seen.filter((event) => event.kind === 'turn_started')).toHaveLength(1);
     expect(manager.getInfo(info.threadId)?.status).toBe('ready');
   }, 60_000);
 

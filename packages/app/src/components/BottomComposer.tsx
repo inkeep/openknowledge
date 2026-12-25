@@ -16,7 +16,7 @@ import { ComposerContextChips } from '@/components/ComposerContextChips';
 import { AgentSplitButton } from '@/components/handoff/AgentSplitButton';
 import { AskAgentNameLabel, OpenDesktopAppLabel } from '@/components/handoff/agent-launcher-labels';
 import { useClisWithoutTerminal } from '@/components/handoff/launcher/use-clis-without-terminal';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { useTerminalLaunch } from '@/components/handoff/TerminalLaunchContext';
 import { cliIconTargetId } from '@/components/handoff/terminal-cli-display';
 import {

@@ -205,7 +205,6 @@ function renderMenusBesideTheirReaders(
                     projectDir: '/project',
                   }}
                   installStates={notInstalled()}
-                  isElectronHost
                 />
               </DropdownMenuContent>
             </DropdownMenu>

@@ -14,6 +14,7 @@ import {
   subscribeStagedThreadDraft,
   subscribeStagedThreadDraftContent,
   subscribeThreadDraftSend,
+  type ThreadDraftContent,
 } from './thread-draft-staging';
 
 afterEach(() => {
@@ -22,17 +23,7 @@ afterEach(() => {
 });
 
 describe('thread draft staging', () => {
-  test('delivers to a subscriber that arrives AFTER the stage', () => {
-    stageThreadDraft('thread-1', 'fix this lint error');
-    const seen: string[] = [];
-    subscribeStagedThreadDraft('thread-1', (text) => {
-      seen.push(text);
-      return true;
-    });
-    expect(seen).toEqual(['fix this lint error']);
-  });
-
-  test('delivers to a subscriber that arrives BEFORE the stage', () => {
+  test('delivers straight to a thread that already listens', () => {
     const seen: string[] = [];
     subscribeStagedThreadDraft('thread-1', (text) => {
       seen.push(text);
@@ -42,7 +33,7 @@ describe('thread draft staging', () => {
     expect(seen).toEqual(['fix this lint error']);
   });
 
-  test('consumes exactly once', () => {
+  test('waits for a thread that is not listening yet, and is delivered once', () => {
     stageThreadDraft('thread-1', 'first');
     const first: string[] = [];
     const stop = subscribeStagedThreadDraft('thread-1', (text) => {
@@ -135,7 +126,13 @@ describe('thread draft readers', () => {
 
   test('a draft with no text and no attachments is empty', () => {
     expect(
-      isEmptyThreadDraft({ text: '', doc: null, attachments: [], uploadsPending: false }),
+      isEmptyThreadDraft({
+        text: '',
+        doc: null,
+        attachments: [],
+        removedOpenFilePath: null,
+        uploadsPending: false,
+      }),
     ).toBe(true);
     expect(isEmptyThreadDraft(snapshot('x'))).toBe(false);
     expect(
@@ -143,6 +140,7 @@ describe('thread draft readers', () => {
         text: '',
         doc: null,
         attachments: [{ kind: 'image', mimeType: 'image/png', data: 'aGk=', name: 'a.png' }],
+        removedOpenFilePath: null,
         uploadsPending: false,
       }),
     ).toBe(false);
@@ -150,10 +148,10 @@ describe('thread draft readers', () => {
 });
 
 describe('thread draft content staging', () => {
-  const content = {
+  const content: ThreadDraftContent = {
     doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hi' }] }] },
     attachments: [{ kind: 'image', mimeType: 'image/png', data: 'aGk=', name: 'a.png' }],
-  } as const;
+  };
 
   test('holds content until a subscriber arrives, then delivers it once', () => {
     stageThreadDraftContent('t3', content);

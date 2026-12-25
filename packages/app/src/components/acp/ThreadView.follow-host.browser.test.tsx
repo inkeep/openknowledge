@@ -13,7 +13,6 @@ import {
   isFollowingAgent,
   mayFollowAgentEdit,
   requestAgentFollow,
-  stopFollowingAgent,
   subscribeToAgentFollowRequests,
 } from '@/presence/follow-target-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -108,6 +107,15 @@ test("a chat's own page changes keep the follow that its message started", async
 
   expect(window.location.hash).toBe('#/notes/two.md');
   expect(isFollowingAgent(agent)).toBe(true);
+
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 4,
+    events: [{ kind: 'turn_ended', stopReason: 'end_turn', ts: 4 }],
+  });
+
+  expect(isFollowingAgent(agent), 'a follow you started yourself outlives the turn').toBe(true);
 });
 
 test.each(['mouse', 'keyboard'])(
@@ -142,7 +150,7 @@ test('a message sent to an archived chat follows its agent once the chat resumes
   const info = echoThread({ status: 'exited', archived: true, resumable: true });
   mountThread(info);
 
-  await typeDraft(info.threadId, 'finish the migration');
+  await typeDraft(info.threadId, 'Go');
   await userEvent.click(screen.getByTestId('agent-thread-send'));
   const resume = await nextFrame('resume', 1);
   expect(requests).toEqual([]);
@@ -188,43 +196,10 @@ test("a follow that sending a message started ends with the agent's turn, and it
   renderWithI18n(<AgentFollowHost />);
   const agent = threadAgentSessionId(info.threadId);
 
-  await sendMessage(info, 'What does this page cover?');
+  await sendMessage(info, 'Go');
   await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(true));
-  await runTurn(info, 'What does this page cover?');
+  await runTurn(info, 'Go');
 
   await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(false));
   expect(mayFollowAgentEdit(agent)).toBe(true);
-});
-
-test('a follow you started from the avatar keeps running after you message the agent and its turn ends', async () => {
-  const info = echoThread({});
-  mountThread(info);
-  renderWithI18n(<AgentFollowHost />);
-  const agent = threadAgentSessionId(info.threadId);
-  act(() => requestAgentFollow({ agentId: agent, name: 'Echo' }));
-  await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(true));
-
-  await sendMessage(info, 'Keep going');
-  await runTurn(info, 'Keep going');
-  await act(async () => {});
-
-  expect(isFollowingAgent(agent)).toBe(true);
-});
-
-test('a follow you stop mid-turn and start again from the avatar keeps running after the turn ends', async () => {
-  const info = echoThread({});
-  mountThread(info);
-  renderWithI18n(<AgentFollowHost />);
-  const agent = threadAgentSessionId(info.threadId);
-  await sendMessage(info, 'Tidy the notes');
-  await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(true));
-
-  act(() => stopFollowingAgent());
-  await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(false));
-  act(() => requestAgentFollow({ agentId: agent, name: 'Echo' }));
-  await vi.waitFor(() => expect(isFollowingAgent(agent)).toBe(true));
-  await runTurn(info, 'Tidy the notes');
-  await act(async () => {});
-
-  expect(isFollowingAgent(agent)).toBe(true);
 });

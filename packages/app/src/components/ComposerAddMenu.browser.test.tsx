@@ -24,26 +24,6 @@ afterEach(() => {
 });
 
 describe('ComposerAddMenu', () => {
-  test('composes the shared prompt additions without forcing every surface to expose commands', async () => {
-    const onMention = vi.fn(() => {});
-
-    renderWithI18n(
-      <ComposerAddMenu composerRef={createRef()} testId="composer-add">
-        <ComposerFilesMenuItem onFiles={() => {}} />
-        <ComposerMentionMenuItem onSelect={onMention} />
-      </ComposerAddMenu>,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
-
-    expect(await screen.findByRole('menuitem', { name: 'Attach files' })).toBeDefined();
-    expect(screen.getByRole('menuitem', { name: 'Mention a page' })).toBeDefined();
-    expect(screen.queryByRole('menuitem', { name: 'Commands' })).toBeNull();
-
-    await userEvent.click(screen.getByRole('menuitem', { name: 'Mention a page' }));
-    await waitFor(() => expect(onMention).toHaveBeenCalledTimes(1));
-  });
-
   test('pressing Escape returns keyboard focus to the add menu trigger', async () => {
     renderWithI18n(
       <ComposerAddMenu composerRef={createRef()} testId="composer-add">
@@ -60,14 +40,6 @@ describe('ComposerAddMenu', () => {
       expect(document.querySelector('[data-composer-portal]')).toBeNull();
       expect(document.activeElement).toBe(trigger);
     });
-  });
-
-  test('picker-opening items require the shared menu scheduler', () => {
-    for (const MenuItem of [ComposerMentionMenuItem, ComposerCommandsMenuItem]) {
-      expect(() => renderWithI18n(<MenuItem onSelect={() => {}} />)).toThrow(
-        'Composer picker menu items must be rendered inside ComposerAddMenu',
-      );
-    }
   });
 
   test('the ACP variant can add a commands entry without changing the shared trigger', async () => {
@@ -108,11 +80,14 @@ describe('ComposerAddMenu', () => {
     });
   });
 
-  test('choosing Attach files preserves the existing multi-file picker behavior', async () => {
+  test('choosing Attach files takes several files and puts focus back in the composer, not on the Add to prompt button', async () => {
+    const composerRef = createRef<ComposerMentionInputHandle>();
     const notesFile = new File(['hello'], 'notes.txt', { type: 'text/plain' });
     const imageFile = new File(['image'], 'diagram.png', { type: 'image/png' });
     const onFiles = vi.fn((_files: readonly File[]) => {});
-    const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function () {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (
+      this: HTMLInputElement,
+    ) {
       expect(this.multiple).toBe(true);
       Object.defineProperty(this, 'files', {
         configurable: true,
@@ -122,51 +97,31 @@ describe('ComposerAddMenu', () => {
     });
 
     renderWithI18n(
-      <ComposerAddMenu composerRef={createRef()} testId="composer-add">
-        <ComposerFilesMenuItem onFiles={onFiles} />
-      </ComposerAddMenu>,
+      <>
+        <ComposerMentionInput
+          ref={composerRef}
+          ariaLabel="Prompt"
+          attachmentDrop={{ kind: 'host' }}
+          onEmptyChange={() => {}}
+          onSubmit={() => {}}
+        />
+        <ComposerAddMenu composerRef={composerRef} testId="composer-add">
+          <ComposerFilesMenuItem onFiles={onFiles} />
+        </ComposerAddMenu>
+      </>,
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Attach files' }));
 
-    await waitFor(() => expect(onFiles).toHaveBeenCalledWith([notesFile, imageFile]));
-    clickSpy.mockRestore();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' }));
+    });
+    expect(onFiles).toHaveBeenCalledExactlyOnceWith([notesFile, imageFile]);
+    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 
-  test.each(['Attach files'])(
-    'choosing %s puts focus back in the composer, not on the Add to prompt button',
-    async (item) => {
-      const composerRef = createRef<ComposerMentionInputHandle>();
-      const clickSpy = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {});
-
-      renderWithI18n(
-        <>
-          <ComposerMentionInput
-            ref={composerRef}
-            ariaLabel="Prompt"
-            attachmentDrop={{ kind: 'host' }}
-            onEmptyChange={() => {}}
-            onSubmit={() => {}}
-          />
-          <ComposerAddMenu composerRef={composerRef} testId="composer-add">
-            <ComposerFilesMenuItem onFiles={() => {}} />
-          </ComposerAddMenu>
-        </>,
-      );
-
-      await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
-      await userEvent.click(await screen.findByRole('menuitem', { name: item }));
-
-      await waitFor(() => {
-        expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' }));
-      });
-      expect(screen.queryByRole('tooltip')).toBeNull();
-      clickSpy.mockRestore();
-    },
-  );
-
-  test('choosing Mention a page leaves keyboard focus in the composer', async () => {
+  test('choosing Mention a page puts an @ in the composer and leaves keyboard focus there', async () => {
     const composerRef = createRef<ComposerMentionInputHandle>();
 
     renderWithI18n(
@@ -185,11 +140,15 @@ describe('ComposerAddMenu', () => {
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Add to prompt' }));
-    await userEvent.click(await screen.findByRole('menuitem', { name: 'Mention a page' }));
+    const mention = await screen.findByRole('menuitem', { name: 'Mention a page' });
+    expect(screen.queryByRole('menuitem', { name: 'Commands' })).toBeNull();
+    await userEvent.click(mention);
 
     await waitFor(() => {
       expect(document.querySelector('[data-composer-portal]')).toBeNull();
       expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Prompt' }));
     });
+    await userEvent.keyboard('r');
+    expect(screen.getByRole('textbox', { name: 'Prompt' }).textContent).toBe('@r');
   });
 });

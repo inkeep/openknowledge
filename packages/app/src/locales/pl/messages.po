@@ -8277,9 +8277,6 @@ msgstr "Wstaw nierozwiązany link \"{title}\""
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "Wstawianie, usuwanie, przenoszenie, kopiowanie i wcięcie linii w edytorze kodu domyślną mapą klawiszy CodeMirror."
 
-msgid "Install {brand} →"
-msgstr "Zainstaluj {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Zainstaluj Git lub napraw jego instalację. Synchronizacja pozostanie wstrzymana, dopóki Git nie zacznie działać."
 
@@ -11260,12 +11257,6 @@ msgstr "Otwórz z AI {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "Otwórz z AI {displayName} Desktop, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "Otwórz z AI {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "Otwórz z AI {targetDisplayName}, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "Otwórz, nawiguj, zaakceptuj lub odrzuć podpowiedzi uzupełniania CodeMirror."
 
@@ -13046,9 +13037,6 @@ msgstr "Zgłoszenia utworzone na tym komputerze. Ponów wysyłanie, pokaż plik 
 
 msgid "Repository"
 msgstr "Repozytorium"
-
-msgid "Requires {brand}."
-msgstr "Wymaga {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Ponownie skanuje folder i łączy na nowo każdy plik, który nie jest synchronizowany. Nic nie jest usuwane; jeśli plik różni się od kopii w chmurze, zostaniesz zapytany, którą wersję zachować."

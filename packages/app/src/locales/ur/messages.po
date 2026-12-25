@@ -8277,9 +8277,6 @@ msgstr "«{title}» کا غیر حل شدہ لنک داخل کریں"
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "CodeMirror کے طے شدہ کی میپ کے ذریعے سورس ایڈیٹر کی سطریں داخل کریں، حذف کریں، منتقل کریں، نقل کریں اور کھسکائیں۔"
 
-msgid "Install {brand} →"
-msgstr "{brand} نصب کریں ←"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Git انسٹال کریں یا اس کی تنصیب درست کریں۔ Git قابل استعمال ہونے تک مطابقت پذیری رکی رہے گی۔"
 
@@ -11260,12 +11257,6 @@ msgstr "AI {displayName} Desktop کے ساتھ کھولیں"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "AI {displayName} Desktop کے ساتھ کھولیں، {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "AI {targetDisplayName} کے ساتھ کھولیں"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "AI {targetDisplayName} کے ساتھ کھولیں، {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "CodeMirror کی تکمیلی تجاویز کھولیں، ان میں گھومیں، قبول کریں یا برخاست کریں۔"
 
@@ -13046,9 +13037,6 @@ msgstr "اس کمپیوٹر پر آپ کی بنائی ہوئی رپورٹس۔ ب
 
 msgid "Repository"
 msgstr "ریپازٹری"
-
-msgid "Requires {brand}."
-msgstr "{brand} درکار ہے۔"
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "فولڈر کو دوبارہ اسکین کرتا ہے اور ہر اُس فائل کو دوبارہ جوڑتا ہے جو مطابق نہیں ہو رہی۔ کچھ بھی حذف نہیں ہوتا؛ اگر کوئی فائل اپنی کلاؤڈ کاپی سے مختلف ہو تو آپ سے پوچھا جائے گا کہ کون سی رکھنی ہے۔"

@@ -90,3 +90,33 @@ test('the notice follows a language switch without a new report from the server'
     'Este chat no se está guardando',
   );
 });
+
+test('a chat continued after an update shows a neutral divider between the cut-off turn and the new output', async () => {
+  mountThread(echoThread({ archived: true, status: 'exited', lastSeq: 6 }), [
+    { kind: 'user_message', content: 'Refactor the parser', ts: 2 },
+    { kind: 'turn_started', ts: 3 },
+    { kind: 'turn_ended', stopReason: 'cancelled', ts: 4 },
+    { kind: 'continued_after_update', ts: 5 },
+    { kind: 'turn_started', ts: 6 },
+    {
+      kind: 'session_update',
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'Picking the refactor back up' },
+      },
+      ts: 7,
+    },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 8 },
+  ]);
+
+  const divider = await screen.findByTestId('agent-thread-divider');
+  expect(divider.checkVisibility()).toBe(true);
+  expect(divider.textContent).toBe('Stopped for an update, then continued');
+  const [before, after] = [
+    screen.getByText('Refactor the parser'),
+    await screen.findByText('Picking the refactor back up'),
+  ];
+  expect(before.compareDocumentPosition(divider)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(divider.compareDocumentPosition(after)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(screen.queryAllByRole('note')).toEqual([]);
+});

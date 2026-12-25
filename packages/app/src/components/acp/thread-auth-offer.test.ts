@@ -7,14 +7,21 @@ import {
   clickableAuthMethods,
   isThreadResumable,
   manualAuthMethods,
-  type ThreadAuthOffer,
   terminalAuthMethods,
   threadAuthOffer,
   threadAuthOfferWithoutSignInMethods,
 } from './thread-auth-offer';
 
-const CLICKABLE: readonly ThreadAuthMethod[] = [{ id: 'oauth', name: 'OAuth' }];
-const MANUAL_ONLY: readonly ThreadAuthMethod[] = [{ id: 'cli', name: 'CLI', kind: 'terminal' }];
+const OAUTH: ThreadAuthMethod = { id: 'oauth', name: 'OAuth' };
+const CLI: ThreadAuthMethod = { id: 'cli', name: 'CLI', kind: 'terminal' };
+const LAUNCHABLE: ThreadAuthMethod = {
+  id: 'auggie-login',
+  name: 'Log in with Auggie',
+  kind: 'terminal',
+  terminalLaunchAvailable: true,
+};
+
+const INCOMPLETE: ThreadAuthMethod = { ...LAUNCHABLE, incompleteClaudeRuntime: true };
 
 const STATUSES: readonly ThreadStatus[] = [
   'installing',
@@ -28,420 +35,177 @@ const STATUSES: readonly ThreadStatus[] = [
   'error',
 ];
 
-const SIGN_IN_INSTRUCTION = /Sign in to .+ to continue/;
+const RESUME = {
+  kind: 'resume',
+  headline: 'Claude needed you to sign in. Resume this chat to try again.',
+  actionLabel: 'Resume chat',
+};
+const NEW_CHAT = {
+  kind: 'new-chat',
+  headline: "Claude isn't running. Start a new chat to sign in.",
+  actionLabel: 'New chat with Claude',
+};
+const RETRY_SIGN_IN = {
+  kind: 'retry',
+  headline: 'Claude needs you to sign in.',
+  actionLabel: 'Try again',
+};
+const RETRY_ERROR = {
+  kind: 'retry',
+  headline: 'Claude stopped with an error.',
+  actionLabel: 'Try again',
+};
+const TERMINAL = {
+  kind: 'terminal-sign-in',
+  headline: 'Claude needs you to sign in.',
+  actionLabel: 'Open terminal to sign in',
+};
+const DESCRIBED = { kind: 'none', headline: 'Claude needs you to sign in.', actionLabel: null };
+const HISTORY = { kind: 'none', headline: 'Claude needed you to sign in.', actionLabel: null };
+const SIGN_IN = {
+  kind: 'sign-in',
+  headline: 'Sign in to Claude to continue.',
+  actionLabel: 'Sign in',
+};
 
-const METHOD_SETS: readonly (readonly ThreadAuthMethod[])[] = [[], CLICKABLE, MANUAL_ONLY];
-
-function everyOffer(): {
-  input: { clickableMethodCount: number; manualMethodCount: number };
-  offer: ThreadAuthOffer;
-}[] {
-  return METHOD_SETS.map((authMethods) => ({
-    input: {
-      clickableMethodCount: clickableAuthMethods(authMethods).length,
-      manualMethodCount: manualAuthMethods(authMethods).length,
-    },
-    offer: threadAuthOffer({
-      authMethods,
-      agentName: 'Claude',
-      terminalCli: null,
-      terminalAvailable: false,
-    }),
-  }));
-}
-
-describe('clickableAuthMethods', () => {
+test('each way to sign in is a button, an entry the person follows, or a command for the terminal', () => {
   const methods: readonly ThreadAuthMethod[] = [
-    { id: 'oauth', name: 'OAuth' },
+    OAUTH,
     { id: 'browser', name: 'Browser', kind: 'oauth' },
-    { id: 'cli', name: 'CLI', kind: 'terminal' },
+    CLI,
     { id: 'key', name: 'API key', kind: 'env_var' },
+    LAUNCHABLE,
   ];
+  const ids = (some: readonly ThreadAuthMethod[]) => some.map((method) => method.id);
 
-  test('keeps the methods a button can trigger', () => {
-    expect(clickableAuthMethods(methods).map((m) => m.id)).toEqual(['oauth', 'browser']);
-  });
-
-  test('manual methods are the exact complement', () => {
-    expect(manualAuthMethods(methods).map((m) => m.id)).toEqual(['cli', 'key']);
-    expect(clickableAuthMethods(methods).length + manualAuthMethods(methods).length).toBe(
-      methods.length,
-    );
-  });
-
-  test('an empty method list yields no offers on either side', () => {
-    expect(clickableAuthMethods([])).toEqual([]);
-    expect(manualAuthMethods([])).toEqual([]);
-  });
+  expect(ids(clickableAuthMethods(methods))).toEqual(['oauth', 'browser']);
+  expect(ids(manualAuthMethods(methods))).toEqual(['cli', 'key', 'auggie-login']);
+  expect(ids(terminalAuthMethods(methods))).toEqual(['auggie-login']);
 });
 
-describe('threadAuthOffer', () => {
-  test('sign-in is offered exactly where a method is there to click', () => {
-    for (const { input, offer } of everyOffer()) {
-      expect({ ...input, signsIn: offer.kind === 'sign-in' }).toEqual({
-        ...input,
-        signsIn: input.clickableMethodCount > 0,
-      });
-    }
-  });
-
-  test('only the sign-in offer says to sign in to continue', () => {
-    for (const { input, offer } of everyOffer()) {
-      if (offer.kind === 'sign-in') continue;
-      expect({ ...input, claimsSignIn: SIGN_IN_INSTRUCTION.test(offer.headline) }).toEqual({
-        ...input,
-        claimsSignIn: false,
-      });
-    }
-  });
-
-  test('every offer reads as a complete instruction, label included', () => {
-    for (const { input, offer } of everyOffer()) {
-      expect({
-        ...input,
-        headlineEmpty: offer.headline.trim() === '',
-        labelEmpty: offer.actionLabel !== null && offer.actionLabel.trim() === '',
-      }).toEqual({ ...input, headlineEmpty: false, labelEmpty: false });
-    }
-  });
-
-  test('a live thread awaiting sign-in with no method at all offers retry', () => {
-    const offer = threadAuthOffer({
-      authMethods: [],
-      agentName: 'Claude',
-      terminalCli: null,
-      terminalAvailable: false,
-    });
-    expect(offer.kind).toBe('retry');
-    expect(offer.headline).toBe('Claude needs you to sign in.');
-  });
-
-  test('a manual-only list gains a terminal action once the harness CLI is detected', () => {
-    const offer = threadAuthOffer({
-      authMethods: MANUAL_ONLY,
-      agentName: 'Claude',
-      terminalCli: 'claude',
-      terminalAvailable: true,
-    });
-    expect(offer.kind).toBe('terminal-sign-in');
-    expect(offer.actionLabel).toBe('Open terminal to sign in');
-  });
-
-  test('an absent terminalCli never enables the terminal offer', () => {
-    const offer = threadAuthOffer({
-      authMethods: [],
-      agentName: 'Claude',
-    } as unknown as Parameters<typeof threadAuthOffer>[0]);
-    expect(offer.kind).toBe('retry');
-  });
-
-  test('a method the user runs elsewhere lets the method list say how, not the headline', () => {
-    const offer = threadAuthOffer({
-      authMethods: MANUAL_ONLY,
-      agentName: 'Claude',
-      terminalCli: null,
-      terminalAvailable: false,
-    });
-    expect(offer.kind).toBe('none');
-    expect(offer.headline).toBe('Claude needs you to sign in.');
-    expect(offer.actionLabel).toBeNull();
-  });
-
-  test('a live thread awaiting sign-in with a clickable method keeps the sign-in copy', () => {
-    const offer = threadAuthOffer({
-      authMethods: CLICKABLE,
-      agentName: 'Claude',
-      terminalCli: null,
-      terminalAvailable: false,
-    });
-    expect(offer.kind).toBe('sign-in');
-    expect(offer.headline).toBe('Sign in to Claude to continue.');
-  });
-});
-
-describe('threadAuthOfferWithoutSignInMethods', () => {
-  test('an archived thread offers resume and names it', () => {
-    const offer = threadAuthOfferWithoutSignInMethods({
-      archived: true,
-      resumable: true,
-      status: 'exited',
-      agentName: 'Claude',
-      terminalCli: null,
-    });
-    expect(offer.kind).toBe('resume');
-    expect(offer.headline).toBe('Claude needed you to sign in. Resume this chat to try again.');
-    expect(offer.actionLabel).toBe('Resume chat');
-  });
-
-  test('an archived thread the server cannot resume offers the new chat up front', () => {
-    const offer = threadAuthOfferWithoutSignInMethods({
-      archived: true,
-      resumable: false,
-      status: 'exited',
-      agentName: 'Claude',
-      terminalCli: null,
-    });
-    expect(offer.kind).toBe('new-chat');
-    expect(offer.headline).toBe("Claude isn't running. Start a new chat to sign in.");
-    expect(offer.actionLabel).toBe('New chat with Claude');
-  });
-
-  test('an unresumable archived thread never names a resume, whatever its status', () => {
-    for (const status of STATUSES) {
-      const offer = threadAuthOfferWithoutSignInMethods({
-        archived: true,
-        resumable: false,
-        status,
-        agentName: 'Claude',
-        terminalCli: null,
-      });
-      expect({
-        status,
-        kind: offer.kind,
-        actionLabel: offer.actionLabel,
-        namesResume: /Resume/.test(offer.headline),
-      }).toEqual({
-        status,
-        kind: 'new-chat',
-        actionLabel: 'New chat with Claude',
-        namesResume: false,
-      });
-    }
-  });
-
-  test('a server that reports no resumability at all keeps the resume on offer', () => {
-    for (const status of STATUSES) {
-      const offer = threadAuthOfferWithoutSignInMethods({
-        archived: true,
-        resumable: isThreadResumable({}),
-        status,
-        agentName: 'Claude',
-        terminalCli: null,
-      });
-      expect({ status, kind: offer.kind }).toEqual({ status, kind: 'resume' });
-    }
-  });
-
-  test('resumability is absent-means-yes, and only an explicit false retires the resume', () => {
-    expect(isThreadResumable({})).toBe(true);
-    expect(isThreadResumable({ resumable: undefined })).toBe(true);
-    expect(isThreadResumable({ resumable: true })).toBe(true);
-    expect(isThreadResumable({ resumable: false })).toBe(false);
-  });
-
-  test('an archived thread offers the resume only while resuming is still on the table', () => {
-    for (const status of STATUSES) {
-      for (const resumable of [false, true]) {
-        const offer = threadAuthOfferWithoutSignInMethods({
-          archived: true,
-          resumable,
-          status,
-          agentName: 'Claude',
-          terminalCli: null,
-        });
-        expect({ status, resumable, kind: offer.kind }).toEqual({
-          status,
-          resumable,
-          kind: resumable ? 'resume' : 'new-chat',
-        });
-      }
-    }
-  });
-
-  test('an exited thread offers a new chat, the only action its status permits', () => {
-    const offer = threadAuthOfferWithoutSignInMethods({
-      archived: false,
-      resumable: true,
-      status: 'exited',
-      agentName: 'Claude',
-      terminalCli: null,
-    });
-    expect(offer.kind).toBe('new-chat');
-    expect(offer.headline).toBe("Claude isn't running. Start a new chat to sign in.");
-    expect(offer.actionLabel).toBe('New chat with Claude');
-  });
-
-  test('a live thread stalled on sign-in states the fact and offers retry', () => {
-    for (const status of ['auth_required', 'authenticating'] as const) {
-      const offer = threadAuthOfferWithoutSignInMethods({
-        archived: false,
-        resumable: true,
-        status,
-        agentName: 'Claude',
-        terminalCli: null,
-      });
-      expect({ status, kind: offer.kind, actionLabel: offer.actionLabel }).toEqual({
-        status,
-        kind: 'retry',
-        actionLabel: 'Try again',
-      });
-      expect(offer.headline).toBe('Claude needs you to sign in.');
-    }
-  });
-
-  test('an errored thread names the error, not a sign-in the retry cannot perform', () => {
-    const offer = threadAuthOfferWithoutSignInMethods({
-      archived: false,
-      resumable: true,
-      status: 'error',
-      agentName: 'Claude',
-      terminalCli: null,
-    });
-    expect({ kind: offer.kind, actionLabel: offer.actionLabel }).toEqual({
-      kind: 'retry',
-      actionLabel: 'Try again',
-    });
-    expect(offer.headline).toBe('Claude stopped with an error.');
-  });
-
-  test('no retry headline ever claims the retry is what signs you in', () => {
-    for (const status of STATUSES) {
-      for (const terminalCli of [null, 'claude'] as const) {
-        const offer = threadAuthOfferWithoutSignInMethods({
-          archived: false,
-          resumable: true,
-          status,
-          agentName: 'Claude',
-          terminalCli,
-        });
-        if (offer.kind !== 'retry') continue;
-        expect({
-          status,
-          terminalCli,
-          claimsSignIn: /Retry to sign in/.test(offer.headline),
-        }).toEqual({ status, terminalCli, claimsSignIn: false });
-      }
-    }
-  });
-
-  test('a detected harness CLI turns the sign-in into an action the card can perform', () => {
-    for (const status of ['auth_required', 'authenticating'] as const) {
-      const offer = threadAuthOfferWithoutSignInMethods({
-        archived: false,
-        resumable: true,
-        status,
-        agentName: 'Claude',
-        terminalCli: 'claude',
-      });
-      expect({ status, kind: offer.kind, actionLabel: offer.actionLabel }).toEqual({
-        status,
-        kind: 'terminal-sign-in',
-        actionLabel: 'Open terminal to sign in',
-      });
-    }
-  });
-
-  test('a detected harness CLI does not rewrite the archived or errored offers', () => {
-    const archived = threadAuthOfferWithoutSignInMethods({
-      archived: true,
-      resumable: true,
-      status: 'exited',
-      agentName: 'Claude',
-      terminalCli: 'claude',
-    });
-    expect(archived.kind).toBe('resume');
-    const errored = threadAuthOfferWithoutSignInMethods({
-      archived: false,
-      resumable: true,
-      status: 'error',
-      agentName: 'Claude',
-      terminalCli: 'claude',
-    });
-    expect(errored.kind).toBe('retry');
-  });
-
-  test('a healthy thread reads the notice as history and owes no control', () => {
-    for (const status of ['installing', 'spawning', 'ready', 'running', 'awaiting_permission']) {
-      const offer = threadAuthOfferWithoutSignInMethods({
-        archived: false,
-        resumable: true,
-        status: status as ThreadStatus,
-        agentName: 'Claude',
-        terminalCli: null,
-      });
-      expect({ status, kind: offer.kind, actionLabel: offer.actionLabel }).toEqual({
-        status,
-        kind: 'none',
-        actionLabel: null,
-      });
-      expect(offer.headline).toBe('Claude needed you to sign in.');
-    }
-  });
-
-  test('a surface that renders no sign-in buttons can never be handed the sign-in copy', () => {
-    for (const status of STATUSES) {
-      for (const archived of [false, true]) {
-        for (const resumable of [false, true]) {
-          const offer = threadAuthOfferWithoutSignInMethods({
-            archived,
-            resumable,
-            status,
-            agentName: 'Claude',
-            terminalCli: null,
-          });
-          expect({
-            status,
-            archived,
-            resumable,
-            claimsSignIn: SIGN_IN_INSTRUCTION.test(offer.headline),
-            labelPaired: offer.actionLabel !== null || offer.kind === 'none',
-          }).toEqual({
-            status,
-            archived,
-            resumable,
-            claimsSignIn: false,
-            labelPaired: true,
-          });
-        }
-      }
-    }
-  });
-});
-
-describe('terminal auth methods that carry a command', () => {
-  const LAUNCHABLE: readonly ThreadAuthMethod[] = [
+describe('what a chat waiting for sign-in offers', () => {
+  test.for<{
+    given: string;
+    methods: readonly ThreadAuthMethod[];
+    cli?: 'claude';
+    terminal?: true;
+    offer: object;
+  }>([
+    { given: 'a method to click', methods: [OAUTH], offer: SIGN_IN },
     {
-      id: 'auggie-login',
-      name: 'Log in with Auggie',
-      kind: 'terminal',
-      terminalLaunchAvailable: true,
+      given: 'a method to click beside a terminal command',
+      methods: [LAUNCHABLE, OAUTH],
+      cli: 'claude',
+      terminal: true,
+      offer: SIGN_IN,
     },
-  ];
-
-  test('only methods with a launch count as terminal methods', () => {
-    expect(terminalAuthMethods([...LAUNCHABLE, ...MANUAL_ONLY, ...CLICKABLE])).toEqual(LAUNCHABLE);
+    {
+      given: 'a terminal command and no harness CLI',
+      methods: [LAUNCHABLE],
+      terminal: true,
+      offer: { ...TERMINAL, terminalMethods: [LAUNCHABLE] },
+    },
+    {
+      given: 'a terminal command whose Claude adapter is incomplete',
+      methods: [INCOMPLETE],
+      terminal: true,
+      offer: {
+        ...TERMINAL,
+        terminalMethods: [INCOMPLETE],
+        guidance:
+          "If the terminal can't find Claude, the Claude adapter installation is incomplete.",
+      },
+    },
+    {
+      given: 'a whole terminal command before an incomplete one',
+      methods: [LAUNCHABLE, INCOMPLETE],
+      terminal: true,
+      offer: { ...TERMINAL, terminalMethods: [LAUNCHABLE, INCOMPLETE] },
+    },
+    {
+      given: 'a method to click beside an incomplete terminal command',
+      methods: [OAUTH, INCOMPLETE],
+      terminal: true,
+      offer: SIGN_IN,
+    },
+    { given: 'a terminal command and no terminal', methods: [LAUNCHABLE], offer: DESCRIBED },
+    { given: 'a method to follow elsewhere', methods: [CLI], offer: DESCRIBED },
+    {
+      given: 'a method to follow elsewhere and the harness CLI',
+      methods: [CLI],
+      cli: 'claude',
+      terminal: true,
+      offer: TERMINAL,
+    },
+    { given: 'no method', methods: [], offer: RETRY_SIGN_IN },
+    {
+      given: 'no method and the harness CLI',
+      methods: [],
+      cli: 'claude',
+      terminal: true,
+      offer: TERMINAL,
+    },
+  ])('$given', ({ methods, cli = null, terminal = false, offer }) => {
+    expect(
+      threadAuthOffer({
+        authMethods: methods,
+        agentName: 'Claude',
+        terminalCli: cli,
+        terminalAvailable: terminal,
+      }),
+    ).toEqual(offer);
   });
+});
 
-  test('a launchable method opens the terminal even when no harness CLI is installed', () => {
-    const offer = threadAuthOffer({
-      authMethods: LAUNCHABLE,
-      agentName: 'Auggie',
-      terminalCli: null,
-      terminalAvailable: true,
+describe('what a sign-in notice offers once its methods are gone', () => {
+  const offersByStatus = (chat: {
+    archived: boolean;
+    resumable: boolean;
+    terminalCli: 'claude' | null;
+  }) =>
+    Object.fromEntries(
+      STATUSES.map((status) => [
+        status,
+        threadAuthOfferWithoutSignInMethods({ ...chat, status, agentName: 'Claude' }),
+      ]),
+    );
+  const live = {
+    installing: HISTORY,
+    spawning: HISTORY,
+    ready: HISTORY,
+    auth_required: RETRY_SIGN_IN,
+    authenticating: RETRY_SIGN_IN,
+    running: HISTORY,
+    awaiting_permission: HISTORY,
+    exited: NEW_CHAT,
+    error: RETRY_ERROR,
+  };
+
+  test('a live chat offers what its status allows, and the terminal where the harness CLI is there', () => {
+    const chat = { archived: false, resumable: true };
+    expect(offersByStatus({ ...chat, terminalCli: null })).toEqual(live);
+    expect(offersByStatus({ ...chat, terminalCli: 'claude' })).toEqual({
+      ...live,
+      auth_required: TERMINAL,
+      authenticating: TERMINAL,
     });
-    expect(offer.kind).toBe('terminal-sign-in');
-    expect(offer.actionLabel).toBe('Open terminal to sign in');
-    expect(offer.headline).toBe('Auggie needs you to sign in.');
   });
 
-  test('without a terminal the launchable method is only described', () => {
-    const offer = threadAuthOffer({
-      authMethods: LAUNCHABLE,
-      agentName: 'Auggie',
-      terminalCli: null,
-      terminalAvailable: false,
-    });
-    expect(offer.kind).toBe('none');
-    expect(offer.actionLabel).toBeNull();
+  test('a saved chat offers to resume, or a new chat where it cannot, whatever its status', () => {
+    const each = (offer: object) => Object.fromEntries(STATUSES.map((status) => [status, offer]));
+    for (const terminalCli of [null, 'claude'] as const) {
+      expect(offersByStatus({ archived: true, resumable: true, terminalCli })).toEqual(
+        each(RESUME),
+      );
+      expect(offersByStatus({ archived: true, resumable: false, terminalCli })).toEqual(
+        each(NEW_CHAT),
+      );
+    }
   });
+});
 
-  test('a clickable method still wins over a launchable one', () => {
-    const offer = threadAuthOffer({
-      authMethods: [...LAUNCHABLE, ...CLICKABLE],
-      agentName: 'Auggie',
-      terminalCli: null,
-      terminalAvailable: true,
-    });
-    expect(offer.kind).toBe('sign-in');
-  });
+test('a chat is resumable unless its server says it is not', () => {
+  expect(isThreadResumable({})).toBe(true);
+  expect(isThreadResumable({ resumable: true })).toBe(true);
+  expect(isThreadResumable({ resumable: false })).toBe(false);
 });

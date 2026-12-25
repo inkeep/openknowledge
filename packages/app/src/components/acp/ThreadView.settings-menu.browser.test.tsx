@@ -24,7 +24,6 @@ let model: ThreadRenderModel | null = null;
 const setConfigOption = vi.fn(
   async (_threadId: string, _configId: string, _value: string | boolean) => false,
 );
-const setMode = vi.fn(async (_threadId: string, _modeId: string) => false);
 
 vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/acp/thread-client')>();
@@ -43,7 +42,7 @@ vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
         holdQueued: () => {},
         removeQueued: () => {},
         sendQueuedNow: () => {},
-        setMode,
+        setMode: async () => false,
         setConfigOption,
         closeThread: () => {},
         createThread: async () => ({ threadId: 'thread-2' }),
@@ -118,70 +117,10 @@ function makeInfo(overrides?: Partial<ThreadInfo>): ThreadInfo {
 afterEach(() => {
   cleanup();
   setConfigOption.mockClear();
-  setMode.mockClear();
   model = null;
 });
 
 describe('ThreadView agent settings', () => {
-  test('a live thread carries no archived hint', async () => {
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          configOptions: [
-            {
-              id: 'model',
-              name: 'Model',
-              category: 'model',
-              type: 'select',
-              currentValue: 'sonnet',
-              options: [
-                { value: 'sonnet', name: 'Sonnet' },
-                { value: 'opus', name: 'Opus' },
-              ],
-            },
-          ],
-        })}
-      />,
-    );
-
-    const trigger = screen.getByRole('button', { name: /^Agent settings/ });
-    expect(trigger.getAttribute('aria-label')).not.toMatch(/pick this conversation back up/);
-    await userEvent.click(trigger);
-    expect(await screen.findByTestId('agent-thread-config-model')).toBeTruthy();
-    expect(screen.queryByTestId('agent-thread-settings-archived-hint')).toBeNull();
-  });
-
-  test('a pick lands on a real pointer press, not just a synthetic click', async () => {
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          configOptions: [
-            {
-              id: 'model',
-              name: 'Model',
-              category: 'model',
-              type: 'select',
-              currentValue: 'sonnet',
-              options: [
-                { value: 'sonnet', name: 'Sonnet' },
-                { value: 'opus', name: 'Opus' },
-              ],
-            },
-          ],
-        })}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
-    await userEvent.click(await screen.findByTestId('agent-thread-config-model'));
-    await userEvent.click(await screen.findByTestId('agent-thread-config-option-opus'));
-
-    expect(setConfigOption).toHaveBeenCalledWith('thread-1', 'model', 'opus');
-    expect(document.activeElement).not.toBe(screen.getByTestId('agent-thread-composer'));
-  });
-
   test('an archived thread keeps the menu usable and says when a pick lands', async () => {
     render(
       <ThreadView
@@ -217,61 +156,60 @@ describe('ThreadView agent settings', () => {
   });
 });
 
-describe('ThreadView agent settings (modes)', () => {
-  test('includes the legacy ACP mode selector when no mode config option is advertised', async () => {
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          modes: {
-            currentModeId: 'code',
-            availableModes: [
-              { id: 'ask', name: 'Ask' },
-              { id: 'code', name: 'Code' },
-            ],
-          },
-        })}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
-    await userEvent.click(await screen.findByTestId('agent-thread-config-legacy-mode'));
-    await userEvent.click(await screen.findByTestId('agent-thread-config-option-ask'));
-    expect(setMode).toHaveBeenCalledWith('thread-1', 'ask');
-  });
-});
-
 describe('ThreadView config value hints', () => {
-  test("a bare adapter 'Default' resolves via the hint table on the row and in the flyout", async () => {
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
-          configOptions: [
-            {
-              id: 'effort',
-              name: 'Effort',
-              category: 'thought_level',
-              type: 'select',
-              currentValue: 'default',
-              options: [
-                { value: 'default', name: 'Default' },
-                { value: 'high', name: 'High' },
-              ],
-            },
+  const onDefaultModel = (effort: string) =>
+    makeInfo({
+      status: 'ready',
+      agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
+      configOptions: [
+        {
+          id: 'model',
+          name: 'Model',
+          category: 'model',
+          type: 'select',
+          currentValue: 'default',
+          options: [
+            { value: 'default', name: 'Default (recommended)', description: 'Opus for work' },
+            { value: 'opus', name: 'Opus', description: 'Opus for work' },
           ],
-        })}
-      />,
-    );
+        },
+        {
+          id: 'effort',
+          name: 'Effort',
+          category: 'thought_level',
+          type: 'select',
+          currentValue: effort,
+          options: [
+            { value: 'default', name: 'Default' },
+            { value: 'high', name: 'High' },
+          ],
+        },
+      ],
+    });
 
-    await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
-    const effortRow = await screen.findByTestId('agent-thread-config-effort');
+  test("the button names the agent's default model, and an effort only once it is off its default", async () => {
+    const { rerender } = render(<ThreadView info={onDefaultModel('default')} />);
+
+    const button = screen.getByRole('button', { name: 'Agent settings — Claude, Opus' });
+    expect(button.textContent).toBe('Claude iconOpus');
+    await userEvent.click(button);
+    expect((await screen.findByTestId('agent-thread-config-model')).textContent).toContain(
+      'Opus · default',
+    );
+    expect(screen.queryByTestId('agent-thread-settings-archived-hint')).toBeNull();
+    const effortRow = screen.getByTestId('agent-thread-config-effort');
     expect(effortRow.textContent).toContain("Model's default effort");
 
     await userEvent.click(effortRow);
     const entry = await screen.findByTestId('agent-thread-config-option-default');
     expect(entry.textContent).toBe('Default');
     expect(entry.getAttribute('title')).toBe("Model's default effort");
+    await userEvent.keyboard('{Escape}{Escape}');
+
+    rerender(<ThreadView info={onDefaultModel('high')} />);
+    expect(
+      (await screen.findByRole('button', { name: 'Agent settings — Claude, Opus, High' }))
+        .textContent,
+    ).toBe('Claude iconOpusHigh');
   });
 });

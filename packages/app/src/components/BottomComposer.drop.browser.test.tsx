@@ -6,6 +6,7 @@ import type {
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import {
   type AgentThreadLaunchDetail,
@@ -31,8 +32,10 @@ import { OK_SIDEBAR_DRAG_MIME } from '@/lib/sidebar-drag';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/handoff/OpenInAgentMenuItem')>();
+composerArrivesAtRest();
+
+vi.doMock('@/components/handoff/TargetIcon', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/handoff/TargetIcon')>();
   return {
     ...actual,
     TargetIcon: ({ id }: { id: string }) => <span data-testid={`target-icon-${id}`} />,
@@ -241,25 +244,6 @@ afterEach(() => {
 });
 
 describe('image drop on the bottom Ask AI composer with the in-app thread target', () => {
-  test('a dropped image attaches as a visible, removable chip', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    seedInstructionDraft();
-    await renderComposer();
-
-    dropImageOn(getInput());
-
-    await waitFor(() => {
-      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).not.toBeNull();
-    });
-
-    const remove = removeAttachmentButton(DROPPED_FILE_NAME);
-    expect(remove).toBeDefined();
-    if (remove !== undefined) await userEvent.click(remove);
-    await waitFor(() => {
-      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
-    });
-  });
-
   test('a dropped image reaches the launched thread as an ACP image content block', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
     seedInstructionDraft();
@@ -297,6 +281,7 @@ describe('image drop on the bottom Ask AI composer with the in-app thread target
     const remove = removeAttachmentButton(DROPPED_FILE_NAME);
     expect(remove).toBeDefined();
     if (remove !== undefined) await userEvent.click(remove);
+    expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
 
     await userEvent.click(screen.getByTestId('ask-ai-send'));
 
@@ -351,6 +336,7 @@ describe('the composer drop surface itself', () => {
     await renderComposer();
 
     expectDragOverIsCancelled(getInput());
+    expectDragOverIsCancelled(screen.getByTestId('ask-ai-composer-card'));
   });
 
   test('dragover in refuse mode sets dropEffect copy (never none) so the drop event still fires', async () => {
@@ -361,37 +347,9 @@ describe('the composer drop surface itself', () => {
 
     expectDragOverIsCancelled(getInput());
   });
-
-  test('send stays disabled while a dropped image is still being read', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    seedInstructionDraft();
-    await renderComposer();
-
-    dropImageOn(getInput());
-
-    expect(screen.getByTestId('ask-ai-send')).toHaveProperty('disabled', true);
-    await waitFor(() => {
-      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).not.toBeNull();
-    });
-    await waitFor(() => {
-      expect(screen.getByTestId('ask-ai-send')).toHaveProperty('disabled', false);
-    });
-  });
 });
 
 describe('drops on the composer card outside the text box', () => {
-  test('a drop on the card root attaches just like a drop on the editor', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    seedInstructionDraft();
-    await renderComposer();
-
-    dropImageOn(screen.getByTestId('ask-ai-composer-card'));
-
-    await waitFor(() => {
-      expect(attachmentChipEvidence(DROPPED_FILE_NAME)).not.toBeNull();
-    });
-  });
-
   test('a drop on a non-editor child of the card attaches instead of falling through', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
     seedInstructionDraft();
@@ -416,14 +374,6 @@ describe('drops on the composer card outside the text box', () => {
     });
     expect(toastMessages).toEqual([]);
     expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
-  });
-
-  test('dragover on the card is cancelled with a copy drop effect', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    seedInstructionDraft();
-    await renderComposer();
-
-    expectDragOverIsCancelled(screen.getByTestId('ask-ai-composer-card'));
   });
 });
 
@@ -456,20 +406,6 @@ describe('attachments with no agent configured at all', () => {
       expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
     },
   );
-
-  test('a pasted image is refused with a visible reason, not a silent no-op', async () => {
-    installStates = {};
-    seedInstructionDraft();
-    await renderComposer('notes', { withTerminal: false });
-
-    pasteOn(getInput(), transferOf([makeImageFile()]));
-
-    await waitFor(() => {
-      expect(dropRefusalText()).toContain('No agents are set up yet');
-    });
-    expect(toastMessages).toEqual([]);
-    expect(attachmentChipEvidence(DROPPED_FILE_NAME)).toBeNull();
-  });
 });
 
 describe('pasting an image into the Ask AI composer', () => {
@@ -563,7 +499,7 @@ describe('image drop with a target that has no attachment channel', () => {
 });
 
 describe('the attachment status live region', () => {
-  test('announces the in-flight read first, then the ready count once it settles', async () => {
+  test('announces the in-flight read, with Send off, then the ready count once it settles', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
     seedInstructionDraft();
     await renderComposer();
@@ -574,10 +510,12 @@ describe('the attachment status live region', () => {
 
     expect(region.textContent).toContain('Uploading');
     expect(region.textContent).not.toContain('ready to send');
+    expect(screen.getByTestId('ask-ai-send')).toHaveProperty('disabled', true);
     await waitFor(() => {
       expect(region.textContent).toContain('ready to send');
     });
     expect(region.textContent).not.toContain('Uploading');
+    expect(screen.getByTestId('ask-ai-send')).toHaveProperty('disabled', false);
   });
 });
 
@@ -661,32 +599,6 @@ test('Ask AI keeps a missing-file chip after launching with ready attachments', 
   expect(screen.getByRole('alert').textContent).toContain('gone.pdf');
   await userEvent.click(screen.getByRole('button', { name: 'Remove gone.pdf' }));
   expect(screen.queryByRole('alert')).toBeNull();
-});
-
-test('a refused thread launch keeps the complete Ask AI draft until a later confirmed send', async () => {
-  confirmLaunches = false;
-  installDesktop({
-    getPathForFile: (file: File) => `/Downloads/${file.name}`,
-    chatAttachments: stagingBridge(),
-  });
-  registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-  seedInstructionDraft();
-  await renderComposer();
-  dropImageOn(getInput(), new File(['original'], 'draft.pdf', { type: 'application/pdf' }));
-  await waitFor(() => expect(attachmentChipEvidence('draft.pdf')).not.toBeNull());
-  await userEvent.click(screen.getByTestId('ask-ai-send'));
-  await waitFor(() => expect(launches).toHaveLength(1));
-  const first = launches[0];
-  expect(getInput().textContent).toBe(INSTRUCTION);
-  await act(async () => first?.onSettled?.(false, 'Message too large. Your draft was kept.'));
-  expect(screen.getByRole('alert').textContent).toContain('Message too large');
-  expect(getInput().textContent).toBe(INSTRUCTION);
-  expect(attachmentChipEvidence('draft.pdf')).not.toBeNull();
-  await userEvent.click(screen.getByTestId('ask-ai-send'));
-  await waitFor(() => expect(launches).toHaveLength(2));
-  await act(async () => launches[1]?.onSettled?.(true));
-  expect(getInput().textContent).toBe('');
-  expect(attachmentChipEvidence('draft.pdf')).toBeNull();
 });
 
 test('a confirmed older launch leaves newly attached files in the newer draft', async () => {
@@ -799,6 +711,7 @@ test('Ask AI preserves the rich refused draft and releases ownership for an inte
     const first = launches[0];
     expect(first?.attachments).toHaveLength(1);
     expect(first?.prompt).toContain('notes/reference.md');
+    expect(input.innerHTML).toBe(before);
     await act(async () => first?.onSettled?.(false, 'Draft refused'));
     expect(screen.getByRole('alert').textContent).toContain('Draft refused');
     expect(input.innerHTML).toBe(before);

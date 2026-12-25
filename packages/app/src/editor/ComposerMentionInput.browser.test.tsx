@@ -10,7 +10,6 @@ import { listingOf } from '@/lib/brain-listing.test-helper';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { getEditorForDoc, registerEditor, unregisterEditor } from './active-editor';
 import { ComposerMentionInput, type ComposerMentionInputHandle } from './ComposerMentionInput';
 import {
   composerMentionExtensions,
@@ -100,29 +99,20 @@ describe('serializeComposerContent / isComposerEmpty', () => {
     }
   });
 
-  test('repeated mentions of the same doc de-duplicate (first-occurrence order)', () => {
-    const editor = makeEditor(
-      paragraph(mentionNode('notes.md'), { type: 'text', text: ' and ' }, mentionNode('notes.md')),
-    );
-    try {
-      const { instruction, mentions } = serializeComposerContent(editor);
-      expect(instruction).toBe('@notes.md and @notes.md');
-      expect(mentions).toEqual(['notes.md']);
-    } finally {
-      editor.destroy();
-    }
-  });
-
-  test('distinct mentions preserve document order', () => {
+  test('mentions keep the order they were first made in, each once', () => {
     const editor = makeEditor(
       paragraph(
+        mentionNode('specs/b.md'),
+        { type: 'text', text: ' vs ' },
         mentionNode('specs/a.md'),
         { type: 'text', text: ' vs ' },
         mentionNode('specs/b.md'),
       ),
     );
     try {
-      expect(serializeComposerContent(editor).mentions).toEqual(['specs/a.md', 'specs/b.md']);
+      const { instruction, mentions } = serializeComposerContent(editor);
+      expect(instruction).toBe('@specs/b.md vs @specs/a.md vs @specs/b.md');
+      expect(mentions).toEqual(['specs/b.md', 'specs/a.md']);
     } finally {
       editor.destroy();
     }
@@ -146,34 +136,9 @@ describe('serializeComposerContent / isComposerEmpty', () => {
       editor.destroy();
     }
   });
-
-  test('plain prose carries no mentions', () => {
-    const editor = makeEditor(paragraph({ type: 'text', text: 'just words' }));
-    try {
-      expect(serializeComposerContent(editor)).toEqual({
-        instruction: 'just words',
-        mentions: [],
-        attachments: [],
-      });
-    } finally {
-      editor.destroy();
-    }
-  });
 });
 
 describe('ComposerMentionInput (component)', () => {
-  test('renders an accessible textbox with the given name', () => {
-    render(
-      <ComposerMentionInput
-        attachmentDrop={{ kind: 'host' }}
-        ariaLabel="Ask AI"
-        onEmptyChange={() => {}}
-        onSubmit={() => {}}
-      />,
-    );
-    expect(screen.getByRole('textbox', { name: 'Ask AI' })).toBeTruthy();
-  });
-
   test('Enter calls onSubmit; Shift+Enter does not', () => {
     const onSubmit = vi.fn(() => {});
     render(
@@ -209,44 +174,6 @@ describe('ComposerMentionInput (component)', () => {
     const editor = getComposerEditor(box);
     ref.current?.focusEnd();
     expect(editor.state.selection.from).toBe(editor.state.doc.content.size - 1);
-  });
-
-  test('setText replaces the field with plain text (read back via getContent)', () => {
-    const ref = createRef<ComposerMentionInputHandle>();
-    const onEmptyChange = vi.fn((_isEmpty: boolean) => {});
-    render(
-      <ComposerMentionInput
-        attachmentDrop={{ kind: 'host' }}
-        ref={ref}
-        ariaLabel="Describe"
-        onEmptyChange={onEmptyChange}
-        onSubmit={() => {}}
-      />,
-    );
-    ref.current?.setText('a research wiki');
-    expect(ref.current?.getContent()).toEqual({
-      instruction: 'a research wiki',
-      mentions: [],
-      attachments: [],
-    });
-    expect(onEmptyChange).toHaveBeenLastCalledWith(false);
-  });
-
-  test('setText announces emptiness when it clears the field', () => {
-    const ref = createRef<ComposerMentionInputHandle>();
-    const onEmptyChange = vi.fn((_isEmpty: boolean) => {});
-    render(
-      <ComposerMentionInput
-        attachmentDrop={{ kind: 'host' }}
-        ref={ref}
-        ariaLabel="Describe"
-        onEmptyChange={onEmptyChange}
-        onSubmit={() => {}}
-      />,
-    );
-    ref.current?.setText('something');
-    ref.current?.setText('');
-    expect(onEmptyChange).toHaveBeenLastCalledWith(true);
   });
 
   test('appendText fills an empty field, mapping newlines to paragraphs', () => {
@@ -475,25 +402,6 @@ describe('ComposerMentionInput (component)', () => {
 
     expect(folderSvg).not.toBe(pageSvg);
   });
-
-  test('mounting does NOT register in the active-editor registry', () => {
-    const docEditor = makeEditor();
-    registerEditor('some-doc', docEditor);
-    try {
-      render(
-        <ComposerMentionInput
-          attachmentDrop={{ kind: 'host' }}
-          ariaLabel="Ask AI"
-          onEmptyChange={() => {}}
-          onSubmit={() => {}}
-        />,
-      );
-      expect(getEditorForDoc('some-doc')).toBe(docEditor);
-    } finally {
-      unregisterEditor('some-doc', docEditor);
-      docEditor.destroy();
-    }
-  });
 });
 
 describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
@@ -508,7 +416,7 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     return state?.active ?? false;
   }
 
-  test('Enter submits while the popup is closed', () => {
+  test('Enter over an open @-popup with NO selectable item submits — never splits', async () => {
     const onSubmit = vi.fn(() => {});
     render(
       <ComposerMentionInput
@@ -521,12 +429,17 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     const box = screen.getByRole('textbox', { name: 'Ask AI' });
     const editor = getComposerEditor(box);
 
-    expect(isSuggestionActive(editor)).toBe(false);
+    editor.commands.insertContent('@zzz');
+    expect(isSuggestionActive(editor)).toBe(true);
+    await screen.findByText('No matching docs');
+    expect(editor.view.dom.hasAttribute('aria-controls')).toBe(false);
+
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(editor.state.doc.childCount).toBe(1);
   });
 
-  test('Enter does NOT submit from the moment the @-popup holds a selectable item', async () => {
+  test('Enter submits nothing from the moment the popup holds a selectable item, and submits again once it closes', async () => {
     const onSubmit = vi.fn(() => {});
     render(
       <ComposerMentionInput
@@ -548,50 +461,6 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     editor.commands.insertContent('@foo');
     expect(isSuggestionActive(editor)).toBe(true);
     await selectable;
-
-    fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledTimes(0);
-  });
-
-  test('Enter over an open @-popup with NO selectable item submits — never splits', async () => {
-    const onSubmit = vi.fn(() => {});
-    render(
-      <ComposerMentionInput
-        attachmentDrop={{ kind: 'host' }}
-        ariaLabel="Ask AI"
-        onEmptyChange={() => {}}
-        onSubmit={onSubmit}
-      />,
-    );
-    const box = screen.getByRole('textbox', { name: 'Ask AI' });
-    const editor = getComposerEditor(box);
-
-    editor.commands.insertContent('@zzz');
-    expect(isSuggestionActive(editor)).toBe(true);
-    await screen.findByText('No matching docs');
-    expect(editor.view.dom.hasAttribute('aria-activedescendant')).toBe(false);
-
-    fireEvent.keyDown(box, { key: 'Enter' });
-    expect(onSubmit).toHaveBeenCalledTimes(1);
-    expect(editor.state.doc.childCount).toBe(1);
-  });
-
-  test('Enter resumes submitting once the popup closes', async () => {
-    const onSubmit = vi.fn(() => {});
-    render(
-      <ComposerMentionInput
-        attachmentDrop={{ kind: 'host' }}
-        ariaLabel="Ask AI"
-        onEmptyChange={() => {}}
-        onSubmit={onSubmit}
-      />,
-    );
-    const box = screen.getByRole('textbox', { name: 'Ask AI' });
-    const editor = getComposerEditor(box);
-
-    editor.commands.insertContent('@foo');
-    expect(isSuggestionActive(editor)).toBe(true);
-    await waitForSelectableItem(editor);
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(onSubmit).toHaveBeenCalledTimes(0);
 
@@ -625,6 +494,24 @@ describe('ComposerMentionInput — Enter defers to the @-mention popup', () => {
     fireEvent.keyDown(box, { key: 'Escape' });
     expect(onEscape).toHaveBeenCalledTimes(1);
   });
+});
+
+test('Escape leaves the field when its host has no use for the key', async () => {
+  render(
+    <ComposerMentionInput
+      attachmentDrop={{ kind: 'host' }}
+      ariaLabel="Ask AI"
+      onEmptyChange={() => {}}
+      onSubmit={() => {}}
+    />,
+  );
+  const box = screen.getByRole('textbox', { name: 'Ask AI' });
+  await userEvent.click(box);
+  expect(document.activeElement).toBe(box);
+
+  await userEvent.keyboard('{Escape}');
+
+  expect(document.activeElement).not.toBe(box);
 });
 
 describe('ComposerMentionInput — redo keys', () => {

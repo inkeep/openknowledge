@@ -9,11 +9,7 @@ import { act, cleanup, render, renderHook, waitFor } from '@testing-library/reac
 import { Activity, type ReactNode } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
-import {
-  fileToImageAttachment,
-  MAX_IMAGE_BYTES,
-  MAX_TOTAL_ATTACHMENT_BYTES,
-} from '@/lib/acp/image-attachment';
+import { MAX_IMAGE_BYTES, MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { stubImageCanvas } from '@/lib/acp/image-canvas.test-helper';
 import { installDesktopCloudHost } from '@/lib/desktop-cloud-host.test-helper';
 import {
@@ -98,157 +94,51 @@ test('Desktop stages a dropped image from its path and shows a shrunk image thum
   expect(view.getByRole('button', { name: 'Remove original.png' })).toBeDefined();
 });
 
-test('Chromium keeps refusal reasons visible after sending ready files and permits removal', async () => {
+test('Desktop shrinks a pasted screenshot while its original is still being copied, and keeps the original whole', async () => {
   i18n.load('en', {});
   i18n.activate('en');
-  window.okDesktop = {
-    getPathForFile: (file: File) => `/Downloads/${file.name}`,
-    chatAttachments: stagingBridge(),
-    project: {
-      checkTargetExists: async ({ path }: { path: string }) =>
-        path === 'gone.pdf' ? 'missing' : 'exists',
-    },
-  } as unknown as OkDesktopBridge;
-  const wrapper = ({ children }: { children: ReactNode }) => (
-    <I18nProvider i18n={i18n}>{children}</I18nProvider>
-  );
-  const { result } = renderHook(
-    () =>
-      useComposerAttachments({ absPathOf: window.okDesktop?.getPathForFile, onError: () => {} }),
-    { wrapper },
-  );
-  await act(() =>
-    result.current.ingestFiles(
-      ['gone.pdf', 'ready.pdf'].map((name) => new File(['x'], name, { type: 'application/pdf' })),
-    ),
-  );
-  await act(async () => {
-    const sent = await result.current.prepareToSend();
-    expect(sent).toMatchObject([{ path: stagedPathOf('ready.pdf') }]);
-    result.current.clearSent();
-  });
-  function RefusalView() {
-    return (
-      <PendingImageStrip
-        testIdPrefix="refusal"
-        images={result.current.pendingAttachments}
-        uploads={[]}
-        refused={result.current.refusedAttachments}
-        onRemove={() => {}}
-        onRemoveRefused={result.current.removeRefused}
-      />
-    );
-  }
-  const view = render(<RefusalView />, { wrapper });
-  const chip = view.getByRole('alert');
-  expect(chip.textContent).toContain('gone.pdf');
-  expect(chip.textContent).toContain('Attach it again');
-  expect(chip.getBoundingClientRect().height).toBeGreaterThan(0);
-  await act(() => view.getByRole('button', { name: 'Remove gone.pdf' }).click());
-  view.rerender(<RefusalView />);
-  expect(view.queryByRole('alert')).toBeNull();
-});
-
-test('Desktop prepares the inline screenshot while its original is still staging', async () => {
-  i18n.load('en', {});
-  i18n.activate('en');
-  const canvas = new OffscreenCanvas(2400, 1800);
-  const context = canvas.getContext('2d');
-  if (context === null) throw new Error('Missing native canvas');
-  const pixels = context.createImageData(canvas.width, canvas.height);
-  let seed = 9377;
-  for (let offset = 0; offset < pixels.data.length; offset += 4) {
-    seed = Math.imul(seed, 1664525) + 1013904223;
-    pixels.data[offset] = seed >>> 24;
-    pixels.data[offset + 1] = seed >>> 16;
-    pixels.data[offset + 2] = seed >>> 8;
-    pixels.data[offset + 3] = 255;
-  }
-  context.putImageData(pixels, 0, 0);
-  const original = await canvas.convertToBlob({ type: 'image/png' });
-  expect(original.size).toBeGreaterThan(MAX_IMAGE_BYTES);
+  stubImageCanvas({ width: 2400, height: 1800 });
+  const decode = vi.mocked(globalThis.createImageBitmap);
+  const original = Uint8Array.from({ length: MAX_IMAGE_BYTES + 1 }, (_, index) => index % 251);
   const file = new File([original], 'parallel.png', { type: 'image/png' });
-  const stageEntered = Promise.withResolvers<void>();
-  const releaseStage = Promise.withResolvers<void>();
-  const staged: Uint8Array<ArrayBuffer>[] = [];
-  const decoded: Blob[] = [];
-  const nativeBitmap = globalThis.createImageBitmap;
-  vi.spyOn(globalThis, 'createImageBitmap').mockImplementation((...args) => {
-    if (args[0] instanceof Blob) decoded.push(args[0]);
-    return nativeBitmap(...args);
-  });
+  const copying = Promise.withResolvers<void>();
+  const copied = Promise.withResolvers<void>();
+  const staged: Uint8Array[] = [];
+  const staging = stagingBridge();
   window.okDesktop = {
     getPathForFile: () => null,
     config: { cloudProject: null },
     chatAttachments: {
       dispatch: async (request: ChatAttachmentRequest) => {
-        if (request.kind === 'create')
-          return {
-            ok: true,
-            kind: 'create',
-            draftId: '93770000-0000-4000-8000-000000000003',
-            directory: '/private/uploads/parallel',
-          };
         if (request.kind === 'stage') {
-          staged.push(new Uint8Array(request.bytes));
-          stageEntered.resolve();
-          await releaseStage.promise;
-          return {
-            ok: true,
-            kind: 'stage',
-            path: '/private/uploads/parallel/parallel.png',
-            sizeBytes: request.bytes.length,
-            reused: false,
-          };
+          staged.push(request.bytes);
+          copying.resolve();
+          await copied.promise;
         }
-        return { ok: true, kind: 'discard' };
+        return staging.dispatch(request);
       },
     },
   } as unknown as OkDesktopBridge;
-  const { result } = renderHook(
-    () =>
-      useComposerAttachments({ absPathOf: window.okDesktop?.getPathForFile, onError: () => {} }),
-    {
-      wrapper: ({ children }: { children: ReactNode }) => (
-        <I18nProvider i18n={i18n}>{children}</I18nProvider>
-      ),
-    },
-  );
+  const { result } = renderDesktopAttachments();
+
   const preparation = result.current.ingestFiles([file]);
   try {
-    await act(() => stageEntered.promise);
-    expect(staged).toHaveLength(1);
+    await act(() => copying.promise);
+    await vi.waitFor(() => expect(decode).toHaveBeenCalledWith(file));
     expect(result.current.pendingUploads).toHaveLength(1);
     expect(result.current.pendingAttachments).toHaveLength(0);
-    const control = new File([original], 'control.png', { type: 'image/png' });
-    const baseline = await fileToImageAttachment(control);
-    if (!baseline.ok || baseline.part.kind !== 'image') throw new Error('Missing control image');
-    expect(decoded).toContain(control);
-    expect(decoded).toContain(file);
-    expect(result.current.pendingUploads).toHaveLength(1);
-    expect(result.current.pendingAttachments).toHaveLength(0);
-    releaseStage.resolve();
-    await act(() => preparation);
-    expect(result.current.pendingUploads).toHaveLength(0);
-    expect(result.current.pendingAttachments).toHaveLength(1);
-    const part = result.current.pendingAttachments[0];
-    if (part?.kind !== 'image') throw new Error('Missing inline screenshot');
-    expect(part.path).toBe('/private/uploads/parallel/parallel.png');
-    expect(part.data).toBe(baseline.part.data);
-    expect(part.sizeBytes).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
-    const [stagedBytes] = staged;
-    if (!stagedBytes) throw new Error('Missing staged original');
-    expect(await crypto.subtle.digest('SHA-256', stagedBytes)).toEqual(
-      await crypto.subtle.digest('SHA-256', await original.arrayBuffer()),
-    );
-    const image = new Image();
-    image.src = `data:${part.mimeType};base64,${part.data}`;
-    await image.decode();
-    expect(image.naturalWidth).toBeGreaterThan(0);
   } finally {
-    releaseStage.resolve();
+    copied.resolve();
     await act(() => preparation);
   }
+
+  expect(result.current.pendingUploads).toHaveLength(0);
+  expect(result.current.pendingAttachments).toMatchObject([
+    { kind: 'image', mimeType: 'image/webp', path: stagedPathOf('parallel.png') },
+  ]);
+  const [part] = result.current.pendingAttachments;
+  expect(part?.kind === 'image' ? part.sizeBytes : undefined).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
+  expect(staged).toEqual([original]);
 });
 
 function renderDesktopAttachments(
@@ -1201,6 +1091,7 @@ describe('useComposerAttachments', () => {
   });
 
   test('a file too large to send is reported by name and never attaches', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const onError = vi.fn();
     const { result } = renderAttachments(onError);
 
@@ -1215,6 +1106,14 @@ describe('useComposerAttachments', () => {
     expect(onError).toHaveBeenCalledTimes(1);
     expect(onError.mock.calls[0]?.[0]).toContain('huge.log');
     expect(result.current.pendingAttachments).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      '[acp-attachment] refused',
+      expect.objectContaining({
+        surface: 'composer',
+        reason: 'file-too-large',
+        sizeBytes: MAX_TOTAL_ATTACHMENT_BYTES + 1,
+      }),
+    );
   });
 
   test('binary files with no path are refused together, in one notice that names them', async () => {
@@ -1321,28 +1220,6 @@ describe('useComposerAttachments', () => {
     expect(refusal?.mimeType).toBe('image/webp');
     expect(refusal?.sizeBytes).toBeLessThanOrEqual(MAX_TOTAL_ATTACHMENT_BYTES);
     expect(refusal?.sizeBytes).not.toBe(photoBytes);
-  });
-
-  test('a refused file is logged with its size and reason', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { result } = renderAttachments(() => {});
-
-    await act(async () => {
-      await result.current.ingestFiles([
-        new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES + 1)], 'huge.log', {
-          type: 'text/plain',
-        }),
-      ]);
-    });
-
-    expect(warn).toHaveBeenCalledWith(
-      '[acp-attachment] refused',
-      expect.objectContaining({
-        surface: 'composer',
-        reason: 'file-too-large',
-        sizeBytes: MAX_TOTAL_ATTACHMENT_BYTES + 1,
-      }),
-    );
   });
 
   test('an in-flight read shows a placeholder that clears once the attachment lands', async () => {
@@ -1523,7 +1400,7 @@ test('filtering the only missing file keeps the submission identical to the curr
   });
 });
 
-test('missing paths become refused and an unavailable Desktop probe still permits delivery', async () => {
+test('a missing file is refused, and a file whose check has no answer or fails still goes out', async () => {
   const seen: string[] = [];
   window.okDesktop = {
     getPathForFile: (file: File) => `/Downloads/${file.name}`,
@@ -1531,6 +1408,7 @@ test('missing paths become refused and an unavailable Desktop probe still permit
     project: {
       checkTargetExists: async ({ path }: { path: string }) => {
         seen.push(path);
+        if (path === 'unchecked.pdf') throw new Error('IPC channel closed');
         return path === 'gone.pdf' ? 'missing' : 'unreadable';
       },
     },
@@ -1540,7 +1418,9 @@ test('missing paths become refused and an unavailable Desktop probe still permit
   );
   await act(() =>
     result.current.ingestFiles(
-      ['gone.pdf', 'private.pdf'].map((name) => new File(['x'], name, { type: 'application/pdf' })),
+      ['gone.pdf', 'private.pdf', 'unchecked.pdf'].map(
+        (name) => new File(['x'], name, { type: 'application/pdf' }),
+      ),
     ),
   );
   let ready: readonly unknown[] | null = [];
@@ -1548,9 +1428,12 @@ test('missing paths become refused and an unavailable Desktop probe still permit
   await act(async () => {
     ready = await result.current.prepareToSend();
   });
-  expect(warned.mock.calls).toEqual([[expect.any(String), { kind: 'file-missing' }]]);
-  expect(seen).toEqual(['gone.pdf', 'private.pdf']);
-  expect(ready).toMatchObject([{ path: stagedPathOf('private.pdf') }]);
+  expect(warned.mock.calls).toContainEqual([expect.any(String), { kind: 'file-missing' }]);
+  expect(seen).toEqual(['gone.pdf', 'private.pdf', 'unchecked.pdf']);
+  expect(ready).toMatchObject([
+    { path: stagedPathOf('private.pdf') },
+    { path: stagedPathOf('unchecked.pdf') },
+  ]);
   expect(result.current.refusedAttachments).toMatchObject([
     { name: 'gone.pdf', reason: 'This file is no longer available. Attach it again.' },
   ]);

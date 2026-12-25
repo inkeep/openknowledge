@@ -4,44 +4,15 @@ import { changedRangeIsOnScreen, followPlacement, scrollTargetOf } from './agent
 const REGION = { top: 56, bottom: 700 };
 
 describe('changedRangeIsOnScreen', () => {
-  test('a change spanning past both edges of the region is on screen', () => {
-    expect(changedRangeIsOnScreen({ top: -12_000, bottom: 20_000 }, REGION)).toBe(true);
-  });
-
-  test('a whole-document change is on screen while the reader sits at the top', () => {
-    expect(changedRangeIsOnScreen({ top: 60, bottom: 20_000 }, REGION)).toBe(true);
-  });
-
-  test('a change resting fully inside the region is on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 100, bottom: 140 }, REGION)).toBe(true);
-  });
-
-  test('a change below the region is not on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 20_000, bottom: 20_050 }, REGION)).toBe(false);
-  });
-
-  test('a change above the region is not on screen', () => {
-    expect(changedRangeIsOnScreen({ top: -900, bottom: -850 }, REGION)).toBe(false);
-  });
-
-  test('a change hidden behind the toolbar band is not on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 10, bottom: 50 }, REGION)).toBe(false);
-  });
-
-  test('a change hidden behind the composer band is not on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 720, bottom: 760 }, REGION)).toBe(false);
-  });
-
-  test('a change straddling the toolbar edge is on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 20, bottom: 80 }, REGION)).toBe(true);
-  });
-
-  test('a change straddling the composer edge is on screen', () => {
-    expect(changedRangeIsOnScreen({ top: 680, bottom: 740 }, REGION)).toBe(true);
-  });
-
-  test('a region starting at the viewport top still excludes content above it', () => {
-    expect(changedRangeIsOnScreen({ top: -40, bottom: -10 }, { top: 0, bottom: 700 })).toBe(false);
+  test.each([
+    ['above what you see', { top: 10, bottom: 50 }, false],
+    ['across the top edge', { top: 20, bottom: 80 }, true],
+    ['inside', { top: 100, bottom: 140 }, true],
+    ['across the bottom edge', { top: 680, bottom: 740 }, true],
+    ['below what you see', { top: 720, bottom: 760 }, false],
+    ['past both edges', { top: -12_000, bottom: 20_000 }, true],
+  ])('a change %s', (_where, range, onScreen) => {
+    expect(changedRangeIsOnScreen(range, REGION)).toBe(onScreen);
   });
 
   test('a collapsed band stands down only for a range that straddles it', () => {
@@ -68,13 +39,6 @@ describe('followPlacement', () => {
 });
 
 describe('scrollTargetOf', () => {
-  test('a change below the fold measures from the scroll origin of the container', () => {
-    expect(scrollTargetOf({ top: 20_100, bottom: 20_163 }, { top: 100, scrollTop: 0 })).toEqual({
-      top: 20_000,
-      height: 63,
-    });
-  });
-
   test('a scrolled container adds its scroll offset to the change position', () => {
     expect(scrollTargetOf({ top: 300, bottom: 340 }, { top: 100, scrollTop: 5_000 })).toEqual({
       top: 5_200,

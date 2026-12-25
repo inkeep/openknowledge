@@ -178,18 +178,12 @@ test('a stored passage with a complete selection is restored with its note', () 
   });
 });
 
-test.for([
-  ['lines without bounds', { kind: 'lines' }],
-  ['lines ending before they start', { kind: 'lines', startLine: 5, endLine: 4 }],
-  ['inline without its Markdown', { kind: 'inline' }],
-  ['anchor without its Markdown', { kind: 'anchor' }],
-  ['an unknown kind', { kind: 'block', markdown: 'Ship the beta in March.' }],
-] as const)('a stored passage whose selection is %s is not restored', ([, selection]) => {
+test('a stored passage whose selection is malformed is not restored', () => {
   showBrain();
   storeRaw('chat-malformed', {
     savedAt: 1_000,
     doc: draft('Look at this'),
-    passages: [{ ...passage, source: { ...passage.source, selection } }],
+    passages: [{ ...passage, source: { ...passage.source, selection: { kind: 'lines' } } }],
   });
 
   expect(

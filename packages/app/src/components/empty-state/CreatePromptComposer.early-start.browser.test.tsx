@@ -1,6 +1,6 @@
 import type { InstallState } from '@inkeep/openknowledge-core';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type MockInstance, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -30,9 +30,7 @@ const { ExternalHandoffGateProvider } = await import('@/components/handoff/Exter
 
 const AGENT = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 
-let signalIntent: ReturnType<
-  typeof vi.spyOn<ReturnType<typeof getAgentThreadClient>, 'signalIntent'>
->;
+let signalIntent: MockInstance<ReturnType<typeof getAgentThreadClient>['signalIntent']>;
 
 beforeEach(() => {
   registerAgent(AGENT);

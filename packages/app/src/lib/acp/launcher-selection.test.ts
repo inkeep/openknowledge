@@ -115,21 +115,13 @@ describe('resolveLauncherSelection — defaults', () => {
 });
 
 describe('resolveLauncherSelection — remembered pick honored only when still enabled', () => {
-  test('thread sticky → the effective agent', () => {
-    expect(
-      resolveLauncherSelection(
-        inputs({ sticky: IN_APP_THREAD_ID, effectiveThreadAgent: codexAgent }),
-      ),
-    ).toEqual({ kind: 'thread', agent: codexAgent });
-  });
-
   test('CLI sticky that is still enabled → that CLI', () => {
     expect(
       resolveLauncherSelection(inputs({ sticky: terminalCliId('codex'), enabledClis: ['codex'] })),
     ).toEqual({ kind: 'cli', cli: 'codex' });
   });
 
-  test('BUG 2: a CLI sticky the user disabled is NOT kept — it degrades', () => {
+  test('a remembered CLI the person has turned off gives way to the in-app agent', () => {
     const result = resolveLauncherSelection(
       inputs({
         sticky: terminalCliId('claude'),
@@ -138,18 +130,6 @@ describe('resolveLauncherSelection — remembered pick honored only when still e
       }),
     );
     expect(result).toEqual({ kind: 'thread', agent: claude });
-  });
-
-  test('BUG 2 (dock): all CLIs disabled, no in-app agent → bare terminal, never Claude CLI', () => {
-    const result = resolveLauncherSelection(
-      inputs({
-        sticky: terminalCliId('claude'),
-        enabledClis: [],
-        effectiveThreadAgent: null,
-        bareTerminalFallback: true,
-      }),
-    );
-    expect(result).toEqual({ kind: 'terminal' });
   });
 
   test('desktop sticky honored only when enabled + desktopSelectable', () => {

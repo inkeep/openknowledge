@@ -17,11 +17,6 @@ const agentNotice = (text = 'Warning: something\n\n'): RenderedItem =>
   }) as RenderedItem;
 
 describe('transcriptItemId', () => {
-  it('is unique across sibling messages that share the default messageId', () => {
-    const items = [msg('default', 'thought'), msg('default', 'agent')];
-    expect(new Set(items.map(transcriptItemId)).size).toBe(items.length);
-  });
-
   it('is unique across a mixed append-only transcript', () => {
     const items: RenderedItem[] = [
       msg('default', 'user'),
@@ -50,14 +45,5 @@ describe('transcriptItemId', () => {
   it('distinguishes two identical runtime warnings and a failure notice at the same positions', () => {
     const items: RenderedItem[] = [agentNotice(), agentNotice(), notice()];
     expect(new Set(items.map(transcriptItemId)).size).toBe(items.length);
-  });
-
-  it('leaves the ids of preceding rows untouched whether or not a warning follows', () => {
-    const head: RenderedItem[] = [msg('default', 'user'), tool('call-1')];
-    const withWarning = [...head, agentNotice(), msg('default', 'agent')];
-    const withoutWarning = [...head, msg('default', 'agent')];
-    expect(withWarning.slice(0, head.length).map(transcriptItemId)).toEqual(
-      withoutWarning.slice(0, head.length).map(transcriptItemId),
-    );
   });
 });

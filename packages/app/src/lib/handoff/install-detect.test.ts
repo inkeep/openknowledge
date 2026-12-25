@@ -51,27 +51,20 @@ describe('schemeStatesToTargetStates', () => {
 });
 
 describe('probeViaElectron', () => {
-  test('fans out one IPC call per unique scheme, in parallel, stripping trailing colon', async () => {
-    const calls: string[] = [];
-    const detector = async (schemeName: string) => {
-      calls.push(schemeName);
-      return { installed: true, displayName: `App-${schemeName}` };
-    };
-    const out = await probeViaElectron({ detectProtocol: detector });
-    expect(new Set(calls)).toEqual(new Set(['claude', 'codex', 'cursor']));
-    expect(calls.length).toBe(3);
-    expect(out['claude:']?.installed).toBe(true);
-    expect(out['codex:']?.installed).toBe(true);
-    expect(out['cursor:']?.installed).toBe(true);
-  });
-
-  test('IPC contract: detector receives no-colon scheme name (shell-injection sanitizer matches)', async () => {
-    const detector = async (schemeName: string) => {
-      expect(schemeName).not.toContain(':');
-      expect(/^[a-z][a-z0-9+.-]*$/i.test(schemeName)).toBe(true);
-      return { installed: true };
-    };
-    await probeViaElectron({ detectProtocol: detector });
+  test('asks once about each app, by its bare link scheme, and passes on the name it goes by', async () => {
+    const asked: string[] = [];
+    const out = await probeViaElectron({
+      detectProtocol: async (scheme) => {
+        asked.push(scheme);
+        return { installed: scheme !== 'codex', displayName: `App ${scheme}` };
+      },
+    });
+    expect(asked.toSorted()).toEqual(['claude', 'codex', 'cursor']);
+    expect(out).toEqual({
+      'claude:': { installed: true, displayName: 'App claude' },
+      'codex:': { installed: false, displayName: 'App codex' },
+      'cursor:': { installed: true, displayName: 'App cursor' },
+    });
   });
 
   test('an app whose check failed is left out of the answer, and the others keep theirs', async () => {
@@ -82,16 +75,6 @@ describe('probeViaElectron', () => {
     const out = await probeViaElectron({ detectProtocol: detector });
     expect(out).toEqual({ 'claude:': { installed: true }, 'cursor:': { installed: true } });
   });
-
-  test('displayName passthrough from detector result', async () => {
-    const detector = async (schemeName: string) => ({
-      installed: true,
-      displayName: schemeName === 'claude' ? 'Claude' : 'OtherApp',
-    });
-    const out = await probeViaElectron({ detectProtocol: detector });
-    expect(out['claude:']?.displayName).toBe('Claude');
-    expect(out['codex:']?.displayName).toBe('OtherApp');
-  });
 });
 
 describe('probeViaLocalApi', () => {
@@ -101,16 +84,18 @@ describe('probeViaLocalApi', () => {
     return fetchMock;
   }
 
-  test('reads the installed agents procedure once', async () => {
-    const fetchMock = answer(() => Response.json({ claude: true, codex: false, cursor: true }));
+  test('reads the installed agents procedure once, and an app it does not name is not installed', async () => {
+    const fetchMock = answer(() => Response.json({ claude: true, codex: false }));
     const out = await probeViaLocalApi();
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const [url, init] = fetchMock.mock.calls[0] ?? [];
     expect(new URL(String(url)).pathname).toBe('/v1/local/agents/installed');
     expect(init?.method).toBe('GET');
-    expect(out['claude:']?.installed).toBe(true);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(true);
+    expect(out).toEqual({
+      'claude:': { installed: true },
+      'codex:': { installed: false },
+      'cursor:': { installed: false },
+    });
   });
 
   test.each([
@@ -136,14 +121,6 @@ describe('probeViaLocalApi', () => {
 
   test('no local server answers for no app', async () => {
     expect(await probeViaLocalApi()).toEqual({});
-  });
-
-  test('missing keys default to installed:false', async () => {
-    answer(() => Response.json({ claude: true }));
-    const out = await probeViaLocalApi();
-    expect(out['claude:']?.installed).toBe(true);
-    expect(out['codex:']?.installed).toBe(false);
-    expect(out['cursor:']?.installed).toBe(false);
   });
 
   test('an aborted probe propagates to the caller', async () => {

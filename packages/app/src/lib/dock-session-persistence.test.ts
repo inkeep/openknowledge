@@ -3,8 +3,12 @@ import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import {
   readDockRestoreState,
   readWebDockSessionOrder,
+  writeAgentsPanelLevel,
   writeDockSessionOrder,
 } from './dock-session-persistence';
+import { writeAgentsOrderFromStoredRecord } from './dock-session-persistence.agents-overload.test-helper';
+
+const AGENTS_KEY = 'ok-agent-session-order-v1';
 
 function makeDesktopBridge(
   initial: Partial<{
@@ -54,6 +58,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -72,30 +77,121 @@ describe('web backend (localStorage)', () => {
     });
   });
 
-  test("one panel's write cannot erase the other's order", () => {
-    writeDockSessionOrder(null, 'terminal', { order: ['pty-1'], activeKey: 'pty-1' });
-    writeDockSessionOrder(null, 'agents', { order: ['thread-a'], activeKey: 'thread-a' });
-
-    expect(readWebDockSessionOrder('terminal')).toEqual({ order: ['pty-1'], activeKey: 'pty-1' });
-  });
-
   test('an unwritten surface reads null so the caller cold-starts', () => {
     writeDockSessionOrder(null, 'terminal', { order: ['pty-1'], activeKey: 'pty-1' });
     expect(readWebDockSessionOrder('agents')).toBeNull();
   });
 
-  test('a corrupt record reads null rather than throwing into the mount seed', () => {
-    localStorageStub.setItem('ok-dock-session-order-v1', 'not json');
-    expect(readWebDockSessionOrder('terminal')).toBeNull();
-  });
-
   test('non-string keys are dropped rather than restored as junk tabs', () => {
     localStorageStub.setItem(
-      'ok-agent-session-order-v1',
+      AGENTS_KEY,
       JSON.stringify({ order: ['thread-a', 7, null], activeKey: 42 }),
     );
     expect(readWebDockSessionOrder('agents')).toEqual({ order: ['thread-a'], activeKey: null });
   });
+});
+
+describe('whether the Agents panel was open, kept in the web record', () => {
+  test.each([true, false])('%s is read back, and a later order write keeps it', (open) => {
+    writeAgentsPanelLevel(null, open);
+    writeDockSessionOrder(null, 'agents', { order: ['t1'], activeKey: 't1' });
+
+    expect(readWebDockSessionOrder('agents')).toEqual({
+      order: ['t1'],
+      activeKey: 't1',
+      agentPanelVisible: open,
+    });
+  });
+
+  test('is written without losing the saved order', () => {
+    writeDockSessionOrder(null, 'agents', { order: ['t1'], activeKey: 't1' });
+    writeAgentsPanelLevel(null, false);
+
+    expect(readWebDockSessionOrder('agents')).toEqual({
+      order: ['t1'],
+      activeKey: 't1',
+      agentPanelVisible: false,
+    });
+  });
+
+  test('is dropped when the stored value is not a boolean', () => {
+    localStorageStub.setItem(
+      AGENTS_KEY,
+      JSON.stringify({ order: ['t1'], activeKey: 't1', agentPanelVisible: 'yes' }),
+    );
+
+    expect(readWebDockSessionOrder('agents')).toStrictEqual({ order: ['t1'], activeKey: 't1' });
+  });
+
+  test('cannot be changed by an order write that carries it', () => {
+    writeAgentsPanelLevel(null, false);
+
+    writeAgentsOrderFromStoredRecord({ order: ['t1'], activeKey: 't1', agentPanelVisible: true });
+
+    expect(readWebDockSessionOrder('agents')).toEqual({
+      order: ['t1'],
+      activeKey: 't1',
+      agentPanelVisible: false,
+    });
+  });
+
+  test('is left alone by a desktop window, which keeps its own', () => {
+    const stored = JSON.stringify({ order: ['t1'], activeKey: 't1', agentPanelVisible: true });
+    localStorageStub.setItem(AGENTS_KEY, stored);
+
+    writeAgentsPanelLevel({ terminal: {} } as unknown as OkDesktopBridge, false);
+
+    expect(localStorageStub.getItem(AGENTS_KEY)).toBe(stored);
+  });
+
+  test('is still written over a record that is not JSON, which is ignored with a warning', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    localStorageStub.setItem(AGENTS_KEY, 'not json');
+
+    expect(readWebDockSessionOrder('agents')).toBeNull();
+    expect(String(warn.mock.calls[0]?.[0])).toContain('not valid JSON');
+    writeAgentsPanelLevel(null, true);
+
+    expect(readWebDockSessionOrder('agents')?.agentPanelVisible).toBe(true);
+  });
+
+  test('warns and does not throw when the browser refuses the write', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(localStorageStub, 'setItem').mockImplementation(() => {
+      throw new DOMException('QuotaExceededError', 'QuotaExceededError');
+    });
+
+    expect(() => writeAgentsPanelLevel(null, true)).not.toThrow();
+    expect(String(warn.mock.calls[0]?.[0])).toContain(`writing ${AGENTS_KEY} failed`);
+  });
+
+  test.each([
+    { write: 'a visibility', run: () => writeAgentsPanelLevel(null, true) },
+    {
+      write: 'an order',
+      run: () => writeDockSessionOrder(null, 'agents', { order: ['t2'], activeKey: 't2' }),
+    },
+  ])(
+    '$write write is withheld, and says so, when the saved record could not be read',
+    ({ run }) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const stored = JSON.stringify({ order: ['t1'], activeKey: 't1', agentPanelVisible: false });
+      localStorageStub.setItem(AGENTS_KEY, stored);
+      const getItem = vi.spyOn(localStorageStub, 'getItem').mockImplementation(() => {
+        throw new DOMException('denied', 'SecurityError');
+      });
+
+      run();
+
+      getItem.mockRestore();
+      expect(localStorageStub.getItem(AGENTS_KEY)).toBe(stored);
+      expect(warn.mock.calls.map((call) => String(call[0]))).toContainEqual(
+        expect.stringContaining(
+          `${AGENTS_KEY} could not be read; withholding this write rather than overwriting the unread record`,
+        ),
+      );
+    },
+  );
 });
 
 describe('desktop backend (bridge)', () => {

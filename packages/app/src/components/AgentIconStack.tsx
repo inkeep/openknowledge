@@ -1,7 +1,7 @@
 import { useLingui } from '@lingui/react/macro';
 import type { CSSProperties } from 'react';
 import { AgentBrandIcon } from '@/components/AgentIconCluster';
-import { targetIconMark } from '@/components/handoff/OpenInAgentMenuItem';
+import { targetIconMark } from '@/components/handoff/TargetIcon';
 import {
   Tooltip,
   TooltipContent,

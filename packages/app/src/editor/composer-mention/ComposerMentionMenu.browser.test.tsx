@@ -67,31 +67,23 @@ describe('ComposerMentionMenu — folder differentiation', () => {
     expect(within(row).getByText('Folder')).toBeDefined();
   });
 
-  test('a page row is not marked as a folder and gets no trailing slash or label', () => {
-    renderMenu([PAGE]);
-    const row = optionFor(PAGE);
-    expect(row.textContent).not.toContain(`${PAGE.path}/`);
-    expect(within(row).queryByText('Folder')).toBeNull();
-  });
-
-  test('an asset row is not marked as a folder', () => {
-    renderMenu([ASSET]);
-    expect(within(optionFor(ASSET)).queryByText('Folder')).toBeNull();
-  });
+  test.each([PAGE, ASSET])(
+    '$title is not marked as a folder and gets no trailing slash',
+    (item) => {
+      renderMenu([item]);
+      const row = optionFor(item);
+      expect(row.textContent).not.toContain(`${item.path}/`);
+      expect(within(row).queryByText('Folder')).toBeNull();
+    },
+  );
 });
 
 describe('ComposerMentionMenu — existing behavior preserved', () => {
   test('the selected row is marked active and aria-selected', () => {
     renderMenu([PAGE, FOLDER], { active: 1 });
+    expect(screen.getByRole('listbox', { name: 'Doc mention suggestions' })).toBeTruthy();
     expect(optionFor(PAGE).getAttribute('aria-selected')).toBe('false');
     expect(optionFor(FOLDER).getAttribute('aria-selected')).toBe('true');
-  });
-
-  test('each row still renders an icon glyph', () => {
-    renderMenu([PAGE, FOLDER, ASSET]);
-    for (const item of [PAGE, FOLDER, ASSET]) {
-      expect(optionFor(item).querySelector('svg')).not.toBeNull();
-    }
   });
 
   test('the empty state shows the no-matches copy', () => {
@@ -101,12 +93,6 @@ describe('ComposerMentionMenu — existing behavior preserved', () => {
 });
 
 describe('ComposerMentionMenu — listbox accessibility', () => {
-  test('the listbox carries an accessible name', () => {
-    renderMenu([PAGE, FOLDER]);
-    const listbox = screen.getByRole('listbox');
-    expect(listbox.getAttribute('aria-label')).toBe('Doc mention suggestions');
-  });
-
   test('each option has an id of its own, so the editor can point at the active one', () => {
     renderMenu([PAGE, FOLDER, ASSET]);
     const ids = screen.getAllByRole('option').map((option) => option.id);

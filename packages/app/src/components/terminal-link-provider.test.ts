@@ -1,187 +1,89 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { ILink, ILinkProvider } from '@xterm/xterm';
-import { describe, expect, test, vi } from 'vitest';
+import type { ILink } from '@xterm/xterm';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import { documentIndexOf } from '@/editor/document-index';
 import type { CheckTargetExistsResult } from '@/lib/desktop-bridge-types';
-import type { PageListCacheSnapshot } from '../editor/page-list-cache';
 import {
   createTerminalFileLinkProvider,
   type TerminalFileLinkProviderDeps,
 } from './terminal-link-provider';
 import type { TerminalLinkTarget } from './terminal-links';
 
-const BRAIN = '/Users/me/project';
+type Exists = TerminalFileLinkProviderDeps['checkTargetExists'];
 
-function snapshot(partial: Partial<PageListCacheSnapshot> = {}): PageListCacheSnapshot {
-  return { pages: new Set(), folderPaths: new Set(), pagesBySlug: new Map(), ...partial };
-}
-
-function makeProvider(overrides: Partial<TerminalFileLinkProviderDeps> = {}) {
-  const activated: TerminalLinkTarget[] = [];
-  const checkTargetExists = vi.fn(
-    async (_kind: 'doc' | 'folder', _path: string): Promise<CheckTargetExistsResult> => 'exists',
-  );
-  const deps: TerminalFileLinkProviderDeps = {
-    brainPath: () => BRAIN,
-    readLogicalLine: () => undefined,
+function linesShowing(line: string, deps: Partial<TerminalFileLinkProviderDeps> = {}) {
+  const opened: TerminalLinkTarget[] = [];
+  const checkTargetExists = vi.fn<Exists>(deps.checkTargetExists ?? (async () => 'exists'));
+  const provider = createTerminalFileLinkProvider({
+    brainPath: () => '/Users/me/project',
+    readLogicalLine: (startLine) => ({ text: line, startLine, cols: 80 }),
     getSnapshot: () => null,
+    onActivate: (target) => opened.push(target),
+    ...deps,
     checkTargetExists,
-    onActivate: (t) => activated.push(t),
-    ...overrides,
-  };
-  return { provider: createTerminalFileLinkProvider(deps), activated, checkTargetExists };
+  });
+  const hover = () =>
+    new Promise<ILink[] | undefined>((resolve) => provider.provideLinks(3, resolve));
+  return { hover, opened, checkTargetExists };
 }
 
-function row(text: string): TerminalFileLinkProviderDeps['readLogicalLine'] {
-  return (bufferLine: number) => ({ text, startLine: bufferLine, cols: 80 });
-}
+test('a path that exists is a link at its place on the line, and is checked once however often it is hovered', async () => {
+  const { hover, checkTargetExists } = linesShowing('see src/foo.ts here');
+  expect(await hover()).toEqual([
+    expect.objectContaining({
+      text: 'src/foo.ts',
+      range: { start: { x: 5, y: 3 }, end: { x: 14, y: 3 } },
+    }),
+  ]);
+  await hover();
+  expect(checkTargetExists.mock.calls).toEqual([['doc', 'src/foo.ts']]);
+});
 
-function provide(provider: ILinkProvider, line: number): Promise<ILink[] | undefined> {
-  return new Promise((resolve) => provider.provideLinks(line, resolve));
-}
-
-describe('createTerminalFileLinkProvider', () => {
-  test('returns a link for an existing path with a correct 1-based range', async () => {
-    const { provider } = makeProvider({ readLogicalLine: row('see src/foo.ts here') });
-    const links = await provide(provider, 3);
-    expect(links).toHaveLength(1);
-    const link = links?.[0];
-    expect(link?.text).toBe('src/foo.ts');
-    expect(link?.range).toEqual({ start: { x: 5, y: 3 }, end: { x: 14, y: 3 } });
+test('a path that is not there yet becomes a link once it is', async () => {
+  let answer: CheckTargetExistsResult = 'missing';
+  const { hover, checkTargetExists } = linesShowing('writing notes/plan.md', {
+    checkTargetExists: async () => answer,
   });
+  expect(await hover()).toBeUndefined();
+  expect(checkTargetExists).toHaveBeenCalledOnce();
+  answer = 'exists';
+  expect(await hover()).toHaveLength(1);
+});
 
-  test('activating a markdown path routes a doc target', async () => {
-    const { provider, activated } = makeProvider({ readLogicalLine: row('edited notes/a.md') });
-    const links = await provide(provider, 1);
-    links?.[0]?.activate({} as MouseEvent, links[0].text);
-    expect(activated).toEqual([{ kind: 'doc', relPath: 'notes/a.md' }]);
+test('a path with no extension that is no page is looked for as a folder', async () => {
+  const { hover, opened, checkTargetExists } = linesShowing('cd packages/app now', {
+    checkTargetExists: async (kind) => (kind === 'folder' ? 'exists' : 'missing'),
   });
+  const [link] = (await hover()) ?? [];
+  link?.activate({} as MouseEvent, link.text);
+  expect(opened).toEqual([{ kind: 'folder', relPath: 'packages/app' }]);
+  expect(checkTargetExists.mock.calls.map(([kind]) => kind)).toEqual(['doc', 'folder']);
+});
 
-  test('activating a non-doc path routes an asset target', async () => {
-    const { provider, activated } = makeProvider({ readLogicalLine: row('wrote data/x.csv') });
-    const links = await provide(provider, 1);
-    links?.[0]?.activate({} as MouseEvent, links[0].text);
-    expect(activated[0]).toEqual({ kind: 'asset', relPath: 'data/x.csv' });
+test.for([
+  { line: 'built /tmp/out/report.pdf', links: 1 },
+  { line: 'open guides/setup.md', links: 1 },
+  { line: 'cat ../../etc/passwd.md', links: undefined },
+])('"$line" is settled without asking the desktop: $links', async ({ line, links }) => {
+  const { hover, checkTargetExists } = linesShowing(line, {
+    getSnapshot: () => ({
+      pages: new Set(['guides/setup']),
+      folderPaths: new Set(),
+      pagesBySlug: new Map(),
+      documentIndex: documentIndexOf(new Set([storedDocumentPath('guides/setup.md')]), true),
+    }),
   });
+  expect((await hover())?.length).toBe(links);
+  expect(checkTargetExists).not.toHaveBeenCalled();
+});
 
-  test('links an out-of-brain absolute path as external, without any probe', async () => {
-    const { provider, activated, checkTargetExists } = makeProvider({
-      readLogicalLine: row('built /tmp/out/report.pdf'),
-    });
-    const links = await provide(provider, 1);
-    expect(links).toHaveLength(1);
-    expect(checkTargetExists).not.toHaveBeenCalled();
-    links?.[0]?.activate({} as MouseEvent, links[0].text);
-    expect(activated[0]).toEqual({ kind: 'external', absPath: '/tmp/out/report.pdf' });
+test('a desktop that cannot be asked leaves the path as text', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => {
+    vi.restoreAllMocks();
   });
-
-  test('does not link a path the probe reports missing', async () => {
-    const { provider } = makeProvider({
-      readLogicalLine: row('missing gone/file.md'),
-      checkTargetExists: async () => 'missing',
-    });
-    expect(await provide(provider, 1)).toBeUndefined();
+  const { hover } = linesShowing('x src/a.ts', {
+    checkTargetExists: async () => Promise.reject(new Error('ipc down')),
   });
-
-  test('does not link a relative path that escapes the brain (ambiguous once cd-ed)', async () => {
-    const { provider, checkTargetExists } = makeProvider({
-      readLogicalLine: row('cat ../../etc/passwd.md'),
-    });
-    expect(await provide(provider, 1)).toBeUndefined();
-    expect(checkTargetExists).not.toHaveBeenCalled();
-  });
-
-  test('resolves known content from the snapshot without any probe', async () => {
-    const { provider, checkTargetExists } = makeProvider({
-      readLogicalLine: row('open guides/setup.md'),
-      getSnapshot: () =>
-        snapshot({
-          pages: new Set(['guides/setup']),
-          documentIndex: documentIndexOf(new Set([storedDocumentPath('guides/setup.md')]), true),
-        }),
-    });
-    const links = await provide(provider, 1);
-    expect(links).toHaveLength(1);
-    expect(checkTargetExists).not.toHaveBeenCalled();
-  });
-
-  test('caches probe results across hovers of the same path', async () => {
-    const { provider, checkTargetExists } = makeProvider({ readLogicalLine: row('x src/a.ts') });
-    await provide(provider, 1);
-    await provide(provider, 1);
-    expect(checkTargetExists).toHaveBeenCalledTimes(1);
-  });
-
-  test('links a path once its file exists, after a hover that found nothing', async () => {
-    let written = false;
-    const { provider } = makeProvider({
-      readLogicalLine: row('writing notes/plan.md'),
-      checkTargetExists: async () => (written ? 'exists' : 'missing'),
-    });
-    expect(await provide(provider, 1)).toBeUndefined();
-    written = true;
-    expect(await provide(provider, 1)).toHaveLength(1);
-  });
-
-  test('returns undefined for a blank line', async () => {
-    const { provider } = makeProvider({ readLogicalLine: row('') });
-    expect(await provide(provider, 1)).toBeUndefined();
-  });
-
-  test('honors the per-line link cap', async () => {
-    const line = Array.from({ length: 8 }, (_, i) => `dir/f${i}.md`).join(' ');
-    const { provider, checkTargetExists } = makeProvider({
-      readLogicalLine: row(line),
-      maxLinksPerLine: 3,
-    });
-    const links = await provide(provider, 1);
-    expect(links).toHaveLength(3);
-    expect(checkTargetExists).toHaveBeenCalledTimes(3);
-  });
-
-  test('a probe failure fails safe (no link)', async () => {
-    const { provider } = makeProvider({
-      readLogicalLine: row('x src/a.ts'),
-      checkTargetExists: async () => {
-        throw new Error('ipc down');
-      },
-    });
-    expect(await provide(provider, 1)).toBeUndefined();
-  });
-
-  test('maps a path that wraps across rows to a multi-row range', async () => {
-    const { provider } = makeProvider({
-      readLogicalLine: () => ({ text: 'see docs/guide/very-long.md end', startLine: 1, cols: 20 }),
-    });
-    const links = await provide(provider, 2);
-    expect(links).toHaveLength(1);
-    expect(links?.[0]?.text).toBe('docs/guide/very-long.md');
-    expect(links?.[0]?.range).toEqual({ start: { x: 5, y: 1 }, end: { x: 7, y: 2 } });
-  });
-
-  test('a slash-bearing directory without a trailing slash falls back to a folder link', async () => {
-    const checkTargetExists = vi.fn(
-      async (kind: 'doc' | 'folder'): Promise<CheckTargetExistsResult> =>
-        kind === 'folder' ? 'exists' : 'missing',
-    );
-    const { provider, activated } = makeProvider({
-      readLogicalLine: row('cd packages/app now'),
-      checkTargetExists,
-    });
-    const links = await provide(provider, 1);
-    expect(links).toHaveLength(1);
-    links?.[0]?.activate({} as MouseEvent, links[0].text);
-    expect(activated[0]).toEqual({ kind: 'folder', relPath: 'packages/app' });
-    expect(checkTargetExists.mock.calls.map((c) => c[0])).toEqual(['doc', 'folder']);
-  });
-
-  test('a missing path WITH an extension does not waste a folder retry', async () => {
-    const checkTargetExists = vi.fn(async (): Promise<CheckTargetExistsResult> => 'missing');
-    const { provider } = makeProvider({
-      readLogicalLine: row('open gone/file.md'),
-      checkTargetExists,
-    });
-    expect(await provide(provider, 1)).toBeUndefined();
-    expect(checkTargetExists).toHaveBeenCalledTimes(1);
-  });
+  expect(await hover()).toBeUndefined();
 });

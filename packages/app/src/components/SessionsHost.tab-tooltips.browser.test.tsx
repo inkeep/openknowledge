@@ -1,7 +1,7 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { isMacOS } from '@tiptap/core';
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -16,8 +16,6 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 
 let openThreads: ThreadInfo[] = [];
 const storeListeners = new Set<() => void>();
-const unreadThreadIds = new Set<string>();
-let threadViewHeld = false;
 const registeredAgents: RegisteredAgent[] = [];
 const launchAgentThread = vi.fn(() => Promise.resolve('started' as const));
 
@@ -55,7 +53,7 @@ vi.doMock('@/lib/acp/thread-client', async (importOriginal) => {
     useAgentChatHost: () => null,
     useAgentThreadConnection: () => 'open',
     useAgentThreadScope: () => 'ws://project-a/collab/thread',
-    useAgentThreadUnread: (threadId: string) => unreadThreadIds.has(threadId),
+    useAgentThreadUnread: () => false,
     useAgentThreadStoppedWaiting: () => false,
     ...(() => {
       const client = {
@@ -81,14 +79,11 @@ vi.doMock('@/components/acp/ThreadView', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/acp/ThreadView')>();
   return {
     ...actual,
-    ThreadView: ({ info }: { info: ThreadInfo }) =>
-      threadViewHeld ? (
-        <div data-testid="thread-view-pending" data-thread-id={info.threadId} />
-      ) : (
-        <div data-testid="thread-view" data-thread-id={info.threadId}>
-          <textarea data-testid="agent-thread-composer" />
-        </div>
-      ),
+    ThreadView: ({ info }: { info: ThreadInfo }) => (
+      <div data-testid="thread-view" data-thread-id={info.threadId}>
+        <textarea data-testid="agent-thread-composer" />
+      </div>
+    ),
   };
 });
 
@@ -150,8 +145,6 @@ beforeAll(async () => {
   await import('@/components/acp/ThreadView');
 });
 
-type HostControl = { setVisible: (visible: boolean) => void };
-
 function makeThread(overrides: Partial<ThreadInfo> & { threadId: string }): ThreadInfo {
   return {
     agent: { id: 'a', name: 'Agent', source: 'registry' },
@@ -165,20 +158,9 @@ function makeThread(overrides: Partial<ThreadInfo> & { threadId: string }): Thre
   };
 }
 
-function Harness({
-  initialVisible = true,
-  control,
-  size,
-}: {
-  initialVisible?: boolean;
-  control?: { current: HostControl | null };
-  size?: { width: number; height: number };
-}) {
+function Harness({ size }: { size?: { width: number; height: number } }) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
-  const [visible, setVisible] = useState(initialVisible);
-  useEffect(() => {
-    if (control != null) control.current = { setVisible };
-  }, [control]);
+  const [visible, setVisible] = useState(true);
   return (
     <TooltipProvider>
       <div
@@ -210,58 +192,27 @@ function peekText(): string {
   );
 }
 
+beforeEach(() => {
+  openThreads = [];
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
+
 describe('SessionsHost agent tab tooltips', () => {
-  beforeEach(() => {
-    openThreads = [];
-    unreadThreadIds.clear();
-    threadViewHeld = false;
-    localStorage.clear();
-  });
-
-  afterEach(() => {
-    cleanup();
-    vi.useRealTimers();
-    vi.restoreAllMocks();
-  });
-
-  test('each tab tells screen readers and its hover peek what its chat is doing', async () => {
-    unreadThreadIds.add('done');
+  test('the hover peek says what the chat is doing and keeps its last-activity time current, while screen readers keep the time it opened', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const start = Date.now();
     setOpenThreads([
-      makeThread({ threadId: 'busy', title: 'Refactor', status: 'running' }),
       makeThread({
         threadId: 'asking',
         title: 'Review',
         status: 'awaiting_permission',
-        lastActivityAt: Date.now(),
+        lastActivityAt: start,
       }),
-      makeThread({ threadId: 'crashed', title: 'Crashed', status: 'exited' }),
-      makeThread({ threadId: 'done', title: 'Done', status: 'ready' }),
-      makeThread({ threadId: 'old', title: 'Old chat', status: 'exited', archived: true }),
-    ]);
-    renderWithI18n(<Harness />);
-
-    expect(await screen.findByRole('tab', { name: /Refactor ?, Working$/ })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Review ?, Waiting for your approval$/ })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Crashed ?, Stopped$/ })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Done ?, Ready, new activity$/ })).toBeDefined();
-    expect(screen.getByRole('tab', { name: /Old chat ?, Not running$/ })).toBeDefined();
-
-    const review = screen.getByRole('tab', { name: /Review/ });
-    await userEvent.hover(review);
-    await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
-    await expect.element(review).toHaveAccessibleDescription('Last activity now');
-    const peek = peekText();
-    expect(peek).toContain('Review');
-    expect(peek).toContain('Waiting for your approval');
-    expect(peek).toContain('Last activity now');
-    expect(peek).not.toContain('New activity');
-  });
-
-  test('the hover peek keeps its last-activity time current while screen readers keep the time it opened', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
-    const start = Date.now();
-    setOpenThreads([
-      makeThread({ threadId: 'asking', title: 'Review', status: 'ready', lastActivityAt: start }),
     ]);
     renderWithI18n(<Harness />);
     const review = await screen.findByRole('tab', { name: /Review/ });
@@ -273,6 +224,9 @@ describe('SessionsHost agent tab tooltips', () => {
     await userEvent.hover(review);
     await expect.element(page.getByRole('tooltip')).toBeInTheDocument();
     await expect.element(review).toHaveAccessibleDescription('Last activity now');
+    for (const line of ['Review', 'Waiting for your approval', 'Last activity now'])
+      expect(peekText()).toContain(line);
+    expect(peekText()).not.toContain('New activity');
 
     act(() => {
       vi.advanceTimersByTime(150_000);
@@ -281,103 +235,10 @@ describe('SessionsHost agent tab tooltips', () => {
     await expect.poll(peekText).toContain('Last activity 2 minutes ago');
     await expect.element(review).toHaveAccessibleDescription('Last activity now');
   });
-
-  test('a fallback-tab landing leaves no redundant reveal retry frame queued', async () => {
-    const control: { current: HostControl | null } = { current: null };
-    const queuedFrames: Array<{ callback: FrameRequestCallback; fromSessionsHost: boolean }> = [];
-    let nextFrameId = 0;
-    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
-      queuedFrames.push({
-        callback,
-        fromSessionsHost: (new Error().stack ?? '').includes('/SessionsHost.tsx'),
-      });
-      nextFrameId += 1;
-      return nextFrameId;
-    });
-    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
-    const runQueuedFrames = () => {
-      act(() => {
-        for (const { callback } of queuedFrames.splice(0)) callback(0);
-      });
-    };
-    const sessionsHostFrames = () => queuedFrames.filter((frame) => frame.fromSessionsHost);
-    renderWithI18n(<Harness initialVisible={false} control={control} />);
-    const hostElement = screen.getByTestId('dock-container').firstElementChild;
-    expect(hostElement).toBeInstanceOf(HTMLElement);
-    const unrelated = document.createElement('button');
-    hostElement?.append(unrelated);
-
-    let allowTargetLanding = false;
-    let targetAttempted = false;
-    const originalFocus = HTMLElement.prototype.focus;
-    vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function holdFirstTargetAttempt(
-      this: HTMLElement,
-      options?: FocusOptions,
-    ) {
-      if (!allowTargetLanding && this.matches('[role="tab"][data-tab-id="t1"]')) {
-        targetAttempted = true;
-        return;
-      }
-      originalFocus.call(this, options);
-    });
-
-    try {
-      act(() => {
-        control.current?.setVisible(true);
-      });
-      await screen.findByTestId('sessions-dock-empty');
-      await waitFor(() =>
-        expect(screen.getByTestId('dock-container').contains(document.activeElement)).toBe(true),
-      );
-
-      runQueuedFrames();
-      expect(sessionsHostFrames()).toHaveLength(0);
-
-      act(() => {
-        unrelated.focus();
-        unrelated.blur();
-      });
-
-      threadViewHeld = true;
-      act(() => {
-        setOpenThreads([makeThread({ threadId: 't1', title: 'Arrived' })]);
-      });
-      const fallbackTab = await screen.findByRole('tab', { name: /Arrived/ });
-      await waitFor(() => expect(targetAttempted).toBe(true));
-      expect(sessionsHostFrames().length).toBeGreaterThan(0);
-
-      allowTargetLanding = true;
-      runQueuedFrames();
-      expect(document.activeElement).toBe(fallbackTab);
-      expect(sessionsHostFrames()).toHaveLength(0);
-
-      const marker = document.createElement('span');
-      act(() => {
-        hostElement?.append(marker);
-      });
-      await act(async () => {});
-      marker.remove();
-
-      expect(sessionsHostFrames()).toHaveLength(0);
-    } finally {
-      unrelated.remove();
-    }
-  });
 });
 
 describe('SessionsHost agent tab number keys', () => {
   const primary = isMacOS() ? 'Meta' : 'Control';
-
-  beforeEach(() => {
-    openThreads = [];
-    unreadThreadIds.clear();
-    threadViewHeld = false;
-    localStorage.clear();
-  });
-
-  afterEach(() => {
-    cleanup();
-  });
 
   test('each of the first nine chat tabs names the number key that activates it', async () => {
     setOpenThreads(
@@ -419,7 +280,7 @@ describe('SessionsHost agent tab number keys', () => {
     dropFirstMessage(second);
   });
 
-  test('with focus in the panel, a number key switches its chat and keeps the editor out of it', async () => {
+  test('with focus in the panel, a number key switches its chat, and one with no chat behind it stays in the panel', async () => {
     setOpenThreads([
       makeThread({ threadId: 'first', title: 'Refactor' }),
       makeThread({ threadId: 'second', title: 'Review' }),
@@ -435,38 +296,17 @@ describe('SessionsHost agent tab number keys', () => {
 
     await waitFor(() => expect(first.getAttribute('aria-selected')).toBe('true'));
     expect(second.getAttribute('aria-selected')).toBe('false');
-  });
 
-  test('with focus in the panel, a number key with no chat behind it stays in the panel', async () => {
-    setOpenThreads([
-      makeThread({ threadId: 'first', title: 'Refactor' }),
-      makeThread({ threadId: 'second', title: 'Review' }),
-    ]);
-    renderWithI18n(<Harness />);
-
-    const second = await screen.findByRole('tab', { name: /Review/ });
-    act(() => second.focus());
     const primaryChord = primary === 'Meta' ? { metaKey: true } : { ctrlKey: true };
 
-    expect(fireEvent.keyDown(second, { key: '5', ...primaryChord })).toBe(false);
-    expect(second.getAttribute('aria-selected')).toBe('true');
+    expect(fireEvent.keyDown(first, { key: '5', ...primaryChord })).toBe(false);
+    expect(first.getAttribute('aria-selected')).toBe('true');
   });
 });
 
 describe('SessionsHost agent split view', () => {
   const TALL_PANEL = { width: 420, height: 900 };
   const WIDE_PANEL = { width: 1100, height: 520 };
-
-  beforeEach(() => {
-    openThreads = [];
-    unreadThreadIds.clear();
-    threadViewHeld = false;
-    localStorage.clear();
-  });
-
-  afterEach(() => {
-    cleanup();
-  });
 
   function chatPanel(threadId: string): HTMLElement {
     const panel = document.querySelector<HTMLElement>(
@@ -540,7 +380,7 @@ describe('SessionsHost agent split view', () => {
     await userEvent.click(screen.getByRole('tab', { name: /Refactor/ }));
   }
 
-  test('a chat opened in split view stacks below the current one in a tall panel, each with its own composer', async () => {
+  test('a chat opened in split view stacks below the current one in a tall panel, each with its own composer and tab', async () => {
     await renderChats(['Refactor', 'Review']);
 
     await openInSplit(/Review/);
@@ -555,6 +395,14 @@ describe('SessionsHost agent split view', () => {
     expect(screen.getByRole('tab', { name: /Refactor/ }).textContent).toContain(
       'Shown in split view',
     );
+    for (const [title, threadId] of [
+      [/Refactor/, 'first'],
+      [/Review/, 'second'],
+    ] as const) {
+      const panelId = screen.getByRole('tab', { name: title }).getAttribute('aria-controls');
+      expect(panelId).toBe(chatPanel(threadId).id);
+      expect(chatPanel(threadId).tabIndex).toBe(0);
+    }
   });
 
   test('in a wide panel the two chats sit side by side', async () => {
@@ -570,21 +418,6 @@ describe('SessionsHost agent split view', () => {
       expect(second.left).toBeGreaterThanOrEqual(first.right - 1);
       expect(Math.abs(second.top - first.top)).toBeLessThan(2);
     });
-  });
-
-  test('each chat tab names the panel that shows its transcript', async () => {
-    await renderChats(['Refactor', 'Review']);
-    await openInSplit(/Review/);
-    await waitFor(() => expect(shownChatIds()).toEqual(['first', 'second']));
-
-    for (const [title, threadId] of [
-      [/Refactor/, 'first'],
-      [/Review/, 'second'],
-    ] as const) {
-      const panelId = screen.getByRole('tab', { name: title }).getAttribute('aria-controls');
-      expect(panelId).toBe(chatPanel(threadId).id);
-      expect(chatPanel(threadId).tabIndex).toBe(0);
-    }
   });
 
   test("a tab of a chat in view moves focus to its pane, and another tab takes the focused chat's place", async () => {

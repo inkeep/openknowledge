@@ -25,6 +25,17 @@ export function SkillMenuItem({
   return <Item {...itemProps} />;
 }
 
+export function SkillMenuLabel({
+  menuKind,
+  ...props
+}: MenuKindProp & ComponentProps<typeof ContextMenu.ContextMenuLabel>) {
+  return menuKind === 'context' ? (
+    <ContextMenu.ContextMenuLabel {...props} />
+  ) : (
+    <DropdownMenu.DropdownMenuLabel {...props} />
+  );
+}
+
 export function SkillMenuSeparator({
   menuKind,
   ...props

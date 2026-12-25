@@ -1,7 +1,7 @@
 const { readFileSync } = require('node:fs');
 const { productionShellLockPath } = require('./production-shell-readiness.ts');
 const { removeAllDuringTeardown, runTeardownPhases } = require('./teardown-fs.ts');
-const { killGracefully, signalTree } = require('./server-process.ts');
+const { killGracefully } = require('./server-process.ts');
 const { spawnWorkerServerGroupLeader } = require('./worker-server-command.ts');
 
 const launch = JSON.parse(process.argv[2]);
@@ -101,7 +101,7 @@ async function joinLeaderClose(deadlineAt) {
   );
 }
 
-async function stop(crash = false) {
+async function stop() {
   releasing ??= (async () => {
     try {
       if (proc) {
@@ -109,8 +109,6 @@ async function stop(crash = false) {
         const graceEndsAt = startedAt + launch.reapMs;
         if (commandExit !== undefined || commandFailure !== undefined) {
           await settlesBy(leaderExited, graceEndsAt);
-        } else if (crash) {
-          signalTree(proc, 'SIGKILL');
         }
         await killGracefully(proc, Math.max(0, graceEndsAt - Date.now()));
         await joinLeaderClose(startedAt + launch.stopMs);
@@ -124,8 +122,6 @@ async function stop(crash = false) {
   return releasing;
 }
 
-let sandboxDisowned = false;
-
 function finish() {
   finishing ??= (async () => {
     try {
@@ -133,7 +129,7 @@ function finish() {
         () => stop(),
         () =>
           removeAllDuringTeardown(
-            ...(sandboxDisowned ? [] : [launch.sandbox.root]),
+            launch.sandbox.root,
             launch.viteCacheDir,
             launch.request.receiptDir,
             launch.serverLog.path,
@@ -213,8 +209,6 @@ process.once('disconnect', () => {
 });
 process.on('message', (message) => {
   if (message?.type === 'stop') void stop().catch(() => finish());
-  else if (message?.type === 'crash') void stop(true).catch(() => finish());
-  else if (message?.type === 'disown-sandbox') sandboxDisowned = true;
   else if (message?.type === 'release') void finish();
   else {
     process.stderr.write('worker server lifetime received an invalid control message\n');

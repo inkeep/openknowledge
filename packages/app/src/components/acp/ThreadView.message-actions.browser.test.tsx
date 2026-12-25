@@ -1,0 +1,331 @@
+import type { AttachmentPart, ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { PageListContextBridge } from '@/components/PageListContext';
+import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { toast } from '@/lib/toast';
+import {
+  echoThread,
+  framesOf,
+  mountThread,
+  nextFrame,
+  receive,
+  resetThreadView,
+  threadRoot,
+} from './thread-view-socket.test-helper';
+
+vi.mock('@/editor/DocumentContext', () => ({
+  useDocumentContext: () => ({ systemProvider: null, activePath: null }),
+  useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
+}));
+
+const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex' } as const;
+const ECHO = { source: 'custom', id: 'echo', name: 'Echo' } as const;
+const SHOT: AttachmentPart = {
+  kind: 'image',
+  name: 'shot.png',
+  mimeType: 'image/png',
+  data: 'iVBORw0KGgo=',
+};
+
+const actions = page.getByTestId('agent-thread-user-message-actions');
+const editButton = page.getByRole('button', { name: 'Edit and send again' });
+const field = page.getByRole('textbox', { name: 'Edit and send again' });
+const editor = page.getByTestId('agent-thread-user-message-editor');
+const send = editor.getByTestId('agent-thread-user-message-edit-send');
+
+beforeEach(() => {
+  registerAgent(ECHO);
+  registerAgent(CODEX);
+});
+
+afterEach(() => {
+  resetThreadView();
+  localStorage.clear();
+  reloadRegisteredAgentsFromStorage();
+});
+
+function answered(
+  content: string,
+  extra: Partial<Extract<ThreadEvent, { kind: 'user_message' }>> = {},
+): ThreadEvent[] {
+  return [
+    { kind: 'user_message', content, ts: 1, ...extra },
+    { kind: 'turn_started', ts: 1 },
+    {
+      kind: 'session_update',
+      update: {
+        sessionUpdate: 'agent_message_chunk',
+        content: { type: 'text', text: 'here you go' },
+      },
+      ts: 2,
+    },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 2 },
+  ];
+}
+
+function mountAnswered(extra?: Partial<Extract<ThreadEvent, { kind: 'user_message' }>>) {
+  const events = answered('explain this to me', extra);
+  const info = echoThread({ lastSeq: events.length - 1 });
+  mountThread(info, events);
+  return { info, events };
+}
+
+async function revise(text: string): Promise<void> {
+  await editButton.click();
+  await field.fill(text);
+}
+
+async function sendTo(agent: string): Promise<void> {
+  await editor.getByRole('button', { name: 'Choose where to send this message' }).click();
+  await page.getByRole('menuitem', { name: agent, exact: true }).click();
+}
+
+test('a sent message carries its time, Copy and Edit, also once its agent stopped and an edit there is cancelled, and a reply carries only Copy', async () => {
+  const copied = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  onTestFinished(() => copied.mockRestore());
+  const { info } = mountAnswered();
+
+  await expect.element(page.getByRole('button', { name: 'Copy reply' })).toBeInTheDocument();
+  await expect
+    .element(page.getByTestId('agent-thread-user-message-sent-at'))
+    .toHaveAttribute('datetime', new Date(1).toISOString());
+  await receive({ op: 'info', info: { ...info, status: 'exited' } });
+
+  await editButton.click();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await expect.element(editButton).toBeInTheDocument();
+  await actions.getByRole('button', { name: 'Copy message' }).click();
+  expect(copied).toHaveBeenCalledWith('explain this to me');
+});
+
+test('Cancel leaves the message as it was and hands focus back to Edit, and an emptied revision cannot be sent', async () => {
+  mountAnswered();
+
+  await editButton.click();
+  await expect.element(field).toHaveTextContent('explain this to me');
+  await field.fill('');
+  await expect.element(send).toBeDisabled();
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+
+  await expect.element(editor).not.toBeInTheDocument();
+  await expect.element(editButton).toHaveFocus();
+  await expect
+    .element(page.getByTestId('agent-thread-user-message'))
+    .toMatchTextContent('explain this to me');
+  expect(framesOf('prompt')).toEqual([]);
+});
+
+test('a revision goes to the same chat with the attachments of its message, which stays as it was', async () => {
+  const { info } = mountAnswered({ attachments: [SHOT] });
+
+  await revise('explain this to me, briefly');
+  await send.click();
+
+  const reqId = await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]).toMatchObject({
+    threadId: info.threadId,
+    content: 'explain this to me, briefly',
+    attachments: [SHOT],
+  });
+  await receive({ op: 'message_accepted', reqId });
+  await expect.element(editButton).toHaveFocus();
+  await expect
+    .element(page.getByTestId('agent-thread-user-message'))
+    .toHaveTextContent('explain this to me');
+  expect(framesOf('create')).toEqual([]);
+});
+
+test.each([
+  { to: 'Echo', agent: { source: 'custom', id: 'echo' }, setUp: 'only Echo', enabled: [ECHO] },
+  {
+    to: 'Codex',
+    agent: { source: CODEX.source, id: CODEX.id },
+    setUp: 'Echo and Codex',
+    enabled: [ECHO, CODEX],
+  },
+])(
+  'with $setUp set up, a revision sent to a new chat with $to starts that agent on it once, attachments included, and leaves this chat alone',
+  async ({ to, agent, enabled }) => {
+    localStorage.clear();
+    reloadRegisteredAgentsFromStorage();
+    for (const each of enabled) registerAgent(each);
+    mountAnswered({ attachments: [SHOT] });
+
+    await revise('try again from scratch');
+    await editor.getByRole('button', { name: 'Choose where to send this message' }).click();
+    const offered = ['Send in this chat', ...enabled.map(({ name }) => name)];
+    for (const name of offered)
+      await expect.element(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
+    expect(page.getByRole('menuitem').elements()).toHaveLength(offered.length);
+    await page.getByRole('menuitem', { name: to, exact: true }).click();
+
+    const reqId = await nextFrame('create', 1);
+    expect(framesOf('create')[0]).toMatchObject({
+      agent,
+      prompt: 'try again from scratch',
+      attachments: [SHOT],
+    });
+    await expect.element(editor.getByRole('status')).toHaveTextContent('Sending…');
+    await expect.element(send).toBeDisabled();
+    await field.click();
+    await userEvent.keyboard('{Enter}');
+
+    await receive({ op: 'created', reqId, info: echoThread({ status: 'spawning' }) });
+    await expect.element(editor).not.toBeInTheDocument();
+    expect(framesOf('create')).toHaveLength(1);
+    expect(framesOf('prompt')).toEqual([]);
+    await expect.element(editButton).not.toHaveFocus();
+  },
+);
+
+test('a revision typed after an earlier one was given up on stays, whether its own send is turned away as too soon or the earlier one arrives', async () => {
+  const shown = vi.spyOn(toast, 'show');
+  onTestFinished(() => shown.mockRestore());
+  mountAnswered();
+
+  await revise('revision A');
+  await sendTo('Codex');
+  const reqId = await nextFrame('create', 1);
+  await editor.getByRole('button', { name: 'Cancel' }).click();
+  await revise('revision B');
+  await sendTo('Codex');
+
+  await expect
+    .poll(() => shown.mock.calls.map(([notice]) => notice.title))
+    .toEqual(['Already starting a chat with this agent — try again in a moment.']);
+  await expect.element(send).toHaveTextContent('Send');
+  await expect.element(field).toHaveTextContent('revision B');
+
+  await receive({ op: 'created', reqId, info: echoThread({ status: 'spawning' }) });
+  await expect.element(field).toHaveTextContent('revision B');
+  expect(framesOf('create')).toHaveLength(1);
+});
+
+test('an agent that stops during an edit leaves the words in place and closes only its own chat as a destination', async () => {
+  const { info } = mountAnswered();
+  await revise('the agent here crashed, you try');
+
+  await receive({ op: 'info', info: { ...info, status: 'exited' } });
+
+  await expect.element(send).toBeDisabled();
+  await expect.element(field).toHaveTextContent('the agent here crashed, you try');
+  await editor.getByRole('button', { name: 'Choose where to send this message' }).click();
+  await expect
+    .element(page.getByRole('menuitem', { name: 'Send in this chat' }))
+    .toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('menuitem', { name: 'Codex', exact: true }).click();
+  await nextFrame('create', 1);
+  expect(framesOf('create')[0]).toMatchObject({ prompt: 'the agent here crashed, you try' });
+});
+
+test('a revision of a saved chat that cannot resume stays in the field, and the new chat offered instead does not take it', async () => {
+  const events = answered('explain this to me');
+  const info = echoThread({
+    status: 'exited',
+    archived: true,
+    resumable: true,
+    lastSeq: events.length - 1,
+  });
+  mountThread(info, events);
+
+  await revise('words that must survive');
+  await send.click();
+  const reqId = await nextFrame('resume', 1);
+  await receive({
+    op: 'error',
+    code: 'spawn-failed',
+    message: 'no agent',
+    reqId,
+    threadId: info.threadId,
+  });
+
+  const fallback = page.getByTestId('agent-thread-resume-fallback-new');
+  await expect.element(fallback).toBeVisible();
+  await expect.element(field).toHaveTextContent('words that must survive');
+  await fallback.click();
+  await nextFrame('create', 1);
+  expect(framesOf('create')[0]).not.toHaveProperty('prompt');
+  await expect.element(field).toHaveTextContent('words that must survive');
+});
+
+test('a notice that clears above an open edit leaves the words being typed', async () => {
+  const events: ThreadEvent[] = [
+    {
+      kind: 'status',
+      status: 'error',
+      failure: { reason: 'connect', agentMessage: 'spawn failed' },
+      ts: 1,
+    },
+    ...answered('explain this to me'),
+  ];
+  const info = echoThread({ lastSeq: events.length - 1 });
+  mountThread(info, events);
+  await expect.element(page.getByTestId('agent-thread-notice')).toBeInTheDocument();
+
+  await revise('typed while the notice was still there');
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [{ kind: 'status', status: 'ready', ts: 3 }],
+  });
+
+  await expect.element(page.getByTestId('agent-thread-notice')).not.toBeInTheDocument();
+  await expect.element(field).toHaveTextContent('typed while the notice was still there');
+});
+
+test('a file sent with a message links to the page listed at exactly its path, and to nothing before pages are listed, and a passage shows as its card with its note', async () => {
+  const pages = pageListDouble({
+    pages: new Set(['intro.md', 'docs/intro.md', 'guides/intro.mdx', 'archive/notes.md']),
+  });
+  const files = ['docs/intro.md', 'guides/intro.mdx', 'notes.md', 'docs/intro.png'];
+  const events = answered('look at these', {
+    attachments: [
+      ...files.map((path) => ({ kind: 'file', path, name: path }) as const),
+      { kind: 'folder', path: 'docs', name: 'docs' },
+      {
+        kind: 'blob',
+        data: 'Plans start at $10.',
+        textPayload: true,
+        mimeType: 'text/markdown',
+        name: 'guides/pricing.md (selection)',
+        source: {
+          docName: 'guides/pricing.md',
+          selection: { kind: 'inline', markdown: 'Plans start at $10.' },
+        },
+        note: 'Ask <@usr_7km2xp9qa4ls> about [Plan](/notes/plan.md)',
+        noteMentions: [{ userId: 'usr_7km2xp9qa4ls', displayName: 'Dana Scully' }],
+      },
+    ],
+  });
+  const info = echoThread({ lastSeq: events.length - 1 });
+  const links = () =>
+    [...threadRoot().querySelectorAll('[data-testid="agent-thread-user-message"] a')].map(
+      (link) => [link.textContent, link.getAttribute('href')],
+    );
+
+  for (const [value, expected] of [
+    [pageListDouble({ loading: true }), []],
+    [
+      pages,
+      [
+        ['@docs/intro.md', '#/docs/intro.md'],
+        ['@guides/intro.mdx', '#/guides/intro.mdx'],
+      ],
+    ],
+  ] as const) {
+    mountThread(info, events, true, (tree) => (
+      <PageListContextBridge value={value} listedFilenames={undefined}>
+        {tree}
+      </PageListContextBridge>
+    ));
+    await expect.element(page.getByText('@docs', { exact: true })).toBeVisible();
+    expect(links()).toEqual(expected);
+    await expect
+      .element(page.getByRole('button', { name: 'Go to the passage in pricing' }))
+      .toHaveAccessibleDescription('Plans start at $10. Ask Dana Scully about Plan');
+    resetThreadView();
+  }
+});

@@ -3,8 +3,8 @@ import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { StrictMode, useInsertionEffect } from 'react';
-import { describe, expect, type TestContext, test, vi } from 'vitest';
+import { StrictMode, useEffect, useInsertionEffect, useRef } from 'react';
+import { expect, type TestContext, test, vi } from 'vitest';
 import {
   resetStagedThreadDrafts,
   stageThreadDraft,
@@ -59,14 +59,50 @@ function trackEditors(context: TestContext, expire: boolean) {
   return { query, errors, warnings, observations, beforeLayout };
 }
 
-describe('ThreadView staged draft delivery', () => {
-  test.for([
-    { order: 'before provisional disposal', expire: false },
-    { order: 'after provisional disposal', expire: true },
-  ])('keeps the pending draft in the current composer $order', async ({ expire }, context) => {
+function AfterSubscription({ stage }: { stage: () => void }) {
+  const staged = useRef(false);
+  useEffect(() => {
+    if (staged.current) return;
+    staged.current = true;
+    stage();
+  }, [stage]);
+  return null;
+}
+
+const TEXT = {
+  what: 'text',
+  shown: 'Review this document',
+  files: 0,
+  stage: (threadId: string) => stageThreadDraft(threadId, 'Review this document'),
+};
+const CONTENT = {
+  what: 'content with a file',
+  shown: 'Carry this brief over',
+  files: 1,
+  stage: (threadId: string) =>
+    stageThreadDraftContent(threadId, {
+      doc: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Carry this brief over' }] },
+        ],
+      },
+      attachments: [{ kind: 'file', path: '/notes/brief.md', name: 'brief.md' }],
+    }),
+};
+
+test.for([
+  { ...TEXT, when: 'before the chat shows', expire: false },
+  { ...TEXT, when: 'before the chat shows', expire: true },
+  { ...TEXT, when: 'once the chat listens', expire: true },
+  { ...CONTENT, when: 'before the chat shows', expire: false },
+  { ...CONTENT, when: 'before the chat shows', expire: true },
+])(
+  'staged $what, staged $when, is in the input React keeps (first input disposed early: $expire)',
+  async ({ shown, files, stage, when, expire }, context) => {
     const { query, errors, warnings, observations, beforeLayout } = trackEditors(context, expire);
     const info: ThreadInfo = {
-      threadId: `draft-delivery-${expire}`,
+      threadId: `draft-delivery-${crypto.randomUUID()}`,
       agent: { id: 'echo', source: 'custom', name: 'Echo' },
       title: 'Chat',
       status: 'ready',
@@ -76,7 +112,8 @@ describe('ThreadView staged draft delivery', () => {
       modes: null,
       configOptions: null,
     };
-    stageThreadDraft(info.threadId, 'Review this document');
+    const listens = when === 'once the chat listens';
+    if (!listens) stage(info.threadId);
 
     await act(async () => {
       render(
@@ -85,6 +122,7 @@ describe('ThreadView staged draft delivery', () => {
             <QueryClientProvider client={query}>
               <BeforeLayout run={beforeLayout} />
               <ThreadView info={info} />
+              {listens ? <AfterSubscription stage={() => stage(info.threadId)} /> : null}
             </QueryClientProvider>
           </I18nProvider>
         </StrictMode>,
@@ -92,71 +130,13 @@ describe('ThreadView staged draft delivery', () => {
     });
 
     expect(observations).toHaveLength(1);
-    await context.annotate(JSON.stringify(observations), 'pre-layout editor lifetime');
     const [lifetime] = observations;
     expect(lifetime.liveBefore).toBeGreaterThan(0);
     if (expire) expect(lifetime.timerCount).toBeGreaterThan(0);
     expect(lifetime.destroyedAfter).toBe(expire ? lifetime.liveBefore : 0);
+    expect(screen.getByRole('textbox', { name: 'Message Echo' }).textContent).toBe(shown);
+    expect(screen.queryAllByRole('button', { name: 'Remove brief.md' })).toHaveLength(files);
     expect(errors).not.toHaveBeenCalled();
     expect(warnings).not.toHaveBeenCalled();
-    expect(screen.getByRole('textbox', { name: 'Message Echo' }).textContent).toBe(
-      'Review this document',
-    );
-  });
-
-  test.for([
-    { order: 'before provisional disposal', expire: false },
-    { order: 'after provisional disposal', expire: true },
-  ])(
-    'keeps the pending draft content and its attachment in the current composer $order',
-    async ({ expire }, context) => {
-      const { query, errors, warnings, observations, beforeLayout } = trackEditors(context, expire);
-      const info: ThreadInfo = {
-        threadId: `draft-content-delivery-${expire}`,
-        agent: { id: 'echo', source: 'custom', name: 'Echo' },
-        title: 'Chat',
-        status: 'ready',
-        createdAt: 1,
-        lastActivityAt: 1,
-        lastSeq: -1,
-        modes: null,
-        configOptions: null,
-      };
-      stageThreadDraftContent(info.threadId, {
-        doc: {
-          type: 'doc',
-          content: [
-            { type: 'paragraph', content: [{ type: 'text', text: 'Carry this brief over' }] },
-          ],
-        },
-        attachments: [{ kind: 'file', path: '/notes/brief.md', name: 'brief.md' }],
-      });
-
-      await act(async () => {
-        render(
-          <StrictMode>
-            <I18nProvider i18n={i18n}>
-              <QueryClientProvider client={query}>
-                <BeforeLayout run={beforeLayout} />
-                <ThreadView info={info} />
-              </QueryClientProvider>
-            </I18nProvider>
-          </StrictMode>,
-        );
-      });
-
-      expect(observations).toHaveLength(1);
-      await context.annotate(JSON.stringify(observations), 'pre-layout editor lifetime');
-      const [lifetime] = observations;
-      expect(lifetime.liveBefore).toBeGreaterThan(0);
-      if (expire) expect(lifetime.timerCount).toBeGreaterThan(0);
-      expect(lifetime.destroyedAfter).toBe(expire ? lifetime.liveBefore : 0);
-      expect(screen.getByRole('textbox', { name: 'Message Echo' }).textContent).toBe(
-        'Carry this brief over',
-      );
-      expect(screen.getAllByRole('button', { name: 'Remove brief.md' })).toHaveLength(1);
-      expect(errors).not.toHaveBeenCalled();
-      expect(warnings).not.toHaveBeenCalled();
-    },
-  );
-});
+  },
+);

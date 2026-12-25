@@ -27,14 +27,11 @@ vi.mock('@/components/handoff/useInstalledAgents', () => ({
   useInstalledAgents: () => ({ states: {} }),
 }));
 vi.mock('@/components/handoff/useHandoffDispatch', () => ({
-  buildAskHandoffInput: () => null,
   buildComposerHandoffInput: () => null,
   buildCreateHandoffInput: () => null,
   buildFolderHandoffInput: () => null,
   buildHandoffInput: () => null,
   buildBrainScopedHandoffInput: () => null,
-  buildSelectionHandoffInput: () => null,
-  buildSelectionOrDocHandoffInput: () => null,
   buildSkillHandoffInput: () => null,
   composeTerminalLaunchPrompt: () => '',
   defaultHandoffDispatchDeps: () => ({}),

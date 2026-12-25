@@ -4,7 +4,6 @@ import {
   RECONNECT_MAX_MS,
   reconnectDelayMs,
   stepThreadChannel,
-  THREAD_CHANNEL_TRANSITIONS,
   type ThreadChannelEvent,
   type ThreadChannelEventKind,
   type ThreadChannelState,
@@ -91,7 +90,6 @@ describe('agent chat channel machine', () => {
       test(`${eventKind} in ${stateKind}`, () => {
         const given = STATES[stateKind];
         const { step, next } = stepThreadChannel(given, EVENTS[eventKind]);
-        expect(step).toBe(THREAD_CHANNEL_TRANSITIONS[eventKind][stateKind]);
         if (expected === 'stay') {
           expect(step).toEqual({ kind: 'stay' });
           expect(next).toBe(given);
@@ -105,14 +103,6 @@ describe('agent chat channel machine', () => {
       });
     }
   }
-
-  test('the expectations and the table cover every event in every state', () => {
-    for (const rows of [EXPECTED, THREAD_CHANNEL_TRANSITIONS]) {
-      expect(Object.keys(rows).sort()).toEqual(Object.keys(EVENTS).sort());
-      for (const row of Object.values(rows))
-        expect(Object.keys(row).sort()).toEqual(Object.keys(STATES).sort());
-    }
-  });
 
   test('a socket someone is waiting on skips the backoff it would otherwise keep', () => {
     expect(

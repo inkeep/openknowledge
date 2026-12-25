@@ -70,31 +70,18 @@ afterEach(() => {
   uninstallDesktop();
 });
 
-test('a folderless Cloud reply links listed Markdown and MDX files to their pages', async () => {
+test('a folderless Cloud reply links the pages it names, keeps full addresses, and leaves other filenames as text', async () => {
   const message = await reply();
-  expect(message.queryByRole('link', { name: 'Day One' })?.getAttribute('href')).toBe(
-    '/team/handbook/~/Guide/Day%20One.md',
-  );
-  expect(message.queryByRole('link', { name: 'Examples' })?.getAttribute('href')).toBe(
-    '/team/handbook/~/Guide/Examples.mdx',
-  );
-});
-
-test('a folderless Cloud reply leaves unresolved filenames inert', async () => {
-  const message = await reply();
+  const hrefOf = (name: string) => message.getByRole('link', { name }).getAttribute('href');
+  expect(hrefOf('Day One')).toBe('/team/handbook/~/Guide/Day%20One.md');
+  expect(hrefOf('Examples')).toBe('/team/handbook/~/Guide/Examples.mdx');
+  expect(hrefOf('Exact address')).toBe(address);
+  expect(hrefOf('Suffixed address')).toBe(`${address}.md`);
   for (const label of ['Wrong extension', 'Missing', 'Agenda', 'Nested examples']) {
     const reference = message.getByText(new RegExp(label));
     expect(reference, label).toBeVisible();
     expect(reference.closest('a, [role="link"]'), label).toBeNull();
   }
-});
-
-test('a Cloud reply preserves exact and filename-suffixed full URLs', async () => {
-  const message = await reply();
-  expect(message.getByRole('link', { name: 'Exact address' }).getAttribute('href')).toBe(address);
-  expect(message.getByRole('link', { name: 'Suffixed address' }).getAttribute('href')).toBe(
-    `${address}.md`,
-  );
 });
 
 test('a local reply links a listed Markdown filename to its page', async () => {

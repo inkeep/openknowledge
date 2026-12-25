@@ -7,7 +7,7 @@ export interface ResizeNotification {
   readonly contentRect?: MeasuredBox | null;
 }
 
-export function isRenderedBox(box: MeasuredBox | null | undefined): boolean {
+function isRenderedBox(box: MeasuredBox | null | undefined): boolean {
   if (box == null) return false;
   const { width, height } = box;
   return Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;

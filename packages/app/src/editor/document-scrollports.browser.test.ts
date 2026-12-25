@@ -98,7 +98,7 @@ describe('documentScrollports enumerates every surface that reserves the compose
         'reserves the composer inset on its `.cm-content`, but the outer ' +
         '`.editor-doc-scroll` is what scrolls, so enumerating it would add an element ' +
         '`isPinnedToEnd` can never accept. The layout of the actual source editor is covered by the ' +
-        '`markdown in source mode` case in tests/stress/composer-growth-eof-reveal.e2e.ts, ' +
+        'Markdown source part of src/components/BottomComposer.caret-above-card.browser.test.tsx, ' +
         'which measures the real geometry',
     ).not.toContain(hostScrollers.sourceEditor);
   });

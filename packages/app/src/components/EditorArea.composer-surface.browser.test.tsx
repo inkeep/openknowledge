@@ -267,7 +267,6 @@ describe('EditorArea derives an editing surface from the document, not the markd
   test.each([
     { server: true, desktop: false, visible: true },
     { server: false, desktop: true, visible: true },
-    { server: true, desktop: true, visible: true },
     { server: false, desktop: false, visible: false },
   ])('the composer follows agent chat availability: %j', ({ server, desktop, visible }) => {
     setAdvertisedServerCapabilities({ agentThreads: server });

@@ -28,6 +28,11 @@ import {
 import { OK_MENU_ACTIONS } from '@/lib/ok-menu-actions.test-helper';
 import { __resetPaneVisibilityStoreForTests } from '@/lib/pane-visibility-store';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
+import {
+  __resetServerCapabilitiesStoreForTests,
+  setAdvertisedServerCapabilities,
+} from '@/lib/server-capabilities-store';
+import { moveChatHistory } from '@/lib/sidebar-side-store';
 import { updateCheckAnswered, updateNoticeToastHosts } from '@/lib/update-check';
 import { __resetViewMenuStateForTests, setViewMenuState } from '@/lib/view-menu-state-store';
 import {
@@ -1467,6 +1472,19 @@ describe('Cmd+K menu-parity backfill', () => {
     __resetLocalMenuActionBusForTests();
     __resetViewMenuStateForTests();
     __resetFileOpsCapabilityStoreForTests();
+  });
+
+  test('chat history on the left is offered only the move to the right', async () => {
+    setAdvertisedServerCapabilities({ agentThreads: true });
+    onTestFinished(__resetServerCapabilitiesStoreForTests);
+    moveChatHistory('left');
+    onTestFinished(() => moveChatHistory('right'));
+    await renderPalette({ bridge: null });
+
+    await setQuery('move chat history');
+
+    expect(await screen.findByTestId('command-palette-move-chat-history-right')).toBeDefined();
+    expect(screen.queryByTestId('command-palette-move-chat-history-left')).toBeNull();
   });
 
   test('Duplicate greys with its reason when the server does not offer it', async () => {

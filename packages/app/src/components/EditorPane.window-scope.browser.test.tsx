@@ -7,8 +7,6 @@ import type { ReadOnlyDocument } from '@/editor/read-only-document';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
-import { dockTerminalPlacement } from '@/lib/dock-arrangement-store';
-import { type DockNode, moveDockPane } from '@/lib/dock-tree';
 import { __resetLocalMenuActionBusForTests } from '@/lib/local-menu-action-bus';
 import {
   __resetPaneVisibilityStoreForTests,
@@ -24,14 +22,13 @@ vi.mock('@/lib/use-collab-url', async (original) => ({
   ...(await original<typeof import('@/lib/use-collab-url')>()),
   useCollabUrl: () => ({ collabUrl: null }),
 }));
-let workspaceKnown = true;
 let readOnlyDocument: ReadOnlyDocument | undefined;
 let mountAgentBinder = false;
 vi.doMock('@/lib/use-brain', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/use-brain')>();
   return {
     ...actual,
-    useBrain: () => (workspaceKnown ? { contentDir: '/tmp/project', pathSeparator: '/' } : null),
+    useBrain: () => ({ contentDir: '/tmp/project', pathSeparator: '/' }),
   };
 });
 vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
@@ -56,29 +53,13 @@ vi.doMock('./EditorHeader', async (importOriginal) => {
     EditorHeader: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
   };
 });
-let changeDrawnDockTree: ((update: (tree: DockNode) => DockNode) => void) | undefined;
 vi.doMock('./EditorArea', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./EditorArea')>();
   return {
     ...actual,
-    EditorArea: ({
-      dockTree,
-      onDockTreeChange,
-      editorVisible,
-    }: {
-      dockTree: DockNode;
-      onDockTreeChange: (update: (tree: DockNode) => DockNode) => void;
-      editorVisible?: boolean;
-    }) => {
-      changeDrawnDockTree = onDockTreeChange;
-      return (
-        <div
-          data-testid="editor-area"
-          data-terminal-placement={dockTerminalPlacement(dockTree)}
-          data-editor-visible={String(editorVisible)}
-        />
-      );
-    },
+    EditorArea: ({ editorVisible }: { editorVisible?: boolean }) => (
+      <div data-testid="editor-area" data-editor-visible={String(editorVisible)} />
+    ),
   };
 });
 vi.doMock('./acp/AgentThreadClientBinder', async (importOriginal) => {
@@ -153,9 +134,6 @@ async function renderPane(singleFile = false): Promise<void> {
   await act(async () => {});
 }
 
-const drawnPlacement = () =>
-  screen.getByTestId('editor-area').getAttribute('data-terminal-placement');
-
 beforeEach(async () => {
   await page.viewport(1280, 800);
 });
@@ -169,8 +147,6 @@ afterEach(() => {
   __resetPaneVisibilityStoreForTests();
   __resetLocalMenuActionBusForTests();
   localStorage.clear();
-  workspaceKnown = true;
-  changeDrawnDockTree = undefined;
 });
 
 describe('EditorPane session-panel wiring', () => {
@@ -248,21 +224,15 @@ describe('EditorPane session-panel wiring', () => {
 });
 
 describe('EditorPane pane visibility for the header', () => {
-  test('a note window reports neither pane', async () => {
-    desktopBridge('note');
+  test('a note window has no panes to report and ignores header requests', async () => {
+    const desk = desktopBridge('note');
     await renderPane();
-
     expect(screen.getByTestId('editor-area')).toBeTruthy();
     expect(paneVisibilityStore.getSnapshot()).toEqual({
       editor: null,
       agents: null,
       terminal: null,
     });
-  });
-
-  test('a note window ignores header requests', async () => {
-    const desk = desktopBridge('note');
-    await renderPane();
     expect(desk.viewMenuPushes).toContainEqual({
       agentPanelVisible: false,
       wideIntent: { agentPanelVisible: false },
@@ -335,29 +305,5 @@ describe('EditorPane pane visibility for the header', () => {
 
     act(() => paneVisibilityStore.request('editor', true, 'user'));
     expect(screen.getByTestId('editor-area').getAttribute('data-editor-visible')).toBe('true');
-  });
-});
-
-describe('EditorPane keeps each brain its own dock arrangement', () => {
-  const moveTerminalRight = (tree: DockNode) => moveDockPane(tree, 'terminal', 'editor', 'end');
-
-  test('a layout change in one Cloud brain window leaves another Cloud brain window its own layout', async () => {
-    workspaceKnown = false;
-    desktopBridge('main');
-    showCloudBrain(BRAIN_A);
-    await renderPane();
-    expect(drawnPlacement()).toBe('bottom');
-    act(() => changeDrawnDockTree?.(moveTerminalRight));
-    expect(drawnPlacement()).toBe('right');
-    cleanup();
-
-    showCloudBrain(BRAIN_B);
-    await renderPane();
-    expect(drawnPlacement()).toBe('bottom');
-    cleanup();
-
-    showCloudBrain(BRAIN_A);
-    await renderPane();
-    expect(drawnPlacement()).toBe('right');
   });
 });

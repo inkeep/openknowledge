@@ -21,6 +21,7 @@ const savedTheme: LocalSettingsThemeResource = {
   scheme: {
     ...DEFAULT_CUSTOM_SCHEME,
     name: 'Harbor',
+    author: null,
     palette: { ...DEFAULT_CUSTOM_SCHEME.palette, base00: '#233447' },
   },
   createdAt: '2026-11-20T08:30:00.000Z',
@@ -55,9 +56,11 @@ test('the terminal uses the same appearance as the account or device and follows
     prepare: (endpoint) => {
       answerDesktopAccount(endpoint, () => signedIn);
       endpoint.answerLocal('me.settings.get', async () =>
-        signedIn
-          ? { ...(await account.read()), savedThemesInUse: [savedTheme] }
-          : { ...(await device.read()), savedThemesInUse: [] },
+        Response.json(
+          signedIn
+            ? { ...(await account.read()), savedThemesInUse: [savedTheme] }
+            : { ...(await device.read()), savedThemesInUse: [] },
+        ),
       );
     },
   });

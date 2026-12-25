@@ -33,7 +33,7 @@ afterEach(async () => {
 });
 
 describe('a browser window without a desktop agent host', () => {
-  test('a store-backed folder whose server runs agents points the thread client at its own server', () => {
+  test('a server that runs agents is where the thread client connects', () => {
     setBrainRuntime(true);
     setAdvertisedServerCapabilities({ agentThreads: true });
     const urls = threadUrlsSet();
@@ -44,17 +44,7 @@ describe('a browser window without a desktop agent host', () => {
     expect(urls()).toEqual(['ws://127.0.0.1:5173/collab/thread']);
   });
 
-  test('a standard server that runs no agents gives the thread client no channel', () => {
-    setBrainRuntime(false);
-    setAdvertisedServerCapabilities({ agentThreads: false });
-    const urls = threadUrlsSet();
-
-    render(<AgentThreadClientBinder />);
-
-    expect(urls()).toEqual([null]);
-  });
-
-  test('a cloud project in the browser gives the thread client no channel', () => {
+  test('a server that runs no agents gives the thread client no channel', () => {
     setBrainRuntime(true);
     setAdvertisedServerCapabilities({ agentThreads: false });
     const urls = threadUrlsSet();

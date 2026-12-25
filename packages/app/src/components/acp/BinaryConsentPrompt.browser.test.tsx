@@ -1,3 +1,4 @@
+import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -37,24 +38,20 @@ const request = {
   ts: 1,
 } as const;
 
-function item(decision: 'granted' | 'declined' | 'timeout' | null = null) {
-  const model = buildThreadRenderModel(
-    decision === null
-      ? [request]
-      : [
-          request,
-          {
-            kind: 'binary_consent_resolved',
-            requestId: request.requestId,
-            decision,
-            ts: 2,
-          },
-        ],
-    null,
-  );
-  const rendered = model.items[0];
+function item(...later: ThreadEvent[]) {
+  const rendered = buildThreadRenderModel([request, ...later], null).items[0];
   if (rendered?.kind !== 'binary_consent') throw new Error('missing approval prompt');
   return rendered;
+}
+
+function resolved(decision: 'granted' | 'declined' | 'timeout'): ThreadEvent {
+  return { kind: 'binary_consent_resolved', requestId: request.requestId, decision, ts: 2 };
+}
+
+function responses() {
+  return Socket.last.sent
+    .map((frame) => JSON.parse(frame))
+    .filter((frame) => frame.op === 'binary_consent_response');
 }
 
 beforeEach(() => {
@@ -79,9 +76,7 @@ describe('unverified binary approval', () => {
     );
     expect(screen.getByRole('alertdialog')).toBeTruthy();
     expect(screen.queryByText('Approved without verification')).toBeNull();
-    expect(Socket.last.sent.map((frame) => JSON.parse(frame))).not.toContainEqual(
-      expect.objectContaining({ op: 'binary_consent_response' }),
-    );
+    expect(responses()).toEqual([]);
   });
 
   test('keeps decision buttons within the viewport for a long archive URL', () => {
@@ -100,97 +95,76 @@ describe('unverified binary approval', () => {
     expect(bounds.bottom).toBeLessThanOrEqual(window.innerHeight);
   });
 
-  test.each(['escape', 'cancel'] as const)(
-    'dismisses an offline request locally on %s',
-    async (action) => {
-      Socket.last.readyState = 3;
-      renderWithI18n(
-        <BinaryConsentPrompt item={item()} threadId="thread" actionable displayed={false} />,
-      );
-      expect(screen.getByRole('alertdialog')).toBeTruthy();
-      if (action === 'escape') await userEvent.keyboard('{Escape}');
-      else await userEvent.click(page.getByRole('button', { name: 'Not now', exact: true }));
-      expect(screen.queryByRole('alertdialog')).toBeNull();
-      expect(screen.getByText('Not approved')).toBeTruthy();
-      expect(
-        Socket.last.sent
-          .map((frame) => JSON.parse(frame))
-          .filter((frame) => frame.op === 'binary_consent_response'),
-      ).toEqual([]);
-    },
-  );
-
-  test('keeps abandoned approvals closed after the thread becomes live again', () => {
-    const model = buildThreadRenderModel(
-      [request, { kind: 'status', status: 'spawning', ts: 2 }],
-      null,
-    );
-    const abandoned = model.items[0];
-    if (abandoned?.kind !== 'binary_consent') throw new Error('missing approval prompt');
-    renderWithI18n(
-      <BinaryConsentPrompt item={abandoned} threadId="thread" actionable displayed={false} />,
-    );
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(screen.queryAllByRole('button')).toHaveLength(0);
-    expect(screen.getByText('Cancelled')).toBeTruthy();
-    expect(Socket.last.sent.map((frame) => JSON.parse(frame))).not.toContainEqual(
-      expect.objectContaining({ op: 'binary_consent_response' }),
-    );
-  });
-
-  test.each([
-    ['Trust source and continue', 'granted'],
-    ['Not now', 'declined'],
-  ] as const)('sends explicit approval choice: %s', async (label, kind) => {
+  test('Escape dismisses a request while offline, and nothing is sent', async () => {
+    Socket.last.readyState = 3;
     renderWithI18n(
       <BinaryConsentPrompt item={item()} threadId="thread" actionable displayed={false} />,
     );
-    expect(
-      screen.getByRole('alertdialog', { description: /downloads\.example\.com/ }),
-    ).toBeTruthy();
-    expect(screen.getByText(request.archive).textContent).toBe(request.archive);
-    expect(screen.getByText(/will run with your permissions/).textContent).toContain('No checksum');
-    expect(
-      Socket.last.sent
-        .map((frame) => JSON.parse(frame))
-        .filter((frame) => frame.op === 'binary_consent_response'),
-    ).toEqual([]);
-    await userEvent.click(page.getByRole('button', { name: label, exact: true }));
-    expect(Socket.last.sent.map((frame) => JSON.parse(frame))).toContainEqual({
-      op: 'binary_consent_response',
-      threadId: 'thread',
-      requestId: request.requestId,
-      outcome: { kind },
-    });
+    expect(screen.getByRole('alertdialog')).toBeTruthy();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('Not approved')).toBeTruthy();
+    expect(responses()).toEqual([]);
   });
 
-  test.each(['granted', 'declined', 'timeout'] as const)(
-    'keeps the source and verification warning after %s',
-    (decision) => {
+  test.each([
+    {
+      choice: 'Trust source and continue',
+      kind: 'granted',
+      shown: 'Approved without verification',
+    },
+    { choice: 'Not now', kind: 'declined', shown: 'Not approved' },
+  ])(
+    '"$choice" on a request that names its source and the risk is sent once and closes it before the server answers',
+    async ({ choice, kind, shown }) => {
       renderWithI18n(
-        <BinaryConsentPrompt
-          item={item(decision)}
-          threadId="thread"
-          actionable
-          displayed={false}
-        />,
+        <BinaryConsentPrompt item={item()} threadId="thread" actionable displayed={false} />,
       );
+      expect(
+        screen.getByRole('alertdialog', { description: /downloads\.example\.com/ }),
+      ).toBeTruthy();
       expect(screen.getByText(request.archive).textContent).toBe(request.archive);
       expect(screen.getByText(/will run with your permissions/).textContent).toContain(
         'No checksum',
       );
-      expect(screen.queryAllByRole('button')).toHaveLength(0);
-      expect(
-        screen.getByText(
-          decision === 'granted'
-            ? 'Approved without verification'
-            : decision === 'declined'
-              ? 'Not approved'
-              : 'Approval request timed out',
-        ),
-      ).toBeTruthy();
+      expect(responses()).toEqual([]);
+
+      await userEvent.click(page.getByRole('button', { name: choice, exact: true }));
+      expect(screen.queryByRole('alertdialog')).toBeNull();
+      await userEvent.keyboard('{Escape}');
+
+      expect(screen.getByText(shown)).toBeTruthy();
+      expect(responses()).toEqual([
+        {
+          op: 'binary_consent_response',
+          threadId: 'thread',
+          requestId: request.requestId,
+          outcome: { kind },
+        },
+      ]);
     },
   );
+
+  test.each<{ end: string; later: ThreadEvent; shown: string }>([
+    { end: 'granted', later: resolved('granted'), shown: 'Approved without verification' },
+    { end: 'declined', later: resolved('declined'), shown: 'Not approved' },
+    { end: 'timed out', later: resolved('timeout'), shown: 'Approval request timed out' },
+    {
+      end: 'abandoned when the agent started again',
+      later: { kind: 'status', status: 'spawning', ts: 2 },
+      shown: 'Cancelled',
+    },
+  ])('a request that was $end keeps its source and warning, and asks nothing', (row) => {
+    renderWithI18n(
+      <BinaryConsentPrompt item={item(row.later)} threadId="thread" actionable displayed={false} />,
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText(request.archive).textContent).toBe(request.archive);
+    expect(screen.getByText(/will run with your permissions/).textContent).toContain('No checksum');
+    expect(screen.queryAllByRole('button')).toHaveLength(0);
+    expect(screen.getByText(row.shown)).toBeTruthy();
+    expect(responses()).toEqual([]);
+  });
 
   test('names the actual host when userinfo resembles a trusted domain', () => {
     renderWithI18n(
@@ -204,51 +178,7 @@ describe('unverified binary approval', () => {
     expect(screen.getByText('evil.example', { exact: true })).toBeTruthy();
   });
 
-  test('closes a submitted approval and ignores later Escape before a server echo', async () => {
-    renderWithI18n(
-      <BinaryConsentPrompt item={item()} threadId="thread" actionable displayed={false} />,
-    );
-    await userEvent.click(
-      page.getByRole('button', { name: 'Trust source and continue', exact: true }),
-    );
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    await userEvent.keyboard('{Escape}');
-    expect(screen.getByText('Approved without verification')).toBeTruthy();
-    expect(
-      Socket.last.sent
-        .map((frame) => JSON.parse(frame))
-        .filter((frame) => frame.op === 'binary_consent_response'),
-    ).toEqual([
-      {
-        op: 'binary_consent_response',
-        threadId: 'thread',
-        requestId: request.requestId,
-        outcome: { kind: 'granted' },
-      },
-    ]);
-  });
-
-  test.each(['escape', 'cancel'] as const)(
-    'dismisses an orphaned request locally on %s without a server echo',
-    async (action) => {
-      renderWithI18n(
-        <BinaryConsentPrompt item={item()} threadId="thread" actionable displayed={false} />,
-      );
-      expect(screen.getByRole('alertdialog')).toBeTruthy();
-      if (action === 'escape') await userEvent.keyboard('{Escape}');
-      else await userEvent.click(page.getByRole('button', { name: 'Not now', exact: true }));
-      expect(screen.queryByRole('alertdialog')).toBeNull();
-      expect(screen.getByText('Not approved')).toBeTruthy();
-      expect(Socket.last.sent.map((frame) => JSON.parse(frame))).toContainEqual({
-        op: 'binary_consent_response',
-        threadId: 'thread',
-        requestId: request.requestId,
-        outcome: { kind: 'declined' },
-      });
-    },
-  );
-
-  test('waits for its own place to be shown before asking, and asks once it is', async () => {
+  test('waits for its own place to be shown before asking, asks once it is, and Escape tells the agent host no', async () => {
     const place = (live: boolean): PinnedPlace => ({ live, shown: null, view: null, brain: null });
     const { rerender } = renderWithI18n(
       <PinnedPlaceContext value={place(false)}>
@@ -264,11 +194,12 @@ describe('unverified binary approval', () => {
       </PinnedPlaceContext>,
     );
     await expect.element(page.getByRole('alertdialog')).toBeVisible();
-    expect(
-      Socket.last.sent
-        .map((frame) => JSON.parse(frame))
-        .filter((frame) => frame.op === 'binary_consent_response'),
-    ).toEqual([]);
+    expect(responses()).toEqual([]);
+
+    await userEvent.keyboard('{Escape}');
+    expect(responses()).toMatchObject([
+      { requestId: request.requestId, outcome: { kind: 'declined' } },
+    ]);
   });
 
   test('disables approval on an inactive thread', () => {

@@ -2,8 +2,9 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { use, useEffect, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { type Locator, page, userEvent } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { requestPreferredSession } from './handoff/preferred-session-events';
 
@@ -16,6 +17,7 @@ function holdComposers(): void {
   releaseComposers = held.resolve;
 }
 
+const COMPOSER_WAIT_MS = 5_000;
 const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex' } as const;
 
 vi.doMock('@/components/acp/ThreadView', async (importOriginal) => {
@@ -44,6 +46,7 @@ vi.doMock('@/components/acp/ThreadView', async (importOriginal) => {
             type="button"
             tabIndex={-1}
             data-switching={String(choice?.switchingThreads.has(info.threadId) === true)}
+            onPointerDown={() => choice?.onPrepare(CODEX)}
             onClick={() => choice?.onSwitch(info.threadId, CODEX)}
           >
             Move {info.threadId} to Codex
@@ -158,46 +161,47 @@ function AgentsPanel({
   );
 }
 
-async function openPanelWithOneChat(): Promise<HTMLElement> {
+async function openPanelWithOneChat(rosterExtras = {}): Promise<HTMLElement> {
   renderWithI18n(<AgentsPanel />);
   await waitFor(() => expect(sentFrames.some((frame) => frame.op === 'list')).toBe(true));
-  receive({ op: 'threads', threads: [liveChat('first-chat', 1)] });
+  receive({ op: 'threads', threads: [liveChat('first-chat', 1)], ...rosterExtras });
   releaseComposers();
   const composer = await screen.findByRole('textbox', { name: 'Composer first-chat' });
   holdComposers();
   return composer;
 }
 
-async function answerCreate(before: number): Promise<void> {
+async function answerCreate(before: number, onAsked: () => void = () => {}): Promise<void> {
   await waitFor(() =>
     expect(sentFrames.slice(before).some((frame) => frame.op === 'create')).toBe(true),
   );
+  onAsked();
   const create = sentFrames.slice(before).find((frame) => frame.op === 'create');
   receive({ op: 'created', reqId: create?.reqId, info: liveChat('new-chat', 2) });
 }
 
-async function clickNewChat(): Promise<void> {
+async function clickNewChat(onAsked?: () => void): Promise<void> {
   const before = sentFrames.length;
   await userEvent.click(screen.getByTestId('terminal-new-chat'));
-  await answerCreate(before);
+  await answerCreate(before, onAsked);
 }
 
+beforeEach(() => {
+  sentFrames = [];
+  localStorage.clear();
+  holdComposers();
+  globalThis.WebSocket = FakeThreadSocket as unknown as typeof WebSocket;
+  getAgentThreadClient().setUrl('ws://new-chat-focus.test/collab/thread');
+});
+
+afterEach(() => {
+  releaseComposers();
+  cleanup();
+  getAgentThreadClient().setUrl(null);
+  globalThis.WebSocket = realWebSocket;
+});
+
 describe('SessionsHost: a chat opened from the new chat button', () => {
-  beforeEach(() => {
-    sentFrames = [];
-    localStorage.clear();
-    holdComposers();
-    globalThis.WebSocket = FakeThreadSocket as unknown as typeof WebSocket;
-    getAgentThreadClient().setUrl('ws://new-chat-focus.test/collab/thread');
-  });
-
-  afterEach(() => {
-    releaseComposers();
-    cleanup();
-    getAgentThreadClient().setUrl(null);
-    globalThis.WebSocket = realWebSocket;
-  });
-
   test('moves focus to its composer as soon as the composer mounts', async () => {
     await openPanelWithOneChat();
 
@@ -296,12 +300,18 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
     expect(selectedTab.element()).toHaveFocus();
   });
 
+  async function waitOutTheComposer(): Promise<Locator> {
+    await clickNewChat(useControlledTime);
+    const tab = page.getByRole('tab', { selected: true });
+    expect(tab.element()).not.toHaveFocus();
+    await advanceTime(COMPOSER_WAIT_MS);
+    expect(tab.element()).toHaveFocus();
+    return tab;
+  }
+
   test('moves fallback focus to the composer when it mounts late after a window blur', async () => {
     await openPanelWithOneChat();
-    await clickNewChat();
-
-    const tab = page.getByRole('tab', { selected: true });
-    await expect.element(tab).toHaveFocus();
+    const tab = await waitOutTheComposer();
     tab.element().dispatchEvent(new FocusEvent('blur'));
     releaseComposers();
 
@@ -310,8 +320,7 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
 
   test('leaves focus where the person moved it after the tab fallback', async () => {
     await openPanelWithOneChat();
-    await clickNewChat();
-    await expect.element(page.getByRole('tab', { selected: true })).toHaveFocus();
+    await waitOutTheComposer();
 
     const pageTitle = screen.getByRole('textbox', { name: 'Page title' });
     await userEvent.click(pageTitle);
@@ -471,23 +480,10 @@ describe('SessionsHost: a chat opened from the new chat button', () => {
 });
 
 describe('SessionsHost: a chat moved to another agent', () => {
-  beforeEach(() => {
-    sentFrames = [];
-    localStorage.clear();
-    holdComposers();
-    globalThis.WebSocket = FakeThreadSocket as unknown as typeof WebSocket;
-    getAgentThreadClient().setUrl('ws://new-chat-focus.test/collab/thread');
-  });
-
-  afterEach(() => {
-    releaseComposers();
-    cleanup();
-    getAgentThreadClient().setUrl(null);
-    globalThis.WebSocket = realWebSocket;
-  });
-
-  test('keeps the chat open when the new chat is closed while it starts', async () => {
-    await openPanelWithOneChat();
+  test('the press on the other agent starts it early, and the chat stays open when the new chat is closed while it starts', async () => {
+    await openPanelWithOneChat({
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1_048_576, earlyStart: true },
+    });
     releaseComposers();
     const move = screen.getByRole('button', { name: 'Move first-chat to Codex' });
 
@@ -495,7 +491,15 @@ describe('SessionsHost: a chat moved to another agent', () => {
     await userEvent.click(move);
     await waitFor(() => expect(move.dataset.switching).toBe('true'));
     await waitFor(() =>
-      expect(sentFrames.slice(before).some((frame) => frame.op === 'create')).toBe(true),
+      expect(
+        sentFrames
+          .slice(before)
+          .filter(({ op }) => op === 'intent' || op === 'create')
+          .map(({ op, agent }) => ({ op, agent })),
+      ).toEqual([
+        { op: 'intent', agent: { source: CODEX.source, id: CODEX.id } },
+        { op: 'create', agent: { source: CODEX.source, id: CODEX.id } },
+      ]),
     );
     const create = sentFrames.slice(before).find((frame) => frame.op === 'create');
     act(() => {

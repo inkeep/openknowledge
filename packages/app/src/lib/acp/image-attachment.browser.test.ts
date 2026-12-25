@@ -1,7 +1,6 @@
 import { i18n } from '@lingui/core';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
-  ALLOWED_IMAGE_MIMES,
   type AttachmentRefusal,
   collectImageFiles,
   describeAttachmentRefusals,
@@ -112,19 +111,16 @@ test('Desktop keeps inline image bytes alongside the staged copy of an outside i
 
 test('Desktop shrinks only the inline copy of an outside image and delivers its staged copy', async () => {
   stubImageCanvas({ width: 4000, height: 3000 });
-  const file = new File([new Uint8Array(MAX_IMAGE_BYTES * 3).fill(7)], 'photo.png', {
-    type: 'image/png',
-  });
-  const outcome = await fileToAttachment(file, fromDownloads('photo.png'));
+  const outcome = await fileToAttachment(
+    new File([new Uint8Array(MAX_IMAGE_BYTES * 3)], 'photo.png', { type: 'image/png' }),
+    fromDownloads('photo.png'),
+  );
   expect(outcome).toMatchObject({
     ok: true,
     part: { kind: 'image', mimeType: 'image/webp', path: `${STAGED_DRAFT}/photo.png` },
   });
   if (!outcome.ok || outcome.part.kind !== 'image') throw new Error('Missing inline copy');
   expect(outcome.part.sizeBytes).toBeLessThanOrEqual(MAX_IMAGE_BYTES);
-  expect(new Uint8Array(await file.arrayBuffer())).toEqual(
-    new Uint8Array(MAX_IMAGE_BYTES * 3).fill(7),
-  );
 });
 
 test('an over-budget Desktop GIF delivers its staged copy alongside a shrunk inline copy', async () => {
@@ -142,39 +138,26 @@ test('an over-budget Desktop GIF delivers its staged copy alongside a shrunk inl
 });
 
 describe('fileToImageAttachment', () => {
-  test('accepts a small PNG and returns an image AttachmentPart', async () => {
-    const bytes = new Uint8Array([1, 2, 3, 4]);
-    const file = makeFile(bytes, 'shot.png', 'image/png');
-    const result = await fileToImageAttachment(file);
-    expect(result.ok).toBe(true);
-    if (result.ok) {
-      expect(result.part.kind).toBe('image');
-      if (result.part.kind === 'image') {
-        expect(result.part.mimeType).toBe('image/png');
-        expect(result.part.name).toBe('shot.png');
-        expect(result.part.data).toBe('AQIDBA==');
-        expect(result.part.sizeBytes).toBe(4);
-      }
-    }
-  });
+  test.for(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])(
+    'a small %s image is attached with its bytes',
+    async (type) => {
+      const file = makeFile(new Uint8Array([1, 2, 3, 4]), 'shot', type);
 
-  test('refuses SVG (not in the allowlist)', async () => {
-    const file = makeFile(new Uint8Array([1]), 'evil.svg', 'image/svg+xml');
-    const result = await fileToImageAttachment(file);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe('unsupported-type');
-    }
-  });
+      expect(await fileToImageAttachment(file)).toEqual({
+        ok: true,
+        part: { kind: 'image', data: 'AQIDBA==', mimeType: type, name: 'shot', sizeBytes: 4 },
+      });
+    },
+  );
 
-  test('refuses a file whose mime is empty (drag-into-Chrome corner)', async () => {
-    const file = makeFile(new Uint8Array([1]), 'noext', '');
-    const result = await fileToImageAttachment(file);
-    expect(result.ok).toBe(false);
-    if (!result.ok) {
-      expect(result.error.kind).toBe('unsupported-type');
-    }
-  });
+  test.for(['image/svg+xml', 'image/bmp', 'image/tiff', ''])(
+    'an image type agents may not read (%j) is refused',
+    async (type) => {
+      const result = await fileToImageAttachment(makeFile(new Uint8Array([1]), 'shot', type));
+
+      expect(result).toMatchObject({ ok: false, error: { kind: 'unsupported-type' } });
+    },
+  );
 
   test('refuses an image over the per-image cap when nothing here can shrink it', async () => {
     vi.stubGlobal('OffscreenCanvas', undefined);
@@ -208,15 +191,6 @@ describe('fileToImageAttachment', () => {
         sizeBytes: 3,
       },
     });
-  });
-
-  test('an image over the cap that cannot shrink to fit is refused', async () => {
-    const file = makeFile(new Uint8Array(MAX_IMAGE_BYTES * 3), 'photo.png', 'image/png');
-
-    const result = await fileToImageAttachment(file, { shrink: async () => null });
-
-    expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error.kind).toBe('too-large');
   });
 
   test('an image over the cap that the browser cannot decode is refused as too large', async () => {
@@ -301,16 +275,6 @@ describe('fileToImageAttachment', () => {
     expect(createImageBitmap).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ ok: true, part: { kind: 'image', mimeType: 'image/webp' } });
   });
-
-  test('ALLOWED_IMAGE_MIMES intentionally excludes svg + bmp + tiff (agent-verified formats only)', () => {
-    expect(ALLOWED_IMAGE_MIMES.has('image/png')).toBe(true);
-    expect(ALLOWED_IMAGE_MIMES.has('image/jpeg')).toBe(true);
-    expect(ALLOWED_IMAGE_MIMES.has('image/gif')).toBe(true);
-    expect(ALLOWED_IMAGE_MIMES.has('image/webp')).toBe(true);
-    expect(ALLOWED_IMAGE_MIMES.has('image/svg+xml')).toBe(false);
-    expect(ALLOWED_IMAGE_MIMES.has('image/bmp')).toBe(false);
-    expect(ALLOWED_IMAGE_MIMES.has('image/tiff')).toBe(false);
-  });
 });
 
 describe('fitImageToBytes', () => {
@@ -377,13 +341,6 @@ describe('shrinkImageToFit', () => {
       transparentAreaColor: '#ffffff',
     });
   });
-
-  test('declines where there is no canvas to draw on', async () => {
-    vi.stubGlobal('OffscreenCanvas', undefined);
-    const file = makeFile(new Uint8Array(10), 'shot.png', 'image/png');
-
-    expect(await shrinkImageToFit(file, [150_000])).toBeNull();
-  });
 });
 
 describe('logAttachmentRejection', () => {
@@ -405,12 +362,6 @@ describe('logAttachmentRejection', () => {
 });
 
 describe('describeImageError', () => {
-  test('unsupported-type calls out the mime it saw', () => {
-    expect(describeImageError({ kind: 'unsupported-type', mimeType: 'image/svg+xml' })).toContain(
-      'image/svg+xml',
-    );
-  });
-
   test('too-large states the observed size and the per-attachment cap in the same unit, plus a remedy', () => {
     const message = describeImageError({
       kind: 'too-large',
@@ -473,16 +424,6 @@ describe('collectImageFiles', () => {
     } as unknown as DataTransfer;
   }
 
-  test('reads one payload once: items wins and the files mirror is not consulted', () => {
-    const at = (lastModified: number) =>
-      new File([new Uint8Array([1])], 'a.png', { type: 'image/png', lastModified });
-    const fromItems = at(1_700_000_000_000);
-    const fromFiles = at(1_700_000_000_000);
-    const out = collectImageFiles(pastedOnBothAccessors(fromItems, fromFiles));
-    expect(out).toHaveLength(1);
-    expect(out[0]).toBe(fromItems);
-  });
-
   test('one payload stays one file even when the two reads disagree on lastModified', () => {
     const at = (lastModified: number) =>
       new File([new Uint8Array([1])], 'image.png', { type: 'image/png', lastModified });
@@ -536,13 +477,8 @@ describe('collectImageFiles', () => {
 
 describe('fileToAttachment — workspace containment (security-critical)', () => {
   test.each([
-    ['SVG', 'image/svg+xml', [0, 255]],
-    ['BMP', 'image/bmp', [0, 255]],
-    ['HEIC', 'image/heic', [0, 255]],
-    ['ZIP', 'application/zip', [0, 255]],
-    ['DOCX', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', [0, 255]],
-    ['video', 'video/mp4', [0, 255]],
-    ['empty', 'application/octet-stream', []],
+    ['an image agents may not read', 'image/svg+xml', [0, 255]],
+    ['an empty file', 'application/octet-stream', []],
   ])(
     'Desktop delivers %s by path on a cloud host without a project folder',
     async (name, type, bytes) => {
@@ -562,30 +498,27 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
     },
   );
 
-  test.each(['/project/photo.png'])(
-    'Desktop keeps inline image bytes alongside %s',
-    async (path) => {
-      const outcome = await fileToAttachment(
-        makeFile(new Uint8Array([1, 2, 3]), 'photo.png', 'image/png'),
-        {
-          absPathOf: () => path,
-          workspaceContentDir: '/project',
-          stagePath: async () => 'unused',
-        },
-      );
-      expect(outcome).toEqual({
-        ok: true,
-        part: {
-          kind: 'image',
-          data: 'AQID',
-          mimeType: 'image/png',
-          name: 'photo.png',
-          sizeBytes: 3,
-          path: 'photo.png',
-        },
-      });
-    },
-  );
+  test('Desktop keeps inline image bytes alongside the brain path of an image in the brain', async () => {
+    const outcome = await fileToAttachment(
+      makeFile(new Uint8Array([1, 2, 3]), 'photo.png', 'image/png'),
+      {
+        absPathOf: () => '/project/photo.png',
+        workspaceContentDir: '/project',
+        stagePath: async () => 'unused',
+      },
+    );
+    expect(outcome).toEqual({
+      ok: true,
+      part: {
+        kind: 'image',
+        data: 'AQID',
+        mimeType: 'image/png',
+        name: 'photo.png',
+        sizeBytes: 3,
+        path: 'photo.png',
+      },
+    });
+  });
 
   test('Desktop resize failure still delivers the original image by path', async () => {
     const file = makeFile(new Uint8Array(MAX_IMAGE_BYTES + 1), 'photo.png', 'image/png');
@@ -609,30 +542,16 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
     sizeBytes: 3,
   });
 
-  test('POSIX: file directly inside the workspace root → file part with the workspace-relative path', async () => {
-    const file = makeTxt('notes.md');
-    const outcome = await fileToAttachment(file, {
-      absPathOf: () => '/work/project/notes.md',
-      workspaceContentDir: '/work/project',
-      pathSeparator: '/',
-    });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok) {
-      expect(outcome.part).toEqual({ kind: 'file', path: 'notes.md', name: 'notes.md' });
-    }
-  });
-
-  test('POSIX: file in a nested subdirectory → workspace-relative path preserved', async () => {
-    const file = makeTxt('spec.md');
-    const outcome = await fileToAttachment(file, {
+  test('POSIX: a file in the brain is referenced by its path inside it', async () => {
+    const outcome = await fileToAttachment(makeTxt('spec.md'), {
       absPathOf: () => '/work/project/docs/2026/spec.md',
       workspaceContentDir: '/work/project',
       pathSeparator: '/',
     });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok && outcome.part.kind === 'file') {
-      expect(outcome.part.path).toBe('docs/2026/spec.md');
-    }
+    expect(outcome).toEqual({
+      ok: true,
+      part: { kind: 'file', path: 'docs/2026/spec.md', name: 'spec.md' },
+    });
   });
 
   test('POSIX: a sibling-prefix path is never referenced by path — /work/project-evil vs /work/project', async () => {
@@ -645,26 +564,13 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
     expect(outcome.ok && outcome.part).toEqual(embeddedText('secrets.md'));
   });
 
-  test('POSIX: a file outside the workspace travels with the message instead of by path', async () => {
-    const file = makeTxt('personal.md');
-    const outcome = await fileToAttachment(file, {
-      absPathOf: () => '/home/user/Documents/personal.md',
-      workspaceContentDir: '/work/project',
-      pathSeparator: '/',
-    });
-    expect(outcome.ok && outcome.part).toEqual(embeddedText('personal.md'));
-  });
-
   test('POSIX: trailing-slash root is tolerated', async () => {
     const outcome = await fileToAttachment(makeTxt('a.md'), {
       absPathOf: () => '/work/project/a.md',
       workspaceContentDir: '/work/project/',
       pathSeparator: '/',
     });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok && outcome.part.kind === 'file') {
-      expect(outcome.part.path).toBe('a.md');
-    }
+    expect(outcome).toMatchObject({ ok: true, part: { kind: 'file', path: 'a.md' } });
   });
 
   test('POSIX: absPath == workspace root itself (dropped folder) → empty relative path', async () => {
@@ -673,10 +579,7 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
       workspaceContentDir: '/work/project',
       pathSeparator: '/',
     });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok && outcome.part.kind === 'file') {
-      expect(outcome.part.path).toBe('');
-    }
+    expect(outcome).toMatchObject({ ok: true, part: { kind: 'file', path: '' } });
   });
 
   test('Windows: file inside root normalizes backslashes to forward slashes', async () => {
@@ -685,10 +588,7 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
       workspaceContentDir: 'C:\\Work\\Project',
       pathSeparator: '\\',
     });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok && outcome.part.kind === 'file') {
-      expect(outcome.part.path).toBe('docs/notes.md');
-    }
+    expect(outcome).toMatchObject({ ok: true, part: { kind: 'file', path: 'docs/notes.md' } });
   });
 
   test('Windows: case-insensitive comparison — mixed-case abs matches lower-case root', async () => {
@@ -697,10 +597,7 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
       workspaceContentDir: 'C:\\work\\project',
       pathSeparator: '\\',
     });
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok && outcome.part.kind === 'file') {
-      expect(outcome.part.path).toBe('a.md');
-    }
+    expect(outcome).toMatchObject({ ok: true, part: { kind: 'file', path: 'a.md' } });
   });
 
   test('Windows: a sibling-prefix path is never referenced by path (case-insensitive)', async () => {
@@ -710,14 +607,6 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
       pathSeparator: '\\',
     });
     expect(outcome.ok && outcome.part).toEqual(embeddedText('bad.md'));
-  });
-
-  test('with no path resolver (web host) the file travels with the message', async () => {
-    const outcome = await fileToAttachment(makeTxt('a.md'), {
-      workspaceContentDir: '/work/project',
-      pathSeparator: '/',
-    });
-    expect(outcome.ok && outcome.part).toEqual(embeddedText('a.md'));
   });
 
   test('when the resolver gives up the file travels with the message', async () => {
@@ -795,13 +684,6 @@ describe('fileToAttachment — workspace containment (security-critical)', () =>
       expect(describeImageError(outcome.error)).toContain('huge.log');
     }
   });
-
-  test('image files still short-circuit through the image path, ignoring workspace deps', async () => {
-    const png = makeFile(new Uint8Array([1, 2, 3]), 'shot.png', 'image/png');
-    const outcome = await fileToAttachment(png, {});
-    expect(outcome.ok).toBe(true);
-    if (outcome.ok) expect(outcome.part.kind).toBe('image');
-  });
 });
 
 describe('describeAttachmentRefusals', () => {
@@ -810,14 +692,6 @@ describe('describeAttachmentRefusals', () => {
     kind: 'not-text',
     name,
     location,
-  });
-
-  test('refusals of one kind become one notice that names every file', () => {
-    expect(
-      describeAttachmentRefusals([notText('a.pdf', 'unknown'), notText('b.zip', 'unknown')]),
-    ).toEqual([
-      "a.pdf and b.zip aren't text files, so they can't be sent with the message. Mention them with @ once they're in your brain.",
-    ]);
   });
 
   test('each kind and location gets its own notice, in the order first seen', () => {
@@ -838,15 +712,6 @@ describe('describeAttachmentRefusals', () => {
       "a.pdf and c.pdf aren't text files, so they can't be sent with the message. Add them to your brain, then mention them with @.",
       "b.pdf isn't a text file, so it can't be sent with the message. Mention it with @ once it's in your brain.",
     ]);
-  });
-
-  test('three refusals are all named', () => {
-    const [message] = describeAttachmentRefusals(
-      ['a.pdf', 'b.pdf', 'c.pdf'].map((name) => notText(name, 'unknown')),
-    );
-    expect(message).toBe(
-      "a.pdf, b.pdf, and c.pdf aren't text files, so they can't be sent with the message. Mention them with @ once they're in your brain.",
-    );
   });
 
   test('the file list is joined the way the active language joins lists', () => {

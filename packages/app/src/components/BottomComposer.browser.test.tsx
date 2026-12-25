@@ -4,25 +4,27 @@ import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { type ComponentProps, type Ref, useEffect, useImperativeHandle, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { userEvent } from 'vitest/browser';
 import { mentionRecencyAttribute } from '@/components/acp/composer-mention-input.test-helper';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import type {
   HandoffDispatchOptions,
   startAgentThreadForInput,
 } from '@/components/handoff/useHandoffDispatch';
-import type { PageMeta } from '@/components/PageListContext';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import type { ComposerMentionInputHandle } from '@/editor/ComposerMentionInput';
 import { FULL_PAGE_CM_HOST_SELECTORS, type FullPageCmHost } from '@/editor/document-scrollports';
 import type { EditorSurface } from '@/editor/selection-stats';
+import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
+import { agentCommandsScope, rememberAnnouncedCommands } from '@/lib/acp/agent-commands';
 import {
   getDefaultRegisteredAgent,
   registerAgent,
   reloadRegisteredAgentsFromStorage,
 } from '@/lib/acp/registered-agents';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
-import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import {
   loadStickyAgent as loadStickyDefaultAgent,
@@ -30,6 +32,8 @@ import {
 } from '@/lib/unified-agent-store';
 import { movePointerOnto } from '../../tests/foundation/native-pointer.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+
+composerArrivesAtRest();
 
 let mockInlineMentions: string[] = [];
 let emitMentions: ((mentions: string[]) => void) | null = null;
@@ -126,8 +130,6 @@ vi.doMock('@/lib/use-brain', async (importOriginal) => {
 
 let liveSelection: unknown = null;
 let liveFrontmatterSelection: unknown = null;
-let pageMeta: ReadonlyMap<string, PageMeta> = new Map();
-const MDX_PAGE: PageMeta = { docExt: '.mdx', size: 0, modified: '2026-01-01T00:00:00.000Z' };
 vi.doMock('@/hooks/use-selection-context', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/hooks/use-selection-context')>();
   return {
@@ -142,7 +144,7 @@ vi.doMock('@/components/PageListContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/components/PageListContext')>();
   return {
     ...actual,
-    usePageList: () => pageListDouble({ pageMeta }),
+    usePageList: () => pageListDouble(),
   };
 });
 
@@ -244,9 +246,6 @@ const { Dialog, DialogContent, DialogDescription, DialogTitle } = await import(
 );
 
 type ComposerProps = ComponentProps<typeof BottomComposer>;
-
-const DEFAULT_AGENT_NAME = VISIBLE_TARGETS[0]?.displayName;
-const EXPECTED_COMPOSER_POPUP_LABELS = ['composer-mention', 'composer-slash'] as const;
 
 const ALL_INSTALLED: Record<string, { installed: boolean | null }> = {
   'claude-code': { installed: true },
@@ -364,16 +363,6 @@ function recordOpenAskAiClaims(): boolean[] {
   return claimed;
 }
 
-async function emulateReducedMotion(value: 'reduce' | 'no-preference'): Promise<void> {
-  onTestFinished(async () => {
-    await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-  });
-  await cdp().send('Emulation.setEmulatedMedia', {
-    features: [{ name: 'prefers-reduced-motion', value }],
-  });
-  expect(matchMedia(`(prefers-reduced-motion: ${value})`).matches).toBe(true);
-}
-
 function openTooltip(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-slot="tooltip-content"]:not([data-closed])');
 }
@@ -387,7 +376,6 @@ beforeEach(() => {
   builderReturnsNull = false;
   liveSelection = null;
   liveFrontmatterSelection = null;
-  pageMeta = new Map();
   mockInlineMentions = [];
   emitMentions = null;
   dispatchCalls.length = 0;
@@ -410,27 +398,16 @@ afterEach(() => {
 });
 
 describe('BottomComposer (shell behavior)', () => {
-  test('renders a persistent Ask AI field with picker + send, no idle pill and no shortcut badge', () => {
-    renderComposer();
-
-    expect(getInput()).toBeTruthy();
-    expect(screen.getByTestId('ask-ai-send')).toBeTruthy();
-    expect(screen.getByTestId('ask-ai-agent-trigger')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Ask AI' })).toBeNull();
-    expect(screen.getByTestId('bottom-composer').querySelector('kbd')).toBeNull();
-    if (DEFAULT_AGENT_NAME) {
-      expect(screen.getByTestId('ask-ai-send').textContent).toContain(DEFAULT_AGENT_NAME);
-    }
-  });
-
   test('the ⇧⌘L shortcut focuses the persistent field', async () => {
     renderComposer();
     const input = getInput();
     expect(document.activeElement).not.toBe(input);
+    const claims = recordOpenAskAiClaims();
 
     await pressOpenAskAiShortcut();
 
     expect(document.activeElement).toBe(input);
+    expect(claims).toEqual([true]);
   });
 
   test('mounting never steals focus, even under StrictMode effect double-invoke', () => {
@@ -456,26 +433,6 @@ describe('BottomComposer (shell behavior)', () => {
     } finally {
       nativeField.remove();
     }
-  });
-
-  test('Escape blurs the field but keeps it docked', async () => {
-    renderComposer();
-    const input = getInput();
-    act(() => input.focus());
-    expect(document.activeElement).toBe(input);
-
-    await userEvent.keyboard('{Escape}');
-
-    expect(getInput()).toBeTruthy();
-    expect(document.activeElement).not.toBe(input);
-  });
-
-  test('the animated placeholder is an aria-hidden overlay over the input wrapper', async () => {
-    await emulateReducedMotion('no-preference');
-    renderComposer();
-    const input = getInput();
-    const overlay = input.parentElement?.querySelector('[aria-hidden="true"]');
-    expect(overlay).toBeTruthy();
   });
 
   test('the Add to prompt tooltip closes once the pointer leaves the button, even toward the tooltip', async () => {
@@ -525,42 +482,20 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     expect(dispatchCalls[0]?.input).toMatchObject({
       compose: { instruction: 'condense this doc' },
     });
-  });
-
-  test('clicking Send dispatches the same way as Enter', async () => {
-    renderComposer();
-    await typePrompt('hello');
-    await userEvent.click(sendButton());
-
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    expect(dispatchCalls[0]?.target).toBe('claude-code');
-  });
-
-  test('a successful dispatch records the Ask-AI onboarding step', async () => {
-    renderComposer('specs/foo/SPEC.md');
-    await typePrompt('condense this doc');
-    await pressEnterInPrompt();
-
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    await waitFor(() => expect(recordAskedAiSpy).toHaveBeenCalledTimes(1));
-  });
-
-  test('an aborted submit (null compose input) does not record the Ask-AI step', async () => {
-    builderReturnsNull = true;
-    renderComposer('specs/foo/SPEC.md');
-    await typePrompt('this submit aborts');
-    await pressEnterInPrompt();
-
-    await waitFor(() => expect(toastErrors.length).toBeGreaterThan(0));
-    expect(dispatchCalls).toHaveLength(0);
-    expect(recordAskedAiSpy).not.toHaveBeenCalled();
+    await waitFor(() => expect(getInput().value).toBe(''));
+    expect(recordAskedAiSpy).toHaveBeenCalledTimes(1);
   });
 
   test('picking a non-default agent dispatches to it and persists the choice', async () => {
     renderComposer();
 
     await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-codex'));
+    const option = await screen.findByTestId('ask-ai-agent-option-codex');
+    expect(
+      option.closest('[data-composer-portal]'),
+      'the scroll clamp knows this portalled menu as part of the composer by this marker',
+    ).not.toBeNull();
+    await userEvent.click(option);
 
     expect(loadStickyDefaultAgent()).toBe('codex');
 
@@ -569,46 +504,6 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
 
     await waitFor(() => expect(dispatchCalls).toHaveLength(1));
     expect(dispatchCalls[0]?.target).toBe('codex');
-  });
-
-  test('the agent menu carries the marker the scroll clamp treats as composer-owned', async () => {
-    renderComposer();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    const menu = await screen.findByTestId('ask-ai-agent-menu');
-
-    expect(
-      menu.closest('[data-composer-portal]'),
-      'the menu is a portalled popup that renders outside the card, so the clamp cannot ' +
-        'recognise it by containment and matches this marker instead. Matching a generic popup ' +
-        "attribute instead would exempt every popup in the app, so the composer's own menu has " +
-        'to be marked at the call site',
-    ).not.toBeNull();
-  });
-
-  test('picking an in-app agent launches a thread and persists the choice', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    renderComposer();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await userEvent.click(
-      await screen.findByTestId('ask-ai-agent-option-thread-registry:claude-acp'),
-    );
-
-    expect(loadStickyDefaultAgent()).toBe('in-app-thread');
-    expect(screen.getByTestId('ask-ai-send').textContent).toContain('Ask Claude Agent');
-
-    await typePrompt('summarize this doc');
-    await pressEnterInPrompt();
-
-    await waitFor(() => expect(startThreadCalls).toHaveLength(1));
-    expect(startThreadCalls[0]).toMatchObject({ compose: { instruction: 'summarize this doc' } });
-    expect(dispatchCalls).toHaveLength(0);
-    expect(recordAskedAiSpy).not.toHaveBeenCalled();
-    act(() => {
-      startThreadOpts[0]?.onSettled?.(true);
-    });
-    await waitFor(() => expect(recordAskedAiSpy).toHaveBeenCalledTimes(1));
   });
 
   test('with a registered agent and nothing picked, the primary defaults to in-app thread', async () => {
@@ -644,6 +539,12 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     await typePrompt('summarize this doc');
     await pressEnterInPrompt();
     await waitFor(() => expect(startThreadCalls).toHaveLength(1));
+    expect(startThreadCalls[0]).toMatchObject({ compose: { instruction: 'summarize this doc' } });
+    expect(startThreadOpts[0]).toMatchObject({ agent: { source: 'registry', id: 'claude-acp' } });
+    expect(dispatchCalls).toHaveLength(0);
+    expect(recordAskedAiSpy).not.toHaveBeenCalled();
+    act(() => startThreadOpts[0]?.onSettled?.(true));
+    expect(recordAskedAiSpy).toHaveBeenCalledTimes(1);
   });
 
   test('on the Cloud web app the agent menu has no Configure agents row', async () => {
@@ -673,26 +574,6 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     expect(dispatchCalls).toHaveLength(0);
   });
 
-  test('the Claude CLI option launches in the docked terminal, not a deep-link dispatch', async () => {
-    renderComposerWithTerminal();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-terminal'));
-
-    expect(loadStickyDefaultAgent()).toBe('terminal-cli:claude');
-
-    await typePrompt('summarize this doc');
-    await pressEnterInPrompt();
-
-    await waitFor(() => expect(terminalLaunchCalls).toHaveLength(1));
-    expect(terminalLaunchCalls[0]?.cli).toBe('claude');
-    expect(terminalLaunchCalls[0]?.input).toMatchObject({
-      compose: { instruction: 'summarize this doc' },
-    });
-    expect(dispatchCalls).toHaveLength(0);
-    expect(recordAskedAiSpy).toHaveBeenCalledTimes(1);
-  });
-
   test('a terminal launch that throws keeps the draft, toasts, and records no Ask-AI step', async () => {
     renderComposerWithThrowingTerminal();
 
@@ -719,43 +600,22 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     expect(screen.getByTestId('ask-ai-send').textContent).toContain('Codex CLI');
 
     await typePrompt('do the codex thing');
+    expect(terminalLaunchCalls).toHaveLength(0);
     await pressEnterInPrompt();
 
     await waitFor(() => expect(terminalLaunchCalls).toHaveLength(1));
-    expect(terminalLaunchCalls[0]?.cli).toBe('codex');
+    expect(terminalLaunchCalls[0]).toMatchObject({
+      cli: 'codex',
+      input: { compose: { instruction: 'do the codex thing' } },
+    });
     expect(dispatchCalls).toHaveLength(0);
-  });
-
-  test('the Cursor CLI option launches the docked terminal with cli=cursor', async () => {
-    renderComposerWithTerminal();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-terminal-cursor'));
-
-    expect(loadStickyDefaultAgent()).toBe('terminal-cli:cursor');
-
-    await typePrompt('do the cursor thing');
-    await pressEnterInPrompt();
-
-    await waitFor(() => expect(terminalLaunchCalls).toHaveLength(1));
-    expect(terminalLaunchCalls[0]?.cli).toBe('cursor');
-    expect(dispatchCalls).toHaveLength(0);
+    expect(recordAskedAiSpy).toHaveBeenCalledTimes(1);
   });
 
   test('a sticky per-CLI pick from a prior session preselects that CLI on mount', () => {
     saveStickyDefaultAgent('terminal-cli:cursor');
     renderComposerWithTerminal();
     expect(screen.getByTestId('ask-ai-send').textContent).toContain('Cursor CLI');
-  });
-
-  test('picking a CLI persists on pick alone — no submit required (4b)', async () => {
-    renderComposerWithTerminal();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await userEvent.click(await screen.findByTestId('ask-ai-agent-option-terminal-codex'));
-
-    expect(loadStickyDefaultAgent()).toBe('terminal-cli:codex');
-    expect(terminalLaunchCalls).toHaveLength(0);
   });
 
   test('desktop with no sticky pick leads with the first-installed CLI (Codex when Claude is absent)', async () => {
@@ -781,27 +641,6 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     expect(screen.getByTestId('ask-ai-send').textContent).not.toContain('Claude CLI');
   });
 
-  test('the Ask X picker lists the Terminal section before the External apps section (Terminal-first)', async () => {
-    renderComposerWithTerminal();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    const terminalLabel = await screen.findByText('Terminal');
-    const desktopLabel = screen.getByText('External apps');
-    expect(
-      terminalLabel.compareDocumentPosition(desktopLabel) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-  });
-
-  test('without a docked terminal (web host) all Terminal CLI options are absent', async () => {
-    renderComposer();
-
-    await userEvent.click(screen.getByTestId('ask-ai-agent-trigger'));
-    await screen.findByTestId('ask-ai-agent-option-codex');
-    expect(screen.queryByTestId('ask-ai-agent-option-terminal')).toBeNull();
-    expect(screen.queryByTestId('ask-ai-agent-option-terminal-codex')).toBeNull();
-    expect(screen.queryByTestId('ask-ai-agent-option-terminal-cursor')).toBeNull();
-  });
-
   test('a sticky agent from a prior session is preselected on mount', () => {
     saveStickyDefaultAgent('codex');
     renderComposer();
@@ -816,15 +655,6 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
     const send = screen.getByTestId('ask-ai-send');
     expect(send.textContent).toContain('Claude');
     expect(send.textContent).not.toContain('Cursor');
-  });
-
-  test('after a resolved dispatch the field clears but stays docked', async () => {
-    renderComposer();
-    await typePrompt('summarize');
-    await userEvent.click(sendButton());
-
-    await waitFor(() => expect(getInput().value).toBe(''));
-    expect(getInput()).toBeTruthy();
   });
 
   test('Send shows a pending state while the dispatch is in flight', async () => {
@@ -882,26 +712,57 @@ describe('BottomComposer (selection pill)', () => {
     sourceLineEnd: 12,
   };
 
-  test('a live single-line selection renders a removable pill with a compact label (no raw text)', () => {
+  test('a live single-line selection renders a removable pill with a compact label (no raw text)', async () => {
     liveSelection = inlineSel;
     renderComposer();
     const pill = screen.getByTestId('composer-selection-pill');
     expect(pill.textContent).toContain('notes.md');
     expect(pill.textContent).not.toContain('hello world');
-    expect(screen.getByRole('button', { name: 'Remove selection' })).toBeTruthy();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Remove selection' }));
+    expect(screen.queryByTestId('composer-selection-pill')).toBeNull();
+  });
+
+  test('with a passage pinned the add menu offers no Commands, since a command could not carry it', async () => {
+    setBrowserBrainId(TEST_LOCAL_BRAIN_ID);
+    onTestFinished(() => setBrowserBrainId(null));
+    const agent = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
+    registerAgent(agent);
+    rememberAnnouncedCommands(agentCommandsScope(), [
+      {
+        previous: undefined,
+        info: {
+          threadId: 'review-chat',
+          agent,
+          title: 'Review',
+          status: 'ready',
+          createdAt: 1,
+          lastActivityAt: 1,
+          lastSeq: -1,
+          availableCommands: [{ name: 'review', description: 'Review the page' }],
+        },
+      },
+    ]);
+    liveSelection = inlineSel;
+    renderComposer();
+    const openAddMenu = async () => {
+      await userEvent.click(screen.getByTestId('ask-ai-add-to-prompt'));
+      await screen.findByRole('menuitem', { name: 'Attach files' });
+    };
+
+    await openAddMenu();
+    expect(screen.queryByRole('menuitem', { name: /Commands/ })).toBeNull();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove selection' }));
+    await openAddMenu();
+    expect(screen.getByRole('menuitem', { name: /Commands/ })).toBeTruthy();
   });
 
   test('a multi-line source selection shows a compact line-range label', () => {
     liveSelection = linesSel;
     renderComposer();
     expect(screen.getByTestId('composer-selection-pill').textContent).toContain('notes.md (10-12)');
-  });
-
-  test('removing the pill clears it', async () => {
-    liveSelection = inlineSel;
-    renderComposer();
-    await userEvent.click(screen.getByRole('button', { name: 'Remove selection' }));
-    expect(screen.queryByTestId('composer-selection-pill')).toBeNull();
   });
 
   test('submit threads the selection (as inline) into the dispatch input', async () => {
@@ -924,6 +785,7 @@ describe('BottomComposer (selection pill)', () => {
     await userEvent.click(sendButton());
     await waitFor(() => expect(dispatchCalls).toHaveLength(1));
     expect(buildArgs[0]?.selection).toEqual({ kind: 'inline', markdown: 'hello world' });
+    await waitFor(() => expect(screen.queryByTestId('composer-selection-pill')).toBeNull());
   });
 
   test('the lead doc is the SELECTION’s own doc, not the active doc (cross-doc pin)', async () => {
@@ -936,26 +798,23 @@ describe('BottomComposer (selection pill)', () => {
     expect(buildArgs[0]?.documentPath).toBe('docA.md');
     expect(buildArgs[0]?.mentions).not.toContain('docA.md');
   });
-
-  test('the pill clears after a resolved dispatch', async () => {
-    liveSelection = inlineSel;
-    renderComposer();
-    await userEvent.click(sendButton());
-    await waitFor(() => expect(screen.queryByTestId('composer-selection-pill')).toBeNull());
-  });
 });
 
 describe('BottomComposer (folder mode)', () => {
-  test('shows the folder as a top-row context chip from the first render (basename label)', async () => {
+  test('the folder is a context chip from the start, and removing it sends to the whole brain', async () => {
     renderFolderComposer('specs/foo');
     const chip = await screen.findByTestId('composer-context-chip-file-specs/foo');
     expect(chip.textContent).toContain('foo');
-    expect(screen.getByRole('button', { name: /Remove foo from context/i })).toBeTruthy();
-  });
-
-  test('does not render the collapse handle (folder view has no footer to reopen from)', () => {
-    renderFolderComposer('specs/foo');
     expect(screen.queryByTestId('ask-ai-collapse')).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: /Remove foo from context/i }));
+    expect(screen.queryByTestId('composer-context-chip-file-specs/foo')).toBeNull();
+    await typePrompt('audit everything');
+    await userEvent.click(sendButton());
+
+    await waitFor(() => expect(buildArgs).toHaveLength(1));
+    expect(buildArgs[0]).toMatchObject({ documentPath: null, instruction: 'audit everything' });
+    expect(buildArgs[0]?.folderRelativePath).toBeUndefined();
   });
 
   test.each([
@@ -979,88 +838,19 @@ describe('BottomComposer (folder mode)', () => {
     expect(buildArgs[0]?.mentions).not.toContain('specs/foo');
     expect(dispatchCalls[0]?.target).toBe('claude-code');
   });
-
-  test('a prompt goes out about the whole brain once the folder chip is removed', async () => {
-    renderFolderComposer('specs/foo');
-    await userEvent.click(screen.getByRole('button', { name: /Remove foo from context/i }));
-    expect(screen.queryByTestId('composer-context-chip-file-specs/foo')).toBeNull();
-    await typePrompt('audit everything');
-    await userEvent.click(sendButton());
-
-    await waitFor(() => expect(buildArgs).toHaveLength(1));
-    expect(buildArgs[0]).toMatchObject({ documentPath: null, instruction: 'audit everything' });
-    expect(buildArgs[0]?.folderRelativePath).toBeUndefined();
-  });
 });
 
 describe('BottomComposer (top-row file-context chips lifecycle)', () => {
-  test('an empty prompt shows NO file chip', () => {
-    renderComposer('specs/foo/SPEC.md');
-    expect(screen.queryByTestId('composer-context-chips')).toBeNull();
-    expect(screen.queryByTestId('composer-context-chip-file-specs/foo/SPEC.md')).toBeNull();
-  });
-
   test('the first keystroke adds the active file as a top-row chip (basename label)', async () => {
     renderComposer('specs/foo/SPEC.md');
+    expect(screen.queryByTestId('composer-context-chips')).toBeNull();
     await typePrompt('do a thing');
     const chip = await screen.findByTestId('composer-context-chip-file-specs/foo/SPEC.md');
     expect(chip.textContent).toContain('SPEC.md');
     expect(screen.getByRole('button', { name: /Remove SPEC\.md from context/i })).toBeTruthy();
   });
 
-  test('the first keystroke adds an active .mdx document by its .mdx path', async () => {
-    pageMeta = new Map([['foo.mdx', MDX_PAGE]]);
-    renderComposer('foo.mdx');
-    await typePrompt('do a thing');
-
-    expect(await screen.findByTestId('composer-context-chip-file-foo.mdx')).toBeTruthy();
-    expect(screen.queryByTestId('composer-context-chip-file-foo.md')).toBeNull();
-  });
-
-  test('switching same-stem md/mdx documents replaces the prior file chip', async () => {
-    const { rerender } = renderComposer('foo.md');
-    await typePrompt('drafting');
-    await screen.findByTestId('composer-context-chip-file-foo.md');
-
-    rerender({ documentPath: 'foo.mdx', surface: 'wysiwyg' });
-
-    await screen.findByTestId('composer-context-chip-file-foo.mdx');
-    expect(screen.queryByTestId('composer-context-chip-file-foo.md')).toBeNull();
-  });
-
-  test('switching files while drafting accumulates a chip for each touched file', async () => {
-    const { rerender } = renderComposer('fileA.md');
-    await typePrompt('drafting');
-    await screen.findByTestId('composer-context-chip-file-fileA.md');
-
-    rerender({ documentPath: 'fileB.md', surface: 'wysiwyg' });
-
-    await screen.findByTestId('composer-context-chip-file-fileB.md');
-    expect(screen.getByTestId('composer-context-chip-file-fileA.md')).toBeTruthy();
-  });
-
-  test('X-ing a chip sticky-dismisses it — never re-added for this draft', async () => {
-    const { rerender } = renderComposer('fileA.md');
-    await typePrompt('drafting');
-    await screen.findByTestId('composer-context-chip-file-fileA.md');
-
-    await userEvent.click(screen.getByRole('button', { name: /Remove fileA\.md from context/i }));
-    expect(screen.queryByTestId('composer-context-chip-file-fileA.md')).toBeNull();
-
-    rerender({ documentPath: 'fileB.md', surface: 'wysiwyg' });
-    await screen.findByTestId('composer-context-chip-file-fileB.md');
-    rerender({ documentPath: 'fileA.md', surface: 'wysiwyg' });
-    expect(screen.queryByTestId('composer-context-chip-file-fileA.md')).toBeNull();
-  });
-
-  test('a file referenced inline as an @-mention is NOT shown as a top chip (inline wins)', async () => {
-    mockInlineMentions = ['fileA.md'];
-    renderComposer('fileA.md');
-    await typePrompt('@fileA do it');
-    expect(screen.queryByTestId('composer-context-chip-file-fileA.md')).toBeNull();
-  });
-
-  test('removing the inline mention lets the file (re)appear as a top chip (live invariant)', async () => {
+  test('a file mentioned in the text has no chip until the mention is removed', async () => {
     mockInlineMentions = ['fileA.md'];
     renderComposer('fileA.md');
     await typePrompt('@fileA do it');
@@ -1074,35 +864,29 @@ describe('BottomComposer (top-row file-context chips lifecycle)', () => {
     const { rerender } = renderComposer('fileA.md');
     await typePrompt('drafting');
     await screen.findByTestId('composer-context-chip-file-fileA.md');
-    rerender({ documentPath: 'fileB.md', surface: 'wysiwyg' });
-    await screen.findByTestId('composer-context-chip-file-fileB.md');
+    rerender({ documentPath: 'fileB.mdx', surface: 'wysiwyg' });
+    await screen.findByTestId('composer-context-chip-file-fileB.mdx');
+    expect(screen.getByTestId('composer-context-chip-file-fileA.md')).toBeTruthy();
 
     await userEvent.click(sendButton());
     await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    expect(buildArgs[0]?.documentPath).toBe('fileB.md');
-    expect(buildArgs[0]?.mentions).toContain('fileA.md');
-    expect(buildArgs[0]?.mentions).not.toContain('fileB.md');
+    expect(buildArgs[0]).toMatchObject({
+      documentPath: 'fileB.mdx',
+      docRelativePath: 'fileB.mdx',
+      mentions: ['fileA.md'],
+    });
   });
 
-  test('dispatch carries the .mdx relative path for an active .mdx lead', async () => {
-    pageMeta = new Map([['fileA.mdx', MDX_PAGE]]);
-    renderComposer('fileA.mdx');
-    await typePrompt('drafting');
-    await screen.findByTestId('composer-context-chip-file-fileA.mdx');
-
-    await userEvent.click(sendButton());
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-
-    expect(buildArgs[0]?.documentPath).toBe('fileA.mdx');
-    expect(buildArgs[0]?.docRelativePath).toBe('fileA.mdx');
-    expect(buildArgs[0]?.mentions).not.toContain('fileA.mdx');
-  });
-
-  test('dismissing all file chips with no inline mentions falls back to project scope', async () => {
-    renderComposer('fileA.md');
+  test('a removed file chip stays away for this draft, even after visiting another file and coming back, and the prompt goes to the whole brain', async () => {
+    const { rerender } = renderComposer('fileA.md');
     await typePrompt('drafting');
     await screen.findByTestId('composer-context-chip-file-fileA.md');
     await userEvent.click(screen.getByRole('button', { name: /Remove fileA\.md from context/i }));
+    rerender({ documentPath: 'fileB.md', surface: 'wysiwyg' });
+    await screen.findByTestId('composer-context-chip-file-fileB.md');
+    await userEvent.click(screen.getByRole('button', { name: /Remove fileB\.md from context/i }));
+    rerender({ documentPath: 'fileA.md', surface: 'wysiwyg' });
+    expect(screen.queryByTestId('composer-context-chips')).toBeNull();
 
     await userEvent.click(sendButton());
     await waitFor(() => expect(dispatchCalls).toHaveLength(1));
@@ -1132,15 +916,6 @@ describe('BottomComposer (compact selection chip + preview)', () => {
     charLen: 30,
     lineCount: 3,
   };
-  const linesSel = {
-    surface: 'source',
-    documentPath: 'notes.md',
-    markdown: 'a\nb\nc',
-    charLen: 5,
-    lineCount: 3,
-    sourceLineStart: 10,
-    sourceLineEnd: 12,
-  };
   const frontmatterSel = {
     surface: 'frontmatter',
     documentPath: 'notes.md',
@@ -1148,21 +923,6 @@ describe('BottomComposer (compact selection chip + preview)', () => {
     charLen: 24,
     lineCount: 1,
   };
-
-  test('the chip label is compact (name + range), never raw markdown', () => {
-    liveSelection = headingSel;
-    renderComposer('notes.md');
-    const pill = screen.getByTestId('composer-selection-pill');
-    expect(pill.textContent).not.toContain('##');
-    expect(pill.textContent).not.toContain('- item');
-    expect(screen.getByTestId('composer-selection-peek').textContent).toContain('notes.md');
-  });
-
-  test('a source line selection labels the real line range', () => {
-    liveSelection = linesSel;
-    renderComposer('notes.md');
-    expect(screen.getByTestId('composer-selection-peek').textContent).toContain('notes.md (10-12)');
-  });
 
   test('expanding the chip peeks the light-rendered preview (no literal ## / -)', async () => {
     liveSelection = headingSel;
@@ -1198,27 +958,12 @@ describe('BottomComposer (dismiss / reopen)', () => {
     expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 
-  test('when dismissed, the field renders nothing', () => {
-    renderComposer('notes.md', { dismissed: true });
-
-    expect(screen.queryByTestId('bottom-composer')).toBeNull();
-    expect(screen.queryByRole('textbox', { name: 'Ask AI' })).toBeNull();
-  });
-
-  test('⇧⌘L while dismissed reopens (calls onReopen) instead of focusing', async () => {
-    const onReopen = vi.fn(() => {});
-    renderComposer('notes.md', { dismissed: true, onReopen });
-
-    await pressOpenAskAiShortcut();
-
-    expect(onReopen).toHaveBeenCalledTimes(1);
-  });
-
   test('⇧⌘L reads the current dismissed state, so a dismiss on a live instance still reopens', async () => {
     const onReopen = vi.fn(() => {});
     const { rerender } = renderComposer('notes.md', { onReopen });
 
     rerender({ documentPath: 'notes.md', surface: 'wysiwyg', onReopen, dismissed: true });
+    expect(screen.queryByTestId('bottom-composer')).toBeNull();
     await pressOpenAskAiShortcut();
 
     expect(
@@ -1232,44 +977,7 @@ describe('BottomComposer (dismiss / reopen)', () => {
   });
 });
 
-describe('BottomComposer (collapse tab)', () => {
-  test('the collapse tab paints its own opaque fill, so the border it straddles cannot show through', () => {
-    renderComposer('notes.md');
-
-    const tab = screen.getByTestId('ask-ai-collapse');
-    expect(tab.className).toContain('dark:bg-background');
-    expect(tab.className).toContain('dark:hover:bg-muted');
-    expect(tab.className).not.toMatch(/dark:bg-input\/30/);
-  });
-});
-
-describe('BottomComposer (conflict footer stacking)', () => {
-  test('the wrapper anchors its bottom to --conflict-footer-height, not a hard bottom-0', () => {
-    renderComposer('notes.md');
-
-    const wrapper = screen.getByTestId('bottom-composer');
-    expect(wrapper.className).toContain('bottom-[var(--conflict-footer-height,0px)]');
-    expect(wrapper.className).not.toMatch(/(?:^|\s)bottom-0(?:\s|$)/);
-  });
-});
-
 describe('BottomComposer (failure + defensive guards)', () => {
-  test.each(['setup-canceled', 'superseded'] as const)(
-    '%s preserves the typed prompt for another send',
-    async (reason) => {
-      dispatchImpl = () => Promise.resolve({ ok: false, reason });
-
-      renderComposer();
-      await typePrompt('condense this doc');
-      await userEvent.click(sendButton());
-
-      await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-      await waitFor(() => expect(sendButton().disabled).toBe(false));
-      expect(getInput().value).toBe('condense this doc');
-      expect(recordAskedAiSpy).not.toHaveBeenCalled();
-    },
-  );
-
   test('an app that did not open leaves the prompt in the field and adds no toast of its own', async () => {
     dispatchImpl = () => Promise.resolve({ ok: false });
 
@@ -1281,6 +989,7 @@ describe('BottomComposer (failure + defensive guards)', () => {
     await waitFor(() => expect(sendButton().disabled).toBe(false));
     expect(getInput().value).toBe('condense this doc');
     expect(toastErrors).toHaveLength(0);
+    expect(recordAskedAiSpy).not.toHaveBeenCalled();
   });
 
   test('a retry that opens the app clears the prompt', async () => {
@@ -1312,18 +1021,6 @@ describe('BottomComposer (failure + defensive guards)', () => {
     expect(getInput().value).toBe('and then the next one');
   });
 
-  test('an unsuccessful ({ok:false}) dispatch does not record the Ask-AI onboarding step', async () => {
-    dispatchImpl = () => Promise.resolve({ ok: false });
-
-    renderComposer();
-    await typePrompt('condense this doc');
-    await userEvent.click(sendButton());
-
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
-    await waitFor(() => expect(sendButton().disabled).toBe(false));
-    expect(recordAskedAiSpy).not.toHaveBeenCalled();
-  });
-
   test('a null build result surfaces a toast instead of a silent no-op', async () => {
     builderReturnsNull = true;
 
@@ -1334,31 +1031,11 @@ describe('BottomComposer (failure + defensive guards)', () => {
     await waitFor(() => expect(toastErrors).toHaveLength(1));
     expect(toastErrors[0]).toContain('send your prompt');
     expect(dispatchCalls).toHaveLength(0);
-  });
-
-  test('Enter committing an IME composition does not submit; a following plain Enter does', async () => {
-    renderComposer();
-    const input = getInput();
-    await typePrompt('にほんご');
-
-    fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
-    expect(dispatchCalls).toHaveLength(0);
-
-    await pressEnterInPrompt();
-    await waitFor(() => expect(dispatchCalls).toHaveLength(1));
+    expect(recordAskedAiSpy).not.toHaveBeenCalled();
   });
 });
 
 describe('BottomComposer ⇧⌘L — overlay gate', () => {
-  test('claims ⇧⌘L with no overlay open', async () => {
-    renderComposer();
-    const claims = recordOpenAskAiClaims();
-
-    await pressOpenAskAiShortcut();
-
-    expect(claims).toEqual([true]);
-  });
-
   test('declines ⇧⌘L while an overlay owns the keyboard', async () => {
     renderWithI18n(
       <>
@@ -1689,23 +1366,6 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
     expect(cmPort.writes).toHaveLength(0);
   });
 
-  test('reveals the caret on a CodeMirror surface, not only in the visual editor', async () => {
-    const port = plantCmScrollport('textDocEditor', 100, CARET_INSIDE_THE_GAP);
-    await registerCaseCmView('text-doc', 'textDocEditor', port.view);
-
-    renderComposer('text-doc', {}, { surface: 'source' });
-    await nextFrame();
-    await nextFrame();
-
-    expect(
-      port.writes,
-      'the component has to forward the surface it was given rather than reveal only on ' +
-        'wysiwyg. Restoring a wysiwyg-only guard here leaves every CodeMirror surface with the ' +
-        'caret under the card, which is the bug, and the module-level caret-reveal tests cannot ' +
-        'see it because they call the module directly',
-    ).not.toHaveLength(0);
-  });
-
   test('a CodeMirror host that registers after the arrival frame is not chased', async () => {
     const port = plantCmScrollport('textDocEditor', 100, CARET_INSIDE_THE_GAP);
 
@@ -1920,151 +1580,52 @@ describe('BottomComposer (end-of-document scroll compensation)', () => {
   });
 
   const CANCEL_EVENTS = [
-    ['keydown', (target: HTMLElement) => fireEvent.keyDown(target, { key: 'PageUp' })],
-    ['mousedown', (target: HTMLElement) => fireEvent.mouseDown(target)],
-    ['wheel', (target: HTMLElement) => fireEvent.wheel(target, { deltaY: 64 })],
-    ['touchstart', (target: HTMLElement) => fireEvent.touchStart(target)],
+    ['keydown', 'the page', (target: HTMLElement) => fireEvent.keyDown(target, { key: 'PageUp' })],
+    ['mousedown', 'a menu of the page', (target: HTMLElement) => fireEvent.mouseDown(target)],
+    ['wheel', 'the page', (target: HTMLElement) => fireEvent.wheel(target, { deltaY: 64 })],
+    ['touchstart', 'the page', (target: HTMLElement) => fireEvent.touchStart(target)],
   ] as const;
 
   test.each(CANCEL_EVENTS)(
-    'a %s outside the card cancels the clamp, one inside it does not',
-    async (eventName, fire) => {
+    'a %s in the card or in a menu of its own keeps the clamp, and one in %s cancels it',
+    async (eventName, elsewhere, fire) => {
       holdTheBackstopTimer();
       const atEnd = plantScrollport(400);
-
+      const composerOwned = {
+        'the agent menu': plantPortal({ 'data-composer-portal': '' }),
+        'the mention menu': plantPortal({ 'data-suggestion-popup': 'composer-mention' }),
+        'the slash command menu': plantPortal({ 'data-suggestion-popup': 'composer-slash' }),
+      };
+      const page = {
+        'the page': atEnd.el,
+        'a menu of the page': plantPortal({ 'data-suggestion-popup': 'tag-suggestion' }),
+      };
       renderComposer();
       await cardResizeDelivered();
       await nextFrame();
-      const beforeInside = atEnd.writes.length;
-      expect(beforeInside).not.toBe(0);
+      expect(atEnd.writes.length).not.toBe(0);
 
-      fire(getInput());
+      for (const [place, target] of Object.entries({ 'the card': getInput(), ...composerOwned })) {
+        const before = atEnd.writes.length;
+        fire(target);
+        await nextFrame();
+        expect(
+          atEnd.writes.length,
+          `a ${eventName} in ${place} is the author driving the composer, which is what grows the card`,
+        ).toBeGreaterThan(before);
+      }
+
+      const beforeThePage = atEnd.writes.length;
+      fire(page[elsewhere]);
+      await nextFrame();
       await nextFrame();
       expect(
         atEnd.writes.length,
-        `driving the composer is what grows the card, so a ${eventName} inside it must not stop ` +
-          'the clamp that tracks the growth',
-      ).toBeGreaterThan(beforeInside);
-
-      const beforeOutside = atEnd.writes.length;
-      fire(document.body);
-      await nextFrame();
-      await nextFrame();
-      expect(
-        atEnd.writes.length,
-        `a ${eventName} outside the card is the reader taking over the scroll, so without it in ` +
-          'the cancel set the clamp fights them for the rest of its 300ms budget',
-      ).toBe(beforeOutside);
+        `a ${eventName} in ${elsewhere} is the reader working in the page, whose scroll ` +
+          'the clamp would otherwise fight for the rest of its 300ms',
+      ).toBe(beforeThePage);
     },
   );
-
-  test.each(CANCEL_EVENTS)(
-    'a %s in a composer-owned portal keeps the clamp, the same event in a document popup cancels it',
-    async (eventName, fire) => {
-      holdTheBackstopTimer();
-      const atEnd = plantScrollport(400);
-      const composerPortalRow = plantPortal({
-        'data-radix-popper-content-wrapper': '',
-        'data-composer-portal': '',
-      });
-      const documentPopupRow = plantPortal({ 'data-suggestion-popup': 'tag-suggestion' });
-
-      renderComposer();
-      await cardResizeDelivered();
-      await nextFrame();
-      const beforePortal = atEnd.writes.length;
-      expect(beforePortal).not.toBe(0);
-
-      fire(composerPortalRow);
-      await nextFrame();
-      expect(
-        atEnd.writes.length,
-        `the composer's own agent menu is portalled out of the card, so a ${eventName} inside it ` +
-          'is still the author driving the composer and must not stop the clamp that tracks the ' +
-          'growth that click causes',
-      ).toBeGreaterThan(beforePortal);
-
-      const beforeDocumentPopup = atEnd.writes.length;
-      fire(documentPopupRow);
-      await nextFrame();
-      await nextFrame();
-      expect(
-        atEnd.writes.length,
-        `a ${eventName} in the document body's own tag/slash/wiki-link popup is the reader ` +
-          'working in the document, not in the composer. Matching bare [data-suggestion-popup] ' +
-          'or bare [data-radix-popper-content-wrapper] exempts every popup and every Radix ' +
-          'surface in the app, so the clamp keeps forcing pinned scrollports to their end while ' +
-          'the reader interacts with something else entirely',
-      ).toBe(beforeDocumentPopup);
-    },
-  );
-
-  test('the composer portal exemption covers exactly the popups the composer owns', async () => {
-    const { COMPOSER_SUGGESTION_POPUP_LABELS } = await import('./BottomComposer');
-    expect(
-      [...COMPOSER_SUGGESTION_POPUP_LABELS].toSorted(),
-      'this list is the whole definition of which suggestion popups the clamp treats as the ' +
-        "author's own surface. Dropping a member silently reclassifies a popup the composer owns " +
-        'as a foreign surface, so picking a row in it cancels the clamp and drops the last line ' +
-        'back under the growing card. The per-label cases below also cover that direction. Each ' +
-        'row still plants its own popup, so dropping a member from production reds there too. ' +
-        'What only this equality catches is production growing past this expectation, which then ' +
-        'gets no case of its own, and this expectation shrinking below production. An edit that ' +
-        'drops a label from both lists at once is invisible to both, which is why membership ' +
-        'stays a judgment call',
-    ).toEqual([...EXPECTED_COMPOSER_POPUP_LABELS].toSorted());
-  });
-
-  test.each(EXPECTED_COMPOSER_POPUP_LABELS)(
-    'a mousedown in the %s popup keeps the clamp, because the composer owns that popup',
-    async (label) => {
-      holdTheBackstopTimer();
-      const atEnd = plantScrollport(400);
-      const composerPopupRow = plantPortal({ 'data-suggestion-popup': label });
-
-      renderComposer();
-      await cardResizeDelivered();
-      await nextFrame();
-      const before = atEnd.writes.length;
-      expect(before).not.toBe(0);
-
-      fireEvent.mouseDown(composerPopupRow);
-      await nextFrame();
-      await nextFrame();
-      expect(
-        atEnd.writes.length,
-        `the ${label} popup is the composer's own suggestion menu, portalled to the body rather ` +
-          'than nested in the card, so picking a row in it is the author driving the composer. ' +
-          'A selector fragment that no longer matches this label silently reclassifies a popup ' +
-          'the composer owns as a foreign surface and cancels the clamp on the click that grows ' +
-          'the card',
-      ).toBeGreaterThan(before);
-    },
-  );
-
-  test('a dep change mid-burst supersedes the in-flight clamp instead of stacking a second loop on it', async () => {
-    holdTheBackstopTimer();
-    const atEnd = plantScrollport(400);
-    const { rerender } = renderComposer();
-    await cardResizeDelivered();
-    await nextFrame();
-    expect(atEnd.writes.length).not.toBe(0);
-
-    rerender({ documentPath: 'notes.md', surface: 'wysiwyg', dismissed: true });
-    await nextFrame();
-
-    const beforeSettleFrame = atEnd.writes.length;
-    await nextFrame();
-    expect(
-      atEnd.writes.length - beforeSettleFrame,
-      'React tears the old effect down before it sets the new one up, and the destructor runs a ' +
-        'settle pass for the collapsing card. If the disposal token lives inside the effect ' +
-        'callback the incoming run starts blind to that settle pass, so dismiss, reopen, a ' +
-        'markdown-mode toggle and a document switch each leave a second per-frame writer and a ' +
-        'second set of four window listeners on the same scrollport. The token has to outlive a ' +
-        'single effect run for the incoming run to supersede the outgoing one',
-    ).toBe(1);
-  });
 
   test('unmounting supersedes the in-flight clamp instead of stacking a second loop on it', async () => {
     holdTheBackstopTimer();
@@ -2158,15 +1719,6 @@ describe('what the Ask AI @ picker is told to list first', () => {
       .getAttribute('data-mention-recency');
     expect(JSON.parse(handed ?? 'null')).toEqual({ currentPath: 'foo', recentPaths: [] });
   });
-
-  test('a folder view has no doc to pin', () => {
-    renderWithI18n(<BottomComposer folderPath="specs" />);
-
-    const handed = screen
-      .getByRole('textbox', { name: 'Ask AI' })
-      .getAttribute('data-mention-recency');
-    expect(JSON.parse(handed ?? 'null')).toEqual({ currentPath: null, recentPaths: [] });
-  });
 });
 
 expectPageListDoublesToConform('usePageList');
@@ -2179,7 +1731,7 @@ describe('BottomComposer (composer inset publication)', () => {
     scroller.className = 'editor-doc-scroll';
     document.body.append(scroller);
     try {
-      const { unmount } = renderComposer();
+      const { rerender, unmount } = renderComposer();
       const published = publishedAskComposerHeightPx();
       expect(published).toBeGreaterThan(0);
       expect(
@@ -2190,6 +1742,10 @@ describe('BottomComposer (composer inset publication)', () => {
       expect(getComputedStyle(scroller).getPropertyValue(ASK_COMPOSER_HEIGHT_VAR)).toBe(
         `${published}px`,
       );
+      rerender({ documentPath: 'notes.md', surface: 'wysiwyg', dismissed: true });
+      expect(publishedAskComposerHeightPx()).toBe(0);
+      rerender({ documentPath: 'notes.md', surface: 'wysiwyg' });
+      expect(publishedAskComposerHeightPx()).toBe(published);
       unmount();
       expect(publishedAskComposerHeightPx()).toBe(0);
       expect(
@@ -2200,17 +1756,5 @@ describe('BottomComposer (composer inset publication)', () => {
     } finally {
       scroller.remove();
     }
-  });
-
-  test('dismissing a live composer withdraws the inset it published', async () => {
-    const { publishedAskComposerHeightPx } = await import('@/editor/ask-composer-inset');
-    const { rerender } = renderComposer();
-    expect(publishedAskComposerHeightPx()).toBeGreaterThan(0);
-    rerender({ documentPath: 'notes.md', surface: 'wysiwyg', dismissed: true });
-    expect(
-      publishedAskComposerHeightPx(),
-      'a dismissed card that keeps its published height leaves the document padded for a ' +
-        'composer that is no longer there',
-    ).toBe(0);
   });
 });

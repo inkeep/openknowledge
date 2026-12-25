@@ -9,14 +9,14 @@ import {
 } from '@inkeep/openknowledge-core';
 import { I18nProvider } from '@lingui/react';
 import * as actualLinguiMacro from '@lingui/react/macro';
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
-import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
+import { type ApplyAgentConnectionsResult, applyFailure } from '@/lib/agent-connections';
 import { schemeStatesToTargetStates } from '@/lib/handoff/install-detect';
 import { KNOWN_TARGETS } from '@/lib/handoff/targets';
 import { i18n } from '@/lib/i18n';
@@ -54,7 +54,6 @@ type ApplyConnections = NonNullable<
 
 const input: HandoffDispatchInput = {
   docContext: { relativePath: 'notes/example.md' },
-  instruction: 'Summarize this note',
   projectDir: '/project',
   docPath: '/project/notes/example.md',
 };
@@ -587,10 +586,12 @@ describe('ExternalHandoffGate', () => {
     const rawDispatch = vi.fn(async () => ({ ok: true as const }));
     const completeInput: HandoffDispatchInput = {
       ...input,
-      selection: {
-        relativePath: 'notes/example.md',
+      compose: {
+        scope: 'doc',
+        docRelativePath: 'notes/example.md',
         instruction: 'Explain this selection',
-        selectionMarkdown: '**selected**',
+        mentions: [],
+        selection: { kind: 'inline', markdown: '**selected**' },
       },
       attachments: [{ kind: 'file', name: 'diagram.png', path: '/project/diagram.png' }],
     };
@@ -630,6 +631,28 @@ describe('ExternalHandoffGate', () => {
     );
     expect(screen.queryByText('Something went wrong. Please try again.')).toBeNull();
     expect(rawDispatch).not.toHaveBeenCalled();
+  });
+
+  test('a refused setup save says so, opens nothing, and saving again opens the app', async () => {
+    const applyConnections = vi
+      .fn<ApplyConnections>()
+      .mockResolvedValueOnce(result(terminalAgentSnapshot()))
+      .mockResolvedValueOnce(applyFailure(new Error('HTTP 503 Service Unavailable')))
+      .mockResolvedValueOnce(result(terminalAgentSnapshot(['claude'])));
+    const rawDispatch = vi.fn(async () => ({ ok: true as const }));
+    renderGate(applyConnections, <GateHarness rawDispatch={rawDispatch} />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open claude-code' }));
+    const dialog = await screen.findByRole('dialog');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      'Something went wrong. Please try again.',
+    );
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeEnabled();
+    expect(rawDispatch).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Save and open' }));
+    await waitFor(() => expect(rawDispatch).toHaveBeenCalledTimes(1));
   });
 
   test('after a save that is not ready, the dialog compares against what was saved', async () => {

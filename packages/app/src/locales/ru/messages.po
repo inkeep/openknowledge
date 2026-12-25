@@ -8279,9 +8279,6 @@ msgstr "Вставить ссылку на несуществующую стра
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "Вставлять, удалять, перемещать и копировать строки в редакторе исходного текста, а также менять их отступ с помощью стандартных сочетаний клавиш CodeMirror."
 
-msgid "Install {brand} →"
-msgstr "Установить {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Установите Git или исправьте его установку. Синхронизация останется приостановленной, пока Git не станет доступен."
 
@@ -11262,12 +11259,6 @@ msgstr "Открыть с помощью ИИ {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "Открыть с помощью ИИ {displayName} Desktop, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "Открыть в инструменте ИИ {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "Открыть в инструменте ИИ {targetDisplayName}, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "Открыть подсказки автодополнения CodeMirror, перемещаться по ним, принять или закрыть их."
 
@@ -13048,9 +13039,6 @@ msgstr "Отчёты, созданные на этом компьютере. З�
 
 msgid "Repository"
 msgstr "Репозиторий"
-
-msgid "Requires {brand}."
-msgstr "Требуется {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Повторно сканирует папку и заново подключает все файлы, которые не синхронизируются. Ничего не удаляется; если файл отличается от своей копии в облаке, вам предложат выбрать, какую версию оставить."

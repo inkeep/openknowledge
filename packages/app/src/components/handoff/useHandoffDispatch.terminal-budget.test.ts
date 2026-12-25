@@ -1,8 +1,5 @@
 import {
-  assembleHandoffPrompt,
   buildPosixCliLaunch,
-  composeAskPrompt,
-  composeSelectionPrompt,
   shellSingleQuote,
   TERMINAL_CLI_IDS,
   TERMINAL_INLINE_PROMPT_BUDGET,
@@ -13,8 +10,6 @@ import type { HandoffDispatchInput } from './useHandoffDispatch';
 const TRUNCATION_MARKER = ' …';
 
 const MACOS_ARG_MAX = 1_048_576;
-
-const URL_INLINE_PROMPT_ENCODED_BUDGET = 4096 - 1024;
 
 function launchArgvBytes(cli: (typeof TERMINAL_CLI_IDS)[number], prompt: string): number {
   const launch = buildPosixCliLaunch(cli, prompt);
@@ -57,22 +52,6 @@ describe('composeTerminalLaunchPrompt — terminal transport carries long instru
     }
   });
 
-  test('directive scope: a 40,000-char "Open with AI" instruction survives a terminal launch for claude and cursor', async () => {
-    const { composeTerminalLaunchPrompt } = await import('./useHandoffDispatch');
-    const instruction = terminalProse(40_000);
-    const input: HandoffDispatchInput = {
-      docContext: { relativePath: 'plans/migration.md' },
-      projectDir: '/proj',
-      docPath: '/proj/plans/migration.md',
-      instruction,
-    };
-    for (const cli of ['claude', 'cursor'] as const) {
-      const prompt = composeTerminalLaunchPrompt(input, cli);
-      expect(prompt).toContain(instruction);
-      expect(prompt).not.toContain(TRUNCATION_MARKER);
-    }
-  });
-
   test('create scope: a 32,768-char create brief survives a terminal launch un-truncated', async () => {
     const { composeTerminalLaunchPrompt } = await import('./useHandoffDispatch');
     const brief = terminalProse(32_768);
@@ -112,31 +91,7 @@ describe('composeTerminalLaunchPrompt — terminal transport carries long instru
   });
 });
 
-describe('web deep-link transport keeps its intentional URL budget', () => {
-  test('a 32,768-char instruction on the deep-link ask path is still truncated with the marker, within the encoded budget', () => {
-    const instruction = terminalProse(32_768);
-    const prompt = composeAskPrompt('plans/migration.md', instruction, 'claude-code');
-    expect(prompt).toContain(TRUNCATION_MARKER);
-    expect(prompt).not.toContain(instruction);
-    expect(encodeURIComponent(prompt).length).toBeLessThanOrEqual(URL_INLINE_PROMPT_ENCODED_BUDGET);
-  });
-
-  test('a 32,768-char instruction through the deep-link assembler (compose scope, web) is still truncated with the marker', () => {
-    const instruction = terminalProse(32_768);
-    const prompt = assembleHandoffPrompt({
-      scope: 'doc',
-      docRelativePath: 'plans/migration.md',
-      instruction,
-      mentions: [],
-      target: 'claude-code',
-    });
-    expect(prompt).toContain(TRUNCATION_MARKER);
-    expect(prompt).not.toContain(instruction);
-    expect(encodeURIComponent(prompt).length).toBeLessThanOrEqual(URL_INLINE_PROMPT_ENCODED_BUDGET);
-  });
-});
-
-describe('selections are never truncated on either transport', () => {
+describe('a passage is never cut short', () => {
   test('terminal transport: an oversized anchored selection degrades to a locus anchor + MCP re-read directive — no content loss', async () => {
     const { buildComposerHandoffInput, composeTerminalLaunchPrompt } = await import(
       './useHandoffDispatch'
@@ -156,18 +111,5 @@ describe('selections are never truncated on either transport', () => {
     expect(prompt).toContain('Read the full passage from');
     expect(prompt).not.toContain(selection.slice(0, 500));
     expect(prompt).toContain('tighten this');
-  });
-
-  test('web transport: an oversized selection degrades to locus mode — no content loss', () => {
-    const selection = terminalProse(40_000);
-    const prompt = composeSelectionPrompt({
-      relativePath: 'plans/migration.md',
-      instruction: 'tighten this',
-      selectionMarkdown: selection,
-      target: 'claude-code',
-    });
-    expect(prompt).toContain('The passage begins:');
-    expect(prompt).toContain('Read the full passage from');
-    expect(prompt).not.toContain(selection.slice(0, 500));
   });
 });

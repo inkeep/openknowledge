@@ -6,6 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import type { AgentChatHost } from '@/comments/open-agent-chat';
 import { _resetAppliedWindowView, noteAppliedReport } from '@/lib/applied-window-report';
 import { clearBrainScopeLeaving, markBrainScopeLeaving, switchBrainScope } from '@/lib/brain-scope';
 import { toast, toastId } from '@/lib/toast';
@@ -59,8 +60,10 @@ class FakeSocket {
 }
 
 const clients: AgentThreadClient[] = [];
+const PLACE_A = 'place-a' as AgentChatHost;
+const PLACE_B = 'place-b' as AgentChatHost;
 
-function newClient(host?: string): AgentThreadClient {
+function newClient(host?: AgentChatHost): AgentThreadClient {
   const client = new AgentThreadClient(undefined, host);
   clients.push(client);
   return client;
@@ -1019,7 +1022,11 @@ describe('a new chat whose connection drops before the answer, on a host that an
     await flush();
     const back = hostReopens();
     const live = { ...info, threadId: 'closed-while-away', lastSeq: 3 };
-    const capabilities = { pathOnly: true, maxFrameBytes: 1024 * 1024, ...ANSWERS_REPEATS };
+    const capabilities = {
+      pathOnly: true,
+      maxFrameBytes: 1024 * 1024,
+      ...ANSWERS_REPEATS,
+    } as const;
     back.receive({ op: 'threads', threads: [info, live], attachmentCapabilities: capabilities });
     await flush();
     const [again] = createFrames(back);
@@ -1401,6 +1408,41 @@ describe('a new chat whose connection drops before the answer, on a host that an
     expect(FakeSocket.sockets.flatMap(createFrames)).toHaveLength(1);
     expectNamedADrop(outcome());
   });
+});
+
+test('opening a saved chat and resuming it each report the wait since their click, and the resume tells the host that time', async () => {
+  vi.useFakeTimers();
+  const breadcrumbs = vi.spyOn(console, 'info').mockImplementation(() => {});
+  onTestFinished(() => breadcrumbs.mockRestore());
+  const { client, socket } = connectedClient();
+  const saved: ThreadInfo = { ...info, archived: true, status: 'exited', resumable: true };
+  socket.receive({ op: 'threads', threads: [saved] });
+
+  client.openArchivedThread(saved.threadId, performance.now());
+  await vi.advanceTimersByTimeAsync(100);
+  socket.receive({ op: 'subscribed', threadId: saved.threadId, fromSeq: 0, info: saved });
+  chatOpenTimings.markPainted(saved.threadId);
+
+  const clickedAt = performance.now();
+  await vi.advanceTimersByTimeAsync(50);
+  void client.resumeThread(saved.threadId, 'continue', undefined, clickedAt);
+  await vi.advanceTimersByTimeAsync(0);
+  const resume = socket.sent.find((frame) => frame.op === 'resume') ?? expect.unreachable();
+  expect(resume.clickLead).toEqual({ msToCreateCall: 50, msToCreateFrame: 50 });
+  await vi.advanceTimersByTimeAsync(200);
+  const live: ThreadInfo = { ...saved, archived: false, status: 'ready' };
+  socket.receive({ op: 'resumed', reqId: resume.reqId, info: live });
+  await vi.advanceTimersByTimeAsync(0);
+
+  expect(
+    breadcrumbs.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes(AGENT_CHAT_OPEN_BREADCRUMB))
+      .map((line): unknown => JSON.parse(line)),
+  ).toEqual([
+    expect.objectContaining({ entryPoint: 'saved-chat', msFromClickToSettled: 100 }),
+    expect.objectContaining({ entryPoint: 'resume', msFromClickToSettled: 250 }),
+  ]);
 });
 
 describe('requests waiting on a connection that drops', () => {
@@ -2390,33 +2432,90 @@ describe('an intent to start a chat', () => {
     expect(failure).toHaveBeenCalledTimes(1);
   });
 
-  test('is sent again when the new-chat settings change after the focus', async () => {
+  test('is sent again after the focus when the new-chat settings change, when another agent is picked, and to a host that comes back, but not once a chat takes that agent', async () => {
+    const other = { source: 'custom', id: 'other' } as const;
     const { client, socket } = connectedClient({ earlyStart: true });
 
     await client.signalIntent(AGENT);
     client.newChat.follow(AGENT, 'defaults');
     client.newChat.follow(AGENT, 'plan mode');
     await vi.waitFor(() => expect(intentFrames(socket)).toHaveLength(2));
+    client.newChat.follow(other, 'plan mode');
+    await vi.waitFor(() => expect(intentFrames(socket)).toHaveLength(3));
 
     expect(intentFrames(socket)).toEqual([
       { op: 'intent', agent: AGENT },
       { op: 'intent', agent: AGENT },
+      { op: 'intent', agent: other },
     ]);
+
+    const back = hostComesBackAnnouncingEarlyStarts(client, socket);
+    await vi.waitFor(() => expect(intentFrames(back)).toEqual([{ op: 'intent', agent: other }]));
+
+    void client.createThread({ agent: other, prompt: 'hello' }).catch(() => {});
+    await vi.waitFor(() =>
+      expect(back.sent.filter((frame) => frame.op === 'create')).toHaveLength(1),
+    );
+    client.newChat.follow(other, 'accept edits');
+    await flush();
+    expect(intentFrames(back)).toHaveLength(1);
   });
 
-  test('is not sent again for a settings change once the focus is older than the early start lifetime', async () => {
+  function hostComesBackAnnouncingEarlyStarts(
+    client: AgentThreadClient,
+    dropped: FakeSocket,
+  ): FakeSocket {
+    dropped.drop();
+    void client.listThreads();
+    const back = latestSocket();
+    expect(back).not.toBe(dropped);
+    back.open();
+    back.receive({
+      op: 'threads',
+      threads: [info],
+      attachmentCapabilities: { pathOnly: true, maxFrameBytes: 1024 * 1024, earlyStart: true },
+    });
+    return back;
+  }
+
+  async function focusOlderThanTheEarlyStartLifetime() {
     const { client, socket } = connectedClient({ earlyStart: true });
     const now = vi.spyOn(Date, 'now');
     onTestFinished(() => now.mockRestore());
     const start = Date.now();
     now.mockReturnValue(start);
-
+    client.newChat.follow(AGENT, 'defaults');
     await client.signalIntent(AGENT);
     now.mockReturnValue(start + 5 * 60 * 1000);
+    return { client, socket };
+  }
+
+  test('is not sent again for a settings change once the focus is older than the early start lifetime', async () => {
+    const { client, socket } = await focusOlderThanTheEarlyStartLifetime();
+
     client.newChat.follow(AGENT, 'plan mode');
     await flush();
 
     expect(intentFrames(socket)).toEqual([{ op: 'intent', agent: AGENT }]);
+  });
+
+  test('is not sent again to a host that comes back once the focus is older than the early start lifetime, until the next focus', async () => {
+    const { client, socket } = await focusOlderThanTheEarlyStartLifetime();
+
+    const back = hostComesBackAnnouncingEarlyStarts(client, socket);
+    await flush();
+    expect(intentFrames(back)).toEqual([]);
+
+    await client.signalIntent(AGENT);
+    expect(intentFrames(back)).toEqual([{ op: 'intent', agent: AGENT }]);
+  });
+
+  test('is withdrawn when an agent outside the app is picked, also once the focus is older than the early start lifetime', async () => {
+    const { client, socket } = await focusOlderThanTheEarlyStartLifetime();
+
+    client.newChat.follow(null, null);
+
+    expect(intentFrames(socket).map((frame) => frame.op)).toEqual(['intent', 'intent_withdraw']);
   });
 
   test('a create for another agent does not wait for an intent on its way, and that intent is not sent after it', async () => {
@@ -2484,8 +2583,8 @@ describe('a client the window holds while another place is shown', () => {
 
   function placeAShownThenB(threads: ThreadInfo[]) {
     vi.stubGlobal('WebSocket', FakeSocket);
-    const a = newClient('place-a');
-    const b = newClient('place-b');
+    const a = newClient(PLACE_A);
+    const b = newClient(PLACE_B);
     onTestFinished(holdAgentThreadClient(a));
     bindAgentThreadAddress(a, A_URL);
     const socketA = latestSocket();
@@ -2510,8 +2609,8 @@ describe('a client the window holds while another place is shown', () => {
     socketA.receive({ op: 'threads', threads: [readyThread] });
     await flush();
     expect(requests.filter((request) => request.kind === 'delete-thread')).toEqual([
-      { kind: 'delete-thread', threadId: 't2', host: 'place-a' },
-      { kind: 'delete-thread', threadId: 'unsent:t2', host: 'place-a' },
+      { kind: 'delete-thread', threadId: 't2', host: PLACE_A },
+      { kind: 'delete-thread', threadId: 'unsent:t2', host: PLACE_A },
     ]);
   });
 
@@ -2524,15 +2623,15 @@ describe('a client the window holds while another place is shown', () => {
     socketA.receive({ op: 'threads', threads: [readyThread, withFiles] });
     await flush();
     expect(requests.filter((request) => request.kind === 'associate')).toEqual([
-      { kind: 'associate', draftId: DRAFT_ID, threadId: 't2', host: 'place-a' },
+      { kind: 'associate', draftId: DRAFT_ID, threadId: 't2', host: PLACE_A },
     ]);
   });
 
   test("keeps a chat's attachment association until a place the window let go is shown again", async () => {
     const requests = attachmentRequests();
     vi.stubGlobal('WebSocket', FakeSocket);
-    const a = newClient('place-a');
-    const b = newClient('place-b');
+    const a = newClient(PLACE_A);
+    const b = newClient(PLACE_B);
     bindAgentThreadAddress(a, A_URL);
     const socketA = latestSocket();
     socketA.open();
@@ -2569,8 +2668,8 @@ describe('a client the window holds while another place is shown', () => {
     const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => logged.mockRestore());
     vi.stubGlobal('WebSocket', FakeSocket);
-    const a = newClient('place-a');
-    const b = newClient('place-b');
+    const a = newClient(PLACE_A);
+    const b = newClient(PLACE_B);
     bindAgentThreadAddress(a, A_URL);
     const socketA = latestSocket();
     socketA.open();

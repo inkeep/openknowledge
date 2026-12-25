@@ -276,17 +276,6 @@ function storedDraft(): JSONContent | null {
 }
 
 describe('a prompt sent from Home', () => {
-  test('starts a chat with the chosen agent, carrying only what was typed', async () => {
-    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
-    renderComposer();
-
-    await expect.poll(() => launches.length).toBe(1);
-    expect(launches[0]).toMatchObject({
-      agent: { source: 'registry', id: 'codex-acp' },
-      prompt: 'Summarize this week',
-    });
-  });
-
   test('carries a page mentioned on Home as a file for the agent to reference', async () => {
     arriveFromHome({
       prompt: 'Read @notes/plan.md',
@@ -317,7 +306,11 @@ describe('a prompt sent from Home', () => {
     renderComposer();
 
     await expect.poll(() => launches.length).toBe(1);
-    expect(launches[0]).toMatchObject({ prompt: 'Summarize this week', entryPoint: 'home' });
+    expect(launches[0]).toMatchObject({
+      agent: { source: 'registry', id: 'codex-acp' },
+      prompt: 'Summarize this week',
+      entryPoint: 'home',
+    });
   });
 
   test('sends a Home ask with files once they are read, when nothing changed meanwhile', async () => {
@@ -325,12 +318,13 @@ describe('a prompt sent from Home', () => {
     arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [file]);
     renderComposer();
 
-    expect(await screen.findByText('Summarize these notes')).toBeVisible();
+    await expect.element(page.getByText('Summarize these notes')).toBeVisible();
     expect(launches).toEqual([]);
     release();
 
     await expect.poll(() => launches.length).toBe(1);
     expect(launches[0]).toMatchObject({ prompt: 'Summarize these notes', entryPoint: 'home' });
+    expect(launches[0]?.attachments?.length).toBe(1);
   });
 
   test('keeps a Home ask with files for an explicit Send when it is edited while they are read', async () => {
@@ -339,7 +333,7 @@ describe('a prompt sent from Home', () => {
     arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [file]);
     renderComposer();
 
-    await userEvent.click(await screen.findByText('Summarize these notes'));
+    await page.getByText('Summarize these notes').click();
     await userEvent.keyboard('{End} briefly');
     expect(await screen.findByText('Summarize these notes briefly')).toBeVisible();
     await act(async () => release());
@@ -367,7 +361,7 @@ describe('a prompt sent from Home', () => {
     arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [file]);
     renderComposer();
 
-    await screen.findByText('Summarize these notes');
+    await expect.element(page.getByText('Summarize these notes')).toBeVisible();
     await userEvent.click(screen.getByRole('button', { name: 'Choose agent' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /Claude/ }));
     await act(async () => release());
@@ -383,7 +377,7 @@ describe('a prompt sent from Home', () => {
     arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [file]);
     renderComposer({ launchInTerminal, installedClis: { claude: true } });
 
-    await screen.findByText('Summarize these notes');
+    await expect.element(page.getByText('Summarize these notes')).toBeVisible();
     act(() => {
       registerAgent(
         { source: 'registry', id: 'claude-acp', name: 'Claude Agent' },
@@ -1041,20 +1035,6 @@ describe('a prompt sent from Home', () => {
     expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
   });
 
-  test('lets the prompt go from Home once the chat starts, even if the box was edited meanwhile', async () => {
-    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
-    renderComposer();
-    await expect.poll(() => launches.length).toBe(1);
-
-    await userEvent.click(screen.getByText('Summarize this week'));
-    await userEvent.keyboard('{End} in detail');
-    expect(await screen.findByText('Summarize this week in detail')).toBeVisible();
-    launches[0]?.onSettled?.(true);
-
-    expect(peekHomeAsk()).toBeNull();
-    expect(recordOnboardingUsedAgents).toHaveBeenCalledTimes(1);
-  });
-
   test('hands a prompt from Home to the external app only once while the app is opening', async () => {
     enterCloudBrainOnDesktop();
     saveStickyAgent('codex');
@@ -1315,20 +1295,13 @@ describe('a prompt sent from Home', () => {
     expect(launches).toHaveLength(0);
   });
 
-  test('starts the chat from a new tab even while the Agents panel is open', async () => {
-    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
-    renderNewTab({ agentsOpen: true });
-
-    await expect.poll(() => launches.length).toBe(1);
-    expect(launches[0]?.prompt).toBe('Summarize this week');
-  });
-
   test('stages carried files and starts the chat from a new tab while the Agents panel is open', async () => {
     const notes = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
     arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [notes]);
     renderNewTab({ agentsOpen: true });
 
     await expect.poll(() => launches.length).toBe(1);
+    expect(launches[0]?.prompt).toBe('Summarize these notes');
     expect(launches[0]?.attachments?.length).toBe(1);
   });
 
@@ -1344,16 +1317,6 @@ describe('a prompt sent from Home', () => {
       "Not sent: Retired isn't available in this brain, which would use Codex. Choose an agent, then send.",
     );
     expect(screen.getByText('Summarize this week')).toBeVisible();
-  });
-
-  test('stages files carried from Home and sends them with the chat', async () => {
-    const notes = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
-    arriveFromHome({ prompt: 'Summarize these notes', agent: CODEX, agentName: 'Codex' }, [notes]);
-    renderComposer();
-
-    await expect.poll(() => launches.length).toBe(1);
-    expect(launches[0]?.prompt).toBe('Summarize these notes');
-    expect(launches[0]?.attachments?.length).toBe(1);
   });
 
   test("starts the chat with the agent Home showed when this brain's last pick is a terminal CLI", async () => {
@@ -1372,7 +1335,8 @@ describe('a prompt sent from Home', () => {
     expect(launchInTerminal).not.toHaveBeenCalled();
   });
 
-  test("stays unsent, naming both agents and keeping the files, when Home's agent isn't in this brain", async () => {
+  test("stays unsent, naming both agents and keeping the files and the brain's saved draft, when Home's agent isn't in this brain", async () => {
+    setComposerDraftDoc(SAVED_DRAFT);
     const notes = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
     arriveFromHome(
       {
@@ -1392,23 +1356,8 @@ describe('a prompt sent from Home', () => {
       within(screen.getByTestId('create-prompt-pending-images')).getByTitle('notes.md'),
     ).toBeVisible();
     expect(launches).toEqual([]);
+    expect(storedDraft()).toEqual(SAVED_DRAFT);
     expect(peekHomeAsk()).toMatchObject({ prompt: 'Summarize these notes', files: [notes] });
-  });
-
-  test("stays unsent, naming both agents, when Home's agent isn't in this brain and nothing was attached", async () => {
-    arriveFromHome({
-      prompt: 'Summarize this week',
-      agent: threadAgentId({ source: 'registry', id: 'retired-acp' }),
-      agentName: 'Retired',
-    });
-    renderComposer();
-
-    expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Not sent: Retired isn't available in this brain, which would use Codex. Choose an agent, then send.",
-    );
-    expect(screen.getByText('Summarize this week')).toBeVisible();
-    expect(launches).toEqual([]);
-    expect(peekHomeAsk()?.prompt).toBe('Summarize this week');
   });
 
   test('stays unsent with a reason when files picked on Home did not come through', async () => {
@@ -1499,7 +1448,7 @@ describe('a prompt sent from Home', () => {
     expect(peekHomeAsk()).toBeNull();
   });
 
-  test('saves what is typed after the chat starts, in a composer that stays open', async () => {
+  test('lets the prompt go from Home once the chat starts, and saves what was typed meanwhile and after', async () => {
     arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
     renderComposer();
     await expect.poll(() => launches.length).toBe(1);
@@ -1508,29 +1457,12 @@ describe('a prompt sent from Home', () => {
     expect(await screen.findByText('Summarize this week in detail')).toBeVisible();
     launches[0]?.onSettled?.(true);
 
+    expect(peekHomeAsk()).toBeNull();
+    expect(recordOnboardingUsedAgents).toHaveBeenCalledTimes(1);
     await userEvent.keyboard(' today');
 
     expect(await screen.findByText('Summarize this week in detail today')).toBeVisible();
     expect(JSON.stringify(storedDraft())).toContain('Summarize this week in detail today');
-  });
-
-  test("leaves the brain's saved draft as it was, and the prompt on Home, while the prompt stays unsent", async () => {
-    setComposerDraftDoc(SAVED_DRAFT);
-    const notes = new File(['# Notes'], 'notes.md', { type: 'text/markdown' });
-    arriveFromHome(
-      {
-        prompt: 'Summarize these notes',
-        agent: threadAgentId({ source: 'registry', id: 'retired-acp' }),
-        agentName: 'Retired',
-      },
-      [notes],
-    );
-    renderComposer();
-
-    expect(await screen.findByRole('alert')).toBeVisible();
-    expect(screen.getByText('Summarize these notes')).toBeVisible();
-    expect(storedDraft()).toEqual(SAVED_DRAFT);
-    expect(peekHomeAsk()?.prompt).toBe('Summarize these notes');
   });
 
   test("a prompt from the brain's own draft still clears that draft once its chat starts", async () => {

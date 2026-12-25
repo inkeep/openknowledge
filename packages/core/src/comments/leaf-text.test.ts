@@ -156,6 +156,7 @@ describe('inlineOnly — for callers deciding whether text formatting applies', 
 
   test('real block text is unaffected', () => {
     expect(inlineQuote('Just ordinary words.')).toBe('Just ordinary words.');
+    expect(inlineQuote('| Step |\n| - |\n| Install |')).toBe('Step Install');
   });
 });
 

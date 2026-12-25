@@ -34,7 +34,7 @@ function openArchive(lastSeq: number) {
 const transcript = page.getByTestId('agent-thread-transcript');
 const loading = transcript.getByText('Loading the chat', { exact: true });
 
-test('an archived chat indicates loading while its replay is outstanding', async () => {
+test('an archived chat shows it is loading until the last event it was saved with has arrived', async () => {
   const info = openArchive(-1);
   await expect.element(loading).toBeInTheDocument();
 
@@ -45,23 +45,6 @@ test('an archived chat indicates loading while its replay is outstanding', async
     info: { ...info, lastSeq: 2 },
   });
   expect(loading.query()).toBeInTheDocument();
-});
-
-test('an archived chat stops indicating loading after replaying only startup events', async () => {
-  const info = openArchive(2);
-  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
-  await expect.element(loading).toBeInTheDocument();
-  await receive({ op: 'events', threadId: info.threadId, fromSeq: 0, events: startup });
-
-  expect(getAgentThreadClient().getThread(info.threadId)?.lastSeq).toBe(2);
-  expect(transcript.element()).toBeVisible();
-  expect(loading.query()).not.toBeInTheDocument();
-});
-
-test('an archived chat keeps loading between replay batches until it receives the advertised tail', async () => {
-  const info = openArchive(2);
-  await receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
-  await expect.element(loading).toBeInTheDocument();
 
   await receive({ op: 'events', threadId: info.threadId, fromSeq: 0, events: startup.slice(0, 2) });
   expect(getAgentThreadClient().getThread(info.threadId)?.lastSeq).toBe(1);
@@ -136,7 +119,7 @@ test('a reply opened from history shows the time it arrived, the same as while t
   ]);
 });
 
-test('an empty archive opened after returning to a brain settles only at acknowledgment', async () => {
+test('an empty archive opened after returning to a brain loads until it is acknowledged, then asks for nothing', async () => {
   const archive = echoThread({ archived: true, status: 'exited', lastSeq: -1 });
   const working = echoThread({ status: 'running' });
   connectThreads([archive, working]);
@@ -155,4 +138,6 @@ test('an empty archive opened after returning to a brain settles only at acknowl
 
   expect(transcript.element()).toBeVisible();
   expect(loading.query()).not.toBeInTheDocument();
+  for (const offer of ['agent-thread-ready', 'agent-thread-auth-offer'])
+    expect(transcript.getByTestId(offer).query()).not.toBeInTheDocument();
 });

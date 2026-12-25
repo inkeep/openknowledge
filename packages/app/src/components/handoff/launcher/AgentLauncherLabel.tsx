@@ -3,7 +3,7 @@ import { Trans } from '@lingui/react/macro';
 import { ArrowUpRight } from 'lucide-react';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
 import { AskAgentNameLabel, OpenDesktopAppLabel } from '@/components/handoff/agent-launcher-labels';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { cliIconTargetId } from '@/components/handoff/terminal-cli-display';
 import { getDisplayNameDefault } from '@/components/handoff/useHandoffDispatch';
 import type { LauncherSelection } from '@/lib/acp/launcher-selection';

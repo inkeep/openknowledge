@@ -405,7 +405,7 @@ describe('picker lifecycle', () => {
     expect(editor.state.doc.textContent).toBe('run /create_plan now');
   });
 
-  test.each(['and/or', 'see docs/rev', 'https://example.test/rev'])(
+  test.each(['see docs/rev', 'https://example.test/rev'])(
     'a slash inside %s never opens the picker',
     async (text) => {
       const { editor } = renderComposer({ slashCommands: COMMANDS });

@@ -11,7 +11,16 @@ import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
@@ -24,9 +33,10 @@ import {
 import { COPIED_FILE_CASES, stagedPathOf, stagingBridge } from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
-import { resetStagedThreadDrafts } from '@/lib/acp/thread-draft-staging';
+import { resetStagedThreadDrafts, stageThreadDraftContent } from '@/lib/acp/thread-draft-staging';
 import { saveStickyAgent, threadAgentId } from '@/lib/unified-agent-store';
 import { ThreadView } from './ThreadView';
+import { shiftTabTo } from './thread-view-socket.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),
@@ -113,10 +123,13 @@ const surfaces = [
   { name: 'empty-state', sendId: 'create-with-agent' },
 ] as const;
 
-const fileNames = [
-  'Budget.pdf',
-  'Quarterly strategy résumé and unusually long attachment reference 2026 with spaces #50% (final approved version).pdf',
-] as const;
+const LONG_NAME =
+  'Quarterly strategy résumé and unusually long attachment reference 2026 with spaces #50% (final approved version).pdf';
+
+const READ_THESE = {
+  type: 'doc',
+  content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Read these files' }] }],
+};
 
 function overlaps(a: DOMRect, b: DOMRect): boolean {
   return a.x < b.right && a.right > b.x && a.y < b.bottom && a.bottom > b.y;
@@ -167,124 +180,101 @@ function renderSurface(surface: (typeof surfaces)[number]): ThreadInfo {
   return info;
 }
 
-for (const surface of surfaces) {
-  test(`${surface.name} ready non-image attachments show filenames without obscuring composer controls`, async () => {
-    renderSurface(surface);
+test.for(surfaces)(
+  '$name shows pasted and dropped files by name beside the prompt, and sends their staged copies',
+  async (surface) => {
+    const launches: AgentThreadLaunchDetail[] = [];
+    onTestFinished(
+      subscribeToAgentThreadLaunchRequests((detail) => {
+        launches.push(detail);
+        queueMicrotask(() => detail.onSettled?.(true));
+      }),
+    );
+    setComposerDraftDoc(READ_THESE);
+    const info = renderSurface(surface);
+    if (surface.name === 'in-thread')
+      act(() => stageThreadDraftContent(info.threadId, { doc: READ_THESE, attachments: [] }));
     const input = await screen.findByRole('textbox');
-    const transfer = new DataTransfer();
-    for (const name of fileNames) {
-      transfer.items.add(new File(['%PDF-1.7'], name, { type: 'application/pdf' }));
+    await waitFor(() => expect(input.textContent).toContain('Read these files'));
+    const instruction = input.textContent;
+
+    window.getSelection()?.selectAllChildren(input);
+    const pasted = new DataTransfer();
+    for (const { name, type, bytes } of COPIED_FILE_CASES) {
+      pasted.items.add(new File([new Uint8Array(bytes)], name, { type }));
+    }
+    const paste = new ClipboardEvent('paste', {
+      bubbles: true,
+      cancelable: true,
+      clipboardData: pasted,
+    });
+    act(() => {
+      input.dispatchEvent(paste);
+    });
+    expect(paste.defaultPrevented).toBe(true);
+    const dropped = new DataTransfer();
+    for (const name of ['receipt.pdf', LONG_NAME]) {
+      dropped.items.add(new File([new Uint8Array([0, 255])], name, { type: 'application/pdf' }));
     }
     act(() => {
       for (const type of ['dragenter', 'dragover', 'drop']) {
         input.dispatchEvent(
-          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: transfer }),
+          new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dropped }),
         );
       }
     });
-    for (const name of fileNames) {
-      const remove = await screen.findByRole('button', { name: `Remove ${name}` });
-      const tile = remove.parentElement;
-      if (tile === null) throw new Error('Missing attachment tile');
-      expect(tile.getBoundingClientRect().width).toBeGreaterThan(0);
-      expect.soft(tile.innerText).toContain(name);
-      const label = screen.queryByText(name, { exact: true });
-      expect.soft(label).not.toBeNull();
-      if (label !== null) {
-        await waitFor(() => {
-          expect(label.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).toBe(
-            true,
-          );
-        });
-        expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
-        expect(label.getBoundingClientRect().height).toBeGreaterThan(0);
-      }
-      const tileBox = tile.getBoundingClientRect();
-      expect(overlaps(tileBox, input.getBoundingClientRect())).toBe(false);
-      expect(overlaps(tileBox, screen.getByTestId(surface.sendId).getBoundingClientRect())).toBe(
-        false,
-      );
-      remove.focus();
-      expect(document.activeElement).toBe(remove);
-      await expect.poll(() => getComputedStyle(remove).opacity).toBe('1');
-      await page.getByRole('button', { name: `Remove ${name}`, exact: true }).click();
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: `Remove ${name}` })).toBeNull(),
-      );
-    }
-  });
-}
+    const sentNames = [...COPIED_FILE_CASES.map(({ name }) => name), 'receipt.pdf'];
+    for (const name of [...sentNames, LONG_NAME])
+      await screen.findByRole('button', { name: `Remove ${name}` });
+    expect(input.textContent).toBe(instruction);
 
-for (const surface of surfaces) {
-  test(`${surface.name} delivers dropped and file-manager-pasted outside files by their staged copies`, async () => {
-    const launches: AgentThreadLaunchDetail[] = [];
-    const stop = subscribeToAgentThreadLaunchRequests((detail) => {
-      launches.push(detail);
-      queueMicrotask(() => detail.onSettled?.(true));
+    const remove = screen.getByRole('button', { name: `Remove ${LONG_NAME}` });
+    const tile = remove.parentElement?.getBoundingClientRect() ?? expect.unreachable('a tile');
+    const label = screen.getByText(LONG_NAME, { exact: true });
+    await waitFor(() =>
+      expect(label.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).toBe(true),
+    );
+    expect(label.getBoundingClientRect().width).toBeGreaterThan(0);
+    expect(overlaps(tile, input.getBoundingClientRect())).toBe(false);
+    expect(overlaps(tile, screen.getByTestId(surface.sendId).getBoundingClientRect())).toBe(false);
+    screen.getByTestId(surface.sendId).focus();
+    await shiftTabTo(remove);
+    await waitFor(() => expect(getComputedStyle(remove).opacity).toBe('1'));
+    await page.getByRole('button', { name: `Remove ${LONG_NAME}`, exact: true }).click();
+    await waitFor(() => expect(remove).not.toBeInTheDocument());
+
+    await page.getByTestId(surface.sendId).click();
+    let delivered: readonly AttachmentPart[] | null | undefined;
+    await waitFor(() => {
+      delivered =
+        surface.name === 'in-thread'
+          ? Socket.sent
+              .map(parseThreadClientFrame)
+              .flatMap((frame) =>
+                frame?.op === 'prompt' && frame.threadId === info.threadId
+                  ? [frame.attachments]
+                  : [],
+              )[0]
+          : launches[0]?.attachments;
+      expect(delivered).toBeDefined();
     });
-    try {
-      setComposerDraftDoc({
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Read these files' }] }],
-      });
-      const info = renderSurface(surface);
-      const input = await screen.findByRole('textbox');
-      const instruction = input.textContent;
-      const pasted = new DataTransfer();
-      for (const { name, type, bytes } of COPIED_FILE_CASES) {
-        pasted.items.add(new File([new Uint8Array(bytes)], name, { type }));
-      }
-      act(() => {
-        input.dispatchEvent(
-          new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: pasted }),
-        );
-      });
-      const dropped = new DataTransfer();
-      dropped.items.add(
-        new File([new Uint8Array([0, 255])], 'receipt.pdf', { type: 'application/pdf' }),
-      );
-      act(() => {
-        for (const type of ['dragenter', 'dragover', 'drop']) {
-          input.dispatchEvent(
-            new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dropped }),
-          );
-        }
-      });
-      const names = [...COPIED_FILE_CASES.map(({ name }) => name), 'receipt.pdf'];
-      for (const name of names) await screen.findByRole('button', { name: `Remove ${name}` });
-      expect(input.textContent).toBe(instruction);
-      await page.getByTestId(surface.sendId).click();
-      let delivered: readonly AttachmentPart[] | undefined;
-      await waitFor(() => {
-        delivered =
-          surface.name === 'in-thread'
-            ? Socket.sent
-                .map(parseThreadClientFrame)
-                .find((frame) => frame?.op === 'prompt' && frame.threadId === info.threadId)
-                ?.attachments
-            : launches[0]?.attachments;
-        expect(delivered).toBeDefined();
-      });
-      expect(delivered).toEqual(
-        expect.arrayContaining([
-          ...COPIED_FILE_CASES.map(({ name, kind }) =>
-            expect.objectContaining({ kind, name, path: stagedPathOf(name) }),
-          ),
-          expect.objectContaining({
-            kind: 'path',
-            name: 'receipt.pdf',
-            path: stagedPathOf('receipt.pdf'),
-          }),
-        ]),
-      );
-      expect(delivered).toHaveLength(names.length);
-      if (surface.name !== 'in-thread') expect(launches[0]?.prompt).toContain('Read these files');
-      expect(
-        stagingRequests.flatMap((request) => (request.kind === 'stage-path' ? [request.path] : [])),
-      ).toEqual(expect.arrayContaining(names.map((name) => `/Users/qa/Downloads/${name}`)));
-      expect(stagingRequests.map((request) => request.kind)).not.toContain('stage');
-    } finally {
-      stop();
-    }
-  });
-}
+    expect(delivered).toHaveLength(sentNames.length);
+    expect(delivered).toEqual(
+      expect.arrayContaining([
+        ...COPIED_FILE_CASES.map(({ name, kind }) =>
+          expect.objectContaining({ kind, name, path: stagedPathOf(name) }),
+        ),
+        expect.objectContaining({
+          kind: 'path',
+          name: 'receipt.pdf',
+          path: stagedPathOf('receipt.pdf'),
+        }),
+      ]),
+    );
+    if (surface.name !== 'in-thread') expect(launches[0]?.prompt).toContain('Read these files');
+    expect(
+      stagingRequests.flatMap((request) => (request.kind === 'stage-path' ? [request.path] : [])),
+    ).toEqual(expect.arrayContaining(sentNames.map((name) => `/Users/qa/Downloads/${name}`)));
+    expect(stagingRequests.map((request) => request.kind)).not.toContain('stage');
+  },
+);

@@ -193,6 +193,18 @@ test('messaging the chat whose connection you follow from its avatar keeps follo
   expect(editStartsOrKeepsFollow(MEMBER)).toBe(false);
 });
 
+test('a follow you stop during a reply and start again from the avatar outlives that reply', () => {
+  const connection = avatar(CHAT_CONNECTION_KEY, FOLLOWER);
+  followAgentForMessage({ agentId: CHAT, name: 'Claude' });
+  stopFollowingAgent(CHAT);
+  expect(isFollowingAnyone()).toBe(false);
+
+  clickAvatar(connection);
+  releaseMessageStartedFollow(CHAT);
+
+  expect(avatarShownFollowed(connection)).toBe(true);
+});
+
 test('messaging the chat whose connection you stopped following from its avatar lets its later edits start following again', () => {
   const connection = avatar(CHAT_CONNECTION_KEY, FOLLOWER);
   clickAvatar(connection);

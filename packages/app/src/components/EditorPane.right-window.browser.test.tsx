@@ -15,7 +15,7 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-test('the right terminal shares the row, leaves the editor width alone as it resizes and keeps its own when reopened', async () => {
+test('the right terminal shares the row, leaves the editor width alone as it resizes and keeps its own when reopened, as Agents does', async () => {
   const { terminal } = trackedTerminalPaneAnswers({
     dockState: async () => ({
       terminalVisible: false,
@@ -75,6 +75,14 @@ test('the right terminal shares the row, leaves the editor width alone as it res
   await expect
     .poll(() => paneUnit('terminal').getBoundingClientRect().width)
     .toBeCloseTo(resizedTerminalWidth, 0);
+  const resizedAgentsWidth = paneUnit('agents').getBoundingClientRect().width;
+  await paneButton('Agents').click();
+  await expect.element(paneUnit('agents')).not.toBeVisible();
+  await paneButton('Agents').click();
+  await expect.element(paneUnit('agents')).toBeVisible();
+  await expect
+    .poll(() => paneUnit('agents').getBoundingClientRect().width)
+    .toBeCloseTo(resizedAgentsWidth, 0);
   await page.getByRole('button', { name: /^Close Terminal/ }).click();
   await expect.element(inputElement).not.toBeVisible();
   await expect.element(paneButton('Terminal')).toHaveAttribute('aria-pressed', 'false');

@@ -429,7 +429,6 @@ export function SkillContextMenuItems({
   const workspace = useBrain();
   const installStates = useInstalledAgents().states;
   const { dispatch } = useHandoffDispatch();
-  const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
   const input = buildSkillHandoffInput({
     skillName: skill.name,
     scope: skill.scope,
@@ -454,7 +453,6 @@ export function SkillContextMenuItems({
           <OpenInAgentContextSubmenu
             input={input}
             installStates={installStates}
-            isElectronHost={bridge != null}
             dispatch={dispatch}
           />
         )

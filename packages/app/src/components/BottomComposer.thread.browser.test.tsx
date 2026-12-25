@@ -1,7 +1,9 @@
+import { OK_THREAD_SURFACE_PREAMBLE } from '@inkeep/openknowledge-core/handoff';
 import { expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { echoThread } from '@/components/acp/thread-view-socket.test-helper';
 import { BottomComposer } from '@/components/BottomComposer';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { __resetComposerDraftForTests } from '@/components/composer-draft-store';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import {
@@ -14,6 +16,8 @@ import { agentCommandsScope, rememberAnnouncedCommands } from '@/lib/acp/agent-c
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+
+composerArrivesAtRest();
 
 const instruction = 'Summarize these notes';
 
@@ -93,5 +97,8 @@ for (const { scope, composer, text, context } of [
       },
     ]);
     expect(launches[0]?.prompt).toContain(text);
+    expect(launches[0]?.prompt?.includes(OK_THREAD_SURFACE_PREAMBLE)).toBe(
+      scope !== 'slash command',
+    );
   });
 }

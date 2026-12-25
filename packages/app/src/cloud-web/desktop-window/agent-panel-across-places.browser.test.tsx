@@ -1,12 +1,10 @@
-import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { threadAgentSessionId } from '@inkeep/openknowledge-core/types/awareness';
-import { beforeEach, expect, onTestFinished, type TestContext, test, vi } from 'vitest';
+import { expect, onTestFinished, type TestContext, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { requestPreferredSession } from '@/components/handoff/preferred-session-events';
 import { requestActiveTerminalInput } from '@/components/handoff/terminal-input-events';
 import { paneButton } from '@/components/pane-window.test-helper';
 import { retryAgentHost } from '@/lib/acp/agent-host';
-import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { appliedWindowView } from '@/lib/applied-window-report';
 import { requestDockPaneMove } from '@/lib/dock-move-requests';
@@ -16,87 +14,31 @@ import { isFollowingAgent } from '@/presence/follow-target-store';
 import { recordEveryFrame } from '../../../tests/foundation/frame-recorder.test-helper';
 import { sidebarBrainRow, sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
 import { openWorkspaceSidebar } from '../shell-rail.test-helper';
-import type { BrainThreadServer } from './brain-thread-server.test-helper';
 import {
-  CHAT_AGENT,
-  type ChatPlace,
-  openTwoBrainsAndHome,
-  type PlaceChats,
-} from './two-brains-and-home.test-helper';
+  agentSays,
+  chatComposer,
+  chatOf,
+  chatPanel,
+  chatTab,
+  EVERY_PLACE,
+  forgetAgentsBetweenTests,
+  promptsTo,
+  threadOf,
+} from './held-chats.test-helper';
+import { openTwoBrainsAndHome, type TwoBrainsAndHome } from './two-brains-and-home.test-helper';
 
-beforeEach(() => {
-  localStorage.clear();
-  sessionStorage.clear();
-  reloadRegisteredAgentsFromStorage();
-  onTestFinished(() => {
-    localStorage.clear();
-    reloadRegisteredAgentsFromStorage();
-  });
-});
+forgetAgentsBetweenTests();
 
-const TITLES: Readonly<Record<ChatPlace, string>> = {
-  p: 'P notes',
-  q: 'Q plans',
-  home: 'Home ideas',
-};
+const LAST_TURN = 11;
 
-function transcriptOf(place: ChatPlace, turns: number): readonly ThreadEvent[] {
-  return Array.from({ length: turns }, (_, index): ThreadEvent[] => [
-    { kind: 'user_message', content: `${place} question ${index}`, ts: 10 + index * 2 },
-    {
-      kind: 'session_update',
-      update: {
-        sessionUpdate: 'agent_message_chunk',
-        content: {
-          type: 'text',
-          text: `${place} answer ${index}: ${'a long line of agent text '.repeat(6)}`,
-        },
-      },
-      ts: 11 + index * 2,
-    },
-  ]).flat();
-}
-
-function placeChats(place: ChatPlace, turns = 1): PlaceChats {
-  const transcript = transcriptOf(place, turns);
-  const thread: ThreadInfo = {
-    threadId: `${place}-chat`,
-    agent: CHAT_AGENT,
-    title: TITLES[place],
-    status: 'ready',
-    createdAt: 1,
-    lastActivityAt: 1,
-    lastSeq: transcript.length - 1,
-    archived: false,
-  };
-  return { threads: [thread], transcripts: { [thread.threadId]: transcript } };
-}
-
-function chatTab(place: ChatPlace) {
-  return page.getByRole('tab', { name: new RegExp(`^${TITLES[place]}\\b`) });
-}
-
-function chatPanel(place: ChatPlace) {
-  return page.getByRole('tabpanel', { name: new RegExp(`^${TITLES[place]}\\b`) });
-}
-
-function chatComposer(place: ChatPlace) {
-  return chatPanel(place).getByRole('textbox', { name: /^Message Claude/ });
-}
-
-function promptsTo(
-  server: BrainThreadServer,
-): readonly { readonly threadId: string; readonly content: string }[] {
-  return server
-    .received()
-    .flatMap((frame) =>
-      frame.op === 'prompt' ? [{ threadId: frame.threadId, content: frame.content }] : [],
-    );
-}
-
-function createdBy(server: BrainThreadServer): number {
-  return server.received().filter((frame) => frame.op === 'create').length;
-}
+const LONG_CHAT = chatOf(
+  'p',
+  'ready',
+  Array.from({ length: LAST_TURN + 1 }, (_, turn) => [
+    { kind: 'user_message' as const, content: `p question ${turn}`, ts: 10 + turn * 2 },
+    agentSays(`p answer ${turn}: ${'a long line of agent text '.repeat(18)}`, 11 + turn * 2),
+  ]).flat(),
+);
 
 function transcriptScroller(panel: HTMLElement): HTMLElement {
   const scrollers = Array.from(panel.querySelectorAll<HTMLElement>('*')).filter((element) => {
@@ -120,14 +62,11 @@ function agentPanelOnScreen(): boolean {
 }
 
 test("the open agent panel keeps brain P's chat mounted, scrolled, with its unsent text, focus and caret, through Q and Home and back", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p', 40),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
+  const window = await openTwoBrainsAndHome({ ...EVERY_PLACE, p: LONG_CHAT });
   await paneButton('Agents').click();
-  await expect.element(chatPanel('p').getByText('p answer 39', { exact: false })).toBeVisible();
+  await expect
+    .element(chatPanel('p').getByText(`p answer ${LAST_TURN}`, { exact: false }))
+    .toBeVisible();
   const panel = chatPanel('p').element() as HTMLElement;
   const host = panel.closest('[data-session-tabs-host]');
   const composer = chatPanel('p').getByRole('textbox', { name: /^Message Claude/ });
@@ -137,27 +76,24 @@ test("the open agent panel keeps brain P's chat mounted, scrolled, with its unse
   await expect.element(composer).toHaveTextContent('unsent reply');
   const composerElement = composer.element();
   const scroller = transcriptScroller(panel);
+  await expect.poll(() => scroller.hasAttribute('data-autoscrolling')).toBe(false);
+  const end = scroller.scrollTop;
   let restedAboveEnd = false;
-  const rest = () => {
-    restedAboveEnd = scroller.scrollTop < scroller.scrollHeight - scroller.clientHeight;
-  };
-  scroller.addEventListener('scrollend', rest);
-  onTestFinished(() => scroller.removeEventListener('scrollend', rest));
-  let autoscrolled = false;
-  const autoscroll = new MutationObserver(() => {
-    if (scroller.hasAttribute('data-autoscrolling')) autoscrolled = true;
+  scroller.addEventListener('scrollend', () => {
+    restedAboveEnd = scroller.scrollTop < end;
   });
-  autoscroll.observe(scroller, { attributeFilter: ['data-autoscrolling'] });
-  onTestFinished(() => autoscroll.disconnect());
-  await page.viewport(1600, 860);
-  await expect.poll(() => autoscrolled).toBe(true);
-  autoscroll.disconnect();
   await userEvent.wheel(scroller, { delta: { y: -Math.round(scroller.scrollHeight / 2) } });
   await expect.poll(() => restedAboveEnd).toBe(true);
-  scroller.removeEventListener('scrollend', rest);
-  const scrolledTo = scroller.scrollTop;
-  expect(scrolledTo).toBeGreaterThan(0);
-  expect(scrolledTo).toBeLessThan(scroller.scrollHeight - scroller.clientHeight);
+  const topAnswer = () => {
+    const view = scroller.getBoundingClientRect();
+    return chatPanel('p')
+      .getByText(/^p answer \d+/)
+      .elements()
+      .find((answer) => answer.getBoundingClientRect().top > view.top)
+      ?.textContent?.split(':')[0];
+  };
+  const reading = topAnswer();
+  expect(reading).toMatch(/^p answer \d+$/);
   expect(composerElement.contains(document.activeElement)).toBe(true);
 
   const frames = recordEveryFrame(agentPanelOnScreen);
@@ -174,7 +110,7 @@ test("the open agent panel keeps brain P's chat mounted, scrolled, with its unse
   expect(chatPanel('p').element()).toBe(panel);
   expect(panel.closest('[data-session-tabs-host]')).toBe(host);
   expect(composer.element()).toBe(composerElement);
-  await expect.poll(() => scroller.scrollTop).toBe(scrolledTo);
+  await expect.poll(topAnswer).toBe(reading);
   await expect.element(composer).toHaveTextContent('unsent reply');
   await expect.poll(() => composerElement.contains(document.activeElement)).toBe(true);
   await userEvent.keyboard('X');
@@ -183,12 +119,7 @@ test("the open agent panel keeps brain P's chat mounted, scrolled, with its unse
 });
 
 test('the parked agent panel stays inside the window when the window narrows while brain Q is still opening', async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
   const releaseQ = window.holdOpen('q');
@@ -205,7 +136,7 @@ test('the parked agent panel stays inside the window when the window narrows whi
       () =>
         document.querySelector('[data-slot="project-skeleton"]') !== null &&
         parked()?.left !== undefined,
-      'brain Q is opening with the agent panel parked',
+      { message: 'brain Q is opening with the agent panel parked' },
     )
     .toBe(true);
   const wide = parked();
@@ -223,11 +154,9 @@ test('the parked agent panel stays inside the window when the window narrows whi
 });
 
 test('the page skeleton while brain Q opens keeps its width and leaves room for an agent panel parked along the bottom, which stays inside a window that gets shorter', async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome(
-    { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-    { agentsPlacement: { edge: 'bottom', lengthPx: 260 } },
-  );
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, {
+    agentsPlacement: { edge: 'bottom', lengthPx: 260 },
+  });
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
   const releaseQ = window.holdOpen('q');
@@ -242,7 +171,9 @@ test('the page skeleton while brain Q opens keeps its width and leaves room for 
 
   await window.navigate('q');
   await expect
-    .poll(() => skeletonCard() !== null && parkedCard() !== null, 'brain Q is opening parked')
+    .poll(() => skeletonCard() !== null && parkedCard() !== null, {
+      message: 'brain Q is opening parked',
+    })
     .toBe(true);
 
   const parked = parkedCard();
@@ -260,47 +191,18 @@ test('the page skeleton while brain Q opens keeps its width and leaves room for 
   expect(Math.round(short?.bottom ?? 221)).toBeLessThanOrEqual(220);
 });
 
-test("the open agent panel stays on screen while main has not yet taken the window's report that it shows Home after brain P", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
+test("going back to brain P with a click on its sidebar row keeps focus on that row, not on P's composer that had focus when the window left, and Ask AI's Send into P's open chat then sends once, in a panel that keeps the side it was moved to and its width", async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
-  const releaseHome = window.holdHomeReport();
-  const waiting = () =>
-    window.desktop.router.state.resolvedLocation?.pathname === window.paths.home &&
-    appliedWindowView()?.kind !== 'home';
-  const frames = recordEveryFrame(() => ({ waiting: waiting(), onScreen: agentPanelOnScreen() }));
-
-  await window.navigate('home');
-  await frames.framesWhere((frame) => frame.waiting, 6);
-  releaseHome();
-  await window.arrived('home');
-  await expect.element(chatTab('home')).toBeVisible();
-
-  const recorded = frames.stop();
-  expect(recorded.filter((frame) => frame.waiting).length).toBeGreaterThan(5);
-  expect(recorded.filter((frame) => !frame.onScreen)).toEqual([]);
-});
-
-test("going back to brain P with a click on its sidebar row keeps focus on that row, not on P's composer that had focus when the window left", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
-  await paneButton('Agents').click();
+  const onP = await moveAgentsPaneToTheLeft();
   await chatComposer('p').click();
-  await userEvent.keyboard('unsent reply');
   const composer = chatComposer('p').element();
   expect(composer.contains(document.activeElement)).toBe(true);
   await window.goTo('q');
   await expect.element(chatTab('q')).toBeVisible();
   await expect.element(chatTab('p')).toHaveAttribute('aria-selected', 'true');
+  expect(await settledAgentsPaneBox()).toEqual(onP);
 
   await openWorkspaceSidebar();
   await userEvent.click(sidebarBrainRowLocator('P'));
@@ -316,27 +218,41 @@ test("going back to brain P with a click on its sidebar row keeps focus on that 
     .toBe('p');
   expect(chatComposer('p').element()).toBe(composer);
   expect(deepActiveElement()).toBe(sidebarBrainRow('P'));
+  await expectAgentsPaneOnTheLeftAsWideAs(onP);
+
+  requestActiveTerminalInput('explain this passage', { target: 'agents', submit: true });
+  await expect
+    .poll(() => promptsTo(window.servers.p))
+    .toEqual([{ threadId: 'p-chat', content: 'explain this passage' }]);
+  await expect.poll(() => composer.textContent).toBe('');
+  expect(promptsTo(window.servers.p)).toHaveLength(1);
 });
 
-test("brain P's held panel lets go of P's chat and socket once P's last chat is archived elsewhere while the window stays on Home", async () => {
-  registerAgent(CHAT_AGENT);
-  const chats = placeChats('p');
-  const pThread = chats.threads[0] as ThreadInfo;
-  const window = await openTwoBrainsAndHome({
-    p: chats,
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
+test("the open agent panel stays on screen, on the side it was moved to, while main has not yet taken the window's report that it shows Home after brain P, and lets go of P's chat and socket once P's last chat is archived elsewhere", async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
   await paneButton('Agents').click();
   await expect.element(chatComposer('p')).toBeVisible();
   const pPlace = chatPanel('p').element().closest('[data-agent-panel-place]');
   const pClient = getAgentThreadClient();
-  await window.goTo('home');
+  const onP = await moveAgentsPaneToTheLeft();
+  const releaseHome = window.holdHomeReport();
+  const waiting = () =>
+    window.desktop.router.state.resolvedLocation?.pathname === window.paths.home &&
+    appliedWindowView()?.kind !== 'home';
+  const frames = recordEveryFrame(() => ({ waiting: waiting(), onScreen: agentPanelOnScreen() }));
+
+  await window.navigate('home');
+  await frames.framesWhere((frame) => frame.waiting, 6);
+  releaseHome();
+  await window.arrived('home');
   await expect.element(chatTab('home')).toBeVisible();
+
+  expect(frames.stop().filter((frame) => !frame.onScreen)).toEqual([]);
+  await expectAgentsPaneOnTheLeftAsWideAs(onP);
   expect(pPlace?.isConnected).toBe(true);
   expect(window.servers.p.openSockets()).toBe(1);
 
-  window.servers.p.push({ op: 'info', info: { ...pThread, archived: true } });
+  window.servers.p.push({ op: 'info', info: threadOf('p', { archived: true }) });
 
   await expect.poll(() => pClient.getOpenTabs()).toEqual([]);
   await expect.poll(() => pPlace?.isConnected).toBe(false);
@@ -557,50 +473,29 @@ async function settledAgentsPaneBox() {
   return agentsPaneBox();
 }
 
-test('the agent panel moved to the left on brain P keeps that side and pixel width on Q, on Home and back on P', async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  const before = await settledAgentsPaneBox();
+type PaneBox = ReturnType<typeof agentsPaneBox>;
+
+async function moveAgentsPaneToTheLeft(): Promise<PaneBox> {
+  expect((await settledAgentsPaneBox()).atDockStart).toBe(false);
   requestDockPaneMove({ pane: 'agents', side: 'left' });
   await expect.poll(() => agentsPaneBox().atDockStart).toBe(true);
-  const onP = await settledAgentsPaneBox();
+  return settledAgentsPaneBox();
+}
 
-  await window.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  const onQ = await settledAgentsPaneBox();
-  await window.goTo('home');
-  await expect.element(chatTab('home')).toBeVisible();
-  const onHome = await settledAgentsPaneBox();
-  await window.goTo('p');
-  await expect.element(chatTab('p')).toBeVisible();
-  const backOnP = await settledAgentsPaneBox();
-  expect(before.atDockStart).toBe(false);
-  expect(onP.atDockStart).toBe(true);
-  expect(onQ).toEqual(onP);
-  expect(onHome.atDockStart).toBe(true);
-  expect(Math.abs(onHome.width - onP.width)).toBeLessThanOrEqual(1);
-  expect(backOnP.atDockStart).toBe(true);
-  expect(Math.abs(backOnP.width - onP.width)).toBeLessThanOrEqual(1);
-});
+async function expectAgentsPaneOnTheLeftAsWideAs({ width }: PaneBox): Promise<void> {
+  const box = await settledAgentsPaneBox();
+  expect(box.atDockStart).toBe(true);
+  expect(Math.abs(box.width - width)).toBeLessThanOrEqual(1);
+}
 
 test("the agent panel docked beside brain P's closed terminal keeps its row on Q, on Home and back on P", async (context) => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome(
-    { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-    {
-      agentsPlacement: {
-        edge: 'bottom',
-        lengthPx: 260,
-        terminal: { edge: 'end', lengthPx: 480 },
-      },
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, {
+    agentsPlacement: {
+      edge: 'bottom',
+      lengthPx: 260,
+      terminal: { edge: 'end', lengthPx: 480 },
     },
-  );
+  });
   const expectAgentsPaneFillsBottomRow = observeAgentsBottomRow(context);
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
@@ -617,76 +512,11 @@ test("the agent panel docked beside brain P's closed terminal keeps its row on Q
   await expectAgentsPaneFillsBottomRow('back on P');
 });
 
-test("Ask AI's Send into brain P's open chat sends it once after the window went to Q and back", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
-  await paneButton('Agents').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  await window.goTo('q');
-  await expect.element(chatTab('q')).toBeVisible();
-  await window.goTo('p');
-  await expect.element(chatComposer('p')).toBeVisible();
-  const composer = chatComposer('p').element();
-
-  requestActiveTerminalInput('explain this passage', { target: 'agents', submit: true });
-
-  await expect
-    .poll(() => promptsTo(window.servers.p))
-    .toEqual([{ threadId: 'p-chat', content: 'explain this passage' }]);
-  await expect.poll(() => composer.textContent).toBe('');
-  expect(promptsTo(window.servers.p)).toEqual([
-    { threadId: 'p-chat', content: 'explain this passage' },
-  ]);
-});
-
-test("Ask AI and a new-chat request on brain Q reach only Q's chat, never brain P's tab the window still holds", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome({
-    p: placeChats('p'),
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
-  await paneButton('Agents').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  const heldComposer = chatComposer('p').element();
-  await window.goTo('q');
-  await chatTab('q').click();
-  await expect.element(chatComposer('q')).toBeVisible();
-  const composer = chatComposer('q').element();
-  expect(heldComposer.isConnected).toBe(true);
-
-  requestActiveTerminalInput('send from Q', { target: 'agents', submit: true });
-  await expect
-    .poll(() => promptsTo(window.servers.q))
-    .toEqual([{ threadId: 'q-chat', content: 'send from Q' }]);
-  await expect.poll(() => composer.textContent).toBe('');
-
-  requestActiveTerminalInput('stage from Q', { target: 'agents' });
-  await expect.poll(() => composer.textContent).toBe('stage from Q');
-
-  requestPreferredSession();
-  await expect
-    .element(page.getByRole('tab', { name: new RegExp(`^${CHAT_AGENT.name}\\b`) }))
-    .toHaveAttribute('aria-selected', 'true');
-  expect(createdBy(window.servers.q)).toBe(1);
-
-  expect(promptsTo(window.servers.p)).toEqual([]);
-  expect(createdBy(window.servers.p)).toBe(0);
-  expect(heldComposer.textContent).toBe('');
-});
-
 test("brain P's held message, sent once its agent is ready after the window went to Q, leaves Q's follow alone", async () => {
-  registerAgent(CHAT_AGENT);
-  const starting = placeChats('p');
-  const pThread = { ...starting.threads[0], status: 'spawning' } as ThreadInfo;
+  const pThread = threadOf('p', { status: 'spawning' });
   const window = await openTwoBrainsAndHome({
-    p: { ...starting, threads: [pThread] },
-    q: placeChats('q'),
-    home: placeChats('home'),
+    ...EVERY_PLACE,
+    p: { ...EVERY_PLACE.p, threads: [pThread] },
   });
   await paneButton('Agents').click();
   const heldComposer = chatComposer('p');
@@ -718,37 +548,10 @@ test("brain P's held message, sent once its agent is ready after the window went
   expect(followedP.stop().filter(Boolean)).toEqual([]);
 });
 
-test("a reply that lands in brain P's chat while the window shows Q stays unread until P is shown again", async () => {
-  registerAgent(CHAT_AGENT);
-  const chats = placeChats('p');
-  const pThread = chats.threads[0] as ThreadInfo;
-  const window = await openTwoBrainsAndHome({
-    p: chats,
-    q: placeChats('q'),
-    home: placeChats('home'),
-  });
-  await paneButton('Agents').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  const pClient = getAgentThreadClient();
-
-  await window.goTo('q');
-  await chatTab('q').click();
-  await expect.element(chatComposer('q')).toBeVisible();
-  window.servers.p.push({ op: 'info', info: { ...pThread, lastActivityAt: 500 } });
-  await expect.poll(() => pClient.getThread(pThread.threadId)?.info.lastActivityAt).toBe(500);
-  await expect.poll(() => pClient.getThreadUnread(pThread.threadId)).toBe(true);
-
-  await window.goTo('p');
-  await chatTab('p').click();
-  await expect.element(chatComposer('p')).toBeVisible();
-  await expect.poll(() => pClient.getThreadUnread(pThread.threadId)).toBe(false);
-});
-
 function tabThreadId(tab: Element): string {
   const label = tab.textContent ?? '';
   if (label.includes('P older chat')) return 'p-older';
-  const place = (['p', 'q', 'home'] as const).find((key) => label.includes(TITLES[key]));
-  return place === undefined ? label : `${place}-chat`;
+  return label.includes('P notes') ? 'p-chat' : label.includes('Q plans') ? 'q-chat' : label;
 }
 
 function tabStrip(place: Element): readonly string[] {
@@ -768,9 +571,7 @@ function shownChats(place: Element): readonly string[] {
 }
 
 test("brain P's saved chats, one reopened from history during the visit, come back as tabs with their selection and split when the window returns to P after its agent host restarted, and P's saved tabs are never written empty", async () => {
-  registerAgent(CHAT_AGENT);
-  const chats = placeChats('p');
-  const saved = { ...chats.threads[0], archived: true } as ThreadInfo;
+  const saved = threadOf('p', { archived: true });
   const older: ThreadInfo = {
     ...saved,
     threadId: 'p-older',
@@ -780,9 +581,8 @@ test("brain P's saved chats, one reopened from history during the visit, come ba
     lastSeq: -1,
   };
   const window = await openTwoBrainsAndHome({
-    p: { ...chats, threads: [saved, older], savedTabs: [saved.threadId] },
-    q: placeChats('q'),
-    home: placeChats('home'),
+    ...EVERY_PLACE,
+    p: { ...EVERY_PLACE.p, threads: [saved, older], savedTabs: [saved.threadId] },
   });
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
@@ -806,7 +606,7 @@ test("brain P's saved chats, one reopened from history during the visit, come ba
 
   await window.goTo('q');
   await expect.element(chatTab('q')).toBeVisible();
-  window.restartAgentHost('p');
+  await window.restartAgentHost('p');
   await window.goTo('p');
   await expect.poll(() => pClient.getThreadScope()).not.toBe(firstAddress);
   await expect
@@ -821,15 +621,12 @@ test("brain P's saved chats, one reopened from history during the visit, come ba
 });
 
 test("brain P's saved chat, reopened from history when the window opened P, is a tab again once a refused agent host lookup on the way back to P is retried at the same address", async () => {
-  registerAgent(CHAT_AGENT);
   const warnings = vi.spyOn(console, 'warn');
   onTestFinished(() => warnings.mockRestore());
-  const chats = placeChats('p');
-  const saved = { ...chats.threads[0], archived: true } as ThreadInfo;
+  const saved = threadOf('p', { archived: true });
   const window = await openTwoBrainsAndHome({
-    p: { ...chats, threads: [saved], savedTabs: [saved.threadId] },
-    q: placeChats('q'),
-    home: placeChats('home'),
+    ...EVERY_PLACE,
+    p: { ...EVERY_PLACE.p, threads: [saved], savedTabs: [saved.threadId] },
   });
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
@@ -846,7 +643,7 @@ test("brain P's saved chat, reopened from history when the window opened P, is a
         warnings.mock.calls.some((call) =>
           String(call[0]).includes('[agent-host] endpoint request failed'),
         ),
-      "brain P's agent host lookup was refused",
+      { message: "brain P's agent host lookup was refused" },
     )
     .toBe(true);
   await expect.poll(() => pClient.getThreadScope()).toBeNull();
@@ -860,13 +657,12 @@ test("brain P's saved chat, reopened from history when the window opened P, is a
 });
 
 test("the agent panel opens on brain Q from Q's saved level after brain P's saved level could not be read", async () => {
-  registerAgent(CHAT_AGENT);
   const errors = vi.spyOn(console, 'error');
   onTestFinished(() => errors.mockRestore());
   const window = await openTwoBrainsAndHome({
-    p: { ...placeChats('p'), dockReads: 'refused' },
-    q: { ...placeChats('q'), panelOpen: true },
-    home: placeChats('home'),
+    ...EVERY_PLACE,
+    p: { ...EVERY_PLACE.p, dockReads: 'refused' },
+    q: { ...EVERY_PLACE.q, panelOpen: true },
   });
   await expect
     .poll(
@@ -874,7 +670,7 @@ test("the agent panel opens on brain Q from Q's saved level after brain P's save
         errors.mock.calls.some((call) =>
           String(call[0]).includes('[dock] dock-state restore failed'),
         ),
-      "brain P's dock read was refused",
+      { message: "brain P's dock read was refused" },
     )
     .toBe(true);
   await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'false');
@@ -903,12 +699,10 @@ function holdRestoreDeadlines(): () => number {
 }
 
 test("the agent panel opened on brain P before P's saved level was read stays open on brain Q, whose saved level is closed", async () => {
-  registerAgent(CHAT_AGENT);
   const heldDeadlines = holdRestoreDeadlines();
   const window = await openTwoBrainsAndHome({
-    p: { ...placeChats('p'), dockReads: 'unanswered' },
-    q: placeChats('q'),
-    home: placeChats('home'),
+    ...EVERY_PLACE,
+    p: { ...EVERY_PLACE.p, dockReads: 'unanswered' },
   });
   await paneButton('Agents').click();
   await expect.element(paneButton('Agents')).toHaveAttribute('aria-pressed', 'true');
@@ -931,11 +725,9 @@ function chatHistoryToggle() {
 }
 
 async function openWithChatHistoryOnP() {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome(
-    { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-    { agentsPlacement: { edge: 'end', lengthPx: 640 } },
-  );
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, {
+    agentsPlacement: { edge: 'end', lengthPx: 640 },
+  });
   await paneButton('Agents').click();
   await expect.element(chatTab('p')).toBeVisible();
   await chatHistoryToggle().click();
@@ -943,22 +735,6 @@ async function openWithChatHistoryOnP() {
   await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
   return window;
 }
-
-test('chat history opened on brain P and closed on Q stays closed on Home and back on P', async () => {
-  const window = await openWithChatHistoryOnP();
-
-  await window.goTo('q');
-  await expect.element(chatHistory()).toBeVisible();
-  await chatHistoryToggle().click();
-  await expect.element(chatHistory()).not.toBeInTheDocument();
-  await window.goTo('home');
-  await expect.element(chatTab('home')).toBeVisible();
-  await expect.element(chatHistoryToggle()).toHaveAttribute('aria-expanded', 'false');
-  await window.goTo('p');
-  await expect.element(chatTab('p')).toBeVisible();
-  await expect.element(chatHistoryToggle()).toHaveAttribute('aria-expanded', 'false');
-  expect(document.querySelectorAll('[data-testid="agent-thread-history-panel"]')).toHaveLength(0);
-});
 
 function paints(element: Element): boolean {
   const style = getComputedStyle(element);
@@ -985,46 +761,7 @@ function arrivingPlaceOverPanel(): readonly string[] | null {
   });
 }
 
-test.for(['p', 'home'] as const)(
-  "the agent panel stays on screen, with nothing of brain Q's loading page under or over it, on every frame while Q opens after %s",
-  async (from) => {
-    registerAgent(CHAT_AGENT);
-    const window = await openTwoBrainsAndHome({
-      p: placeChats('p'),
-      q: placeChats('q'),
-      home: placeChats('home'),
-    });
-    await paneButton('Agents').click();
-    await expect.element(chatTab('p')).toBeVisible();
-    if (from === 'home') {
-      await window.goTo('home');
-      await expect.element(chatTab('home')).toBeVisible();
-    }
-    const releaseQ = window.holdOpen('q');
-    const frames = recordEveryFrame(() => ({
-      loading:
-        document.querySelector('[data-slot="project-skeleton"]') !== null &&
-        document.querySelector('[data-window-agent-panel-parking] [data-window-agent-panel]') !==
-          null,
-      onScreen: agentPanelOnScreen(),
-      over: arrivingPlaceOverPanel(),
-    }));
-
-    await window.navigate('q');
-    await frames.framesWhere((frame) => frame.loading, 31);
-    releaseQ();
-    await window.arrived('q');
-    await expect.element(chatTab('q')).toBeVisible();
-
-    const recorded = frames.stop();
-    expect(recorded.filter((frame) => frame.loading).length).toBeGreaterThan(30);
-    expect(recorded.filter((frame) => !frame.onScreen)).toEqual([]);
-    expect(recorded.filter((frame) => frame.over === null)).toEqual([]);
-    expect(recorded.flatMap((frame) => frame.over ?? [])).toEqual([]);
-  },
-);
-
-function shownChatHistoryModes(): readonly string[] {
+function shownChatHistoryModes(): string {
   return Array.from(
     document.querySelectorAll<HTMLElement>(
       '[data-window-agent-panel] [data-testid="agent-thread-history-panel"]',
@@ -1035,119 +772,85 @@ function shownChatHistoryModes(): readonly string[] {
         history.checkVisibility({ visibilityProperty: true }) &&
         history.getBoundingClientRect().width > 0,
     )
-    .map((history) => history.getAttribute('data-history-mode') ?? 'none');
+    .map((history) => history.getAttribute('data-history-mode') ?? 'none')
+    .join();
 }
 
-test.for(['p', 'home'] as const)(
-  'open chat history docked in a wide agent panel stays on screen and never covers the chat on any frame while brain Q opens after %s',
-  async (from) => {
-    registerAgent(CHAT_AGENT);
-    const window = await openTwoBrainsAndHome(
-      { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-      { agentsPlacement: { edge: 'end', lengthPx: 640 } },
-    );
-    await paneButton('Agents').click();
-    await expect.element(chatTab('p')).toBeVisible();
-    await chatHistoryToggle().click();
-    await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-    if (from === 'home') {
-      await window.goTo('home');
-      await expect.element(chatTab('home')).toBeVisible();
-    }
-    const releaseQ = window.holdOpen('q');
-    const frames = recordEveryFrame(() => ({
-      loading:
-        document.querySelector('[data-slot="project-skeleton"]') !== null &&
-        document.querySelector('[data-window-agent-panel-parking] [data-window-agent-panel]') !==
-          null,
-      modes: shownChatHistoryModes(),
-    }));
+function recordWhileQOpens() {
+  return recordEveryFrame(() => ({
+    loading:
+      document.querySelector('[data-slot="project-skeleton"]') !== null &&
+      document.querySelector('[data-window-agent-panel-parking] [data-window-agent-panel]') !==
+        null,
+    onScreen: agentPanelOnScreen(),
+    over: arrivingPlaceOverPanel(),
+    history: shownChatHistoryModes(),
+  }));
+}
 
-    await window.navigate('q');
-    await frames.framesWhere((frame) => frame.loading, 31);
-    releaseQ();
-    await window.arrived('q');
-    await expect.element(chatTab('q')).toBeVisible();
-    await chatTab('q').click();
-    await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
+function expectPanelSteady(recorded: ReturnType<ReturnType<typeof recordWhileQOpens>['stop']>) {
+  expect(recorded.filter((frame) => frame.loading).length).toBeGreaterThan(30);
+  expect(recorded.filter((frame) => !frame.onScreen || frame.over === null)).toEqual([]);
+  expect(recorded.flatMap((frame) => frame.over ?? [])).toEqual([]);
+  expect(recorded.filter((frame) => frame.history !== 'docked')).toEqual([]);
+}
 
-    const recorded = frames.stop();
-    expect(recorded.filter((frame) => frame.loading).length).toBeGreaterThan(30);
-    expect(
-      recorded.filter((frame) => frame.modes.length !== 1 || frame.modes[0] !== 'docked'),
-    ).toEqual([]);
-    await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-  },
-);
+async function openQSlowly(window: TwoBrainsAndHome): Promise<void> {
+  const releaseQ = window.holdOpen('q');
+  const frames = recordWhileQOpens();
+  await window.navigate('q');
+  await frames.framesWhere((frame) => frame.loading, 31);
+  releaseQ();
+  await window.arrived('q');
+  await chatTab('q').click();
+  await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
+  await expect.element(chatPanel('q')).toBeVisible();
+  expectPanelSteady(frames.stop());
+}
 
-test("open chat history docked in a wide agent panel never covers the chat on any frame when the window first shows Home after brain P, and stays open when P's tab is chosen there", async () => {
-  registerAgent(CHAT_AGENT);
-  const window = await openTwoBrainsAndHome(
-    { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-    { agentsPlacement: { edge: 'end', lengthPx: 640 } },
-  );
-  await paneButton('Agents').click();
-  await expect.element(chatTab('p')).toBeVisible();
-  await chatHistoryToggle().click();
+async function openQAgainFrom(window: TwoBrainsAndHome, from: 'p' | 'home'): Promise<void> {
+  await window.goTo(from);
+  await expect.element(chatTab(from)).toBeVisible();
+  await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
   await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-  const frames = recordEveryFrame(shownChatHistoryModes);
+  await expect.element(chatHistoryToggle()).toHaveAttribute('aria-expanded', 'true');
+  await chatHistory().getByRole('searchbox').click();
+  expect(document.activeElement?.closest('[data-window-agent-panel]')).not.toBeNull();
+  const releaseQ = window.holdOpen('q');
+  const frames = recordWhileQOpens();
+  await window.navigate('q');
+  await frames.framesWhere((frame) => frame.loading, 31);
+  releaseQ();
+  await window.arrived('q');
+  await expect.element(chatPanel('q')).toBeVisible();
+  expectPanelSteady(frames.stop());
+}
 
+test("the agent panel with chat history docked in it stays on screen on every frame, uncovered, while brain Q opens after brain P, and again after Home with Q's chat the selected tab", async () => {
+  const window = await openWithChatHistoryOnP();
+  await openQSlowly(window);
+  await openQAgainFrom(window, 'home');
+});
+
+test('the agent panel with chat history docked in it stays on screen on every frame, uncovered, while Home opens after brain P, brain Q after Home, and Q again after P with its chat the selected tab, until history closed on Q stays closed on P', async () => {
+  const window = await openWithChatHistoryOnP();
+  const frames = recordEveryFrame(shownChatHistoryModes);
   await window.goTo('home');
   await expect.element(chatTab('home')).toBeVisible();
   await chatTab('home').click();
   await expect.element(chatTab('home')).toHaveAttribute('aria-selected', 'true');
-  await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-
   await chatTab('p').click();
   await expect.element(chatTab('p')).toHaveAttribute('aria-selected', 'true');
   await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
+  expect(frames.stop().filter((history) => history !== 'docked')).toEqual([]);
 
-  const recorded = frames.stop();
-  expect(recorded.filter((modes) => modes.length !== 1 || modes[0] !== 'docked')).toEqual([]);
+  await openQSlowly(window);
+  await openQAgainFrom(window, 'p');
+
+  await chatHistoryToggle().click();
+  await expect.element(chatHistory()).not.toBeInTheDocument();
+  await window.goTo('p');
+  await expect.element(chatTab('p')).toBeVisible();
+  await expect.element(chatHistoryToggle()).toHaveAttribute('aria-expanded', 'false');
+  expect(document.querySelectorAll('[data-testid="agent-thread-history-panel"]')).toHaveLength(0);
 });
-
-test.for(['home', 'p'] as const)(
-  'open chat history docked in a wide agent panel never covers the chat on any frame while brain Q, whose chat is the selected tab, opens again after %s',
-  async (from) => {
-    registerAgent(CHAT_AGENT);
-    const window = await openTwoBrainsAndHome(
-      { p: placeChats('p'), q: placeChats('q'), home: placeChats('home') },
-      { agentsPlacement: { edge: 'end', lengthPx: 640 } },
-    );
-    await paneButton('Agents').click();
-    await expect.element(chatTab('p')).toBeVisible();
-    await chatHistoryToggle().click();
-    await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-    await window.goTo('q');
-    await chatTab('q').click();
-    await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
-    await window.goTo(from);
-    await expect.element(chatTab(from)).toBeVisible();
-    await expect.element(chatTab('q')).toHaveAttribute('aria-selected', 'true');
-    await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-    await expect.element(chatHistoryToggle()).toHaveAttribute('aria-expanded', 'true');
-    await chatHistory().getByRole('searchbox').click();
-    expect(document.activeElement?.closest('[data-window-agent-panel]')).not.toBeNull();
-    const releaseQ = window.holdOpen('q');
-    const frames = recordEveryFrame(() => {
-      const loading =
-        document.querySelector('[data-slot="project-skeleton"]') !== null &&
-        document.querySelector('[data-window-agent-panel-parking] [data-window-agent-panel]') !==
-          null;
-      return { loading, modes: shownChatHistoryModes() };
-    });
-
-    await window.navigate('q');
-    await frames.framesWhere((frame) => frame.loading, 31);
-    releaseQ();
-    await window.arrived('q');
-    await expect.element(chatPanel('q')).toBeVisible();
-    await expect.element(chatHistory()).toHaveAttribute('data-history-mode', 'docked');
-
-    const recorded = frames.stop();
-    expect(recorded.filter((frame) => frame.loading).length).toBeGreaterThan(30);
-    expect(
-      recorded.filter((frame) => frame.modes.length !== 1 || frame.modes[0] !== 'docked'),
-    ).toEqual([]);
-  },
-);

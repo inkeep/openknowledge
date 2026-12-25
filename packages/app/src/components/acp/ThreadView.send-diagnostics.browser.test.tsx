@@ -54,41 +54,30 @@ async function agentSends(): Promise<Array<Record<string, unknown>>> {
     .map(({ at: _at, kind: _kind, ...facts }) => facts);
 }
 
-test('a send held while the agent starts, then sent once it is ready, records both outcomes but never the prompt', async () => {
+test('a send that is held, taken back, held again and sent once the agent is ready records each outcome but never the prompt', async () => {
   const info = echoThread({ status: 'spawning' });
   mountThread(info);
   await typeDraft(info.threadId, PROMPT);
 
-  await userEvent.click(screen.getByRole('textbox', { name: 'Message Echo' }));
-  await userEvent.keyboard('{Enter}');
-  await screen.findByTestId('agent-thread-send-held');
-
+  const hold = async () => {
+    await userEvent.click(screen.getByRole('textbox', { name: 'Message Echo' }));
+    await userEvent.keyboard('{Enter}');
+    await screen.findByTestId('agent-thread-send-held');
+  };
+  await hold();
+  await userEvent.click(screen.getByTestId('agent-thread-send-held-cancel'));
+  await hold();
   await receive({ op: 'info', info: { ...info, status: 'ready' } });
   await receive({ op: 'message_accepted', reqId: await nextFrame('prompt', 1) });
 
+  const starting = { composer: 'thread', status: 'spawning', archived: false };
   await waitFor(async () =>
     expect(await agentSends()).toEqual([
-      { composer: 'thread', outcome: 'held', status: 'spawning', archived: false },
-      { composer: 'thread', outcome: 'sent', status: 'ready', archived: false },
+      { ...starting, outcome: 'held' },
+      { ...starting, outcome: 'hold-withdrawn' },
+      { ...starting, outcome: 'held' },
+      { composer: 'thread', status: 'ready', archived: false, outcome: 'sent' },
     ]),
   );
   expect(await exportedText()).not.toContain('ZEBRA');
-});
-
-test('a held send the person keeps as a draft records that the hold was withdrawn', async () => {
-  const info = echoThread({ status: 'installing' });
-  mountThread(info);
-  await typeDraft(info.threadId, PROMPT);
-
-  await userEvent.click(screen.getByRole('textbox', { name: 'Message Echo' }));
-  await userEvent.keyboard('{Enter}');
-  await screen.findByTestId('agent-thread-send-held');
-  await userEvent.click(screen.getByTestId('agent-thread-send-held-cancel'));
-
-  await waitFor(async () =>
-    expect(await agentSends()).toEqual([
-      { composer: 'thread', outcome: 'held', status: 'installing', archived: false },
-      { composer: 'thread', outcome: 'hold-withdrawn', status: 'installing', archived: false },
-    ]),
-  );
 });

@@ -8277,9 +8277,6 @@ msgstr "إدراج رابط لم يُعثر على وجهته «{title}»"
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "أدرج أسطر محرر المصدر واحذفها وانقلها وانسخها وأزحها عبر خريطة مفاتيح CodeMirror الافتراضية."
 
-msgid "Install {brand} →"
-msgstr "تثبيت {brand} ←"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "ثبّت Git أو أصلح تثبيته. تبقى المزامنة متوقفة مؤقتًا حتى يصبح Git قابلًا للاستخدام."
 
@@ -11260,12 +11257,6 @@ msgstr "الفتح بالذكاء الاصطناعي {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "الفتح بالذكاء الاصطناعي {displayName} Desktop، {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "الفتح بالذكاء الاصطناعي {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "الفتح بالذكاء الاصطناعي {targetDisplayName}، {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "افتح اقتراحات الإكمال في CodeMirror وتنقّل بينها واقبلها أو تجاهلها."
 
@@ -13046,9 +13037,6 @@ msgstr "التقارير التي أنشأتها على هذا الجهاز. أ�
 
 msgid "Repository"
 msgstr "المستودع"
-
-msgid "Requires {brand}."
-msgstr "يتطلب {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "يعيد فحص المجلد ويعيد ربط كل ملف لا تتم مزامنته. لا يُحذف أي شيء؛ وإذا اختلف ملف عن نسخته في السحابة فسيُطلب منك اختيار النسخة التي تريد الاحتفاظ بها."

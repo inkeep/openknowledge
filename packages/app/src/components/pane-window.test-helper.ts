@@ -1,5 +1,5 @@
 import { expect, onTestFinished } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import {
   BRAIN_NOTE_TEXT,
   type BrainWindowOptions,
@@ -148,13 +148,4 @@ export async function runPaneCommand(label: string, id: string) {
   const command = page.getByTestId(`command-palette-${id}`);
   await expect.element(command.getByText(label, { exact: true })).toBeVisible();
   await command.click();
-}
-
-export async function shrinkTerminalPane(largeSteps: number) {
-  const seam = page.getByRole('separator', { name: 'Resize Terminal', exact: true });
-  await expect.element(seam).toBeVisible();
-  seam.element().focus();
-  await expect.element(seam).toHaveFocus();
-  for (let step = 0; step < largeSteps; step++)
-    await userEvent.keyboard('{Shift>}{ArrowDown}{/Shift}');
 }

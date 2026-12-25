@@ -386,13 +386,26 @@ test('a retry still in flight stays busy when an earlier retry answers late', as
   expect(framesOf('retry')).toHaveLength(2);
 });
 
-test('while a new chat starts from a chat that could not resume, the chat says so and takes no message', async () => {
-  const info = echoThread({ status: 'exited', archived: true, resumable: true });
-  mountThread(info);
+test('a message sent to a saved chat that cannot resume stays in the chat, which says so and takes no other message while a new chat starts', async () => {
+  const info = echoThread({ status: 'exited', archived: true, resumable: true, lastSeq: 2 });
+  mountThread(info, [
+    { kind: 'user_message', content: 'plan the migration', ts: 1 },
+    { kind: 'turn_started', ts: 1 },
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 1 },
+  ]);
 
   await typeDraft(info.threadId, 'finish the migration');
   await userEvent.click(screen.getByTestId('agent-thread-send'));
   const resume = await nextFrame('resume', 1);
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: 3,
+    events: [
+      { kind: 'user_message', content: 'finish the migration', ts: 2 },
+      { kind: 'status', status: 'exited', detail: 'resume failed', ts: 3 },
+    ] satisfies ThreadEvent[],
+  });
   await receive({
     op: 'error',
     code: 'capacity',
@@ -402,6 +415,12 @@ test('while a new chat starts from a chat that could not resume, the chat says s
   });
   const banner = await screen.findByTestId('agent-thread-resume-failed');
   expect(banner.textContent).toContain('maximum of 8 concurrent agent threads');
+  expect(
+    screen.getAllByTestId('agent-thread-user-message').map((message) => message.textContent),
+  ).toEqual([
+    expect.stringContaining('plan the migration'),
+    expect.stringContaining('finish the migration'),
+  ]);
 
   const newChat = screen.getByTestId('agent-thread-resume-fallback-new');
   await userEvent.click(newChat);

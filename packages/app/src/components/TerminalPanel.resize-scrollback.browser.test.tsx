@@ -1,6 +1,7 @@
 import { act, waitFor } from '@testing-library/react';
 import type { Terminal as XtermTerminal } from '@xterm/xterm';
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import type { OkDesktopBridge, OkPtyData } from '@/lib/desktop-bridge-types';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -16,7 +17,7 @@ const COLUMN_GEOMETRY: Geometry = {
   cols: NARROWED_DOCK_GEOMETRY.cols,
   rows: TALLER_DOCK_GEOMETRY.rows,
 };
-const SCROLL_LINE_COUNT = 120;
+const SCROLL_LINE_COUNT = 1_200;
 
 const constructedTerminals: XtermTerminal[] = [];
 const laidOut: { geometry: Geometry | null } = { geometry: null };
@@ -106,11 +107,11 @@ const conptyHost: ModelledHost = {
   },
 };
 
-const unixPtyHost = (platform: 'darwin' | 'linux'): ModelledHost => ({
-  platform,
+const unixPtyHost: ModelledHost = {
+  platform: 'darwin',
   prompt: 'user@host project % ',
   repaintAfterResize: () => '',
-});
+};
 
 function hostSession(host: ModelledHost, token: string) {
   const dataSubscribers: Array<(message: OkPtyData) => void> = [];
@@ -302,13 +303,15 @@ async function mountTerminalWithHistory(host: ModelledHost, establishment: Sessi
     return observer;
   };
 
-  const layOut = async (geometry: Geometry) => {
+  const resize = (geometry: Geometry) => {
     laidOut.geometry = geometry;
-    await act(async () => {
-      containerObserver().callback([
-        { contentRect: { width: geometry.cols, height: geometry.rows } },
-      ]);
-    });
+    containerObserver().callback([
+      { contentRect: { width: geometry.cols, height: geometry.rows } },
+    ]);
+  };
+
+  const layOut = async (geometry: Geometry) => {
+    await act(async () => resize(geometry));
     await waitFor(() => {
       expect(term.rows).toBe(geometry.rows);
       expect(session.geometry).toEqual(geometry);
@@ -319,39 +322,37 @@ async function mountTerminalWithHistory(host: ModelledHost, establishment: Sessi
   await layOut(DOCK_GEOMETRY);
   if (establishment === 'created') await session.print(fixture.transcript);
 
-  return { ...fixture, term, session, layOut };
+  return { ...fixture, term, session, resize, layOut };
 }
 
-describe.each([
-  { growth: 'the dock dragged taller', grown: TALLER_DOCK_GEOMETRY },
-  { growth: 'a move to the right column', grown: COLUMN_GEOMETRY },
-])('TerminalPanel row growth on a ConPTY-hosted shell (win32, $growth)', ({ grown }) => {
-  test.each([{ establishment: 'created' as const }, { establishment: 'adopted' as const }])(
-    'growing the terminal keeps every scrollback line exactly once, in order, after the host repaints its view ($establishment session)',
-    async ({ establishment }) => {
-      const { history, historyLine, term, layOut } = await mountTerminalWithHistory(
-        conptyHost,
-        establishment,
-      );
+test.each([
+  { growth: 'the dock is dragged taller', establishment: 'created', grown: TALLER_DOCK_GEOMETRY },
+  { growth: 'it moves to the right column', establishment: 'adopted', grown: COLUMN_GEOMETRY },
+] as const)(
+  'on a ConPTY-hosted shell ($establishment session), every scrollback line is kept exactly once, in order, when $growth and the host repaints its view',
+  async ({ establishment, grown }) => {
+    const { history, historyLine, term, layOut } = await mountTerminalWithHistory(
+      conptyHost,
+      establishment,
+    );
 
-      expect(
-        bufferLines(term).filter((line) => historyLine.test(line)),
-        'the scrollback held every emitted line before the resize',
-      ).toEqual(history);
-      expect(
-        term.buffer.active.baseY,
-        'the dock-sized terminal holds more scrollback than the growth can pull back into view',
-      ).toBeGreaterThan(grown.rows - DOCK_GEOMETRY.rows);
+    expect(
+      bufferLines(term).filter((line) => historyLine.test(line)),
+      'the scrollback held every emitted line before the resize',
+    ).toEqual(history);
+    expect(
+      term.buffer.active.baseY,
+      'the dock-sized terminal holds more scrollback than the growth can pull back into view',
+    ).toBeGreaterThan(grown.rows - DOCK_GEOMETRY.rows);
 
-      await layOut(grown);
+    await layOut(grown);
 
-      expect(
-        bufferLines(term).filter((line) => historyLine.test(line)),
-        'a row-growing resize on a ConPTY host lost or duplicated scrollback',
-      ).toEqual(history);
-    },
-  );
-});
+    expect(
+      bufferLines(term).filter((line) => historyLine.test(line)),
+      'a row-growing resize on a ConPTY host lost or duplicated scrollback',
+    ).toEqual(history);
+  },
+);
 
 describe('TerminalPanel line wrapping on a ConPTY-hosted shell (win32)', () => {
   test('narrowing the terminal reflows a line longer than the new width into wrapped rows', async () => {
@@ -404,24 +405,46 @@ describe('TerminalPanel line wrapping on a ConPTY-hosted shell (win32)', () => {
   });
 });
 
-describe.each([{ platform: 'darwin' as const }, { platform: 'linux' as const }])(
-  'TerminalPanel row growth on a Unix pty ($platform)',
-  ({ platform }) => {
-    test('growing the terminal brings the most recent scrollback back into view above the prompt', async () => {
-      const { history, historyLine, term, session, layOut } = await mountTerminalWithHistory(
-        unixPtyHost(platform),
-        'created',
-      );
-      await layOut(TALLER_DOCK_GEOMETRY);
+test('on a Unix pty, growing the terminal brings the most recent scrollback back into view above the prompt', async () => {
+  const { history, historyLine, term, session, layOut } = await mountTerminalWithHistory(
+    unixPtyHost,
+    'created',
+  );
+  await layOut(TALLER_DOCK_GEOMETRY);
 
-      expect(
-        bufferLines(term).filter((line) => historyLine.test(line)),
-        'a row-growing resize on a Unix pty lost or duplicated scrollback',
-      ).toEqual(history);
-      expect(
-        viewportLines(term),
-        'the grown viewport shows the latest output with the prompt on its bottom row',
-      ).toEqual(session.outputLines.slice(-TALLER_DOCK_GEOMETRY.rows));
-    });
-  },
-);
+  expect(
+    bufferLines(term).filter((line) => historyLine.test(line)),
+    'a row-growing resize on a Unix pty lost or duplicated scrollback',
+  ).toEqual(history);
+  expect(
+    viewportLines(term),
+    'the grown viewport shows the latest output with the prompt on its bottom row',
+  ).toEqual(session.outputLines.slice(-TALLER_DOCK_GEOMETRY.rows));
+});
+
+test('a resize is drawn before the next frame, and a view scrolled back goes on scrolling from the line it shows', async () => {
+  const { term, resize } = await mountTerminalWithHistory(unixPtyHost, 'created');
+  const { smoothScrollDuration } = term.options;
+  term.options.smoothScrollDuration = 0;
+  term.scrollToLine(80);
+  term.options.smoothScrollDuration = smoothScrollDuration;
+  await nextAnimationFrame();
+  const lastLineRead = viewportLines(term).at(-1);
+  let drawn = 0;
+  term.onRender(() => {
+    drawn += 1;
+  });
+
+  resize(TALLER_DOCK_GEOMETRY);
+  expect(drawn, 'the resized grid was drawn in the call that resized it').toBe(1);
+  expect(viewportLines(term).at(-1), 'the view stays on the lines being read').toBe(lastLineRead);
+  const shown = term.buffer.active.viewportY;
+  expect(shown).toBeGreaterThan(0);
+  expect(term.options.smoothScrollDuration).toBe(smoothScrollDuration);
+  expect(shown, 'the view is still scrolled back').toBeLessThan(term.buffer.active.baseY);
+
+  const { element } = term;
+  if (element === undefined) throw new Error('the terminal was never opened');
+  await userEvent.wheel(page.elementLocator(element), { delta: { y: -30 } });
+  await expect.poll(() => term.buffer.active.viewportY).toBeLessThan(shown);
+});

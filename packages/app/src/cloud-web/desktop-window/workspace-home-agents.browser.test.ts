@@ -6,7 +6,7 @@ import {
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
-import { act, configure, getConfig } from '@testing-library/react';
+import { act } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { setDetectedRegisteredAgentSuggestions } from '@/lib/acp/registered-agents';
@@ -144,10 +144,9 @@ async function openAcmeHome({
       answerDesktopAccount(endpoint, () => true);
       endpoint.answerCloud('workspaces.list', () => ({ items: [WORKSPACE], nextCursor: null }));
       endpoint.answerCloud('workspaces.get', () => WORKSPACE);
-      endpoint.answerCloud('workspaces.brains.list', () => ({
-        items: [HANDBOOK],
-        nextCursor: null,
-      }));
+      endpoint.answerCloud('workspaces.brains.list', () =>
+        Response.json({ items: [HANDBOOK], nextCursor: null }),
+      );
       endpoint.answerCloud('brains.documents.content.lookup', () =>
         Response.json(documentContent('README.md', '# Handbook')),
       );
@@ -184,9 +183,11 @@ const HOMES = [
 ] as const;
 
 test.for(HOMES)(
-  '$name starts one chat when its empty Agents pane opens, and its header Agents button hides and shows the pane',
+  "$name's header has a Terminal button that opens and closes Home's terminal, and an Agents button that hides and shows the pane, whose first opening starts one chat",
   async ({ path }) => {
+    const { terminal, requests } = trackedTerminalPaneAnswers();
     const { desktop, threads } = await openAcmeHome({
+      terminal,
       createThread: () => startedCodexChat('home-chat'),
       answerMore: answerPagesBeyondHome,
     });
@@ -194,43 +195,9 @@ test.for(HOMES)(
     const pane = page.getByLabelText('Agent panel', { exact: true });
     await expect.element(pane).not.toBeVisible();
     const creates = () => threads.received().filter(({ op }) => op === 'create');
-
-    await act(async () => desktop.sendMenuAction('toggle-agent-panel'));
-
-    await expect.element(pane).toBeVisible();
-    await expect.element(pane.getByRole('tab')).toHaveLength(1);
-    expect(creates(), 'chats started by opening the pane').toHaveLength(1);
-    expect(creates()[0]).toMatchObject({ agent: { source: CODEX.source, id: CODEX.id } });
-
-    const header = page.getByRole('banner', { name: 'Application' });
-    await expect.element(header).toBeVisible();
-    const agentsButton = header.getByRole('button', { name: 'Agents', exact: true });
-    await expect
-      .poll(() => agentsButton.elements(), { message: 'Agents button in the Application header' })
-      .toHaveLength(1);
-    await expect.element(agentsButton).toHaveAttribute('aria-pressed', 'true');
-    await agentsButton.click();
-
-    await expect.element(pane).not.toBeVisible();
-    await expect.element(agentsButton).toHaveAttribute('aria-pressed', 'false');
-
-    await agentsButton.click();
-
-    await expect.element(pane).toBeVisible();
-    await expect.element(pane.getByRole('tab')).toHaveLength(1);
-    expect(creates(), 'chats started once the pane is shown again').toHaveLength(1);
-  },
-);
-
-test.for(HOMES)(
-  "$name's header shows a Terminal button beside Agents that opens and closes Home's terminal",
-  async ({ path }) => {
-    const { terminal, requests } = trackedTerminalPaneAnswers();
-    const { desktop } = await openAcmeHome({ terminal, answerMore: answerPagesBeyondHome });
-    if (path !== '/acme') await goTo(desktop, path);
-
-    const header = page.getByRole('banner', { name: 'Application' });
-    const panels = header.getByRole('group', { name: 'Panels' });
+    const panels = page
+      .getByRole('banner', { name: 'Application' })
+      .getByRole('group', { name: 'Panels' });
     await expect
       .poll(() =>
         panels
@@ -239,24 +206,38 @@ test.for(HOMES)(
           .map((button) => button.ariaLabel),
       )
       .toEqual(['Terminal', 'Agents']);
+
     const terminalButton = panels.getByRole('button', { name: 'Terminal', exact: true });
     await expect.element(terminalButton).toHaveAttribute('aria-pressed', 'false');
-
     await terminalButton.click();
-
     const input = page.getByRole('textbox', { name: 'Terminal input' });
     await expect.element(input).toBeVisible();
     const shownInput = input.element();
     await expect.element(terminalButton).toHaveAttribute('aria-pressed', 'true');
     expect(requests.create).toHaveLength(1);
-
     await terminalButton.click();
-
     await expect.element(shownInput).not.toBeVisible();
     await expect.element(terminalButton).toHaveAttribute('aria-pressed', 'false');
     await expect
       .element(page.getByRole('main').getByRole('button', { name: 'Ask Codex', exact: true }))
       .toBeVisible();
+    expect(creates()).toEqual([]);
+
+    await act(async () => desktop.sendMenuAction('toggle-agent-panel'));
+
+    await expect.element(pane).toBeVisible();
+    await expect.element(pane.getByRole('tab')).toHaveLength(1);
+    expect(creates(), 'chats started by opening the pane').toHaveLength(1);
+    expect(creates()[0]).toMatchObject({ agent: { source: CODEX.source, id: CODEX.id } });
+    const agentsButton = panels.getByRole('button', { name: 'Agents', exact: true });
+    await expect.element(agentsButton).toHaveAttribute('aria-pressed', 'true');
+    await agentsButton.click();
+    await expect.element(pane).not.toBeVisible();
+    await expect.element(agentsButton).toHaveAttribute('aria-pressed', 'false');
+    await agentsButton.click();
+    await expect.element(pane).toBeVisible();
+    await expect.element(pane.getByRole('tab')).toHaveLength(1);
+    expect(creates(), 'chats started once the pane is shown again').toHaveLength(1);
   },
 );
 
@@ -378,112 +359,64 @@ async function goTo(desktop: OpenedDesktopWindow, pathname: string): Promise<voi
   await desktop.shownAt(pathname);
 }
 
-async function openHomeShell(
-  desktop: OpenedDesktopWindow,
-  shells: ReturnType<typeof liveTerminalPaneAnswers>,
-): Promise<Element> {
-  await act(async () => desktop.sendMenuAction('toggle-terminal'));
-  await expect.element(page.getByRole('tab', { name: 'Terminal 1', exact: true })).toBeVisible();
-  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeInTheDocument();
-  await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
-  act(() => shells.print('live-terminal-1', 'home-shell $ '));
-  await expect
-    .poll(() => document.querySelector('[data-terminal-status="running"]'))
-    .not.toBeNull();
-  const running = document.querySelector('[data-terminal-status="running"]');
-  if (running === null) throw new Error("Home's terminal is not running");
-  return running;
+function runningTerminal(): Element | null {
+  return document.querySelector('[data-terminal-status="running"]');
 }
 
-async function leaveHomeDock(shownTerminal: Element): Promise<void> {
-  await expect.poll(() => shownTerminal.isConnected).toBe(false);
-  await act(async () => {});
+async function expectRunningTerminal(): Promise<Element> {
+  await expect.poll(runningTerminal).not.toBeNull();
+  return runningTerminal() ?? expect.unreachable("Home's terminal is not running");
 }
 
 test.for([
-  { from: '/acme', to: '/this-device/' },
-  { from: '/this-device/', to: '/acme' },
-  { from: '/acme', to: '/globex' },
-  { from: '/acme', to: '/~/account' },
-  { from: '/acme', to: '/acme/~/settings/general' },
+  {
+    home: '/acme',
+    away: 'every other kind of place',
+    elsewhere: [
+      '/this-device/',
+      '/globex',
+      '/~/account',
+      '/acme/~/settings/general',
+      '/acme/handbook',
+    ],
+  },
+  { home: '/this-device/', away: 'a workspace Home', elsewhere: ['/acme'] },
 ])(
-  'a terminal opened on the Home at $from keeps running while the window goes to $to, and that Home resumes it on return',
-  async ({ from, to }) => {
+  "a terminal opened on the Home at $home keeps running while the window goes to $away, that Home resumes it on each return, and Kill Terminal then ends that Home's shell",
+  async ({ home, elsewhere }) => {
     const shells = liveTerminalPaneAnswers({ clis: true });
     const { desktop } = await openAcmeHome({
       terminal: shells.terminal,
       answerMore: answerPagesBeyondHome,
     });
-    if (from !== '/acme') await goTo(desktop, from);
-    const shownTerminal = await openHomeShell(desktop, shells);
+    if (home !== '/acme') await goTo(desktop, home);
+    await act(async () => desktop.sendMenuAction('toggle-terminal'));
+    await expect.element(page.getByRole('tab', { name: 'Terminal 1', exact: true })).toBeVisible();
+    await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeInTheDocument();
+    await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+    act(() => shells.print('live-terminal-1', 'home-shell $ '));
 
-    await goTo(desktop, to);
-    await leaveHomeDock(shownTerminal);
+    for (const place of elsewhere) {
+      const shownTerminal = await expectRunningTerminal();
+      await goTo(desktop, place);
+      await expect.poll(() => shownTerminal.isConnected).toBe(false);
+      await act(async () => {});
+      expect(shells.requests.kill, `shells ended by going to ${place}`).toEqual([]);
 
-    expect(shells.requests.kill, `no shell is ended by going from ${from} to ${to}`).toEqual([]);
+      const adoptedBeforeReturn = shells.requests.adopt.length;
+      await goTo(desktop, home);
+      await expect
+        .poll(() => shells.requests.adopt.slice(adoptedBeforeReturn), {
+          message: `the shells ${home} resumed after ${place}`,
+        })
+        .toContain('live-terminal-1');
+      expect(shells.requests.kill, `shells ended by coming back from ${place}`).toEqual([]);
+      expect(shells.requests.create, `shells created after ${place}`).toHaveLength(1);
+    }
 
-    const adoptedBeforeReturn = shells.requests.adopt.length;
-    await goTo(desktop, from);
-
-    await expect
-      .poll(() => shells.requests.adopt.slice(adoptedBeforeReturn))
-      .toContain('live-terminal-1');
-    expect(shells.requests.kill).toEqual([]);
-    expect(shells.requests.create).toHaveLength(1);
+    const shownTerminal = await expectRunningTerminal();
+    await act(async () => desktop.sendMenuAction('kill-terminal'));
+    await expect.poll(() => shownTerminal.isConnected).toBe(false);
+    await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
   },
 );
-
-test("Kill Terminal on a Home ends that Home's shell", async () => {
-  const shells = liveTerminalPaneAnswers({ clis: true });
-  const { desktop } = await openAcmeHome({ terminal: shells.terminal });
-  const shownTerminal = await openHomeShell(desktop, shells);
-
-  await act(async () => desktop.sendMenuAction('kill-terminal'));
-
-  await expect.poll(() => shownTerminal.isConnected).toBe(false);
-  await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
-});
-
-test("Kill Terminal on a Home ends that Home's shell after React replays the Home's effects", async () => {
-  const previous = getConfig().reactStrictMode;
-  configure({ reactStrictMode: true });
-  onTestFinished(() => configure({ reactStrictMode: previous }));
-  const shells = liveTerminalPaneAnswers({ clis: true });
-  const { desktop } = await openAcmeHome({ terminal: shells.terminal });
-  await act(async () => desktop.sendMenuAction('toggle-terminal'));
-  await expect.element(page.getByRole('tab', { name: 'Terminal 1', exact: true })).toBeVisible();
-  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeInTheDocument();
-  await expect.poll(() => shells.requests.start).toHaveLength(1);
-  const started = shells.requests.start[0];
-  if (started === undefined) throw new Error("Home's terminal never started a shell");
-  act(() => shells.print(started, 'home-shell $ '));
-  await expect
-    .poll(() => document.querySelector('[data-terminal-status="running"]'))
-    .not.toBeNull();
-  expect(shells.requests.create, 'React replayed the terminal mount').toHaveLength(2);
-  expect(shells.requests.kill).not.toContain(started);
-
-  await act(async () => desktop.sendMenuAction('kill-terminal'));
-
-  await expect.poll(() => shells.requests.kill).toContain(started);
-});
-
-test('a terminal opened on the workspace Home keeps running while the window shows a brain, and Home resumes it on return', async () => {
-  const shells = liveTerminalPaneAnswers({ clis: true });
-  const { desktop } = await openAcmeHome({
-    terminal: shells.terminal,
-    answerMore: answerPagesBeyondHome,
-  });
-  const shownTerminal = await openHomeShell(desktop, shells);
-
-  await goTo(desktop, '/acme/handbook');
-  await leaveHomeDock(shownTerminal);
-  const adoptedBeforeReturn = shells.requests.adopt.length;
-  await goTo(desktop, '/acme');
-
-  await expect
-    .poll(() => shells.requests.adopt.slice(adoptedBeforeReturn))
-    .toContain('live-terminal-1');
-  expect(shells.requests.kill).toEqual([]);
-  expect(shells.requests.create).toHaveLength(1);
-});

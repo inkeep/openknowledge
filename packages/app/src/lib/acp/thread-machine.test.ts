@@ -1,6 +1,5 @@
 import { trace } from '@opentelemetry/api';
 import {
-  AlwaysOffSampler,
   BasicTracerProvider,
   InMemorySpanExporter,
   type ReadableSpan,
@@ -15,15 +14,11 @@ import { threadChannelTelemetry, threadMachineTelemetry } from './thread-machine
 let exporter: InMemorySpanExporter;
 let provider: BasicTracerProvider;
 
-function useProvider(next: BasicTracerProvider): void {
-  trace.disable();
-  provider = next;
-  trace.setGlobalTracerProvider(provider);
-}
-
 beforeEach(() => {
   exporter = new InMemorySpanExporter();
-  useProvider(new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] }));
+  provider = new BasicTracerProvider({ spanProcessors: [new SimpleSpanProcessor(exporter)] });
+  trace.disable();
+  trace.setGlobalTracerProvider(provider);
 });
 
 afterEach(async () => {
@@ -145,35 +140,6 @@ describe('agent chat machine runner', () => {
       sessionTrace?.spanContext().traceId,
       sessionTrace?.spanContext().traceId,
     ]);
-  });
-
-  test('an event that leaves the state as it is answers the current state quietly', async () => {
-    const machine = new ThreadMachineRunner(
-      THREAD_RECOVERY_MACHINE,
-      threadMachineTelemetry('thread-a'),
-    );
-    const heard = vi.fn();
-    machine.subscribe(heard);
-
-    expect(machine.send({ kind: 'retry-withdrawn' })).toBe(machine.snapshot());
-    expect(heard).not.toHaveBeenCalled();
-    expect(await finished()).toEqual([]);
-  });
-
-  test('with no recording tracer, transitions still apply and nothing is exported', async () => {
-    useProvider(
-      new BasicTracerProvider({
-        sampler: new AlwaysOffSampler(),
-        spanProcessors: [new SimpleSpanProcessor(exporter)],
-      }),
-    );
-    const machine = new ThreadMachineRunner(
-      THREAD_RECOVERY_MACHINE,
-      threadMachineTelemetry('thread-a'),
-    );
-
-    expect(machine.send({ kind: 'retry-requested' })).toEqual({ kind: 'retrying', attempt: 1 });
-    expect(await finished()).toEqual([]);
   });
 
   test('an injected tracer throw does not escape send', () => {

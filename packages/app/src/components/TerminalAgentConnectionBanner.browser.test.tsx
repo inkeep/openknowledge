@@ -5,16 +5,17 @@ import {
   type HostSnapshot,
   satisfierId,
   TERMINAL_CLI_IDS,
-  TERMINAL_CLIS,
+  type TerminalCli,
 } from '@inkeep/openknowledge-core';
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import {
   type ApplyAgentConnectionsResult,
   applyAgentConnectionIntents,
 } from '@/lib/agent-connections';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import type { ApplyConnections } from './settings/AgentConnectionDialogs';
 import { CONNECTIONS_READ_DEADLINE_MS } from './settings/agent-connections-read-state';
 import { TerminalAgentConnectionBanner } from './TerminalAgentConnectionBanner';
 import { TerminalBannerStack } from './TerminalNoticeBanner';
@@ -23,30 +24,13 @@ import {
   terminalAgentSnapshot,
 } from './terminal-agent-connections.test-helper';
 
-function result(
-  snapshot: HostSnapshot | null,
-  ok = snapshot !== null,
-  actions: ApplyReport['actions'] = [],
-): ApplyAgentConnectionsResult {
-  return { ok, snapshot, report: { actions, conflicts: [], withheld: [] } };
-}
+const connect = page.getByRole('button', { name: 'Connect tools' });
+const restart = page.getByRole('button', { name: 'Restart terminal' });
+const tryAgain = page.getByRole('button', { name: 'Try again' });
+const checkFailed = page.getByTestId('terminal-connection-check-failed-banner');
+const dialog = page.getByRole('dialog');
 
-function wireSnapshot(snapshot: HostSnapshot) {
-  return {
-    ...snapshot,
-    probes: {
-      ...snapshot.probes,
-      satisfiers: Object.fromEntries(
-        Object.entries(snapshot.probes.satisfiers).map(([id, probe]) => [
-          id,
-          { ...probe, strictness: probe?.strictness ?? [] },
-        ]),
-      ),
-    },
-  };
-}
-
-const claudeMcpInstall: ApplyReport['actions'][number] = {
+const CLAUDE_MCP_INSTALLED: ApplyReport['actions'][number] = {
   satisfierId: satisfierId({
     agent: 'claude',
     piece: 'mcp',
@@ -61,139 +45,168 @@ const claudeMcpInstall: ApplyReport['actions'][number] = {
   action: 'written',
 };
 
-const { kind: method, ...installStep } = claudeMcpInstall;
-const wireMcpInstall = { ...installStep, method };
-
-function renderSetupBanner(
-  props: Omit<Parameters<typeof TerminalAgentConnectionBanner>[0], 'onRestart'>,
-) {
-  return renderWithI18n(<TerminalAgentConnectionBanner {...props} onRestart={vi.fn()} />);
+function answer(
+  snapshot: HostSnapshot | null,
+  { ok = snapshot !== null, actions = [] }: { ok?: boolean; actions?: ApplyReport['actions'] } = {},
+): ApplyAgentConnectionsResult {
+  return { ok, snapshot, report: { actions, conflicts: [], withheld: [] } };
 }
 
-function renderBanner(
-  reads: ((value: ApplyAgentConnectionsResult) => void)[],
-  onFocusTerminal: () => void = () => {},
-) {
-  return renderWithI18n(
-    <TerminalBannerStack onFocusLost={onFocusTerminal}>
-      <TerminalAgentConnectionBanner
-        cli="claude"
-        onRestart={() => {}}
-        applyConnections={() => {
-          const { promise, resolve } = Promise.withResolvers<ApplyAgentConnectionsResult>();
-          reads.push(resolve);
-          return promise;
-        }}
-      />
+function openBanners(clis: readonly TerminalCli[], applyConnections?: ApplyConnections) {
+  const onFocusLost = vi.fn();
+  renderWithI18n(
+    <TerminalBannerStack onFocusLost={onFocusLost}>
+      {Object.entries(clis).map(([key, cli]) => (
+        <TerminalAgentConnectionBanner
+          key={key}
+          cli={cli}
+          onRestart={() => {}}
+          applyConnections={applyConnections}
+        />
+      ))}
     </TerminalBannerStack>,
   );
+  return { onFocusLost };
+}
+
+function heldReads() {
+  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
+  const applyConnections: ApplyConnections = () => {
+    const { promise, resolve } = Promise.withResolvers<ApplyAgentConnectionsResult>();
+    reads.push(resolve);
+    return promise;
+  };
+  return { reads, applyConnections };
 }
 
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
-  vi.useRealTimers();
 });
 
-test('Try again says it is checking and starts one read however often it is pressed', async () => {
-  const user = userEvent.setup();
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  const onFocusTerminal = vi.fn();
-  const view = renderBanner(reads, onFocusTerminal);
-  await waitFor(() => expect(reads).toHaveLength(1));
-  reads[0](result(null));
+test('every agent CLI whose tools are not connected offers to connect them, until that is dismissed', async () => {
+  openBanners(TERMINAL_CLI_IDS, async () => answer(terminalAgentSnapshot()));
+  await expect.poll(() => connect.elements()).toHaveLength(TERMINAL_CLI_IDS.length);
+  await page.getByRole('button', { name: 'Dismiss' }).first().click();
+  await expect.poll(() => connect.elements()).toHaveLength(TERMINAL_CLI_IDS.length - 1);
+});
 
-  const retry = await screen.findByRole('button', { name: 'Try again' });
-  await user.click(retry);
+test.for<{
+  readonly name: string;
+  readonly clis: readonly TerminalCli[];
+  readonly result: ApplyAgentConnectionsResult;
+}>([
+  {
+    name: 'its MCP entry is there',
+    clis: TERMINAL_CLI_IDS,
+    result: answer(terminalAgentSnapshot(TERMINAL_CLI_IDS)),
+  },
+  {
+    name: 'it uses the terminal command and has the skill',
+    clis: ['codex'],
+    result: answer(cloudCliRouteSnapshot('codex', { cliReachable: true, globalSkill: true })),
+  },
+  {
+    name: 'connections cannot be managed here',
+    clis: ['codex'],
+    result: { ...answer(terminalAgentSnapshot(), { ok: false }), unavailable: true },
+  },
+])('an agent CLI is not asked to connect when $name', async ({ clis, result }) => {
+  vi.stubGlobal('okDesktop', { config: { mcpLauncher: 'cloud' } });
+  const read = vi.fn(async () => result);
+  openBanners(clis, read);
+  await expect.poll(() => read.mock.calls).toEqual(clis.map(() => [[]]));
+  await act(async () => {});
+  expect(page.getByRole('status').elements()).toEqual([]);
+});
 
-  await waitFor(() => expect(retry.getAttribute('aria-disabled')).toBe('true'));
-  const banner = screen.getByTestId('terminal-connection-check-failed-banner');
-  expect(banner.textContent).toContain('Checking your AI tools…');
-  expect(banner.textContent).not.toContain("Couldn't check which tools are connected.");
-  expect(view.container.querySelector('[data-read-state]')?.getAttribute('data-read-state')).toBe(
-    'checking',
-  );
-  retry.click();
-  retry.click();
+test.for([
+  {
+    name: 'finds nothing out',
+    snapshot: { ...terminalAgentSnapshot(), probes: { env: 'desktop', satisfiers: {} } } as const,
+  },
+  {
+    name: 'finds the terminal command without its skill',
+    snapshot: cloudCliRouteSnapshot('codex', { cliReachable: true, globalSkill: false }),
+  },
+])('a status check that $name reads as not connected, not as failed', async ({ snapshot }) => {
+  vi.stubGlobal('okDesktop', { config: { mcpLauncher: 'cloud' } });
+  openBanners(['codex'], async () => answer(snapshot));
+  await expect.element(connect).toBeVisible();
+  await expect.element(checkFailed).not.toBeInTheDocument();
+});
+
+test('Try again says it is checking and reads once however often it is pressed, then hands the keyboard to what it found', async () => {
+  const { reads, applyConnections } = heldReads();
+  const { onFocusLost } = openBanners(['claude'], applyConnections);
+  await expect.poll(() => reads.length).toBe(1);
+  reads[0](answer(null));
+  await tryAgain.click();
+  await expect.element(tryAgain).toHaveAttribute('aria-disabled', 'true');
+  await expect.element(checkFailed).toMatchTextContent('Checking your AI tools…');
+  for (let press = 0; press < 2; press++) await userEvent.keyboard('{Enter}');
   expect(reads).toHaveLength(2);
 
-  reads[1](result(terminalAgentSnapshot()));
-  const connect = await screen.findByRole('button', { name: 'Connect tools' });
-  expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-  expect(reads).toHaveLength(2);
-  await waitFor(() => expect(document.activeElement).toBe(connect));
-  expect(onFocusTerminal).not.toHaveBeenCalled();
+  reads[1](answer(terminalAgentSnapshot()));
+  await expect.element(connect).toHaveFocus();
+  await expect.element(checkFailed).not.toBeInTheDocument();
+  expect(onFocusLost).not.toHaveBeenCalled();
 });
 
-test('a retry that finds the tools connected hands focus back to the terminal', async () => {
-  const user = userEvent.setup();
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  const onFocusTerminal = vi.fn();
-  renderBanner(reads, onFocusTerminal);
-  await waitFor(() => expect(reads).toHaveLength(1));
-  reads[0](result(null));
-
-  await user.click(await screen.findByRole('button', { name: 'Try again' }));
-  await waitFor(() => expect(reads).toHaveLength(2));
-  reads[1](result(terminalAgentSnapshot(['claude'])));
-
-  await waitFor(() =>
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull(),
-  );
-  expect(screen.queryByRole('button', { name: 'Connect tools' })).toBeNull();
-  await waitFor(() => expect(onFocusTerminal).toHaveBeenCalledTimes(1));
+test('a check goes on offering Try again until it is answered, and hands the keyboard back to the terminal when all is well', async () => {
+  const applyConnections = vi
+    .fn<ApplyConnections>(async () => answer(terminalAgentSnapshot(['claude'])))
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(answer(null));
+  const { onFocusLost } = openBanners(['claude'], applyConnections);
+  await act(async () => {});
+  expect(tryAgain.elements()).toHaveLength(1);
+  await tryAgain.click();
+  await expect.poll(() => applyConnections.mock.calls).toHaveLength(2);
+  await expect.element(tryAgain).not.toHaveAttribute('aria-disabled');
+  await expect
+    .element(checkFailed.getByRole('button', { name: 'Dismiss' }))
+    .not.toBeInTheDocument();
+  await tryAgain.click();
+  await expect.element(checkFailed).not.toBeInTheDocument();
+  await expect.element(connect).not.toBeInTheDocument();
+  expect(onFocusLost).toHaveBeenCalledOnce();
 });
 
-test('a status read that never answers offers Try again, and a late answer still lands', async () => {
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  let view: ReturnType<typeof renderBanner>;
-  try {
-    view = renderBanner(reads);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-    await vi.advanceTimersByTimeAsync(CONNECTIONS_READ_DEADLINE_MS);
-  } finally {
+test('a check that never answers offers Try again after a while, and its late answer still counts', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
+  onTestFinished(() => {
     vi.useRealTimers();
-  }
-
-  const banner = await screen.findByTestId('terminal-connection-check-failed-banner');
-  expect(banner.textContent).toContain("Couldn't check which tools are connected.");
-  expect(
-    screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-disabled'),
-  ).toBeNull();
-  const readState = view.container.querySelector<HTMLElement>('[data-read-state]');
-  expect(readState?.dataset.readState).toBe('failed');
-  expect(readState?.dataset.readFailure).toBe('timed-out');
+  });
+  const { reads, applyConnections } = heldReads();
+  openBanners(['claude'], applyConnections);
+  await expect.poll(() => reads.length).toBe(1);
+  await expect.element(checkFailed).not.toBeInTheDocument();
+  await vi.advanceTimersByTimeAsync(CONNECTIONS_READ_DEADLINE_MS);
+  await expect.element(checkFailed).toMatchTextContent("Couldn't check which tools are connected.");
+  await expect.element(tryAgain).not.toHaveAttribute('aria-disabled');
   expect(reads).toHaveLength(1);
 
-  reads[0](result(terminalAgentSnapshot()));
-  expect(await screen.findByRole('button', { name: 'Connect tools' })).toBeTruthy();
-  expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
+  reads[0](answer(terminalAgentSnapshot()));
+  await expect.element(connect).toBeVisible();
+  await expect.element(checkFailed).not.toBeInTheDocument();
 });
 
-test('Connect tools opens the connect dialog, and closing it returns focus to the notice', async () => {
+test('Connect tools shows what will be set up for that agent, changes nothing by itself, and takes the focus back when closed', async () => {
   vi.stubGlobal('okDesktop', { config: { mcpLauncher: 'cloud' }, platform: 'darwin' });
-  const user = userEvent.setup();
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  renderBanner(reads);
-  await waitFor(() => expect(reads).toHaveLength(1));
-  reads[0](result(terminalAgentSnapshot()));
-
-  const connect = await screen.findByRole('button', { name: 'Connect tools' });
-  await user.click(connect);
-
-  const dialog = await screen.findByRole('dialog');
-  expect(within(dialog).getByRole('group', { name: 'This Mac' })).toBeTruthy();
-  expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).toBeTruthy();
-  await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-  await waitFor(() => expect(document.activeElement).toBe(connect));
+  const applyConnections = vi.fn<ApplyConnections>(async () => answer(terminalAgentSnapshot()));
+  openBanners(['copilot'], applyConnections);
+  await connect.click();
+  await expect.element(dialog).toMatchTextContent('GitHub Copilot');
+  await expect.element(dialog.getByRole('group', { name: 'This Mac' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(connect).toHaveFocus();
+  expect(applyConnections.mock.calls).toEqual([[[]]]);
 });
 
-function neverOpenedSnapshot(): HostSnapshot {
+function neverOpenedTool(): HostSnapshot {
   const snapshot = terminalAgentSnapshot();
-  const blocked = AGENT_REGISTRY.claude.satisfiers.filter(
+  const withoutFolder = AGENT_REGISTRY.claude.satisfiers.filter(
     ({ scope, piece }) => scope === 'user' && piece !== 'cli',
   );
   return {
@@ -202,469 +215,207 @@ function neverOpenedSnapshot(): HostSnapshot {
       ...snapshot.probes,
       satisfiers: {
         ...snapshot.probes.satisfiers,
-        ...Object.fromEntries(blocked.map(({ id }) => [id, { state: 'structural-na' }])),
+        ...Object.fromEntries(withoutFolder.map(({ id }) => [id, { state: 'structural-na' }])),
       },
     },
   };
 }
 
-test('Connect tools reads again when the first reading came before the tool made its folder', async () => {
-  const user = userEvent.setup();
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  renderBanner(reads);
-  await waitFor(() => expect(reads).toHaveLength(1));
-  reads[0](result(neverOpenedSnapshot()));
+describe('Connect tools when the tool had made no folder at the first reading', () => {
+  const NOTHING_FOUND_OUT: HostSnapshot = {
+    ...terminalAgentSnapshot(),
+    probes: { env: 'desktop', satisfiers: {} },
+  };
 
-  await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
-  await waitFor(() => expect(reads).toHaveLength(2));
-  expect(screen.queryByRole('dialog')).toBeNull();
-  reads[1](result(terminalAgentSnapshot()));
-
-  const dialog = await screen.findByRole('dialog');
-  for (const name of ['Global MCP server', 'Skill'])
-    expect(within(dialog).getByRole('checkbox', { name })).toBeChecked();
-  expect(within(dialog).getByRole('button', { name: 'Save' })).toBeEnabled();
-  expect(reads).toHaveLength(2);
-});
-
-test('a tool that still has no folder says to open it once, and Check again leads on', async () => {
-  const user = userEvent.setup();
-  const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-  renderBanner(reads);
-  await waitFor(() => expect(reads).toHaveLength(1));
-  reads[0](result(neverOpenedSnapshot()));
-
-  await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
-  await waitFor(() => expect(reads).toHaveLength(2));
-  reads[1](result(neverOpenedSnapshot()));
-
-  const checkAgain = await screen.findByRole('button', { name: 'Check again' });
-  expect(checkAgain).toHaveFocus();
-  expect(screen.getByTestId('terminal-readiness-banner').textContent).toContain(
-    `Open ${TERMINAL_CLIS.claude.displayName} once, then check again.`,
-  );
-  expect(screen.queryByRole('dialog')).toBeNull();
-
-  await user.click(checkAgain);
-  await waitFor(() => expect(reads).toHaveLength(3));
-  reads[2](result(terminalAgentSnapshot()));
-  expect(await screen.findByRole('dialog')).toBeTruthy();
-});
-
-const NO_FACTS: HostSnapshot = {
-  ...terminalAgentSnapshot(),
-  probes: { env: 'desktop', satisfiers: {} },
-};
-
-test.each([
-  ['answers nothing', null],
-  ['answers without a single fact', NO_FACTS],
-])(
-  'a second reading that %s keeps the dialog closed and leads on from Try again',
-  async (_, answer) => {
-    const user = userEvent.setup();
-    const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-    renderBanner(reads);
-    await waitFor(() => expect(reads).toHaveLength(1));
-    reads[0](result(neverOpenedSnapshot()));
-
-    await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    await waitFor(() => expect(reads).toHaveLength(2));
-    reads[1](result(answer));
-
-    const tryAgain = await screen.findByRole('button', { name: 'Try again' });
-    expect(screen.getByTestId('terminal-connection-check-failed-banner').textContent).toContain(
-      "Couldn't check which tools are connected.",
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    await waitFor(() => expect(tryAgain).toHaveFocus());
-
-    await user.click(tryAgain);
-    await waitFor(() => expect(reads).toHaveLength(3));
-    expect(tryAgain).toHaveFocus();
-    reads[2](result(terminalAgentSnapshot()));
-
-    const connect = await screen.findByRole('button', { name: 'Connect tools' });
-    await waitFor(() => expect(connect).toHaveFocus());
-    expect(screen.queryByRole('dialog')).toBeNull();
-  },
-);
-
-test.each([
-  ['finds something to set up', terminalAgentSnapshot(), 'ready'],
-  ['fails', null, 'failed'],
-] as const)(
-  'dismissing the notice takes the dialog back, also when the second reading %s',
-  async (_, answer, settled) => {
-    const user = userEvent.setup();
-    const reads: ((value: ApplyAgentConnectionsResult) => void)[] = [];
-    const view = renderBanner(reads);
-    await waitFor(() => expect(reads).toHaveLength(1));
-    reads[0](result(neverOpenedSnapshot()));
-
-    await user.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    await waitFor(() => expect(reads).toHaveLength(2));
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
-    reads[1](result(answer));
-
-    await waitFor(() =>
-      expect(view.container.querySelector('[data-read-state]')).toHaveAttribute(
-        'data-read-state',
-        settled,
-      ),
-    );
-    expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
-  },
-);
-
-describe('TerminalAgentConnectionBanner', () => {
-  test.each(TERMINAL_CLI_IDS)(
-    '%s opens its Settings setup dialog without dismissing the banner',
-    async (cli) => {
-      const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
-      renderSetupBanner({ cli, applyConnections });
-
-      expect(
-        await screen.findByText(
-          `${TERMINAL_CLIS[cli].displayName} is installed, but OpenKnowledge tools aren't connected to it yet.`,
-        ),
-      ).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Connect tools' }));
-      const dialog = screen.getByRole('dialog');
-      expect(dialog.textContent).toContain('Choose what OpenKnowledge sets up for');
-      expect(dialog.textContent).toContain(TERMINAL_CLIS[cli].displayName);
-      expect(screen.queryByText('Welcome to OpenKnowledge')).toBeNull();
-      expect(applyConnections).toHaveBeenCalledTimes(1);
-      expect(applyConnections).toHaveBeenCalledWith([]);
-
-      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
-      expect(screen.getByRole('button', { name: 'Connect tools' })).toBeTruthy();
-      expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();
-    },
-  );
-
-  test.each(TERMINAL_CLI_IDS)(
-    '%s needs no warning when MCP is connected and skills are missing',
-    async (cli) => {
-      const applyConnections = vi.fn(async () => result(terminalAgentSnapshot([cli])));
-      await act(async () => {
-        renderSetupBanner({ cli, applyConnections });
-      });
-      expect(applyConnections).toHaveBeenCalledWith([]);
-      expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-      expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();
-    },
-  );
-
-  test('successful setup replaces the warning with a dismissible restart notice', async () => {
-    const applyConnections = vi.fn(async (intents: readonly ApplyIntent[]) =>
-      result(
-        terminalAgentSnapshot(intents.length === 0 ? [] : ['claude']),
-        true,
-        intents.length === 0 ? [] : [claudeMcpInstall],
-      ),
-    );
-    renderSetupBanner({ cli: 'claude', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-    expect(screen.getByTestId('terminal-restart-banner').textContent).toContain(
-      'Restart this terminal session to use the newly installed OpenKnowledge tools.',
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();
-    expect(applyConnections.mock.calls[1]?.[0].length).toBeGreaterThan(0);
-    const claudeIds = new Set(AGENT_REGISTRY.claude.satisfiers.map((satisfier) => satisfier.id));
-    for (const intent of applyConnections.mock.calls[1]?.[0] ?? []) {
-      expect(claudeIds.has(intent.satisfierId)).toBe(true);
-      expect(intent.desired).toBe('present');
-    }
-  });
-
-  test.each([false, true])('a failed initial check offers retry (throws: %s)', async (throws) => {
-    const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
-    if (throws) applyConnections.mockRejectedValueOnce(new Error('offline'));
-    else applyConnections.mockResolvedValueOnce(result(null, false));
-    renderSetupBanner({ cli: 'claude', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    await screen.findByRole('button', { name: 'Connect tools' });
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-    expect(applyConnections).toHaveBeenCalledTimes(2);
-  });
-
-  test('a persistent failed check keeps Retry available until it succeeds', async () => {
-    const applyConnections = vi
-      .fn(async () => result(terminalAgentSnapshot()))
-      .mockResolvedValueOnce(result(null, false))
-      .mockResolvedValueOnce(result(null, false));
-    renderSetupBanner({ cli: 'claude', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(2));
-    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Connect tools' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    await screen.findByRole('button', { name: 'Connect tools' });
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-    expect(applyConnections).toHaveBeenCalledTimes(3);
-  });
-
-  test('an install through the shared Settings API refreshes sibling terminals for that agent', async () => {
-    let installed = false;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const { intents } = JSON.parse(String(init.body)) as { intents: ApplyIntent[] };
-        const applying = intents.length > 0;
-        if (applying) installed = true;
-        return Response.json({
-          actions: applying ? [wireMcpInstall] : [],
-          conflicts: [],
-          withheld: [],
-          snapshot: wireSnapshot(terminalAgentSnapshot(installed ? ['claude', 'copilot'] : [])),
-        });
-      }),
-    );
-    const first = renderSetupBanner({ cli: 'claude' });
-    renderSetupBanner({ cli: 'claude' });
-    renderSetupBanner({ cli: 'codex' });
-    renderSetupBanner({ cli: 'copilot' });
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: 'Connect tools' })).toHaveLength(4),
-    );
-    await act(async () => {
-      await applyAgentConnectionIntents([
-        { satisfierId: claudeMcpInstall.satisfierId, desired: 'present' },
-      ]);
-    });
-    expect(screen.getAllByRole('button', { name: 'Restart terminal' })).toHaveLength(3);
-    expect(screen.getAllByRole('button', { name: 'Connect tools' })).toHaveLength(1);
-    expect(screen.getByTestId('terminal-readiness-banner').textContent).toContain('Codex');
-    first.unmount();
-    await act(async () => {
-      renderSetupBanner({ cli: 'claude' });
-    });
-    expect(screen.getAllByRole('button', { name: 'Restart terminal' })).toHaveLength(2);
-  });
-
-  test('a late mount snapshot cannot replace a newer install result', async () => {
-    let finishRead: ((response: Response) => void) | undefined;
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const { intents } = JSON.parse(String(init.body)) as { intents: ApplyIntent[] };
-        if (intents.length === 0) {
-          const { promise, resolve } = Promise.withResolvers<Response>();
-          finishRead = resolve;
-          return promise;
-        }
-        return Response.json({
-          actions: [wireMcpInstall],
-          conflicts: [],
-          withheld: [],
-          snapshot: wireSnapshot(terminalAgentSnapshot(['claude'])),
-        });
-      }),
-    );
-    renderSetupBanner({ cli: 'claude' });
-    await act(async () => {
-      await applyAgentConnectionIntents([
-        { satisfierId: claudeMcpInstall.satisfierId, desired: 'present' },
-      ]);
-    });
-    await act(async () => {
-      finishRead?.(
-        Response.json({
-          actions: [],
-          conflicts: [],
-          withheld: [],
-          snapshot: wireSnapshot(terminalAgentSnapshot()),
-        }),
-      );
-    });
-    expect(screen.getByRole('button', { name: 'Restart terminal' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-  });
-
-  test('a failed save keeps the dialog and warning available', async () => {
-    const applyConnections = vi.fn(async (intents: readonly ApplyIntent[]) =>
-      result(terminalAgentSnapshot(), intents.length === 0),
-    );
-    renderSetupBanner({ cli: 'codex', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(applyConnections).toHaveBeenCalledTimes(2));
-    await screen.findByRole('alert');
-    expect(screen.getByRole('dialog')).toBeTruthy();
-    expect(screen.getByTestId('terminal-readiness-banner')).toBeTruthy();
-    expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();
-  });
-
-  test('partial setup still asks for a restart when it installed tools', async () => {
-    const applyConnections = vi.fn(async (intents: readonly ApplyIntent[]) =>
-      result(
-        terminalAgentSnapshot(intents.length === 0 ? [] : ['claude']),
-        intents.length === 0,
-        intents.length === 0 ? [] : [claudeMcpInstall],
-      ),
-    );
-    renderSetupBanner({ cli: 'claude', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await screen.findByRole('alert');
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByTestId('terminal-restart-banner')).toBeTruthy();
-  });
-
-  test('a successful response with MCP still missing leaves the warning', async () => {
-    const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
-    renderSetupBanner({ cli: 'claude', applyConnections });
-    fireEvent.click(await screen.findByRole('button', { name: 'Connect tools' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(screen.getByRole('button', { name: 'Connect tools' })).toBeTruthy();
-    expect(screen.queryByTestId('terminal-restart-banner')).toBeNull();
-  });
-
-  test('dismissal lasts for the session and a fresh session checks again', async () => {
-    const applyConnections = vi.fn(async () => result(terminalAgentSnapshot()));
-    const first = renderSetupBanner({ cli: 'pi', applyConnections });
-    await screen.findByRole('button', { name: 'Connect tools' });
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-    first.rerender(
-      <TerminalAgentConnectionBanner
-        cli="pi"
-        applyConnections={applyConnections}
-        onRestart={vi.fn()}
-      />,
-    );
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-    first.unmount();
-    renderSetupBanner({ cli: 'pi', applyConnections });
-    await screen.findByRole('button', { name: 'Connect tools' });
-    expect(applyConnections).toHaveBeenCalledTimes(2);
-  });
-
-  test('an external install can recover a failed check to show the setup warning', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi
-        .fn()
-        .mockResolvedValueOnce(new Response('offline', { status: 503 }))
-        .mockImplementation(async () =>
-          Response.json({
-            actions: [],
-            conflicts: [],
-            withheld: [],
-            snapshot: wireSnapshot(terminalAgentSnapshot()),
-          }),
-        ),
-    );
-    renderSetupBanner({ cli: 'claude' });
-    await screen.findByRole('button', { name: 'Try again' });
-    await act(async () => {
-      await applyAgentConnectionIntents([
-        { satisfierId: AGENT_REGISTRY.codex.satisfiers[0].id, desired: 'present' },
-      ]);
-    });
-    expect(screen.getByRole('button', { name: 'Connect tools' })).toBeTruthy();
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-  });
-
-  test('an unknown agent receipt does not prevent known agents receiving restart notices', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_url: string, init: RequestInit) => {
-        const { intents } = JSON.parse(String(init.body)) as { intents: ApplyIntent[] };
-        return Response.json({
-          actions:
-            intents.length === 0
-              ? []
-              : [
-                  {
-                    ...wireMcpInstall,
-                    agentId: 'future-agent',
-                    satisfierId: 'future-agent/mcp/project/config-entry',
-                  },
-                  wireMcpInstall,
-                ],
-          conflicts: [],
-          withheld: [],
-          snapshot: wireSnapshot(
-            terminalAgentSnapshot(intents.length === 0 ? [] : ['claude', 'copilot']),
-          ),
-        });
-      }),
-    );
-    renderSetupBanner({ cli: 'claude' });
-    renderSetupBanner({ cli: 'copilot' });
-    await waitFor(() =>
-      expect(screen.getAllByRole('button', { name: 'Connect tools' })).toHaveLength(2),
-    );
-    await act(async () => {
-      const installed = await applyAgentConnectionIntents([
-        { satisfierId: claudeMcpInstall.satisfierId, desired: 'present' },
-      ]);
-      expect(installed.ok).toBe(true);
-    });
-    expect(screen.getAllByRole('button', { name: 'Restart terminal' })).toHaveLength(2);
-  });
-
-  test('an unavailable connection manager does not offer an unusable setup action', async () => {
-    await act(async () => {
-      renderSetupBanner({
-        cli: 'claude',
-        applyConnections: async () => ({
-          ...result(terminalAgentSnapshot(), false),
-          unavailable: true,
-        }),
-      });
-    });
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-  });
-});
-
-describe('TerminalAgentConnectionBanner in the Cloud desktop app', () => {
-  function inCloudDesktop() {
-    vi.stubGlobal('okDesktop', { config: { mcpLauncher: 'cloud' } });
+  async function pressConnect() {
+    const { reads, applyConnections } = heldReads();
+    openBanners(['claude'], applyConnections);
+    await expect.poll(() => reads.length).toBe(1);
+    reads[0](answer(neverOpenedTool()));
+    await connect.click();
+    await expect.poll(() => reads.length).toBe(2);
+    expect(dialog.elements()).toEqual([]);
+    return reads;
   }
 
-  test('an agent on the terminal command plus its project skill shows no banner', async () => {
-    inCloudDesktop();
-    const applyConnections = vi.fn(async () =>
-      result(cloudCliRouteSnapshot('codex', { cliReachable: true, globalSkill: true })),
-    );
-    await act(async () => {
-      renderSetupBanner({ cli: 'codex', applyConnections });
+  test('reads again and offers the setup the second reading found', async () => {
+    const reads = await pressConnect();
+    reads[1](answer(terminalAgentSnapshot()));
+    for (const name of ['Global MCP server', 'Skill'])
+      await expect.element(dialog.getByRole('checkbox', { name })).toBeChecked();
+    await expect.element(dialog.getByRole('button', { name: 'Save' })).toBeEnabled();
+    expect(reads).toHaveLength(2);
+  });
+
+  test('says to open the tool once while it still has no folder, and Check again leads on', async () => {
+    const reads = await pressConnect();
+    reads[1](answer(neverOpenedTool()));
+    const checkAgain = page.getByRole('button', { name: 'Check again' });
+    await expect.element(checkAgain).toHaveFocus();
+    await expect
+      .element(page.getByTestId('terminal-readiness-banner'))
+      .toMatchTextContent('Open Claude once, then check again.');
+    expect(dialog.elements()).toEqual([]);
+
+    await checkAgain.click();
+    await expect.poll(() => reads.length).toBe(3);
+    reads[2](answer(terminalAgentSnapshot()));
+    await expect.element(dialog).toBeVisible();
+  });
+
+  test.for([
+    { second: 'fails', found: null },
+    { second: 'finds nothing out', found: NOTHING_FOUND_OUT },
+  ])(
+    'opens no dialog when the second reading $second, and Try again leads back to it',
+    async ({ found }) => {
+      const reads = await pressConnect();
+      reads[1](answer(found));
+      await expect.element(tryAgain).toHaveFocus();
+      await expect
+        .element(checkFailed)
+        .toMatchTextContent("Couldn't check which tools are connected.");
+
+      await tryAgain.click();
+      await expect.poll(() => reads.length).toBe(3);
+      await expect.element(tryAgain).toHaveFocus();
+      reads[2](answer(terminalAgentSnapshot()));
+      await expect.element(connect).toHaveFocus();
+      expect(dialog.elements()).toEqual([]);
+    },
+  );
+
+  test.for([
+    { second: 'finds something to set up', found: terminalAgentSnapshot() },
+    { second: 'fails', found: null },
+  ])(
+    'shows nothing more once the notice is dismissed while it reads, also when that reading $second',
+    async ({ found }) => {
+      const reads = await pressConnect();
+      await page.getByRole('button', { name: 'Dismiss' }).click();
+      await act(async () => reads[1](answer(found)));
+      expect(dialog.elements()).toEqual([]);
+      expect(page.getByRole('status').elements()).toEqual([]);
+    },
+  );
+});
+
+test.for([
+  { saved: 'installs the tools', ok: true, actions: [CLAUDE_MCP_INSTALLED], asksToRestart: true },
+  {
+    saved: 'installs them but not all of it',
+    ok: false,
+    actions: [CLAUDE_MCP_INSTALLED],
+    asksToRestart: true,
+  },
+  { saved: 'fails', ok: false, actions: [], asksToRestart: false },
+  { saved: 'installs nothing', ok: true, actions: [], asksToRestart: false },
+])(
+  'setup that $saved asks to restart the terminal: $asksToRestart',
+  async ({ ok, actions, asksToRestart }) => {
+    const saves: (readonly ApplyIntent[])[] = [];
+    openBanners(['claude'], async (intents) => {
+      if (intents.length === 0) return answer(terminalAgentSnapshot());
+      saves.push(intents);
+      return answer(terminalAgentSnapshot(actions.length > 0 ? ['claude'] : []), { ok, actions });
     });
-    expect(applyConnections).toHaveBeenCalledWith([]);
-    expect(screen.queryByTestId('terminal-readiness-banner')).toBeNull();
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-  });
+    await connect.click();
+    await dialog.getByRole('button', { name: 'Save' }).click();
+    if (!ok) {
+      await expect.element(dialog.getByRole('alert')).toBeVisible();
+      await dialog.getByRole('button', { name: 'Cancel' }).click();
+    }
+    await expect.element(dialog).not.toBeInTheDocument();
+    await expect.element(asksToRestart ? restart : connect).toBeVisible();
+    await expect.element(asksToRestart ? connect : restart).not.toBeInTheDocument();
+    const ofClaude = new Set(AGENT_REGISTRY.claude.satisfiers.map(({ id }) => id));
+    expect(saves).toHaveLength(1);
+    expect(saves[0]?.length).toBeGreaterThan(0);
+    for (const { satisfierId, desired } of saves[0] ?? []) {
+      expect(ofClaude.has(satisfierId)).toBe(true);
+      expect(desired).toBe('present');
+    }
 
-  test('the terminal command without the project skill still offers to connect', async () => {
-    inCloudDesktop();
-    const applyConnections = vi.fn(async () =>
-      result(cloudCliRouteSnapshot('codex', { cliReachable: true, globalSkill: false })),
-    );
-    renderSetupBanner({ cli: 'codex', applyConnections });
-    expect(await screen.findByRole('button', { name: 'Connect tools' })).toBeTruthy();
-  });
+    if (!asksToRestart) return;
+    await page.getByRole('button', { name: 'Dismiss' }).click();
+    await expect.element(restart).not.toBeInTheDocument();
+  },
+);
 
-  test('a status probe that could not answer reads not set up instead of a failed check', async () => {
-    inCloudDesktop();
-    const snapshot: HostSnapshot = {
-      ...terminalAgentSnapshot(),
-      probes: { env: 'desktop', satisfiers: {} },
-    };
-    renderSetupBanner({ cli: 'claude', applyConnections: async () => result(snapshot) });
-    expect(await screen.findByRole('button', { name: 'Connect tools' })).toBeTruthy();
-    expect(screen.queryByTestId('terminal-connection-check-failed-banner')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull();
+function answerConnectionsOverTheWire(
+  respond: (applying: boolean) => {
+    readonly actions?: readonly object[];
+    readonly snapshot: HostSnapshot;
+  },
+  { hold }: { readonly hold?: Promise<void> } = {},
+) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (_url: string, init: RequestInit) => {
+      const { intents } = JSON.parse(String(init.body)) as { intents: ApplyIntent[] };
+      const applying = intents.length > 0;
+      if (!applying) await hold;
+      const { actions = [], snapshot } = respond(applying);
+      const { probes } = snapshot;
+      const satisfiers = Object.fromEntries(
+        Object.entries(probes.satisfiers).map(([id, probe]) => [
+          id,
+          { ...probe, strictness: probe?.strictness ?? [] },
+        ]),
+      );
+      return Response.json({
+        actions,
+        conflicts: [],
+        withheld: [],
+        snapshot: { ...snapshot, probes: { ...probes, satisfiers } },
+      });
+    }),
+  );
+}
+
+const { kind: method, ...installed } = CLAUDE_MCP_INSTALLED;
+const INSTALLED_ON_THE_WIRE = { ...installed, method };
+
+function installClaudeElsewhere() {
+  return act(async () => {
+    await applyAgentConnectionIntents([
+      { satisfierId: CLAUDE_MCP_INSTALLED.satisfierId, desired: 'present' },
+    ]);
   });
+}
+
+test('an install made elsewhere asks each terminal of the agents it reached to restart, even beside an agent this build does not know', async () => {
+  answerConnectionsOverTheWire((applying) => ({
+    actions: applying
+      ? [
+          { ...INSTALLED_ON_THE_WIRE, agentId: 'future-agent', satisfierId: 'future-agent/mcp' },
+          INSTALLED_ON_THE_WIRE,
+        ]
+      : [],
+    snapshot: terminalAgentSnapshot(applying ? ['claude', 'copilot'] : []),
+  }));
+  openBanners(['claude', 'claude', 'codex', 'copilot']);
+  await expect.poll(() => connect.elements()).toHaveLength(4);
+  await installClaudeElsewhere();
+  await expect.poll(() => restart.elements()).toHaveLength(3);
+  expect(connect.elements()).toHaveLength(1);
+  await expect.element(page.getByTestId('terminal-readiness-banner')).toMatchTextContent('Codex');
+});
+
+test('a status answered late does not undo an install made meanwhile', async () => {
+  const read = Promise.withResolvers<void>();
+  answerConnectionsOverTheWire(
+    (applying) => ({
+      actions: applying ? [INSTALLED_ON_THE_WIRE] : [],
+      snapshot: terminalAgentSnapshot(applying ? ['claude'] : []),
+    }),
+    { hold: read.promise },
+  );
+  openBanners(['claude']);
+  await installClaudeElsewhere();
+  await expect.element(restart).toBeVisible();
+  await act(async () => read.resolve());
+  await page.getByRole('button', { name: 'Dismiss' }).click();
+  await expect.element(restart).not.toBeInTheDocument();
+  await expect.element(connect).not.toBeInTheDocument();
 });

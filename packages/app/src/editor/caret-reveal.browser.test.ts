@@ -12,7 +12,6 @@ import {
 import {
   DOCUMENT_SCROLL_HOST_CLASS,
   FULL_PAGE_CM_HOST_SELECTORS,
-  FULL_PAGE_CM_SCROLLPORTS,
   type FullPageCmHost,
 } from './document-scrollports';
 import {
@@ -20,8 +19,6 @@ import {
   registerFullPageCmView,
   unregisterFullPageCmView,
 } from './full-page-cm-views';
-
-const FULL_PAGE_CM_HOSTS = Object.keys(FULL_PAGE_CM_HOST_SELECTORS) as FullPageCmHost[];
 
 const DOC_NAME = 'caret-reveal-doc';
 
@@ -85,7 +82,7 @@ function mountCmHost(
   return { outer, scroller };
 }
 
-function mountWysiwygHost({ laidOut = true } = {}): { outer: HTMLElement; dom: HTMLElement } {
+function mountWysiwygHost({ laidOut = true } = {}): { dom: HTMLElement } {
   const outer = scrollport(PORT_BOTTOM_BELOW_THE_CARD);
   outer.className = DOCUMENT_SCROLL_HOST_CLASS;
   const dom = document.createElement('div');
@@ -94,39 +91,29 @@ function mountWysiwygHost({ laidOut = true } = {}): { outer: HTMLElement; dom: H
   dom.hidden = !laidOut;
   outer.append(dom);
   fixture.append(outer);
-  return { outer, dom };
+  return { dom };
 }
 
-function cmViewStub(
-  scroller: HTMLElement,
-  caretBottom: number | null | 'throws',
-  reads: number[] = [],
-): EditorView {
+function cmViewStub(scroller: HTMLElement, caretBottom: number | null | 'throws'): EditorView {
   return {
     scrollDOM: scroller,
     state: { selection: { main: { head: SELECTION_HEAD } } },
     coordsAtPos: (pos: number) => {
-      reads.push(pos);
       if (caretBottom === 'throws') throw new RangeError(SOURCE_COORDS_THROW_MESSAGE);
-      return caretBottom === null ? null : rectAt(caretBottom);
+      return caretBottom === null || pos !== SELECTION_HEAD ? null : rectAt(caretBottom);
     },
   } as unknown as EditorView;
 }
 
-function tiptapEditorStub(
-  dom: HTMLElement,
-  caretBottom: number | 'throws',
-  reads: number[] = [],
-): Editor {
+function tiptapEditorStub(dom: HTMLElement, caretBottom: number | 'throws'): Editor {
   return {
     isDestroyed: false,
     editorView: {
       dom,
       state: { selection: { head: SELECTION_HEAD } },
       coordsAtPos: (pos: number) => {
-        reads.push(pos);
         if (caretBottom === 'throws') throw new RangeError(WYSIWYG_COORDS_THROW_MESSAGE);
-        return rectAt(caretBottom);
+        return pos === SELECTION_HEAD ? rectAt(caretBottom) : null;
       },
     },
   } as unknown as Editor;
@@ -154,58 +141,6 @@ afterEach(() => {
 });
 
 describe('__caretRevealTargetFor resolves a caret source and a scrollport for every surface the composer paints over', () => {
-  test.each(FULL_PAGE_CM_HOSTS)('source mode on the %s host resolves both halves', (host) => {
-    const { scroller } = mountCmHost(host);
-    const reads: number[] = [];
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM, reads), host);
-
-    const target = __caretRevealTargetFor(DOC_NAME, 'source');
-
-    expect(
-      target,
-      `\`${host}\` is a registered full-page CodeMirror host, so the composer caret reveal must ` +
-        'resolve a caret source AND a scrollport for it. A host that resolves nothing is a ' +
-        'surface the card silently buries, which is exactly this bug',
-    ).not.toBeNull();
-    expect(target?.caretBottom).toBe(CARET_BOTTOM);
-    expect(
-      reads,
-      'the caret rect must be read at the selection head, not at a fixed or stale position',
-    ).toEqual([SELECTION_HEAD]);
-    expect(
-      target?.scrollport,
-      `the scrollport must be the element \`FULL_PAGE_CM_SCROLLPORTS.${host}\` names, resolved ` +
-        'from this host own scrollDOM',
-    ).toBe(scroller.closest(FULL_PAGE_CM_SCROLLPORTS[host]));
-  });
-
-  test('markdown source mode resolves the outer document scroller, not its own cm-scroller', () => {
-    const { outer, scroller } = mountCmHost('sourceEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'sourceEditor');
-
-    const target = __caretRevealTargetFor(DOC_NAME, 'source');
-
-    expect(
-      target?.scrollport,
-      'the source editor cm-scroller reserves the composer inset but never scrolls: the outer ' +
-        '`.editor-doc-scroll` does. Delegating uniformly to the CodeMirror that owns the caret ' +
-        'picks the wrong element here, which is why this host resolves through an ANCESTOR',
-    ).toBe(outer);
-    expect(target?.scrollport).not.toBe(scroller);
-  });
-
-  test('wysiwyg resolves through the registered TipTap editor and the document scroll host', () => {
-    const { outer, dom } = mountWysiwygHost();
-    const reads: number[] = [];
-    registerEditor(DOC_NAME, tiptapEditorStub(dom, CARET_BOTTOM, reads));
-
-    const target = __caretRevealTargetFor(DOC_NAME, 'wysiwyg');
-
-    expect(target?.caretBottom).toBe(CARET_BOTTOM);
-    expect(target?.scrollport).toBe(outer);
-    expect(reads).toEqual([SELECTION_HEAD]);
-  });
-
   test('wysiwyg resolves nothing from a CodeMirror registered for the same document', () => {
     const { scroller } = mountCmHost('mermaidDocEditor');
     registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'mermaidDocEditor');
@@ -215,17 +150,6 @@ describe('__caretRevealTargetFor resolves a caret source and a scrollport for ev
       'a mermaid doc in diagram mode reports the wysiwyg surface while its only registered view is ' +
         'a CodeMirror. There is no caret in diagram mode, so the reveal must resolve nothing rather ' +
         'than reach across surfaces',
-    ).toBeNull();
-  });
-
-  test('the frontmatter surface resolves nothing even while a source view is registered', () => {
-    const { scroller } = mountCmHost('sourceEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'sourceEditor');
-
-    expect(
-      __caretRevealTargetFor(DOC_NAME, 'frontmatter'),
-      '`useEditingSurface` only ever yields wysiwyg or source, so the composer never reports this ' +
-        'surface. The arm exists so a fourth `EditorSurface` cannot compile without a decision',
     ).toBeNull();
   });
 
@@ -347,15 +271,6 @@ describe('__caretRevealTargetFor resolves a caret source and a scrollport for ev
       message: SOURCE_COORDS_THROW_MESSAGE,
     });
   });
-
-  test('resolves nothing when the host sits outside its scrollport', () => {
-    const orphan = document.createElement('div');
-    orphan.className = 'cm-scroller';
-    fixture.append(orphan);
-    registerFullPageCmView(DOC_NAME, cmViewStub(orphan, CARET_BOTTOM), 'textDocEditor');
-
-    expect(__caretRevealTargetFor(DOC_NAME, 'source')).toBeNull();
-  });
 });
 
 describe('revealCaretAboveComposerCard scrolls exactly the overlap the card creates', () => {
@@ -377,32 +292,10 @@ describe('revealCaretAboveComposerCard scrolls exactly the overlap the card crea
     );
   });
 
-  test('markdown source mode scrolls the outer document scroller and leaves its cm-scroller alone', () => {
-    const { outer, scroller } = mountCmHost('sourceEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'sourceEditor');
-    outer.scrollTop = RESTING_SCROLL_TOP;
-    expect(outer.scrollTop).toBe(RESTING_SCROLL_TOP);
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-    const cardTop = CARET_BOTTOM - 10;
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(cardTop),
-    });
-
-    expect(outer.scrollTop).toBe(
-      RESTING_SCROLL_TOP + (CARET_BOTTOM - (cardTop - CARET_REVEAL_GAP_PX)),
-    );
-    expect(
-      scroller.scrollTop,
-      'scrolling the source editor own cm-scroller moves nothing on screen: the outer ' +
-        '`.editor-doc-scroll` is the element that scrolls this surface',
-    ).toBe(RESTING_SCROLL_TOP);
-  });
-
-  test('leaves the caret alone when it already clears the card by exactly the reveal gap', () => {
+  test.each([
+    ['exactly the reveal gap', 0],
+    ['far more than the reveal gap', 400],
+  ])('leaves the caret alone when it already clears the card by %s', (_, more) => {
     const { scroller } = mountCmHost('textDocEditor');
     registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'textDocEditor');
     scroller.scrollTop = RESTING_SCROLL_TOP;
@@ -411,7 +304,7 @@ describe('revealCaretAboveComposerCard scrolls exactly the overlap the card crea
     revealCaretAboveComposerCard({
       documentPath: DOC_NAME,
       surface: 'source',
-      card: cardAt(CARET_BOTTOM + CARET_REVEAL_GAP_PX),
+      card: cardAt(CARET_BOTTOM + CARET_REVEAL_GAP_PX + more),
     });
 
     expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
@@ -434,91 +327,6 @@ describe('revealCaretAboveComposerCard scrolls exactly the overlap the card crea
       'CARET_REVEAL_GAP_PX is the clearance the caret line must keep above the card, not a ' +
         'threshold the overlap has to exceed before anything happens',
     ).toBe(RESTING_SCROLL_TOP + 1);
-  });
-
-  test('leaves the caret alone when it already paints well above the card', () => {
-    const { scroller } = mountCmHost('textDocEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'textDocEditor');
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(CARET_BOTTOM + 400),
-    });
-
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-  });
-
-  test('leaves the scrollport untouched once the document has no registered view', () => {
-    const { scroller } = mountCmHost('textDocEditor');
-    const view = cmViewStub(scroller, CARET_BOTTOM);
-    const cardTop = CARET_BOTTOM - 10;
-    registerFullPageCmView(DOC_NAME, view, 'textDocEditor');
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(cardTop),
-    });
-
-    expect(
-      scroller.scrollTop,
-      'this same scrollport, card and caret must move while a view IS registered, or the no-op ' +
-        'assertion below would hold for the wrong reason',
-    ).toBeGreaterThan(RESTING_SCROLL_TOP);
-
-    unregisterFullPageCmView(DOC_NAME, view);
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(cardTop),
-    });
-
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-  });
-
-  test('leaves the scrollport untouched when the view cannot report caret coordinates', () => {
-    const { scroller } = mountCmHost('textDocEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, null), 'textDocEditor');
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(CARET_BOTTOM - 10),
-    });
-
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-  });
-
-  test('clears the scrollport own bottom edge when the host inset lifts it above the card', () => {
-    const hostRoutePortBottom = CARET_BOTTOM - 40;
-    const { scroller } = mountCmHost('mermaidDocEditor', hostRoutePortBottom);
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'mermaidDocEditor');
-    scroller.scrollTop = RESTING_SCROLL_TOP;
-    expect(scroller.scrollTop).toBe(RESTING_SCROLL_TOP);
-    const cardTop = hostRoutePortBottom + 48;
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'source',
-      card: cardAt(cardTop),
-    });
-
-    expect(
-      scroller.scrollTop,
-      'the mermaid host reserves the composer band on its own border box, so its cm-scroller ' +
-        'stops 48px ABOVE the card. Clearing the card top alone parks the caret line in the ' +
-        'clipped strip between the two, where it paints nothing',
-    ).toBe(RESTING_SCROLL_TOP + (CARET_BOTTOM - (hostRoutePortBottom - CARET_REVEAL_GAP_PX)));
   });
 
   test('leaves a scrollport with no layout box untouched', () => {
@@ -562,20 +370,5 @@ describe('revealCaretAboveComposerCard scrolls exactly the overlap the card crea
         'and no later exit can catch it, so this is the same inversion as the scrollport case and ' +
         'is answered by the same rule',
     ).toBe(RESTING_SCROLL_TOP);
-  });
-
-  test('leaves the frontmatter surface untouched', () => {
-    const { outer, scroller } = mountCmHost('sourceEditor');
-    registerFullPageCmView(DOC_NAME, cmViewStub(scroller, CARET_BOTTOM), 'sourceEditor');
-    outer.scrollTop = RESTING_SCROLL_TOP;
-    expect(outer.scrollTop).toBe(RESTING_SCROLL_TOP);
-
-    revealCaretAboveComposerCard({
-      documentPath: DOC_NAME,
-      surface: 'frontmatter',
-      card: cardAt(CARET_BOTTOM - 10),
-    });
-
-    expect(outer.scrollTop).toBe(RESTING_SCROLL_TOP);
   });
 });

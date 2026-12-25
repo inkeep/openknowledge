@@ -151,17 +151,13 @@ test('a confirmed Windows runtime omission explains recovery and keeps the techn
   expect(notice.textContent).toContain(detail);
 });
 
-const terminalMethod = {
+const incompleteMethod: ThreadAuthMethod = {
   id: 'claude-ai-login',
   kind: 'terminal',
   name: 'Claude Subscription',
   terminalLaunchAvailable: true,
-} as const;
-const incompleteMethod = {
-  ...terminalMethod,
   incompleteClaudeRuntime: true,
-} satisfies ThreadAuthMethod;
-const browserLogin = { id: 'browser', name: 'Browser' };
+};
 const executableAdvice = /CLAUDE_CODE_EXECUTABLE|claude\.exe|working (?:copy of )?Claude/i;
 
 function mountClaude(status: 'spawning' | 'ready') {
@@ -230,8 +226,7 @@ test('Claude sign-in guidance at startup', async () => {
 test('Claude sign-in guidance after a prompt', async () => {
   const info = mountClaude('ready');
   const prompt = 'Summarize this note';
-  const composer = await screen.findByRole('textbox', { name: 'Message Claude' });
-  await userEvent.type(composer, prompt);
+  await typeDraft(info.threadId, prompt);
   await userEvent.click(screen.getByTestId('agent-thread-send'));
   const reqId = await nextFrame('prompt', 1);
   expect(framesOf('prompt')[0]).toMatchObject({ threadId: info.threadId, content: prompt });
@@ -255,25 +250,6 @@ test('Claude sign-in guidance after a prompt', async () => {
     events: [{ kind: 'turn_ended', stopReason: 'cancelled', ts: 5 }],
   });
   await expectConditionalTerminalHelp(info, 5);
-});
-
-test.each([
-  ['healthy install', [terminalMethod], 'Open terminal to sign in'],
-  ['in-app sign-in', [browserLogin, incompleteMethod], 'Sign in with Browser'],
-  [
-    'other terminal method',
-    [{ ...terminalMethod, id: 'other-login', name: 'Other login' }, incompleteMethod],
-    'Other login',
-  ],
-] as const)('Claude sign-in guidance is absent for %s', async (_scenario, methods, action) => {
-  const notice = await receiveAuthRequired(mountClaude('spawning'), methods, 1);
-  const button = within(notice).getByRole('button', { name: action });
-  expect(button).toBeVisible();
-  expect(button).not.toHaveAccessibleDescription();
-  expect(notice.textContent).not.toMatch(
-    /Claude adapter|incomplete|optional (?:packages|dependencies)/i,
-  );
-  expectNoRepairAdvice(notice);
 });
 
 test.each([

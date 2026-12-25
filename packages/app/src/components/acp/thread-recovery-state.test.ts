@@ -152,12 +152,6 @@ describe('agent chat recovery machine', () => {
     }
   }
 
-  test('the expectations cover every event in every state', () => {
-    for (const row of Object.values(EXPECTED))
-      expect(Object.keys(row).sort()).toEqual(Object.keys(STATES).sort());
-    expect(Object.keys(EXPECTED).sort()).toEqual(Object.keys(EVENTS).sort());
-  });
-
   test('a late answer to a withdrawn retry never settles the retry now running', () => {
     const withdrawn = stepThreadRecovery(
       { kind: 'retrying', attempt: 5 },

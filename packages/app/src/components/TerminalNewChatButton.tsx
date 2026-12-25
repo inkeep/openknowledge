@@ -1,7 +1,7 @@
 import { TERMINAL_CLIS, type TerminalCli } from '@inkeep/openknowledge-core/handoff';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { CheckIcon, ChevronDownIcon, PlusIcon, SquareTerminalIcon } from 'lucide-react';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { cliIconTargetId, VISIBLE_CLIS } from '@/components/handoff/terminal-cli-display';
 import { Button } from '@/components/ui/base-button';
 import {

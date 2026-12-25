@@ -1877,6 +1877,7 @@ describe('EditorArea hash-load skeleton renders inside the editor card (cold sta
 
   test('renders the load skeleton in the document area, with the panel rows and the side panel slot in place', () => {
     window.location.hash = '#/some-doc';
+    const placed = vi.fn();
     render(
       <EditorArea
         editorMode="wysiwyg"
@@ -1885,6 +1886,7 @@ describe('EditorArea hash-load skeleton renders inside the editor card (cold sta
         onActiveTabChange={() => {}}
         terminalBridge={{} as never}
         terminalVisible
+        onSessionPlacements={placed}
       />,
     );
 
@@ -1893,6 +1895,11 @@ describe('EditorArea hash-load skeleton renders inside the editor card (cold sta
     expect(skeleton.closest('[data-slot="pane-card"][data-pane="editor"]')).not.toBeNull();
     expect(renderedInnerPanelIds()).toEqual(['doc-panel']);
     expect(document.getElementById('doc-panel')?.getAttribute('data-max-size')).toBe('600px');
+    expect(terminalMount()).not.toBeNull();
+    expect(placed.mock.lastCall?.[0].terminal).toEqual({
+      container: terminalMount(),
+      isShowing: true,
+    });
   });
 
   test('keeps the file list drawn in the editor card while the skeleton shows', () => {

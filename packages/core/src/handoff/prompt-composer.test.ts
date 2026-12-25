@@ -310,17 +310,17 @@ test('composeCreatePrompt preserves every @-mention (R8) while trimming an overs
 
 test('composeThreadCreatePrompt sends the typed text, then lists each @-mention to reference', () => {
   expect(
-    composeThreadCreatePrompt('Compare @notes/plan.md with @glossary.md', [
+    composeThreadCreatePrompt('Compare @notes/plan.md with @glossary.mdx', [
       'notes/plan.md',
-      'glossary.md',
+      'glossary.mdx',
     ]),
   ).toBe(
-    'Compare @notes/plan.md with @glossary.md\n' +
+    'Compare @notes/plan.md with @glossary.mdx\n' +
       '\n' +
       'Also reference:\n' +
       '\n' +
       '@notes/plan.md\n' +
-      '@glossary.md',
+      '@glossary.mdx',
   );
 });
 

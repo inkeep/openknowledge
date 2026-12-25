@@ -8277,9 +8277,6 @@ msgstr "Insert unresolved link \"{title}\""
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 
-msgid "Install {brand} →"
-msgstr "Install {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Install Git or fix its installation. Sync stays paused until Git is usable."
 
@@ -11260,12 +11257,6 @@ msgstr "Open with AI {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "Open with AI {displayName} Desktop, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "Open with AI {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "Open with AI {targetDisplayName}, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 
@@ -13046,9 +13037,6 @@ msgstr "Reports you've generated on this computer. Try a send again, reveal a fi
 
 msgid "Repository"
 msgstr "Repository"
-
-msgid "Requires {brand}."
-msgstr "Requires {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."

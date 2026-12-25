@@ -8,7 +8,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { Editor, isMacOS } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent as keyboardUser } from 'vitest/browser';
+import { userEvent as keyboardUser, page } from 'vitest/browser';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 
 const directory = vi.hoisted(() => ({
@@ -27,6 +27,14 @@ vi.mock('@/comments/v1-client', async (importOriginal) => {
     applyCommentOperation: write('applyCommentOperation'),
     replyToCommentThread: write('replyToCommentThread'),
     updateCommentThread: write('updateCommentThread'),
+  };
+});
+vi.mock('@/components/emoji-picker', async () => {
+  const { Button } = await import('@/components/ui/base-button');
+  return {
+    FrimousseEmojiPicker: ({ onSelect }: { onSelect: (emoji: string) => void }) => (
+      <Button onClick={() => onSelect('😀')}>grinning face</Button>
+    ),
   };
 });
 vi.mock('@/editor/extensions/wiki-link-suggestion', async (importOriginal) => ({
@@ -58,6 +66,8 @@ import { paintsOnTop } from '../../../tests/foundation/paints-on-top.test-helper
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { AskAiBubbleButton } from './AskAiBubbleButton';
 import { AskAiSelectionBox } from './AskAiSelectionBox';
+import { selectionShowsBubbleMenu } from './bubble-menu-state';
+import { FootnoteBubbleButton } from './FootnoteBubbleButton';
 
 const DOC = 'guides/setup';
 const PASSAGE = 'Then run the build.';
@@ -711,6 +721,53 @@ describe('the Ask AI box under a selection', () => {
     expect((await openBox()).textContent).toBe('');
   });
 
+  test('an emoji picked for the question goes into it with the box still open, and a click in the page then closes both and puts the caret there', async () => {
+    const editor = editorWithSelection();
+    renderAskAi(editor);
+    const field = await openBox();
+    await keyboardUser.keyboard('Why ');
+
+    const emoji = screen.getByRole('button', { name: 'Emoji' });
+    await keyboardUser.click(emoji);
+    await keyboardUser.click(await screen.findByRole('button', { name: 'grinning face' }));
+
+    expect(screen.getByTestId('ask-ai-box')).toBeTruthy();
+    expect(field.textContent).toBe('Why 😀');
+    await waitFor(() => expect(document.activeElement).toBe(field));
+
+    await keyboardUser.click(emoji);
+    await screen.findByRole('dialog', { name: 'Emoji picker' });
+    await keyboardUser.click(screen.getByText(PASSAGE, { exact: false }), {
+      position: { x: 4, y: 4 },
+    });
+    await waitFor(() => expect(screen.queryByTestId('ask-ai-box')).toBeNull());
+    expect(screen.queryByRole('dialog', { name: 'Emoji picker' })).toBeNull();
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+  });
+
+  test("a passage selected in a line just typed stays selected when another person's cursor moves at that moment, and Ask AI opens on it", async () => {
+    const editor = editorWithSelection();
+    renderAskAi(editor);
+    editor.commands.focus('end');
+    await expect.poll(() => editor.view.hasFocus()).toBe(true);
+    await keyboardUser.keyboard(' Done.');
+    const line = editor.view.dom.querySelector('p');
+    const words = line?.firstChild;
+    if (line == null || words == null) throw new Error('The page has no line of text');
+    expect(line.textContent).toMatch(/ Done\.$/);
+    expect(line.style.getPropertyValue('--ok-cv-h')).toBe('');
+
+    document.getSelection()?.setBaseAndExtent(words, 0, words, 'Install the CLI'.length);
+    expect(editor.state.selection.empty).toBe(true);
+    editor.view.dispatch(editor.state.tr.setMeta('anotherCursorMoved', true));
+
+    expect(line.style.getPropertyValue('--ok-cv-h')).not.toBe('');
+    await expect.poll(() => editor.state.selection.empty).toBe(false);
+    expect(document.getSelection()?.toString()).toBe('Install the CLI');
+    await openBox();
+    expect(highlightedPassage(editor)).toBe('Install the CLI');
+  });
+
   test('Enter that picks a character in an input method stays in the box', async () => {
     const editor = editorWithSelection();
     renderAskAi(editor);
@@ -738,6 +795,93 @@ describe('the Ask AI box under a selection', () => {
     editor.commands.setTextSelection({ from: 1, to: 8 });
     expect(askForBox()).toBe(true);
     expect(await screen.findByTestId('ask-ai-box')).toBeTruthy();
+  });
+});
+
+describe('Ask AI on table cells', () => {
+  const SETUP_TABLE = `| Step | Command | Notes |
+| --- | --- | --- |
+| Install | \`pnpm install\` | Needs Node 24 |
+| Build | \`pnpm build\` | |
+| Start | \`pnpm start\` | Opens port 5173 |
+`;
+
+  afterEach(() => {
+    cleanUpEditors();
+    localStorage.clear();
+  });
+
+  function editorWithTable(): Editor {
+    const element = document.createElement('div');
+    document.body.append(element);
+    const editor = new Editor({
+      element,
+      extensions: sharedExtensions,
+      content: getSharedMarkdownManager().parse(SETUP_TABLE),
+    });
+    editors.push(editor);
+    renderWithI18n(
+      <>
+        <FootnoteBubbleButton editor={editor} />
+        {askAi(editor)}
+      </>,
+    );
+    return editor;
+  }
+
+  const cell = (row: number, column: number) =>
+    page.getByRole('row').nth(row).getByRole('cell').nth(column);
+  const footnote = page.getByRole('button', { name: 'Convert selection to footnote' });
+  const selectedCells = (editor: Editor) =>
+    [...editor.view.dom.querySelectorAll('.selectedCell')].map((element) => element.textContent);
+
+  test('cells dragged across open the box on those cells, which go to the draft as a table, with Footnote off', async () => {
+    const editor = editorWithTable();
+    const asked = captureAskAiRequests();
+    const dragged = ['Install', 'pnpm install', 'Build', 'pnpm build'];
+
+    await keyboardUser.dragAndDrop(cell(1, 0), cell(2, 1), { steps: 8 });
+    expect(selectedCells(editor)).toEqual(dragged);
+    await expect.element(footnote).toBeDisabled();
+    await openBox();
+    expect(
+      [...editor.view.dom.querySelectorAll('[data-ask-ai-passage]')].map(
+        (element) => element.textContent,
+      ),
+    ).toEqual(dragged);
+    await keyboardUser.keyboard('What does each step do?{Alt>}{Enter}{/Alt}');
+    asked.stop();
+
+    expect(asked.requests).toEqual([
+      {
+        snapshot: expect.objectContaining({
+          markdown: '| Install | `pnpm install` |\n| - | - |\n| Build | `pnpm build` |',
+        }),
+        note: { text: 'What does each step do?', mentions: [] },
+        submit: false,
+      },
+    ]);
+  });
+
+  test('a drag that ends on an empty cell still opens the box, and Footnote is off for one cell and for the whole page', async () => {
+    const editor = editorWithTable();
+
+    await keyboardUser.dragAndDrop(cell(1, 0), cell(2, 2), { steps: 8 });
+    expect(selectedCells(editor)).toHaveLength(6);
+    expect(selectionShowsBubbleMenu({ editor })).toBe(true);
+    await expect.element(footnote).toBeDisabled();
+    await openBox();
+    await keyboardUser.keyboard('{Escape}');
+
+    act(() => void editor.commands.setTextSelection({ from: 5, to: 7 }));
+    await expect.element(footnote).toBeEnabled();
+    const start = editor.view.posAtDOM(cell(3, 0).element(), 0) - 1;
+    act(() => void editor.commands.setCellSelection({ anchorCell: start }));
+    expect(selectedCells(editor)).toEqual(['Start']);
+    await expect.element(footnote).toBeDisabled();
+    act(() => void editor.commands.selectAll());
+    expect(selectionShowsBubbleMenu({ editor })).toBe(true);
+    await expect.element(footnote).toBeDisabled();
   });
 });
 

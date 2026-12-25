@@ -1,5 +1,4 @@
-import { cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeAll, expect, test } from 'vitest';
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import {
   answerDesktopAccount,
@@ -16,31 +15,27 @@ beforeAll(async () => {
 });
 
 afterEach(() => {
-  cleanup();
   queryClient.clear();
   localStorage.clear();
 });
 
-test('a terminal window offers an installed agent CLI for a new tab', async () => {
-  const { terminal } = trackedTerminalPaneAnswers({ clis: true });
-  openTerminalWindow({ terminal });
-
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Choose what a new tab starts' }),
-  );
-
-  const menu = page.getByRole('menu');
-  await expect.element(menu.getByTestId('terminal-new-chat-terminal')).toBeVisible();
-  await expect.element(menu.getByRole('menuitem', { name: 'Claude CLI' })).toBeVisible();
-});
-
-test('a terminal window opened after an agent CLI was picked last starts that CLI', async () => {
+test('a terminal window starts the agent CLI picked last, offers the installed ones for a new tab, and closes with its last tab', async () => {
+  const closeWindow = vi.spyOn(window, 'close').mockImplementation(() => {});
+  onTestFinished(() => closeWindow.mockRestore());
   saveStickyAgent(terminalCliId('claude'));
   const { terminal, requests } = trackedTerminalPaneAnswers({ clis: true });
   openTerminalWindow({ terminal });
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeInTheDocument();
+  await expect.poll(() => requests.create.map(({ launchCli }) => launchCli)).toEqual(['claude']);
 
-  await expect.poll(() => requests.create.length).toBe(1);
-  expect(requests.create[0]?.launchCli).toBe('claude');
+  await page.getByRole('button', { name: 'Choose what a new tab starts' }).click();
+  await expect.element(page.getByRole('menuitem', { name: 'Claude CLI' })).toBeVisible();
+  await expect.element(page.getByRole('menuitem', { name: 'Terminal', exact: true })).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+
+  expect(closeWindow).not.toHaveBeenCalled();
+  await page.getByRole('button', { name: 'Close Terminal 1' }).click();
+  await expect.poll(() => closeWindow.mock.calls).toHaveLength(1);
 });
 
 function answerClaudeCliOffInAgentMenus(endpoint: LocalEndpointStandIn) {
@@ -64,9 +59,7 @@ test('a terminal window neither starts nor offers an agent CLI switched off unde
   await expect.poll(() => requests.create.length).toBe(1);
   expect(requests.create[0]?.launchCli).toBeUndefined();
 
-  await userEvent.click(
-    await screen.findByRole('button', { name: 'Choose what a new tab starts' }),
-  );
+  await page.getByRole('button', { name: 'Choose what a new tab starts' }).click();
   const menu = page.getByRole('menu');
   await expect.element(menu.getByTestId('terminal-new-chat-terminal')).toBeVisible();
   expect(menu.getByRole('menuitem', { name: 'Claude CLI' }).query()).toBeNull();

@@ -317,6 +317,7 @@ describe('an .html page in a reply', () => {
     expect(isPagePathHref('/report.html')).toBe(true);
     expect(isPagePathHref('/reports/index.htm#top')).toBe(true);
     expect(isPagePathHref('/notes.md')).toBe(true);
+    expect(isPagePathHref('/Guide/First%2Emd')).toBe(true);
     expect(isPagePathHref('/image.png')).toBe(false);
     expect(isPagePathHref('report.html')).toBe(false);
   });

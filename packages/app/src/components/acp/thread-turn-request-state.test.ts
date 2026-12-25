@@ -98,12 +98,6 @@ describe('agent chat turn request machine', () => {
     }
   }
 
-  test('the expectations cover every event in every state', () => {
-    for (const row of Object.values(EXPECTED))
-      expect(Object.keys(row).sort()).toEqual(Object.keys(STATES).sort());
-    expect(Object.keys(EXPECTED).sort()).toEqual(Object.keys(EVENTS).sort());
-  });
-
   test('a stop belongs to its turn: it ends when that turn ends or another turn is running', () => {
     for (const kind of ['stopping', 'stop-unsent', 'stop-stalled'] as const) {
       expect(

@@ -53,48 +53,12 @@ afterEach(() => {
   mockActivePath = null;
 });
 
-describe('PresenceBar avatar click wiring', () => {
-  test('each current-doc agent avatar is a button that follows the agent', () => {
-    currentAgents = [agent('abc', 'claude', 'notes.md')];
-    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
-    expect(html).toContain('data-presence-badge="agent"');
-    expect(html).toContain('<button');
-    expect(html).toContain('aria-label="Follow Agent-abc"');
-    expect(html).toContain('aria-pressed="false"');
-  });
-
-  test('each cross-doc agent avatar is also a button (regression guard for D-P9 LOCKED)', () => {
-    crossDocAgents = [agent('zzz', 'cursor', 'other.md')];
-    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
-    expect(html).toContain('data-presence-badge="agent"');
-    expect(html).toContain('data-presence-crossdoc="true"');
-    expect(html).toContain('aria-label="Follow Agent-zzz"');
-  });
-
+describe('PresenceBar avatars', () => {
   test('a connected agent that has not written yet can still be followed', () => {
     crossDocAgents = [agent('idle', 'claude', '(connected)')];
     const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
     expect(html).toContain('aria-label="Follow Agent-idle"');
-  });
-
-  test('a connected agent can be followed with a document selected', () => {
-    mockActivePath = 'current.md';
-    crossDocAgents = [agent('idle', 'claude', '(connected)')];
-    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
-    expect(html).toContain('<button');
-  });
-
-  test('presence bar renders an overflow chip when current-doc agents exceed the visible limit', () => {
-    currentAgents = [
-      agent('a', 'claude', 'x.md'),
-      agent('b', 'cursor', 'x.md'),
-      agent('c', 'windsurf', 'x.md'),
-      agent('d', 'openai', 'x.md'),
-      agent('e', 'cline', 'x.md'),
-      agent('f', 'github', 'x.md'),
-    ];
-    const html = renderToString(<PresenceBar current={currentAgents} crossDoc={crossDocAgents} />);
-    expect(html).toContain('data-slot="presence-overflow"');
+    expect(html).toContain('data-presence-crossdoc="true"');
   });
 
   test('brain participants share one row, open-document participants first, with one overflow chip', () => {

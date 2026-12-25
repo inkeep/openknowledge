@@ -1,0 +1,365 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
+import type { AgentFlashEntry } from '@inkeep/openknowledge-core/types/awareness';
+import { type Editor, getSchema } from '@tiptap/core';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import { act, Suspense } from 'react';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
+import * as Y from 'yjs';
+import { PageListProvider } from '@/components/PageListContext';
+import { paintsOnTop } from '../../tests/foundation/paints-on-top.test-helper';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { getEditorForDoc } from './active-editor';
+import { DOCUMENT_SCROLL_HOST_CLASS } from './document-scrollports';
+import { __resetCacheForTests } from './editor-cache';
+import { textPosition } from './editor-rig.test-helper';
+import { sharedExtensions } from './extensions/shared';
+import { __resetMountPromiseCache } from './mount-promise';
+import {
+  appendToParagraph,
+  applyRemoteChange,
+  buildSeededPatternDProvider,
+} from './pattern-d-provider.test-helper';
+import { SourceEditor } from './SourceEditor';
+import { TiptapEditor } from './TiptapEditor';
+import { toRelativePosition, ySyncPositions } from './ysync-positions';
+
+const context = vi.hoisted(() => ({
+  activePath: '',
+  systemProvider: null as unknown,
+}));
+
+vi.mock('./DocumentContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./DocumentContext')>()),
+  useDocumentContext: () => ({
+    principal: null,
+    activeProvider: null,
+    openTarget: () => {},
+    recycleDocument: () => {},
+    ...context,
+  }),
+}));
+
+vi.mock('@/lib/brain-listing', () => ({
+  listBrainEntries: async () => ({ entries: [], truncated: false }),
+}));
+
+const markdownManager = new MarkdownManager({ extensions: coreExtensions });
+
+function seedMarkdown(ydoc: Y.Doc, markdown: string): void {
+  prosemirrorJSONToYXmlFragment(
+    getSchema(sharedExtensions),
+    markdownManager.parseWithFallback(markdown),
+    ydoc.getXmlFragment('default'),
+  );
+  ydoc.getText('source').insert(0, markdown);
+}
+
+interface OpenPage {
+  readonly ydoc: Y.Doc;
+  readonly provider: HocuspocusProvider;
+  readonly system: Awareness;
+  readonly scroller: HTMLElement;
+  readonly editor: Editor;
+}
+
+async function openPage(markdown: string, mode: 'visual' | 'source' = 'visual'): Promise<OpenPage> {
+  const { documentPath, ydoc, provider, cleanup } = buildSeededPatternDProvider(
+    'with-others',
+    (document) => seedMarkdown(document, markdown),
+  );
+  const systemDoc = new Y.Doc();
+  const system = new Awareness(systemDoc);
+  context.activePath = documentPath;
+  context.systemProvider = { document: systemDoc, awareness: system, on: () => {}, off: () => {} };
+  onTestFinished(() => {
+    __resetMountPromiseCache();
+    __resetCacheForTests();
+    cleanup();
+    system.destroy();
+    systemDoc.destroy();
+  });
+  const portalTarget = document.createElement('div');
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  await act(async () => {
+    renderWithI18n(
+      <PageListProvider enabled={false}>
+        <div
+          className={DOCUMENT_SCROLL_HOST_CLASS}
+          data-testid="editor-scroll-container"
+          style={{ width: 600, height: 400, overflow: 'auto' }}
+        >
+          <Suspense fallback={null}>
+            <TiptapEditor
+              provider={provider}
+              isSourceMode={mode === 'source'}
+              portalTarget={portalTarget}
+            />
+            {mode === 'source' ? (
+              <SourceEditor
+                documentPath={documentPath}
+                provider={provider}
+                ytext={ydoc.getText('source')}
+                isSourceModeActive
+                isSlideDeck={false}
+              />
+            ) : null}
+          </Suspense>
+        </div>
+      </PageListProvider>,
+    );
+  });
+  vi.unstubAllGlobals();
+  await expect.poll(() => getEditorForDoc(documentPath)).not.toBeNull();
+  const editor = getEditorForDoc(documentPath);
+  assert(editor);
+  const scroller = page.getByTestId('editor-scroll-container').element();
+  assert(scroller instanceof HTMLElement);
+  return { ydoc, provider, system, scroller, editor };
+}
+
+const THREE_LINES = 'Alpha line.\n\nBravo line.\n\nCharlie line.\n';
+const QUIET_MS = 1_000;
+
+function useActivityClock(): void {
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+  });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+}
+
+function brainActivity({ system }: OpenPage): number {
+  return system.getLocalState()?.humanPresence.lastActiveAt;
+}
+
+function published({ provider, system }: OpenPage) {
+  return { page: provider.awareness?.getLocalState(), brain: system.getLocalState() };
+}
+
+test('your presence counts your caret as activity, and not what someone else types above it', async () => {
+  const opened = await openPage(THREE_LINES);
+  const { editor, ydoc } = opened;
+  expect(published(opened).brain?.humanPresence, 'you show on the page as it opens').toMatchObject({
+    currentDoc: context.activePath,
+  });
+  useActivityClock();
+  await userEvent.click(page.getByText('Bravo line.'));
+  await userEvent.keyboard('{End}');
+  vi.advanceTimersByTime(QUIET_MS);
+  const idle = published(opened);
+  expect(idle.brain?.humanPresence).toMatchObject({
+    currentDoc: context.activePath,
+    lastActiveAt: idle.page?.lastActiveAt,
+  });
+  const caret = editor.state.selection.head;
+
+  applyRemoteChange(ydoc, (remote) =>
+    appendToParagraph(remote.getXmlFragment('default'), 0, ' Typed by a peer.'),
+  );
+  vi.advanceTimersByTime(QUIET_MS);
+
+  await expect.element(page.getByText('Alpha line. Typed by a peer.')).toBeVisible();
+  expect(editor.state.selection.head).toBe(caret + ' Typed by a peer.'.length);
+  expect(published(opened)).toEqual(idle);
+
+  await userEvent.keyboard('{ArrowLeft}');
+  vi.advanceTimersByTime(QUIET_MS);
+
+  expect(brainActivity(opened)).toBeGreaterThan(idle.page?.lastActiveAt);
+  expect(published(opened).page?.lastActiveAt).toBe(brainActivity(opened));
+});
+
+test('in the Markdown editor too, your typing is activity and what a peer types above it is not', async () => {
+  const opened = await openPage(THREE_LINES, 'source');
+  const { ydoc } = opened;
+  const source = page.getByRole('textbox', { name: 'Markdown source' });
+  await expect.element(source).toBeVisible();
+  useActivityClock();
+  await userEvent.click(source.getByText('Bravo line.'));
+  await userEvent.keyboard('{End}');
+  vi.advanceTimersByTime(QUIET_MS);
+  const idle = published(opened);
+  const idleSince = brainActivity(opened);
+
+  applyRemoteChange(ydoc, (remote) => remote.getText('source').insert(0, 'Typed by a peer. '));
+  vi.advanceTimersByTime(QUIET_MS);
+
+  await expect.element(source.getByText('Typed by a peer. Alpha line.')).toBeVisible();
+  expect(published(opened)).toEqual(idle);
+
+  await userEvent.keyboard('!');
+
+  await expect.element(source.getByText('Bravo line.!')).toBeVisible();
+  expect(brainActivity(opened)).toBeGreaterThan(idleSince);
+});
+
+test('looking into a broken block and leaving it writes nothing to the page everyone shares', async () => {
+  const { ydoc, scroller } = await openPage(
+    'Before.\n\n<Foo>\nfirst\nsecond\nthird\n</Bar>\n\nAfter.\n',
+  );
+  const codeEditor = () => scroller.querySelector('.raw-mdx-fallback-wrapper .cm-content');
+  await expect.poll(codeEditor).not.toBeNull();
+  const block = page.getByRole('textbox', { name: /broken MDX source/i });
+  const updates = vi.fn();
+  ydoc.on('update', updates);
+
+  await userEvent.click(block.getByText('third'));
+  const focusedCodeEditor = () => scroller.querySelector('.cm-focused');
+  await expect.poll(focusedCodeEditor).not.toBeNull();
+  await userEvent.click(page.getByText('After.'));
+  await expect.poll(focusedCodeEditor).toBeNull();
+
+  expect(updates).not.toHaveBeenCalled();
+  await expect.element(block.getByText('third')).toBeVisible();
+});
+
+test.each(['light', 'dark'])(
+  'with reduced motion, the line an agent adds is marked by a still bar, with no movement and no wash, in the %s theme',
+  async (theme) => {
+    document.documentElement.classList.toggle('dark', theme === 'dark');
+    onTestFinished(() => document.documentElement.classList.remove('dark'));
+    onTestFinished(async () => {
+      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+    });
+    await cdp().send('Emulation.setEmulatedMedia', {
+      features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+    });
+    const { ydoc } = await openPage(THREE_LINES);
+
+    applyRemoteChange(ydoc, (remote) => {
+      const paragraph = new Y.XmlElement('paragraph');
+      paragraph.insert(0, [new Y.XmlText('Added by the agent.')]);
+      remote.getXmlFragment('default').push([paragraph]);
+      remote.getMap<AgentFlashEntry>('agent-flash').set('write-1', {
+        agentId: 'agent-1',
+        timestamp: Date.now() + 1,
+        type: 'insert',
+      });
+    });
+
+    const line = page.getByText('Added by the agent.');
+    await expect.element(line).toBeVisible();
+    const added = line.element().closest('.ProseMirror > *');
+    assert(added);
+    await expect.poll(() => added.getAnimations().length).toBeGreaterThan(0);
+    const animations = added.getAnimations();
+    for (const animation of animations) animation.pause();
+    const lookAt = (time: number) => {
+      for (const animation of animations) animation.currentTime = time;
+      const { transform, backgroundColor, boxShadow } = getComputedStyle(added);
+      return { transform, backgroundColor, boxShadow };
+    };
+    const still = { transform: 'none', backgroundColor: 'rgba(0, 0, 0, 0)' };
+    expect(lookAt(160)).toMatchObject(still);
+    expect(lookAt(2_000)).toMatchObject({
+      ...still,
+      boxShadow: expect.stringMatching(/^rgb\(.* inset$/),
+    });
+  },
+);
+
+function placePeerCaret({ editor, provider }: OpenPage, after: string): void {
+  const sync = ySyncPositions(editor.state);
+  assert(sync && provider.awareness);
+  const peerDoc = new Y.Doc();
+  const peer = new Awareness(peerDoc);
+  onTestFinished(() => {
+    peer.destroy();
+    peerDoc.destroy();
+  });
+  const head = toRelativePosition(sync, textPosition(editor, after) + after.length);
+  peer.setLocalState({
+    user: { type: 'human', name: 'Alex', color: '#2563eb', tabId: 'tab-alex' },
+    cursor: { anchor: head, head },
+  });
+  applyAwarenessUpdate(provider.awareness, encodeAwarenessUpdate(peer, [peer.clientID]), 'remote');
+}
+
+async function drawnPeer(): Promise<{ caret: HTMLElement; name: HTMLElement }> {
+  await expect.poll(() => document.querySelector('.collaboration-cursor__caret')).not.toBeNull();
+  const caret = document.querySelector<HTMLElement>('.collaboration-cursor__caret');
+  const name = document.querySelector<HTMLElement>('.collaboration-cursor__label');
+  assert(caret && name);
+  return { caret, name };
+}
+
+test.each(['ltr', 'rtl'])(
+  "a peer's name sits whole on top of its caret in a table cell, in a %s interface",
+  async (direction) => {
+    document.documentElement.dir = direction;
+    onTestFinished(() => document.documentElement.removeAttribute('dir'));
+    const opened = await openPage('| Action | Owner |\n| --- | --- |\n| Invite | Yes |\n');
+
+    placePeerCaret(opened, 'Yes');
+    const { caret, name } = await drawnPeer();
+
+    await expect
+      .poll(() => {
+        const at = caret.getBoundingClientRect();
+        const label = name.getBoundingClientRect();
+        return label.bottom <= at.top && Math.abs(label.left - at.left) <= 2;
+      })
+      .toBe(true);
+    expect(name.textContent).toBe('Alex');
+    expect(paintsOnTop(name)).toBe(true);
+    expect(Number.parseFloat(getComputedStyle(caret).borderLeftWidth)).toBeGreaterThan(0);
+  },
+);
+
+test("a peer's caret scrolled out of a wide table is hidden with its name and does not widen the page", async () => {
+  const columns = Array.from({ length: 14 }, (_, column) => `Measurement${column}`);
+  const row = (cells: readonly string[]) => `| ${cells.join(' | ')} |\n`;
+  const opened = await openPage(
+    `${row(columns)}${row(columns.map(() => '---'))}${row(columns.map((_, column) => `Value${column}`))}`,
+  );
+  const { scroller } = opened;
+  const wrapper = scroller.querySelector('.tableWrapper');
+  assert(wrapper);
+  expect(wrapper.scrollWidth).toBeGreaterThan(wrapper.clientWidth);
+  const pageWidth = scroller.scrollWidth;
+
+  placePeerCaret(opened, 'Value13');
+  const { caret, name } = await drawnPeer();
+
+  await expect.element(caret).not.toBeVisible();
+  await expect.element(name).not.toBeVisible();
+  expect(scroller.scrollWidth).toBe(pageWidth);
+
+  wrapper.scrollLeft = wrapper.scrollWidth;
+  await expect.element(caret).toBeVisible();
+});
+
+const TALL_TABLE = `| Column A | Column B |\n| --- | --- |\n${Array.from({ length: 35 }, (_, row) => `| Row ${row} | Value ${row} |`).join('\n')}\n`;
+
+test("a peer's caret in a table's header stays in the header while the header stays pinned", async () => {
+  const opened = await openPage(`${TALL_TABLE}\nAfter the table.\n`);
+  const { scroller } = opened;
+  placePeerCaret(opened, 'Column A');
+  const { caret } = await drawnPeer();
+  const header = scroller.querySelector('th');
+  const table = header?.closest('table');
+  assert(header && table);
+
+  scroller.scrollTop = 320;
+
+  await expect
+    .poll(() => header.getBoundingClientRect().top - table.getBoundingClientRect().top)
+    .toBeGreaterThan(40);
+  await expect
+    .poll(() => {
+      const cell = header.getBoundingClientRect();
+      const at = caret.getBoundingClientRect();
+      return (
+        at.height > 0 &&
+        at.top >= cell.top - 1 &&
+        at.bottom <= cell.bottom + 1 &&
+        at.left >= cell.left - 1 &&
+        at.left <= cell.right + 1
+      );
+    })
+    .toBe(true);
+});

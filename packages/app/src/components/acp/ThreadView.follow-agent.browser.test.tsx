@@ -203,25 +203,19 @@ async function sendAccepted(info: ThreadInfo, text: string): Promise<void> {
   await vi.waitFor(() => expect(composer.textContent).toBe(''));
 }
 
-test("sending a message in a chat starts following that chat's agent", async () => {
+test("sending a message starts following that chat's agent, unless Follow is off", async () => {
   const requests = recordFollowRequests();
-  const info = chat('Chat A');
-  mountChats([info]);
+  const [followed, unfollowed] = [chat('Chat A'), chat('Chat B')];
+  mountChats([followed]);
+  await sendAccepted(followed, 'Go');
+  const itsAgent = { agentId: threadAgentSessionId(followed.threadId), name: 'Codex' };
+  expect(requests).toEqual([itsAgent]);
 
-  await sendAccepted(info, 'Update the notes');
-
-  expect(requests).toEqual([{ agentId: threadAgentSessionId(info.threadId), name: 'Codex' }]);
-});
-
-test('with the Follow setting off, sending a message starts no following', async () => {
+  cleanup();
   saveFollowFilePref(false);
-  const requests = recordFollowRequests();
-  const info = chat('Chat A');
-  mountChats([info]);
-
-  await sendAccepted(info, 'Update the notes');
-
-  expect(requests).toEqual([]);
+  mountChats([unfollowed]);
+  await sendAccepted(unfollowed, 'Go');
+  expect(requests).toEqual([itsAgent]);
 });
 
 const followButtonIn = (title: string): HTMLElement =>
@@ -229,34 +223,28 @@ const followButtonIn = (title: string): HTMLElement =>
     name: "Follow the agent's edits",
   });
 
-test('turning Follow off in one chat turns it off in every open chat', async () => {
-  mountChats([chat('Chat A'), chat('Chat B')]);
-  expect(followButtonIn('Chat A').getAttribute('aria-pressed')).toBe('true');
-  expect(followButtonIn('Chat B').getAttribute('aria-pressed')).toBe('true');
-
-  await userEvent.click(followButtonIn('Chat B'));
-
-  expect(followButtonIn('Chat B').getAttribute('aria-pressed')).toBe('false');
-  expect(followButtonIn('Chat A').getAttribute('aria-pressed')).toBe('false');
-  expect(loadFollowFilePref()).toBe(false);
+test('Follow is one choice for every open chat and window, and turning it off in one chat keeps your follow of another', async () => {
+  const working = runningChat('Chat B');
+  followChatAgent(working.threadId);
+  mountChats([chat('Chat A'), working], { [working.threadId]: TURN_STARTED });
+  const shown = () =>
+    ['Chat A', 'Chat B'].map((title) => followButtonIn(title).getAttribute('aria-pressed'));
+  expect(shown()).toEqual(['true', 'true']);
 
   await userEvent.click(followButtonIn('Chat A'));
+  expect(shown()).toEqual(['false', 'false']);
+  expect(loadFollowFilePref()).toBe(false);
+  expect(isFollowingAgent(threadAgentSessionId(working.threadId))).toBe(true);
 
-  expect(followButtonIn('Chat A').getAttribute('aria-pressed')).toBe('true');
-  expect(followButtonIn('Chat B').getAttribute('aria-pressed')).toBe('true');
+  await userEvent.click(followButtonIn('Chat A'));
+  expect(shown()).toEqual(['true', 'true']);
   expect(loadFollowFilePref()).toBe(true);
-});
-
-test('a Follow choice saved in another window reaches the open chats', async () => {
-  mountChats([chat('Chat A')]);
-  expect(followButtonIn('Chat A').getAttribute('aria-pressed')).toBe('true');
 
   localStorage.setItem(FOLLOW_PREF_KEY, '0');
   window.dispatchEvent(
     new StorageEvent('storage', { key: FOLLOW_PREF_KEY, newValue: '0', storageArea: localStorage }),
   );
-
-  await expect.poll(() => followButtonIn('Chat A').getAttribute('aria-pressed')).toBe('false');
+  await expect.poll(shown).toEqual(['false', 'false']);
   expect(loadFollowFilePref()).toBe(false);
 });
 
@@ -273,16 +261,6 @@ test("turning Follow off in a chat stops following that chat's agent, so its nex
 
   expect(window.location.hash).toBe('#/notes/one.md');
   expect(loadFollowFilePref()).toBe(false);
-});
-
-test("turning Follow off in one chat leaves a follow of another chat's agent running", async () => {
-  const working = runningChat('Chat B');
-  followChatAgent(working.threadId);
-  mountChats([chat('Chat A'), working], { [working.threadId]: TURN_STARTED });
-
-  await userEvent.click(followButtonIn('Chat A'));
-
-  expect(isFollowingAgent(threadAgentSessionId(working.threadId))).toBe(true);
 });
 
 test("following a chat's agent again brings back a chat that stopped following mid-turn", () => {
@@ -337,7 +315,7 @@ test('a chat waits for an open dialog to close before following its agent to ano
   expect(window.location.hash).toBe('#/notes/today.md');
 });
 
-test("following a chat's agent to a page is a route change the workspace did not write, which the navigation handler treats as a deliberate open", async () => {
+test("following a chat's agent to a page is a deliberate open, in the preview tab", async () => {
   const working = runningChat('Chat A');
   followChatAgent(working.threadId);
   window.location.hash = '#/notes/yesterday.md';
@@ -350,17 +328,6 @@ test("following a chat's agent to a page is a route change the workspace did not
   expect(window.location.hash).toBe('#/notes/today.md');
   await vi.waitFor(() => expect(routes.at(-1)).toBe('#/notes/today.md'));
   expect(consumeWorkspaceHashWrite(window.location.hash)).toBe(false);
-});
-
-test("following a chat's agent to another page opens it in the preview tab instead of a new tab", () => {
-  const working = runningChat('Chat A');
-  followChatAgent(working.threadId);
-  window.location.hash = '#/notes/yesterday.md';
-  mountChats([working], { [working.threadId]: TURN_STARTED });
-
-  receive(working.threadId, 2, [agentWrite('w1', 'notes/today.md')]);
-
-  expect(window.location.hash).toBe('#/notes/today.md');
   expect(readManagedHashHistoryEntry(window.history.state)).toEqual({ disposition: 'preview' });
 });
 
@@ -391,21 +358,6 @@ function agentPresence(writesByThread: Record<string, string>) {
   return { awareness: { getStates: () => new Map([[1, { agentPresence: entries }]]) } };
 }
 
-function watchTurnWhile(working: ThreadInfo, writes: (threadId: string) => Record<string, string>) {
-  documents.systemProvider = agentPresence(writes(working.threadId));
-  window.location.hash = '#/notes/start.md';
-  followChatAgent(working.threadId);
-  mountChats([working], { [working.threadId]: TURN_STARTED });
-  receive(working.threadId, 2, [agentSays('Working on it')]);
-}
-
-test('with no document named in its transcript, a chat follows a document its own agent wrote', () => {
-  watchTurnWhile(runningChat('Chat A'), (threadId) => ({
-    [threadId]: 'notes/mine.md',
-  }));
-  expect(window.location.hash).toBe('#/notes/mine.md');
-});
-
 test("after an earlier turn's write, a chat follows a document its own agent wrote this turn without naming it", () => {
   const working = runningChat('Chat A');
   documents.systemProvider = agentPresence({
@@ -427,14 +379,6 @@ test("after an earlier turn's write, a chat follows a document its own agent wro
   receive(working.threadId, 6, [agentSays('Working on it')]);
 
   expect(window.location.hash).toBe('#/notes/mine.md');
-});
-
-test("with no document named in its transcript, a chat stays on the current document when only another chat's agent wrote", () => {
-  const other = chat('Chat B');
-  watchTurnWhile(runningChat('Chat A'), () => ({
-    [other.threadId]: 'notes/theirs.md',
-  }));
-  expect(window.location.hash).toBe('#/notes/start.md');
 });
 
 test('a chat follows its agent to a page it wrote before the page was listed', () => {

@@ -1,71 +1,18 @@
-import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { I18nProvider } from '@lingui/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { routeHref } from '@/lib/app-route';
 import { hashFromAssetPath, hashFromFolderPath } from '@/lib/doc-hash';
-import { i18n } from '@/lib/i18n';
-import { ThreadView } from './ThreadView';
+import { echoThread, mountThread, resetThreadView } from './thread-view-socket.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),
   useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
 }));
 
-class Socket {
-  static OPEN = 1;
-  readyState = 1;
-  send(): void {}
-  close(): void {
-    this.readyState = 3;
-  }
-}
-
-let query: QueryClient | null = null;
-
-afterEach(() => {
-  cleanup();
-  query?.clear();
-  query = null;
-  getAgentThreadClient().setUrl(null);
-  vi.unstubAllGlobals();
-});
-
-function mountThread(events: ThreadEvent[]) {
-  vi.stubGlobal('WebSocket', Socket);
-  const info: ThreadInfo = {
-    threadId: `mentions-${crypto.randomUUID()}`,
-    agent: { id: 'echo', source: 'custom', name: 'Echo' },
-    title: 'Chat',
-    status: 'ready',
-    createdAt: 1,
-    lastActivityAt: 1,
-    lastSeq: events.length - 1,
-    modes: null,
-    configOptions: null,
-  };
-  const client = getAgentThreadClient();
-  client.setUrl('ws://mentions/collab/thread');
-  client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [info] }));
-  client.receiveServerFrame(
-    JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events }),
-  );
-  query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(
-    <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={query}>
-        <div className="h-[40rem] w-[40rem]">
-          <ThreadView info={info} />
-        </div>
-      </QueryClientProvider>
-    </I18nProvider>,
-  );
-}
+afterEach(resetThreadView);
 
 test('a sent message links the files and folders it mentions, as the composer showed them', async () => {
-  mountThread([
+  mountThread(echoThread({}), [
     {
       kind: 'user_message',
       content: 'Make a skill from @file3.assets/giraffe.png and @handbook, not @other.png.',
@@ -90,7 +37,7 @@ test('a sent message links the files and folders it mentions, as the composer sh
 });
 
 test('a sent message shows the page that was open as the current page, not as a mention', async () => {
-  mountThread([
+  mountThread(echoThread({}), [
     {
       kind: 'user_message',
       content: "What's on this page?",

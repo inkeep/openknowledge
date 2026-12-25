@@ -137,6 +137,14 @@ describe('step run label', () => {
     ).toBe('Ran 1 command and tried to run 1 command');
   });
 
+  test('calls of no named kind that all failed read as tools tried', () => {
+    expect(
+      runLabel(
+        ['a', 'b', 'c'].map((toolCallId) => call(toolCallId, 'other', { status: 'failed' })),
+      ),
+    ).toBe('Tried to use 3 tools');
+  });
+
   test('one search reporting two locations counts as one search', () => {
     expect(
       runLabel([call('a', 'search', { locations: [{ path: 'notes.md' }, { path: 'todo.md' }] })]),

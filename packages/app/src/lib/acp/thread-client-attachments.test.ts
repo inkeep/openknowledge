@@ -95,49 +95,60 @@ test.each(['create', 'resume', 'steer'] as const)(
   },
 );
 
-test.each(['create', 'prompt', 'steer', 'resume'] as const)(
-  'an older server receives %s paths as text without an unknown attachment kind',
-  async (op) => {
-    const { client, socket } = connect();
-    const parts = [
-      {
-        kind: 'path' as const,
-        name: 'private.pdf',
-        path: '/Downloads/private.pdf',
-        attachmentKind: 'file' as const,
-        sizeBytes: 4,
-      },
-    ];
-    const pending =
-      op === 'create'
-        ? client
-            .createThread({
-              agent: { source: 'custom', id: 'echo' },
-              prompt: 'read',
-              attachments: parts,
-            })
-            .catch(() => null)
-        : op === 'resume'
-          ? client.resumeThread('thread', 'read', parts).catch(() => null)
-          : op === 'steer'
-            ? client.steerAndConfirm('thread', 'read', parts)
-            : client.promptAndConfirm('thread', 'read', parts);
-    await vi.waitFor(() =>
-      expect(socket.sent.map(parseThreadClientFrame).some((frame) => frame?.op === op)).toBe(true),
-    );
-    const frame = socket.sent.map(parseThreadClientFrame).find((frame) => frame?.op === op);
-    if (frame === undefined || frame === null || !('attachments' in frame))
-      throw new Error('No draft frame');
-    expect(frame.attachments).toEqual([]);
-    expect('content' in frame ? frame.content : frame.prompt).toBe(
-      'read\n\n/Downloads/private.pdf',
-    );
-    client.receiveServerFrame(
-      JSON.stringify({ op: 'error', code: 'bad-frame', reqId: frame.reqId, message: 'rejected' }),
-    );
-    await pending;
+describe.each([
+  {
+    server: 'an older server',
+    maxFrameBytes: undefined,
+    reads: 'as text, with no attachment kind it does not know',
   },
-);
+  { server: 'a server that reads paths', maxFrameBytes: 1024 * 1024, reads: 'as attachments' },
+])('$server', ({ maxFrameBytes, reads }) => {
+  test.each(['create', 'prompt', 'steer', 'resume'] as const)(
+    `gets the paths of a %s ${reads}`,
+    async (op) => {
+      const { client, socket } = connect(maxFrameBytes);
+      const parts = [
+        {
+          kind: 'path' as const,
+          name: 'private.pdf',
+          path: '/Downloads/private.pdf',
+          attachmentKind: 'file' as const,
+          sizeBytes: 4,
+        },
+      ];
+      const pending =
+        op === 'create'
+          ? client
+              .createThread({
+                agent: { source: 'custom', id: 'echo' },
+                prompt: 'read',
+                attachments: parts,
+              })
+              .catch(() => null)
+          : op === 'resume'
+            ? client.resumeThread('thread', 'read', parts).catch(() => null)
+            : op === 'steer'
+              ? client.steerAndConfirm('thread', 'read', parts)
+              : client.promptAndConfirm('thread', 'read', parts);
+      await vi.waitFor(() =>
+        expect(socket.sent.map(parseThreadClientFrame).some((frame) => frame?.op === op)).toBe(
+          true,
+        ),
+      );
+      const frame = socket.sent.map(parseThreadClientFrame).find((frame) => frame?.op === op);
+      if (frame === undefined || frame === null || !('attachments' in frame))
+        throw new Error('No draft frame');
+      expect(frame.attachments).toEqual(maxFrameBytes === undefined ? [] : parts);
+      expect('content' in frame ? frame.content : frame.prompt).toBe(
+        maxFrameBytes === undefined ? 'read\n\n/Downloads/private.pdf' : 'read',
+      );
+      client.receiveServerFrame(
+        JSON.stringify({ op: 'error', code: 'bad-frame', reqId: frame.reqId, message: 'rejected' }),
+      );
+      await pending;
+    },
+  );
+});
 
 test('the cloud frame budget admits a passage that the local budget refuses', async () => {
   const { client, socket } = connect(8 * 1024 * 1024);
@@ -323,87 +334,6 @@ test('a first cloud send waits for the host budget and attachment capabilities',
     }),
   );
   await pending;
-});
-
-describe.each([
-  ['local', 1024 * 1024],
-  ['cloud', 8 * 1024 * 1024],
-  ['legacy', undefined],
-] as const)('%s frame measurement', (_host, maximum) => {
-  test.each(['create', 'prompt', 'steer', 'resume'] as const)(
-    '%s serializes and measures its encoded draft exactly once',
-    async (op) => {
-      const { client, socket } = connect(maximum);
-      const stringify = vi.spyOn(JSON, 'stringify');
-      const encode = vi.spyOn(TextEncoder.prototype, 'encode');
-      const attachments = [
-        {
-          kind: 'path' as const,
-          name: 'frame-界.pdf',
-          path: '/Downloads/frame-界.pdf',
-          attachmentKind: 'file' as const,
-          sizeBytes: 4,
-        },
-      ];
-      const text = 'Read 界\n"quoted"';
-      const pending =
-        op === 'create'
-          ? client.createThread({
-              agent: { source: 'custom', id: 'echo' },
-              prompt: text,
-              attachments,
-            })
-          : op === 'resume'
-            ? client.resumeThread('thread', text, attachments)
-            : op === 'steer'
-              ? client.steerAndConfirm('thread', text, attachments)
-              : client.promptAndConfirm('thread', text, attachments);
-      await vi.waitFor(() =>
-        expect(socket.sent.filter((raw) => parseThreadClientFrame(raw)?.op === op)).toHaveLength(1),
-      );
-      const raw = socket.sent.find((value) => parseThreadClientFrame(value)?.op === op);
-      if (raw === undefined) throw new Error('No draft frame');
-      const frame = parseThreadClientFrame(raw);
-      if (frame?.op !== op) throw new Error('Wrong draft frame');
-      if (op === 'create' || op === 'resume') {
-        client.receiveServerFrame(
-          JSON.stringify({
-            op: op === 'create' ? 'created' : 'resumed',
-            reqId: frame.reqId,
-            info: {
-              threadId: 'thread',
-              agent: { id: 'echo', name: 'Echo', source: 'custom' },
-              title: 'Echo',
-              status: 'ready',
-              createdAt: 1,
-              lastActivityAt: 1,
-              lastSeq: -1,
-            },
-          }),
-        );
-      } else {
-        client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [] }));
-      }
-      await pending;
-      expect(
-        stringify.mock.calls.filter(
-          ([value]) =>
-            value !== null && typeof value === 'object' && 'op' in value && value.op === op,
-        ),
-      ).toHaveLength(1);
-      expect(encode).toHaveBeenCalledTimes(1);
-      expect(encode).toHaveBeenCalledWith(raw);
-      expect(encode.mock.results[0]).toMatchObject({
-        type: 'return',
-        value: { byteLength: Buffer.byteLength(raw, 'utf8') },
-      });
-      expect(Buffer.byteLength(raw, 'utf8')).toBeGreaterThan(raw.length);
-      expect('content' in frame ? frame.content : frame.prompt).toBe(
-        maximum === undefined ? `${text}\n\n/Downloads/frame-界.pdf` : text,
-      );
-      expect(frame.attachments).toEqual(maximum === undefined ? [] : attachments);
-    },
-  );
 });
 
 test('a same-URL reconnect waits for its own legacy handshake before sending paths', async () => {

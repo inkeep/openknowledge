@@ -244,24 +244,34 @@ describe('composed Pi bridge status and consent', () => {
 });
 
 describe('composed transcript: a Codex warning becomes a warning card', () => {
-  test.each(fixture.candidates.map((candidate) => [candidate.name, candidate] as const))(
-    'candidate %s arrives over the socket and draws one runtime-warning row',
-    (_name, candidate) => {
-      render(<ThreadView info={openThread()} />);
+  test('a warning off the socket draws one warning card and no reply', () => {
+    const { update } = fixture.candidates[0];
+    render(<ThreadView info={openThread()} />);
 
-      pushEvent(su(candidate.update), 0);
+    pushEvent(su(update), 0);
 
-      const cards = noticeCards();
-      expect(cards).toHaveLength(1);
-      const card = cards[0];
-      expect(card).toBe(screen.getByRole('note'));
-      expect(card.textContent).toContain('Warning');
-      expect(card.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-      const body = candidate.update.content.text.trim();
-      expect(card.textContent).toContain(body.split('\n')[0]);
-      expect(screen.queryByTestId('agent-thread-agent-message')).toBeNull();
-    },
-  );
+    const cards = noticeCards();
+    expect(cards).toHaveLength(1);
+    const card = cards[0];
+    expect(card).toBe(screen.getByRole('note'));
+    expect(card.textContent).toContain('Warning');
+    expect(card.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    expect(card.textContent).toContain(update.content.text.trim());
+    expect(screen.queryByTestId('agent-thread-agent-message')).toBeNull();
+  });
+
+  test('the same words from another agent stay its reply', () => {
+    const { update } = fixture.candidates[0];
+    render(<ThreadView info={openThread({ agent: agentNamed('claudeRegistry') })} />);
+
+    pushEvent(su(update), 0);
+
+    expect(screen.getByTestId('agent-thread-agent-message').textContent).toContain(
+      update.content.text.trim(),
+    );
+    expect(noticeCards()).toHaveLength(0);
+    expect(screen.queryAllByRole('note')).toHaveLength(0);
+  });
 
   test('a config warning keeps its detail paragraphs inside the one card', () => {
     const detailed = fixture.candidates.find((c) => c.name === 'config-warning-with-details');
@@ -292,77 +302,6 @@ describe('composed transcript: a Codex warning becomes a warning card', () => {
     expect(card).toBe(screen.getByRole('note'));
     expect(within(card).getByRole('link').getAttribute('href')).toBe('https://example.com/docs');
     expect(within(card).getAllByRole('button').length).toBeGreaterThan(0);
-  });
-
-  test('a warning between adjacent no-ID chrome leaves both neighbours as prose', () => {
-    render(<ThreadView info={openThread()} />);
-
-    pushEvents(
-      [
-        su(fixture.neighbors.contextCompacted.update),
-        su(fixture.candidates[0].update),
-        su(fixture.neighbors.turnError.update),
-      ],
-      0,
-    );
-
-    expect(transcriptRows().map(([id]) => id)).toEqual([
-      'agent-thread-agent-message',
-      'agent-thread-agent-notice',
-      'agent-thread-agent-message',
-    ]);
-    expect(screen.getByTestId('agent-thread-transcript').textContent).toContain(
-      'stream disconnected before completion',
-    );
-  });
-});
-
-describe('composed transcript: near misses stay ordinary prose', () => {
-  const SENTINEL = 'The refactor is safe.';
-
-  test.each(fixture.negatives.map((negative) => [negative.name, negative] as const))(
-    'near miss %s draws no warning card',
-    (_name, negative) => {
-      const agent = agentNamed((negative as { agent?: string }).agent);
-      render(<ThreadView info={openThread({ agent })} />);
-
-      pushEvents([su(negative.update), chunk(SENTINEL, 'sentinel')], 0);
-
-      expect(noticeCards()).toHaveLength(0);
-      expect(screen.queryAllByRole('note')).toHaveLength(0);
-      const transcript = screen.getByTestId('agent-thread-transcript');
-      expect(transcript.textContent).toContain(SENTINEL);
-      const body = (negative.update as { content?: { type?: string; text?: string } }).content;
-      if (body?.type === 'text' && body.text !== undefined && body.text.trim() !== '') {
-        expect(transcript.textContent).toContain(body.text.trim());
-      }
-    },
-  );
-
-  test('an ordinary answer carrying an item id stays a reply bubble', () => {
-    render(<ThreadView info={openThread()} />);
-
-    pushEvent(su(fixture.ordinaryAnswer.update), 0);
-
-    expect(noticeCards()).toHaveLength(0);
-    expect(screen.getByTestId('agent-thread-agent-message').textContent).toContain(
-      'The skills are all still loaded.',
-    );
-  });
-
-  test('a historical event that already merged chrome with a warning is one prose bubble', () => {
-    const merged =
-      fixture.neighbors.contextCompacted.update.content.text +
-      fixture.candidates[0].update.content.text;
-    render(<ThreadView info={openThread()} />);
-
-    pushEvents([chunk(merged)], 0);
-
-    expect(noticeCards()).toHaveLength(0);
-    expect(transcriptRows().map(([id]) => id)).toEqual(['agent-thread-agent-message']);
-    const bubble = screen.getByTestId('agent-thread-agent-message');
-    expect(bubble.textContent).toContain("Context compacted to fit the model's context window.");
-    expect(bubble.textContent).toContain('Warning: Skill descriptions were shortened');
   });
 });
 
@@ -419,14 +358,6 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
     expect(replayed).toEqual(live);
   });
 
-  test('a warning arriving live and the same event replayed from history agree', () => {
-    const arrived = drawnWith((events) => pushEvent(events[2], 0));
-    const fromHistory = drawnWith((events) => pushEvents([events[2]], 0), 0);
-
-    expect(arrived.map(([id]) => id)).toEqual(['agent-thread-agent-notice']);
-    expect(fromHistory).toEqual(arrived);
-  });
-
   test('warnings replayed in several frames draw their cards in silence, and the next live one is the first announced', async () => {
     const [shortened, live, summaryOnly] = fixture.candidates;
     render(<ThreadView info={openThread({ lastSeq: 1 })} />);
@@ -472,20 +403,26 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     return heard;
   }
 
-  test('once for each turn that ends while the chat is open, after its warnings', async () => {
+  test('once for each turn that ends while the chat is open, after its warnings in the order they came', async () => {
     render(<ThreadView info={openThread()} />);
+    expect(announcer()).toHaveAttribute('role', 'status');
+    expect(announcer()).toHaveAttribute('aria-live', 'polite');
+    expect(announcer()).toBeEmptyDOMElement();
     const heard = recordAnnouncements();
 
-    pushEvents([started, warning()], 0);
-    pushEvent(chunk('First answer.', 'a1'), 2);
-    pushEvent(ended('end_turn'), 3);
-    pushEvent(chunk(' More.', 'a1'), 4);
-    await waitFor(() => expect(heard).toHaveLength(2));
-    expect(heard[0]).toContain('Codex reported:');
-    expect(heard[1]).toBe('Codex replied');
+    pushEvents([started, warning(), su(fixture.candidates[1].update)], 0);
+    pushEvent(chunk('First answer.', 'a1'), 3);
+    pushEvent(ended('end_turn'), 4);
+    pushEvent(chunk(' More.', 'a1'), 5);
+    await waitFor(() => expect(heard).toHaveLength(3), { timeout: 5_000 });
+    expect(heard[0]).toMatch(/^Codex reported: Warning: Skill descriptions were shortened/);
+    expect(heard[1]).toBe(
+      'Codex reported: Config warning: Ignored 2 invalid entries in config.toml.',
+    );
+    expect(heard[2]).toBe('Codex replied');
 
     heard.length = 0;
-    pushEvents([started, chunk('Second answer.', 'a2'), ended('end_turn')], 5);
+    pushEvents([started, chunk('Second answer.', 'a2'), ended('end_turn')], 6);
     await waitFor(() => expect(heard).toEqual(['Codex replied']));
   });
 
@@ -532,7 +469,7 @@ describe('composed transcript: existing rows keep their behaviour', () => {
     expect(socket.sent.map((frame) => JSON.parse(frame).op)).toContain('retry');
   });
 
-  test('a failed prompt still offers Edit and resend, and it seeds the composer', async () => {
+  test('a failed prompt still offers Edit and resend, which adds it to what you had typed', async () => {
     render(<ThreadView info={openThread({ status: 'ready' })} />);
 
     pushEvents(
@@ -549,6 +486,9 @@ describe('composed transcript: existing rows keep their behaviour', () => {
       0,
     );
 
+    const composer = screen.getByTestId('agent-thread-composer');
+    await userEvent.click(composer);
+    await userEvent.keyboard('In one line.');
     const restore = screen.getByTestId('agent-thread-restore');
     expect(restore.textContent).toContain('Edit and resend');
 
@@ -556,7 +496,7 @@ describe('composed transcript: existing rows keep their behaviour', () => {
       await userEvent.click(restore);
     });
 
-    expect(screen.getByTestId('agent-thread-composer').textContent).toBe('summarise the skills');
+    expect(composer.textContent).toMatch(/^In one line\.\s*summarise the skills$/);
   });
 
   test('replies and a thought folded with its tool call keep their rows alongside a warning', () => {

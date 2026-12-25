@@ -6,7 +6,7 @@ import { ArrowUpRight, SquareTerminal } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 import { ShellLoadError } from '@/cloud-web/ShellLoadError';
 import { RegisteredAgentIcon } from '@/components/acp/RegisteredAgentIcon';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { cliIconTargetId } from '@/components/handoff/terminal-cli-display';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';

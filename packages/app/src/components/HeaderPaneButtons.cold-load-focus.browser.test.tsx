@@ -14,7 +14,7 @@ vi.mock('./SessionsHost', async (importOriginal) => {
   return importOriginal();
 });
 
-test('opening Agents by keyboard after a resize round trip focuses the panel once its code loads', async () => {
+test('opening Agents by keyboard after a resize round trip focuses the panel once its code loads, and a wide layout that brings it back leaves focus on its button', async () => {
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
   onTestFinished(sessionsHostCode.release);
@@ -46,4 +46,21 @@ test('opening Agents by keyboard after a resize round trip focuses the panel onc
   sessionsHostCode.release();
   await LazySessionsHost.preload();
   await expect.poll(() => paneUnit('agents').contains(document.activeElement)).toBe(true);
+
+  await paneButton('Editor').click();
+  await expect.element(paneUnit('editor')).toBeVisible();
+  await expect.element(paneUnit('agents')).not.toBeVisible();
+  await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
+  button.focus();
+  expect(button).toHaveFocus();
+  let blurred = false;
+  button.addEventListener('blur', () => {
+    blurred = true;
+  });
+  await page.viewport(900, 900);
+  await expect.element(page.getByRole('region', { name: 'Agent panel' })).toBeVisible();
+  await expect.element(agents).toHaveAttribute('aria-pressed', 'true');
+  await settleAnimations();
+  expect(button).toHaveFocus();
+  expect(blurred).toBe(false);
 });

@@ -1,5 +1,5 @@
 import { screen } from '@testing-library/react';
-import { assert, describe, expect, test, vi } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -42,58 +42,32 @@ function Harness() {
   );
 }
 
-async function renderFollowing() {
-  const view = renderWithI18n(<Harness />);
+test('the frame names the person you follow in their color, until a press on its pill ends it', async () => {
+  const { container } = renderWithI18n(<Harness />);
+  const frameShown = () => container.querySelector<HTMLElement>('[data-follow-frame]');
+  expect(frameShown()).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+
   await page.getByRole('button', { name: 'Follow', exact: true }).click();
-  await expect
-    .element(page.getByRole('button', { name: 'Stop following Keen Rabbit' }))
-    .toBeVisible();
-  return view;
-}
 
-describe('FollowFrame', () => {
-  test('renders nothing while no one is followed', () => {
-    const { container } = renderWithI18n(<Harness />);
-    expect(screen.getByRole('button', { name: 'Follow' })).toBeVisible();
-    expect(container.querySelector('[data-follow-frame]')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
-  });
+  const pill = page.getByRole('button', { name: 'Stop following Keen Rabbit' });
+  await expect.element(pill).toBeVisible();
+  const frame = frameShown();
+  const panel = container.querySelector<HTMLElement>('[data-pane="editor"]');
+  assert(frame && panel, 'the frame and editor card are mounted');
+  expect(frame).toHaveStyle({ borderColor: 'rgb(255, 210, 199)' });
+  expect(frame.getAttribute('aria-hidden')).toBe('true');
+  const { x, y, width, height } = frame.getBoundingClientRect();
+  const card = panel.getBoundingClientRect();
+  expect(width).toBeGreaterThan(0);
+  expect([x, y, width, height]).toEqual([card.x, card.y, card.width, card.height]);
+  await expect.element(pill).toHaveTextContent('Following Keen Rabbit');
+  await expect.element(pill).toHaveStyle({ backgroundColor: 'rgb(255, 210, 199)' });
+  await expect.element(pill).toHaveAttribute('data-follow-target-doc', 'notes.md');
+  expect(screen.getByRole('status')).toHaveTextContent('Following Keen Rabbit');
 
-  test('frames the editor and names the followed person in their color', async () => {
-    const { container } = await renderFollowing();
+  await pill.click();
 
-    const frame = container.querySelector<HTMLElement>('[data-follow-frame]');
-    const panel = container.querySelector<HTMLElement>('[data-pane="editor"]');
-    assert(frame && panel, 'the frame and editor card are mounted');
-    expect(frame).toHaveStyle({ borderColor: 'rgb(255, 210, 199)' });
-    expect(frame.getAttribute('aria-hidden')).toBe('true');
-    const frameBox = frame.getBoundingClientRect();
-    const panelBox = panel.getBoundingClientRect();
-    expect(frameBox.width).toBeGreaterThan(0);
-    expect([frameBox.x, frameBox.y, frameBox.width, frameBox.height]).toEqual([
-      panelBox.x,
-      panelBox.y,
-      panelBox.width,
-      panelBox.height,
-    ]);
-
-    const pill = screen.getByRole('button', { name: 'Stop following Keen Rabbit' });
-    expect(pill).toHaveTextContent('Following Keen Rabbit');
-    expect(pill).toHaveStyle({ backgroundColor: 'rgb(255, 210, 199)' });
-    expect(pill).toHaveAttribute('data-follow-target-doc', 'notes.md');
-    expect(screen.getByRole('status')).toHaveTextContent('Following Keen Rabbit');
-  });
-
-  test('a press on the pill lands on the pill and ends following', async () => {
-    const { container } = await renderFollowing();
-    const pill = page.getByRole('button', { name: 'Stop following Keen Rabbit' });
-    const clicked = vi.fn();
-    pill.element().addEventListener('click', clicked, { once: true });
-
-    await pill.click();
-
-    expect(clicked).toHaveBeenCalledTimes(1);
-    expect(container.querySelector('[data-follow-frame]')).toBeNull();
-    expect(screen.queryByRole('status')).toBeNull();
-  });
+  await expect.poll(frameShown).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
 });

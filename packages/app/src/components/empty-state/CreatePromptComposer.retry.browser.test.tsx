@@ -58,5 +58,6 @@ test('Try again in the message about an app that did not open clears the prompt 
   await userEvent.click(retry);
 
   await waitFor(() => expect(dispatchHandoff).toHaveBeenCalledTimes(2));
+  await expect.element(page.getByText('Opened in Cursor.')).toBeVisible();
   await expect.poll(() => box.element().textContent?.trim()).toBe('');
 });

@@ -1,184 +1,75 @@
-import type {
-  OkDesktopBridge,
-  OkTerminalDockState,
-} from '@inkeep/openknowledge-core/desktop-bridge';
-import { cleanup, waitFor } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { page } from 'vitest/browser';
-import { liveTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import {
   fullScreenTui,
   observeTerminalScreens,
   WHILE_DRAWN_IN_SOFTWARE,
 } from '@/cloud-web/desktop-window/terminal-tui-screen.test-helper';
-import {
-  openPaneDocument,
-  openPaneWindow,
-  paneButton,
-  runPaneCommand,
-  shrinkTerminalPane,
-} from './pane-window.test-helper';
+import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { openDock, terminalDockHost } from './terminal-dock.test-helper';
 
-function reloadableMain(shells: ReturnType<typeof liveTerminalPaneAnswers>) {
-  let saved: OkTerminalDockState['terminal'];
-  let rendererAlive = true;
-  const terminal: OkDesktopBridge['terminal'] = {
-    ...shells.terminal,
-    kill: async (ptyId) => {
-      if (rendererAlive) await shells.terminal.kill(ptyId);
-    },
-    setOrder: (order) => {
-      if (rendererAlive) shells.terminal.setOrder(order);
-    },
-    setDockState: async (update) => {
-      if (rendererAlive && update.surface === 'terminal')
-        saved = { order: update.order, activeKey: update.activeKey };
-      return { ok: true };
-    },
-    getDockState: async () => ({
-      terminalVisible: true,
-      agentPanelVisible: false,
-      placement: 'bottom',
-      ...(saved === undefined ? {} : { terminal: saved }),
-    }),
-  };
-  return {
-    terminal,
-    reloadRenderer(unmount: () => void) {
-      rendererAlive = false;
-      unmount();
-      rendererAlive = true;
-    },
-  };
-}
-
-async function showTerminalPane() {
-  const button = paneButton('Terminal');
-  await expect.element(button).toBeVisible();
-  if (button.element().getAttribute('aria-pressed') !== 'true') await button.click();
-  await expect.element(button).toHaveAttribute('aria-pressed', 'true');
-}
-
-test('after a reload, a program in a background terminal tab shows its screen as drawn when its tab is selected, and its next output in view', async () => {
+test('programs in terminal tabs out of sight show their screens when their tabs are selected: as drawn after a reload, and at the new size after the dock got taller', async () => {
   const { members, shownTerminalRows, expectShownTerminalRows } =
     observeTerminalScreens(WHILE_DRAWN_IN_SOFTWARE);
-  const shells = liveTerminalPaneAnswers();
-  const main = reloadableMain(shells);
-  const { terminal } = main;
-  const brainId = crypto.randomUUID();
-  await openPaneWindow({ terminal, members, brainId });
-  await openPaneDocument();
-  await showTerminalPane();
-  await waitFor(
-    () => expect(shells.requests.start).toEqual(['live-terminal-1']),
-    WHILE_DRAWN_IN_SOFTWARE,
-  );
+  const drawnAsInTheApp = {
+    ...members,
+    config: { e2eSmoke: false } as OkDesktopBridge['config'],
+  };
+  const host = await terminalDockHost();
+  const opening = openDock({ host, members: drawnAsInTheApp, height: 200 });
+  await opening.running(1, WHILE_DRAWN_IN_SOFTWARE);
+  const [first, second] = ['live-terminal-1', 'live-terminal-2'];
   await expect
     .poll(() => shownTerminalRows('Terminal 1')?.length, WHILE_DRAWN_IN_SOFTWARE)
-    .toBe(shells.size('live-terminal-1').rows);
-  const program = fullScreenTui(shells.size('live-terminal-1'));
-  shells.print('live-terminal-1', program.firstFrame.bytes);
-  await expectShownTerminalRows('Terminal 1', program.firstFrame.screen);
-  await runPaneCommand('New Terminal', 'new-terminal');
-  await expect
-    .poll(() => shells.requests.start, WHILE_DRAWN_IN_SOFTWARE)
-    .toEqual(['live-terminal-1', 'live-terminal-2']);
-  await expect.poll(() => shownTerminalRows('Terminal 1'), WHILE_DRAWN_IN_SOFTWARE).toBeNull();
+    .toBe(host.size(first).rows);
+  const drawnAt = host.size(first);
+  const programs = [fullScreenTui(drawnAt), fullScreenTui(drawnAt)];
+  host.print(first, programs[0].firstFrame.bytes);
+  await page.getByRole('button', { name: 'New terminal' }).click();
+  await opening.running(2, WHILE_DRAWN_IN_SOFTWARE);
+  await expect.poll(() => host.size(second), WHILE_DRAWN_IN_SOFTWARE).toEqual(drawnAt);
+  host.print(second, programs[1].firstFrame.bytes);
+  await page.getByRole('button', { name: 'New terminal' }).click();
+  await opening.running(3, WHILE_DRAWN_IN_SOFTWARE);
 
-  main.reloadRenderer(cleanup);
-  expect(shells.requests.kill).toEqual([]);
-  await openPaneWindow({ terminal, members, brainId });
-  await showTerminalPane();
-  await expect
-    .poll(() => [...shells.requests.adopt].sort(), WHILE_DRAWN_IN_SOFTWARE)
-    .toEqual(['live-terminal-1', 'live-terminal-2']);
-  await expect.poll(() => shownTerminalRows('Terminal 2'), WHILE_DRAWN_IN_SOFTWARE).not.toBeNull();
-  await expect.poll(() => shownTerminalRows('Terminal 1'), WHILE_DRAWN_IN_SOFTWARE).toBeNull();
-  await page.getByRole('tab', { name: 'Terminal 1', exact: true }).click();
+  host.reload(opening.unmount);
+  const dock = openDock({ host, members: drawnAsInTheApp, height: 200 });
+  await dock.running(3, WHILE_DRAWN_IN_SOFTWARE);
+  expect([...host.requests.adopt].sort()).toEqual([first, second, 'live-terminal-3']);
+  expect(host.size(first)).toEqual(drawnAt);
 
-  await expectShownTerminalRows('Terminal 1', program.firstFrame.screen);
-  const next = program.answer('written after the reload');
-  shells.print('live-terminal-1', next.bytes);
-  await expectShownTerminalRows('Terminal 1', next.screen);
-  expect(shells.requests.create).toHaveLength(2);
-  expect(shells.requests.kill).toEqual([]);
-});
+  await dock.tab('Terminal 1').click();
+  await expectShownTerminalRows('Terminal 1', programs[0].firstFrame.screen);
+  const answer = programs[0].answer('written after the reload');
+  host.print(first, answer.bytes);
+  await expectShownTerminalRows('Terminal 1', answer.screen);
 
-test('after a reload, a program in a background terminal tab whose dock then got shorter shows its screen at the new size when its tab is selected, and its next output in view', async ({
-  signal,
-  task,
-  onTestFinished,
-}) => {
-  const { members, shownTerminalRows, expectShownTerminalRows } =
-    observeTerminalScreens(WHILE_DRAWN_IN_SOFTWARE);
-  const shells = liveTerminalPaneAnswers();
-  let phase = 'opening the first pane';
-  const report = () =>
-    console.error('Terminal reload aborted', {
-      phase,
-      timeout: task.timeout,
-      requests: shells.requests,
-    });
-  signal.addEventListener('abort', report, { once: true });
-  onTestFinished(() => signal.removeEventListener('abort', report));
-  const main = reloadableMain(shells);
-  const { terminal } = main;
-  const brainId = crypto.randomUUID();
-  await openPaneWindow({ terminal, members, brainId });
-  phase = 'opening the document';
-  await openPaneDocument();
-  phase = 'starting the first terminal';
-  await showTerminalPane();
-  await waitFor(
-    () => expect(shells.requests.start).toEqual(['live-terminal-1']),
-    WHILE_DRAWN_IN_SOFTWARE,
-  );
+  dock.update({ height: 260 });
   await expect
-    .poll(() => shownTerminalRows('Terminal 1')?.length, WHILE_DRAWN_IN_SOFTWARE)
-    .toBe(shells.size('live-terminal-1').rows);
-  const drawnAt = shells.size('live-terminal-1');
-  const program = fullScreenTui(drawnAt);
-  phase = 'drawing the initial screen';
-  shells.print('live-terminal-1', program.firstFrame.bytes);
-  await expectShownTerminalRows('Terminal 1', program.firstFrame.screen);
-  phase = 'starting the second terminal';
-  await runPaneCommand('New Terminal', 'new-terminal');
-  await expect
-    .poll(() => shells.requests.start, WHILE_DRAWN_IN_SOFTWARE)
-    .toEqual(['live-terminal-1', 'live-terminal-2']);
-  await expect.poll(() => shownTerminalRows('Terminal 1'), WHILE_DRAWN_IN_SOFTWARE).toBeNull();
+    .poll(() => host.size(first).rows, WHILE_DRAWN_IN_SOFTWARE)
+    .toBeGreaterThan(drawnAt.rows);
+  const taller = host.size(first);
+  expect(host.size(second)).toEqual(drawnAt);
+  await dock.tab('Terminal 2').click();
+  await expect.poll(() => host.size(second), WHILE_DRAWN_IN_SOFTWARE).toEqual(taller);
+  const redrawn = programs[1].redraw(taller);
+  host.print(second, redrawn.bytes);
+  await expectShownTerminalRows('Terminal 2', redrawn.screen);
+  const next = programs[1].answer('written after the dock got taller');
+  host.print(second, next.bytes);
+  await expectShownTerminalRows('Terminal 2', next.screen);
 
-  phase = 'reloading and adopting the terminals';
-  main.reloadRenderer(cleanup);
-  await openPaneWindow({ terminal, members, brainId });
-  await showTerminalPane();
+  dock.update({ height: 320 });
   await expect
-    .poll(() => [...shells.requests.adopt].sort(), WHILE_DRAWN_IN_SOFTWARE)
-    .toEqual(['live-terminal-1', 'live-terminal-2']);
-  await expect.poll(() => shownTerminalRows('Terminal 2'), WHILE_DRAWN_IN_SOFTWARE).not.toBeNull();
-  await expect.poll(() => shownTerminalRows('Terminal 1'), WHILE_DRAWN_IN_SOFTWARE).toBeNull();
-  phase = 'shrinking the dock';
-  await shrinkTerminalPane(1);
-  await expect
-    .poll(() => shells.size('live-terminal-2').rows, WHILE_DRAWN_IN_SOFTWARE)
-    .toBeLessThan(drawnAt.rows);
-  await expect
-    .poll(() => shownTerminalRows('Terminal 2')?.length, WHILE_DRAWN_IN_SOFTWARE)
-    .toBe(shells.size('live-terminal-2').rows);
-  expect(shells.size('live-terminal-1')).toEqual(drawnAt);
-  phase = 'revealing the background terminal';
-  await page.getByRole('tab', { name: 'Terminal 1', exact: true }).click();
+    .poll(() => host.size(second).rows, WHILE_DRAWN_IN_SOFTWARE)
+    .toBeGreaterThan(taller.rows);
+  expect(host.size(first)).toEqual(taller);
+  await dock.tab('Terminal 1').click();
+  await expect.poll(() => host.size(first), WHILE_DRAWN_IN_SOFTWARE).toEqual(host.size(second));
+  const shownAgain = programs[0].redraw(host.size(first));
+  host.print(first, shownAgain.bytes);
+  await expectShownTerminalRows('Terminal 1', shownAgain.screen);
 
-  const shorter = shells.size('live-terminal-2');
-  await expect.poll(() => shells.size('live-terminal-1'), WHILE_DRAWN_IN_SOFTWARE).toEqual(shorter);
-  phase = 'redrawing at the shorter size';
-  const redrawn = program.redraw(shorter);
-  shells.print('live-terminal-1', redrawn.bytes);
-  await expectShownTerminalRows('Terminal 1', redrawn.screen);
-  phase = 'showing the next answer';
-  const next = program.answer('written after the reload');
-  shells.print('live-terminal-1', next.bytes);
-  await expectShownTerminalRows('Terminal 1', next.screen);
-  expect(shells.requests.create).toHaveLength(2);
-  expect(shells.requests.kill).toEqual([]);
+  expect(host.requests.create).toHaveLength(3);
+  expect(host.requests.kill).toEqual([]);
 });

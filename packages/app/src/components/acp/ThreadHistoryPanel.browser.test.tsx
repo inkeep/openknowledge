@@ -1,6 +1,7 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { homeKey } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
+import axe from 'axe-core';
 import { type ReactElement, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -12,8 +13,18 @@ import type { ChatBrain, ChatHistorySection } from '@/lib/acp/chat-history';
 import { chooseChatActivity } from '@/lib/acp/chat-history-filter';
 import { setChatBrainCollapsed } from '@/lib/acp/collapsed-chat-brains';
 import { getAgentThreadClient, type ThreadListStatus } from '@/lib/acp/thread-client';
+import { colorContrastOf } from '../../../tests/foundation/color-contrast.test-helper';
+import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
+import {
+  applyTheme,
+  type THEME_CASES,
+  withAppStylesheet,
+} from '../../../tests/foundation/theme-cases.test-helper';
+import {
+  settleAnimations,
+  textMeasurement,
+} from '../../../tests/foundation/theme-contrast.test-helper';
 import { expectUnclippedFocus } from '../../../tests/foundation/unclipped-focus.test-helper';
 import {
   ThreadHistoryPanel,
@@ -55,44 +66,22 @@ function mount(children: ReactElement) {
   screen.getByTestId('history-focus-start').focus();
 }
 
-describe('ThreadHistoryPanel keyboard focus', () => {
-  test('keeps the history row focus ring inside every ancestor paint boundary', async () => {
-    const thread: ThreadInfo = {
-      threadId: 'focus-chat',
-      agent: { id: 'codex-acp', name: 'Codex', source: 'registry' },
-      title: 'Focus observation chat',
-      status: 'exited',
-      createdAt: 1,
-      lastActivityAt: 2,
-      lastSeq: 5,
-      archived: true,
-    };
-    mount(
-      <ThreadHistorySearchProvider scope="focus-ring-fixture">
-        <ThreadHistoryPanel
-          sections={wine([thread])}
-          listStatus="loaded"
-          openThreadIds={new Set()}
-          activeThreadId={null}
-          onSelectChat={() => {}}
-          mode="docked"
-          panelId="focus-ring-history"
-          onDismiss={() => {}}
-        />
-      </ThreadHistorySearchProvider>,
-    );
-    await expectUnclippedFocus(
-      screen.getByTestId('agent-thread-history-open-focus-chat'),
-      async () => {
-        await userEvent.tab();
-        await userEvent.tab();
-        await userEvent.tab();
-        await userEvent.tab();
-      },
-    );
-  });
+async function paintJustBelow(element: Element): Promise<string> {
+  const surface = screen.getByTestId('history-focus-surface');
+  const image = new Image();
+  image.src = `data:image/png;base64,${await page.screenshot({ element: surface, scale: 'css', save: false })}`;
+  await image.decode();
+  const context = new OffscreenCanvas(image.naturalWidth, image.naturalHeight).getContext('2d');
+  if (context === null) throw new Error('Cannot read the painted row');
+  context.drawImage(image, 0, 0);
+  const from = surface.getBoundingClientRect();
+  const { left, width, bottom } = element.getBoundingClientRect();
+  const at = { x: left + width / 2 - from.left, y: bottom - from.top };
+  return context.getImageData(Math.floor(at.x), Math.floor(at.y), 1, 1).data.join(' ');
+}
 
-  test('keeps focused history ink visible while distant rows stay deferred', async () => {
+describe('ThreadHistoryPanel keyboard focus', () => {
+  test('a chat row reached by keyboard shows its whole focus cue, over the selected chat below it and in forced colors too, while distant rows stay deferred', async () => {
     const threads: ThreadInfo[] = Array.from({ length: 512 }, (_, index) => ({
       threadId: `focus-${String(index).padStart(3, '0')}`,
       agent: { id: 'codex-acp', name: 'Codex', source: 'registry' },
@@ -109,7 +98,7 @@ describe('ThreadHistoryPanel keyboard focus', () => {
           sections={wine(threads)}
           listStatus="loaded"
           openThreadIds={new Set()}
-          activeThreadId={null}
+          activeThreadId="focus-001"
           onSelectChat={() => {}}
           mode="docked"
           panelId="focus-ring-long-history"
@@ -149,6 +138,7 @@ describe('ThreadHistoryPanel keyboard focus', () => {
       };
     };
     const beforeFocus = measure();
+    const belowBeforeFocus = await paintJustBelow(target);
 
     await expectUnclippedFocus(target, async () => {
       await userEvent.tab();
@@ -161,6 +151,13 @@ describe('ThreadHistoryPanel keyboard focus', () => {
       expect(distant.checkVisibility()).toBe(true);
       expect(distant.checkVisibility({ contentVisibilityAuto: true })).toBe(false);
     });
+
+    expect(await paintJustBelow(target)).not.toBe(belowBeforeFocus);
+
+    await emulateForcedColors('light');
+    const outlineOf = (element: Element) => getComputedStyle(element).outlineStyle;
+    expect(outlineOf(target)).not.toBe('none');
+    expect(outlineOf(screen.getByTestId('agent-thread-history-open-focus-001'))).toBe('none');
   });
 });
 
@@ -478,24 +475,9 @@ describe('ThreadHistoryPanel rename', () => {
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
   });
 
-  test('uses the shared sidebar menu anatomy without file-sidebar state', async () => {
-    await openMenu();
-
-    const panel = screen.getByTestId('agent-thread-history-panel');
-    const row = screen.getByTestId('agent-thread-history-open-t1');
-    const action = screen.getByTestId('agent-thread-history-rename-t1');
-
-    expect(panel.querySelector('[data-sidebar="header"]')).not.toBeNull();
-    expect(panel.querySelector('[data-sidebar="content"]')).not.toBeNull();
-    expect(panel.querySelector('[data-sidebar="group"]')).not.toBeNull();
-    expect(panel.querySelector('[data-sidebar="menu"]')).not.toBeNull();
-    expect(row.getAttribute('data-sidebar')).toBe('menu-button');
-    expect(row.closest('[data-sidebar="menu-item"]')).not.toBeNull();
-    expect(action.closest('[data-sidebar="menu-action"]')).not.toBeNull();
-  });
-
-  test('renaming a chat saves on blur and seeds the field with the current title', async () => {
-    await openMenu();
+  test('renaming a chat seeds the field with the current title, saves on blur and leaves the chat unopened', async () => {
+    const onSelectThread = vi.fn((_threadId: string) => {});
+    await openMenu(new Set(), onSelectThread);
     await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
     await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
 
@@ -509,6 +491,24 @@ describe('ThreadHistoryPanel rename', () => {
 
     expect(renameThread).toHaveBeenCalledWith('t1', 'Renamed chat');
     expect(screen.queryByTestId('agent-thread-history-rename-input')).toBeNull();
+    expect(onSelectThread).not.toHaveBeenCalled();
+  });
+
+  test('right to left, the actions of a chat sit at the end of its row, clear of the start of its name', async () => {
+    const { dir } = document.documentElement;
+    onTestFinished(() => {
+      document.documentElement.dir = dir;
+    });
+    document.documentElement.dir = 'rtl';
+    await openMenu();
+
+    const row = screen.getByTestId('agent-thread-history-open-t1');
+    const { left, width } = row.getBoundingClientRect();
+    for (const action of ['rename', 'delete'])
+      expect(
+        screen.getByTestId(`agent-thread-history-${action}-t1`).getBoundingClientRect().right,
+        action,
+      ).toBeLessThan(left + width / 2);
   });
 
   test('a rename whose answer never came says there was a problem and shows the name the next list gives', async () => {
@@ -537,7 +537,7 @@ describe('ThreadHistoryPanel rename', () => {
     await expect.element(page.getByRole('button', { name: /^New name/ })).toBeVisible();
   });
 
-  test('Enter commits and Escape abandons the edit', async () => {
+  test('Enter commits, and Escape or a blank name abandons the edit', async () => {
     await openMenu();
     await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
     await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
@@ -550,7 +550,17 @@ describe('ThreadHistoryPanel rename', () => {
 
     await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
     await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
-    await userEvent.type(page.getByTestId('agent-thread-history-rename-input'), '{Escape}');
+    await userEvent.type(
+      page.getByTestId('agent-thread-history-rename-input'),
+      'Not this name{Escape}',
+    );
+    expect(screen.queryByTestId('agent-thread-history-rename-input')).toBeNull();
+    expect(renameThread).toHaveBeenCalledTimes(1);
+
+    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
+    await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
+    await userEvent.clear(page.getByTestId('agent-thread-history-rename-input'));
+    await userEvent.keyboard('{Enter}');
     expect(screen.queryByTestId('agent-thread-history-rename-input')).toBeNull();
     expect(renameThread).toHaveBeenCalledTimes(1);
   });
@@ -571,27 +581,6 @@ describe('ThreadHistoryPanel rename', () => {
     expect(screen.getByRole('button', { name: 'Chat history' }).getAttribute('aria-expanded')).toBe(
       'true',
     );
-  });
-
-  test('row actions do not select the conversation', async () => {
-    const onSelectThread = vi.fn((_threadId: string) => {});
-    await openMenu(new Set(), onSelectThread);
-
-    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
-    await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
-
-    expect(onSelectThread).not.toHaveBeenCalled();
-  });
-
-  test('a blank name exits rename without replacing the title', async () => {
-    await openMenu();
-    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
-    await userEvent.click(page.getByTestId('agent-thread-history-rename-t1'));
-    await userEvent.clear(page.getByTestId('agent-thread-history-rename-input'));
-
-    await userEvent.type(page.getByTestId('agent-thread-history-rename-input'), '{Enter}');
-    expect(renameThread).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('agent-thread-history-rename-input')).toBeNull();
   });
 
   test('a chat open as a tab can still be renamed, though it cannot be deleted', async () => {
@@ -718,6 +707,76 @@ describe('ThreadHistoryPanel elapsed time', () => {
     expect(
       (screen.getByTestId('agent-thread-history-rename-input') as HTMLInputElement).value,
     ).toBe('Half typed');
+  });
+});
+
+describe('ThreadHistoryPanel colors', () => {
+  const HISTORY_THEMES = [
+    { id: 'default', kind: 'light' },
+    { id: 'default', kind: 'dark' },
+    { id: 'solarized', kind: 'light' },
+    { id: 'monokai', kind: 'dark' },
+  ] as const satisfies typeof THEME_CASES;
+
+  test('chat rows and their actions read against each theme, at rest and under the pointer', async () => {
+    renderWithI18n(
+      <div className="h-80 w-64 bg-sidebar text-sidebar-foreground">
+        <ThreadHistorySearchProvider scope="history-colors">
+          <ThreadHistoryPanel
+            sections={wine([
+              thread({ threadId: 'open', title: 'Open chat', status: 'running', archived: false }),
+              thread({ threadId: 'closed', title: 'Closed chat' }),
+            ])}
+            listStatus="loaded"
+            openThreadIds={new Set(['open'])}
+            activeThreadId="open"
+            onSelectChat={() => {}}
+            mode="docked"
+            panelId="history-colors"
+            onDismiss={() => {}}
+          />
+        </ThreadHistorySearchProvider>
+      </div>,
+    );
+    const panel = screen.getByTestId('agent-thread-history-panel');
+    const row = page.getByTestId('agent-thread-history-open-closed');
+    const readableTitles = async (label: string) => {
+      const { checked, failing } = await colorContrastOf(panel);
+      expect(failing, label).toEqual([]);
+      for (const title of ['Open chat', 'Closed chat'])
+        expect(
+          checked.some((html) => html.includes(title)),
+          `${label}: ${title}`,
+        ).toBe(true);
+    };
+    const readableAction = (action: 'rename' | 'delete', state: string) =>
+      expect(
+        textMeasurement(screen.getByTestId(`agent-thread-history-${action}-closed`)).ratio,
+        `${state}: ${action}`,
+      ).toBeGreaterThan(3);
+    for (const theme of HISTORY_THEMES) {
+      const label = `${theme.id} ${theme.kind}`;
+      applyTheme(theme);
+      await commands.parkPointerOutsideViewport();
+      await settleAnimations();
+      await readableTitles(label);
+
+      await row.hover();
+      await settleAnimations();
+      await readableTitles(`${label}, row hovered`);
+      readableAction('rename', `${label}, row hovered`);
+      readableAction('delete', `${label}, row hovered`);
+      await page.getByTestId('agent-thread-history-rename-closed').hover();
+      await settleAnimations();
+      readableAction('rename', `${label}, rename hovered`);
+      await page.getByTestId('agent-thread-history-delete-closed').hover();
+      await settleAnimations();
+      await readableTitles(`${label}, delete hovered`);
+      readableAction('delete', `${label}, delete hovered`);
+    }
+    await expect.element(page.getByRole('tooltip')).toMatchTextContent('Delete chat');
+    const { violations } = await axe.run(panel);
+    expect(violations.map(({ id }) => id)).toEqual([]);
   });
 });
 
@@ -867,44 +926,6 @@ describe('ThreadHistoryPanel brain groups', () => {
 });
 
 describe('ThreadHistoryPanel search', () => {
-  test('title matching ignores case and surrounding whitespace across live and archived chats', async () => {
-    render(
-      <HistoryHarness
-        threads={[
-          thread({
-            threadId: 'live-match',
-            title: 'Architecture planning',
-            archived: false,
-          }),
-          thread({
-            threadId: 'archived-match',
-            title: 'Past ARCHITECTURE review',
-          }),
-          thread({ threadId: 'nonmatch', title: 'Release checklist' }),
-        ]}
-        openThreadIds={new Set(['live-match'])}
-        activeThreadId="live-match"
-        onSelectThread={() => {}}
-      />,
-    );
-    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
-
-    await userEvent.type(
-      screen.getByRole('searchbox', { name: 'Search chat history' }),
-      '  aRcHi  ',
-    );
-
-    expect(screen.getByTestId('agent-thread-history-open-live-match')).toBeDefined();
-    expect(screen.getByTestId('agent-thread-history-open-archived-match')).toBeDefined();
-    expect(screen.queryByTestId('agent-thread-history-open-nonmatch')).toBeNull();
-    expect(renameThread).not.toHaveBeenCalled();
-    expect(deleteThread).not.toHaveBeenCalled();
-
-    await userEvent.click(page.getByRole('button', { name: 'Clear history search' }));
-    await userEvent.type(page.getByRole('searchbox', { name: 'Search chat history' }), '   ');
-    expect(screen.getByTestId('agent-thread-history-open-nonmatch')).toBeDefined();
-  });
-
   test('distinguishes no matches from empty history and clears without changing selection', async () => {
     const onSelectThread = vi.fn((_threadId: string) => {});
     const { rerender } = render(
@@ -974,7 +995,7 @@ describe('ThreadHistoryPanel search', () => {
   });
 });
 
-function hitByPointer(element: HTMLElement): boolean {
+function hitByPointer(element: Element): boolean {
   const rect = element.getBoundingClientRect();
   const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
   return hit !== null && element.contains(hit);
@@ -1001,7 +1022,7 @@ async function dialogSettled(): Promise<void> {
 }
 
 describe('ThreadHistoryPanel refused delete', () => {
-  test('in a short window, the refusal and its toast leave Cancel and the whole explanation reachable', async () => {
+  test('in a short window, a refused delete and its toast leave Cancel and the whole explanation reachable, by pointer and by keyboard', async () => {
     const width = innerWidth;
     const height = innerHeight;
     onTestFinished(() => page.viewport(width, height));
@@ -1041,33 +1062,7 @@ describe('ThreadHistoryPanel refused delete', () => {
     const shown = explanation.element().getBoundingClientRect();
     expect(shown.bottom).toBeLessThanOrEqual(popup.bottom);
     expect(hitByPointer(explanation.element())).toBe(true);
-  });
 
-  test('in a short window, the clipped delete warning can be scrolled from the keyboard', async () => {
-    const width = innerWidth;
-    const height = innerHeight;
-    onTestFinished(() => page.viewport(width, height));
-    await page.viewport(393, 360);
-    await commands.parkPointerOutsideViewport();
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    noteAgentHostAnswer(null);
-    onTestFinished(() =>
-      noteAgentHostAnswer({ threadUrl: 'ws://127.0.0.1:1/threads', apiBase: '', token: '' }),
-    );
-    deleteThread.mockReturnValue(false);
-    render(
-      <>
-        <HistoryHarness threads={[thread()]} />
-        <BaseToaster />
-      </>,
-    );
-    await userEvent.click(page.getByRole('button', { name: 'Chat history' }));
-    await userEvent.hover(page.getByTestId('agent-thread-history-open-t1'));
-    await userEvent.click(page.getByTestId('agent-thread-history-delete-t1'));
-    const dialog = page.getByRole('alertdialog');
-    await dialog.getByRole('button', { name: 'Delete', exact: true }).click();
-    await expect.element(dialog.getByRole('alert')).toBeVisible();
-    await dialogSettled();
     const warning = dialog.getByRole('group', { name: 'Delete chat?' });
     const header = warning.element();
     await expect.poll(() => header.scrollHeight > header.clientHeight).toBe(true);

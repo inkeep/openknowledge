@@ -1,614 +1,274 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
-import type {
-  ClaudeReadiness,
-  OkDesktopBridge,
-  OkPtyAdoptResult,
-  OkPtyCreateResult,
-} from '@/lib/desktop-bridge-types';
+import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import {
   __resetPaneVisibilityStoreForTests,
-  type PaneVisibilityRequest,
   paneVisibilityStore,
 } from '@/lib/pane-visibility-store';
-import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { toast } from '@/lib/toast';
+import {
+  openTerminal,
+  survivingShell,
+  terminalHost,
+  terminalScreen,
+} from './terminal-panel.test-helper';
 
-const SESSION_FOLDER = '/Users/me/project';
+const SHELL = 'live-terminal-1';
+const URL = 'https://example.com/plans';
+const OTHER_URL = 'https://example.org/notes';
 
-type ProvidedLink = { activate: (e: MouseEvent, t: string) => void; text: string };
+type Shell = OkDesktopBridge['shell'];
 
-let lastWebLinksHandler: ((event: MouseEvent, uri: string) => void) | null = null;
-let lastTerm: MockTerminal | null = null;
+afterEach(() => {
+  window.location.hash = '';
+});
 
-class MockFitAddon {
-  fit = vi.fn(() => {});
-}
-class MockWebglAddon {}
-class MockWebLinksAddon {
-  constructor(handler?: (event: MouseEvent, uri: string) => void) {
-    lastWebLinksHandler = handler ?? null;
-  }
-}
-class MockUnicode11Addon {}
-
-class MockTerminal {
-  cols = 80;
-  rows = 24;
-  unicode = { activeVersion: '6' };
-  modes = { bracketedPasteMode: false, mouseTrackingMode: 'none' as string };
-  element: HTMLElement | undefined = undefined;
-  lineText = '';
-  lineRows: string[] | null = null;
-  options: Record<string, unknown>;
-  linkProvider: {
-    provideLinks(line: number, cb: (links: unknown[] | undefined) => void): void;
-  } | null = null;
-  linkProviderDispose = vi.fn(() => {});
-  registerLinkProvider = vi.fn(
-    (provider: {
-      provideLinks(line: number, cb: (links: unknown[] | undefined) => void): void;
-    }) => {
-      this.linkProvider = provider;
-      return { dispose: this.linkProviderDispose };
-    },
+async function terminalWithLinks({
+  folder = '/brain',
+  adoptFolder,
+}: {
+  readonly folder?: string | null;
+  readonly adoptFolder?: string;
+} = {}) {
+  const host = terminalHost();
+  const create = host.terminal.create;
+  host.terminal.create = async (request) => {
+    const created = await create(request);
+    return created.ok ? { ...created, folder } : created;
+  };
+  const adoptPtyId = adoptFolder === undefined ? null : await survivingShell(host, '');
+  const checkTargetExists = vi.fn<OkDesktopBridge['project']['checkTargetExists']>(
+    async ({ projectPath }) => (projectPath === (adoptFolder ?? folder) ? 'exists' : 'unreadable'),
   );
-  hasSelection = vi.fn(() => false);
-  getSelection = vi.fn(() => '');
-  clearSelection = vi.fn(() => {});
-  resize = vi.fn((cols: number, rows: number) => {
-    this.cols = cols;
-    this.rows = rows;
+  const terminal = openTerminal({
+    host,
+    adoptPtyId,
+    adoptFolder: adoptFolder ?? null,
+    members: { project: { checkTargetExists } as unknown as OkDesktopBridge['project'] },
+    wrap: (panel) => (
+      <>
+        <BaseToaster />
+        {panel}
+      </>
+    ),
   });
-  open = vi.fn((container: HTMLElement) => {
-    const screen = document.createElement('div');
-    screen.className = 'xterm-screen';
-    container.appendChild(screen);
-  });
-  focus = vi.fn(() => {});
-  dispose = vi.fn(() => {});
-  paste = vi.fn((_data: string) => {});
-  write = vi.fn((_data: string, callback?: () => void) => {
-    callback?.();
-  });
-  loadAddon = vi.fn(() => {});
-  onData = vi.fn(() => ({ dispose() {} }));
-  onTitleChange = vi.fn(() => ({ dispose() {} }));
-  attachCustomKeyEventHandler = vi.fn(() => {});
-  attachCustomWheelEventHandler = vi.fn(() => {});
-  get buffer() {
-    return {
-      active: {
-        viewportY: 0,
-        baseY: 0,
-        getLine: (index: number) => {
-          if (this.lineRows) {
-            const row = this.lineRows[index];
-            if (row === undefined) return undefined;
-            return { translateToString: (_trim?: boolean) => row, isWrapped: index > 0 };
-          }
-          return { translateToString: (_trim?: boolean) => this.lineText, isWrapped: false };
-        },
-      },
-    };
-  }
-  constructor(options: Record<string, unknown>) {
-    this.options = options;
-    lastTerm = this;
-  }
+  const shell = {
+    openExternal: vi.fn<Shell['openExternal']>(async () => {}),
+    openAsset: vi.fn<Shell['openAsset']>(async () => ({ ok: true })),
+    revealAsset: vi.fn<Shell['revealAsset']>(async () => ({ ok: true })),
+    revealExternal: vi.fn<Shell['revealExternal']>(async () => ({ ok: true, outcome: 'revealed' })),
+  };
+  Object.assign(terminal.bridge.shell, shell);
+  await terminal.running();
+  return { ...terminal, ...shell };
 }
 
-class MockResizeObserver {
-  observe = vi.fn(() => {});
-  unobserve = vi.fn(() => {});
-  disconnect = vi.fn(() => {});
-}
+type LinkedTerminal = Awaited<ReturnType<typeof terminalWithLinks>>;
 
-vi.doMock('@xterm/xterm', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@xterm/xterm')>();
-  return {
-    ...actual,
-    Terminal: MockTerminal,
-  };
-});
-vi.doMock('@xterm/addon-fit', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@xterm/addon-fit')>();
-  return {
-    ...actual,
-    FitAddon: MockFitAddon,
-  };
-});
-vi.doMock('@xterm/addon-webgl', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@xterm/addon-webgl')>();
-  return {
-    ...actual,
-    WebglAddon: MockWebglAddon,
-  };
-});
-vi.doMock('@xterm/addon-web-links', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@xterm/addon-web-links')>();
-  return {
-    ...actual,
-    WebLinksAddon: MockWebLinksAddon,
-  };
-});
-vi.doMock('@xterm/addon-unicode11', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@xterm/addon-unicode11')>();
-  return {
-    ...actual,
-    Unicode11Addon: MockUnicode11Addon,
-  };
-});
-
-const WIRED: ClaudeReadiness = { claude: 'present' };
-
-function makeBridge(
-  createResult: OkPtyCreateResult = { ok: true, ptyId: 'pty-1', folder: SESSION_FOLDER },
-  startedFolder: string | null = createResult.ok ? createResult.folder : null,
+async function click(
+  terminal: LinkedTerminal,
+  text: string,
+  {
+    button,
+    clickCount,
+    modifiers = [],
+  }: {
+    readonly button?: 'right' | 'middle';
+    readonly clickCount?: number;
+    readonly modifiers?: readonly ('Meta' | 'Control' | 'Shift')[];
+  } = {},
 ) {
-  const openExternal = vi.fn(async (_url: string) => {});
-  const openAsset = vi.fn(
-    async (_relPath: string): Promise<{ ok: true } | { ok: false; reason: string }> => ({
-      ok: true,
-    }),
+  const screen = terminalScreen(terminal.box);
+  const rows = [...terminal.box.querySelectorAll('.xterm-rows > div')].map(
+    (row) => row.textContent?.replaceAll('\u00a0', ' ') ?? '',
   );
-  const revealAsset = vi.fn(async (_relPath: string) => ({ ok: true }) as { ok: true });
-  const revealExternal = vi.fn<OkDesktopBridge['shell']['revealExternal']>(async () => ({
-    ok: true,
-    outcome: 'revealed',
-  }));
-  const checkTargetExists = vi.fn(
-    async (request: {
-      projectPath?: string;
-      kind: 'doc' | 'folder';
-      path: string;
-    }): Promise<'exists' | 'missing' | 'unreadable'> =>
-      request.projectPath === startedFolder ? 'exists' : 'unreadable',
-  );
-  const adopt = vi.fn(
-    async (_id: string, _opts?: { start?: boolean }): Promise<OkPtyAdoptResult> => ({
-      ok: true,
-      replay: '',
-      cols: 80,
-      rows: 24,
-    }),
-  );
-  const terminal = {
-    create: vi.fn(async () => createResult),
-    adopt,
-    start: vi.fn((id: string) => adopt(id, { start: true })),
-    input: vi.fn(() => {}),
-    resize: vi.fn(() => {}),
-    kill: vi.fn(async () => {}),
-    drain: vi.fn(() => {}),
-    onData: vi.fn(() => vi.fn(() => {})),
-    onExit: vi.fn(() => vi.fn(() => {})),
-    onNotice: vi.fn(() => vi.fn(() => {})),
-    claudePreflight: vi.fn(async () => WIRED),
-    cliPreflight: vi.fn(async () => ({ onPath: 'present' as const })),
+  const row = rows.findIndex((line) => line.includes(text));
+  assert(row !== -1, `the terminal shows no "${text}"`);
+  const cols = terminal.sizes.at(-1)?.cols ?? terminal.requests.create.at(-1)?.cols;
+  assert.isDefined(cols);
+  const cell = screen.getBoundingClientRect().width / cols;
+  const position = {
+    x: ((rows[row] ?? '').indexOf(text) + 1.5) * cell,
+    y: (row + 0.5) * (screen.getBoundingClientRect().height / rows.length),
   };
-  return {
-    bridge: {
+  await userEvent.hover(screen, { position: { x: position.x, y: position.y + cell * 6 } });
+  await userEvent.hover(screen, { position });
+  await expect.poll(() => screen.className).toContain('xterm-cursor-pointer');
+  await userEvent.click(screen, { position, button, clickCount, modifiers: [...modifiers] });
+}
+
+async function print(terminal: LinkedTerminal, text: string, until = text) {
+  terminal.print(SHELL, `\x1b[2J\x1b[H${text}`);
+  const drawn = () => terminal.shown().join('').replaceAll(' ', '');
+  await expect.poll(drawn).toContain(until.replaceAll(' ', ''));
+}
+
+describe('a web address', () => {
+  test('opens once where links open, on a double click too, whether it is written out or stands behind other words', async () => {
+    const terminal = await terminalWithLinks();
+    const linked = (url: string, words: string) => `\x1b]8;;${url}\x07${words}\x1b]8;;\x07`;
+    await print(
       terminal,
-      shell: { openExternal, openAsset, revealAsset, revealExternal },
-      project: { checkTargetExists },
-      config: { e2eSmoke: false },
-      platform: 'darwin',
-    } as unknown as OkDesktopBridge,
-    terminal,
-    openExternal,
-    openAsset,
-    revealAsset,
-    revealExternal,
-    checkTargetExists,
-  };
-}
-
-function provide(term: MockTerminal, bufferLine = 1): Promise<ProvidedLink[]> {
-  return new Promise((resolve) => {
-    term.linkProvider?.provideLinks(bufferLine, (links) =>
-      resolve((links ?? []) as ProvidedLink[]),
+      `see ${linked(URL, 'the plan')}\r\nor ${linked(OTHER_URL, OTHER_URL)}`,
+      OTHER_URL,
     );
-  });
-}
-
-async function mountedTerminal(
-  ui: Parameters<typeof renderWithI18n>[0],
-): Promise<{ term: MockTerminal; unmount: () => void }> {
-  const { unmount } = renderWithI18n(ui);
-  await waitFor(() => expect(lastTerm?.linkProvider).toBeTruthy());
-  return { term: lastTerm as MockTerminal, unmount };
-}
-
-const { TerminalPanel } = await import('./TerminalPanel');
-
-describe('TerminalPanel clickable links', () => {
-  beforeEach(() => {
-    lastTerm = null;
-    lastWebLinksHandler = null;
-    (globalThis as { ResizeObserver: unknown }).ResizeObserver = MockResizeObserver;
-  });
-  afterEach(() => {
-    cleanup();
-    __resetPaneVisibilityStoreForTests();
-    __resetPageListCacheForTests();
-    window.location.hash = '';
+    await click(terminal, 'the plan');
+    await expect.poll(() => terminal.openExternal.mock.calls).toEqual([[URL]]);
+    await click(terminal, OTHER_URL, { clickCount: 2 });
+    await expect.poll(() => terminal.openExternal.mock.calls).toEqual([[URL], [OTHER_URL]]);
   });
 
-  test('routes URL clicks (WebLinksAddon + OSC 8) through the bridge', async () => {
-    const { bridge, openExternal } = makeBridge();
-    renderWithI18n(<TerminalPanel bridge={bridge} />);
-    await waitFor(() => expect(lastTerm).not.toBeNull());
-
-    expect(lastWebLinksHandler).not.toBeNull();
-    lastWebLinksHandler?.({} as MouseEvent, 'https://example.com');
-    expect(openExternal).toHaveBeenCalledWith('https://example.com');
-
-    const linkHandler = lastTerm?.options.linkHandler as
-      | { activate: (e: MouseEvent, uri: string) => void }
-      | undefined;
-    linkHandler?.activate({} as MouseEvent, 'https://osc8.example');
-    expect(openExternal).toHaveBeenCalledWith('https://osc8.example');
-
-    const cmdClick = new MouseEvent('mouseup', { metaKey: true });
-    lastWebLinksHandler?.(cmdClick, 'https://example.com/plans');
-    linkHandler?.activate(cmdClick, 'https://osc8.example/plans');
-    expect(openExternal.mock.calls.slice(2)).toEqual([
-      ['https://example.com/plans', { newWindow: true }],
-      ['https://osc8.example/plans', { newWindow: true }],
-    ]);
+  test.for([
+    {
+      by: 'a Command-click',
+      options: { modifiers: ['Meta'] },
+      opens: [[URL, { newWindow: true }]],
+    },
+    {
+      by: 'a Shift-double-click',
+      options: { modifiers: ['Shift'], clickCount: 2 },
+      opens: [[URL, { newWindow: true }]],
+    },
+    { by: 'a middle click', options: { button: 'middle' }, opens: [[URL, { newWindow: true }]] },
+    { by: 'a secondary click', options: { button: 'right' }, opens: [] },
+    { by: 'a Control-click on a Mac', options: { modifiers: ['Control'] }, opens: [] },
+  ] as const)('$by opens $opens', async ({ options, opens }) => {
+    const terminal = await terminalWithLinks();
+    await print(terminal, `see ${URL}`);
+    await click(terminal, URL, options);
+    if (opens.length === 0) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      expect(terminal.openExternal).not.toHaveBeenCalled();
+      await click(terminal, URL);
+      await expect.poll(() => terminal.openExternal.mock.calls).toEqual([[URL]]);
+    } else await expect.poll(() => terminal.openExternal.mock.calls).toEqual(opens);
   });
 
-  test('a link the system could not open says so and offers to try again', async () => {
-    const { bridge, openExternal } = makeBridge();
-    openExternal.mockRejectedValueOnce(new Error('no browser'));
-    renderWithI18n(
-      <>
-        <BaseToaster />
-        <TerminalPanel bridge={bridge} />
-      </>,
-    );
-    await waitFor(() => expect(lastTerm).not.toBeNull());
-
-    lastWebLinksHandler?.({} as MouseEvent, 'https://example.com/plans');
-
-    expect(await screen.findByText("Couldn't open the link.")).toBeTruthy();
-    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(openExternal.mock.calls).toEqual([
-      ['https://example.com/plans'],
-      ['https://example.com/plans'],
-    ]);
-  });
-
-  test('a link that fails after its terminal closed offers no retry', async () => {
-    const { bridge, openExternal } = makeBridge();
-    const opening = Promise.withResolvers<void>();
-    openExternal.mockImplementationOnce(() => opening.promise);
-    const warn = vi.spyOn(console, 'warn');
-    const view = renderWithI18n(
-      <>
-        <BaseToaster />
-        <TerminalPanel bridge={bridge} />
-      </>,
-    );
-    await waitFor(() => expect(lastTerm).not.toBeNull());
-    lastWebLinksHandler?.({} as MouseEvent, 'https://example.com/plans');
-
-    view.rerender(<BaseToaster />);
-    opening.reject(new Error('no browser'));
+  test('is not opened by the Shift-click that ends a selection on it', async () => {
+    const terminal = await terminalWithLinks();
+    await print(terminal, `start of the line ${URL}`);
+    await userEvent.click(terminalScreen(terminal.box), { position: { x: 4, y: 5 } });
+    await click(terminal, URL, { modifiers: ['Shift'] });
     await expect
-      .poll(() => warn.mock.calls.some(([message]) => String(message).startsWith('[terminal]')))
-      .toBe(true);
-    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-
-    expect(screen.queryByText("Couldn't open the link.")).toBeNull();
+      .poll(() => terminal.box.querySelectorAll('.xterm-selection > div').length)
+      .toBeGreaterThan(0);
+    expect(terminal.openExternal).not.toHaveBeenCalled();
+    await click(terminal, URL, { button: 'middle' });
+    await expect.poll(() => terminal.openExternal.mock.calls).toEqual([[URL, { newWindow: true }]]);
   });
 
-  test('a click that asks for a new window opens it right after a plain click on the same link', async () => {
-    const { bridge, openExternal } = makeBridge();
-    await mountedTerminal(<TerminalPanel bridge={bridge} />);
+  test('that did not open says so and opens on Try again, unless its terminal has closed', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const terminal = await terminalWithLinks();
+    const failed = page.getByText("Couldn't open the link.");
+    terminal.openExternal.mockRejectedValueOnce(new Error('no browser'));
+    await print(terminal, `see ${URL}\r\nand ${OTHER_URL}`, OTHER_URL);
+    await click(terminal, URL);
+    await expect.element(failed).toBeVisible();
+    await page.getByRole('button', { name: 'Try again' }).click();
+    await expect.poll(() => terminal.openExternal.mock.calls).toEqual([[URL], [URL]]);
+    await expect.element(failed).not.toBeInTheDocument();
 
-    lastWebLinksHandler?.(new MouseEvent('mouseup'), 'https://example.com/plans');
-    lastWebLinksHandler?.(
-      new MouseEvent('mouseup', { metaKey: true }),
-      'https://example.com/plans',
-    );
-
-    expect(openExternal.mock.calls).toEqual([
-      ['https://example.com/plans'],
-      ['https://example.com/plans', { newWindow: true }],
-    ]);
+    const opening = Promise.withResolvers<void>();
+    terminal.openExternal.mockReturnValueOnce(opening.promise);
+    await click(terminal, OTHER_URL);
+    await expect.poll(() => terminal.openExternal.mock.lastCall).toEqual([OTHER_URL]);
+    terminal.replace(<BaseToaster />);
+    opening.reject(new Error('no browser'));
+    await expect.poll(() => vi.mocked(console.warn).mock.calls).toHaveLength(2);
+    toast.show({ title: 'Something later' });
+    await expect.element(page.getByText('Something later')).toBeVisible();
+    expect(failed.elements()).toEqual([]);
   });
 
-  test.each([
-    ['a secondary click', { button: 2 }],
-    ['a Control-click on a Mac', { ctrlKey: true }],
-  ])('%s on a link opens nothing', async (_name, click) => {
-    const { bridge, openExternal } = makeBridge();
-    await mountedTerminal(<TerminalPanel bridge={bridge} />);
-
-    lastWebLinksHandler?.(new MouseEvent('mouseup', click), 'https://example.com/plans');
-
-    expect(openExternal).not.toHaveBeenCalled();
+  test('is left to a program that tracks the mouse, while a file still opens', async () => {
+    const terminal = await terminalWithLinks();
+    await print(terminal, `see ${URL}\r\nwrote data/x.csv\x1b[?1000h\x1b[?1006h`, 'x.csv');
+    await click(terminal, 'data/x.csv');
+    await expect.poll(() => terminal.openAsset.mock.calls).toEqual([['data/x.csv']]);
+    await click(terminal, URL);
+    await expect.poll(() => terminal.typed().join('')).toContain('\x1b[<0;');
+    expect(terminal.openExternal).not.toHaveBeenCalled();
   });
+});
 
-  test('a middle click on a link opens a new window while other text is selected', async () => {
-    const { bridge, openExternal } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.hasSelection.mockReturnValue(true);
-
-    lastWebLinksHandler?.(new MouseEvent('mouseup', { button: 1 }), 'https://example.com/plans');
-
-    expect(openExternal.mock.calls).toEqual([['https://example.com/plans', { newWindow: true }]]);
-  });
-
-  test('a Shift-click on a link that ends a selection opens nothing', async () => {
-    const { bridge, openExternal } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.hasSelection.mockReturnValue(true);
-
-    lastWebLinksHandler?.(new MouseEvent('mouseup', { shiftKey: true }), 'https://example.com');
-
-    expect(openExternal).not.toHaveBeenCalled();
-  });
-
-  test('registers a file-path link provider once the panel mounts', async () => {
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    expect(term.registerLinkProvider).toHaveBeenCalledTimes(1);
-  });
-
-  test('clicking a markdown path navigates the editor to the doc', async () => {
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'edited notes/a.md';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('notes/a.md');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/notes/a.md');
-  });
-
-  test('clicking a listed text document opens it at its file path', async () => {
+describe('a file path', () => {
+  test.for([
+    { line: 'edited notes/a.md', text: 'notes/a.md', hash: '#/notes/a.md' },
+    { line: 'cd packages/app/', text: 'packages/app', hash: '#/packages/app/' },
+    { line: 'edited ./tool.py, a page in this brain', text: './tool.py', hash: '#/tool.py' },
+  ])('in "$line" shows the editor and then opens $hash there', async ({ line, text, hash }) => {
+    onTestFinished(() => {
+      __resetPaneVisibilityStoreForTests();
+      __resetPageListCacheForTests();
+    });
     setPageListCache({
       pages: new Set(['tool.py']),
       folderPaths: new Set(),
       pagesBySlug: new Map(),
       documentIndex: documentIndexOf(new Set([storedDocumentPath('tool.py')]), true),
     });
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'edited ./tool.py';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('./tool.py');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/tool.py');
+    const asked: unknown[] = [];
+    paneVisibilityStore.subscribeRequests((request) => {
+      asked.push({ ...request, before: window.location.hash });
+    });
+    paneVisibilityStore.publish({
+      editor: { open: false, onScreen: false },
+      agents: null,
+      terminal: null,
+    });
+    const terminal = await terminalWithLinks();
+    await print(terminal, line);
+    await click(terminal, text);
+    await expect.poll(() => window.location.hash).toBe(hash);
+    expect(asked).toEqual([{ pane: 'editor', open: true, before: '' }]);
   });
 
-  test('an absolute path inside the folder the shell started in opens as a page', async () => {
-    const { bridge } = makeBridge({ ok: true, ptyId: 'pty-1', folder: '/Users/me/started-here' });
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'edited /Users/me/started-here/notes/a.md';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('/Users/me/started-here/notes/a.md');
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/notes/a.md');
+  test('that is no page opens in its own app, one outside the brain folder is shown in its folder, and one that is gone is said', async () => {
+    const terminal = await terminalWithLinks();
+    await print(terminal, 'wrote data/x.csv and /tmp/out/report.pdf');
+    await click(terminal, 'data/x.csv');
+    await expect.poll(() => terminal.openAsset.mock.calls).toEqual([['data/x.csv']]);
+    terminal.revealExternal.mockResolvedValue({ ok: false, reason: 'not-found' });
+    await click(terminal, '/tmp/out/report.pdf');
+    await expect.poll(() => terminal.revealExternal.mock.calls).toEqual([['/tmp/out/report.pdf']]);
+    await expect.element(page.getByText("Couldn't find report.pdf.")).toBeVisible();
   });
 
-  test('a shell started outside any brain folder hands an absolute path to the system instead of opening it as a page', async () => {
-    const { bridge, revealExternal } = makeBridge({ ok: true, ptyId: 'pty-1', folder: null });
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'edited /Users/me/notes/a.md';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('/Users/me/notes/a.md');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(revealExternal).toHaveBeenCalledWith('/Users/me/notes/a.md'));
-    expect(window.location.hash).toBe('');
-  });
-
-  test('a relative path in an adopted shell links when it exists in the folder it was adopted with', async () => {
-    const { bridge, terminal } = makeBridge(undefined, '/Users/me/adopted');
-    const { term } = await mountedTerminal(
-      <TerminalPanel bridge={bridge} adoptPtyId="pty-9" adoptFolder="/Users/me/adopted" />,
-    );
-    await waitFor(() => expect(terminal.adopt).toHaveBeenCalledWith('pty-9'));
-    term.lineText = 'edited notes/b.md';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('notes/b.md');
-  });
-
-  test('an adopted shell resolves paths against the folder it was adopted with', async () => {
-    const { bridge, revealExternal, terminal } = makeBridge(undefined, '/Users/me/adopted');
-    const { term } = await mountedTerminal(
-      <TerminalPanel bridge={bridge} adoptPtyId="pty-9" adoptFolder="/Users/me/adopted" />,
-    );
-    await waitFor(() => expect(terminal.adopt).toHaveBeenCalledWith('pty-9'));
-    term.lineText = 'edited /Users/me/adopted/notes/b.md';
-
-    const [inside] = await provide(term);
-    expect(inside?.text).toBe('/Users/me/adopted/notes/b.md');
-    inside?.activate({} as MouseEvent, inside.text);
-    expect(window.location.hash).toBe('#/notes/b.md');
-
-    term.lineText = `wrote ${SESSION_FOLDER}/c.md`;
-    const [outside] = await provide(term);
-    outside?.activate({} as MouseEvent, outside.text);
-    await waitFor(() => expect(revealExternal).toHaveBeenCalledWith(`${SESSION_FOLDER}/c.md`));
-    expect(terminal.create).not.toHaveBeenCalled();
-  });
-
-  test('stitches a path wrapped across buffer rows and navigates it', async () => {
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.cols = 19;
-    term.lineRows = ['see docs/guide/very', '-long.md'];
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('docs/guide/very-long.md');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/docs/guide/very-long.md');
-  });
-
-  test('reconstructs a wrapped path when its continuation row is hovered (backward walk)', async () => {
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.cols = 19;
-    term.lineRows = ['see docs/guide/very', '-long.md'];
-    const [link] = await provide(term, 2);
-    expect(link?.text).toBe('docs/guide/very-long.md');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/docs/guide/very-long.md');
-  });
-
-  test('clicking a trailing-slash folder navigates the editor to that folder', async () => {
-    const { bridge } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'cd packages/app/';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('packages/app');
-    window.location.hash = '';
-    link?.activate({} as MouseEvent, link.text);
-    expect(window.location.hash).toBe('#/packages/app/');
-  });
-
-  test.each([
-    { kind: 'markdown path', line: 'edited notes/a.md', text: 'notes/a.md', hash: '#/notes/a.md' },
-    {
-      kind: 'trailing-slash folder',
-      line: 'cd packages/app/',
-      text: 'packages/app',
-      hash: '#/packages/app/',
-    },
+  test.for([
+    { started: 'in a brain folder', options: { folder: '/brains/wine' }, page: true },
+    { started: 'outside any brain folder', options: { folder: null }, page: false },
+    { started: 'before a reload', options: { adoptFolder: '/brains/wine' }, page: true },
   ])(
-    'clicking a $kind shows a hidden editor before navigating to it',
-    async ({ line, text, hash }) => {
-      const reveals: Array<PaneVisibilityRequest & { hashWhenAsked: string }> = [];
-      paneVisibilityStore.subscribeRequests((request) => {
-        reveals.push({ ...request, hashWhenAsked: window.location.hash });
-      });
-      paneVisibilityStore.publish({
-        editor: { open: false, onScreen: false },
-        agents: null,
-        terminal: null,
-      });
-      const { bridge } = makeBridge();
-      const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-      term.lineText = line;
-
-      const [link] = await provide(term);
-      expect(link?.text).toBe(text);
-      window.location.hash = '';
-      link?.activate({} as MouseEvent, link.text);
-
-      expect(reveals).toEqual([{ pane: 'editor', open: true, hashWhenAsked: '' }]);
-      expect(window.location.hash).toBe(hash);
+    'written in full, from a shell started $started, opens as a page: $page',
+    async ({ options, page: opensPage }) => {
+      const terminal = await terminalWithLinks(options);
+      await print(terminal, 'edited /brains/wine/notes/a.md');
+      await click(terminal, '/brains/wine/notes/a.md');
+      if (opensPage) await expect.poll(() => window.location.hash).toBe('#/notes/a.md');
+      else
+        await expect
+          .poll(() => terminal.revealExternal.mock.calls)
+          .toEqual([['/brains/wine/notes/a.md']]);
     },
   );
 
-  test.each([
-    {
-      line: 'wrote data/x.csv',
-      says: "Couldn't find x.csv.",
-      refuse: ({ openAsset }: ReturnType<typeof makeBridge>) =>
-        openAsset.mockResolvedValue({ ok: false, reason: 'not-found' }),
-    },
-    {
-      line: 'built /tmp/out/report.pdf',
-      says: "Couldn't find report.pdf.",
-      refuse: ({ revealExternal }: ReturnType<typeof makeBridge>) =>
-        revealExternal.mockResolvedValue({ ok: false, reason: 'not-found' }),
-    },
-  ])('a click in "$line" on a file that is gone says so', async ({ line, says, refuse }) => {
-    const harness = makeBridge();
-    refuse(harness);
-    const { term } = await mountedTerminal(
-      <>
-        <BaseToaster />
-        <TerminalPanel bridge={harness.bridge} />
-      </>,
-    );
-    term.lineText = line;
-
-    const [link] = await provide(term);
-    link?.activate({} as MouseEvent, link.text);
-
-    await waitFor(() =>
-      expect(shownNotices()).toEqual([{ type: 'error', title: says, description: null }]),
-    );
-    expect(harness.revealAsset).not.toHaveBeenCalled();
-  });
-
-  test('disposes the file-link provider on unmount', async () => {
-    const { bridge } = makeBridge();
-    const { term, unmount } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    unmount();
-    expect(term.linkProviderDispose).toHaveBeenCalledTimes(1);
-  });
-
-  test('clicking a non-doc path OS-delegates via openAsset, revealing on block', async () => {
-    const { bridge, openAsset, revealAsset } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'wrote data/x.csv';
-
-    const [link] = await provide(term);
-    expect(link?.text).toBe('data/x.csv');
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(openAsset).toHaveBeenCalledWith('data/x.csv'));
-
-    openAsset.mockResolvedValueOnce({ ok: false, reason: 'extension-blocked' });
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(revealAsset).toHaveBeenCalledWith('data/x.csv'));
-
-    openAsset.mockResolvedValueOnce({ ok: false, reason: 'not-a-file' });
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(revealAsset).toHaveBeenCalledTimes(2));
-  });
-
-  test('clicking an out-of-brain absolute path routes the reveal-external dialog', async () => {
-    const { bridge, revealExternal } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'built /tmp/out/report.pdf';
-    const [link] = await provide(term);
-    expect(link?.text).toBe('/tmp/out/report.pdf');
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(revealExternal).toHaveBeenCalledWith('/tmp/out/report.pdf'));
-  });
-
-  test('defers URL clicks to a mouse-tracking TUI (no double-open with claude)', async () => {
-    const { bridge, openExternal } = makeBridge();
-    renderWithI18n(<TerminalPanel bridge={bridge} />);
-    await waitFor(() => expect(lastTerm).not.toBeNull());
-    (lastTerm as MockTerminal).modes.mouseTrackingMode = 'any';
-    lastWebLinksHandler?.({} as MouseEvent, 'https://example.com');
-    const osc8 = lastTerm?.options.linkHandler as {
-      activate: (e: MouseEvent, u: string) => void;
-    };
-    osc8.activate({} as MouseEvent, 'https://example.com');
-    expect(openExternal).not.toHaveBeenCalled();
-  });
-
-  test('still opens FILE clicks inside a mouse-tracking TUI (only URLs defer)', async () => {
-    const { bridge, openAsset } = makeBridge();
-    const { term } = await mountedTerminal(<TerminalPanel bridge={bridge} />);
-    term.lineText = 'wrote data/x.csv';
-    const [link] = await provide(term);
-    term.modes.mouseTrackingMode = 'any';
-    link?.activate({} as MouseEvent, link.text);
-    await waitFor(() => expect(openAsset).toHaveBeenCalledWith('data/x.csv'));
+  test('that wraps onto the next line opens whole from either half', async () => {
+    const terminal = await terminalWithLinks();
+    const cols = terminal.sizes.at(-1)?.cols ?? terminal.requests.create[0]?.cols;
+    assert.isDefined(cols);
+    await print(terminal, `${'.'.repeat(cols - 13)} docs/guide/very-long.md`);
+    for (const half of ['docs/guide', 'y-long.md']) {
+      window.location.hash = '';
+      await click(terminal, half);
+      await expect.poll(() => window.location.hash).toBe('#/docs/guide/very-long.md');
+    }
   });
 });

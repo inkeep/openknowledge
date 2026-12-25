@@ -1,16 +1,23 @@
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
+composerArrivesAtRest();
+
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),
   useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
+}));
+vi.mock('@/lib/brain-listing', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/brain-listing')>()),
+  listBrainEntries: async () => ({ entries: [] }),
 }));
 vi.mock('@/lib/use-brain', () => ({
   useBrain: () => ({ contentDir: '/tmp/project', pathSeparator: '/' }),
@@ -58,7 +65,11 @@ describe('BottomComposer (dispatch + picker + sticky default)', () => {
 
     expect(screen.getByTestId('ask-ai-add-to-prompt')).toBeTruthy();
     await userEvent.click(screen.getByTestId('ask-ai-add-to-prompt'));
-    expect(await screen.findByRole('menuitem', { name: 'Mention a page' })).toBeTruthy();
+    const mention = await screen.findByRole('menuitem', { name: 'Mention a page' });
     expect(screen.queryByRole('menuitem', { name: 'Attach files' })).toBeNull();
+    await userEvent.click(mention);
+    const prompt = page.getByRole('textbox', { name: 'Ask AI' });
+    await expect.element(prompt).toMatchTextContent(/^@$/);
+    await expect.element(prompt).toHaveFocus();
   });
 });

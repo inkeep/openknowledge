@@ -5,13 +5,11 @@ import type { ReactNode } from 'react';
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
-import type { OkDesktopBridge, OkDesktopConfig } from '@/lib/desktop-bridge-types';
 import {
   readWebDockSessionOrder,
   writeAgentsPanelLevel,
   writeDockSessionOrder,
 } from '@/lib/dock-session-persistence';
-import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import {
   __resetPaneVisibilityStoreForTests,
   paneVisibilityStore,
@@ -196,11 +194,6 @@ vi.doMock('@/editor/components/TagDialog', () => ({
 
 const { EditorPane } = await import('./EditorPane');
 
-type DockStatePayload = {
-  terminalVisible: boolean;
-  agentPanelVisible: boolean;
-};
-
 function makeThread(overrides: Partial<ThreadInfo> & { threadId: string }): ThreadInfo {
   return {
     agent: { id: 'a', name: 'Agent', source: 'registry' },
@@ -227,47 +220,6 @@ function readPersistedAgentsPanelLevel(): boolean | undefined {
   return readWebDockSessionOrder('agents')?.agentPanelVisible;
 }
 
-const LOCAL_DESKTOP_CONFIG: OkDesktopConfig = {
-  collabUrl: 'ws://127.0.0.1:1/collab',
-  apiOrigin: 'http://127.0.0.1:1',
-  projectPath: '/project',
-  projectName: 'project',
-  mode: 'editor',
-  e2eSmoke: false,
-  singleFile: false,
-  initialDoc: null,
-  freshlyCreated: false,
-  ptyAvailable: true,
-  projectKind: 'local',
-  capabilities: { localFs: true },
-  cloudProject: null,
-};
-
-function installDesktopBridge(
-  getDockState: () => Promise<DockStatePayload>,
-  hooks: { onViewMenuStateChanged?: (state: Record<string, unknown>) => void } = {},
-): void {
-  (window as { okDesktop?: unknown }).okDesktop = {
-    config: LOCAL_DESKTOP_CONFIG,
-    platform: 'darwin',
-    onMenuAction: () => () => {},
-    editor: {
-      notifyViewMenuStateChanged: (state: Record<string, unknown>) =>
-        hooks.onViewMenuStateChanged?.(state),
-    },
-    terminal: {
-      getDockState,
-      setDockState: () => ({ ok: true as const }),
-      cliInstalledMap: async () => ({
-        claude: true,
-        codex: false,
-        opencode: false,
-        cursor: false,
-      }),
-    },
-  } as unknown as OkDesktopBridge;
-}
-
 async function renderPane(expectedStoreSubscribers: number): Promise<void> {
   render(<EditorPane />);
   await act(async () => {});
@@ -290,20 +242,26 @@ describe('EditorPane agents-panel reload visibility', () => {
 
   afterEach(() => {
     cleanup();
-    delete (window as { okDesktop?: unknown }).okDesktop;
     __resetPaneVisibilityStoreForTests();
   });
 
-  test('web: a fresh mount restores a persisted open agents panel', async () => {
+  test('web: a fresh mount restores a persisted open agents panel and keeps it open through the roster', async () => {
     seedPersistedAgentsPanelLevel(true);
 
     await renderPane(3);
 
     expect(screen.queryByTestId('agents-column')).not.toBeNull();
     expect(paneVisibilityStore.getSnapshot().agents?.open).toBe(true);
+
+    await act(async () => {
+      deliverRosterThreads([makeThread({ threadId: 't1' })]);
+    });
+
+    expect(screen.queryByTestId('agents-column')).not.toBeNull();
+    expect(readPersistedAgentsPanelLevel()).toBe(true);
   });
 
-  test('web: the reload roster snapshot does not reveal a panel persisted closed', async () => {
+  test('web: the reload roster snapshot does not reveal a panel persisted closed, or save it as open', async () => {
     seedPersistedAgentsPanelLevel(false);
 
     await renderPane(3);
@@ -316,6 +274,7 @@ describe('EditorPane agents-panel reload visibility', () => {
     });
 
     expect(screen.queryByTestId('agents-column')).toBeNull();
+    expect(readPersistedAgentsPanelLevel()).toBe(false);
   });
 
   test('web: a thread going live after the reload roster snapshot reveals the persisted-closed panel', async () => {
@@ -392,21 +351,6 @@ describe('EditorPane agents-panel reload visibility', () => {
     expect(screen.queryByTestId('agents-column')).toBeNull();
   });
 
-  test('web: the persist write keeps the agents-panel level closed through the reload roster snapshot', async () => {
-    seedPersistedAgentsPanelLevel(false);
-
-    await renderPane(3);
-
-    expect(readPersistedAgentsPanelLevel()).toBe(false);
-
-    await act(async () => {
-      deliverRosterThreads([makeThread({ threadId: 't1' })]);
-    });
-
-    expect(screen.queryByTestId('agents-column')).toBeNull();
-    expect(readPersistedAgentsPanelLevel()).toBe(false);
-  });
-
   test('web: a header show and hide persist the agents-panel level', async () => {
     await renderPane(3);
 
@@ -446,46 +390,5 @@ describe('EditorPane agents-panel reload visibility', () => {
     });
 
     expect(screen.queryByTestId('agents-column')).not.toBeNull();
-  });
-
-  test('desktop: a terminal toggle during a pending dock restore survives the force-settle deadline with the toggled level', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const hungDockState = Promise.withResolvers<DockStatePayload>();
-    const viewMenuStates: Array<Record<string, unknown>> = [];
-    installDesktopBridge(() => hungDockState.promise, {
-      onViewMenuStateChanged: (state) => viewMenuStates.push(state),
-    });
-
-    try {
-      await Promise.all([import('./SessionsHost'), import('./acp/AgentThreadClientBinder')]);
-      render(<EditorPane />);
-      await act(async () => {});
-
-      await act(async () => {
-        emitLocalMenuAction('toggle-terminal');
-      });
-
-      expect(viewMenuStates).not.toContainEqual({
-        terminalVisible: true,
-        wideIntent: { terminalVisible: true },
-      });
-
-      await act(async () => {
-        vi.advanceTimersByTime(5_000);
-      });
-
-      expect(viewMenuStates).toContainEqual({
-        terminalVisible: true,
-        wideIntent: { terminalVisible: true },
-      });
-      expect(viewMenuStates).not.toContainEqual({
-        terminalVisible: false,
-        wideIntent: { terminalVisible: false },
-      });
-    } finally {
-      vi.useRealTimers();
-      warnSpy.mockRestore();
-    }
   });
 });

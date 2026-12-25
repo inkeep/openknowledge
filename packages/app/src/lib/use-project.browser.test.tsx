@@ -1,6 +1,7 @@
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { cloudBrainAnswer } from './data/clients/cloud-answers.test-helper';
+import { type PinnedPlace, PinnedPlaceContext } from './pinned-place';
 import {
   __resetServerCapabilitiesStoreForTests,
   setAdvertisedServerCapabilities,
@@ -81,5 +82,19 @@ describe('useProject in a browser', () => {
 
     expect(fetchBrain).not.toHaveBeenCalled();
     expect(result.current).toBeNull();
+  });
+
+  test("gives a chat kept from another brain the folder the window remembers of that brain, though the window's own brain has none", () => {
+    const kept: PinnedPlace = {
+      live: false,
+      shown: null,
+      view: null,
+      brain: { contentDir: '/fixture/kept', pathSeparator: '/' },
+    };
+    const { result } = renderHook(() => useBrain(), {
+      wrapper: ({ children }) => <PinnedPlaceContext value={kept}>{children}</PinnedPlaceContext>,
+    });
+
+    expect(result.current).toEqual(kept.brain);
   });
 });

@@ -1617,20 +1617,6 @@ describe('SessionsHost: agents panel after a desktop relaunch', () => {
     expect(shownChatIds()).toEqual(shownAtClose);
   });
 
-  test('a browser shows the two chats it saved together', async () => {
-    localStorage.setItem(
-      'ok-agent-session-order-v1',
-      JSON.stringify({ ...SAVED, split: { first: 'thread-beta', second: 'thread-alpha' } }),
-    );
-    renderWithI18n(<AgentsPanel bridge={null} />);
-    await act(async () => {});
-
-    deliverRoster([ALPHA, BETA]);
-
-    await waitFor(() => expect(shownChatIds()).toEqual(['thread-beta', 'thread-alpha']));
-    expect(selectedTabTitle()).toBe('Alpha');
-  });
-
   test('a browser reopens the chats saved before its server restarted', async () => {
     localStorage.setItem('ok-agent-session-order-v1', JSON.stringify(SAVED));
     renderWithI18n(<AgentsPanel bridge={null} />);

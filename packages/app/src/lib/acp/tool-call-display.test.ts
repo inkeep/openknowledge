@@ -1,7 +1,8 @@
 import type { SessionUpdate, ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { assert, expect, test } from 'vitest';
+import { OPEN_KNOWLEDGE_MCP_TOOLS } from '@inkeep/openknowledge-core/constants/mcp';
+import { assert, describe, expect, test } from 'vitest';
 import { buildThreadRenderModel } from './thread-event-model';
-import { describeToolCall } from './tool-call-display';
+import { describeToolCall, describeToolPurpose } from './tool-call-display';
 
 const edit = {
   sessionUpdate: 'tool_call',
@@ -140,6 +141,180 @@ test('compares the preview of a finished edit with the label it shows', () => {
     display({ ...start, update: { ...edit, status: 'completed', rawInput: { path } } }).preview;
   expect(preview('Editing')).toBe('Editing');
   expect(preview('Edited')).toBeUndefined();
+});
+
+interface ReportedCall {
+  readonly title: string;
+  readonly kind: string;
+  readonly rawInput?: unknown;
+  readonly _meta?: Record<string, unknown>;
+}
+
+function reported(call: ReportedCall) {
+  const update = {
+    sessionUpdate: 'tool_call',
+    toolCallId: 'reported',
+    status: 'completed',
+    ...call,
+  } as SessionUpdate;
+  const [item] = buildThreadRenderModel([{ kind: 'session_update', ts: 1, update }], null).items;
+  assert(item?.kind === 'tool_call');
+  return item;
+}
+
+function mcp(server: string, tool: string, rawInput: unknown = {}, kind = 'other'): ReportedCall {
+  const toolName = `mcp__${server}__${tool}`;
+  return {
+    title: toolName,
+    kind,
+    rawInput,
+    _meta: { claudeCode: { toolName, mcpServer: { name: server } } },
+  };
+}
+
+const ok = (tool: string, rawInput?: unknown) => mcp('openknowledge', tool, rawInput);
+const cloudLinks = (op: Record<string, unknown>) =>
+  mcp('openknowledge-cloud', 'links', { project: 'acme/wiki', op });
+
+describe('an OpenKnowledge call says what OpenKnowledge did', () => {
+  test.for<[label: string, glyph: string, call: ReportedCall]>([
+    [
+      'wrote to reports/data/REPORT',
+      'edit',
+      ok('write', { summary: 'Map the stores', document: { path: 'reports/data/REPORT.md' } }),
+    ],
+    [
+      'wrote to 2 documents',
+      'edit',
+      ok('write', { documents: [{ path: 'malbec' }, { path: 'merlot' }] }),
+    ],
+    ['wrote to images/diagram.png', 'edit', ok('write', { asset: { path: 'images/diagram.png' } })],
+    ['wrote a document', 'edit', ok('write')],
+    [
+      'edited articles/merlot',
+      'edit',
+      ok('edit', { tool: 'edit', arguments: { document: { path: 'articles/merlot.md' } } }),
+    ],
+    [
+      'edited meetings/standup',
+      'edit',
+      ok('edit', { arguments: JSON.stringify({ document: { path: 'meetings/standup' } }) }),
+    ],
+    [
+      'moved notes/draft to a/draft',
+      'move',
+      ok('move', { from: 'notes/draft.md', to: 'a/draft.md' }),
+    ],
+    ['ran git add -A git push', 'execute', ok('exec', { command: 'git add -A\n     git push' })],
+    [
+      `searched for ${'q'.repeat(118)}…`,
+      'search',
+      ok('search', { query: `${'q'.repeat(118)}\u{1F600}${'r'.repeat(10)}` }),
+    ],
+    ['read the history of log', 'history', ok('history', { document: 'log' })],
+    ['installed trip-log', 'install', ok('install', { name: 'trip-log' })],
+    ['opened the live preview', 'fetch', ok('preview_url')],
+    ['restored an earlier version', 'restore', ok('restore_version')],
+    ['looked up links for merlot', 'link', ok('links', { kind: 'backlinks', document: 'merlot' })],
+    [
+      'looked up backlinks to guides/setup',
+      'link',
+      cloudLinks({ kind: 'list_backlinks', path: 'guides/setup.md' }),
+    ],
+    [
+      'looked up the links in setup',
+      'link',
+      cloudLinks({ kind: 'list_forward', path: 'setup.md' }),
+    ],
+    [
+      'looked for broken links in setup',
+      'link',
+      cloudLinks({ kind: 'list_dead', sourcePaths: ['setup.md'] }),
+    ],
+    ['looked for broken links in the brain', 'link', cloudLinks({ kind: 'list_dead' })],
+    [
+      'looked at the link graph',
+      'link',
+      cloudLinks({ kind: 'list_dead', sourcePaths: ['a.md', 'b.md'] }),
+    ],
+    ['looked for orphan pages', 'link', cloudLinks({ kind: 'list_orphans' })],
+    ['looked up the most-linked pages', 'link', cloudLinks({ kind: 'list_hubs' })],
+  ])('OpenKnowledge %s', ([did, glyph, call]) => {
+    expect(describeToolCall(reported(call))).toEqual({ text: `OpenKnowledge ${did}`, glyph });
+  });
+
+  test('every tool has its own label and its own purpose', () => {
+    const calls = OPEN_KNOWLEDGE_MCP_TOOLS.map((tool) => ({ tool, call: reported(ok(tool)) }));
+    for (const { tool, call } of calls) {
+      expect(describeToolCall(call).text).not.toBe(`OpenKnowledge ran ${tool}`);
+    }
+    const purposes = calls.map(({ call }) => describeToolPurpose(call));
+    expect(purposes).not.toContain(null);
+    expect(new Set(purposes).size).toBe(OPEN_KNOWLEDGE_MCP_TOOLS.length);
+  });
+});
+
+const LONG_COMMAND = `echo ${'a'.repeat(80)}`;
+
+describe("another source keeps the agent's name for its call", () => {
+  test.for<[label: string, glyph: string, preview: string | undefined, call: ReportedCall]>([
+    ['ok-payments · write', 'other', undefined, mcp('ok-payments', 'write', { teamId: 'abc' })],
+    ['linear · save', 'other', 'assignee:me', mcp('linear', 'save', { query: 'assignee:me' })],
+    ['github · create', 'execute', undefined, mcp('github', 'create', {}, 'execute')],
+    [
+      'mcp__openknowledge__delete',
+      'other',
+      undefined,
+      { title: 'mcp__openknowledge__delete', kind: 'other', rawInput: {} },
+    ],
+    ['Something new', 'other', undefined, { title: 'Something new', kind: 'teleport' }],
+    [
+      'sh',
+      'execute',
+      'make build',
+      { title: 'sh', kind: 'execute', rawInput: { command: 'make build\nmake test' } },
+    ],
+    [
+      'bash',
+      'execute',
+      `${'x'.repeat(59)}…`,
+      {
+        title: 'bash',
+        kind: 'execute',
+        rawInput: { command: `${'x'.repeat(59)}\u{1F600}${'y'.repeat(10)}` },
+      },
+    ],
+    [
+      'git status',
+      'execute',
+      undefined,
+      { title: 'git status', kind: 'execute', rawInput: { command: 'git status' } },
+    ],
+    [
+      LONG_COMMAND,
+      'execute',
+      undefined,
+      { title: LONG_COMMAND, kind: 'execute', rawInput: { command: LONG_COMMAND } },
+    ],
+  ])('%s', ([text, glyph, preview, call]) => {
+    const { preview: shown, ...rest } = describeToolCall(reported(call));
+    expect(rest).toEqual({ text, glyph, verbatim: true });
+    expect(shown).toBe(preview);
+  });
+
+  test('each kind of work an agent reports has a kind of its own', () => {
+    const kinds = ['read', 'edit', 'delete', 'move', 'search', 'execute', 'think', 'fetch'];
+    const all = [...kinds, 'switch_mode', 'other'];
+    expect(all.map((kind) => describeToolCall(reported({ title: kind, kind })).glyph)).toEqual(all);
+  });
+
+  test('its purpose names the MCP server, or the kind of work, or nothing', () => {
+    expect(describeToolPurpose(reported(mcp('linear', 'get_issue')))).toBe(
+      'get_issue from the linear MCP server',
+    );
+    expect(describeToolPurpose(reported({ title: 'Read', kind: 'read' }))).toBe('Reads a file');
+    expect(describeToolPurpose(reported({ title: 'Run tests', kind: 'other' }))).toBeNull();
+  });
 });
 
 const longScript = `cd . && printf ${'abcdef'.repeat(12)}-A`;

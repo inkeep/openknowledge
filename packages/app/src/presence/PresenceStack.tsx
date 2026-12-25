@@ -2,9 +2,9 @@ import { Component, createRef, type ReactNode } from 'react';
 import { prefersReducedMotion } from '@/hooks/use-reduced-motion';
 import { cn } from '@/lib/utils';
 
-export const PRESENCE_ENTER_MS = 320;
-export const PRESENCE_EXIT_MS = 240;
-export const PRESENCE_MOVE_MS = 360;
+const PRESENCE_ENTER_MS = 320;
+const PRESENCE_EXIT_MS = 240;
+const PRESENCE_MOVE_MS = 360;
 const PRESENCE_FROM_SCALE = '0.6';
 const EASE_OUT = 'cubic-bezier(0.23, 1, 0.32, 1)';
 const SETTLED_PX = 0.5;

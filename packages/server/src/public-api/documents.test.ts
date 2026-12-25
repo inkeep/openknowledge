@@ -12,6 +12,7 @@ import {
   SESSION_NAME_HEADER,
 } from '@inkeep/openknowledge-core/public-api';
 import type { DocumentCapabilityInputs } from '@inkeep/openknowledge-core/public-api/capabilities';
+import type { AgentFlashEntry } from '@inkeep/openknowledge-core/types/awareness';
 import type { TimelineEntry } from '@inkeep/openknowledge-core/types/timeline';
 import { context, trace } from '@opentelemetry/api';
 import { AsyncLocalStorageContextManager } from '@opentelemetry/context-async-hooks';
@@ -3686,6 +3687,7 @@ describe('document edits through the public API', () => {
 
     test('an identified patch stamps one flash entry under its writer key with the changed blocks', async () => {
       const { handler, live, flashes } = flashRig();
+      const sentAt = Date.now();
       const response = await patchWith(handler, named, { find: 'body', replace: 'text' });
       expect(response.status).toBe(200);
       expect(live.getText('source').toString()).toBe('alpha text');
@@ -3699,6 +3701,9 @@ describe('document edits through the public API', () => {
           principalId: 'local',
         },
       });
+      expect(
+        live.getMap<AgentFlashEntry>('agent-flash').get(writerKey(named))?.timestamp,
+      ).toBeGreaterThanOrEqual(sentAt);
     });
 
     test('an identified write stamps its flash in the same transaction as the content', async () => {

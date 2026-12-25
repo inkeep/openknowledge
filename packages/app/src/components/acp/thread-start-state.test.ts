@@ -35,21 +35,29 @@ describe('agent chat start announcement', () => {
     ]);
   });
 
-  for (const from of STATUSES) {
-    for (const to of STATUSES) {
-      if (from === to) continue;
-      const expected: ThreadStartOutcome | null = isStartingStatus(from)
-        ? to === 'ready'
-          ? 'ready'
-          : to === 'error' || to === 'exited'
-            ? 'failed'
-            : null
-        : null;
-      test(`${from} to ${to} announces ${expected ?? 'nothing'}`, () => {
-        expect(after([from, to])).toBe(expected);
-      });
-    }
-  }
+  test('only a start that ends is announced, as ready or as failed', () => {
+    expect(STATUSES.filter((status) => after([status]) !== null)).toEqual([]);
+    const announced = STATUSES.flatMap((from) =>
+      STATUSES.filter((to) => to !== from).flatMap((to) => {
+        const outcome = after([from, to]);
+        return outcome === null ? [] : [`${from} to ${to}: ${outcome}`];
+      }),
+    );
+    expect(announced).toEqual([
+      'installing to ready: ready',
+      'installing to error: failed',
+      'installing to exited: failed',
+      'spawning to ready: ready',
+      'spawning to error: failed',
+      'spawning to exited: failed',
+      'auth_required to ready: ready',
+      'auth_required to error: failed',
+      'auth_required to exited: failed',
+      'authenticating to ready: ready',
+      'authenticating to error: failed',
+      'authenticating to exited: failed',
+    ]);
+  });
 
   test('a status that does not change keeps the same state', () => {
     const state = threadStartState('spawning');
@@ -63,7 +71,9 @@ describe('agent chat start announcement', () => {
 
   test('a failed start stays announced while the thread stays stopped', () => {
     expect(after(['spawning', 'error', 'exited'])).toBe('failed');
+    expect(after(['spawning', 'exited', 'error'])).toBe('failed');
     expect(after(['ready', 'error', 'exited'])).toBeNull();
+    expect(after(['spawning', 'ready', 'exited'])).toBeNull();
   });
 
   test('a start that pauses for sign-in still announces when it becomes ready', () => {

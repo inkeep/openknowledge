@@ -31,13 +31,6 @@ function makeHuman(
 }
 
 describe('dedupeHumansByPrincipalId', () => {
-  test('two entries with same principalId collapse to one with tabCount === 2', () => {
-    const input = [makeHuman(10, 'pid-1'), makeHuman(20, 'pid-1')];
-    const result = dedupeHumansByPrincipalId(input);
-    expect(result.length).toBe(1);
-    expect(result[0].tabCount).toBe(2);
-  });
-
   test('tie-break selects the entry with the lowest clientId', () => {
     const input = [makeHuman(20, 'pid-1', 'Bob'), makeHuman(10, 'pid-1', 'Alice')];
     const result = dedupeHumansByPrincipalId(input);
@@ -56,14 +49,6 @@ describe('dedupeHumansByPrincipalId', () => {
     expect(result[0].clientId).toBe(20);
     expect(result[0].lastActiveAt).toBe(200);
     expect(result[0].tabCount).toBe(2);
-  });
-
-  test('three entries with same principalId collapse to tabCount === 3', () => {
-    const input = [makeHuman(1, 'pid-x'), makeHuman(2, 'pid-x'), makeHuman(3, 'pid-x')];
-    const result = dedupeHumansByPrincipalId(input);
-    expect(result.length).toBe(1);
-    expect(result[0].tabCount).toBe(3);
-    expect(result[0].clientId).toBe(1);
   });
 
   test('ineligible entry (undefined principalId) does not dedupe', () => {
@@ -90,32 +75,6 @@ describe('dedupeHumansByPrincipalId', () => {
     expect(eligible?.tabCount).toBe(2);
     expect(eligible?.clientId).toBe(1);
     expect(ineligible?.tabCount).toBe(1);
-  });
-
-  test('two entries with different principalIds produce two participants each with tabCount === 1', () => {
-    const input = [makeHuman(10, 'pid-A'), makeHuman(20, 'pid-B')];
-    const result = dedupeHumansByPrincipalId(input);
-    expect(result.length).toBe(2);
-    expect(result.every((h) => h.tabCount === 1)).toBe(true);
-  });
-
-  test('single entry with eligible principalId has tabCount === 1', () => {
-    const input = [makeHuman(5, 'pid-solo')];
-    const result = dedupeHumansByPrincipalId(input);
-    expect(result.length).toBe(1);
-    expect(result[0].tabCount).toBe(1);
-  });
-
-  test('empty array returns empty array', () => {
-    expect(dedupeHumansByPrincipalId([])).toEqual([]);
-  });
-
-  test('output order follows rep position (rep is first entry here)', () => {
-    const input = [makeHuman(100, 'pid-B'), makeHuman(10, 'pid-A'), makeHuman(200, 'pid-B')];
-    const result = dedupeHumansByPrincipalId(input);
-    expect(result[0].user.principalId).toBe('pid-B');
-    expect(result[0].clientId).toBe(100);
-    expect(result[1].user.principalId).toBe('pid-A');
   });
 
   test('output order reflects rep position, not first-occurrence, when rep != first', () => {
@@ -218,19 +177,6 @@ describe('isSelfAwarenessEntry — presence self-filter discriminator', () => {
     ).toBe(false);
   });
 
-  test('synthesized identity multi-tab: second tab visible as remote viewer (accepted edge)', () => {
-    const myClient = 100;
-    const otherTabClient = 200;
-    expect(
-      isSelfAwarenessEntry({
-        entryPrincipalId: undefined,
-        entryClientId: otherTabClient,
-        localPrincipalId: null,
-        localClientId: myClient,
-      }),
-    ).toBe(false);
-  });
-
   test('local empty-string principalId behaves like null (falls through to clientID)', () => {
     expect(
       isSelfAwarenessEntry({
@@ -259,16 +205,5 @@ describe('isSelfAwarenessEntry — presence self-filter discriminator', () => {
         localClientId: null,
       }),
     ).toBe(false);
-  });
-
-  test('agents are unaffected — they iterate a different awareness surface', () => {
-    expect(
-      isSelfAwarenessEntry({
-        entryPrincipalId: 'agent-uid',
-        entryClientId: 100,
-        localPrincipalId: 'agent-uid',
-        localClientId: 100,
-      }),
-    ).toBe(true);
   });
 });

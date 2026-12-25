@@ -1,5 +1,5 @@
 import type { OkDesktopBridge, OkPtyListEntry } from '@inkeep/openknowledge-core/desktop-bridge';
-import { act } from '@testing-library/react';
+import { act, waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -90,12 +90,13 @@ const RESTORED_CLAUDE_TAB: OkPtyListEntry = {
   rerunOffered: true,
 };
 
-async function openFocusedTerminal(
-  screenReader: boolean,
-  agent: boolean,
+async function openFocusedTerminal({
+  screenReader = false,
+  agent = false,
   failRestart = false,
-  { holdRelaunch = false, restoredAgentOffer = false } = {},
-) {
+  holdRelaunch = false,
+  restoredAgentOffer = false,
+} = {}) {
   await page.viewport(1280, 800);
   installDesktop(null);
   const desktop = window.okDesktop;
@@ -141,15 +142,18 @@ async function openFocusedTerminal(
   } as unknown as OkDesktopBridge;
   renderWithI18n(<TerminalPane bridge={bridge} agent={agent} />);
   const body = page.elementLocator(document.body);
-  const running = body.locator('[data-terminal-session] [data-terminal-status="running"]');
-  await expect.element(running).toBeInTheDocument();
-  const session = running.element().closest<HTMLElement>('[data-terminal-session]');
+  const running = () =>
+    document.querySelector('[data-terminal-session] [data-terminal-status="running"]');
+  await waitFor(() => expect(running()).not.toBeNull());
+  const session = running()?.closest<HTMLElement>('[data-terminal-session]') ?? null;
   if (session === null) throw new Error('the running terminal is not inside a terminal session');
   const sessionLocator = page.elementLocator(session);
   const banner = sessionLocator.getByTestId('terminal-connection-check-failed-banner');
   if (agent) await expect.element(banner).toBeVisible();
-  const input = sessionLocator.locator('.xterm-helper-textarea');
-  await userEvent.click(sessionLocator.locator('.xterm-screen'));
+  const input = sessionLocator.getByRole('textbox', { name: 'Terminal input' });
+  const screen = session.querySelector('.xterm-screen');
+  if (screen === null) throw new Error('the terminal has no screen');
+  await userEvent.click(screen);
   await expect.element(input).toHaveFocus();
   expect(session.querySelector('.xterm-accessibility-tree') !== null).toBe(screenReader);
   ptyInput.length = 0;
@@ -191,44 +195,52 @@ async function moveFocusBackToTerminal() {
   await userEvent.keyboard('{Shift>}{F6}{/Shift}');
 }
 
-describe.for([
+const SCREEN_READER_MODES = [
   { mode: 'screen-reader mode off', screenReader: false },
   { mode: 'screen-reader mode on', screenReader: true },
-])('keyboard reach of a shown terminal session, $mode', ({ screenReader }) => {
-  test('a keyboard user reaches the banner action from the focused terminal and comes back, with the terminal still shown and the shell given none of those keys', async () => {
-    const { banner, session, input, ptyInput } = await openFocusedTerminal(screenReader, true);
+];
 
-    await moveFocusOutOfTerminal();
-    await expect.element(banner.getByRole('button', { name: 'Try again' })).toHaveFocus();
-    await expect.element(banner).toBeVisible();
-    await expect.element(page.elementLocator(session)).toBeVisible();
+describe('keyboard reach of a shown terminal session', () => {
+  test.for(SCREEN_READER_MODES)(
+    '$mode: a keyboard user reaches the banner action from the focused terminal and comes back, with the terminal still shown and the shell given none of those keys',
+    async ({ screenReader }) => {
+      const { banner, session, input, ptyInput } = await openFocusedTerminal({
+        screenReader,
+        agent: true,
+      });
 
-    await moveFocusBackToTerminal();
-    await expect.element(input).toHaveFocus();
-    expect(ptyInput).toEqual([]);
-  });
+      await moveFocusOutOfTerminal();
+      await expect.element(banner.getByRole('button', { name: 'Try again' })).toHaveFocus();
+      await expect.element(banner).toBeVisible();
+      await expect.element(page.elementLocator(session)).toBeVisible();
 
-  test('once out of the focused terminal, the tab strip is reachable by Tab order without passing back through the terminal', async () => {
-    const { body, input } = await openFocusedTerminal(screenReader, true);
-    const inputEl = input.element();
-    const tabStripTabs = body.getByRole('tab');
-    await expect.element(tabStripTabs.first()).toBeInTheDocument();
+      await moveFocusBackToTerminal();
+      await expect.element(input).toHaveFocus();
+      expect(ptyInput).toEqual([]);
+    },
+  );
 
-    await moveFocusOutOfTerminal();
-    let reachedTab = false;
-    for (let step = 0; step < 12 && !reachedTab; step++) {
-      await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
-      expect(document.activeElement).not.toBe(inputEl);
-      reachedTab = document.activeElement?.closest('[role="tab"]') != null;
-    }
-    expect(reachedTab).toBe(true);
-  });
+  test.for(SCREEN_READER_MODES)(
+    '$mode: once out of the focused terminal, the tab strip is reachable by Tab order without passing back through the terminal',
+    async ({ screenReader }) => {
+      const { body, input } = await openFocusedTerminal({ screenReader, agent: true });
+      const inputEl = input.element();
+      const tabStripTabs = body.getByRole('tab');
+      await expect.element(tabStripTabs.first()).toBeInTheDocument();
+
+      await moveFocusOutOfTerminal();
+      let reachedTab = false;
+      for (let step = 0; step < 12 && !reachedTab; step++) {
+        await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+        expect(document.activeElement).not.toBe(inputEl);
+        reachedTab = document.activeElement?.closest('[role="tab"]') != null;
+      }
+      expect(reachedTab).toBe(true);
+    },
+  );
 
   test('after the shell exits, a keyboard user reaches Restart terminal from the focused terminal and comes back', async () => {
-    const { body, sessionLocator, input, exitShell } = await openFocusedTerminal(
-      screenReader,
-      true,
-    );
+    const { body, sessionLocator, input, exitShell } = await openFocusedTerminal({ agent: true });
     exitShell();
     const restart = body.getByRole('button', { name: 'Restart terminal' });
     await expect.element(restart).toBeVisible();
@@ -242,18 +254,21 @@ describe.for([
     await expect.element(input).toHaveFocus();
   });
 
-  test('keys the terminal does not claim for moving focus still reach the shell and leave focus in the terminal', async () => {
-    const { input, ptyInput } = await openFocusedTerminal(screenReader, true);
+  test.for(SCREEN_READER_MODES)(
+    '$mode: keys the terminal does not claim for moving focus still reach the shell and leave focus in the terminal',
+    async ({ screenReader }) => {
+      const { input, ptyInput } = await openFocusedTerminal({ screenReader, agent: true });
 
-    await userEvent.keyboard('{Tab}');
-    await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
-    await userEvent.keyboard('{Escape}');
+      await userEvent.keyboard('{Tab}');
+      await userEvent.keyboard('{Shift>}{Tab}{/Shift}');
+      await userEvent.keyboard('{Escape}');
 
-    await expect.poll(() => ptyInput).toEqual(['\t', '\x1b[Z', '\x1b']);
-    await expect.element(input).toHaveFocus();
-  });
+      await expect.poll(() => ptyInput).toEqual(['\t', '\x1b[Z', '\x1b']);
+      await expect.element(input).toHaveFocus();
+    },
+  );
   test("with a notification showing, F6 from the terminal's controls moves on to Notifications, while Shift+F6 still brings focus back to the terminal", async () => {
-    const { banner, input, ptyInput } = await openFocusedTerminal(screenReader, true);
+    const { banner, input, ptyInput } = await openFocusedTerminal({ agent: true });
     act(() => {
       toast.show({ title: 'Could not open the link', lifetime: { kind: 'until-closed' } });
     });
@@ -280,7 +295,7 @@ describe.for([
   });
 
   test('when a restart pressed from the keyboard fails to start, focus lands on the new Try again', async () => {
-    const { body, exitShell } = await openFocusedTerminal(screenReader, false, true);
+    const { body, exitShell } = await openFocusedTerminal({ failRestart: true });
     exitShell();
     const restart = body.getByRole('button', { name: 'Restart terminal' });
     await expect.element(restart).toBeVisible();
@@ -296,7 +311,8 @@ describe.for([
 
   test('when Run again pressed from the keyboard fails to start, focus lands on the new Try again', async () => {
     const { body, session, sessionLocator, heldRelaunches, failHeldRelaunch } =
-      await openFocusedTerminal(screenReader, false, true, {
+      await openFocusedTerminal({
+        failRestart: true,
         holdRelaunch: true,
         restoredAgentOffer: true,
       });
@@ -317,12 +333,10 @@ describe.for([
   });
 
   test('when focus moves out of the terminal while a keyboard restart is still starting, a failed start leaves focus where it was moved', async () => {
-    const { body, exitShell, heldRelaunches, failHeldRelaunch } = await openFocusedTerminal(
-      screenReader,
-      false,
-      true,
-      { holdRelaunch: true },
-    );
+    const { body, exitShell, heldRelaunches, failHeldRelaunch } = await openFocusedTerminal({
+      failRestart: true,
+      holdRelaunch: true,
+    });
     renderWithI18n(<input aria-label="Note title" />);
     const elsewhere = page.getByRole('textbox', { name: 'Note title' });
     exitShell();
@@ -343,10 +357,7 @@ describe.for([
   });
 
   test('removing notices when the shell exits leaves focus alone when no notice held it', async () => {
-    const { body, session, sessionLocator, exitShell } = await openFocusedTerminal(
-      screenReader,
-      false,
-    );
+    const { body, session, sessionLocator, exitShell } = await openFocusedTerminal();
     dropAFileOn(session);
     await expect
       .element(sessionLocator.getByTestId('terminal-path-drop-notice-banner'))
@@ -361,10 +372,7 @@ describe.for([
   });
 
   test('removing notices when the shell exits leaves focus on the page when nothing in the terminal held it', async () => {
-    const { body, session, sessionLocator, exitShell } = await openFocusedTerminal(
-      screenReader,
-      false,
-    );
+    const { body, session, sessionLocator, exitShell } = await openFocusedTerminal();
     dropAFileOn(session);
     await expect
       .element(sessionLocator.getByTestId('terminal-path-drop-notice-banner'))
@@ -379,10 +387,7 @@ describe.for([
   });
 
   test('dismissing a notice with Enter puts focus back in the terminal', async () => {
-    const { session, sessionLocator, input, ptyInput } = await openFocusedTerminal(
-      screenReader,
-      false,
-    );
+    const { session, sessionLocator, input, ptyInput } = await openFocusedTerminal();
     dropAFileOn(session);
     const notice = sessionLocator.getByTestId('terminal-path-drop-notice-banner');
     await expect.element(notice).toBeVisible();
@@ -398,10 +403,7 @@ describe.for([
   });
 
   test("when the shell exits while a notice's button holds focus, focus goes back to the terminal, from where F6 reaches Restart terminal", async () => {
-    const { body, session, sessionLocator, input, exitShell } = await openFocusedTerminal(
-      screenReader,
-      false,
-    );
+    const { body, session, sessionLocator, input, exitShell } = await openFocusedTerminal();
     dropAFileOn(session);
     const notice = sessionLocator.getByTestId('terminal-path-drop-notice-banner');
     await expect.element(notice).toBeVisible();
@@ -420,10 +422,7 @@ describe.for([
   });
 
   test('with no notice shown, F6 moves between the terminal and its tab, and the shell gets none of those keys', async () => {
-    const { body, sessionLocator, input, ptyInput } = await openFocusedTerminal(
-      screenReader,
-      false,
-    );
+    const { body, sessionLocator, input, ptyInput } = await openFocusedTerminal();
     expect(sessionLocator.getByRole('button').elements()).toEqual([]);
     const tab = body.getByRole('tab', { selected: true });
 

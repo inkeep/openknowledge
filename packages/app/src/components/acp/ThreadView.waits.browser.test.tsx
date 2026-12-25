@@ -89,7 +89,7 @@ test('a Stop the agent does not act on offers Force stop once the stall limit pa
 test('queued messages stay in the queue and out of the composer when a Stop finally reaches the agent', async () => {
   const info = echoThread({
     status: 'running',
-    queue: [{ id: 'queued-1', content: 'and then run the tests' }],
+    queue: [{ id: 'queued-1', content: 'and then run the tests', ts: 1 }],
   });
   mountThread(info, [{ kind: 'turn_started', ts: 1 }]);
   await screen.findByTestId('agent-thread-queue');
@@ -237,9 +237,11 @@ test('a held message joins the queue when the agent comes up already busy', asyn
   expect(screen.queryByTestId('agent-thread-send-held')).toBeNull();
 });
 
-test('Keep as draft withdraws a held message, so it stays in the composer when the agent becomes ready', async () => {
+test('Keep as draft withdraws a held message, so it stays in the composer when the agent becomes ready and the chat asks what to work on', async () => {
   const info = echoThread({ status: 'spawning' });
   mountThread(info);
+  const transcript = page.getByTestId('agent-thread-transcript');
+  await expect.element(transcript).toMatchTextContent('Starting Echo');
   await typeDraft(info.threadId, 'summarise the standup');
   await userEvent.click(composer());
   await userEvent.keyboard('{Enter}');
@@ -255,6 +257,10 @@ test('Keep as draft withdraws a held message, so it stays in the composer when t
   await waitFor(() =>
     expect(screen.getByTestId('agent-thread-send').getAttribute('aria-label')).toBe('Send'),
   );
+  await expect
+    .element(transcript.getByText('What should we work on?', { exact: true }))
+    .toBeVisible();
+  await expect.element(transcript).not.toMatchTextContent('Starting Echo');
   expect(composer().textContent).toBe('summarise the standup');
   expect(framesOf('prompt')).toHaveLength(0);
 });

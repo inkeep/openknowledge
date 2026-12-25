@@ -1,4 +1,5 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import { waitFor } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -22,10 +23,7 @@ afterEach(() => {
   uninstallDesktop();
 });
 
-interface PaneSize {
-  readonly width: number;
-  readonly height: number;
-}
+type PaneSize = { readonly width: number; readonly height: number };
 
 function TerminalPane({
   bridge,
@@ -101,13 +99,7 @@ async function openFolderlessCloudTerminal(
       installedClis={agent ? { claude: true } : {}}
     />,
   );
-  await expect
-    .element(
-      page
-        .elementLocator(document.body)
-        .locator('[data-terminal-session] [data-terminal-status="running"]'),
-    )
-    .toBeInTheDocument();
+  await waitFor(() => expect(runningPanel()).toBeDefined());
   const panel = runningPanel();
   if (panel === undefined) throw new Error('no terminal panel is running');
   if (agent) {
@@ -115,7 +107,7 @@ async function openFolderlessCloudTerminal(
       .element(page.elementLocator(panel).getByTestId('terminal-connection-check-failed-banner'))
       .toBeInTheDocument();
   }
-  await expect.element(page.elementLocator(panel).locator('.xterm-rows')).toHaveTextContent('$');
+  await expect.poll(() => panel.querySelector('.xterm-rows')?.textContent?.trim()).toBe('$');
   return panel;
 }
 
@@ -224,14 +216,9 @@ async function focusedTerminalInput(panel: HTMLElement): Promise<void> {
 describe('a shell terminal at the bottom dock minimum height', () => {
   const size = { width: BOTTOM_DOCK_WIDTH, height: TERMINAL_MIN.height };
 
-  test('keeps its prompt row in view', async () => {
-    const panel = await openFolderlessCloudTerminal(size);
-
-    expect(rowsSeenIn(panel)).toContain('$');
-  });
-
   test('shows what the person types without scrolling anything above the banner stack', async () => {
     const panel = await openFolderlessCloudTerminal(size);
+    expect(rowsSeenIn(panel)).toContain('$');
     await focusedTerminalInput(panel);
 
     await userEvent.keyboard('ls');
@@ -249,20 +236,14 @@ describe('a shell terminal at the bottom dock minimum height', () => {
 describe('an agent terminal with its connection banner at the bottom dock minimum height', () => {
   const size = { width: BOTTOM_DOCK_WIDTH, height: TERMINAL_MIN.height };
 
-  test('shows the connection banner with terminal rows still in view', async () => {
-    const panel = await openFolderlessCloudTerminal(size, { agent: true });
-    const banner = page
-      .elementLocator(panel)
-      .getByTestId('terminal-connection-check-failed-banner')
-      .element();
-
-    expect(seenByPerson(banner)).toBe(true);
-    expect(rowsSeenIn(panel).length).toBeGreaterThan(0);
-    expect(scrolledAboveTheBannerStack(panel)).toEqual([]);
-  });
-
   test('a banner below it can be scrolled into view and dismissed while terminal rows stay in view', async () => {
     const panel = await openFolderlessCloudTerminal(size, { agent: true });
+    const connection = page
+      .elementLocator(panel)
+      .getByTestId('terminal-connection-check-failed-banner');
+    expect(seenByPerson(connection.element())).toBe(true);
+    expect(rowsSeenIn(panel).length).toBeGreaterThan(0);
+    expect(scrolledAboveTheBannerStack(panel)).toEqual([]);
     dropAFileOn(panel);
     const notice = page.elementLocator(panel).getByTestId('terminal-path-drop-notice-banner');
     await expect.element(notice).toBeInTheDocument();
@@ -270,10 +251,7 @@ describe('an agent terminal with its connection banner at the bottom dock minimu
 
     expect(rowsSeenIn(panel).length).toBeGreaterThan(0);
     await expect.poll(() => fadedEdges(scrollportOf(dismiss))).toContain('bottom');
-    await userEvent.wheel(
-      page.elementLocator(panel).getByTestId('terminal-connection-check-failed-banner'),
-      { delta: { y: 200 } },
-    );
+    await userEvent.wheel(connection, { delta: { y: 200 } });
     await expect.poll(() => shownWhole(dismiss)).toBe(true);
     await expect.poll(() => fadedEdges(scrollportOf(dismiss))).not.toContain('bottom');
     expect(rowsSeenIn(panel).length).toBeGreaterThan(0);

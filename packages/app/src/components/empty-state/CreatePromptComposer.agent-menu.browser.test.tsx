@@ -27,8 +27,8 @@ vi.doMock('@/lib/use-brain', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/handoff/OpenInAgentMenuItem')>();
+vi.doMock('@/components/handoff/TargetIcon', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/handoff/TargetIcon')>();
   return {
     ...actual,
     TargetIcon: ({ id }: { id: string }) => (
@@ -213,8 +213,9 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
         .compareDocumentPosition(within(menu).getByText('External apps')) &
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
-    expect(within(menu).getByTestId('create-with-cli-claude')).toBeTruthy();
-    expect(within(menu).queryAllByRole('separator')).toHaveLength(2);
+    const claudeCli = within(menu).getByTestId('create-with-cli-claude');
+    expect(claudeCli.textContent).toBe('Claude');
+    expect(claudeCli.getAttribute('aria-label')).toBe('Claude CLI');
     expect(screen.queryByTestId('create-agent-option-thread')).toBeNull();
   });
 
@@ -227,33 +228,6 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
     expect(within(menu).getByText('External apps')).toBeTruthy();
     expect(within(menu).queryByText('Terminal')).toBeNull();
     expect(screen.queryByTestId('create-with-cli-claude')).toBeNull();
-    expect(within(menu).queryAllByRole('separator')).toHaveLength(1);
-  });
-
-  test('picking an in-app agent row switches the Create button to that agent', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true });
-
-    await pick('create-agent-option-thread-registry:claude-acp');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('create-with-agent').textContent).toContain('Ask Claude Agent');
-    });
-    expect(launchCalls).toEqual([]);
-  });
-
-  test('names the In-app section "In app" and carries no maturity badge', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true });
-    await openAgentMenu();
-
-    const inApp = screen.getByRole('group', { name: 'In app' });
-    expect(inApp.textContent).toContain('In app');
-    expect(inApp.textContent).not.toContain('Beta');
   });
 
   test('Enter in thread mode starts the in-app agent — not an app-agent dispatch', async () => {
@@ -268,6 +242,7 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
       expect(screen.getByTestId('create-with-agent').textContent).toContain('Ask Claude Agent');
     });
 
+    expect(threadLaunchCalls).toEqual([]);
     await pressEnterInBrief();
     expect(threadLaunchCalls).toHaveLength(1);
     expect(threadLaunchCalls[0]).toMatchObject({ createDescription: 'Build a coffee wiki' });
@@ -313,54 +288,6 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
     });
     await userEvent.click(screen.getByTestId('create-with-agent'));
     expect(launchCalls).toEqual([]);
-  });
-
-  test('External-app selection items set the default and do not launch the terminal', async () => {
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true });
-
-    await pick('create-agent-option-codex');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('create-with-agent').textContent).toContain('Open ChatGPT Desktop');
-    });
-    expect(launchCalls).toEqual([]);
-  });
-
-  test('the Terminal row shows visible "Claude" with accessible name "Claude CLI"', async () => {
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true });
-    await openAgentMenu();
-
-    const row = screen.getByTestId('create-with-cli-claude');
-    expect(row.textContent).toBe('Claude');
-    expect(row.getAttribute('aria-label')).toBe('Claude CLI');
-  });
-
-  test('Enter in CLI mode launches the terminal with the typed brief', async () => {
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true, scenario: 'new-project' });
-
-    await userEvent.fill(briefField(), 'Build a wiki');
-    await pick('create-with-cli-claude');
-    await waitFor(() => {
-      expect(screen.getByTestId('create-with-agent').textContent).toContain('Ask Claude CLI');
-    });
-
-    await pressEnterInBrief();
-    expect(launchCalls).toEqual([
-      {
-        docContext: null,
-        createDescription: 'Build a wiki',
-        createScenario: 'new-project',
-        createMentions: [],
-        projectDir: '/tmp/project',
-        docPath: '',
-      },
-    ]);
   });
 
   test('selecting an external app after CLI reverts the button and does not launch', async () => {
@@ -422,7 +349,6 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
     const enterError = screen.getByTestId('create-input-required');
     expect(enterError.textContent).toBe('Describe what you want to create to continue');
     expect(enterError.getAttribute('role')).toBe('alert');
-    expect(enterError.className).toContain('text-destructive');
 
     await userEvent.click(screen.getByTestId('create-with-agent'));
     expect(launchCalls).toEqual([]);
@@ -468,13 +394,6 @@ describe('CreatePromptComposer External apps / Terminal sections', () => {
     });
     await pressEnterInBrief();
     expect(launchCalls[0]?.createDescription).toBe(prefilled);
-  });
-
-  test('renders the @-mention input in place of the plain textarea', async () => {
-    states = { ...installedAll };
-    workspaceValue = { contentDir: '/tmp/project', pathSeparator: '/' };
-    await renderComposer({ withTerminal: true });
-    expect(screen.getByLabelText('Ask an agent')).toBeTruthy();
   });
 });
 

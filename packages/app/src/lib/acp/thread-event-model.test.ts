@@ -74,16 +74,16 @@ describe('buildThreadRenderModel', () => {
   });
 
   test('only the newest binary approval stays pending across replay', () => {
-    const request = ev({
+    const request = {
       kind: 'binary_consent_request',
       requestId: 'binary-1',
       agentName: 'Agent',
       version: '1',
       archive: 'https://example.com/agent.tgz',
       ts: 1,
-    });
+    } as const;
     const model = buildThreadRenderModel(
-      [request, ev({ ...request, requestId: 'binary-2', ts: 2 })],
+      [ev(request), ev({ ...request, requestId: 'binary-2', ts: 2 })],
       null,
     );
     expect(model.items).toMatchObject([
@@ -1465,6 +1465,9 @@ describe('resolvePermissionOutcome', () => {
     kind: 'permission',
     requestId: 'r1',
     title: 'Run npm test?',
+    command: null,
+    toolCallId: null,
+    mergedIntoToolCall: false,
     toolKind: 'execute',
     options: [
       { optionId: 'yes', name: 'Yes, run it', kind: 'allow_once' },
@@ -1700,9 +1703,10 @@ describe('tool calls a turn leaves unfinished', () => {
 
 describe('sent-message timestamps', () => {
   test('a user turn keeps the instant its event was logged', () => {
-    const model = buildThreadRenderModel([
-      ev({ kind: 'user_message', content: 'hi', ts: 1_700_000_000_000 }),
-    ]);
+    const model = buildThreadRenderModel(
+      [ev({ kind: 'user_message', content: 'hi', ts: 1_700_000_000_000 })],
+      null,
+    );
 
     const message = model.items[0];
     if (message?.kind !== 'message') throw new Error('unreachable');
@@ -1722,23 +1726,29 @@ describe('sent-message timestamps', () => {
     });
 
   test('an agent reply keeps the instant its last chunk was logged', () => {
-    const model = buildThreadRenderModel([
-      chunk('agent_message_chunk', 'm1', 'Hel', 10),
-      chunk('agent_message_chunk', 'm1', 'lo', 20),
-      chunk('agent_message_chunk', 'm1', '!', 30),
-    ]);
+    const model = buildThreadRenderModel(
+      [
+        chunk('agent_message_chunk', 'm1', 'Hel', 10),
+        chunk('agent_message_chunk', 'm1', 'lo', 20),
+        chunk('agent_message_chunk', 'm1', '!', 30),
+      ],
+      null,
+    );
 
     expect(model.items).toEqual([expect.objectContaining({ text: 'Hello!', sentAt: 30 })]);
   });
 
   test('each agent reply in a turn keeps its own instant', () => {
-    const model = buildThreadRenderModel([
-      ev({ kind: 'user_message', content: 'hi', ts: 1 }),
-      ev({ kind: 'turn_started', ts: 2 }),
-      chunk('agent_message_chunk', 'm1', 'First', 10),
-      chunk('agent_message_chunk', 'm2', 'Second', 40),
-      ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 50 }),
-    ]);
+    const model = buildThreadRenderModel(
+      [
+        ev({ kind: 'user_message', content: 'hi', ts: 1 }),
+        ev({ kind: 'turn_started', ts: 2 }),
+        chunk('agent_message_chunk', 'm1', 'First', 10),
+        chunk('agent_message_chunk', 'm2', 'Second', 40),
+        ev({ kind: 'turn_ended', stopReason: 'end_turn', ts: 50 }),
+      ],
+      null,
+    );
 
     expect(model.items.slice(1)).toEqual([
       expect.objectContaining({ text: 'First', sentAt: 10 }),
@@ -1747,10 +1757,10 @@ describe('sent-message timestamps', () => {
   });
 
   test('a user message replayed as chunks still carries no instant', () => {
-    const model = buildThreadRenderModel([
-      chunk('user_message_chunk', 'u1', 'hi', 5),
-      chunk('agent_message_chunk', 'm1', 'Hello', 6),
-    ]);
+    const model = buildThreadRenderModel(
+      [chunk('user_message_chunk', 'u1', 'hi', 5), chunk('agent_message_chunk', 'm1', 'Hello', 6)],
+      null,
+    );
 
     expect(model.items).toEqual([
       expect.objectContaining({ role: 'user', text: 'hi' }),
@@ -1860,13 +1870,16 @@ describe('a message sent again after sign-in', () => {
   ])(
     'shows once after two sign-in retries each send it again, when %s',
     (_case, first, shownAt) => {
-      const model = buildThreadRenderModel([
-        first,
-        signInNeeded,
-        ev({ kind: 'user_message', content: 'Help me migrate.', resendOfSeq: 0, ts: 3 }),
-        { ...signInNeeded, ts: 4 },
-        ev({ kind: 'user_message', content: 'Help me migrate.', resendOfSeq: shownAt, ts: 5 }),
-      ]);
+      const model = buildThreadRenderModel(
+        [
+          first,
+          signInNeeded,
+          ev({ kind: 'user_message', content: 'Help me migrate.', resendOfSeq: 0, ts: 3 }),
+          { ...signInNeeded, ts: 4 },
+          ev({ kind: 'user_message', content: 'Help me migrate.', resendOfSeq: shownAt, ts: 5 }),
+        ],
+        null,
+      );
 
       const userMessages = model.items.filter(
         (item) => item.kind === 'message' && item.role === 'user',
@@ -1893,7 +1906,7 @@ describe('continued_after_update', () => {
       kind: 'status',
       status: 'error',
       detail: 'boom',
-      failure: { reason: 'prompt', message: 'boom' },
+      failure: { reason: 'prompt', agentMessage: 'boom' },
       ts: 7,
     }),
   ];

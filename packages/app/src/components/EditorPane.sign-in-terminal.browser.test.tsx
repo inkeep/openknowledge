@@ -8,7 +8,6 @@ import { accessibilityNodes } from '@/test-utils/chromium-accessibility.test-hel
 import {
   AFTER_EMPTY_FRAME,
   arrivalOf,
-  type LiveRegionEvent,
   recordLiveRegions,
 } from '@/test-utils/live-region-frames.test-helper';
 import { openBrainWindow } from './brain-window.test-helper';
@@ -32,9 +31,8 @@ const signInChat: ThreadInfo = {
 };
 
 const announcement = 'Opened a terminal to sign in to Claude';
-const QUEUE_SETTLED_MS = 1_000;
-const QUEUE_DRAINED_WITHIN_MS = 5_000;
-const MOVED_LEFT = /^Moved .+ to position 1 of \d$/;
+const MOVED = /^Moved .+ to position \d of \d$/;
+const ANNOUNCED_WITHIN_MS = 5_000;
 
 const exposed = (element: HTMLElement): boolean =>
   element.closest('[inert]') === null && element.checkVisibility();
@@ -44,18 +42,6 @@ async function heardText(): Promise<string[]> {
   return nodes
     .filter((node) => node.ignored !== true && node.role?.value === 'StaticText')
     .map((node) => String(node.name?.value ?? ''));
-}
-
-async function openChatAwaitingSignIn(viewport: { width: number; height: number }) {
-  const { terminal, requests } = trackedTerminalPaneAnswers();
-  await openBrainWindow({ terminal, viewport, documents: ['note.md'], threads: [signInChat] });
-  const agents = paneButton('Agents');
-  if (agents.element().getAttribute('aria-pressed') !== 'true') await agents.click();
-  await expect
-    .element(page.getByRole('region', { name: 'Agent panel', exact: true }))
-    .toBeVisible();
-  await expect.element(page.getByRole('tab', { name: /^Weekly notes\b/ })).toBeVisible();
-  return requests;
 }
 
 function signInInTerminal() {
@@ -74,61 +60,16 @@ function dockAnnouncer(): HTMLElement {
   return announcer;
 }
 
-function terminalTabs(): string[] {
-  return [...paneUnit('terminal').querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')].map(
-    (tab) => tab.dataset.tabId ?? '',
-  );
+function terminalTabs(): HTMLElement[] {
+  return [...paneUnit('terminal').querySelectorAll<HTMLElement>('[role="tab"][data-tab-id]')];
 }
 
-function textsWritten(events: readonly LiveRegionEvent[], element: Element): string[] {
-  return events
-    .filter((event) => event.kind === 'write' && event.element === element)
-    .map((event) => event.state.text);
+function selectedTabPlace(): { tab: string; place: number } {
+  const place = terminalTabs().findIndex((tab) => tab.getAttribute('aria-selected') === 'true');
+  const tab = terminalTabs()[place]?.dataset.tabId;
+  if (tab === undefined) throw new Error('No terminal tab is selected');
+  return { tab, place };
 }
-
-test.each([
-  { layout: 'one pane at a time', viewport: { width: 700, height: 900 }, agentsStayShown: false },
-  { layout: 'side by side', viewport: { width: 1600, height: 900 }, agentsStayShown: true },
-])(
-  'opening a terminal to sign in is announced outside the agent panel, with panes $layout',
-  async ({ viewport, agentsStayShown }) => {
-    await openChatAwaitingSignIn(viewport);
-    const regions = recordLiveRegions();
-
-    signInInTerminal();
-
-    await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeVisible();
-    const announcer = dockAnnouncer();
-    await expect
-      .poll(() => announcer.textContent, { timeout: QUEUE_DRAINED_WITHIN_MS })
-      .toBe(announcement);
-    await expect.poll(heardText, { timeout: 5_000 }).toContain(announcement);
-    expect(arrivalOf(regions(), announcer, announcement)).toBe(AFTER_EMPTY_FRAME);
-    expect(exposed(paneUnit('agents'))).toBe(agentsStayShown);
-    expect(announcer.getAttribute('aria-live')).toBe('polite');
-    expect(paneUnit('agents').contains(announcer)).toBe(false);
-  },
-);
-
-test('each terminal opened to sign in is announced once, in the order they opened', async () => {
-  const requests = await openChatAwaitingSignIn({ width: 700, height: 900 });
-  const regions = recordLiveRegions();
-
-  signInInTerminal();
-  await expect.poll(() => terminalTabs().length, { interval: 5 }).toBe(1);
-  signInInTerminal();
-
-  await expect.poll(() => new Set(terminalTabs()).size).toBe(2);
-  const announcer = dockAnnouncer();
-  await expect
-    .poll(() => textsWritten(regions(), announcer).filter((text) => text === announcement).length, {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toBe(2);
-  await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLED_MS));
-  expect(textsWritten(regions(), announcer)).toEqual(['', announcement, '', announcement]);
-  await expect.poll(() => requests.create.length).toBe(2);
-});
 
 async function focusShownTerminal(): Promise<Element> {
   const input = page.getByRole('textbox', { name: 'Terminal input' });
@@ -143,92 +84,90 @@ async function focusShownTerminal(): Promise<Element> {
   return shown;
 }
 
-function moveActiveTabLeft(focused: Element, times: number) {
+function moveSelectedTab(focused: Element, key: 'ArrowLeft' | 'ArrowRight', times: number) {
   const modifier = DESKTOP_WINDOW_PLATFORM === 'darwin' ? { metaKey: true } : { ctrlKey: true };
-  for (let press = 0; press < times; press += 1) {
-    fireEvent.keyDown(focused, { key: 'ArrowLeft', shiftKey: true, ...modifier });
-  }
+  for (let press = 0; press < times; press += 1)
+    fireEvent.keyDown(focused, { key, shiftKey: true, ...modifier });
 }
 
-function activeTerminalTab(): string {
-  const active = paneUnit('terminal').querySelector<HTMLElement>(
-    '[role="tab"][data-tab-id][aria-selected="true"]',
-  );
-  if (active === null) throw new Error('No terminal tab is selected');
-  return active.dataset.tabId ?? '';
-}
-
-test('two quick keyboard moves are announced once, with where the tab ended up', async () => {
-  await openChatAwaitingSignIn({ width: 700, height: 900 });
+test('each terminal opened to sign in, and where the keyboard moved a tab, is announced once and in turn from outside the agent panel', async () => {
+  const { terminal, requests } = trackedTerminalPaneAnswers();
+  await openBrainWindow({
+    terminal,
+    viewport: { width: 1600, height: 900 },
+    documents: ['note.md'],
+    threads: [signInChat],
+  });
+  const agents = paneButton('Agents');
+  if (agents.element().getAttribute('aria-pressed') !== 'true') await agents.click();
+  await expect.element(page.getByRole('tab', { name: /^Weekly notes\b/ })).toBeVisible();
   const regions = recordLiveRegions();
-  for (const opened of [1, 2, 3]) {
-    signInInTerminal();
-    await expect.poll(() => terminalTabs().length).toBe(opened);
-  }
-  const announcer = dockAnnouncer();
-  await expect
-    .poll(() => textsWritten(regions(), announcer).filter((text) => text === announcement).length, {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toBe(3);
-  const focused = await focusShownTerminal();
-  const moving = activeTerminalTab();
-  const later = recordLiveRegions();
+  const announced: string[] = [];
+  const announcements = () => {
+    const announcer = dockAnnouncer();
+    return regions()
+      .filter((event) => event.kind === 'write' && event.element === announcer)
+      .map((event) => event.state.text);
+  };
+  const spoken = () => announcements().filter((text) => text !== '');
+  const expectAnnounced = async (...texts: readonly unknown[]) => {
+    const before = announced.length;
+    await expect
+      .poll(() => spoken().length, { timeout: ANNOUNCED_WITHIN_MS })
+      .toBe(before + texts.length);
+    const heard = spoken();
+    expect(heard.slice(0, before)).toEqual(announced);
+    expect(heard.slice(before)).toEqual(texts);
+    expect(announcements()).toEqual(heard.flatMap((text) => ['', text]));
+    announced.push(...heard.slice(before));
+  };
+  const expectHeardOutsideAgents = async (since = 0) => {
+    await expect.poll(heardText, { timeout: ANNOUNCED_WITHIN_MS }).toContain(announcement);
+    const announcer = dockAnnouncer();
+    expect(arrivalOf(regions().slice(since), announcer, announcement)).toBe(AFTER_EMPTY_FRAME);
+    expect(announcer.getAttribute('aria-live')).toBe('polite');
+    expect(paneUnit('agents').contains(announcer)).toBe(false);
+  };
 
-  moveActiveTabLeft(focused, 2);
-
-  await expect.poll(() => terminalTabs()[0]).toBe(moving);
-  await expect
-    .poll(() => textsWritten(later(), announcer).filter((text) => text.startsWith('Moved ')), {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toEqual([expect.stringMatching(/^Moved .+ to position 1 of 3$/)]);
-  await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLED_MS));
-  expect(textsWritten(later(), announcer).filter((text) => text.startsWith('Moved '))).toEqual([
-    expect.stringMatching(/^Moved .+ to position 1 of 3$/),
-  ]);
-});
-
-test('a keyboard move and a terminal opened to sign in while it settles are each announced on their own', async () => {
-  await openChatAwaitingSignIn({ width: 700, height: 900 });
-  const regions = recordLiveRegions();
   signInInTerminal();
-  await expect.poll(() => terminalTabs().length).toBe(1);
+  await expect.element(page.getByRole('textbox', { name: 'Terminal input' })).toBeVisible();
+  await expectAnnounced(announcement);
+  await expectHeardOutsideAgents();
+  expect(exposed(paneUnit('agents'))).toBe(true);
+
+  await page.viewport(700, 900);
+  await agents.click();
+  await expect.element(paneUnit('terminal')).not.toBeVisible();
+  const tabs = page.elementLocator(paneUnit('terminal')).getByRole('tab', { includeHidden: true });
+  const beforeNarrowSignIn = regions().length;
   signInInTerminal();
-  await expect.poll(() => terminalTabs().length).toBe(2);
-  const announcer = dockAnnouncer();
-  await expect
-    .poll(() => textsWritten(regions(), announcer).filter((text) => text === announcement).length, {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toBe(2);
-  const focused = await focusShownTerminal();
-  const moving = activeTerminalTab();
-  const later = recordLiveRegions();
-
-  moveActiveTabLeft(focused, 1);
+  await expect.element(tabs, { interval: 5 }).toHaveLength(2);
   signInInTerminal();
+  await expect.element(tabs).toHaveLength(3);
+  await expectAnnounced(announcement, announcement);
+  await expectHeardOutsideAgents(beforeNarrowSignIn);
+  expect(exposed(paneUnit('agents'))).toBe(false);
 
-  await expect.poll(() => terminalTabs()[0]).toBe(moving);
+  const { tab: moving, place } = selectedTabPlace();
+  expect(place).toBe(2);
+  moveSelectedTab(await focusShownTerminal(), 'ArrowLeft', 2);
+  await expect.poll(selectedTabPlace).toEqual({ tab: moving, place: 0 });
+  await expectAnnounced(expect.stringMatching(/^Moved .+ to position 1 of 3$/));
 
-  await expect.poll(() => terminalTabs().length).toBe(3);
+  moveSelectedTab(await focusShownTerminal(), 'ArrowRight', 1);
+  signInInTerminal();
+  await expect.element(tabs).toHaveLength(4);
+  expect(terminalTabs()[1]?.dataset.tabId).toBe(moving);
   await expect
-    .poll(() => textsWritten(later(), announcer).filter((text) => MOVED_LEFT.test(text)).length, {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toBe(1);
-  await expect
-    .poll(() => textsWritten(later(), announcer).filter((text) => text === announcement).length, {
-      timeout: QUEUE_DRAINED_WITHIN_MS,
-    })
-    .toBe(2);
-  await new Promise((resolve) => setTimeout(resolve, QUEUE_SETTLED_MS));
-  const writes = textsWritten(later(), announcer).slice(1);
-  expect(writes).toHaveLength(4);
-  expect([writes[0], writes[2]]).toEqual(['', '']);
-  const [first, second] = [writes[1] ?? '', writes[3] ?? ''];
-  expect([first, second].filter((text) => text === announcement)).toHaveLength(1);
-  const moved = [first, second].find((text) => MOVED_LEFT.test(text)) ?? '';
-  expect(moved).toMatch(MOVED_LEFT);
-  expect(arrivalOf(later(), announcer, moved)).toBe(AFTER_EMPTY_FRAME);
+    .poll(() => spoken().length, { timeout: ANNOUNCED_WITHIN_MS })
+    .toBe(announced.length + 2);
+  const moved = spoken().filter((text) => MOVED.test(text))[1] ?? '';
+  const inEitherTurn = spoken().at(-1) === moved ? [announcement, moved] : [moved, announcement];
+  await expectAnnounced(...inEitherTurn);
+  expect(moved).toMatch(/to position 2 of \d$/);
+  expect(arrivalOf(regions(), dockAnnouncer(), moved)).toBe(AFTER_EMPTY_FRAME);
+
+  signInInTerminal();
+  await expectAnnounced(announcement);
+  await expect.poll(() => requests.create.length).toBe(5);
 });

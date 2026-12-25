@@ -22,31 +22,14 @@ export interface ScriptedAgent {
 export const ASKING_AGENT: ScriptedAgent = {
   id: 'asking-agent',
   prompt: `
-  const said = JSON.stringify(msg.params.prompt);
-  const ask = (n) =>
-    request('session/request_permission', {
-      toolCall: { toolCallId: 'w' + n, title: 'Write asked-' + n + '.txt', kind: 'edit' },
+  if (JSON.stringify(msg.params.prompt).includes('please ask'))
+    await request('session/request_permission', {
+      toolCall: { toolCallId: 'w1', title: 'Write asked.txt', kind: 'edit' },
       options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
     });
-  if (said.includes('ask twice at once')) await Promise.all([ask(1), ask(2)]);
-  else if (said.includes('ask twice in turn')) {
-    await ask(1);
-    await ask(2);
-  } else if (said.includes('please ask')) await ask(1);
-  else if (said.includes('work until cancelled')) {
-    while (!cancelled) await new Promise((resolve) => setTimeout(resolve, 20));
-  }
   await new Promise((resolve) => setTimeout(resolve, 50));
   if (cancelled) finishCancelled();
   else finish();
-`,
-};
-
-export const QUICK_AGENT: ScriptedAgent = {
-  id: 'quick-agent',
-  prompt: `
-  notify({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'done;' } });
-  finish();
 `,
 };
 
@@ -73,8 +56,6 @@ const request = (method, params) =>
     pending.set(id, { resolve, reject });
     write({ jsonrpc: '2.0', id, method, params: { sessionId: 'sess-1', ...params } });
   });
-const notify = (update) =>
-  write({ jsonrpc: '2.0', method: 'session/update', params: { sessionId: 'sess-1', update } });
 let cancelled = false;
 async function handlePrompt(msg) {
   cancelled = false;

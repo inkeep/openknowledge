@@ -15,6 +15,7 @@ import { page, userEvent } from 'vitest/browser';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { DROP_TEST_PNG_BASE64, makeImageFile } from '@/editor/composer-drop.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import { AGENT_CHAT_OPEN_BREADCRUMB } from '@/lib/acp/chat-open-timing';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -82,6 +83,14 @@ const notePrompt = 'You are working in a note the person has open. Summarize the
 const noteWording = 'Summarize the notes';
 const notePassage: AttachmentPart = { kind: 'project-file', path: 'notes/q3.md', name: 'q3.md' };
 
+const noteEcho = {
+  kind: 'user_message',
+  content: notePrompt,
+  shownAs: noteWording,
+  attachments: [notePassage],
+  ts: 5,
+} satisfies ThreadEvent;
+
 const signInStop = {
   kind: 'status',
   status: 'auth_required',
@@ -134,8 +143,18 @@ async function launchChat(
   const started = launchAgentThread({ agent: { source: 'custom', id: 'echo' }, ...request });
   const reqId = await nextFrame('create', creates);
   const info = echoThread({ status: 'spawning', ...created });
-  await receive({ op: 'created', reqId, info });
+  await receive({ op: 'created', reqId, info, earlyStart: 'claimed' });
   expect(await started).toBe('started');
+  const { prompt, titleHint, attachments } = request;
+  if (prompt != null)
+    await deliver(info, {
+      kind: 'user_message',
+      content: prompt,
+      ...(titleHint == null ? {} : { shownAs: titleHint }),
+      ...(attachments === undefined ? {} : { attachments: [...attachments] }),
+      beforeReady: true,
+      ts: 1,
+    });
   return info;
 }
 
@@ -177,7 +196,11 @@ function composer(): HTMLElement {
   return screen.getByRole('textbox', { name: 'Message Echo' });
 }
 
-test("a note's first message stopped by sign-in waits in the chat, and goes once with its wording and passage when the person sends it", async () => {
+function shownMessages(): (string | null)[] {
+  return screen.queryAllByTestId('agent-thread-user-message').map((message) => message.textContent);
+}
+
+test("a note's first message stopped by sign-in waits in the chat, and goes once with its wording and passage when the person sends it, which checks off Use with agents", async () => {
   const info = await openChatFromNote();
   expect(unsentBar()).toBeNull();
 
@@ -194,6 +217,7 @@ test("a note's first message stopped by sign-in waits in the chat, and goes once
   expect(screen.getByTestId('agent-thread-unsent-first-message-status').textContent).toBe(
     "Your message wasn't sent. You can send it once Echo is ready.",
   );
+  expect(shownMessages(), 'the message shown as sent beside its bar').toEqual([]);
 
   await deliver(info, spawning, ready);
 
@@ -210,26 +234,44 @@ test("a note's first message stopped by sign-in waits in the chat, and goes once
     shownAs: noteWording,
     attachments: [notePassage],
   });
+  expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
   await receive({ op: 'message_accepted', reqId });
 
   await waitFor(() => expect(unsentBar()).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(composer()));
+  await waitFor(() => expect(recordOnboardingUsedAgents).toHaveBeenCalledTimes(1));
+  await deliver(info, noteEcho);
+  expect(shownMessages()).toEqual([expect.stringContaining(noteWording)]);
   expect(framesOf('prompt')).toHaveLength(1);
 });
 
-test('a first message the agent received is not offered again when the agent stops later', async () => {
+test('a first message shows while its agent starts, and is not offered again when an agent that received it stops later', async () => {
+  const logged = vi.spyOn(console, 'info');
+  onTestFinished(() => logged.mockRestore());
   connectToCurrentHost();
   const info = await launchChat({ prompt: 'Summarize the notes' });
   renderThread(info.threadId);
+  await waitFor(() => expect(shownMessages()).toEqual(['Summarize the notes']));
 
-  await deliver(
-    info,
-    ready,
-    { kind: 'user_message', content: 'Summarize the notes', ts: 5 },
-    { ...errorStop, ts: 6 },
-  );
+  await deliver(info, ready);
+  const opens = () =>
+    logged.mock.calls
+      .map(([line]) => String(line))
+      .filter((line) => line.includes(AGENT_CHAT_OPEN_BREADCRUMB))
+      .map((line): unknown => JSON.parse(line));
+  await expect.poll(opens).toEqual([
+    expect.objectContaining({
+      threadId: info.threadId,
+      earlyStart: 'claimed',
+      status: 'ready',
+      msClickToPaint: expect.any(Number),
+    }),
+  ]);
 
-  await screen.findByText('Summarize the notes');
+  await deliver(info, { kind: 'turn_started', ts: 5 }, { ...errorStop, ts: 6 });
+
+  await screen.findByTestId('agent-thread-notice');
+  expect(shownMessages()).toEqual(['Summarize the notes']);
   expect(unsentBar()).toBeNull();
 });
 
@@ -289,6 +331,8 @@ test('the first message waits while a message typed in the input is on its way, 
   await deliver(info, { kind: 'turn_ended', stopReason: 'end_turn', ts: 7 });
 
   await within(bar).findByRole('button', { name: 'Send it' });
+  expect(bar.textContent).toContain(noteWording);
+  expect(shownMessages()).toEqual([expect.stringContaining('Hello?')]);
   expect(framesOf('prompt')).toHaveLength(1);
 });
 
@@ -321,15 +365,7 @@ test('a send whose answer is lost warns before sending again, and once the chat 
     op: 'events',
     threadId: info.threadId,
     fromSeq: echoSeq,
-    events: [
-      {
-        kind: 'user_message',
-        content: notePrompt,
-        shownAs: noteWording,
-        attachments: [notePassage],
-        ts: 5,
-      },
-    ],
+    events: [noteEcho],
   });
 
   await waitFor(() => expect(unsentBar()).toBeNull());
@@ -367,16 +403,16 @@ test('an agent that exits before it is ready offers to send the first message in
   await waitFor(() => expect(unsentBar()).toBeNull());
 });
 
-test("on the desktop app, a new chat gets its own copies of the files staged in the failed chat's folder", async () => {
-  const oldDraft = crypto.randomUUID();
-  const drafts: string[] = [];
+function desktopStub() {
+  const newDraft = crypto.randomUUID();
+  const requests: ChatAttachmentRequest[] = [];
+  const holds = new Map<ChatAttachmentRequest['kind'], Promise<void>>();
   const dispatch = async (request: ChatAttachmentRequest): Promise<ChatAttachmentResult> => {
+    requests.push(request);
+    await holds.get(request.kind);
     switch (request.kind) {
-      case 'create': {
-        const draftId = crypto.randomUUID();
-        drafts.push(draftId);
-        return { ok: true, kind: 'create', draftId, directory: `/drafts/${draftId}` };
-      }
+      case 'create':
+        return { ok: true, kind: 'create', draftId: newDraft, directory: `/drafts/${newDraft}` };
       case 'stage-path':
         return {
           ok: true,
@@ -387,8 +423,10 @@ test("on the desktop app, a new chat gets its own copies of the files staged in 
         };
       case 'associate':
         return { ok: true, kind: 'associate', directory: `/drafts/${request.draftId}` };
+      case 'stage':
+        return { ok: false, reason: 'invalid-request' };
       default:
-        return { ok: true, kind: request.kind === 'stage' ? 'discard' : request.kind };
+        return { ok: true, kind: request.kind };
     }
   };
   vi.stubGlobal('okDesktop', {
@@ -396,103 +434,87 @@ test("on the desktop app, a new chat gets its own copies of the files staged in 
     config: { cloudProject: null, projectPath: '', capabilities: { localFs: true } },
     chatAttachments: { dispatch },
   });
-  const receipt: AttachmentPart = {
-    kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
-    name: 'receipt.pdf',
-    attachmentKind: 'file',
-    sizeBytes: 4,
-  };
+  return { newDraft, requests, holds };
+}
+
+const receiptIn = (draftId: string): AttachmentPart => ({
+  kind: 'path',
+  path: `/drafts/${draftId}/${'a'.repeat(64)}/receipt.pdf`,
+  name: 'receipt.pdf',
+  attachmentKind: 'file',
+  sizeBytes: 4,
+});
+
+async function exitedDesktopChat(): Promise<{ threadId: string; bar: HTMLElement }> {
+  const oldDraft = crypto.randomUUID();
   connectToCurrentHost();
   const info = await launchChat(
-    { prompt: 'File this receipt', attachments: [receipt], attachmentDraftId: oldDraft },
+    {
+      prompt: 'File this receipt',
+      attachments: [receiptIn(oldDraft)],
+      attachmentDraftId: oldDraft,
+    },
     1,
     { attachmentDraftId: oldDraft },
   );
   expect(launchRequest(1).attachmentDraftId).toBe(oldDraft);
   renderThread(info.threadId);
   await deliver(info, exitStop);
-
   const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
+  return { threadId: info.threadId, bar };
+}
 
-  await nextFrame('create', 2);
-  const newDraft = drafts.at(-1) ?? expect.unreachable('a draft was made for the new chat');
+test('on the desktop app, a new chat gets its own copies of the files of the failed chat, and gives them back when the agent host turns it down', async () => {
+  const { newDraft, requests } = desktopStub();
+  const { bar } = await exitedDesktopChat();
+
+  await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
+  const reqId = await nextFrame('create', 2);
   expect(launchRequest(2)).toMatchObject({
     prompt: 'File this receipt',
     attachmentDraftId: newDraft,
-    attachments: [{ ...receipt, path: `/drafts/${newDraft}/${'a'.repeat(64)}/receipt.pdf` }],
+    attachments: [receiptIn(newDraft)],
   });
-});
-
-test('on the desktop app, closing the chat while its files are copied stops the new chat and throws the copies away', async () => {
-  const oldDraft = crypto.randomUUID();
-  const newDraft = crypto.randomUUID();
-  const requests: ChatAttachmentRequest[] = [];
-  let finishCopy = (): void => {};
-  const dispatch = (request: ChatAttachmentRequest): Promise<ChatAttachmentResult> => {
-    requests.push(request);
-    switch (request.kind) {
-      case 'create':
-        return Promise.resolve({
-          ok: true,
-          kind: 'create',
-          draftId: newDraft,
-          directory: `/drafts/${newDraft}`,
-        });
-      case 'stage-path':
-        return new Promise((resolve) => {
-          finishCopy = () =>
-            resolve({
-              ok: true,
-              kind: 'stage',
-              path: `/drafts/${request.draftId}/${'a'.repeat(64)}/receipt.pdf`,
-              sizeBytes: 4,
-              reused: false,
-            });
-        });
-      case 'associate':
-        return Promise.resolve({
-          ok: true,
-          kind: 'associate',
-          directory: `/drafts/${request.draftId}`,
-        });
-      case 'stage':
-        return Promise.resolve({ ok: false, reason: 'invalid-request' });
-      default:
-        return Promise.resolve({ ok: true, kind: request.kind });
-    }
-  };
-  vi.stubGlobal('okDesktop', {
-    platform: 'darwin',
-    config: { cloudProject: null, projectPath: '', capabilities: { localFs: true } },
-    chatAttachments: { dispatch },
-  });
-  const receipt: AttachmentPart = {
-    kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
-    name: 'receipt.pdf',
-    attachmentKind: 'file',
-    sizeBytes: 4,
-  };
-  connectToCurrentHost();
-  const info = await launchChat(
-    { prompt: 'File this receipt', attachments: [receipt], attachmentDraftId: oldDraft },
-    1,
-    { attachmentDraftId: oldDraft },
-  );
-  renderThread(info.threadId);
-  await deliver(info, exitStop);
-  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
-  await waitFor(() => expect(requests.some((request) => request.kind === 'stage-path')).toBe(true));
-
-  act(() => dropFirstMessage(info.threadId));
-  await act(async () => finishCopy());
+  await receive({ op: 'error', code: 'capacity', reqId, message: 'too many chats' });
 
   await waitFor(() => expect(requests.at(-1)).toEqual({ kind: 'discard', draftId: newDraft }));
-  expect(framesOf('create')).toHaveLength(1);
+  const retained = requests.find(
+    (request) => request.kind === 'retain' && request.draftId === newDraft,
+  );
+  expect(requests).toContainEqual({
+    kind: 'release',
+    draftId: newDraft,
+    deliveryId: retained?.kind === 'retain' ? retained.deliveryId : 'missing',
+  });
 });
+
+test.for([
+  { during: 'its files are copied', step: 'stage-path' },
+  { during: 'the new chat is being set up', step: 'retain' },
+] as const)(
+  'on the desktop app, closing the chat while $during stops the new chat and throws the copies away',
+  async ({ step }) => {
+    const { newDraft, requests, holds } = desktopStub();
+    const { threadId, bar } = await exitedDesktopChat();
+    const held = Promise.withResolvers<void>();
+    holds.set(step, held.promise);
+    await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
+    await waitFor(() =>
+      expect(requests).toContainEqual(expect.objectContaining({ kind: step, draftId: newDraft })),
+    );
+
+    act(() => dropFirstMessage(threadId));
+    await act(async () => held.resolve());
+
+    await waitFor(() => expect(requests.at(-1)).toEqual({ kind: 'discard', draftId: newDraft }));
+    const madeFor = (kind: ChatAttachmentRequest['kind']) =>
+      requests.filter(
+        (request) => request.kind === kind && 'draftId' in request && request.draftId === newDraft,
+      ).length;
+    expect(madeFor('release')).toBe(madeFor('retain'));
+    expect(framesOf('create')).toHaveLength(1);
+  },
+);
 
 test('on the desktop app, a chat holds its first message once it is created, before its files are tied to it, and closing it drops the message for good', async () => {
   const draft = crypto.randomUUID();
@@ -625,19 +647,6 @@ test('a chat the app closes on its own keeps the first message for when the pers
   act(() => getAgentThreadClient().closeThread(info.threadId));
 
   expect(isFirstMessageHeld(info.threadId)).toBe(true);
-});
-
-test('an Ask AI request with only a chosen file is kept, shown by the file and not by the prompt the app wrote', async () => {
-  connectToCurrentHost();
-  const prompt = `${OK_THREAD_SURFACE_PREAMBLE} Look at the attached file.`;
-  const info = await launchChat({ prompt, attachments: [notePassage] });
-  renderThread(info.threadId);
-
-  await deliver(info, signInStop);
-
-  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  expect(bar.textContent).toContain('q3.md');
-  expect(bar.textContent).not.toContain(OK_THREAD_SURFACE_PREAMBLE);
 });
 
 test('each attached file is listed on its own line, with characters that hide or reorder its name shown', async () => {
@@ -788,34 +797,6 @@ test('a long message and the files it carries both show without scrolling', asyn
   expect(wording.scrollHeight).toBeGreaterThan(wording.clientHeight);
 });
 
-test('a message typed in the input whose answer is lost says it may already have been sent, keeps it, and keeps saying so when the same message is tried again and does not leave', async () => {
-  connectToCurrentHost();
-  const info = await launchChat({});
-  renderThread(info.threadId);
-  await deliver(info, ready);
-  const typed = 'Rename the draft section';
-  await userEvent.type(composer(), typed);
-  await userEvent.click(screen.getByTestId('agent-thread-send'));
-  await nextFrame('prompt', 1);
-
-  await dropThreadSocket();
-
-  const notice = screen.getByTestId('agent-thread-drop-notice');
-  await waitFor(() => expect(notice.textContent).toBe(UNCONFIRMED));
-  expect(composer().textContent).toContain(typed);
-
-  const sending = screen.getByTestId('composer-submission-status');
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  await act(async () => screen.getByTestId('agent-thread-send').click());
-  expect(sending.textContent).toBe('Sending');
-  await act(async () => vi.advanceTimersByTimeAsync(8_000));
-
-  expect(sending.textContent).toBe('');
-  expect(notice.textContent).toBe(UNCONFIRMED);
-  expect(composer().textContent).toContain(typed);
-  expect(framesOf('prompt')).toHaveLength(1);
-});
-
 function openPage(path: string): void {
   setPageListCache({
     pages: new Set([path]),
@@ -827,7 +808,7 @@ function openPage(path: string): void {
   editor.activeTarget = { kind: 'doc', target: path, documentPath: path };
 }
 
-test('removing the larger image after recovery restores the earlier image in its own folder', async () => {
+async function reopeningChatWithImagesFromTwoFolders() {
   const host = installDesktopCloudHost({ bound: true });
   onTestFinished(() => host.uninstall());
   Object.assign(window.okDesktop ?? expect.unreachable(), {
@@ -855,6 +836,7 @@ test('removing the larger image after recovery restores the earlier image in its
     { kind: 'path', sourceRoot: '/A' },
     { kind: 'image', sourceRoot: '/B' },
   ]);
+
   const client = getAgentThreadClient();
   act(() => {
     client.retireEndpoint();
@@ -862,209 +844,75 @@ test('removing the larger image after recovery restores the earlier image in its
   });
   await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
   const reqId = await nextFrame('create', 1);
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
-  renderThread(fresh.threadId);
+  const reopen = async () => {
+    const fresh = echoThread({ promptCapabilities: { image: true } });
+    await receive({ op: 'created', reqId, info: fresh });
+    return fresh.threadId;
+  };
+  return { host, threadId: info.threadId, reopen };
+}
+
+const imageFromTheCurrentFolder = [
+  { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
+  { kind: 'path', sourceRoot: '/B' },
+];
+
+test('removing the larger image after recovery restores the earlier image in its own folder', async () => {
+  const { reopen } = await reopeningChatWithImagesFromTwoFolders();
+  const reopened = await reopen();
+  renderThread(reopened);
+
   await userEvent.click(screen.getByRole('button', { name: 'Remove B.png' }));
-  expect(readThreadDraft(fresh.threadId)?.attachments).toMatchObject([
+  expect(readThreadDraft(reopened)?.attachments).toMatchObject([
     { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
   ]);
 });
 
 test('a folder move back while a draft is handed to its reopened chat shows the image from the current folder', async () => {
-  const host = installDesktopCloudHost({ bound: true });
-  onTestFinished(() => host.uninstall());
-  Object.assign(window.okDesktop ?? expect.unreachable(), {
-    getPathForFile: (file: File) => `/${file.name[0]}/${file.name}`,
-  });
-  const info = echoThread({ promptCapabilities: { image: true } });
-  mountThread(info);
-  const drop = async (folder: string, file: File) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    act(() => {
-      host.setBound(true, { folder });
-      threadRoot().dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-      );
-    });
-    await expect.element(page.getByRole('button', { name: `Remove ${file.name}` })).toBeVisible();
-  };
-  await drop('/A', makeImageFile('A.png'));
-  await drop(
-    '/B',
-    new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', { type: 'image/png' }),
-  );
-  const client = getAgentThreadClient();
-  act(() => {
-    client.retireEndpoint();
-    client.showAt('ws://replacement.test/thread');
-  });
-  await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
-  const reqId = await nextFrame('create', 1);
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
+  const { host, reopen } = await reopeningChatWithImagesFromTwoFolders();
+  const reopened = await reopen();
   act(() => host.setBound(true, { folder: '/A' }));
-  renderThread(fresh.threadId);
+  renderThread(reopened);
+
   await expect
-    .poll(() => readThreadDraft(fresh.threadId)?.attachments)
-    .toMatchObject([
-      { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
-      { kind: 'path', sourceRoot: '/B' },
-    ]);
+    .poll(() => readThreadDraft(reopened)?.attachments)
+    .toMatchObject(imageFromTheCurrentFolder);
 });
 
-test('a Send from Ask AI handed to a reopened chat after a folder move back waits for that folder and sends the image from it', async () => {
-  const host = installDesktopCloudHost({ bound: true });
-  onTestFinished(() => host.uninstall());
-  Object.assign(window.okDesktop ?? expect.unreachable(), {
-    getPathForFile: (file: File) => `/${file.name[0]}/${file.name}`,
-  });
-  const info = echoThread({ promptCapabilities: { image: true } });
-  mountThread(info);
-  const drop = async (folder: string, file: File) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    act(() => {
-      host.setBound(true, { folder });
-      threadRoot().dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-      );
-    });
-    await expect.element(page.getByRole('button', { name: `Remove ${file.name}` })).toBeVisible();
-  };
-  await drop('/A', makeImageFile('A.png'));
-  await drop(
-    '/B',
-    new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', { type: 'image/png' }),
-  );
-  const client = getAgentThreadClient();
+async function reopenedChatSendingFromAskAi() {
+  const { host, threadId, reopen } = await reopeningChatWithImagesFromTwoFolders();
   act(() => {
-    client.retireEndpoint();
-    client.showAt('ws://replacement.test/thread');
+    stageThreadDraft(threadId, 'Compare these');
+    requestThreadDraftSend(threadId);
   });
-  await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
-  const reqId = await nextFrame('create', 1);
-  act(() => {
-    stageThreadDraft(info.threadId, 'Compare these');
-    requestThreadDraftSend(info.threadId);
-  });
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
-  act(() => host.setBound(true, { folder: '/A' }));
-  renderThread(fresh.threadId);
-
-  await nextFrame('prompt', 1);
-  const [prompt] = framesOf('prompt');
-  expect(prompt?.threadId).toBe(fresh.threadId);
-  expect(prompt?.attachments).toMatchObject([
-    { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
-    { kind: 'path', sourceRoot: '/B' },
-  ]);
-});
-
-test('a Send from Ask AI waiting for the folder read sends what was there at Send, and keeps edits typed during the wait', async () => {
-  const host = installDesktopCloudHost({ bound: true });
-  onTestFinished(() => host.uninstall());
-  Object.assign(window.okDesktop ?? expect.unreachable(), {
-    getPathForFile: (file: File) => `/${file.name[0]}/${file.name}`,
-  });
-  const info = echoThread({ promptCapabilities: { image: true } });
-  mountThread(info);
-  const drop = async (folder: string, file: File) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    act(() => {
-      host.setBound(true, { folder });
-      threadRoot().dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-      );
-    });
-    await expect.element(page.getByRole('button', { name: `Remove ${file.name}` })).toBeVisible();
-  };
-  await drop('/A', makeImageFile('A.png'));
-  await drop(
-    '/B',
-    new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', { type: 'image/png' }),
-  );
-  const client = getAgentThreadClient();
-  act(() => {
-    client.retireEndpoint();
-    client.showAt('ws://replacement.test/thread');
-  });
-  await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
-  const reqId = await nextFrame('create', 1);
-  act(() => {
-    stageThreadDraft(info.threadId, 'Compare these');
-    requestThreadDraftSend(info.threadId);
-  });
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
+  const reopened = await reopen();
   act(() => host.setBound(true, { folder: '/A' }));
   const releaseFolderRead = host.holdFolderStateReads();
-  renderThread(fresh.threadId);
+  renderThread(reopened);
+  await expect.element(page.getByTestId('agent-thread-send')).toHaveAttribute('aria-busy', 'true');
+  return { reopened, releaseFolderRead };
+}
+
+test('a Send from Ask AI handed to a reopened chat waits for the folder read, sends what was there at Send, and keeps edits typed during the wait', async () => {
+  const { reopened, releaseFolderRead } = await reopenedChatSendingFromAskAi();
   await expect
     .element(page.getByRole('textbox', { name: 'Message Echo' }))
     .toHaveTextContent('Compare these');
-
   await userEvent.type(composer(), ' and then delete the old one');
   expect(framesOf('prompt')).toEqual([]);
   await releaseFolderRead();
 
   await nextFrame('prompt', 1);
   const [prompt] = framesOf('prompt');
-  expect(prompt?.threadId).toBe(fresh.threadId);
+  expect(prompt?.threadId).toBe(reopened);
   expect(prompt?.content).toContain('Compare these');
   expect(prompt?.content).not.toContain('delete the old one');
-  expect(prompt?.attachments).toMatchObject([
-    { kind: 'image', path: 'A.png', sourceRoot: '/A', data: DROP_TEST_PNG_BASE64 },
-    { kind: 'path', sourceRoot: '/B' },
-  ]);
+  expect(prompt?.attachments).toMatchObject(imageFromTheCurrentFolder);
   await expect.element(composer()).toHaveTextContent('Compare these and then delete the old one');
 });
 
 test('a Send waiting for the folder read is not sent once the person leaves the brain', async () => {
-  const host = installDesktopCloudHost({ bound: true });
-  onTestFinished(() => host.uninstall());
-  Object.assign(window.okDesktop ?? expect.unreachable(), {
-    getPathForFile: (file: File) => `/${file.name[0]}/${file.name}`,
-  });
-  const info = echoThread({ promptCapabilities: { image: true } });
-  mountThread(info);
-  const drop = async (folder: string, file: File) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    act(() => {
-      host.setBound(true, { folder });
-      threadRoot().dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-      );
-    });
-    await expect.element(page.getByRole('button', { name: `Remove ${file.name}` })).toBeVisible();
-  };
-  await drop('/A', makeImageFile('A.png'));
-  await drop(
-    '/B',
-    new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', { type: 'image/png' }),
-  );
-  const client = getAgentThreadClient();
-  act(() => {
-    client.retireEndpoint();
-    client.showAt('ws://replacement.test/thread');
-  });
-  await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
-  const reqId = await nextFrame('create', 1);
-  act(() => {
-    stageThreadDraft(info.threadId, 'Compare these');
-    requestThreadDraftSend(info.threadId);
-  });
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
-  act(() => host.setBound(true, { folder: '/A' }));
-  const releaseFolderRead = host.holdFolderStateReads();
-  renderThread(fresh.threadId);
-  await expect.element(page.getByTestId('agent-thread-send')).toHaveAttribute('aria-busy', 'true');
-
+  const { releaseFolderRead } = await reopenedChatSendingFromAskAi();
   act(() => switchBrainScope({ brainPath: '/elsewhere' }));
   await releaseFolderRead();
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
@@ -1074,53 +922,13 @@ test('a Send waiting for the folder read is not sent once the person leaves the 
 });
 
 test('a Send waiting for the folder read in a chat the person moves away from stays there as a draft', async () => {
-  const host = installDesktopCloudHost({ bound: true });
-  onTestFinished(() => host.uninstall());
-  Object.assign(window.okDesktop ?? expect.unreachable(), {
-    getPathForFile: (file: File) => `/${file.name[0]}/${file.name}`,
-  });
-  const info = echoThread({ promptCapabilities: { image: true } });
-  mountThread(info);
-  const drop = async (folder: string, file: File) => {
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    act(() => {
-      host.setBound(true, { folder });
-      threadRoot().dispatchEvent(
-        new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer }),
-      );
-    });
-    await expect.element(page.getByRole('button', { name: `Remove ${file.name}` })).toBeVisible();
-  };
-  await drop('/A', makeImageFile('A.png'));
-  await drop(
-    '/B',
-    new File([new Uint8Array(MAX_TOTAL_ATTACHMENT_BYTES)], 'B.png', { type: 'image/png' }),
-  );
-  const client = getAgentThreadClient();
-  act(() => {
-    client.retireEndpoint();
-    client.showAt('ws://replacement.test/thread');
-  });
-  await receive({ op: 'threads', threads: [], attachmentCapabilities: CURRENT_HOST });
-  const reqId = await nextFrame('create', 1);
-  act(() => {
-    stageThreadDraft(info.threadId, 'Compare these');
-    requestThreadDraftSend(info.threadId);
-  });
-  const fresh = echoThread({ promptCapabilities: { image: true } });
-  await receive({ op: 'created', reqId, info: fresh });
-  act(() => host.setBound(true, { folder: '/A' }));
-  const releaseFolderRead = host.holdFolderStateReads();
-  renderThread(fresh.threadId);
-  await expect.element(page.getByTestId('agent-thread-send')).toHaveAttribute('aria-busy', 'true');
-
+  const { reopened, releaseFolderRead } = await reopenedChatSendingFromAskAi();
   showThread('thread-elsewhere', true);
   await releaseFolderRead();
   await act(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
   expect(framesOf('prompt')).toEqual([]);
 
-  showThread(fresh.threadId, true);
+  showThread(reopened, true);
   await expect
     .element(page.getByRole('textbox', { name: 'Message Echo' }))
     .toHaveTextContent('Compare these');
@@ -1306,60 +1114,6 @@ test('a message typed in the input that cannot reach the agent host says it was 
   expect(framesOf('prompt')).toHaveLength(0);
 });
 
-function desktopStub() {
-  const newDraft = crypto.randomUUID();
-  const requests: ChatAttachmentRequest[] = [];
-  const holds = new Map<ChatAttachmentRequest['kind'], Promise<void>>();
-  const dispatch = async (request: ChatAttachmentRequest): Promise<ChatAttachmentResult> => {
-    requests.push(request);
-    await holds.get(request.kind);
-    switch (request.kind) {
-      case 'create':
-        return { ok: true, kind: 'create', draftId: newDraft, directory: `/drafts/${newDraft}` };
-      case 'stage-path':
-        return {
-          ok: true,
-          kind: 'stage',
-          path: `/drafts/${request.draftId}/${'a'.repeat(64)}/receipt.pdf`,
-          sizeBytes: 4,
-          reused: false,
-        };
-      case 'associate':
-        return { ok: true, kind: 'associate', directory: `/drafts/${request.draftId}` };
-      case 'stage':
-        return { ok: false, reason: 'invalid-request' };
-      default:
-        return { ok: true, kind: request.kind };
-    }
-  };
-  vi.stubGlobal('okDesktop', {
-    platform: 'darwin',
-    config: { cloudProject: null, projectPath: '', capabilities: { localFs: true } },
-    chatAttachments: { dispatch },
-  });
-  return { newDraft, requests, holds };
-}
-
-async function exitedDesktopChat(): Promise<ThreadInfo> {
-  const oldDraft = crypto.randomUUID();
-  const receipt: AttachmentPart = {
-    kind: 'path',
-    path: `/drafts/${oldDraft}/${'a'.repeat(64)}/receipt.pdf`,
-    name: 'receipt.pdf',
-    attachmentKind: 'file',
-    sizeBytes: 4,
-  };
-  connectToCurrentHost();
-  const info = await launchChat(
-    { prompt: 'File this receipt', attachments: [receipt], attachmentDraftId: oldDraft },
-    1,
-    { attachmentDraftId: oldDraft },
-  );
-  renderThread(info.threadId);
-  await deliver(info, exitStop);
-  return info;
-}
-
 test('a second recovery that finishes first keeps the explicit send busy until the new chat answers', async () => {
   await openChatFromNote();
   const client = getAgentThreadClient();
@@ -1538,45 +1292,6 @@ test('a changed file removed while its copy is being made does not stop the chat
   expect(framesOf('prompt')).toHaveLength(0);
 });
 
-test('on the desktop app, closing the chat while the new chat is being set up stops it before it is sent', async () => {
-  const { newDraft, requests, holds } = desktopStub();
-  const info = await exitedDesktopChat();
-  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  const retain = Promise.withResolvers<void>();
-  holds.set('retain', retain.promise);
-  await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
-  await waitFor(() =>
-    expect(requests).toContainEqual(expect.objectContaining({ kind: 'retain', draftId: newDraft })),
-  );
-
-  act(() => dropFirstMessage(info.threadId));
-  await act(async () => retain.resolve());
-
-  await waitFor(() => expect(requests.at(-1)).toEqual({ kind: 'discard', draftId: newDraft }));
-  expect(requests).toContainEqual(expect.objectContaining({ kind: 'release', draftId: newDraft }));
-  expect(framesOf('create')).toHaveLength(1);
-});
-
-test('on the desktop app, a new chat the agent host turns down gives back its copies', async () => {
-  const { newDraft, requests } = desktopStub();
-  await exitedDesktopChat();
-  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  await userEvent.click(within(bar).getByRole('button', { name: 'Send in new chat' }));
-  const reqId = await nextFrame('create', 2);
-
-  await receive({ op: 'error', code: 'capacity', reqId, message: 'too many chats' });
-
-  await waitFor(() => expect(requests.at(-1)).toEqual({ kind: 'discard', draftId: newDraft }));
-  const retained = requests.find(
-    (request) => request.kind === 'retain' && request.draftId === newDraft,
-  );
-  expect(requests).toContainEqual({
-    kind: 'release',
-    draftId: newDraft,
-    deliveryId: retained?.kind === 'retain' ? retained.deliveryId : 'missing',
-  });
-});
-
 test('focus stays where the person moved it when the message arrives after its send button went away', async () => {
   const outside = document.createElement('textarea');
   document.body.append(outside);
@@ -1590,13 +1305,7 @@ test('focus stays where the person moved it when the message arrives after its s
   await waitFor(() => expect(within(bar).queryByRole('button', { name: 'Send it' })).toBeNull());
 
   await userEvent.click(outside);
-  await deliver(info, ready, {
-    kind: 'user_message',
-    content: notePrompt,
-    shownAs: noteWording,
-    attachments: [notePassage],
-    ts: 5,
-  });
+  await deliver(info, ready, noteEcho);
   await receive({ op: 'message_accepted', reqId });
 
   await waitFor(() => expect(unsentBar()).toBeNull());
@@ -1635,6 +1344,10 @@ test('a new chat the agent host turns down shows why in the bar without a toast,
       'Impossible de télécharger Echo. Vérifiez votre connexion Internet et réessayez. registry offline',
     ),
   );
+  expect(screen.getByTestId('agent-thread-unsent-first-message-status').textContent).toContain(
+    'Votre message n’a pas été envoyé.',
+  );
+  expect(bar.textContent).toContain(noteWording);
 });
 
 test('the localized skipped attachment notice isolates the original file path', async () => {
@@ -1771,7 +1484,7 @@ test('focus on Send it moves to the wording, not to Discard, when a lost answer 
   expect(isFirstMessageHeld(info.threadId)).toBe(true);
 });
 
-test('focus on Send it moves to the file list when the message has no wording of its own and the button goes away', async () => {
+test('an Ask AI request with only a chosen file is shown by the file, not by the prompt the app wrote, and focus moves to that file when Send it goes away', async () => {
   connectToCurrentHost();
   const prompt = `${OK_THREAD_SURFACE_PREAMBLE} Look at the attached file.`;
   const info = await launchChat({ prompt, attachments: [notePassage] });
@@ -1782,6 +1495,8 @@ test('focus on Send it moves to the file list when the message has no wording of
   send.focus();
   expect(document.activeElement).toBe(send);
   expect(within(bar).queryByRole('region')).toBeNull();
+  expect(bar.textContent).toContain('q3.md');
+  expect(bar.textContent).not.toContain(OK_THREAD_SURFACE_PREAMBLE);
 
   await deliver(info, spawning);
 
@@ -1941,20 +1656,4 @@ test('an edited message whose answer is lost keeps that warning when the same ed
   expect(sendEdit.textContent).not.toContain('Sending…');
   expect(notice.textContent).toBe(UNCONFIRMED);
   expect(framesOf('prompt')).toHaveLength(1);
-});
-
-test('a held first message sent with Send it checks off Use with agents once the agent accepts it', async () => {
-  connectToCurrentHost();
-  const info = await launchChat({ prompt: 'Summarize the notes' });
-  renderThread(info.threadId);
-  await deliver(info, signInStop);
-  const bar = await screen.findByTestId('agent-thread-unsent-first-message');
-  await deliver(info, spawning, ready);
-  await userEvent.click(await within(bar).findByRole('button', { name: 'Send it' }));
-  const reqId = await nextFrame('prompt', 1);
-  expect(recordOnboardingUsedAgents).not.toHaveBeenCalled();
-
-  await receive({ op: 'message_accepted', reqId });
-
-  await waitFor(() => expect(recordOnboardingUsedAgents).toHaveBeenCalledTimes(1));
 });

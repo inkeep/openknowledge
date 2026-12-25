@@ -73,7 +73,11 @@ const account = {
   server: defined(parseCloudServer(window.location.origin)),
   accountId: SETTINGS_API_ACCOUNT.id,
 };
-const acme: PlaceRef = { host: 'cloud', account, workspaceId: ACME.workspaceId };
+const acme: Extract<PlaceRef, { readonly host: 'cloud' }> = {
+  host: 'cloud',
+  account,
+  workspaceId: ACME.workspaceId,
+};
 const design: BrainRef = { ...acme, brainId: defined(parseCloudBrainId(DESIGN)) };
 
 function chat(

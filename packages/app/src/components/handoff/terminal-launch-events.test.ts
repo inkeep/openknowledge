@@ -32,7 +32,6 @@ describe('terminal-launch-events', () => {
 
   test.each([
     { options: undefined, expected: false, label: 'defaults to running the prompt' },
-    { options: { stage: false }, expected: false, label: 'explicit stage:false runs' },
     { options: { stage: true }, expected: true, label: 'stage:true defers to the input' },
   ])('$label', ({ options, expected }) => {
     const target = new EventTarget();

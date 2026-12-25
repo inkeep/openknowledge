@@ -1,7 +1,7 @@
-import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { expect, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -9,6 +9,7 @@ import { i18n } from '@/lib/i18n';
 import { ChatWidthMenu } from './ChatWidthMenu';
 import { saveChatWidth } from './chat-width';
 import { ThreadView } from './ThreadView';
+import { connectThreads, echoThread, resetThreadView } from './thread-view-socket.test-helper';
 
 export const CHAT_WIDTH_KEY = 'ok-acp-chat-width-v1';
 
@@ -16,45 +17,21 @@ export const ONE_MESSAGE: ThreadEvent[] = [
   { kind: 'user_message', content: 'Update the notes', ts: 1 },
 ];
 
-class Socket {
-  static OPEN = 1;
-  readyState = 1;
-  send(): void {}
-  close(): void {
-    this.readyState = 3;
-  }
-}
-
 let query: QueryClient | null = null;
 
 export function resetChatWidthPane(): void {
-  cleanup();
+  resetThreadView();
   query?.clear();
   query = null;
   saveChatWidth('wide');
   localStorage.removeItem(CHAT_WIDTH_KEY);
-  getAgentThreadClient().setUrl(null);
-  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 }
 
-const chat = (): ThreadInfo => ({
-  threadId: `width-${crypto.randomUUID()}`,
-  agent: { id: 'codex-acp', source: 'registry', name: 'Codex' },
-  title: 'Width',
-  status: 'ready',
-  createdAt: 1,
-  lastActivityAt: 1,
-  lastSeq: 0,
-});
-
 export function mountChatPane(paneWidth: number, events: ThreadEvent[] = ONE_MESSAGE): () => void {
-  vi.stubGlobal('WebSocket', Socket);
-  const info = chat();
-  const client = getAgentThreadClient();
-  client.setUrl('ws://chat-width/collab/thread');
-  client.receiveServerFrame(JSON.stringify({ op: 'threads', threads: [info] }));
-  client.receiveServerFrame(
+  const info = echoThread({ lastSeq: 0 });
+  connectThreads([info]);
+  getAgentThreadClient().receiveServerFrame(
     JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events }),
   );
   query = new QueryClient({ defaultOptions: { queries: { retry: false } } });

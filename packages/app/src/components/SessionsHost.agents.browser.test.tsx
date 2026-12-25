@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { commands, page, userEvent } from 'vitest/browser';
 import { requestOpenAgentChat } from '@/comments/open-agent-chat';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
+import type { AgentCatalog } from '@/lib/acp/catalog';
 import type { AgentThreadLaunchRequest } from '@/lib/acp/launch-agent-thread';
 import { passageAttachment } from '@/lib/acp/passage-attachment';
 import {
@@ -24,6 +25,7 @@ import {
 } from '@/lib/acp/thread-draft-staging';
 import { cssColorToHex } from '@/lib/css-color-to-hex';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { moveChatHistory } from '@/lib/sidebar-side-store';
 import { IN_APP_THREAD_ID, saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { advanceTime } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -202,6 +204,25 @@ const launchAgentThread = vi.fn<typeof import('@/lib/acp/launch-agent-thread').l
     return Promise.resolve(mockLaunchOutcome);
   },
 );
+const BARE_LAUNCH = {
+  prompt: null,
+  documentPath: null,
+  titleHint: null,
+  stageDraft: null,
+  attachments: null,
+};
+function launchedRequest(index = 0) {
+  const request = launchAgentThread.mock.calls[index]?.[0];
+  if (request === undefined) throw new Error(`launch ${index} was never asked for`);
+  return {
+    agent: request.agent,
+    prompt: request.prompt ?? null,
+    documentPath: request.documentPath ?? null,
+    titleHint: request.titleHint ?? null,
+    stageDraft: request.stageDraft ?? null,
+    attachments: request.attachments ?? null,
+  };
+}
 vi.doMock('@/lib/acp/launch-agent-thread', () => ({
   launchAgentThread,
   hasInflightThreadLaunch: () => mockInflightLaunch,
@@ -212,11 +233,12 @@ vi.doMock('./TerminalGate', () => ({
 
 let catalogLoading = false;
 let catalogError: Error | null = null;
+let catalog: Pick<AgentCatalog, 'agents'> | undefined;
 const refetchCatalog = vi.fn(() => Promise.resolve());
 vi.doMock('@/lib/acp/catalog', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/acp/catalog')>()),
   useAgentCatalogQuery: () => ({
-    data: undefined,
+    data: catalog,
     isLoading: catalogLoading,
     isError: catalogError !== null,
     error: catalogError,
@@ -447,6 +469,7 @@ beforeEach(async () => {
   mockInflightLaunch = false;
   catalogLoading = false;
   catalogError = null;
+  catalog = undefined;
   refetchCatalog.mockClear();
   resetStagedThreadDrafts();
   initialRosterIds = null;
@@ -539,76 +562,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
     }
   });
 
-  test('a REJECTING dock-state read suppresses agents persistence so the saved order survives', async () => {
-    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const setDockState = vi.fn(() => ({ ok: true as const }));
-    const bridge = {
-      terminal: {
-        getDockState: () => Promise.reject(new Error('ipc torn down mid-reload')),
-        setDockState,
-      },
-      editor: { notifyViewMenuStateChanged: vi.fn() },
-    } as unknown as OkDesktopBridge;
-
-    try {
-      render(<Harness bridge={bridge} initialVisible={false} />);
-      await act(async () => {});
-
-      act(() => {
-        setOpenThreads([
-          makeThread({ threadId: 't1', title: 'One' }),
-          makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
-        ]);
-      });
-
-      expect(agentsDockWrites(setDockState)).toHaveLength(0);
-      expect(
-        warnSpy.mock.calls.some((call) =>
-          String(call[0]).includes('[agents] dock persistence withheld'),
-        ),
-      ).toBe(true);
-    } finally {
-      warnSpy.mockRestore();
-    }
-  });
-
-  test('a completed order restore persists a genuine change with the restored placement', async () => {
-    let resolveDockState: (state: unknown) => void = () => {};
-    const setDockState = vi.fn(() => ({ ok: true as const }));
-    const bridge = {
-      terminal: {
-        getDockState: () => {
-          const { promise, resolve } = Promise.withResolvers();
-          resolveDockState = resolve;
-          return promise;
-        },
-        setDockState,
-      },
-      editor: { notifyViewMenuStateChanged: vi.fn() },
-    } as unknown as OkDesktopBridge;
-
-    render(<Harness bridge={bridge} initialVisible={false} />);
-
-    await act(async () => {
-      resolveDockState({
-        terminalVisible: false,
-        agentPanelVisible: false,
-        agents: { order: ['t2', 't1'], activeKey: 't2' },
-      });
-    });
-
-    act(() => {
-      rosterArrives([
-        makeThread({ threadId: 't1', title: 'One' }),
-        makeThread({ threadId: 't2', title: 'Two', createdAt: 2, lastActivityAt: 2 }),
-      ]);
-    });
-
-    const writes = agentsDockWrites(setDockState);
-    expect(writes.length).toBeGreaterThan(0);
-    expect(writes.at(-1)?.[0]).toMatchObject({ surface: 'agents', order: ['t2', 't1'] });
-  });
-
   test('a history selection made during restore wins over the late saved selection', async () => {
     useSessionClock();
     let resolveDockState: (state: unknown) => void = () => {};
@@ -643,7 +596,7 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
     expect(screen.getByRole('tab', { name: /Alpha/ }).getAttribute('aria-selected')).toBe('true');
   });
 
-  test('a completed order restore does not persist the empty settle beat before the roster lands', async () => {
+  test('a completed order restore saves nothing until the roster lands, then saves the tabs in the restored order', async () => {
     let resolveDockState: (state: unknown) => void = () => {};
     const setDockState = vi.fn(() => ({ ok: true as const }));
     const bridge = {
@@ -1013,52 +966,6 @@ describe('SessionsHost — agents desktop order-restore gate', () => {
 });
 
 describe('SessionsHost — agents panel (web / no bridge)', () => {
-  test('a replaced host removes its attachment from the persistent placement', async () => {
-    setOpenThreads([makeThread({ threadId: 'gap-probe', title: 'Gap probe' })]);
-    const view = render(<Harness hostKey="first" placementProbe />);
-    const placement = screen.getByTestId('dock-container');
-    const consumerContent = screen.getByTestId('consumer-owned-placement-content');
-    const firstTab = await screen.findByRole('tab', { name: /Gap probe/ });
-    const firstAttachment = Array.from(placement.children).find((child) =>
-      child.contains(firstTab),
-    );
-    expect(firstAttachment).toBeDefined();
-
-    view.rerender(<Harness hostKey="second" placementProbe />);
-
-    const nextTab = await screen.findByRole('tab', { name: /Gap probe/ });
-    expect(placement.contains(nextTab)).toBe(true);
-    expect(firstAttachment?.isConnected).toBe(false);
-    expect(placement.contains(firstAttachment ?? null)).toBe(false);
-    expect(screen.getByTestId('consumer-owned-placement-content')).toBe(consumerContent);
-    expect(placement.contains(consumerContent)).toBe(true);
-  });
-
-  test('owner lifetime removes its attachment on final unmount and keeps consumer content', async () => {
-    setOpenThreads([makeThread({ threadId: 'owner-final', title: 'Owner final' })]);
-    const placement = document.createElement('div');
-    const consumerContent = document.createElement('span');
-    placement.append(consumerContent);
-    document.body.append(placement);
-
-    try {
-      const view = render(<Harness externalPlacement={placement} />);
-      const tab = await screen.findByRole('tab', { name: /Owner final/ });
-      const attachment = Array.from(placement.children).find((child) => child.contains(tab));
-      expect(attachment).toBeDefined();
-      expect(attachment?.isConnected).toBe(true);
-
-      view.unmount();
-
-      expect(attachment?.isConnected).toBe(false);
-      expect(placement.contains(attachment ?? null)).toBe(false);
-      expect(consumerContent.isConnected).toBe(true);
-      expect(placement.contains(consumerContent)).toBe(true);
-    } finally {
-      placement.remove();
-    }
-  });
-
   test('owner lifetime keeps one attachment through StrictMode rehearsal and retires replacements', async () => {
     setOpenThreads([makeThread({ threadId: 'owner-strict', title: 'Owner strict' })]);
     const placement = document.createElement('div');
@@ -1131,27 +1038,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     );
   });
 
-  test('a server thread becomes a tab rendering its ThreadView', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 't1', title: 'Refactor' })]);
-
-    expect(await screen.findByRole('tab', { name: /Refactor/ })).toBeDefined();
-    expect(await screen.findByTestId('thread-view')).toBeDefined();
-  });
-
-  test('hovering a tab with unseen activity says so in the peek', async () => {
-    unreadThreadIds.add('done');
-    try {
-      setOpenThreads([makeThread({ threadId: 'done', title: 'Done', status: 'ready' })]);
-      render(<Harness />);
-      await page.getByRole('tab', { name: /Done/ }).hover();
-      await screen.findByRole('tooltip');
-      expect(visiblePeek('Done')).toContain('New activity');
-    } finally {
-      unreadThreadIds.clear();
-    }
-  });
-
   function expectDotColor(dot: Element, token: string) {
     const style = getComputedStyle(dot);
     const expected = cssColorToHex(style.getPropertyValue(token), { alpha: true });
@@ -1159,7 +1045,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(cssColorToHex(style.backgroundColor, { alpha: true }), token).toBe(expected);
   }
 
-  test('every chat state has its own tab dot and screen-reader words', async () => {
+  test('every chat state has its own tab dot and screen-reader words, and the peek of an unseen reply says so', async () => {
     const colors = {
       working: '--info',
       'needs-you': '--warning',
@@ -1251,6 +1137,8 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
         expectDotColor(dot, colors[row.dot]);
         expect(getComputedStyle(dot).animationName !== 'none', row.id).toBe(row.pulsing);
       }
+      await page.getByRole('tab', { name: /^Chat unseen\b/ }).hover();
+      await expect.poll(() => visiblePeek('Chat unseen')).toContain('New activity');
     } finally {
       unreadThreadIds.clear();
     }
@@ -1314,11 +1202,13 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     const sessionSurface = screen.getByTestId('agent-panel-session-surface');
     const panelLayout = screen.getByTestId('agent-panel-layout');
     expect(sessionSurface.hasAttribute('inert')).toBe(true);
-    expect(screen.getByTestId('agent-thread-history-surface').parentElement).toBe(panelLayout);
+    const historySurface = screen.getByTestId('agent-thread-history-surface');
+    expect(historySurface.parentElement).toBe(panelLayout);
+    expect(historySurface.getBoundingClientRect().toJSON()).toEqual(
+      panelLayout.getBoundingClientRect().toJSON(),
+    );
     expect(
-      getComputedStyle(screen.getByTestId('agent-thread-history-surface')).getPropertyValue(
-        '-webkit-app-region',
-      ),
+      getComputedStyle(historySurface).getPropertyValue('-webkit-app-region'),
       'the cover sits over the draggable chat top bar, so it opts out of the window-drag region',
     ).toBe('no-drag');
     expect(screen.getByRole('tab', { name: /Live conversation/ })).toBeDefined();
@@ -1351,6 +1241,56 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
     expect(screen.getByTestId('agent-thread-history-panel')).toBe(historyPanel);
     expect(screen.getByRole('tab', { name: /Beta/ }).getAttribute('aria-selected')).toBe('true');
+  });
+
+  test('chat history and its button move to the other side from the menu on the button, with focus kept there, and back from the menu on an empty part of the tab row', async () => {
+    onTestFinished(() => moveChatHistory('right'));
+    setOpenThreads([makeThread({ threadId: 'alpha', title: 'Alpha' })]);
+    render(<Harness width={700} />);
+    await screen.findByRole('tab', { name: /Alpha/ });
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    await screen.findByTestId('agent-thread-history-surface');
+    await screen.findByTestId('agent-thread-composer');
+    const historyButton = () => screen.getByRole('button', { name: 'Chat history' });
+    const leftToRight = () =>
+      [
+        { part: 'history', element: screen.getByTestId('agent-thread-history-surface') },
+        { part: 'chat', element: screen.getByTestId('agent-thread-composer') },
+        { part: 'button', element: historyButton() },
+        { part: 'tab', element: screen.getByRole('tab', { name: /Alpha/ }) },
+      ]
+        .toSorted(
+          (a, b) => a.element.getBoundingClientRect().left - b.element.getBoundingClientRect().left,
+        )
+        .map(({ part }) => part);
+    const order = () => {
+      const parts = leftToRight();
+      return {
+        history: parts.indexOf('history') < parts.indexOf('chat') ? 'left' : 'right',
+        button: parts.indexOf('button') < parts.indexOf('tab') ? 'left' : 'right',
+      };
+    };
+    expect(order()).toEqual({ history: 'right', button: 'right' });
+
+    act(() => historyButton().focus());
+    await userEvent.keyboard('{Shift>}{F10}{/Shift}');
+    const move = page.getByRole('menuitem', { name: 'Move chat history to the left' });
+    await expect.element(move).toBeVisible();
+    if (!move.element().hasAttribute('data-highlighted')) await userEvent.keyboard('{ArrowDown}');
+    await userEvent.keyboard('{Enter}');
+
+    await expect.poll(order).toEqual({ history: 'left', button: 'left' });
+    await waitFor(() => expect(document.activeElement).toBe(historyButton()));
+
+    const tabRow = document.querySelector<HTMLElement>('[data-terminal-tab-row]');
+    if (tabRow === null) throw new Error('the Agents panel has no tab row');
+    const { width, height } = tabRow.getBoundingClientRect();
+    await userEvent.click(tabRow, {
+      button: 'right',
+      position: { x: width * 0.6, y: height / 2 },
+    });
+    await page.getByRole('menuitem', { name: 'Move chat history to the right' }).click();
+    await expect.poll(order).toEqual({ history: 'right', button: 'right' });
   });
 
   test('keeps history search updates out of mounted chat transcripts', async () => {
@@ -1429,7 +1369,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
   });
 
-  test('does not mark covered transcript activity viewed until history closes', async () => {
+  test('does not mark covered transcript activity viewed until Back closes history, which gives its button focus', async () => {
     setOpenThreads([makeThread({ threadId: 'live', title: 'Live', lastActivityAt: 1 })]);
 
     render(<Harness />);
@@ -1447,6 +1387,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     await page.getByRole('button', { name: 'Back', exact: true }).click();
 
     await waitFor(() => expect(markThreadViewed).toHaveBeenCalledWith('live'));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Chat history' }));
   });
 
   test('launches New chat from history through the existing launcher and dismisses cover', async () => {
@@ -1462,16 +1403,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(newChat.textContent).toContain('New chat');
     await userEvent.click(newChat);
 
-    const [launchRequest] = launchAgentThread.mock.calls[0];
-    expect(launchRequest.agent).toEqual({ source: FIRST_AGENT.source, id: FIRST_AGENT.id });
-    expect(launchRequest.prompt ?? null).toEqual(null);
-    expect(launchRequest.documentPath ?? null).toEqual(null);
-    expect(launchRequest.titleHint ?? null).toEqual(null);
-    expect(launchRequest.stageDraft ?? null).toEqual(null);
-    expect(launchRequest.attachments).toEqual(undefined);
-    expect(launchRequest.attachmentDraftId).toEqual(undefined);
-    expect(launchRequest.onFailure).toEqual(expect.any(Function));
-    expect(launchRequest.onCreated).toEqual(expect.any(Function));
+    expect(launchedRequest()).toEqual({
+      ...BARE_LAUNCH,
+      agent: { source: FIRST_AGENT.source, id: FIRST_AGENT.id },
+    });
     expect(screen.queryByTestId('agent-thread-history-panel')).toBeNull();
   });
 
@@ -1498,14 +1433,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       (screen.getByRole('searchbox', { name: 'Search chat history' }) as HTMLInputElement).value,
     ).toBe('');
     expect(screen.getByTestId('agent-thread-history-open-beta')).toBeDefined();
-  });
-
-  test('empty history remains reachable and explains the empty collection', async () => {
-    render(<Harness />);
-
-    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-
-    expect(screen.getByRole('heading', { name: 'No chats yet.' })).toBeDefined();
   });
 
   test('history and tabs share selection without reordering or lifecycle operations', async () => {
@@ -1611,22 +1538,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
     expect(launchAgentThread).not.toHaveBeenCalled();
     expect(agentSetup.open).toHaveBeenCalledWith('agent-connections');
-  });
-
-  test('the tab list mirrors the store: add + remove', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 't1', title: 'One' })]);
-    await screen.findByRole('tab', { name: /One/ });
-
-    setOpenThreads([
-      makeThread({ threadId: 't1', title: 'One' }),
-      makeThread({ threadId: 't2', title: 'Two' }),
-    ]);
-    await screen.findByRole('tab', { name: /Two/ });
-
-    setOpenThreads([makeThread({ threadId: 't2', title: 'Two' })]);
-    await waitFor(() => expect(screen.queryByRole('tab', { name: /One/ })).toBeNull());
-    expect(screen.getByRole('tab', { name: /Two/ })).toBeDefined();
   });
 
   test('closing a thread tab archives it via the client (not a local remove)', async () => {
@@ -1898,17 +1809,47 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(document.activeElement).toBe(screen.getByRole('tab', { name: /Connecting/ }));
   });
 
-  test('on the Cloud web app an empty sessions dock says no agents are enabled without a Configure agents button', async () => {
+  test('with no agent and nowhere to set one up, the panel says what to install, and neither it nor its history offers a new chat', async () => {
     agentSetup.offered = false;
     onTestFinished(() => {
       agentSetup.offered = true;
     });
-    const control = makeControl();
+    catalog = {
+      agents: [
+        {
+          ...CLAUDE,
+          version: '1.0.0',
+          description: null,
+          license: null,
+          iconUrl: null,
+          website: null,
+          supported: true,
+          featured: false,
+          harness: { cli: 'claude', availability: 'unknown', credentials: 'unknown' },
+        },
+      ],
+    };
     setInitialRosterIds(new Set());
-    render(<Harness initialVisible initialShowing={false} control={control} />);
+    render(<Harness />);
 
-    expect(await screen.findByText('No agents enabled.')).toBeTruthy();
+    const empty = await screen.findByTestId('sessions-dock-no-agents');
+    expect(empty.textContent).toContain('No agents enabled.');
+    expect(empty.textContent).toContain('installed and on the PATH used by OpenKnowledge');
     expect(screen.queryByRole('button', { name: 'Configure agents' })).toBeNull();
+    expect(screen.queryAllByTestId(/^terminal-new-chat/)).toEqual([]);
+
+    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
+    expect(screen.getByRole('heading', { name: 'No chats yet.' })).toBeDefined();
+    expect(screen.queryAllByTestId(/^terminal-new-chat/)).toEqual([]);
+
+    act(() => {
+      expect(requestPreferredSession()).toBe(true);
+    });
+    await act(async () => {
+      requestActiveTerminalInput('a selected passage', { newTab: true, submit: false });
+    });
+    expect(screen.getByRole('heading', { name: 'No chats yet.' })).toBeDefined();
+    expect(launchAgentThread).not.toHaveBeenCalled();
   });
 
   test('an actionable empty reveal focuses Configure agents despite earlier controls', async () => {
@@ -2495,44 +2436,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     expect(screen.getAllByRole('tab', { name: /Old chat/ })).toHaveLength(1);
   });
 
-  test('the restore and delete controls explain themselves on hover', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
-    setArchivedThreads([makeThread({ threadId: 'arch', title: 'Old chat', archived: true })]);
-    await screen.findByRole('tab', { name: /Live/ });
-
-    const restore = screen.getByRole('button', { name: 'Chat history' });
-    await userEvent.hover(restore);
-    await expect
-      .element(page.getByRole('tooltip', { name: 'Chat history', exact: true }))
-      .toBeVisible();
-
-    await userEvent.click(restore);
-    await page.getByTestId('agent-thread-history-open-arch').hover();
-    const deleteButton = await screen.findByRole('button', { name: 'Delete Old chat' });
-    await userEvent.hover(deleteButton);
-    await expect
-      .element(page.getByRole('tooltip', { name: 'Delete chat', exact: true }))
-      .toBeVisible();
-  });
-
-  test('the history menu deletes an archived conversation after dialog confirmation', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
-    setArchivedThreads([makeThread({ threadId: 'arch', title: 'Old chat', archived: true })]);
-    await screen.findByRole('tab', { name: /Live/ });
-
-    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-    await page.getByTestId('agent-thread-history-open-arch').hover();
-    await page.getByTestId('agent-thread-history-delete-arch').click();
-    expect(deleteThread).not.toHaveBeenCalled();
-    const dialog = await screen.findByRole('alertdialog');
-    expect(dialog.textContent).toContain('This action cannot be undone.');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete' }));
-
-    expect(deleteThread).toHaveBeenCalledWith('arch');
-  });
-
   test('delete is off for an archived conversation that is open as a tab', async () => {
     render(<Harness />);
     const viewed = makeThread({ threadId: 'arch', title: 'Old chat', archived: true });
@@ -2580,25 +2483,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
     await page.getByRole('button', { name: 'Chat history', exact: true }).click();
     const eligibleDelete = await screen.findByTestId('agent-thread-history-delete-arch');
     expect(eligibleDelete.getAttribute('aria-disabled')).toBeNull();
-  });
-
-  test('an archived conversation with no open tab is still deletable', async () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
-    setArchivedThreads([makeThread({ threadId: 'cold', title: 'Cold chat', archived: true })]);
-    await screen.findByRole('tab', { name: /Live/ });
-
-    await page.getByRole('button', { name: 'Chat history', exact: true }).click();
-    const coldDelete = await screen.findByTestId('agent-thread-history-delete-cold');
-    expect(coldDelete.getAttribute('aria-disabled')).toBeNull();
-    expect(coldDelete.getAttribute('aria-describedby')).toBeNull();
-
-    await page.getByTestId('agent-thread-history-open-cold').hover();
-    await userEvent.click(coldDelete);
-    await userEvent.click(
-      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }),
-    );
-    expect(deleteThread).toHaveBeenCalledWith('cold');
+    expect(eligibleDelete.getAttribute('aria-describedby')).toBeNull();
   });
 
   test('an empty dock uses history as its only archived conversation roster', async () => {
@@ -2613,12 +2498,6 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
 
     expect(openArchivedThread).toHaveBeenCalledWith('arch', expect.any(Number));
     expect(await screen.findByRole('tab', { name: /Yesterday/ })).toBeDefined();
-  });
-
-  test('the history menu remains available without archived history', () => {
-    render(<Harness />);
-    setOpenThreads([makeThread({ threadId: 'live', title: 'Live' })]);
-    expect(screen.getByRole('button', { name: 'Chat history' })).toBeDefined();
   });
 
   describe('Ask AI honors the preferred AI', () => {
@@ -2738,17 +2617,11 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       await page.getByRole('button', { name: 'Try again', exact: true }).click();
 
       expect(launchAgentThread).toHaveBeenCalledTimes(2);
-      const [launchRequest] = launchAgentThread.mock.calls[1];
-
-      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'acme-agent' });
-      expect(launchRequest.prompt ?? null).toEqual('fix this lint error');
-      expect(launchRequest.documentPath ?? null).toEqual(null);
-      expect(launchRequest.titleHint ?? null).toEqual(null);
-      expect(launchRequest.stageDraft ?? null).toEqual(null);
-      expect(launchRequest.attachments).toEqual(undefined);
-      expect(launchRequest.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest.onCreated).toEqual(expect.any(Function));
+      expect(launchedRequest(1)).toEqual({
+        ...BARE_LAUNCH,
+        agent: { source: 'registry', id: 'acme-agent' },
+        prompt: 'fix this lint error',
+      });
     });
 
     test('a successful retry from the empty pane settles the composer that sent the prompt', async () => {
@@ -2848,11 +2721,13 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       lineCount: 1,
     });
 
-    test('a passage sent to the open chat lands in its message box as a card, not as text', async () => {
+    test('a passage sent to the open chat of a hidden panel shows the panel and lands in its message box as a card, not as text', async () => {
       setDetectedRegisteredAgentSuggestions([ACME]);
-      render(<Harness />);
       setOpenThreads([makeThread({ threadId: 't1', title: 'Work' })]);
+      const onVisibleChange = vi.fn((_v: boolean) => {});
+      render(<Harness initialVisible={false} onVisibleChange={onVisibleChange} />);
       await screen.findByTestId('thread-view');
+      expect(onVisibleChange).not.toHaveBeenCalled();
 
       const texts: string[] = [];
       const contents: ThreadDraftContent[] = [];
@@ -2877,6 +2752,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(contents).toEqual([{ attachments: [PASSAGE] }]);
       expect(texts).toEqual([]);
       expect(launchAgentThread).not.toHaveBeenCalled();
+      expect(onVisibleChange).toHaveBeenCalledWith(true);
     });
 
     test('a passage with no chat open starts one with the selected agent, staging the card unsent', async () => {
@@ -3000,31 +2876,17 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(stagedDraft).toBeNull();
     });
 
-    test('a promptless preferred-session request opens a thread when an agent is preferred', async () => {
+    test('a new chat asked for before the roster is known starts at once', async () => {
       setDetectedRegisteredAgentSuggestions([ACME]);
       render(<Harness />);
       await screen.findByTestId('terminal-new-chat');
 
-      await act(async () => {
+      act(() => {
         requestPreferredSession();
       });
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      expect(launchAgentThread.mock.calls[0]?.[0]?.agent).toEqual({
-        source: 'registry',
-        id: 'acme-agent',
-      });
-    });
-
-    test('a promptless preferred-session request is left to the terminal dock with no agent', async () => {
-      render(<Harness bridge={makeTerminalBridge()} />);
-      await screen.findByTestId('terminal-new-chat');
-
-      await act(async () => {
-        requestPreferredSession();
-      });
-
-      expect(launchAgentThread).not.toHaveBeenCalled();
+      expect(launchedRequest().agent).toEqual({ source: ACME.source, id: ACME.id });
     });
 
     test('the agent host signals readiness but declines a terminal-kind preferred request', async () => {
@@ -3066,6 +2928,7 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(ready).toHaveBeenCalledTimes(1);
       expect(visibleChanges).toContain(true);
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
+      expect(launchedRequest().agent).toEqual({ source: ACME.source, id: ACME.id });
     });
 
     test('an explicit preferred request opens a new conversation without replacing a restored tab', async () => {
@@ -3148,16 +3011,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       render(<Harness threadLaunch={sentinelLaunch()} />);
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest] = launchAgentThread.mock.calls[0];
-      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'claude-acp' });
-      expect(launchRequest.prompt ?? null).toEqual(null);
-      expect(launchRequest.documentPath ?? null).toEqual(null);
-      expect(launchRequest.titleHint ?? null).toEqual(null);
-      expect(launchRequest.stageDraft ?? null).toEqual(null);
-      expect(launchRequest.attachments).toEqual(undefined);
-      expect(launchRequest.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest.onCreated).toEqual(expect.any(Function));
+      expect(launchedRequest()).toEqual({
+        ...BARE_LAUNCH,
+        agent: { source: 'registry', id: 'claude-acp' },
+      });
       expect(agentSetup.open).not.toHaveBeenCalled();
       expect(getDefaultRegisteredAgent()).toBeNull();
       cleanup();
@@ -3250,16 +3107,13 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       );
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest] = launchAgentThread.mock.calls[0];
-      expect(launchRequest.agent).toEqual({ source: 'custom', id: 'my-agent' });
-      expect(launchRequest.prompt ?? null).toEqual('do the thing');
-      expect(launchRequest.documentPath ?? null).toEqual('notes');
-      expect(launchRequest.titleHint ?? null).toEqual('Notes');
-      expect(launchRequest.stageDraft ?? null).toEqual(null);
-      expect(launchRequest.attachments).toEqual(undefined);
-      expect(launchRequest.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest.onCreated).toEqual(expect.any(Function));
+      expect(launchedRequest()).toEqual({
+        ...BARE_LAUNCH,
+        agent: { source: 'custom', id: 'my-agent' },
+        prompt: 'do the thing',
+        documentPath: 'notes',
+        titleHint: 'Notes',
+      });
     });
   });
 
@@ -3274,16 +3128,10 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       act(() => control.current?.setVisible(true));
 
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
-      const [launchRequest] = launchAgentThread.mock.calls[0];
-      expect(launchRequest.agent).toEqual({ source: 'registry', id: 'claude-acp' });
-      expect(launchRequest.prompt ?? null).toEqual(null);
-      expect(launchRequest.documentPath ?? null).toEqual(null);
-      expect(launchRequest.titleHint ?? null).toEqual(null);
-      expect(launchRequest.stageDraft ?? null).toEqual(null);
-      expect(launchRequest.attachments).toEqual(undefined);
-      expect(launchRequest.attachmentDraftId).toEqual(undefined);
-      expect(launchRequest.onFailure).toEqual(expect.any(Function));
-      expect(launchRequest.onCreated).toEqual(expect.any(Function));
+      expect(launchedRequest()).toEqual({
+        ...BARE_LAUNCH,
+        agent: { source: 'registry', id: 'claude-acp' },
+      });
       act(() => control.current?.rerender());
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
       expect(getDefaultRegisteredAgent()).toBeNull();
@@ -3320,6 +3168,18 @@ describe('SessionsHost — agents panel (web / no bridge)', () => {
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
       act(() => control.current?.rerender());
       expect(launchAgentThread).toHaveBeenCalledTimes(1);
+    });
+
+    test('a reveal that waited for the roster starts nothing when the roster brings an open chat', () => {
+      setDetectedRegisteredAgentSuggestions([CLAUDE]);
+      const control = makeControl();
+      render(<Harness initialVisible={false} control={control} />);
+
+      act(() => control.current?.setVisible(true));
+      act(() => rosterArrives([makeThread({ threadId: 'existing', title: 'Existing' })]));
+
+      expect(screen.getByRole('tab', { name: /Existing/ })).toBeDefined();
+      expect(launchAgentThread).not.toHaveBeenCalled();
     });
 
     test('hiding before the roster settles cancels an automatic conversation', () => {

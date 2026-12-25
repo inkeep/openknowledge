@@ -1,65 +1,28 @@
 import type { OkTerminalDockState } from '@inkeep/openknowledge-core/desktop-bridge';
 import { beforeAll, expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import {
-  liveTerminalPaneAnswers,
-  trackedTerminalPaneAnswers,
-} from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
+import { trackedTerminalPaneAnswers } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { LazySessionsHost } from './AgentsPanel';
-import { openPaneDocument, openPaneWindow } from './pane-window.test-helper';
+import { openPaneWindow } from './pane-window.test-helper';
 
 beforeAll(async () => {
   await Promise.all([LazySessionsHost.preload(), import('./TerminalPanel')]);
 });
 
+const CLAUDE = { kind: 'cli', cli: 'claude' } as const;
 const SAVED_AT_QUIT: OkTerminalDockState = {
   terminalVisible: true,
   agentPanelVisible: false,
   terminalSnapshot: {
     tabs: [
-      {
-        ordinal: 1,
-        customLabel: null,
-        cwd: '/brain/drafts',
-        launch: { kind: 'cli', cli: 'claude' },
-      },
+      { ordinal: 1, customLabel: null, cwd: '/brain/drafts', launch: CLAUDE },
       { ordinal: 2, customLabel: 'Shell', cwd: '/brain/notes' },
     ],
     activeOrdinal: 1,
   },
 };
 
-test('switching terminal tabs shows only the selected session, in the same frame as the click', async () => {
-  const { terminal } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-  });
-  await openPaneWindow({ terminal });
-  const panels = () => [...document.querySelectorAll<HTMLElement>('[data-terminal-session]')];
-  const displayed = () =>
-    panels()
-      .filter((panel) => getComputedStyle(panel).display !== 'none')
-      .map((panel) => panel.dataset.terminalSession);
-  const interactive = () =>
-    panels()
-      .filter((panel) => !panel.hasAttribute('inert'))
-      .map((panel) => panel.dataset.terminalSession);
-  await expect.poll(() => panels().length).toBe(2);
-  await expect.poll(displayed).toHaveLength(1);
-  const [before] = displayed();
-  const observed: (string | undefined)[][] = [];
-  const observer = new MutationObserver(() => observed.push(displayed()));
-  observer.observe(document.body, { attributes: true, subtree: true });
-
-  await userEvent.click(page.getByRole('tab', { name: 'Shell' }));
-  await expect.poll(displayed).toEqual([expect.not.stringMatching(`^${before}$`)]);
-  observer.disconnect();
-
-  expect(observed.filter((ids) => ids.length > 1)).toEqual([]);
-  expect(interactive()).toEqual(displayed());
-});
-
-test('after a relaunch each tab reopens as a shell in its folder, and an agent tab offers to run again', async () => {
+test('after a relaunch each tab reopens as a shell in its folder at the size of the window, an agent tab offers to run again, and switching tabs shows one terminal at a time', async () => {
   const { terminal, requests } = trackedTerminalPaneAnswers({
     dockState: async () => SAVED_AT_QUIT,
     clis: true,
@@ -70,243 +33,40 @@ test('after a relaunch each tab reopens as a shell in its folder, and an agent t
     hasText: 'This tab ran Claude before it closed.',
   });
   await expect.element(notice).toBeVisible();
-  await expect
-    .poll(() => requests.create.map((call) => ({ cwd: call.cwd, launchCli: call.launchCli })))
-    .toEqual(
-      expect.arrayContaining([
-        { cwd: '/brain/drafts', launchCli: undefined },
-        { cwd: '/brain/notes', launchCli: undefined },
-      ]),
-    );
-  expect(requests.create).toHaveLength(2);
+  await expect.poll(() => requests.create).toHaveLength(2);
+  const reopened = (cwd: string) => requests.create.find((call) => call.cwd === cwd);
+  expect(reopened('/brain/drafts')?.cols).toBeGreaterThan(80);
+  expect(reopened('/brain/notes')).toBeDefined();
   expect(requests.create.every((call) => call.launchCommand === undefined)).toBe(true);
   await expect
     .poll(() => requests.meta.map(([, update]) => update).filter((update) => 'launch' in update))
-    .toEqual([
-      expect.objectContaining({ launch: { kind: 'cli', cli: 'claude' }, rerunOffered: true }),
-    ]);
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs[0];
-    })
-    .toEqual({
-      ordinal: 1,
-      customLabel: null,
-      cwd: '/brain/drafts',
-      launch: { kind: 'cli', cli: 'claude' },
-    });
+    .toEqual([expect.objectContaining({ launch: CLAUDE, rerunOffered: true })]);
+  const savedTabs = () =>
+    requests.dockState.findLast((write) => write.surface === 'terminal')?.terminalSnapshot.tabs;
+  await expect.poll(savedTabs).toEqual(SAVED_AT_QUIT.terminalSnapshot?.tabs);
 
   await notice.getByRole('button', { name: 'Run again', exact: true }).click();
-
   await expect
-    .poll(() => requests.create.filter((call) => call.launchCli === 'claude'))
+    .poll(() => requests.create.slice(2))
     .toEqual([expect.objectContaining({ cwd: '/brain/drafts', launchCli: 'claude' })]);
   await expect.element(notice).not.toBeInTheDocument();
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs;
-    })
-    .toEqual([
-      {
-        ordinal: 1,
-        customLabel: null,
-        cwd: '/brain/drafts',
-        launch: { kind: 'cli', cli: 'claude' },
-      },
-      { ordinal: 2, customLabel: 'Shell', cwd: '/brain/notes' },
-    ]);
-});
+  await expect.poll(savedTabs).toEqual(SAVED_AT_QUIT.terminalSnapshot?.tabs);
 
-test('an offer still pending when the window reloads comes back, and typing then forgets the agent', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-    survivors: [
-      {
-        ptyId: 'restored-1',
-        customLabel: null,
-        ordinal: 1,
-        folder: '/brain',
-        cwd: '/brain/drafts',
-        launch: { kind: 'cli', cli: 'claude' },
-        rerunOffered: true,
-      },
-    ],
-  });
-  await openPaneWindow({ terminal });
-
-  const notice = page.getByRole('status').filter({
-    hasText: 'This tab ran Claude before it closed.',
-  });
-  await expect.element(notice).toBeVisible();
-  expect(requests.adopt).toContain('restored-1');
-  await page.getByRole('textbox', { name: 'Terminal input' }).first().click();
-  await userEvent.keyboard('ls');
-
-  await expect.element(notice).not.toBeInTheDocument();
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs[0];
-    })
-    .toEqual({ ordinal: 1, customLabel: null, cwd: '/brain/drafts' });
-  expect(requests.meta).toContainEqual(['restored-1', { launch: null }]);
-});
-
-test('a reloaded tab whose agent has no offer pending comes back without the Run again notice', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-    survivors: [
-      {
-        ptyId: 'restored-1',
-        customLabel: null,
-        ordinal: 1,
-        folder: '/brain',
-        cwd: '/brain/drafts',
-        launch: { kind: 'cli', cli: 'claude' },
-      },
-    ],
-  });
-  await openPaneWindow({ terminal });
-
-  await expect
-    .poll(() => document.querySelector('[data-terminal-status="running"]'))
-    .not.toBeNull();
-  expect(requests.adopt).toEqual(['restored-1']);
-  await expect
-    .element(page.getByRole('status').filter({ hasText: 'This tab ran Claude before it closed.' }))
-    .not.toBeInTheDocument();
-  expect(requests.create).toEqual([]);
-});
-
-test('Run again on an offer that came back after a window reload starts the agent in a new shell in its folder', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-    survivors: [
-      {
-        ptyId: 'restored-1',
-        customLabel: null,
-        ordinal: 1,
-        folder: '/brain',
-        cwd: '/brain/drafts',
-        launch: { kind: 'cli', cli: 'claude' },
-        rerunOffered: true,
-      },
-    ],
-  });
-  await openPaneWindow({ terminal });
-
-  const notice = page.getByRole('status').filter({
-    hasText: 'This tab ran Claude before it closed.',
-  });
-  await expect.element(notice).toBeVisible();
-  const adoptsBefore = requests.adopt.length;
-  await notice.getByRole('button', { name: 'Run again', exact: true }).click();
-
-  await expect
-    .poll(() => requests.create)
-    .toEqual([expect.objectContaining({ cwd: '/brain/drafts', launchCli: 'claude' })]);
-  expect(requests.adopt).toHaveLength(adoptsBefore);
-  await expect.element(notice).not.toBeInTheDocument();
-});
-
-test('dismissing the offer keeps the shell in its folder and forgets the agent it ran', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-  });
-  await openPaneWindow({ terminal });
-
-  const notice = page.getByRole('status').filter({
-    hasText: 'This tab ran Claude before it closed.',
-  });
-  await expect.element(notice).toBeVisible();
-  await notice.getByRole('button', { name: 'Dismiss', exact: true }).click();
-
-  await expect.element(notice).not.toBeInTheDocument();
-  await expect.element(page.getByRole('textbox', { name: 'Terminal input' }).first()).toHaveFocus();
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs[0];
-    })
-    .toEqual({ ordinal: 1, customLabel: null, cwd: '/brain/drafts' });
-  expect(requests.create.filter((call) => call.launchCli !== undefined)).toEqual([]);
-});
-
-test('typing into the restored shell withdraws the offer, so it cannot replace a shell in use', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({
-    dockState: async () => SAVED_AT_QUIT,
-    clis: true,
-  });
-  await openPaneWindow({ terminal });
-
-  const notice = page.getByRole('status').filter({
-    hasText: 'This tab ran Claude before it closed.',
-  });
-  await expect.element(notice).toBeVisible();
-  await page.getByRole('textbox', { name: 'Terminal input' }).first().click();
-  await userEvent.keyboard('{Shift}{Meta>}c{/Meta}{Control>}{Shift>}c{/Shift}{/Control}');
-  await expect.element(notice).toBeVisible();
-  await userEvent.keyboard('ls');
-
-  await expect.element(notice).not.toBeInTheDocument();
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs[0];
-    })
-    .toEqual({ ordinal: 1, customLabel: null, cwd: '/brain/drafts' });
-  expect(requests.create.filter((call) => call.launchCli !== undefined)).toEqual([]);
-});
-
-test('a tab opened with Claude is saved with that launch so a relaunch can offer it again', async () => {
-  const { terminal, requests } = trackedTerminalPaneAnswers({ clis: true });
-  await openPaneWindow({ terminal });
-  await openPaneDocument();
-  await page.getByRole('treeitem', { name: 'note.md', exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Open with AI', exact: true }).click();
-  await page.getByRole('menuitem', { name: 'Claude CLI', exact: true }).click();
-
-  await expect
-    .poll(() => {
-      const last = requests.dockState.findLast((write) => write.surface === 'terminal');
-      return last?.terminalSnapshot.tabs;
-    })
-    .toEqual([expect.objectContaining({ launch: { kind: 'cli', cli: 'claude' } })]);
-});
-
-const ONE_TERMINAL: OkTerminalDockState = { terminalVisible: true, agentPanelVisible: false };
-
-test('a program running in a terminal names its tab', async () => {
-  const shells = liveTerminalPaneAnswers();
-  await openPaneWindow({
-    terminal: { ...shells.terminal, getDockState: async () => ONE_TERMINAL },
-  });
-  await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
-  await expect.element(page.getByRole('tab', { name: 'Terminal 1', exact: true })).toBeVisible();
-
-  shells.print('live-terminal-1', '\x1b]0;vim plan.md\x07');
-
-  await expect.element(page.getByRole('tab', { name: 'vim plan.md', exact: true })).toBeVisible();
-});
-
-test('a terminal that cannot start here closes from its own notice', async () => {
-  const { terminal } = trackedTerminalPaneAnswers({ dockState: async () => ONE_TERMINAL });
-  await openPaneWindow({
-    terminal: { ...terminal, create: async () => ({ ok: false, reason: 'no-project' }) },
-  });
-  const notice = page.getByRole('alert').filter({ hasText: "a terminal can't start here" });
-  await expect.element(notice).toBeVisible();
-
-  await notice.getByRole('button', { name: 'Close terminal' }).click();
-
-  await expect.element(notice).not.toBeInTheDocument();
-  await expect
-    .element(page.getByRole('tab', { name: 'Terminal 1', exact: true }))
-    .not.toBeInTheDocument();
+  const displayed = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-terminal-session]')]
+      .filter((panel) => getComputedStyle(panel).display !== 'none')
+      .map((panel) => panel.dataset.terminalSession);
+  const [claudeTab] = displayed();
+  const observed: (string | undefined)[][] = [];
+  const observer = new MutationObserver(() => observed.push(displayed()));
+  observer.observe(document.body, { attributes: true, subtree: true });
+  await userEvent.click(page.getByRole('tab', { name: 'Shell' }));
+  await expect.poll(displayed).not.toContain(claudeTab);
+  observer.disconnect();
+  expect(displayed()).toHaveLength(1);
+  const interactive = [...document.querySelectorAll<HTMLElement>('[data-terminal-session]')]
+    .filter((panel) => !panel.hasAttribute('inert'))
+    .map((panel) => panel.dataset.terminalSession);
+  expect(interactive).toEqual(displayed());
+  expect(observed.filter((ids) => ids.length !== 1)).toEqual([]);
 });

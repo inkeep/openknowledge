@@ -25,6 +25,7 @@ import {
   type DockNode,
   isDockLeaf,
   moveDockPane,
+  withDockPaneShare,
 } from '@/lib/dock-tree';
 import {
   __resetLocalMenuActionBusForTests,
@@ -272,6 +273,11 @@ describe("EditorPane keeps each brain's dock arrangement", () => {
     ]);
     const saved = readShownDockArrangement();
     expect(saved === null ? null : dockTerminalPlacement(saved.tree)).toBe('right');
+
+    act(() => changeDrawnDockTree?.((tree) => withDockPaneShare(tree, 'agents', 'editor', 0.4)));
+
+    expect(drawnDockTrees.at(-1)).not.toEqual(saved?.tree);
+    expect(readShownDockArrangement()?.tree, 'a new size').toEqual(drawnDockTrees.at(-1));
   });
 
   test('a brain switch draws that brain’s arrangement, or the same seed a reload gives it', async () => {

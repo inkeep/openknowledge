@@ -1,29 +1,15 @@
-export interface ResizeThrottleTimers {
-  setTimer(cb: () => void, ms: number): unknown;
-  clearTimer(token: unknown): void;
-}
-
 export interface ResizeThrottle {
   request(): void;
   cancel(): void;
 }
 
-const defaultTimers: ResizeThrottleTimers = {
-  setTimer: (cb, ms) => setTimeout(cb, ms),
-  clearTimer: (token) => clearTimeout(token as ReturnType<typeof setTimeout>),
-};
-
-export function createResizeThrottle(
-  apply: () => void,
-  intervalMs: number,
-  timers: ResizeThrottleTimers = defaultTimers,
-): ResizeThrottle {
-  let windowToken: unknown = null;
+export function createResizeThrottle(apply: () => void, intervalMs: number): ResizeThrottle {
+  let window: ReturnType<typeof setTimeout> | null = null;
   let trailingPending = false;
 
   function openWindow(): void {
-    windowToken = timers.setTimer(() => {
-      windowToken = null;
+    window = setTimeout(() => {
+      window = null;
       if (trailingPending) {
         trailingPending = false;
         apply();
@@ -34,7 +20,7 @@ export function createResizeThrottle(
 
   return {
     request(): void {
-      if (windowToken !== null) {
+      if (window !== null) {
         trailingPending = true;
         return;
       }
@@ -42,9 +28,9 @@ export function createResizeThrottle(
       openWindow();
     },
     cancel(): void {
-      if (windowToken !== null) {
-        timers.clearTimer(windowToken);
-        windowToken = null;
+      if (window !== null) {
+        clearTimeout(window);
+        window = null;
       }
       trailingPending = false;
     },

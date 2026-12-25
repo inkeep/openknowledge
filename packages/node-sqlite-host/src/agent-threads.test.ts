@@ -39,7 +39,7 @@ type McpServersSeam = {
 };
 
 test.skipIf(process.platform === 'win32')(
-  'a new Claude Code or Codex chat receives only the OpenKnowledge MCP server',
+  'a new Claude Code or Codex chat receives only the OpenKnowledge MCP server, and new versions of the agents in use are followed',
   async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-agent-threads-')));
     roots.push(root);
@@ -66,23 +66,24 @@ test.skipIf(process.platform === 'win32')(
       authorityRegistryPath: join(root, 'authority', 'registry.sqlite'),
     });
     brains.push(brain);
+    const registry = new AcpRegistry({
+      localDir: brain.lockDir,
+      log,
+      fetchImpl: (async () => {
+        throw new Error('offline test');
+      }) as typeof fetch,
+    });
+    const followed = vi.spyOn(registry, 'onNewVersions');
     const threads = createFolderAgentThreads(
       brain,
       () => ({ url: 'http://127.0.0.1:1', port: 1 }),
-      {
-        globalDir: join(root, 'global'),
-        registry: new AcpRegistry({
-          localDir: brain.lockDir,
-          log,
-          fetchImpl: (async () => {
-            throw new Error('offline test');
-          }) as typeof fetch,
-        }),
-      },
+      { globalDir: join(root, 'global'), registry },
     );
     managers.push(threads);
     const seam = threads as unknown as McpServersSeam;
     seam.resolveLoginShellPath = async () => null;
+    await threads.init();
+    expect(followed).toHaveBeenCalledOnce();
 
     for (const id of ['claude-acp', 'codex-acp']) {
       const ticket = { firstMessage: null };

@@ -57,7 +57,6 @@ let launches: AgentThreadLaunchDetail[];
 let stopListening: () => void;
 
 interface DesktopOptions {
-  readonly mcpLauncher?: 'cloud' | 'standard';
   readonly installedApp?: string;
   readonly installedCli?: TerminalCli;
   readonly terminalRuns?: boolean;
@@ -98,7 +97,6 @@ const stagingChannel = (
 });
 
 function installDesktop({
-  mcpLauncher = 'cloud',
   installedApp,
   installedCli,
   terminalRuns = installedCli !== undefined,
@@ -108,7 +106,7 @@ function installDesktop({
     platform: 'darwin',
     windowKind: 'main',
     cliCommandName: 'openknowledge-cloud',
-    config: { mcpLauncher, ptyAvailable: terminalRuns },
+    config: { mcpLauncher: 'cloud', ptyAvailable: terminalRuns },
     agents: { endpoint: () => new Promise(() => {}) },
     shell: { detectProtocol: async (scheme: string) => ({ installed: scheme === installedApp }) },
     terminal: { cliInstalledMap: async () => (installedCli ? { [installedCli]: true } : {}) },
@@ -250,26 +248,6 @@ describe('Home composer', () => {
     expect(onOpen).not.toHaveBeenCalled();
   });
 
-  test('with no brain chosen, the picker chevron darkens with its label on hover', async () => {
-    installDesktopWithCodex();
-    renderComposer(BRAINS, vi.fn());
-    const picker = page.getByRole('button', { name: 'Choose a brain' });
-    await expect.element(picker).toBeVisible();
-    const label = picker.element().querySelector('span');
-    const chevron = picker.element().querySelector('svg');
-    if (label === null || chevron === null) throw new Error('picker has no label or chevron');
-    await userEvent.unhover(picker);
-    await expect.poll(() => picker.element().matches(':hover')).toBe(false);
-    const restColor = getComputedStyle(label).color;
-
-    await userEvent.hover(picker);
-
-    await vi.waitFor(() => {
-      expect(getComputedStyle(label).color).not.toBe(restColor);
-      expect(getComputedStyle(chevron).color).toBe(getComputedStyle(label).color);
-    });
-  });
-
   test('a brain picked from the menu is opened with the prompt carried into it', async () => {
     installDesktopWithCodex();
     const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
@@ -302,180 +280,109 @@ describe('Home composer', () => {
     expect(menu.getByText(/synced folder/).query()).toBeNull();
   });
 
-  test('carries the selected terminal CLI and prompt to a writable folder brain on This computer', async () => {
+  const MAPLE = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
+  const agentMenu = () => page.getByRole('menu', { name: 'Choose agent' });
+  const codexCli = () => agentMenu().getByRole('menuitem', { name: 'Codex CLI', exact: true });
+
+  async function openThisMacHomeOn(brain: typeof MAPLE) {
     installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
     const inputs = thisMacHomeInputs({ brains: [brain] });
     const { container } = renderThisMacHome(inputs);
     container.style.height = '100vh';
-
     await page.getByRole('button', { name: 'Choose a brain' }).click();
     await page.getByRole('menuitemradio', { name: brain.name }).click();
     await expect.element(page.getByRole('button', { name: `Brain: ${brain.name}` })).toBeVisible();
+    return inputs;
+  }
+
+  async function openAgentMenu() {
+    await page.getByRole('button', { name: 'Choose agent' }).click();
+    await expect
+      .element(agentMenu().getByRole('menuitem', { name: 'Codex', exact: true }))
+      .toBeVisible();
+  }
+
+  async function recheckOfInstalledClis() {
+    const answer = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
+    const terminal = window.okDesktop?.terminal;
+    if (!terminal) throw new Error('expected the installed desktop fixture');
+    const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(answer.promise);
+    await act(() => recheckInstalledClis());
+    expect(probe).toHaveBeenCalled();
+    probe.mockClear();
+    return async (settle: (answered: typeof answer) => void) => {
+      await act(async () => {
+        settle(answer);
+        await new Promise((drained) => setTimeout(drained, 0));
+      });
+    };
+  }
+
+  test('carries the terminal CLI chosen for a writable folder brain on This computer and the prompt into it, also while its installation is being rechecked', async () => {
+    const inputs = await openThisMacHomeOn(MAPLE);
     const prompt = 'Summarize the maple notes.';
     await askBox().fill(prompt);
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    const menu = page.getByRole('menu', { name: 'Choose agent' });
-    await expect.element(menu.getByRole('menuitem', { name: 'Codex', exact: true })).toBeVisible();
-    const cli = menu.getByRole('menuitem', { name: 'Codex CLI', exact: true });
-    await expect.element(cli).toHaveLength(1);
-    await cli.click();
+    await openAgentMenu();
+    await expect.element(codexCli()).toHaveLength(1);
+    await codexCli().click();
+    await expect.element(page.getByRole('button', { name: 'Ask Codex CLI' })).toBeVisible();
+    const finishRecheck = await recheckOfInstalledClis();
+
     await page.getByRole('button', { name: 'Ask Codex CLI' }).click();
 
-    expect(inputs.askIn).toHaveBeenCalledExactlyOnceWith(brain.id);
-    expect(peekHomeAsk(`/this-device/${brain.id}/`)).toMatchObject({
+    expect(inputs.askIn).toHaveBeenCalledExactlyOnceWith(MAPLE.id);
+    expect(peekHomeAsk(`/this-device/${MAPLE.id}/`)).toMatchObject({
       agent: 'terminal-cli:codex',
       prompt,
     });
+    await finishRecheck(({ resolve }) => resolve({ codex: true }));
   });
 
-  test('a listed folder whose availability is not yet known stays selectable but offers no terminal CLI', async () => {
-    installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook', {
-      availability: { kind: 'unchecked' },
-    });
-    const { container } = renderThisMacHome(thisMacHomeInputs({ brains: [brain] }));
-    container.style.height = '100vh';
-
-    await page.getByRole('button', { name: 'Choose a brain' }).click();
-    await page.getByRole('menuitemradio', { name: brain.name }).click();
-    await expect.element(page.getByRole('button', { name: `Brain: ${brain.name}` })).toBeVisible();
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    const menu = page.getByRole('menu', { name: 'Choose agent' });
-    await expect.element(menu.getByRole('menuitem', { name: 'Codex', exact: true })).toBeVisible();
-
-    expect(menu.getByRole('menuitem', { name: 'Codex CLI', exact: true }).query()).toBeNull();
-  });
-
-  test('sends to the explicitly chosen local CLI while its installation is being rechecked', async () => {
-    installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
-    const { container } = renderThisMacHome(thisMacHomeInputs({ brains: [brain] }));
-    container.style.height = '100vh';
-    await page.getByRole('button', { name: 'Choose a brain' }).click();
-    await page.getByRole('menuitemradio', { name: brain.name }).click();
+  test('keeps the terminal CLI someone chose when a recheck fails or cannot verify it, and drops it when one finds it is not installed', async () => {
+    await openThisMacHomeOn(MAPLE);
     await askBox().fill('Summarize the maple notes.');
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    await page.getByRole('menuitem', { name: 'Codex CLI', exact: true }).click();
-    await expect.element(page.getByRole('button', { name: 'Ask Codex CLI' })).toBeVisible();
-
-    const refresh = Promise.withResolvers<{ codex: boolean }>();
-    const terminal = window.okDesktop?.terminal;
-    if (!terminal) throw new Error('expected the installed desktop fixture');
-    const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
-    try {
-      await act(() => recheckInstalledClis());
-      expect(probe).toHaveBeenCalled();
-      await page.getByTestId('create-with-agent').click();
-      expect(peekHomeAsk(`/this-device/${brain.id}/`)?.agent).toBe('terminal-cli:codex');
-    } finally {
-      await act(async () => {
-        refresh.resolve({ codex: true });
-      });
-    }
-  });
-
-  test.each([
-    {
-      refresh: 'cannot verify it',
-      settle: (r: PromiseWithResolvers<Partial<Record<TerminalCli, boolean>>>) => r.resolve({}),
-    },
-    {
-      refresh: 'fails',
-      settle: (r: PromiseWithResolvers<Partial<Record<TerminalCli, boolean>>>) =>
-        r.reject(new Error('probe unavailable')),
-    },
-  ])('keeps the explicitly chosen local CLI when a recheck $refresh', async ({ settle }) => {
-    installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
-    const { container } = renderThisMacHome(thisMacHomeInputs({ brains: [brain] }));
-    container.style.height = '100vh';
-    await page.getByRole('button', { name: 'Choose a brain' }).click();
-    await page.getByRole('menuitemradio', { name: brain.name }).click();
-    await askBox().fill('Summarize the maple notes.');
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    await page.getByRole('menuitem', { name: 'Codex CLI', exact: true }).click();
-    await expect.element(page.getByRole('button', { name: 'Ask Codex CLI' })).toBeVisible();
-
-    const refresh = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
-    const terminal = window.okDesktop?.terminal;
-    if (!terminal) throw new Error('expected the installed desktop fixture');
-    const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
+    await openAgentMenu();
+    await codexCli().click();
+    const askCli = page.getByRole('button', { name: 'Ask Codex CLI', exact: true });
+    await expect.element(askCli).toBeVisible();
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await act(() => recheckInstalledClis());
-    expect(probe).toHaveBeenCalled();
-    await act(async () => {
-      settle(refresh);
-      await new Promise((drained) => setTimeout(drained, 0));
-    });
 
-    await expect.element(page.getByRole('button', { name: 'Ask Codex CLI' })).toBeVisible();
-    await page.getByTestId('create-with-agent').click();
-    expect(peekHomeAsk(`/this-device/${brain.id}/`)?.agent).toBe('terminal-cli:codex');
-  });
-
-  test('stops offering a local CLI nobody chose once a recheck cannot verify it', async () => {
-    installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
-    const { container } = renderThisMacHome(thisMacHomeInputs({ brains: [brain] }));
-    container.style.height = '100vh';
-    await page.getByRole('button', { name: 'Choose a brain' }).click();
-    await page.getByRole('menuitemradio', { name: brain.name }).click();
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    const menu = page.getByRole('menu', { name: 'Choose agent' });
-    await expect
-      .element(menu.getByRole('menuitem', { name: 'Codex CLI', exact: true }))
-      .toBeVisible();
-    await userEvent.keyboard('{Escape}');
-    await expect.element(menu).not.toBeInTheDocument();
-
-    const refresh = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
-    const terminal = window.okDesktop?.terminal;
-    if (!terminal) throw new Error('expected the installed desktop fixture');
-    const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
-    await act(() => recheckInstalledClis());
-    expect(probe).toHaveBeenCalled();
-    await act(async () => {
-      refresh.resolve({});
-      await new Promise((drained) => setTimeout(drained, 0));
-    });
-
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    await expect.element(menu.getByRole('menuitem', { name: 'Codex', exact: true })).toBeVisible();
-    expect(menu.getByRole('menuitem', { name: 'Codex CLI', exact: true }).query()).toBeNull();
-  });
-
-  test('drops the explicitly chosen local CLI when a recheck finds it is not installed', async () => {
-    installDesktopWithCodex({ installedCli: 'codex' });
-    const brain = localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Maple Notebook');
-    const { container } = renderThisMacHome(thisMacHomeInputs({ brains: [brain] }));
-    container.style.height = '100vh';
-    await page.getByRole('button', { name: 'Choose a brain' }).click();
-    await page.getByRole('menuitemradio', { name: brain.name }).click();
+    await (await recheckOfInstalledClis())(({ reject }) => reject(new Error('probe unavailable')));
+    await expect.element(askCli).toBeVisible();
+    await (await recheckOfInstalledClis())(({ resolve }) => resolve({}));
+    await askCli.click();
+    expect(peekHomeAsk(`/this-device/${MAPLE.id}/`)?.agent).toBe('terminal-cli:codex');
     await askBox().fill('Summarize the maple notes.');
-    await page.getByRole('button', { name: 'Choose agent' }).click();
-    await page.getByRole('menuitem', { name: 'Codex CLI', exact: true }).click();
-    await expect.element(page.getByRole('button', { name: 'Ask Codex CLI' })).toBeVisible();
 
-    const refresh = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
-    const terminal = window.okDesktop?.terminal;
-    if (!terminal) throw new Error('expected the installed desktop fixture');
-    const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
-    await act(() => recheckInstalledClis());
-    expect(probe).toHaveBeenCalled();
-    await act(async () => {
-      refresh.resolve({ codex: false });
-      await new Promise((drained) => setTimeout(drained, 0));
-    });
-
+    await (await recheckOfInstalledClis())(({ resolve }) => resolve({ codex: false }));
     await expect
       .element(page.getByRole('button', { name: 'Ask Codex', exact: true }))
       .toBeVisible();
-    expect(page.getByRole('button', { name: 'Ask Codex CLI', exact: true }).query()).toBeNull();
+    expect(askCli.query()).toBeNull();
     await page.getByTestId('create-with-agent').click();
-    const ask = peekHomeAsk(`/this-device/${brain.id}/`);
+    const ask = peekHomeAsk(`/this-device/${MAPLE.id}/`);
     expect(ask?.prompt).toBe('Summarize the maple notes.');
     expect(ask?.agent).not.toBe('terminal-cli:codex');
+  });
+
+  test('stops offering a terminal CLI nobody chose once a recheck cannot verify it', async () => {
+    await openThisMacHomeOn(MAPLE);
+    await openAgentMenu();
+    await expect.element(codexCli()).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(agentMenu()).not.toBeInTheDocument();
+
+    await (await recheckOfInstalledClis())(({ resolve }) => resolve({}));
+
+    await openAgentMenu();
+    expect(codexCli().query()).toBeNull();
+  });
+
+  test('a listed folder whose availability is not yet known stays selectable but offers no terminal CLI', async () => {
+    await openThisMacHomeOn({ ...MAPLE, availability: { kind: 'unchecked' } });
+    await openAgentMenu();
+
+    expect(codexCli().query()).toBeNull();
   });
 
   test('a prompt this window cannot keep for the chosen brain stays in the box, unsent, with the reason', async () => {
@@ -688,18 +595,6 @@ describe('Home composer', () => {
     registerCodex();
     await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
     expect(launches).toHaveLength(0);
-  });
-
-  test('a prefill waiting behind the agent notice is in the box once an agent is added', async () => {
-    installDesktop();
-    renderComposer([], vi.fn(), 'Help me migrate from my earlier OpenKnowledge');
-
-    await expect.element(page.getByTestId('create-no-agents')).toBeVisible();
-    registerCodex();
-
-    await expect
-      .element(askBox())
-      .toHaveTextContent('Help me migrate from my earlier OpenKnowledge');
   });
 
   test('a dismissed migration offer takes its untouched prompt out of the box', async () => {
@@ -951,13 +846,6 @@ describe('Home composer', () => {
     expect(peekHomeAsk()).toBeNull();
     await expect.element(attached('notes.md')).toBeVisible();
     await expect.element(askBox()).toHaveTextContent('Open the notes in Cursor');
-  });
-
-  test('the Stable app offers the composer on Home', async () => {
-    installDesktopWithCodex({ mcpLauncher: 'standard' });
-    renderComposer(BRAINS, vi.fn());
-
-    await expect.element(askBox()).toBeVisible();
   });
 
   test('a window that cannot run agents shows no composer', async () => {

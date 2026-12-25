@@ -50,7 +50,7 @@ const socketLive: ThreadChannelStep = { kind: 'refuse', refusal: 'socket-live' }
 const notConnecting: ThreadChannelStep = { kind: 'refuse', refusal: 'not-connecting' };
 const noSocket: ThreadChannelStep = { kind: 'refuse', refusal: 'no-socket' };
 
-export const THREAD_CHANNEL_TRANSITIONS: Readonly<
+const THREAD_CHANNEL_TRANSITIONS: Readonly<
   Record<ThreadChannelEventKind, Readonly<Record<ThreadChannelStateKind, ThreadChannelStep>>>
 > = {
   'socket-created': {

@@ -211,10 +211,6 @@ describe('AgentThreadClient store snapshots', () => {
     expect(client.getThreads()).toBe(first);
   });
 
-  test('getConnectionStatus is idle before any URL is set', () => {
-    expect(new AgentThreadClient().getConnectionStatus()).toBe('idle');
-  });
-
   test('the thread scope publishes brain retargets without treating reconnects as a new scope', () => {
     class FakeSocket {
       static OPEN = 1;
@@ -434,28 +430,22 @@ describe('initial roster attribution (agents-panel reload absorb)', () => {
     }
   }
 
-  test('a fresh client has recorded no roster', () => {
-    expect(makeClient().client.getInitialRosterThreadIds()).toBeNull();
-  });
-
-  test('the first threads frame records its thread ids once', () => {
+  test('the first roster records the chats that are live, and no created, resumed or later listed chat changes it', () => {
     const { client, frame } = makeClient();
-    frame({ op: 'threads', threads: [info('t1'), info('t2')] });
+    frame({ op: 'created', reqId: 'r1', info: info('t1') });
+    expect(client.getInitialRosterThreadIds()).toBeNull();
+    frame({ op: 'resumed', reqId: 'r2', info: info('t1') });
+    expect(client.getInitialRosterThreadIds()).toBeNull();
 
+    frame({
+      op: 'threads',
+      threads: [info('t1'), info('t2'), { ...info('saved'), archived: true }],
+    });
     const roster = client.getInitialRosterThreadIds();
-    expect(roster).not.toBeNull();
-    expect([...(roster as ReadonlySet<string>)].sort()).toEqual(['t1', 't2']);
-  });
-
-  test('a later threads frame does not re-record the roster', () => {
-    const { client, frame } = makeClient();
-    frame({ op: 'threads', threads: [info('t1')] });
-    const roster = client.getInitialRosterThreadIds();
+    expect(roster).toEqual(new Set(['t1', 't2']));
 
     frame({ op: 'threads', threads: [info('t1'), info('t9')] });
-
     expect(client.getInitialRosterThreadIds()).toBe(roster);
-    expect(client.getInitialRosterThreadIds()?.has('t9')).toBe(false);
   });
 
   test('a second threads frame after an empty first roster does not re-record', () => {
@@ -467,24 +457,6 @@ describe('initial roster attribution (agents-panel reload absorb)', () => {
 
     expect(client.getInitialRosterThreadIds()).toBe(roster);
     expect(client.getInitialRosterThreadIds()?.size).toBe(0);
-  });
-
-  test('created and resumed pushes never record a roster', () => {
-    const { client, frame } = makeClient();
-    frame({ op: 'created', reqId: 'r1', info: info('t1') });
-    expect(client.getInitialRosterThreadIds()).toBeNull();
-
-    frame({ op: 'resumed', reqId: 'r2', info: info('t1') });
-    expect(client.getInitialRosterThreadIds()).toBeNull();
-  });
-
-  test('an empty first roster records an empty set, not null', () => {
-    const { client, frame } = makeClient();
-    frame({ op: 'threads', threads: [] });
-
-    const roster = client.getInitialRosterThreadIds();
-    expect(roster).not.toBeNull();
-    expect(roster?.size).toBe(0);
   });
 
   test('retargeting setUrl resets the roster so the next session records its own', () => {
@@ -579,14 +551,6 @@ describe('initial roster attribution (agents-panel reload absorb)', () => {
 
     expect(notifications).toBe(1);
     expect(client.getInitialRosterThreadIds()?.size).toBe(0);
-  });
-
-  test('the roster records the live population only, excluding archived ids', () => {
-    const { client, frame } = makeClient();
-    frame({ op: 'threads', threads: [info('t1'), { ...info('t2'), archived: true }] });
-
-    const roster = client.getInitialRosterThreadIds();
-    expect([...(roster ?? [])]).toEqual(['t1']);
   });
 });
 
@@ -1967,14 +1931,20 @@ describe('a refused resume keeps the archived thread open', () => {
     vi.useFakeTimers();
     try {
       const { client, frame } = openedFromHistory();
+      let gaveUp = false;
       const settled = client.resumeThread('t1').then(
         () => null,
-        (err: Error) => err,
+        (err: Error) => {
+          gaveUp = true;
+          return err;
+        },
       );
       await vi.advanceTimersByTimeAsync(0);
       frame({ op: 'info', info: { ...archivedInfo, archived: false, status: 'installing' } });
 
-      await vi.advanceTimersByTimeAsync(THREAD_REOPEN_OP_TIMEOUT_MS + 1);
+      await vi.advanceTimersByTimeAsync(THREAD_REOPEN_OP_TIMEOUT_MS - 1);
+      expect(gaveUp, 'gave up while the agent host could still answer').toBe(false);
+      await vi.advanceTimersByTimeAsync(2);
       expect((await settled)?.message).toMatch(/timed out/);
 
       frame({ op: 'info', info: { ...archivedInfo, archived: true, status: 'exited' } });

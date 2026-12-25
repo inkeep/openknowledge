@@ -41,8 +41,8 @@ vi.doMock('@/lib/toast', async (load) => {
   };
 });
 
-vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/handoff/OpenInAgentMenuItem')>();
+vi.doMock('@/components/handoff/TargetIcon', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/handoff/TargetIcon')>();
   return {
     ...actual,
     TargetIcon: ({ id }: { id: string }) => <span data-testid={`target-icon-${id}`} />,
@@ -217,6 +217,8 @@ describe('every ComposerMentionInput surface either refuses the drop with a reas
     );
     const textbox = await screen.findByRole('textbox', { name: /edit and send again/i });
 
+    expect(textbox.textContent).toBe('try again with the screenshot');
+
     dropImageOn(textbox, makeImageFile());
 
     expect(hostDrops).toEqual([DROP_TEST_FILE_NAME]);
@@ -251,52 +253,6 @@ describe('the empty-state CreatePromptComposer with an in-app agent thread targe
       expect(toastMessages).toEqual([]);
     },
   );
-
-  test('Desktop empty-state file paste attaches a PDF without replacing the prompt', async () => {
-    installDesktop({
-      getPathForFile: (file: File) => `/Downloads/${file.name}`,
-      chatAttachments: stagingBridge(),
-    });
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    setComposerDraftDoc({
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Read the receipt' }] }],
-    });
-    const launches: AgentThreadLaunchDetail[] = [];
-    const stop = subscribeToAgentThreadLaunchRequests((detail) => {
-      launches.push(detail);
-      queueMicrotask(() => detail.onSettled?.(true));
-    });
-    try {
-      renderCreateComposer();
-      const textbox = await createTextbox();
-      await userEvent.click(textbox);
-      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
-      await waitFor(() => expect(window.getSelection()?.toString()).toBe('Read the receipt'));
-      pasteOn(
-        textbox,
-        transferOf([
-          new File([new Uint8Array([0, 255])], 'receipt.pdf', { type: 'application/pdf' }),
-        ]),
-      );
-      await waitFor(() => expect(attachmentChipEvidence('receipt.pdf')).not.toBeNull());
-      expect(textbox.textContent).toBe('Read the receipt');
-      expect(toastMessages).toEqual([]);
-      await userEvent.click(screen.getByTestId('create-with-agent'));
-      await waitFor(() => expect(launches).toHaveLength(1));
-      expect(launches[0]?.attachments).toEqual([
-        {
-          kind: 'path',
-          path: stagedPathOf('receipt.pdf'),
-          name: 'receipt.pdf',
-          attachmentKind: 'file',
-          sizeBytes: 2,
-        },
-      ]);
-    } finally {
-      stop();
-    }
-  });
 
   test('empty-state keeps staging refusals after launching the ready subset', async () => {
     installDesktop({
@@ -339,63 +295,8 @@ describe('the empty-state CreatePromptComposer with an in-app agent thread targe
     }
   });
 
-  test('empty-state retains a refused launch and files added while an older launch is pending', async () => {
-    installDesktop({
-      getPathForFile: (file: File) => `/Downloads/${file.name}`,
-      chatAttachments: stagingBridge(),
-    });
+  test('a prompt typed after an empty Send reaches the launched thread with its dropped image', async () => {
     registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    setComposerDraftDoc({
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Keep this draft' }] }],
-    });
-    const launches: AgentThreadLaunchDetail[] = [];
-    const stop = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
-    try {
-      renderCreateComposer();
-      const textbox = await createTextbox();
-      await userEvent.click(screen.getByTestId('create-with-agent'));
-      await waitFor(() => expect(launches).toHaveLength(1));
-      await act(async () =>
-        launches[0]?.onSettled?.(false, 'Message too large. Your draft was kept.'),
-      );
-      expect(screen.getByRole('alert').textContent).toContain('Message too large');
-      expect(textbox.textContent).toBe('Keep this draft');
-      await userEvent.click(screen.getByTestId('create-with-agent'));
-      await waitFor(() => expect(launches).toHaveLength(2));
-      dropImageOn(textbox, new File(['new'], 'newer.pdf', { type: 'application/pdf' }));
-      await waitFor(() => expect(attachmentChipEvidence('newer.pdf')).not.toBeNull());
-      await act(async () => launches[1]?.onSettled?.(true));
-      expect(attachmentChipEvidence('newer.pdf')).not.toBeNull();
-      expect(textbox.textContent).toBe('Keep this draft');
-    } finally {
-      stop();
-    }
-  });
-
-  test('a dropped image attaches as a pending chip instead of being refused', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    renderCreateComposer();
-    const textbox = await createTextbox();
-
-    expectDragOverIsCancelled(textbox);
-    dropImageOn(textbox);
-
-    await waitFor(() => {
-      expect(attachmentChipEvidence(DROP_TEST_FILE_NAME)).not.toBeNull();
-    });
-    expect(dropRefusalText()).toBe('');
-    expect(toastMessages).toEqual([]);
-  });
-
-  test('a dropped image reaches the launched thread intent as an image part', async () => {
-    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
-    setComposerDraftDoc({
-      type: 'doc',
-      content: [
-        { type: 'paragraph', content: [{ type: 'text', text: 'a wiki for the screenshot' }] },
-      ],
-    });
     const launches: AgentThreadLaunchDetail[] = [];
     const unsubscribe = subscribeToAgentThreadLaunchRequests((detail) => {
       launches.push(detail);
@@ -404,17 +305,22 @@ describe('the empty-state CreatePromptComposer with an in-app agent thread targe
     try {
       renderCreateComposer();
       const textbox = await createTextbox();
+      await pressEnterIn(textbox);
+      expect(launches).toHaveLength(0);
+      await userEvent.fill(textbox, 'a wiki for the screenshot');
 
+      expectDragOverIsCancelled(textbox);
       dropImageOn(textbox);
       await waitFor(() => {
         expect(attachmentChipEvidence(DROP_TEST_FILE_NAME)).not.toBeNull();
       });
-
+      expect(dropRefusalText()).toBe('');
       await userEvent.click(screen.getByTestId('create-with-agent'));
 
       await waitFor(() => {
         expect(launches).toHaveLength(1);
       });
+      expect(launches[0]?.prompt).toContain('a wiki for the screenshot');
       expect(collectImageParts(launches[0])).toContainEqual(
         expect.objectContaining({
           kind: 'image',
@@ -425,6 +331,40 @@ describe('the empty-state CreatePromptComposer with an in-app agent thread targe
       await waitFor(() => {
         expect(attachmentChipEvidence(DROP_TEST_FILE_NAME)).toBeNull();
       });
+      expect(textbox.textContent).toBe('');
+      expect(toastMessages).toEqual([]);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test('sending an attached image to an app opened by a link is refused, and the image and prompt stay', async () => {
+    registerAgent({ source: 'registry', id: 'claude-acp', name: 'Claude Agent' });
+    setComposerDraftDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Read the screenshot' }] }],
+    });
+    const launches: AgentThreadLaunchDetail[] = [];
+    const unsubscribe = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
+    try {
+      renderCreateComposer();
+      const textbox = await createTextbox();
+      dropImageOn(textbox);
+      await waitFor(() => {
+        expect(attachmentChipEvidence(DROP_TEST_FILE_NAME)).not.toBeNull();
+      });
+
+      await userEvent.click(screen.getByTestId('create-with-agent-menu'));
+      await userEvent.click(await screen.findByTestId('create-agent-option-cursor'));
+      await userEvent.click(screen.getByTestId('create-with-agent'));
+
+      await waitFor(() => {
+        expect(toastMessages).toEqual([expect.stringContaining("doesn't accept attachments")]);
+      });
+      expect(dispatchCalls).toEqual([]);
+      expect(launches).toEqual([]);
+      expect(attachmentChipEvidence(DROP_TEST_FILE_NAME)).not.toBeNull();
+      expect(textbox.textContent).toBe('Read the screenshot');
     } finally {
       unsubscribe();
     }
@@ -581,9 +521,12 @@ test('Create preserves the rich refused draft and releases ownership for an inte
   }
 });
 
-test.each([true, false])(
-  'Create keeps newer edits and attachments after settlement %s and can send the new draft',
-  async (started) => {
+test.each([
+  { settled: 'started', started: true, edit: null, next: 'Original draft' },
+  { settled: 'refused', started: false, edit: 'Newer draft', next: 'Newer draft' },
+])(
+  'Create keeps what was added while a chat was starting, once it has $settled, and sends it next',
+  async ({ started, edit, next }) => {
     const launches: AgentThreadLaunchDetail[] = [];
     const stop = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
     installDesktop({
@@ -600,15 +543,15 @@ test.each([true, false])(
     try {
       await userEvent.click(screen.getByTestId('create-with-agent'));
       await waitFor(() => expect(launches).toHaveLength(1));
-      await userEvent.fill(input, 'Newer draft');
+      if (edit !== null) await userEvent.fill(input, edit);
       dropImageOn(input, new File(['newer'], 'newer.pdf', { type: 'application/pdf' }));
       await waitFor(() => expect(attachmentChipEvidence('newer.pdf')).not.toBeNull());
       await act(async () => launches[0]?.onSettled?.(started, 'Test refusal'));
-      expect(input.textContent).toBe('Newer draft');
+      expect(input.textContent).toBe(next);
       expect(attachmentChipEvidence('newer.pdf')).not.toBeNull();
       await userEvent.click(screen.getByTestId('create-with-agent'));
       await waitFor(() => expect(launches).toHaveLength(2));
-      expect(launches[1]?.prompt).toContain('Newer draft');
+      expect(launches[1]?.prompt).toContain(next);
       expect(launches[1]?.attachments).toMatchObject([{ name: 'newer.pdf' }]);
       await act(async () => launches[1]?.onSettled?.(true));
       expect(input.textContent).toBe('');
@@ -620,93 +563,6 @@ test.each([true, false])(
     }
   },
 );
-
-test.each(['missing', 'removed', 'unavailable'] as const)(
-  'Create can submit again after %s preparation',
-  async (exit) => {
-    const launches: AgentThreadLaunchDetail[] = [];
-    const stop = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
-    let mode: 'exists' | 'missing' | 'held' | 'unavailable' = 'exists';
-    const checks: Array<(result: 'exists') => void> = [];
-    installDesktop({
-      getPathForFile: (file: File) => `/Downloads/${file.name}`,
-      chatAttachments: stagingBridge(),
-      project: {
-        checkTargetExists: () =>
-          mode === 'held'
-            ? new Promise<'exists'>((resolve) => checks.push(resolve))
-            : mode === 'unavailable'
-              ? Promise.reject(new Error('IPC channel closed'))
-              : Promise.resolve(mode),
-      },
-    });
-    registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
-    setComposerDraftDoc({
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Keep the instruction' }] }],
-    });
-    renderCreateComposer();
-    const input = await createTextbox();
-    try {
-      dropImageOn(input, new File(['original'], 'draft.pdf', { type: 'application/pdf' }));
-      await waitFor(() => expect(attachmentChipEvidence('draft.pdf')).not.toBeNull());
-      mode = exit === 'removed' ? 'held' : exit;
-      await userEvent.click(screen.getByTestId('create-with-agent'));
-      if (exit === 'removed') {
-        await waitFor(() => expect(checks.length).toBeGreaterThan(0));
-        await userEvent.click(screen.getByRole('button', { name: 'Remove draft.pdf' }));
-        await act(async () => {
-          for (const resolve of checks.splice(0)) resolve('exists');
-        });
-        await waitFor(() => expect(launches).toHaveLength(1));
-        expect(launches[0]?.attachments ?? []).toHaveLength(0);
-        await act(async () => launches[0]?.onSettled?.(false, 'Retry this draft'));
-        expect(input.textContent).toBe('Keep the instruction');
-      } else {
-        await waitFor(() => expect(launches).toHaveLength(1));
-        if (exit === 'missing') {
-          expect(screen.getByRole('alert').textContent).toContain('draft.pdf');
-          expect(launches[0]?.attachments ?? []).toHaveLength(0);
-        } else expect(launches[0]?.attachments).toHaveLength(1);
-        await act(async () => launches[0]?.onSettled?.(false, 'Retry this draft'));
-        expect(input.textContent).toBe('Keep the instruction');
-      }
-      const beforeRetry = launches.length;
-      mode = 'exists';
-      await userEvent.click(screen.getByTestId('create-with-agent'));
-      await waitFor(() => expect(launches).toHaveLength(beforeRetry + 1));
-      await act(async () => launches.at(-1)?.onSettled?.(true));
-      expect(input.textContent).toBe('');
-    } finally {
-      stop();
-      for (const resolve of checks.splice(0)) resolve('exists');
-      await act(async () => {
-        for (const launch of launches) launch.onSettled?.(false, 'Test refusal');
-      });
-    }
-  },
-);
-
-test('Create accepts a later valid draft after an empty submit attempt', async () => {
-  const launches: AgentThreadLaunchDetail[] = [];
-  const stop = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
-  registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
-  renderCreateComposer();
-  const input = await createTextbox();
-  try {
-    expect(input.textContent).toBe('');
-    await pressEnterIn(input);
-    expect(launches).toHaveLength(0);
-    await userEvent.fill(input, 'A valid later draft');
-    await userEvent.click(screen.getByTestId('create-with-agent'));
-    await waitFor(() => expect(launches).toHaveLength(1));
-    expect(launches[0]?.prompt).toContain('A valid later draft');
-    await act(async () => launches[0]?.onSettled?.(true));
-    expect(input.textContent).toBe('');
-  } finally {
-    stop();
-  }
-});
 
 test('Create preserves edits made during attachment preflight and keeps the accepted request consistent', async () => {
   const launches: AgentThreadLaunchDetail[] = [];

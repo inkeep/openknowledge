@@ -155,7 +155,7 @@ test('avatars, follow status and cursors share a fresh email until the viewer be
   const doc = new Y.Doc();
   const awareness = new Awareness(doc);
   awareness.getStates().set(awareness.clientID + 1, { user: peer.user, board: {} });
-  let boardName: string | undefined;
+  let boardName: string | null | undefined;
   const stopBoard = subscribeBoardCollaborators(awareness, (collaborators) => {
     boardName = collaborators.values().next().value?.username;
   });

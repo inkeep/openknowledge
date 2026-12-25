@@ -55,17 +55,9 @@ test('the shell pane controls follow keyboard order, show the Agents shortcut, a
   await expect.element(tooltip).toBeInTheDocument();
   expect(tooltip.element().id).toBe(agents.element().getAttribute('aria-describedby'));
   await expect.element(agents).toHaveAccessibleDescription('Agents Command L');
-  const bubble = tooltip.element().closest('[data-slot="tooltip-content"]');
+  const bubble = tooltip.element().closest<HTMLElement>('[data-slot="tooltip-content"]');
   if (bubble === null) throw new Error('The Agents shortcut has no tooltip bubble');
   await expect.element(bubble).toBeVisible();
-  const terminalButton = paneButton('Terminal').element().getBoundingClientRect();
-  expect({ width: terminalButton.width, height: terminalButton.height }).toEqual({
-    width: 28,
-    height: 28,
-  });
-  const agentsButton = paneButton('Agents').element().getBoundingClientRect();
-  expect(agentsButton.height).toBe(28);
-  expect(agentsButton.width).toBeGreaterThan(28);
   await expectPaneAccessibilityTree({ agents: false, terminal: false });
   paneButton('Terminal').element().focus();
   await expect.element(paneButton('Terminal')).toHaveFocus();

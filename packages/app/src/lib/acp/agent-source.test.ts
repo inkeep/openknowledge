@@ -6,30 +6,9 @@ describe('withKnownSourceAgents', () => {
   test('leaves out an agent whose source this app cannot launch and keeps the rest', () => {
     const catalog = withKnownSourceAgents({
       agents: [
-        {
-          id: 'claude-acp',
-          name: 'Claude',
-          version: '1',
-          source: 'registry',
-          supported: true,
-          featured: true,
-        },
-        {
-          id: 'marketplace-agent',
-          name: 'Marketplace',
-          version: '2',
-          source: 'marketplace',
-          supported: true,
-          featured: false,
-        },
-        {
-          id: 'local-test',
-          name: 'Local test',
-          version: 'custom',
-          source: 'custom',
-          supported: true,
-          featured: false,
-        },
+        { ...AGENT, id: 'claude-acp' },
+        { ...AGENT, id: 'marketplace-agent', source: 'marketplace' },
+        { ...AGENT, id: 'local-test', source: 'custom' },
       ],
       stale: true,
       registryUnreachable: false,
@@ -54,7 +33,7 @@ describe('withKnownSourceAgents', () => {
         { ...AGENT, id: 'older-server', harness: harness('not-found') },
         { ...AGENT, id: 'current-server', harness: harness('not_found') },
         { ...AGENT, id: 'present', harness: harness('present') },
-        { ...AGENT, id: 'no-harness', harness: null },
+        { ...AGENT, id: 'no-harness' },
       ],
       stale: false,
       registryUnreachable: false,
@@ -80,4 +59,5 @@ const AGENT = {
   source: 'registry',
   supported: true,
   featured: false,
+  harness: null,
 } as const;

@@ -48,8 +48,9 @@ function composer(): HTMLElement {
   return screen.getByRole('textbox', { name: 'Message Echo' });
 }
 
-test('while an update holds the chat, its queue says so and offers no Send now', async () => {
-  mountThread(runningWithQueue({ heldForUpdate: true }), RUNNING);
+test('while an update holds the chat, its queue says so and offers no Send now, and a typed message no steer', async () => {
+  const info = runningWithQueue({ heldForUpdate: true });
+  mountThread(info, RUNNING);
 
   const queue = await screen.findByTestId('agent-thread-queue');
   expect(queue.textContent).toContain('Held until after the update');
@@ -58,15 +59,23 @@ test('while an update holds the chat, its queue says so and offers no Send now',
   expect(within(row).queryByTestId('agent-thread-queued-send-now')).toBeNull();
   expect(within(row).getByTestId('agent-thread-queued-edit')).toBeTruthy();
   expect(within(row).getByTestId('agent-thread-queued-remove')).toBeTruthy();
+
+  await typeDraft(info.threadId, 'Also fix the lexer');
+  await waitFor(() => expect(screen.getByTestId('agent-thread-send')).toBeTruthy());
+  expect(screen.queryByTestId('agent-thread-steer')).toBeNull();
 });
 
-test('without an update hold, the same running queue keeps its copy and Send now', async () => {
-  mountThread(runningWithQueue({}), RUNNING);
+test('without an update hold, the same running queue keeps its copy and Send now, and a typed message offers steer', async () => {
+  const info = runningWithQueue({});
+  mountThread(info, RUNNING);
 
   const queue = await screen.findByTestId('agent-thread-queue');
   expect(queue.textContent).toContain('Queued — sends when this run finishes');
   expect(queue.textContent).not.toContain('Held until after the update');
   expect(within(queue).getByTestId('agent-thread-queued-send-now')).toBeTruthy();
+
+  await typeDraft(info.threadId, 'Also fix the lexer');
+  await waitFor(() => expect(screen.getByTestId('agent-thread-steer')).toBeTruthy());
 });
 
 test('when the agent stops during an update hold, its queue says the messages were not sent', async () => {
@@ -81,27 +90,6 @@ test('when the agent stops during an update hold, its queue says the messages we
 
   const heading = await screen.findByTestId('agent-thread-queue-heading');
   expect(heading.textContent).toBe('Not sent — the agent stopped. Edit or remove each message.');
-});
-
-test('while an update holds the chat, a typed message offers no steer, only a held send', async () => {
-  const info = runningWithQueue({ heldForUpdate: true });
-  mountThread(info, RUNNING);
-  await screen.findByTestId('agent-thread-queue');
-
-  await typeDraft(info.threadId, 'Also fix the lexer');
-
-  await waitFor(() => expect(screen.getByTestId('agent-thread-send')).toBeTruthy());
-  expect(screen.queryByTestId('agent-thread-steer')).toBeNull();
-});
-
-test('without an update hold, a typed message during a run offers steer', async () => {
-  const info = runningWithQueue({});
-  mountThread(info, RUNNING);
-  await screen.findByTestId('agent-thread-queue');
-
-  await typeDraft(info.threadId, 'Also fix the lexer');
-
-  await waitFor(() => expect(screen.getByTestId('agent-thread-steer')).toBeTruthy());
 });
 
 test('messages held across a relaunch are taken once and land in the composer as one draft', async () => {

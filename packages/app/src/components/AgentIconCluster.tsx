@@ -1,7 +1,7 @@
 import { isReservedConfigSegment } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
 import { Folder, Sparkles } from 'lucide-react';
 import type { SVGProps } from 'react';
-import { TargetIcon } from '@/components/handoff/OpenInAgentMenuItem';
+import { TargetIcon } from '@/components/handoff/TargetIcon';
 import { OkBlob } from '@/components/OkBlob';
 
 type TargetIconId = Parameters<typeof TargetIcon>[0]['id'];

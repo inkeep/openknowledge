@@ -1,5 +1,5 @@
 import type { Document } from '@hocuspocus/server';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN, applyAgentMarkdownWrite } from './agent-sessions.ts';
 
@@ -89,4 +89,39 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
     expect(serverFinal).toContain('PEER_TYPING');
     expect(serverFinal).toContain('peer PEER_TYPING cares about');
   });
+
+  test.each([
+    ['changes another line', 'patch', patchBody(INITIAL, 'OLDWORD', 'NEWWORD'), 'NEWWORD'],
+    ['adds a line', 'append', 'Added by the agent.\n', 'Added by the agent.'],
+  ] as const)(
+    'what a peer is typing in the visual editor, its last space included, stays when an agent %s',
+    (_what, position, markdown, written) => {
+      const server = new Y.Doc();
+      const peer = new Y.Doc();
+      server.transact(() => {
+        applyAgentMarkdownWrite(asDocument(server), INITIAL, 'replace');
+      }, AGENT_WRITE_ORIGIN);
+      exchangeUpdates(server, peer);
+      const typingIn = () => {
+        const paragraph = peer.getXmlFragment('default').get(2);
+        const text = paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
+        assert(text instanceof Y.XmlText);
+        return text;
+      };
+      typingIn().insert(typingIn().length, ' ');
+      exchangeUpdates(server, peer);
+
+      server.transact(() => {
+        applyAgentMarkdownWrite(asDocument(server), markdown, position);
+      }, AGENT_WRITE_ORIGIN);
+      typingIn().insert(typingIn().length, 'and more');
+      exchangeUpdates(server, peer);
+
+      for (const doc of [server, peer]) {
+        const page = doc.getXmlFragment('default').toString();
+        expect(page).toContain('Second para the peer cares about. and more');
+        expect(page).toContain(written);
+      }
+    },
+  );
 });

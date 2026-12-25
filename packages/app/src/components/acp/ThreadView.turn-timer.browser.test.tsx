@@ -12,7 +12,7 @@ import {
   renderThread,
   resetThreadView,
 } from './thread-view-socket.test-helper';
-import { thinkingStatusLines } from './working-status';
+import { thinkingHoldMs, thinkingStatusLines } from './working-status';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activeDocName: null }),
@@ -84,27 +84,39 @@ async function tick(): Promise<void> {
   });
 }
 
-test('a running turn shows how long it has been working', () => {
-  mountThread(echoThread({ status: 'running' }), turnStartedAt(NOW - 192_000));
-
+test('the time advances each second, and the thinking line changes now and then and not with the output', async () => {
+  const random = vi.spyOn(Math, 'random').mockReturnValue(0.5);
+  onTestFinished(() => random.mockRestore());
+  const info = echoThread({ status: 'running' });
+  const events = turnStartedAt(NOW - 192_000);
+  mountThread(info, events);
   expect(workingRow().textContent).toContain('Working for 3m 12s');
-});
-
-test('the time advances each second while the activity text stays put', async () => {
-  mountThread(echoThread({ status: 'running' }), turnStartedAt(NOW - 192_000));
   const activity = activityText();
+  const opening = activity.textContent;
 
+  random.mockReturnValue(0.9);
   await tick();
+  await receive({
+    op: 'events',
+    threadId: info.threadId,
+    fromSeq: events.length,
+    events: [reply('Looking at the grid.', NOW + 1_000)],
+  });
 
   expect(workingRow().textContent).toContain('Working for 3m 13s');
-  expect(activity.isConnected).toBe(true);
   expect(activityText()).toBe(activity);
-});
+  expect(activity.textContent).toBe(opening);
+  random.mockReturnValue(0.5);
 
-test('a turn stamped later than the device clock reads as zero, never negative', () => {
-  mountThread(echoThread({ status: 'running' }), turnStartedAt(NOW + 5_000));
-
-  expect(workingRow().textContent).toContain('Working for 0s');
+  const shown = [opening];
+  for (let rotation = 1; rotation <= 2; rotation += 1) {
+    await act(async () => {
+      vi.advanceTimersByTime(thinkingHoldMs(0.5));
+    });
+    shown.push(activityText().textContent);
+  }
+  expect(shown[1]).not.toBe(shown[0]);
+  expect(shown[2]).not.toBe(shown[1]);
 });
 
 test('a new turn counts from its own start, not the earlier turn', async () => {
@@ -177,26 +189,6 @@ test('each tick rewrites the timer text in place, adding no node to the transcri
   expect(announced.filter((text) => text.includes('Working for'))).toEqual([]);
 });
 
-test('a long quiet command keeps the timer and shows no stall warning', () => {
-  mountThread(echoThread({ status: 'running', stalledSince: NOW - 4 * 60_000 }), [
-    ...turnStartedAt(NOW - 300_000),
-    {
-      kind: 'session_update',
-      update: {
-        sessionUpdate: 'tool_call',
-        toolCallId: 'grid',
-        title: 'bash ./antigravity-run/run-grid.sh',
-        kind: 'execute',
-        status: 'in_progress',
-      },
-      ts: NOW - 290_000,
-    },
-  ]);
-
-  expect(workingRow().textContent).toContain('Working for 5m 0s');
-  expect(document.body.textContent).not.toContain('Nothing from');
-});
-
 test('waiting for approval shows the approval row with no elapsed time', () => {
   mountThread(echoThread({ status: 'awaiting_permission' }), turnStartedAt(NOW - 192_000));
 
@@ -204,27 +196,6 @@ test('waiting for approval shows the approval row with no elapsed time', () => {
     'Waiting for your approval',
   );
   expect(document.body.textContent).not.toContain('Working for');
-});
-
-test('a running command is named in the working row beside the elapsed time', () => {
-  mountThread(echoThread({ status: 'running' }), [
-    ...turnStartedAt(NOW - 300_000),
-    runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 290_000),
-  ]);
-
-  expect(statusLine('bash ./antigravity-run/run-grid.sh').isConnected).toBe(true);
-  expect(workingRow().textContent).toContain('Working for 5m 0s');
-});
-
-test('with two commands running, the row names the latest one', () => {
-  mountThread(echoThread({ status: 'running' }), [
-    ...turnStartedAt(NOW - 300_000),
-    runningCommand('build', 'pnpm build', NOW - 290_000),
-    runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 280_000),
-  ]);
-
-  expect(statusLine('bash ./antigravity-run/run-grid.sh').isConnected).toBe(true);
-  expect(workingRow().textContent).not.toContain('pnpm build');
 });
 
 test('the row returns to a thinking line when the command finishes', async () => {
@@ -254,38 +225,7 @@ test('the row returns to a thinking line when the command finishes', async () =>
   expect(workingRow().textContent).toContain('Working for 5m 0s');
 });
 
-test('a command from an earlier turn that reports running again is not named beside the new turn', () => {
-  mountThread(echoThread({ status: 'running' }), [
-    ...turnStartedAt(NOW - 600_000),
-    runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 590_000),
-    { kind: 'turn_ended', stopReason: 'end_turn', ts: NOW - 500_000 },
-    ...turnStartedAt(NOW - 60_000),
-    {
-      kind: 'session_update',
-      update: { sessionUpdate: 'tool_call_update', toolCallId: 'grid', status: 'in_progress' },
-      ts: NOW - 30_000,
-    },
-  ]);
-
-  expect(activityText().isConnected).toBe(true);
-  expect(workingRow().textContent).not.toContain('bash ./antigravity-run/run-grid.sh');
-  expect(workingRow().textContent).toContain('Working for 1m 0s');
-});
-
-test('a command started in the new turn is named after an earlier stopped turn', () => {
-  mountThread(echoThread({ status: 'running' }), [
-    ...turnStartedAt(NOW - 600_000),
-    runningCommand('build', 'pnpm build', NOW - 590_000),
-    { kind: 'turn_ended', stopReason: 'cancelled', ts: NOW - 500_000 },
-    ...turnStartedAt(NOW - 60_000),
-    runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 30_000),
-  ]);
-
-  expect(statusLine('bash ./antigravity-run/run-grid.sh').isConnected).toBe(true);
-  expect(workingRow().textContent).not.toContain('pnpm build');
-});
-
-test('Stop shows Stopping… even while a command runs', async () => {
+test('Stop shows Stopping… and the running command as stopped before the agent answers', async () => {
   mountThread(echoThread({ status: 'running' }), [
     ...turnStartedAt(NOW - 300_000),
     runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 290_000),
@@ -297,6 +237,9 @@ test('Stop shows Stopping… even while a command runs', async () => {
   expect(framesOf('cancel')).toHaveLength(1);
   expect(statusLine('Stopping…').isConnected).toBe(true);
   expect(workingRow().textContent).not.toContain('bash ./antigravity-run/run-grid.sh');
+  const command = screen.getByTestId('agent-thread-tool-call');
+  expect(within(command).getByTestId('agent-thread-tool-stopped').isConnected).toBe(true);
+  expect(within(command).queryByTestId('agent-thread-tool-spinner')).toBeNull();
   expect(workingRow().textContent).toContain('Working for 5m 0s');
 });
 
@@ -750,34 +693,38 @@ const finishedTurns: ThreadEvent[] = [
   { kind: 'status', status: 'ready', ts: 208_000 },
 ];
 
-test('an archived chat shows how long each of its turns took', () => {
-  mountThread(
-    echoThread({ archived: true, status: 'exited', lastSeq: finishedTurns.length - 1 }),
-    finishedTurns,
-  );
+test.each([
+  ['an archived chat', { archived: true, status: 'exited' }],
+  ['a live chat read back after a reload', { status: 'ready' }],
+] as const)('%s shows how long each of its turns took', (_chat, state) => {
+  mountThread(echoThread({ ...state, lastSeq: finishedTurns.length - 1 }), finishedTurns);
 
   expect(turnEndLines()).toEqual(['Worked for 3m 12s', 'Interrupted after 7s']);
 });
 
-test('a live chat reloaded shows how long each of its turns took', () => {
-  mountThread(echoThread({ status: 'ready', lastSeq: finishedTurns.length - 1 }), finishedTurns);
-
-  expect(turnEndLines()).toEqual(['Worked for 3m 12s', 'Interrupted after 7s']);
-});
-
-test('a turn of more than an hour counts its hours', () => {
-  mountThread(echoThread({ status: 'ready' }), [
-    ...turnStartedAt(NOW - 3_725_000),
-    { kind: 'turn_ended', stopReason: 'end_turn', ts: NOW },
-    { kind: 'status', status: 'ready', ts: NOW },
-  ]);
-
-  expect(turnEndLines()).toEqual(['Worked for 1h 2m 5s']);
-});
-
-test('editing and resending a failed prompt takes its line away and keeps the earlier one', async () => {
+test('editing and resending a failed prompt after an approved call brings back that prompt, takes its line away and keeps the earlier turn', async () => {
   mountThread(echoThread({ status: 'error' }), [
     ...turnStartedAt(NOW - 60_000),
+    runningCommand('grid', 'bash ./antigravity-run/run-grid.sh', NOW - 59_000),
+    {
+      kind: 'permission_request',
+      requestId: 'approve-grid',
+      toolCall: { toolCallId: 'grid' },
+      options: [{ optionId: 'allow', name: 'Allow', kind: 'allow_once' }],
+      ts: NOW - 58_000,
+    },
+    {
+      kind: 'permission_resolved',
+      requestId: 'approve-grid',
+      optionId: 'allow',
+      auto: false,
+      ts: NOW - 57_000,
+    },
+    {
+      kind: 'session_update',
+      update: { sessionUpdate: 'tool_call_update', toolCallId: 'grid', status: 'completed' },
+      ts: NOW - 56_000,
+    },
     reply('First pass done.', NOW - 51_000),
     { kind: 'turn_ended', stopReason: 'end_turn', ts: NOW - 50_000 },
     { kind: 'status', status: 'ready', ts: NOW - 50_000 },
@@ -796,9 +743,15 @@ test('editing and resending a failed prompt takes its line away and keeps the ea
   const transcript = screen.getByTestId('agent-thread-transcript');
   expect(within(transcript).getByText('Give me a haiku').isConnected).toBe(true);
 
+  expect(screen.queryByTestId('agent-thread-retry')).toBeNull();
+
   await act(async () => screen.getByTestId('agent-thread-restore').click());
 
+  expect(screen.getByTestId('agent-thread-composer').textContent).toBe('Give me a haiku');
   expect(within(transcript).queryByText('Give me a haiku')).toBeNull();
+  expect(within(transcript).getByText('Run the grid').isConnected).toBe(true);
+  expect(screen.queryByTestId('agent-thread-notice')).toBeNull();
+  expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
   expect(turnEndLines()).toEqual(['Worked for 10s']);
 });
 

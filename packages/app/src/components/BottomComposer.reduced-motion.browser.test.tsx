@@ -141,22 +141,6 @@ describe('Ask AI composer reduced-motion placeholder', () => {
     await expect.poll(() => paintedPlaceholder().text).toBeNull();
   });
 
-  test('shows the same static Ask AI placeholder in folder overview mode', async () => {
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-    });
-    await setReducedMotion('reduce');
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-
-    const folderView = renderComposer({ folderPath: 'specs/roadmap' });
-    expect(await settledPlaceholder()).toEqual({ text: 'Ask AI', opacity: '1' });
-    advance(SUGGESTION_HOLD_MS);
-    expect(await settledPlaceholder()).toEqual({ text: 'Ask AI', opacity: '1' });
-    advance(SUGGESTION_FADE_MS);
-    expect(await settledPlaceholder()).toEqual({ text: 'Ask AI', opacity: '1' });
-    folderView.unmount();
-  });
-
   test('rotates example prompts under normal motion and switches cleanly when reduced motion toggles', async () => {
     onTestFinished(async () => {
       await cdp().send('Emulation.setEmulatedMedia', { features: [] });

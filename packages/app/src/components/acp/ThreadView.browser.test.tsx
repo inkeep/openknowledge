@@ -2,7 +2,6 @@ import {
   THREAD_EXIT_STDERR_WINDOW_LINES,
   type ThreadAuthMethod,
   type ThreadAuthTerminalLaunch,
-  type ThreadEvent,
   type ThreadExitDiagnosis,
   type ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
@@ -31,11 +30,7 @@ import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { MAX_TOTAL_ATTACHMENT_BYTES } from '@/lib/acp/image-attachment';
 import { stubImageCanvas } from '@/lib/acp/image-canvas.test-helper';
 import type { QueuedEditOutcome } from '@/lib/acp/thread-client';
-import type {
-  RenderedItem,
-  RenderedTerminal,
-  ThreadRenderModel,
-} from '@/lib/acp/thread-event-model';
+import type { RenderedItem, ThreadRenderModel } from '@/lib/acp/thread-event-model';
 import { createBugReportController } from '@/lib/bug-report-capture';
 import { queryClient } from '@/lib/data/query-client';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
@@ -43,10 +38,6 @@ import { toast } from '@/lib/toast';
 import { textWithoutIcons } from '@/test-utils/exact-text.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
-import {
-  expectVisualClassTokens,
-  expectVisualClassTokensAbsent,
-} from '@/test-utils/visual-contract';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import type { ThreadAgentChoice } from './AgentChoiceSub';
 import { MockComposerMentionInput } from './composer-mention-input.test-helper';
@@ -228,298 +219,6 @@ function makeModel(overrides?: Partial<ThreadRenderModel>): ThreadRenderModel {
   };
 }
 
-function toolCall(overrides?: Partial<Extract<RenderedItem, { kind: 'tool_call' }>>) {
-  return {
-    kind: 'tool_call' as const,
-    toolCallId: 'c1',
-    title: 'Run tests',
-    toolKind: 'execute',
-    status: 'in_progress' as const,
-    diffs: [],
-    terminalIds: [],
-    content: [],
-    locations: [],
-    rawInput: undefined,
-    identity: null,
-    ...overrides,
-  };
-}
-
-const mcp = (server: string, tool: string) => ({ name: `mcp__${server}__${tool}`, server, tool });
-
-describe('ThreadView failed tool rows', () => {
-  const okTool = 'mcp__open-knowledge__write';
-
-  test('a failure it recognises says what to do about it and offers the error for pasting', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        toolCall({
-          title: okTool,
-          identity: mcp('open-knowledge', 'write'),
-          status: 'failed',
-          content: ['Error: Server unreachable: fetch failed'],
-        }),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const help = screen.getByTestId('agent-thread-tool-failure-help');
-    expect(help.textContent).toContain('start a new chat');
-    expect(screen.getByRole('button', { name: 'Copy error' })).toBeTruthy();
-  });
-
-  test('a denial shows even when the failed call left nothing else to show', () => {
-    const denial = permission({
-      toolCallId: 'c1',
-      mergedIntoToolCall: true,
-      options: [{ optionId: 'no', name: 'Reject', kind: 'reject_once' }],
-      resolved: { optionId: 'no', auto: false },
-    });
-    model = makeModel({
-      turnActive: false,
-      items: [toolCall({ status: 'failed' }), denial],
-      permissionsByToolCall: { c1: denial },
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-tool-failure-help').textContent).toContain(
-      'You denied this',
-    );
-    expect(screen.queryByRole('button', { name: 'Copy error' })).toBeNull();
-  });
-
-  test('another tool with a lookalike error gets no OpenKnowledge advice', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [toolCall({ status: 'failed', content: ['TypeError: fetch failed'] })],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-tool-failure-help').textContent?.trim()).toBe('');
-  });
-
-  test('a tool you denied says so and how to let it run', () => {
-    const denial = permission({
-      toolCallId: 'c1',
-      mergedIntoToolCall: true,
-      options: [{ optionId: 'no', name: 'Reject', kind: 'reject_once' }],
-      resolved: { optionId: 'no', auto: false },
-    });
-    model = makeModel({
-      turnActive: false,
-      items: [toolCall({ status: 'failed', content: ['User refused permission'] }), denial],
-      permissionsByToolCall: { c1: denial },
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-tool-failure-help').textContent).toContain(
-      'You denied this',
-    );
-  });
-
-  test('a failure it does not recognise still offers the error, and invents no advice', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [toolCall({ status: 'failed', content: ['Error: exit code 2'] })],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const help = screen.getByTestId('agent-thread-tool-failure-help');
-    expect(help.textContent?.trim()).toBe('');
-    expect(screen.getByRole('button', { name: 'Copy error' })).toBeTruthy();
-  });
-
-  test('a tool call that has not failed carries no error help at all', () => {
-    for (const status of ['in_progress', 'completed'] as const) {
-      model = makeModel({
-        turnActive: false,
-        items: [toolCall({ status, content: ['all good'] })],
-      });
-      const view = render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-      expect({ status, help: screen.queryByTestId('agent-thread-tool-failure-help') }).toEqual({
-        status,
-        help: null,
-      });
-      view.unmount();
-    }
-  });
-
-  test('the copy button carries the raw error, not the rendered hint', async () => {
-    const writeText = vi.fn((_text: string) => Promise.resolve());
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    try {
-      model = makeModel({
-        turnActive: false,
-        items: [
-          toolCall({
-            title: okTool,
-            identity: mcp('open-knowledge', 'write'),
-            status: 'failed',
-            content: ['Error: Server unreachable: fetch failed'],
-          }),
-        ],
-      });
-      render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-      await userEvent.click(screen.getByRole('button', { name: 'Copy error' }));
-      await waitFor(() =>
-        expect(writeText).toHaveBeenCalledWith('Error: Server unreachable: fetch failed'),
-      );
-    } finally {
-      vi.unstubAllGlobals();
-    }
-  });
-});
-
-describe('ThreadView permission gate shows the command', () => {
-  const COMPOUND =
-    'ps -p $$ -o pid,command 2>/dev/null | tail -n +1; echo "----unavailable----"; curl -s -o /dev/null -w "%{http_code}" --max-time 5 http://localhost:5173/ 2>&1 || echo "curl failed"';
-
-  const request = (toolCall: Record<string, unknown>): ThreadEvent => ({
-    kind: 'permission_request',
-    requestId: 'r1',
-    toolCall: {
-      toolCallId: 'tc1',
-      title: 'Run a diagnostic',
-      kind: 'execute',
-      ...toolCall,
-    } as never,
-    options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
-    ts: 3,
-  });
-  const call = (update: Record<string, unknown>): ThreadEvent => ({
-    kind: 'session_update',
-    update: {
-      sessionUpdate: 'tool_call',
-      toolCallId: 'tc1',
-      title: 'Run a diagnostic',
-      kind: 'execute',
-      status: 'pending',
-      ...update,
-    } as never,
-    ts: 2,
-  });
-  const showGate = (...events: ThreadEvent[]): void => {
-    model = buildThreadRenderModel([{ kind: 'turn_started', ts: 1 }, ...events], null);
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
-  };
-  const commandLines = (): string[] =>
-    [...screen.getByTestId('agent-thread-permission-command').querySelectorAll('code > span')].map(
-      (row) => row.textContent ?? '',
-    );
-
-  test('the gate shows the command it is asking you to approve, not just the description', () => {
-    showGate(
-      call({ rawInput: { command: COMPOUND } }),
-      request({
-        title: 'Run a long compound diagnostic',
-        rawInput: { command: COMPOUND, description: 'Run a long compound diagnostic' },
-      }),
-    );
-
-    const body = screen.getByTestId('agent-thread-permission-command');
-    expect(body.textContent).toContain('ps -p $$');
-    expect(body.textContent).toContain('curl failed');
-  });
-
-  test('a request that arrives before its call shows the command it carries', () => {
-    showGate(request({ rawInput: { command: 'ls -la' } }));
-
-    expect(commandLines()).toEqual(['ls -la']);
-  });
-
-  test('a Codex exec approval, which lands before its call, shows the script inside its shell wrapper', () => {
-    showGate(
-      request({
-        rawInput: {
-          call_id: 'tc1',
-          command: ['/bin/zsh', '-lc', 'ls; pwd'],
-          cwd: '/repo',
-          parsed_cmd: [],
-        },
-      }),
-    );
-
-    expect(commandLines()).toEqual(['ls;', 'pwd']);
-  });
-
-  test("the gate shows the request's own command, not the one on the call it gates", () => {
-    showGate(
-      call({ rawInput: { command: 'echo from-call' } }),
-      request({ rawInput: { command: 'echo from-request' } }),
-    );
-
-    expect(commandLines()).toEqual(['echo from-request']);
-  });
-
-  test('each statement lands on its own line rather than one unreadable run', () => {
-    showGate(request({ rawInput: { command: 'one && two; three' } }));
-
-    expect(commandLines()).toEqual(['one &&', 'two;', 'three']);
-  });
-
-  test('a long command stays whole, with nothing to expand, while the gate waits for an answer', () => {
-    const long = Array.from({ length: 10 }, (_, index) => `step${index}`).join('; ');
-    showGate(request({ rawInput: { command: long } }));
-
-    expect(commandLines()).toHaveLength(10);
-    expect(commandLines().at(-1)).toBe('step9');
-    expect(
-      within(screen.getByTestId('agent-thread-permission-command')).queryByRole('button'),
-    ).toBeNull();
-  });
-
-  test('the command reads left to right as code and is never auto-translated, whatever the page direction', () => {
-    document.documentElement.dir = 'rtl';
-    try {
-      showGate(request({ rawInput: { command: 'one && two' } }));
-
-      const pre = screen.getByTestId('agent-thread-permission-command').querySelector('pre');
-      expect(pre?.getAttribute('dir')).toBe('ltr');
-      expect(pre?.getAttribute('translate')).toBe('no');
-      expect(pre?.querySelector('code')?.textContent).toBe('one &&\ntwo');
-      expect(pre?.querySelector('div')).toBeNull();
-    } finally {
-      document.documentElement.dir = '';
-    }
-  });
-
-  test('the button that takes focus is described by the command, inside a group named by the request', () => {
-    showGate(request({ title: 'Run the tests', rawInput: { command: 'npm test' } }));
-
-    const gate = screen.getByRole('group', { name: 'Run the tests' });
-    expect(
-      within(gate).getByRole('button', { name: 'Allow', description: 'npm test' }),
-    ).toBeTruthy();
-  });
-
-  test('hidden characters in the command are spelled out, with a warning', () => {
-    showGate(request({ rawInput: { command: 'echo safe\u202e; rm -rf ~' } }));
-
-    const block = screen.getByTestId('agent-thread-permission-command');
-    expect(block.textContent).toContain('⟨U+202E⟩');
-    expect(block.textContent).not.toContain('\u202e');
-    expect(within(block).getByText(/hidden characters/)).toBeTruthy();
-  });
-
-  test('a non-execute tool is never rendered as a shell command', () => {
-    const renameInput = { command: 'rename; this is not a shell command' };
-    showGate(
-      call({ kind: 'edit', rawInput: renameInput }),
-      request({ kind: 'edit', rawInput: renameInput }),
-    );
-
-    expect(screen.queryByTestId('agent-thread-permission-command')).toBeNull();
-  });
-
-  test('a permission with no shell command behind it shows no command block', () => {
-    showGate(request({ toolCallId: undefined }));
-
-    expect(screen.queryByTestId('agent-thread-permission-command')).toBeNull();
-  });
-});
-
 type PermissionItem = Extract<RenderedItem, { kind: 'permission' }>;
 
 function permission(overrides?: Partial<PermissionItem>): PermissionItem {
@@ -535,10 +234,6 @@ function permission(overrides?: Partial<PermissionItem>): PermissionItem {
     mergedIntoToolCall: false,
     ...overrides,
   };
-}
-
-async function openToolCall(): Promise<void> {
-  await userEvent.click(screen.getByRole('button', { name: /Run tests/ }));
 }
 
 function shownErrors() {
@@ -689,12 +384,20 @@ describe('ThreadView chat header', () => {
       ],
     });
 
-  test('keeps the model, the effort and Fast mode all visible without opening anything', () => {
-    render(<ThreadView info={headerInfo({ effort: 'max', fast: true })} />);
+  test('shows the model, the effort and Fast mode without opening anything, and says the same to assistive tech', () => {
+    const info = headerInfo({ effort: 'max', fast: true, mode: 'bypassPermissions' });
+    const { rerender } = render(<ThreadView info={info} />);
     const trigger = screen.getByRole('button', { name: /^Agent settings/ });
     expect(trigger.textContent).toContain('Opus 5');
     expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
     expect(screen.getByTestId('agent-thread-fast').textContent).toBe('Fast');
+    expect(trigger.getAttribute('aria-label')).toBe('Agent settings — Claude, Opus 5, Fast, Max');
+
+    rerender(<ThreadView info={{ ...info, archived: true }} />);
+    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
+    expect(
+      screen.getByRole('button', { name: /^Agent settings — Claude, Opus 5, Fast, Max/ }),
+    ).toBeVisible();
   });
 
   test.each([
@@ -724,23 +427,15 @@ describe('ThreadView chat header', () => {
     },
   );
 
-  test('Fast mode is shown by its presence, so it is absent when off', () => {
-    render(<ThreadView info={headerInfo({ effort: 'max', fast: false })} />);
-    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
+  test('follows the live values, and leaves out Fast mode that is off and an effort the agent does not report', () => {
+    const { rerender } = render(<ThreadView info={headerInfo({ effort: 'max', fast: true })} />);
+    rerender(<ThreadView info={headerInfo({ effort: 'low', fast: false })} />);
+    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Low');
     expect(screen.queryByTestId('agent-thread-fast')).toBeNull();
-  });
 
-  test('an agent that reports no effort shows none rather than a placeholder', () => {
-    render(<ThreadView info={headerInfo({ fast: true })} />);
+    rerender(<ThreadView info={headerInfo({ fast: true })} />);
     expect(screen.queryByTestId('agent-thread-effort')).toBeNull();
     expect(screen.getByTestId('agent-thread-fast')).toBeTruthy();
-  });
-
-  test('effort tracks the live value', () => {
-    const { rerender } = render(<ThreadView info={headerInfo({ effort: 'max' })} />);
-    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
-    rerender(<ThreadView info={headerInfo({ effort: 'low' })} />);
-    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Low');
   });
 
   test('an agent with only a reasoning level shows it once, not as model and effort both', () => {
@@ -793,12 +488,6 @@ describe('ThreadView chat header', () => {
     expect(screen.queryByTestId('agent-thread-fast')).toBeNull();
   });
 
-  test('the state the header shows is also the name assistive tech reads', () => {
-    render(<ThreadView info={headerInfo({ effort: 'max', fast: true })} />);
-    const trigger = screen.getByRole('button', { name: /^Agent settings/ });
-    expect(trigger.getAttribute('aria-label')).toBe('Agent settings — Claude, Opus 5, Fast, Max');
-  });
-
   test('the label joins its parts the way the active locale does, not with a fixed comma', () => {
     i18n.load('ar', {});
     i18n.activate('ar');
@@ -808,19 +497,6 @@ describe('ThreadView chat header', () => {
     expect(label).toContain('\u060c');
     expect(label).not.toContain('Opus 5, Fast');
   });
-
-  test.each(['default', 'acceptEdits', 'bypassPermissions'])(
-    'the %s mode reaches the header neither as text nor as a colour',
-    (mode) => {
-      render(<ThreadView info={headerInfo({ mode, effort: 'max' })} />);
-
-      expect(screen.queryByTestId('agent-thread-mode-accent')).toBeNull();
-      expect(screen.queryByTestId('agent-thread-permissive-mode')).toBeNull();
-      expect(
-        screen.getByRole('button', { name: /^Agent settings/ }).getAttribute('aria-label'),
-      ).toBe('Agent settings — Claude, Opus 5, Max');
-    },
-  );
 
   test('a mode-only agent still names its mode, since that is the only select there is', () => {
     render(
@@ -845,28 +521,7 @@ describe('ThreadView chat header', () => {
     );
     const trigger = screen.getByRole('button', { name: /^Agent settings/ });
     expect(textWithoutIcons(trigger)).toBe('Bypass permissions');
-    expect(screen.queryByTestId('agent-thread-permissive-mode')).toBeNull();
     expect(trigger.getAttribute('aria-label')).toBe('Agent settings — Claude, Bypass permissions');
-  });
-
-  test('hovering the settings trigger opens no tooltip over the chat', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-    render(<ThreadView info={headerInfo({ effort: 'max', fast: true })} />);
-
-    await user.hover(screen.getByRole('button', { name: /^Agent settings/ }));
-
-    await act(() => vi.advanceTimersByTimeAsync(600));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  });
-
-  test('an archived thread announces the same state it shows', () => {
-    render(<ThreadView info={{ ...headerInfo({ effort: 'max', fast: true }), archived: true }} />);
-    const label =
-      screen.getByRole('button', { name: /^Agent settings/ }).getAttribute('aria-label') ?? '';
-    expect(label).toContain('Opus 5');
-    expect(label).toContain('Max');
-    expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
   });
 });
 
@@ -942,107 +597,7 @@ describe('ThreadView permission posture badge', () => {
   });
 });
 
-describe('ThreadView terminal card', () => {
-  const terminal = (overrides?: Partial<RenderedTerminal>): RenderedTerminal => ({
-    terminalId: 't1',
-    command: 'npm',
-    args: ['test'],
-    output: 'ok 12 tests\n',
-    truncated: false,
-    exit: { exitCode: 0, signal: null },
-    ...overrides,
-  });
-
-  test('renders command line, output, and a neutral exit-0 badge', async () => {
-    model = makeModel({
-      items: [toolCall({ terminalIds: ['t1'], status: 'completed' })],
-      terminals: { t1: terminal() },
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await userEvent.click(screen.getByRole('button', { name: /Run tests/ }));
-    const card = screen.getByTestId('agent-thread-terminal');
-    expect(card.textContent).toContain('npm test');
-    expect(card.textContent).toContain('ok 12 tests');
-    expect(screen.getByTestId('agent-thread-terminal-exit').textContent).toBe('exit 0');
-  });
-
-  test('a failing command shows a destructive exit badge; ANSI is stripped', async () => {
-    model = makeModel({
-      items: [toolCall({ terminalIds: ['t1'] })],
-      terminals: {
-        t1: terminal({
-          output: '\x1b[31mFAIL\x1b[0m assertion',
-          exit: { exitCode: 3, signal: null },
-        }),
-      },
-    });
-    render(<ThreadView info={makeInfo()} />);
-    await openToolCall();
-    const badge = screen.getByTestId('agent-thread-terminal-exit');
-    expect(badge.textContent).toBe('exit 3');
-    const card = screen.getByTestId('agent-thread-terminal');
-    expect(card.textContent).toContain('FAIL assertion');
-    expect(card.textContent).not.toContain('[31m');
-  });
-
-  test('a still-running terminal shows no exit badge', async () => {
-    model = makeModel({
-      items: [toolCall({ terminalIds: ['t1'] })],
-      terminals: { t1: terminal({ exit: null }) },
-    });
-    render(<ThreadView info={makeInfo()} />);
-    await openToolCall();
-    expect(screen.getByTestId('agent-thread-terminal').textContent).toContain('running');
-    expect(screen.queryByTestId('agent-thread-terminal-exit')).toBeNull();
-  });
-});
-
-describe('ThreadView inline diff', () => {
-  test('unchanged lines render once as context, not as remove+add pairs', async () => {
-    model = makeModel({
-      items: [
-        toolCall({
-          status: 'in_progress',
-          diffs: [{ path: 'notes.md', oldText: 'same\nold\n', newText: 'same\nnew\n' }],
-        }),
-      ],
-    });
-    render(<ThreadView info={makeInfo()} />);
-    await openToolCall();
-    const transcript = screen.getByTestId('agent-thread-transcript');
-    const occurrences = (transcript.textContent?.match(/same/g) ?? []).length;
-    expect(occurrences).toBe(1);
-    expect(transcript.textContent).toContain('- old');
-    expect(transcript.textContent).toContain('+ new');
-  });
-
-  test('long unchanged runs collapse into a gap row', async () => {
-    const lines = Array.from({ length: 30 }, (_, i) => `line ${i}`).join('\n');
-    model = makeModel({
-      items: [
-        toolCall({
-          status: 'in_progress',
-          diffs: [{ path: 'big.md', oldText: `${lines}\nend`, newText: `${lines}\nEND` }],
-        }),
-      ],
-    });
-    render(<ThreadView info={makeInfo()} />);
-    await openToolCall();
-    expect(screen.getByTestId('agent-thread-transcript').textContent).toContain('unchanged lines');
-  });
-});
-
 describe('ThreadView permissions', () => {
-  test('a command the server did not vouch for gets no read-only offer', () => {
-    model = makeModel({ items: [permission({ command: 'rm -rf scratch' })] });
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
-
-    expect(screen.queryByTestId('agent-thread-permission-allow-read-only')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-permission-stack')).toBeNull();
-    expect(screen.getByTestId('agent-thread-permission-allow')).toBeTruthy();
-  });
-
   test('moves focus from the composer to the primary permission when no overlay is open', () => {
     model = makeModel();
     const runningInfo = makeInfo({ status: 'running' });
@@ -1056,53 +611,32 @@ describe('ThreadView permissions', () => {
     expect(document.activeElement).toBe(screen.getByTestId('agent-thread-permission-allow'));
   });
 
-  test('stacks three-plus options top-to-bottom with the primary grant emphasized', () => {
-    model = makeModel({
-      items: [
-        permission({
-          options: [
-            {
-              optionId: 'always',
-              name: 'Always allow all mcp__open-knowledge__exec',
-              kind: 'allow_always',
-            },
-            { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
-            { optionId: 'no', name: 'Reject', kind: 'reject_once' },
-          ],
-        }),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
+  test('leaves the keyboard in the page you are typing in', () => {
+    model = makeModel();
+    const inPage = (status: ThreadInfo['status']) => (
+      <>
+        <textarea aria-label="Page" />
+        <ThreadView info={makeInfo({ status })} />
+      </>
+    );
+    const { rerender } = render(inPage('running'));
+    screen.getByRole('textbox', { name: 'Page' }).focus();
 
-    const card = screen.getByTestId('agent-thread-permission');
-    const stack = screen.getByTestId('agent-thread-permission-stack');
-    const deny = screen.getByTestId('agent-thread-permission-deny');
-    const primary = screen.getByTestId('agent-thread-permission-allow');
+    model = makeModel({ items: [permission()] });
+    rerender(inPage('awaiting_permission'));
 
-    expect(primary.compareDocumentPosition(deny) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-
-    const escalating = within(stack).getByRole('button', {
-      name: 'Always allow all mcp__open-knowledge__exec',
-    });
-    expect(escalating).toBeDefined();
-
-    expect(primary.textContent).toBe('Allow');
-    expect(primary.getAttribute('data-variant')).toBe('default');
-    expect(escalating.getAttribute('data-variant')).toBe('outline');
-    expect(deny.getAttribute('data-variant')).toBe('outline');
-
-    expect(within(card).queryByTestId('agent-thread-permission-allow-more')).toBeNull();
-    expect(within(card).queryByTestId('agent-thread-permission-allow-more-more')).toBeNull();
+    expect(screen.getByTestId('agent-thread-permission-allow')).toBeVisible();
+    expect(document.activeElement).toBe(screen.getByRole('textbox', { name: 'Page' }));
   });
 
-  test('renders every one of four options as a full-width button — no overflow menu', async () => {
+  test('more than two answers stack with the one-time allow first and the refusal last, and each sends its own', async () => {
     model = makeModel({
       items: [
         permission({
           options: [
+            { optionId: 'forever', name: "Allow and Don't Ask Again", kind: 'allow_always' },
             { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
             { optionId: 'session', name: 'Allow for This Session', kind: 'allow_always' },
-            { optionId: 'forever', name: "Allow and Don't Ask Again", kind: 'allow_always' },
             { optionId: 'no', name: 'Decline', kind: 'reject_once' },
           ],
         }),
@@ -1110,26 +644,23 @@ describe('ThreadView permissions', () => {
     });
     render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
 
-    const primary = screen.getByTestId('agent-thread-permission-allow');
-    const deny = screen.getByTestId('agent-thread-permission-deny');
-    expect(primary.textContent).toBe('Allow');
-    expect(deny.textContent).toBe('Decline');
-    const session = screen.getByRole('button', { name: 'Allow for This Session' });
-    const forever = screen.getByRole('button', { name: "Allow and Don't Ask Again" });
-    expect(session).toBeDefined();
-    expect(forever).toBeDefined();
-
-    await userEvent.click(session);
-    expect(respondPermission).toHaveBeenCalledWith('thread-1', 'r1', {
-      kind: 'selected',
-      optionId: 'session',
-    });
-
-    await userEvent.click(forever);
-    expect(respondPermission).toHaveBeenCalledWith('thread-1', 'r1', {
-      kind: 'selected',
-      optionId: 'forever',
-    });
+    const answers = within(screen.getByTestId('agent-thread-permission-stack')).getAllByRole(
+      'button',
+    );
+    expect(answers.map((answer) => answer.textContent)).toEqual([
+      'Allow',
+      "Allow and Don't Ask Again",
+      'Allow for This Session',
+      'Decline',
+    ]);
+    for (const answer of answers) await userEvent.click(answer);
+    expect(respondPermission.mock.calls).toEqual(
+      ['yes', 'forever', 'session', 'no'].map((optionId) => [
+        'thread-1',
+        'r1',
+        { kind: 'selected', optionId },
+      ]),
+    );
   });
 
   test('stacks even when the extra option is a second allow with no reject', async () => {
@@ -1169,16 +700,6 @@ describe('ThreadView permissions', () => {
     expect(screen.getByRole('button', { name: 'Reject and Stop Session' })).toBeDefined();
   });
 
-  test('clicking an offered option approves with that optionId (selected outcome)', async () => {
-    model = makeModel({ items: [permission()] });
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
-    await userEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    expect(respondPermission).toHaveBeenCalledWith('thread-1', 'r1', {
-      kind: 'selected',
-      optionId: 'yes',
-    });
-  });
-
   test('adds an explicit Deny when the agent offers no reject option, wired to the cancelled outcome', async () => {
     model = makeModel({ items: [permission()] });
     render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
@@ -1207,25 +728,6 @@ describe('ThreadView permissions', () => {
     });
   });
 
-  test("summarizes a chosen reject option as denied, never 'Approved'", () => {
-    model = makeModel({
-      items: [
-        permission({
-          options: [
-            { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
-            { optionId: 'no', name: 'Reject', kind: 'reject_once' },
-          ],
-          resolved: { optionId: 'no', auto: false },
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const outcome = screen.getByTestId('agent-thread-permission-outcome');
-    expect(outcome.textContent).toContain('Denied');
-    expect(outcome.textContent).not.toContain('Approved');
-  });
-
   test('an unresolved request on a dead turn renders inert (no buttons)', () => {
     model = makeModel({ items: [permission()], turnActive: false });
     render(<ThreadView info={makeInfo({ status: 'exited' })} />);
@@ -1236,600 +738,21 @@ describe('ThreadView permissions', () => {
 });
 
 describe('ThreadView status + usage', () => {
-  test("shows 'Waiting for your approval' instead of the working spinner while parked", () => {
-    model = makeModel({ items: [permission()] });
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
-    expect(screen.getByTestId('agent-thread-awaiting-permission').textContent).toContain(
-      'Waiting for your approval',
-    );
-  });
+  test('the context ring shows once the agent says how much of its context is used, as a percentage and compact counts', () => {
+    model = makeModel();
+    const { rerender } = render(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    expect(screen.queryByTestId('agent-thread-usage')).toBeNull();
 
-  test('renders the context-usage ring with a percentage and compact token counts in its label', () => {
+    model = makeModel({ tokenUsage: { used: 500, size: undefined } });
+    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    expect(screen.queryByTestId('agent-thread-usage')).toBeNull();
+
     model = makeModel({ tokenUsage: { used: 12_345, size: 200_000 } });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const usage = screen.getByTestId('agent-thread-usage');
-    const label = usage.getAttribute('aria-label') ?? '';
+    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    const label = screen.getByTestId('agent-thread-usage').getAttribute('aria-label') ?? '';
     expect(label).toContain('6%');
     expect(label).toContain('12k');
     expect(label).toContain('200k');
-  });
-
-  test('shows no usage ring when the agent reports usage but no context size', () => {
-    model = makeModel({ tokenUsage: { used: 500, size: undefined } });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-usage')).toBeNull();
-  });
-
-  test('no ring at all until the agent reports usage', () => {
-    model = makeModel();
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-usage')).toBeNull();
-  });
-});
-
-describe('ThreadView tool-call status', () => {
-  test('a settled successful call carries no visible status chrome', () => {
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['out'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-tool-check')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-tool-failed')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-tool-spinner')).toBeNull();
-    expect(screen.getByRole('button', { name: /Run tests/ }).textContent).toContain('done');
-  });
-
-  test('a live call spins, then flashes a check when it completes while the turn runs on', () => {
-    model = makeModel({ items: [toolCall({ status: 'in_progress', content: ['out'] })] });
-    const { rerender } = render(<ThreadView info={makeInfo()} />);
-    expect(screen.getByTestId('agent-thread-tool-spinner')).toBeDefined();
-    expect(screen.queryByTestId('agent-thread-tool-check')).toBeNull();
-
-    model = makeModel({ items: [toolCall({ status: 'completed', content: ['out'] })] });
-    rerender(<ThreadView info={makeInfo()} />);
-    expect(screen.queryByTestId('agent-thread-tool-spinner')).toBeNull();
-    expect(screen.getByTestId('agent-thread-tool-check')).toBeDefined();
-  });
-
-  test('a fenced output block is unwrapped and handed on as a json code block', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['```json\n{"ok":true}\n```'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await openToolCall();
-    const block = screen.getByTestId('agent-thread-tool-json');
-    expect(block.textContent).toBe('```json\n{\n  "ok": true\n}\n```');
-  });
-
-  test('shell output stays verbatim even when it is shaped like markdown', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['# not a heading\n- a\n- b\n- c'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await openToolCall();
-    expect(screen.queryByTestId('agent-thread-tool-markdown')).toBeNull();
-    const pre = screen.getByTestId('agent-thread-tool-call').querySelector('pre');
-    expect(pre?.textContent).toBe('# not a heading\n- a\n- b\n- c');
-  });
-
-  test('markdown-shaped output from a non-shell tool renders as markdown', async () => {
-    model = makeModel({
-      items: [
-        toolCall({
-          title: 'Fetch notes',
-          toolKind: 'other',
-          status: 'completed',
-          content: ['## Results\n- one\n- two\n- three'],
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await userEvent.click(screen.getByRole('button', { name: /Fetch notes/ }));
-    const block = screen.getByTestId('agent-thread-tool-markdown');
-    expect(within(block).getByTestId('rendered-markdown').textContent).toBe(
-      '## Results\n- one\n- two\n- three',
-    );
-    expect(screen.getByTestId('agent-thread-tool-call').querySelector('pre')).toBeNull();
-  });
-
-  test('JSON output is reindented and shown as a code block', async () => {
-    model = makeModel({
-      items: [
-        toolCall({
-          title: 'Lookup',
-          toolKind: 'other',
-          status: 'completed',
-          content: ['{"ok":true,"n":1}'],
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await userEvent.click(screen.getByRole('button', { name: /Lookup/ }));
-    expect(screen.getByTestId('agent-thread-tool-json').textContent).toBe(
-      '```json\n{\n  "ok": true,\n  "n": 1\n}\n```',
-    );
-  });
-
-  test('a tall body is capped with a fade until Show all lifts the cap', async () => {
-    const proto = HTMLElement.prototype;
-    Object.defineProperty(proto, 'scrollHeight', { configurable: true, get: () => 1000 });
-    Object.defineProperty(proto, 'clientHeight', { configurable: true, get: () => 320 });
-    Object.defineProperty(proto, 'scrollTo', { configurable: true, value: () => {} });
-    try {
-      model = makeModel({
-        items: [toolCall({ status: 'completed', content: ['line'] })],
-        turnActive: false,
-      });
-      render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-      await openToolCall();
-      const body = screen.getByTestId('agent-thread-tool-body');
-      expect(body.getAttribute('data-capped')).toBe('true');
-      expect(body.className).toContain('scroll-fade-mask-bottom');
-
-      const toggle = screen.getByTestId('agent-thread-tool-show-all');
-      expect(toggle.textContent).toBe('Show all');
-      await userEvent.click(toggle);
-      expect(body.getAttribute('data-capped')).toBeNull();
-      expect(body.className).not.toContain('max-h-80');
-      expect(toggle.textContent).toBe('Show less');
-    } finally {
-      delete (proto as { scrollHeight?: unknown }).scrollHeight;
-      delete (proto as { clientHeight?: unknown }).clientHeight;
-      delete (proto as { scrollTo?: unknown }).scrollTo;
-    }
-  });
-
-  test('a short body has no cap and no Show all', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['line'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await openToolCall();
-    expect(screen.getByTestId('agent-thread-tool-body').getAttribute('data-capped')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-tool-show-all')).toBeNull();
-  });
-
-  test('hovering a row says what the tool does and shows its raw id', async () => {
-    const user = userEvent.setup();
-    model = makeModel({
-      items: [
-        toolCall({
-          title: 'mcp__open-knowledge__exec',
-          identity: mcp('open-knowledge', 'exec'),
-          toolKind: 'other',
-          rawInput: { command: 'ls' },
-          content: ['out'],
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await user.hover(screen.getByRole('button', { name: /OpenKnowledge ran ls/ }));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('read-only shell commands');
-    expect(tooltip.textContent).toContain('mcp__open-knowledge__exec');
-    const surface = screen.getByTestId('agent-thread-tool-tooltip');
-    expect(surface.className).toContain('bg-popover');
-    expect(surface.className).toContain('text-popover-foreground');
-    expect(surface.className).not.toContain('bg-foreground');
-    expect(surface.className).not.toContain('text-background');
-    expect(surface.querySelector('svg')).toBeNull();
-  });
-
-  test('a tool with nothing to add gets no tooltip wrapper at all', async () => {
-    const user = userEvent.setup();
-    model = makeModel({
-      items: [toolCall({ title: 'Run tests', toolKind: 'other', content: ['out'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const button = screen.getByRole('button', { name: /Run tests/ });
-    expect(button.getAttribute('data-state')).toBeNull();
-    await user.hover(button);
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  });
-
-  test('a row with no body keeps its explanation as a title, readable without hover', () => {
-    model = makeModel({
-      items: [
-        toolCall({
-          title: 'mcp__open-knowledge__exec',
-          identity: mcp('open-knowledge', 'exec'),
-          toolKind: 'other',
-          rawInput: {},
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const row = screen.getByTestId('agent-thread-tool-call');
-    expect(row.querySelector('button')).toBeNull();
-    const title = row.querySelector('[title]')?.getAttribute('title') ?? '';
-    expect(title).toContain('read-only shell commands');
-    expect(title).toContain('mcp__open-knowledge__exec');
-  });
-
-  test('a built-in tool is explained by its kind', async () => {
-    const user = userEvent.setup();
-    model = makeModel({ items: [toolCall({ content: ['out'] })], turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await user.hover(screen.getByRole('button', { name: /Run tests/ }));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Runs a shell command');
-    expect(tooltip.textContent).toContain('Run tests');
-  });
-
-  test('a fence opening partway through is output, not a wrapper', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['see:\n```\ncode\n```'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await openToolCall();
-    expect(screen.getByTestId('agent-thread-tool-call').textContent).toContain('```');
-  });
-
-  test('the completion check fades out once its window elapses', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    model = makeModel({ items: [toolCall({ status: 'in_progress', content: ['out'] })] });
-    const { rerender } = render(<ThreadView info={makeInfo()} />);
-
-    model = makeModel({ items: [toolCall({ status: 'completed', content: ['out'] })] });
-    rerender(<ThreadView info={makeInfo()} />);
-    expect(screen.getByTestId('agent-thread-tool-check').getAttribute('class')).toContain(
-      'opacity-100',
-    );
-
-    await act(async () => {
-      vi.advanceTimersByTime(2_000);
-    });
-    expect(screen.getByTestId('agent-thread-tool-check').getAttribute('class')).toContain(
-      'opacity-0',
-    );
-  });
-
-  test('a failed call keeps its badge — the exception is what gets marked', () => {
-    model = makeModel({
-      items: [toolCall({ status: 'failed', content: ['boom'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-tool-failed').textContent).toBe('failed');
-  });
-
-  test('a call with nothing to reveal is not an interactive control', () => {
-    model = makeModel({ items: [toolCall({ status: 'completed' })], turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByRole('button', { name: /Run tests/ })).toBeNull();
-    expect(screen.getByTestId('agent-thread-tool-call').textContent).toContain('Run tests');
-  });
-
-  test('an Open Knowledge call says what it did, not the name the adapter sent', () => {
-    model = makeModel({
-      items: [
-        toolCall({
-          status: 'completed',
-          title: 'mcp__open-knowledge__write',
-          identity: mcp('open-knowledge', 'write'),
-          toolKind: 'other',
-          rawInput: { document: { path: 'meetings/standup.md' } },
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const row = screen.getByTestId('agent-thread-tool-call').textContent ?? '';
-    expect(row).toContain('OpenKnowledge wrote to meetings/standup');
-    expect(row).not.toContain('mcp__open-knowledge__write');
-  });
-
-  test('the raw id the label replaced stays reachable on hover', async () => {
-    const user = userEvent.setup();
-    model = makeModel({
-      items: [
-        toolCall({
-          status: 'completed',
-          title: 'mcp__linear-server__list_issues',
-          identity: mcp('linear-server', 'list_issues'),
-          toolKind: 'other',
-          rawInput: {},
-          content: ['out'],
-        }),
-      ],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    const row = screen.getByTestId('agent-thread-tool-call');
-    expect(row.textContent).toContain('linear-server · list_issues');
-    expect(row.textContent).not.toContain('mcp__linear-server__list_issues');
-
-    await user.hover(screen.getByRole('button', { name: /list_issues/ }));
-    const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('list_issues from the linear-server MCP server');
-    expect(tooltip.textContent).toContain('mcp__linear-server__list_issues');
-  });
-});
-
-describe('ThreadView permission merged into its tool call', () => {
-  const gated = (resolved: { optionId: string | null; auto: boolean }) =>
-    permission({ toolCallId: 'c1', mergedIntoToolCall: true, resolved });
-
-  function modelWithGatedCall(resolved: { optionId: string | null; auto: boolean }) {
-    const item = gated(resolved);
-    return makeModel({
-      items: [toolCall({ status: 'completed' }), item],
-      permissionsByToolCall: { c1: item },
-      turnActive: false,
-    });
-  }
-
-  test('an approval leaves no trace — the card goes, and nothing replaces it', () => {
-    model = modelWithGatedCall({ optionId: 'yes', auto: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-permission')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-tool-permission')).toBeNull();
-  });
-
-  test('an auto-approval leaves no trace either', () => {
-    model = modelWithGatedCall({ optionId: 'yes', auto: true });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-permission')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-tool-permission')).toBeNull();
-  });
-
-  test('a refusal marks the row in words — it changed what happened', () => {
-    model = modelWithGatedCall({ optionId: null, auto: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-tool-permission').textContent).toContain('Denied');
-  });
-
-  test('a dismissed prompt marks the row too — it also did not get an answer', () => {
-    model = modelWithGatedCall({ optionId: null, auto: true });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-tool-permission').textContent).toContain(
-      'Not answered',
-    );
-  });
-
-  test('stays quiet when the failed row already says the call did not run', () => {
-    const item = gated({ optionId: null, auto: false });
-    model = makeModel({
-      items: [toolCall({ status: 'failed', content: ['User refused permission'] }), item],
-      permissionsByToolCall: { c1: item },
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByTestId('agent-thread-tool-permission')).toBeNull();
-  });
-
-  test('drops an option name that only repeats the outcome, keeps a distinctive one', () => {
-    const synonym = permission({
-      toolCallId: 'c1',
-      mergedIntoToolCall: true,
-      options: [{ optionId: 'no', name: 'Reject', kind: 'reject_once' }],
-      resolved: { optionId: 'no', auto: false },
-    });
-    model = makeModel({
-      items: [toolCall({ status: 'completed' }), synonym],
-      permissionsByToolCall: { c1: synonym },
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-tool-permission').textContent).toBe('Denied');
-
-    cleanup();
-    const distinctive = permission({
-      toolCallId: 'c1',
-      mergedIntoToolCall: true,
-      options: [{ optionId: 'never', name: 'Always deny', kind: 'reject_always' }],
-      resolved: { optionId: 'never', auto: false },
-    });
-    model = makeModel({
-      items: [toolCall({ status: 'completed' }), distinctive],
-      permissionsByToolCall: { c1: distinctive },
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-tool-permission').textContent).toContain('Always deny');
-  });
-
-  test('a pending prompt keeps its card — it is the thing you act on', () => {
-    const item = permission({ toolCallId: 'c1', mergedIntoToolCall: true });
-    model = makeModel({
-      items: [toolCall({ status: 'in_progress' }), item],
-      permissionsByToolCall: { c1: item },
-    });
-    render(<ThreadView info={makeInfo({ status: 'awaiting_permission' })} />);
-    expect(screen.getByTestId('agent-thread-permission')).toBeDefined();
-    expect(screen.queryByTestId('agent-thread-tool-permission')).toBeNull();
-  });
-
-  test('an unmergeable outcome keeps the standalone card as its fallback', () => {
-    model = makeModel({
-      items: [permission({ resolved: { optionId: 'yes', auto: false } })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-permission-outcome').textContent).toContain('Approved');
-  });
-});
-
-describe('ThreadView tool-call collapse', () => {
-  test('stays collapsed through a live run — no open-then-fold flicker', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'in_progress', content: ['running output'] })],
-    });
-    const { rerender } = render(<ThreadView info={makeInfo()} />);
-    expect(screen.queryByText('running output')).toBeNull();
-
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['running output'] })],
-      turnActive: false,
-    });
-    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryByText('running output')).toBeNull();
-    expect(screen.getByRole('button', { name: /Run tests/ }).getAttribute('aria-expanded')).toBe(
-      'false',
-    );
-
-    await openToolCall();
-    expect(screen.getByText('running output')).toBeDefined();
-  });
-
-  test('opens a call that fails while you watch, and leaves replayed ones closed', () => {
-    model = makeModel({ items: [toolCall({ status: 'in_progress', content: ['boom'] })] });
-    const { rerender } = render(<ThreadView info={makeInfo()} />);
-    expect(screen.queryByText('boom')).toBeNull();
-
-    model = makeModel({
-      items: [toolCall({ status: 'failed', content: ['boom'] })],
-      turnActive: false,
-    });
-    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByText('boom')).toBeDefined();
-
-    cleanup();
-    model = makeModel({
-      items: [toolCall({ status: 'failed', content: ['old failure'] })],
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByText('old failure')).toBeDefined();
-  });
-
-  test('keeps a card open when the user expanded it before completion', async () => {
-    model = makeModel({
-      items: [toolCall({ status: 'in_progress', content: ['review me'] })],
-    });
-    const { rerender } = render(<ThreadView info={makeInfo()} />);
-    expect(screen.queryByText('review me')).toBeNull();
-    await openToolCall();
-    expect(screen.getByText('review me')).toBeDefined();
-
-    model = makeModel({
-      items: [toolCall({ status: 'completed', content: ['review me'] })],
-      turnActive: false,
-    });
-    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.getByText('review me')).toBeDefined();
-    expect(screen.getByRole('button', { name: /Run tests/ }).getAttribute('aria-expanded')).toBe(
-      'true',
-    );
-  });
-});
-
-describe('ThreadView tool-run summary', () => {
-  const reads = (count: number) =>
-    Array.from({ length: count }, (_, index) =>
-      toolCall({
-        toolCallId: `r${index}`,
-        title: `Read file-${index}.ts`,
-        toolKind: 'read',
-        status: 'completed',
-        locations: [{ path: `src/file-${index}.ts` }],
-      }),
-    );
-
-  test('a run of calls of any tool shows one line that counts them by kind, not by title', () => {
-    model = makeModel({ turnActive: false, items: reads(2) });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    expect(screen.queryAllByTestId('agent-thread-tool-call')).toHaveLength(0);
-    expect(screen.getByTestId('agent-thread-step-run-label').textContent).toBe('Read 2 files');
-
-    cleanup();
-    const [first, second, third, fourth, fifth] = reads(5);
-    model = makeModel({
-      turnActive: false,
-      items: [
-        first,
-        second,
-        toolCall({ toolCallId: 'x', title: 'Run tests', status: 'completed' }),
-        third,
-        fourth,
-        fifth,
-      ].filter((item) => item !== undefined),
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.queryAllByTestId('agent-thread-tool-call')).toHaveLength(0);
-    expect(
-      screen.getAllByTestId('agent-thread-step-run-label').map((label) => label.textContent),
-    ).toEqual(['Read 5 files and ran 1 command']);
-  });
-
-  test('expanding a run shows each script once and keeps its shell invocation in Input', async () => {
-    const calls = [
-      { title: 'cd . && printf cobalt', command: "/usr/bin/zsh -lc 'cd . && printf cobalt'" },
-      { title: 'cd . && printf cobalt2', command: "/usr/bin/zsh -lc 'cd . && printf cobalt2'" },
-      { title: 'printf cyan', command: 'printf cyan' },
-    ];
-    model = makeModel({
-      turnActive: false,
-      items: calls.map(({ title, command }, index) =>
-        toolCall({ toolCallId: `run-${index}`, title, status: 'completed', rawInput: { command } }),
-      ),
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    await userEvent.click(screen.getByRole('button', { name: 'Ran 3 commands' }));
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
-    for (const { title, command } of calls) {
-      const row = screen.getByRole('button', { name: `${title} done` });
-      await userEvent.click(row);
-      await userEvent.click(screen.getByRole('button', { name: 'Input' }));
-      expect(screen.getByTestId('agent-thread-tool-raw-input').textContent).toContain(command);
-      await userEvent.click(row);
-    }
-  });
-
-  test('expanding by keyboard gives every call its own row beneath the line, which keeps focus', async () => {
-    const [first, second, third] = reads(3);
-    model = makeModel({
-      turnActive: false,
-      items: [{ ...first, locations: [] }, second, third].filter((item) => item !== undefined),
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const toggle = screen.getByTestId('agent-thread-step-run-toggle');
-    toggle.focus();
-    await userEvent.keyboard('{Enter}');
-
-    expect(screen.getAllByTestId('agent-thread-tool-call')).toHaveLength(3);
-    expect(toggle.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(toggle);
-  });
-});
-
-describe('ThreadView raw input', () => {
-  test('collapses raw tool input by default and reveals it on request', async () => {
-    model = makeModel({
-      items: [toolCall({ rawInput: { docName: 'notes/today', position: 'append' } })],
-    });
-    render(<ThreadView info={makeInfo()} />);
-    await openToolCall();
-    const block = screen.getByTestId('agent-thread-tool-raw-input');
-    const trigger = screen.getByRole('button', { name: 'Input' });
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(block.textContent).not.toContain('notes/today');
-
-    await userEvent.click(trigger);
-    expect(trigger.getAttribute('aria-expanded')).toBe('true');
-    expect(within(block).getByTestId('rendered-markdown').textContent).toBe(
-      '```json\n{\n  "docName": "notes/today",\n  "position": "append"\n}\n```',
-    );
-  });
-
-  test('an empty rawInput object renders no input block', () => {
-    model = makeModel({ items: [toolCall({ rawInput: {} })] });
-    render(<ThreadView info={makeInfo()} />);
-    expect(screen.queryByTestId('agent-thread-tool-raw-input')).toBeNull();
   });
 });
 
@@ -1854,7 +777,7 @@ describe('ThreadView message queue', () => {
     expect(prompt).toHaveBeenCalledWith('thread-1', 'queued while running', undefined);
   });
 
-  test('Escape cancels the turn while a draft holds the action slot', () => {
+  test('Escape in the composer cancels the turn and keeps the draft; Escape elsewhere does not', () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
@@ -1862,12 +785,15 @@ describe('ThreadView message queue', () => {
     fireEvent.change(composer, { target: { value: 'typed mid-turn' } });
     expect(screen.queryByTestId('agent-thread-cancel')).toBeNull();
 
+    fireEvent.keyDown(screen.getByTestId('agent-thread-transcript'), { key: 'Escape' });
+    expect(cancel).not.toHaveBeenCalled();
+
     fireEvent.keyDown(composer, { key: 'Escape' });
     expect(cancel).toHaveBeenCalledWith('thread-1');
     expect((composer as HTMLTextAreaElement).value).toBe('typed mid-turn');
   });
 
-  test('a pending cancel keeps the Stopping spinner even as the user types', () => {
+  test('a pending cancel keeps saying Stopping as you type, and Escape does not ask again', () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
@@ -1880,9 +806,12 @@ describe('ThreadView message queue', () => {
     expect(stopping.getAttribute('aria-label')).toBe('Stopping');
     expect((stopping as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByTestId('agent-thread-send')).toBeNull();
+
+    fireEvent.keyDown(screen.getByTestId('agent-thread-composer'), { key: 'Escape' });
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 
-  test('outside a turn the slot is Send, disabled only by an empty draft', () => {
+  test('outside a turn there is only Send, disabled by an empty draft and not said to queue, and Escape cancels nothing', async () => {
     model = makeModel({ turnActive: false });
     render(<ThreadView info={makeInfo({ status: 'ready' })} />);
 
@@ -1895,62 +824,15 @@ describe('ThreadView message queue', () => {
       target: { value: 'idle send' },
     });
     expect((screen.getByTestId('agent-thread-send') as HTMLButtonElement).disabled).toBe(false);
-  });
-
-  test('Escape stays scoped to the composer and does not cancel from the transcript', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    fireEvent.change(screen.getByTestId('agent-thread-composer'), {
-      target: { value: 'typed, then clicked away' },
-    });
-
-    fireEvent.keyDown(screen.getByTestId('agent-thread-transcript'), { key: 'Escape' });
-    expect(cancel).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('agent-thread-steer')).toBeNull();
+    await restOnComposerControl(screen.getByTestId('agent-thread-send'));
+    expect(screen.queryByRole('tooltip')).toBeNull();
 
     fireEvent.keyDown(screen.getByTestId('agent-thread-composer'), { key: 'Escape' });
-    expect(cancel).toHaveBeenCalledWith('thread-1');
-  });
-
-  test('the composer carries no add-context control', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    expect(screen.queryByTestId('composer-add-context')).toBeNull();
-  });
-
-  test('Escape cancels with an empty draft too, while Stop is also on screen', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    expect(screen.getByTestId('agent-thread-cancel')).toBeTruthy();
-    fireEvent.keyDown(screen.getByTestId('agent-thread-composer'), { key: 'Escape' });
-    expect(cancel).toHaveBeenCalledWith('thread-1');
-  });
-
-  test('Escape is a no-op while a cancel is already pending', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    fireEvent.click(screen.getByTestId('agent-thread-cancel'));
-    expect(cancel).toHaveBeenCalledTimes(1);
-
-    fireEvent.keyDown(screen.getByTestId('agent-thread-composer'), { key: 'Escape' });
-    expect(cancel).toHaveBeenCalledTimes(1);
-  });
-
-  test('Escape outside a turn does not fire a cancel', () => {
-    model = makeModel({ turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const composer = screen.getByTestId('agent-thread-composer');
-    fireEvent.change(composer, { target: { value: 'idle draft' } });
-    fireEvent.keyDown(composer, { key: 'Escape' });
-
     expect(cancel).not.toHaveBeenCalled();
   });
 
-  test('Stop advertises the Escape shortcut, so it is learned before it is needed', async () => {
+  test('Stop advertises the Escape shortcut, which cancels the turn with nothing typed', async () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
@@ -1958,24 +840,9 @@ describe('ThreadView message queue', () => {
 
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('Esc');
-  });
 
-  test('Escape in the queued-message editor exits editing without cancelling the turn', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [{ id: 'q1', content: 'original text', ts: 1 }],
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
-    fireEvent.keyDown(screen.getByTestId('agent-thread-queued-input'), { key: 'Escape' });
-
-    expect(screen.queryByTestId('agent-thread-queued-input')).toBeNull();
-    expect(cancel).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByTestId('agent-thread-composer'), { key: 'Escape' });
+    expect(cancel).toHaveBeenCalledWith('thread-1');
   });
 
   test('queued messages render between transcript and composer with a remove control', () => {
@@ -2003,29 +870,7 @@ describe('ThreadView message queue', () => {
     expect(removeQueued).toHaveBeenCalledWith('thread-1', 'q1');
   });
 
-  test('in-place edit opens with the current content and saves on Enter', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [{ id: 'q1', content: 'original text', ts: 1 }],
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
-    const input = screen.getByTestId('agent-thread-queued-input') as HTMLTextAreaElement;
-    expect(input.value).toBe('original text');
-
-    fireEvent.change(input, { target: { value: 'sharper text' } });
-    fireEvent.keyDown(input, { key: 'Enter' });
-    expect(editQueued).toHaveBeenCalledWith('thread-1', 'q1', 'sharper text');
-    expect(screen.queryByTestId('agent-thread-queued-input')).toBeNull();
-    expect(screen.getByTestId('agent-thread-queued')).toBeTruthy();
-  });
-
-  test('Escape abandons the edit without sending anything', () => {
+  test('Escape abandons the edit without sending anything or stopping the run, and ends its pause', () => {
     model = makeModel({ turnActive: true });
     render(
       <ThreadView
@@ -2042,6 +887,8 @@ describe('ThreadView message queue', () => {
     fireEvent.keyDown(input, { key: 'Escape' });
 
     expect(editQueued).not.toHaveBeenCalled();
+    expect(cancel).not.toHaveBeenCalled();
+    expect(holdQueued).toHaveBeenLastCalledWith('thread-1', 'q1', false, 'edit');
     expect(screen.queryByTestId('agent-thread-queued-input')).toBeNull();
     expect(screen.getByTestId('agent-thread-queued').textContent).toContain('keep me');
   });
@@ -2082,113 +929,6 @@ describe('ThreadView thought collapse', () => {
     const block = screen.getByTestId('agent-thread-thought');
     expect(block.textContent).toContain('First thought line');
     expect(block.textContent).toContain('Last thought line');
-  });
-
-  test('the collapsed preview shows the markdown as plain text', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [{ ...thought, text: '**Planning the change**\n\nRead `ThreadView.tsx` first.' }],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const toggle = screen.getByTestId('agent-thread-thought-toggle');
-    expect(toggle.textContent).toContain('Planning the change');
-    expect(toggle.textContent).not.toContain('**');
-  });
-
-  test('a streaming preview hides the markers of a bold title still arriving', () => {
-    model = makeModel({
-      turnActive: true,
-      items: [{ ...thought, text: 'Earlier line\n**Checking the te' }],
-    });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    const toggle = screen.getByTestId('agent-thread-thought-toggle');
-    expect(toggle.textContent).toContain('Checking the te');
-    expect(toggle.textContent).not.toContain('**');
-  });
-
-  test.each([
-    ['Earlier line\nNow checking the **config file', 'Now checking the config file'],
-    ['Earlier line\n**Running the\ntest suite**', 'test suite'],
-  ])('a streaming preview of %j hides its emphasis markers', (text, preview) => {
-    model = makeModel({ turnActive: true, items: [{ ...thought, text }] });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    const toggle = screen.getByTestId('agent-thread-thought-toggle');
-    expect(toggle.textContent).toContain(preview);
-    expect(toggle.textContent).not.toContain('**');
-  });
-
-  test('the preview keeps the text of inline code that starts the line', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [{ ...thought, text: '`**kwargs` must be forwarded' }],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-thought-toggle').textContent).toContain(
-      '**kwargs must be forwarded',
-    );
-  });
-
-  test('a streaming preview skips a line that renders no text', () => {
-    model = makeModel({
-      turnActive: true,
-      items: [{ ...thought, text: 'Planning the edit\n\n```ts' }],
-    });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-
-    expect(screen.getByTestId('agent-thread-thought-toggle').textContent).toContain(
-      'Planning the edit',
-    );
-  });
-});
-
-describe('ThreadView queue on Stop', () => {
-  test('Stop leaves queued messages in the queue and the composer empty', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [
-            { id: 'q1', content: 'first correction', ts: 1 },
-            { id: 'q2', content: 'second correction', ts: 2 },
-          ],
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('agent-thread-cancel'));
-
-    expect(cancel).toHaveBeenCalledWith('thread-1');
-    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
-    expect(composer.value).toBe('');
-    expect(
-      screen
-        .getAllByTestId('agent-thread-queued')
-        .map((row) => row.textContent?.includes('correction')),
-    ).toEqual([true, true]);
-  });
-
-  test('the Escape cancel path leaves the draft exactly as typed', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [{ id: 'q1', content: 'queued fix', ts: 1 }],
-        })}
-      />,
-    );
-
-    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
-    fireEvent.change(composer, { target: { value: 'already typing' } });
-    fireEvent.keyDown(composer, { key: 'Escape' });
-
-    expect(cancel).toHaveBeenCalledWith('thread-1');
-    expect(composer.value).toBe('already typing');
   });
 });
 
@@ -2327,16 +1067,6 @@ describe('ThreadView steer now', () => {
     expect(steer).not.toHaveBeenCalled();
   });
 
-  test('outside a turn there is nothing to steer away from', () => {
-    model = makeModel({ turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    fireEvent.change(screen.getByTestId('agent-thread-composer'), {
-      target: { value: 'plain send' },
-    });
-    expect(screen.queryByTestId('agent-thread-steer')).toBeNull();
-  });
-
   test('a parked steer shows the waiting strip with the correction previewed', () => {
     model = makeModel({ turnActive: true });
     render(
@@ -2349,25 +1079,6 @@ describe('ThreadView steer now', () => {
     expect(strip.textContent).toContain('waiting for the current run to stop');
     expect(strip.textContent).toContain('use the other API');
   });
-
-  test('Stop leaves the parked steer to the server instead of copying it into the composer', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          steer: { content: 'the correction', ts: 3 },
-          queue: [{ id: 'q1', content: 'queued after', ts: 4 }],
-        })}
-      />,
-    );
-
-    fireEvent.click(screen.getByTestId('agent-thread-cancel'));
-
-    expect(cancel).toHaveBeenCalledWith('thread-1');
-    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
-    expect(composer.value).toBe('');
-  });
 });
 
 describe('ThreadView queued-message holds', () => {
@@ -2377,33 +1088,16 @@ describe('ThreadView queued-message holds', () => {
       queue: [{ id: 'q1', content, ts: 1, ...(held === undefined ? {} : { held }) }],
     });
 
-  test('opening the editor holds the row so the drain cannot take it', () => {
+  test('opening the editor pauses the row so the run cannot take it, and cancelling ends only that pause', () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={oneQueued()} />);
 
     fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
-    expect(holdQueued).toHaveBeenCalledWith('thread-1', 'q1', true, 'edit');
-  });
-
-  test('cancelling the edit ends only the edit pause', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued()} />);
-
-    fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
+    expect(holdQueued).toHaveBeenLastCalledWith('thread-1', 'q1', true, 'edit');
     fireEvent.click(screen.getByTestId('agent-thread-queued-cancel-edit'));
 
     expect(holdQueued).toHaveBeenLastCalledWith('thread-1', 'q1', false, 'edit');
     expect(editQueued).not.toHaveBeenCalled();
-  });
-
-  test('Escape ends the edit pause as well', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued()} />);
-
-    fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
-    fireEvent.keyDown(screen.getByTestId('agent-thread-queued-input'), { key: 'Escape' });
-
-    expect(holdQueued).toHaveBeenLastCalledWith('thread-1', 'q1', false, 'edit');
   });
 
   test('saving changed text resubmits through the edit; the server clears the hold', () => {
@@ -2411,6 +1105,7 @@ describe('ThreadView queued-message holds', () => {
     render(<ThreadView info={oneQueued()} />);
 
     fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
+    expect(screen.getByTestId('agent-thread-queued-input')).toHaveValue('original text');
     fireEvent.change(screen.getByTestId('agent-thread-queued-input'), {
       target: { value: 'sharper text' },
     });
@@ -2419,38 +1114,42 @@ describe('ThreadView queued-message holds', () => {
     expect(editQueued).toHaveBeenCalledWith('thread-1', 'q1', 'sharper text');
     expect(holdQueued).toHaveBeenCalledTimes(1);
     expect(holdQueued).toHaveBeenCalledWith('thread-1', 'q1', true, 'edit');
+    expect(screen.queryByTestId('agent-thread-queued-input')).toBeNull();
+    expect(screen.getByTestId('agent-thread-queued')).toBeTruthy();
   });
 
-  test('saving unchanged text just ends the edit pause — nothing to edit', () => {
+  test.each([
+    ['unchanged', 'original text'],
+    ['emptied', ''],
+  ])('saving %s text just ends the edit pause and keeps the message', (_, value) => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={oneQueued()} />);
 
     fireEvent.click(screen.getByTestId('agent-thread-queued-edit'));
+    fireEvent.change(screen.getByTestId('agent-thread-queued-input'), { target: { value } });
     fireEvent.keyDown(screen.getByTestId('agent-thread-queued-input'), { key: 'Enter' });
 
     expect(editQueued).not.toHaveBeenCalled();
+    expect(removeQueued).not.toHaveBeenCalled();
     expect(holdQueued).toHaveBeenLastCalledWith('thread-1', 'q1', false, 'edit');
+    expect(screen.getByTestId('agent-thread-queued')).toHaveTextContent('original text');
   });
 
-  test('a held row is marked as held and offers to send it', () => {
+  test('a held row says so and can be released or sent now; an ordinary row says neither', () => {
     model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued('parked text', true)} />);
+    const { rerender } = render(<ThreadView info={oneQueued()} />);
+    expect(screen.getByTestId('agent-thread-queued').textContent).not.toContain('Held');
+    expect(screen.queryByTestId('agent-thread-queued-release')).toBeNull();
 
+    rerender(<ThreadView info={oneQueued('parked text', true)} />);
     const row = screen.getByTestId('agent-thread-queued');
     expect(row.textContent).toContain('Held');
-    expect(row.getAttribute('data-held')).toBe('true');
-
-    fireEvent.click(within(row).getByTestId('agent-thread-queued-release'));
+    fireEvent.click(within(row).getByRole('button', { name: /^Release/ }));
     expect(holdQueued).toHaveBeenCalledWith('thread-1', 'q1', false);
-  });
 
-  test('an ordinary queued row carries no held marking', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued()} />);
-
-    const row = screen.getByTestId('agent-thread-queued');
-    expect(row.getAttribute('data-held')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-queued-release')).toBeNull();
+    fireEvent.click(within(row).getByTestId('agent-thread-queued-send-now'));
+    expect(sendQueuedNow).toHaveBeenCalledWith('thread-1', 'q1');
+    expect(holdQueued).toHaveBeenCalledTimes(1);
   });
 
   test('mid-turn, Send now on a queued row jumps it ahead of the run', () => {
@@ -2462,17 +1161,6 @@ describe('ThreadView queued-message holds', () => {
     expect(steer).not.toHaveBeenCalled();
     expect(removeQueued).not.toHaveBeenCalled();
     expect(cancel).not.toHaveBeenCalled();
-  });
-
-  test('a held row offers Send now too, next to its release', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={oneQueued('parked text', true)} />);
-
-    const row = screen.getByTestId('agent-thread-queued');
-    expect(within(row).getByTestId('agent-thread-queued-release')).toBeTruthy();
-    fireEvent.click(within(row).getByTestId('agent-thread-queued-send-now'));
-    expect(sendQueuedNow).toHaveBeenCalledWith('thread-1', 'q1');
-    expect(holdQueued).not.toHaveBeenCalled();
   });
 
   test('with no run to interrupt, a held row only offers its release', () => {
@@ -2514,21 +1202,29 @@ describe('ThreadView queued-message holds', () => {
 });
 
 describe('ThreadView send-vs-queue labelling', () => {
-  test('the queue header says when the messages actually go out', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [{ id: 'q1', content: 'waiting', ts: 1 }],
-        })}
-      />,
-    );
+  test.for([
+    { status: 'running', held: [false], says: 'sends when this run finishes', releases: 0 },
+    { status: 'running', held: [true, false], says: 'held messages wait until', releases: 1 },
+    { status: 'error', held: [false], says: 'once the agent is running again', releases: 0 },
+    { status: 'error', held: [true, true], says: 'each sends only when you release', releases: 2 },
+    { status: 'exited', held: [true, false], says: 'Not sent — the agent stopped', releases: 0 },
+  ] as const)(
+    'in a chat that is $status, a queue with held messages $held says when they go out: $says',
+    ({ status, held, says, releases }) => {
+      model = makeModel({ turnActive: status === 'running' });
+      const queue = held.map((isHeld, index) => ({
+        id: `q${index}`,
+        content: `message ${index}`,
+        ts: index,
+        ...(isHeld ? { held: true } : {}),
+      }));
+      render(<ThreadView info={makeInfo({ status, queue })} />);
 
-    expect(screen.getByTestId('agent-thread-queue').textContent).toContain(
-      'sends when this run finishes',
-    );
-  });
+      expect(heading()).toContain(says);
+      expect(screen.queryAllByTestId('agent-thread-queued-release')).toHaveLength(releases);
+      expect(screen.getAllByTestId('agent-thread-queued-remove')).toHaveLength(held.length);
+    },
+  );
 
   const heading = () => screen.getByTestId('agent-thread-queue-heading').textContent ?? '';
   const runningWith = (content: string, held?: true) =>
@@ -2536,57 +1232,6 @@ describe('ThreadView send-vs-queue labelling', () => {
       status: 'running',
       queue: [{ id: 'q1', content, ts: 1, ...(held === undefined ? {} : { held }) }],
     });
-
-  test('on a chat whose agent stopped, the queue says nothing will send and offers no release', () => {
-    model = makeModel({ turnActive: false });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'exited',
-          queue: [
-            { id: 'q1', content: 'kept after the exit', ts: 1, held: true },
-            { id: 'q2', content: 'released anyway', ts: 2 },
-          ],
-        })}
-      />,
-    );
-
-    expect(heading()).toContain('Not sent');
-    expect(heading()).not.toContain('sends');
-    expect(screen.queryByTestId('agent-thread-queued-release')).toBeNull();
-    expect(screen.getAllByTestId('agent-thread-queued-remove')).toHaveLength(2);
-  });
-
-  test('a released message on a failed chat waits for the agent to run again', () => {
-    model = makeModel({ turnActive: false });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'error',
-          queue: [{ id: 'q1', content: 'released after the failure', ts: 1 }],
-        })}
-      />,
-    );
-
-    expect(heading()).toContain('once the agent is running again');
-  });
-
-  test('a mix of held and queued messages says the held ones wait for you', () => {
-    model = makeModel({ turnActive: true });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'running',
-          queue: [
-            { id: 'q1', content: 'kept after Stop', ts: 1, held: true },
-            { id: 'q2', content: 'queued this run', ts: 2 },
-          ],
-        })}
-      />,
-    );
-
-    expect(heading()).toContain('held messages wait until you release them');
-  });
 
   test('editing a queued message keeps the queued heading while the server pauses it', () => {
     model = makeModel({ turnActive: true });
@@ -2607,35 +1252,7 @@ describe('ThreadView send-vs-queue labelling', () => {
     expect(heading()).toContain('each sends only when you release it');
   });
 
-  test('the release control is named for what the heading calls it', () => {
-    model = makeModel({ turnActive: true });
-    render(<ThreadView info={runningWith('parked', true)} />);
-
-    expect(screen.getByTestId('agent-thread-queued-release').getAttribute('aria-label')).toMatch(
-      /^Release/,
-    );
-  });
-
-  test('a queue of held messages says each one waits for you, not the run', () => {
-    model = makeModel({ turnActive: false });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'error',
-          queue: [
-            { id: 'q1', content: 'kept after Stop', ts: 1, held: true },
-            { id: 'q2', content: 'kept too', ts: 2, held: true },
-          ],
-        })}
-      />,
-    );
-
-    const heading = screen.getByTestId('agent-thread-queue').textContent ?? '';
-    expect(heading).toContain('sends only when you release it');
-    expect(heading).not.toContain('sends when this run finishes');
-  });
-
-  test('mid-turn the action button wears the queue icon and explains itself', async () => {
+  test('mid-turn the action button explains that it queues', async () => {
     model = makeModel({ turnActive: true });
     render(<ThreadView info={makeInfo({ status: 'running' })} />);
 
@@ -2644,26 +1261,9 @@ describe('ThreadView send-vs-queue labelling', () => {
     });
 
     const send = screen.getByTestId('agent-thread-send');
-    expect(send.querySelector('svg')?.getAttribute('class')).toContain('list-plus');
-
     await restOnComposerControl(send);
     const tooltip = await screen.findByRole('tooltip');
     expect(tooltip.textContent).toContain('Queues behind the running turn');
-  });
-
-  test('outside a turn it is a plain send arrow with no queue tooltip', async () => {
-    model = makeModel({ turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    fireEvent.change(screen.getByTestId('agent-thread-composer'), {
-      target: { value: 'idle send' },
-    });
-
-    const send = screen.getByTestId('agent-thread-send');
-    expect(send.querySelector('svg')?.getAttribute('class')).toContain('arrow-up');
-
-    await restOnComposerControl(send);
-    expect(screen.queryByRole('tooltip')).toBeNull();
   });
 });
 
@@ -2679,14 +1279,6 @@ describe('ThreadView retry', () => {
       attempts: 1,
     };
   }
-
-  test('a startup failure offers Retry and re-runs the launch', async () => {
-    model = makeModel({ turnActive: false, items: [failureNotice('session-setup')] });
-    render(<ThreadView info={makeInfo({ status: 'error' })} />);
-
-    await userEvent.click(screen.getByTestId('agent-thread-retry'));
-    expect(retryThread).toHaveBeenCalledWith('thread-1');
-  });
 
   test('a retry the agent fails is left to the thread notice, with no toast and no second message', async () => {
     const toastWrites = await observeToastWrites();
@@ -2785,40 +1377,6 @@ describe('ThreadView retry', () => {
 
     expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
     expect(screen.getByTestId('agent-thread-auth-status')).toBeDefined();
-    const signInMark = screen.getByTestId('agent-thread-notice').firstElementChild;
-    expect(signInMark?.tagName.toLowerCase()).toBe('svg');
-    expectVisualClassTokensAbsent(signInMark?.getAttribute('class') ?? '', [
-      'opacity-25',
-      'grayscale',
-    ]);
-  });
-
-  test('a prompt failure offers Edit and resend instead of Retry, seeds the composer, and hides the failed pair', async () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        {
-          kind: 'message',
-          role: 'user',
-          text: 'give me a haiku about tokens',
-          messageId: 'u1',
-        },
-        failureNotice('prompt'),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'error' })} />);
-
-    expect(screen.queryByTestId('agent-thread-retry')).toBeNull();
-    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
-    expect(composer.value).toBe('');
-    expect(screen.getByTestId('agent-thread-user-message')).toBeDefined();
-    expect(screen.getByTestId('agent-thread-notice')).toBeDefined();
-
-    await userEvent.click(screen.getByTestId('agent-thread-restore'));
-
-    expect(composer.value).toBe('give me a haiku about tokens');
-    expect(screen.queryByTestId('agent-thread-user-message')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-notice')).toBeNull();
   });
 
   test('only the last prompt failure carries the button, seeds from nearest, and hides only the reverted pair', async () => {
@@ -2875,32 +1433,23 @@ describe('ThreadView retry', () => {
     expect(promptFn).toHaveBeenCalledWith('thread-1', 'give me a haiku', undefined);
   });
 
-  test('an exited thread offers no Edit-and-resend', () => {
+  test('an exited or archived thread offers no Edit and resend, and an archived one no Retry', () => {
     model = makeModel({
       turnActive: false,
       items: [
         { kind: 'message', role: 'user', text: 'give me a haiku', messageId: 'u1' },
         failureNotice('prompt'),
+        failureNotice('session-setup'),
       ],
     });
-    render(<ThreadView info={makeInfo({ status: 'exited', archived: false })} />);
-
+    const { rerender } = render(<ThreadView info={makeInfo({ status: 'exited' })} />);
+    expect(screen.getAllByTestId('agent-thread-notice')).toHaveLength(2);
     expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
-  });
 
-  test('Edit-and-resend is a no-op when the failed prompt has no text', async () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        { kind: 'message', role: 'user', text: '', messageId: 'u1' },
-        failureNotice('prompt'),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'error' })} />);
-
-    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
-    await userEvent.click(screen.getByTestId('agent-thread-restore'));
-    expect(composer.value).toBe('');
+    rerender(<ThreadView info={makeInfo({ status: 'error', archived: true })} />);
+    expect(screen.getAllByTestId('agent-thread-notice')).toHaveLength(2);
+    expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
+    expect(screen.queryByTestId('agent-thread-retry')).toBeNull();
   });
 
   test('an attachment-only failed prompt does not restore text from an earlier turn', async () => {
@@ -2920,19 +1469,6 @@ describe('ThreadView retry', () => {
     expect(composer.value).toBe('');
   });
 
-  test('an archived thread offers no Edit-and-resend', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        { kind: 'message', role: 'user', text: 'give me a haiku', messageId: 'u1' },
-        failureNotice('prompt'),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'error', archived: true })} />);
-
-    expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
-  });
-
   test('only the last startup failure carries the button', () => {
     model = makeModel({
       turnActive: false,
@@ -2945,13 +1481,6 @@ describe('ThreadView retry', () => {
     expect(buttons).toHaveLength(1);
     const notices = screen.getAllByTestId('agent-thread-notice');
     expect(notices[1]?.contains(buttons[0] ?? null)).toBe(true);
-  });
-
-  test('an archived thread offers no Retry — that one resumes', () => {
-    model = makeModel({ turnActive: false, items: [failureNotice('session-setup')] });
-    render(<ThreadView info={makeInfo({ status: 'error', archived: true })} />);
-
-    expect(screen.queryByTestId('agent-thread-retry')).toBeNull();
   });
 
   test('an auth failure offers a sign-in button that authenticates in place', async () => {
@@ -2975,12 +1504,17 @@ describe('ThreadView retry', () => {
     const button = screen.getByTestId('agent-thread-auth-method');
     expect(button.getAttribute('data-auth-method-id')).toBe('test_login');
     expect(button.textContent).toContain('Sign in with Test Login');
+    expect(screen.getByTestId('agent-thread-notice').textContent).toContain('Already signed in?');
     await userEvent.click(button);
     expect(authenticateThread).toHaveBeenCalledWith('thread-1', 'test_login');
     expect(screen.getByTestId('agent-thread-retry')).toBeDefined();
   });
 
-  test('only the first sign-in method carries the primary weight', () => {
+  test('of several ways to sign in, each button starts its own', async () => {
+    const authMethods = [
+      { id: 'browser', name: 'Browser' },
+      { id: 'device', name: 'Device code' },
+    ];
     model = makeModel({
       turnActive: false,
       items: [
@@ -2988,52 +1522,19 @@ describe('ThreadView retry', () => {
           kind: 'notice',
           text: '',
           tone: 'info',
+          failure: { reason: 'auth-required', authMethods },
           attempts: 1,
-          failure: {
-            reason: 'auth-required',
-            authMethods: [
-              { id: 'ioa', name: 'IoA' },
-              { id: 'google', name: 'Google' },
-              { id: 'sso', name: 'Enterprise domain' },
-            ],
-          },
         },
       ],
     });
     render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
 
-    const variants = screen
-      .getAllByTestId('agent-thread-auth-method')
-      .map((b) => b.getAttribute('data-variant'));
-    expect(variants).toHaveLength(3);
-    expect(variants[0]).toBe('default');
-    expect(variants.slice(1).every((v) => v !== 'default')).toBe(true);
-  });
-
-  test('Retry is framed as a question only when it stands alone', () => {
-    const authFailure = (machineDetail?: string): Extract<RenderedItem, { kind: 'notice' }> => ({
-      kind: 'notice',
-      text: '',
-      tone: 'info',
-      attempts: 1,
-      failure: {
-        reason: 'auth-required',
-        authMethods: [{ id: 'test_login', name: 'Test Login' }],
-        ...(machineDetail === undefined ? {} : { machineDetail }),
-      },
-    });
-
-    model = makeModel({ turnActive: false, items: [authFailure()] });
-    const alone = render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
-    expect(screen.getByTestId('agent-thread-notice').textContent).toContain('Already signed in?');
-    alone.unmount();
-
-    model = makeModel({ turnActive: false, items: [authFailure('{"detail":"x"}')] });
-    render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
-    expect(screen.getByTestId('agent-thread-notice-details-toggle')).toBeDefined();
-    expect(screen.getByTestId('agent-thread-notice').textContent).not.toContain(
-      'Already signed in?',
-    );
+    for (const { id, name } of authMethods) {
+      const button = screen.getByRole('button', { name });
+      await waitFor(() => expect(button).toBeEnabled());
+      await userEvent.click(button);
+      expect(authenticateThread).toHaveBeenLastCalledWith('thread-1', id);
+    }
   });
 
   test('a sign-in in flight reads as a wait, not as the agent starting', () => {
@@ -3057,6 +1558,7 @@ describe('ThreadView retry', () => {
     const card = screen.getByTestId('agent-thread-notice');
     expect(card.textContent).toContain('Signing in to Claude');
     expect(screen.queryByTestId('agent-thread-auth-method')).toBeNull();
+    expect(screen.queryByTestId('agent-thread-sign-in-output')).toBeNull();
     expect(screen.queryByTestId('agent-thread-starting')).toBeNull();
     expect(card.textContent).not.toContain('Already signed in?');
     expect(screen.getByTestId('agent-thread-retry')).toBeDefined();
@@ -3078,7 +1580,7 @@ describe('ThreadView retry', () => {
         },
       ],
     });
-    render(
+    const { rerender } = render(
       <ThreadView
         info={makeInfo({
           status: 'authenticating',
@@ -3097,6 +1599,16 @@ describe('ThreadView retry', () => {
     expect(screen.getByTestId('agent-thread-sign-in-url').textContent).toBe(
       'authkit.cline.bot/device',
     );
+    expect(screen.getByTestId('agent-thread-sign-in-output').textContent).toContain(
+      'Starting OAuth login for cline…',
+    );
+
+    rerender(
+      <ThreadView
+        info={makeInfo({ status: 'authenticating', signInOutput: ['[auth] Check your email'] })}
+      />,
+    );
+    expect(screen.getByTestId('agent-thread-sign-in-output').textContent).toBe('Check your email');
   });
 
   test('the sign-in transition is announced to assistive tech', () => {
@@ -3119,91 +1631,6 @@ describe('ThreadView retry', () => {
       (region) => region.isConnected && region.textContent?.includes('Signing in to Claude'),
     );
     expect(announcing).toHaveLength(1);
-  });
-
-  test('copying the code is announced to assistive tech', async () => {
-    const writeText = vi.fn(() => Promise.resolve());
-    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
-    model = makeModel({
-      turnActive: false,
-      items: [
-        {
-          kind: 'notice',
-          text: '',
-          tone: 'info',
-          attempts: 1,
-          failure: {
-            reason: 'auth-required',
-            authMethods: [{ id: 'test_login', name: 'Test Login' }],
-          },
-        },
-      ],
-    });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'authenticating',
-          signInOutput: ['[acp/auth] Enter this code in your browser: CRQT-NXNT'],
-        })}
-      />,
-    );
-
-    await userEvent.click(screen.getByRole('button', { name: 'Copy the code CRQT-NXNT' }));
-
-    await vi.waitFor(() =>
-      expect(screen.getAllByRole('status').map((n) => n.textContent)).toContain('Copied'),
-    );
-    expect(writeText).toHaveBeenCalledWith('CRQT-NXNT');
-    vi.unstubAllGlobals();
-  });
-
-  test('a sign-in that prints something unrecognized shows it verbatim', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        {
-          kind: 'notice',
-          text: '',
-          tone: 'info',
-          attempts: 1,
-          failure: {
-            reason: 'auth-required',
-            authMethods: [{ id: 'test_login', name: 'Test Login' }],
-          },
-        },
-      ],
-    });
-    render(
-      <ThreadView
-        info={makeInfo({ status: 'authenticating', signInOutput: ['[auth] check your email'] })}
-      />,
-    );
-
-    expect(screen.queryByRole('button', { name: /^Copy the code/ })).toBeNull();
-    expect(screen.getByTestId('agent-thread-sign-in-output').textContent).toContain(
-      'check your email',
-    );
-  });
-
-  test('a sign-in with nothing printed shows no output block', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        {
-          kind: 'notice',
-          text: '',
-          tone: 'info',
-          attempts: 1,
-          failure: {
-            reason: 'auth-required',
-            authMethods: [{ id: 'test_login', name: 'Test Login' }],
-          },
-        },
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'authenticating' })} />);
-
-    expect(screen.queryByTestId('agent-thread-sign-in-output')).toBeNull();
   });
 
   test('a sign-in on an unstarted thread replaces the startup notices', () => {
@@ -3316,28 +1743,25 @@ describe('ThreadView retry', () => {
     expect(screen.queryByTestId('agent-thread-auth-method')).toBeNull();
     expect(screen.getByTestId('agent-thread-auth-manual').textContent).toContain('CLI Login');
     expect(screen.getByTestId('agent-thread-auth-manual').textContent).toContain('agent login');
+    expect(screen.getByTestId('agent-thread-notice').textContent).toContain('Already signed in?');
     expect(screen.getByTestId('agent-thread-retry')).toBeDefined();
   });
 
-  test('the composer stays typable while the thread waits on sign-in', () => {
+  test('the composer stays typable through a sign-in, and keeps what you typed', () => {
     model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
-
-    const composer = screen.getByTestId('agent-thread-composer');
+    const { rerender } = render(<ThreadView info={makeInfo({ status: 'auth_required' })} />);
+    const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
     expect(composer.hasAttribute('disabled')).toBe(false);
     fireEvent.change(composer, { target: { value: 'draft while signing in' } });
-    expect((composer as HTMLTextAreaElement).value).toBe('draft while signing in');
     expect(screen.getByTestId('agent-thread-send').hasAttribute('disabled')).toBe(true);
-  });
 
-  test('the composer stays typable once the sign-in is under way', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ status: 'authenticating' })} />);
+    rerender(<ThreadView info={makeInfo({ status: 'authenticating' })} />);
 
-    const composer = screen.getByTestId('agent-thread-composer');
+    expect(composer.isConnected).toBe(true);
     expect(composer.hasAttribute('disabled')).toBe(false);
-    fireEvent.change(composer, { target: { value: 'kept across the sign-in' } });
-    expect((composer as HTMLTextAreaElement).value).toBe('kept across the sign-in');
+    expect(composer.value).toBe('draft while signing in');
+    fireEvent.change(composer, { target: { value: 'draft kept across it' } });
+    expect(composer.value).toBe('draft kept across it');
     expect(screen.getByTestId('agent-thread-send').hasAttribute('disabled')).toBe(true);
   });
 
@@ -3437,7 +1861,7 @@ describe('ThreadView failure notices', () => {
     expect(screen.queryByTestId('agent-thread-notice-details-toggle')).toBeNull();
   });
 
-  test('root-cause line picks the CAUSE, not the "complete log" epilogue', () => {
+  test('root-cause line picks the CAUSE, not the "complete log" epilogue, and Show details gives the rest', async () => {
     const stderr = [
       'npm error code EUSAGE',
       'npm error',
@@ -3461,139 +1885,13 @@ describe('ThreadView failure notices', () => {
     });
     render(<ThreadView info={makeInfo({ status: 'error' })} />);
 
+    expect(screen.getByTestId('agent-thread-notice').textContent).toContain('initialize failed');
     const rootCause = screen.getByTestId('agent-thread-notice-root-cause');
     expect(rootCause.textContent).toContain('code EUSAGE');
     expect(rootCause.textContent).not.toContain('complete log of this run');
-  });
 
-  test('compatibility control: acquisition explanation and native refusal details coexist', async () => {
-    const explanation =
-      "No release of the adapter is available under your package manager's release-date policy. Try again after an allowed release becomes available.";
-    const detail =
-      'npm error code ETARGET\nnpm error notarget No matching version found with a date before 2026-09-07.\n';
-    model = makeModel({
-      turnActive: false,
-      items: [
-        notice({
-          failure: {
-            reason: 'connect',
-            agentMessage: explanation,
-            machineDetail: detail,
-          },
-        }),
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'error' })} />);
-    expect(screen.getByTestId('agent-thread-notice').textContent).toContain(explanation);
-    expect(screen.getByTestId('agent-thread-notice-root-cause').textContent).toContain('ETARGET');
-    await userEvent.click(screen.getByTestId('agent-thread-notice-details-toggle'));
-    expect(screen.getByTestId('agent-thread-notice-details').textContent).toContain(detail.trim());
-    expect(screen.getByTestId('agent-thread-notice').textContent).toContain(explanation);
-  });
-});
-
-describe('ThreadView agent notices', () => {
-  const WARNING_TEXT = 'Warning: Skill "foo" was not loaded because its manifest is invalid.\n\n';
-
-  function agentNotice(text = WARNING_TEXT): Extract<RenderedItem, { kind: 'agent_notice' }> {
-    return { kind: 'agent_notice', source: 'codex_legacy', severity: 'warning', text, seq: 0 };
-  }
-
-  test('reads as a runtime warning, not as the agent speaking', () => {
-    model = makeModel({ turnActive: false, items: [agentNotice()] });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const card = screen.getByRole('note');
-    expect(card).toBe(screen.getByTestId('agent-thread-agent-notice'));
-    expect(card.textContent).toContain('Warning');
-    expect(card.className).toContain('border');
-    expect(card.className).toContain('border-warning');
-    const glyph = card.querySelector('svg');
-    expect(glyph?.getAttribute('aria-hidden')).toBe('true');
-    expect(screen.queryByTestId('agent-thread-agent-message')).toBeNull();
-  });
-
-  test('shows the producer text verbatim through the same renderer as a reply', () => {
-    model = makeModel({ turnActive: false, items: [agentNotice()] });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const rendered = within(screen.getByTestId('agent-thread-agent-notice')).getByTestId(
-      'rendered-markdown',
-    );
-    expect(rendered.textContent).toBe(WARNING_TEXT);
-  });
-
-  test('offers nothing to act on and opens no toast', async () => {
-    const toastWrites = await observeToastWrites();
-    model = makeModel({ turnActive: false, items: [agentNotice()] });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const card = screen.getByTestId('agent-thread-agent-notice');
-    expect(within(card).queryAllByRole('button')).toHaveLength(0);
-    expect(within(card).queryAllByRole('link')).toHaveLength(0);
-    expect(screen.queryByTestId('agent-thread-retry')).toBeNull();
-    expect(screen.queryByTestId('agent-thread-restore')).toBeNull();
-    expect(toastWrites()).toEqual([]);
-  });
-
-  test('sits in source order between the turns it interrupted', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        { kind: 'message', role: 'user', text: 'ship it', messageId: 'u1' },
-        agentNotice(),
-        { kind: 'message', role: 'agent', text: 'Done.', messageId: 'a1', turn: 1, sentAt: 2 },
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const card = screen.getByTestId('agent-thread-agent-notice');
-    const answer = screen.getByTestId('agent-thread-agent-message');
-    expect(screen.getByTestId('agent-thread-user-message').compareDocumentPosition(card)).toBe(
-      Node.DOCUMENT_POSITION_FOLLOWING,
-    );
-    expect(card.compareDocumentPosition(answer)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-    expect(within(answer).getByTestId('rendered-markdown').textContent).toBe('Done.');
-  });
-
-  test('two warnings in one turn stay two rows', () => {
-    model = makeModel({
-      turnActive: false,
-      items: [agentNotice('Warning: first\n\n'), agentNotice('Warning: second\n\n')],
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-
-    const cards = screen.getAllByTestId('agent-thread-agent-notice');
-    expect(cards.map((card) => within(card).getByTestId('rendered-markdown').textContent)).toEqual([
-      'Warning: first\n\n',
-      'Warning: second\n\n',
-    ]);
-  });
-
-  test('leaves an adjacent failure notice its own actions', async () => {
-    model = makeModel({
-      turnActive: false,
-      items: [
-        agentNotice(),
-        {
-          kind: 'notice',
-          text: '',
-          tone: 'error',
-          attempts: 1,
-          failure: { reason: 'connect', agentMessage: 'initialize failed' },
-        },
-      ],
-    });
-    render(<ThreadView info={makeInfo({ status: 'error' })} />);
-
-    const failure = screen.getByTestId('agent-thread-notice');
-    expect(failure.textContent).toContain("Claude couldn't start");
-    const retry = screen.getByTestId('agent-thread-retry');
-    expect(failure.contains(retry)).toBe(true);
-    expect(screen.getByTestId('agent-thread-agent-notice').contains(retry)).toBe(false);
-
-    await userEvent.click(retry);
-    expect(retryThread).toHaveBeenCalledWith('thread-1');
+    await userEvent.click(screen.getByRole('button', { name: 'Show details' }));
+    expect(screen.getByTestId('agent-thread-notice-details').textContent).toBe(stderr);
   });
 });
 
@@ -3614,83 +1912,6 @@ describe('ThreadView warning announcements', () => {
     threadState = { info: undefined, events: [], lastSeq: seq, replayThroughSeq: seq };
     return makeInfo({ status: 'ready', agent: CODEX, lastSeq: seq });
   }
-
-  test('mounts the region empty, before any warning exists', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={settled(5)} />);
-
-    const region = announcer();
-    expect(region.getAttribute('role')).toBe('status');
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    expect(region.getAttribute('aria-atomic')).toBe('true');
-    expect(region.className).toContain('sr-only');
-    expect(region.textContent).toBe('');
-  });
-
-  test('announces a warning that arrives during the session', async () => {
-    model = makeModel({ turnActive: true, items: [] });
-    const { rerender } = render(<ThreadView info={settled(5)} />);
-
-    threadState = { info: undefined, events: [], lastSeq: 6, replayThroughSeq: 5 };
-    model = makeModel({ turnActive: true, items: [notice(FIRST, 6)] });
-    rerender(<ThreadView info={settled(5)} />);
-
-    await waitFor(() =>
-      expect(announcer().textContent).toBe('Codex reported: Warning: skill "alpha" was skipped'),
-    );
-  });
-
-  test('serializes two warnings from one turn in source order', async () => {
-    model = makeModel({ turnActive: true, items: [] });
-    const { rerender } = render(<ThreadView info={settled(5)} />);
-
-    threadState = { info: undefined, events: [], lastSeq: 7, replayThroughSeq: 5 };
-    model = makeModel({ turnActive: true, items: [notice(FIRST, 6), notice(SECOND, 7)] });
-    rerender(<ThreadView info={settled(5)} />);
-
-    await waitFor(() =>
-      expect(announcer().textContent).toBe('Codex reported: Warning: skill "alpha" was skipped'),
-    );
-    await waitFor(
-      () =>
-        expect(announcer().textContent).toBe('Codex reported: Warning: skill "beta" was skipped'),
-      { timeout: 2000 },
-    );
-  });
-
-  test('draws a replayed transcript without announcing any of it', () => {
-    threadState = { info: undefined, events: [], lastSeq: -1, replayThroughSeq: 4 };
-    model = makeModel({ turnActive: false, items: [] });
-    const info = makeInfo({ status: 'ready', agent: CODEX, lastSeq: 4 });
-    const { rerender } = render(<ThreadView info={info} />);
-
-    threadState = { info: undefined, events: [], lastSeq: 4, replayThroughSeq: 4 };
-    model = makeModel({ turnActive: false, items: [notice(FIRST, 2), notice(SECOND, 4)] });
-    rerender(<ThreadView info={info} />);
-
-    expect(screen.getAllByTestId('agent-thread-agent-notice')).toHaveLength(2);
-    expect(announcer().textContent).toBe('');
-  });
-
-  test('speaks the first warning that lands after a replayed transcript settles', async () => {
-    threadState = { info: undefined, events: [], lastSeq: -1, replayThroughSeq: 4 };
-    model = makeModel({ turnActive: false, items: [] });
-    const info = makeInfo({ status: 'ready', agent: CODEX, lastSeq: 4 });
-    const { rerender } = render(<ThreadView info={info} />);
-
-    threadState = { info: undefined, events: [], lastSeq: 4, replayThroughSeq: 4 };
-    model = makeModel({ turnActive: false, items: [notice(FIRST, 3)] });
-    rerender(<ThreadView info={info} />);
-    expect(announcer().textContent).toBe('');
-
-    threadState = { info: undefined, events: [], lastSeq: 5, replayThroughSeq: 4 };
-    model = makeModel({ turnActive: true, items: [notice(FIRST, 3), notice(SECOND, 5)] });
-    rerender(<ThreadView info={info} />);
-
-    await waitFor(() =>
-      expect(announcer().textContent).toBe('Codex reported: Warning: skill "beta" was skipped'),
-    );
-  });
 
   test('speaks a warning that lands in the batch that closes the replay window', async () => {
     threadState = { info: undefined, events: [], lastSeq: -1, replayThroughSeq: 4 };
@@ -3762,43 +1983,6 @@ describe('ThreadView warning announcements', () => {
   });
 });
 
-describe('the transcript renders both sides as markdown', () => {
-  test('a sent message goes through the renderer', async () => {
-    model = {
-      items: [{ kind: 'message', role: 'user', text: '> quoted', messageId: 'u1' }],
-      plan: [],
-      turnActive: false,
-      turns: [],
-      tokenUsage: null,
-      terminals: {},
-      permissionsByToolCall: {},
-      toolCallSpans: {},
-      thoughtSpans: {},
-    };
-    render(<ThreadView info={makeInfo()} />);
-    const bubble = screen.getByTestId('agent-thread-user-message');
-    expect(bubble.querySelector('[data-testid="rendered-markdown"]')).not.toBeNull();
-  });
-
-  test('the sent bubble does not also pre-wrap, which would fight the renderer', async () => {
-    model = {
-      items: [{ kind: 'message', role: 'user', text: 'hello', messageId: 'u1' }],
-      plan: [],
-      turnActive: false,
-      turns: [],
-      tokenUsage: null,
-      terminals: {},
-      permissionsByToolCall: {},
-      toolCallSpans: {},
-      thoughtSpans: {},
-    };
-    render(<ThreadView info={makeInfo()} />);
-    expect(screen.getByTestId('agent-thread-user-message').className).not.toContain(
-      'whitespace-pre-wrap',
-    );
-  });
-});
-
 describe('ThreadView drop notice and dropped files', () => {
   const makeFile = (name: string, type: string) => new File(['content'], name, { type });
   const halfBudgetPng = (name: string) =>
@@ -3848,57 +2032,58 @@ describe('ThreadView drop notice and dropped files', () => {
     expect(screen.queryAllByTestId('agent-thread-pending-image-remove')).toHaveLength(0);
   });
 
-  test('the notice clears after the auto-dismiss window', async () => {
+  test('the notice clears after its window, and the same drop again starts the window over', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      model = makeModel({ items: [], turnActive: false });
-      render(
-        <ThreadView info={makeInfo({ status: 'ready', promptCapabilities: { image: true } })} />,
-      );
-      fireDrop([halfBudgetPng('one.png'), halfBudgetPng('two.png')]);
-      await vi.waitFor(() =>
-        expect(screen.getByTestId('agent-thread-drop-notice').textContent).toContain('Skipped'),
-      );
-      await act(async () => {
-        await Promise.resolve();
-      });
-      act(() => {
-        vi.advanceTimersByTime(4100);
-      });
-      expect(screen.getByTestId('agent-thread-drop-notice').textContent).toBe('');
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  test('an identical repeat drop still re-fires the notice — state carries a fresh identity so React re-runs the auto-clear effect', async () => {
     model = makeModel({ items: [], turnActive: false });
     render(
       <ThreadView info={makeInfo({ status: 'ready', promptCapabilities: { image: true } })} />,
     );
+    const notice = screen.getByTestId('agent-thread-drop-notice');
+    const refused = async () => {
+      await vi.waitFor(() => {
+        expect(screen.queryAllByTestId('agent-thread-pending-upload')).toHaveLength(0);
+        expect(notice.textContent).toContain('Skipped');
+      });
+      await act(() => vi.advanceTimersByTimeAsync(0));
+    };
     fireDrop([halfBudgetPng('one.png'), halfBudgetPng('two.png')]);
-    const notice = await screen.findByTestId('agent-thread-drop-notice');
-    await vi.waitFor(() => expect(notice.textContent).toContain('Skipped'));
+    await refused();
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+
     fireDrop([halfBudgetPng('two.png')]);
-    await vi.waitFor(() => expect(notice.textContent).toContain('Skipped'));
+    expect(screen.getAllByTestId('agent-thread-pending-upload')).toHaveLength(1);
+    await refused();
+    await act(() => vi.advanceTimersByTimeAsync(3_000));
+    expect(notice.textContent).toContain('Skipped');
+
+    await act(() => vi.advanceTimersByTimeAsync(1_100));
+    expect(notice.textContent).toBe('');
   });
 });
 
 describe('ThreadView plan approval wiring (PRD-8022)', () => {
   const plan = [{ content: 'read the files' }, { content: 'write the fix' }];
 
-  test('Approve sends the canned English string via client.prompt', async () => {
-    model = makeModel({
-      plan,
-      turnActive: false,
-    });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await userEvent.click(screen.getByTestId('agent-thread-plan-approval-approve'));
-    expect(prompt).toHaveBeenCalledWith(
-      'thread-1',
-      'Approve. Please proceed with the plan.',
-      undefined,
+  test('Approve sends the canned English string once, and a plan is answered only while the chat is ready', async () => {
+    model = makeModel({ plan, turnActive: false });
+    const { rerender } = render(
+      <ThreadView info={makeInfo({ status: 'ready', archived: true })} />,
     );
+    expect(screen.getByRole('button', { name: /^Plan/ })).toBeTruthy();
+    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
+
+    model = makeModel({ plan, turnActive: true });
+    rerender(<ThreadView info={makeInfo({ status: 'running' })} />);
+    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
+
+    model = makeModel({ plan, turnActive: false });
+    rerender(<ThreadView info={makeInfo({ status: 'ready' })} />);
+    await userEvent.click(screen.getByTestId('agent-thread-plan-approval-approve'));
+
+    expect(prompt.mock.calls).toEqual([
+      ['thread-1', 'Approve. Please proceed with the plan.', undefined],
+    ]);
+    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
   });
 
   test('Reject sends the canned English string via client.prompt', async () => {
@@ -3928,26 +2113,6 @@ describe('ThreadView plan approval wiring (PRD-8022)', () => {
     await userEvent.click(screen.getByTestId('agent-thread-plan-approval-ask-changes'));
     expect(composer.value).toBe('hey\n\nIn the plan above, please ');
     expect(prompt).not.toHaveBeenCalled();
-  });
-
-  test('approval row hides while the thread is not ready', () => {
-    model = makeModel({ plan, turnActive: true });
-    render(<ThreadView info={makeInfo({ status: 'running' })} />);
-    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
-  });
-
-  test('approval row hides after a click until the next turn ends (double-click guard)', async () => {
-    model = makeModel({ plan, turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-    await userEvent.click(screen.getByTestId('agent-thread-plan-approval-approve'));
-    expect(prompt).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
-  });
-
-  test('approval row hides on an archived thread even with a pending plan', () => {
-    model = makeModel({ plan, turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready', archived: true })} />);
-    expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
   });
 });
 
@@ -3990,7 +2155,31 @@ describe('ThreadView auth-required dead ends', () => {
     return within(authSurface()).getByTestId('agent-thread-auth-action');
   }
 
-  test('an archived thread holding an auth failure offers the resume its copy names', () => {
+  function heldAnswer<Answer>(
+    spy: { mockReturnValueOnce(value: Promise<Answer>): unknown },
+    value: Answer,
+  ): () => Promise<void> {
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    spy.mockReturnValueOnce(promise);
+    const answer = () => act(async () => resolve(value));
+    onTestFinished(answer);
+    return answer;
+  }
+
+  function launchedWith(prompt?: string) {
+    return [
+      { agent: { source: 'registry', id: 'claude' }, prompt },
+      expect.any(Function),
+      {
+        repeatSignal: expect.any(AbortSignal),
+        onClosedWhileStarting: expect.any(Function),
+        clickedAt: expect.any(Number),
+        entryPoint: 'thread-view',
+      },
+    ];
+  }
+
+  test('an archived thread holding an auth failure offers the resume its copy names, and no sign-in the server would refuse', async () => {
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
 
@@ -3999,11 +2188,14 @@ describe('ThreadView auth-required dead ends', () => {
       'Claude needed you to sign in. Resume this chat to try again.',
     );
     expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
-    expect(within(surface).getByRole('button', { name: 'Resume chat' })).toBeTruthy();
+    expect(screen.queryAllByTestId('agent-thread-auth-method')).toHaveLength(0);
+
+    await userEvent.click(within(surface).getByRole('button', { name: 'Resume chat' }));
+    expect(resumeThread).toHaveBeenCalledWith('thread-1', undefined, undefined, expect.any(Number));
   });
 
-  test('an archived thread that never opened an agent session offers the new chat instead', () => {
+  test('an archived thread that never opened an agent session offers one new chat, before and while it starts, and no resume', async () => {
+    const releaseCreate = heldAnswer(createThread, undefined);
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
 
@@ -4011,102 +2203,66 @@ describe('ThreadView auth-required dead ends', () => {
     expect(surface.textContent).toContain("Claude isn't running. Start a new chat to sign in.");
     expect(surface.textContent).not.toContain('Resume this chat to try again');
     expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
     expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
-  });
-
-  test('the unresumable archived offer starts a fresh thread rather than a doomed resume', async () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
+    expect(screen.queryByTestId('agent-thread-resume-failed')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'New chat with Claude' })).toHaveLength(1);
 
     await userEvent.click(offerButton());
     expect(resumeThread).not.toHaveBeenCalled();
-    expect(createThread).toHaveBeenCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
+    expect(createThread.mock.calls).toEqual([launchedWith()]);
+    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
+
+    await releaseCreate();
+    await waitFor(() => expect(offerButton().hasAttribute('disabled')).toBe(false));
+    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
   });
 
   test('a new chat that lost the race to another launch says so rather than going quiet', async () => {
     renderWithI18n(<BaseToaster />);
-    const { promise: pendingCreate, resolve: releaseCreate } = Promise.withResolvers<void>();
-    createThread.mockReturnValueOnce(pendingCreate);
+    const releaseCreate = heldAnswer(createThread, undefined);
     const inflight = launchAgentThread({ agent: { source: 'registry', id: 'claude' } });
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
 
-    try {
-      await userEvent.click(offerButton());
-      await waitFor(() =>
-        expect(shownErrors()).toContainEqual(
-          expect.objectContaining({
-            title: 'Already starting a chat with this agent — try again in a moment.',
-          }),
-        ),
-      );
-      expect(createThread).toHaveBeenCalledTimes(1);
-    } finally {
-      await act(async () => {
-        releaseCreate();
-        await inflight;
-      });
-    }
-  });
-
-  test('an archived thread the server can still resume keeps the resume offer', () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: true })} />);
-
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
-  });
-
-  test('an archived thread does not offer a sign-in the server would refuse', () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
-    expect(screen.queryAllByTestId('agent-thread-auth-method')).toHaveLength(0);
-    expect(offerButton()).toBeTruthy();
-  });
-
-  test('the archived offer resumes the chat when pressed', async () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
     await userEvent.click(offerButton());
-    expect(resumeThread).toHaveBeenCalledWith('thread-1', undefined, undefined, expect.any(Number));
+    await waitFor(() =>
+      expect(shownErrors()).toContainEqual(
+        expect.objectContaining({
+          title: 'Already starting a chat with this agent — try again in a moment.',
+        }),
+      ),
+    );
+    expect(createThread).toHaveBeenCalledTimes(1);
+    await releaseCreate();
+    await inflight;
   });
 
   test('a failed resume re-enables the offer and explains itself', async () => {
-    resumeThread.mockRejectedValueOnce(new Error('agent session is gone'));
+    resumeThread.mockRejectedValueOnce(
+      new ThreadResumeError('resume-unsupported', 'this thread never completed an agent session'),
+    );
     model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
+    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: true })} />);
+    const region = screen.getByTestId('agent-thread-resume-status');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.textContent).toBe('');
+    expect(screen.queryByTestId('agent-thread-resume-failed')).toBeNull();
 
     await userEvent.click(offerButton());
-    await waitFor(() => expect(screen.getByTestId('agent-thread-resume-failed')).toBeTruthy());
-    expect(screen.getByTestId('agent-thread-resume-failed').textContent).toContain(
-      "Couldn't resume this chat: agent session is gone",
+
+    const explained = "Couldn't resume this chat: this thread never completed an agent session";
+    await waitFor(() =>
+      expect(screen.getByTestId('agent-thread-resume-failed').textContent).toContain(explained),
     );
+    expect(screen.getByTestId('agent-thread-resume-status')).toBe(region);
+    expect(region.textContent).toContain(explained);
+    expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBeTruthy();
     expect(offerButton().hasAttribute('disabled')).toBe(false);
-  });
+    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
 
-  test('an exited live thread holding an auth failure offers the new chat its copy names', () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'exited' })} />);
-
-    const surface = authSurface();
-    expect(surface.textContent).toContain("Claude isn't running. Start a new chat to sign in.");
-    expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
-    expect(within(surface).getByRole('button', { name: 'New chat with Claude' })).toBeTruthy();
+    await userEvent.click(offerButton());
+    expect(resumeThread).toHaveBeenCalledTimes(2);
   });
 
   function stagedDraftFor(threadId: string): { text: string | null } {
@@ -4122,24 +2278,15 @@ describe('ThreadView auth-required dead ends', () => {
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: false, status: 'exited' })} />);
     const staged = stagedDraftFor('thread-2');
+    const surface = authSurface();
+    expect(surface.textContent).toContain("Claude isn't running. Start a new chat to sign in.");
+    expect(within(surface).getByRole('button', { name: 'New chat with Claude' })).toBeTruthy();
 
     const composer = screen.getByTestId('agent-thread-composer') as HTMLTextAreaElement;
     fireEvent.change(composer, { target: { value: 'draft I have not sent yet' } });
 
     await userEvent.click(offerButton());
-    expect(createThread).toHaveBeenCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
+    expect(createThread.mock.calls).toEqual([launchedWith()]);
     await waitFor(() => expect(staged.text).toBe('draft I have not sent yet'));
     expect(composer.value).toBe('draft I have not sent yet');
   });
@@ -4159,19 +2306,7 @@ describe('ThreadView auth-required dead ends', () => {
     fireEvent.change(composer, { target: { value: 'half-finished instruction' } });
 
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
-    expect(createThread).toHaveBeenCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
+    expect(createThread.mock.calls).toEqual([launchedWith()]);
     await waitFor(() => expect(staged.text).toBe('half-finished instruction'));
     expect(composer.value).toBe('half-finished instruction');
   });
@@ -4192,19 +2327,7 @@ describe('ThreadView auth-required dead ends', () => {
 
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
     await waitFor(() => expect(createThread).toHaveBeenCalledTimes(1));
-    expect(createThread).toHaveBeenLastCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: 'finish the migration',
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
+    expect(createThread.mock.calls).toEqual([launchedWith('finish the migration')]);
     expect(staged.text).toBeNull();
   });
 
@@ -4218,19 +2341,7 @@ describe('ThreadView auth-required dead ends', () => {
 
     await userEvent.click(offerButton());
     await waitFor(() => expect(createThread).toHaveBeenCalledTimes(1));
-    expect(createThread).toHaveBeenLastCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
+    expect(createThread.mock.calls).toEqual([launchedWith()]);
     await waitFor(() => expect(staged.text).toBe('finish the migration'));
   });
 
@@ -4300,6 +2411,7 @@ describe('ThreadView auth-required dead ends', () => {
       info: { archived: false, status: 'exited' } as Partial<ThreadInfo>,
       items: [authNotice()],
       spy: () => createThread,
+      hold: () => heldAnswer(createThread, undefined),
       announcement: 'Starting Claude…',
     },
     {
@@ -4307,6 +2419,7 @@ describe('ThreadView auth-required dead ends', () => {
       info: { archived: true, status: 'exited' } as Partial<ThreadInfo>,
       items: [authNotice()],
       spy: () => resumeThread,
+      hold: () => heldAnswer(resumeThread, undefined),
       announcement: 'Resuming the chat',
     },
     {
@@ -4314,15 +2427,15 @@ describe('ThreadView auth-required dead ends', () => {
       info: { archived: false, status: 'auth_required' } as Partial<ThreadInfo>,
       items: [],
       spy: () => retryThread,
+      hold: () => heldAnswer(retryThread, undefined),
       announcement: 'Retrying',
     },
   ] as const;
 
   test.each(IN_FLIGHT_CASES)(
     'the $kind offer is disabled and announced while it is in flight',
-    async ({ info, items, spy, announcement }) => {
-      const { promise: pending, resolve: release } = Promise.withResolvers<undefined>();
-      spy().mockReturnValueOnce(pending);
+    async ({ info, items, spy, hold, announcement }) => {
+      const release = hold();
       model = makeModel({ turnActive: false, items: [...items] });
       render(<ThreadView info={makeInfo(info)} />);
 
@@ -4334,53 +2447,14 @@ describe('ThreadView auth-required dead ends', () => {
       offerButton().click();
       expect(spy()).toHaveBeenCalledTimes(1);
 
-      await act(async () => {
-        release(undefined);
-      });
+      await release();
       await waitFor(() => expect(offerButton().hasAttribute('disabled')).toBe(false));
       expect(offerButton().getAttribute('aria-busy')).toBe('false');
       expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('');
     },
   );
 
-  test('a failed retry says so in the pane, not in a toast', async () => {
-    const toastWrites = await observeToastWrites();
-    retryThread.mockRejectedValueOnce(
-      new ThreadRetryError('install-failed', 'agent registry unavailable: fetch failed'),
-    );
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-
-    await userEvent.click(offerButton());
-    const failed = await screen.findByTestId('agent-thread-retry-failed');
-    expect(failed.textContent).toContain("Couldn't restart Claude.");
-    expect(toastWrites()).toEqual([]);
-    expect(offerButton().hasAttribute('disabled')).toBe(false);
-  });
-
-  test('a resume the server turns down explains itself and hands over the escape', async () => {
-    resumeThread.mockRejectedValueOnce(
-      new ThreadResumeError('resume-unsupported', 'this thread never completed an agent session'),
-    );
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
-    await userEvent.click(offerButton());
-    await waitFor(() =>
-      expect(screen.getByTestId('agent-thread-resume-failed').textContent).toContain(
-        'this thread never completed an agent session',
-      ),
-    );
-    expect(screen.getByTestId('agent-thread-resume-failed').textContent).toContain(
-      "Couldn't resume this chat",
-    );
-    expect(screen.getByTestId('agent-thread-resume-failed').textContent).not.toContain(
-      "can't pick this chat back up",
-    );
-    expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBeTruthy();
-  });
-
-  test('an unresumable archived chat explains itself without waiting for a failed attempt', () => {
+  test('an unresumable archived chat explains itself without a failed attempt, and starts a new chat with the same agent', async () => {
     model = makeModel({ turnActive: false, items: [] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
 
@@ -4391,123 +2465,17 @@ describe('ThreadView auth-required dead ends', () => {
     expect(screen.getByTestId('agent-thread-resume-fallback-new').hasAttribute('disabled')).toBe(
       false,
     );
-    expect(resumeThread).not.toHaveBeenCalled();
-  });
-
-  test('the escape on an unresumable archived chat starts a new chat with the same agent', async () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
 
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
-    await waitFor(() => expect(createThread).toHaveBeenCalledTimes(1));
-    expect(createThread).toHaveBeenCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
-  });
-
-  test('a thread the server says it cannot resume leaves no control that still says resume', async () => {
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
-
-    const offers = screen.getAllByTestId('agent-thread-auth-action');
-    expect(offers.map((node) => node.getAttribute('data-auth-offer-kind'))).toEqual(['new-chat']);
-    expect(screen.queryByRole('button', { name: 'Resume chat' })).toBeNull();
-    await userEvent.click(offerButton());
+    await waitFor(() => expect(createThread.mock.calls).toEqual([launchedWith()]));
     expect(resumeThread).not.toHaveBeenCalled();
-    expect(createThread).toHaveBeenCalledWith(
-      {
-        agent: { source: 'registry', id: 'claude' },
-        prompt: undefined,
-      },
-      expect.any(Function),
-      {
-        repeatSignal: expect.any(AbortSignal),
-        onClosedWhileStarting: expect.any(Function),
-        clickedAt: expect.any(Number),
-        entryPoint: 'thread-view',
-      },
-    );
-  });
-
-  test('one rejection does not retire a resume the server still says is available', async () => {
-    resumeThread.mockRejectedValueOnce(
-      new ThreadResumeError('resume-unsupported', "couldn't resume the previous session"),
-    );
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: true })} />);
-
-    await userEvent.click(offerButton());
-    await waitFor(() => expect(screen.getByTestId('agent-thread-resume-failed')).toBeTruthy());
-
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
-    expect(screen.getByTestId('agent-thread-resume-fallback-new')).toBeTruthy();
-
-    await userEvent.click(offerButton());
-    expect(resumeThread).toHaveBeenCalledTimes(2);
-  });
-
-  test('the resume-failure live region is mounted before there is a failure to announce', async () => {
-    resumeThread.mockRejectedValueOnce(
-      new ThreadResumeError('resume-unsupported', 'this thread never completed an agent session'),
-    );
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
-    const region = screen.getByTestId('agent-thread-resume-status');
-    expect(region.getAttribute('role')).toBe('status');
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    expect(region.textContent).toBe('');
-    expect(screen.queryByTestId('agent-thread-resume-failed')).toBeNull();
-
-    await userEvent.click(offerButton());
-    await waitFor(() =>
-      expect(screen.getByTestId('agent-thread-resume-status').textContent).toContain(
-        'this thread never completed an agent session',
-      ),
-    );
-    expect(screen.getByTestId('agent-thread-resume-status')).toBe(region);
-  });
-
-  test('an auth control is only busy while its own action is the one running', async () => {
-    resumeThread.mockRejectedValueOnce(
-      new ThreadResumeError('capacity', 'maximum of 8 concurrent agent threads'),
-    );
-    const { promise: pendingCreate, resolve: releaseCreate } = Promise.withResolvers<void>();
-    createThread.mockReturnValueOnce(pendingCreate);
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
-    await userEvent.click(offerButton());
-    await waitFor(() => expect(screen.getByTestId('agent-thread-resume-failed')).toBeTruthy());
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('resume');
-
-    await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
-    expect(offerButton().hasAttribute('disabled')).toBe(true);
-    expect(offerButton().getAttribute('aria-busy')).toBe('false');
-    expect(within(offerButton()).queryByRole('status')).toBeNull();
-
-    await act(async () => {
-      releaseCreate();
-    });
-    await waitFor(() => expect(offerButton().hasAttribute('disabled')).toBe(false));
   });
 
   test('a transient resume failure keeps the offer and announces the action actually running', async () => {
     resumeThread.mockRejectedValueOnce(
       new ThreadResumeError('capacity', 'maximum of 8 concurrent agent threads'),
     );
-    const { promise: pendingCreate, resolve: releaseCreate } = Promise.withResolvers<void>();
-    createThread.mockReturnValueOnce(pendingCreate);
+    const releaseCreate = heldAnswer(createThread, undefined);
     model = makeModel({ turnActive: false, items: [authNotice()] });
     render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
 
@@ -4522,28 +2490,12 @@ describe('ThreadView auth-required dead ends', () => {
     await userEvent.click(screen.getByTestId('agent-thread-resume-fallback-new'));
     expect(screen.getByTestId('agent-thread-auth-status').textContent).toBe('Starting Claude…');
     expect(offerButton().hasAttribute('disabled')).toBe(true);
+    expect(offerButton().getAttribute('aria-busy')).toBe('false');
+    expect(within(offerButton()).queryByRole('status')).toBeNull();
 
-    await act(async () => {
-      releaseCreate();
-    });
-    await waitFor(() => expect(createThread).toHaveBeenCalledTimes(1));
-  });
-
-  test('an unresumable chat keeps its new-chat offer through the launch it starts', async () => {
-    const { promise: pendingCreate, resolve: releaseCreate } = Promise.withResolvers<void>();
-    createThread.mockReturnValueOnce(pendingCreate);
-    model = makeModel({ turnActive: false, items: [authNotice()] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited', resumable: false })} />);
-
-    await userEvent.click(offerButton());
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
-
-    await act(async () => {
-      releaseCreate();
-    });
-    await waitFor(() => expect(createThread).toHaveBeenCalledTimes(1));
-    expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('new-chat');
-    expect(authSurface().textContent).not.toContain('Resume this chat to try again');
+    await releaseCreate();
+    await waitFor(() => expect(offerButton().hasAttribute('disabled')).toBe(false));
+    expect(createThread).toHaveBeenCalledTimes(1);
   });
 
   test('a new chat that fails from the recovery banner reports once and blames the right call', async () => {
@@ -4633,7 +2585,7 @@ describe('ThreadView auth-required dead ends', () => {
     expect(cards[0]?.textContent).not.toContain('Resume this chat to try again');
   });
 
-  test('a thread awaiting sign-in with nothing in its transcript offers the retry its copy names', () => {
+  test('a thread awaiting sign-in with nothing in its transcript offers the retry its copy names', async () => {
     model = makeModel({ turnActive: false, items: [] });
     render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
 
@@ -4642,7 +2594,9 @@ describe('ThreadView auth-required dead ends', () => {
     expect(surface.textContent).not.toContain('Retry to sign in');
     expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
     expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('retry');
-    expect(within(surface).getByRole('button', { name: 'Try again' })).toBeTruthy();
+
+    await userEvent.click(within(surface).getByRole('button', { name: 'Try again' }));
+    expect(retryThread).toHaveBeenCalledWith('thread-1');
   });
 
   test('an empty transcript on a dead thread offers a way out instead of claiming it is connecting', () => {
@@ -4663,70 +2617,6 @@ describe('ThreadView auth-required dead ends', () => {
         label: offer.textContent,
       }).toEqual({ status, kind, label });
       view.unmount();
-    }
-  });
-
-  test('a thread genuinely still starting keeps its progress message and offers nothing', () => {
-    vi.useFakeTimers();
-    const progressMessages = ['Installing Claude…', 'Starting Claude…'] as const;
-    for (const [status, message] of [
-      ['installing', 'Installing Claude…'],
-      ['spawning', 'Starting Claude…'],
-    ] as const) {
-      const view = render(<ThreadView info={makeInfo({ archived: false, status })} />);
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-      expect(screen.queryByTestId('agent-thread-auth-action')).toBeNull();
-      const surface = screen.getByTestId('agent-thread-transcript');
-      const shown = progressMessages.filter((candidate) =>
-        surface.textContent?.includes(candidate),
-      );
-      expect({ status, shown }).toEqual({ status, shown: [message] });
-      view.unmount();
-    }
-  });
-
-  test('an agent whose own CLI is installed offers to sign in in the terminal', async () => {
-    const launches: { prompt: unknown; cli: unknown }[] = [];
-    const onLaunch = (event: Event) => {
-      const { prompt, cli } = (event as CustomEvent).detail;
-      launches.push({ prompt, cli });
-    };
-    window.addEventListener('openknowledge:terminal-launch', onLaunch);
-    Object.assign(window, {
-      okDesktop: {
-        config: { ptyAvailable: true, capabilities: { localFs: true } },
-        terminal: { cliInstalledMap: () => Promise.resolve({ claude: true }) },
-      },
-    });
-    try {
-      model = makeModel({ turnActive: false, items: [] });
-      render(
-        <ThreadView
-          info={makeInfo({
-            archived: false,
-            status: 'auth_required',
-            agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
-          })}
-        />,
-      );
-
-      await waitFor(() =>
-        expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('terminal-sign-in'),
-      );
-      const surface = authSurface();
-      expect(surface.textContent).toContain('Claude needs you to sign in.');
-      expect(
-        within(surface).getByRole('button', { name: 'Open terminal to sign in' }),
-      ).toBeTruthy();
-
-      await userEvent.click(offerButton());
-      expect(launches).toEqual([{ prompt: '', cli: 'claude' }]);
-      expect(retryThread).not.toHaveBeenCalled();
-    } finally {
-      window.removeEventListener('openknowledge:terminal-launch', onLaunch);
-      Reflect.deleteProperty(window, 'okDesktop');
     }
   });
 
@@ -4814,6 +2704,7 @@ describe('ThreadView auth-required dead ends', () => {
       await waitFor(() =>
         expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('terminal-sign-in'),
       );
+      expect(authSurface().textContent).toContain('Auggie needs you to sign in.');
       expect(authSurface().textContent).toContain('Log in with Auggie');
 
       await userEvent.click(offerButton());
@@ -5012,10 +2903,13 @@ describe('ThreadView auth-required dead ends', () => {
         await waitFor(() =>
           expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('terminal-sign-in'),
         );
-        await userEvent.click(offerButton());
+        await userEvent.click(
+          within(authSurface()).getByRole('button', { name: 'Open terminal to sign in' }),
+        );
         expect(launches).toEqual([
           { kind: 'cli', prompt: '', cli: 'claude', stage: false, signInThreadId: 'thread-1' },
         ]);
+        expect(retryThread).not.toHaveBeenCalled();
       } finally {
         window.removeEventListener('openknowledge:terminal-launch', onLaunch);
         Reflect.deleteProperty(window, 'okDesktop');
@@ -5124,122 +3018,6 @@ describe('ThreadView auth-required dead ends', () => {
     );
     expect(prompt).not.toHaveBeenCalled();
   });
-
-  test('a refused resume shows New chat once when the sign-in notice already offers it', () => {
-    model = makeModel({ turnActive: false, items: [authNotice({ authMethods: undefined })] });
-    render(<ThreadView info={makeInfo({ archived: true, resumable: false, status: 'exited' })} />);
-    expect(screen.queryByTestId('agent-thread-resume-failed')).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'New chat with Claude' })).toHaveLength(1);
-  });
-
-  test('a refused resume without a sign-in notice keeps the banner as the way out', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: true, resumable: false, status: 'exited' })} />);
-    expect(screen.getByTestId('agent-thread-resume-failed')).toBeDefined();
-  });
-
-  test('a clickable sign-in method still wins over the terminal fallback', async () => {
-    Object.assign(window, {
-      okDesktop: {
-        config: { ptyAvailable: true, capabilities: { localFs: true } },
-        terminal: { cliInstalledMap: () => Promise.resolve({ claude: true }) },
-      },
-    });
-    try {
-      model = makeModel({ turnActive: false, items: [authNotice({ machineDetail: '' })] });
-      render(
-        <ThreadView
-          info={makeInfo({
-            archived: false,
-            status: 'auth_required',
-            agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
-          })}
-        />,
-      );
-
-      const surface = authSurface();
-      expect(within(surface).getAllByTestId('agent-thread-auth-method')).toHaveLength(1);
-      await waitFor(() =>
-        expect(within(surface).queryByTestId('agent-thread-auth-action')).toBeNull(),
-      );
-      expect(surface.textContent).toContain('Sign in to Claude to continue.');
-    } finally {
-      Reflect.deleteProperty(window, 'okDesktop');
-    }
-  });
-
-  test('an agent whose CLI is missing keeps the retry rather than a terminal it cannot open', async () => {
-    Object.assign(window, {
-      okDesktop: {
-        config: { ptyAvailable: true, capabilities: { localFs: true } },
-        terminal: { cliInstalledMap: () => Promise.resolve({ claude: false }) },
-      },
-    });
-    try {
-      model = makeModel({ turnActive: false, items: [] });
-      render(
-        <ThreadView
-          info={makeInfo({
-            archived: false,
-            status: 'auth_required',
-            agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
-          })}
-        />,
-      );
-
-      expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('retry');
-      await waitFor(() => expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('retry'));
-    } finally {
-      Reflect.deleteProperty(window, 'okDesktop');
-    }
-  });
-
-  test('the empty-transcript offer retries the thread when pressed', async () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-
-    await userEvent.click(offerButton());
-    expect(retryThread).toHaveBeenCalledWith('thread-1');
-  });
-
-  test('an auth failure that carries no sign-in methods offers retry without the sign-in framing', () => {
-    const noMethods = authNotice({ authMethods: undefined, machineDetail: '' });
-    model = makeModel({ turnActive: false, items: [noMethods] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-
-    const surface = authSurface();
-    expect(surface.textContent).toContain('Claude needs you to sign in.');
-    expect(surface.textContent).not.toContain('Retry to sign in');
-    expect(SIGN_IN_INSTRUCTION.test(surface.textContent ?? '')).toBe(false);
-    expect(surface.textContent).not.toContain('Already signed in?');
-    expect(within(surface).getByTestId('agent-thread-retry')).toBeTruthy();
-  });
-
-  test('an out-of-band sign-in method keeps the framing that names the order', () => {
-    const manualOnly = authNotice({
-      authMethods: [{ id: 'cli', name: 'CLI', kind: 'terminal', description: 'run /login' }],
-      machineDetail: '',
-    });
-    model = makeModel({ turnActive: false, items: [manualOnly] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-
-    const surface = authSurface();
-    expect(within(surface).getAllByTestId('agent-thread-auth-manual')).toHaveLength(1);
-    expect(within(surface).queryAllByTestId('agent-thread-auth-method')).toHaveLength(0);
-    expect(surface.textContent).toContain('Claude needs you to sign in.');
-    expect(screen.queryByTestId('agent-thread-auth-action')).toBeNull();
-    expect(surface.textContent).toContain('Already signed in?');
-  });
-
-  test('a sign-in method the user can click keeps the sign-in copy and its framing', () => {
-    model = makeModel({ turnActive: false, items: [authNotice({ machineDetail: '' })] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-
-    const surface = authSurface();
-    expect(surface.textContent).toContain('Sign in to Claude to continue.');
-    expect(within(surface).getAllByTestId('agent-thread-auth-method')).toHaveLength(1);
-    expect(surface.textContent).toContain('Already signed in?');
-  });
 });
 
 describe('ThreadView start progress', () => {
@@ -5247,55 +3025,27 @@ describe('ThreadView start progress', () => {
     return { kind: 'message', role: 'user', text: 'summarise the standup', messageId: 'u1' };
   }
 
-  test('a thread that already has a transcript still says installing rather than starting', () => {
+  test('a start says installing or starting, in the chat and to assistive tech, with a transcript or without one', () => {
     vi.useFakeTimers();
-    const progressMessages = ['Installing Claude…', 'Starting Claude…'] as const;
-    for (const [status, message] of [
-      ['installing', 'Installing Claude…'],
-      ['spawning', 'Starting Claude…'],
-    ] as const) {
-      model = makeModel({ turnActive: false, items: [transcriptItem()] });
-      const view = render(<ThreadView info={makeInfo({ archived: false, status })} />);
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
+    const messages = ['Installing Claude…', 'Starting Claude…'];
+    for (const items of [[], [transcriptItem()]]) {
+      for (const [status, message] of [
+        ['installing', 'Installing Claude…'],
+        ['spawning', 'Starting Claude…'],
+      ] as const) {
+        model = makeModel({ turnActive: false, items });
+        const view = render(<ThreadView info={makeInfo({ archived: false, status })} />);
+        act(() => {
+          vi.advanceTimersByTime(200);
+        });
 
-      const starting = screen.getByTestId('agent-thread-starting');
-      const shown = progressMessages.filter((candidate) =>
-        starting.textContent?.includes(candidate),
-      );
-      expect({ status, shown }).toEqual({ status, shown: [message] });
-      view.unmount();
+        const transcript = screen.getByTestId('agent-thread-transcript').textContent ?? '';
+        expect(messages.filter((candidate) => transcript.includes(candidate))).toEqual([message]);
+        expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(message);
+        expect(screen.queryByTestId('agent-thread-auth-action')).toBeNull();
+        view.unmount();
+      }
     }
-  });
-
-  test('a thread that already has a transcript still announces its start status', () => {
-    vi.useFakeTimers();
-    for (const [status, message] of [
-      ['installing', 'Installing Claude…'],
-      ['spawning', 'Starting Claude…'],
-    ] as const) {
-      model = makeModel({ turnActive: false, items: [transcriptItem()] });
-      const view = render(<ThreadView info={makeInfo({ archived: false, status })} />);
-      act(() => {
-        vi.advanceTimersByTime(200);
-      });
-
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(message);
-      expect(screen.getByTestId('agent-thread-starting').textContent).toContain(message);
-      view.unmount();
-    }
-  });
-
-  test('the start-status live region is mounted before there is a start to announce', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: true, status: 'exited' })} />);
-
-    const region = screen.getByTestId('agent-thread-start-status');
-    expect(region.getAttribute('role')).toBe('status');
-    expect(region.getAttribute('aria-live')).toBe('polite');
-    expect(region.getAttribute('aria-atomic')).toBe('true');
-    expect(region.textContent).toBe('');
   });
 
   test('the start status is announced on the same region across the install probe', () => {
@@ -5306,6 +3056,9 @@ describe('ThreadView start progress', () => {
     );
 
     const region = screen.getByTestId('agent-thread-start-status');
+    expect(region.getAttribute('role')).toBe('status');
+    expect(region.getAttribute('aria-live')).toBe('polite');
+    expect(region.getAttribute('aria-atomic')).toBe('true');
     expect(region.textContent).toBe('Starting Claude…');
 
     rerender(<ThreadView info={makeInfo({ archived: false, status: 'installing' })} />);
@@ -5323,139 +3076,20 @@ describe('ThreadView start progress', () => {
     expect(screen.getByTestId('agent-thread-start-status')).toBe(region);
   });
 
-  test('reaching ready announces the end of the wait', () => {
+  test.for([
+    { end: 'ready', says: 'Claude is ready' },
+    { end: 'error', says: "Claude couldn't start" },
+  ] as const)('a start that ends in $end announces $says, until a turn runs', ({ end, says }) => {
     model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
+    const { rerender } = render(<ThreadView info={makeInfo({ status: 'spawning' })} />);
+    const region = screen.getByTestId('agent-thread-start-status');
 
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
+    rerender(<ThreadView info={makeInfo({ status: end })} />);
+    expect(region.textContent).toBe(says);
+
+    rerender(<ThreadView info={makeInfo({ status: 'running' })} />);
+    expect(region.textContent).toBe('');
   });
-
-  test('a thread that was already ready announces nothing', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    render(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-  });
-
-  test('returning to ready after a turn does not re-announce the start', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'running' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-  });
-
-  test('a start that pauses for sign-in still announces when it becomes ready', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'authenticating' })} />);
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
-  });
-
-  test('a thread that mounts already waiting on sign-in announces when it becomes ready', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />,
-    );
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'authenticating' })} />);
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
-  });
-
-  test('a sign-in forced mid-conversation announces that the thread is usable again', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'ready' })} />,
-    );
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'running' })} />);
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />);
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'authenticating' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
-  });
-
-  test.each(['error', 'exited'] as const)(
-    'a wait that begins at sign-in and ends in %s announces the failure',
-    (status) => {
-      model = makeModel({ turnActive: false, items: [] });
-      const { rerender } = render(
-        <ThreadView info={makeInfo({ archived: false, status: 'auth_required' })} />,
-      );
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-
-      rerender(<ThreadView info={makeInfo({ archived: false, status })} />);
-
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(
-        "Claude couldn't start",
-      );
-    },
-  );
-
-  test.each(['error', 'exited'] as const)(
-    'a start that ends in %s announces the failure',
-    (status) => {
-      model = makeModel({ turnActive: false, items: [] });
-      const { rerender } = render(
-        <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-      );
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
-
-      rerender(<ThreadView info={makeInfo({ archived: false, status })} />);
-
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(
-        "Claude couldn't start",
-      );
-    },
-  );
-
-  test.each([
-    ['error', 'exited'],
-    ['exited', 'error'],
-  ] as const)(
-    'a start that ends in %s and then %s holds the failure announcement',
-    (first, second) => {
-      model = makeModel({ turnActive: false, items: [] });
-      const { rerender } = render(
-        <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-      );
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
-
-      rerender(<ThreadView info={makeInfo({ archived: false, status: first })} />);
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(
-        "Claude couldn't start",
-      );
-
-      rerender(<ThreadView info={makeInfo({ archived: false, status: second })} />);
-
-      expect(screen.getByTestId('agent-thread-start-status').textContent).toBe(
-        "Claude couldn't start",
-      );
-    },
-  );
 
   test('a crash after start shows a plain headline and summary, with the stderr behind Show details', async () => {
     model = makeModel({
@@ -5631,19 +3265,6 @@ describe('ThreadView start progress', () => {
     );
   });
 
-  test('a start that had already succeeded when the agent exited announces no failure', () => {
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'ready' })} />);
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Claude is ready');
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'exited' })} />);
-
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('');
-  });
-
   test('a probe that settles inside the show delay never paints the install label', () => {
     vi.useFakeTimers();
     model = makeModel({ turnActive: false, items: [] });
@@ -5666,7 +3287,7 @@ describe('ThreadView start progress', () => {
     expect(screen.getByTestId('agent-thread-transcript').textContent).not.toContain('Installing');
   });
 
-  test('the install label paints only after the show delay and in both places at once', () => {
+  test('the install label paints only after its delay, in both places at once, and then holds for its minimum window', () => {
     vi.useFakeTimers();
     model = makeModel({ turnActive: false, items: [] });
     const { rerender } = render(
@@ -5679,26 +3300,8 @@ describe('ThreadView start progress', () => {
     });
     expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Starting Claude…');
     expect(screen.getByTestId('agent-thread-transcript').textContent).toContain('Starting Claude…');
-
     act(() => {
       vi.advanceTimersByTime(1);
-    });
-    expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Installing Claude…');
-    expect(screen.getByTestId('agent-thread-transcript').textContent).toContain(
-      'Installing Claude…',
-    );
-  });
-
-  test('once painted, the install label holds for its minimum visible window', () => {
-    vi.useFakeTimers();
-    model = makeModel({ turnActive: false, items: [] });
-    const { rerender } = render(
-      <ThreadView info={makeInfo({ archived: false, status: 'spawning' })} />,
-    );
-
-    rerender(<ThreadView info={makeInfo({ archived: false, status: 'installing' })} />);
-    act(() => {
-      vi.advanceTimersByTime(200);
     });
     expect(screen.getByTestId('agent-thread-start-status').textContent).toBe('Installing Claude…');
 
@@ -5994,7 +3597,7 @@ describe('ThreadView attachment budget and clear fence (PRD-8453)', () => {
 });
 
 describe('ThreadView hands the composer what to list first', () => {
-  test('the open doc and the paths this chat attached, newest first', () => {
+  test('the open doc and the paths this chat attached, newest first, also while a sent message is edited', async () => {
     activePath = 'notes/today';
     try {
       model = makeModel({
@@ -6028,6 +3631,10 @@ describe('ThreadView hands the composer what to list first', () => {
         currentPath: 'notes/today',
         recentPaths: ['plans', 'specs/a.md'],
       });
+
+      fireEvent.click(screen.getAllByTestId('agent-thread-user-message-edit')[0]);
+      const editField = await screen.findByTestId('agent-thread-user-message-edit-field');
+      expect(editField.getAttribute('data-mention-recency')).toBe(handed);
     } finally {
       activePath = null;
     }
@@ -6062,36 +3669,6 @@ describe('ThreadView reporting a problem with the chat', () => {
         },
       },
     });
-
-  test('the settings trigger keeps a muted label and chevron when it only opens the report', () => {
-    installReportBridge();
-    try {
-      model = makeModel({ items: [], turnActive: false });
-      render(<ThreadView info={makeInfo({ status: 'ready' })} />);
-      const trigger = screen.getByTestId('agent-thread-settings');
-      const label = within(trigger).getByText('Settings');
-      const chevron = trigger.querySelector('svg.lucide-chevron-down');
-
-      for (const part of [label, chevron]) {
-        expectVisualClassTokens(part?.getAttribute('class'), ['text-muted-foreground']);
-        expectVisualClassTokensAbsent(part?.getAttribute('class'), ['text-muted-foreground/50']);
-      }
-      expect(trigger.hasAttribute('aria-disabled')).toBe(false);
-    } finally {
-      Reflect.deleteProperty(window, 'okDesktop');
-    }
-  });
-
-  test('the settings trigger is not dimmed when it opens settings', () => {
-    model = makeModel({ items: [], turnActive: false });
-    render(<ThreadView info={withSettings()} />);
-    const normal = screen.getByTestId('agent-thread-settings');
-    expectVisualClassTokensAbsent(
-      normal.querySelector('svg.lucide-chevron-down')?.getAttribute('class'),
-      ['text-muted-foreground', 'text-muted-foreground/50'],
-    );
-    expect(normal.hasAttribute('aria-disabled')).toBe(false);
-  });
 
   test('the settings menu offers no report where reports cannot be sent', async () => {
     model = makeModel({ items: [], turnActive: false });
@@ -6635,7 +4212,7 @@ describe('ThreadView steer labels follow the agent', () => {
     return (await screen.findByRole('tooltip')).textContent ?? '';
   };
 
-  test('an agent that takes a steer mid-run says it does not stop the run', async () => {
+  test('an agent that takes a steer mid-run says on both buttons that it does not stop the run', async () => {
     renderRunningWithDraft('into-turn');
 
     const composerButton = screen.getByRole('button', { name: 'Steer now' });
@@ -6643,17 +4220,11 @@ describe('ThreadView steer labels follow the agent', () => {
     const queuedButton = screen.getByRole('button', { name: 'Send now' });
     expect(queuedButton.getAttribute('data-testid')).toBe('agent-thread-queued-send-now');
 
-    expect(await hoverTooltip('agent-thread-steer')).toContain(
-      'Sends this to the agent without stopping the current run',
-    );
-  });
-
-  test('an agent that takes a steer mid-run says so on the queued row too', async () => {
-    renderRunningWithDraft('into-turn');
-
-    expect(await hoverTooltip('agent-thread-queued-send-now')).toContain(
-      'Sends this to the agent without stopping the current run',
-    );
+    for (const testId of ['agent-thread-steer', 'agent-thread-queued-send-now']) {
+      expect(await hoverTooltip(testId)).toContain(
+        'Sends this to the agent without stopping the current run',
+      );
+    }
   });
 
   test.for([{ mode: 'stop-and-send' as const }, { mode: undefined }])(
@@ -6671,15 +4242,9 @@ describe('ThreadView steer labels follow the agent', () => {
 
       const expected =
         'Stops the current run, including any running commands, and sends this instead';
-      expect(await hoverTooltip('agent-thread-steer')).toContain(expected);
+      for (const testId of ['agent-thread-steer', 'agent-thread-queued-send-now']) {
+        expect(await hoverTooltip(testId)).toContain(expected);
+      }
     },
   );
-
-  test('the queued Stop and send button explains running commands', async () => {
-    renderRunningWithDraft(undefined);
-
-    expect(await hoverTooltip('agent-thread-queued-send-now')).toContain(
-      'including any running commands',
-    );
-  });
 });

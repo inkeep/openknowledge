@@ -79,7 +79,7 @@ export interface TwoBrainsAndHome {
   readonly goTo: (place: ChatPlace) => Promise<void>;
   readonly navigate: (place: ChatPlace) => Promise<void>;
   readonly arrived: (place: ChatPlace) => Promise<void>;
-  readonly restartAgentHost: (place: ChatPlace) => void;
+  readonly restartAgentHost: (place: ChatPlace) => Promise<void>;
   readonly savedTabOrders: (place: ChatPlace) => readonly (readonly string[])[];
   readonly savedTabs: (place: ChatPlace) => readonly SavedAgentTabs[];
   readonly refuseAgentHostOnce: (place: ChatPlace) => void;
@@ -835,9 +835,9 @@ export async function openTwoBrainsAndHome(
     goTo,
     navigate,
     arrived,
-    restartAgentHost: (place) => {
+    restartAgentHost: async (place) => {
       agentHostStarts[place] += 1;
-      act(() => windowReportTaken());
+      await act(async () => windowReportTaken());
     },
     savedTabOrders: (place) => tabWrites[place].map((write) => write.order),
     savedTabs: (place) => [...tabWrites[place]],

@@ -875,7 +875,6 @@ interface FileTreeMenuProps {
   workspace: WorkspaceInfo | null;
   handoff: {
     readonly installStates: Record<HandoffTarget, InstallState>;
-    readonly isElectronHost: boolean;
     readonly dispatch: (
       target: HandoffTarget,
       input: HandoffDispatchInput,
@@ -1105,7 +1104,6 @@ function FileTreeMenu({
             <OpenInAgentContextSubmenu
               input={handoffInput}
               installStates={handoff.installStates}
-              isElectronHost={handoff.isElectronHost}
               dispatch={handoff.dispatch}
               onBeforeLaunch={close}
               restoreFocus={context.restoreFocus}
@@ -1777,7 +1775,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const { dispatch: dispatchHandoff } = useHandoffDispatch();
   const handoff = {
     installStates: handoffInstallStates,
-    isElectronHost: typeof window !== 'undefined' && window.okDesktop != null,
     dispatch: dispatchHandoff,
   };
   const isLinkRow = (path: string) => {

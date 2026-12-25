@@ -101,10 +101,8 @@ export {
 export { openPropPanel } from './prop-panel.ts';
 export {
   installClockAfterSync,
-  syncedSystemProvider,
   type WaitForProviderOptions,
   waitForActiveProviderSynced,
-  waitForSystemProviderSynced,
 } from './provider.ts';
 export { matchIsWithinReadableScrollport } from './scrollport.ts';
 export { E2E_PAGE_MODULES_URL, servedModuleRoute } from './served-modules.ts';

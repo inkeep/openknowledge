@@ -1,106 +1,45 @@
-import { describe, expect, test, vi } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { openExternal } from './open-external.ts';
 
-function makeElectron(openImpl: (url: string) => Promise<void>) {
-  return {
-    shell: { openExternal: vi.fn(openImpl) },
-  };
+function pageWithLinks() {
+  const link = { href: '', rel: '', click: vi.fn(), remove: vi.fn() };
+  const doc = { createElement: vi.fn(() => link), body: { appendChild: vi.fn() } };
+  return { link, doc: doc as unknown as Document, createElement: doc.createElement };
 }
 
-describe('openExternal — Electron host', () => {
-  test('forwards URL to okDesktop.shell.openExternal and resolves ok:true', async () => {
-    const okDesktop = makeElectron(async () => {});
-    const result = await openExternal('claude://code/new?q=x', { okDesktop });
-    expect(result).toEqual({ ok: true });
-    expect(okDesktop.shell.openExternal).toHaveBeenCalledTimes(1);
-    expect(okDesktop.shell.openExternal).toHaveBeenCalledWith('claude://code/new?q=x');
-  });
+test('in the desktop app a link goes through the shell, not the page', async () => {
+  const { doc, createElement } = pageWithLinks();
+  const open = vi.fn(async () => {});
 
-  test('maps a rejected Electron promise to dispatch-error with error.message', async () => {
-    const okDesktop = makeElectron(async () => {
-      throw new Error('scheme-not-allowed');
-    });
-    const result = await openExternal('file:///etc/passwd', { okDesktop });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
-    expect(result.detail).toContain('scheme-not-allowed');
-  });
+  expect(
+    await openExternal('claude://code/new?q=x', {
+      doc,
+      okDesktop: { shell: { openExternal: open } },
+    }),
+  ).toEqual({ ok: true });
 
-  test('serializes non-Error throws into detail', async () => {
-    const okDesktop = makeElectron(async () => {
-      throw 'plain-string-rejection';
-    });
-    const result = await openExternal('claude://code/new', { okDesktop });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.detail).toBe('plain-string-rejection');
-  });
+  expect(open).toHaveBeenCalledExactlyOnceWith('claude://code/new?q=x');
+  expect(createElement).not.toHaveBeenCalled();
 });
 
-describe('openExternal — web host (anchor-click)', () => {
-  function makeFakeDoc(): Document {
-    const body: { appendChild: ReturnType<typeof vi.fn> } = { appendChild: vi.fn(() => {}) };
-    const anchor = {
-      href: '',
-      rel: '',
-      click: vi.fn(() => {}),
-      remove: vi.fn(() => {}),
-    };
-    const doc = {
-      createElement: vi.fn((_tag: string) => anchor),
-      body,
-      __anchor: anchor,
-    };
-    return doc as unknown as Document;
-  }
-
-  test('creates an anchor with the URL and calls click()', async () => {
-    const doc = makeFakeDoc();
-    const result = await openExternal('cursor://anysphere.cursor-deeplink/prompt?text=x', { doc });
-    expect(result).toEqual({ ok: true });
-    // biome-ignore lint/suspicious/noExplicitAny: test harness introspection
-    const anchor = (doc as any).__anchor;
-    expect(anchor.href).toBe('cursor://anysphere.cursor-deeplink/prompt?text=x');
-    expect(anchor.rel).toBe('noopener noreferrer');
-    expect(anchor.click).toHaveBeenCalledTimes(1);
-    expect(anchor.remove).toHaveBeenCalledTimes(1);
-  });
-
-  test('maps a click() throw to dispatch-error', async () => {
-    const anchor = {
-      href: '',
-      rel: '',
-      click: vi.fn(() => {
-        throw new Error('browser-blocked');
-      }),
-      remove: vi.fn(() => {}),
-    };
-    const doc = {
-      createElement: () => anchor,
-      body: { appendChild: () => {} },
-    } as unknown as Document;
-    const result = await openExternal('claude://code/new', { doc });
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
-    expect(result.detail).toContain('browser-blocked');
-  });
+test('a link the shell refuses is reported with its reason', async () => {
+  const refuse = async () => {
+    throw new Error('scheme-not-allowed');
+  };
+  expect(
+    await openExternal('file:///etc/passwd', { okDesktop: { shell: { openExternal: refuse } } }),
+  ).toEqual({ ok: false, reason: 'dispatch-error', detail: 'scheme-not-allowed' });
 });
 
-describe('openExternal — host selection', () => {
-  test('Electron path takes precedence when okDesktop is provided (doc is ignored)', async () => {
-    const okDesktop = makeElectron(async () => {});
-    const doc = {
-      createElement: vi.fn(() => {
-        throw new Error('should-not-be-called');
-      }),
-      body: { appendChild: () => {} },
-    } as unknown as Document;
-    const result = await openExternal('claude://code/new', { okDesktop, doc });
-    expect(result).toEqual({ ok: true });
-    expect(okDesktop.shell.openExternal).toHaveBeenCalledTimes(1);
-    // biome-ignore lint/suspicious/noExplicitAny: test harness introspection
-    expect((doc as any).createElement).not.toHaveBeenCalled();
+test('in a browser tab the page follows the link once, without handing over its window', async () => {
+  const { link, doc } = pageWithLinks();
+
+  expect(await openExternal('cursor://anysphere.cursor-deeplink/prompt?text=x', { doc })).toEqual({
+    ok: true,
   });
+
+  expect(link.href).toBe('cursor://anysphere.cursor-deeplink/prompt?text=x');
+  expect(link.rel).toBe('noopener noreferrer');
+  expect(link.click).toHaveBeenCalledTimes(1);
+  expect(link.remove).toHaveBeenCalledTimes(1);
 });

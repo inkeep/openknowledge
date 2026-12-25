@@ -126,7 +126,7 @@ function HumanAvatar({
   );
 }
 
-export const WRITING_PULSE_MIN_MS = 600;
+const WRITING_PULSE_MIN_MS = 600;
 
 function useWritingPulse(mode: AgentPresenceEntry['mode']): boolean {
   const [held, setHeld] = useState(mode === 'writing');

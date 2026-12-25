@@ -551,6 +551,11 @@ describe('EditorPane session-panel wiring', () => {
     expect(agents.getAttribute('data-has-bridge')).toBe('false');
     expect(agents.getAttribute('data-terminal-capable')).toBe('false');
     expect(screen.queryByTestId('terminal-dock')).toBeNull();
+    expect(paneVisibilityStore.getSnapshot()).toEqual({
+      editor: null,
+      agents: { open: false, onScreen: false },
+      terminal: null,
+    });
 
     expect(screen.getByRole('banner').contains(screen.getByTestId('workspace-tabs'))).toBe(true);
     expect(screen.getByTestId('editor-area')).toBeTruthy();
@@ -639,7 +644,7 @@ describe('EditorPane session-panel wiring', () => {
     expect(placement()).toBe('right');
   });
 
-  test('desktop: hiding the terminal clears the launch intent so a reopen is blank (regression)', async () => {
+  test('desktop: hiding the terminal clears the launch intent, so a reopen is blank and the next launch is a new one', async () => {
     const desk = makeOkDesktopStub();
     (window as { okDesktop?: unknown }).okDesktop = desk.stub;
     const { requestTerminalLaunch } = await import('./handoff/terminal-launch-events');
@@ -659,6 +664,9 @@ describe('EditorPane session-panel wiring', () => {
     act(() => desk.dispatchMenuAction('new-terminal'));
     expect(dock().getAttribute('data-visible')).toBe('true');
     expect(dock().getAttribute('data-launch-nonce')).toBe('none');
+
+    act(() => requestTerminalLaunch('something else', 'codex'));
+    expect(dock().getAttribute('data-launch-nonce')).toBe('2');
   });
 
   test('desktop: a command launch and a sign-in CLI launch reach the dock with their command, label and chat', async () => {
@@ -693,24 +701,6 @@ describe('EditorPane session-panel wiring', () => {
     expect(dock().getAttribute('data-launch-sign-in')).toBe('thread-9');
   });
 
-  test('desktop: a distinct Open-in-terminal after a hide gets a fresh, monotonic nonce', async () => {
-    const desk = makeOkDesktopStub();
-    (window as { okDesktop?: unknown }).okDesktop = desk.stub;
-    const { requestTerminalLaunch } = await import('./handoff/terminal-launch-events');
-    await renderEditorPane();
-
-    const dock = () => screen.getByTestId('terminal-dock');
-
-    act(() => requestTerminalLaunch('first', 'claude'));
-    expect(dock().getAttribute('data-launch-nonce')).toBe('1');
-
-    act(() => desk.dispatchMenuAction('toggle-terminal'));
-    expect(dock().getAttribute('data-launch-nonce')).toBe('none');
-
-    act(() => requestTerminalLaunch('second', 'codex'));
-    expect(dock().getAttribute('data-launch-nonce')).toBe('2');
-  });
-
   test('desktop: new-terminal menu action opens the dock and stays open on repeat (not a toggle)', async () => {
     const desk = makeOkDesktopStub();
     (window as { okDesktop?: unknown }).okDesktop = desk.stub;
@@ -723,15 +713,6 @@ describe('EditorPane session-panel wiring', () => {
 
     act(() => desk.dispatchMenuAction('new-terminal'));
     expect(screen.getByTestId('terminal-dock').getAttribute('data-visible')).toBe('true');
-  });
-
-  test('desktop: an unrelated menu action does not toggle the terminal', async () => {
-    const desk = makeOkDesktopStub();
-    (window as { okDesktop?: unknown }).okDesktop = desk.stub;
-    await renderEditorPane();
-
-    act(() => desk.dispatchMenuAction('toggle-doc-panel'));
-    expect(screen.getByTestId('terminal-dock').getAttribute('data-visible')).toBe('false');
   });
 
   test('desktop: the toggle-source menu action runs the view-in-source jump', async () => {
@@ -975,33 +956,6 @@ describe('EditorPane session-panel wiring', () => {
     expect(paneVisibilityStore.getSnapshot().agents?.open).toBe(true);
   });
 
-  test('a launch request carrying an image attachment forwards it into the thread-launch intent', async () => {
-    await renderEditorPane();
-
-    await act(async () => {
-      requestAgentThreadLaunch({
-        agent: { source: 'registry', id: 'acme-agent' },
-        newChatSettings: { configOptions: {} },
-        prompt: 'describe the screenshot',
-        documentPath: TEST_DOC,
-        titleHint: null,
-        attachments: [
-          {
-            kind: 'image',
-            mimeType: 'image/png',
-            data: 'iVBORw==',
-            name: 'drop-me.png',
-            sizeBytes: 4,
-          },
-        ],
-      });
-    });
-
-    const agents = screen.getByTestId('agents-panel');
-    expect(agents.getAttribute('data-thread-launch-agent')).toBe('acme-agent');
-    expect(agents.getAttribute('data-thread-launch-image-parts')).toBe('1');
-  });
-
   test('launch outcome returns through the editor intent to the originating composer', async () => {
     await renderEditorPane();
     const onSettled = vi.fn();
@@ -1101,35 +1055,36 @@ describe('EditorPane session-panel wiring', () => {
     expect(event.defaultPrevented).toBe(false);
   });
 
-  test('web host: a Cmd/Ctrl+L keydown is intercepted (the agents toggle is wired)', async () => {
+  test('web host: Cmd/Ctrl+L opens the agents panel, and with text selected hands it the selection instead of closing it', async () => {
     await renderEditorPane();
+    const pressAgentsShortcut = () => {
+      const init: KeyboardEventInit = { key: 'l', cancelable: true, bubbles: true };
+      if (isMacOS()) init.metaKey = true;
+      else init.ctrlKey = true;
+      const event = new KeyboardEvent('keydown', init);
+      act(() => {
+        window.dispatchEvent(event);
+      });
+      return event;
+    };
+    const agentsVisible = () => screen.getByTestId('agents-panel').getAttribute('data-visible');
 
-    const init: KeyboardEventInit = { key: 'l', cancelable: true, bubbles: true };
-    if (isMacOS()) init.metaKey = true;
-    else init.ctrlKey = true;
-    const event = new KeyboardEvent('keydown', init);
-    act(() => {
-      window.dispatchEvent(event);
-    });
+    expect(pressAgentsShortcut().defaultPrevented).toBe(true);
+    expect(agentsVisible()).toBe('true');
 
-    expect(event.defaultPrevented).toBe(true);
-  });
+    seedSelection('run the build');
+    const input = captureActiveTerminalInput();
+    pressAgentsShortcut();
 
-  test('web host: an unrelated keydown is not intercepted', async () => {
-    await renderEditorPane();
-
-    const event = new KeyboardEvent('keydown', {
-      key: 'g',
-      metaKey: true,
-      ctrlKey: true,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      window.dispatchEvent(event);
-    });
-
-    expect(event.defaultPrevented).toBe(false);
+    expect(input.details).toEqual([
+      {
+        text: expect.stringContaining('run the build'),
+        newTab: false,
+        submit: false,
+        target: 'agents',
+      },
+    ]);
+    expect(agentsVisible()).toBe('true');
   });
 
   test('desktop: ⇧⌘J with a selection sends the passage to the host as a NEW session', async () => {
@@ -1153,29 +1108,6 @@ describe('EditorPane session-panel wiring', () => {
     expect(input.details[0]?.text.endsWith('\n\n')).toBe(true);
     expect(preferred.count).toBe(0);
     expect(dock.getAttribute('data-launch-nonce')).toBe('none');
-  });
-
-  test('desktop: ⇧⌘J claims the event (preventDefault)', async () => {
-    (window as { okDesktop?: unknown }).okDesktop = makeOkDesktopStub().stub;
-    await renderEditorPane();
-    const event = new KeyboardEvent('keydown', shiftJKeydownInit());
-    act(() => {
-      window.dispatchEvent(event);
-    });
-    expect(event.defaultPrevented).toBe(true);
-  });
-
-  test('web host: ⇧⌘J still asks for a preferred-AI session (the agents panel can answer)', async () => {
-    await renderEditorPane();
-    const preferred = capturePreferredSessionRequests();
-    const event = new KeyboardEvent('keydown', shiftJKeydownInit());
-    act(() => {
-      window.dispatchEvent(event);
-    });
-    preferred.stop();
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(preferred.count).toBe(1);
   });
 
   test('a local folder web tab on the store-backed host keeps the ⇧⌘J new-chat fallback', async () => {
@@ -1624,37 +1556,9 @@ describe('EditorPane session-panel wiring', () => {
     expect(details[1]?.passage).not.toHaveProperty('note');
     expect(screen.getByTestId('agents-panel').getAttribute('data-visible')).toBe('false');
   });
-
-  test('desktop: ⌘J with no selection still toggles and stages nothing', async () => {
-    const desk = makeOkDesktopStub();
-    (window as { okDesktop?: unknown }).okDesktop = desk.stub;
-    await renderEditorPane();
-    const input = captureActiveTerminalInput();
-
-    act(() => desk.dispatchMenuAction('toggle-terminal'));
-    input.stop();
-
-    const dock = screen.getByTestId('terminal-dock');
-    expect(dock.getAttribute('data-visible')).toBe('true');
-    expect(dock.getAttribute('data-launch-nonce')).toBe('none');
-    expect(input.texts).toEqual([]);
-  });
 });
 
 describe('EditorPane pane visibility for the header', () => {
-  test('a hide request for a pane on screen still hides it', async () => {
-    (window as { okDesktop?: unknown }).okDesktop = makeOkDesktopStub(async () => ({
-      terminalVisible: true,
-      agentPanelVisible: true,
-    })).stub;
-    await renderEditorPane();
-
-    act(() => paneVisibilityStore.request('terminal', false));
-
-    expect(screen.getByTestId('terminal-dock').getAttribute('data-visible')).toBe('false');
-    expect(paneVisibilityStore.getSnapshot().terminal).toEqual({ open: false, onScreen: false });
-  });
-
   test('a header request shows and hides chat', async () => {
     await renderEditorPane();
     const agents = () => screen.getByTestId('agents-panel').getAttribute('data-visible');
@@ -1669,33 +1573,6 @@ describe('EditorPane pane visibility for the header', () => {
     act(() => paneVisibilityStore.request('agents', false));
     expect(agents()).toBe('false');
     expect(paneVisibilityStore.getSnapshot().agents?.open).toBe(false);
-  });
-
-  test('desktop: a header show records one terminal open and a header hide records none', async () => {
-    (window as { okDesktop?: unknown }).okDesktop = makeOkDesktopStub().stub;
-    await renderEditorPane();
-    expect(recordTerminalOpened).toHaveBeenCalledTimes(0);
-
-    act(() => paneVisibilityStore.request('terminal', true));
-    expect(recordTerminalOpened).toHaveBeenCalledTimes(1);
-
-    act(() => paneVisibilityStore.request('terminal', false));
-    expect(recordTerminalOpened).toHaveBeenCalledTimes(1);
-  });
-
-  test('desktop without a working shell ignores a terminal request', async () => {
-    const desk = makeOkDesktopStub(undefined, false);
-    (window as { okDesktop?: unknown }).okDesktop = desk.stub;
-    await renderEditorPane();
-
-    act(() => paneVisibilityStore.request('terminal', true));
-
-    expect(screen.queryByTestId('terminal-dock')).toBeNull();
-    expect(desk.viewMenuPushes).not.toContainEqual({
-      terminalVisible: true,
-      wideIntent: { terminalVisible: true },
-    });
-    expect(recordTerminalOpened).toHaveBeenCalledTimes(0);
   });
 
   test('a header hide leaves focus where it was', async () => {

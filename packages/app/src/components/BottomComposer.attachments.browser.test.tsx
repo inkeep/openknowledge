@@ -7,6 +7,7 @@ import { brainKey, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
+import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import {
   type AgentThreadLaunchDetail,
@@ -26,8 +27,10 @@ import { AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/components/handoff/OpenInAgentMenuItem')>();
+composerArrivesAtRest();
+
+vi.doMock('@/components/handoff/TargetIcon', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/components/handoff/TargetIcon')>();
   return {
     ...actual,
     TargetIcon: ({ id }: { id: string }) => <span data-testid={`target-icon-${id}`} />,

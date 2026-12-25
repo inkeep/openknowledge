@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import {
   readPreferBareTerminal,
   subscribePreferBareTerminal,
@@ -6,66 +6,37 @@ import {
   writePreferBareTerminal,
 } from './terminal-new-tab-store';
 
-function fakeStorage() {
-  const map = new Map<string, string>();
+function storage(initial: Record<string, string> = {}) {
+  const values = new Map(Object.entries(initial));
   return {
-    getItem: (k: string) => map.get(k) ?? null,
-    setItem: (k: string, v: string) => {
-      map.set(k, v);
-    },
-    removeItem: (k: string) => {
-      map.delete(k);
-    },
-    has: (k: string) => map.has(k),
+    values,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
   };
 }
 
-describe('terminal-new-tab-store', () => {
-  test('defaults to false when nothing is stored', () => {
-    expect(readPreferBareTerminal(fakeStorage())).toBe(false);
-  });
-
-  test('writing true then reading returns true; writing false removes the key', () => {
-    const s = fakeStorage();
-    writePreferBareTerminal(true, s);
-    expect(s.has(TERMINAL_NEW_TAB_BARE_KEY)).toBe(true);
-    expect(readPreferBareTerminal(s)).toBe(true);
-
-    writePreferBareTerminal(false, s);
-    expect(s.has(TERMINAL_NEW_TAB_BARE_KEY)).toBe(false);
-    expect(readPreferBareTerminal(s)).toBe(false);
-  });
-
-  test('a junk stored value is not treated as true', () => {
-    const s = fakeStorage();
-    s.setItem(TERMINAL_NEW_TAB_BARE_KEY, 'yes');
-    expect(readPreferBareTerminal(s)).toBe(false);
-  });
+test('a plain terminal is picked only by a saved yes, and unpicking it leaves nothing behind', () => {
+  const saved = storage();
+  expect(readPreferBareTerminal(saved)).toBe(false);
+  writePreferBareTerminal(true, saved);
+  expect(readPreferBareTerminal(saved)).toBe(true);
+  writePreferBareTerminal(false, saved);
+  expect(readPreferBareTerminal(saved)).toBe(false);
+  expect(saved.values.size).toBe(0);
+  expect(readPreferBareTerminal(storage({ [TERMINAL_NEW_TAB_BARE_KEY]: 'yes' }))).toBe(false);
 });
 
-describe('cross-surface publication', () => {
-  test('a write notifies every subscriber, and each re-reads the new value', () => {
-    const shared = fakeStorage();
-    const seenA: boolean[] = [];
-    const seenB: boolean[] = [];
-    const stopA = subscribePreferBareTerminal(() => seenA.push(readPreferBareTerminal(shared)));
-    const stopB = subscribePreferBareTerminal(() => seenB.push(readPreferBareTerminal(shared)));
-
-    writePreferBareTerminal(true, shared);
-    writePreferBareTerminal(false, shared);
-
-    stopA();
-    stopB();
-    expect(seenA).toEqual([true, false]);
-    expect(seenB).toEqual(seenA);
-  });
-
-  test('an unsubscribed surface stops being notified', () => {
-    const shared = fakeStorage();
-    const seen: boolean[] = [];
-    const stop = subscribePreferBareTerminal(() => seen.push(readPreferBareTerminal(shared)));
-    stop();
-    writePreferBareTerminal(true, shared);
-    expect(seen).toEqual([]);
-  });
+test('a pick reaches every place that shows it, until that place is gone', () => {
+  const saved = storage();
+  const seen = vi.fn();
+  const alsoSeen = vi.fn();
+  const stop = subscribePreferBareTerminal(() => seen(readPreferBareTerminal(saved)));
+  const stopOther = subscribePreferBareTerminal(() => alsoSeen(readPreferBareTerminal(saved)));
+  writePreferBareTerminal(true, saved);
+  stop();
+  writePreferBareTerminal(false, saved);
+  stopOther();
+  expect(seen.mock.calls).toEqual([[true]]);
+  expect(alsoSeen.mock.calls).toEqual([[true], [false]]);
 });

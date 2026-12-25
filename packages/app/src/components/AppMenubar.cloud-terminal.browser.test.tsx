@@ -49,15 +49,17 @@ function installHost({
       }
     | undefined;
   const snapshot = (): OkMenuRendererSnapshot => ({
-    recentProjects: [],
+    canChangeSpellCheck: false,
     spellCheckEnabled: true,
     showDevToolsMenu: false,
     canCheckForUpdates: false,
     canReconfigureMcpWiring: false,
+    canOpenTerminalWindow: false,
     activeTarget: { kind: null },
     viewMenuState: {
       editorMenuEnabled: true,
       showHiddenFiles: false,
+      canChangeShowHiddenFiles: false,
       canExpandAll: false,
       canCollapseAll: false,
       sidebarVisible: true,
@@ -123,13 +125,10 @@ async function mountOffers() {
   await screen.findByRole('menuitem', { name: /^Reload/ });
 }
 
-async function expectOffer(surface: 'menubar' | 'launcher', offered: boolean) {
-  if (surface === 'menubar') {
-    await expect
-      .poll(() => screen.queryByRole('menuitem', { name: /^Show Terminal/ }) !== null)
-      .toBe(offered);
-    return;
-  }
+async function expectOffers(offered: boolean) {
+  await expect
+    .poll(() => screen.queryByRole('menuitem', { name: /^Show Terminal/ }) !== null)
+    .toBe(offered);
   await expect
     .poll(() => screen.getByLabelText('Harness terminal').textContent)
     .toBe(offered ? 'claude' : 'unavailable');
@@ -145,33 +144,19 @@ describe('Cloud terminal offers', () => {
     host = undefined;
   });
 
-  test.each(['menubar', 'launcher'] as const)(
-    '%s keeps its Terminal offer while folder sync is turned on and off',
-    async (surface) => {
-      const installed = installHost();
+  test.for([true, false])(
+    'the menu and the launcher follow whether this computer runs terminals (%s), not whether folder sync is on',
+    async (runsTerminals) => {
+      const installed = installHost({ runsTerminals });
       await mountOffers();
       await expect.poll(installed.answered).toBeGreaterThan(0);
-      await expectOffer(surface, true);
+      await expectOffers(runsTerminals);
       for (const bound of [true, false]) {
         const answeredBefore = installed.answered();
         await act(() => installed.setBound(bound));
         await expect.poll(installed.answered).toBeGreaterThan(answeredBefore);
-        await expectOffer(surface, true);
+        await expectOffers(runsTerminals);
       }
-    },
-  );
-
-  test.each(['menubar', 'launcher'] as const)(
-    '%s offers no Terminal on a computer that runs no terminal, whether or not folder sync is on',
-    async (surface) => {
-      const installed = installHost({ runsTerminals: false });
-      await mountOffers();
-      await expect.poll(installed.answered).toBeGreaterThan(0);
-      await expectOffer(surface, false);
-      const answeredBefore = installed.answered();
-      await act(() => installed.setBound(true));
-      await expect.poll(installed.answered).toBeGreaterThan(answeredBefore);
-      await expectOffer(surface, false);
     },
   );
 
@@ -185,7 +170,7 @@ describe('Cloud terminal offers', () => {
       installed.setBound(true);
     });
     await expect.poll(installed.answered).toBe(1);
-    await expectOffer('launcher', true);
+    await expect.poll(() => screen.getByLabelText('Harness terminal').textContent).toBe('claude');
     await act(() => older.release());
     await expect.poll(installed.answered).toBe(2);
     expect(screen.getByLabelText('Harness terminal').textContent).toBe('claude');

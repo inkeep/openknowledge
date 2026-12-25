@@ -44,8 +44,8 @@ describe('remembering what new chats start with', () => {
     });
   });
 
-  it('saves a session mode for agents that use session modes', () => {
-    const after = rememberMode({}, 'gemini', 'autoEdit');
+  it('saves the last session mode picked for agents that use session modes', () => {
+    const after = rememberMode(rememberMode({}, 'gemini', 'plan'), 'gemini', 'autoEdit');
     expect(resolveNewChatSettings([after], 'gemini')).toEqual({
       configOptions: {},
       mode: 'autoEdit',

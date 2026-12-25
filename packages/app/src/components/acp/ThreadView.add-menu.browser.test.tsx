@@ -137,57 +137,22 @@ afterEach(() => {
   model = null;
 });
 
-describe('ThreadView attachment disclosure', () => {
-  test('a references-only agent explains that behavior in the add menu', async () => {
-    model = makeModel({ turnActive: false });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          promptCapabilities: { embeddedContext: false },
-        })}
-      />,
-    );
+test('the add menu says a file goes as a reference only once the agent is known to take no contents', async () => {
+  model = makeModel({ turnActive: false });
+  const chat = (promptCapabilities: ThreadInfo['promptCapabilities']) => (
+    <ThreadView info={makeInfo({ status: 'ready', promptCapabilities })} />
+  );
+  const { rerender } = render(chat(null));
 
-    await userEvent.click(screen.getByTestId('agent-thread-add-to-prompt'));
+  await userEvent.click(screen.getByTestId('agent-thread-add-to-prompt'));
+  const attach = await screen.findByRole('menuitem', { name: /^Attach files/ });
+  expect(attach.textContent).toBe('Attach files');
 
-    expect(
-      (
-        await screen.findByRole('menuitem', {
-          name: 'Attach files · brain files as references',
-        })
-      ).textContent,
-    ).toBe('Attach files · brain files as references');
-  });
+  rerender(chat({ embeddedContext: true }));
+  expect(attach.textContent).toBe('Attach files');
 
-  test('an embedding-capable agent keeps the file option concise', async () => {
-    model = makeModel({ turnActive: false });
-    render(
-      <ThreadView
-        info={makeInfo({
-          status: 'ready',
-          promptCapabilities: { embeddedContext: true },
-        })}
-      />,
-    );
-
-    await userEvent.click(screen.getByTestId('agent-thread-add-to-prompt'));
-
-    expect((await screen.findByRole('menuitem', { name: 'Attach files' })).textContent).toBe(
-      'Attach files',
-    );
-  });
-
-  test('unknown capabilities do not flash a references-only claim during handshake', async () => {
-    model = makeModel({ turnActive: false });
-    render(<ThreadView info={makeInfo({ status: 'ready', promptCapabilities: null })} />);
-
-    await userEvent.click(screen.getByTestId('agent-thread-add-to-prompt'));
-
-    expect((await screen.findByRole('menuitem', { name: 'Attach files' })).textContent).toBe(
-      'Attach files',
-    );
-  });
+  rerender(chat({ embeddedContext: false }));
+  expect(attach.textContent).toBe('Attach files · brain files as references');
 });
 
 describe('ThreadView retry', () => {

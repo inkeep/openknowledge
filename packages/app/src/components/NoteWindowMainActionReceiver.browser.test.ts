@@ -17,7 +17,8 @@ describe('dispatchNoteWindowMainAction', () => {
       subscribeToAgentThreadLaunchRequests((detail) => received.push(detail), target),
       subscribeToTerminalLaunchRequests((request) => {
         if (request.kind === 'cli') {
-          received.push({ prompt: request.prompt, cli: request.cli, stage: request.stage });
+          const { prompt, scratchPrompt, cli, stage } = request;
+          received.push({ prompt, scratchPrompt, cli, stage });
         }
       }, target),
     ];
@@ -40,7 +41,13 @@ describe('dispatchNoteWindowMainAction', () => {
       target,
     );
     dispatchNoteWindowMainAction(
-      { kind: 'terminal-launch', prompt: 'Review', cli: 'codex', stage: false },
+      {
+        kind: 'terminal-launch',
+        prompt: 'Review',
+        scratchPrompt: 'Review with the command',
+        cli: 'codex',
+        stage: false,
+      },
       target,
     );
 
@@ -55,7 +62,12 @@ describe('dispatchNoteWindowMainAction', () => {
         attachments: null,
         entryPoint: 'note-window',
       },
-      { prompt: 'Review', cli: 'codex', stage: false },
+      {
+        prompt: 'Review',
+        scratchPrompt: 'Review with the command',
+        cli: 'codex',
+        stage: false,
+      },
     ]);
   });
 

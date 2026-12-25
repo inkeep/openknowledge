@@ -246,9 +246,12 @@ async function pick(menu: HTMLElement, submenu: string, value: string): Promise<
   await waitFor(() => expect(menu).not.toBeInTheDocument());
 }
 
-test('a read-only shell command asks with only the choices the agent offered', async () => {
-  const info = { ...codexChat(), agent: { id: 'claude-acp', source: 'registry', name: 'Claude' } };
-  mountThread(info as ThreadInfo, [
+test('answering a permission request tells the agent which of its choices was picked', async () => {
+  const info: ThreadInfo = {
+    ...codexChat(),
+    agent: { id: 'claude-acp', source: 'registry', name: 'Claude' },
+  };
+  mountThread(info, [
     {
       kind: 'permission_request',
       requestId: 'cat-1',
@@ -263,7 +266,6 @@ test('a read-only shell command asks with only the choices the agent offered', a
         { optionId: 'always', name: 'Always allow cat', kind: 'allow_always' },
         { optionId: 'reject', name: 'Reject', kind: 'reject_once' },
       ],
-      readOnlyShell: true,
       ts: 2,
     },
   ]);
@@ -284,76 +286,10 @@ test('a read-only shell command asks with only the choices the agent offered', a
       outcome: { kind: 'selected', optionId: 'always' },
     },
   ]);
-  expect(sent.some((frame) => frame.op === 'set_chat_grant')).toBe(false);
 });
 
-test("groups the agent's selectors and booleans into one settings menu, and a boolean toggles from it", async () => {
+test("one menu holds the agent's choices and switches, described on hover, and a pick back to its default leaves nothing saved", async () => {
   const info: ThreadInfo = {
-    ...codexChat(),
-    modes: undefined,
-    configOptions: [
-      {
-        id: 'model',
-        name: 'Model',
-        category: 'model',
-        type: 'select',
-        currentValue: 'sonnet',
-        options: [
-          { value: 'sonnet', name: 'Sonnet' },
-          { value: 'opus', name: 'Opus' },
-        ],
-      },
-      {
-        id: 'effort',
-        name: 'Reasoning effort',
-        category: 'thought_level',
-        type: 'select',
-        currentValue: 'medium',
-        options: [
-          { value: 'medium', name: 'Medium' },
-          { value: 'high', name: 'High' },
-        ],
-      },
-      {
-        id: 'fast',
-        name: 'Fast mode',
-        category: 'model_config',
-        type: 'boolean',
-        currentValue: false,
-      },
-    ],
-  };
-  mountThread(info);
-
-  const trigger = await screen.findByRole('button', { name: /^Agent settings/ });
-  expect(screen.queryByTestId('agent-thread-agent-name')).toBeNull();
-  expect(trigger.textContent).toContain('Sonnet');
-  expect(screen.queryByTestId('agent-thread-config-model')).toBeNull();
-
-  await userEvent.click(trigger);
-  expect((await screen.findByTestId('agent-thread-config-model')).textContent).toContain('Sonnet');
-  expect(screen.getByTestId('agent-thread-config-effort').textContent).toContain('Medium');
-  const fastRow = screen.getByTestId('agent-thread-config-fast');
-  expect(fastRow.textContent).toContain('Fast mode');
-  expect(fastRow.getAttribute('aria-checked')).toBe('false');
-
-  await userEvent.click(fastRow);
-
-  await vi.waitFor(() =>
-    expect(sent.filter((frame) => frame.op === 'set_config_option')).toEqual([
-      {
-        op: 'set_config_option',
-        threadId: info.threadId,
-        configId: 'fast',
-        value: true,
-        reqId: expect.any(String),
-      },
-    ]),
-  );
-});
-
-test('menu rows show only their names, and their descriptions show on hover', async () => {
-  mountThread({
     ...codexChat(),
     agent: { id: 'claude-acp', source: 'registry', name: 'Claude Agent' },
     modes: undefined,
@@ -361,6 +297,7 @@ test('menu rows show only their names, and their descriptions show on hover', as
       {
         id: 'model',
         name: 'Model',
+        description: 'AI model to use',
         category: 'model',
         type: 'select',
         currentValue: 'sonnet',
@@ -370,37 +307,76 @@ test('menu rows show only their names, and their descriptions show on hover', as
         ],
       },
       {
+        id: 'effort',
+        name: 'Effort',
+        category: 'thought_level',
+        type: 'select',
+        currentValue: 'high',
+        options: [
+          { value: 'default', name: 'Default' },
+          { value: 'high', name: 'High' },
+        ],
+      },
+      {
         id: 'fast',
         name: 'Fast mode',
         description: 'Faster responses on supported models',
         category: 'model_config',
         type: 'boolean',
-        currentValue: false,
+        currentValue: true,
       },
     ],
-  });
+  };
+  const view = mountThread(info);
 
   const menu = await openSettings();
+  const model = within(menu).getByTestId('agent-thread-config-model');
+  expect(model.textContent).toBe('ModelSonnet 5');
+  expect(model.getAttribute('title')).toBe('AI model to use');
+  expect(within(menu).getByTestId('agent-thread-config-effort').textContent).toBe('EffortHigh');
   const fast = within(menu).getByTestId('agent-thread-config-fast');
   expect(fast.textContent).toBe('Fast mode');
   expect(fast.getAttribute('title')).toBe('Faster responses on supported models');
-
+  expect(fast.getAttribute('aria-checked')).toBe('true');
+  await userEvent.click(fast);
+  expect(sent.filter((frame) => frame.op === 'set_config_option')).toEqual([
+    {
+      op: 'set_config_option',
+      threadId: info.threadId,
+      configId: 'fast',
+      value: false,
+      reqId: expect.any(String),
+    },
+  ]);
   await userEvent.click(within(menu).getByRole('menuitem', { name: /^Model\b/ }));
   const opus = await screen.findByRole('menuitemradio', { name: 'Opus 5' });
+  expect(screen.getByRole('menuitemradio', { name: 'Sonnet 5' }).getAttribute('aria-checked')).toBe(
+    'true',
+  );
   expect(opus.textContent).toBe('Opus 5');
   expect(opus.getAttribute('title')).toBe('Most capable for complex work');
+  await userEvent.keyboard('{Escape}{Escape}');
+  await waitFor(() => expect(menu).not.toBeInTheDocument());
+  const slower = withValue(info, 'fast', false);
+  view.agentReports(slower);
+  view.agentAnswers('fast', true);
+  await pick(await openSettings(), 'Effort', 'Default');
+  view.agentReports(withValue(slower, 'effort', 'default'));
+  view.agentAnswers('effort', true);
+
+  await expectNewChatsLine('New Claude Agent chats start with Fast mode off.');
+  expect((await nextChatCreateFrame('claude-acp')).newChatSettings).toEqual({
+    configOptions: { effort: 'default', fast: false },
+  });
 });
 
-test('a model picked in a chat becomes what the next chat with that agent starts with, once the agent confirms it', async () => {
+test('a model picked in a chat starts the next chat with that agent, even after a chat could not use it, until it is reset', async () => {
   const info = codexChat();
   const view = mountThread(info);
   await expectNewChatsLine(null);
 
   await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
-
-  await expectNewChatsLine('New Codex chats start with 5.5.');
+  expect(screen.getByRole('textbox')).not.toHaveFocus();
   expect(sent.filter((frame) => frame.op === 'set_config_option')).toEqual([
     {
       op: 'set_config_option',
@@ -410,235 +386,130 @@ test('a model picked in a chat becomes what the next chat with that agent starts
       reqId: expect.any(String),
     },
   ]);
-  const create = await nextChatCreateFrame('codex-acp');
-  expect(create.newChatSettings).toEqual({ configOptions: { model: 'gpt-5.5' } });
+  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+  view.agentAnswers('model', true);
+
+  await expectNewChatsLine('New Codex chats start with 5.5.');
+  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
+    configOptions: { model: 'gpt-5.5' },
+  });
   expect(sent.some((frame) => frame.op === 'set_config_option')).toBe(false);
   expect((await nextChatCreateFrame('claude-acp')).newChatSettings).toBeUndefined();
-});
 
-test('a pick the agent turns down is not saved for new chats', async () => {
-  const info = codexModesChat();
-  const view = mountThread(info);
-
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.6-sol'));
-  view.agentAnswers('model', false);
-  await pick(await openSettings(), 'Mode', 'Read only');
-  view.agentReports(withValue(info, 'mode', 'read-only'));
-  view.agentAnswers('mode', true);
-
-  await expectNewChatsLine('New Codex chats start with Read only.');
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { mode: 'read-only' },
-  });
-});
-
-test("a pick waits for the agent's answer to it, past other frames and other picks' answers", async () => {
-  const info = codexModesChat();
-  const view = mountThread(info);
-
-  await pick(await openSettings(), 'Model', '5.5');
-  await pick(await openSettings(), 'Mode', 'Read only');
-  const modelAnswered = withValue(info, 'model', 'gpt-5.5');
-  view.agentReports(modelAnswered);
-  view.agentAnswers('model', true);
-  view.agentReports({ ...modelAnswered, status: 'running' });
-  view.agentReports({ ...modelAnswered, status: 'ready' });
-  view.agentReports(withValue(modelAnswered, 'mode', 'read-only'));
-  view.agentAnswers('mode', true);
-
-  await expectNewChatsLine('New Codex chats start with 5.5, Read only.');
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { model: 'gpt-5.5', mode: 'read-only' },
-  });
-});
-
-test('a turned-down pick is not saved when the agent later moves to that value on its own', async () => {
-  const info = codexChat();
-  const view = mountThread(info);
-
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.6-sol'));
-  view.agentAnswers('model', false);
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-
-  await expectNewChatsLine(null);
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toBeUndefined();
-});
-
-test('a switch saved off is named in the new-chats line and can be reset', async () => {
-  const info: ThreadInfo = {
-    ...codexChat(),
-    configOptions: [
+  view.agentReports({
+    ...info,
+    newChatSettingsStale: [
       {
-        id: 'fast',
-        name: 'Fast mode',
-        category: 'model_config',
-        type: 'boolean',
-        currentValue: true,
+        kind: 'config-option',
+        optionId: 'model',
+        optionName: 'Model',
+        saved: 'gpt-5.5',
+        nowUsing: '5.6 Sol',
       },
+      { kind: 'mode', saved: 'full-access', nowUsing: 'Auto' },
+      { kind: 'context-window' },
     ],
-  };
-  const view = mountThread(info);
-
-  await userEvent.click(within(await openSettings()).getByTestId('agent-thread-config-fast'));
-  await userEvent.keyboard('{Escape}');
-  view.agentReports(withValue(info, 'fast', false));
-  view.agentAnswers('fast', true);
-
-  await expectNewChatsLine('New Codex chats start with Fast mode off.');
-  expect(
-    within(await openSettings()).getByRole('menuitem', { name: "Reset to Codex's defaults" }),
-  ).toBeTruthy();
-  await userEvent.keyboard('{Escape}');
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { fast: false },
   });
-});
-
-test('a mode that skips approval is saved for new chats like any other pick', async () => {
-  const info = codexModesChat();
-  const view = mountThread(info);
-
-  await pick(await openSettings(), 'Mode', 'Full access');
-  const fullAccess = withValue(info, 'mode', 'agent-full-access');
-  view.agentReports(fullAccess);
-  view.agentAnswers('mode', true);
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(fullAccess, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
-
-  await expectNewChatsLine('New Codex chats start with Full access, 5.5.');
+  expect((await screen.findByTestId('agent-thread-new-chat-stale')).textContent).toBe(
+    [
+      "Codex on this computer doesn't offer gpt-5.5 for Model, so this chat started on 5.6 Sol.",
+      "Codex on this computer doesn't offer the full-access mode, so this chat started in Auto.",
+      "Codex on this computer couldn't start with a larger context window, so this chat uses its normal one.",
+    ].join(''),
+  );
   expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { mode: 'agent-full-access', model: 'gpt-5.5' },
+    configOptions: { model: 'gpt-5.5' },
   });
-});
-
-test("Reset puts new chats with that agent back on the agent's defaults", async () => {
-  const info = codexChat();
-  const view = mountThread(info);
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
-  await expectNewChatsLine('New Codex chats start with 5.5.');
 
   await userEvent.click(
     within(await openSettings()).getByRole('menuitem', { name: "Reset to Codex's defaults" }),
   );
-
   await expectNewChatsLine(null);
   expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toBeUndefined();
 });
 
-test('the larger context window switch applies to new chats and leaves the running one alone', async () => {
-  codexCandidates.current = [
-    { value: 'gpt-5.6-sol', label: '5.6 Sol', contextChoices: [272_000, 872_000], context: null },
-  ];
-  mountThread(codexChat());
-
-  const row = within(await openSettings()).getByTestId('agent-thread-larger-context');
-  expect(row.textContent).toBe('Larger context window');
-  expect(row.getAttribute('title')).toBe('872k instead of 272k, for new chats');
-  await userEvent.click(row);
-
-  await vi.waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
-  await userEvent.keyboard('{Escape}');
-  await expectNewChatsLine('New Codex chats start with 872k context.');
-  expect(sent.some((frame) => frame.op === 'set_config_option')).toBe(false);
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: {},
-    contextWindow: 'largest',
-  });
-});
-
-test('a model picked in a chat without a larger window also turns the larger context window off for new chats', async () => {
-  codexCandidates.current = [
-    { value: 'gpt-5.6-sol', label: '5.6 Sol', contextChoices: [272_000, 872_000], context: null },
-    { value: 'gpt-5.5', label: '5.5', contextChoices: [272_000], context: null },
-  ];
-  const info = codexChat();
+test('only a pick the agent confirms is saved for new chats, whatever else it reports and in whatever order it answers', async () => {
+  const info = codexModesChat();
   const view = mountThread(info);
-  const row = within(await openSettings()).getByTestId('agent-thread-larger-context');
-  await userEvent.click(row);
-  await vi.waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
-  await userEvent.keyboard('{Escape}');
-  await expectNewChatsLine('New Codex chats start with 872k context.');
 
   await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
+  await pick(await openSettings(), 'Mode', 'Full access');
+  const fullAccess = withValue(info, 'mode', 'agent-full-access');
+  view.agentReports(fullAccess);
+  view.agentReports({ ...fullAccess, status: 'running' });
+  view.agentReports({ ...fullAccess, status: 'ready' });
+  view.agentAnswers('mode', true);
+  view.agentAnswers('model', false);
+  view.agentReports(withValue(fullAccess, 'model', 'gpt-5.5'));
 
-  await expectNewChatsLine('New Codex chats start with 5.5.');
+  await expectNewChatsLine('New Codex chats start with Full access.');
   expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { model: 'gpt-5.5' },
+    configOptions: { mode: 'agent-full-access' },
   });
+
+  await pick(await openSettings(), 'Model', '5.6 Sol');
+  await pick(await openSettings(), 'Mode', 'Read only');
+  view.agentReports(withValue(info, 'mode', 'read-only'));
+  view.agentAnswers('model', true);
+  view.agentAnswers('mode', true);
+  await expectNewChatsLine('New Codex chats start with Read only, 5.6 Sol.');
 });
 
-test('a model picked in a chat that also has a larger window keeps the larger context window for new chats', async () => {
+test('the larger context window applies to new chats only, and stays on for as long as the picked model has one', async () => {
   codexCandidates.current = [
     { value: 'gpt-5.6-sol', label: '5.6 Sol', contextChoices: [272_000, 872_000], context: null },
     { value: 'gpt-5.5', label: '5.5', contextChoices: [272_000, 1_000_000], context: null },
+    { value: 'gpt-5.4', label: '5.4', contextChoices: [272_000], context: null },
   ];
-  const info = codexChat();
-  const view = mountThread(info);
-  const row = within(await openSettings()).getByTestId('agent-thread-larger-context');
-  await userEvent.click(row);
-  await vi.waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
-  await userEvent.keyboard('{Escape}');
-  await expectNewChatsLine('New Codex chats start with 872k context.');
-
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
-
-  await expectNewChatsLine('New Codex chats start with 5.5, 1M context.');
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { model: 'gpt-5.5' },
-    contextWindow: 'largest',
-  });
-});
-
-test('a Claude effort of Default picked in a chat counts as nothing saved for new chats', async () => {
   const info: ThreadInfo = {
     ...codexChat(),
-    agent: { id: 'claude-acp', source: 'registry', name: 'Claude Agent' },
-    modes: undefined,
     configOptions: [
       {
-        id: 'effort',
-        name: 'Effort',
-        category: 'thought_level',
+        id: 'model',
+        name: 'Model',
+        category: 'model',
         type: 'select',
-        currentValue: 'default',
+        currentValue: 'gpt-5.6-sol',
         options: [
-          { value: 'default', name: 'Default' },
-          { value: 'high', name: 'High' },
+          { value: 'gpt-5.6-sol', name: '5.6 Sol' },
+          { value: 'gpt-5.5', name: '5.5' },
+          { value: 'gpt-5.4', name: '5.4' },
         ],
       },
     ],
   };
   const view = mountThread(info);
-  await pick(await openSettings(), 'Effort', 'High');
-  view.agentReports(withValue(info, 'effort', 'high'));
-  view.agentAnswers('effort', true);
-  await expectNewChatsLine('New Claude Agent chats start with High.');
 
-  await pick(await openSettings(), 'Effort', 'Default');
-  view.agentReports(withValue(info, 'effort', 'default'));
-  view.agentAnswers('effort', true);
+  const row = within(await openSettings()).getByTestId('agent-thread-larger-context');
+  expect(row.textContent).toBe('Larger context window');
+  expect(row.getAttribute('title')).toBe('872k instead of 272k, for new chats');
+  await userEvent.click(row);
+  await vi.waitFor(() => expect(row.getAttribute('aria-checked')).toBe('true'));
+  await userEvent.keyboard('{Escape}');
+  await expectNewChatsLine('New Codex chats start with 872k context.');
+  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
+    configOptions: {},
+    contextWindow: 'largest',
+  });
+  expect(sent.some((frame) => frame.op === 'set_config_option')).toBe(false);
 
-  await expectNewChatsLine(null);
-});
+  await pick(await openSettings(), 'Model', '5.5');
+  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+  view.agentAnswers('model', true);
+  await expectNewChatsLine('New Codex chats start with 5.5, 1M context.');
+  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
+    configOptions: { model: 'gpt-5.5' },
+    contextWindow: 'largest',
+  });
 
-test('no larger context window switch for a model with only one window size', async () => {
-  codexCandidates.current = [
-    { value: 'gpt-5.6-sol', label: '5.6 Sol', contextChoices: [272_000], context: null },
-  ];
-  mountThread(codexChat());
-
-  const menu = await openSettings();
-  expect(within(menu).getByTestId('agent-thread-config-model')).not.toBeNull();
-  expect(within(menu).queryByTestId('agent-thread-larger-context')).toBeNull();
+  await pick(await openSettings(), 'Model', '5.4');
+  view.agentReports(withValue(info, 'model', 'gpt-5.4'));
+  view.agentAnswers('model', true);
+  await expectNewChatsLine('New Codex chats start with 5.4.');
+  expect(within(await openSettings()).queryByTestId('agent-thread-larger-context')).toBeNull();
+  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
+    configOptions: { model: 'gpt-5.4' },
+  });
 });
 
 const geminiChat = (currentModeId = 'default'): ThreadInfo => ({
@@ -661,58 +532,21 @@ const geminiChat = (currentModeId = 'default'): ThreadInfo => ({
   configOptions: [],
 });
 
-test('an agent with session modes saves the last mode picked, including one that skips approval', async () => {
+test('an agent with session modes saves the mode picked', async () => {
   const info = geminiChat();
   const view = mountThread(info);
 
-  await pick(await openSettings(), 'Agent mode', 'Plan');
-  view.agentReports({ ...geminiChat('plan'), threadId: info.threadId });
-  view.agentAnswers('plan', true);
-  await expectNewChatsLine('New Gemini chats start with Plan.');
-
   await pick(await openSettings(), 'Agent mode', 'YOLO');
+  expect(sent.filter((frame) => frame.op === 'set_mode')).toEqual([
+    { op: 'set_mode', threadId: info.threadId, modeId: 'yolo', reqId: expect.any(String) },
+  ]);
   view.agentReports({ ...geminiChat('yolo'), threadId: info.threadId });
   view.agentAnswers('yolo', true);
+
   await expectNewChatsLine('New Gemini chats start with YOLO.');
   expect((await nextChatCreateFrame('gemini')).newChatSettings).toEqual({
     configOptions: {},
     mode: 'yolo',
-  });
-});
-
-test('a chat that could not use a saved choice says what changed on this computer, and the choice is kept', async () => {
-  const info = codexChat();
-  const view = mountThread(info);
-  await pick(await openSettings(), 'Model', '5.5');
-  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
-  view.agentAnswers('model', true);
-  await expectNewChatsLine('New Codex chats start with 5.5.');
-
-  view.agentReports({
-    ...info,
-    newChatSettingsStale: [
-      {
-        kind: 'config-option',
-        optionId: 'model',
-        optionName: 'Model',
-        saved: 'gpt-5.5',
-        nowUsing: '5.6 Sol',
-      },
-      { kind: 'mode', saved: 'full-access', nowUsing: 'Auto' },
-      { kind: 'context-window' },
-    ],
-  });
-
-  expect((await screen.findByTestId('agent-thread-new-chat-stale')).textContent).toBe(
-    [
-      "Codex on this computer doesn't offer gpt-5.5 for Model, so this chat started on 5.6 Sol.",
-      "Codex on this computer doesn't offer the full-access mode, so this chat started in Auto.",
-      "Codex on this computer couldn't start with a larger context window, so this chat uses its normal one.",
-    ].join(''),
-  );
-  await expectNewChatsLine('New Codex chats start with 5.5.');
-  expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
-    configOptions: { model: 'gpt-5.5' },
   });
 });
 

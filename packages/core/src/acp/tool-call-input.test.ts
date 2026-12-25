@@ -177,6 +177,8 @@ describe('identifyOpenKnowledgeToolCall', () => {
 describe('shellCommandFromRawInput', () => {
   test('reads the command a bash tool call carries', () => {
     expect(shellCommandFromRawInput({ command: 'ls -la', description: 'list' })).toBe('ls -la');
+    const lines = 'make build\nrm -rf out';
+    expect(shellCommandFromRawInput({ command: lines })).toBe(lines);
   });
 
   test('reads the script out of the shell wrapper a Codex exec approval carries', () => {

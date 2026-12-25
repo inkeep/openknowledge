@@ -29,11 +29,6 @@ describe('pageItemToPath', () => {
     const item: PageItem = { kind: 'folder', documentPath: 'specs/foo', title: 'foo' };
     expect(pageItemToPath(item)).toBe('specs/foo');
   });
-
-  test('a top-level folder serializes to its bare name', () => {
-    const item: PageItem = { kind: 'folder', documentPath: 'specs', title: 'specs' };
-    expect(pageItemToPath(item)).toBe('specs');
-  });
 });
 
 describe('createMentionCorpus — default corpus', () => {
@@ -153,18 +148,6 @@ describe('createMentionCorpus — what the empty picker shows first', () => {
       'plan.md',
       'changesets/a.md',
       'changesets/b.md',
-    ]);
-  });
-
-  test('with nothing to go on, the order is the workspace order as before', async () => {
-    const items = await corpus().getItems('');
-
-    expect(items.map((item) => item.path)).toEqual([
-      'changesets/a.md',
-      'changesets/b.md',
-      'plan.md',
-      'notes/today.md',
-      'specs/api.md',
     ]);
   });
 

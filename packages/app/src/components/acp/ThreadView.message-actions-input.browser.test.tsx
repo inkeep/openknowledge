@@ -103,12 +103,12 @@ function reportedMedia(): Record<string, boolean> {
   );
 }
 
-async function earlierMessageActions(): Promise<HTMLElement[]> {
-  const bubble = (await screen.findByText('First question')).closest(
+async function messageActions(text: string): Promise<HTMLElement[]> {
+  const bubble = (await screen.findByText(text)).closest(
     '[data-testid="agent-thread-user-message"]',
   );
   const message = bubble?.parentElement;
-  if (message == null) throw new Error('no earlier message');
+  if (message == null) throw new Error(`no message "${text}"`);
   const row = within(message).getByTestId('agent-thread-user-message-actions');
   return [
     within(row).getByRole('button', { name: 'Copy message' }),
@@ -129,7 +129,7 @@ describe(`message actions on ${profile.device}`, () => {
   if (profile.actionsShownWithoutHover) {
     test('an earlier message shows its Copy and Edit actions without being hovered', async () => {
       await startUnhovered();
-      const actions = await earlierMessageActions();
+      const actions = await messageActions('First question');
 
       await vi.waitFor(() => expect(actions.map(shownOpacity)).toEqual([1, 1]));
     });
@@ -141,10 +141,12 @@ describe(`message actions on ${profile.device}`, () => {
       await vi.waitFor(() => expect(shownOpacity(copy)).toBe(1));
     });
   } else {
-    test('an earlier message shows its Copy and Edit actions only once it is hovered', async () => {
+    test('an earlier message shows its Copy and Edit actions only once it is hovered, the last one always', async () => {
       await startUnhovered();
-      const actions = await earlierMessageActions();
+      const actions = await messageActions('First question');
+      const lastActions = await messageActions('Second question');
       await vi.waitFor(() => expect(actions.map(shownOpacity)).toEqual([0, 0]));
+      expect(lastActions.map(shownOpacity)).toEqual([1, 1]);
 
       await userEvent.hover(screen.getByText('First question'));
 

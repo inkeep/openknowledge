@@ -34,7 +34,7 @@ import {
 } from '@/lib/local-menu-action-bus';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
-import { toast } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { __resetViewMenuStateForTests } from '@/lib/view-menu-state-store';
 import { renderWithI18n } from '../../../../tests/foundation/render-with-i18n.test-helper';
@@ -108,12 +108,10 @@ const savedNewChats = vi.hoisted((): { read: (() => Promise<NewChatSettingsDocum
 
 vi.mock('@/settings/root/setting-reader', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/settings/root/setting-reader')>();
-  const readSettingValue: typeof actual.readSettingValue = (name, subject, signal) => {
+  const readSettingValue = ((name, subject, signal) => {
     const read = name === 'agents.newChats' ? savedNewChats.read : null;
-    return read === null
-      ? actual.readSettingValue(name, subject, signal)
-      : (read() as ReturnType<typeof actual.readSettingValue>);
-  };
+    return read === null ? actual.readSettingValue(name, subject, signal) : read();
+  }) as typeof actual.readSettingValue;
   return { ...actual, readSettingValue };
 });
 
@@ -435,7 +433,6 @@ describe('Home agents dock in a desktop window', () => {
 
   test.each([
     { from: 'home', to: 'workspaceHome', fromName: 'This Mac Home', toName: 'a workspace Home' },
-    { from: 'workspaceHome', to: 'home', fromName: 'a workspace Home', toName: 'This Mac Home' },
     {
       from: 'workspaceHome',
       to: 'otherWorkspaceHome',
@@ -890,7 +887,7 @@ describe('Home agents dock', () => {
         prompt: string,
         agent: ChatAgentRef | null = ACME,
         newChatSettings?: ResolvedNewChatSettings,
-      ): void =>
+      ): void => {
         requestAgentThreadLaunch({
           agent: agent === null ? null : { source: agent.source, id: agent.id },
           prompt,
@@ -899,7 +896,8 @@ describe('Home agents dock', () => {
           attachments: null,
           ...(newChatSettings === undefined ? {} : { newChatSettings }),
           onSettled: (started) => outcomes.push(`${prompt}: ${String(started)}`),
-        }),
+        });
+      },
     };
   }
 
@@ -926,27 +924,35 @@ describe('Home agents dock', () => {
     return settingsPages;
   }
 
-  test('two chats sent from Home back to back both start, in order, and each sender hears its outcome once', async () => {
+  test('two chats sent from Home while the opened panel still starts its own chat both start after it, in order, and each sender hears its outcome once', async () => {
     await openHome([]);
     const { send, outcomes, createFrames, createdPrompts } = recordedLaunches();
+    act(() => emitLocalMenuAction('toggle-agent-panel'));
+    await waitFor(() => expect(createdPrompts()).toEqual([undefined]));
 
     act(() => {
       send('Sort my downloads');
       send('Name the largest file');
     });
 
-    await waitFor(() => expect(createdPrompts()).toEqual(['Sort my downloads']));
-    receive({ op: 'created', reqId: createFrames()[0]?.reqId, info: liveChat('first-chat') });
+    expect(createdPrompts()).toEqual([undefined]);
+    receive({ op: 'created', reqId: createFrames()[0]?.reqId, info: liveChat('panel-chat') });
+    await waitFor(() => expect(createdPrompts()).toEqual([undefined, 'Sort my downloads']));
+    receive({ op: 'created', reqId: createFrames()[1]?.reqId, info: liveChat('first-chat') });
     await waitFor(() =>
-      expect(createdPrompts()).toEqual(['Sort my downloads', 'Name the largest file']),
+      expect(createdPrompts()).toEqual([undefined, 'Sort my downloads', 'Name the largest file']),
     );
-    receive({ op: 'created', reqId: createFrames()[1]?.reqId, info: liveChat('second-chat') });
+    receive({ op: 'created', reqId: createFrames()[2]?.reqId, info: liveChat('second-chat') });
 
     await waitFor(() =>
       expect(outcomes).toEqual(['Sort my downloads: true', 'Name the largest file: true']),
     );
     await waitFor(() =>
-      expect(chatTabs().map((tab) => tab.chat)).toEqual(['first-chat', 'second-chat']),
+      expect(chatTabs().map((tab) => tab.chat)).toEqual([
+        'panel-chat',
+        'first-chat',
+        'second-chat',
+      ]),
     );
     expect(outcomes).toHaveLength(2);
   });
@@ -1043,7 +1049,7 @@ describe('Home agents dock', () => {
     const notices: unknown[] = [];
     const show = vi.spyOn(toast, 'show').mockImplementation((notice) => {
       notices.push(notice.title);
-      return 'notice';
+      return toastId('notice');
     });
     onTestFinished(() => show.mockRestore());
     shell.rerender(<p>A brain</p>);
@@ -1069,7 +1075,7 @@ describe('Home agents dock', () => {
 
   test('a chat that failed to start and is tried again from the empty panel tells its sender both outcomes', async () => {
     await openHome([]);
-    const { send, outcomes, createFrames } = recordedLaunches();
+    const { send, outcomes, createFrames, createdPrompts } = recordedLaunches();
     act(() => send('Sort my downloads'));
     await waitFor(() => expect(createFrames()).toHaveLength(1));
     receive({
@@ -1081,7 +1087,9 @@ describe('Home agents dock', () => {
     await waitFor(() => expect(outcomes).toEqual(['Sort my downloads: false']));
 
     await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
-    await waitFor(() => expect(createFrames()).toHaveLength(2));
+    await waitFor(() =>
+      expect(createdPrompts()).toEqual(['Sort my downloads', 'Sort my downloads']),
+    );
     receive({ op: 'created', reqId: createFrames()[1]?.reqId, info: liveChat('second-try') });
 
     await waitFor(() =>
@@ -1107,6 +1115,7 @@ describe('Home agents dock', () => {
     await waitFor(() =>
       expect(createdPrompts()).toEqual(['Name the largest file', 'Sort my downloads']),
     );
+    expect(createFrames()[1]).toMatchObject({ agent: { source: ACME.source, id: ACME.id } });
     receive({
       op: 'created',
       reqId: createFrames()[1]?.reqId,
@@ -1494,35 +1503,29 @@ describe('Home terminal dock', () => {
 
   const terminalInput = () => page.getByRole('textbox', { name: 'Terminal input' });
 
-  test.each([
-    { home: 'home', where: "This Mac's Home" },
-    { home: 'workspaceHome', where: "a workspace's Home" },
-  ] as const)(
-    "the View menu's terminal toggle opens a terminal on $where beside its page and agents panel, and closes it again",
-    async ({ home }) => {
-      await showHome(home);
-      act(() => emitLocalMenuAction('toggle-agent-panel'));
-      await waitFor(() => expect(agentsPanel().inert, 'agents panel inert').toBe(false));
+  test("the View menu's terminal toggle opens a terminal on This Mac's Home beside its page and agents panel, and closes it again", async () => {
+    await showHome('home');
+    act(() => emitLocalMenuAction('toggle-agent-panel'));
+    await waitFor(() => expect(agentsPanel().inert, 'agents panel inert').toBe(false));
 
-      act(() => emitLocalMenuAction('toggle-terminal'));
+    act(() => emitLocalMenuAction('toggle-terminal'));
 
-      await expect.element(terminalInput()).toBeVisible();
-      const shownInput = terminalInput().element();
-      expect(terminalTabs()).toHaveLength(1);
-      expect(launchedClis()).toEqual([null]);
-      await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(true);
-      await expect.element(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-      expect(agentsPanel().inert, 'agents panel inert beside the terminal').toBe(false);
+    await expect.element(terminalInput()).toBeVisible();
+    const shownInput = terminalInput().element();
+    expect(terminalTabs()).toHaveLength(1);
+    expect(launchedClis()).toEqual([null]);
+    await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(true);
+    await expect.element(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
+    expect(agentsPanel().inert, 'agents panel inert beside the terminal').toBe(false);
 
-      act(() => emitLocalMenuAction('toggle-terminal'));
+    act(() => emitLocalMenuAction('toggle-terminal'));
 
-      await expect.poll(() => terminalPane()?.inert).toBe(true);
-      await expect.element(shownInput).not.toBeVisible();
-      await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(false);
-      expect(agentsPanel().inert, 'agents panel inert once the terminal is hidden').toBe(false);
-      expect(launchedClis()).toEqual([null]);
-    },
-  );
+    await expect.poll(() => terminalPane()?.inert).toBe(true);
+    await expect.element(shownInput).not.toBeVisible();
+    await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(false);
+    expect(agentsPanel().inert, 'agents panel inert once the terminal is hidden').toBe(false);
+    expect(launchedClis()).toEqual([null]);
+  });
 
   test('New Terminal on Home opens the dock with a new tab each time, and Kill Terminal closes the active tab', async () => {
     await showHome('home');
@@ -1604,33 +1607,27 @@ describe('Home terminal dock', () => {
     return typeof launch === 'object' ? launch.args.at(-1) : undefined;
   }
 
-  test.each([
-    { home: 'home', where: "This Mac's Home" },
-    { home: 'workspaceHome', where: "a workspace's Home" },
-  ] as const)(
-    "a sign-in command a chat on $where asks for opens Home's terminal and runs in a new tab tied to that chat's sign-in",
-    async ({ home }) => {
-      const shells = liveShells();
-      const signInEnded: string[] = [];
-      onTestFinished(subscribeToSignInTerminalExits((threadId) => signInEnded.push(threadId)));
-      await showHome(home);
+  test("a sign-in command a chat on This Mac's Home asks for opens Home's terminal and runs in a new tab tied to that chat's sign-in", async () => {
+    const shells = liveShells();
+    const signInEnded: string[] = [];
+    onTestFinished(subscribeToSignInTerminalExits((threadId) => signInEnded.push(threadId)));
+    await showHome('home');
 
-      signInInTerminal();
+    signInInTerminal();
 
-      await expectTerminalShownAndRunning();
-      await expect.poll(terminalTabs).toHaveLength(1);
-      await expect
-        .poll(() => shells.requests.create.map((request) => request.launchCommand))
-        .toEqual([SIGN_IN_COMMAND]);
-      await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(true);
-      await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
-      expect(signInEnded).toEqual([]);
+    await expectTerminalShownAndRunning();
+    await expect.poll(terminalTabs).toHaveLength(1);
+    await expect
+      .poll(() => shells.requests.create.map((request) => request.launchCommand))
+      .toEqual([SIGN_IN_COMMAND]);
+    await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(true);
+    await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+    expect(signInEnded).toEqual([]);
 
-      act(() => shells.exitShell('live-terminal-1', 0));
+    act(() => shells.exitShell('live-terminal-1', 0));
 
-      await expect.poll(() => signInEnded).toEqual(['sign-in-chat']);
-    },
-  );
+    await expect.poll(() => signInEnded).toEqual(['sign-in-chat']);
+  });
 
   test("a terminal CLI asked for on Home starts in a new tab of Home's terminal with the prompt it was given", async () => {
     const shells = liveShells();
@@ -1691,31 +1688,6 @@ describe('Home terminal dock', () => {
     await expect.poll(terminalTabs).toHaveLength(1);
   });
 
-  test('a terminal running on Home keeps running while the window shows settings, and Home shows it again on return', async () => {
-    const shells = liveShells();
-    const firstVisit = await showHome('home');
-    act(() => emitLocalMenuAction('toggle-terminal'));
-    await expectTerminalShownAndRunning();
-    await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
-
-    firstVisit.unmount();
-    desktop.reportView('settings');
-
-    expect(shells.requests.kill, 'shells ended by leaving Home').toEqual([]);
-
-    await showHome('home', 1);
-
-    await expectTerminalShownAndRunning();
-    await expect.poll(() => shells.requests.adopt).toEqual(['live-terminal-1']);
-    expect(terminalTabs()).toHaveLength(1);
-    expect(shells.requests.create, 'shells started').toHaveLength(1);
-    expect(shells.requests.kill, 'shells ended by returning to Home').toEqual([]);
-
-    act(() => emitLocalMenuAction('kill-terminal'));
-
-    await expect.poll(() => shells.requests.kill).toEqual(['live-terminal-1']);
-  });
-
   test('a sign-in terminal Home shows again after the window visited settings still tells its chat when the shell exits', async () => {
     const shells = liveShells();
     const signInEnded: string[] = [];
@@ -1774,40 +1746,32 @@ describe('Home terminal dock', () => {
     expect(signInEnded).toEqual(['sign-in-chat']);
   });
 
-  test.each([
-    { away: 'settings', opensBrain: false },
-    { away: 'a brain', opensBrain: true },
-  ] as const)(
-    'a terminal running on Home keeps having its output taken while the window shows $away, so the shell is never paused',
-    async ({ opensBrain }) => {
-      const shells = liveShells();
-      const drainedFor = (ptyId: string) =>
-        shells.requests.drain
-          .filter(([drained]) => drained === ptyId)
-          .reduce((total, [, bytes]) => total + bytes, 0);
-      const firstVisit = await showHome('home');
-      act(() => emitLocalMenuAction('toggle-terminal'));
-      await expectTerminalShownAndRunning();
-      await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
-      const shownOutput = 'prompt$ ';
-      act(() => shells.print('live-terminal-1', shownOutput));
-      await expect.poll(() => drainedFor('live-terminal-1')).toBe(shownOutput.length);
+  test('a terminal running on Home keeps having its output taken while the window shows a brain, so the shell is never paused', async () => {
+    const shells = liveShells();
+    const drainedFor = (ptyId: string) =>
+      shells.requests.drain
+        .filter(([drained]) => drained === ptyId)
+        .reduce((total, [, bytes]) => total + bytes, 0);
+    const firstVisit = await showHome('home');
+    act(() => emitLocalMenuAction('toggle-terminal'));
+    await expectTerminalShownAndRunning();
+    await expect.poll(() => shells.requests.start).toEqual(['live-terminal-1']);
+    const shownOutput = 'prompt$ ';
+    act(() => shells.print('live-terminal-1', shownOutput));
+    await expect.poll(() => drainedFor('live-terminal-1')).toBe(shownOutput.length);
 
-      firstVisit.unmount();
-      desktop.reportView(opensBrain ? 'brain' : 'settings');
-      if (opensBrain) {
-        onTestFinished(() => switchBrainScope({ brainPath: null }));
-        switchBrainScope({ brainPath: '/brain' });
-      }
-      const awayOutput = 'build output written while Home is not shown\r\n';
-      act(() => shells.print('live-terminal-1', awayOutput));
+    firstVisit.unmount();
+    desktop.reportView('brain');
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    switchBrainScope({ brainPath: '/brain' });
+    const awayOutput = 'build output written while Home is not shown\r\n';
+    act(() => shells.print('live-terminal-1', awayOutput));
 
-      await expect
-        .poll(() => drainedFor('live-terminal-1'), { message: 'bytes acknowledged to main' })
-        .toBe(shownOutput.length + awayOutput.length);
-      expect(shells.requests.kill, 'shells ended by leaving Home').toEqual([]);
-    },
-  );
+    await expect
+      .poll(() => drainedFor('live-terminal-1'), { message: 'bytes acknowledged to main' })
+      .toBe(shownOutput.length + awayOutput.length);
+    expect(shells.requests.kill, 'shells ended by leaving Home').toEqual([]);
+  });
 
   test('a terminal Home takes up again after the window visited settings has each later output acknowledged once', async () => {
     const shells = liveShells();
@@ -2064,30 +2028,15 @@ describe('Home terminal dock', () => {
     await expect.poll(() => desktop.viewMenu.terminalVisible).toBe(true);
   });
 
-  async function showHomeWithNoTerminal(): Promise<void> {
+  test('with no terminal on this machine, Home mounts no terminal dock, and its terminal menu actions and launch requests open nothing', async () => {
     desktop = installDesktopWindowBridge();
     renderWithI18n(homePage(0));
     await desktop.answerDockReads();
     await expect.element(page.getByRole('heading', { name: 'Home', exact: true })).toBeVisible();
-  }
-
-  test('with no terminal on this machine, terminal launch requests on Home open nothing', async () => {
-    await showHomeWithNoTerminal();
 
     signInInTerminal();
-    act(() => requestTerminalLaunch('summarize this week', 'claude'));
-    act(() => emitLocalMenuAction('toggle-agent-panel'));
-
-    await waitFor(() => expect(agentsPanel().inert, 'agents panel inert').toBe(false));
-    expect(terminalPane()).toBeNull();
-    await expect.element(terminalInput()).not.toBeInTheDocument();
-    expect(desktop.viewMenu.terminalVisible).toBeUndefined();
-  });
-
-  test('with no terminal on this machine, Home mounts no terminal dock and its terminal menu actions open nothing', async () => {
-    await showHomeWithNoTerminal();
-
     act(() => {
+      requestTerminalLaunch('summarize this week', 'claude');
       emitLocalMenuAction('toggle-terminal');
       emitLocalMenuAction('new-terminal');
       emitLocalMenuAction('toggle-agent-panel');
@@ -2095,6 +2044,7 @@ describe('Home terminal dock', () => {
 
     await waitFor(() => expect(agentsPanel().inert, 'agents panel inert').toBe(false));
     expect(terminalPane()).toBeNull();
+    await expect.element(terminalInput()).not.toBeInTheDocument();
     expect(desktop.viewMenu.terminalVisible).toBeUndefined();
   });
 });

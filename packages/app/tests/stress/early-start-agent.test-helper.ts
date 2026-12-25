@@ -6,15 +6,14 @@ import type {
   ThreadServerFrame,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { Page } from '@playwright/test';
-import { expect, type WorkerServer } from './_helpers';
+import type { WorkerServer } from './_helpers';
 import { closeThreadAndDelete } from './hidden-chat-transport.test-helper';
 
 const FRAME_TIMEOUT_MS = 20_000;
-const AGENT_EXIT_WAIT = { timeout: 30_000 };
 const ROSTER_REFRESH_INTERVAL_MS = 50;
 
 export interface EarlyStartAgentEvent {
-  readonly event: 'start' | 'session' | 'session-failed' | 'prompt' | 'exit';
+  readonly event: 'start' | 'session' | 'prompt' | 'exit';
   readonly pid: number;
   readonly threadId: string | null;
   readonly at: number;
@@ -25,12 +24,11 @@ export interface EarlyStartAgent {
   readonly name: string;
   events(): EarlyStartAgentEvent[];
   releaseSessions(): void;
-  dropResumeCapability(): void;
   closeChats(threadIds: Iterable<string>): Promise<void>;
   unregister(): void;
 }
 
-export const EARLY_START_AGENT_SCRIPT = `import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+const EARLY_START_AGENT_SCRIPT = `import { appendFileSync, existsSync } from 'node:fs';
 const threadId = process.env.OK_CONNECTION_ID ?? null;
 const record = (event) =>
   appendFileSync(
@@ -41,7 +39,6 @@ record('start');
 process.on('exit', () => record('exit'));
 process.on('SIGTERM', () => process.exit(0));
 const write = (frame) => process.stdout.write(JSON.stringify(frame) + '\\n');
-const after = (ms, fn) => (ms > 0 ? setTimeout(fn, ms) : fn());
 process.stdin.on('end', () => process.exit(0));
 let buffer = '';
 process.stdin.setEncoding('utf8');
@@ -56,34 +53,15 @@ process.stdin.on('data', (chunk) => {
     const frame = JSON.parse(line);
     const reply = (result) => write({ jsonrpc: '2.0', id: frame.id, result });
     if (frame.method === 'initialize') {
-      after(Number(process.env.EARLY_START_INIT_MS ?? 0), () =>
-        reply({
-          protocolVersion: 1,
-          agentCapabilities:
-            process.env.EARLY_START_RESUMABLE === '1' && !existsSync(process.env.EARLY_START_NO_RESUME)
-              ? { loadSession: true }
-              : {},
-        }),
-      );
+      reply({
+        protocolVersion: 1,
+        agentCapabilities: process.env.EARLY_START_RESUMABLE === '1' ? { loadSession: true } : {},
+      });
     } else if (frame.method === 'session/new') {
-      const failedSoFar = readFileSync(process.env.EARLY_START_LOG, 'utf8')
-        .split('\\n')
-        .filter((line) => line.includes('"session-failed"')).length;
-      if (failedSoFar < Number(process.env.EARLY_START_FAILED_SESSIONS ?? 0)) {
-        record('session-failed');
-        const failure = process.env.EARLY_START_SESSION_FAILURE;
-        const error =
-          failure === 'auth'
-            ? { code: -32000, message: 'Authentication required' }
-            : { code: -32603, message: 'Session setup failed' };
-        write({ jsonrpc: '2.0', id: frame.id, error });
-        continue;
-      }
-      const answer = () =>
-        after(Number(process.env.EARLY_START_SESSION_MS ?? 0), () => {
-          reply({ sessionId: 'early-start-' + process.pid });
-          record('session');
-        });
+      const answer = () => {
+        reply({ sessionId: 'early-start-' + process.pid });
+        record('session');
+      };
       const release = process.env.EARLY_START_RELEASE;
       if (release === '') answer();
       else {
@@ -93,8 +71,6 @@ process.stdin.on('data', (chunk) => {
           answer();
         }, 20);
       }
-    } else if (frame.method === 'session/load' && process.env.EARLY_START_FAIL_LOAD === '1') {
-      write({ jsonrpc: '2.0', id: frame.id, error: { code: -32603, message: 'Session not found' } });
     } else if (frame.method === 'session/prompt') {
       record('prompt');
       write({
@@ -113,15 +89,7 @@ process.stdin.on('data', (chunk) => {
 
 export function registerEarlyStartAgent(
   workerServer: WorkerServer,
-  delays: {
-    readonly initializeMs?: number;
-    readonly sessionMs?: number;
-    readonly resumable?: boolean;
-    readonly holdSessions?: boolean;
-    readonly failedSessions?: number;
-    readonly sessionFailure?: 'error' | 'auth';
-    readonly failedLoads?: boolean;
-  } = {},
+  options: { readonly resumable?: boolean; readonly holdSessions?: boolean } = {},
 ): EarlyStartAgent {
   const localDir = join(workerServer.contentDir, '.openknowledge', 'local');
   mkdirSync(localDir, { recursive: true });
@@ -130,7 +98,6 @@ export function registerEarlyStartAgent(
   const scriptPath = join(localDir, `${agentId}.mjs`);
   const logPath = join(localDir, `${agentId}.jsonl`);
   const releasePath = join(localDir, `${agentId}.release`);
-  const noResumePath = join(localDir, `${agentId}.no-resume`);
   const agentsPath = join(localDir, 'acp-agents.json');
   const agentsFileExisted = existsSync(agentsPath);
   const registered = (): Array<{ id?: unknown }> =>
@@ -149,14 +116,8 @@ export function registerEarlyStartAgent(
         args: [scriptPath],
         env: {
           EARLY_START_LOG: logPath,
-          EARLY_START_INIT_MS: String(delays.initializeMs ?? 0),
-          EARLY_START_SESSION_MS: String(delays.sessionMs ?? 0),
-          EARLY_START_RESUMABLE: delays.resumable === true ? '1' : '0',
-          EARLY_START_RELEASE: delays.holdSessions === true ? releasePath : '',
-          EARLY_START_NO_RESUME: noResumePath,
-          EARLY_START_FAILED_SESSIONS: String(delays.failedSessions ?? 0),
-          EARLY_START_SESSION_FAILURE: delays.sessionFailure ?? 'error',
-          EARLY_START_FAIL_LOAD: delays.failedLoads === true ? '1' : '0',
+          EARLY_START_RESUMABLE: options.resumable === true ? '1' : '0',
+          EARLY_START_RELEASE: options.holdSessions === true ? releasePath : '',
         },
       },
     ]),
@@ -166,7 +127,6 @@ export function registerEarlyStartAgent(
     name,
     events: () => earlyStartAgentEvents(logPath),
     releaseSessions: () => writeFileSync(releasePath, ''),
-    dropResumeCapability: () => writeFileSync(noResumePath, ''),
     closeChats: (threadIds) => closeChats(workerServer, agentId, threadIds),
     unregister: () => {
       const others = registered().filter((agent) => agent.id !== agentId);
@@ -175,12 +135,11 @@ export function registerEarlyStartAgent(
       rmSync(scriptPath, { force: true });
       rmSync(logPath, { force: true });
       rmSync(releasePath, { force: true });
-      rmSync(noResumePath, { force: true });
     },
   };
 }
 
-export function earlyStartAgentEvents(logPath: string): EarlyStartAgentEvent[] {
+function earlyStartAgentEvents(logPath: string): EarlyStartAgentEvent[] {
   return existsSync(logPath)
     ? readFileSync(logPath, 'utf8')
         .split('\n')
@@ -189,7 +148,7 @@ export function earlyStartAgentEvents(logPath: string): EarlyStartAgentEvent[] {
     : [];
 }
 
-export async function closeChats(
+async function closeChats(
   workerServer: WorkerServer,
   agentId: string,
   threadIds: Iterable<string>,
@@ -294,26 +253,4 @@ export async function useOnlyAgent(
     },
     { id: agent.agentId, name: agent.name },
   );
-}
-
-export async function stopFixtureAgents(
-  page: Page,
-  agents: readonly EarlyStartAgent[],
-  created: readonly string[],
-): Promise<void> {
-  try {
-    for (const agent of agents) await agent.closeChats(created);
-    await page.close();
-    for (const agent of agents)
-      await expect
-        .poll(
-          () =>
-            agent.events().filter(({ event }) => event === 'exit').length -
-            agent.events().filter(({ event }) => event === 'start').length,
-          AGENT_EXIT_WAIT,
-        )
-        .toBe(0);
-  } finally {
-    for (const agent of agents) agent.unregister();
-  }
 }

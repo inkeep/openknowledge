@@ -1,12 +1,10 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
-import { type ComponentType, Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { act } from '@testing-library/react';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { terminalEnabledKey } from '@/lib/acp/enabled-agents';
 import { hasInflightThreadLaunch, launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
-import type { OkDesktopBridge, OkMenuAction } from '@/lib/desktop-bridge-types';
 import { deepActiveElement } from '@/lib/focus-return';
 import {
   __resetLocalMenuActionBusForTests,
@@ -15,1330 +13,110 @@ import {
 import { writePreferBareTerminal } from '@/lib/terminal-new-tab-store';
 import { saveStickyAgent, terminalCliId } from '@/lib/unified-agent-store';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
-import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-import { composeTerminalSelectionPaste } from './handoff/compose-terminal-selection';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { requestPreferredSession } from './handoff/preferred-session-events';
 import { requestActiveTerminalInput } from './handoff/terminal-input-events';
-import type { TerminalCliLaunchIntent } from './handoff/terminal-launch-events';
 import { subscribeToTerminalLaunchRequests } from './handoff/terminal-launch-events';
-import { registerBracketedPasteProbe } from './handoff/terminal-paste-mode';
+import { openDock, terminalDockHost } from './terminal-dock.test-helper';
+import { CommandDialog, CommandInput } from './ui/command';
 
-const titleEmitters = new Map<string, (title: string) => void>();
-function emitTitle(ptyId: string, title: string): boolean {
-  const emit = titleEmitters.get(ptyId);
-  if (emit == null) return false;
-  emit(title);
-  return true;
-}
+const [FIRST, SECOND, THIRD] = ['live-terminal-1', 'live-terminal-2', 'live-terminal-3'];
 
-vi.doMock('./TerminalGate', () => ({
-  TerminalGate: ({
-    bridge,
-    launch,
-    onTitleChange,
-    onPtyId,
-  }: Parameters<typeof import('./TerminalGate').TerminalGate>[0]) => {
-    const ptyIdRef = useRef<string | null>(null);
-    const cancelledRef = useRef(false);
-    const onTitleChangeRef = useRef(onTitleChange);
-    const onPtyIdRef = useRef(onPtyId);
-    useEffect(() => {
-      onTitleChangeRef.current = onTitleChange;
-      onPtyIdRef.current = onPtyId;
-    });
-    useEffect(() => {
-      cancelledRef.current = false;
-      void Promise.resolve(bridge?.terminal?.create?.({ cols: 80, rows: 24 })).then(
-        (result: { ok?: boolean; ptyId?: string } | undefined) => {
-          if (!result?.ok || result.ptyId == null) return;
-          if (cancelledRef.current) bridge?.terminal?.kill?.(result.ptyId);
-          else {
-            ptyIdRef.current = result.ptyId;
-            onPtyIdRef.current?.(result.ptyId);
-            titleEmitters.set(result.ptyId, (title: string) => onTitleChangeRef.current?.(title));
-          }
-        },
-      );
-      return () => {
-        cancelledRef.current = true;
-        if (ptyIdRef.current != null) {
-          onPtyIdRef.current?.(null);
-          titleEmitters.delete(ptyIdRef.current);
-          bridge?.terminal?.kill?.(ptyIdRef.current);
-        }
-      };
-    }, [bridge]);
-    return (
-      <span
-        data-testid="terminal-session"
-        data-launch={launch?.nonce ?? 'none'}
-        data-cli={launch?.cli ?? 'none'}
-        className="xterm-helper-textarea"
-        tabIndex={-1}
-      />
-    );
-  },
-}));
-
-const { SessionsHost } = await import('./SessionsHost');
-const { STAGE_PASTE_SETTLE_MS } = await import('./TerminalPanel');
-
-function makeBridge(platform: OkDesktopBridge['platform'] = 'darwin') {
-  const viewMenuPushes: Array<{ terminalLive?: boolean }> = [];
-  let ptyCounter = 0;
-  const create = vi.fn(async () => {
-    ptyCounter += 1;
-    return { ok: true as const, ptyId: `pty-${ptyCounter}` };
-  });
-  const kill = vi.fn(async (_id: string) => {});
-  const input = vi.fn((_ptyId: string, _data: string) => {});
-  const bridge = {
-    platform,
-    onMenuAction: () => () => {},
-    editor: {
-      notifyViewMenuStateChanged(state: { terminalLive?: boolean }) {
-        viewMenuPushes.push(state);
-      },
-    },
-    terminal: { create, kill, input },
-  } as unknown as OkDesktopBridge;
-  return {
-    bridge,
-    create,
-    kill,
-    input,
-    viewMenuPushes,
-    dispatchMenuAction(action: OkMenuAction) {
-      emitLocalMenuAction(action);
-    },
-  };
-}
-
-function DockHarness({
-  v,
-  l,
-  p = 'bottom',
-  targetAvailable = true,
-  onVisibleChange,
-  onPreferredSessionHostReady,
-  bridge,
-  children,
-}: {
-  v: boolean;
-  l?: TerminalCliLaunchIntent | null;
-  p?: 'right' | 'bottom';
-  targetAvailable?: boolean;
-  onVisibleChange: (v: boolean) => void;
-  onPreferredSessionHostReady?: () => void;
-  bridge: OkDesktopBridge;
-  children?: React.ReactNode;
-}) {
-  const [bottomContainer, setBottomContainer] = useState<HTMLDivElement | null>(null);
-  const [rightContainer, setRightContainer] = useState<HTMLDivElement | null>(null);
-  const [editorRegionEl, setEditorRegionEl] = useState<HTMLDivElement | null>(null);
-  return (
-    <>
-      <div ref={setEditorRegionEl} tabIndex={-1} data-testid="editor-region">
-        {children ?? <div data-testid="editor-child" />}
-      </div>
-      {p === 'bottom' ? <div ref={setBottomContainer} data-testid="terminal-bottom-mount" /> : null}
-      {p === 'right' && targetAvailable ? (
-        <div ref={setRightContainer} data-testid="terminal-right-mount" />
-      ) : null}
-      <SessionsHost
-        {...(onPreferredSessionHostReady ? { onPreferredSessionHostReady } : {})}
-        surface="terminal-dock"
-        terminalPlacement={p}
-        bridge={bridge}
-        terminalCapable
-        visible={v}
-        onVisibleChange={onVisibleChange}
-        launch={l ?? null}
-        container={p === 'right' ? rightContainer : bottomContainer}
-        isShowing={v && (p === 'right' ? rightContainer != null : bottomContainer != null)}
-        onRequestEditorFocus={() => editorRegionEl?.focus()}
-      />
-    </>
-  );
-}
-
-function renderDock(
-  visible: boolean,
-  launch?: TerminalCliLaunchIntent | null,
-  placement: 'bottom' | 'right' = 'bottom',
-  platform: OkDesktopBridge['platform'] = 'darwin',
-  onPreferredSessionHostReady?: () => void,
-  Wrapper: ComponentType<{ children: ReactNode }> = Fragment,
-) {
-  const onVisibleChange = vi.fn((_v: boolean) => {});
-  const { bridge, create, kill, input, viewMenuPushes, dispatchMenuAction } = makeBridge(platform);
-  const ui = (
-    v: boolean,
-    l?: TerminalCliLaunchIntent | null,
-    p = placement,
-    targetAvailable = true,
-  ) => (
-    <Wrapper>
-      <DockHarness
-        v={v}
-        l={l ?? null}
-        p={p}
-        targetAvailable={targetAvailable}
-        onVisibleChange={onVisibleChange}
-        onPreferredSessionHostReady={onPreferredSessionHostReady}
-        bridge={bridge}
-      />
-    </Wrapper>
-  );
-  const utils = render(ui(visible, launch));
-  return {
-    ...utils,
-    onVisibleChange,
-    create,
-    kill,
-    input,
-    viewMenuPushes,
-    dispatchMenuAction,
-    rerender: (
-      v: boolean,
-      l?: TerminalCliLaunchIntent | null,
-      p = placement,
-      targetAvailable = true,
-    ) => utils.rerender(ui(v, l, p, targetAvailable)),
-  };
-}
-
-function sessionPanels(): HTMLElement[] {
-  return Array.from(document.querySelectorAll<HTMLElement>('[data-terminal-session]'));
-}
-
-function activePanelId(): string | null {
-  const active = document.querySelector<HTMLElement>('[data-terminal-session]:not([inert])');
-  return active?.getAttribute('data-terminal-session') ?? null;
-}
-
-function launchNonceOf(panelId: string | null): string | null {
-  if (panelId === null) return null;
-  return (
-    document
-      .querySelector(`[data-terminal-session="${panelId}"] [data-testid="terminal-session"]`)
-      ?.getAttribute('data-launch') ?? null
-  );
-}
-
-function editorRegion(): HTMLElement {
-  const region = screen.getByTestId('editor-child').parentElement;
-  if (region == null) throw new Error('editor region not found');
-  return region;
-}
-
-async function addTerminalTab(user: ReturnType<typeof userEvent.setup>) {
-  await user.click(screen.getByRole('button', { name: 'New terminal' }));
-}
-
-describe('SessionsHost terminal dock sessions', () => {
-  beforeEach(() => {
-    localStorage.clear();
-    titleEmitters.clear();
-    __resetLocalMenuActionBusForTests();
-  });
-  afterEach(() => {
-    cleanup();
-    __resetLocalMenuActionBusForTests();
-  });
-
-  test('moving the terminal reuses the live session subtree', async () => {
-    const dock = renderDock(true);
-    await waitFor(() => expect(dock.create).toHaveBeenCalledTimes(1));
-    const session = screen.getByTestId('terminal-session');
-
-    dock.rerender(true, null, 'right');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('terminal-right-mount').contains(session)).toBe(true);
-    });
-    expect(screen.getByTestId('terminal-session')).toBe(session);
-    expect(dock.create).toHaveBeenCalledTimes(1);
-    expect(dock.kill).not.toHaveBeenCalled();
-    expect(screen.queryByTestId('terminal-bottom-mount')).toBeNull();
-
-    dock.rerender(true, null, 'bottom');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('terminal-bottom-mount').contains(session)).toBe(true);
-    });
-    expect(screen.getByTestId('terminal-session')).toBe(session);
-    expect(screen.queryByTestId('terminal-right-mount')).toBeNull();
-    expect(dock.create).toHaveBeenCalledTimes(1);
-    expect(dock.kill).not.toHaveBeenCalled();
-  });
-
-  test('a transiently missing target retains the session until the rail attaches', async () => {
-    const dock = renderDock(true);
-    await waitFor(() => expect(dock.create).toHaveBeenCalledTimes(1));
-    const session = screen.getByTestId('terminal-session');
-
-    dock.rerender(true, null, 'right', false);
-
-    expect(screen.queryByTestId('terminal-session')).toBeNull();
-    expect(dock.create).toHaveBeenCalledTimes(1);
-    expect(dock.kill).not.toHaveBeenCalled();
-
-    dock.rerender(true, null, 'right');
-
-    await waitFor(() => {
-      expect(screen.getByTestId('terminal-right-mount').contains(session)).toBe(true);
-    });
-    expect(screen.getByTestId('terminal-session')).toBe(session);
-    expect(dock.create).toHaveBeenCalledTimes(1);
-    expect(dock.kill).not.toHaveBeenCalled();
-  });
-
-  test('rapid moves preserve tab order, active selection, and every session node', async () => {
-    const user = userEvent.setup();
-    const dock = renderDock(true);
-    await waitFor(() => expect(dock.create).toHaveBeenCalledTimes(1));
-    await addTerminalTab(user);
-    await waitFor(() => expect(dock.create).toHaveBeenCalledTimes(2));
-    const sessionNodes = screen.getAllByTestId('terminal-session');
-    const orderedIds = sessionPanels().map((panel) => panel.dataset.terminalSession);
-    const activeId = activePanelId();
-
-    dock.rerender(true, null, 'right');
-    dock.rerender(true, null, 'bottom');
-    dock.rerender(true, null, 'right');
-
-    expect(screen.getAllByTestId('terminal-session')).toEqual(sessionNodes);
-    expect(sessionPanels().map((panel) => panel.dataset.terminalSession)).toEqual(orderedIds);
-    expect(activePanelId()).toBe(activeId);
-    expect(dock.create).toHaveBeenCalledTimes(2);
-    expect(dock.kill).not.toHaveBeenCalled();
-    expect(document.querySelectorAll('[data-terminal-session]')).toHaveLength(2);
-    expect(screen.queryByTestId('terminal-bottom-mount')).toBeNull();
-    expect(
-      screen.getByTestId('terminal-right-mount').querySelectorAll('[data-terminal-session]'),
-    ).toHaveLength(2);
-  });
-
-  test('tab strip carries no in-pane collapse, dock or drag controls', () => {
-    renderDock(true);
-    expect(screen.queryByRole('button', { name: /^Collapse/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: /Dock sessions/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Drag to dock the terminal' })).toBeNull();
-  });
-
-  test('mounts no session until first opened, then keeps the session mounted on hide', () => {
-    const view = renderDock(false);
-    expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-
-    act(() => view.rerender(true));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-
-    act(() => view.rerender(false));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-  });
-
-  test('opening the dock creates a session and spawns its PTY', () => {
-    const view = renderDock(false);
-    expect(view.create).not.toHaveBeenCalled();
-
-    act(() => view.rerender(true));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(view.create).toHaveBeenCalledTimes(1);
-  });
-
-  test('opening an empty dock launches the same preferred CLI as the New-session button', () => {
-    writePreferBareTerminal(false);
-    saveStickyAgent(terminalCliId('cursor'));
-    const view = renderDock(false);
-
-    act(() => view.rerender(true));
-
-    expect(screen.getByTestId('terminal-session').getAttribute('data-cli')).toBe('cursor');
-  });
-
-  test('opening an empty dock launches a bare shell when Terminal is the pick', () => {
-    writePreferBareTerminal(true);
-    const view = renderDock(false);
-
-    act(() => view.rerender(true));
-
-    expect(screen.getByTestId('terminal-session').getAttribute('data-cli')).toBe('none');
-  });
-
-  test('opening an empty dock with NO pick launches a bare shell, not the first enabled CLI', () => {
-    const view = renderDock(false);
-
-    act(() => view.rerender(true));
-
-    expect(screen.getByTestId('terminal-session').getAttribute('data-cli')).toBe('none');
-  });
-
-  describe('while the settings of this computer are being read', () => {
-    function renderDockDuringRead() {
-      const device = createDeviceSettingsFixture();
-      const read = Promise.withResolvers<{ settings: object }>();
-      device.endpoint.answerLocal('device.settings.get', () => read.promise);
-      const dock = renderDock(false, null, 'bottom', 'darwin', undefined, device.Wrapper);
-      return {
-        open: () => act(() => dock.rerender(true)),
-        answerCursorCli: (inMenus: boolean) =>
-          read.resolve({
-            settings: {
-              'agents.inMenus': {
-                value: { [terminalEnabledKey('cursor')]: inMenus },
-                source: 'chosen',
-                capabilities: { change: { allowed: true, reasons: [] } },
-              },
-            },
-          }),
-      };
-    }
-    const startedClis = () =>
-      screen.queryAllByTestId('terminal-session').map((tab) => tab.getAttribute('data-cli'));
-
-    test('a tab for an agent CLI waits, and starts a plain shell once that CLI turns out to be off', async () => {
-      writePreferBareTerminal(false);
-      saveStickyAgent(terminalCliId('cursor'));
-      const dock = renderDockDuringRead();
-
-      dock.open();
-      expect(startedClis()).toEqual([]);
-
-      dock.answerCursorCli(false);
-      await waitFor(() => expect(startedClis()).toEqual(['none']));
-    });
-
-    test('every tab asked for during the wait opens', async () => {
-      writePreferBareTerminal(false);
-      saveStickyAgent(terminalCliId('cursor'));
-      const dock = renderDockDuringRead();
-
-      dock.open();
-      act(() => requestPreferredSession());
-      act(() => requestPreferredSession());
-      expect(startedClis()).toEqual([]);
-
-      dock.answerCursorCli(true);
-      await waitFor(() => expect(startedClis()).toEqual(['cursor', 'cursor']));
-    });
-
-    test('a plain shell opens at once', () => {
-      writePreferBareTerminal(true);
-      const dock = renderDockDuringRead();
-
-      dock.open();
-      expect(startedClis()).toEqual(['none']);
-    });
-  });
-
-  test('a preferred-session shortcut launches the preferred CLI', () => {
-    writePreferBareTerminal(false);
-    saveStickyAgent(terminalCliId('cursor'));
-    renderDock(true);
-
-    act(() => requestPreferredSession());
-
-    const sessions = screen.getAllByTestId('terminal-session');
-    expect(sessions).toHaveLength(2);
-    expect(sessions[1].getAttribute('data-cli')).toBe('cursor');
-  });
-
-  test('a ready terminal host claims a preferred terminal request once', () => {
-    writePreferBareTerminal(false);
-    saveStickyAgent(terminalCliId('cursor'));
-    const ready = vi.fn();
-    renderDock(true, null, 'bottom', 'darwin', ready);
-
-    expect(ready).toHaveBeenCalledTimes(1);
-    let claimed: unknown;
-    act(() => {
-      claimed = requestPreferredSession();
-    });
-
-    expect(claimed).toBe(true);
-    const sessions = screen.getAllByTestId('terminal-session');
-    expect(sessions).toHaveLength(2);
-    expect(sessions[1].getAttribute('data-cli')).toBe('cursor');
-  });
-
-  test('a preferred-session shortcut honors a bare-shell pick', () => {
-    writePreferBareTerminal(true);
-    renderDock(true);
-
-    act(() => requestPreferredSession());
-
-    const sessions = screen.getAllByTestId('terminal-session');
-    expect(sessions).toHaveLength(2);
-    expect(sessions[1].getAttribute('data-cli')).toBe('none');
-  });
-
-  test('the new-terminal control adds a session, activates it, and spawns its PTY', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    const firstActive = activePanelId();
-
-    await addTerminalTab(user);
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-    expect(activePanelId()).not.toBe(firstActive);
-    expect(view.create).toHaveBeenCalledTimes(2);
-  });
-
-  test('all sessions stay mounted with exactly one active', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(3);
-    const tabpanels = screen.getAllByRole('tabpanel', { hidden: true });
-    expect(tabpanels).toHaveLength(3);
-    expect(document.querySelectorAll('[data-terminal-session]:not([inert])')).toHaveLength(1);
-  });
-
-  test('switching tabs changes the active session without unmounting the others', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const secondActive = activePanelId();
-
-    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
-
-    expect(activePanelId()).not.toBe(secondActive);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-  });
-
-  test('typing target stays scoped: the active panel is the only one shown', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-
-    expect(sessionPanels()).toHaveLength(2);
-    const activeCount = document.querySelectorAll('[data-terminal-session]:not([inert])').length;
-    expect(activeCount).toBe(1);
-  });
-
-  test('selecting a tab moves focus to that session', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const second = activePanelId();
-
-    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
-    const first = activePanelId();
-    expect(first).not.toBe(second);
-
-    const focusSink = document.querySelector<HTMLElement>(
-      `[data-terminal-session="${first}"] .xterm-helper-textarea`,
-    );
-    expect(document.activeElement).toBe(focusSink);
-  });
-
-  test('closing a non-active tab removes only it and leaves the active one running', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const activeBefore = activePanelId();
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(activePanelId()).toBe(activeBefore);
-  });
-
-  test("a session's OSC title becomes its tab label; siblings keep the default", async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    await addTerminalTab(user);
-    await waitFor(() => expect(view.create).toHaveBeenCalledTimes(2));
-
-    act(() => emitTitle('pty-1', 'claude — repo'));
-
-    expect(screen.getByRole('tab', { name: 'claude — repo' })).toBeDefined();
-    expect(screen.getByRole('tab', { name: 'Terminal 2' })).toBeDefined();
-  });
-
-  test('a later OSC title replaces an earlier one (live binding)', async () => {
-    renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'first')).toBe(true));
-
-    act(() => emitTitle('pty-1', 'first'));
-    expect(screen.getByRole('tab', { name: 'first' })).toBeDefined();
-
-    act(() => emitTitle('pty-1', 'second'));
-    expect(screen.queryByRole('tab', { name: 'first' })).toBeNull();
-    expect(screen.getByRole('tab', { name: 'second' })).toBeDefined();
-  });
-
-  test('an empty OSC title reverts the tab to its positional default', async () => {
-    renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'busy')).toBe(true));
-
-    act(() => emitTitle('pty-1', 'busy'));
-    expect(screen.getByRole('tab', { name: 'busy' })).toBeDefined();
-
-    act(() => emitTitle('pty-1', ''));
-    expect(screen.getByRole('tab', { name: 'Terminal 1' })).toBeDefined();
-  });
-
-  test('a whitespace-only OSC title reverts the tab to its positional default', async () => {
-    renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'busy')).toBe(true));
-
-    act(() => emitTitle('pty-1', 'busy'));
-    expect(screen.getByRole('tab', { name: 'busy' })).toBeDefined();
-
-    act(() => emitTitle('pty-1', '   '));
-    expect(screen.getByRole('tab', { name: 'Terminal 1' })).toBeDefined();
-  });
-
-  test('a manual rename pins the tab label over later OSC title updates', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-
-    await user.dblClick(screen.getByRole('tab', { name: 'Terminal 1' }));
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 1' });
-    await user.clear(input);
-    await user.type(input, 'my shell');
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('tab', { name: 'my shell' })).toBeDefined();
-
-    await waitFor(() => expect(emitTitle('pty-1', 'claude — repo')).toBe(true));
-    expect(screen.getByRole('tab', { name: 'my shell' })).toBeDefined();
-    expect(screen.queryByRole('tab', { name: 'claude — repo' })).toBeNull();
-  });
-
-  test('clearing a custom label reverts the tab to the live OSC title', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-
-    await waitFor(() => expect(emitTitle('pty-1', 'claude — repo')).toBe(true));
-    expect(screen.getByRole('tab', { name: 'claude — repo' })).toBeDefined();
-
-    await user.dblClick(screen.getByRole('tab', { name: 'claude — repo' }));
-    await user.clear(screen.getByRole('textbox', { name: 'Rename claude — repo' }));
-    await user.type(screen.getByRole('textbox', { name: 'Rename claude — repo' }), 'pinned');
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('tab', { name: 'pinned' })).toBeDefined();
-
-    await user.dblClick(screen.getByRole('tab', { name: 'pinned' }));
-    await user.clear(screen.getByRole('textbox', { name: 'Rename pinned' }));
-    await user.keyboard('{Enter}');
-    expect(screen.getByRole('tab', { name: 'claude — repo' })).toBeDefined();
-  });
-
-  function tabLabels(): (string | null)[] {
-    return within(screen.getByRole('tablist'))
-      .getAllByRole('tab')
-      .map((tab) => tab.textContent);
-  }
-  function dispatchChord(
-    key: string,
-    mods: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean },
-  ): KeyboardEvent {
-    const event = new KeyboardEvent('keydown', {
-      key,
-      ctrlKey: mods.ctrlKey ?? false,
-      metaKey: mods.metaKey ?? false,
-      shiftKey: mods.shiftKey ?? false,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      window.dispatchEvent(event);
-    });
-    return event;
-  }
-
-  test('⌘⇧← moves the active tab one slot left and announces the move', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[2]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-
-    const event = dispatchChord('ArrowLeft', { metaKey: true, shiftKey: true });
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(tabLabels()).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
-    await waitFor(() =>
-      expect(screen.getByTestId('terminal-reorder-announcer').textContent).toBe(
-        'Moved Terminal 3 to position 2 of 3',
-      ),
-    );
-  });
-
-  test('Ctrl+Shift+Left moves the active tab on Linux', async () => {
-    const user = userEvent.setup();
-    renderDock(true, null, 'bottom', 'linux');
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-
-    const event = dispatchChord('ArrowLeft', { ctrlKey: true, shiftKey: true });
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(tabLabels()).toEqual(['Terminal 2', 'Terminal 1']);
-  });
-
-  test('⌘⇧→ at the last slot is a no-op left for the shell', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-
-    const event = dispatchChord('ArrowRight', { metaKey: true, shiftKey: true });
-
-    expect(event.defaultPrevented).toBe(false);
-    expect(tabLabels()).toEqual(['Terminal 1', 'Terminal 2']);
-  });
-
-  test('sticky numbering: closing a tab does not renumber the survivors', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    expect(tabLabels()).toEqual(['Terminal 1', 'Terminal 2', 'Terminal 3']);
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-    expect(tabLabels()).toEqual(['Terminal 2', 'Terminal 3']);
-
-    await addTerminalTab(user);
-    expect(tabLabels()).toEqual(['Terminal 2', 'Terminal 3', 'Terminal 4']);
-  });
-
-  test('⌘N targets the visual position after a keyboard reorder', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-    dispatchChord('ArrowLeft', { metaKey: true, shiftKey: true });
-    expect(tabLabels()).toEqual(['Terminal 2', 'Terminal 1']);
-
-    act(() =>
-      document
-        .querySelector<HTMLElement>(
-          `[data-terminal-session="${activePanelId()}"] .xterm-helper-textarea`,
-        )
-        ?.focus(),
-    );
-    const jump = dispatchChord('1', { metaKey: true });
-    expect(jump.defaultPrevented).toBe(true);
-    expect(screen.getByRole('tab', { name: 'Terminal 2' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-  });
-
-  test('Ctrl+1 selects the first terminal tab on Linux', async () => {
-    const user = userEvent.setup();
-    renderDock(true, null, 'bottom', 'linux');
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-
-    const event = dispatchChord('1', { ctrlKey: true });
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(screen.getByRole('tab', { name: 'Terminal 1' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-  });
-
-  test('the reorder chord is left for native editing while a rename input is focused', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await user.dblClick(screen.getByRole('tab', { name: 'Terminal 1' }));
-    const input = screen.getByRole('textbox', { name: 'Rename Terminal 1' });
-
-    const event = new KeyboardEvent('keydown', {
-      key: 'ArrowRight',
-      metaKey: true,
-      shiftKey: true,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      input.dispatchEvent(event);
-    });
-
-    expect(event.defaultPrevented).toBe(false);
-    expect(screen.getByRole('textbox', { name: 'Rename Terminal 1' })).toBeDefined();
-  });
-
-  test('reordering tabs does not move the session panels (live shells stay put)', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    const panelIds = () => sessionPanels().map((el) => el.getAttribute('data-terminal-session'));
-    const stableOrder = ['terminal-session-1', 'terminal-session-2', 'terminal-session-3'];
-    expect(panelIds()).toEqual(stableOrder);
-
-    act(() => sessionPanels()[2]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-    dispatchChord('ArrowLeft', { metaKey: true, shiftKey: true });
-
-    expect(tabLabels()).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
-    expect(panelIds()).toEqual(stableOrder);
-  });
-
-  test("closing a tab reaps only that session's PTY and leaves the others alive", async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    await addTerminalTab(user);
-    await waitFor(() => expect(view.create).toHaveBeenCalledTimes(2));
-    expect(view.kill).not.toHaveBeenCalled();
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-
-    await waitFor(() => expect(view.kill).toHaveBeenCalledWith('pty-1'));
-    expect(view.kill).not.toHaveBeenCalledWith('pty-2');
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-  });
-
-  test('closing the active tab activates its left neighbor', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 2' }));
-    const middle = activePanelId();
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 2' }));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-    const nowActive = activePanelId();
-    expect(nowActive).not.toBe(middle);
-    expect(screen.getByRole('tab', { name: 'Terminal 1' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-  });
-
-  test('closing the active leftmost tab activates its right neighbor', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
-    const closedId = activePanelId();
-    const rightNeighborId =
-      sessionPanels()
-        .map((el) => el.getAttribute('data-terminal-session'))
-        .find((id) => id !== closedId) ?? null;
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(activePanelId()).toBe(rightNeighborId);
-  });
-
-  test('closing the active tab moves focus into the surviving neighbor', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 2' }));
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 2' }));
-
-    const nowActive = activePanelId();
-    const focusSink = document.querySelector<HTMLElement>(
-      `[data-terminal-session="${nowActive}"] .xterm-helper-textarea`,
-    );
-    await waitFor(() => expect(document.activeElement).toBe(focusSink));
-  });
-
-  test('closing the last tab collapses the dock and returns focus to the editor', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    act(() => screen.getByTestId('terminal-session').focus());
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-
-    expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-    expect(view.onVisibleChange).toHaveBeenCalledWith(false, 'session-close');
-    expect(document.activeElement).toBe(editorRegion());
-  });
-
-  test('hiding the dock by keyboard returns to the field it was opened from by keyboard, otherwise to the editor', async () => {
-    const user = userEvent.setup();
-    const field = document.createElement('input');
-    const tree = document.createElement('div');
-    tree.attachShadow({ mode: 'open' }).append(field);
-    document.body.append(tree);
-    onTestFinished(() => tree.remove());
-    const view = renderDock(false);
-    const openFromField = async (move: () => Promise<void>) => {
-      field.focus();
-      await move();
-      act(() => view.rerender(true));
-      act(() => screen.getByTestId('terminal-session').focus());
-    };
-
-    await openFromField(() => user.keyboard('x'));
-    await user.keyboard('ls');
-    act(() => view.rerender(false));
-    expect(deepActiveElement()).toBe(field);
-
-    await openFromField(() => user.click(field));
-    await user.keyboard('ls');
-    act(() => view.rerender(false));
-    expect(document.activeElement).toBe(editorRegion());
-
-    await openFromField(() => user.keyboard('x'));
-    act(() => editorRegion().focus());
-    act(() => editorRegion().blur());
-    await user.keyboard('x');
-    act(() => screen.getByTestId('terminal-session').focus());
-    act(() => view.rerender(false));
-    expect(document.activeElement).toBe(editorRegion());
-
-    await openFromField(() => user.keyboard('x'));
-    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
-    act(() => view.rerender(false));
-    expect(document.activeElement).toBe(editorRegion());
-  });
-
-  test('hiding the dock preserves every session and keeps the last-active tab on reopen', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 2' }));
-    const activeBeforeHide = activePanelId();
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(3);
-
-    act(() => view.rerender(false));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(3);
-    expect(view.kill).not.toHaveBeenCalled();
-
-    act(() => view.rerender(true));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(3);
-    expect(activePanelId()).toBe(activeBeforeHide);
-    expect(screen.getByRole('tab', { name: 'Terminal 2' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-  });
-
-  test('a launch intent opens a session carrying that intent', () => {
-    const view = renderDock(false);
-    expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-
-    act(() => view.rerender(true, { prompt: 'work on docs', cli: 'claude', nonce: 7 }));
-
-    const session = screen.getByTestId('terminal-session');
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(session.getAttribute('data-launch')).toBe('7');
-  });
-
-  test('cold-start with visible=true seeds exactly one session carrying the launch intent', () => {
-    renderDock(true, { prompt: 'work on docs', cli: 'claude', nonce: 9 });
-    const sessions = screen.getAllByTestId('terminal-session');
-    expect(sessions).toHaveLength(1);
-    expect(sessions[0]?.getAttribute('data-launch')).toBe('9');
-  });
-
-  test('a launch always opens its own tab, even when a terminal is already live', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-    const runningId = activePanelId();
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-
-    act(() => view.rerender(true, { prompt: 'work on docs', cli: 'claude', nonce: 1 }));
-
-    const sessions = screen.getAllByTestId('terminal-session');
-    expect(sessions).toHaveLength(2);
-    const launchedId = activePanelId();
-    expect(launchedId).not.toBe(runningId);
-    expect(launchNonceOf(launchedId)).toBe('1');
-    expect(view.input).not.toHaveBeenCalled();
-  });
-
-  test('the selection input reuses a live CLI tab — one bracketed-paste PTY write, no new tab', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-    act(() => view.rerender(true, { prompt: null, cli: 'claude', nonce: 1 }));
-    await waitFor(() => expect(emitTitle('pty-2', 'claude')).toBe(true));
-    const runningId = activePanelId();
-    const unregister = registerBracketedPasteProbe('pty-2', () => true);
-
-    await act(async () => {
-      requestActiveTerminalInput('explain this');
-    });
-    unregister();
-
-    await waitFor(() =>
-      expect(view.input).toHaveBeenCalledWith('pty-2', '\x1b[200~explain this\x1b[201~'),
-    );
-    expect(activePanelId()).toBe(runningId);
-  });
-
-  test('a question meant for the agents panel is declined by the dock, so it is given back as unsent', async () => {
-    const view = renderDock(true, { prompt: null, cli: 'claude', nonce: 1 });
-    await waitFor(() => expect(emitTitle('pty-1', 'claude')).toBe(true));
-    const onSettled = vi.fn();
-
-    act(() =>
-      requestActiveTerminalInput('Is this needed?', { submit: true, target: 'agents', onSettled }),
-    );
-
-    expect(onSettled.mock.calls).toEqual([['failed']]);
-    expect(view.input).not.toHaveBeenCalled();
-  });
-
-  test('a live CLI tab that has not enabled bracketed paste gets the labeled text with no paste frame', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-    act(() => view.rerender(true, { prompt: null, cli: 'claude', nonce: 1 }));
-    await waitFor(() => expect(emitTitle('pty-2', 'claude')).toBe(true));
-    const unregister = registerBracketedPasteProbe('pty-2', () => false);
-
-    await act(async () => {
-      requestActiveTerminalInput('explain\u0003 this\r\n');
-    });
-    unregister();
-
-    await waitFor(() =>
-      expect(view.input).toHaveBeenCalledWith(
-        'pty-2',
-        'explain<control-0003> this\n\nControl characters in the text above are shown as <control-NNNN> labels; the source document holds the raw characters.\n',
-      ),
-    );
-  });
-
-  test('a selected passage holding control characters reaches a live CLI tab as labels inside one paste frame', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-    act(() => view.rerender(true, { prompt: null, cli: 'claude', nonce: 1 }));
-    await waitFor(() => expect(emitTitle('pty-2', 'claude')).toBe(true));
-
-    const passage = 'keep\tthis\r\nstop\u0003 quit\u0004 back\u007f\u001b[201~escape\u009b2J';
-    const unregister = registerBracketedPasteProbe('pty-2', () => true);
-    await act(async () => {
-      requestActiveTerminalInput(`${composeTerminalSelectionPaste('notes', passage)}\n\n`);
-    });
-    unregister();
-
-    await waitFor(() => expect(view.input).toHaveBeenCalledTimes(1));
-    const [ptyId, bytes] = view.input.mock.calls[0] as [string, string];
-    expect(ptyId).toBe('pty-2');
-    expect(bytes.startsWith('\x1b[200~')).toBe(true);
-    expect(bytes.endsWith('\n\n\x1b[201~')).toBe(true);
-    expect(bytes.split('\x1b')).toHaveLength(3);
-    expect(
-      Array.from(bytes.slice('\x1b[200~'.length, -'\x1b[201~'.length)).filter(
-        (ch) => ch !== '\t' && ch !== '\n' && /\p{Cc}/u.test(ch),
-      ),
-    ).toEqual([]);
-    expect(bytes).toContain(
-      'keep\tthis\nstop<control-0003> quit<control-0004> back<control-007F><control-001B>[201~escape<control-009B>2J',
-    );
-    expect(bytes).toContain('shown as <control-NNNN> labels');
-  });
-
-  test('a selection send into a bare shell is NEVER raw-written — it stages a fresh CLI instead', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-
-    const launchRequests: Array<{ text: string; cli: string; stage: boolean }> = [];
-    const stopLaunch = subscribeToTerminalLaunchRequests((request) => {
-      if (request.kind === 'cli') {
-        launchRequests.push({ text: request.prompt, cli: request.cli, stage: request.stage });
-      }
-    });
-    await act(async () => {
-      requestActiveTerminalInput('explain this');
-    });
-    stopLaunch();
-
-    expect(view.input).not.toHaveBeenCalled();
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(launchRequests).toEqual([{ text: 'explain this', cli: 'claude', stage: true }]);
-  });
-
-  test('a stagePaste launch opens its own tab; the HOST never types the passage (staging is TerminalPanel-owned, bake-gated)', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const view = renderDock(false);
-    act(() =>
-      view.rerender(true, {
-        prompt: null,
-        cli: 'claude',
-        nonce: 1,
-        stagePaste: 'work on @notes.md — the selected passage',
-      }),
-    );
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    for (let elapsed = 0; elapsed < STAGE_PASTE_SETTLE_MS + 200; elapsed += 50) {
-      await act(() => vi.advanceTimersByTimeAsync(50));
-    }
-    expect(view.input).not.toHaveBeenCalled();
-  });
-
-  test('a launch before the seed terminal PTY is live also opens its own tab', () => {
-    const view = renderDock(true);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    const seedId = activePanelId();
-
-    act(() => view.rerender(true, { prompt: 'work on docs', cli: 'claude', nonce: 1 }));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-    const launchedId = activePanelId();
-    expect(launchedId).not.toBe(seedId);
-    expect(launchNonceOf(launchedId)).toBe('1');
-  });
-
-  test('distinct launches each open their own tab', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-
-    act(() => view.rerender(true, { prompt: 'a', cli: 'claude', nonce: 1 }));
-    act(() => view.rerender(true, { prompt: 'b', cli: 'claude', nonce: 2 }));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(3);
-    expect(view.input).not.toHaveBeenCalled();
-  });
-
-  test('a repeated launch with the same nonce opens only one tab', async () => {
-    const view = renderDock(true);
-    await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));
-
-    act(() => view.rerender(true, { prompt: 'a', cli: 'claude', nonce: 1 }));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-
-    act(() => view.rerender(true, { prompt: 'a', cli: 'claude', nonce: 1 }));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-  });
-
-  test('the Terminal menu "New Terminal" action adds a tab and activates it', () => {
-    const view = renderDock(true);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    const firstActive = activePanelId();
-
-    act(() => view.dispatchMenuAction('new-terminal'));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-    expect(activePanelId()).not.toBe(firstActive);
-    expect(view.create).toHaveBeenCalledTimes(2);
-  });
-
-  test('the Terminal menu "Kill Terminal" action closes the active tab', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    await addTerminalTab(user);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-
-    act(() => view.dispatchMenuAction('kill-terminal'));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-  });
-
-  test('⌘W (close-active-tab-or-window) is NOT handled by the dock — the editor owns it', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    await addTerminalTab(user);
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-
-    act(() => view.dispatchMenuAction('close-active-tab-or-window'));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-  });
-
-  test('Cmd+number jumps to the matching tab while the terminal is focused', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    const thirdSink = panels[2]?.querySelector<HTMLElement>('.xterm-helper-textarea');
-    act(() => thirdSink?.focus());
-    expect(activePanelId()).toBe(panels[2]?.getAttribute('data-terminal-session'));
-
-    const event = new KeyboardEvent('keydown', {
-      key: '1',
-      metaKey: true,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      window.dispatchEvent(event);
-    });
-
-    expect(event.defaultPrevented).toBe(true);
-    expect(screen.getByRole('tab', { name: 'Terminal 1' }).getAttribute('aria-selected')).toBe(
-      'true',
-    );
-    expect(activePanelId()).toBe(panels[0]?.getAttribute('data-terminal-session'));
-  });
-
-  test('Cmd+number for a tab that does not exist is left for the shell', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    const shellInput = panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea');
-    act(() => shellInput?.focus());
-    const before = activePanelId();
-    const keysReachingShell: string[] = [];
-    shellInput?.addEventListener('keydown', (event) => keysReachingShell.push(event.key));
-
-    const event = new KeyboardEvent('keydown', {
-      key: '5',
-      metaKey: true,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      shellInput?.dispatchEvent(event);
-    });
-
-    expect(keysReachingShell).toEqual(['5']);
-    expect(event.defaultPrevented).toBe(false);
-    expect(activePanelId()).toBe(before);
-  });
-
-  test('Cmd+number is ignored when focus is outside the terminal dock', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 1' }));
-    const before = activePanelId();
-
-    act(() => editorRegion().focus());
-    const event = new KeyboardEvent('keydown', {
-      key: '2',
-      metaKey: true,
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      window.dispatchEvent(event);
-    });
-
-    expect(event.defaultPrevented).toBe(false);
-    expect(activePanelId()).toBe(before);
-  });
-
-  test('a non-chord keystroke is not intercepted so it reaches the active shell', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const before = activePanelId();
-    act(() => sessionPanels()[0]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
-
-    const escapeEvent = new KeyboardEvent('keydown', {
-      key: 'Escape',
-      cancelable: true,
-      bubbles: true,
-    });
-    const digitEvent = new KeyboardEvent('keydown', {
-      key: '1',
-      cancelable: true,
-      bubbles: true,
-    });
-    act(() => {
-      window.dispatchEvent(escapeEvent);
-      window.dispatchEvent(digitEvent);
-    });
-
-    expect(escapeEvent.defaultPrevented).toBe(false);
-    expect(digitEvent.defaultPrevented).toBe(false);
-    expect(activePanelId()).toBe(before);
-  });
-
-  test('reports terminal liveness — true once a session exists, false after the last closes', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(false);
-    expect(view.viewMenuPushes.at(-1)).toEqual({ terminalLive: false });
-
-    act(() => view.rerender(true));
-    expect(view.viewMenuPushes.at(-1)).toEqual({ terminalLive: true });
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-    expect(view.viewMenuPushes.at(-1)).toEqual({ terminalLive: false });
-  });
-
-  test('wires each tab to its panel via accessible tablist/tabpanel relationships', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-
-    const tablist = screen.getByRole('tablist', { name: 'Terminal sessions' });
-    const tabs = within(tablist).getAllByRole('tab');
-    expect(tabs).toHaveLength(2);
-    for (const tab of tabs) {
-      const panelId = tab.getAttribute('aria-controls');
-      expect(panelId).toBeTruthy();
-      expect(document.getElementById(panelId ?? '')).not.toBeNull();
-    }
-  });
-
-  test('focuses the active session on reveal so the user can type immediately', () => {
-    const view = renderDock(true);
-    const session = screen.getByTestId('terminal-session');
-
-    act(() => view.rerender(false));
-    expect(document.activeElement).toBe(editorRegion());
-
-    act(() => view.rerender(true));
-    expect(document.activeElement).toBe(session);
-  });
+beforeEach(() => {
+  localStorage.clear();
+  __resetLocalMenuActionBusForTests();
 });
+afterEach(__resetLocalMenuActionBusForTests);
 
-describe('SessionsHost terminal dock pins', () => {
-  afterEach(() => {
-    cleanup();
+async function dockWith(tabs: number, options: Omit<Parameters<typeof openDock>[0], 'host'> = {}) {
+  const dock = openDock({ host: await terminalDockHost(), ...options });
+  await dock.running(1);
+  for (let count = 2; count <= tabs; count++) {
+    await page.getByRole('button', { name: 'New terminal' }).click();
+    await dock.running(count);
+  }
+  return dock;
+}
+
+type Dock = Awaited<ReturnType<typeof dockWith>>;
+
+function typedInto(dock: Dock, shell: string) {
+  return dock.requests.input.filter(([ptyId]) => ptyId === shell).map(([, data]) => data);
+}
+
+function keysLeftAlone() {
+  const left: string[] = [];
+  const record = (event: KeyboardEvent) => {
+    if (!event.defaultPrevented && !['Meta', 'Shift', 'Control'].includes(event.key))
+      left.push(event.key);
+  };
+  document.addEventListener('keydown', record, { capture: true });
+  onTestFinished(() => document.removeEventListener('keydown', record, { capture: true }));
+  return left;
+}
+
+describe('opening', () => {
+  test.for([
+    { pick: 'nothing yet', cli: null, bare: false, starts: undefined },
+    { pick: 'an agent CLI', cli: 'cursor', bare: false, starts: 'cursor' },
+    { pick: 'a plain terminal, after an agent CLI', cli: 'cursor', bare: true, starts: undefined },
+  ] as const)(
+    'an empty terminal starts one tab of what the person last picked: $pick; asking for a new one adds another',
+    async ({ cli, bare, starts }) => {
+      if (cli !== null) saveStickyAgent(terminalCliId(cli));
+      writePreferBareTerminal(bare);
+      const ready = vi.fn();
+      const dock = openDock({
+        host: await terminalDockHost(),
+        visible: false,
+        onPreferredSessionHostReady: ready,
+      });
+      await expect.poll(() => ready.mock.calls.length).toBe(1);
+      expect(dock.panels()).toEqual([]);
+
+      dock.update({ visible: true });
+      await dock.running(1);
+      expect(dock.created().map(({ launchCli }) => launchCli)).toEqual([starts]);
+
+      let claimed = false;
+      act(() => {
+        claimed = requestPreferredSession();
+      });
+      expect(claimed).toBe(true);
+      await dock.running(2);
+      expect(dock.created().map(({ launchCli }) => launchCli)).toEqual([starts, starts]);
+    },
+  );
+
+  test('each launch opens its own tab beside a running shell, once', async () => {
+    const launch = (nonce: number) => ({ prompt: null, cli: 'claude', nonce }) as const;
+    const dock = await dockWith(1, { launch: launch(1) });
+    expect(dock.created().map(({ launchCli }) => launchCli)).toEqual(['claude']);
+    dock.update({ launch: launch(1) });
+    dock.update({ launch: launch(2) });
+    await dock.running(2);
+    expect(dock.selected()).toBe('Terminal 2');
+    dock.update({ launch: launch(2) });
+    expect(dock.tabs()).toHaveLength(2);
+    expect(dock.created()).toHaveLength(2);
+    expect(dock.requests.input).toEqual([]);
+
+    await page.getByRole('button', { name: 'New terminal' }).click();
+    await dock.running(3);
+    dock.update({ launch: launch(3) });
+    await dock.running(4);
+    expect(dock.requests.kill).toEqual([]);
   });
 
-  test('pin: closing the last tab collapses the dock and returns focus to the editor', async () => {
-    const user = userEvent.setup();
-    const view = renderDock(true);
-    act(() => screen.getByTestId('terminal-session').focus());
-
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 1' }));
-
-    expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-    expect(view.onVisibleChange).toHaveBeenCalledWith(false, 'session-close');
-    expect(document.activeElement).toBe(editorRegion());
-  });
-
-  test('pin: the dock seeds exactly one session when it becomes visible', () => {
-    const view = renderDock(false);
-    expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-
-    act(() => view.rerender(true));
-
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-    expect(view.create).toHaveBeenCalledTimes(1);
-  });
-
-  test('pin: an in-flight AGENT-thread launch does not swallow the dock shell', async () => {
-    const created = Promise.withResolvers<ThreadInfo>();
+  test('an agent chat still starting does not keep the terminal from opening its shell', async () => {
     const agent = { source: 'registry', id: 'claude-acp', name: 'Claude' } as const;
+    const created = Promise.withResolvers<ThreadInfo>();
     const create = vi
       .spyOn(getAgentThreadClient(), 'createThread')
       .mockReturnValueOnce(created.promise);
     onTestFinished(() => create.mockRestore());
     const launch = launchAgentThread({ agent, prompt: 'Review the notes' });
-    try {
-      const view = renderDock(false);
-      expect(screen.queryAllByTestId('terminal-session')).toHaveLength(0);
-      expect(hasInflightThreadLaunch()).toBe(true);
-
-      act(() => view.rerender(true));
-
-      expect(screen.getAllByTestId('terminal-session')).toHaveLength(1);
-      expect(view.create).toHaveBeenCalledTimes(1);
-    } finally {
+    onTestFinished(async () => {
       created.resolve({
         threadId: 'agent-launch',
         agent,
@@ -1349,54 +127,444 @@ describe('SessionsHost terminal dock pins', () => {
         lastSeq: 0,
       });
       await launch;
+    });
+    expect(hasInflightThreadLaunch()).toBe(true);
+    const dock = openDock({ host: await terminalDockHost(), visible: false });
+    await expect.poll(dock.saved).toBeDefined();
+    dock.update({ visible: true });
+    await dock.running(1);
+    expect(dock.tabs()).toEqual(['Terminal 1']);
+  });
+});
+
+describe('opening while the settings of this computer are being read', () => {
+  async function openDuringRead() {
+    const device = createDeviceSettingsFixture();
+    const read = Promise.withResolvers<{ settings: object }>();
+    device.endpoint.answerLocal('device.settings.get', () => read.promise);
+    const ready = vi.fn();
+    const dock = openDock({
+      host: await terminalDockHost(),
+      visible: false,
+      wrapper: device.Wrapper,
+      onPreferredSessionHostReady: ready,
+    });
+    await expect.poll(() => ready.mock.calls.length).toBe(1);
+    dock.update({ visible: true });
+    return {
+      ...dock,
+      answerCursorCli: (inMenus: boolean) =>
+        read.resolve({
+          settings: {
+            'agents.inMenus': {
+              value: { [terminalEnabledKey('cursor')]: inMenus },
+              source: 'chosen',
+              capabilities: { change: { allowed: true, reasons: [] } },
+            },
+          },
+        }),
+    };
+  }
+
+  test.for([
+    {
+      cursor: 'on, every tab asked for meanwhile opens with it',
+      inMenus: true,
+      asked: 2,
+      starts: ['cursor', 'cursor'],
+    },
+    { cursor: 'off, a plain shell opens', inMenus: false, asked: 0, starts: [undefined] },
+  ])(
+    'a tab for an agent CLI waits, and once that CLI turns out to be $cursor',
+    async ({ inMenus, asked, starts }) => {
+      saveStickyAgent(terminalCliId('cursor'));
+      writePreferBareTerminal(false);
+      const dock = await openDuringRead();
+      for (let ask = 0; ask < asked; ask++) act(() => requestPreferredSession());
+      expect(dock.panels()).toEqual([]);
+
+      dock.answerCursorCli(inMenus);
+      await dock.running(starts.length);
+      expect(dock.created().map(({ launchCli }) => launchCli)).toEqual(starts);
+    },
+  );
+
+  test('a plain shell opens at once', async () => {
+    writePreferBareTerminal(true);
+    const dock = await openDuringRead();
+    await dock.running(1);
+    expect(dock.created().map(({ launchCli }) => launchCli)).toEqual([undefined]);
+  });
+});
+
+test('moving the terminal, even through a moment with no place for it, keeps every shell, its order and the selected tab, under the same controls', async () => {
+  const dock = await dockWith(2, { onTerminalPlacementChange: () => {} });
+  const terminals = dock.terminals();
+  await dock.tab('Terminal 1').click();
+  for (const place of ['right', 'nowhere', 'bottom'] as const) {
+    dock.update({ place });
+    if (place === 'nowhere') {
+      expect(dock.panels()).toEqual([]);
+      continue;
     }
-    expect(hasInflightThreadLaunch()).toBe(false);
+    await expect
+      .poll(() => page.getByTestId(`terminal-${place}`).element().querySelectorAll('.xterm').length)
+      .toBe(2);
+    expect(dock.terminals()).toEqual(terminals);
+    expect(dock.selected()).toBe('Terminal 1');
+    const controls = page.getByTestId(`terminal-${place}`).getByRole('button').elements();
+    expect(controls.map((control) => control.getAttribute('aria-label'))).toEqual([
+      'Close Terminal 1',
+      'Close Terminal 2',
+      'New terminal',
+      'Choose what a new tab starts',
+      place === 'right' ? 'Move Terminal to bottom' : 'Move Terminal to right',
+    ]);
+  }
+  expect(dock.created()).toHaveLength(2);
+  expect(dock.requests.kill).toEqual([]);
+});
+
+test('what is typed goes to the terminal shown: the new one, the one selected, and the same one after hiding', async () => {
+  const dock = await dockWith(2);
+  await userEvent.keyboard('b');
+  await dock.tab('Terminal 1').click();
+  await userEvent.keyboard('a');
+  dock.update({ visible: false });
+  await expect.element(dock.editor).toHaveFocus();
+  await userEvent.keyboard('x');
+  dock.update({ visible: true });
+  await expect.poll(() => document.activeElement?.className).toContain('xterm-helper-textarea');
+  await userEvent.keyboard('c');
+
+  await expect.poll(() => typedInto(dock, FIRST)).toEqual(['a', 'c']);
+  expect(typedInto(dock, SECOND)).toEqual(['b']);
+  expect(dock.selected()).toBe('Terminal 1');
+  expect(dock.created()).toHaveLength(2);
+  expect(dock.requests.kill).toEqual([]);
+});
+
+describe('hiding the terminal by keyboard', () => {
+  async function dockBesideField() {
+    const field = document.createElement('input');
+    const tree = document.createElement('div');
+    tree.attachShadow({ mode: 'open' }).append(field);
+    document.body.append(tree);
+    onTestFinished(() => tree.remove());
+    const dock = await dockWith(1);
+    dock.update({ visible: false });
+    return {
+      ...dock,
+      field,
+      openFromField: async (last: () => Promise<void>) => {
+        field.focus();
+        await last();
+        dock.update({ visible: true });
+        await expect.element(dock.input).toHaveFocus();
+      },
+      typeAndHide: async () => {
+        await userEvent.keyboard('ls');
+        dock.update({ visible: false });
+      },
+    };
+  }
+
+  test('returns to the field it was opened from by keyboard', async () => {
+    const dock = await dockBesideField();
+    await dock.openFromField(() => userEvent.keyboard('x'));
+    await dock.typeAndHide();
+    await expect.poll(deepActiveElement).toBe(dock.field);
   });
 
-  test('pin: a repeated launch nonce does not open a second tab', () => {
-    const view = renderDock(true);
-
-    act(() => view.rerender(true, { prompt: 'work', cli: 'claude', nonce: 1 }));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
-
-    act(() => view.rerender(true, { prompt: 'work', cli: 'claude', nonce: 1 }));
-    expect(screen.getAllByTestId('terminal-session')).toHaveLength(2);
+  test('returns to the editor when the field it was opened from was reached by a click', async () => {
+    const dock = await dockBesideField();
+    await dock.openFromField(() => userEvent.click(dock.field));
+    await dock.typeAndHide();
+    await expect.element(dock.editor).toHaveFocus();
   });
 
-  test('pin: Cmd+number switches the active tab while the terminal is focused', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    const panels = sessionPanels();
-    act(() => panels[1]?.querySelector<HTMLElement>('.xterm-helper-textarea')?.focus());
+  test('returns to the editor once the person has been elsewhere since, also when that place is gone', async () => {
+    const dock = await dockBesideField();
+    await dock.openFromField(() => userEvent.keyboard('x'));
+    const passing = document.createElement('input');
+    document.body.append(passing);
+    passing.focus();
+    passing.remove();
+    await userEvent.keyboard('x');
+    dock.input.element().focus();
+    await dock.typeAndHide();
+    await expect.element(dock.editor).toHaveFocus();
+  });
 
-    const event = new KeyboardEvent('keydown', {
-      key: '1',
-      metaKey: true,
-      cancelable: true,
-      bubbles: true,
+  test('returns to the editor when the last thing done in it was a click', async () => {
+    const dock = await dockBesideField();
+    await dock.openFromField(() => userEvent.keyboard('x'));
+    await dock.tab('Terminal 1').click();
+    dock.update({ visible: false });
+    await expect.element(dock.editor).toHaveFocus();
+  });
+});
+
+test("a tab carries its own program's title, then the name the person gives it, until they clear that name", async () => {
+  const dock = await dockWith(2);
+  const title = (text: string) => dock.print(FIRST, `\x1b]0;${text}\x07`);
+  title('vim plan.md');
+  await expect.poll(dock.tabs).toEqual(['vim plan.md', 'Terminal 2']);
+  title('vim notes.md');
+  await expect.poll(dock.tabs).toEqual(['vim notes.md', 'Terminal 2']);
+  title('   ');
+  await expect.poll(dock.tabs).toEqual(['Terminal 1', 'Terminal 2']);
+
+  await dock.tab('Terminal 1').dblClick();
+  await page.getByRole('textbox', { name: 'Rename Terminal 1' }).fill('deploy');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(dock.tabs).toEqual(['deploy', 'Terminal 2']);
+  await expect.poll(() => dock.meta).toContainEqual([FIRST, { customLabel: 'deploy' }]);
+  title('claude');
+  dock.print(FIRST, 'drawn');
+  await expect.poll(() => dock.requests.drain.at(-1)).toEqual([FIRST, 'drawn'.length]);
+  expect(dock.tabs()).toEqual(['deploy', 'Terminal 2']);
+
+  await dock.tab('deploy').dblClick();
+  await page.getByRole('textbox', { name: 'Rename deploy' }).fill('');
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(dock.tabs).toEqual(['claude', 'Terminal 2']);
+});
+
+describe('a terminal made shorter while the keyboard is elsewhere stays in its panel and shows its last lines', () => {
+  async function longTerminal(tabs: number) {
+    const dock = await dockWith(tabs, { height: 400 });
+    const lines = Array.from({ length: 60 }, (_, index) => `line ${index + 1}`);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    dock.print(FIRST, lines.join('\r\n'));
+    await expect.poll(() => dock.requests.drain).toHaveLength(1);
+    let furthest = Number.NEGATIVE_INFINITY;
+    let frame = requestAnimationFrame(function look() {
+      for (const around of document.querySelectorAll(
+        'section[aria-label="Terminal"], :has(section[aria-label="Terminal"])',
+      ))
+        furthest = Math.max(furthest, around.scrollTop);
+      frame = requestAnimationFrame(look);
     });
-    act(() => {
-      window.dispatchEvent(event);
-    });
+    onTestFinished(() => cancelAnimationFrame(frame));
+    const shrink = async (shell: string) => {
+      const { rows } = dock.size(shell);
+      dock.update({ height: 200 });
+      await expect.poll(() => dock.size(shell).rows).toBeLessThan(rows);
+    };
+    const shownWithTheKeyboard = async () => {
+      await expect
+        .poll(
+          () =>
+            document.activeElement?.closest('.xterm')?.querySelector('.xterm-rows')?.textContent,
+        )
+        .toMatch(/line 60\s*$/);
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      expect(furthest).toBe(0);
+    };
+    return { dock, shrink, shownWithTheKeyboard };
+  }
 
-    expect(event.defaultPrevented).toBe(true);
-    expect(activePanelId()).toBe(panels[0]?.getAttribute('data-terminal-session'));
+  test('when its tab is selected', async () => {
+    const { dock, shrink, shownWithTheKeyboard } = await longTerminal(2);
+    await shrink(SECOND);
+    await dock.tab('Terminal 1').click();
+    await expect.poll(() => dock.size(FIRST)).toEqual(dock.size(SECOND));
+    await shownWithTheKeyboard();
   });
 
-  test('pin: closing the active tab moves focus to a surviving neighbor', async () => {
-    const user = userEvent.setup();
-    renderDock(true);
-    await addTerminalTab(user);
-    await addTerminalTab(user);
-    await user.click(screen.getByRole('tab', { name: 'Terminal 2' }));
+  test('when F6 goes back to it from its tab', async () => {
+    const { dock, shrink, shownWithTheKeyboard } = await longTerminal(1);
+    await userEvent.keyboard('{F6}');
+    await expect.element(dock.tab('Terminal 1')).toHaveFocus();
+    await shrink(FIRST);
+    await userEvent.keyboard('{F6}');
+    await shownWithTheKeyboard();
+  });
 
-    await user.click(screen.getByRole('button', { name: 'Close Terminal 2' }));
+  test('when Tab moves into it', async () => {
+    const { shrink, shownWithTheKeyboard } = await longTerminal(1);
+    page.getByRole('tabpanel').element().focus();
+    await expect.element(page.getByRole('tabpanel')).toHaveFocus();
+    await shrink(FIRST);
+    await userEvent.keyboard('{Tab}');
+    await shownWithTheKeyboard();
+  });
 
-    const nowActive = activePanelId();
-    const focusSink = document.querySelector<HTMLElement>(
-      `[data-terminal-session="${nowActive}"] .xterm-helper-textarea`,
+  test('when a dialog opened from it closes', async () => {
+    const { shrink, shownWithTheKeyboard } = await longTerminal(1);
+    const dialog = (open: boolean) => (
+      <CommandDialog
+        open={open}
+        title="Commands"
+        description="Search for a command to run"
+        label="Commands"
+        query=""
+        onQueryChange={() => {}}
+        resetHighlightKey=""
+      >
+        <CommandInput />
+      </CommandDialog>
     );
-    await waitFor(() => expect(document.activeElement).toBe(focusSink));
+    const view = renderWithI18n(dialog(false));
+    view.rerender(dialog(true));
+    await expect.element(page.getByRole('combobox')).toHaveFocus();
+    await shrink(FIRST);
+    view.rerender(dialog(false));
+    await shownWithTheKeyboard();
+  });
+});
+
+describe('keys', () => {
+  test('on a Mac Command+Shift+arrow moves the selected tab and Command+number selects by place, from a focused terminal only', async () => {
+    const dock = await dockWith(3);
+    const terminals = dock.terminals();
+    await userEvent.keyboard('{Meta>}{Shift>}{ArrowLeft}{/Shift}{/Meta}');
+    await expect.poll(dock.tabs).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
+    await expect
+      .element(page.getByTestId('terminal-reorder-announcer'))
+      .toHaveTextContent('Moved Terminal 3 to position 2 of 3');
+    expect(dock.terminals()).toEqual(terminals);
+
+    await userEvent.keyboard('{Meta>}3{/Meta}');
+    await expect.poll(dock.selected).toBe('Terminal 2');
+    await expect.poll(() => document.activeElement?.className).toContain('xterm-helper-textarea');
+
+    expect(dock.requests.input).toEqual([]);
+
+    const left = keysLeftAlone();
+    await userEvent.keyboard('{Meta>}{Shift>}{ArrowRight}{/Shift}5{/Meta}1{Escape}');
+    expect(left).toEqual(['ArrowRight', '5', '1', 'Escape']);
+    await expect.poll(() => typedInto(dock, SECOND).slice(-2)).toEqual(['1', '\x1b']);
+    await dock.editor.click();
+    await userEvent.keyboard('{Meta>}1{/Meta}');
+    expect(left.at(-1)).toBe('1');
+    expect(dock.selected()).toBe('Terminal 2');
+    expect(dock.tabs()).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
+  });
+
+  test('on Linux the same keys take Control, and a name being typed keeps them for its text', async () => {
+    const dock = await dockWith(3, { platform: 'linux' });
+    await userEvent.keyboard('{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}');
+    await expect.poll(dock.tabs).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
+    await userEvent.keyboard('{Control>}3{/Control}');
+    await expect.poll(dock.selected).toBe('Terminal 2');
+    expect(dock.requests.input).toEqual([]);
+
+    await dock.tab('Terminal 2').dblClick();
+    const left = keysLeftAlone();
+    await userEvent.keyboard('{Control>}{Shift>}{ArrowLeft}{/Shift}{/Control}');
+    expect(left).toEqual(['ArrowLeft']);
+    expect(dock.tabs()).toEqual(['Terminal 1', 'Terminal 3', 'Terminal 2']);
+  });
+});
+
+describe('closing', () => {
+  test('a tab ends its own shell only, hands the keyboard to the tab on its left, or its right, and leaves the other names alone', async () => {
+    const dock = await dockWith(3);
+    await dock.tab('Terminal 2').click();
+    await page.getByRole('button', { name: 'Close Terminal 2' }).click();
+    await expect.poll(() => dock.requests.kill).toEqual([SECOND]);
+    expect(dock.tabs()).toEqual(['Terminal 1', 'Terminal 3']);
+    await userEvent.keyboard('a');
+    await expect.poll(() => typedInto(dock, FIRST)).toEqual(['a']);
+
+    await page.getByRole('button', { name: 'Close Terminal 1' }).click();
+    await expect.poll(() => dock.requests.kill).toEqual([SECOND, FIRST]);
+    await userEvent.keyboard('c');
+    await expect.poll(() => typedInto(dock, THIRD)).toEqual(['c']);
+    await page.getByRole('button', { name: 'New terminal' }).click();
+    await dock.running(2);
+    expect(dock.tabs()).toEqual(['Terminal 3', 'Terminal 4']);
+
+    await page.getByRole('button', { name: 'Close Terminal 3' }).click();
+    await expect.poll(dock.tabs).toEqual(['Terminal 4']);
+    expect(dock.selected()).toBe('Terminal 4');
+  });
+
+  test('the last tab hides the terminal and goes back to the editor', async () => {
+    const dock = await dockWith(1);
+    await page.getByRole('button', { name: 'Close Terminal 1' }).click();
+    await expect.poll(dock.panels).toEqual([]);
+    expect(dock.visibility).toEqual([[false, 'session-close']]);
+    await expect.element(dock.editor).toHaveFocus();
+  });
+
+  test('a terminal that cannot start here closes from its own notice', async () => {
+    const dock = openDock({
+      host: await terminalDockHost({ create: async () => ({ ok: false, reason: 'no-project' }) }),
+    });
+    await page.getByRole('button', { name: 'Close terminal', exact: true }).click();
+    await expect.poll(dock.panels).toEqual([]);
+  });
+});
+
+test('the menu opens and ends terminals, knows whether one is running, and leaves closing a tab to the editor', async () => {
+  const dock = openDock({ host: await terminalDockHost(), visible: false });
+  await expect.poll(() => dock.liveness.at(-1)).toBe(false);
+  dock.update({ visible: true });
+  await dock.running(1);
+  expect(dock.liveness.at(-1)).toBe(true);
+  act(() => emitLocalMenuAction('new-terminal'));
+  await dock.running(2);
+  expect(dock.selected()).toBe('Terminal 2');
+  act(() => emitLocalMenuAction('close-active-tab-or-window'));
+  expect(dock.tabs()).toHaveLength(2);
+
+  act(() => emitLocalMenuAction('kill-terminal'));
+  await expect.poll(dock.tabs).toEqual(['Terminal 1']);
+  act(() => emitLocalMenuAction('kill-terminal'));
+  await expect.poll(dock.tabs).toEqual([]);
+  expect(dock.liveness.at(-1)).toBe(false);
+  expect(dock.requests.kill).toEqual([SECOND, FIRST]);
+});
+
+describe('text sent to the terminal from a page', () => {
+  const passage = 'explain\u0003 this\r\n';
+  const labeled =
+    'explain<control-0003> this\n\nControl characters in the text above are shown as <control-NNNN> labels; the source document holds the raw characters.\n';
+
+  test('goes to the agent CLI running there without being submitted, whole when the CLI takes pastes', async () => {
+    const dock = await dockWith(1, { launch: { prompt: null, cli: 'codex', nonce: 1 } });
+    await act(async () => requestActiveTerminalInput(passage));
+    await expect.poll(() => typedInto(dock, FIRST)).toEqual([labeled]);
+
+    dock.print(FIRST, '\x1b[?2004hready');
+    await expect.poll(() => dock.requests.drain).toHaveLength(1);
+    await act(async () => requestActiveTerminalInput(passage));
+    await expect
+      .poll(() => typedInto(dock, FIRST))
+      .toEqual([labeled, `\x1b[200~${labeled}\x1b[201~`]);
+    expect(dock.tabs()).toHaveLength(1);
+  });
+
+  test.for(['a plain shell', 'a shell kept from before a reload'])(
+    'is never typed into %s: a new agent CLI is asked for instead',
+    async (running) => {
+      const survivors = running === 'a plain shell' ? [] : [{ customLabel: null, ordinal: 1 }];
+      const dock = openDock({ host: await terminalDockHost({ survivors }) });
+      await dock.running(1);
+      const asked: unknown[] = [];
+      onTestFinished(
+        subscribeToTerminalLaunchRequests((request) => {
+          assert(request.kind === 'cli');
+          asked.push([request.prompt, request.cli, request.stage]);
+        }),
+      );
+      await act(async () => requestActiveTerminalInput('explain this'));
+      expect(asked).toEqual([['explain this', 'claude', true]]);
+      expect(dock.requests.input).toEqual([]);
+      expect(dock.tabs()).toHaveLength(1);
+    },
+  );
+
+  test('is given back as unsent, and never typed, when it is a question for the agents panel', async () => {
+    const dock = await dockWith(1, { launch: { prompt: null, cli: 'claude', nonce: 1 } });
+    const onSettled = vi.fn();
+    act(() =>
+      requestActiveTerminalInput('Is this needed?', { submit: true, target: 'agents', onSettled }),
+    );
+    expect(onSettled.mock.calls).toEqual([['failed']]);
+    expect(dock.requests.input).toEqual([]);
   });
 });

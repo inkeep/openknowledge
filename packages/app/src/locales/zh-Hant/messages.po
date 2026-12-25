@@ -8277,9 +8277,6 @@ msgstr "插入未解析的連結「{title}」"
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "透過 CodeMirror 的預設按鍵對應，在原始碼編輯器中插入、刪除、移動、複製和縮排行。"
 
-msgid "Install {brand} →"
-msgstr "安裝 {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "安裝 Git 或修復其安裝。同步將維持暫停，直到 Git 可用。"
 
@@ -11260,12 +11257,6 @@ msgstr "用 AI {displayName} Desktop 開啟"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "用 AI {displayName} Desktop 開啟，{hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "用 AI {targetDisplayName} 開啟"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "用 AI {targetDisplayName} 開啟，{hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "開啟、瀏覽、接受或關閉 CodeMirror 的自動完成建議。"
 
@@ -13046,9 +13037,6 @@ msgstr "你在這台電腦上產生的報告。可以重新傳送、顯示檔案
 
 msgid "Repository"
 msgstr "儲存庫"
-
-msgid "Requires {brand}."
-msgstr "需要 {brand}。"
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "重新掃描資料夾，並重新連接所有未在同步的檔案。不會刪除任何內容；如果某個檔案與雲端副本不同，會詢問你保留哪一個。"

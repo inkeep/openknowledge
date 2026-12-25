@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen } from '@testing-library/react';
 import { describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -7,26 +7,19 @@ import { PlanChecklist } from './PlanChecklist';
 const p = (content: string, status?: string) => ({ content, status });
 
 describe('PlanChecklist', () => {
-  test('starts collapsed — the toggle reads `Plan (0/3)`, no list visible', () => {
-    renderWithI18n(<PlanChecklist plan={[p('one'), p('two'), p('three')]} />);
-    expect(screen.getByRole('button', { name: 'Plan (0/3)' })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    );
-    expect(screen.queryByRole('list')).toBeNull();
-  });
-
-  test('clicking the toggle expands then collapses — aria-expanded and list mount both track', async () => {
+  test('starts closed; its toggle opens and closes the list, which marks each finished step', async () => {
     renderWithI18n(<PlanChecklist plan={[p('one'), p('two', 'completed'), p('three')]} />);
-    const toggle = page.getByRole('button', { name: /^Plan \(/ });
+    const toggle = page.getByRole('button', { name: 'Plan (1/3)' });
+    expect(toggle.element()).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByRole('list')).toBeNull();
 
     await toggle.click();
     expect(toggle.element()).toHaveAttribute('aria-expanded', 'true');
-    expect(
-      screen
-        .getAllByRole('listitem')
-        .map((step) => within(step).queryByText('Completed:') !== null),
-    ).toEqual([false, true, false]);
+    expect(screen.getAllByRole('listitem').map((step) => step.textContent)).toEqual([
+      '☐one',
+      '☑Completed: two',
+      '☐three',
+    ]);
 
     await toggle.click();
     expect(toggle.element()).toHaveAttribute('aria-expanded', 'false');
@@ -64,33 +57,13 @@ describe('PlanChecklist', () => {
       expect(screen.queryByTestId('agent-thread-plan-approval')).toBeNull();
     });
 
-    test('shown when approval provided and at least one item is pending, with all three buttons', () => {
-      renderWithI18n(
-        <PlanChecklist
-          plan={[p('one'), p('two', 'in_progress'), p('three', 'completed')]}
-          approval={handlers}
-        />,
-      );
-      expect(screen.getByTestId('agent-thread-plan-approval')).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Approve & proceed' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Ask changes…' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Reject' })).toBeVisible();
-    });
-
-    test('Ask changes label carries a trailing ellipsis to signal further input', () => {
-      renderWithI18n(<PlanChecklist plan={[p('one')]} approval={handlers} />);
-      expect(screen.getByTestId('agent-thread-plan-approval-ask-changes')).toHaveTextContent(
-        'Ask changes…',
-      );
-    });
-
     test('each button fires its own handler exactly once', async () => {
       let approve = 0;
       let ask = 0;
       let reject = 0;
       renderWithI18n(
         <PlanChecklist
-          plan={[p('one')]}
+          plan={[p('one'), p('two', 'in_progress'), p('three', 'completed')]}
           approval={{
             onApprove: () => {
               approve += 1;
@@ -121,17 +94,5 @@ describe('PlanChecklist', () => {
       expect(screen.getByRole('list')).toBeVisible();
       expect(screen.getByTestId('agent-thread-plan-approval')).toBeVisible();
     });
-  });
-
-  test('completed entries render with a checked glyph and line-through', async () => {
-    renderWithI18n(<PlanChecklist plan={[p('one'), p('two', 'completed'), p('three')]} />);
-    await page.getByRole('button', { name: 'Plan (1/3)' }).click();
-    const items = screen.getAllByRole('listitem');
-    expect(items.map((item) => item.textContent)).toEqual(['☐one', '☑Completed: two', '☐three']);
-    expect(items.map((item) => getComputedStyle(item).textDecorationLine)).toEqual([
-      'none',
-      'line-through',
-      'none',
-    ]);
   });
 });

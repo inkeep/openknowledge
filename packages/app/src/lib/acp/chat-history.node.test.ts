@@ -206,6 +206,8 @@ describe('chat history groups', () => {
       section('Recipes', [chat('Scale the bread', folder('Recipes'))]),
     ];
     expect(outline(sections, '  LAUNCH ')).toEqual([['Notes', ['Plan the launch']]]);
+    expect(outline(sections, 'done')).toEqual([['Notes', ['Done long ago']]]);
+    expect(outline(sections, '   ')).toEqual(outline(sections));
     for (const query of ['', 'launch'])
       expect(chatHistoryGroups(sections, { query, locale: 'en' })[0]?.needYou).toBe(2);
   });

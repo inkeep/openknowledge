@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
   clampDockSeam,
-  type DockExtent,
   type DockLayout,
   type DockRect,
   dockPaneLength,
+  dockPaneMinExtent,
   dockSeamPercent,
   dockSeamShares,
   EMPTY_DOCK_LAYOUT,
@@ -24,12 +24,7 @@ import {
 } from './dock-tree.ts';
 import type { PaneId } from './pane-visibility-store.ts';
 
-const MINS: Record<PaneId, DockExtent> = {
-  editor: { width: 340, height: 180 },
-  agents: { width: 290, height: 170 },
-  terminal: { width: 325, height: 120 },
-};
-const minOf = (pane: PaneId) => MINS[pane];
+const minOf = dockPaneMinExtent;
 const GAP = 8;
 const BOUNDS: DockRect = { x: 0, y: 0, width: 1200, height: 800 };
 const everyPane = () => true;
@@ -247,7 +242,7 @@ describe('a pane held at a length in pixels', () => {
     );
     expect(dockPaneLength(editorAndAgents, fitted, 'agents')).toEqual({
       edge: 'end',
-      lengthPx: 800 - GAP - MINS.editor.width,
+      lengthPx: 800 - GAP - 340,
     });
   });
 

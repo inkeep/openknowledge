@@ -107,7 +107,7 @@ function isPathShaped(token: string): boolean {
   return HAS_EXTENSION_RE.test(token);
 }
 
-export function toBrainRelative(rawPath: string, brainPath: string): string | null {
+function toBrainRelative(rawPath: string, brainPath: string): string | null {
   if (!rawPath || !brainPath) return null;
   const root = normalizeRoot(brainPath);
 
@@ -146,15 +146,6 @@ export function classifyTarget(
   if (isPagePath(relPath)) return 'doc';
   if (isListedDocument(relPath, snapshot)) return 'doc';
   return 'asset';
-}
-
-export function createRecentOpenGuard(windowMs = 300): (uri: string, now: number) => boolean {
-  let last: { uri: string; at: number } | null = null;
-  return (uri, now) => {
-    if (last !== null && last.uri === uri && now - last.at < windowMs) return true;
-    last = { uri, at: now };
-    return false;
-  };
 }
 
 export function isKnownInSnapshot(

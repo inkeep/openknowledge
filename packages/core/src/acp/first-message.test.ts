@@ -54,6 +54,12 @@ describe('the fate of the first message of a chat', () => {
       [status('spawning'), shown, status('exited')],
       unsent(1),
     ],
+    ['that message when the start fails', [status('spawning'), shown, status('error')], unsent(1)],
+    [
+      'that message when the start stops at sign-in',
+      [status('spawning'), shown, status('auth_required')],
+      unsent(1),
+    ],
     ['a message the host echoed as it sent it', [status('ready'), echoed], sent(1)],
     [
       'that echoed message, whatever happens after',

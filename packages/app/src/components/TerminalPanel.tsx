@@ -6,19 +6,12 @@ import {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import {
-  BRACKETED_PASTE_ENABLE_MARKER,
-  buildPosixCliLaunch,
   buildStartupInjectionBytes,
   buildTerminalInputBytes,
-  buildWindowsCliLaunch,
-  composeScratchLaunchPrompt,
   quoteDroppedTerminalPath,
-  startupDialogFor,
   startupInjectionFor,
   type TerminalCli,
-  type TerminalCliInfo,
   type TerminalLaunchCommand,
-  type TerminalScratchNote,
   type TerminalShellFamily,
 } from '@inkeep/openknowledge-core/handoff';
 import { useLingui } from '@lingui/react/macro';
@@ -30,7 +23,6 @@ import { Terminal } from '@xterm/xterm';
 import { useTheme } from 'next-themes';
 import { use, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
-import { stripAnsi } from '@/lib/acp/terminal-text';
 import { pushRoute } from '@/lib/app-route';
 import { brainScopeLeaving, registerBrainScopeReset } from '@/lib/brain-scope';
 import type { OkDesktopBridge, OkPtyExit, OkPtyNotice } from '@/lib/desktop-bridge-types';
@@ -50,10 +42,7 @@ import {
   terminalCommandFor,
   windowsTerminalCommandFor,
 } from './handoff/terminal-command-events';
-import type {
-  TerminalCliLaunchIntent,
-  TerminalLaunchIntent,
-} from './handoff/terminal-launch-events';
+import type { TerminalLaunchIntent } from './handoff/terminal-launch-events';
 import { registerBracketedPasteProbe } from './handoff/terminal-paste-mode';
 import { TerminalAgentConnectionBanner } from './TerminalAgentConnectionBanner';
 import { TerminalCliMissingBanner } from './TerminalCliMissingBanner';
@@ -62,20 +51,22 @@ import { type TerminalExitInfo, TerminalExitNotice } from './TerminalExitNotice'
 import { TerminalBannerStack, TerminalNoticeBanner } from './TerminalNoticeBanner';
 import { TerminalRefusalNotice } from './TerminalRefusalNotice';
 import { TerminalStartingNotice } from './TerminalStartingNotice';
+import { type CliLaunchText, resolveCliLaunch } from './terminal-cli-launch';
 import { isRenderedContainer, shouldFitForResize } from './terminal-fit-gate';
 import { createTerminalFileLinkProvider } from './terminal-link-provider';
-import { createRecentOpenGuard, type TerminalLinkTarget } from './terminal-links';
+import type { TerminalLinkTarget } from './terminal-links';
 import { createSameFrameRepaint } from './terminal-render-flush';
 import { createResizeThrottle } from './terminal-resize-throttle';
 import { restoreScrollReach } from './terminal-scroll-reach';
+import {
+  armStartupDelivery,
+  type PendingDelivery,
+  type StartupDelivery,
+} from './terminal-startup-delivery';
 import { nextWheelReports, sgrWheelReport, wheelReportPosition } from './terminal-wheel';
 import { useLiveXtermTheme } from './use-live-xterm-theme';
 
 const PTY_RESIZE_THROTTLE_MS = 100;
-
-export const STAGE_PASTE_SETTLE_MS = 500;
-export const STAGE_PASTE_CAP_MS = 4000;
-const STARTUP_OUTPUT_SCAN_CHARS = 8192;
 
 const hiddenSessionWatches = new Map<string, () => void>();
 // precedent #project-scope-as-one-unit app-wide: a shell Home keeps running belongs to the window, not a brain, so taking its output must outlive the switch that opening a brain from Home runs.
@@ -170,15 +161,6 @@ interface TerminalSessionProps {
   readonly onPtyId?: (ptyId: string | null) => void;
 }
 
-type PendingDelivery =
-  | {
-      readonly kind: 'inject';
-      readonly cli: TerminalCli;
-      readonly bytes: string;
-      readonly stagedBytes: string;
-    }
-  | { readonly kind: 'stage'; readonly cli: TerminalCli; readonly text: string };
-
 type KeptSession =
   | {
       readonly kind: 'running';
@@ -205,31 +187,6 @@ function exitInfoOf(msg: OkPtyExit): TerminalExitInfo {
 }
 
 type DroppedPathRefusal = 'no-disk-path' | 'no-shell-family' | 'unsupported-shell' | 'unsafe-path';
-
-interface CliLaunchText {
-  readonly prompt: string | null;
-  readonly stagePaste: string | undefined;
-}
-
-function cliLaunchText(
-  intent: TerminalCliLaunchIntent,
-  scratchNote: TerminalScratchNote | undefined,
-): CliLaunchText {
-  if (scratchNote === undefined) return { prompt: intent.prompt, stagePaste: intent.stagePaste };
-  if (intent.prompt === null && intent.stagePaste !== undefined && intent.stagePaste !== '') {
-    return {
-      prompt: null,
-      stagePaste: composeScratchLaunchPrompt(
-        scratchNote,
-        intent.scratchPrompt ?? intent.stagePaste,
-      ),
-    };
-  }
-  return {
-    prompt: composeScratchLaunchPrompt(scratchNote, intent.scratchPrompt ?? intent.prompt),
-    stagePaste: intent.stagePaste,
-  };
-}
 
 // UPSTREAM(@xterm/xterm@6.0.0): Bracketed pastes keep raw escapes until xtermjs/xterm.js@898c0d9.
 function sanitizeTerminalPasteText(text: string, bracketedPasteMode: boolean): string {
@@ -381,9 +338,8 @@ function TerminalSession({
     let unsubExit: (() => void) | undefined;
     let unsubNotice: (() => void) | undefined;
     let pendingShellNotices: OkPtyNotice[] = [];
-    let readinessScan: ((data: string) => void) | undefined;
+    let startupDelivery: StartupDelivery | undefined;
     let unregisterPasteProbe: () => void = () => undefined;
-    let injectCapTimer: ReturnType<typeof setTimeout> | undefined;
     let titleDisposable: { dispose(): void } | undefined;
     let linkProviderDisposable: { dispose(): void } | undefined;
     let observer: ResizeObserver | undefined;
@@ -420,16 +376,14 @@ function TerminalSession({
 
     const screenReaderModeAtMount =
       bridge.config.e2eSmoke === true || (bridge.accessibility?.isScreenReaderActive() ?? true);
-    const recentOpen = createRecentOpenGuard();
     let linksRetired = false;
     const linkFailures = new Set<ToastId>();
     const openUrl = (event: MouseEvent, uri: string) => {
       const shownTerm = termRef.current;
       if (shownTerm?.modes.mouseTrackingMode !== 'none') return;
-      if (event.button !== 1 && shownTerm.hasSelection()) return;
+      if (event.button !== 1 && (event.detail > 1 || shownTerm.hasSelection())) return;
       if (opensContextMenu(event, bridge.platform)) return;
       const newWindow = asksForNewWindow(event);
-      if (recentOpen(`${newWindow} ${uri}`, Date.now())) return;
       const open = (): void => {
         openInDesktop(bridge.shell.openExternal, uri, newWindow).catch((error: unknown) => {
           console.warn(
@@ -723,17 +677,10 @@ function TerminalSession({
     });
 
     let sawFirstOutput = false;
-    let armOnFirstOutput: (() => void) | undefined;
     const markFirstOutput = () => {
       if (sawFirstOutput) return;
       sawFirstOutput = true;
       setHasOutput(true);
-      armOnFirstOutput?.();
-      armOnFirstOutput = undefined;
-    };
-    const afterFirstOutput = (arm: () => void): void => {
-      if (sawFirstOutput) arm();
-      else armOnFirstOutput = arm;
     };
 
     const attachSession = (livePtyId: string): void => {
@@ -768,7 +715,7 @@ function TerminalSession({
           unacked -= bytes;
           bridge.terminal.drain(msg.ptyId, bytes);
         });
-        readinessScan?.(msg.data);
+        startupDelivery?.read(msg.data);
       });
 
       unsubExit = bridge.terminal.onExit((msg) => {
@@ -833,216 +780,29 @@ function TerminalSession({
       setStatus('exited');
     };
 
-    const resolveLaunchCommand = async (
-      intent: TerminalCliLaunchIntent,
-    ): Promise<{ command: TerminalLaunchCommand; text: CliLaunchText } | undefined> => {
-      const buildLaunch = (
-        scratchNote: TerminalScratchNote | undefined,
-        opts: Parameters<typeof buildPosixCliLaunch>[2],
-      ) => {
-        const text = cliLaunchText(intent, scratchNote);
-        const command =
-          bridge.platform === 'win32'
-            ? buildWindowsCliLaunch(intent.cli, text.prompt, opts)
-            : buildPosixCliLaunch(intent.cli, text.prompt, opts);
-        return { command, text };
-      };
-      if (intent.cli === 'claude') {
-        try {
-          const fresh = await bridge.terminal.claudePreflight();
-          if (fresh.claude === 'present') {
-            if (!cancelled) setConnectionCli('claude');
-            return buildLaunch(fresh.scratchNote, {
-              mcpPreApprove: fresh.mcpPreApprovable === true,
-              mcpServerName: fresh.mcpServerName,
-            });
-          }
-          if (!cancelled) {
-            if (fresh.claude === 'not-found') {
-              setCliNotice({ cli: 'claude', kind: 'not-found' });
-            } else {
-              setCliNotice({ cli: 'claude', kind: 'unverified' });
-            }
-          }
-        } catch (err) {
-          console.warn('[terminal] claude launch preflight failed', err);
-          if (!cancelled) setCliNotice({ cli: 'claude', kind: 'unverified' });
-        }
-        return undefined;
+    const typeStartupText = (pending: PendingDelivery): void => {
+      if (pending.kind === 'stage') {
+        sendInput(buildTerminalInputBytes(pending.text, term.modes.bracketedPasteMode));
+        term.focus();
+        return;
       }
-      try {
-        let res = await bridge.terminal.cliPreflight(intent.cli);
-        if (res.onPath === 'unknown') {
-          if (cancelled) return undefined;
-          res = await bridge.terminal.cliPreflight(intent.cli);
-        }
-        if (res.onPath === 'present') {
-          if (!cancelled) setConnectionCli(intent.cli);
-          return buildLaunch(res.scratchNote, {});
-        }
-        if (!cancelled) {
-          setCliNotice({
-            cli: intent.cli,
-            kind: res.onPath === 'not-found' ? 'not-found' : 'unverified',
-          });
-        }
-      } catch (err) {
-        console.warn('[terminal] cliPreflight failed', { cli: intent.cli, err });
-        if (!cancelled) setCliNotice({ cli: intent.cli, kind: 'unverified' });
-      }
-      return undefined;
-    };
-
-    let stagePasteTimer: ReturnType<typeof setTimeout> | undefined;
-
-    const scheduleStartupDelivery = ({
-      cli,
-      kind,
-      marker,
-      settleMs,
-      capMs,
-      dialog,
-      deliver,
-    }: {
-      readonly cli: TerminalCli;
-      readonly kind: PendingDelivery['kind'];
-      readonly marker: string | undefined;
-      readonly settleMs: number;
-      readonly capMs: number;
-      readonly dialog: TerminalCliInfo['startupDialog'];
-      readonly deliver: () => void;
-    }): void => {
-      let finished = false;
-      let dialogSeen = false;
-      let dialogShown = false;
-      let readySeen = false;
-      let seen = '';
-      const dialogKey = dialog?.marker.replace(/\s+/g, '');
-      const showsDialog = (text: string): boolean =>
-        dialogKey !== undefined && stripAnsi(text).replace(/\s+/g, '').includes(dialogKey);
-      const dialogEnd = (text: string): number => {
-        if (!showsDialog(text)) return -1;
-        let low = 0;
-        let high = text.length;
-        while (low < high) {
-          const mid = Math.floor((low + high) / 2);
-          if (showsDialog(text.slice(0, mid))) high = mid;
-          else low = mid + 1;
-        }
-        return low;
-      };
-      const clearTimers = (): void => {
-        if (stagePasteTimer !== undefined) clearTimeout(stagePasteTimer);
-        if (injectCapTimer !== undefined) clearTimeout(injectCapTimer);
-        stagePasteTimer = undefined;
-        injectCapTimer = undefined;
-      };
-      const finish = (send: boolean): void => {
-        if (finished) return;
-        finished = true;
-        readinessScan = undefined;
-        clearTimers();
-        if (cancelled) return;
-        delivery = null;
-        if (send && terminalInputEnabledRef.current) deliver();
-      };
-      const fire = (): void => finish(true);
-      const drop = (reason: 'no-running-signature-after-answer' | 'cli-exited'): void => {
-        console.warn(
-          JSON.stringify({
-            event: 'terminal-startup-text-dropped',
-            ptyId,
-            cli,
-            kind,
-            reason,
-            capMs,
-          }),
-        );
-        finish(false);
-      };
-      const readyOnlyWhenRunning = dialog?.deliverOnlyWhenRunning === true;
-      const armFallbacks = (): void => {
-        injectCapTimer = setTimeout(fire, capMs);
-        if (marker === undefined && !readyOnlyWhenRunning)
-          stagePasteTimer = setTimeout(fire, settleMs);
-      };
-      const showsReady = (text: string): boolean =>
-        dialogSeen || readyOnlyWhenRunning
-          ? dialog?.cliRunning.test(text) === true
-          : marker !== undefined && text.includes(marker);
-      afterFirstOutput(() => {
-        if (!dialogSeen) armFallbacks();
-      });
-      readinessScan = (data) => {
-        seen += data;
-        if (dialog?.exited !== undefined && seen.includes(dialog.exited)) {
-          drop('cli-exited');
-          return;
-        }
-        for (;;) {
-          if (dialogShown && dialog !== undefined) {
-            if (dialog.cliRunning.test(seen)) {
-              dialogShown = false;
-            } else {
-              const answered = seen.indexOf(dialog.answered);
-              if (answered === -1) break;
-              dialogShown = false;
-              seen = seen.slice(answered + dialog.answered.length);
-              injectCapTimer = setTimeout(() => drop('no-running-signature-after-answer'), capMs);
-            }
-          }
-          const shownUntil = dialogEnd(seen);
-          if (shownUntil !== -1) {
-            dialogSeen = true;
-            dialogShown = true;
-            readySeen = false;
-            seen = seen.slice(shownUntil);
-            clearTimers();
-            continue;
-          }
-          if (!readySeen && showsReady(seen)) {
-            readySeen = true;
-            if (dialogSeen || readyOnlyWhenRunning) clearTimers();
-            if (stagePasteTimer === undefined) stagePasteTimer = setTimeout(fire, settleMs);
-          }
-          break;
-        }
-        seen = seen.slice(-STARTUP_OUTPUT_SCAN_CHARS);
-      };
+      const isWindowsStagedPaste = bridge.platform === 'win32';
+      sendInput(isWindowsStagedPaste ? pending.stagedBytes : pending.bytes);
+      term.focus();
+      if (isWindowsStagedPaste) setManualSubmitNotice(true);
     };
 
     const armDelivery = (pending: PendingDelivery): void => {
       delivery = pending;
-      const dialog = startupDialogFor(pending.cli);
-      if (pending.kind === 'stage') {
-        scheduleStartupDelivery({
-          cli: pending.cli,
-          kind: pending.kind,
-          marker: BRACKETED_PASTE_ENABLE_MARKER,
-          settleMs: STAGE_PASTE_SETTLE_MS,
-          capMs: STAGE_PASTE_CAP_MS,
-          dialog,
-          deliver: () => {
-            sendInput(buildTerminalInputBytes(pending.text, term.modes.bracketedPasteMode));
-            term.focus();
-          },
-        });
-        return;
-      }
-      const cfg = startupInjectionFor(pending.cli, bridge.platform);
-      const settleMs = cfg?.settleMs ?? STAGE_PASTE_SETTLE_MS;
-      scheduleStartupDelivery({
-        cli: pending.cli,
-        kind: pending.kind,
-        marker: cfg?.readyMarker,
-        settleMs,
-        capMs: cfg?.capMs ?? settleMs,
-        dialog,
-        deliver: () => {
-          const isWindowsStagedPaste = bridge.platform === 'win32';
-          sendInput(isWindowsStagedPaste ? pending.stagedBytes : pending.bytes);
-          term.focus();
-          if (isWindowsStagedPaste) setManualSubmitNotice(true);
+      startupDelivery = armStartupDelivery({
+        pending,
+        platform: bridge.platform,
+        ptyId,
+        outputSeen: sawFirstOutput,
+        onSettled: (outcome) => {
+          startupDelivery = undefined;
+          delivery = null;
+          if (outcome === 'deliver' && terminalInputEnabledRef.current) typeStartupText(pending);
         },
       });
     };
@@ -1109,7 +869,7 @@ function TerminalSession({
           if (hasReplay) {
             markFirstOutput();
             term.write(replay, markInteractive);
-            readinessScan?.(replay);
+            startupDelivery?.read(replay);
           } else {
             markInteractive();
           }
@@ -1131,10 +891,19 @@ function TerminalSession({
           launchCommand = launch.command;
         } else {
           launchCli = launch.cli;
-          const resolved = await resolveLaunchCommand(launch);
+          const resolved = await resolveCliLaunch(launch, {
+            terminal: bridge.terminal,
+            platform: bridge.platform,
+            cancelled: () => cancelled,
+          });
           if (cancelled) return;
-          launchCommand = resolved?.command;
-          cliText = resolved?.text;
+          if (resolved.kind === 'launch') {
+            setConnectionCli(launch.cli);
+            launchCommand = resolved.command;
+            cliText = resolved.text;
+          } else {
+            setCliNotice({ cli: launch.cli, kind: resolved.kind });
+          }
         }
       } else if (commandId !== null && adoptPtyId === null) {
         launchCommand =
@@ -1218,7 +987,7 @@ function TerminalSession({
       }
       delivery = pending;
 
-      // STOP: attachSession installs onData/onExit before start() posts the spawn (terminal-manager.ts, same tick); once start() resolves, nothing below may await before the readinessScan assignment or the shell's first output outruns the scanner.
+      // STOP: attachSession installs onData/onExit before start() posts the spawn (terminal-manager.ts, same tick); once start() resolves, nothing below may await before armDelivery or the shell's first output outruns the scanner.
       rootFolder = result.folder ?? '';
       attachSession(result.ptyId);
       await startSession(result.ptyId);
@@ -1272,9 +1041,7 @@ function TerminalSession({
       window.removeEventListener('pagehide', markDocumentUnloading);
       container.removeEventListener('paste', onPaste, true);
       document.removeEventListener('visibilitychange', markDocumentVisible);
-      if (stagePasteTimer !== undefined) clearTimeout(stagePasteTimer);
-      if (injectCapTimer !== undefined) clearTimeout(injectCapTimer);
-      readinessScan = undefined;
+      startupDelivery?.cancel();
       unregisterPasteProbe();
       ptyIdRef.current = null;
       if (!runsOnHidden) onPtyIdRef.current?.(null);

@@ -8277,9 +8277,6 @@ msgstr "\"{title}\" का अनसुलझा लिंक डालें"
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "CodeMirror के डिफ़ॉल्ट कीमैप से स्रोत संपादक की पंक्तियाँ डालें, हटाएँ, हिलाएँ, कॉपी करें और अंदर करें।"
 
-msgid "Install {brand} →"
-msgstr "{brand} इंस्टॉल करें →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Git इंस्टॉल करें या उसकी इंस्टॉलेशन ठीक करें। Git इस्तेमाल करने योग्य होने तक सिंक रुका रहेगा।"
 
@@ -11260,12 +11257,6 @@ msgstr "AI {displayName} Desktop से खोलें"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "AI {displayName} Desktop से खोलें, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "AI {targetDisplayName} से खोलें"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "AI {targetDisplayName} से खोलें, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "CodeMirror के पूर्णता सुझाव खोलें, उनमें जाएँ, स्वीकारें या ख़ारिज करें।"
 
@@ -13046,9 +13037,6 @@ msgstr "इस कंप्यूटर पर आपके द्वारा �
 
 msgid "Repository"
 msgstr "रिपॉज़िटरी"
-
-msgid "Requires {brand}."
-msgstr "{brand} ज़रूरी है।"
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "फ़ोल्डर को फिर से स्कैन करता है और हर उस फ़ाइल को दोबारा जोड़ता है जो सिंक नहीं हो रही। कुछ भी हटाया नहीं जाता; अगर कोई फ़ाइल उसकी क्लाउड प्रति से अलग है, तो आपसे पूछा जाएगा कि कौन-सी रखनी है।"

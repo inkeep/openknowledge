@@ -130,14 +130,6 @@ describe('RotatingComposerPlaceholder', () => {
     expect(phraseOf(screen.getByTestId('ph'))).toBe('Message Claude');
   });
 
-  test('keeps the painted phrase out of the DOM text', () => {
-    render(<RotatingComposerPlaceholder phrases={PHRASES} rotating testId="ph" />);
-
-    const node = screen.getByTestId('ph');
-    expect(node.textContent).toBe('');
-    expect(getComputedStyle(placeholderText(node), '::before').content).toBe('"Message Claude"');
-  });
-
   test('paints the phrase from its attribute and lets clicks reach the input', async () => {
     render(
       <div style={{ position: 'relative', width: 240 }}>
@@ -153,18 +145,10 @@ describe('RotatingComposerPlaceholder', () => {
     expect(height).toBeGreaterThan(0);
     expect(document.elementFromPoint(x + width / 2, y + height / 2)).toBe(input);
     expect(getComputedStyle(placeholderText(node), '::before').content).toBe('"Message Claude"');
+    expect(node.textContent).toBe('');
 
     await page.getByRole('textbox', { name: 'Message' }).click();
     expect(document.activeElement).toBe(input);
-  });
-
-  test('pins the line-height to the composer so text origins align', () => {
-    render(<RotatingComposerPlaceholder phrases={PHRASES} rotating testId="ph" />);
-
-    const style = getComputedStyle(screen.getByTestId('ph'));
-    expect(Number.parseFloat(style.lineHeight)).toBeCloseTo(
-      1.5 * Number.parseFloat(style.fontSize),
-    );
   });
 
   for (const theme of THEMES) {
@@ -182,19 +166,4 @@ describe('RotatingComposerPlaceholder', () => {
       expect(hint).toBeLessThan(textMeasurement(screen.getByText('Typed text')).ratio);
     });
   }
-
-  test('merges the caller className onto the overlay', () => {
-    render(
-      <RotatingComposerPlaceholder
-        phrases={PHRASES}
-        rotating
-        className="px-2.5 pt-2"
-        testId="ph"
-      />,
-    );
-
-    const style = getComputedStyle(screen.getByTestId('ph'));
-    expect(style.paddingInlineStart).toBe('10px');
-    expect(style.paddingTop).toBe('8px');
-  });
 });

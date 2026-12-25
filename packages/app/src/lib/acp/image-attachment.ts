@@ -3,7 +3,7 @@ import { i18n } from '@lingui/core';
 import { plural, t } from '@lingui/core/macro';
 import { formatToolList } from '@/lib/tool-list-format';
 
-export const ALLOWED_IMAGE_MIMES: ReadonlySet<string> = new Set([
+const ALLOWED_IMAGE_MIMES: ReadonlySet<string> = new Set([
   'image/png',
   'image/jpeg',
   'image/gif',

@@ -8277,9 +8277,6 @@ msgstr "Sisipkan tautan yang belum terhubung \"{title}\""
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "Menyisipkan, menghapus, memindahkan, menyalin, dan mengindentasi baris penyunting sumber lewat peta tombol bawaan CodeMirror."
 
-msgid "Install {brand} →"
-msgstr "Pasang {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Instal Git atau perbaiki instalasinya. Sinkronisasi tetap dijeda sampai Git dapat digunakan."
 
@@ -11260,12 +11257,6 @@ msgstr "Buka dengan AI {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "Buka dengan AI {displayName} Desktop, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "Buka dengan AI {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "Buka dengan AI {targetDisplayName}, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "Membuka, menelusuri, menerima, atau menutup saran pelengkapan CodeMirror."
 
@@ -13046,9 +13037,6 @@ msgstr "Laporan yang Anda buat di komputer ini. Coba kirim lagi, tampilkan berka
 
 msgid "Repository"
 msgstr "Repositori"
-
-msgid "Requires {brand}."
-msgstr "Memerlukan {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Memindai ulang folder dan menghubungkan kembali setiap berkas yang tidak tersinkronisasi. Tidak ada yang dihapus; jika sebuah berkas berbeda dari salinannya di cloud, Anda akan ditanya mana yang disimpan."

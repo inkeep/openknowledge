@@ -725,10 +725,8 @@ export function SessionsHost({
   const restoresDesktopDockOrder =
     hostThreads && typeof bridge?.terminal?.getDockState === 'function';
 
-  const coldSeedTerminal = !canRehydrate && terminalAvailable && visible;
-
   const [webReloadOrder] = useState<AgentsDockSessionOrder | null>(() => {
-    if (canRehydrate || !persistsOrder || coldSeedTerminal) return null;
+    if (canRehydrate || !persistsOrder) return null;
     return typeof bridge?.terminal?.getDockState === 'function'
       ? null
       : readWebDockSessionOrder(persistSurface);
@@ -745,29 +743,8 @@ export function SessionsHost({
   const lastSavedTabsRef = useRef<AgentsDockSessionOrder | null>(null);
   const awaitingRestoredChatsRef = useRef(false);
   const requestedThreadIdRef = useRef<string | null>(null);
-  const [sessions, setSessions] = useState<readonly SessionDescriptor[]>(() =>
-    coldSeedTerminal
-      ? [
-          {
-            kind: 'terminal',
-            id: makeSessionId(1),
-            launch,
-            commandId: null,
-            title: null,
-            customLabel: null,
-            ordinal: 1,
-            adoptPtyId: null,
-            adoptFolder: null,
-            startFolder: null,
-            restartLaunch: restartLaunchOf(launch),
-            rerunOffered: false,
-          },
-        ]
-      : [],
-  );
-  const [activeSessionId, setActiveSessionId] = useState(() =>
-    coldSeedTerminal ? makeSessionId(1) : '',
-  );
+  const [sessions, setSessions] = useState<readonly SessionDescriptor[]>([]);
+  const [activeSessionId, setActiveSessionId] = useState('');
   const [splitPair, setSplitPair] = useState<SplitPair | null>(null);
   const splitPairRef = useRef(splitPair);
   const [trackedActiveSessionId, setTrackedActiveSessionId] = useState(activeSessionId);
@@ -801,10 +778,8 @@ export function SessionsHost({
   const rehydratedRef = useRef(false);
   const activeSessionIdRef = useRef(activeSessionId);
   const sessionsRef = useRef(sessions);
-  const sessionCounterRef = useRef(coldSeedTerminal ? 1 : 0);
-  const lastHandledLaunchNonceRef = useRef<number | null>(
-    coldSeedTerminal && launch ? launch.nonce : null,
-  );
+  const sessionCounterRef = useRef(0);
+  const lastHandledLaunchNonceRef = useRef<number | null>(null);
   const seedOwedRef = useRef(false);
   const newTabsOwedRef = useRef(0);
   const terminalLaunchBeforeSeedRef = useRef<readonly SessionDescriptor[] | null>(null);

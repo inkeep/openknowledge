@@ -2,7 +2,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { AgentPresenceEntry } from '@inkeep/openknowledge-core/types/awareness';
 import { act, cleanup, screen } from '@testing-library/react';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Awareness } from 'y-protocols/awareness';
 import * as Y from 'yjs';
@@ -77,11 +77,13 @@ function chatEditThroughItsMcpConnection(): string {
   setBrowserBrainId('brain-agent-follow');
   onTestFinished(() => setBrowserBrainId(null));
   bindBrowserBrainPrincipal(brainPrincipalFor('editor', FOLLOWER));
-  return agentFlashFollowWriter({
+  const writer = agentFlashFollowWriter({
     agentId: MCP_DOOR_KEY,
     threadId: 'thread-1',
     principalId: FOLLOWER,
   });
+  assert(writer !== null);
+  return writer;
 }
 
 function agentWritingIn(currentDoc: string): AgentParticipant {
@@ -122,6 +124,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  switchBrainScope({ brainPath: '/workspace/next-test' });
+  switchBrainScope({ brainPath: null });
   __resetServerCapabilitiesStoreForTests();
   setBrainRuntime(false);
   for (const document of documents) document.destroy();
@@ -159,6 +163,13 @@ async function clickOutsideTheChat(): Promise<void> {
   await userEvent.click(screen.getByText('Elsewhere on the page'));
 }
 
+function follow(): void {
+  act(() => {
+    requestAgentFollow({ agentId: AGENT_ID, name: 'Claude' });
+  });
+  expect(pill()?.textContent).toBe('Following Claude');
+}
+
 function pill(): HTMLElement | null {
   return document.querySelector<HTMLElement>('[data-follow-pill]');
 }
@@ -179,16 +190,40 @@ test("clicking an agent's avatar starts and stops following it", async () => {
   expect(avatar?.getAttribute('aria-pressed')).toBe('false');
 });
 
-test('while you follow an agent, each page it writes to opens', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
+test('you go to each page the agent you follow writes, from no page and with the avatars folded away, until you leave', async () => {
+  context.activePath = null;
+  const idle = { ...presence('notes'), mode: 'idle' } satisfies AgentPresenceEntry;
+  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: idle });
+  const rerender = showPresence([{ kind: 'agent', agentId: AGENT_ID, presence: idle }]);
+  follow();
+  rerender(false);
+
+  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes/.hidden') });
+  await new Promise((resolve) => setTimeout(resolve, 0));
   expect(context.opened).toEqual([]);
-
+  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
+  await expect.poll(() => context.opened).toEqual(['notes']);
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
+  await expect.poll(() => context.opened).toEqual(['notes', 'plans']);
+  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('ideas') });
+  await expect.poll(() => context.opened).toEqual(['notes', 'plans', 'ideas']);
 
-  await expect.poll(() => context.opened).toEqual(['plans']);
+  for (const opened of ['notes', 'plans', 'ideas']) {
+    context.activePath = opened;
+    rerender(false);
+    expect(pill()?.textContent, `once ${opened} opens`).toBe('Following Claude');
+  }
+  const again = { ...presence('ideas'), docTs: Date.now() + 1_000 };
+  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: again });
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(context.opened, 'a write on the page you are on opens nothing').toEqual([
+    'notes',
+    'plans',
+    'ideas',
+  ]);
+  context.activePath = 'elsewhere';
+  rerender(false);
+  await expect.poll(() => pill()).toBeNull();
 });
 
 test.each([
@@ -200,8 +235,7 @@ test.each([
     awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
     context.previewTabsEnabled = enabled;
     showPresence([agentWritingIn('notes')]);
-    await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-    await expect.poll(() => pill()).not.toBeNull();
+    follow();
   } finally {
     closeChat();
   }
@@ -227,8 +261,7 @@ test('keeps following when a pending Studio address opens the same file in plain
   const idlePresence = { ...presence('notes'), mode: 'idle' } satisfies AgentPresenceEntry;
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: idlePresence });
   const rerender = showPresence([{ kind: 'agent', agentId: AGENT_ID, presence: idlePresence }]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude', pressed: false }));
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
+  follow();
 
   const plainRoute = hashFromDocPath(storedDocumentPath(reference));
   replaceRoute(plainRoute);
@@ -255,8 +288,7 @@ test('keeps following when a cold .mdx address opens its page after the follow s
   const idlePresence = { ...presence('notes'), mode: 'idle' } satisfies AgentPresenceEntry;
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: idlePresence });
   const rerender = showPresence([{ kind: 'agent', agentId: AGENT_ID, presence: idlePresence }]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude', pressed: false }));
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
+  follow();
 
   context.activePath = 'notes/draft.mdx';
   rerender();
@@ -268,8 +300,7 @@ test('keeps following when a cold .mdx address opens its page after the follow s
 test('typing in the agent chat keeps following the agent, and a key pressed anywhere else stops it', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
   showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
+  follow();
 
   await userEvent.click(screen.getByRole('textbox', { name: 'Message' }));
   await userEvent.keyboard('next step');
@@ -281,7 +312,7 @@ test('typing in the agent chat keeps following the agent, and a key pressed anyw
   await expect.poll(() => pill()).toBeNull();
 });
 
-test('following a person stops following the agent', async () => {
+test('you follow one at a time: a person, an agent, or the agent you message', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
   awareness.setLocalStateField('humanPresence', {
     user: lead.user,
@@ -290,37 +321,30 @@ test('following a person stops following the agent', async () => {
     lastActiveAt: lead.lastActiveAt,
   });
   showPresence([agentWritingIn('notes'), lead]);
+  const pressed = () =>
+    ['agent', 'human'].filter(
+      (kind) =>
+        document.querySelector(`[data-presence-badge="${kind}"]`)?.getAttribute('aria-pressed') ===
+        'true',
+    );
+  follow();
+  expect(pressed()).toEqual(['agent']);
+
+  await userEvent.click(screen.getByRole('button', { name: 'Follow Lead Person' }));
+  await expect.poll(() => pill()?.textContent).toBe('Following Lead Person');
+  expect(pressed()).toEqual(['human']);
+
   await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
   await expect.poll(() => pill()?.textContent).toBe('Following Claude');
+  expect(pressed()).toEqual(['agent']);
 
   await userEvent.click(screen.getByRole('button', { name: 'Follow Lead Person' }));
-
   await expect.poll(() => pill()?.textContent).toBe('Following Lead Person');
-  expect(
-    document.querySelector('[data-presence-badge="agent"]')?.getAttribute('aria-pressed'),
-  ).toBe('false');
-});
-
-test("sending a message in a chat follows that chat's agent even while you follow a person", async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  awareness.setLocalStateField('humanPresence', {
-    user: lead.user,
-    mode: 'wysiwyg',
-    currentDoc: lead.currentDoc,
-    lastActiveAt: lead.lastActiveAt,
-  });
-  showPresence([agentWritingIn('notes'), lead]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Lead Person' }));
-  await expect.poll(() => pill()?.textContent).toBe('Following Lead Person');
-
   act(() => {
     requestAgentFollow({ agentId: 'acp-thread-1', name: 'Claude' });
   });
-
   await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-  expect(
-    document.querySelector('[data-presence-badge="agent"]')?.getAttribute('aria-pressed'),
-  ).toBe('true');
+  expect(pressed()).toEqual(['agent']);
 });
 
 test('an agent editing your page starts following only while you follow no one', async () => {
@@ -381,86 +405,32 @@ test('an agent you follow before it shows up is kept until it appears, and stops
   expect(pill()).toBeNull();
 });
 
-test('a page name that fails the page-name check is never opened', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
-
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes/.hidden') });
-  await new Promise((resolve) => setTimeout(resolve, 0));
-  expect(context.opened).toEqual([]);
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
-
-  await expect.poll(() => context.opened).toEqual(['plans']);
-});
-
-test("leaving the page you follow an agent on ends the follow, and the follow's own move keeps it", async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  const rerender = showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
-
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
-  await expect.poll(() => context.opened).toEqual(['plans']);
-  context.activePath = 'plans';
-  rerender();
-  expect(pill()?.textContent).toBe('Following Claude');
-
-  context.activePath = 'elsewhere';
-  rerender();
-
-  await expect.poll(() => pill()).toBeNull();
-});
-
 test('a click outside the agent chat, or on the Following pill, ends the follow', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
   showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
+  follow();
 
   await clickOutsideTheChat();
   await expect.poll(() => pill()).toBeNull();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  const followPill = await vi.waitFor(() => {
-    const shown = pill();
-    if (shown === null) throw new Error('not following yet');
-    return shown;
-  });
-  await userEvent.click(followPill);
+  follow();
+  await userEvent.click(screen.getByRole('button', { name: 'Stop following Claude' }));
 
   await expect.poll(() => pill()).toBeNull();
 });
 
-test('following an agent stops following a person', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  awareness.setLocalStateField('humanPresence', {
-    user: lead.user,
-    mode: 'wysiwyg',
-    currentDoc: lead.currentDoc,
-    lastActiveAt: lead.lastActiveAt,
-  });
-  showPresence([agentWritingIn('notes'), lead]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Lead Person' }));
-  await expect.poll(() => pill()?.textContent).toBe('Following Lead Person');
-
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-  expect(
-    document.querySelector('[data-presence-badge="human"]')?.getAttribute('aria-pressed'),
-  ).toBe('false');
-});
-
-test('switching to another brain ends the follow', async () => {
-  onTestFinished(() => switchBrainScope({ brainPath: null }));
+test('switching to another brain ends the follow and forgets the agents you stopped following', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
   showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
+  follow();
+  await clickOutsideTheChat();
+  await expect.poll(() => pill()).toBeNull();
+  expect(mayFollowAgentEdit(AGENT_ID)).toBe(false);
 
   act(() => switchBrainScope({ brainPath: '/workspace/other' }));
+  expect(mayFollowAgentEdit(AGENT_ID)).toBe(true);
+  follow();
+  act(() => switchBrainScope({ brainPath: '/workspace/third' }));
 
   await expect.poll(() => pill()).toBeNull();
   expect(
@@ -468,101 +438,30 @@ test('switching to another brain ends the follow', async () => {
   ).toBe('false');
 });
 
-test('following keeps working while the avatars are folded away in the header', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  const rerender = showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-
-  rerender(false);
-  expect(pill()?.textContent).toBe('Following Claude');
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
-  await expect.poll(() => context.opened).toEqual(['plans']);
-  expect(pill()?.textContent).toBe('Following Claude');
-});
-
-test('an agent whose follow you stopped is not followed again by its next edit until you follow it yourself', async () => {
+test('an agent you stopped following is not followed again by its next edit, until you follow or message it', async () => {
   awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
   showPresence([agentWritingIn('notes')]);
-  act(() => {
-    followAgentEdit(AGENT_ID);
-  });
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-
+  const itEdits = (writer: string) => {
+    act(() => followAgentEdit(writer));
+    return pill()?.textContent ?? 'following no one';
+  };
+  expect(itEdits(AGENT_ID)).toBe('Following Claude');
   await clickOutsideTheChat();
   await expect.poll(() => pill()).toBeNull();
 
   const writer = chatEditThroughItsMcpConnection();
-  let followed = true;
-  act(() => {
-    followed = mayFollowAgentEdit(writer);
-    followAgentEdit(writer);
-  });
-  expect(followed).toBe(false);
-  expect(pill()).toBeNull();
+  expect(mayFollowAgentEdit(writer)).toBe(false);
+  expect(itEdits(writer)).toBe('following no one');
 
   await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
   await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-});
-
-test('messaging an agent you stopped following lets its edits start following again once that follow ends on its own', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
   await clickOutsideTheChat();
   await expect.poll(() => pill()).toBeNull();
-
-  act(() => {
-    requestAgentFollow({ agentId: 'acp-thread-1', name: 'Claude' });
-  });
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-  act(() => {
-    releaseAgentFollow('acp-thread-1');
-  });
+  act(() => requestAgentFollow({ agentId: 'acp-thread-1', name: 'Claude' }));
+  expect(pill()?.textContent).toBe('Following Claude');
+  act(() => releaseAgentFollow('acp-thread-1'));
   await expect.poll(() => pill()).toBeNull();
 
-  const writer = chatEditThroughItsMcpConnection();
-  let followed = false;
-  act(() => {
-    followed = mayFollowAgentEdit(writer);
-    followAgentEdit(writer);
-  });
-  expect(followed).toBe(true);
-  await expect.poll(() => pill()?.textContent).toBe('Following Claude');
-});
-
-test('an agent that writes to a second page before the first one opens is still followed to both', async () => {
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  const rerender = showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
-
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('plans') });
-  await expect.poll(() => context.opened).toEqual(['plans']);
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('ideas') });
-  await expect.poll(() => context.opened).toEqual(['plans', 'ideas']);
-
-  context.activePath = 'plans';
-  rerender();
-  expect(pill()?.textContent).toBe('Following Claude');
-  context.activePath = 'ideas';
-  rerender();
-
-  expect(pill()?.textContent).toBe('Following Claude');
-});
-
-test('switching to another brain forgets the agents whose follow you stopped', async () => {
-  onTestFinished(() => switchBrainScope({ brainPath: null }));
-  awareness.setLocalStateField('agentPresence', { [AGENT_ID]: presence('notes') });
-  showPresence([agentWritingIn('notes')]);
-  await userEvent.click(screen.getByRole('button', { name: 'Follow Claude' }));
-  await expect.poll(() => pill()).not.toBeNull();
-  await clickOutsideTheChat();
-  await expect.poll(() => pill()).toBeNull();
-  expect(mayFollowAgentEdit(AGENT_ID)).toBe(false);
-
-  act(() => switchBrainScope({ brainPath: '/workspace/other' }));
-
-  expect(mayFollowAgentEdit(AGENT_ID)).toBe(true);
+  expect(mayFollowAgentEdit(writer)).toBe(true);
+  expect(itEdits(writer)).toBe('Following Claude');
 });

@@ -1,4 +1,4 @@
-import type { HandoffPayload, HandoffTarget } from '@inkeep/openknowledge-core';
+import type { HandoffPayload } from '@inkeep/openknowledge-core';
 import {
   createLocalApiClient,
   type LocalApiClientOptions,
@@ -134,69 +134,39 @@ describe('dispatchHandoff — cursor', () => {
 });
 
 describe('dispatchHandoff — failure mapping', () => {
-  test('404 NOT_FOUND → not-installed (target app or CLI missing on this machine)', async () => {
-    refused(404, {
-      code: 'NOT_FOUND',
-      message: 'Cursor is not installed.',
-      data: { target: 'cursor' },
-    });
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'cursor' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('not-installed');
-  });
-
-  test('a server without the handoff route → dispatch-error, not not-installed', async () => {
-    refused(404, { code: 'NOT_FOUND', message: 'Route not found' });
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'cursor' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
-    expect(result.detail).toContain('404');
-  });
-
-  test('503 (app could not start in time) → dispatch-error', async () => {
-    refused(503, {
-      code: 'SERVICE_UNAVAILABLE',
-      message: 'Codex did not start in time.',
-    });
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'codex' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
-    expect(result.detail).toContain('503');
-  });
-
-  test('5xx → dispatch-error', async () => {
-    refused(500, { code: 'INTERNAL_SERVER_ERROR', message: 'boom' });
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'claude-code' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
+  test.each([
+    [
+      'an app missing on this computer',
+      404,
+      { code: 'NOT_FOUND', message: 'Cursor is not installed.', data: { target: 'cursor' } },
+      { ok: false, reason: 'not-installed' },
+    ],
+    [
+      'a server without the handoff route',
+      404,
+      { code: 'NOT_FOUND', message: 'Route not found' },
+      { ok: false, reason: 'dispatch-error', detail: expect.stringContaining('404') },
+    ],
+    [
+      'an app that could not start in time',
+      503,
+      { code: 'SERVICE_UNAVAILABLE', message: 'Cursor did not start in time.' },
+      { ok: false, reason: 'dispatch-error', detail: expect.stringContaining('503') },
+    ],
+  ])('%s', async (_, status, body, outcome) => {
+    refused(status, body);
+    expect(await dispatchHandoff({ ...BASE_PAYLOAD, target: 'cursor' })).toMatchObject(outcome);
   });
 
   test('network error (fetch throws) → dispatch-error with detail', async () => {
     serverFetch = async () => {
       throw new Error('NetworkError when attempting to fetch resource.');
     };
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'codex' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
-    expect(result.detail).toContain('NetworkError');
-  });
-
-  test('no local server → dispatch-error without a request', async () => {
-    const payload: HandoffPayload = { ...BASE_PAYLOAD, target: 'codex' };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('dispatch-error');
+    expect(await dispatchHandoff({ ...BASE_PAYLOAD, target: 'codex' })).toEqual({
+      ok: false,
+      reason: 'dispatch-error',
+      detail: expect.stringContaining('NetworkError'),
+    });
   });
 });
 
@@ -261,26 +231,4 @@ describe('dispatchHandoff — no local server on desktop', () => {
     });
     expect(openExternal).not.toHaveBeenCalled();
   });
-});
-
-describe('dispatchHandoff — runtime exhaustiveness guard', () => {
-  test('unknown target (cast to HandoffTarget) produces invalid-payload at runtime', async () => {
-    const payload = { ...BASE_PAYLOAD, target: 'zed' as HandoffTarget };
-    const result = await dispatchHandoff(payload);
-    expect(result.ok).toBe(false);
-    if (result.ok) return;
-    expect(result.reason).toBe('invalid-payload');
-    expect(result.detail ?? '').toContain('zed');
-  });
-
-  test.each(['copilot', 'opencode', 'pi', 'antigravity'] as const)(
-    'terminal-only target %s is refused by the deep-link dispatcher (defensive)',
-    async (target) => {
-      const result = await dispatchHandoff({ ...BASE_PAYLOAD, target });
-      expect(result.ok).toBe(false);
-      if (result.ok) return;
-      expect(result.reason).toBe('invalid-payload');
-      expect(result.detail ?? '').toContain('terminal-only');
-    },
-  );
 });

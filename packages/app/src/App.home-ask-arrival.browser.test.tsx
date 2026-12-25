@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { cleanup } from '@testing-library/react';
-import type { ReactNode } from 'react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { act, cleanup } from '@testing-library/react';
+import { type ReactNode, useSyncExternalStore } from 'react';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { shellBrainPath } from '@/cloud-web/shell-paths';
 import {
   type AgentThreadLaunchDetail,
@@ -9,6 +9,7 @@ import {
 } from '@/components/handoff/thread-launch-events';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { brainAddressOfRoute } from '@/lib/app-route';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { brainScopeFromPath, switchBrainScope } from '@/lib/brain-scope';
@@ -27,6 +28,19 @@ import { renderWithI18n } from '../tests/foundation/render-with-i18n.test-helper
 
 const TEST_PAGE_PATH = window.location.pathname;
 const CODEX = threadAgentId({ source: 'registry', id: 'codex-acp' });
+
+let pagesLoading = false;
+const pagesLoadingListeners = new Set<() => void>();
+
+function watchPagesLoading(listener: () => void): () => void {
+  pagesLoadingListeners.add(listener);
+  return () => pagesLoadingListeners.delete(listener);
+}
+
+function setPagesLoading(loading: boolean): void {
+  pagesLoading = loading;
+  for (const listener of pagesLoadingListeners) listener();
+}
 
 vi.doMock('@/lib/perf', async (importOriginal) => {
   const actual = await importOriginal<object>();
@@ -71,7 +85,8 @@ vi.doMock('@/components/PageListContext', async (importOriginal) => {
   return {
     ...actual,
     PageListProvider: ({ children }: { children: ReactNode }) => children,
-    usePageList: () => pageListDouble(),
+    usePageList: () =>
+      pageListDouble({ loading: useSyncExternalStore(watchPagesLoading, () => pagesLoading) }),
     useOptionalPageList: () => pageListDouble(),
   };
 });
@@ -173,6 +188,7 @@ beforeEach(() => {
   );
   reloadRegisteredAgentsFromStorage();
   launches = [];
+  pagesLoading = true;
   stopListening = subscribeToAgentThreadLaunchRequests((detail) => launches.push(detail));
 });
 
@@ -193,7 +209,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('a prompt sent from Home starts a chat in the brain the switch opens, and Home lets it go once the chat starts', async () => {
+test('a prompt sent from Home starts its agent while the brain the switch opens still loads its pages, starts the chat there once they are listed, and is let go once the chat starts', async () => {
   rememberHomeAsk({
     brainPath: catalogBrainPath('acme', 'field-notes'),
     prompt: 'Summarize this week',
@@ -207,13 +223,20 @@ test('a prompt sent from Home starts a chat in the brain the switch opens, and H
   );
   switchBrainScope(brainScopeFromPath(window.location.pathname));
   setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
-
+  const signalIntent = vi.spyOn(getAgentThreadClient(), 'signalIntent').mockResolvedValue();
+  onTestFinished(() => signalIntent.mockRestore());
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <App />
     </QueryClientProvider>,
   );
 
+  await expect
+    .poll(() => signalIntent.mock.calls.map(([agent]) => agent))
+    .toEqual([expect.objectContaining({ source: 'registry', id: 'codex-acp' })]);
+  expect(launches).toEqual([]);
+
+  act(() => setPagesLoading(false));
   await expect.poll(() => launches.length).toBe(1);
   expect(launches[0]).toMatchObject({
     agent: { source: 'registry', id: 'codex-acp' },

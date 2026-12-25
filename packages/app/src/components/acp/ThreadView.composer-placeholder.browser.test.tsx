@@ -61,12 +61,6 @@ afterEach(() => {
 });
 
 describe('ACP composer placeholder', () => {
-  test('opens on the plain message prompt once the agent is ready', () => {
-    render(<ThreadView info={info()} />);
-
-    expect(placeholderText()).toBe('Message Claude');
-  });
-
   test('rotates through the mention hint and back around', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     render(<ThreadView info={info()} />);
@@ -76,6 +70,7 @@ describe('ACP composer placeholder', () => {
       "Type '@' to mention a page",
       'Message Claude',
     ]);
+    expect(composerDescription()).toBe("Type '@' to mention a page");
   });
 
   test('offers the slash hint only when the agent reports commands', () => {
@@ -92,6 +87,7 @@ describe('ACP composer placeholder', () => {
       "Type '/' for commands",
       'Message Claude',
     ]);
+    expect(composerDescription()).toBe("Type '@' to mention a page and Type '/' for commands");
   });
 
   test('holds the sign-in prompt instead of rotating while auth is pending', () => {
@@ -125,22 +121,6 @@ describe('ACP composer placeholder', () => {
     advanceOnePhrase();
 
     expect(placeholderText()).toBe('Message Claude');
-  });
-
-  test('describes both triggers to assistive tech when the agent reports commands', () => {
-    render(
-      <ThreadView
-        info={info({ availableCommands: [{ name: 'review', description: 'Review the diff' }] })}
-      />,
-    );
-
-    expect(composerDescription()).toBe("Type '@' to mention a page and Type '/' for commands");
-  });
-
-  test('describes only the mention trigger when the agent reports no commands', () => {
-    render(<ThreadView info={info()} />);
-
-    expect(composerDescription()).toBe("Type '@' to mention a page");
   });
 
   test('drops the description and its hint text while the composer is not accepting prompts', () => {

@@ -70,16 +70,6 @@ describe('AgentSplitButton non-modal contract', () => {
     expect(hitTarget(screen.getByTestId('outside'))).toBe(screen.getByTestId('outside'));
   });
 
-  test('names the In app group "In app" and carries no maturity badge', async () => {
-    renderSplitButton();
-
-    await userEvent.click(screen.getByTestId('trigger'));
-
-    const inApp = await screen.findByRole('group', { name: 'In app' });
-    expect(inApp.textContent).toContain('In app');
-    expect(inApp.textContent).not.toContain('Beta');
-  });
-
   test.for<[Selected, string]>([
     [{ thread: true }, 'thread'],
     [{ cli: 'codex' }, 'terminal-codex'],

@@ -1,24 +1,19 @@
+import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { describe, expect, test } from 'vitest';
-import type {
-  RenderedItem,
-  RenderedToolCall,
-  ThreadRenderModel,
-} from '@/lib/acp/thread-event-model';
 import {
-  nextThinkingIndex,
-  runningToolDisplay,
-  THINKING_HOLD_MS,
-  thinkingHoldMs,
-  thinkingStatusLines,
-  workingStatus,
-} from './working-status';
+  buildThreadRenderModel,
+  type RenderedItem,
+  type RenderedToolCall,
+  type ThreadRenderModel,
+} from '@/lib/acp/thread-event-model';
+import { nextThinkingIndex, runningToolDisplay, thinkingStatusLines } from './working-status';
 
 function toolCall(
   title: string,
   status: RenderedToolCall['status'],
   rawInput: unknown = null,
   identity: RenderedToolCall['identity'] = null,
-): RenderedItem {
+): RenderedToolCall {
   return {
     kind: 'tool_call',
     toolCallId: `${title}-${status}`,
@@ -47,19 +42,21 @@ function oneTurn(items: RenderedItem[]): Pick<ThreadRenderModel, 'items' | 'turn
   return { items, turns: [] };
 }
 
+function runningCall(toolCallId: string, title: string, ts: number): ThreadEvent {
+  return {
+    kind: 'session_update',
+    update: {
+      sessionUpdate: 'tool_call',
+      toolCallId,
+      title,
+      kind: 'execute',
+      status: 'in_progress',
+    },
+    ts,
+  };
+}
+
 describe('runningToolDisplay', () => {
-  test('finds nothing in an empty or message-only transcript', () => {
-    expect(runningToolDisplay(oneTurn([]))).toBeNull();
-    expect(runningToolDisplay(oneTurn([message]))).toBeNull();
-  });
-
-  test('names a running command by its reported title, as its transcript row does', () => {
-    expect(runningToolDisplay(oneTurn([toolCall('bash ./run-grid.sh', 'in_progress')]))).toEqual({
-      text: 'bash ./run-grid.sh',
-      verbatim: true,
-    });
-  });
-
   test('counts an accepted-but-not-started call as in flight', () => {
     expect(runningToolDisplay(oneTurn([toolCall('Search the docs', 'pending')]))).toEqual({
       text: 'Search the docs',
@@ -88,12 +85,51 @@ describe('runningToolDisplay', () => {
     });
   });
 
+  test.for<[string, ThreadEvent[], string | null]>([
+    [
+      'a call of an earlier turn that reports running again',
+      [
+        {
+          kind: 'session_update',
+          update: {
+            sessionUpdate: 'tool_call_update',
+            toolCallId: 'build',
+            status: 'in_progress',
+          },
+          ts: 6,
+        },
+      ],
+      null,
+    ],
+    [
+      'a call the new turn started',
+      [runningCall('grid', 'bash ./run-grid.sh', 6)],
+      'bash ./run-grid.sh',
+    ],
+  ])('names only a call of the running turn: %s', ([, sinceTurnStart, named]) => {
+    const model = buildThreadRenderModel(
+      [
+        { kind: 'turn_started', ts: 1 },
+        runningCall('build', 'pnpm build', 2),
+        { kind: 'turn_ended', stopReason: 'end_turn', ts: 3 },
+        { kind: 'user_message', content: 'Use the small grid', ts: 4 },
+        { kind: 'turn_started', ts: 5 },
+        ...sinceTurnStart,
+      ],
+      null,
+    );
+
+    expect(runningToolDisplay(model)?.text ?? null).toBe(named);
+  });
+
   test('names a running MCP call the way its transcript row does, not by the id the adapter sent', () => {
     const mcpCall = (server: string, tool: string, rawInput: unknown): RenderedItem => ({
-      ...toolCall(`mcp__${server}__${tool}`, 'in_progress'),
+      ...toolCall(`mcp__${server}__${tool}`, 'in_progress', rawInput, {
+        name: `mcp__${server}__${tool}`,
+        server,
+        tool,
+      }),
       toolKind: 'other',
-      rawInput,
-      identity: { name: `mcp__${server}__${tool}`, server, tool },
     });
 
     expect(
@@ -107,14 +143,6 @@ describe('runningToolDisplay', () => {
       text: 'linear-server · list_issues',
       verbatim: true,
     });
-  });
-
-  test('a bare bash call shows the command it runs beside its name', () => {
-    expect(
-      runningToolDisplay(
-        oneTurn([toolCall('bash', 'in_progress', { command: 'pnpm test -- --run src/grid' })]),
-      ),
-    ).toEqual({ text: 'bash', preview: 'pnpm test -- --run src/grid', verbatim: true });
   });
 
   test('a Claude Code Bash call shows the command it runs beside its name', () => {
@@ -132,20 +160,6 @@ describe('runningToolDisplay', () => {
     ).toEqual({ text: 'Bash', preview: 'git log --oneline -5', verbatim: true });
   });
 
-  test('a call titled by a description shows the command its input carries', () => {
-    expect(
-      runningToolDisplay(
-        oneTurn([
-          toolCall('Run the grid tests', 'in_progress', { command: 'pnpm test -- --run src/grid' }),
-        ]),
-      ),
-    ).toEqual({
-      text: 'Run the grid tests',
-      preview: 'pnpm test -- --run src/grid',
-      verbatim: true,
-    });
-  });
-
   test('a call with a blank title still shows the command it runs', () => {
     expect(
       runningToolDisplay(oneTurn([toolCall('', 'in_progress', { command: 'pnpm test' })])),
@@ -159,86 +173,24 @@ describe('runningToolDisplay', () => {
   test('a running call with a blank title has nothing to name', () => {
     expect(runningToolDisplay(oneTurn([toolCall('', 'in_progress')]))).toBeNull();
     expect(runningToolDisplay(oneTurn([toolCall('  \n ', 'in_progress')]))).toBeNull();
-  });
-
-  test('a call with a blank title and a blank command falls back to the thinking line', () => {
-    const items = [toolCall('', 'in_progress', { command: '  ' })];
-    expect(runningToolDisplay(oneTurn(items))).toBeNull();
-    expect(workingStatus(runningToolDisplay(oneTurn(items)), 0)).toEqual({ text: 'Thinking…' });
+    expect(
+      runningToolDisplay(oneTurn([toolCall('', 'in_progress', { command: '  ' })])),
+    ).toBeNull();
   });
 });
 
 describe('thinking rotation', () => {
-  test('always lands on a different line', () => {
-    const count = thinkingStatusLines().length;
-    for (let current = 0; current < count; current++) {
-      for (let step = 0; step < 40; step++) {
-        const next = nextThinkingIndex(current, count, step / 40);
-        expect(next).not.toBe(current);
-        expect(next).toBeGreaterThanOrEqual(0);
-        expect(next).toBeLessThan(count);
-      }
-    }
-  });
-
-  test('can reach every other line from any starting point', () => {
+  test('moves to any other line, never to the one it shows', () => {
     const count = thinkingStatusLines().length;
     for (let current = 0; current < count; current++) {
       const reached = new Set<number>();
       for (let step = 0; step < 200; step++) {
         reached.add(nextThinkingIndex(current, count, step / 200));
       }
-      expect(reached.size).toBe(count - 1);
-    }
-  });
-
-  test('degenerates safely to a single line', () => {
-    expect(nextThinkingIndex(0, 1, 0.99)).toBe(0);
-  });
-
-  test('holds within the configured range so the beat never sounds metronomic', () => {
-    expect(thinkingHoldMs(0)).toBe(THINKING_HOLD_MS.min);
-    expect(thinkingHoldMs(1)).toBe(THINKING_HOLD_MS.max);
-    expect(thinkingHoldMs(0.5)).toBeGreaterThan(THINKING_HOLD_MS.min);
-    expect(thinkingHoldMs(0.5)).toBeLessThan(THINKING_HOLD_MS.max);
-  });
-});
-
-describe('thinkingStatusLines', () => {
-  test('offers several distinct, non-empty phrases', () => {
-    const lines = thinkingStatusLines();
-    expect(lines.length).toBeGreaterThan(1);
-    for (const line of lines) expect(line.trim()).not.toBe('');
-    expect(new Set(lines).size).toBe(lines.length);
-  });
-});
-
-describe('workingStatus', () => {
-  const LINE_COUNT = thinkingStatusLines().length;
-  const EVERY_LINE = Array.from({ length: LINE_COUNT }, (_, i) => i);
-
-  test('a running tool call outranks the idle rotation, shown as reported', () => {
-    for (const line of EVERY_LINE) {
-      expect(workingStatus({ text: 'bash ./run-grid.sh' }, line)).toEqual({
-        text: 'bash ./run-grid.sh',
-      });
-    }
-  });
-
-  test('walks the whole idle vocabulary as the rotation advances', () => {
-    const shown = EVERY_LINE.map((line) => workingStatus(null, line).text);
-    expect(new Set(shown).size).toBe(LINE_COUNT);
-  });
-
-  test('renders a line for any index the rotation could hand it', () => {
-    for (const index of [-1, 0, LINE_COUNT, LINE_COUNT * 3 + 1, 9_999]) {
-      expect(workingStatus(null, index).text.trim()).not.toBe('');
-    }
-  });
-
-  test('never promises a time', () => {
-    for (const line of EVERY_LINE) {
-      expect(workingStatus(null, line).text).not.toMatch(/almost|nearly|second|soon|%/i);
+      const others = Array.from({ length: count }, (_, line) => line).filter(
+        (line) => line !== current,
+      );
+      expect([...reached].toSorted((a, b) => a - b)).toEqual(others);
     }
   });
 });

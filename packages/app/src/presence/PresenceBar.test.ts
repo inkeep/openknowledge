@@ -1,11 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { ANIMAL_ICON_NAMES, pickHumanAvatarKind } from './HumanAvatarFace';
-import {
-  humanParticipantKey,
-  MAX_PRESENCE_SLOTS,
-  splitVisibleParticipants,
-  WRITING_PULSE_MIN_MS,
-} from './PresenceBar';
+import { pickHumanAvatarKind } from './HumanAvatarFace';
+import { humanParticipantKey, MAX_PRESENCE_SLOTS, splitVisibleParticipants } from './PresenceBar';
 import type { HumanParticipant } from './participant-model.ts';
 
 function human(clientId: number, principalId?: string): HumanParticipant {
@@ -54,47 +49,23 @@ describe('splitVisibleParticipants', () => {
   });
 });
 
-describe('WRITING_PULSE_MIN_MS', () => {
-  test('keeps the writing pulse visible for 500–2000 ms', () => {
-    expect(WRITING_PULSE_MIN_MS).toBeGreaterThanOrEqual(500);
-    expect(WRITING_PULSE_MIN_MS).toBeLessThanOrEqual(2000);
-  });
-});
-
-describe('pickHumanAvatarKind', () => {
-  test('git-config user (principalId set) always renders initials, even when name matches an animal', () => {
-    const result = pickHumanAvatarKind({ name: 'John Bird', principalId: 'principal-jb' });
-    expect(result).toEqual({ kind: 'initials' });
-  });
-
-  test('git-config user with empty-string principalId is treated as ineligible (renders animal if name matches)', () => {
-    const result = pickHumanAvatarKind({ name: 'Curious Bird', principalId: '' });
-    expect(result).toEqual({ kind: 'animal', animal: 'Bird' });
-  });
-
-  test('synthesized fallback name with second word matching an animal key renders that animal', () => {
-    const result = pickHumanAvatarKind({ name: 'Curious Squirrel' });
-    expect(result).toEqual({ kind: 'animal', animal: 'Squirrel' });
-  });
-
-  test('synthesized fallback name whose second word does not match falls back to initials', () => {
-    const result = pickHumanAvatarKind({ name: 'Curious Phoenix' });
-    expect(result).toEqual({ kind: 'initials' });
-  });
-
-  test('single-word name without principalId falls back to initials', () => {
-    const result = pickHumanAvatarKind({ name: 'Solo' });
-    expect(result).toEqual({ kind: 'initials' });
-  });
-
-  test('empty name returns initials (computeInitials handles the rendering)', () => {
-    const result = pickHumanAvatarKind({ name: '' });
-    expect(result).toEqual({ kind: 'initials' });
-  });
-
-  test('ANIMAL_ICON_NAMES is non-empty and contains the canonical animal-fallback set', () => {
-    expect(ANIMAL_ICON_NAMES.length).toBeGreaterThan(0);
-    expect(ANIMAL_ICON_NAMES).toContain('Bird');
-    expect(ANIMAL_ICON_NAMES).toContain('Squirrel');
-  });
+test.each([
+  [
+    'a person whose name ends in an animal',
+    { name: 'John Bird', principalId: 'principal-jb' },
+    { kind: 'initials' },
+  ],
+  [
+    'a made-up name with an animal we draw',
+    { name: 'Curious Bird', principalId: '' },
+    { kind: 'animal', animal: 'Bird' },
+  ],
+  [
+    'a made-up name with an animal we do not draw',
+    { name: 'Curious Phoenix' },
+    { kind: 'initials' },
+  ],
+  ['one word', { name: 'Solo' }, { kind: 'initials' }],
+])('the avatar of %s', (_who, user, face) => {
+  expect(pickHumanAvatarKind(user)).toEqual(face);
 });

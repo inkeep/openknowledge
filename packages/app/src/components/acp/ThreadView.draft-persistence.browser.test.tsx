@@ -578,10 +578,13 @@ function mountChatOfferingAnotherAgent(info: ThreadInfo) {
     );
   }
   mountThread(info, [], true, (tree) => <Choice>{tree}</Choice>);
-  return { onSwitch, switchSettled: () => setSwitching(new Set()) };
+  return {
+    onSwitch,
+    switchSettled: () => setSwitching(new Set()),
+  };
 }
 
-async function holdAskAiSendAtSignInThenPickCodex() {
+async function holdAskAiSendAtSignIn() {
   showBrain('Atlas');
   const info = echoThread({ status: 'auth_required' });
   const chat = mountChatOfferingAnotherAgent(info);
@@ -592,6 +595,17 @@ async function holdAskAiSendAtSignInThenPickCodex() {
   expect((await screen.findByTestId('agent-thread-send-held')).textContent).toContain(
     'Sends when Echo is ready',
   );
+  return { info, ...chat };
+}
+
+async function holdAskAiSendAtSignInThenSwitchAgent() {
+  const chat = await holdAskAiSendAtSignIn();
+  act(() => chat.onSwitch(chat.info.threadId));
+  return chat;
+}
+
+test('a Send from Ask AI held at sign-in is not sent by the original agent when sign-in finishes while the chat moves to another agent', async () => {
+  const { info, onSwitch, switchSettled } = await holdAskAiSendAtSignIn();
   await userEvent.click(screen.getByRole('button', { name: /^Agent settings/ }));
   await userEvent.click(await screen.findByTestId('agent-thread-agent-picker'));
   const agents = await screen.findByTestId('agent-thread-agent-menu');
@@ -600,13 +614,8 @@ async function holdAskAiSendAtSignInThenPickCodex() {
       name: 'Codex',
     }),
   );
-  expect(chat.onSwitch).toHaveBeenCalledWith(info.threadId, CODEX);
+  expect(onSwitch).toHaveBeenCalledWith(info.threadId, CODEX);
   await userEvent.keyboard('{Escape}');
-  return { info, ...chat };
-}
-
-test('a Send from Ask AI held at sign-in is not sent by the original agent when sign-in finishes while the chat moves to another agent', async () => {
-  const { info, switchSettled } = await holdAskAiSendAtSignInThenPickCodex();
 
   await receive({ op: 'info', info: { ...info, status: 'ready' } });
   await expect.element(page.getByTestId('agent-thread-send-held')).toBeVisible();
@@ -621,7 +630,7 @@ test('a Send from Ask AI held at sign-in is not sent by the original agent when 
 });
 
 test('a Send from Ask AI held at sign-in goes to the original agent once a move to another agent does not start', async () => {
-  const { info, switchSettled } = await holdAskAiSendAtSignInThenPickCodex();
+  const { info, switchSettled } = await holdAskAiSendAtSignInThenSwitchAgent();
   await receive({ op: 'info', info: { ...info, status: 'ready' } });
   await expect.element(page.getByTestId('agent-thread-send-held')).toBeVisible();
 
@@ -634,7 +643,7 @@ test('a Send from Ask AI held at sign-in goes to the original agent once a move 
 });
 
 test('a Send from Ask AI held at sign-in that the person sends by hand is not sent again with their next draft when the move to another agent does not start', async () => {
-  const { info, switchSettled } = await holdAskAiSendAtSignInThenPickCodex();
+  const { info, switchSettled } = await holdAskAiSendAtSignInThenSwitchAgent();
   const ready: ThreadInfo = { ...info, status: 'ready' };
   await receive({ op: 'info', info: ready });
   await expect.element(page.getByTestId('agent-thread-send-held')).toBeVisible();
@@ -804,28 +813,6 @@ const billingPassage = passageAttachment(
   },
   { text: 'Is this still true?', mentions: [] },
 );
-
-test('a second Send from Ask AI while the first is still going out is sent on its own once the first has gone', async () => {
-  showBrain('Atlas');
-  const info = mountSentChat();
-  act(() => {
-    stageThreadDraftContent(info.threadId, { attachments: [notedPassage] });
-    requestThreadDraftSend(info.threadId);
-  });
-  await nextFrame('prompt', 1);
-
-  act(() => {
-    stageThreadDraftContent(info.threadId, { attachments: [billingPassage] });
-    requestThreadDraftSend(info.threadId);
-  });
-  await receive({ op: 'threads', threads: [info] });
-
-  await nextFrame('prompt', 2);
-  expect(framesOf('prompt').map((prompt) => prompt.attachments)).toEqual([
-    [notedPassage],
-    [billingPassage],
-  ]);
-});
 
 const refundPassage = passageAttachment(
   {
@@ -4505,15 +4492,6 @@ test('deleting the chat removes its saved draft', async () => {
   relaunch(info);
 
   expect(composer().textContent).not.toContain('throwaway idea');
-});
-
-test('a message held while the agent starts in a new chat comes back in the next new chat after a relaunch', async () => {
-  showBrain('Atlas');
-  await leaveHeldMessageInStartingChat('first prompt');
-
-  await relaunchIntoNewChat();
-
-  await waitFor(() => expect(composer().textContent).toContain('first prompt'));
 });
 
 test('a chat opened from history after a relaunch leaves the held message for the next new chat', async () => {

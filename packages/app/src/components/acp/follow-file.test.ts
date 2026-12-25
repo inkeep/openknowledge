@@ -363,62 +363,17 @@ describe('followTargetFromToolCall', () => {
   });
 });
 
-describe('followTargetFromToolCall — exec commands never follow', () => {
-  test.each([
-    [
-      'cat with a relative markdown path',
-      { tool: 'exec', arguments: { command: 'cat specs/foo/SPEC.md' } },
-    ],
-    [
-      'quoted paths with spaces',
-      { tool: 'exec', arguments: { command: 'cat "my notes/plan.md"' } },
-    ],
-    ['leading ./ normalization', { tool: 'exec', arguments: { command: 'head -25 ./readme.md' } }],
-    [
-      'flags-then-md operand',
-      { tool: 'exec', arguments: { command: 'grep -rn oauth articles/auth.md' } },
-    ],
-    ['globs', { tool: 'exec', arguments: { command: 'head -25 specs/*/SPEC.md' } }],
-    ['directory listing', { tool: 'exec', arguments: { command: 'ls specs/' } }],
-    ['destructive head', { tool: 'exec', arguments: { command: 'rm wiki/tea.md' } }],
-    [
-      'absolute in-workspace path',
-      { tool: 'exec', arguments: { command: 'cat /home/me/notes/wiki/tea.md' } },
-    ],
-    [
-      'absolute out-of-workspace path',
-      { tool: 'exec', arguments: { command: 'cat /etc/motd.md' } },
-    ],
-    ['piped md operand', { tool: 'exec', arguments: { command: 'cat notes.md | head -5' } }],
-    ['bare command field (native terminal)', { command: 'cat wiki/tea.md' }],
-  ])('%s never follows', (_label, rawInput) => {
-    const identity = 'tool' in rawInput ? ok('exec') : null;
-    expect(
-      followTargetFromToolCall(call({ toolKind: 'execute', identity, rawInput }), posix),
-    ).toBeNull();
-  });
-
-  test('latestFollowTarget picks up the most recent write while ignoring intervening reads', () => {
-    const items = [
-      {
-        kind: 'tool_call',
-        toolKind: 'edit',
-        title: 'write',
-        locations: [],
-        identity: ok('write'),
-        rawInput: { tool: 'write', arguments: { documents: [{ path: 'articles/caffeine.md' }] } },
-      },
-      {
-        kind: 'tool_call',
-        toolKind: 'execute',
-        title: 'exec',
-        locations: [],
-        identity: ok('exec'),
-        rawInput: { tool: 'exec', arguments: { command: 'cat log.md' } },
-      },
-    ];
-    expect(latestFollowTarget(items, posix)).toBe('articles/caffeine.md');
-  });
+test.each([
+  [
+    "the brain's exec tool",
+    ok('exec'),
+    { tool: 'exec', arguments: { command: 'cat notes/tea.md' } },
+  ],
+  ["the agent's own terminal", null, { command: 'cat notes/tea.md' }],
+])('a page named in a command run through %s is never followed', (_where, identity, rawInput) => {
+  expect(
+    followTargetFromToolCall(call({ toolKind: 'execute', identity, rawInput }), posix),
+  ).toBeNull();
 });
 
 describe('followTargetFromToolCall — location-based follow is write-only', () => {
@@ -454,26 +409,6 @@ describe('followTargetFromToolCall — location-based follow is write-only', () 
       ),
     ).toBe('brand/new-page.md');
   });
-
-  test('latestFollowTarget ignores a read location and lands on the last write', () => {
-    const items = [
-      {
-        kind: 'tool_call',
-        toolKind: 'edit',
-        title: 'write',
-        locations: [{ path: '/home/me/notes/articles/caffeine.md' }],
-        rawInput: undefined,
-      },
-      {
-        kind: 'tool_call',
-        toolKind: 'read',
-        title: 'read',
-        locations: [{ path: '/home/me/notes/main.md' }],
-        rawInput: undefined,
-      },
-    ];
-    expect(latestFollowTarget(items, posix)).toBe('articles/caffeine.md');
-  });
 });
 
 describe('latestFollowTarget', () => {
@@ -483,13 +418,10 @@ describe('latestFollowTarget', () => {
       call({ identity: ok('write'), rawInput: { docName: 'one.md' } }),
       call({ identity: ok('exec'), rawInput: { tool: 'exec', arguments: { command: 'ls' } } }),
       call({ identity: ok('write'), rawInput: { docName: 'two.md' } }),
+      call({ toolKind: 'read', locations: [{ path: '/home/me/notes/main.md' }] }),
       { kind: 'notice' },
     ];
     expect(latestFollowTarget(items, posix)).toBe('two.md');
-  });
-
-  test('null when nothing followable happened', () => {
-    expect(latestFollowTarget([{ kind: 'message' }], posix)).toBeNull();
   });
 
   test("a write from an earlier turn is not the current turn's target", () => {
@@ -563,13 +495,6 @@ describe('decideFollowNavigation', () => {
     );
   });
 
-  test('an unknown current doc (null hash) on first follow still navigates', () => {
-    expect(decideFollowNavigation('sprint-notes', null, initial)).toEqual({
-      navigateTo: 'sprint-notes',
-      state: { lastFollowed: 'sprint-notes', yielded: false, reArmed: false },
-    });
-  });
-
   test('a null current hash after a prior follow still follows the next target', () => {
     const state: FollowNavState = { lastFollowed: 'sprint-notes', yielded: false, reArmed: false };
     const decision = decideFollowNavigation('orbit/plan', null, state);
@@ -592,13 +517,6 @@ describe('decideFollowNavigation', () => {
     expect(decideFollowNavigation('orbit/plan', 'orbit/plan', state)).toEqual({
       navigateTo: null,
       state,
-    });
-  });
-
-  test('re-armed state (fresh cold turn) follows a new target from a parked reader', () => {
-    expect(decideFollowNavigation('orbit/plan', 'demo-outline', initial)).toEqual({
-      navigateTo: 'orbit/plan',
-      state: { lastFollowed: 'orbit/plan', yielded: false, reArmed: false },
     });
   });
 

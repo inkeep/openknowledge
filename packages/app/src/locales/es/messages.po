@@ -8277,9 +8277,6 @@ msgstr "Insertar enlace sin resolver \"{title}\""
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "Inserta, elimina, mueve, copia y sangra líneas del editor de código con el mapa de teclas por defecto de CodeMirror."
 
-msgid "Install {brand} →"
-msgstr "Instalar {brand} →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Instala Git o repara su instalación. La sincronización seguirá en pausa hasta que Git funcione."
 
@@ -11260,12 +11257,6 @@ msgstr "Abrir con la IA {displayName} Desktop"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "Abrir con la IA {displayName} Desktop, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "Abrir con la IA {targetDisplayName}"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "Abrir con la IA {targetDisplayName}, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "Abre, recorre, acepta o descarta las sugerencias de autocompletado de CodeMirror."
 
@@ -13046,9 +13037,6 @@ msgstr "Informes que has generado en este equipo. Reintenta un envío, muestra u
 
 msgid "Repository"
 msgstr "Repositorio"
-
-msgid "Requires {brand}."
-msgstr "Requiere {brand}."
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "Vuelve a analizar la carpeta y reconecta todos los archivos que no se estén sincronizando. No se elimina nada; si un archivo difiere de su copia en la nube, se te preguntará cuál conservar."

@@ -8277,9 +8277,6 @@ msgstr "\"{title}\"-এর অমীমাংসিত লিংক ঢোকা
 msgid "Insert, delete, move, copy, and indent source editor lines through CodeMirror's default keymap."
 msgstr "CodeMirror-এর ডিফল্ট কীম্যাপ দিয়ে সোর্স সম্পাদকের লাইন ঢোকান, মুছুন, সরান, কপি করুন ও ভেতরে নিন।"
 
-msgid "Install {brand} →"
-msgstr "{brand} ইনস্টল করুন →"
-
 msgid "Install Git or fix its installation. Sync stays paused until Git is usable."
 msgstr "Git ইনস্টল করুন বা এর ইনস্টলেশন মেরামত করুন। Git ব্যবহারযোগ্য না হওয়া পর্যন্ত সিঙ্ক স্থগিত থাকবে।"
 
@@ -11260,12 +11257,6 @@ msgstr "AI {displayName} Desktop দিয়ে খুলুন"
 msgid "Open with AI {displayName} Desktop, {hint}"
 msgstr "AI {displayName} Desktop দিয়ে খুলুন, {hint}"
 
-msgid "Open with AI {targetDisplayName}"
-msgstr "AI {targetDisplayName} দিয়ে খুলুন"
-
-msgid "Open with AI {targetDisplayName}, {hint}"
-msgstr "AI {targetDisplayName} দিয়ে খুলুন, {hint}"
-
 msgid "Open, navigate, accept, or dismiss CodeMirror completion suggestions."
 msgstr "CodeMirror-এর সম্পূর্ণকরণ পরামর্শ খুলুন, তাতে চলাচল করুন, গ্রহণ করুন, বা সরিয়ে দিন।"
 
@@ -13046,9 +13037,6 @@ msgstr "এই কম্পিউটারে আপনার তৈরি ক�
 
 msgid "Repository"
 msgstr "রিপোজিটরি"
-
-msgid "Requires {brand}."
-msgstr "{brand} দরকার।"
 
 msgid "Rescans the folder and reconnects every file that isn't syncing. Nothing is deleted; if a file differs from its cloud copy you'll be asked which to keep."
 msgstr "ফোল্ডারটি আবার স্ক্যান করে এবং যেসব ফাইল সিঙ্ক হচ্ছে না সেগুলি আবার যুক্ত করে। কিছুই মোছা হয় না; কোনো ফাইল তার ক্লাউড কপির থেকে আলাদা হলে আপনাকে জিজ্ঞাসা করা হবে কোনটি রাখবেন।"
