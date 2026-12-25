@@ -232,6 +232,11 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
   test('an open page that never syncs stops waiting after 30 seconds and shows the heading failure', async () => {
     vi.useFakeTimers();
     const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let refusedAt = Number.NaN;
+    const untilAfterRefusal = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(refusedAt + ms - performance.now());
+      });
     try {
       setBrowserBrainId(SHARED_FILE.brainId);
       publishListedDocuments([DOC_PATH]);
@@ -241,6 +246,7 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
         'fetch',
         vi.fn(async (input: RequestInfo | URL) => {
           if (!recordOutlineRead(input)) return new Response(null, { status: 404 });
+          refusedAt = performance.now();
           return publicApiError(404, 'NOT_FOUND', 'Document not found', { resource: 'document' });
         }),
       );
@@ -248,15 +254,11 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
       renderWithI18n(<OutlinePanel documentPath={DOC_PATH} isSourceMode={false} />);
       await vi.waitFor(() => expect(outlineRequests).toEqual([DOC_PATH]));
       await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(29_000);
-      });
+      await untilAfterRefusal(29_000);
       expect(document.querySelector('[aria-busy="true"]')).not.toBeNull();
       expect(failureShown).toBe(false);
 
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1_000);
-      });
+      await untilAfterRefusal(30_000);
       await vi.waitFor(() => expect(screen.getByText('Failed to load headings')).toBeTruthy());
       expect(logged).toHaveBeenCalledWith(
         '[page-headings] read failed 404 NOT_FOUND',

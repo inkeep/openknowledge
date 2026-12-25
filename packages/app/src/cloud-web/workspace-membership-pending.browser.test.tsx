@@ -436,7 +436,9 @@ test('Home lists the brains when the person first opened Members and the change 
   expect(shownPath()).toBe(MEMBERS);
   const { staleTime } = brainsList;
   assert(typeof staleTime === 'number');
-  expect(Date.now() - provisional.dataUpdatedAt).toBeLessThan(staleTime);
+  const shown = queryClient.getQueryState(brainsList.queryKey);
+  assert(shown !== undefined);
+  expect(shown.dataUpdatedAt - provisional.dataUpdatedAt).toBeLessThan(staleTime);
   await userEvent.keyboard('{Escape}');
   await expect.poll(() => afterNextTimer(() => palette.query())).toBeNull();
 

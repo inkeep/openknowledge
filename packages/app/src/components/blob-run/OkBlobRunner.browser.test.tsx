@@ -1,6 +1,6 @@
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, userEvent } from 'vitest/browser';
+import { cdp, commands } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { OBSTACLE_POOL_SIZE, OkBlobRunner } from './OkBlobRunner';
@@ -36,14 +36,11 @@ async function pressBand(fraction: number) {
   const { left, top, width, height } = area.getBoundingClientRect();
   let held = true;
   const release = async () => {
-    if (held) await userEvent.pointer({ keys: '[/MouseLeft]' });
+    if (held) await commands.mouse(['up']);
     held = false;
   };
   onTestFinished(release);
-  await userEvent.pointer({
-    keys: '[MouseLeft>]',
-    coords: { x: left + width / 2, y: top + height * fraction },
-  });
+  await commands.mouse([{ to: { x: left + width / 2, y: top + height * fraction } }, 'down']);
   return release;
 }
 
@@ -128,7 +125,7 @@ describe('OkBlobRunner', () => {
       area.addEventListener('pointerup', (event) => {
         releasedAt = event.clientY > bottom ? 'outside' : 'on';
       });
-      await userEvent.pointer({ coords: { x: left + width / 2, y: top + height * fraction } });
+      await commands.mouse([{ to: { x: left + width / 2, y: top + height * fraction } }]);
       await releaseDuck();
 
       expect(releasedAt).toBe(where);

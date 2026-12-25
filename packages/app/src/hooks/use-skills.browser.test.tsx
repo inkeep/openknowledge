@@ -81,6 +81,13 @@ async function settlePendingWork(): Promise<void> {
   await act(settleRequests);
 }
 
+async function showAnswersOnStoppedClock(): Promise<void> {
+  await act(async () => {
+    await settleRequests();
+    await vi.advanceTimersByTimeAsync(1);
+  });
+}
+
 beforeEach(() => {
   switchBrainScope(getBrainScope());
   fetchMock.mockReset();
@@ -535,7 +542,10 @@ describe('useSkills', () => {
     const generation = hosts.dataset.generation;
     emitDocumentsChanged(['files']);
     await act(() => vi.advanceTimersByTimeAsync(200));
-    await vi.waitFor(() => expect(hosts.dataset.generation).not.toBe(generation));
+    await showAnswersOnStoppedClock();
+    expect(hosts.dataset.generation).not.toBe(generation);
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    await settlePendingWork();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     return { hosts, reunite: () => serveCopies([canonical]) };
   }
@@ -711,8 +721,8 @@ describe('a hung request cannot wedge the shared list', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     emitSkillsChanged();
     await act(() => vi.advanceTimersByTimeAsync(400));
-    await vi.waitFor(() => expect(calls).toBeGreaterThan(1));
-    await act(settleRequests);
+    await showAnswersOnStoppedClock();
+    expect(calls).toBeGreaterThan(1);
     expect(screen.getByTestId('s').textContent).toBe('1');
   });
 });
