@@ -1,0 +1,126 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.concatenation.test.ts b/packages/just-bash/src/commands/awk/awk.concatenation.test.ts
+new file mode 100644
+index 000000000..3f4aedf85
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.concatenation.test.ts
+@@ -0,0 +1,48 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++describe("awk parenthesized concatenation", () => {
++  it.each([
++    " ",
++    "\t",
++    " \\\n",
++  ])("concatenates a variable and parentheses separated by %j", async (separator) => {
++    const bash = new Bash();
++    const result = await bash.exec(
++      `awk 'BEGIN { a[1]="x"; a[2]="y"; s=""; for(i=1;i<=2;i++) s=s${separator}((a[i]=="x")?"T":"F"); print "s="s }'`,
++    );
++    expect(result.stdout).toBe("s=TF\n");
++    expect(result.stderr).toBe("");
++    expect(result.exitCode).toBe(0);
++  });
++
++  it("preserves adjacent user calls and whitespace before built-in calls", async () => {
++    const bash = new Bash();
++    const result = await bash.exec(
++      `awk 'function twice(x) { return x*2 } BEGIN { print twice(3), length ("abc"), substr ("abc",2) }'`,
++    );
++    expect(result.stdout).toBe("6 3 bc\n");
++    expect(result.stderr).toBe("");
++    expect(result.exitCode).toBe(0);
++  });
++
++  it("concatenates a field selected by a variable with parentheses", async () => {
++    const result = await new Bash().exec(
++      `awk 'BEGIN { i=1; $0="a b"; print $i ("x") }'`,
++    );
++    expect(result).toMatchObject({ stdout: "ax\n", stderr: "", exitCode: 0 });
++  });
++
++  it("rejects a defined function name used as a variable", async () => {
++    for (const separator of [" ", "\\\n"]) {
++      const result = await new Bash().exec(
++        `awk 'function twice(x) { return x*2 } BEGIN { print twice${separator}(3) }'`,
++      );
++      expect(result.stdout).toBe("");
++      expect(result.stderr).toContain(
++        "cannot use function twice as a variable",
++      );
++      expect(result.exitCode).not.toBe(0);
++    }
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/interpreter/variables.ts b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+index df4964a01..ce822c115 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/variables.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+@@ -41,6 +41,10 @@ export function getVariable(ctx: AwkRuntimeContext, name: string): AwkValue {
+       return ctx.ARGC;
+   }
+ 
++  if (ctx.functions.has(name)) {
++    throw new Error(`cannot use function ${name} as a variable`);
++  }
++
+   return ctx.locals.get(name) ?? ctx.vars[name] ?? "";
+ }
+ 
+diff --git a/packages/just-bash/src/commands/awk/parser2.ts b/packages/just-bash/src/commands/awk/parser2.ts
+index 66e831cfa..8712d7027 100644
+--- a/packages/just-bash/src/commands/awk/parser2.ts
++++ b/packages/just-bash/src/commands/awk/parser2.ts
+@@ -17,6 +17,7 @@ import type {
+   AwkStmt,
+   AwkVariable,
+ } from "./ast.js";
++import { awkBuiltins } from "./builtins.js";
+ import { AwkLexer, type Token, TokenType } from "./lexer.js";
+ import { parsePrintfStatement, parsePrintStatement } from "./parser2-print.js";
+ 
+@@ -83,6 +84,16 @@ export class AwkParser {
+ 
+   // ─── Helper methods ────────────────────────────────────────
+ 
++  private isFunctionCall(token: Token): boolean {
++    const name = token.value as string;
++    return (
++      this.check(TokenType.LPAREN) &&
++      (awkBuiltins.has(name) ||
++        (token.line === this.current().line &&
++          token.column + name.length === this.current().column))
++    );
++  }
++
+   setPos(newPos: number): void {
+     this.pos = newPos;
+   }
+@@ -1064,9 +1075,10 @@ export class AwkParser {
+ 
+     // Variable or function call
+     if (this.check(TokenType.IDENT)) {
+-      const name = this.advance().value as string;
++      const token = this.advance();
++      const name = token.value as string;
+       // Check for function call
+-      if (this.check(TokenType.LPAREN)) {
++      if (this.isFunctionCall(token)) {
+         this.advance();
+         const args: AwkExpr[] = [];
+         if (!this.check(TokenType.RPAREN)) {
+@@ -1183,10 +1195,11 @@ export class AwkParser {
+ 
+     // Identifier (variable or function call)
+     if (this.check(TokenType.IDENT)) {
+-      const name = this.advance().value as string;
++      const token = this.advance();
++      const name = token.value as string;
+ 
+-      // Function call
+-      if (this.check(TokenType.LPAREN)) {
++      // Only built-ins permit whitespace before the opening parenthesis.
++      if (this.isFunctionCall(token)) {
+         this.advance();
+         const args: AwkExpr[] = [];
+         // Skip newlines after opening paren (AWK allows multi-line function calls)

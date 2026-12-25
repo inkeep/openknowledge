@@ -134,6 +134,48 @@
       "source": "this queue; awk gives each function call its own parameters and local arrays, leaves a function at any return whose value calls a function, abandons the statement, loop or pattern in which next, nextfile or exit runs, fails at next and nextfile in BEGIN and END, keeps an earlier exit status through an exit without a value, and reads a do body without braces",
       "upstreamPr": null,
       "dropWhen": "upstream awk works out every argument before binding a parameter, keeps parameters and local arrays apart from globals and from other calls, passes an array by reference through any number of calls and into split and for-in, leaves a function at a return whose value calls a function, stops a loop at nextfile, abandons the statement or pattern whose expression calls a function that runs next, nextfile or exit, skips the start of an open range and opens a range before testing its end, fails at next or nextfile in BEGIN or END, exits with the value of exit f(x), keeps the status when END runs exit without a value, and parses do stmt; while (cond)"
+    },
+    {
+      "file": "patches/0023-awk-field-separators-pr596.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/596, changed in this queue to split on a literal character with String.split and on a regex in UserRegex.split, because its own loop made awk -F, and split slower, to ignore empty matches for awk alone so that jq's splits stays as upstream has it, and to count them toward the field limit",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/596",
+      "dropWhen": "#596 is merged into the chosen base, and there empty matches are ignored for awk alone, so that jq's splits keeps them, and count toward the field limit"
+    },
+    {
+      "file": "patches/0024-awk-command-line-assignments.patch",
+      "source": "this queue; awk -v sets the built-in variables too, -F and -v FS apply in the order given, -vVAR=VAL works without a space, a VAR=VAL operand is assigned when its turn among the files comes, an escaped backslash in a value stays one, a malformed -v is an error, as is assigning to a function or keyword, and the output before an input file that cannot be read is kept",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk applies -v and -F in order to every built-in variable, takes -vVAR=VAL, assigns VAR=VAL operands between files, reads a\\\\tb in a value as a backslash and a t refuses -v without a valid name and = and an assignment to a function or keyword, and prints what came before an input file that cannot be read"
+    },
+    {
+      "file": "patches/0025-awk-int-truncation-pr663.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/663",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/663",
+      "dropWhen": "#663 is merged into the chosen base"
+    },
+    {
+      "file": "patches/0026-printf-awk-general-format-pr666.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/666",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/666",
+      "dropWhen": "#666 is merged into the chosen base"
+    },
+    {
+      "file": "patches/0027-awk-parenthesized-concatenation-pr646.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/646",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/646",
+      "dropWhen": "#646 is merged into the chosen base"
+    },
+    {
+      "file": "patches/0028-awk-values-and-targets.patch",
+      "source": "this queue; awk compares by number only between numbers, input that looks like one and unset variables, joins text before it compares, writes sub and gsub into the array element they name, prints every value of print(a, b), counts and loops over any array including ENVIRON, works out the index of a target once, keeps an exit status within a byte, counts a plain getline in FNR, creates an entry that is read, takes a sub or gsub pattern given as text without stripping slashes, keeps a backslash in their replacement unless it escapes &, and refuses an invalid pattern or separator, a split into what is not an array, an unknown function, a built-in function without parentheses and a break or continue outside a loop",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk treats an unset variable as 0 beside a number and as empty beside text, compares input that looks like a number, FILENAME included, by number and other text, keys of a for-in loop included, as text, reads $1 $2 == \"ab\" as ($1 $2) == \"ab\", counts the text 0 as true in a condition, keeps every digit of a whole number past 2^53 in text, reads 12px as 12 in printf %d, rebuilds the line on NF = NF, gives RS and CONVFMT their default values, applies sub and gsub to an array element and leaves a target without a match alone, prints every value of print(a, b), gives length of an array, loops over ENVIRON, evaluates the index in A[i++] += 5 once, reduces exit statuses to 0 to 255, advances FNR in a plain getline, creates an array entry that is read, replaces / in gsub(\"/\", \"-\"), writes \\| for the replacement \"\\\\|\" of sub and gsub, and refuses invalid patterns and separators, a split into what is not an array, unknown functions, built-in functions without parentheses and break or continue outside a loop"
+    },
+    {
+      "file": "patches/0029-awk-length-and-streams-pr616.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/616, with more cases for length without parentheses, and an error where length is used as a name",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/616",
+      "dropWhen": "#616 is merged into the chosen base, and there awk refuses length as the name of a function, parameter, loop variable, getline target or array and keeps text for /dev/stderr when a later file cannot be read"
     }
   ]
 }

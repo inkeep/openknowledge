@@ -1,0 +1,1955 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts b/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
+index 7a61d41e3..529a43bb5 100644
+--- a/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.allocation-limits.test.ts
+@@ -216,7 +216,7 @@ describe("AWK prospective allocation limits", () => {
+   it("does not wrap huge sub/gsub field targets onto $1", async () => {
+     const bash = new Bash({ executionLimits: { maxArrayElements: 10 } });
+     const result = await bash.exec(
+-      `echo a b | awk '{ sub(/a/, "x", $(1e21)) }'`,
++      `echo a b | awk '{ sub(/^/, "x", $(1e21)) }'`,
+     );
+     expect(result.stdout).toBe("");
+     expect(result.stderr).toBe("awk: field count limit exceeded (10)\n");
+diff --git a/packages/just-bash/src/commands/awk/awk.assignments.test.ts b/packages/just-bash/src/commands/awk/awk.assignments.test.ts
+index a70866f72..ebff551e1 100644
+--- a/packages/just-bash/src/commands/awk/awk.assignments.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.assignments.test.ts
+@@ -18,7 +18,11 @@ describe("awk command-line assignments", () => {
+     ],
+     ["OFMT", `awk -v OFMT=%.2f 'BEGIN { print 3.14159 }'`, "3.14\n"],
+     ["NR", `awk -v NR=5 '{ print NR }' in`, "6\n7\n"],
+-    ["the last of -F and FS", `awk -v FS=x -F, '{ print $1 }' in`, "1\n4\n"],
++    [
++      "the last of -F and FS",
++      `awk -F, -v FS=5 '{ print $1 }' in`,
++      "1,2,3\n4,\n",
++    ],
+     [
+       "an escaped backslash",
+       `awk -v 's=a\\\\tb' 'BEGIN { print s }'`,
+diff --git a/packages/just-bash/src/commands/awk/awk.errors.test.ts b/packages/just-bash/src/commands/awk/awk.errors.test.ts
+index 9f477be55..752de9555 100644
+--- a/packages/just-bash/src/commands/awk/awk.errors.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.errors.test.ts
+@@ -255,14 +255,14 @@ describe("awk error handling", () => {
+       expect(result.exitCode).not.toBe(0);
+     });
+ 
+-    it("should handle undefined function call gracefully", async () => {
++    it("should refuse a call of an undefined function", async () => {
+       const env = new Bash();
+       const result = await env.exec(
+         "echo '1' | awk '{ print undefined_func() }'",
+       );
+-      // AWK treats undefined functions as returning empty string
+-      expect(result.exitCode).toBe(0);
+-      expect(result.stdout).toBe("\n");
++      expect(result.exitCode).toBe(2);
++      expect(result.stdout).toBe("");
++      expect(result.stderr).toBe("awk: function undefined_func not defined\n");
+     });
+   });
+ 
+diff --git a/packages/just-bash/src/commands/awk/awk.targets.test.ts b/packages/just-bash/src/commands/awk/awk.targets.test.ts
+new file mode 100644
+index 000000000..f57fea439
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.targets.test.ts
+@@ -0,0 +1,180 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++const files = { "/w/in": "x,x\n", "/w/lines": "one\ntwo\nthree\n" };
++
++const run = (command: string) =>
++  new Bash({ files, cwd: "/w", env: { FOO: "bar" } }).exec(command);
++
++describe("awk targets, arrays and statements", () => {
++  it.each([
++    [
++      "sub on an array element",
++      `{ split($0, a, ","); n = sub(/x/, "y", a[1]); print n, a[1], $0 }`,
++      "1 y x,x",
++    ],
++    [
++      "gsub on an element of a parameter",
++      `function f(A) { gsub(/x/, "y", A[1]) } { split($0, a, ","); f(a); print a[1] a[2], $0 }`,
++      "yx x,x",
++    ],
++    [
++      "gsub on text without a place to store it",
++      `{ print gsub(/x/, "y", "xx"); print }`,
++      "2\nx,x",
++    ],
++    [
++      "sub without a match",
++      `{ $0 = "a   b"; sub(/z/, "", $2); print }`,
++      "a   b",
++    ],
++    [
++      "an index with a side effect",
++      `{ A[i++] += 5; $(j + ++k) -= 1; print i, A[0], length(A), k }`,
++      "1 5 1 1",
++    ],
++    ["NF = NF", `{ $0 = " a  b "; NF = NF; print "[" $0 "]" }`, "[a b]"],
++  ])("changes only the target of %s", async (_name, program, output) => {
++    expect(await run(`awk '${program}' in`)).toMatchObject({
++      stdout: `${output}\n`,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ["a slash", `gsub("/", "-")`, "a-b-c.md"],
++    ["slashes around text", `sub("/b/", "/x/")`, "a/x/c.md"],
++  ])("replaces %s given as text", async (_name, call, output) => {
++    const result = await run(`echo a/b/c.md | awk '{ ${call}; print }'`);
++    expect(result).toMatchObject({ stdout: `${output}\n`, exitCode: 0 });
++  });
++
++  it.each([
++    ["&", "a|b"],
++    ["\\\\&", "a&b"],
++    ["\\\\\\\\&", "a\\|b"],
++    ["\\\\\\\\\\\\&", "a\\&b"],
++    ["\\\\|", "a\\|b"],
++    ["\\\\\\\\|", "a\\\\|b"],
++    ["\\\\\\\\\\\\\\\\|", "a\\\\|b"],
++    ["\\\\n", "a\\nb"],
++    ["\\\\", "a\\b"],
++  ])('replaces a pipe with "%s"', async (replacement, output) => {
++    for (const name of ["sub", "gsub"]) {
++      const result = await run(
++        `echo 'a|b' | awk '{ ${name}(/\\|/, "${replacement}"); print }'`,
++      );
++      expect(result).toMatchObject({ stdout: `${output}\n`, exitCode: 0 });
++    }
++  });
++
++  it.each([
++    `sub("(", "")`,
++    `gsub("(", "")`,
++    `match($0, "(")`,
++    `$0 = gensub("(", "", 1)`,
++    `n = $0 ~ "("`,
++    `n = $0 !~ "("`,
++    `n = /(/`,
++  ])("refuses the invalid pattern in %s", async (statement) => {
++    const result = await run(`awk '{ ${statement}; print }' in`);
++    expect(result.stdout).toBe("");
++    expect(result.stderr).toContain("Invalid regular expression: /(/");
++    expect(result.exitCode).toBe(2);
++  });
++
++  it.each([
++    `awk -F'((' 1 in`,
++    `awk '{ FS = "((" } 1' in`,
++    `awk '{ split($0, a, "((") } 1' in`,
++  ])("refuses the invalid separator in %s", async (command) => {
++    const result = await run(command);
++    expect(result.stdout).toBe("");
++    expect(result.stderr).toContain("Invalid regular expression: /((/");
++    expect(result.exitCode).toBe(2);
++  });
++
++  it("refuses to split into what is not an array", async () => {
++    expect(await run(`awk '{ print split($0, 5) }' in`)).toMatchObject({
++      stdout: "",
++      stderr: "awk: split: second argument is not an array\n",
++      exitCode: 2,
++    });
++  });
++
++  it("counts ENVIRON and ARGV toward the array limit", async () => {
++    const bash = new Bash({ executionLimits: { maxArrayElements: 30 } });
++    const result = await bash.exec(
++      `awk 'BEGIN { delete ENVIRON; delete ARGV; for (i = 1; i <= 31; i++) A[i] = i; print "past" }'`,
++    );
++    expect(result.stdout).toBe("");
++    expect(result.stderr).toContain("array element limit exceeded (30)");
++  });
++
++  it.each([
++    ["length", `A[1]; A["k"]; print length(A)`, "2"],
++    [
++      "length through a parameter",
++      `function f(B) { return length(B) } BEGIN { A[1]; print f(A), f("abc")`,
++      "1 3",
++    ],
++    ["an entry that was only read", `x = A["q"]; print ("q" in A)`, "1"],
++    ["a loop over ENVIRON", `for (k in ENVIRON) n += k == "FOO"; print n`, "1"],
++    [
++      "ENVIRON as an argument",
++      `function f(E) { return E["FOO"] } BEGIN { print f(ENVIRON)`,
++      "bar",
++    ],
++    ["the length of ARGV", `print length(ARGV), ARGV[0]`, "2 awk"],
++  ])("knows the entries for %s", async (_name, program, output) => {
++    const source = program.includes("BEGIN") ? program : `BEGIN { ${program}`;
++    expect(await run(`awk '${source} }' in`)).toMatchObject({
++      stdout: `${output}\n`,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ["two values", `print("a", "b")`, "a-b\n"],
++    ["a comparison", `print(1 > 2, "b")`, "0-b\n"],
++    ["a redirection", `print("a", "b") > "out"`, ""],
++    ["a tuple before in", `A[1, 2]; print (1, 2) in A`, "1\n"],
++    ["one value and more text", `print("a") "b"`, "ab\n"],
++  ])("prints a list in parentheses: %s", async (_name, program, output) => {
++    const bash = new Bash({ cwd: "/w" });
++    const result = await bash.exec(`awk -v OFS=- 'BEGIN { ${program} }'`);
++    expect(result).toMatchObject({ stdout: output, stderr: "", exitCode: 0 });
++    if (program.includes("out")) {
++      expect((await bash.exec("cat out")).stdout).toBe("a-b\n");
++    }
++  });
++
++  it.each([
++    ["-1", 255],
++    ["300", 44],
++    ["-0.5", 0],
++  ])("exits %s with status %i", async (code, status) => {
++    expect((await run(`awk 'BEGIN { exit ${code} }'`)).exitCode).toBe(status);
++  });
++
++  it("counts a record that a plain getline reads in FNR", async () => {
++    const result = await run(
++      `awk 'NR == 1 { getline; print FNR, NR; getline x; print FNR, x }' lines`,
++    );
++    expect(result).toMatchObject({ stdout: "2 2\n3 three\n", exitCode: 0 });
++  });
++
++  it.each([
++    ["break", "BEGIN { break }"],
++    ["continue", "{ if (1) continue }"],
++    ["break", "function f() { break } { while (1) f() }"],
++    ["continue", "{ for (;;) break; continue }"],
++  ])("refuses %s outside a loop", async (statement, program) => {
++    const result = await run(`awk '${program}' in`);
++    expect(result.stdout).toBe("");
++    expect(result.stderr).toContain(`${statement} used outside a loop`);
++    expect(result.exitCode).toBe(1);
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk.values.test.ts b/packages/just-bash/src/commands/awk/awk.values.test.ts
+new file mode 100644
+index 000000000..2d447ce53
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.values.test.ts
+@@ -0,0 +1,157 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++const files = {
++  "/w/list": "keep 1\nb 0\nlast 2\n",
++  "/w/row": "0| 0 |5|abc||0.0|1.10\n",
++};
++
++const run = (command: string) => new Bash({ files, cwd: "/w" }).exec(command);
++
++describe("awk values", () => {
++  it.each([
++    ["a count that never started", `/zzz/ { n++ } END { print (n == 0) }`, "1"],
++    ["a skip flag", `skip == 0 { print } /^b/ { skip = 1 }`, "keep 1\nb 0"],
++    ["an entry", `seen[$1] == 0 { c++ } END { print c }`, "3"],
++    [
++      "a missing argument",
++      `function f(p) { return (p == 0) (p == "") } END { print f() }`,
++      "11",
++    ],
++    [
++      "a parameter named like a global",
++      `function f(x) { return x "" } BEGIN { x = 1; print "[" f() "]"; exit }`,
++      "[]",
++    ],
++    [
++      "a function without a value",
++      `function f() { return } END { print (f() == 0) }`,
++      "1",
++    ],
++    ["less than 0", `END { print (z < 0), (z > 0), (z < 1) }`, "0 0 1"],
++  ])("treats %s as 0 beside a number", async (_name, program, output) => {
++    expect(await run(`awk '${program}' list`)).toMatchObject({
++      stdout: `${output}\n`,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ["an unset variable with text", `u == "0", u == ""`, "0 1"],
++    ["an unset variable with input", `u == $1, u == $2, u == $4`, "1 1 0"],
++    ["an empty field", `$5 == 0, $5 == ""`, "0 1"],
++    ["a missing field", `$40 == 0, $40 == ""`, "0 1"],
++    ["input with a number", `$2 == 0, $6 == 0, $3 < 10`, "1 1 1"],
++    ["input with text", `$7 == "1.1", $7 == "1.10"`, "0 1"],
++    ["text with a number", `"05" == 5, substr($0, 1, 1) == 0`, "0 1"],
++    ["-v input", `v == 5, v == "5", v`, "1 0 05"],
++    ["a split part", `split($0, a, "|"), a[7] == 1.1, a[5] == 0`, "7 1 0"],
++  ])("compares %s", async (_name, comparisons, output) => {
++    const program = `{ print ${comparisons} }`;
++    expect(await run(`awk -F'|' -v v=05 '${program}' row`)).toMatchObject({
++      stdout: `${output}\n`,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ['$1 $2 == "keep1", $1 $2 == "keep"', "1 0"],
++    ['u < $2 "", $2 "" == 1.0', "1 1"],
++    ['"a" 1 < 2, $1 " " $2 ~ /p 1$/, $1 ~ "e" "p"', "0 1 1"],
++  ])("joins text before it compares in %s", async (comparisons, output) => {
++    const result = await run(
++      `awk 'NR == 1 { print ${comparisons}; if ($1 $2 == "keep") print "if"; x = $1 $2 == "keep"; print x }' list`,
++    );
++    expect(result).toMatchObject({ stdout: `${output}\n0\n`, exitCode: 0 });
++  });
++
++  it.each([
++    ["input", `$1 ? 1 : 0, $6 ? 1 : 0, $4 ? 1 : 0, $5 ? 1 : 0`, "0 0 1 0"],
++    ["text", `"0" ? 1 : 0, "" ? 1 : 0, 0 ? 1 : 0, u ? 1 : 0`, "1 0 0 0"],
++  ])("takes %s as true or false", async (_name, values, output) => {
++    const result = await run(`awk -F'|' '{ print ${values} }' row`);
++    expect(result).toMatchObject({ stdout: `${output}\n`, exitCode: 0 });
++  });
++
++  it.each([
++    ["an assigned field", `$1 = "0"; print ($1 ? "text" : "zero")`, "text"],
++    [
++      "a copied field",
++      `$0 = "0 5"; $3 = $1; print ($3 ? "text" : "zero")`,
++      "zero",
++    ],
++    [
++      "a rebuilt line",
++      `$0 = "x 5"; $1 = ""; print ($0 == 5), ($2 == 5)`,
++      "0 1",
++    ],
++    [
++      "a field cut off and added again",
++      `$3 = "0"; NF = 2; NF = 3; print ($3 == "")`,
++      "1",
++    ],
++    [
++      "a whole number in a field",
++      `$1 = 5000000000 * 4000000; print $1; print 2 ^ 60`,
++      "20000000000000000\n1152921504606846976",
++    ],
++    [
++      "a key",
++      `split("a b c d e f g h i j k l", A); for (k in A) n += k > 10; print n`,
++      "10",
++    ],
++    [
++      "a key from input",
++      `split($0, q, "|"); V["1.1"]; V[q[7]]; Z[q[1]]; for (k in V) n += k == 1.1; for (k in Z) print n, (k ? "text" : "zero")`,
++      "1 text",
++    ],
++  ])("keeps the type of %s", async (_name, program, output) => {
++    const result = await run(`awk '{ ${program} }' row`);
++    expect(result).toMatchObject({ stdout: `${output}\n`, exitCode: 0 });
++  });
++
++  it("compares a file name as input", async () => {
++    const bash = new Bash({ files: { "/w/9": "x\n" }, cwd: "/w" });
++    expect(
++      await bash.exec(
++        `awk 'BEGIN { print (FILENAME == 0) } { print (FILENAME < 10) }' 9`,
++      ),
++    ).toMatchObject({ stdout: "0\n1\n", exitCode: 0 });
++  });
++
++  it("gives RS and CONVFMT their defaults", async () => {
++    const result = await run(
++      `awk '{ s = s $1 RS } END { printf "%s", s; print (RS == 0), CONVFMT }' list`,
++    );
++    expect(result).toMatchObject({
++      stdout: "keep\nb\nlast\n0 %.6g\n",
++      exitCode: 0,
++    });
++  });
++
++  it("refuses a built-in function without its parentheses", async () => {
++    const result = await run(`awk 'tolower == 0' list`);
++    expect(result).toMatchObject({
++      stdout: "",
++      stderr: "awk: cannot use function tolower as a variable\n",
++      exitCode: 2,
++    });
++  });
++
++  it("reads a long run of digits that is not a number", async () => {
++    const result = await run(
++      `awk -v v=${"1".repeat(60_000)}x 'BEGIN { x = v; print length(x) }'`,
++    );
++    expect(result).toMatchObject({ stdout: "60001\n", exitCode: 0 });
++  });
++
++  it.each([
++    ["leading digits", `"12px"`, "12"],
++    ["no hexadecimal", `"0x1A"`, "0"],
++  ])("reads %s as an integer to print", async (_name, value, output) => {
++    const result = await run(`awk 'BEGIN { printf "%d", ${value} }'`);
++    expect(result).toMatchObject({ stdout: output, exitCode: 0 });
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk2.ts b/packages/just-bash/src/commands/awk/awk2.ts
+index af23915f7..231ff1c74 100644
+--- a/packages/just-bash/src/commands/awk/awk2.ts
++++ b/packages/just-bash/src/commands/awk/awk2.ts
+@@ -6,7 +6,6 @@
+ 
+ import { decodeBytesToUtf8 } from "../../encoding.js";
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+-import { mapToRecord } from "../../helpers/env.js";
+ import {
+   ExecutionAbortedError,
+   ExecutionLimitError,
+@@ -30,6 +29,8 @@ import {
+   AwkInterpreter,
+   createRuntimeContext,
+ } from "./interpreter/index.js";
++import { fromInput } from "./interpreter/type-coercion.js";
++import type { AwkValue } from "./interpreter/types.js";
+ import { setVariable } from "./interpreter/variables.js";
+ import { KEYWORDS } from "./lexer.js";
+ import { AwkParser } from "./parser2.js";
+@@ -169,20 +170,16 @@ export const awkCommand2: RuntimeCommand = {
+       if (awkBuiltins.has(name) || KEYWORDS.has(name)) {
+         throw new Error(`cannot assign to ${name}, a function or keyword`);
+       }
+-      setVariable(runtimeCtx, name, value);
++      setVariable(runtimeCtx, name, fromInput(value));
+     };
+ 
+     // Set up ARGC/ARGV
+     // ARGV[0] is "awk", ARGV[1..n] are the input files
+-    // Use null-prototype to prevent prototype pollution
+-    runtimeCtx.ARGV = Object.create(null);
+-    runtimeCtx.ARGV["0"] = "awk";
+-    for (let i = 0; i < files.length; i++) {
+-      runtimeCtx.ARGV[String(i + 1)] = files[i];
+-    }
++    runtimeCtx.arrays.ARGV = inputArray(["awk", ...files].entries());
+ 
+-    // Set up ENVIRON from shell environment (null-prototype prevents prototype pollution)
+-    runtimeCtx.ENVIRON = mapToRecord(ctx.env);
++    // Set up ENVIRON from shell environment
++    runtimeCtx.arrays.ENVIRON = inputArray(ctx.env);
++    runtimeCtx.arrayElementCount = files.length + 1 + ctx.env.size;
+ 
+     // Create interpreter
+     const interp = new AwkInterpreter(runtimeCtx);
+@@ -263,7 +260,7 @@ export const awkCommand2: RuntimeCommand = {
+           );
+         }
+ 
+-        runtimeCtx.FILENAME = filename;
++        runtimeCtx.FILENAME = fromInput(filename);
+         runtimeCtx.FNR = 0;
+         runtimeCtx.lines = lines;
+         runtimeCtx.lineIndex = -1;
+@@ -354,6 +351,15 @@ export const awkCommand2: RuntimeCommand = {
+   },
+ };
+ 
++/** Build ARGV or ENVIRON. The null prototype prevents prototype pollution. */
++function inputArray(
++  entries: Iterable<[string | number, string]>,
++): Record<string, AwkValue> {
++  const array: Record<string, AwkValue> = Object.create(null);
++  for (const [key, text] of entries) array[key] = fromInput(text);
++  return array;
++}
++
+ interface AwkCommandAssignment {
+   name: string;
+   value: string;
+diff --git a/packages/just-bash/src/commands/awk/builtins.ts b/packages/just-bash/src/commands/awk/builtins.ts
+index 98e56c771..2687d5f4b 100644
+--- a/packages/just-bash/src/commands/awk/builtins.ts
++++ b/packages/just-bash/src/commands/awk/builtins.ts
+@@ -6,24 +6,23 @@
+ 
+ import { BoundedStringBuilder } from "../../bounded-builder.js";
+ import { utf8ByteLength } from "../../encoding.js";
+-import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+ import { ExecutionLimitError } from "../../interpreter/errors.js";
+ import { formatExponential, formatGeneral } from "../../number-format.js";
+ import { createUserRegex, type UserRegex } from "../../regex/index.js";
+ import type { AwkExpr } from "./ast.js";
+ import type { AwkRuntimeContext } from "./interpreter/context.js";
++import { compileFieldSeparator, regexSplitter } from "./interpreter/fields.js";
+ import {
+-  compileFieldSeparator,
+-  ensureFieldCount,
+-  rebuildLine,
+-  regexSplitter,
+-  splitFields,
+-} from "./interpreter/fields.js";
++  fromInput,
++  toAwkString,
++  toNumber,
++} from "./interpreter/type-coercion.js";
+ import type { AwkValue } from "./interpreter/types.js";
+ import {
+-  getVariable,
++  type AwkReference,
++  referTo,
+   resolveArrayName,
+-  setVariable,
++  targetIndex,
+ } from "./interpreter/variables.js";
+ 
+ /**
+@@ -39,19 +38,6 @@ export type AwkBuiltinFn = (
+   evaluator: AwkEvaluator,
+ ) => AwkValue | Promise<AwkValue>;
+ 
+-// Helper functions for type conversion
+-function toNumber(val: AwkValue): number {
+-  if (typeof val === "number") return val;
+-  const n = parseFloat(val);
+-  return Number.isNaN(n) ? 0 : n;
+-}
+-
+-function toAwkString(val: AwkValue): string {
+-  if (typeof val === "string") return val;
+-  if (Number.isInteger(val)) return String(val);
+-  return String(val);
+-}
+-
+ const DEFAULT_AWK_STRING_LIMIT = 10 * 1024 * 1024;
+ 
+ function createAwkStringBuilder(maxBytes: number): BoundedStringBuilder {
+@@ -108,69 +94,29 @@ async function extractPatternArg(
+   if (arg.type === "regex") {
+     return arg.pattern;
+   }
+-  let pattern = toAwkString(await evaluator.evalExpr(arg));
+-  if (pattern.startsWith("/") && pattern.endsWith("/")) {
+-    pattern = pattern.slice(1, -1);
+-  }
+-  return pattern;
++  return toAwkString(await evaluator.evalExpr(arg));
+ }
+ 
+ /**
+- * Resolve a target variable name from a sub/gsub third argument.
+- * Returns the variable name (e.g., "myvar", "$0", "$1").
++ * Resolve the third argument of sub/gsub, $0 by default. What is not a
++ * variable, field or array element is searched but keeps its value.
+  */
+-async function resolveTargetName(
+-  targetExpr: AwkExpr | undefined,
+-  evaluator: AwkEvaluator,
+-): Promise<string> {
+-  if (!targetExpr) return "$0";
+-  if (targetExpr.type === "variable") {
+-    return targetExpr.name;
+-  }
+-  if (targetExpr.type === "field") {
+-    const idx = Math.floor(
+-      toNumber(await evaluator.evalExpr(targetExpr.index)),
+-    );
+-    return `$${idx}`;
+-  }
+-  return "$0";
+-}
+-
+-/**
+- * Get the current value of a target variable.
+- */
+-function getTargetValue(targetName: string, ctx: AwkRuntimeContext): string {
+-  if (targetName === "$0") {
+-    return ctx.line;
+-  }
+-  if (targetName.startsWith("$")) {
+-    const idx = Number(targetName.slice(1)) - 1;
+-    return ctx.fields[idx] || "";
+-  }
+-  return toAwkString(getVariable(ctx, targetName));
+-}
+-
+-/**
+- * Apply a new value to a target variable, updating $0 and fields as needed.
+- */
+-function applyTargetValue(
+-  targetName: string,
+-  newValue: string,
++async function resolveSubTarget(
++  target: AwkExpr = { type: "field", index: { type: "number", value: 0 } },
+   ctx: AwkRuntimeContext,
+-): void {
+-  if (targetName === "$0") {
+-    ctx.line = newValue;
+-    ctx.fields = splitFields(ctx, newValue);
+-    ctx.NF = ctx.fields.length;
+-  } else if (targetName.startsWith("$")) {
+-    const idx = Number(targetName.slice(1)) - 1;
+-    ensureFieldCount(ctx, idx + 1);
+-    ctx.fields[idx] = newValue;
+-    ctx.NF = ctx.fields.length;
+-    rebuildLine(ctx);
+-  } else {
+-    setVariable(ctx, targetName, newValue);
++  evaluator: AwkEvaluator,
++): Promise<AwkReference> {
++  if (
++    target.type === "variable" ||
++    target.type === "field" ||
++    target.type === "array_access"
++  ) {
++    const indexExpr = targetIndex(target);
++    const index = indexExpr && (await evaluator.evalExpr(indexExpr));
++    return referTo(ctx, target, index);
+   }
++  const value = await evaluator.evalExpr(target);
++  return { get: () => value, set: () => {} };
+ }
+ 
+ // ─── String Functions ───────────────────────────────────────────
+@@ -183,6 +129,10 @@ async function awkLength(
+   if (args.length === 0) {
+     return ctx.line.length;
+   }
++  if (args[0].type === "variable") {
++    const array = ctx.arrays[resolveArrayName(ctx, args[0].name)];
++    if (array) return Object.keys(array).length;
++  }
+   const str = toAwkString(await evaluator.evalExpr(args[0]));
+   return str.length;
+ }
+@@ -225,7 +175,7 @@ async function awkSplit(
+ 
+   const arrayExpr = args[1];
+   if (arrayExpr.type !== "variable") {
+-    return 0;
++    throw new Error("split: second argument is not an array");
+   }
+   const arrayName = resolveArrayName(ctx, arrayExpr.name);
+ 
+@@ -259,7 +209,7 @@ async function awkSplit(
+   // Use null-prototype to prevent prototype pollution with user-controlled keys
+   ctx.arrays[arrayName] = Object.create(null);
+   for (let i = 0; i < parts.length; i++) {
+-    ctx.arrays[arrayName][String(i + 1)] = parts[i];
++    ctx.arrays[arrayName][String(i + 1)] = fromInput(parts[i]);
+   }
+   ctx.arrayElementCount += parts.length - previousCount;
+ 
+@@ -275,25 +225,18 @@ async function awkSub(
+ 
+   const pattern = await extractPatternArg(args[0], evaluator);
+   const replacement = toAwkString(await evaluator.evalExpr(args[1]));
+-  const targetName = await resolveTargetName(args[2], evaluator);
+-  const target = getTargetValue(targetName, ctx);
+-
+-  try {
+-    const regex = createUserRegex(pattern, "g");
+-    const replaced = boundedRegexReplace(
+-      target,
+-      regex,
+-      (matchNumber) => matchNumber === 1,
+-      (match) =>
+-        createSubReplacement(replacement, match[0], awkStringLimit(ctx)),
+-      awkStringLimit(ctx),
+-    );
+-    applyTargetValue(targetName, replaced.value, ctx);
+-    return replaced.replacements;
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    return 0;
+-  }
++  const target = await resolveSubTarget(args[2], ctx, evaluator);
++
++  const regex = createUserRegex(pattern, "g");
++  const replaced = boundedRegexReplace(
++    toAwkString(target.get()),
++    regex,
++    (matchNumber) => matchNumber === 1,
++    (match) => createSubReplacement(replacement, match[0], awkStringLimit(ctx)),
++    awkStringLimit(ctx),
++  );
++  if (replaced.replacements > 0) target.set(replaced.value);
++  return replaced.replacements;
+ }
+ 
+ async function awkGsub(
+@@ -305,25 +248,18 @@ async function awkGsub(
+ 
+   const pattern = await extractPatternArg(args[0], evaluator);
+   const replacement = toAwkString(await evaluator.evalExpr(args[1]));
+-  const targetName = await resolveTargetName(args[2], evaluator);
+-  const target = getTargetValue(targetName, ctx);
+-
+-  try {
+-    const regex = createUserRegex(pattern, "g");
+-    const replaced = boundedRegexReplace(
+-      target,
+-      regex,
+-      () => true,
+-      (match) =>
+-        createSubReplacement(replacement, match[0], awkStringLimit(ctx)),
+-      awkStringLimit(ctx),
+-    );
+-    applyTargetValue(targetName, replaced.value, ctx);
+-    return replaced.replacements;
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    return 0;
+-  }
++  const target = await resolveSubTarget(args[2], ctx, evaluator);
++
++  const regex = createUserRegex(pattern, "g");
++  const replaced = boundedRegexReplace(
++    toAwkString(target.get()),
++    regex,
++    () => true,
++    (match) => createSubReplacement(replacement, match[0], awkStringLimit(ctx)),
++    awkStringLimit(ctx),
++  );
++  if (replaced.replacements > 0) target.set(replaced.value);
++  return replaced.replacements;
+ }
+ 
+ function createSubReplacement(
+@@ -332,26 +268,27 @@ function createSubReplacement(
+   maxBytes: number,
+ ): string {
+   const result = createAwkStringBuilder(maxBytes);
+-  let i = 0;
+-  while (i < replacement.length) {
+-    if (replacement[i] === "\\" && i + 1 < replacement.length) {
+-      const next = replacement[i + 1];
+-      if (next === "&") {
++  for (const [part] of replacement.matchAll(
++    /\\{4}|(?:\\\\)?\\?&|\\|[^\\&]+/g,
++  )) {
++    switch (part) {
++      case "&":
++        result.append(match);
++        break;
++      case "\\&":
+         result.append("&");
+-        i += 2;
+-      } else if (next === "\\") {
+-        result.append("\\");
+-        i += 2;
+-      } else {
+-        result.append(replacement[i + 1]);
+-        i += 2;
+-      }
+-    } else if (replacement[i] === "&") {
+-      result.append(match);
+-      i++;
+-    } else {
+-      result.append(replacement[i]);
+-      i++;
++        break;
++      case "\\\\&":
++        result.append(`\\${match}`);
++        break;
++      case "\\\\\\&":
++        result.append("\\&");
++        break;
++      case "\\\\\\\\":
++        result.append("\\\\");
++        break;
++      default:
++        result.append(part);
+     }
+   }
+   return result.build();
+@@ -371,17 +308,12 @@ async function awkMatch(
+   const str = toAwkString(await evaluator.evalExpr(args[0]));
+   const pattern = await extractPatternArg(args[1], evaluator);
+ 
+-  try {
+-    const regex = createUserRegex(pattern);
+-    const match = regex.exec(str);
+-    if (match) {
+-      ctx.RSTART = match.index + 1;
+-      ctx.RLENGTH = match[0].length;
+-      return ctx.RSTART;
+-    }
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    // Invalid regex
++  const regex = createUserRegex(pattern);
++  const match = regex.exec(str);
++  if (match) {
++    ctx.RSTART = match.index + 1;
++    ctx.RLENGTH = match[0].length;
++    return ctx.RSTART;
+   }
+ 
+   ctx.RSTART = 0;
+@@ -404,44 +336,39 @@ async function awkGensub(
+       ? toAwkString(await evaluator.evalExpr(args[3]))
+       : ctx.line;
+ 
+-  try {
+-    const isGlobal = how.toLowerCase() === "g";
+-    const occurrenceNum = isGlobal ? 0 : parseInt(how, 10) || 1;
+-
+-    if (isGlobal) {
+-      const regex = createUserRegex(pattern, "g");
+-      return boundedRegexReplace(
+-        target,
+-        regex,
+-        () => true,
+-        (match) =>
+-          processGensub(
+-            replacement,
+-            match[0],
+-            match.slice(1),
+-            awkStringLimit(ctx),
+-          ),
+-        awkStringLimit(ctx),
+-      ).value;
+-    } else {
+-      const regex = createUserRegex(pattern, "g");
+-      return boundedRegexReplace(
+-        target,
+-        regex,
+-        (matchNumber) => matchNumber === occurrenceNum,
+-        (match) =>
+-          processGensub(
+-            replacement,
+-            match[0],
+-            match.slice(1),
+-            awkStringLimit(ctx),
+-          ),
+-        awkStringLimit(ctx),
+-      ).value;
+-    }
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    return target;
++  const isGlobal = how.toLowerCase() === "g";
++  const occurrenceNum = isGlobal ? 0 : parseInt(how, 10) || 1;
++
++  if (isGlobal) {
++    const regex = createUserRegex(pattern, "g");
++    return boundedRegexReplace(
++      target,
++      regex,
++      () => true,
++      (match) =>
++        processGensub(
++          replacement,
++          match[0],
++          match.slice(1),
++          awkStringLimit(ctx),
++        ),
++      awkStringLimit(ctx),
++    ).value;
++  } else {
++    const regex = createUserRegex(pattern, "g");
++    return boundedRegexReplace(
++      target,
++      regex,
++      (matchNumber) => matchNumber === occurrenceNum,
++      (match) =>
++        processGensub(
++          replacement,
++          match[0],
++          match.slice(1),
++          awkStringLimit(ctx),
++        ),
++      awkStringLimit(ctx),
++    ).value;
+   }
+ }
+ 
+@@ -692,8 +619,7 @@ export function formatPrintf(
+ 
+       // Handle * for width
+       if (format[j] === "*") {
+-        const widthVal = values[valueIdx++];
+-        const w = widthVal !== undefined ? Math.floor(Number(widthVal)) : 0;
++        const w = Math.floor(toNumber(values[valueIdx++]));
+         if (!Number.isFinite(w) || !Number.isSafeInteger(w)) {
+           throw new ExecutionLimitError(
+             `printf width limit exceeded (${maxFieldWidth} bytes)`,
+@@ -723,9 +649,7 @@ export function formatPrintf(
+         j++;
+         // Handle * for precision
+         if (format[j] === "*") {
+-          const precVal = values[valueIdx++];
+-          const parsedPrecision =
+-            precVal !== undefined ? Math.floor(Number(precVal)) : 0;
++          const parsedPrecision = Math.floor(toNumber(values[valueIdx++]));
+           if (
+             !Number.isFinite(parsedPrecision) ||
+             !Number.isSafeInteger(parsedPrecision)
+@@ -760,7 +684,7 @@ export function formatPrintf(
+ 
+       switch (spec) {
+         case "s": {
+-          let str = val !== undefined ? String(val) : "";
++          let str = toAwkString(val);
+           if (precision) {
+             str = str.substring(0, parseInt(precision, 10));
+           }
+@@ -779,7 +703,7 @@ export function formatPrintf(
+ 
+         case "d":
+         case "i": {
+-          let num = val !== undefined ? Math.trunc(Number(val)) : 0;
++          let num = Math.trunc(toNumber(val));
+           if (Number.isNaN(num)) num = 0;
+           const isNegative = num < 0;
+           let digits = Math.abs(num).toString();
+@@ -819,8 +743,7 @@ export function formatPrintf(
+         }
+ 
+         case "f": {
+-          let num = val !== undefined ? Number(val) : 0;
+-          if (Number.isNaN(num)) num = 0;
++          const num = toNumber(val);
+           const prec = precision ? parseInt(precision, 10) : 6;
+           if (prec > 100) {
+             throw new ExecutionLimitError(
+@@ -844,8 +767,7 @@ export function formatPrintf(
+ 
+         case "e":
+         case "E": {
+-          let num = val !== undefined ? Number(val) : 0;
+-          if (Number.isNaN(num)) num = 0;
++          const num = toNumber(val);
+           const prec = precision ? parseInt(precision, 10) : 6;
+           if (prec > 100) {
+             throw new ExecutionLimitError(
+@@ -870,8 +792,7 @@ export function formatPrintf(
+ 
+         case "g":
+         case "G": {
+-          let num = val !== undefined ? Number(val) : 0;
+-          if (Number.isNaN(num)) num = 0;
++          const num = toNumber(val);
+           const prec = precision ? parseInt(precision, 10) : 6;
+           if (prec > 100) {
+             throw new ExecutionLimitError(
+@@ -896,7 +817,7 @@ export function formatPrintf(
+ 
+         case "x":
+         case "X": {
+-          let num = val !== undefined ? Math.floor(Number(val)) : 0;
++          let num = Math.floor(toNumber(val));
+           if (Number.isNaN(num)) num = 0;
+           let digits = Math.abs(num).toString(16);
+           if (spec === "X") digits = digits.toUpperCase();
+@@ -926,7 +847,7 @@ export function formatPrintf(
+         }
+ 
+         case "o": {
+-          let num = val !== undefined ? Math.floor(Number(val)) : 0;
++          let num = Math.floor(toNumber(val));
+           if (Number.isNaN(num)) num = 0;
+           let digits = Math.abs(num).toString(8);
+ 
+@@ -955,10 +876,10 @@ export function formatPrintf(
+         }
+ 
+         case "c": {
+-          if (typeof val === "number") {
+-            append(String.fromCharCode(val));
++          if (typeof val === "string" || val === undefined) {
++            append(toAwkString(val).charAt(0));
+           } else {
+-            append(String(val ?? "").charAt(0) || "");
++            append(String.fromCharCode(toNumber(val)));
+           }
+           if (positionalIdx === undefined) valueIdx++;
+           break;
+diff --git a/packages/just-bash/src/commands/awk/interpreter/context.ts b/packages/just-bash/src/commands/awk/interpreter/context.ts
+index 41039260d..bf52faed7 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/context.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/context.ts
+@@ -22,7 +22,7 @@ export interface AwkRuntimeContext {
+   NR: number;
+   NF: number;
+   FNR: number;
+-  FILENAME: string;
++  FILENAME: AwkValue;
+   RSTART: number;
+   RLENGTH: number;
+   SUBSEP: string;
+@@ -30,6 +30,8 @@ export interface AwkRuntimeContext {
+   // Current line data
+   fields: string[];
+   line: string;
++  // Values the program gave $0 and fields, by index; the others are input
++  assignedFields: Map<number, AwkValue>;
+ 
+   // User variables and arrays
+   vars: Record<string, AwkValue>;
+@@ -38,12 +40,8 @@ export interface AwkRuntimeContext {
+   locals: Map<string, AwkValue>;
+   arrayAliases: Map<string, string>;
+ 
+-  // ARGC/ARGV for command line arguments
++  // Number of command line arguments, which are in the ARGV array
+   ARGC: number;
+-  ARGV: Record<string, string>;
+-
+-  // ENVIRON for environment variables
+-  ENVIRON: Record<string, string>;
+ 
+   // User-defined functions (from AST)
+   functions: Map<string, AwkFunctionDef>;
+@@ -149,17 +147,17 @@ export function createRuntimeContext(
+ 
+     fields: [],
+     line: "",
++    assignedFields: new Map(),
+ 
+     // Use null-prototype objects to prevent prototype pollution
+     // when user-controlled keys like "__proto__" or "constructor" are used
+-    vars: Object.create(null) as Record<string, AwkValue>,
++    // RS and CONVFMT hold their defaults but have no effect
++    vars: Object.assign(Object.create(null), { RS: "\n", CONVFMT: "%.6g" }),
+     arrays: Object.create(null) as Record<string, Record<string, AwkValue>>,
+     locals: new Map(),
+     arrayAliases: new Map(),
+ 
+     ARGC: 0,
+-    ARGV: Object.create(null) as Record<string, string>,
+-    ENVIRON: Object.create(null) as Record<string, string>,
+ 
+     functions: new Map(),
+     getlineCommandStreams: new Map(),
+diff --git a/packages/just-bash/src/commands/awk/interpreter/expressions.ts b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+index 718656457..75796f699 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/expressions.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/expressions.ts
+@@ -22,10 +22,10 @@ import type {
+ } from "../ast.js";
+ import { awkBuiltins } from "../builtins.js";
+ import type { AwkRuntimeContext } from "./context.js";
+-import { getField, setCurrentLine, setField } from "./fields.js";
++import { getField, setCurrentLine } from "./fields.js";
+ import {
++  fromInput,
+   isTruthy,
+-  looksLikeNumber,
+   matchRegex,
+   toAwkString,
+   toNumber,
+@@ -36,9 +36,10 @@ import {
+   getArrayElement,
+   getVariable,
+   hasArrayElement,
++  referTo,
+   resolveArrayName,
+-  setArrayElement,
+   setVariable,
++  targetIndex,
+ } from "./variables.js";
+ 
+ // Forward declaration for statement executor (needed for user functions)
+@@ -267,12 +268,7 @@ async function evalBinaryOp(
+                 evalExpr(ctx, rightExpr),
+               ),
+             );
+-      try {
+-        acc = createUserRegex(pattern).test(toAwkString(acc)) ? 1 : 0;
+-      } catch (error) {
+-        rethrowFatalExecutionError(error);
+-        acc = 0;
+-      }
++      acc = createUserRegex(pattern).test(toAwkString(acc)) ? 1 : 0;
+       continue;
+     }
+     if (op === "!~") {
+@@ -287,12 +283,7 @@ async function evalBinaryOp(
+                 () => evalExpr(ctx, rightExpr),
+               ),
+             );
+-      try {
+-        acc = createUserRegex(pattern).test(toAwkString(acc)) ? 0 : 1;
+-      } catch (error) {
+-        rethrowFatalExecutionError(error);
+-        acc = 1;
+-      }
++      acc = createUserRegex(pattern).test(toAwkString(acc)) ? 0 : 1;
+       continue;
+     }
+ 
+@@ -332,10 +323,8 @@ function isComparisonOp(op: string): boolean {
+ }
+ 
+ function evalComparison(left: AwkValue, right: AwkValue, op: string): number {
+-  const leftIsNum = looksLikeNumber(left);
+-  const rightIsNum = looksLikeNumber(right);
+-
+-  if (leftIsNum && rightIsNum) {
++  // Text is compared as text; numbers, numeric input and unset are numbers
++  if (typeof left !== "string" && typeof right !== "string") {
+     const l = toNumber(left);
+     const r = toNumber(right);
+     switch (op) {
+@@ -412,7 +401,7 @@ async function evalFunctionCall(
+     return callUserFunction(ctx, userFunc, args);
+   }
+ 
+-  return "";
++  throw new Error(`function ${name} not defined`);
+ }
+ 
+ async function callUserFunction(
+@@ -452,7 +441,7 @@ async function callUserFunction(
+               "user function argument evaluation",
+               () => evalExpr(ctx, arg),
+             )
+-          : "",
++          : undefined,
+       );
+       // A plain variable may name an array, which is passed by reference
+       arrayAliases.set(
+@@ -476,7 +465,7 @@ async function callUserFunction(
+       );
+     }
+ 
+-    return ctx.returnValue ?? "";
++    return ctx.returnValue;
+   } finally {
+     ctx.locals = callerLocals;
+     ctx.arrayAliases = callerAliases;
+@@ -502,83 +491,23 @@ async function evalAssignment(
+     "assignment value evaluation",
+     () => evalExpr(ctx, expr.value),
+   );
+-  const target = expr.target;
++  const indexExpr = targetIndex(expr.target);
++  const index =
++    indexExpr &&
++    (await withDefenseContext(ctx, "assignment target index", () =>
++      evalExpr(ctx, indexExpr),
++    ));
++  const target = referTo(ctx, expr.target, index);
+   const op = expr.operator;
+-
+-  let finalValue: AwkValue;
+-
+-  if (op === "=") {
+-    finalValue = value;
+-  } else {
+-    // Compound assignment - get current value
+-    let current: AwkValue;
+-    if (target.type === "field") {
+-      const index = Math.floor(
+-        toNumber(
+-          await withDefenseContext(ctx, "assignment field index", () =>
+-            evalExpr(ctx, target.index),
+-          ),
+-        ),
+-      );
+-      current = getField(ctx, index);
+-    } else if (target.type === "variable") {
+-      current = getVariable(ctx, target.name);
+-    } else {
+-      const key = toAwkString(
+-        await withDefenseContext(ctx, "assignment array key", () =>
+-          evalExpr(ctx, target.key),
+-        ),
+-      );
+-      current = getArrayElement(ctx, target.array, key);
+-    }
+-
+-    const currentNum = toNumber(current);
+-    const valueNum = toNumber(value);
+-
+-    switch (op) {
+-      case "+=":
+-        finalValue = currentNum + valueNum;
+-        break;
+-      case "-=":
+-        finalValue = currentNum - valueNum;
+-        break;
+-      case "*=":
+-        finalValue = currentNum * valueNum;
+-        break;
+-      case "/=":
+-        finalValue = valueNum !== 0 ? currentNum / valueNum : 0;
+-        break;
+-      case "%=":
+-        finalValue = valueNum !== 0 ? currentNum % valueNum : 0;
+-        break;
+-      case "^=":
+-        finalValue = currentNum ** valueNum;
+-        break;
+-      default:
+-        finalValue = value;
+-    }
+-  }
+-
+-  // Assign to target
+-  if (target.type === "field") {
+-    const index = Math.floor(
+-      toNumber(
+-        await withDefenseContext(ctx, "assignment target field index", () =>
+-          evalExpr(ctx, target.index),
+-        ),
+-      ),
+-    );
+-    setField(ctx, index, finalValue);
+-  } else if (target.type === "variable") {
+-    setVariable(ctx, target.name, finalValue);
+-  } else {
+-    const key = toAwkString(
+-      await withDefenseContext(ctx, "assignment target array key", () =>
+-        evalExpr(ctx, target.key),
+-      ),
+-    );
+-    setArrayElement(ctx, target.array, key, finalValue);
+-  }
++  const finalValue =
++    op === "="
++      ? value
++      : applyNumericBinaryOp(
++          toNumber(target.get()),
++          toNumber(value),
++          op.slice(0, -1),
++        );
++  target.set(finalValue);
+ 
+   return finalValue;
+ }
+@@ -594,30 +523,15 @@ async function applyIncDec(
+   returnNew: boolean,
+ ): Promise<number> {
+   assertAwkDefenseContext(ctx, "inc/dec evaluation");
+-  let oldVal: number;
+-
+-  if (operand.type === "field") {
+-    const index = Math.floor(
+-      toNumber(
+-        await withDefenseContext(ctx, "inc/dec field index", () =>
+-          evalExpr(ctx, operand.index),
+-        ),
+-      ),
+-    );
+-    oldVal = toNumber(getField(ctx, index));
+-    setField(ctx, index, oldVal + delta);
+-  } else if (operand.type === "variable") {
+-    oldVal = toNumber(getVariable(ctx, operand.name));
+-    setVariable(ctx, operand.name, oldVal + delta);
+-  } else {
+-    const key = toAwkString(
+-      await withDefenseContext(ctx, "inc/dec array key", () =>
+-        evalExpr(ctx, operand.key),
+-      ),
+-    );
+-    oldVal = toNumber(getArrayElement(ctx, operand.array, key));
+-    setArrayElement(ctx, operand.array, key, oldVal + delta);
+-  }
++  const indexExpr = targetIndex(operand);
++  const index =
++    indexExpr &&
++    (await withDefenseContext(ctx, "inc/dec target index", () =>
++      evalExpr(ctx, indexExpr),
++    ));
++  const target = referTo(ctx, operand, index);
++  const oldVal = toNumber(target.get());
++  target.set(oldVal + delta);
+ 
+   return returnNew ? oldVal + delta : oldVal;
+ }
+@@ -714,12 +628,13 @@ async function evalGetline(
+   const nextLine = ctx.lines[nextLineIndex];
+ 
+   if (variable) {
+-    setVariable(ctx, variable, nextLine);
++    setVariable(ctx, variable, fromInput(nextLine));
+   } else {
+     setCurrentLine(ctx, nextLine);
+   }
+ 
+   ctx.NR++;
++  ctx.FNR++;
+   ctx.lineIndex = nextLineIndex;
+ 
+   return 1;
+@@ -780,7 +695,7 @@ async function evalGetlineFromCommand(
+   stream.index = nextIndex;
+ 
+   if (variable) {
+-    setVariable(ctx, variable, line);
++    setVariable(ctx, variable, fromInput(line));
+   } else {
+     setCurrentLine(ctx, line);
+   }
+@@ -847,7 +762,7 @@ async function evalGetlineFromFile(
+   stream.index = nextIndex;
+ 
+   if (variable) {
+-    setVariable(ctx, variable, line);
++    setVariable(ctx, variable, fromInput(line));
+   } else {
+     setCurrentLine(ctx, line);
+   }
+diff --git a/packages/just-bash/src/commands/awk/interpreter/fields.ts b/packages/just-bash/src/commands/awk/interpreter/fields.ts
+index ea33bc79c..785427231 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/fields.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/fields.ts
+@@ -5,11 +5,10 @@
+  */
+ 
+ import { utf8ByteLength } from "../../../encoding.js";
+-import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
+ import { ExecutionLimitError } from "../../../interpreter/errors.js";
+ import { createUserRegex } from "../../../regex/index.js";
+ import type { AwkRuntimeContext } from "./context.js";
+-import { toAwkString } from "./type-coercion.js";
++import { fromInput, toAwkString } from "./type-coercion.js";
+ import type { AwkValue } from "./types.js";
+ 
+ /**
+@@ -26,7 +25,7 @@ export const splitOnWhitespace: FieldSplitter = (input, limit) =>
+  * Stops one field past maxArrayElements so oversized records are rejected
+  * without materializing every field.
+  */
+-export function splitFields(ctx: AwkRuntimeContext, line: string): string[] {
++function splitFields(ctx: AwkRuntimeContext, line: string): string[] {
+   // Empty line always has 0 fields in AWK
+   if (line === "") {
+     return [];
+@@ -93,6 +92,7 @@ export function rebuildLine(ctx: AwkRuntimeContext): void {
+     }
+   }
+   ctx.line = ctx.fields.join(ctx.OFS);
++  ctx.assignedFields.set(0, ctx.line);
+ }
+ 
+ /**
+@@ -100,13 +100,13 @@ export function rebuildLine(ctx: AwkRuntimeContext): void {
+  * $0 is the whole line, $1 is first field, etc.
+  */
+ export function getField(ctx: AwkRuntimeContext, index: number): AwkValue {
+-  if (index === 0) {
+-    return ctx.line;
+-  }
+   if (index < 0 || index > ctx.fields.length) {
+     return "";
+   }
+-  return ctx.fields[index - 1] ?? "";
++  if (ctx.assignedFields.has(index)) {
++    return ctx.assignedFields.get(index);
++  }
++  return fromInput(index === 0 ? ctx.line : (ctx.fields[index - 1] ?? ""));
+ }
+ 
+ /**
+@@ -119,14 +119,13 @@ export function setField(
+   value: AwkValue,
+ ): void {
+   if (index === 0) {
+-    // Setting $0 re-splits the line
+-    ctx.line = toAwkString(value);
+-    ctx.fields = splitFields(ctx, ctx.line);
+-    ctx.NF = ctx.fields.length;
++    setCurrentLine(ctx, toAwkString(value));
++    ctx.assignedFields.set(0, value);
+   } else if (index > 0) {
+     // Extend fields array if needed
+     ensureFieldCount(ctx, index);
+     ctx.fields[index - 1] = toAwkString(value);
++    ctx.assignedFields.set(index, value);
+     ctx.NF = ctx.fields.length;
+     // Rebuild $0 from fields
+     rebuildLine(ctx);
+@@ -140,6 +139,7 @@ export function setCurrentLine(ctx: AwkRuntimeContext, line: string): void {
+   ctx.line = line;
+   ctx.fields = splitFields(ctx, line);
+   ctx.NF = ctx.fields.length;
++  ctx.assignedFields.clear();
+ }
+ 
+ /**
+@@ -153,12 +153,7 @@ export function compileFieldSeparator(fs: string): FieldSplitter {
+   if (fs.length === 1) {
+     return (input, limit) => input.split(fs, limit);
+   }
+-  try {
+-    return regexSplitter(fs);
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    return regexSplitter(fs.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+-  }
++  return regexSplitter(fs);
+ }
+ 
+ // Callers bound the field count through the split limit
+diff --git a/packages/just-bash/src/commands/awk/interpreter/statements.ts b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+index 0d7a56f01..f2394b7a0 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/statements.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+@@ -14,7 +14,13 @@ import type { AwkArrayAccess, AwkExpr, AwkStmt, AwkVariable } from "../ast.js";
+ import { formatPrintf } from "../builtins.js";
+ import type { AwkRuntimeContext } from "./context.js";
+ import { evalExpr, setBlockExecutor } from "./expressions.js";
+-import { isTruthy, toAwkString, toNumber } from "./type-coercion.js";
++import {
++  isPlainInteger,
++  isTruthy,
++  toAwkString,
++  toNumber,
++} from "./type-coercion.js";
++import type { AwkValue } from "./types.js";
+ import {
+   deleteArray,
+   deleteArrayElement,
+@@ -165,13 +171,13 @@ async function executeStmt(
+     case "exit":
+       if (stmt.code) {
+         const codeExpr = stmt.code;
+-        ctx.exitCode = Math.floor(
++        // An exit status is one byte
++        ctx.exitCode =
+           toNumber(
+             await withDefenseContext(ctx, "exit code expression", () =>
+               evalExpr(ctx, codeExpr),
+             ),
+-          ),
+-        );
++          ) & 0xff;
+       }
+       ctx.shouldExit = true;
+       throw new AwkJump();
+@@ -183,7 +189,7 @@ async function executeStmt(
+           ? await withDefenseContext(ctx, "return expression", () =>
+               evalExpr(ctx, returnExpr),
+             )
+-          : "";
++          : undefined;
+       }
+       ctx.hasReturn = true;
+       break;
+@@ -216,8 +222,8 @@ async function executePrint(
+     // This matches real AWK behavior where `print 2292437248` outputs
+     // the full integer, not scientific notation
+     if (typeof val === "number") {
+-      if (Number.isInteger(val) && Math.abs(val) < Number.MAX_SAFE_INTEGER) {
+-        values.push(String(val));
++      if (isPlainInteger(val)) {
++        values.push(toAwkString(val));
+       } else {
+         values.push(
+           formatPrintf(ctx.OFMT, [val], ctx.maxOutputSize || undefined),
+@@ -254,7 +260,7 @@ async function executePrintf(
+       evalExpr(ctx, format),
+     ),
+   );
+-  const values: (string | number)[] = [];
++  const values: AwkValue[] = [];
+   for (const arg of args) {
+     values.push(
+       await withDefenseContext(ctx, "printf argument evaluation", () =>
+diff --git a/packages/just-bash/src/commands/awk/interpreter/type-coercion.ts b/packages/just-bash/src/commands/awk/interpreter/type-coercion.ts
+index f3b7bef90..a4b9d5bc7 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/type-coercion.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/type-coercion.ts
+@@ -4,32 +4,24 @@
+  * Pure functions for type conversion and truthiness checking.
+  */
+ 
+-import { rethrowFatalExecutionError } from "../../../fatal-execution-error.js";
+ import { createUserRegex } from "../../../regex/index.js";
+-import type { AwkValue } from "./types.js";
++import { AwkNumericString, type AwkValue } from "./types.js";
++
++const NUMERIC_TEXT = /^\s*[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?\s*$/;
+ 
+ /**
+- * Check if a value is truthy in AWK.
+- * - Numbers: truthy if non-zero
+- * - Empty string: falsy
+- * - String "0": falsy (canonical string representation of zero)
+- * - All other non-empty strings: truthy (including "00", "0.0", etc.)
++ * The value of text that comes from outside the program, such as a field.
++ */
++export function fromInput(text: string): AwkValue {
++  return NUMERIC_TEXT.test(text) ? new AwkNumericString(text) : text;
++}
++
++/**
++ * Check if a value is truthy in AWK: text unless it is empty, anything else
++ * unless it is 0.
+  */
+ export function isTruthy(val: AwkValue): boolean {
+-  if (typeof val === "number") {
+-    return val !== 0;
+-  }
+-  // Empty string is always falsy
+-  if (val === "") {
+-    return false;
+-  }
+-  // Only the exact string "0" is falsy (canonical representation of zero)
+-  // Other numeric-looking strings like "00", "0.0" are truthy as strings
+-  if (val === "0") {
+-    return false;
+-  }
+-  // All other non-empty strings are truthy
+-  return true;
++  return typeof val === "string" ? val !== "" : toNumber(val) !== 0;
+ }
+ 
+ /**
+@@ -38,38 +30,36 @@ export function isTruthy(val: AwkValue): boolean {
+  */
+ export function toNumber(val: AwkValue): number {
+   if (typeof val === "number") return val;
+-  const n = parseFloat(val);
++  if (val === undefined) return 0;
++  const n = parseFloat(typeof val === "string" ? val : val.text);
+   return Number.isNaN(n) ? 0 : n;
+ }
+ 
+ /**
+- * Convert an AWK value to a string.
+- * Numbers are formatted without trailing zeros.
++ * Check for a whole number that prints with all its digits rather than an
++ * exponent.
+  */
+-export function toAwkString(val: AwkValue): string {
+-  if (typeof val === "string") return val;
+-  if (Number.isInteger(val)) return String(val);
+-  return String(val);
++export function isPlainInteger(val: number): boolean {
++  return Number.isInteger(val) && Math.abs(val) < 1e21;
+ }
+ 
+ /**
+- * Check if a value looks like a number for comparison purposes.
++ * Convert an AWK value to a string.
++ * Numbers are formatted without trailing zeros.
+  */
+-export function looksLikeNumber(val: AwkValue): boolean {
+-  if (typeof val === "number") return true;
+-  const s = String(val).trim();
+-  if (s === "") return false;
+-  return !Number.isNaN(Number(s));
++export function toAwkString(val: AwkValue): string {
++  if (typeof val === "string") return val;
++  if (val === undefined) return "";
++  if (typeof val !== "number") return val.text;
++  // String() rounds the last digits of an integer past 2^53
++  return isPlainInteger(val) && !Number.isSafeInteger(val)
++    ? BigInt(val).toString()
++    : String(val);
+ }
+ 
+ /**
+  * Test if a string matches a regex pattern.
+  */
+ export function matchRegex(pattern: string, text: string): boolean {
+-  try {
+-    return createUserRegex(pattern).test(text);
+-  } catch (error) {
+-    rethrowFatalExecutionError(error);
+-    return false;
+-  }
++  return createUserRegex(pattern).test(text);
+ }
+diff --git a/packages/just-bash/src/commands/awk/interpreter/types.ts b/packages/just-bash/src/commands/awk/interpreter/types.ts
+index 5afb66368..8aaa8bddc 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/types.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/types.ts
+@@ -2,7 +2,19 @@
+  * AWK Interpreter Types
+  */
+ 
+-export type AwkValue = string | number;
++/**
++ * Text from input that looks like a number. It compares as that number and
++ * prints as it was read.
++ */
++export class AwkNumericString {
++  constructor(readonly text: string) {}
++}
++
++/**
++ * undefined is a variable or array entry that was never set: 0 beside a number
++ * and "" beside text.
++ */
++export type AwkValue = string | number | AwkNumericString | undefined;
+ 
+ /**
+  * File system interface for AWK file operations
+diff --git a/packages/just-bash/src/commands/awk/interpreter/variables.ts b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+index ce822c115..6bd89a635 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/variables.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/variables.ts
+@@ -5,8 +5,21 @@
+  */
+ 
+ import { ExecutionLimitError } from "../../../interpreter/errors.js";
++import type {
++  AwkArrayAccess,
++  AwkExpr,
++  AwkFieldRef,
++  AwkVariable,
++} from "../ast.js";
++import { awkBuiltins } from "../builtins.js";
+ import type { AwkRuntimeContext } from "./context.js";
+-import { ensureFieldCount, rebuildLine, setFieldSeparator } from "./fields.js";
++import {
++  ensureFieldCount,
++  getField,
++  rebuildLine,
++  setField,
++  setFieldSeparator,
++} from "./fields.js";
+ import { toAwkString, toNumber } from "./type-coercion.js";
+ import type { AwkValue } from "./types.js";
+ 
+@@ -41,11 +54,14 @@ export function getVariable(ctx: AwkRuntimeContext, name: string): AwkValue {
+       return ctx.ARGC;
+   }
+ 
+-  if (ctx.functions.has(name)) {
++  const value = ctx.locals.has(name) ? ctx.locals.get(name) : ctx.vars[name];
++  if (
++    value === undefined &&
++    (ctx.functions.has(name) || awkBuiltins.has(name))
++  ) {
+     throw new Error(`cannot use function ${name} as a variable`);
+   }
+-
+-  return ctx.locals.get(name) ?? ctx.vars[name] ?? "";
++  return value;
+ }
+ 
+ /**
+@@ -79,10 +95,13 @@ export function setVariable(
+         ensureFieldCount(ctx, newNF);
+       } else if (newNF < 0) {
+         throw new Error("NF set to negative value");
+-      } else if (newNF < ctx.NF) {
++      } else if (newNF <= ctx.NF) {
+         ctx.fields = ctx.fields.slice(0, newNF);
++        for (const index of ctx.assignedFields.keys()) {
++          if (index > newNF) ctx.assignedFields.delete(index);
++        }
+         rebuildLine(ctx);
+-      } else if (!(newNF <= ctx.NF)) {
++      } else {
+         // Also taken when the current NF is NaN
+         ensureFieldCount(ctx, newNF);
+         rebuildLine(ctx);
+@@ -94,7 +113,7 @@ export function setVariable(
+       ctx.FNR = Math.floor(toNumber(value));
+       return;
+     case "FILENAME":
+-      ctx.FILENAME = toAwkString(value);
++      ctx.FILENAME = value;
+       return;
+     case "RSTART":
+       ctx.RSTART = Math.floor(toNumber(value));
+@@ -122,30 +141,24 @@ export function resolveArrayName(
+ }
+ 
+ /**
+- * Get an array element value.
++ * Get an array element value. Reading an element creates it.
+  */
+ export function getArrayElement(
+   ctx: AwkRuntimeContext,
+   array: string,
+   key: string,
+ ): AwkValue {
+-  // Handle built-in ARGV array
+-  if (array === "ARGV") {
+-    return ctx.ARGV[key] ?? "";
+-  }
+-  // Handle built-in ENVIRON array
+-  if (array === "ENVIRON") {
+-    return ctx.ENVIRON[key] ?? "";
++  const value = ctx.arrays[resolveArrayName(ctx, array)]?.[key];
++  if (value === undefined) {
++    setArrayElement(ctx, array, key, undefined);
+   }
+-  // Resolve aliases for function parameter passing
+-  const resolvedArray = resolveArrayName(ctx, array);
+-  return ctx.arrays[resolvedArray]?.[key] ?? "";
++  return value;
+ }
+ 
+ /**
+  * Set an array element value.
+  */
+-export function setArrayElement(
++function setArrayElement(
+   ctx: AwkRuntimeContext,
+   array: string,
+   key: string,
+@@ -177,15 +190,9 @@ export function hasArrayElement(
+   array: string,
+   key: string,
+ ): boolean {
+-  if (array === "ARGV") {
+-    return ctx.ARGV[key] !== undefined;
+-  }
+-  if (array === "ENVIRON") {
+-    return ctx.ENVIRON[key] !== undefined;
+-  }
+   // Resolve aliases for function parameter passing
+-  const resolvedArray = resolveArrayName(ctx, array);
+-  return ctx.arrays[resolvedArray]?.[key] !== undefined;
++  const entries = ctx.arrays[resolveArrayName(ctx, array)];
++  return entries !== undefined && key in entries;
+ }
+ 
+ /**
+@@ -213,3 +220,50 @@ export function deleteArray(ctx: AwkRuntimeContext, array: string): void {
+   ctx.arrayElementCount -= Object.keys(ctx.arrays[resolvedArray] ?? {}).length;
+   delete ctx.arrays[resolvedArray];
+ }
++
++export type AwkTarget = AwkVariable | AwkFieldRef | AwkArrayAccess;
++
++export interface AwkReference {
++  get(): AwkValue;
++  set(value: AwkValue): void;
++}
++
++/**
++ * The expression that says which field or array element a target is.
++ */
++export function targetIndex(target: AwkTarget): AwkExpr | undefined {
++  if (target.type === "variable") return undefined;
++  return target.type === "field" ? target.index : target.key;
++}
++
++/**
++ * Read and write a target whose index has been worked out, so that an index
++ * with a side effect runs once.
++ */
++export function referTo(
++  ctx: AwkRuntimeContext,
++  target: AwkTarget,
++  index: AwkValue,
++): AwkReference {
++  switch (target.type) {
++    case "variable":
++      return {
++        get: () => getVariable(ctx, target.name),
++        set: (value) => setVariable(ctx, target.name, value),
++      };
++    case "field": {
++      const field = Math.floor(toNumber(index));
++      return {
++        get: () => getField(ctx, field),
++        set: (value) => setField(ctx, field, value),
++      };
++    }
++    case "array_access": {
++      const key = toAwkString(index);
++      return {
++        get: () => getArrayElement(ctx, target.array, key),
++        set: (value) => setArrayElement(ctx, target.array, key, value),
++      };
++    }
++  }
++}
+diff --git a/packages/just-bash/src/commands/awk/parser2-print.ts b/packages/just-bash/src/commands/awk/parser2-print.ts
+index 08843b428..542db0157 100644
+--- a/packages/just-bash/src/commands/awk/parser2-print.ts
++++ b/packages/just-bash/src/commands/awk/parser2-print.ts
+@@ -110,6 +110,8 @@ export function parsePrintStatement(p: PrintParserContext): AwkStmt {
+       args.push(parsePrintArg(p));
+     }
+   }
++  // print (a, b) prints a list, as print a, b does
++  const list = args.length === 1 && args[0].type === "tuple" ? args[0] : null;
+ 
+   // Check for output redirection
+   let output: { redirect: ">" | ">>"; file: AwkExpr } | undefined;
+@@ -121,7 +123,7 @@ export function parsePrintStatement(p: PrintParserContext): AwkStmt {
+     output = { redirect: ">>", file: p.parsePrimary() };
+   }
+ 
+-  return { type: "print", args, output };
++  return { type: "print", args: list?.elements ?? args, output };
+ }
+ 
+ /**
+@@ -259,7 +261,7 @@ function parsePrintAnd(p: PrintParserContext): AwkExpr {
+ }
+ 
+ function parsePrintIn(p: PrintParserContext): AwkExpr {
+-  const left = parsePrintConcatenation(p);
++  const left = parsePrintMatch(p);
+ 
+   if (p.check(TokenTypes.IN as TokenType)) {
+     p.advance();
+@@ -271,12 +273,12 @@ function parsePrintIn(p: PrintParserContext): AwkExpr {
+ }
+ 
+ function parsePrintConcatenation(p: PrintParserContext): AwkExpr {
+-  let left = parsePrintMatch(p);
++  let left = p.parseAddSub();
+ 
+   // Concatenation is implicit - consecutive expressions without operators
+   // For print context, also stop at > and >> (redirection)
+   while (canStartExpression(p) && !isPrintConcatTerminator(p)) {
+-    const right = parsePrintMatch(p);
++    const right = p.parseAddSub();
+     left = { type: "binary", operator: " ", left, right };
+   }
+ 
+@@ -302,7 +304,7 @@ function parsePrintMatch(p: PrintParserContext): AwkExpr {
+  * Like parseComparison but doesn't consume > and >> (for print redirection)
+  */
+ function parsePrintComparison(p: PrintParserContext): AwkExpr {
+-  let left = p.parseAddSub();
++  let left = parsePrintConcatenation(p);
+ 
+   // Only handle <, <=, >=, ==, != - NOT > or >> (those are redirection)
+   while (
+@@ -315,7 +317,7 @@ function parsePrintComparison(p: PrintParserContext): AwkExpr {
+     )
+   ) {
+     const opToken = p.advance();
+-    const right = p.parseAddSub();
++    const right = parsePrintConcatenation(p);
+     const opMap = new Map<string, "<" | "<=" | ">=" | "==" | "!=">([
+       ["<", "<"],
+       ["<=", "<="],
+diff --git a/packages/just-bash/src/commands/awk/parser2.ts b/packages/just-bash/src/commands/awk/parser2.ts
+index 8712d7027..acba3874c 100644
+--- a/packages/just-bash/src/commands/awk/parser2.ts
++++ b/packages/just-bash/src/commands/awk/parser2.ts
+@@ -32,6 +32,7 @@ export class AwkParser {
+   tokens: Token[] = [];
+   pos = 0;
+   private depth = 0;
++  private loopDepth = 0;
+   private operations = 0;
+   private readonly limits: Required<AwkParserLimits>;
+ 
+@@ -391,13 +392,13 @@ export class AwkParser {
+ 
+     // Break
+     if (this.check(TokenType.BREAK)) {
+-      this.advance();
++      this.expectLoop(this.advance());
+       return { type: "break" };
+     }
+ 
+     // Continue
+     if (this.check(TokenType.CONTINUE)) {
+-      this.advance();
++      this.expectLoop(this.advance());
+       return { type: "continue" };
+     }
+ 
+@@ -488,13 +489,28 @@ export class AwkParser {
+     return { type: "if", condition, consequent, alternate };
+   }
+ 
++  private parseLoopBody(): AwkStmt {
++    this.loopDepth++;
++    const body = this.parseStatement();
++    this.loopDepth--;
++    return body;
++  }
++
++  private expectLoop(statement: Token): void {
++    if (this.loopDepth === 0) {
++      throw new Error(
++        `${statement.value} used outside a loop at line ${statement.line}:${statement.column}`,
++      );
++    }
++  }
++
+   private parseWhile(): AwkStmt {
+     this.expect(TokenType.WHILE);
+     this.expect(TokenType.LPAREN);
+     const condition = this.parseExpression();
+     this.expect(TokenType.RPAREN);
+     this.skipNewlines();
+-    const body = this.parseStatement();
++    const body = this.parseLoopBody();
+ 
+     return { type: "while", condition, body };
+   }
+@@ -502,7 +518,7 @@ export class AwkParser {
+   private parseDoWhile(): AwkStmt {
+     this.expect(TokenType.DO);
+     this.skipNewlines();
+-    const body = this.parseStatement();
++    const body = this.parseLoopBody();
+     this.skipTerminators();
+     this.expect(TokenType.WHILE);
+     this.expect(TokenType.LPAREN);
+@@ -524,7 +540,7 @@ export class AwkParser {
+         const array = this.expect(TokenType.IDENT).value as string;
+         this.expect(TokenType.RPAREN);
+         this.skipNewlines();
+-        const body = this.parseStatement();
++        const body = this.parseLoopBody();
+         return {
+           type: "for_in",
+           variable: varToken.value as string,
+@@ -556,7 +572,7 @@ export class AwkParser {
+     this.expect(TokenType.RPAREN);
+     this.skipNewlines();
+ 
+-    const body = this.parseStatement();
++    const body = this.parseLoopBody();
+     return { type: "for", init, condition, update, body };
+   }
+ 
+@@ -704,7 +720,7 @@ export class AwkParser {
+   }
+ 
+   private parseIn(): AwkExpr {
+-    const left = this.parseConcatenation();
++    const left = this.parseMatch();
+ 
+     if (this.check(TokenType.IN)) {
+       this.advance();
+@@ -716,12 +732,11 @@ export class AwkParser {
+   }
+ 
+   private parseConcatenation(): AwkExpr {
+-    let left = this.parseMatch();
++    let left = this.parseAddSub();
+ 
+     // Concatenation is implicit - consecutive expressions without operators
+-    // Match (~, !~) is handled by parseMatch, so we don't check for those here
+     while (this.canStartExpression() && !this.isConcatTerminator()) {
+-      const right = this.parseMatch();
++      const right = this.parseAddSub();
+       left = { type: "binary", operator: " ", left, right };
+     }
+ 
+@@ -741,7 +756,7 @@ export class AwkParser {
+   }
+ 
+   private parseComparison(): AwkExpr {
+-    let left = this.parseAddSub();
++    let left = this.parseConcatenation();
+ 
+     while (
+       this.match(
+@@ -754,7 +769,7 @@ export class AwkParser {
+       )
+     ) {
+       const opToken = this.advance();
+-      const right = this.parseAddSub();
++      const right = this.parseConcatenation();
+       const opMap = new Map<string, "<" | "<=" | ">" | ">=" | "==" | "!=">([
+         ["<", "<"],
+         ["<=", "<="],

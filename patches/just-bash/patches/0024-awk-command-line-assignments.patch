@@ -1,0 +1,358 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.assignments.test.ts b/packages/just-bash/src/commands/awk/awk.assignments.test.ts
+new file mode 100644
+index 000000000..a70866f72
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.assignments.test.ts
+@@ -0,0 +1,91 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++describe("awk command-line assignments", () => {
++  it.each([
++    ["OFS", `awk -F, -v OFS=, '{ $2 = "X"; print }' in`, "1,X,3\n4,X,6\n"],
++    [
++      "OFS without a space",
++      `awk -F, -vOFS=- '{ $1 = $1 } 1' in`,
++      "1-2-3\n4-5-6\n",
++    ],
++    ["FS", `awk -v FS=, '{ print $2 }' in`, "2\n5\n"],
++    ["ORS", `awk -v 'ORS=;' 1 in`, "1,2,3;4,5,6;"],
++    [
++      "SUBSEP",
++      `awk -v SUBSEP=- 'BEGIN { a[1, 2] = 1; for (k in a) print k }'`,
++      "1-2\n",
++    ],
++    ["OFMT", `awk -v OFMT=%.2f 'BEGIN { print 3.14159 }'`, "3.14\n"],
++    ["NR", `awk -v NR=5 '{ print NR }' in`, "6\n7\n"],
++    ["the last of -F and FS", `awk -v FS=x -F, '{ print $1 }' in`, "1\n4\n"],
++    [
++      "an escaped backslash",
++      `awk -v 's=a\\\\tb' 'BEGIN { print s }'`,
++      "a\\tb\n",
++    ],
++  ])("sets %s with an option", async (_name, script, stdout) => {
++    const bash = new Bash({
++      files: { "/w/in": "1,2,3\n4,5,6\n" },
++      cwd: "/w",
++    });
++    expect(await bash.exec(script)).toMatchObject({
++      stdout,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ["-v 'val = Done'", "val = Done"],
++    ["-v val", "val"],
++    ["-v 2x=1", "2x=1"],
++  ])("refuses %s", async (option, assignment) => {
++    const result = await new Bash().exec(`awk ${option} 'BEGIN { print 1 }'`);
++    expect(result).toMatchObject({
++      stdout: "",
++      stderr: `awk: improper assignment: -v ${assignment}\n`,
++      exitCode: 2,
++    });
++  });
++
++  it.each([
++    [
++      "between files",
++      `awk '{ print n, $1 }' in n=1 FS=, in n=2`,
++      " 1,2\n1 1\n",
++    ],
++    ["before END", `awk 'END { print n }' in n=2`, "2\n"],
++    ["with standard input", `cat in | awk '{ print $2 }' FS=,`, "2\n"],
++  ])("assigns an operand %s", async (_name, script, stdout) => {
++    const bash = new Bash({ files: { "/w/in": "1,2\n" }, cwd: "/w" });
++    expect(await bash.exec(script)).toMatchObject({
++      stdout,
++      stderr: "",
++      exitCode: 0,
++    });
++  });
++
++  it.each([
++    ["-v length=5", "BEGIN { print 1 }", "", "length"],
++    ["", "{ print }", "in getline=1", "getline"],
++  ])("names a function or keyword that awk %s '%s' %s assigns to", async (option, program, operands, name) => {
++    const bash = new Bash({ files: { "/w/in": "1,2\n" }, cwd: "/w" });
++    expect(
++      await bash.exec(`awk ${option} '${program}' ${operands}`),
++    ).toMatchObject({
++      stdout: operands && "1,2\n",
++      stderr: `awk: cannot assign to ${name}, a function or keyword\n`,
++      exitCode: 2,
++    });
++  });
++
++  it("keeps the output before an input file that cannot be read", async () => {
++    const bash = new Bash({ files: { "/w/in": "1,2\n" }, cwd: "/w" });
++    expect(await bash.exec(`awk 1 in missing in`)).toMatchObject({
++      stdout: "1,2\n",
++      stderr: "awk: missing: No such file or directory\n",
++      exitCode: 1,
++    });
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk2.ts b/packages/just-bash/src/commands/awk/awk2.ts
+index 83da8ef43..af23915f7 100644
+--- a/packages/just-bash/src/commands/awk/awk2.ts
++++ b/packages/just-bash/src/commands/awk/awk2.ts
+@@ -24,12 +24,14 @@ import type {
+ import { hasHelpFlag, showHelp, unknownOption } from "../help.js";
+ import { utf8ByteLength } from "../printf/escapes.js";
+ import type { AwkProgram } from "./ast.js";
+-import { compileFieldSeparator } from "./interpreter/fields.js";
++import { awkBuiltins } from "./builtins.js";
+ import {
+   type AwkFileSystem,
+   AwkInterpreter,
+   createRuntimeContext,
+ } from "./interpreter/index.js";
++import { setVariable } from "./interpreter/variables.js";
++import { KEYWORDS } from "./lexer.js";
+ import { AwkParser } from "./parser2.js";
+ 
+ const awkHelp = {
+@@ -61,37 +63,34 @@ export const awkCommand2: RuntimeCommand = {
+       return showHelp(awkHelp);
+     }
+ 
+-    let fieldSepStr = " ";
+-    // Use null-prototype to prevent prototype pollution with user-controlled -v names
+-    const vars: Record<string, string | number> = Object.create(null);
++    const assignments: AwkCommandAssignment[] = [];
+     let programIdx = 0;
+ 
+     // Parse options
+     for (let i = 0; i < args.length; i++) {
+       const arg = args[i];
+       if (arg === "-F" && i + 1 < args.length) {
+-        fieldSepStr = processEscapes(args[++i]);
++        assignments.push({ name: "FS", value: processEscapes(args[++i]) });
+         programIdx = i + 1;
+       } else if (arg.startsWith("-F")) {
+-        fieldSepStr = processEscapes(arg.slice(2));
++        assignments.push({ name: "FS", value: processEscapes(arg.slice(2)) });
+         programIdx = i + 1;
+-      } else if (arg === "-v" && i + 1 < args.length) {
+-        const assignment = args[++i];
+-        const eqIdx = assignment.indexOf("=");
+-        if (eqIdx > 0) {
+-          const varName = assignment.slice(0, eqIdx);
+-          const varValue = processEscapes(assignment.slice(eqIdx + 1));
+-          vars[varName] = varValue;
++      } else if (arg.startsWith("-v")) {
++        const text = arg.slice(2) || (args[++i] ?? "");
++        const assignment = parseAssignment(text);
++        if (!assignment) {
++          return {
++            stdout: "",
++            stderr: `awk: improper assignment: -v ${text}\n`,
++            exitCode: 2,
++          };
+         }
++        assignments.push(assignment);
+         programIdx = i + 1;
+       } else if (arg.startsWith("--")) {
+         return unknownOption("awk", arg);
+       } else if (arg.startsWith("-") && arg.length > 1) {
+-        const optChar = arg[1];
+-        if (optChar !== "F" && optChar !== "v") {
+-          return unknownOption("awk", `-${optChar}`);
+-        }
+-        programIdx = i + 1;
++        return unknownOption("awk", `-${arg[1]}`);
+       } else if (!arg.startsWith("-")) {
+         programIdx = i;
+         break;
+@@ -148,7 +147,6 @@ export const awkCommand2: RuntimeCommand = {
+     // Create runtime context
+     const execFn = ctx.exec;
+     const runtimeCtx = createRuntimeContext({
+-      fieldSep: compileFieldSeparator(fieldSepStr),
+       maxIterations: ctx.limits.maxAwkIterations,
+       maxOutputSize: Math.min(
+         ctx.limits.maxStringLength,
+@@ -167,13 +165,15 @@ export const awkCommand2: RuntimeCommand = {
+       coverage: ctx.coverage,
+       requireDefenseContext: ctx.requireDefenseContext,
+     });
+-    runtimeCtx.FS = fieldSepStr;
+-    // Use Object.assign with null-prototype to preserve safety
+-    runtimeCtx.vars = Object.assign(Object.create(null), vars);
++    const assign = ({ name, value }: AwkCommandAssignment): void => {
++      if (awkBuiltins.has(name) || KEYWORDS.has(name)) {
++        throw new Error(`cannot assign to ${name}, a function or keyword`);
++      }
++      setVariable(runtimeCtx, name, value);
++    };
+ 
+     // Set up ARGC/ARGV
+     // ARGV[0] is "awk", ARGV[1..n] are the input files
+-    runtimeCtx.ARGC = files.length + 1;
+     // Use null-prototype to prevent prototype pollution
+     runtimeCtx.ARGV = Object.create(null);
+     runtimeCtx.ARGV["0"] = "awk";
+@@ -197,6 +197,8 @@ export const awkCommand2: RuntimeCommand = {
+ 
+     // Execute BEGIN blocks
+     try {
++      assignments.forEach(assign);
++      runtimeCtx.ARGC = files.length + 1;
+       await withDefenseContext("BEGIN execution", () => interp.executeBegin());
+       if (runtimeCtx.shouldExit) {
+         // exit in BEGIN still runs END blocks (AWK semantics)
+@@ -278,37 +280,44 @@ export const awkCommand2: RuntimeCommand = {
+         }
+       };
+ 
+-      if (files.length > 0) {
+-        for (const file of files) {
+-          let content: string;
+-          try {
+-            const filePath = ctx.fs.resolvePath(ctx.cwd, file);
+-            const stat = await withDefenseContext("input file stat", () =>
+-              ctx.fs.stat(filePath),
+-            );
+-            if (stat.size > maxInputBytes - aggregateInputBytes) {
+-              throw new ExecutionLimitError(
+-                `aggregate input size limit exceeded (${maxInputBytes} bytes)`,
+-                "string_length",
+-              );
+-            }
+-            content = await withDefenseContext("input file read", () =>
+-              ctx.fs.readFile(filePath),
++      let hasInputFile = false;
++      for (const file of files) {
++        // A var=value operand is assigned when its turn among the files comes
++        const assignment = parseAssignment(file);
++        if (assignment) {
++          assign(assignment);
++          continue;
++        }
++        hasInputFile = true;
++        let content: string;
++        try {
++          const filePath = ctx.fs.resolvePath(ctx.cwd, file);
++          const stat = await withDefenseContext("input file stat", () =>
++            ctx.fs.stat(filePath),
++          );
++          if (stat.size > maxInputBytes - aggregateInputBytes) {
++            throw new ExecutionLimitError(
++              `aggregate input size limit exceeded (${maxInputBytes} bytes)`,
++              "string_length",
+             );
+-          } catch (e) {
+-            rethrowFatalExecutionError(e);
+-            return {
+-              stdout: "",
+-              stderr: `awk: ${file}: No such file or directory\n`,
+-              exitCode: 1,
+-            };
+           }
+-          await withDefenseContext("input processing", () =>
+-            processInput(file, content),
++          content = await withDefenseContext("input file read", () =>
++            ctx.fs.readFile(filePath),
+           );
+-          if (runtimeCtx.shouldExit) break;
++        } catch (e) {
++          rethrowFatalExecutionError(e);
++          return {
++            stdout: interp.getOutput(),
++            stderr: `awk: ${file}: No such file or directory\n`,
++            exitCode: 1,
++          };
+         }
+-      } else {
++        await withDefenseContext("input processing", () =>
++          processInput(file, content),
++        );
++        if (runtimeCtx.shouldExit) break;
++      }
++      if (!hasInputFile) {
+         // awk parses fields with regex / FS — decode bytes to UTF-8 so
+         // non-ASCII data isn't split mid-codepoint.
+         await withDefenseContext("stdin processing", () =>
+@@ -345,16 +354,35 @@ export const awkCommand2: RuntimeCommand = {
+   },
+ };
+ 
++interface AwkCommandAssignment {
++  name: string;
++  value: string;
++}
++
++/** Parse the var=value of a -v option or an operand. */
++function parseAssignment(arg: string): AwkCommandAssignment | undefined {
++  const match = /^([A-Za-z_][A-Za-z0-9_]*)=([\s\S]*)$/.exec(arg);
++  return match
++    ? { name: match[1], value: processEscapes(match[2]) }
++    : undefined;
++}
++
++const ESCAPES = new Map([
++  ["t", "\t"],
++  ["n", "\n"],
++  ["r", "\r"],
++  ["b", "\b"],
++  ["f", "\f"],
++  ["a", "\x07"],
++  ["v", "\v"],
++  ["\\", "\\"],
++]);
++
+ function processEscapes(str: string): string {
+-  return str
+-    .replace(/\\t/g, "\t")
+-    .replace(/\\n/g, "\n")
+-    .replace(/\\r/g, "\r")
+-    .replace(/\\b/g, "\b")
+-    .replace(/\\f/g, "\f")
+-    .replace(/\\a/g, "\x07") // bell
+-    .replace(/\\v/g, "\v")
+-    .replace(/\\\\/g, "\\");
++  return str.replace(
++    /\\([\s\S])/g,
++    (sequence, char) => ESCAPES.get(char) ?? sequence,
++  );
+ }
+ 
+ import type { CommandFuzzInfo } from "../fuzz-flags-types.js";
+diff --git a/packages/just-bash/src/commands/awk/lexer.ts b/packages/just-bash/src/commands/awk/lexer.ts
+index 760ebb802..e0f0ae8b2 100644
+--- a/packages/just-bash/src/commands/awk/lexer.ts
++++ b/packages/just-bash/src/commands/awk/lexer.ts
+@@ -90,7 +90,7 @@ export enum TokenType {
+   EOF = "EOF",
+ }
+ 
+-const KEYWORDS = new Map<string, TokenType>([
++export const KEYWORDS: Map<string, TokenType> = new Map([
+   ["BEGIN", TokenType.BEGIN],
+   ["END", TokenType.END],
+   ["if", TokenType.IF],
+diff --git a/packages/just-bash/src/regex/regex-size-limit.test.ts b/packages/just-bash/src/regex/regex-size-limit.test.ts
+index a8308123d..352fd7f89 100644
+--- a/packages/just-bash/src/regex/regex-size-limit.test.ts
++++ b/packages/just-bash/src/regex/regex-size-limit.test.ts
+@@ -73,7 +73,7 @@ describe("regular expression size limit", () => {
+     ["jq sub()", `jq -n --arg p "$P" '"start" | sub($p; "x")'`, "jq", 126],
+     ["jq gsub()", `jq -n --arg p "$P" '"start" | gsub($p; "x")'`, "jq", 126],
+     ["xan search", 'xan search "$P" /hay.txt', "bash", 126],
+-    ["awk -F", "awk -F \"$P\" '{ print $1 }' /hay.txt", "bash", 126],
++    ["awk -F", "awk -F \"$P\" '{ print $1 }' /hay.txt", "awk", 126],
+     [
+       "awk FS assignment",
+       "awk -v p=\"$P\" 'BEGIN { FS = p } { print $1 }' /hay.txt",
+@@ -119,7 +119,7 @@ describe("regular expression size limit", () => {
+   });
+ 
+   it.each([
+-    ["awk -F", "awk -F \"$P\" '{ print $1 }' /hay.txt", "bash"],
++    ["awk -F", "awk -F \"$P\" '{ print $1 }' /hay.txt", "awk"],
+     [
+       "awk FS assignment",
+       "awk -v p=\"$P\" 'BEGIN { FS = p } { print $1 }' /hay.txt",

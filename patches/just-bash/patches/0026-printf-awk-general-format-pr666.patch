@@ -1,0 +1,620 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.functions.test.ts b/packages/just-bash/src/commands/awk/awk.functions.test.ts
+index 6bd06a75c..88d720afc 100644
+--- a/packages/just-bash/src/commands/awk/awk.functions.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.functions.test.ts
+@@ -512,7 +512,7 @@ describe("awk printf formats", () => {
+       const result = await env.exec(
+         `echo "" | awk 'BEGIN { printf "%.2e\\n", 1234.5 }'`,
+       );
+-      expect(result.stdout).toBe("1.23e+3\n");
++      expect(result.stdout).toBe("1.23e+03\n");
+       expect(result.exitCode).toBe(0);
+     });
+   });
+diff --git a/packages/just-bash/src/commands/awk/awk.printf-general.test.ts b/packages/just-bash/src/commands/awk/awk.printf-general.test.ts
+new file mode 100644
+index 000000000..c369fc2a4
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.printf-general.test.ts
+@@ -0,0 +1,74 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++const awk = async (program: string) => {
++  const env = new Bash();
++  return env.exec(`awk '${program}'`);
++};
++
++describe("awk %g and %e", () => {
++  it("%g keeps the zeros of integer-valued results", async () => {
++    const result = await awk(
++      'BEGIN { printf "%g %g %g %g\\n", 100000, 120000, 999999, 0 }',
++    );
++    expect(result.stdout).toBe("100000 120000 999999 0\n");
++    expect(result.stderr).toBe("");
++    expect(result.exitCode).toBe(0);
++  });
++
++  it("%g keeps the zeros of the exponent and pads it to two digits", async () => {
++    const result = await awk(
++      'BEGIN { printf "%g %g %g %g %g\\n", 1e10, 1.5e30, 1000000, 1234567, 123456789 }',
++    );
++    expect(result.stdout).toBe("1e+10 1.5e+30 1e+06 1.23457e+06 1.23457e+08\n");
++  });
++
++  it("%g switches to exponent form below 1e-4", async () => {
++    const result = await awk(
++      'BEGIN { printf "%g %g %g %g\\n", 0.0001, 0.00001, -0.00001234, 1e-10 }',
++    );
++    expect(result.stdout).toBe("0.0001 1e-05 -1.234e-05 1e-10\n");
++  });
++
++  it("%G, precision and width", async () => {
++    const result = await awk(
++      'BEGIN { printf "%G|%.3g|%.10g|%.0g|%10g|%-10g|\\n", 1e-10, 1234.5, 1e10, 123, 100000, 100000 }',
++    );
++    expect(result.stdout).toBe(
++      "1E-10|1.23e+03|1e+10|1e+02|    100000|100000    |\n",
++    );
++  });
++
++  it("%e pads the exponent to two digits", async () => {
++    const result = await awk(
++      'BEGIN { printf "%e %E %.2e %e\\n", 12345, 12345, 0.000123, 1e100 }',
++    );
++    expect(result.stdout).toBe(
++      "1.234500e+04 1.234500E+04 1.23e-04 1.000000e+100\n",
++    );
++  });
++
++  it("print formats non-integers with OFMT, here %.6g", async () => {
++    const result = await awk(
++      "BEGIN { print 1234567.89, 0.000012345, 1e-10, 0.1 + 0.2 }",
++    );
++    expect(result.stdout).toBe("1.23457e+06 1.2345e-05 1e-10 0.3\n");
++  });
++
++  it("print honours a custom OFMT", async () => {
++    const result = await awk(
++      'BEGIN { OFMT = "%.3g"; print 1234.5678, 0.00012345, 3.14159 }',
++    );
++    expect(result.stdout).toBe("1.23e+03 0.000123 3.14\n");
++  });
++
++  it("the # flag keeps zeros and the decimal point in %g and %e", async () => {
++    const result = await awk(
++      'BEGIN { printf "[%#g] [%#g] [%#g] [%#.3g] [%#.3g] [%#.0g] [%#.1g] [%#.3G]\\n", 100000, 1, 0.0001, 100000, 100, 123, 5, 1e-10; printf "[%#e] [%#.0e] [%#E] [%#10g] [%#-10g|]\\n", 12345, 5, 12345, 100000, 100000 }',
++    );
++    expect(result.stdout).toBe(
++      "[100000.] [1.00000] [0.000100000] [1.00e+05] [100.] [1.e+02] [5.] [1.00E-10]\n" +
++        "[1.234500e+04] [5.e+00] [1.234500E+04] [   100000.] [100000.   |]\n",
++    );
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/awk.test.ts b/packages/just-bash/src/commands/awk/awk.test.ts
+index b3a6e44a3..15d04b3d6 100644
+--- a/packages/just-bash/src/commands/awk/awk.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.test.ts
+@@ -642,7 +642,7 @@ describe("awk command", () => {
+         files: { "/data.txt": "test\n" },
+       });
+       const result = await env.exec("awk 'BEGIN{printf \"%.2e\\n\", 1234}'");
+-      expect(result.stdout).toBe("1.23e+3\n");
++      expect(result.stdout).toBe("1.23e+03\n");
+       expect(result.exitCode).toBe(0);
+     });
+   });
+diff --git a/packages/just-bash/src/commands/awk/builtins.ts b/packages/just-bash/src/commands/awk/builtins.ts
+index 3cc3fe5a0..98e56c771 100644
+--- a/packages/just-bash/src/commands/awk/builtins.ts
++++ b/packages/just-bash/src/commands/awk/builtins.ts
+@@ -8,6 +8,7 @@ import { BoundedStringBuilder } from "../../bounded-builder.js";
+ import { utf8ByteLength } from "../../encoding.js";
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+ import { ExecutionLimitError } from "../../interpreter/errors.js";
++import { formatExponential, formatGeneral } from "../../number-format.js";
+ import { createUserRegex, type UserRegex } from "../../regex/index.js";
+ import type { AwkExpr } from "./ast.js";
+ import type { AwkRuntimeContext } from "./interpreter/context.js";
+@@ -852,7 +853,7 @@ export function formatPrintf(
+               "string_length",
+             );
+           }
+-          let str = num.toExponential(prec);
++          let str = formatExponential(num, prec, flags.includes("#"));
+           if (spec === "E") str = str.toUpperCase();
+           if (width) {
+             const w = parseInt(width, 10);
+@@ -878,24 +879,8 @@ export function formatPrintf(
+               "string_length",
+             );
+           }
+-          const exp = num !== 0 ? Math.floor(Math.log10(Math.abs(num))) : 0;
+-          let str: string;
+-          if (num === 0) {
+-            str = "0";
+-          } else if (exp < -4 || exp >= prec) {
+-            str = num.toExponential(prec - 1);
+-            if (spec === "G") str = str.toUpperCase();
+-          } else {
+-            str = num.toPrecision(prec);
+-          }
+-          // Remove trailing zeros after decimal point, but keep at least one digit
+-          // Must not match standalone "0" (which has no decimal point)
+-          if (str.includes(".")) {
+-            str = str.replace(/\.?0+$/, "").replace(/\.?0+e/, "e");
+-          }
+-          if (str.includes("e")) {
+-            str = str.replace(/\.?0+e/, "e");
+-          }
++          let str = formatGeneral(num, prec, flags.includes("#"));
++          if (spec === "G") str = str.toUpperCase();
+           if (width) {
+             const w = parseInt(width, 10);
+             if (flags.includes("-")) {
+diff --git a/packages/just-bash/src/commands/printf/printf.general-format.test.ts b/packages/just-bash/src/commands/printf/printf.general-format.test.ts
+new file mode 100644
+index 000000000..e130ff149
+--- /dev/null
++++ b/packages/just-bash/src/commands/printf/printf.general-format.test.ts
+@@ -0,0 +1,79 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++const run = async (script: string) => {
++  const env = new Bash();
++  return env.exec(script);
++};
++
++describe("printf %g", () => {
++  it("keeps the zeros of integer-valued results", async () => {
++    const result = await run("printf '%g\\n' 100000 120000 999999 0");
++    expect(result.stdout).toBe("100000\n120000\n999999\n0\n");
++    expect(result.stderr).toBe("");
++    expect(result.exitCode).toBe(0);
++  });
++
++  it("keeps the zeros of the exponent", async () => {
++    const result = await run("printf '%g %g %g\\n' 1e10 1.5e30 1000000");
++    expect(result.stdout).toBe("1e+10 1.5e+30 1e+06\n");
++    expect(result.stderr).toBe("");
++  });
++
++  it("switches to exponent form below 1e-4 and pads the exponent", async () => {
++    const result = await run(
++      "printf '%g\\n' 0.0001 0.00001 -0.00001234 1234567 123456789 -2500000",
++    );
++    expect(result.stdout).toBe(
++      "0.0001\n1e-05\n-1.234e-05\n1.23457e+06\n1.23457e+08\n-2.5e+06\n",
++    );
++  });
++
++  it("handles %G and an explicit precision", async () => {
++    const result = await run(
++      "printf '%G\\n' 1e-10 1.5e30 0.000123456; printf '%.3g|%.10g|%.0g\\n' 1234.5 1e10 123",
++    );
++    expect(result.stdout).toBe(
++      "1E-10\n1.5E+30\n0.000123456\n1.23e+03|1e+10|1e+02\n",
++    );
++  });
++
++  it("pads to the field width", async () => {
++    const result = await run(
++      "printf '[%10g] [%-10g] [%010g]\\n' 100000 100000 1e10",
++    );
++    expect(result.stdout).toBe("[    100000] [100000    ] [000001e+10]\n");
++  });
++
++  it("applies the + and space flags", async () => {
++    const result = await run(
++      "printf '[%+g] [% g] [%+g]\\n' 100000 100000 1e-10",
++    );
++    expect(result.stdout).toBe("[+100000] [ 100000] [+1e-10]\n");
++  });
++
++  it("keeps trailing zeros with the # flag", async () => {
++    const result = await run("printf '[%#g] [%#.3g] [%#g]\\n' 1.5 100000 1e10");
++    expect(result.stdout).toBe("[1.50000] [1.00e+05] [1.00000e+10]\n");
++  });
++
++  it("always prints the decimal point with the # flag", async () => {
++    const result = await run(
++      "printf '[%#g] [%#g] [%#g] [%#g]\\n' 100000 1 0 0.0001; " +
++        "printf '[%#.3g] [%#.3g] [%#.0g] [%#.1g] [%#.3G]\\n' 100000 100 123 5 1e-10",
++    );
++    expect(result.stdout).toBe(
++      "[100000.] [1.00000] [0.00000] [0.000100000]\n" +
++        "[1.00e+05] [100.] [1.e+02] [5.] [1.00E-10]\n",
++    );
++  });
++
++  it("applies the # flag to %e and to width, sign and zero padding", async () => {
++    const result = await run(
++      "printf '[%#e] [%#.0e] [%#E] [%#10g] [%#-10g|] [%#+g] [%#010g]\\n' 12345 5 12345 100000 100000 100000 100000",
++    );
++    expect(result.stdout).toBe(
++      "[1.234500e+04] [5.e+00] [1.234500E+04] [   100000.] [100000.   |] [+100000.] [000100000.]\n",
++    );
++  });
++});
+diff --git a/packages/just-bash/src/commands/printf/printf.ts b/packages/just-bash/src/commands/printf/printf.ts
+index 9ba05fd22..23ad9da47 100644
+--- a/packages/just-bash/src/commands/printf/printf.ts
++++ b/packages/just-bash/src/commands/printf/printf.ts
+@@ -2,6 +2,7 @@ import { sprintf } from "sprintf-js";
+ import { rethrowFatalExecutionError } from "../../fatal-execution-error.js";
+ import { ExecutionLimitError } from "../../interpreter/errors.js";
+ import { getErrorMessage } from "../../interpreter/helpers/errors.js";
++import { formatExponential, formatGeneral } from "../../number-format.js";
+ import type {
+   ExecResult,
+   RuntimeCommand,
+@@ -1084,9 +1085,7 @@ function formatFloat(spec: string, specifier: string, num: number): string {
+   const lowerSpec = specifier.toLowerCase();
+ 
+   if (lowerSpec === "e") {
+-    result = num.toExponential(precision);
+-    // Ensure exponent has at least 2 digits (e+0 -> e+00)
+-    result = result.replace(/e([+-])(\d)$/, "e$10$2");
++    result = formatExponential(num, precision, flags.includes("#"));
+     if (specifier === "E") result = result.toUpperCase();
+   } else if (lowerSpec === "f") {
+     result = num.toFixed(precision);
+@@ -1095,16 +1094,9 @@ function formatFloat(spec: string, specifier: string, num: number): string {
+       result += ".";
+     }
+   } else if (lowerSpec === "g") {
+-    // %g: use shortest representation between %e and %f
+-    result = num.toPrecision(precision || 1);
+-    // # flag: keep trailing zeros (do not omit zeros in fraction)
+-    // Without #: remove trailing zeros and unnecessary decimal point
+-    if (!flags.includes("#")) {
+-      result = result.replace(/\.?0+$/, "");
+-      result = result.replace(/\.?0+e/, "e");
+-    }
+-    // Ensure exponent has at least 2 digits if present
+-    result = result.replace(/e([+-])(\d)$/, "e$10$2");
++    // %g: fixed or exponent notation by C's rules. The # flag keeps trailing
++    // zeros; otherwise they are removed from the mantissa only.
++    result = formatGeneral(num, precision, flags.includes("#"));
+     if (specifier === "G") result = result.toUpperCase();
+   } else {
+     result = num.toString();
+diff --git a/packages/just-bash/src/comparison-tests/awk-general-format.comparison.test.ts b/packages/just-bash/src/comparison-tests/awk-general-format.comparison.test.ts
+new file mode 100644
+index 000000000..eec5e64f2
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/awk-general-format.comparison.test.ts
+@@ -0,0 +1,61 @@
++import { afterEach, beforeEach, describe, it } from "vitest";
++import {
++  cleanupTestDir,
++  compareOutputs,
++  createTestDir,
++  setupFiles,
++} from "./fixture-runner.js";
++
++describe("awk %g, %e and OFMT - Real Bash Comparison", () => {
++  let testDir: string;
++
++  beforeEach(async () => {
++    testDir = await createTestDir();
++  });
++
++  afterEach(async () => {
++    await cleanupTestDir(testDir);
++  });
++
++  const cases: Array<[string, string]> = [
++    [
++      "%g of integer-valued results",
++      `awk 'BEGIN { printf "%g %g %g %g\\n", 100000, 120000, 999999, 0 }'`,
++    ],
++    [
++      "%g exponent zeros",
++      `awk 'BEGIN { printf "%g %g %g %g %g\\n", 1e10, 1.5e30, 1000000, 1234567, 123456789 }'`,
++    ],
++    [
++      "%g exponent form below 1e-4",
++      `awk 'BEGIN { printf "%g %g %g %g\\n", 0.0001, 0.00001, -0.00001234, 1e-10 }'`,
++    ],
++    [
++      "%G, precision and width",
++      `awk 'BEGIN { printf "%G|%.3g|%.10g|%.0g|%10g|%-10g|\\n", 1e-10, 1234.5, 1e10, 123, 100000, 100000 }'`,
++    ],
++    [
++      "%e exponent width",
++      `awk 'BEGIN { printf "%e %E %.2e %e\\n", 12345, 12345, 0.000123, 1e100 }'`,
++    ],
++    [
++      "print with the default OFMT",
++      `awk 'BEGIN { print 1234567.89, 0.000012345, 1e-10, 0.1 + 0.2 }'`,
++    ],
++    [
++      "# flag in %g and %e",
++      `awk 'BEGIN { printf "[%#g] [%#g] [%#.3g] [%#.0g] [%#.1g] [%#e] [%#.0e] [%#10g] [%#-10g|]\\n", 100000, 1, 100, 123, 5, 12345, 5, 100000, 100000 }'`,
++    ],
++    [
++      "print with a custom OFMT",
++      `awk 'BEGIN { OFMT = "%.3g"; print 1234.5678, 0.00012345, 3.14159 }'`,
++    ],
++  ];
++
++  for (const [name, command] of cases) {
++    it(`should format ${name}`, async () => {
++      const env = await setupFiles(testDir, {});
++      await compareOutputs(env, testDir, command);
++    });
++  }
++});
+diff --git a/packages/just-bash/src/comparison-tests/fixtures/awk-general-format.comparison.fixtures.json b/packages/just-bash/src/comparison-tests/fixtures/awk-general-format.comparison.fixtures.json
+new file mode 100644
+index 000000000..2c8fb8567
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/fixtures/awk-general-format.comparison.fixtures.json
+@@ -0,0 +1,58 @@
++{
++  "0115cd2579863282": {
++    "command": "awk 'BEGIN { printf \"%e %E %.2e %e\\n\", 12345, 12345, 0.000123, 1e100 }'",
++    "files": {},
++    "stdout": "1.234500e+04 1.234500E+04 1.23e-04 1.000000e+100\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "2c8e7f920f8e837c": {
++    "command": "awk 'BEGIN { printf \"%g %g %g %g\\n\", 0.0001, 0.00001, -0.00001234, 1e-10 }'",
++    "files": {},
++    "stdout": "0.0001 1e-05 -1.234e-05 1e-10\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "2f97be9c9154a356": {
++    "command": "awk 'BEGIN { printf \"%G|%.3g|%.10g|%.0g|%10g|%-10g|\\n\", 1e-10, 1234.5, 1e10, 123, 100000, 100000 }'",
++    "files": {},
++    "stdout": "1E-10|1.23e+03|1e+10|1e+02|    100000|100000    |\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "340f104f006fe887": {
++    "command": "awk 'BEGIN { printf \"%g %g %g %g\\n\", 100000, 120000, 999999, 0 }'",
++    "files": {},
++    "stdout": "100000 120000 999999 0\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "7f10fa54658dddb7": {
++    "command": "awk 'BEGIN { print 1234567.89, 0.000012345, 1e-10, 0.1 + 0.2 }'",
++    "files": {},
++    "stdout": "1.23457e+06 1.2345e-05 1e-10 0.3\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "e1470e103e27ce8c": {
++    "command": "awk 'BEGIN { printf \"%g %g %g %g %g\\n\", 1e10, 1.5e30, 1000000, 1234567, 123456789 }'",
++    "files": {},
++    "stdout": "1e+10 1.5e+30 1e+06 1.23457e+06 1.23457e+08\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "e1bc9298180565ea": {
++    "command": "awk 'BEGIN { OFMT = \"%.3g\"; print 1234.5678, 0.00012345, 3.14159 }'",
++    "files": {},
++    "stdout": "1.23e+03 0.000123 3.14\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "f5f73efaeb934499": {
++    "command": "awk 'BEGIN { printf \"[%#g] [%#g] [%#.3g] [%#.0g] [%#.1g] [%#e] [%#.0e] [%#10g] [%#-10g|]\\n\", 100000, 1, 100, 123, 5, 12345, 5, 100000, 100000 }'",
++    "files": {},
++    "stdout": "[100000.] [1.00000] [100.] [1.e+02] [5.] [1.234500e+04] [5.e+00] [   100000.] [100000.   |]\n",
++    "stderr": "",
++    "exitCode": 0
++  }
++}
+diff --git a/packages/just-bash/src/comparison-tests/fixtures/printf-general-format.comparison.fixtures.json b/packages/just-bash/src/comparison-tests/fixtures/printf-general-format.comparison.fixtures.json
+new file mode 100644
+index 000000000..471d1059e
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/fixtures/printf-general-format.comparison.fixtures.json
+@@ -0,0 +1,72 @@
++{
++  "0ffb0d9e88192b53": {
++    "command": "printf '%g %g %g\\n' 1e10 1.5e30 1000000",
++    "files": {},
++    "stdout": "1e+10 1.5e+30 1e+06\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "111442d3fe8df3da": {
++    "command": "printf '%.3g|%.10g|%.0g\\n' 1234.5 1e10 123",
++    "files": {},
++    "stdout": "1.23e+03|1e+10|1e+02\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "52e57ff3b9c80385": {
++    "command": "printf '[%#e] [%#.0e] [%#10g] [%#-10g|] [%#+g] [%#010g]\\n' 12345 5 100000 100000 100000 100000",
++    "files": {},
++    "stdout": "[1.234500e+04] [5.e+00] [   100000.] [100000.   |] [+100000.] [000100000.]\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "5f36367ab8a806ef": {
++    "command": "printf '%g\\n' 0.0001 0.00001 -0.00001234 1234567 123456789 -2500000",
++    "files": {},
++    "stdout": "0.0001\n1e-05\n-1.234e-05\n1.23457e+06\n1.23457e+08\n-2.5e+06\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "b01c81083b0adbc3": {
++    "command": "printf '[%#g] [%#.3g] [%#g]\\n' 1.5 100000 1e10",
++    "files": {},
++    "stdout": "[1.50000] [1.00e+05] [1.00000e+10]\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "dd71fbb799b30c4c": {
++    "command": "printf '%g\\n' 100000 120000 999999 0",
++    "files": {},
++    "stdout": "100000\n120000\n999999\n0\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "de891c74f9d5c90d": {
++    "command": "printf '[%10g] [%-10g] [%010g]\\n' 100000 100000 1e10",
++    "files": {},
++    "stdout": "[    100000] [100000    ] [000001e+10]\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "f5f38b5909197ead": {
++    "command": "printf '[%#g] [%#g] [%#g] [%#.3g] [%#.0g] [%#.1g]\\n' 100000 1 0 100 123 5",
++    "files": {},
++    "stdout": "[100000.] [1.00000] [0.00000] [100.] [1.e+02] [5.]\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "f86fd02261e76856": {
++    "command": "printf '%G\\n' 1e-10 1.5e30 0.000123456",
++    "files": {},
++    "stdout": "1E-10\n1.5E+30\n0.000123456\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "fbde70fc924ae999": {
++    "command": "printf '[%+g] [% g] [%+g]\\n' 100000 100000 1e-10",
++    "files": {},
++    "stdout": "[+100000] [ 100000] [+1e-10]\n",
++    "stderr": "",
++    "exitCode": 0
++  }
++}
+diff --git a/packages/just-bash/src/comparison-tests/printf-general-format.comparison.test.ts b/packages/just-bash/src/comparison-tests/printf-general-format.comparison.test.ts
+new file mode 100644
+index 000000000..1c66d1423
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/printf-general-format.comparison.test.ts
+@@ -0,0 +1,48 @@
++import { afterEach, beforeEach, describe, it } from "vitest";
++import {
++  cleanupTestDir,
++  compareOutputs,
++  createTestDir,
++  setupFiles,
++} from "./fixture-runner.js";
++
++describe("printf %g - Real Bash Comparison", () => {
++  let testDir: string;
++
++  beforeEach(async () => {
++    testDir = await createTestDir();
++  });
++
++  afterEach(async () => {
++    await cleanupTestDir(testDir);
++  });
++
++  const cases: Array<[string, string]> = [
++    ["integer-valued results", "printf '%g\\n' 100000 120000 999999 0"],
++    ["exponent zeros", "printf '%g %g %g\\n' 1e10 1.5e30 1000000"],
++    [
++      "exponent form below 1e-4",
++      "printf '%g\\n' 0.0001 0.00001 -0.00001234 1234567 123456789 -2500000",
++    ],
++    ["%G", "printf '%G\\n' 1e-10 1.5e30 0.000123456"],
++    ["precision", "printf '%.3g|%.10g|%.0g\\n' 1234.5 1e10 123"],
++    ["width", "printf '[%10g] [%-10g] [%010g]\\n' 100000 100000 1e10"],
++    ["sign flags", "printf '[%+g] [% g] [%+g]\\n' 100000 100000 1e-10"],
++    ["# flag", "printf '[%#g] [%#.3g] [%#g]\\n' 1.5 100000 1e10"],
++    [
++      "# flag decimal point",
++      "printf '[%#g] [%#g] [%#g] [%#.3g] [%#.0g] [%#.1g]\\n' 100000 1 0 100 123 5",
++    ],
++    [
++      "# flag with %e, width and padding",
++      "printf '[%#e] [%#.0e] [%#10g] [%#-10g|] [%#+g] [%#010g]\\n' 12345 5 100000 100000 100000 100000",
++    ],
++  ];
++
++  for (const [name, command] of cases) {
++    it(`should format ${name}`, async () => {
++      const env = await setupFiles(testDir, {});
++      await compareOutputs(env, testDir, command);
++    });
++  }
++});
+diff --git a/packages/just-bash/src/number-format.ts b/packages/just-bash/src/number-format.ts
+new file mode 100644
+index 000000000..3bc9e3221
+--- /dev/null
++++ b/packages/just-bash/src/number-format.ts
+@@ -0,0 +1,69 @@
++/**
++ * C-style floating point conversions shared by bash `printf` and awk `printf`.
++ *
++ * JavaScript's `toExponential` and `toPrecision` differ from C in two ways that
++ * matter here: the exponent has no minimum width (`1e+5` rather than `1e+05`),
++ * and `toPrecision` switches to exponent notation at different thresholds than
++ * `%g`.
++ */
++
++/** Pad the exponent to at least two digits, as C does (`e+5` -> `e+05`). */
++function padExponent(str: string): string {
++  return str.replace(/e([+-])(\d)$/, "e$10$2");
++}
++
++/** Make sure the mantissa of `str` has a decimal point (`5e+00` -> `5.e+00`). */
++function forceDecimalPoint(str: string): string {
++  const split = str.indexOf("e");
++  const mantissa = split === -1 ? str : str.slice(0, split);
++  if (mantissa.includes(".")) return str;
++  return `${mantissa}.${split === -1 ? "" : str.slice(split)}`;
++}
++
++/**
++ * The digits of `%e`: `d.ddde+XX`, with `precision` digits after the point.
++ * The `#` flag (`alternate`) keeps the decimal point when `precision` is 0.
++ */
++export function formatExponential(
++  num: number,
++  precision: number,
++  alternate = false,
++): string {
++  if (!Number.isFinite(num)) return String(num);
++  const result = padExponent(num.toExponential(precision));
++  return alternate ? forceDecimalPoint(result) : result;
++}
++
++/**
++ * The digits of `%g`, which prints `num` with `precision` significant digits
++ * (a precision of 0 counts as 1).
++ *
++ * Exponent form is used when the exponent X of the `%e` rendering, taken after
++ * rounding, is below -4 or at least `precision`; otherwise fixed notation is
++ * used. Trailing zeros of the mantissa (and a bare decimal point) are removed
++ * unless `alternate` is set, which is what the `#` flag asks for: it keeps the
++ * zeros and always prints the decimal point.
++ */
++export function formatGeneral(
++  num: number,
++  precision: number,
++  alternate = false,
++): string {
++  if (!Number.isFinite(num)) return String(num);
++  const digits = precision === 0 ? 1 : precision;
++  const exponential = num.toExponential(digits - 1);
++  const exponent = Number(exponential.slice(exponential.indexOf("e") + 1));
++  const result =
++    exponent < -4 || exponent >= digits ? exponential : num.toPrecision(digits);
++  if (alternate) return forceDecimalPoint(padExponent(result));
++
++  // Only the mantissa is trimmed: the zeros of "1e+10" and "100000" are
++  // significant, and the zeros of "1.50000e+10" are not.
++  const split = result.indexOf("e");
++  const mantissa = split === -1 ? result : result.slice(0, split);
++  const suffix = split === -1 ? "" : result.slice(split);
++  const trimmed = mantissa.includes(".")
++    ? mantissa.replace(/\.?0+$/, "")
++    : mantissa;
++  return padExponent(trimmed + suffix);
++}

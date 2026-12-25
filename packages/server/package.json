@@ -433,7 +433,7 @@
     "happy-dom": "^21.0.4",
     "hono": "^4.13.18",
     "jsonc-parser": "^3.3.1",
-    "just-bash": "file:../../patches/just-bash/just-bash-fcb7958f0589.tgz",
+    "just-bash": "file:../../patches/just-bash/just-bash-08c85ddd0258.tgz",
     "mermaid": "^11.14.0",
     "pino": "^10.3.1",
     "pino-pretty": "^13.1.3",

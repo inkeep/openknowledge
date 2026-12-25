@@ -1,0 +1,122 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.math.test.ts b/packages/just-bash/src/commands/awk/awk.math.test.ts
+index 7620f1ce3..d16f17021 100644
+--- a/packages/just-bash/src/commands/awk/awk.math.test.ts
++++ b/packages/just-bash/src/commands/awk/awk.math.test.ts
+@@ -9,10 +9,28 @@ describe("awk math functions", () => {
+       expect(result.stdout).toBe("3\n");
+     });
+ 
+-    it("int() handles negative numbers", async () => {
++    it("int() truncates negative numbers toward zero", async () => {
+       const env = new Bash();
+       const result = await env.exec("echo '-3.7' | awk '{ print int($1) }'");
+-      expect(result.stdout).toBe("-4\n");
++      expect(result.stdout).toBe("-3\n");
++    });
++
++    it("int() truncates negative fractions and numeric prefixes toward zero", async () => {
++      const env = new Bash();
++      const result = await env.exec(
++        `awk 'BEGIN { print int(-3.7), int(-0.5), int(3.7), int("-2.9x") }'`,
++      );
++      expect(result.stdout).toBe("-3 0 3 -2\n");
++      expect(result.stderr).toBe("");
++    });
++
++    it("printf %d and %i truncate toward zero", async () => {
++      const env = new Bash();
++      const result = await env.exec(
++        `awk 'BEGIN { printf "%d %i %d %d %5d|\\n", -3.7, -3.7, -0.5, 3.7, -2.5 }'`,
++      );
++      expect(result.stdout).toBe("-3 -3 0 3    -2|\n");
++      expect(result.stderr).toBe("");
+     });
+ 
+     it("sqrt() calculates square root", async () => {
+diff --git a/packages/just-bash/src/commands/awk/builtins.ts b/packages/just-bash/src/commands/awk/builtins.ts
+index 70ca997e8..3cc3fe5a0 100644
+--- a/packages/just-bash/src/commands/awk/builtins.ts
++++ b/packages/just-bash/src/commands/awk/builtins.ts
+@@ -526,7 +526,7 @@ async function awkInt(
+   evaluator: AwkEvaluator,
+ ): Promise<number> {
+   if (args.length === 0) return 0;
+-  return Math.floor(toNumber(await evaluator.evalExpr(args[0])));
++  return Math.trunc(toNumber(await evaluator.evalExpr(args[0])));
+ }
+ 
+ async function awkSqrt(
+@@ -778,7 +778,7 @@ export function formatPrintf(
+ 
+         case "d":
+         case "i": {
+-          let num = val !== undefined ? Math.floor(Number(val)) : 0;
++          let num = val !== undefined ? Math.trunc(Number(val)) : 0;
+           if (Number.isNaN(num)) num = 0;
+           const isNegative = num < 0;
+           let digits = Math.abs(num).toString();
+diff --git a/packages/just-bash/src/comparison-tests/awk-integer-truncation.comparison.test.ts b/packages/just-bash/src/comparison-tests/awk-integer-truncation.comparison.test.ts
+new file mode 100644
+index 000000000..6a5eb1a8a
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/awk-integer-truncation.comparison.test.ts
+@@ -0,0 +1,37 @@
++import { afterEach, beforeEach, describe, it } from "vitest";
++import {
++  cleanupTestDir,
++  compareOutputs,
++  createTestDir,
++  setupFiles,
++} from "./fixture-runner.js";
++
++describe("awk integer truncation - Real Bash Comparison", () => {
++  let testDir: string;
++
++  beforeEach(async () => {
++    testDir = await createTestDir();
++  });
++
++  afterEach(async () => {
++    await cleanupTestDir(testDir);
++  });
++
++  it("int() truncates toward zero", async () => {
++    const env = await setupFiles(testDir, {});
++    await compareOutputs(
++      env,
++      testDir,
++      `awk 'BEGIN { print int(-3.7), int(-0.5), int(3.7), int("-2.9x") }'`,
++    );
++  });
++
++  it("printf %d and %i truncate toward zero", async () => {
++    const env = await setupFiles(testDir, {});
++    await compareOutputs(
++      env,
++      testDir,
++      `awk 'BEGIN { printf "%d %i %d %d %5d|\\n", -3.7, -3.7, -0.5, 3.7, -2.5 }'`,
++    );
++  });
++});
+diff --git a/packages/just-bash/src/comparison-tests/fixtures/awk-integer-truncation.comparison.fixtures.json b/packages/just-bash/src/comparison-tests/fixtures/awk-integer-truncation.comparison.fixtures.json
+new file mode 100644
+index 000000000..304bb96e2
+--- /dev/null
++++ b/packages/just-bash/src/comparison-tests/fixtures/awk-integer-truncation.comparison.fixtures.json
+@@ -0,0 +1,16 @@
++{
++  "f2fb68f19640a4c0": {
++    "command": "awk 'BEGIN { print int(-3.7), int(-0.5), int(3.7), int(\"-2.9x\") }'",
++    "files": {},
++    "stdout": "-3 0 3 -2\n",
++    "stderr": "",
++    "exitCode": 0
++  },
++  "ff4fcb030e65e671": {
++    "command": "awk 'BEGIN { printf \"%d %i %d %d %5d|\\n\", -3.7, -3.7, -0.5, 3.7, -2.5 }'",
++    "files": {},
++    "stdout": "-3 -3 0 3    -2|\n",
++    "stderr": "",
++    "exitCode": 0
++  }
++}
