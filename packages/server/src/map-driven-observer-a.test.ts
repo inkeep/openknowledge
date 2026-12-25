@@ -1077,6 +1077,18 @@ test.for([
     edited: `${TABS}\n\n\n\nMiddle new words.\n\nLast words.\n`,
     saved: `${TABS}\n\n\n\nMiddle new words.\n\nLast words.\n`,
   },
+  {
+    edit: 'a line with a bold link is deleted',
+    page: 'Before\n\n[**Guide**](guide.md) stays.\n\nAfter\n',
+    edited: 'Before\n\nAfter\n',
+    saved: 'Before\n\nAfter\n',
+  },
+  {
+    edit: 'the words of the last line, which has a bold link, are deleted',
+    page: 'Before\n\n[**Guide**](guide.md) stays.\n',
+    edited: 'Before\n\n',
+    saved: 'Before\n\n',
+  },
 ])(
   'the page and its Markdown keep what one person did when $edit',
   ({ page, edited, saved }, { onTestFinished }) => {

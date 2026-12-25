@@ -1293,7 +1293,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         replacement: string,
       ): boolean =>
         findDroppedSourceContentInRange(lastSyncedCanonicalMd, currentText, range, replacement)
-          .length > 0;
+          .length > 0 && !isRestingParseEquivalent(currentText, lastSyncedCanonicalMd);
       let residualRepair: 'map-driven-splice' | 'printed-fragment' | undefined;
       const landResidualMerge = (merged: string): string => {
         if (!residualMergeEligible || !settlesSplitBrainChecked(merged, md, normMd)) return merged;
