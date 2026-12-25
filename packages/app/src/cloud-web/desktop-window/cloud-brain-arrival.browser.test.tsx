@@ -1,6 +1,6 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { brainKey, parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { brainCapabilities, type PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { cleanup, screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -38,9 +38,11 @@ import { closeBrainSettings, openBrainSettingsSection } from '../brain-settings-
 import { type NavigationOrder, openShellPage, takePlaceInNavigationOrder } from '../brain-switch';
 import type { ShellRouter } from '../router';
 import { shellQueries } from '../shell-data';
+import { BRAIN_INVITATION, INVITATION_TO_NORTHWIND } from '../workspace-join.test-helper';
 import {
   answerDesktopAccount,
   DESKTOP_CLOUD_SERVER,
+  type DesktopWindowOptions,
   openDesktopWindow,
 } from './desktop-window.test-helper';
 import { desktopWindowRouter } from './window-router';
@@ -88,6 +90,7 @@ function frameReadsUnanswered(endpoint: LocalEndpointStandIn): void {
     'workspaces.list',
     'brains.list',
     'me.sharedDocuments.list',
+    'me.invitations.list',
   ] as const)
     endpoint.answerCloud(operation, () => endpoint.stateAnswer('cloud_unreachable'));
 }
@@ -205,6 +208,146 @@ test('a target naming a page of a Cloud brain this account cannot open says the 
   ).toBeTruthy();
 });
 
+const INVITATION_HERE = {
+  ...BRAIN_INVITATION,
+  brainId: BRAIN_ID,
+  email: SETTINGS_API_ACCOUNT.email,
+};
+
+const FILE_INVITATION_HERE = {
+  kind: 'document',
+  id: 'finv-q4-review',
+  documentId: '3f6b8d21-9c4e-4a7b-b2d5-1e8f0c6a9d34',
+  email: SETTINGS_API_ACCOUNT.email,
+  role: 'viewer',
+  status: 'pending',
+  acceptedByYou: false,
+  workspaceId: BRAIN_INVITATION.workspaceId,
+  workspaceAlias: BRAIN_INVITATION.workspaceAlias,
+  workspaceName: BRAIN_INVITATION.workspaceName,
+  brainId: BRAIN_ID,
+  brainAlias: 'team-plans',
+  invitedBy: BRAIN_INVITATION.invitedBy,
+  documentTitle: 'q4 review',
+  path: storedDocumentPath('plans/q4 review.md'),
+  createdAt: BRAIN_INVITATION.createdAt,
+  expiresAt: BRAIN_INVITATION.expiresAt,
+} as const;
+
+const WORKSPACE_INVITATION_HERE = {
+  ...INVITATION_TO_NORTHWIND,
+  brains: [{ brainId: BRAIN_ID, role: 'editor' as const, name: 'Team plans' }],
+};
+
+type Received = PublicApiOutputs['me']['invitations']['list']['items'][number];
+
+async function openRefusedBrain(
+  invitations: readonly Received[],
+  path?: string,
+  start: Pick<DesktopWindowOptions, 'startAddress' | 'startTarget'> = {
+    startTarget: {
+      kind: 'brain',
+      brain: TEAM_PLANS,
+      ...(path === undefined
+        ? {}
+        : { destination: { kind: 'doc', path: storedDocumentPath(path) } as const }),
+    },
+  },
+) {
+  retryReadsAtOnce();
+  return openDesktopWindow({
+    windowKind: 'main',
+    ...start,
+    prepare: (endpoint) => {
+      answerDesktopAccount(endpoint, () => true);
+      endpoint.answerCloud('brains.get', refused);
+      endpoint.answerCloud('workspaces.brains.get', refused);
+      endpoint.answerCloud('me.invitations.list', ({ url }) => ({
+        items: invitations.filter((item) => item.kind === new URL(url).searchParams.get('kind')),
+        nextCursor: null,
+      }));
+      endpoint.answerCloud('me.invitations.accept', refused);
+      endpoint.answerCloud('me.settings.get', () => endpoint.stateAnswer('cloud_unreachable'));
+    },
+  });
+}
+
+function acceptsThrough({ endpoint }: { readonly endpoint: LocalEndpointStandIn }) {
+  return cloudCallsThrough(endpoint).filter((call) => call.endsWith('/accept'));
+}
+
+test.each([
+  ['its ID', undefined],
+  ['its address', { startAddress: '/northwind/handbook/' }],
+])(
+  'a brain this account was invited to again, opened by %s, offers the invitation and opens it in the browser',
+  async (_by, start) => {
+    const other = {
+      ...INVITATION_HERE,
+      id: 'inv-other',
+      brainId: BRAIN_INVITATION.brainId,
+      brainAlias: 'other',
+    };
+    const window = await openRefusedBrain([other, INVITATION_HERE], undefined, start);
+    const invitation = `${DESKTOP_CLOUD_SERVER}/invitations/${INVITATION_HERE.id}`;
+
+    const review = await screen.findByRole('link', { name: 'Review' });
+    expect(review).toHaveAttribute('href', invitation);
+    expect(screen.queryByRole('heading', { name: "This brain isn't available" })).toBeNull();
+    await page.elementLocator(review).click();
+
+    expect(window.bridge.requests.openExternal).toEqual([invitation]);
+    expect(acceptsThrough(window)).toEqual([]);
+  },
+);
+
+test('a brain opened by its ID shows itself when the person returns after accepting its invitation in the browser', async () => {
+  const window = await openRefusedBrain([INVITATION_HERE]);
+  await screen.findByRole('link', { name: 'Review' });
+  teamPlansReadable(window.endpoint);
+  globalThis.window.dispatchEvent(new Event('focus'));
+
+  await window.shownAt('/acme/team-plans/');
+});
+
+test('a brain that a pending workspace invitation includes offers to join that workspace', async () => {
+  await openRefusedBrain([WORKSPACE_INVITATION_HERE]);
+
+  expect(await screen.findByRole('button', { name: 'Join Northwind' })).toBeVisible();
+});
+
+test('a pending workspace invitation that includes only another brain is not offered for this one', async () => {
+  const [included] = WORKSPACE_INVITATION_HERE.brains;
+  await openRefusedBrain([
+    {
+      ...WORKSPACE_INVITATION_HERE,
+      brains: [{ ...included, brainId: BRAIN_INVITATION.brainId }],
+    },
+  ]);
+
+  await screen.findByRole('heading', { name: "This brain isn't available" });
+  expect(screen.queryByRole('button', { name: 'Join Northwind' })).toBeNull();
+});
+
+test('a page opened by the ID of its brain accepts only the invitation to that page', async () => {
+  const opened = await openRefusedBrain([FILE_INVITATION_HERE], 'plans/q4 review.md');
+  await expect
+    .poll(() => acceptsThrough(opened))
+    .toEqual([`POST /v1/me/invitations/${FILE_INVITATION_HERE.id}/accept`]);
+});
+
+test.each([undefined, 'plans/other.md'])(
+  'a page invitation is not accepted for its brain at the page %s',
+  async (path) => {
+    const window = await openRefusedBrain([FILE_INVITATION_HERE], path);
+
+    await screen.findByRole('heading', {
+      name: path === undefined ? "This brain isn't available" : "This page isn't available",
+    });
+    expect(acceptsThrough(window)).toEqual([]);
+  },
+);
+
 test('a Cloud brain on another Cloud server is not available, and the window asks no Cloud about it', async () => {
   retryReadsAtOnce();
   const elsewhere = {
@@ -251,6 +394,34 @@ test('when the Cloud cannot be reached the window says it could not open the bra
   const dialog = await screen.findByRole('dialog', { name: 'Report a bug' });
   expect(within(dialog).getByRole('button', { name: 'Create report' })).toBeVisible();
   expect(report.textContent).toBe('Report a bug');
+});
+
+test('a brain whose access is still being applied says so, not that the connection failed', async () => {
+  retryReadsAtOnce();
+  await openDesktopWindow({
+    windowKind: 'main',
+    startTarget: { kind: 'brain', brain: TEAM_PLANS },
+    prepare: (endpoint) => {
+      signedInThisComputer(endpoint);
+      frameReadsUnanswered(endpoint);
+      endpoint.answerCloud('brains.get', () =>
+        Response.json(
+          {
+            code: 'MEMBERSHIP_PENDING',
+            message: 'A permission change is still being applied. Try again in a moment.',
+          },
+          { status: 503 },
+        ),
+      );
+    },
+  });
+
+  const heading = await screen.findByRole('heading', { name: "Couldn't open this brain" });
+  expect(
+    onPage(heading).getByText('A permission change is still being applied. Try again in a moment.'),
+  ).toBeVisible();
+  expect(onPage(heading).queryByText('Check your connection and try again.')).toBeNull();
+  expect(onPage(heading).getByRole('button', { name: 'Try again' })).toBeVisible();
 });
 
 test('a window opened for a Cloud brain while the Cloud cannot be reached keeps looking for the brain by itself until the Cloud answers', async () => {

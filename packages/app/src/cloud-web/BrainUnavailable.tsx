@@ -8,6 +8,7 @@ import type { BrainUnavailableReason } from '@/lib/brain-admission';
 import { queryClient } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
 import { hashAddressesPage } from '@/lib/doc-hash';
+import { REASON_COPY } from '@/lib/reason-copy';
 import { requestArrivalFocus } from './brain-switch';
 import { InvitationInPlaceOfUnavailable } from './InvitationInPlaceOfUnavailable';
 import { ShellCachedLanguage } from './ShellCachedLanguage';
@@ -62,10 +63,12 @@ function BrainRefused({ scope }: { scope: 'project' | 'file' }) {
 }
 
 function BrainCouldNotConnect({
+  beingApplied,
   onRetry,
   scope,
   retryPending,
 }: {
+  beingApplied: boolean;
   onRetry?: (source: 'manual' | 'reconnect') => void;
   scope: 'project' | 'file';
   retryPending: boolean;
@@ -80,7 +83,13 @@ function BrainCouldNotConnect({
         icon={<CloudOffIcon aria-hidden="true" />}
         arrivalPath={brainPath}
         title={scope === 'file' ? t`Couldn't open document` : t`Couldn't open this brain`}
-        description={<Trans>Check your connection and try again.</Trans>}
+        description={
+          beingApplied ? (
+            t(REASON_COPY.membership_pending())
+          ) : (
+            <Trans>Check your connection and try again.</Trans>
+          )
+        }
         workspaceAlias={workspaceAlias}
         retryPending={retryPending}
         onRetry={() => {
@@ -118,7 +127,15 @@ function BrainUnavailablePage({
     case 'refused':
       return <BrainRefused scope={scope} />;
     case 'could-not-connect':
-      return <BrainCouldNotConnect onRetry={onRetry} scope={scope} retryPending={retryPending} />;
+    case 'being-applied':
+      return (
+        <BrainCouldNotConnect
+          beingApplied={reason === 'being-applied'}
+          onRetry={onRetry}
+          scope={scope}
+          retryPending={retryPending}
+        />
+      );
   }
 }
 

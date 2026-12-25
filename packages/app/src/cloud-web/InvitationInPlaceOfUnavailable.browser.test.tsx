@@ -199,10 +199,9 @@ test('a refused brain offers review of the invitation matching both aliases', as
       BRAIN_INVITATION,
     ],
   });
-  expect(await screen.findByRole('link', { name: 'Review' })).toHaveAttribute(
-    'href',
-    '/invitations/inv-handbook',
-  );
+  const review = await screen.findByRole('link', { name: 'Review' });
+  expect(review).toHaveAttribute('href', `${window.location.origin}/invitations/inv-handbook`);
+  expect(review).not.toHaveAttribute('target');
   expect(acceptsOf(fake)).toEqual([]);
 });
 

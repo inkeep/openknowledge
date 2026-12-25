@@ -11,6 +11,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/base-badge';
 import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
+import { configuredClients } from '@/lib/data/clients/installed-clients';
+import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { type FileInvitationForYou, inviterLabel } from '@/lib/invitations-for-you';
 import { acceptFileInvitationForYou } from '@/lib/invitations-for-you-actions';
 import { fileInvitationOpenMessage } from '@/lib/invitations-for-you-messages';
@@ -145,13 +147,7 @@ export function FileInvitationsForYou({
                 </div>
               </div>
               {invitation.kind === 'brain' ? (
-                <a
-                  className={buttonVariants({ size: 'sm' })}
-                  href={locked ? undefined : invitationPath(invitation.id)}
-                  aria-disabled={locked}
-                >
-                  <Trans>Review</Trans>
-                </a>
+                <ReviewInvitation invitationId={invitation.id} locked={locked} />
               ) : (
                 <Button
                   type="button"
@@ -198,5 +194,21 @@ export function FileInvitationsForYou({
         </Alert>
       ) : null}
     </section>
+  );
+}
+
+function ReviewInvitation({ invitationId, locked }: { invitationId: string; locked: boolean }) {
+  const { href } = new URL(invitationPath(invitationId), configuredClients().cloudServer);
+  return (
+    <a
+      className={buttonVariants({ size: 'sm' })}
+      href={locked ? undefined : href}
+      aria-disabled={locked}
+      onClick={(event) => {
+        if (!locked) dispatchExternalLinkClick(event, href);
+      }}
+    >
+      <Trans>Review</Trans>
+    </a>
   );
 }

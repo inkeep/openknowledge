@@ -155,32 +155,32 @@ const DOCS_COMPANY_ACCESS = {
   domain: 'example.com',
 };
 
+const DOCS_INVITATION = {
+  kind: 'workspace' as const,
+  id: 'inv-docs',
+  workspaceId: DOCS.workspaceId,
+  workspaceAlias: DOCS.alias,
+  workspaceName: DOCS.name,
+  invitedBy: {
+    id: 'user-inviter',
+    name: 'Ada',
+    image: null,
+    email: 'inviter@example.test',
+  },
+  email: 'sam@example.com',
+  role: 'member' as const,
+  status: 'pending',
+  acceptedByYou: false,
+  brains: [],
+  member: false,
+  createdAt: '2026-11-01T12:00:00.000Z',
+  expiresAt: '2027-01-01T12:00:00.000Z',
+};
+
 async function acceptDocsInvitation(source: 'email' | 'setup' = 'email', workspaces = [ACME]) {
   const fake = installSettingsApi({
     workspaces,
-    invitationsForYou: [
-      {
-        kind: 'workspace',
-        id: 'inv-docs',
-        workspaceId: DOCS.workspaceId,
-        workspaceAlias: DOCS.alias,
-        workspaceName: DOCS.name,
-        invitedBy: {
-          id: 'user-inviter',
-          name: 'Ada',
-          image: null,
-          email: 'inviter@example.test',
-        },
-        email: 'sam@example.com',
-        role: 'member',
-        status: 'pending',
-        acceptedByYou: false,
-        brains: [],
-        member: false,
-        createdAt: '2026-11-01T12:00:00.000Z',
-        expiresAt: '2027-01-01T12:00:00.000Z',
-      },
-    ],
+    invitationsForYou: [DOCS_INVITATION],
   });
   installed = fake;
   const accepted =
@@ -458,6 +458,23 @@ describe('a workspace opened by its id', () => {
     fake.workspaces = applied;
     await act(() => vi.advanceTimersByTimeAsync(30_000));
     expect(router.state.location.href).toBe('/acme');
+  });
+
+  test.each([
+    `/~/workspaces/${DOCS.workspaceId}`,
+    `/~/workspaces/${DOCS.workspaceId}/settings/members`,
+  ])('%s shows a pending invitation to that workspace, and Join opens it', async (address) => {
+    const elsewhere = { ...DOCS_INVITATION, id: 'inv-other', workspaceId: 'ws_other' };
+    installed = installSettingsApi({
+      workspaces: [ACME],
+      invitationsForYou: [elsewhere, DOCS_INVITATION],
+    });
+    const router = openAddress(address);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Join Docs' }));
+
+    await landsAt(router, '/docs');
+    expect(installed.invitationsForYou.map((invitation) => invitation.id)).toEqual(['inv-other']);
   });
 
   test("lands on that workspace's Home when nothing was opened there", async () => {

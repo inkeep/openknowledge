@@ -6,7 +6,10 @@ import { AppUpdateRequiredBannerWhenRequired } from '@/components/AppUpdateRequi
 import { useInsideHeaderBannerArea } from '@/components/HeaderBanner';
 import { automaticRecheckDelayMs } from '@/lib/brain-admission-state';
 import { clients } from '@/lib/data/clients/installed-clients';
+import { REASON_COPY } from '@/lib/reason-copy';
+import { subscribeToReturn } from '@/lib/return-refresh';
 import { requestArrivalFocus } from '../brain-switch';
+import { InvitationInPlaceOfUnavailable } from '../InvitationInPlaceOfUnavailable';
 import { ShellUnavailablePage } from '../ShellUnavailablePage';
 import { backgroundProcessRunning } from './background-process-status';
 import type { UnshownCloudBrain } from './cloud-brain-entry';
@@ -46,10 +49,14 @@ export function CloudBrainArrivalPage({
   arrival,
   arrivalPath,
   namesPage,
+  brainId,
+  documentPath,
 }: {
   arrival: UnshownCloudBrain;
   arrivalPath: string;
   namesPage: boolean;
+  brainId?: string | null;
+  documentPath?: string | null;
 }) {
   const { t } = useLingui();
   const insideFrame = useInsideHeaderBannerArea();
@@ -93,6 +100,10 @@ export function CloudBrainArrivalPage({
       stopSignals();
     };
   }, [arrival.kind, router]);
+  useEffect(() => {
+    if (arrival.kind !== 'refused') return;
+    return subscribeToReturn(() => void router.invalidate());
+  }, [arrival.kind, router]);
   const failedArrivals = useRef(0);
   useEffect(() => {
     if (arrival.kind !== 'unreachable') return;
@@ -106,7 +117,11 @@ export function CloudBrainArrivalPage({
     case 'signed-out':
       return <SignedOutPage arrivalPath={arrivalPath} />;
     case 'refused':
-      return <CloudBrainRefused arrivalPath={arrivalPath} namesPage={namesPage} />;
+      return (
+        <InvitationInPlaceOfUnavailable brainId={brainId} documentPath={documentPath}>
+          <CloudBrainRefused arrivalPath={arrivalPath} namesPage={namesPage} />
+        </InvitationInPlaceOfUnavailable>
+      );
     case 'background-process-needs-you':
       return <DoorwayWaitsForBackgroundProcessPage arrivalPath={arrivalPath} />;
     case 'unreachable':
@@ -117,7 +132,13 @@ export function CloudBrainArrivalPage({
             icon={<CloudOffIcon aria-hidden="true" />}
             arrivalPath={arrivalPath}
             title={t`Couldn't open this brain`}
-            description={<Trans>Check your connection and try again.</Trans>}
+            description={
+              arrival.beingApplied ? (
+                t(REASON_COPY.membership_pending())
+              ) : (
+                <Trans>Check your connection and try again.</Trans>
+              )
+            }
             workspaceAlias={null}
             onRetry={tryAgain}
             onReconnect={() => void router.invalidate()}

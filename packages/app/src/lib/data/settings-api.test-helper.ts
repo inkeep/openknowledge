@@ -2676,6 +2676,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
   const soleOwnedBrains = (workspace: Workspace): SoleOwnedBrain[] =>
     [...fake.brains.values()].flatMap((state) =>
       state.brain.workspaceId === workspace.id &&
+      state.brain.status !== 'pending' &&
       state.role === 'owner' &&
       !state.people.some((person) => person.role === 'owner')
         ? [{ brainId: state.brain.id, name: state.brain.name }]
@@ -3505,12 +3506,19 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         const workspace = workspaceByRef(params.workspaceId);
         if (workspace === undefined) return workspaceHidden();
         const decision = leaveDecision(workspace);
-        if (!decision.allowed)
-          return decision.refusal?.reason === 'last_brain_owner'
-            ? refusal(operation, 'LAST_BRAIN_OWNER', 'You cannot leave this workspace yet', {
-                brains: decision.refusal.brains,
-              })
-            : refusal(operation, 'LAST_OWNER', 'You cannot leave this workspace yet');
+        if (decision.refusal?.reason === 'last_owner')
+          return refusal(operation, 'LAST_OWNER', 'You cannot leave this workspace yet');
+        if (
+          [...fake.brains.values()].some(
+            ({ brain, role }) =>
+              brain.workspaceId === workspace.id && brain.status === 'pending' && role === 'owner',
+          )
+        )
+          return refusal(operation, 'CONCURRENT_OPERATION', 'Brain creation must finish first');
+        if (decision.refusal?.reason === 'last_brain_owner')
+          return refusal(operation, 'LAST_BRAIN_OWNER', 'You cannot leave this workspace yet', {
+            brains: decision.refusal.brains,
+          });
         setMember(workspace, signedIn().id, (person) => ({
           ...person,
           status: 'removed',

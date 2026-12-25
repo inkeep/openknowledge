@@ -26,7 +26,9 @@ import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { routeOfBrainAddress } from '@/lib/app-route';
 import { registerBrainScopeReset } from '@/lib/brain-scope';
+import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
+import { dispatchExternalLinkClick } from '@/lib/external-link';
 import type { ClassifiedAnswerFailure } from '@/lib/invitation-answer-failure';
 import {
   type FileInvitationForYou,
@@ -64,8 +66,10 @@ function readStateOf(read: QueryObserverResult): ReadState {
 }
 
 interface PageAddress {
-  readonly workspaceAlias: string;
+  readonly workspaceAlias: string | null;
+  readonly workspaceId: string | null;
   readonly brainAlias: string | null;
+  readonly brainId: string | null;
   readonly documentPath: string | null;
 }
 
@@ -126,65 +130,80 @@ registerBrainScopeReset(() => {
   announceAnswers();
 });
 
+function namesBrain(
+  address: PageAddress,
+  invitation: Pick<BrainOffer, 'workspaceAlias' | 'brainAlias' | 'brainId'>,
+): boolean {
+  if (address.brainId !== null) return invitation.brainId === address.brainId;
+  return (
+    address.brainAlias !== null &&
+    invitation.workspaceAlias === address.workspaceAlias &&
+    invitation.brainAlias === address.brainAlias
+  );
+}
+
 function fileInvitationNamedBy(
   invitations: readonly FileInvitationForYou[],
   address: PageAddress,
 ): FileInvitationForYou | null {
-  if (address.brainAlias === null || address.documentPath === null) return null;
+  if (address.documentPath === null) return null;
   const named = invitations.filter(
-    (invitation) =>
-      invitation.workspaceAlias === address.workspaceAlias &&
-      invitation.brainAlias === address.brainAlias &&
-      invitation.path === address.documentPath,
+    (invitation) => namesBrain(address, invitation) && invitation.path === address.documentPath,
   );
   return named.length === 1 ? (named[0] ?? null) : null;
 }
 
 function workspaceInvitationFor(
   invitations: readonly InvitationForYou[],
-  workspaceAlias: string,
+  { workspaceAlias, workspaceId, brainId }: PageAddress,
 ): InvitationForYou | null {
-  return invitations.find((invitation) => invitation.workspaceAlias === workspaceAlias) ?? null;
+  return (
+    invitations.find(
+      (invitation) =>
+        invitation.workspaceAlias === workspaceAlias ||
+        invitation.workspaceId === workspaceId ||
+        invitation.brains.some((brain) => brain.brainId === brainId),
+    ) ?? null
+  );
+}
+
+function isInBrain(address: PageAddress): boolean {
+  return address.brainAlias !== null || address.brainId !== null;
 }
 
 function useDecision(accountId: string, address: PageAddress): Decision | null {
-  const wantsFiles = address.brainAlias !== null;
+  const inBrain = isInBrain(address);
   const files = useQuery({
     ...shellQueries(accountId).fileInvitationsForYou(),
-    enabled: wantsFiles,
+    enabled: inBrain,
     refetchOnMount: 'always',
   });
   const brains = useQuery({
     ...shellQueries(accountId).brainOffers(),
-    enabled: wantsFiles,
+    enabled: inBrain,
     refetchOnMount: 'always',
   });
   const workspaces = useQuery({
     ...shellQueries(accountId).invitationsForYou(),
     refetchOnMount: 'always',
   });
-  const filesState = wantsFiles ? readStateOf(files) : 'answered';
+  const filesState = inBrain ? readStateOf(files) : 'answered';
   const workspacesState = readStateOf(workspaces);
   if (filesState === 'reading') return null;
   const file =
     filesState === 'answered' ? fileInvitationNamedBy(files.data?.items ?? [], address) : null;
   if (file !== null) return { kind: 'file', invitation: file };
-  if (address.brainAlias !== null) {
+  if (inBrain) {
     const state = readStateOf(brains);
     if (state === 'reading') return null;
     const invitation =
-      state === 'answered' &&
-      brains.data?.find(
-        (offer) =>
-          offer.workspaceAlias === address.workspaceAlias &&
-          offer.brainAlias === address.brainAlias,
-      );
+      state === 'answered' && brains.data?.find((offer) => namesBrain(address, offer));
     if (invitation) return { kind: 'brain', invitation };
     if (filesState === 'failed') return NONE;
   }
   if (workspacesState === 'reading') return null;
   if (workspacesState === 'failed') return NONE;
-  const workspace = workspaceInvitationFor(workspaces.data?.items ?? [], address.workspaceAlias);
+  const workspace = workspaceInvitationFor(workspaces.data?.items ?? [], address);
   return workspace === null ? NONE : { kind: 'workspace', invitation: workspace };
 }
 
@@ -215,23 +234,25 @@ function useNamedPath(brainPath: string | null): string | null {
 }
 
 export function InvitationInPlaceOfUnavailable({
-  workspaceAlias,
-  brainAlias,
+  workspaceAlias = null,
+  workspaceId = null,
+  brainAlias = null,
+  brainId = null,
+  documentPath = null,
   children,
-}: {
-  workspaceAlias: string | null;
-  brainAlias: string | null;
-  children: ReactNode;
-}) {
+}: Partial<PageAddress> & { children: ReactNode }) {
   const accountId = useActivePageAccountId();
   const { brainPath } = usePresentedRoute();
-  const documentPath = useNamedPath(brainPath);
-  if (accountId === null || workspaceAlias === null) return children;
+  const pathInAddress = useNamedPath(brainPath);
+  const place = workspaceAlias ?? workspaceId ?? brainId;
+  if (accountId === null || place === null) return children;
+  const path = documentPath ?? pathInAddress;
   return (
     <Matching
-      key={`${accountId}/${workspaceAlias}/${brainAlias ?? ''}/${documentPath ?? ''}`}
+      key={`${accountId}/${place}/${brainAlias ?? ''}/${path ?? ''}`}
       accountId={accountId}
-      address={{ workspaceAlias, brainAlias, documentPath }}
+      place={place}
+      address={{ workspaceAlias, workspaceId, brainAlias, brainId, documentPath: path }}
     >
       {children}
     </Matching>
@@ -240,17 +261,19 @@ export function InvitationInPlaceOfUnavailable({
 
 function Matching({
   accountId,
+  place,
   address,
   children,
 }: {
   accountId: string;
+  place: string;
   address: PageAddress;
   children: ReactNode;
 }) {
   const { pagePath } = usePresentedRoute();
   const router = useRouter();
   const historyKey = router.history.location.state.__TSR_key ?? '';
-  const arrival = `${accountId}/${address.workspaceAlias}/${historyKey}`;
+  const arrival = `${accountId}/${place}/${historyKey}`;
   const answer = useDecision(accountId, address);
   const [decision, setDecision] = useState<Decision | null>(null);
   const answered = useSyncExternalStore(subscribeToAnswers, () => answeredArrivals.get(arrival));
@@ -277,7 +300,7 @@ function Matching({
   const framed = (page: ReactNode) =>
     pagePath === null ? <ShellFrameless>{page}</ShellFrameless> : page;
   if (settled === null)
-    return framed(address.brainAlias === null ? <ShellPageLoading /> : <BrainPageLoading />);
+    return framed(isInBrain(address) ? <BrainPageLoading /> : <ShellPageLoading />);
   if (settled.kind === 'brain')
     return framed(
       <InvitationPage>
@@ -313,6 +336,7 @@ function BrainInvitationReview({ offer }: { offer: BrainOffer }) {
   const { t } = useLingui();
   const inviter = renderEntityName(inviterLabel(offer.invitedBy) || t`Someone`);
   const workspace = renderEntityName(offer.workspaceName);
+  const { href } = new URL(invitationPath(offer.id), configuredClients().cloudServer);
   return (
     <MessageScreen
       embedded
@@ -325,7 +349,11 @@ function BrainInvitationReview({ offer }: { offer: BrainOffer }) {
         </Trans>
       }
       actions={
-        <a className={buttonVariants()} href={invitationPath(offer.id)}>
+        <a
+          className={buttonVariants()}
+          href={href}
+          onClick={(event) => dispatchExternalLinkClick(event, href)}
+        >
           <Trans>Review</Trans>
         </a>
       }

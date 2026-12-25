@@ -11,7 +11,12 @@ import { takeUpdateCheckRequest } from '@/lib/update-check-request';
 import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { unreadableDeviceSettingsResponse } from '@/settings/root/device-settings-response.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
-import { answerDesktopAccount, openDesktopWindow } from './desktop-window.test-helper';
+import { BRAIN_INVITATION } from '../workspace-join.test-helper';
+import {
+  answerDesktopAccount,
+  DESKTOP_CLOUD_SERVER,
+  openDesktopWindow,
+} from './desktop-window.test-helper';
 import { terminalPaneAnswers } from './terminal-pane-answers.test-helper';
 
 beforeEach(async () => {
@@ -398,6 +403,31 @@ test('a desktop window on /~/account/profile goes Home when its account leaves',
 
   await opened.shownAt('/this-device/');
   expect(await screen.findByRole('button', { name: 'Sign in' })).toBeVisible();
+});
+
+test('setting up a workspace opens the review of a brain invitation in the browser', async () => {
+  const opened = await openDesktopWindow({
+    windowKind: 'main',
+    startAddress: '/setup',
+    prepare: (endpoint) => {
+      answerDesktopAccount(endpoint, () => true);
+      endpoint.answerCloud('workspaces.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));
+      endpoint.answerCloud('me.invitations.list', ({ url }) => ({
+        items: [BRAIN_INVITATION].filter(
+          ({ kind }) => kind === new URL(url).searchParams.get('kind'),
+        ),
+        nextCursor: null,
+      }));
+      endpoint.answerCloud('me.settings.get', () => ({ settings: {}, savedThemesInUse: [] }));
+    },
+  });
+
+  await page.getByRole('link', { name: 'Review' }).click();
+
+  expect(opened.bridge.requests.openExternal).toEqual([
+    `${DESKTOP_CLOUD_SERVER}/invitations/${BRAIN_INVITATION.id}`,
+  ]);
 });
 
 test('setting up a workspace, a page with no sidebar, offers a downloaded update, then stops for it once Cloud refuses the workspace because the app is too old', async () => {

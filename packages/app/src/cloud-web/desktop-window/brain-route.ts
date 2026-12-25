@@ -1,7 +1,6 @@
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
-import type { AccessRetry } from '@/lib/brain-admission-state';
 import { clients } from '@/lib/data/clients/installed-clients';
-import { accessRetryOf, brainAccessFailure } from '../brain-access';
+import { type AccessUnread, accessUnread, brainAccessFailure } from '../brain-access';
 import { readShellQuery, shellQueries } from '../shell-data';
 import { readThisComputerAccount } from './this-computer-account';
 
@@ -19,7 +18,7 @@ export type CloudBrainArrival =
   | { readonly kind: 'shown'; readonly brain: ShownCloudBrain }
   | { readonly kind: 'signed-out' }
   | { readonly kind: 'refused' }
-  | { readonly kind: 'unreachable'; readonly retry: AccessRetry }
+  | ({ readonly kind: 'unreachable' } & AccessUnread)
   | { readonly kind: 'background-process-needs-you' }
   | { readonly kind: 'cannot-say' };
 
@@ -31,7 +30,7 @@ function arrivalOfFailure(error: unknown): CloudBrainArrival {
       return { kind: 'refused' };
     case 'unavailable':
     case 'offline':
-      return { kind: 'unreachable', retry: accessRetryOf(error) };
+      return { kind: 'unreachable', ...accessUnread(error) };
   }
 }
 

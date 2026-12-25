@@ -263,6 +263,7 @@ function useLeaveReason() {
       case 'last-owner':
         return t(REASON_COPY.last_owner());
       case 'last-brain-owner':
+      case 'brain-setting-up':
         return null;
       case 'brain-access-blocked':
       case 'unspecified':
