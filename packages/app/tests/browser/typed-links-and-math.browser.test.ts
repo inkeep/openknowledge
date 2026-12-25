@@ -8,7 +8,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
-import { insertLocal } from '../../src/editor/editor-rig.test-helper';
+import { insertLocal, textPosition } from '../../src/editor/editor-rig.test-helper';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
 type Shown =
@@ -64,6 +64,12 @@ async function type(text: string): Promise<void> {
   await userEvent.keyboard(text.replace(/[[{]/g, '$&$&'));
 }
 
+async function handOver(text: string): Promise<void> {
+  await cdp().send('Input.insertText', { text });
+}
+
+const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
+
 const undo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
 const redo = () => userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
 
@@ -112,6 +118,71 @@ describe('typing into a page', () => {
 
     expect(shown(editor)).toEqual(['<wikiLink>', ' ', address('https://example.com'), ' ']);
   });
+});
+
+describe('text that a program hands over in one piece', () => {
+  const NEXT = 'Second short line stays.\n';
+
+  test.each(['`xy`', '**xy**', '__xy__', '*xy*', '_xy_', '~~xy~~', '==xy==', '**東京**'])(
+    'ending in %s is formatted, leaves the next paragraph alone and goes with one Undo',
+    async (formatted) => {
+      const source = `First short line.\n\n${NEXT}`;
+      const { editor } = openPage(source);
+      editor.commands.setTextSelection(textPosition(editor, 'line.') + 'line.'.length);
+
+      await handOver(` abc defg hij ${formatted}`);
+
+      expect(saved(editor)).toBe(`First short line. abc defg hij ${formatted}\n\n${NEXT}`);
+      expect(editor.state.doc.firstChild?.textContent).toBe(
+        `First short line. abc defg hij ${formatted.replace(/[`*_~=]/g, '')}`,
+      );
+
+      await undo();
+      expect(saved(editor)).toBe(source);
+    },
+  );
+
+  test.each([
+    ['a paragraph', 'Here | and words behind it\n'],
+    ['a list item', '- Here | and words behind it\n- Next item\n'],
+    ['a table cell', '| Name | Note |\n| --- | --- |\n| Here | and words | Last |\n'],
+    ['a heading', '## Here | and words behind it\n'],
+  ])(
+    'stands before the words behind the caret in %s, and Backspace gives back what arrived',
+    async (_where, template) => {
+      const { editor } = openPage(template.replace('Here | ', 'Here '));
+      editor.commands.setTextSelection(textPosition(editor, 'Here') + 'Here'.length);
+
+      await handOver(' abc defg `xy`');
+
+      expect(saved(editor)).toBe(template.replace('Here | ', 'Here abc defg `xy` '));
+
+      await userEvent.keyboard('{Backspace}');
+      expect(editor.state.doc.textContent).toContain('Here abc defg `xy` and words');
+    },
+  );
+
+  test('replaces the selected words', async () => {
+    const { editor } = openPage(`First old words here.\n\n${NEXT}`);
+    const start = textPosition(editor, 'old words');
+    editor.commands.setTextSelection({ from: start, to: start + 'old words'.length });
+
+    await handOver('brand new **xy**');
+
+    expect(saved(editor)).toBe(`First brand new **xy** here.\n\n${NEXT}`);
+  });
+});
+
+test.each([
+  ['in one piece', handOver],
+  ['key by key', type],
+])('an image that arrives %s leaves no character behind', async (_how, enter) => {
+  const { editor } = openPage('Look here\n\nSecond short line stays.');
+  editor.commands.setTextSelection(textPosition(editor, 'here'));
+
+  await enter('at ![a](https://e.com/i.png)');
+
+  expect(saved(editor)).toBe('Look at ![a](https://e.com/i.png)here\n\nSecond short line stays.\n');
 });
 
 describe('what stays as it was typed', () => {

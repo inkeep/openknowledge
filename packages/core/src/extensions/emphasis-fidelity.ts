@@ -1,4 +1,4 @@
-import { InputRule, markInputRule } from '@tiptap/core';
+import { type Editor, InputRule, markInputRule } from '@tiptap/core';
 import Bold, {
   starInputRegex as boldStarRe,
   underscoreInputRegex as boldUnderRe,
@@ -21,7 +21,11 @@ const DELIMITER_INPUT_RE = {
   __: boldUnderRe,
 };
 
-function delimiterInputRule(type: MarkType, sourceDelimiter: keyof typeof DELIMITER_INPUT_RE) {
+function delimiterInputRule(
+  editor: Editor,
+  type: MarkType,
+  sourceDelimiter: keyof typeof DELIMITER_INPUT_RE,
+) {
   const rule = markInputRule({
     find: DELIMITER_INPUT_RE[sourceDelimiter],
     type,
@@ -34,8 +38,9 @@ function delimiterInputRule(type: MarkType, sourceDelimiter: keyof typeof DELIMI
     undoable: rule.undoable,
     handler(props) {
       const { state, range, match } = props;
-      const { selection, doc } = state;
-      const prefixEnd = !selection.empty && selection.to === range.to ? selection.from : range.to;
+      const { selection, doc } = editor.state;
+      const to = range.to - (state.doc.content.size - doc.content.size);
+      const prefixEnd = !selection.empty && selection.to === to ? selection.from : to;
       const matchEnd = range.from + match[0].length;
       const opening = matchEnd - match[1].length;
       const closing = matchEnd - width;
@@ -67,7 +72,10 @@ export const EmphasisFidelity = Italic.extend({
   },
 
   addInputRules() {
-    return [delimiterInputRule(this.type, '*'), delimiterInputRule(this.type, '_')];
+    return [
+      delimiterInputRule(this.editor, this.type, '*'),
+      delimiterInputRule(this.editor, this.type, '_'),
+    ];
   },
 });
 
@@ -83,6 +91,9 @@ export const StrongFidelity = Bold.extend({
   },
 
   addInputRules() {
-    return [delimiterInputRule(this.type, '**'), delimiterInputRule(this.type, '__')];
+    return [
+      delimiterInputRule(this.editor, this.type, '**'),
+      delimiterInputRule(this.editor, this.type, '__'),
+    ];
   },
 });

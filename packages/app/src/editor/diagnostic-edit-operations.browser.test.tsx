@@ -186,9 +186,9 @@ test('a list wrap and a bold input rule are recorded with the geometry of their 
     expect.objectContaining({
       op: 'other',
       pos: openingMarkers,
-      length: '*'.length + '**'.length + 'bold'.length,
-      inserted: 0,
-      steps: 3,
+      length: '**bold**'.length,
+      inserted: '*'.length,
+      steps: 4,
     }),
   );
 });

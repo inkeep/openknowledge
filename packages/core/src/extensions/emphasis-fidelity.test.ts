@@ -92,7 +92,7 @@ describe('EmphasisFidelity addInputRules wires getAttributes (FR-25)', () => {
   ) {
     const type = schema.marks[markName];
     expect(type).toBeDefined();
-    const ctx = { type };
+    const ctx = { type, editor: { state: EditorState.create({ schema }) } };
     return ((ext.config.addInputRules as undefined | ((this: typeof ctx) => unknown[]))?.call(
       ctx,
     ) ?? []) as Array<{

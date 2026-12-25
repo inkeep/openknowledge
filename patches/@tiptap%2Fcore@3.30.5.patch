@@ -1,22 +1,190 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 76e34aed83b1da924e34f1e598b741387a984fc1..25d46294d0ac45e7c4bc4d974409bdbd92142d4d 100644
+index 76e34aed83b1da924e34f1e598b741387a984fc1..66f335060d17c9d832111243946e15344d162e45 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
-@@ -4774,7 +4774,12 @@ function run$1(config) {
- 		const matchedDocLength = match[0].length - text.length;
- 		if (matchedDocLength > 0) {
- 			const matchStartOffset = $from.parentOffset - matchedDocLength;
+@@ -18,6 +18,7 @@ let _tiptap_pm_model = require("@tiptap/pm/model");
+ let _tiptap_pm_schema_list = require("@tiptap/pm/schema-list");
+ let _tiptap_pm_view = require("@tiptap/pm/view");
+ let _tiptap_pm_keymap = require("@tiptap/pm/keymap");
++let _tiptap_pm_history = require("@tiptap/pm/history");
+ //#region src/helpers/createChainableState.ts
+ /**
+ * Takes a Transaction & Editor State and turns it into a chainable state object
+@@ -4758,55 +4759,112 @@ const inputRuleMatcherHandler = (text, find) => {
+ 	}
+ 	return result;
+ };
++/**
++* Prepares the typed text so the rule handler can inspect the resulting document.
++*/
++function createRuleTransaction(config) {
++	const { editor, from, to, text, insertText } = config;
++	if (!insertText) return {
++		inputTransaction: null,
++		tr: editor.view.state.tr
++	};
++	const inputTransaction = editor.view.state.tr.insertText(text, from, to);
++	return {
++		inputTransaction,
++		tr: _tiptap_pm_state.EditorState.create({
++			doc: inputTransaction.doc,
++			selection: inputTransaction.selection,
++			storedMarks: inputTransaction.storedMarks
++		}).tr
++	};
++}
++/**
++* Runs a matching rule and dispatches the typed text together with its conversion.
++*/
++function applyRule(config) {
++	const { editor, from, to, text, rule, match, plugin, insertText } = config;
++	const { view } = editor;
++	const { inputTransaction, tr } = createRuleTransaction({
++		editor,
++		from,
++		to,
++		text,
++		insertText
++	});
++	const inputEnd = inputTransaction ? from + text.length : to;
++	const state = createChainableState({
++		state: view.state,
++		transaction: tr
++	});
++	const range = {
++		from: from - (match[0].length - text.length),
++		to: inputEnd
++	};
++	const { commands, chain, can } = new CommandManager({
++		editor,
++		state
++	});
++	if (rule.handler({
++		state,
++		range,
++		match,
++		commands,
++		chain,
++		can
++	}) === null || !tr.steps.length) return false;
++	const applied = inputTransaction || tr;
++	if (inputTransaction) {
++		for (const step of tr.steps) applied.step(step);
++		if (tr.selectionSet) applied.setSelection(_tiptap_pm_state.Selection.fromJSON(applied.doc, tr.selection.toJSON()));
++		if (tr.storedMarksSet) applied.setStoredMarks(tr.storedMarks);
++		if (tr.scrolledIntoView) applied.scrollIntoView();
++	}
++	(0, _tiptap_pm_history.closeHistory)(applied);
++	if (rule.undoable) applied.setMeta(plugin, {
++		transform: applied,
++		from,
++		to,
++		text
++	});
++	view.dispatch(applied);
++	return true;
++}
++/**
++* Checks that the part of a match already in the document has matching positions.
++*/
++function matchesDocument($from, match, text) {
++	const matchedDocLength = match[0].length - text.length;
++	if (matchedDocLength <= 0) return true;
++	const matchStartOffset = $from.parentOffset - matchedDocLength;
++	if (matchStartOffset < 0) return false;
++	const expected = match[0].slice(0, matchedDocLength);
++	if ($from.parent.textBetween(matchStartOffset, $from.parentOffset) === expected) return true;
++	const span = $from.parent.cut(matchStartOffset, $from.parentOffset);
++	return span.content.size === matchedDocLength && getTextContentFromNodes(span.resolve(matchedDocLength), matchedDocLength) === expected;
++}
+ function run$1(config) {
+ 	var _ref;
+-	const { editor, from, to, text, rules, plugin } = config;
++	const { editor, from, to, text, rules, plugin, insertText } = config;
+ 	const { view } = editor;
+ 	if (view.composing) return false;
+ 	const $from = view.state.doc.resolve(from);
+ 	if ($from.parent.type.spec.code || !!((_ref = $from.nodeBefore || $from.nodeAfter) === null || _ref === void 0 ? void 0 : _ref.marks.find((mark) => mark.type.spec.code))) return false;
+-	let matched = false;
+ 	const textBefore = getTextContentFromNodes($from) + text;
+-	rules.forEach((rule) => {
+-		if (matched) return;
++	for (const rule of rules) {
+ 		const match = inputRuleMatcherHandler(textBefore, rule.find);
+-		if (!match) return;
+-		const matchedDocLength = match[0].length - text.length;
+-		if (matchedDocLength > 0) {
+-			const matchStartOffset = $from.parentOffset - matchedDocLength;
 -			if (matchStartOffset < 0 || $from.parent.textBetween(matchStartOffset, $from.parentOffset) !== match[0].slice(0, matchedDocLength)) return;
-+			if (matchStartOffset < 0) return;
-+			const expected = match[0].slice(0, matchedDocLength);
-+			if ($from.parent.textBetween(matchStartOffset, $from.parentOffset) !== expected) {
-+				const span = $from.parent.cut(matchStartOffset, $from.parentOffset);
-+				if (span.content.size !== matchedDocLength || getTextContentFromNodes(span.resolve(matchedDocLength), matchedDocLength) !== expected) return;
-+			}
- 		}
- 		const tr = view.state.tr;
- 		const state = createChainableState({
-@@ -7738,7 +7743,8 @@ var NodeView = class {
+-		}
+-		const tr = view.state.tr;
+-		const state = createChainableState({
+-			state: view.state,
+-			transaction: tr
+-		});
+-		const range = {
+-			from: from - (match[0].length - text.length),
+-			to
+-		};
+-		const { commands, chain, can } = new CommandManager({
++		if (!match || !matchesDocument($from, match, text)) continue;
++		if (applyRule({
+ 			editor,
+-			state
+-		});
+-		if (rule.handler({
+-			state,
+-			range,
+-			match,
+-			commands,
+-			chain,
+-			can
+-		}) === null || !tr.steps.length) return;
+-		if (rule.undoable) tr.setMeta(plugin, {
+-			transform: tr,
+ 			from,
+ 			to,
+-			text
+-		});
+-		view.dispatch(tr);
+-		matched = true;
+-	});
+-	return matched;
++			text,
++			rule,
++			match,
++			plugin,
++			insertText
++		})) return true;
++	}
++	return false;
+ }
+ /**
+ * Create an input rules plugin. When enabled, it will cause text
+@@ -4850,7 +4908,8 @@ function inputRulesPlugin(props) {
+ 					to,
+ 					text,
+ 					rules,
+-					plugin
++					plugin,
++					insertText: true
+ 				});
+ 			},
+ 			handleDOMEvents: { compositionend: (view) => {
+@@ -6906,8 +6965,10 @@ function nodeInputRule(config) {
+ 				let matchStart = start + match[0].lastIndexOf(match[1]);
+ 				if (matchStart > end) matchStart = end;
+ 				else end = matchStart + match[1].length;
+-				const lastChar = match[0][match[0].length - 1];
+-				tr.insertText(lastChar, start + match[0].length - 1);
++				if (range.to - range.from < match[0].length) {
++					const lastChar = match[0][match[0].length - 1];
++					tr.insertText(lastChar, start + match[0].length - 1);
++				}
+ 				tr.replaceWith(matchStart, end, newNode);
+ 			} else if (match[0]) {
+ 				const insertionStart = config.type.isInline ? start : start - 1;
+@@ -7738,7 +7799,8 @@ var NodeView = class {
  		if (this.node.isLeaf || this.node.isAtom) return true;
  		if (mutation.type === "selection") return false;
  		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {
@@ -27,24 +195,192 @@ index 76e34aed83b1da924e34f1e598b741387a984fc1..25d46294d0ac45e7c4bc4d974409bdbd
  		if (this.contentDOM === mutation.target && mutation.type === "attributes") return true;
  		if (this.contentDOM.contains(mutation.target)) return false;
 diff --git a/dist/index.js b/dist/index.js
-index 8329cc761a10603dde4a4714a8b681ff940d939b..20f2b483d889a7188c80e5af77f07fa63b0caa08 100644
+index 8329cc761a10603dde4a4714a8b681ff940d939b..7b383834520a36de33588fbf29d048969ed592ac 100644
 --- a/dist/index.js
 +++ b/dist/index.js
-@@ -4762,7 +4762,12 @@ function run$1(config) {
- 		const matchedDocLength = match[0].length - text.length;
- 		if (matchedDocLength > 0) {
- 			const matchStartOffset = $from.parentOffset - matchedDocLength;
+@@ -6,6 +6,7 @@ import { DOMParser, DOMSerializer, Fragment as Fragment$1, Node as Node$1, Schem
+ import { liftListItem, sinkListItem, wrapInList } from "@tiptap/pm/schema-list";
+ import { Decoration as Decoration$1, DecorationSet, EditorView } from "@tiptap/pm/view";
+ import { keymap } from "@tiptap/pm/keymap";
++import { closeHistory } from "@tiptap/pm/history";
+ //#region src/helpers/createChainableState.ts
+ /**
+ * Takes a Transaction & Editor State and turns it into a chainable state object
+@@ -4746,55 +4747,112 @@ const inputRuleMatcherHandler = (text, find) => {
+ 	}
+ 	return result;
+ };
++/**
++* Prepares the typed text so the rule handler can inspect the resulting document.
++*/
++function createRuleTransaction(config) {
++	const { editor, from, to, text, insertText } = config;
++	if (!insertText) return {
++		inputTransaction: null,
++		tr: editor.view.state.tr
++	};
++	const inputTransaction = editor.view.state.tr.insertText(text, from, to);
++	return {
++		inputTransaction,
++		tr: EditorState.create({
++			doc: inputTransaction.doc,
++			selection: inputTransaction.selection,
++			storedMarks: inputTransaction.storedMarks
++		}).tr
++	};
++}
++/**
++* Runs a matching rule and dispatches the typed text together with its conversion.
++*/
++function applyRule(config) {
++	const { editor, from, to, text, rule, match, plugin, insertText } = config;
++	const { view } = editor;
++	const { inputTransaction, tr } = createRuleTransaction({
++		editor,
++		from,
++		to,
++		text,
++		insertText
++	});
++	const inputEnd = inputTransaction ? from + text.length : to;
++	const state = createChainableState({
++		state: view.state,
++		transaction: tr
++	});
++	const range = {
++		from: from - (match[0].length - text.length),
++		to: inputEnd
++	};
++	const { commands, chain, can } = new CommandManager({
++		editor,
++		state
++	});
++	if (rule.handler({
++		state,
++		range,
++		match,
++		commands,
++		chain,
++		can
++	}) === null || !tr.steps.length) return false;
++	const applied = inputTransaction || tr;
++	if (inputTransaction) {
++		for (const step of tr.steps) applied.step(step);
++		if (tr.selectionSet) applied.setSelection(Selection.fromJSON(applied.doc, tr.selection.toJSON()));
++		if (tr.storedMarksSet) applied.setStoredMarks(tr.storedMarks);
++		if (tr.scrolledIntoView) applied.scrollIntoView();
++	}
++	closeHistory(applied);
++	if (rule.undoable) applied.setMeta(plugin, {
++		transform: applied,
++		from,
++		to,
++		text
++	});
++	view.dispatch(applied);
++	return true;
++}
++/**
++* Checks that the part of a match already in the document has matching positions.
++*/
++function matchesDocument($from, match, text) {
++	const matchedDocLength = match[0].length - text.length;
++	if (matchedDocLength <= 0) return true;
++	const matchStartOffset = $from.parentOffset - matchedDocLength;
++	if (matchStartOffset < 0) return false;
++	const expected = match[0].slice(0, matchedDocLength);
++	if ($from.parent.textBetween(matchStartOffset, $from.parentOffset) === expected) return true;
++	const span = $from.parent.cut(matchStartOffset, $from.parentOffset);
++	return span.content.size === matchedDocLength && getTextContentFromNodes(span.resolve(matchedDocLength), matchedDocLength) === expected;
++}
+ function run$1(config) {
+ 	var _ref;
+-	const { editor, from, to, text, rules, plugin } = config;
++	const { editor, from, to, text, rules, plugin, insertText } = config;
+ 	const { view } = editor;
+ 	if (view.composing) return false;
+ 	const $from = view.state.doc.resolve(from);
+ 	if ($from.parent.type.spec.code || !!((_ref = $from.nodeBefore || $from.nodeAfter) === null || _ref === void 0 ? void 0 : _ref.marks.find((mark) => mark.type.spec.code))) return false;
+-	let matched = false;
+ 	const textBefore = getTextContentFromNodes($from) + text;
+-	rules.forEach((rule) => {
+-		if (matched) return;
++	for (const rule of rules) {
+ 		const match = inputRuleMatcherHandler(textBefore, rule.find);
+-		if (!match) return;
+-		const matchedDocLength = match[0].length - text.length;
+-		if (matchedDocLength > 0) {
+-			const matchStartOffset = $from.parentOffset - matchedDocLength;
 -			if (matchStartOffset < 0 || $from.parent.textBetween(matchStartOffset, $from.parentOffset) !== match[0].slice(0, matchedDocLength)) return;
-+			if (matchStartOffset < 0) return;
-+			const expected = match[0].slice(0, matchedDocLength);
-+			if ($from.parent.textBetween(matchStartOffset, $from.parentOffset) !== expected) {
-+				const span = $from.parent.cut(matchStartOffset, $from.parentOffset);
-+				if (span.content.size !== matchedDocLength || getTextContentFromNodes(span.resolve(matchedDocLength), matchedDocLength) !== expected) return;
-+			}
- 		}
- 		const tr = view.state.tr;
- 		const state = createChainableState({
-@@ -7726,7 +7731,8 @@ var NodeView = class {
+-		}
+-		const tr = view.state.tr;
+-		const state = createChainableState({
+-			state: view.state,
+-			transaction: tr
+-		});
+-		const range = {
+-			from: from - (match[0].length - text.length),
+-			to
+-		};
+-		const { commands, chain, can } = new CommandManager({
++		if (!match || !matchesDocument($from, match, text)) continue;
++		if (applyRule({
+ 			editor,
+-			state
+-		});
+-		if (rule.handler({
+-			state,
+-			range,
+-			match,
+-			commands,
+-			chain,
+-			can
+-		}) === null || !tr.steps.length) return;
+-		if (rule.undoable) tr.setMeta(plugin, {
+-			transform: tr,
+ 			from,
+ 			to,
+-			text
+-		});
+-		view.dispatch(tr);
+-		matched = true;
+-	});
+-	return matched;
++			text,
++			rule,
++			match,
++			plugin,
++			insertText
++		})) return true;
++	}
++	return false;
+ }
+ /**
+ * Create an input rules plugin. When enabled, it will cause text
+@@ -4838,7 +4896,8 @@ function inputRulesPlugin(props) {
+ 					to,
+ 					text,
+ 					rules,
+-					plugin
++					plugin,
++					insertText: true
+ 				});
+ 			},
+ 			handleDOMEvents: { compositionend: (view) => {
+@@ -6894,8 +6953,10 @@ function nodeInputRule(config) {
+ 				let matchStart = start + match[0].lastIndexOf(match[1]);
+ 				if (matchStart > end) matchStart = end;
+ 				else end = matchStart + match[1].length;
+-				const lastChar = match[0][match[0].length - 1];
+-				tr.insertText(lastChar, start + match[0].length - 1);
++				if (range.to - range.from < match[0].length) {
++					const lastChar = match[0][match[0].length - 1];
++					tr.insertText(lastChar, start + match[0].length - 1);
++				}
+ 				tr.replaceWith(matchStart, end, newNode);
+ 			} else if (match[0]) {
+ 				const insertionStart = config.type.isInline ? start : start - 1;
+@@ -7726,7 +7787,8 @@ var NodeView = class {
  		if (this.node.isLeaf || this.node.isAtom) return true;
  		if (mutation.type === "selection") return false;
  		if (this.dom.contains(mutation.target) && mutation.type === "childList" && (isiOS() || isAndroid()) && this.editor.isFocused) {

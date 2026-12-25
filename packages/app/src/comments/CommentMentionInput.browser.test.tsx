@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { useRef, useState } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { cdp, page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import {
   __resetMentionDirectoryForTests,
@@ -167,6 +167,30 @@ function UnsharedComment({
     />
   );
 }
+
+test.each([
+  ['typed key by key', () => userEvent.keyboard('A *word*'), 'A *word'],
+  [
+    'handed over in one piece',
+    async () => {
+      await userEvent.keyboard('A ');
+      await cdp().send('Input.insertText', { text: '*word*' });
+    },
+    'A ',
+  ],
+])('one Undo after a word in italics %s keeps the text before it', async (_how, enter, kept) => {
+  renderWithI18n(<UnsharedComment />);
+  const field = await screen.findByRole('textbox', { name: 'Unshared comment' });
+  await waitFor(() => expect(document.activeElement).toBe(field));
+
+  await enter();
+  expect(field.querySelector('em')?.textContent).toBe('word');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+
+  expect(field.querySelector('em')).toBeNull();
+  expect(field.textContent).toBe(kept);
+});
 
 const LOAD_FAILED = "Couldn't load every mention. Type @ again to retry.";
 const PRIVATE_HINT = /People can only be mentioned in comments visible to Everyone\./;

@@ -147,6 +147,34 @@ test('typing completes emphasis when replacing a selected escaped star', async (
   expect(markdown.serialize(editor.getJSON())).toBe('*keep plain*\n');
 });
 
+test('a star that arrives away from the caret preserves an escaped star', async () => {
+  const { editor, markdown } = openParagraph('\\*keep plain');
+  editor.commands.setTextSelection(1);
+  const arrivesAt = editor.view.domAtPos(1 + '*keep plain'.length).node;
+  const text = arrivesAt instanceof Text ? arrivesAt : arrivesAt.lastChild;
+  if (!(text instanceof Text)) throw new Error('The paragraph does not end in text');
+
+  text.appendData('*');
+
+  await expect.poll(() => editor.state.doc.textContent).toBe('*keep plain*');
+  expect(readParagraph(editor.state.doc).formatting).toEqual(['plain']);
+  expect(markdown.serialize(editor.getJSON())).toBe('\\*keep plain\\*\n');
+});
+
+test('typing completes emphasis between two escaped stars', async () => {
+  const { editor, markdown } = openParagraph('_keep \\*\\* plain');
+  editor.commands.setTextSelection(1 + '_keep *'.length);
+
+  await userEvent.keyboard('_');
+
+  expect(readParagraph(editor.state.doc)).toEqual({
+    text: 'keep ** plain',
+    formatting: ['emphasis', 'plain'],
+    escaped: [5, 6],
+  });
+  expect(markdown.serialize(editor.getJSON())).toBe('_keep \\*_\\* plain\n');
+});
+
 for (const [label, delimiter, body, text, escapes] of [
   ['in unwrapped prose', '*', 'keep plain', 'keep plain', []],
   ['across a soft wrap', '*', 'keep\nplain', 'keep\nplain', []],
