@@ -3,6 +3,7 @@ import {
   type BrokenLinkReason,
   classifyMarkdownHref,
   classifyWikiLinkTarget,
+  createCodeFenceTracker,
   getWikiLinkText,
   isExcalidrawDocFile,
   isExternalHref,
@@ -86,11 +87,6 @@ export function classifyMarkdownLink(
   return { kind: 'doc', target: classified.documentPath, anchor: classified.anchor, filePath };
 }
 
-interface FenceState {
-  char: '`' | '~';
-  length: number;
-}
-
 export interface ExtractedWikiLink {
   target: string;
   anchor: string | null;
@@ -157,19 +153,6 @@ function snippetWindows(
   snippets: LinkSnippets,
 ): (start: number, end: number) => string | null {
   return snippets === 'none' ? noSnippet : snippetsIn(text);
-}
-
-function matchFence(line: string): FenceState | null {
-  const match = /^\s{0,3}([`~]{3,})/.exec(line);
-  if (!match) return null;
-  const fence = match[1];
-  const char = fence[0];
-  if (char !== '`' && char !== '~') return null;
-  return { char, length: fence.length };
-}
-
-function isFenceClose(line: string, fence: FenceState): boolean {
-  return new RegExp(`^\\s{0,3}\\${fence.char}{${fence.length},}\\s*$`).test(line);
 }
 
 function leadingMarkdownPrefixLength(line: string): number {
@@ -482,19 +465,11 @@ export function extractJsxSrcOccurrencesFromMarkdown(
   const source = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   const lines = source.split('\n');
   const occurrences: JsxSrcOccurrence[] = [];
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex] ?? '';
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-      continue;
-    }
-    const nextFence = matchFence(line);
-    if (nextFence) {
-      fence = nextFence;
-      continue;
-    }
+    if (isFenced(line)) continue;
     let idx = 0;
     const jsxSrcRefTagAt = jsxSrcRefTagScanner(line);
     const inlineCodeAt = inlineCodeReader(line);
@@ -600,30 +575,21 @@ function extractMarkdownHrefOccurrences(
   snippets: LinkSnippets,
 ): MarkdownHrefOccurrence[] {
   const occurrences: MarkdownHrefOccurrence[] = [];
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
-    if (references?.definitionLines.has(lineIndex)) continue;
     const line = lines[lineIndex] ?? '';
 
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-    } else {
-      const nextFence = matchFence(line);
-      if (nextFence) {
-        fence = nextFence;
-      } else {
-        const extracted = extractMarkdownHrefsFromLine(line, references?.uses.get(lineIndex));
-        const snippetAround = snippetWindows(extracted.text, snippets);
-        for (const { href, start, end } of extracted.occurrences) {
-          occurrences.push({
-            href,
-            snippet: snippetAround(start, end),
-            line: lineOffset + lineIndex,
-            column: start,
-          });
-        }
-      }
+    if (isFenced(line) || references?.definitionLines.has(lineIndex)) continue;
+    const extracted = extractMarkdownHrefsFromLine(line, references?.uses.get(lineIndex));
+    const snippetAround = snippetWindows(extracted.text, snippets);
+    for (const { href, start, end } of extracted.occurrences) {
+      occurrences.push({
+        href,
+        snippet: snippetAround(start, end),
+        line: lineOffset + lineIndex,
+        column: start,
+      });
     }
   }
 
@@ -687,21 +653,13 @@ function* wikiLinkLines(
 }> {
   const source = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   const lines = source.split('\n');
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
     const line = lines[lineIndex] ?? '';
 
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-    } else {
-      const nextFence = matchFence(line);
-      if (nextFence) {
-        fence = nextFence;
-      } else {
-        yield { lineIndex, extracted: extractWikiLinksFromLine(line, sourceDocumentPath) };
-      }
-    }
+    if (isFenced(line)) continue;
+    yield { lineIndex, extracted: extractWikiLinksFromLine(line, sourceDocumentPath) };
   }
 }
 
@@ -747,26 +705,18 @@ export function extractExternalWikiLinksFromMarkdown(
   const source = markdown.replaceAll('\r\n', '\n').replaceAll('\r', '\n');
   const lines = source.split('\n');
   const links: ExtractedExternalLink[] = [];
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   for (const line of lines) {
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-    } else {
-      const nextFence = matchFence(line);
-      if (nextFence) {
-        fence = nextFence;
-      } else {
-        const extracted = extractExternalWikiLinksFromLine(line);
-        const snippetAround = snippetWindows(extracted.text, snippets);
-        for (const { url, label, start, end } of extracted.occurrences) {
-          links.push({
-            url,
-            label,
-            snippet: snippetAround(start, end),
-          });
-        }
-      }
+    if (isFenced(line)) continue;
+    const extracted = extractExternalWikiLinksFromLine(line);
+    const snippetAround = snippetWindows(extracted.text, snippets);
+    for (const { url, label, start, end } of extracted.occurrences) {
+      links.push({
+        url,
+        label,
+        snippet: snippetAround(start, end),
+      });
     }
   }
 
@@ -942,32 +892,19 @@ function extractExternalMarkdownLinks(
   snippets: LinkSnippets,
 ): ExtractedExternalLink[] {
   const links: ExtractedExternalLink[] = [];
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   for (const [row, line] of lines.entries()) {
-    if (references?.definitionLines.has(row)) continue;
+    if (isFenced(line) || references?.definitionLines.has(row)) continue;
     const referenceUses = references?.uses.get(row);
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-    } else {
-      const nextFence = matchFence(line);
-      if (nextFence) {
-        fence = nextFence;
-      } else {
-        const extracted = extractExternalMarkdownLinksFromLine(
-          line,
-          sourceDocumentPath,
-          referenceUses,
-        );
-        const snippetAround = snippetWindows(extracted.text, snippets);
-        for (const { url, label, start, end } of extracted.occurrences) {
-          links.push({
-            url,
-            label,
-            snippet: snippetAround(start, end),
-          });
-        }
-      }
+    const extracted = extractExternalMarkdownLinksFromLine(line, sourceDocumentPath, referenceUses);
+    const snippetAround = snippetWindows(extracted.text, snippets);
+    for (const { url, label, start, end } of extracted.occurrences) {
+      links.push({
+        url,
+        label,
+        snippet: snippetAround(start, end),
+      });
     }
   }
 
@@ -1018,7 +955,7 @@ export function computeBrokenOutboundLinks(
   const lines = source.split('\n');
   const broken: BrokenOutboundLink[] = [];
   const seen = new Set<string>();
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
 
   const record = (
     href: string,
@@ -1120,17 +1057,8 @@ export function computeBrokenOutboundLinks(
   };
 
   for (const [row, line] of lines.entries()) {
-    if (references?.definitionLines.has(row)) continue;
+    if (isFenced(line) || references?.definitionLines.has(row)) continue;
     const referenceUses = references?.uses.get(row);
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-      continue;
-    }
-    const nextFence = matchFence(line);
-    if (nextFence) {
-      fence = nextFence;
-      continue;
-    }
 
     let idx = leadingMarkdownPrefixLength(line);
     const markdownLinkAt = markdownLinkScanner(line, { referenceUses });

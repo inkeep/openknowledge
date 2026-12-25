@@ -1606,6 +1606,80 @@ describe('pages that link to a moved code, config or data file', () => {
   });
 });
 
+test.each([
+  ['stays in the old folder', [], '../../notes'],
+  ['goes elsewhere', ['R&D.excalidraw', 'big.md'], '../../other'],
+])('a moved page still names a drawing and a stored file that %s', (_, elsewhere, folder) => {
+  const drawing = 'notes/R&D.excalidraw';
+  const rewrite = referenceRewriter(
+    createWikiRenameContext(
+      ['notes/a.md', drawing],
+      new Map([
+        ['notes/a.md', 'archive/notes/a.md'],
+        ...(elsewhere.length === 0 ? [] : [[drawing, 'other/R&D.excalidraw'] as const]),
+      ]),
+    ),
+    elsewhere
+      .filter((name) => name === 'big.md')
+      .map((name) => ({ fromPath: `notes/${name}`, toPath: `other/${name}` })),
+    [{ fromFolder: 'notes', toFolder: 'archive/notes' }],
+    ['notes/big.md'],
+    new Set([drawing]),
+  );
+
+  expect(
+    rewrite(
+      '<Excalidraw src="./R%26D.excalidraw" /> [b](./R%26D.excalidraw) [m](./big.md)\n',
+      'notes/a.md',
+      'archive/notes/a.md',
+    ).markdown,
+  ).toBe(
+    `<Excalidraw src="${folder}/R%26D.excalidraw" /> [b](${folder}/R%26D.excalidraw) [m](${folder}/big.md)\n`,
+  );
+});
+
+test('a page whose folder changes only its capitals still names a file that stays behind', () => {
+  const rewrite = referenceRewriter(
+    createWikiRenameContext(['notes/a.md'], new Map([['notes/a.md', 'Notes/a.md']])),
+    [],
+    [{ fromFolder: 'notes', toFolder: 'Notes' }],
+    ['notes/img.png'],
+  );
+
+  expect(rewrite('![i](./img.png)', 'notes/a.md', 'Notes/a.md').markdown).toBe(
+    '![i](../notes/img.png)',
+  );
+});
+
+describe('a page and the files beside it that move with their folder', () => {
+  const files = ['LICENSE', 'Makefile', 'img.png'];
+  const rewrite = referenceRewriter(
+    createWikiRenameContext(['notes/a.md'], new Map([['notes/a.md', 'archive/notes/a.md']])),
+    files.map((name) => ({ fromPath: `notes/${name}`, toPath: `archive/notes/${name}` })),
+    [{ fromFolder: 'notes', toFolder: 'archive/notes' }],
+    files.map((name) => `notes/${name}`),
+  );
+  const moved = (markdown: string) => rewrite(markdown, 'notes/a.md', 'archive/notes/a.md');
+
+  test.each([
+    '[l](./LICENSE)',
+    '[l](./license)',
+    '[l][k]\n\n[k]: ./LICENSE',
+    '[m](./Makefile)',
+    '![i](./img.png)',
+    '![i](./IMG.png)',
+    '<img src="./IMG.png" />',
+  ])('%s keeps its spelling', (markdown) => {
+    expect(moved(markdown).markdown).toBe(markdown);
+  });
+
+  test('a link from the brain root follows the file', () => {
+    expect(moved('[l](/notes/LICENSE) ![i](/notes/img.png)').markdown).toBe(
+      '[l](/archive/notes/LICENSE) ![i](/archive/notes/img.png)',
+    );
+  });
+});
+
 describe('pages that link to a page that became a text document', () => {
   const rewriterFor = (
     from: string,

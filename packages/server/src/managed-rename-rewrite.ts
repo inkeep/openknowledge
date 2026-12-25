@@ -1,5 +1,6 @@
 import { posix } from 'node:path';
 import {
+  createCodeFenceTracker,
   createWikiEmbedResolver,
   createWikiLinkAssetResolver,
   decodeHrefPath,
@@ -13,6 +14,7 @@ import {
 } from '@inkeep/openknowledge-core';
 import {
   encodeHrefPath,
+  encodeMediaSrcPathSegment,
   formatAngleDestination,
   formatRawDestination,
   isExternalHref,
@@ -22,11 +24,12 @@ import {
   resolveInternalHrefPath,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core/rename-links';
+import { identityKey } from '@inkeep/openknowledge-core/utils/target-identity';
 import type { Nodes as MdastNodes, Root as MdastRoot } from 'mdast';
 import { isScalar, Scalar, visit, type YAMLMap } from 'yaml';
 import { buildBrainWikiLinkLookup } from './brain-wiki-link-lookup.ts';
 import { wikiLinkStem } from './doc-extensions.ts';
-import { resolveJsxSrcRefTarget } from './jsx-src-ref-tags.ts';
+import { resolveJsxSrcRefTarget, URL_SUFFIX } from './jsx-src-ref-tags.ts';
 import {
   type MarkdownLinkMatch,
   markdownLinkScanner,
@@ -42,16 +45,13 @@ import {
   braceCloses,
   coverBrainPath,
   coverValuePath,
-  type FenceState,
   finishLineWalk,
   HTML_TAG_READING,
   htmlCommentEnd,
-  isFenceClose,
   isFileEmbedTag,
   JSX_TAG_READING,
   keepUntil,
   leadingMarkdownPrefixLength,
-  matchFence,
   opaqueSpanScanner,
   PAGE_COVER_KEYS,
   pageCoverScalars,
@@ -289,15 +289,12 @@ function formatRenameHref(pathPart: string, suffix: string, targetPath: string):
   return `${encodedPath}${suffix}`;
 }
 
-function authoredPathEnding(href: string): string {
-  const { pathPart } = splitInternalHrefPathAndSuffix(href);
-  return pathPart.endsWith('.mdx')
-    ? '.mdx'
-    : pathPart.endsWith('.md')
-      ? '.md'
-      : pathPart.endsWith('/')
-        ? '/'
-        : '';
+function endsWithSlash(href: string): boolean {
+  return splitInternalHrefPathAndSuffix(href).pathPart.endsWith('/');
+}
+
+function namesPageFile(href: string): boolean {
+  return PAGE_PATH_SUFFIX_RE.test(decodeHrefPath(splitInternalHrefPathAndSuffix(href).pathPart));
 }
 
 function recomputeRelativeDocHref(
@@ -322,8 +319,7 @@ function recomputeRelativePageHref(
   pagePath: string,
 ): string {
   const exact = recomputeRelativeDocHref(originalHref, sourceDocumentPath, pagePath, '');
-  const authoredEnding = authoredPathEnding(originalHref);
-  if (authoredEnding === '.md' || authoredEnding === '.mdx') return exact;
+  if (namesPageFile(originalHref)) return exact;
   const linkText = wikiLinkStem(pagePath);
   if (linkText === pagePath || PAGE_PATH_SUFFIX_RE.test(linkText)) return exact;
   const bare = recomputeRelativeDocHref(originalHref, sourceDocumentPath, linkText, '');
@@ -403,27 +399,33 @@ export function folderLinkDestinations(
   folders: ReadonlyMap<string, string>,
   movedPaths: Iterable<string>,
   context: WikiRenameContext,
+  targetPathNow: (path: string) => string | undefined,
 ): FolderLinkDestinations {
   const holding = folderMoveDestination(folders);
   const named = new Map(
     [...foldersMovedWith(folders, movedPaths)].map(([from, to]) => [foldCatalogName(from), to]),
   );
-  const namesFolder = (href: string, documentPath: string) => {
-    const { pathPart } = splitInternalHrefPathAndSuffix(href);
-    if (pathPart.endsWith('/')) return true;
-    return (
-      !PAGE_PATH_SUFFIX_RE.test(decodeHrefPath(pathPart)) &&
-      resolveName(context.before.pages, documentPath) === undefined
-    );
-  };
-  const when = (to: string | undefined, href: string, documentPath: string) =>
-    to !== undefined && namesFolder(href, documentPath)
-      ? { folder: to, pageHoldsName: resolveName(context.after.pages, to) !== undefined }
-      : undefined;
+  const linkTarget = (to: string | undefined, href: string) =>
+    to === undefined
+      ? undefined
+      : {
+          folder: to,
+          pageHoldsName: !namesPageFile(href) && resolveName(context.after.pages, to) !== undefined,
+        };
   return {
     named: (href, documentPath) =>
-      when(named.get(foldCatalogName(documentPath)), href, documentPath),
-    holding: (href, documentPath) => when(holding(documentPath), href, documentPath),
+      endsWithSlash(href) ||
+      (!namesPageFile(href) && resolveName(context.before.pages, documentPath) === undefined)
+        ? linkTarget(named.get(foldCatalogName(documentPath)), href)
+        : undefined,
+    holding: (href, documentPath) => {
+      const to = holding(documentPath);
+      if (to === undefined) return undefined;
+      const target = targetPathNow(documentPath);
+      const goesAlong =
+        target === undefined || identityKey('file', target) === identityKey('file', to);
+      return endsWithSlash(href) || goesAlong ? linkTarget(to, href) : undefined;
+    },
   };
 }
 
@@ -650,15 +652,18 @@ function computeNextJsxSrcAttrValue(
   if (resolved === null) return null;
   const renamedTo = retarget.destination(canonical(resolved));
   if (renamedTo === undefined && retarget.containingDocTo === undefined) return null;
-  const target = renamedTo ?? resolved;
-  if (value.startsWith('/')) {
-    return renamedTo === undefined ? null : `/${target}`;
-  }
+  const target = renamedTo ?? retarget.folder?.(value, resolved)?.folder ?? resolved;
   const anchorPath = retarget.containingDocTo ?? sourceDocumentPath;
-  const candidate = relativeRef(anchorPath, target, value);
+  const names = (src: string) => resolveJsxSrcRefTarget(spec, src, anchorPath) === target;
+  if (names(value)) return null;
+  const relative = encodeMediaSrcPath(relativeRef(anchorPath, target, value));
   const next =
-    resolveJsxSrcRefTarget(spec, candidate, anchorPath) === target ? candidate : `/${target}`;
-  return next === value ? null : next;
+    !value.startsWith('/') && names(relative) ? relative : encodeMediaSrcPath(`/${target}`);
+  return `${next}${URL_SUFFIX.exec(value)?.[0] ?? ''}`;
+}
+
+function encodeMediaSrcPath(path: string): string {
+  return path.split('/').map(encodeMediaSrcPathSegment).join('/');
 }
 
 function rewriteJsxSrcRefsInLine(
@@ -678,13 +683,12 @@ export function rewriteJsxSrcRefsForDocumentRename(
   oldDocumentPath: string,
   newDocumentPath: string,
   canonical: CanonicalPath = exactPath,
+  folder?: FolderLinkDestination,
 ): RenameRewriteResult {
-  const retarget = singleRenameRetargeting(
-    sourceDocumentPath,
-    oldDocumentPath,
-    newDocumentPath,
-    true,
-  );
+  const retarget: LinkRetargeting = {
+    ...singleRenameRetargeting(sourceDocumentPath, oldDocumentPath, newDocumentPath, true),
+    folder,
+  };
   return rewriteLinesOutsideFences(markdown, (line) =>
     rewriteJsxSrcRefsInLine(line, sourceDocumentPath, retarget, canonical),
   );
@@ -1370,21 +1374,12 @@ export function removeAssetReferences(
 ): RenameRewriteResult {
   const paths = new Set(assetPaths);
   const references = markdownReferences(markdown);
-  let fence: FenceState | null = null;
+  const isFenced = createCodeFenceTracker();
   let rewrites = 0;
 
   const kept = splitLines(markdown)
     .map(({ line, ending }, row) => {
-      if (references?.definitionLines.has(row)) return `${line}${ending}`;
-      if (fence) {
-        if (isFenceClose(line, fence)) fence = null;
-        return `${line}${ending}`;
-      }
-      const nextFence = matchFence(line);
-      if (nextFence) {
-        fence = nextFence;
-        return `${line}${ending}`;
-      }
+      if (isFenced(line) || references?.definitionLines.has(row)) return `${line}${ending}`;
       const removed = removeAssetReferencesInLine(
         line,
         sourceDocumentPath,
@@ -1495,11 +1490,11 @@ function moveLookup(targets: SourceMoveTargets): MoveLookup {
   };
 }
 
-function movedTargetPath(path: string, lookup: MoveLookup): string {
+function movedTargetPath(path: string, lookup: MoveLookup): string | undefined {
   const movedFile = lookup.file(path);
   if (movedFile !== undefined) return movedFile;
   const movedPage = lookup.page(path);
-  return movedPage === undefined ? path : linkTextFor(path, movedPage);
+  return movedPage === undefined ? undefined : linkTextFor(path, movedPage);
 }
 
 function isUnmatchedPastedUrl(href: string, path: string, lookup: MoveLookup): boolean {
@@ -1522,12 +1517,17 @@ function rebaseSourceMoveHref(
   const oldTarget = resolveAssetBrainPath(value, oldSourcePath, { literal: options.literal });
   if (oldTarget === null) return null;
   if (isUnmatchedPastedUrl(value, oldTarget, lookup)) return null;
-  const nextTarget = movedTargetPath(oldTarget, lookup);
+  const movedTarget = movedTargetPath(oldTarget, lookup);
+  const movedFolder = movedTarget === undefined ? lookup.folder(value, oldTarget) : undefined;
+  const nextTarget = movedTarget ?? movedFolder?.folder ?? oldTarget;
   const fromNewSource = resolveAssetBrainPath(value, newSourcePath, {
     literal: options.literal,
   });
   if (fromNewSource !== null && sameBrainPath(fromNewSource, nextTarget)) return null;
-  const next = buildAssetHrefFromSource(value, newSourcePath, nextTarget, options);
+  const next =
+    movedFolder === undefined
+      ? buildAssetHrefFromSource(value, newSourcePath, nextTarget, options)
+      : recomputeRelativeFolderHref(value, newSourcePath, movedFolder);
   return next === value ? null : next;
 }
 
@@ -1551,12 +1551,7 @@ function rebaseOutboundMarkdownHref(
       ? recomputeRelativeFolderHref(href, newSourcePath, movedFolder)
       : movedPage !== undefined
         ? recomputeRelativePageHref(href, newSourcePath, movedPage)
-        : recomputeRelativeDocHref(
-            href,
-            newSourcePath,
-            desired,
-            authoredPathEnding(href) === '/' ? '/' : '',
-          );
+        : recomputeRelativeDocHref(href, newSourcePath, desired, endsWithSlash(href) ? '/' : '');
   return next === href ? null : next;
 }
 

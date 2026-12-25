@@ -72,6 +72,15 @@ describe('resolveJsxSrcRefTarget', () => {
     }
   });
 
+  test('an encoded path names the drawing that the editor opens for it', () => {
+    expect(resolveJsxSrcRefTarget(excalidraw, '/notes/Board%20One.excalidraw', 'index')).toBe(
+      'notes/Board One.excalidraw',
+    );
+    expect(resolveJsxSrcRefTarget(excalidraw, './R%26D 50%25.excalidraw', 'notes/index')).toBe(
+      'notes/R&D 50%.excalidraw',
+    );
+  });
+
   test('unresolvable doc-relative values return null', () => {
     expect(resolveJsxSrcRefTarget(excalidraw, '', 'notes/index')).toBeNull();
     expect(

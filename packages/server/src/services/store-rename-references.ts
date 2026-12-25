@@ -301,17 +301,21 @@ export function referenceRewriter(
           [...wikiContext.before.pages].filter((name) => !textDocuments.has(name)),
           pageRenames,
         );
+  let filesBefore: ReadonlySet<string> | undefined;
+  function targetPathNow(path: string): string | undefined {
+    const page = resolveName(pageContext.before.pages, path);
+    if (page !== undefined) return pageContext.renames.get(page) ?? page;
+    filesBefore ??= asTargetNamespace('file', context.wikiFilesBefore);
+    const file = resolveName(filesBefore, path);
+    return file === undefined ? undefined : (moves.get(file) ?? file);
+  }
+  const hasTargetBefore = (path: string) => targetPathNow(path) !== undefined;
   const folders = folderLinkDestinations(
     folderMoves(renamedFolders),
     movedPaths(wikiContext.renames.keys(), renamedAssets),
     pageContext,
+    targetPathNow,
   );
-  let filesBefore: ReadonlySet<string> | undefined;
-  function hasTargetBefore(path: string): boolean {
-    if (resolveName(pageContext.before.pages, path) !== undefined) return true;
-    filesBefore ??= asTargetNamespace('file', context.wikiFilesBefore);
-    return resolveName(filesBefore, path) !== undefined;
-  }
   return (content, previousName, name) => {
     const links = applyRenameMap(
       content,

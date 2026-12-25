@@ -1,5 +1,9 @@
 import { posix } from 'node:path';
-import { parseWikiLink, SUPPORTED_DOC_EXTENSIONS } from '@inkeep/openknowledge-core';
+import {
+  createCodeFenceTracker,
+  parseWikiLink,
+  SUPPORTED_DOC_EXTENSIONS,
+} from '@inkeep/openknowledge-core';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import { type JsxSrcRefTagSpec, stripFrontmatter } from '@inkeep/openknowledge-core/rename-links';
 import { htmlAttributeUrl } from '@inkeep/openknowledge-core/utils/link-targets';
@@ -21,24 +25,6 @@ import { markdownReferences } from './local-target-occurrences.ts';
 export interface RenameRewriteResult {
   markdown: string;
   rewrites: number;
-}
-
-export interface FenceState {
-  char: '`' | '~';
-  length: number;
-}
-
-export function matchFence(line: string): FenceState | null {
-  const match = /^\s{0,3}([`~]{3,})/.exec(line);
-  if (!match) return null;
-  const fence = match[1];
-  const char = fence[0];
-  if (char !== '`' && char !== '~') return null;
-  return { char, length: fence.length };
-}
-
-export function isFenceClose(line: string, fence: FenceState): boolean {
-  return new RegExp(`^\\s{0,3}\\${fence.char}{${fence.length},}\\s*$`).test(line);
 }
 
 export function splitLines(markdown: string): Array<{ line: string; ending: string }> {
@@ -63,15 +49,13 @@ interface MarkdownLine {
 }
 
 function markdownLines(markdown: string): MarkdownLine[] {
-  let fence: FenceState | null = null;
-  return splitLines(markdown).map(({ line, ending }, row) => {
-    if (fence) {
-      if (isFenceClose(line, fence)) fence = null;
-      return { line, ending, row, fenced: true };
-    }
-    fence = matchFence(line);
-    return { line, ending, row, fenced: fence !== null };
-  });
+  const isFenced = createCodeFenceTracker();
+  return splitLines(markdown).map(({ line, ending }, row) => ({
+    line,
+    ending,
+    row,
+    fenced: isFenced(line),
+  }));
 }
 
 export function rewriteLinesOutsideFences(

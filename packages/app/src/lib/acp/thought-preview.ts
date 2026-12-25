@@ -1,5 +1,5 @@
 import { markdownToPlainText } from '@inkeep/openknowledge-core/markdown/plain-text';
-import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
+import { createChatCodeFenceTracker } from './chat-code-fences.ts';
 
 function plainLines(markdown: string, toPlainText: (markdown: string) => string): string[] {
   return toPlainText(markdown)
@@ -17,7 +17,7 @@ function lastCodeLine(lines: readonly string[]): string | undefined {
 
 function streamingPreview(text: string, toPlainText: (markdown: string) => string): string {
   const lines = text.trimEnd().split('\n');
-  const isFenced = createCodeFenceTracker();
+  const isFenced = createChatCodeFenceTracker();
   let blockStart = 0;
   let fenceStart = -1;
   lines.forEach((line, index) => {

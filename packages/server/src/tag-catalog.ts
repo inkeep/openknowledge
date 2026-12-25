@@ -1,4 +1,5 @@
 import {
+  createCodeFenceTracker,
   createTagInTextRegex,
   expandTagToHierarchy,
   extractFrontmatterTags,
@@ -45,26 +46,9 @@ function stripInlineCodeSpans(line: string): string {
 function extractInlineTagsFromBody(body: string): string[] {
   const lines = body.replaceAll('\r\n', '\n').split('\n');
   const out: string[] = [];
-  let inFence = false;
-  let fenceMarker = '';
+  const isFenced = createCodeFenceTracker();
   for (const line of lines) {
-    const fenceMatch = /^\s{0,3}([`~]{3,})/.exec(line);
-    if (fenceMatch) {
-      if (!inFence) {
-        inFence = true;
-        fenceMarker = fenceMatch[1];
-      } else {
-        const closer = new RegExp(
-          `^\\s{0,3}${fenceMarker[0] === '`' ? '`' : '~'}{${fenceMarker.length},}\\s*$`,
-        );
-        if (closer.test(line)) {
-          inFence = false;
-          fenceMarker = '';
-        }
-      }
-      continue;
-    }
-    if (inFence) continue;
+    if (isFenced(line)) continue;
     const scannable = stripInlineCodeSpans(line);
     TAG_VALUE_RE.lastIndex = 0;
     for (;;) {

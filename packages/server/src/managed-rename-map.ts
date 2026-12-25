@@ -27,6 +27,7 @@ function rewriteSupportedLinksForRename(
   oldDocumentPath: string,
   newDocumentPath: string,
   canonical: CanonicalPath,
+  folder: FolderLinkDestination | undefined,
 ): ManagedRenameRewriteSummary {
   const { frontmatter, body } = stripFrontmatter(markdown);
   const markdownRewrite = rewriteMarkdownLinksForDocumentRename(
@@ -43,6 +44,7 @@ function rewriteSupportedLinksForRename(
     oldDocumentPath,
     newDocumentPath,
     canonical,
+    folder,
   );
   return {
     markdown: prependFrontmatter(frontmatter, jsxRewrite.markdown),
@@ -100,6 +102,7 @@ export function applyRenameMap(
       currentPath,
       selfRenamedTo,
       canonical,
+      folders?.holding,
     );
     markdown = selfPass.markdown;
     rewrites += selfPass.rewrites;

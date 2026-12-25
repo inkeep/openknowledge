@@ -228,10 +228,30 @@ const REFERENCES: readonly Case[] = [
 
 const fenced = (markdown: string) => `\`\`\`html\n${markdown}\n\`\`\``;
 
-const CODE: readonly Case[] = REFERENCES.filter(
-  ({ markdown }) => !markdown.startsWith('---'),
-).flatMap(({ form, markdown, rename }) => [
+const inListItem = (markdown: string) => `- ${fenced(markdown).replaceAll('\n', '\n  ')}`;
+
+const BODY_REFERENCES = REFERENCES.filter(({ markdown }) => !markdown.startsWith('---'));
+
+const AFTER_CODE: readonly Case[] = BODY_REFERENCES.flatMap(({ form, markdown, rename }) => [
+  {
+    form: `${form} after a line that starts with triple-backtick code`,
+    markdown: `\`\`\`run\`\`\` first\n\n${markdown}`,
+    rename,
+  },
+  {
+    form: `${form} after a code block on a list item's own line`,
+    markdown: `${inListItem('run')}\n\n${markdown}`,
+    rename,
+  },
+]);
+
+const CODE: readonly Case[] = BODY_REFERENCES.flatMap(({ form, markdown, rename }) => [
   { form: `${form} in a code fence`, markdown: fenced(markdown), rename },
+  {
+    form: `${form} in a code block on a list item's own line`,
+    markdown: inListItem(markdown),
+    rename,
+  },
   { form: `${form} in a tilde fence`, markdown: `~~~~\n${markdown}\n~~~~`, rename },
   ...(markdown.includes('`') || markdown.includes('\n')
     ? []
@@ -239,7 +259,7 @@ const CODE: readonly Case[] = REFERENCES.filter(
 ]);
 
 describe('the link index records every reference the rename rewriter rewrites', () => {
-  test.each(REFERENCES)(
+  test.each([...REFERENCES, ...AFTER_CODE])(
     '$form is rewritten and its page is a rename candidate',
     ({ markdown, rename }) => {
       expect(rewrite(markdown, rename)).not.toBe(markdown);

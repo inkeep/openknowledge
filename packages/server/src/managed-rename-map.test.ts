@@ -287,11 +287,21 @@ describe('a page that moves onto a name another rename vacates', () => {
   });
 });
 
+const pathNow =
+  (existing: ReadonlySet<string>, renames: ReadonlyMap<string, string>) =>
+  (path: string): string | undefined =>
+    existing.has(path) ? (renames.get(path) ?? path) : undefined;
+
 describe('a folder renamed onto the name of a page that stays put', () => {
   const pages = new Set(['moved', 'moving/a', 'hub']);
   const renames = new Map([['moving/a', 'moved/a']]);
   const context = createWikiRenameContext(pages, renames);
-  const folders = folderLinkDestinations(new Map([['moving', 'moved']]), renames.keys(), context);
+  const folders = folderLinkDestinations(
+    new Map([['moving', 'moved']]),
+    renames.keys(),
+    context,
+    pathNow(pages, renames),
+  );
 
   test('a bare folder link from an outside page keeps naming the folder', () => {
     const { markdown } = applyRenameMap(
@@ -323,14 +333,104 @@ test('a bare folder link keeps naming the folder when a page moved in the same r
     ['other/y', 'folders/y'],
     ['folders/x/a', 'folders/y/a'],
   ]);
-  const context = createWikiRenameContext(new Set(['other/y', 'folders/x/a', 'hub']), renames);
+  const pages = new Set(['other/y', 'folders/x/a', 'hub']);
+  const context = createWikiRenameContext(pages, renames);
   const folders = folderLinkDestinations(
     new Map([['folders/x', 'folders/y']]),
     renames.keys(),
     context,
+    pathNow(pages, renames),
   );
 
   const { markdown } = applyRenameMap('[x](folders/x)\n', 'hub', context, new Map(), folders);
 
   expect(markdown).toBe('[x](folders/y/)\n');
+});
+
+describe('a link to a target that is not there, in a page that moves', () => {
+  const pages = ['notes/a.md', 'notes/plan.md', 'other/outside.md'];
+  const existing = new Set([...pages, 'notes/kept.png']);
+  const move = (
+    markdown: string,
+    page: string,
+    renames: ReadonlyMap<string, string>,
+    folders: ReadonlyMap<string, string> = new Map(),
+  ) => {
+    const context = createWikiRenameContext(pages, renames);
+    return applyRenameMap(
+      markdown,
+      page,
+      context,
+      new Map(),
+      folderLinkDestinations(folders, renames.keys(), context, pathNow(existing, renames)),
+    ).markdown;
+  };
+  const moveNotes = (markdown: string, page: string) =>
+    move(
+      markdown,
+      page,
+      new Map([
+        ['notes/a.md', 'archive/notes/a.md'],
+        ['notes/plan.md', 'archive/notes/plan.md'],
+      ]),
+      new Map([['notes', 'archive/notes']]),
+    );
+
+  test.each([
+    ['a link to a page not written yet', '[t](./todo.md)'],
+    ['a link whose capitals differ from the file', '[p](./Plan.md#next)'],
+    ['a link into a subfolder', '[x](Sub/x.mdx)'],
+    ['a reference definition', '[r][k]\n\n[k]: ./todo.md'],
+    ['an image', '![i](./none.png)'],
+    ['a tag', '<a href="./Plan.md">p</a>'],
+    ['a tag that names a folder', '<a href="sub/">s</a>'],
+    ['a drawing', '<Excalidraw src="./Board.excalidraw" />'],
+  ])('%s keeps its spelling when the folder that holds both moves', (_, markdown) => {
+    expect(moveNotes(markdown, 'notes/a.md')).toBe(markdown);
+  });
+
+  test.each([
+    ['[t](/notes/todo.md)', '[t](/archive/notes/todo.md)'],
+    ['[t](/notes/todo)', '[t](/archive/notes/todo)'],
+    ['![i](/notes/none.png)', '![i](/archive/notes/none.png)'],
+    [
+      '<Excalidraw src="/notes/Board.excalidraw" />',
+      '<Excalidraw src="/archive/notes/Board.excalidraw" />',
+    ],
+  ])('%s from the brain root follows the folder that holds both', (before, after) => {
+    expect(moveNotes(before, 'notes/a.md')).toBe(after);
+  });
+
+  test.each([
+    ['/notes/sub/', '/archive/manual/sub/'],
+    ['../notes/', '../manual/'],
+    ['../notes/sub/#part', 'sub/#part'],
+    ['/notes/My%20files/', '/archive/manual/My%20files/'],
+  ])('a tag and a Markdown link to the folder %s name its new place alike', (before, after) => {
+    const markdown = (href: string) => `<a href="${href}">n</a> [n](${href})`;
+    expect(
+      move(
+        markdown(before),
+        'notes/a.md',
+        new Map([['notes/a.md', 'archive/manual/a.md']]),
+        new Map([['notes', 'archive/manual']]),
+      ),
+    ).toBe(markdown(after));
+  });
+
+  test('an image that stays behind in the old folder is still named there', () => {
+    expect(moveNotes('![k](kept.png)', 'notes/a.md')).toBe('![k](../../notes/kept.png)');
+  });
+
+  test('a link still names the old folder when only its page moves', () => {
+    const renames = new Map([['notes/a.md', 'moved/a.md']]);
+    expect(move('[t](./todo.md) ![i](./none.png)', 'notes/a.md', renames)).toBe(
+      '[t](../notes/todo.md) ![i](../notes/none.png)',
+    );
+  });
+
+  test('a link from a page outside the folder stays as written', () => {
+    const markdown = '[t](../notes/todo.md) [p](../notes/Plan.md)';
+    expect(moveNotes(markdown, 'other/outside.md')).toBe(markdown);
+  });
 });

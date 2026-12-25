@@ -1,12 +1,14 @@
 import { expect, test, vi } from 'vitest';
 import { extractRawLinks } from './link-resolution.ts';
 import {
+  computeBrokenOutboundLinks,
   extractExternalWikiLinksFromMarkdown,
   extractMarkdownHrefOccurrencesFromMarkdown,
   extractMarkdownLinkOccurrences,
   extractWikiLinksFromMarkdown,
 } from './markdown-link-analysis.ts';
 import { mdManager, structureMdManager } from './md-manager.ts';
+import { extractRenameReferences } from './rename-reference-sites.ts';
 
 test.each([
   ['a named link', '[Manual](https://example.org/manual)', 'Manual', 'https://example.org/manual'],
@@ -188,6 +190,46 @@ test('agrees with the Markdown parser on links between backtick runs', () => {
       line,
     ).toEqual(expected);
   }
+});
+
+test.each([
+  ['a line that starts with triple-backtick code', '```run``` first'],
+  ["a code block on a list item's own line", '- ```sh\n  LINKS\n  ```\n- next'],
+  ['a code block on a nested list item', '- a\n  - b\n    - ```sh\n      LINKS\n      ```'],
+  ['a code block indented with a tab', '- a\n\n\t```sh\n\tLINKS\n\t```'],
+  ['an unclosed code block in a list item', '- ```sh\n  LINKS'],
+  [
+    'a code block after a definition that ends the list',
+    '- item\n\n[ref]: Other.md\n  ```js\nLINKS\n  ```',
+  ],
+  [
+    'an unclosed code block below a definition in a list item',
+    '10. [ref]: Other.md\n\n    ~~~\n    LINKS',
+  ],
+])('reads only the links below %s', (_, code) => {
+  const links = (name: string) =>
+    `[m](${name}.md) [[${name}]] [[https://${name}.test]] [e](https://${name}.test/e) <Excalidraw src="${name}.excalidraw" />`;
+  const source = `${code.replace('LINKS', links('inside'))}\n\n${links('after')}`;
+
+  expect(extractRawLinks(source)).toMatchObject([
+    { form: 'wiki', target: 'after' },
+    { form: 'markdown', href: 'after.md' },
+    { form: 'jsx', src: 'after.excalidraw' },
+    { form: 'external', url: 'https://after.test' },
+    { form: 'external', url: 'https://after.test/e' },
+  ]);
+  expect(
+    computeBrokenOutboundLinks(source, 'page.md', [], () => false).map(({ href }) => href),
+  ).toEqual(['after.md', '[[after]]', 'after.excalidraw']);
+  expect(new Set(extractRenameReferences(source).map(({ value }) => value))).toEqual(
+    new Set([
+      'after.md',
+      'after',
+      'after.excalidraw',
+      'https://after.test',
+      'https://after.test/e',
+    ]),
+  );
 });
 
 test('places a wiki link in the rendered text after a code span and a literal backtick', () => {

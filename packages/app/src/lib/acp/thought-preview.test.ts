@@ -11,3 +11,7 @@ test('a streaming thought converts only its last paragraph', () => {
   expect(toPlainText).toHaveBeenCalledTimes(1);
   expect(toPlainText).toHaveBeenCalledWith('The latest words');
 });
+
+test('a thought whose code has not started yet shows the line above it', () => {
+  expect(thoughtPreview('- ```sh\n  run\n```js', true)).toBe('run');
+});

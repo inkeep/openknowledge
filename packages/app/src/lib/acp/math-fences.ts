@@ -1,4 +1,4 @@
-import { createCodeFenceTracker } from '@inkeep/openknowledge-core/utils/code-fence-tracker';
+import { createChatCodeFenceTracker } from './chat-code-fences.ts';
 
 const MATH_OPENER = /^( {0,3})\$\$(.*)$/;
 const BARE_FENCE = /^ {0,3}\$\$\s*$/;
@@ -6,7 +6,7 @@ const MATH_CLOSER = /^(.*?)\$\$\s*$/;
 
 export function settleMathFences(text: string): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
-  const isFenced = createCodeFenceTracker();
+  const isFenced = createChatCodeFenceTracker();
   const inCode = lines.map((line) => isFenced(line));
   const nextBare = new Array<number>(lines.length).fill(-1);
   const nextCloser = new Array<number>(lines.length).fill(-1);

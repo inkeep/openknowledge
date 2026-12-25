@@ -199,6 +199,25 @@ describe('rewriteMarkdownLinksForDocumentRename', () => {
     });
   });
 
+  test.each(['Draft.MD', 'Draft%2Emd', './Draft.Md', 'Draft.MD#part', 'Draft%2EMD?view=1'])(
+    'writes the real file name for a link authored as %s',
+    (href) => {
+      const { markdown } = rewriteMarkdownLinksForDocumentRename(
+        `[a](${href}) [bare](Draft)`,
+        'hub.md',
+        'Draft.md',
+        'Guide.md',
+        canonicalPathBeforeRename(
+          createWikiRenameContext(['Draft.md', 'hub.md'], new Map([['Draft.md', 'Guide.md']])),
+        ),
+      );
+      const suffix = /[?#].*$/.exec(href)?.[0] ?? '';
+      expect(markdown).toBe(
+        `[a](${href.startsWith('./') ? './' : ''}Guide.md${suffix}) [bare](Guide)`,
+      );
+    },
+  );
+
   test('preserves .mdx extension when renamed doc moves paths', () => {
     expect(
       rewriteMarkdownLinksForDocumentRename(
@@ -702,6 +721,29 @@ describe('rewriteJsxSrcRefsForDocumentRename', () => {
     });
   });
 
+  test.each([
+    ['/notes/Board%20One.excalidraw', '/archive/50%25 %22done%22.excalidraw'],
+    ['./Board%20One.excalidraw', '../archive/50%25 %22done%22.excalidraw'],
+    ['./Board%20One.excalidraw?v=1#view', '../archive/50%25 %22done%22.excalidraw?v=1#view'],
+  ])('an encoded src %s follows its drawing to a name that needs encoding', (before, after) => {
+    const markdown = (src: string) => `<Excalidraw src="${src}" />\n`;
+    expect(
+      rewriteJsxSrcRefsForDocumentRename(
+        markdown(before),
+        'notes/index',
+        'notes/Board One.excalidraw',
+        'archive/50% "done".excalidraw',
+      ).markdown,
+    ).toBe(markdown(after));
+  });
+
+  test('an encoded src stays as written when its page is renamed in place', () => {
+    const markdown = '<Excalidraw src="./Board%20One.excalidraw" />\n';
+    expect(
+      rewriteJsxSrcRefsForDocumentRename(markdown, 'notes/index', 'notes/index', 'notes/home'),
+    ).toEqual({ markdown, rewrites: 0 });
+  });
+
   test('containing-doc move recomputes a doc-relative src for the new location', () => {
     expect(
       rewriteJsxSrcRefsForDocumentRename(
@@ -753,7 +795,7 @@ describe('rewriteJsxSrcRefsForDocumentRename', () => {
         markdown,
         'notes/index',
         'notes/board.excalidraw',
-        'notes/bo"ard.excalidraw',
+        "notes/bo'ard.excalidraw",
       ),
     ).toEqual({ markdown, rewrites: 0 });
   });
@@ -1649,6 +1691,19 @@ describe('removeAssetReferences', () => {
     expect(
       removeAssetReferences(`# Page\n\n${construct}\n\nAfter\n`, 'notes/page', ['notes/shot.png']),
     ).toEqual({ markdown: '# Page\n\n\nAfter\n', rewrites: 1 });
+  });
+
+  test.for([
+    ['a line that starts with triple-backtick code', '```run``` first\n'],
+    ["a code block on a list item's own line", '- ```md\n  ![](shot.png)\n  ```\n'],
+    [
+      'a code block after a definition that ends the list',
+      '- item\n\n[ref]: Other.md\n  ```md\n![](shot.png)\n  ```\n',
+    ],
+  ])('removes only the image below %s', ([, code]) => {
+    expect(
+      removeAssetReferences(`${code}\n![](shot.png)\n`, 'notes/page', ['notes/shot.png']),
+    ).toEqual({ markdown: `${code}\n`, rewrites: 1 });
   });
 
   test('removes an inline construct and leaves the rest of its line byte for byte', () => {

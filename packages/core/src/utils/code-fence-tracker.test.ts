@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { createCodeFenceTracker } from './code-fence-tracker.ts';
+import { codeLines } from './heading-scan.ts';
 
 function collectNonFence(lines: string[]): string[] {
   const isInFence = createCodeFenceTracker();
@@ -55,10 +56,26 @@ describe('createCodeFenceTracker', () => {
     expect(collectNonFence(lines)).toEqual(['## After']);
   });
 
-  test('4-space indent is not a fence (indented code block territory)', () => {
-    const lines = ['    ```', '# still a heading (line is indented code, not a fence)', '    ```'];
-    const isInFence = createCodeFenceTracker();
-    expect(lines.map((l) => isInFence(l))).toEqual([false, false, false]);
+  test.each([
+    ['a list item', ['- ```sh', '  # inside', '  ```']],
+    ['a numbered item with a tilde block', ['10. ~~~', '    # inside', '    ~~~~']],
+    ['a nested list item', ['- a', '  - b', '    - ```sh', '      # inside', '      ```']],
+    ['a list item in a list item', ['- 1. ```', '     # inside', '     ```']],
+    ['a list item after a tab', ['-\t```sh', '\t# inside', '\t```']],
+    ['an indented line', ['    ```', '    # inside', '    ```']],
+    ['a line indented with a tab', ['- a', '', '\t```', '\t# inside', '\t```']],
+    ['a list item that shows a list', ['- ```md', '  - ```', '  # inside', '  ```']],
+    ['a line below a list item that ends first', ['- a', '    ```sh', '    # inside', '', '- b']],
+    ['a list item that ends before the block does', ['- ```sh', '', '  # inside', '']],
+    ['a line below a divider of spaced dashes', ['- - -', '  ```sh', '# inside', '  ```']],
+    ['a line below a blank line after an empty item', ['- ', '', '  ```sh', '# inside', '  ```']],
+    ['the line below an empty item', ['- ', '  ```sh', '  # inside', '']],
+  ])('hides only the block that opens on %s', (_, lines) => {
+    const page = [...lines, '## After'];
+    expect(collectNonFence(page).filter((line) => line.includes('#'))).toEqual(['## After']);
+    expect([...codeLines(page.join('\n'))].map((row) => page[row])).toContain(
+      lines.find((line) => line.includes('# inside')),
+    );
   });
 
   test('unclosed fence swallows the rest of the document', () => {

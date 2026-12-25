@@ -391,13 +391,19 @@ describe('relative Markdown page links after a rename', () => {
     expect(resolveInternalHrefPath(renamedHref ?? '', 'hub')?.documentPath).toBe('Guide');
 
     const folderRenames = new Map([['Guide/Intro', 'Manual/Intro']]);
-    const folderContext = createWikiRenameContext(['Guide', 'Guide/Intro', 'hub'], folderRenames);
+    const pages = ['Guide', 'Guide/Intro', 'hub'];
+    const folderContext = createWikiRenameContext(pages, folderRenames);
     const folderMove = applyRenameMap(
       pageRename.markdown,
       'hub',
       folderContext,
       new Map(),
-      folderLinkDestinations(new Map([['Guide', 'Manual']]), folderRenames.keys(), folderContext),
+      folderLinkDestinations(
+        new Map([['Guide', 'Manual']]),
+        folderRenames.keys(),
+        folderContext,
+        (path) => (pages.includes(path) ? (folderRenames.get(path) ?? path) : undefined),
+      ),
     );
     const movedHref = /^\[Guide\]\((.*)\)\n$/.exec(folderMove.markdown)?.[1];
 

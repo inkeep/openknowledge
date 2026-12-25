@@ -4,6 +4,9 @@ import {
   type JsxSrcRefTagSpec,
   normalizeDocRelativeAssetUrl,
 } from '@inkeep/openknowledge-core/rename-links';
+import { decodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
+
+export const URL_SUFFIX = /[?#].*$/s;
 
 const JSX_SRC_REF_TAG_AT_RE = new RegExp(
   `<(${JSX_SRC_REF_TAGS.map((tag) => tag.tagName).join('|')})\\b([^>]*)\\/>`,
@@ -56,6 +59,6 @@ export function resolveJsxSrcRefTarget(
   if (isExternalJsxSrcValue(spec, value)) return null;
   const normalized = normalizeDocRelativeAssetUrl(value, sourceDocumentPath);
   if (!normalized.startsWith('/')) return null;
-  const documentPath = normalized.slice(1);
+  const documentPath = decodeHrefPath(normalized.slice(1).replace(URL_SUFFIX, ''));
   return documentPath === '' ? null : documentPath;
 }
