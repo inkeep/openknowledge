@@ -15,7 +15,7 @@ import {
 } from '@inkeep/openknowledge-core';
 import { getSchema } from '@tiptap/core';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { ROLLBACK_ORIGIN } from './brain-history.ts';
@@ -28,6 +28,7 @@ import { createOffsetlessLeadManager } from './offsetless-lead.test-helper.ts';
 import {
   OBSERVER_SYNC_ORIGIN,
   type ObserverDispatchKind,
+  readObservedBridgeState,
   type SetupServerObserversOpts,
   setupServerObservers,
   shouldRethrowBridgeMergeLoss,
@@ -1707,4 +1708,28 @@ describe('Observer A routing — Path B fires iff Y.Text holds unabsorbed change
       },
     );
   });
+});
+
+test('Markdown typed right after an edit in the visual editor reaches it on a page with Windows line endings', () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { doc, xmlFragment, ytext, recorder } = createTestDoc();
+  doc.transact(() => {
+    composeAndWriteRawBody(doc, 'Intro\r\n\r\nNext\r\n', 'file-watcher');
+  }, FILE_WATCHER_ORIGIN);
+  const cleanup = setupServerObservers(setupOpts({ doc, xmlFragment, ytext, recorder }));
+
+  doc.transact(() => ytext.insert('Intro'.length, ' one'), 'markdown');
+  populateFragment(doc, xmlFragment, 'Intro one\n\nNext line\n');
+  expect(ytext.toString()).toBe('Intro one\r\n\r\nNext line\r\n');
+  expect(readObservedBridgeState(doc)).toBe('clean');
+
+  doc.transact(() => ytext.insert('Intro one'.length, ' two'), 'markdown');
+  expect(yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).firstChild?.textContent).toBe(
+    'Intro one two',
+  );
+  expect(readObservedBridgeState(doc)).toBe('clean');
+  cleanup();
 });
