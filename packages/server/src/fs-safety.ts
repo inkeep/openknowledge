@@ -110,10 +110,10 @@ export function assertNoSymlinkEscape(fullPath: string, resolvedContentDir: stri
       if (code !== 'ENOENT') throw err;
       const parent = dirname(cur);
       if (parent === cur) throw err;
-      const withinRaw =
-        parent === resolvedContentDir || parent.startsWith(`${resolvedContentDir}${sep}`);
-      const withinCanonical = parent === contentRoot || parent.startsWith(`${contentRoot}${sep}`);
-      if (!withinRaw && !withinCanonical) {
+      if (
+        !isWithinContentDir(parent, resolvedContentDir) &&
+        !isWithinContentDir(parent, contentRoot)
+      ) {
         throw err;
       }
       cur = parent;

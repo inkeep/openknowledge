@@ -760,7 +760,7 @@ export async function* inventoryImportedDocBatches(
   const listFolder = async (
     parent: string,
   ): Promise<{ readonly directoryStat: BigIntStats; readonly entries: Dirent[] }> => {
-    const directory = join(root.path, parent);
+    const directory = parent === '' ? root.path : join(root.path, parent);
     const gone = (error: unknown): never => folderVanished(error, parent);
     if ((await realpath(directory).catch(gone)) !== directory) {
       throw new Error('Import directory identity changed');

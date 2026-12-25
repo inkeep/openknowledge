@@ -69,6 +69,7 @@ import {
   belongsToAnotherFolder,
   type FolderHold,
   type FolderHolds,
+  isBelowFolder,
   LIVE_FOLDER_PATHS,
   LocalFolderProjector,
   leavesOldFolder,
@@ -937,8 +938,7 @@ export class LocalProjector {
       throw new Error('Invalid projection path');
     }
     const target = resolve(this.#folder, relPath);
-    if (!target.startsWith(`${this.#folder}${sep}`))
-      throw new Error('Projection path escapes the folder');
+    if (!isBelowFolder(this.#folder, target)) throw new Error('Projection path escapes the folder');
     let path = this.#folder;
     for (const [index, part] of parts.entries()) {
       path = join(path, part);
@@ -1143,7 +1143,7 @@ export class LocalProjector {
           publication === null ? [] : [join(this.#folder, publication.relPath)],
           true,
         );
-        await tracedMkdir(path, { recursive: true });
+        if (path !== this.#folder) await tracedMkdir(path, { recursive: true });
       },
       fsAdapter: {
         writeFile: async (path, content, options) => {

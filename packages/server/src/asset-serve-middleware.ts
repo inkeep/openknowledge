@@ -80,7 +80,7 @@ function urlLookingUpExactly(relativePath: string, requestUrl: string): string |
 function isServableContentFile(contentDir: string, url: string): boolean {
   const root = resolve(contentDir);
   const requested = normalize(join(`${root}${sep}`, sirvLookupPath(url)));
-  if (!requested.startsWith(`${root}${sep}`)) return false;
+  if (!isWithinContentDir(requested, root)) return false;
   try {
     const contentRoot = realpathSync(root);
     const canonical = realpathSync(requested);

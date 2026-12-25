@@ -1,4 +1,4 @@
-import { resolve, sep } from 'node:path';
+import { resolve } from 'node:path';
 import { isReservedBrainStatePath } from './content/managed-doc-enum.ts';
 import {
   assertNoSymlinkEscape,
@@ -7,6 +7,7 @@ import {
   PrivateStateSymlinkError,
 } from './fs-safety.ts';
 import type { PinoLogger } from './logger.ts';
+import { isWithinDir } from './path-utils.ts';
 import { isValidRelativeContentPath } from './relative-content-path.ts';
 
 export function resolveLexicalContentEntryPath(contentDir: string, path: string): string {
@@ -16,7 +17,7 @@ export function resolveLexicalContentEntryPath(contentDir: string, path: string)
   const resolvedContentDir = resolve(contentDir);
   const fullPath = resolve(resolvedContentDir, path);
 
-  if (fullPath !== resolvedContentDir && !fullPath.startsWith(`${resolvedContentDir}${sep}`)) {
+  if (!isWithinDir(fullPath, resolvedContentDir)) {
     throw new PathContainmentError('path must not escape content directory');
   }
   return fullPath;

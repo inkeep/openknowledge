@@ -1,7 +1,7 @@
-import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, parse, relative, sep } from 'node:path';
 import { Readable } from 'node:stream';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
@@ -114,9 +114,10 @@ function buildMiddleware(
   sirv: SirvLikeMiddleware,
   filter: AssetServeFilter = admitAll,
   resolveTrackedFile?: (relativePath: string) => string | undefined,
+  contentDir = fixtureDir,
 ) {
   return createAssetServeMiddleware({
-    contentDir: fixtureDir,
+    contentDir,
     contentFilter: filter,
     contentSirv: sirv,
     inlineExtensions: INLINE,
@@ -354,6 +355,17 @@ describe('createAssetServeMiddleware', () => {
         "sandbox allow-scripts; connect-src 'none'",
       );
     });
+  });
+
+  test('a picture is served when the content folder is the top of a drive', () => {
+    const picture = join(realpathSync(fixtureDir), 'photo.png');
+    const top = parse(picture).root;
+    const mw = buildMiddleware(sirvServes, admitAll, undefined, top);
+    const { res, captured } = makeRes();
+
+    mw(makeReq(encodeURI(`/${relative(top, picture).split(sep).join('/')}`)), res, () => {});
+
+    expect(captured.status).toBe(200);
   });
 
   describe('.md / .mdx doc-ext bypass', () => {

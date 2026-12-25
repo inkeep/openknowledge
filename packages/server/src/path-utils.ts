@@ -13,7 +13,7 @@ export function toContentSeparators(p: string): string {
 export function isWithinDir(child: string, parent: string): boolean {
   const c = toContentSeparators(child);
   const p = toContentSeparators(parent);
-  return c === p || c.startsWith(`${p}/`);
+  return c === p || c.startsWith(p.endsWith('/') ? p : `${p}/`);
 }
 
 export function escapesRoot(

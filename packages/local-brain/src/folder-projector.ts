@@ -1,7 +1,12 @@
 import { type BigIntStats, lstatSync, readdirSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { CustodyStore } from '@inkeep/openknowledge-daemon';
-import { tracedMkdir, tracedRename, tracedRmdirSync } from '@inkeep/openknowledge-server';
+import {
+  isRelativePathOutsideRoot,
+  tracedMkdir,
+  tracedRename,
+  tracedRmdirSync,
+} from '@inkeep/openknowledge-server';
 import type { BrainStorageBundle } from '@inkeep/openknowledge-sqlite-storage/brain-storage';
 import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/contract';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
@@ -122,6 +127,11 @@ function projectablePath(relPath: string): boolean {
     .some((part) => !part || part === '.' || part === '..' || part.includes('\\'));
 }
 
+export function isBelowFolder(folder: string, path: string): boolean {
+  const below = relative(folder, path);
+  return below !== '' && !isRelativePathOutsideRoot(below, 'native');
+}
+
 function resolveFolderTarget(root: string, relPath: string): string {
   portablePathKey(relPath);
   if (!projectablePath(relPath)) throw new Error('Invalid folder projection path');
@@ -131,7 +141,7 @@ function resolveFolderTarget(root: string, relPath: string): string {
     target = join(target, part);
     folderStat(target);
   }
-  if (!target.startsWith(`${root}${sep}`)) throw new Error('Folder escapes project root');
+  if (!isBelowFolder(root, target)) throw new Error('Folder escapes project root');
   return target;
 }
 

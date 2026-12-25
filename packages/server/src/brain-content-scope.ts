@@ -33,7 +33,7 @@ function assertNoBrainBetween(path: string, root: string, canonicalRoot: string 
 
 function existingRealPath(path: string): string | null {
   try {
-    return resolveExistingNativeAncestor(path).ancestor;
+    return resolve(resolveExistingNativeAncestor(path).ancestor);
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ELOOP') return null;
     throw error;

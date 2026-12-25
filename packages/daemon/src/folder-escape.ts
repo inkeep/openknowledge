@@ -49,7 +49,7 @@ function climbsOutOfFolder(relPath: string): boolean {
 export function isWithinFolder(child: string, parent: string): boolean {
   const c = toPosix(child);
   const p = toPosix(parent);
-  return c === p || c.startsWith(`${p}/`);
+  return c === p || c.startsWith(p.endsWith('/') ? p : `${p}/`);
 }
 
 export function resolveWithinFolder(rawPath: string, canonicalFolder: string): FolderResolution {
@@ -133,7 +133,7 @@ export function resolveWriteTargetWithinFolder(
     } catch (err) {
       const code = (err as NodeJS.ErrnoException).code;
       if (code === 'ELOOP') throw new SymlinkCycleError(probe, { cause: err });
-      if (code !== 'ENOENT') throw err;
+      if (code !== 'ENOENT' || dirname(probe) === probe) throw err;
       missing.unshift(basename(probe));
       continue;
     }

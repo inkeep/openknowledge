@@ -56,6 +56,17 @@ describe('isWithinDir', () => {
     expect(isWithinDir('/Users/demo/kbase/x', '/Users/demo/kb')).toBe(false);
   });
 
+  test('the top of a drive or of a network share contains what is on it and nothing else', async () => {
+    expect(isWithinDir('/note.md', '/')).toBe(true);
+    await withStubbedPlatform('win32', async () => {
+      const { isWithinDir: withinOnWindows } = await import('./path-utils.ts');
+      expect(withinOnWindows('C:\\note.md', 'C:\\')).toBe(true);
+      expect(withinOnWindows('D:\\note.md', 'C:\\')).toBe(false);
+      expect(withinOnWindows('\\\\server\\notes\\note.md', '\\\\server\\notes\\')).toBe(true);
+      expect(withinOnWindows('\\\\server\\notes-old\\note.md', '\\\\server\\notes\\')).toBe(false);
+    });
+  });
+
   test('POSIX containment is unchanged', () => {
     expect(isWithinDir('/Users/demo/kb/research/a.md', '/Users/demo/kb')).toBe(true);
   });
