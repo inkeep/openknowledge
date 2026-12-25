@@ -1,4 +1,5 @@
-import type { Root as MdastRoot, Paragraph, PhrasingContent, RootContent } from 'mdast';
+import type { Blockquote, Root as MdastRoot, Paragraph, PhrasingContent, RootContent } from 'mdast';
+import { visitMdastNodes } from './mdast-visit.ts';
 
 type WithData = { data?: Record<string, unknown> };
 type WithValue = { value?: unknown };
@@ -58,7 +59,15 @@ function emitsNoBlockBytes(node: RootContent): boolean {
   }
 }
 
+function pruneEmptyQuoteLines(root: MdastRoot): void {
+  visitMdastNodes(root, 'blockquote', (quote: Blockquote) => {
+    const written = quote.children.filter((child) => !isBlankLineParagraph(child));
+    quote.children = written.length > 0 ? written : quote.children.slice(0, 1);
+  });
+}
+
 export function pruneZeroEmissionBlocks(root: MdastRoot): void {
+  pruneEmptyQuoteLines(root);
   const kept: MdastRoot['children'] = [];
   for (const child of root.children) {
     if (child.type === 'table' && tableWidth(child) === 0) {
