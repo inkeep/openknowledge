@@ -34,9 +34,10 @@ const CASES: ReadonlyArray<{ label: string; error: FmEditError; expected: string
     expected: 'reorder_changes_values (the order would change the value of a property)',
   },
   {
-    label: 'change_not_verified points to source mode',
+    label: 'change_not_verified names the alias and the way out',
     error: { kind: 'change_not_verified' },
-    expected: 'change_not_verified (the change could not be checked; make it in source mode)',
+    expected:
+      'change_not_verified (a YAML alias elsewhere in the frontmatter repeats this value, so the edit would change it there too; edit the frontmatter as text instead)',
   },
   {
     label: 'region_too_large carries the measured bytes and the limit',

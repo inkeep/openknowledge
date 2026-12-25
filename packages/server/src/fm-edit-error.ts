@@ -11,6 +11,9 @@ export function fmEditProblemInWords(error: FmEditError, otherwise: string): str
   }
 }
 
+export const ALIAS_WOULD_CHANGE =
+  'a YAML alias elsewhere in the frontmatter repeats this value, so the edit would change it there too; edit the frontmatter as text instead';
+
 export function describeFmEditError(error: FmEditError): string {
   switch (error.kind) {
     case 'invalid_value':
@@ -26,7 +29,7 @@ export function describeFmEditError(error: FmEditError): string {
     case 'reorder_changes_values':
       return `${error.kind} (the order would change the value of a property)`;
     case 'change_not_verified':
-      return `${error.kind} (the change could not be checked; make it in source mode)`;
+      return `${error.kind} (${ALIAS_WOULD_CHANGE})`;
     case 'region_too_large':
       return `${error.kind} (frontmatter region too large: ${error.bytes} > ${error.limit} bytes)`;
     case 'parse_failed':

@@ -80,6 +80,10 @@ describe('parseFrontmatterRecord', () => {
     expect(parseFrontmatterRecord(content)).toEqual({ tags: ['travel', 2026] });
   });
 
+  test('keeps values verbatim: a last block value keeps its trailing blank lines', () => {
+    expect(parseFrontmatterRecord('---\nnote: |+\n  a\n\n---\nBody.')).toEqual({ note: 'a\n\n' });
+  });
+
   test('returns null when toJS throws despite an error-free parse (unresolved alias)', () => {
     expect(parseFrontmatterRecord('---\nfoo: *nope\n---\n\nBody.')).toBeNull();
   });

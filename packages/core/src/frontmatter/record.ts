@@ -18,5 +18,5 @@ export function parseYamlRecord(yaml: string): Record<string, unknown> | null {
 export function parseFrontmatterRecord(markdown: string): Record<string, unknown> | null {
   const { frontmatter } = stripFrontmatter(markdown);
   if (frontmatter === '' || fmRegionSizeError(frontmatter) !== null) return null;
-  return parseYamlRecord(unwrapFrontmatterFences(frontmatter));
+  return parseYamlRecord(`${unwrapFrontmatterFences(frontmatter)}\n`);
 }

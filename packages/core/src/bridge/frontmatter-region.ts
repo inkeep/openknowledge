@@ -1,13 +1,16 @@
 import {
+  type Alias,
   Document,
   isAlias,
   isMap,
   isScalar,
   isSeq,
+  type Node,
   type Pair,
   parseDocument,
   type Scalar,
-  type YAMLMap,
+  visit,
+  YAMLMap,
   type YAMLSeq,
 } from 'yaml';
 import { FRONTMATTER_RE, unwrapFrontmatterFences } from '../extensions/frontmatter.ts';
@@ -89,7 +92,13 @@ export function parseFmRegion(yamlBody: string): ParsedFmRegion {
 
 export function parseFencedFmRegion(fenced: string): ParsedFmRegion {
   if (fenced === '') return { doc: new Document({}), map: {} };
-  return parseFmRegion(unwrapFrontmatterFences(fenced));
+  return parseFmRegion(`${unwrapFrontmatterFences(fenced)}\n`);
+}
+
+function parseForAdding(fenced: string): ParsedFmRegion {
+  const parsed = parseFencedFmRegion(fenced);
+  const { doc } = parsed;
+  return doc.contents === null && doc.errors.length === 0 ? { doc, map: {} } : parsed;
 }
 
 export function readFmMap(ytextSnapshot: string): FrontmatterMap {
@@ -203,7 +212,30 @@ export function fmRegionSizeError(fenced: string): FmEditError | null {
   return null;
 }
 
-function finalizeFenced(doc: Document, currentFenced: string): FmEditResult {
+function aliasReadings(doc: Document): Map<Alias, string> {
+  const anchored = new Map<string, Node>();
+  const readings = new Map<Alias, string>();
+  visit(doc, {
+    Node: (_key, node) => {
+      if (isAlias(node)) {
+        const target = anchored.get(node.source);
+        readings.set(node, JSON.stringify(target && typedValue(target.toJS(doc), new Set())) ?? '');
+      } else if (node.anchor !== undefined) {
+        anchored.set(node.anchor, node);
+      }
+    },
+  });
+  return readings;
+}
+
+function finalizeFenced(
+  doc: Document,
+  currentFenced: string,
+  readBefore: ReadonlyMap<Alias, string> = new Map(),
+): FmEditResult {
+  for (const [alias, reading] of aliasReadings(doc)) {
+    if ((readBefore.get(alias) ?? reading) !== reading) return NOT_VERIFIED;
+  }
   const { source: afterMark } = splitDocumentHeadBom(currentFenced);
   const next = currentFenced.slice(0, currentFenced.length - afterMark.length) + stringify(doc);
   const sizeErr = fmRegionSizeError(next);
@@ -220,16 +252,37 @@ function listItemText(item: unknown): string | null | undefined {
     : undefined;
 }
 
+function pairReadAs(doc: Document, key: string): Pair | undefined {
+  const { contents } = doc;
+  if (!isMap(contents)) return undefined;
+  return contents.items.findLast(
+    (pair) => isScalar(pair.key) && shownKey(pair.key, doc, new Set()) === key,
+  );
+}
+
+function setReadValue(
+  doc: Document,
+  path: ReadonlyArray<string | number>,
+  value: FrontmatterValue,
+): void {
+  const [key, ...rest] = path;
+  const pair = pairReadAs(doc, String(key));
+  const target = pair === undefined ? ensureContents(doc) : new YAMLMap(doc.schema);
+  if (pair !== undefined) target.items = [pair];
+  const at = pair === undefined ? path : [pair.key, ...rest];
+  target.setIn(at, buildValueNode(doc, target.getIn(at, true), value));
+}
+
 function changeTextList(
   doc: Document,
   key: string,
   change: FrontmatterListChange,
 ): 'changed' | 'unchanged' | 'not-a-list' {
   const add = change.add ?? [];
-  const node = doc.get(key, true);
-  if (node === undefined || (isScalar(node) && node.value === null)) {
+  const node = pairReadAs(doc, key)?.value;
+  if (node == null || (isScalar(node) && node.value === null)) {
     if (add.length === 0) return 'unchanged';
-    doc.set(key, buildValueNode(doc, undefined, add));
+    setReadValue(doc, [key], add);
     return 'changed';
   }
   if (!isSeq(node)) return 'not-a-list';
@@ -274,7 +327,7 @@ export function applyPatchToFm(
   const twice = Object.keys(listChanges).find((key) => Object.hasOwn(patch, key));
   if (twice !== undefined) return { ok: false, error: { kind: 'duplicate_target', key: twice } };
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseForAdding(currentFenced);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -296,15 +349,14 @@ export function applyPatchToFm(
   if (options.fromPanel && patchUnverified(doc, parsed.data)) return NOT_VERIFIED;
 
   try {
-    ensureContents(doc);
-
+    const aliases = aliasReadings(doc);
     let patchChanged = false;
     for (const [key, value] of Object.entries(parsed.data)) {
       if (value === null) {
         patchChanged = removeShownPairs(doc, key, options.fromPanel === true) || patchChanged;
         continue;
       }
-      doc.set(key, buildValueNode(doc, doc.get(key, true), value));
+      setReadValue(doc, [key], value);
       patchChanged = true;
     }
 
@@ -324,7 +376,7 @@ export function applyPatchToFm(
     }
 
     if (!patchChanged && !listChanged) return { ok: true, nextFenced: currentFenced };
-    return finalizeFenced(doc, currentFenced);
+    return finalizeFenced(doc, currentFenced, aliases);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };
@@ -357,7 +409,7 @@ export function applyRenameToFm(
     return { ok: false, error: { kind: 'unknown_key', key: oldKey } };
   }
 
-  const sourcePair = contents.items.find(
+  const sourcePair = contents.items.findLast(
     (item): item is Pair => isPair(item) && pairKey(item) === oldKey,
   );
   if (!sourcePair) {
@@ -374,9 +426,10 @@ export function applyRenameToFm(
   }
 
   try {
+    const aliases = aliasReadings(doc);
     setPairKey(sourcePair, newKey);
 
-    return finalizeFenced(doc, currentFenced);
+    return finalizeFenced(doc, currentFenced, aliases);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };
@@ -676,7 +729,7 @@ export function applyPathSetToFm(
   const pathErr = validatePath(path);
   if (pathErr) return { ok: false, error: pathErr };
 
-  const { doc, map } = parseFencedFmRegion(currentFenced);
+  const { doc, map } = parseForAdding(currentFenced);
   if (map === null) {
     return { ok: false, error: { kind: 'parse_failed', reason: 'fm region unparseable' } };
   }
@@ -696,9 +749,9 @@ export function applyPathSetToFm(
   if (options.fromPanel && pathUnverified(doc, path, 'target')) return NOT_VERIFIED;
 
   try {
-    ensureContents(doc);
-    doc.setIn(path as unknown[], buildValueNode(doc, doc.getIn(path, true), parsed.data));
-    return finalizeFenced(doc, currentFenced);
+    const aliases = aliasReadings(doc);
+    setReadValue(doc, path, parsed.data);
+    return finalizeFenced(doc, currentFenced, aliases);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };
@@ -725,9 +778,10 @@ export function applyPathDeleteToFm(
     if (doc.getIn(path as unknown[], true) === undefined) {
       return { ok: true, nextFenced: currentFenced };
     }
+    const aliases = aliasReadings(doc);
     doc.deleteIn(path as unknown[]);
 
-    return finalizeFenced(doc, currentFenced);
+    return finalizeFenced(doc, currentFenced, aliases);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };
@@ -786,7 +840,7 @@ export function applyPathRenameToFm(
     return { ok: false, error: { kind: 'unknown_key', key: lastSeg } };
   }
 
-  const sourcePair = parent.items.find(
+  const sourcePair = parent.items.findLast(
     (item): item is Pair => isPair(item) && pairKey(item) === lastSeg,
   );
   if (!sourcePair) {
@@ -803,8 +857,9 @@ export function applyPathRenameToFm(
   }
 
   try {
+    const aliases = aliasReadings(doc);
     setPairKey(sourcePair, newKey);
-    return finalizeFenced(doc, currentFenced);
+    return finalizeFenced(doc, currentFenced, aliases);
   } catch (err) {
     const reason = err instanceof Error ? err.message : String(err);
     return { ok: false, error: { kind: 'parse_failed', reason: `yaml@2 threw: ${reason}` } };

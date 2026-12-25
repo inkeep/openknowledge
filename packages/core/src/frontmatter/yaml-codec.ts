@@ -1,8 +1,11 @@
 import {
   Document,
   isMap,
+  isScalar,
   isSeq,
   type Pair,
+  parseDocument,
+  type Scalar,
   type ToStringOptions,
   visit,
   type YAMLMap,
@@ -115,6 +118,13 @@ function keepStyle(node: YAMLSeq | YAMLMap, existing: YAMLSeq | YAMLMap): void {
   if (existing.srcToken !== undefined) node.srcToken = existing.srcToken;
 }
 
+function readsBackUnderTag(existing: Scalar, data: unknown): boolean {
+  const written = existing.clone() as Scalar;
+  written.value = data;
+  const read = parseDocument(new Document(written).toString());
+  return read.errors.length === 0 && read.toJS() === data;
+}
+
 export function buildValueNode(doc: Document, existing: unknown, data: unknown): unknown {
   if (Array.isArray(data)) {
     const node = doc.createNode(data) as YAMLSeq;
@@ -125,6 +135,9 @@ export function buildValueNode(doc: Document, existing: unknown, data: unknown):
     const node = doc.createNode(data) as YAMLMap;
     if (isMap(existing)) keepStyle(node, existing);
     return node;
+  }
+  if (isScalar(existing) && existing.tag !== undefined && !readsBackUnderTag(existing, data)) {
+    delete existing.tag;
   }
   return data;
 }

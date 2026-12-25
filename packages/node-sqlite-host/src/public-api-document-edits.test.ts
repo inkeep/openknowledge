@@ -254,6 +254,27 @@ test('removing a property the page does not have leaves the page and its etag as
   });
 }, 60_000);
 
+test('a frontmatter edit of a page whose frontmatter holds only comments keeps them', async () => {
+  const source = '---\n# later\n---\n\nBody.\n';
+  await withRig({ 'comments.md': source }, async (_rig, api, brainId) => {
+    const { id } = (await readAt(api, brainId, 'comments.md')).document;
+    const patch = (edit: { set?: Record<string, string>; remove?: string[] }) =>
+      api.brains.documents.content.frontmatter.patch({ brainId, documentId: id, ...edit });
+    const content = async () =>
+      (await api.brains.documents.content.get({ brainId, documentId: id })).content;
+
+    const unchanged = await patch({ remove: ['missing'] });
+    expect([unchanged.changedKeys, unchanged.properties]).toEqual([[], {}]);
+    expect(await content()).toBe(source);
+
+    expect(await patch({ set: { status: 'draft' } })).toMatchObject({
+      changedKeys: ['status'],
+      properties: { status: 'draft' },
+    });
+    expect(await content()).toBe('---\n# later\n\nstatus: draft\n---\n\nBody.\n');
+  });
+}, 60_000);
+
 test('removing a property the page repeats removes every entry of it', async () => {
   const source = '---\ntitle: A\nstatus: draft\ntitle: B\n---\n\nBody.\n';
   await withRig({ 'twice.md': source }, async (_rig, api, brainId) => {

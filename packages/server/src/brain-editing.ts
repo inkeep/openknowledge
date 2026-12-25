@@ -22,6 +22,7 @@ import {
   growsPastPageLine,
   pageGrowthLimitDetail,
   parseFencedFmRegion,
+  readFmMap,
   splitDocumentHeadBom,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
@@ -116,6 +117,7 @@ import type { AgentWriteContentDivergence } from './content-divergence-gate.ts';
 import { isSupportedDocFile } from './doc-extensions.ts';
 import { requireEffectiveDocumentAuthority } from './document-action-authority.ts';
 import type { AdmissionOwner } from './document-admission.ts';
+import { ALIAS_WOULD_CHANGE } from './fm-edit-error.ts';
 import { type HeldChange, hostWriteHoldDetail } from './held-save-detail.ts';
 import { agentSessionCapacityWithoutCommitClaim } from './http/agent-session-capacity.ts';
 import { findMatches, matchLines } from './match-lines.ts';
@@ -853,8 +855,9 @@ async function editPresentBrainDocument<Kind extends BrainEditKind>(
                 options: { extensions: { fieldErrors: frontmatterFieldErrors(result.error) } },
               });
             }
-            const stored = storedProperties(fenced);
-            properties = storedProperties(result.nextFenced);
+            const stored = readFmMap(fenced);
+            properties =
+              result.nextFenced === fenced ? stored : storedProperties(result.nextFenced);
             changedKeys = [
               ...Object.keys(frontmatter.patch),
               ...Object.keys(frontmatter.listChanges ?? {}),
@@ -1222,7 +1225,7 @@ function frontmatterFieldErrors(editError: FmEditError): Record<string, string> 
     case 'reorder_changes_values':
       return { __region__: 'the order would change the value of a property' };
     case 'change_not_verified':
-      return { __region__: 'the change could not be checked; make it in source mode' };
+      return { __region__: ALIAS_WOULD_CHANGE };
     case 'region_too_large':
       return {
         __region__: `frontmatter region too large (${editError.bytes} > ${editError.limit} bytes)`,
