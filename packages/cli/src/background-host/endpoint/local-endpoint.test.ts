@@ -884,6 +884,7 @@ describe('closing the endpoint', () => {
         call.page.closing.addEventListener('abort', () => call.page.state('cloud_unreachable'));
       },
       relay: () => undefined,
+      changesArrive: async () => 0,
       closeRelayedSockets: async () => undefined,
       close: () => undefined,
     };

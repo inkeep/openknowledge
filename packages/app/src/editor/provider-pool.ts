@@ -17,6 +17,7 @@ import {
 import {
   CLOUD_AUTH_ERROR,
   COLLABORATION_REJECTION,
+  isReopenedAfterClose,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { MESSAGE_TOO_BIG_CLOSE_CODE } from '@inkeep/openknowledge-core/collaboration-liveness';
 import { isManagedArtifactRoom } from '@inkeep/openknowledge-core/constants/cc1';
@@ -2384,7 +2385,7 @@ export class ProviderPool {
     const onServerDrivenClose = ({ event }: { event?: { code?: number; reason?: string } }) => {
       if (entry.kind !== 'active' || this.entries.get(documentPath) !== entry) return;
       if (entry.syncState === 'suspended') return;
-      if (!event?.reason) return;
+      if (event?.reason === undefined || !isReopenedAfterClose(event.reason)) return;
       if (event.reason === BRAIN_STORAGE_FULL_REASON || event.reason === 'brain-storage-full') {
         markDocRefusedForStorage(documentPath);
         console.warn(
@@ -2421,7 +2422,6 @@ export class ProviderPool {
         );
         return;
       }
-      if (event.reason === COLLABORATION_REJECTION.residentLimit) return;
       if (event.code === FORCED_CLOSE_CODE && event.reason === FORCED_CLOSE_REASON) {
         this.emitStructuredClientBreadcrumb({
           event: 'ok-provider-half-open-forced-close',

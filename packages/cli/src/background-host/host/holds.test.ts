@@ -1,5 +1,5 @@
 import type { ControlConnection } from '@inkeep/openknowledge-core/server';
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 import { controlledClock } from '../testing/controlled-clock.test-helper.ts';
 import { type CallWay, createHolds } from './holds.ts';
 import type { OwnEndReason } from './host-lifecycle-state.ts';
@@ -15,6 +15,7 @@ test('a process whose install is replaced while another stop prepares takes no n
       clock,
       waitMs: 60_000,
       endable: () => !otherStopPreparing,
+      changesArrive: async () => {},
       end: (reason) => ends.push(reason),
       record: () => {},
     },
@@ -32,6 +33,37 @@ test('a process whose install is replaced while another stop prepares takes no n
   holds.checkEnd();
 
   expect(ends).toEqual(['bundle-replaced']);
+});
+
+test('a process nothing uses any more ends only once its last changes have arrived, and stays for an app that is back by then', async () => {
+  const { clock } = controlledClock();
+  const ends: OwnEndReason[] = [];
+  const waits: (() => void)[] = [];
+  const holds = createHolds({
+    idleEnd: {
+      clock,
+      waitMs: 60_000,
+      endable: () => true,
+      changesArrive: () => new Promise((arrived) => waits.push(arrived)),
+      end: (reason) => ends.push(reason),
+      record: () => {},
+    },
+  });
+  const app = holds.take('app');
+  holds.serving(0);
+  app();
+  expect(waits).toHaveLength(1);
+  const appAgain = holds.take('app');
+
+  waits[0]?.();
+  await new Promise(setImmediate);
+  appAgain();
+  expect(waits).toHaveLength(2);
+  expect(ends).toEqual([]);
+  expect(holds.ending()).toBe(false);
+
+  waits[1]?.();
+  await vi.waitFor(() => expect(ends).toEqual(['idle']));
 });
 
 test('folder sync is wanted while the app, the icon or a sync hold is held, and turns off when the last one lets go', () => {
@@ -56,6 +88,7 @@ test('a sync hold does not keep a process whose install was replaced running', a
       clock,
       waitMs: 60_000,
       endable: () => true,
+      changesArrive: async () => {},
       end: (r) => ends.push(r),
       record: () => {},
     },

@@ -162,6 +162,7 @@ export type LocalEndpointLogEvent =
   | { readonly event: 'local-endpoint.brains-unlisted'; readonly failure: string }
   | { readonly event: 'local-endpoint.brain-delete-failed'; readonly failure: string }
   | { readonly event: 'local-endpoint.cloud-release-unread'; readonly reason: string }
+  | { readonly event: 'local-endpoint.changes-unconfirmed'; readonly windows: string }
   | {
       readonly event: 'local-endpoint.answered';
       readonly state: LocalEndpointState;
@@ -229,6 +230,7 @@ export interface LocalEndpointCloud {
   onAccountChange(listener: () => void): () => void;
   forward(call: ForwardedCall): void;
   relay(upgrade: RelayedUpgrade): void;
+  changesArrive(until: number): Promise<number>;
   closeRelayedSockets(): Promise<void>;
   close(): void;
 }
@@ -238,6 +240,7 @@ export interface LocalEndpoint {
   sendEvent(type: LocalEndpointEventType): void;
   sendNotice(notice: LocalEndpointNotice): void;
   onEventStreamsChanged(listener: (open: number) => void): () => void;
+  changesArrive(until: number): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -1565,6 +1568,14 @@ export async function startLocalEndpoint(options: {
     onEventStreamsChanged: (listener) => {
       streamListeners.add(listener);
       return () => streamListeners.delete(listener);
+    },
+    changesArrive: async (until) => {
+      const windows = (await options.cloud?.changesArrive(until)) ?? 0;
+      if (windows === 0) return;
+      options.event(
+        { event: 'local-endpoint.changes-unconfirmed', windows: String(windows) },
+        'the Cloud has not confirmed the last changes of these windows in the time that a stop waits',
+      );
     },
     close: async () => {
       ending = true;

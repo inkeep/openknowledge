@@ -149,6 +149,7 @@ export function localEndpointCloud(
       simulatedOfflineListeners.add(listener);
       return () => simulatedOfflineListeners.delete(listener);
     },
+    changesArrive: (until) => relaying.changesArrive(until),
     closeRelayedSockets: () => relaying.closeRelayedSockets(),
     close: () => {
       relaying.close();

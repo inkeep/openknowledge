@@ -10,6 +10,7 @@ import {
   type CloudCollaborationConnectionDetail,
   type CloudCollaborationRefusedDetail,
   COLLABORATION_REJECTION,
+  isRetriedRefusal,
 } from '@inkeep/openknowledge-core/cloud-request-headers';
 import type { CollaborationLiveness } from '@inkeep/openknowledge-core/collaboration-liveness';
 import {
@@ -60,15 +61,6 @@ import {
 
 type TransportState = 'active' | 'suspended' | 'resuming' | 'withdrawn' | 'disposed';
 const ACKNOWLEDGEMENT_RECEIPT_LIMIT = 1024;
-const RETRIED_REFUSALS = [
-  COLLABORATION_REJECTION.temporarilyUnavailable,
-  COLLABORATION_REJECTION.residentLimit,
-] as const;
-export type RetriedRefusal = (typeof RETRIED_REFUSALS)[number];
-const RETRIED_REFUSAL_SET: ReadonlySet<string> = new Set(RETRIED_REFUSALS);
-export function isRetriedRefusal(reason: string): reason is RetriedRefusal {
-  return RETRIED_REFUSAL_SET.has(reason);
-}
 const KNOWN_REFUSALS: ReadonlySet<string> = new Set(Object.values(COLLABORATION_REJECTION));
 
 export interface CollaborationSessionOptions {

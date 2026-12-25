@@ -43,6 +43,19 @@ const JOINED: CloudSocketMessage = {
 const PART_BYTES = 64 * 1024;
 const PARTS_PER_TURN = 16;
 const FILL_CAP_BYTES = 256 * 1024 * 1024;
+const WAIT_MS = 5_000;
+
+const SYNC = 0;
+const PRESENCE = 1;
+const SIGN_IN = 2;
+const CLOSED = 7;
+const ANSWERED = 8;
+const A_QUESTION = 0;
+const ALL_IT_HOLDS = 1;
+const AN_UPDATE = 2;
+const DENIED = 1;
+const ALLOWED = 2;
+const LONG_ADDRESS = 'wiki/'.repeat(60);
 
 interface Deadline {
   readonly expire: () => void;
@@ -182,7 +195,12 @@ function nextUpgrade(standIn: CloudStandIn = cloud): Promise<CloudUpgrade> {
   return new Promise((resolve) => standIn.answerUpgrades(resolve));
 }
 
-async function joinedSocket(path: string): Promise<{ page: CloudSocket; cloud: CloudSocket }> {
+interface JoinedSocket {
+  readonly page: CloudSocket;
+  readonly cloud: CloudSocket;
+}
+
+async function joinedSocket(path: string): Promise<JoinedSocket> {
   const arriving = nextUpgrade();
   const page = await relayedSocket(path);
   const upstream = (await arriving).accept();
@@ -204,9 +222,19 @@ async function echoingSocket(): Promise<() => Promise<void>> {
   };
 }
 
+function onPage(address: string, ...rest: readonly number[]): Buffer {
+  const name = Buffer.from(address);
+  const length =
+    name.length < 128 ? [name.length] : [(name.length % 128) + 128, Math.floor(name.length / 128)];
+  return Buffer.concat([Buffer.from(length), name, Buffer.from(rest)]);
+}
+
+const CHANGE = onPage('', SYNC, AN_UPDATE);
+
 function part(index: number): Buffer {
   const bytes = Buffer.alloc(PART_BYTES, index % 251);
-  bytes.writeUInt32BE(index, 0);
+  CHANGE.copy(bytes);
+  bytes.writeUInt32BE(index, CHANGE.length);
   return bytes;
 }
 
@@ -225,7 +253,7 @@ async function sendUntilUndrained(sender: WebSocket, turn: () => Promise<void>):
 
 function inOrderAndWhole(received: readonly CloudSocketMessage[], sent: number) {
   return {
-    order: received.map(({ data }) => data.readUInt32BE(0)),
+    order: received.map(({ data }) => data.readUInt32BE(CHANGE.length)),
     whole: received.every(({ data, binary }, index) => binary && data.equals(part(index))),
     expected: { order: Array.from({ length: sent }, (_, index) => index), whole: true },
   };
@@ -792,6 +820,479 @@ describe('closing the endpoint', () => {
     expect(waiting.received).toEqual([]);
     await pending.ended;
     expect(pending.accepted).toBeUndefined();
+  });
+});
+
+describe('what is on its way to the Cloud when a stop begins', () => {
+  const fakeTime = () =>
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+
+  function waiting(opened: LocalEndpoint) {
+    const state = { done: false };
+    const over = opened.changesArrive(performance.now() + WAIT_MS).then(() => {
+      state.done = true;
+    });
+    return { over, state };
+  }
+
+  const onSession = (name: string, session: number) => `${name}\0${session}`;
+
+  const says = (from: CloudSocket, address: string, ...message: readonly number[]) =>
+    from.socket.send(onPage(address, ...message), { binary: true });
+
+  function answerEachChange(upstream: CloudSocket): void {
+    upstream.socket.on('message', (_data, binary) => {
+      if (binary) says(upstream, '', ANSWERED, 1);
+    });
+  }
+
+  async function pageHeldBack() {
+    const turn = await echoingSocket();
+    const { page, cloud: upstream } = await joinedSocket(BRAIN_PATH);
+    upstream.socket.pause();
+    const sent = await sendUntilUndrained(page.socket, turn);
+    return { page, upstream, sent };
+  }
+
+  const sessionOn = ({ page, cloud: upstream }: JoinedSocket, address: string) => ({
+    cloudSays: async (...message: readonly number[]) => {
+      const before = page.received.length;
+      says(upstream, address, ...message);
+      await messagesArrive(page.socket, page.received, before + 1);
+    },
+    pageSays: async (...message: readonly number[]) => {
+      const before = upstream.received.length;
+      says(page, address, ...message);
+      await messagesArrive(upstream.socket, upstream.received, before + 1);
+    },
+  });
+
+  async function pageWithAChange(name = 'wiki', path = BRAIN_PATH) {
+    const joined = await joinedSocket(path);
+    let session = 1;
+    let current = sessionOn(joined, onSession(name, session));
+    await current.pageSays(SYNC, AN_UPDATE, 7);
+    return {
+      page: joined.page,
+      upstream: joined.cloud,
+      cloudSays: (...message: readonly number[]) => current.cloudSays(...message),
+      pageSays: (...message: readonly number[]) => current.pageSays(...message),
+      pageSignsInAgain: async () => {
+        await current.pageSays(CLOSED);
+        session += 1;
+        current = sessionOn(joined, onSession(name, session));
+        await current.pageSays(SIGN_IN, 0);
+        await current.cloudSays(SIGN_IN, ALLOWED);
+      },
+    };
+  }
+
+  test('what a page still holds behind a slow Cloud reaches the Cloud before the wait ends, and the page is still joined then', async () => {
+    const opened = await endpointWith();
+    const { page, upstream, sent } = await pageHeldBack();
+    answerEachChange(upstream);
+    fakeTime();
+
+    const wait = waiting(opened);
+    upstream.socket.resume();
+    await wait.over;
+
+    const arrived = inOrderAndWhole(upstream.received.slice(1), sent);
+    expect({ order: arrived.order, whole: arrived.whole }).toEqual(arrived.expected);
+    page.socket.send('still joined');
+    await messagesArrive(upstream.socket, upstream.received, sent + 2);
+  });
+
+  test('a Cloud that takes nothing more holds the wait for its limit and no longer, and one line says how many windows it cut off', async () => {
+    const opened = await endpointWith();
+    await pageHeldBack();
+    lines = [];
+    fakeTime();
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(wait.state.done).toBe(false);
+    vi.advanceTimersByTime(1);
+    await wait.over;
+
+    expect(lines).toEqual([ONE_WINDOW_CUT_OFF]);
+  });
+
+  test('each change is waited for until the Cloud has answered it, however long ago it was sent', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { cloudSays, pageSays } = await pageWithAChange(LONG_ADDRESS);
+    await pageSays(SYNC, AN_UPDATE, 8);
+    vi.advanceTimersByTime(60_000);
+    lines = [];
+
+    const wait = waiting(opened);
+    await cloudSays(ANSWERED, 1);
+    expect(wait.state.done).toBe(false);
+    await cloudSays(ANSWERED, 1);
+    await wait.over;
+
+    expect(lines).toEqual([]);
+  });
+
+  const ONE_WINDOW_CUT_OFF = { event: 'local-endpoint.changes-unconfirmed', windows: '1' };
+  const text = (value: string) => [value.length, ...Buffer.from(value)];
+  const DROPPED = [SIGN_IN, DENIED, ...text('temporarily-unavailable')];
+
+  test.each([
+    ['drops with a change on its way', [DROPPED]],
+    ['drops before the page sent its next change', [[ANSWERED, 1], DROPPED]],
+    ['refuses for the number of open pages', [[SIGN_IN, DENIED, ...text('resident-limit')]]],
+    ['closes with a change on its way', [[CLOSED, ...text('Reset Connection')]]],
+  ])(
+    'a page the Cloud %s is waited for until it has sent everything again and the Cloud has answered',
+    async (_what, messages) => {
+      const opened = await endpointWith();
+      fakeTime();
+      const { cloudSays, pageSays, pageSignsInAgain } = await pageWithAChange();
+      for (const message of messages) await cloudSays(...message);
+
+      const wait = waiting(opened);
+      await pageSignsInAgain();
+      await pageSays(SYNC, AN_UPDATE, 8);
+      await cloudSays(ANSWERED, 1);
+      expect(wait.state.done).toBe(false);
+      await pageSays(SYNC, ALL_IT_HOLDS, 7);
+      expect(wait.state.done).toBe(false);
+      await cloudSays(ANSWERED, 1);
+
+      await expect(wait.over).resolves.toBeUndefined();
+    },
+  );
+
+  test('a change sent before the socket to the Cloud was open is waited for until the Cloud has answered it', async () => {
+    const tokens = accountWith();
+    let held: PromiseWithResolvers<Awaited<ReturnType<EndpointAccount['apiToken']>>> | undefined;
+    const opened = await endpointWith(
+      accountWith({
+        apiToken: (origin, options) => held?.promise ?? tokens.apiToken(origin, options),
+      }),
+    );
+    const turn = await echoingSocket();
+    held = Promise.withResolvers();
+    const page = await relayedSocket(BRAIN_PATH);
+    says(page, 'wiki', SYNC, AN_UPDATE, 7);
+    await turn();
+    fakeTime();
+
+    const wait = waiting(opened);
+    const arriving = nextUpgrade();
+    held.resolve(await tokens.apiToken(cloud.origin, { interactive: false }));
+    const upstream = (await arriving).accept();
+    await messagesArrive(upstream.socket, upstream.received, 1);
+    expect(wait.state.done).toBe(false);
+    says(upstream, 'wiki', ANSWERED, 1);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test.each<[string, (upstream: CloudSocket) => void]>([
+    ['drops', ({ socket }) => socket.terminate()],
+    ['is closed by the Cloud', ({ socket }) => socket.close(1012, 'Service restart')],
+  ])(
+    'a change whose connection to the Cloud %s is waited for until the window is back, has sent everything again and the Cloud has answered',
+    async (_what, ends) => {
+      const opened = await endpointWith();
+      fakeTime();
+      const { page, upstream } = await pageWithAChange();
+
+      const wait = waiting(opened);
+      ends(upstream);
+      await page.closed;
+      cloud.answerUpgrades((upgrade) => upgrade.refuse(503));
+      expect(await (await relayedSocket(BRAIN_PATH)).closed).toEqual({ code: 1014, reason: '' });
+      const back = sessionOn(await joinedSocket(BRAIN_PATH), onSession('wiki', 1));
+      await back.pageSays(SIGN_IN, 0);
+      await back.pageSays(SYNC, A_QUESTION, 0);
+      expect(wait.state.done).toBe(false);
+      await back.pageSays(SYNC, ALL_IT_HOLDS, 7);
+      expect(wait.state.done).toBe(false);
+      await back.cloudSays(ANSWERED, 1);
+
+      await expect(wait.over).resolves.toBeUndefined();
+    },
+  );
+
+  test('a window that does not come back after its connection to the Cloud dropped is cut off at the limit, and holds no later stop', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, upstream } = await pageWithAChange();
+    upstream.socket.terminate();
+    await page.closed;
+    lines = [];
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(wait.state.done).toBe(false);
+    vi.advanceTimersByTime(1);
+    await wait.over;
+    vi.advanceTimersByTime(60_000);
+    await expect(waiting(opened).over).resolves.toBeUndefined();
+
+    expect(lines).toEqual([ONE_WINDOW_CUT_OFF]);
+  });
+
+  test('two windows of one brain that lose the Cloud together are each waited for', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const windows = [
+      await pageWithAChange('wiki', `${BRAIN_PATH}?traceparent=first`),
+      await pageWithAChange('wiki', `${BRAIN_PATH}?traceparent=second`),
+    ];
+    for (const { page, upstream } of windows) {
+      upstream.socket.terminate();
+      await page.closed;
+    }
+    lines = [];
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS);
+    await wait.over;
+
+    expect(lines).toEqual([{ ...ONE_WINDOW_CUT_OFF, windows: '2' }]);
+  });
+
+  async function pageAndItsEmbed() {
+    const joined = await joinedSocket(BRAIN_PATH);
+    const page = sessionOn(joined, 'wiki\0page');
+    const embed = sessionOn(joined, 'wiki\0embed');
+    await embed.pageSays(SYNC, ALL_IT_HOLDS, 7);
+    await embed.cloudSays(ANSWERED, 1);
+    await page.pageSays(SYNC, AN_UPDATE, 7);
+    return { joined, page, embed };
+  }
+
+  test('an embed of a page that syncs again first does not stand in for the page', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { joined, page, embed } = await pageAndItsEmbed();
+    await page.cloudSays(...DROPPED);
+    await embed.cloudSays(...DROPPED);
+    const syncsAgain = async (left: typeof page, address: string) => {
+      await left.pageSays(CLOSED);
+      const next = sessionOn(joined, address);
+      await next.pageSays(SIGN_IN, 0);
+      await next.pageSays(SYNC, ALL_IT_HOLDS, 7);
+      await next.cloudSays(ANSWERED, 1);
+    };
+
+    const wait = waiting(opened);
+    await syncsAgain(embed, 'wiki\0embed-again');
+    expect(wait.state.done).toBe(false);
+    await syncsAgain(page, 'wiki\0page-again');
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test('an embed that closes does not end the wait for the change of its page', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, embed } = await pageAndItsEmbed();
+
+    const wait = waiting(opened);
+    await embed.pageSays(CLOSED);
+    await embed.cloudSays(CLOSED, ...text('provider_initiated'));
+    expect(wait.state.done).toBe(false);
+    await page.cloudSays(ANSWERED, 1);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test.each([
+    ['has answered it', [ANSWERED, 1]],
+    ['has closed the page', [CLOSED, ...text('provider_initiated')]],
+    ['asks the page that is gone to send it again', DROPPED],
+  ])(
+    'a change on a page the window has left is waited for until the Cloud %s',
+    async (_what, message) => {
+      const opened = await endpointWith();
+      fakeTime();
+      const { cloudSays, pageSays } = await pageWithAChange();
+
+      const wait = waiting(opened);
+      await pageSays(CLOSED);
+      expect(wait.state.done).toBe(false);
+      await cloudSays(...message);
+
+      await expect(wait.over).resolves.toBeUndefined();
+    },
+  );
+
+  type PageWithAChange = Awaited<ReturnType<typeof pageWithAChange>>;
+  test.each<[string, (change: PageWithAChange) => unknown]>([
+    [
+      'the window then left, though the Cloud drops it',
+      async ({ cloudSays, pageSays }) => {
+        await pageSays(CLOSED);
+        await cloudSays(...DROPPED);
+      },
+    ],
+    ['the Cloud then closed', ({ cloudSays }) => cloudSays(CLOSED, ...text('Reset Connection'))],
+    [
+      'lost its connection to the Cloud',
+      async ({ page, upstream }) => {
+        upstream.socket.terminate();
+        await page.closed;
+      },
+    ],
+  ])('a page with every change answered that %s is not waited for', async (_what, ends) => {
+    const opened = await endpointWith();
+    fakeTime();
+    const change = await pageWithAChange();
+    await change.cloudSays(ANSWERED, 1);
+    await ends(change);
+
+    await expect(waiting(opened).over).resolves.toBeUndefined();
+  });
+
+  test('a page the Cloud never let in is not waited for', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, cloud: upstream } = await joinedSocket(BRAIN_PATH);
+    says(page, 'wiki', SIGN_IN, 0);
+    await messagesArrive(upstream.socket, upstream.received, 2);
+    says(upstream, 'wiki', ...DROPPED);
+    await messagesArrive(page.socket, page.received, 2);
+
+    await expect(waiting(opened).over).resolves.toBeUndefined();
+  });
+
+  test.each<[string, (change: PageWithAChange) => unknown]>([
+    ['the Cloud refuses it', ({ cloudSays }) => cloudSays(ANSWERED, 0)],
+    ['the Cloud denies the page', ({ cloudSays }) => cloudSays(SIGN_IN, DENIED, ...text('denied'))],
+    [
+      'the Cloud closes the page for good',
+      ({ cloudSays }) => cloudSays(CLOSED, ...text('resident-limit')),
+    ],
+  ])('a change is no longer waited for once %s', async (_what, ends) => {
+    const opened = await endpointWith();
+    fakeTime();
+    const change = await pageWithAChange();
+    const wait = waiting(opened);
+
+    await ends(change);
+
+    await expect(wait.over).resolves.toBeUndefined();
+  });
+
+  test('a change the page has handed over only in part is waited for', async () => {
+    const opened = await endpointWith();
+    const turn = await echoingSocket();
+    const { page, cloud: upstream } = await joinedSocket(BRAIN_PATH);
+    answerEachChange(upstream);
+    fakeTime();
+    const change = part(0);
+    page.socket.send(change.subarray(0, 1_000), { binary: true, fin: false });
+    await turn();
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(wait.state.done).toBe(false);
+    page.socket.send(change.subarray(1_000), { binary: true, fin: true });
+    await wait.over;
+
+    expect(upstream.received.at(-1)).toEqual({ data: change, binary: true });
+  });
+
+  test.each([
+    ['its idle ping', 'ok-ping'],
+    ['its presence on a page', onPage('wiki', PRESENCE, 0)],
+    ['its presence on a page with a long address', onPage(LONG_ADDRESS, PRESENCE, 0)],
+    ['its sign-in to a page', onPage('wiki', SIGN_IN, 0)],
+    ['its question what the Cloud holds of a page', onPage('wiki', SYNC, A_QUESTION, 0)],
+  ])(
+    'a page whose last change is answered and that sent only %s since is not waited for, though the Cloud answers nothing more',
+    async (_what, message) => {
+      const opened = await endpointWith();
+      fakeTime();
+      const { page, upstream, cloudSays } = await pageWithAChange();
+      await cloudSays(ANSWERED, 1);
+      page.socket.send(message);
+      await messagesArrive(upstream.socket, upstream.received, 3);
+
+      await expect(waiting(opened).over).resolves.toBeUndefined();
+    },
+  );
+
+  test('a window that closed with its last change answered is not waited for, though the Cloud does not answer the close', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, upstream, cloudSays } = await pageWithAChange();
+    await cloudSays(ANSWERED, 1);
+    upstream.socket.pause();
+    page.socket.close(1001);
+    await lineArrives(closedBy('page', 1001));
+
+    await expect(waiting(opened).over).resolves.toBeUndefined();
+  });
+
+  test('what a page handed over before its window went away still reaches a slow Cloud', async () => {
+    await endpointWith();
+    const { page, upstream, sent } = await pageHeldBack();
+    const handedOver = sent - PARTS_PER_TURN;
+    upstream.socket.on('message', () => {
+      upstream.socket.pause();
+      setImmediate(() => upstream.socket.resume());
+    });
+
+    page.socket.terminate();
+    upstream.socket.resume();
+
+    expect(await upstream.closed).toEqual({ code: 1001, reason: '' });
+    const received = upstream.received.length - 1;
+    expect(received).toBeGreaterThanOrEqual(handedOver);
+    const arrived = inOrderAndWhole(upstream.received.slice(1), received);
+    expect({ order: arrived.order, whole: arrived.whole }).toEqual(arrived.expected);
+  });
+
+  test('a window that had already gone when the stop began is waited for until the Cloud has its last change', async () => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, upstream } = await pageWithAChange();
+    upstream.socket.pause();
+    page.socket.terminate();
+    await lineArrives(closedBy('page', 1006));
+
+    const wait = waiting(opened);
+    await vi.advanceTimersByTimeAsync(WAIT_MS - 1);
+    expect(wait.state.done).toBe(false);
+    upstream.socket.resume();
+    await wait.over;
+
+    expect(await upstream.closed).toEqual({ code: 1001, reason: '' });
+  });
+
+  test.each<[string, (upstream: CloudSocket) => void, readonly object[]]>([
+    [
+      'asks it to send its last change again',
+      (upstream) => says(upstream, onSession('wiki', 1), ...DROPPED),
+      [],
+    ],
+    [
+      'ends the connection with its last change unanswered',
+      ({ socket }) => socket.terminate(),
+      [ONE_WINDOW_CUT_OFF],
+    ],
+  ])('a window that has gone is not waited for once the Cloud %s', async (_what, ends, logged) => {
+    const opened = await endpointWith();
+    fakeTime();
+    const { page, upstream } = await pageWithAChange();
+    upstream.socket.pause();
+    page.socket.terminate();
+    await lineArrives(closedBy('page', 1006));
+    lines = [];
+
+    const wait = waiting(opened);
+    expect(wait.state.done).toBe(false);
+    ends(upstream);
+
+    await expect(wait.over).resolves.toBeUndefined();
+    expect(lines).toEqual(logged);
   });
 });
 

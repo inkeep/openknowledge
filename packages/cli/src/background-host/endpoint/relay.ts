@@ -1,6 +1,7 @@
 import type { NativeAccountHolder } from '@inkeep/openknowledge-core/cloud-auth';
 import { CLOUD_REQUEST_MAX_BYTES } from '@inkeep/openknowledge-core/cloud-constants';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { DROPPED_SOCKET_RECONNECTS_WITHIN_MS } from '@inkeep/openknowledge-core/collaboration-reconnect';
 import {
   LOCAL_ENDPOINT_CLOSE_CODES,
   LOCAL_ENDPOINT_RELAY_JOINED_MESSAGE,
@@ -11,8 +12,11 @@ import WebSocket, { WebSocketServer } from 'ws';
 import type { HostFrontDoor } from '../auth/host-auth.ts';
 import { failureCode } from './failure-code.ts';
 import type { RelayedSocketLine, RelayedUpgrade } from './local-endpoint.ts';
+import { createUnansweredChanges, type UnansweredChanges } from './unanswered-changes.ts';
 
 export const RELAY_DEADLINE_MS = 10_000;
+
+const SENT_AGAIN_WITHIN_MS = DROPPED_SOCKET_RECONNECTS_WITHIN_MS + RELAY_DEADLINE_MS;
 
 const UNSENT_HIGH_WATER_BYTES = 1024 * 1024;
 
@@ -32,6 +36,7 @@ export type RelayAccount = Pick<
 export interface CloudRelay {
   relay(upgrade: RelayedUpgrade): void;
   endRelayedSockets(): void;
+  changesArrive(until: number): Promise<number>;
   closeRelayedSockets(): Promise<void>;
   close(): void;
 }
@@ -64,6 +69,7 @@ type RelayState =
 
 interface Relayed {
   end(close: EndpointClose): void;
+  sendsChanges(): boolean;
   readonly closed: Promise<void>;
 }
 
@@ -115,8 +121,18 @@ export function createCloudRelay(options: {
     handleProtocols: () => LOCAL_ENDPOINT_RELAY_SUBPROTOCOL,
   });
   const relayed = new Set<Relayed>();
-  const toTheCloud = new Set<WebSocket>();
+  const toTheCloud = new Map<WebSocket, Relayed>();
+  const reconnecting = new Map<string, UnansweredChanges>();
+  const waiting = new Set<() => void>();
+  let endedWithChanges = 0;
   let renewedAfterARefusal: string | undefined;
+
+  const windowsWithChanges = () =>
+    [...new Set([...relayed, ...toTheCloud.values()])].filter((entry) => entry.sendsChanges())
+      .length + [...reconnecting.values()].filter((changes) => changes.any()).length;
+  const recheckArrivals = () => {
+    for (const check of waiting) check();
+  };
 
   const bearer = (): Promise<string | undefined> =>
     account.apiToken(origin, { interactive: false }).then(
@@ -142,6 +158,10 @@ export function createCloudRelay(options: {
     let pageFailure: string | undefined;
     let cloudFailure: string | undefined;
     const held: [WebSocket.RawData, boolean][] = [];
+    const { href } = upgrade.address;
+    const unanswered = reconnecting.get(href) ?? createUnansweredChanges(SENT_AGAIN_WITHIN_MS);
+    reconnecting.delete(href);
+    let messageArriving = false;
     const { promise: closed, resolve: pageClosed } = Promise.withResolvers<void>();
     const opening = () => state.kind === 'opening';
 
@@ -159,8 +179,16 @@ export function createCloudRelay(options: {
 
     const disarm = armDeadline(() => end({ code: UPSTREAM_FAILED, failure: 'deadline' }));
 
+    const windowReconnects = () => {
+      unanswered.connectionLost();
+      for (const [address, changes] of reconnecting)
+        if (!changes.any()) reconnecting.delete(address);
+      if (unanswered.any()) reconnecting.set(href, unanswered);
+    };
+
     const end = (close: EndpointClose): void => {
       if (state.kind === 'ended') return;
+      if (opening() && close.code === UPSTREAM_FAILED) windowReconnects();
       const cloud = state.kind === 'joined' ? state.cloud : pending;
       state = { kind: 'ended' };
       held.length = 0;
@@ -171,15 +199,30 @@ export function createCloudRelay(options: {
       page.close(close.code);
     };
 
-    const entry: Relayed = { end, closed };
+    const entry: Relayed = {
+      end,
+      sendsChanges: () =>
+        messageArriving || (state.kind === 'ended' ? unanswered.owed() : unanswered.any()),
+      closed,
+    };
     relayed.add(entry);
 
     page.on('error', (error) => {
       pageFailure = failureCode(error);
     });
+    upgrade.socket.prependListener('data', () => {
+      messageArriving = true;
+    });
+    const messageOver = () => {
+      messageArriving = false;
+      recheckArrivals();
+    };
+    void closed.then(messageOver);
     page.on('message', (data, binary) => {
+      if (state.kind !== 'ended' && binary && Buffer.isBuffer(data)) unanswered.sent(data);
       if (state.kind === 'opening') held.push([data, binary]);
       else if (state.kind === 'joined') state.toCloud(data, binary);
+      messageOver();
     });
     page.on('close', (code, reason) => {
       relayed.delete(entry);
@@ -190,7 +233,8 @@ export function createCloudRelay(options: {
       held.length = 0;
       disarm();
       closedLine('page', code, pageFailure);
-      if (cloud !== undefined) closeLike(cloud, code, reason);
+      if (cloud === undefined) return;
+      closeLike(cloud, code === DROPPED && unanswered.owed() ? GOING_AWAY : code, reason);
     });
 
     const attempt = (token: string): Promise<Attempt> => {
@@ -205,7 +249,7 @@ export function createCloudRelay(options: {
             ...(appVersion === undefined ? {} : { [CLOUD_REQUEST_HEADER.appVersion]: appVersion }),
           },
         });
-        toTheCloud.add(cloud);
+        toTheCloud.set(cloud, entry);
         pending = cloud;
         cloudFailure = undefined;
         let refusal: Attempt | undefined;
@@ -233,12 +277,17 @@ export function createCloudRelay(options: {
           settle({ kind: 'joined' });
         });
         cloud.on('message', (data, binary) => {
+          if (binary && Buffer.isBuffer(data)) unanswered.received(data);
+          recheckArrivals();
           if (state.kind === 'joined') state.toPage(data, binary);
         });
         cloud.on('close', (code, reason) => {
+          if (state.kind === 'ended' && unanswered.owed()) endedWithChanges += 1;
           toTheCloud.delete(cloud);
+          recheckArrivals();
           pending = undefined;
           if (state.kind !== 'joined') return;
+          windowReconnects();
           state = { kind: 'ended' };
           closedLine('cloud', code, cloudFailure);
           closeLike(page, code, reason);
@@ -284,6 +333,21 @@ export function createCloudRelay(options: {
     endRelayedSockets: () => {
       for (const entry of relayed) entry.end(SIMULATED_OFFLINE);
     },
+    changesArrive: (until) =>
+      new Promise((resolve) => {
+        const endedBefore = endedWithChanges;
+        const settle = () => {
+          clearTimeout(limit);
+          waiting.delete(check);
+          resolve(windowsWithChanges() + endedWithChanges - endedBefore);
+        };
+        const check = () => {
+          if (windowsWithChanges() === 0) settle();
+        };
+        const limit = setTimeout(settle, Math.max(0, until - performance.now()));
+        waiting.add(check);
+        check();
+      }),
     closeRelayedSockets: async () => {
       pages.close();
       await Promise.all(
@@ -295,7 +359,7 @@ export function createCloudRelay(options: {
     },
     close: () => {
       stopSignOuts();
-      for (const cloud of toTheCloud) cloud.terminate();
+      for (const cloud of toTheCloud.keys()) cloud.terminate();
     },
   };
 }

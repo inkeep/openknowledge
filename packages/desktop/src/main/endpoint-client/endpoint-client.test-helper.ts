@@ -55,6 +55,7 @@ export async function startAnsweringEndpoint(
     onAccountChange: () => () => undefined,
     forward: () => notAsked('a forwarded call'),
     relay: () => notAsked('a relayed socket'),
+    changesArrive: async () => 0,
     closeRelayedSockets: async () => undefined,
     close: () => undefined,
   };

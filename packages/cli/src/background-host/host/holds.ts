@@ -45,6 +45,7 @@ export interface IdleEnd {
   readonly clock: SteadyClock;
   readonly waitMs: number;
   readonly endable: () => boolean;
+  readonly changesArrive: () => Promise<void>;
   readonly end: (reason: OwnEndReason) => void;
   readonly record: (fields: Record<string, unknown>, message: string) => void;
 }
@@ -120,6 +121,7 @@ export function createHolds(options: HoldsOptions = {}): Holds {
   let lastAnswerAt: number | undefined;
   let cancelTimer: (() => void) | undefined;
   let installReplaced = false;
+  let changesArriving = false;
   const workWaiters = new Map<() => void, (kind: HoldKind) => boolean>();
   const held = () => [...counts.values()].some((count) => count > 0);
   const delaysReplacedEnd = (kind: HoldKind) => !SYNC_WANTED_BY.has(kind);
@@ -150,7 +152,15 @@ export function createHolds(options: HoldsOptions = {}): Holds {
     cancelTimer = idle.clock.after(Math.max(0, Math.ceil(deadline - idle.clock.now())), checkEnd);
   };
 
-  function checkEnd(): void {
+  const checkEndOnceChangesArrive = async ({ changesArrive }: IdleEnd): Promise<void> => {
+    if (changesArriving) return;
+    changesArriving = true;
+    await changesArrive();
+    changesArriving = false;
+    checkEnd(true);
+  };
+
+  function checkEnd(changesArrived = false): void {
     if (idle === undefined || phase !== 'serving' || !idle.endable()) return;
     if (installReplaced) {
       phase = 'ending';
@@ -167,6 +177,10 @@ export function createHolds(options: HoldsOptions = {}): Holds {
     const now = idle.clock.now();
     if (now < deadline) {
       arm();
+      return;
+    }
+    if (!changesArrived) {
+      void checkEndOnceChangesArrive(idle);
       return;
     }
     phase = 'ending';

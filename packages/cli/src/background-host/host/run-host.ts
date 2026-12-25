@@ -117,6 +117,7 @@ import {
   type SimulatedOfflineReply,
   SimulatedOfflineRequestSchema,
   START_BRAIN_SERVER_REQUEST,
+  SYNC_CHILD_STOP_BUDGET_MS,
   sandboxedTestStateRoot,
   serveControlSocket,
   TRASH_BRAIN_FOLDER_ASK,
@@ -908,6 +909,8 @@ export async function runBackgroundHost(
       clock: options.clock ?? runtimeSteadyClock,
       waitMs: idleWaitMs(env, warn),
       endable: () => lifecycle.kind === 'serving',
+      changesArrive: async () =>
+        localEndpoint?.changesArrive(performance.now() + SYNC_CHILD_STOP_BUDGET_MS),
       end: (reason) => endByItself(reason),
       record: (fields, message) => logger.info(fields, message),
     },
@@ -1892,6 +1895,12 @@ export async function runBackgroundHost(
   let retirementWhileStopping: Promise<void> | undefined;
   let quitDrain: { connectionId: number; received: PromiseWithResolvers<void> } | undefined;
 
+  const prepareStop = async (): Promise<void> => {
+    const until = performance.now() + SYNC_CHILD_STOP_BUDGET_MS;
+    await sync?.prepareClose();
+    await localEndpoint?.changesArrive(until);
+  };
+
   let announcedStopReason: HostStopReason | undefined;
   let closeIconsOnStop = false;
   const beginStop = (
@@ -1903,7 +1912,7 @@ export async function runBackgroundHost(
       reason === 'bundle-replaced' ? stopFolderSyncAfterWork() : Promise.resolve();
     const prepared = endedByItself(reason)
       ? folderSyncStopped
-      : Promise.resolve().then(() => sync?.prepareClose());
+      : Promise.resolve().then(prepareStop);
     let preparedForAcceptance = false;
     const accepted = prepared.then(async () => {
       preparedForAcceptance = true;

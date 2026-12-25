@@ -12,6 +12,8 @@ import {
   GATEWAY_CLIENT_CWD_HEADER,
   HOLD_REQUEST,
   isProcessAlive,
+  LOCAL_ENDPOINT_REQUEST,
+  LocalEndpointReplySchema,
   type ProcessHolds,
   ProcessHoldsSchema,
   QUIT_REQUEST,
@@ -24,9 +26,17 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { bindingStateDir } from '@inkeep/openknowledge-daemon';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { WebSocketServer } from 'ws';
 import { inProcessHost } from '../../brain-checks/brain-checks.test-helper.ts';
 import { runBrainCli } from '../../brain-cli.ts';
 import { cliCloudPointerPath } from '../../commands/pointer.ts';
+import {
+  type CloudSocket,
+  messagesArrive,
+  recordedSocket,
+} from '../endpoint/cloud-stand-in.test-helper.ts';
+import * as endpoint from '../endpoint/local-endpoint.ts';
+import { openPageSocket } from '../endpoint/page-stand-in.test-helper.ts';
 import {
   commandWord,
   FOLDER_SYNC_HOLD_REQUEST,
@@ -44,6 +54,8 @@ import { BUNDLE_POLL_MS } from './bundle-watch.ts';
 import type { SteadyClock } from './holds.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
 
+vi.mock('../endpoint/local-endpoint.ts', { spy: true });
+
 const SEEN_WITHIN = { timeout: 20_000, interval: 50 };
 const BRAIN = '6f1d2c3b-4a5e-4f60-8a7b-9c0d1e2f3a41';
 const PRINCIPAL = 'principal-folder-sync';
@@ -59,6 +71,7 @@ interface FakeCloud {
   readonly origin: string;
   readonly brainReads: () => number;
   holdNextCall(): () => void;
+  nextPageSocket(): Promise<CloudSocket>;
   close(): Promise<void>;
 }
 
@@ -132,6 +145,7 @@ async function fakeCloud(): Promise<FakeCloud> {
     }
     response.writeHead(404).end();
   });
+  const pageSockets = new WebSocketServer({ server });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return {
@@ -142,8 +156,13 @@ async function fakeCloud(): Promise<FakeCloud> {
       held = promise;
       return release;
     },
+    nextPageSocket: () =>
+      new Promise((done) =>
+        pageSockets.once('connection', (socket) => done(recordedSocket(socket))),
+      ),
     close: () =>
       new Promise((done) => {
+        for (const socket of pageSockets.clients) socket.terminate();
         server.closeAllConnections();
         server.close(() => done());
       }),
@@ -874,6 +893,33 @@ test('with the ten minutes over and the app gone, the process stays while folder
   inProcess = undefined;
 }, 90_000);
 
+test('once the app has gone, the process ends only after the Cloud has answered the last change of a page', async () => {
+  const time = controlledClock();
+  const { status, saving, logPath } = await startedWithStandInWorker(time.clock);
+  const app = await attach('app');
+  await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  writeFileSync(join(saving, 'saved'), '');
+  const page = await pageWithAnUnansweredChange(app);
+  const waits = await limitTheWaitTo((until) => until + 60_000);
+  const running = inProcess;
+  if (running === undefined) throw new Error('the host is not running');
+
+  time.advance(10 * 60_000);
+  const goneAt = performance.now();
+  app.close();
+  await expect.poll(() => waits.mock.calls, SEEN_WITHIN).toHaveLength(1);
+  const [[until] = []] = waits.mock.calls;
+  expect(until).toBeGreaterThanOrEqual(goneAt + SYNC_CHILD_STOP_BUDGET_MS);
+  expect(until).toBeLessThanOrEqual(performance.now() + SYNC_CHILD_STOP_BUDGET_MS);
+  await page.stillWorks();
+  expect(await lifetimeOf(status)).toEqual({ state: 'serving', waitEndsInMs: 0 });
+
+  page.answer();
+  expect(await running.stopped).toBe('idle');
+  inProcess = undefined;
+  expect(readFileSync(logPath, 'utf8')).not.toContain('local-endpoint.changes-unconfirmed');
+}, 90_000);
+
 async function folderSyncRunning(status: ControlClient): Promise<unknown> {
   return status.request(FOLDER_SYNC_RUNNING_REQUEST);
 }
@@ -892,6 +938,36 @@ function answeringWindows(
     return kind === QUIT_WINDOWS_ASK ? reply() : null;
   });
   return asked;
+}
+
+async function pageWithAnUnansweredChange(app: ControlClient) {
+  const value = LocalEndpointReplySchema.parse(await app.request(LOCAL_ENDPOINT_REQUEST));
+  const arriving = cloud.nextPageSocket();
+  const opened = await openPageSocket(value, { path: `/brains/${BRAIN}/collab` });
+  if (opened.kind !== 'open') throw new Error(`the page was refused (${opened.status})`);
+  const page = recordedSocket(opened.socket);
+  cleanups.push(() => page.socket.terminate());
+  const upstream = await arriving;
+  page.socket.send(Buffer.from([0, 0, 2, 0]), { binary: true });
+  await messagesArrive(upstream.socket, upstream.received, 1);
+  return {
+    answer: () => upstream.socket.send(Buffer.from([0, 8, 1]), { binary: true }),
+    stillWorks: async () => {
+      const before = upstream.received.length;
+      page.socket.send('still works');
+      await messagesArrive(upstream.socket, upstream.received, before + 1);
+    },
+  };
+}
+
+async function limitTheWaitTo(limit: (until: number) => number) {
+  const serving: endpoint.LocalEndpoint = await vi
+    .mocked(endpoint.startLocalEndpoint)
+    .mock.results.at(-1)?.value;
+  const { changesArrive } = serving;
+  return vi
+    .spyOn(serving, 'changesArrive')
+    .mockImplementation((until) => changesArrive(limit(until)));
 }
 
 test('a Quit with the app attached asks its windows first while the process and folder sync keep running, and a Stay ends it with nothing stopped', async () => {
@@ -981,6 +1057,7 @@ test('once the windows agree, an edit folder sync cannot save postpones the Quit
   await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
   writeFileSync(join(saving, 'unsaved'), '');
   writeLaunchRequest(hostHome.paths, { trigger: 'login' });
+  const page = await pageWithAnUnansweredChange(app);
   const icon = await attach('tray');
 
   const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
@@ -991,6 +1068,71 @@ test('once the windows agree, an edit folder sync cannot save postpones the Quit
   await expect.poll(() => folderSyncRunning(status), SEEN_WITHIN).toEqual({ running: true });
   expect(events.filter((event) => event.kind === 'stopping')).toEqual([]);
   expect(inProcess).toBeDefined();
+  await page.stillWorks();
+}, 90_000);
+
+test('a Quit is announced to the app only once the Cloud has answered the last change of a page, and until then the page works on', async () => {
+  const { status, saving, logPath } = await startedWithStandInWorker();
+  const app = await attach('app');
+  const events: Record<string, unknown>[] = [];
+  await app.subscribe(['menu'], (_topic, event) => {
+    events.push(event);
+  });
+  answeringWindows(app, () => ({ answer: 'agreed' }));
+  await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  writeFileSync(join(saving, 'saved'), '');
+  const page = await pageWithAnUnansweredChange(app);
+  const waits = await limitTheWaitTo((until) => until + 60_000);
+  const icon = await attach('tray');
+  const running = inProcess;
+  if (running === undefined) throw new Error('the host is not running');
+
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  await expect.poll(() => waits.mock.calls, SEEN_WITHIN).toHaveLength(1);
+  await page.stillWorks();
+  expect(await lifetimeOf(status)).toMatchObject({ state: 'serving' });
+  expect(events.filter((event) => event.kind === 'stopping')).toEqual([]);
+
+  page.answer();
+  expect(await quitting).toEqual({ outcome: 'quitting' });
+  expect(await running.stopped).toBe('quit');
+  inProcess = undefined;
+  await expect.poll(() => events, SEEN_WITHIN).toContainEqual({ kind: 'stopping', reason: 'quit' });
+  expect(readFileSync(logPath, 'utf8')).not.toContain('local-endpoint.changes-unconfirmed');
+}, 90_000);
+
+test('a Quit whose folder sync used up the time to close does not wait for the Cloud on top of that', async () => {
+  const { status, saving, logPath } = await startedWithStandInWorker();
+  const app = await attach('app');
+  answeringWindows(app, () => ({ answer: 'agreed' }));
+  await expect.poll(() => folderSyncWorkers(status), SEEN_WITHIN).toBe(1);
+  await pageWithAnUnansweredChange(app);
+  const icon = await attach('tray');
+  const running = inProcess;
+  if (running === undefined) throw new Error('the host is not running');
+  const now = performance.now.bind(performance);
+  let passed = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => now() + passed);
+  onTestFinished(() => clock.mockRestore());
+  const timeLeft: number[] = [];
+  await limitTheWaitTo((until) => {
+    timeLeft.push(until - performance.now());
+    return until;
+  });
+
+  const quitting = icon.request(QUIT_REQUEST, { by: 'menu' });
+  await expect.poll(() => existsSync(join(saving, 'stops-asked')), SEEN_WITHIN).toBe(true);
+  passed = SYNC_CHILD_STOP_BUDGET_MS;
+  writeFileSync(join(saving, 'saved'), '');
+
+  expect(await quitting).toEqual({ outcome: 'quitting' });
+  expect(await running.stopped).toBe('quit');
+  inProcess = undefined;
+  expect(timeLeft).toEqual([expect.any(Number)]);
+  expect(timeLeft[0]).toBeLessThanOrEqual(0);
+  expect(readFileSync(logPath, 'utf8')).toMatch(
+    /local-endpoint\.changes-unconfirmed.*"windows":"1"/,
+  );
 }, 90_000);
 
 test('once the windows agree and every edit is saved, the Quit stops the process, announces a quit to the app, and records nothing', async () => {

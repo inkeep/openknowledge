@@ -88,6 +88,19 @@ export const COLLABORATION_REJECTION = {
   projectOpenFailed: 'project-open-failed',
 } as const;
 
+const RETRIED_REFUSALS: ReadonlySet<string> = new Set([
+  COLLABORATION_REJECTION.temporarilyUnavailable,
+  COLLABORATION_REJECTION.residentLimit,
+]);
+
+export function isRetriedRefusal(reason: string): boolean {
+  return RETRIED_REFUSALS.has(reason);
+}
+
+export function isReopenedAfterClose(reason: string): boolean {
+  return reason !== '' && reason !== COLLABORATION_REJECTION.residentLimit;
+}
+
 export const CLOUD_RENDERER_REQUEST_HEADERS: readonly string[] = Object.freeze([
   'Content-Type',
   'Authorization',
