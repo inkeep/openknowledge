@@ -756,7 +756,7 @@ describe('words typed behind a pasted link stay out of it', () => {
     dispatchClipboardEvent(editor, 'paste', clipboard);
     await type(' x');
 
-    expect(shown(editor).slice(-2)).toEqual([link(GUIDE, GUIDE), ' x']);
+    expect(shown(editor).slice(-2)).toEqual([address(GUIDE), ' x']);
   });
 
   test('a link pasted inside a link to the same address leaves it whole', async () => {

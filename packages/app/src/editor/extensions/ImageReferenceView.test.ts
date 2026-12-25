@@ -1,6 +1,6 @@
 import { getSchema } from '@tiptap/core';
 import { describe, expect, test } from 'vitest';
-import { resolveImageReference, resolveImageReferenceHref } from './ImageReferenceView';
+import { resolveImageReference, resolveImageReferenceHref } from './image-reference-definition';
 import { sharedExtensions } from './shared';
 
 const schema = getSchema(sharedExtensions);

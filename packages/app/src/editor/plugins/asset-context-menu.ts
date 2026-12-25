@@ -18,7 +18,7 @@ import {
   BARE_HTML_IMAGE_RENDER_CLASS,
   findRenderableBareHtmlImages,
 } from '../extensions/bare-html-image-decoration';
-import { resolveImageReferenceHref } from '../extensions/ImageReferenceView';
+import { resolveImageReferenceHref } from '../extensions/image-reference-definition';
 import { resolveWikiLinkIntent } from '../extensions/wiki-link';
 import { getInteractionLayer } from '../interaction-layer-host';
 import { getPageListCache } from '../page-list-cache';

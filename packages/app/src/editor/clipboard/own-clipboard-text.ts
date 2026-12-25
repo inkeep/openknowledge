@@ -1,12 +1,18 @@
+import { type Schema, Slice } from '@tiptap/pm/model';
+import type { EditorState } from '@tiptap/pm/state';
+import { classifyError, logConversionFail } from './instrument.ts';
+import { contentHtmlWouldChange } from './page-independent-content.ts';
+
 interface LastCopy {
   markdown: string | null;
+  slice?: unknown;
   copiedAt: number;
 }
 
 type CopyMessage = ({ kind: 'copied' } & LastCopy) | { kind: 'ask' };
 
-// precedent #project-scope-as-one-unit app-wide: the Markdown offered during the copy being dispatched
-let offeredMarkdown: string | undefined;
+// precedent #project-scope-as-one-unit app-wide: the content offered during the copy being dispatched
+let offeredCopy: { readonly markdown: string; readonly slice: Slice | undefined } | undefined;
 // precedent #project-scope-as-one-unit app-wide: mirrors the system clipboard, which keeps a copy across a brain switch
 let lastCopy: LastCopy | undefined;
 // precedent #project-scope-as-one-unit app-wide: one copy watcher per page
@@ -16,8 +22,11 @@ function withUnixLineEndings(text: string): string {
   return text.replace(/\r\n?/g, '\n');
 }
 
-export function offerCopiedMarkdown(markdown: string): string {
-  offeredMarkdown = withUnixLineEndings(markdown);
+export function offerCopiedMarkdown(markdown: string, slice: Slice, state: EditorState): string {
+  offeredCopy = {
+    markdown: withUnixLineEndings(markdown),
+    slice: contentHtmlWouldChange(slice, state),
+  };
   return markdown;
 }
 
@@ -31,7 +40,7 @@ function copiesNothing(event: ClipboardEvent): boolean {
 }
 
 function withdrawOffer(): void {
-  offeredMarkdown = undefined;
+  offeredCopy = undefined;
 }
 
 function tellOtherWindows(message: CopyMessage): void {
@@ -39,14 +48,15 @@ function tellOtherWindows(message: CopyMessage): void {
 }
 
 function settleCopy(event: ClipboardEvent): void {
-  const offered = offeredMarkdown;
+  const offered = offeredCopy;
   withdrawOffer();
   if (copiesNothing(event)) return;
   const written = withUnixLineEndings(event.clipboardData?.getData('text/plain') ?? '');
-  lastCopy = {
-    markdown: written === offered ? written : null,
-    copiedAt: Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1),
-  };
+  const copiedAt = Math.max(Date.now(), (lastCopy?.copiedAt ?? 0) + 1);
+  lastCopy =
+    written === offered?.markdown
+      ? { markdown: written, slice: offered.slice?.toJSON(), copiedAt }
+      : { markdown: null, copiedAt };
   tellOtherWindows({ kind: 'copied', ...lastCopy });
 }
 
@@ -56,7 +66,7 @@ function hearOtherWindow({ data }: MessageEvent<CopyMessage>): void {
     return;
   }
   if (lastCopy && data.copiedAt <= lastCopy.copiedAt) return;
-  lastCopy = { markdown: data.markdown, copiedAt: data.copiedAt };
+  lastCopy = { markdown: data.markdown, slice: data.slice, copiedAt: data.copiedAt };
 }
 
 export function watchClipboardCopies(): void {
@@ -71,4 +81,21 @@ export function watchClipboardCopies(): void {
 
 export function isLastCopiedMarkdown(text: string): boolean {
   return text !== '' && withUnixLineEndings(text) === lastCopy?.markdown;
+}
+
+export function lastCopiedSlice(text: string, schema: Schema): Slice | undefined {
+  if (!isLastCopiedMarkdown(text) || !lastCopy?.slice) return undefined;
+  try {
+    return Slice.fromJSON(schema, lastCopy.slice);
+  } catch (err) {
+    logConversionFail({
+      view: 'wysiwyg',
+      stage: 'applyJsonSlice',
+      source: 'pm-origin',
+      branch: 'C',
+      reason: (err as Error)?.message ?? 'unknown',
+      errorClass: classifyError(err),
+    });
+    return undefined;
+  }
 }

@@ -32,7 +32,7 @@ import { isPageText } from './is-page-text.ts';
 import { refuseLocalRenderUrls, transferCarriesLocalRenderUrl } from './local-render-transfer.ts';
 import { detectCopiedLinkHref, detectLoneGfmUrl, detectLoneTrustedUrl } from './lone-url.ts';
 import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts';
-import { isLastCopiedMarkdown } from './own-clipboard-text.ts';
+import { isLastCopiedMarkdown, lastCopiedSlice } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
 import { codeOfOneBlock } from './serialize.ts';
@@ -171,7 +171,9 @@ function handleDropOrPaste(
       branch: 'C',
       source,
     });
+    const copied = surface === 'paste' ? lastCopiedSlice(plain, view.state.schema) : undefined;
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
+    if (copied && pasteSlice(view, event as ClipboardEvent, copied)) return true;
     return (
       slice !== undefined &&
       (joinCopiedCode(view, slice) || pasteWholeBlocks(view, event as ClipboardEvent, slice))
@@ -878,19 +880,25 @@ function replaceSelectionWithBlocks(state: EditorState, docNode: ProseMirrorNode
 }
 
 function pasteWholeBlocks(view: EditorView, event: ClipboardEvent, slice: Slice): boolean {
+  if (slice.openEnd > 0 || !slice.content.lastChild?.isBlock) return false;
+  pasteSlice(view, event, slice);
+  return true;
+}
+
+function pasteSlice(view: EditorView, event: ClipboardEvent, slice: Slice): boolean {
   const { state } = view;
   const { content, openStart, openEnd } = slice;
-  const last = content.lastChild;
-  if (openEnd > 0 || !last?.isBlock) return false;
-  if (pasteIntoTableCells(view, event, slice)) return true;
-  const tr =
-    replaceFromHeadingStart(state, slice) ??
-    (openStart === 0 && content.childCount === 1
-      ? state.tr.replaceSelectionWith(last, false)
-      : state.tr.replaceSelection(slice));
-  placeCaretBehindPastedBlocks(tr, state.selection);
-  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
-  return true;
+  if (!pasteIntoTableCells(view, event, slice)) {
+    const isWholeBlocks = openEnd === 0 && content.lastChild?.isBlock === true;
+    const only =
+      openStart === 0 && openEnd === 0 && content.childCount === 1 ? content.firstChild : null;
+    const tr =
+      (isWholeBlocks ? replaceFromHeadingStart(state, slice) : null) ??
+      (only ? state.tr.replaceSelectionWith(only, false) : state.tr.replaceSelection(slice));
+    if (isWholeBlocks) placeCaretBehindPastedBlocks(tr, state.selection);
+    view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+  }
+  return view.state.doc !== state.doc;
 }
 
 function applyJsonSlice(

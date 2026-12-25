@@ -128,6 +128,7 @@ export function flattenCellBlocks(children: readonly Nodes[]): PhrasingContent[]
     switch (node.type) {
       case 'paragraph':
       case 'heading':
+      case 'tableCell':
         node.children.forEach(emit);
         return;
       case 'list':

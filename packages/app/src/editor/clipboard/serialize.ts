@@ -68,7 +68,11 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       try {
         const stripped = stripEnclosingMarkerWrappers(slice, view.state);
         if (stripped !== slice) {
-          return offerCopiedMarkdown(sliceToMarkdown(stripped, view.state.schema, deps.mdManager));
+          return offerCopiedMarkdown(
+            sliceToMarkdown(stripped, view.state.schema, deps.mdManager),
+            withoutPartialMarkers(slice, stripped, view.state.schema),
+            view.state,
+          );
         }
       } catch (err) {
         logSerializeFail({
@@ -79,7 +83,14 @@ export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
       }
     }
     try {
-      return offerCopiedMarkdown(sliceToMarkdown(slice, view.state.schema, deps.mdManager));
+      const isWhole = slice.openStart === 0 && slice.openEnd === 0;
+      return offerCopiedMarkdown(
+        sliceToMarkdown(slice, view.state.schema, deps.mdManager),
+        isWhole
+          ? new SliceCtor(liftUnfittableChildren(slice.content, view.state.schema), 0, 0)
+          : slice,
+        view.state,
+      );
     } catch (err) {
       logSerializeFail({
         view: 'wysiwyg',
@@ -260,6 +271,13 @@ export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): 
   content = withFirstListsNumbered(content, $from, depth);
   if (content === slice.content) return slice;
   return new SliceCtor(content, openStart, openEnd);
+}
+
+function withoutPartialMarkers(slice: Slice, stripped: Slice, schema: Schema): Slice {
+  const { content, openStart, openEnd } = stripped;
+  if (openStart === 0) return slice.openStart > 1 ? slice : stripped;
+  const lifted = liftUnfittableChildren(content, schema);
+  return lifted === content ? stripped : new SliceCtor(lifted, openStart - 1, openEnd - 1);
 }
 
 function encodeTsvField(value: string): string {
