@@ -1847,7 +1847,7 @@ describe('cloud convert coordinator', () => {
     expect(await rig.settle()).toMatchObject({
       stage: 'needs-attention',
       problem: 'folder-sync-not-started',
-      message: 'The cloud brain is ready, but folder sync could not start.',
+      message: '',
       projectUrl: BRAIN_URL,
       canResume: true,
     });
@@ -1858,6 +1858,7 @@ describe('cloud convert coordinator', () => {
     expect(await rig.settle()).toMatchObject({
       stage: 'needs-attention',
       problem: 'folder-sync-not-started',
+      message: 'Sign in first.',
       canResume: true,
     });
 

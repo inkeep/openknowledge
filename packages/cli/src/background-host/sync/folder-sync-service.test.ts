@@ -1474,12 +1474,12 @@ test('a resend Cloud refuses for good after the brain was made names that brain 
   });
   if (refusal.kind !== 'refused') throw new Error('unreachable');
   expect(refusal.message).toContain(
-    'refused brain-action-permission. The brain acme/notes, which an earlier call made from this folder, exists.',
+    `refused brain-action-permission. The brain ${BRAIN_ID}, which an earlier call made from this folder, exists.`,
   );
   expect(refusal.message).toContain(
-    `call \`bind_folder\` with brain acme/notes, folder ${folder} and uploadConsent true`,
+    `call \`bind_folder\` with brain ${BRAIN_ID}, folder ${folder} and uploadConsent true`,
   );
-  expect(refusal.message).toContain('open-knowledge-cloud brains bind_folder --brain acme/notes');
+  expect(refusal.message).toContain(`open-knowledge-cloud brains bind_folder --brain ${BRAIN_ID}`);
   expect(pending.get(folder)).toMatchObject({ brainId: BRAIN_ID });
 });
 
@@ -2227,15 +2227,18 @@ test('a create Cloud never confirmed does not block a call that names a new brai
   expect(r.created.map((sent) => sent.name)).toEqual(['Notes', 'Elsewhere']);
 });
 
-test('a refusal for a brain still being made names a step the agent can take and one only the user can', async () => {
+test('a refusal for a brain still being made names a step the agent can take and one only the user can, by the address the brain has now', async () => {
   const { r, service } = rig();
   r.creationAnswers = [answered({ status: 'pending' })];
   await service(create(true, 0), signal);
+  r.brain = { ...BRAIN, name: 'Field notes', alias: 'field-notes' };
   const refusal = await service({ ...create(true), name: 'Elsewhere' }, signal);
   expect(refusal).toMatchObject({ kind: 'refused', code: 'invalid-arguments' });
   if (refusal.kind !== 'refused') throw new Error('unreachable');
   expect(refusal.message).toContain('Call again without name, alias and workspaceId');
-  expect(refusal.message).toContain('ask the user to delete acme/notes');
+  expect(refusal.message).toContain('acme/field-notes, named Field notes.');
+  expect(refusal.message).toContain('ask the user to delete acme/field-notes in');
+  expect(refusal.message).not.toContain('acme/notes');
 });
 
 test('a wait that runs out on Cloud refusals reports the last refusal, not a brain still being prepared', async () => {
@@ -2508,10 +2511,15 @@ test('when Cloud already made the brain in one workspace and the user was last a
     code: 'upload-consent-required',
   });
 
+  r.brain = { ...BRAIN, name: 'Field notes', alias: 'field-notes' };
   const unnamed = await service(create(true), signal);
   expect(unnamed).toMatchObject({ kind: 'refused', code: 'workspace-required' });
   if (unnamed.kind !== 'refused') throw new Error('unreachable');
   expect(unnamed.message).toContain('call again with ws1 as workspaceId');
+  expect(unnamed.message).toContain('the brain acme/field-notes, named Field notes, from');
+  expect(unnamed.message).toContain('ask the user to delete acme/field-notes in');
+  expect(unnamed.message).not.toContain('acme/notes');
+  r.brain = BRAIN;
 
   expect(await service({ ...create(true), workspaceId: 'ws1' }, signal)).toMatchObject({
     kind: 'report',
@@ -2520,6 +2528,27 @@ test('when Cloud already made the brain in one workspace and the user was last a
   expect(r.created.map((entry) => entry.workspaceId)).toEqual(['ws1', 'ws1']);
   expect(r.created[1]?.idempotencyKey).toBe(r.created[0]?.idempotencyKey);
   expect(r.uploads).toEqual([folder]);
+});
+
+test('a brain Cloud has not described yet is named by its ID when the user was asked about another workspace meanwhile', async () => {
+  const { r, service } = rig();
+  r.creationAnswers = [refusedCall('cloud-unavailable', true)];
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  r.duringCreate = () => entered.resolve();
+  r.createGate = release.promise;
+  const first = service(create(true, 0), signal);
+  await entered.promise;
+  r.workspaces = [ACME, BETA];
+  await service({ ...create(false), workspaceId: 'ws2' }, signal);
+  release.resolve();
+
+  const refusal = await first;
+  expect(refusal).toMatchObject({ kind: 'refused', code: 'workspace-required' });
+  if (refusal.kind !== 'refused') throw new Error('unreachable');
+  expect(refusal.message).toContain(`Cloud already made the brain ${BRAIN_ID} from this folder.`);
+  expect(refusal.message).toContain(`ask the user to delete ${BRAIN_ID} in`);
+  expect(refusal.message).not.toContain('acme/notes');
 });
 
 test('the retry for a brain still being made from a folder whose name has surrounding spaces finishes the same brain once its name is read like any caller-supplied name', async () => {
@@ -2831,9 +2860,11 @@ test('a late approval for a brain that is gone uploads nothing while the folder 
   });
   r.preflight = { ok: true, folder, populated: true };
 
+  r.brain = { ...r.brain, name: 'Field notes', alias: 'field-notes' };
   const late = await service({ ...create(true), ...named }, signal);
   expect(late).toMatchObject({ kind: 'refused', code: 'invalid-arguments', folder });
   if (late.kind !== 'refused') throw new Error('unreachable');
+  expect(late.message).toContain('made the brain acme/field-notes, named Field notes, from');
   expect(late.message).toContain(`bind_folder --brain ${replacement} --op.folder`);
   expect(late.message).not.toContain('a different name or alias');
   expect(late.message).not.toContain('--op.uploadConsent');
@@ -3314,21 +3345,25 @@ const askedAboutBetaWhileUnnamedCallCreates = async (
 
 test('a consented call that names no workspace does not upload once the user is asked about another workspace while Cloud makes its brain', async () => {
   const { r, service } = rig();
+  r.brain = { ...BRAIN, name: 'Field notes', alias: 'field-notes' };
   const reply = await askedAboutBetaWhileUnnamedCallCreates(r, service, 5_000);
 
   expect(reply).toMatchObject({ kind: 'refused', code: 'workspace-required' });
   if (reply.kind !== 'refused') throw new Error('unreachable');
   expect(reply.message).toContain('call again with ws1 as workspaceId');
+  expect(reply.message).toContain('the brain acme/field-notes, named Field notes, from');
   expect(r.uploads).toEqual([]);
 });
 
 test('a consented call that names no workspace hands back no consented retry once the user is asked about another workspace while its brain is still being made', async () => {
   const { r, service } = rig();
+  r.brain = { ...BRAIN, name: 'Field notes', alias: 'field-notes' };
   r.creationAnswers = [answered({ status: 'pending' })];
 
   expect(await askedAboutBetaWhileUnnamedCallCreates(r, service, 0)).toMatchObject({
     kind: 'refused',
     code: 'workspace-required',
+    message: expect.stringContaining('ask the user to delete acme/field-notes in'),
   });
   expect(r.uploads).toEqual([]);
 });

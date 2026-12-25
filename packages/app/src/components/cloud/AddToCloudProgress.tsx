@@ -192,7 +192,8 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
     const detail =
       (problem === 'unexpected' ||
         problem === 'cloud-unavailable' ||
-        problem === 'cloud-open-failed') &&
+        problem === 'cloud-open-failed' ||
+        problem === 'folder-sync-not-started') &&
       status.message
         ? status.message
         : null;

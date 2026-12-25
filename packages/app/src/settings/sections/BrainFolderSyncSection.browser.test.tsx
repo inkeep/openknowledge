@@ -805,19 +805,74 @@ test('opening Folder sync first shows branch coverage after main accepts the bra
   expect(screen.queryByRole('button', { name: /instead/ })).toBeNull();
 });
 
+test('a folder linked while its sync is still starting shows the Git branches row once sync is ready', async () => {
+  let answers = false;
+  const folderGitCoverage = vi.fn<FolderBridge['folderGitCoverage']>(async () =>
+    answers
+      ? { ok: true, status: safety(), coverage: GIT }
+      : { ok: false, reason: 'busy', message: 'not-ready', status: null },
+  );
+  const bridge = mount(
+    folderState({ phase: 'starting', safety: { ...safety(), phase: 'settling' } }),
+    undefined,
+    { folderGitCoverage },
+  );
+  await expect.poll(() => folderGitCoverage.mock.calls.length).toBe(1);
+  await act(async () => {});
+  expect(screen.queryByText('Git branches')).toBeNull();
+  answers = true;
+  act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState({ safety: safety() }) }));
+  await findSyncedBranch('docs');
+});
+
+test('a read of the Git branches that the next sync phase overtakes fills the empty row until the later one answers', async () => {
+  const reads: ReturnType<
+    typeof Promise.withResolvers<Awaited<ReturnType<FolderBridge['folderGitCoverage']>>>
+  >[] = [];
+  const settling: CloudFolderSafety = { ...safety(), phase: 'settling' };
+  const answer = (branch: string) => ({
+    ok: true as const,
+    status: settling,
+    coverage: {
+      ...GIT,
+      repositories: GIT.repositories.map((repository) => ({
+        ...repository,
+        chosenRef: `refs/heads/${branch}`,
+      })),
+    },
+  });
+  const bridge = mount(folderState({ safety: safety() }), undefined, {
+    folderGitCoverage: () => {
+      const read = Promise.withResolvers<Awaited<ReturnType<FolderBridge['folderGitCoverage']>>>();
+      reads.push(read);
+      return read.promise;
+    },
+  });
+  await expect.poll(() => reads.length).toBe(1);
+  act(() => bridge.emit({ projectUrl: BRAIN_URL, state: folderState({ safety: settling }) }));
+  await expect.poll(() => reads.length).toBe(2);
+
+  await act(async () => reads[0]?.resolve(answer('docs')));
+  await findSyncedBranch('docs');
+  await act(async () => reads[1]?.resolve(answer('main')));
+  await findSyncedBranch('main');
+});
+
 test('a coverage re-read that fails after the branch holds change keeps the Git branches row', async () => {
   let rereadFails = false;
   const folderGitCoverage = vi.fn<FolderBridge['folderGitCoverage']>(async () => {
     if (rereadFails) throw new Error('background process busy');
-    return { ok: true, status: safety(), coverage: GIT };
+    return { ok: true, status: safety(['access-unavailable']), coverage: GIT };
   });
-  const bridge = mount(folderState({ safety: safety() }), undefined, { folderGitCoverage });
+  const paused = (kinds: readonly string[]) =>
+    folderState({ phase: 'paused', safety: safety(kinds) });
+  const bridge = mount(paused(['access-unavailable']), undefined, { folderGitCoverage });
   await findSyncedBranch('docs');
   rereadFails = true;
   act(() =>
     bridge.emit({
       projectUrl: BRAIN_URL,
-      state: folderState({ phase: 'paused', safety: safety(['branch-mismatch']) }),
+      state: paused(['access-unavailable', 'branch-mismatch']),
     }),
   );
   await expect.poll(() => folderGitCoverage.mock.calls.length).toBe(2);

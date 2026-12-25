@@ -50,16 +50,16 @@ export function CloudFolderBranchesRow({
   const branchHeld = branchHolds(safety).length > 0;
   const heldSignature = branchHoldsSignature(safety);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: Branch holds changing outside this row, or a confirmed branch choice, invalidate the bridge read.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Branch holds or the sync phase changing outside this row, or a confirmed branch choice, invalidate the bridge read.
   useEffect(() => {
     let active = true;
     void readCoverage(brainUrl).then((read) => {
-      if (active && read !== null) setCoverage(read);
+      if (read !== null) setCoverage((shown) => (active ? read : (shown ?? read)));
     });
     return () => {
       active = false;
     };
-  }, [brainUrl, heldSignature, confirmedReads]);
+  }, [brainUrl, heldSignature, safety?.phase, confirmedReads]);
 
   if (coverage === null || coverage.repositories.length === 0) return null;
   const chosen = coverage.repositories.flatMap((repository) => {

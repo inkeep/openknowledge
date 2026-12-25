@@ -1231,7 +1231,7 @@ export function createCloudConvertCoordinator(
         );
         throw new ConvertProblemError(
           'folder-sync-not-started',
-          'The cloud brain is ready, but folder sync could not start.',
+          bound.reason === 'not-started' ? '' : bound.message,
         );
       }
       const policyMessage = isCloudFolderPolicyRootFailureReason(bound.policyRootFailure)

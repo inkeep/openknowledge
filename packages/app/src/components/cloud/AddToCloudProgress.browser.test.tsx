@@ -29,6 +29,7 @@ function renderRefusal(maximum: number) {
 function renderUnfinishedSetup(
   canResume: boolean,
   problem: CloudConvertStatus['problem'] = 'unexpected',
+  message: CloudConvertStatus['message'] = null,
 ) {
   const status: CloudConvertStatus = {
     attemptId: 'sample-attempt',
@@ -36,7 +37,7 @@ function renderUnfinishedSetup(
     progress: null,
     problem,
     planLimit: null,
-    message: null,
+    message,
     projectUrl: BRAIN_ADDRESS,
     canStop: false,
     canResume,
@@ -121,7 +122,7 @@ test('setup that can be resumed need not repeat the address of the open window',
 });
 
 test('a moved brain whose folder sync could not start says so and where to start it later, never to delete the cloud brain', async () => {
-  const view = renderUnfinishedSetup(true, 'folder-sync-not-started');
+  const view = renderUnfinishedSetup(true, 'folder-sync-not-started', '');
   const panel = view.getByTestId('add-to-cloud-needs-attention');
   expect(view.getByTestId('add-to-cloud-problem').textContent).toBe(
     "The cloud brain is ready, but folder sync couldn't start. Try again.",
@@ -130,7 +131,19 @@ test('a moved brain whose folder sync could not start says so and where to start
     "If you close this, you can start folder sync later in the cloud brain's Folder sync settings.",
   );
   expect(panel.textContent).not.toMatch(/delete the cloud brain/i);
+  expect(view.queryByTestId('add-to-cloud-problem-detail')).toBeNull();
   expect(view.queryByText(BRAIN_ADDRESS)).toBeNull();
+});
+
+test('a retry of folder sync refused for another reason shows that reason', async () => {
+  const view = renderUnfinishedSetup(
+    true,
+    'folder-sync-not-started',
+    'This brain already keeps a local folder.',
+  );
+  expect(view.getByTestId('add-to-cloud-problem-detail').textContent).toBe(
+    'Details: This brain already keeps a local folder.',
+  );
 });
 
 test('an import refused for the document storage limit names that limit and its size, and links someone who manages billing to Billing', async () => {
