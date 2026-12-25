@@ -64,6 +64,66 @@ test('explicit fd0 preserves exact Unicode text in the actual SQLite document', 
 
 const inputSessionEnv = { OK_AGENT_NAME: 'input-test', OK_CONNECTION_ID: 'input-session' };
 
+const EMPTY_PAGE_LINE = /(\S+) is empty\..*exec -i/;
+
+test('exec names the page that unread piped text left empty', async () => {
+  const { home } = await fixture();
+  for (const { command, path, op } of [
+    { command: 'cat note.md > other.md; cat > note.md', path: '/brain/note.md', op: 'update' },
+    { command: 'cat > draft.md', path: '/brain/draft.md', op: 'create' },
+  ]) {
+    const result = await run(
+      home,
+      ['exec', '--json', '--brain', 'projects/input', command],
+      {},
+      home,
+      Buffer.from('replacement'),
+    );
+    expect(result.code, result.err).toBe(0);
+    expect(JSON.parse(result.out).wrote).toContainEqual({ path, op, bytes: 0 });
+    expect(EMPTY_PAGE_LINE.exec(result.err)?.[1]).toBe(path);
+  }
+});
+
+test('exec leaves an empty page unmentioned when no piped text went unread', async () => {
+  const { home } = await fixture();
+  for (const { args, input } of [
+    { args: ['-i', 'cat > flag.md'], input: Buffer.alloc(0) },
+    { args: ['--args', '{"stdin":""}', 'cat > field.md'], input: Buffer.from('unread') },
+    { args: ['touch blank.md'], input: 'ignore' as const },
+  ]) {
+    const result = await run(
+      home,
+      ['exec', '--json', '--brain', 'projects/input', ...args],
+      {},
+      home,
+      input,
+    );
+    expect(result.code, result.err).toBe(0);
+    expect(JSON.parse(result.out).wrote).toMatchObject([{ op: 'create', bytes: 0 }]);
+    expect(result.err).not.toMatch(EMPTY_PAGE_LINE);
+  }
+});
+
+test("exec doesn't call a page empty that kept somebody else's edit", async () => {
+  const { home, host } = await fixture();
+  const exec = (session: string, args: string[], text?: string) =>
+    run(
+      home,
+      ['exec', '--json', '--brain', 'projects/input', ...args],
+      { OK_CONNECTION_ID: session },
+      home,
+      text === undefined ? 'ignore' : Buffer.from(text),
+    );
+  expect((await exec('reader', ['cat note.md'])).code).toBe(0);
+  expect((await exec('writer', ['-i', 'cat >> note.md'], 'Added meanwhile\n')).code).toBe(0);
+  const result = await exec('reader', ['cat > note.md'], 'unread');
+  expect(result.code, result.err).toBe(0);
+  expect(JSON.parse(result.out).wrote).toMatchObject([{ path: '/brain/note.md', bytes: 0 }]);
+  expect((await (await readDocument(host, 'note')).json()).content).toContain('Added meanwhile');
+  expect(result.err).not.toMatch(EMPTY_PAGE_LINE);
+});
+
 test('cat and tee store exact text and changed stdin is not a duplicate', async () => {
   const { home, host } = await fixture();
   for (const command of ['cat > exact.md', 'tee exact.md > /dev/null']) {

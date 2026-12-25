@@ -9,13 +9,15 @@ import { TOOL_HOME_ENV_VARIABLES } from '../../tests/support/tool-home-env.test-
 
 const cliRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
+type CliInput = Uint8Array | readonly Uint8Array[] | Socket | 'ignore';
+
 function spawnBrainCli(
   entryArgs: readonly string[],
   home: string,
   argv: string[],
   env: NodeJS.ProcessEnv,
   cwd: string,
-  input?: Uint8Array | readonly Uint8Array[] | Socket,
+  input?: CliInput,
 ) {
   const childEnv: NodeJS.ProcessEnv = {
     ...process.env,
@@ -60,7 +62,7 @@ function spawnBrainCli(
   const child = spawn(process.execPath, [...entryArgs, '--cwd', cwd, ...argv], {
     cwd: cliRoot,
     env: { ...childEnv, ...env },
-    stdio: [input instanceof Socket ? input : 'pipe', 'pipe', 'pipe'],
+    stdio: [input instanceof Socket || input === 'ignore' ? input : 'pipe', 'pipe', 'pipe'],
   });
   let out = '';
   let err = '';
@@ -72,7 +74,7 @@ function spawnBrainCli(
     err += text;
   });
   child.stdin?.on('error', () => {});
-  if (input !== undefined && !(input instanceof Socket)) {
+  if (input !== undefined && input !== 'ignore' && !(input instanceof Socket)) {
     for (const chunk of input instanceof Uint8Array ? [input] : input) child.stdin?.write(chunk);
     child.stdin?.end();
   }
@@ -96,7 +98,7 @@ function subprocesses(entryArgs: () => readonly string[]) {
       argv: string[],
       env: NodeJS.ProcessEnv = {},
       cwd = home,
-      input?: Uint8Array | readonly Uint8Array[] | Socket,
+      input?: CliInput,
     ) {
       const { code, out, err } = await spawnBrainCli(entryArgs(), home, argv, env, cwd, input)
         .exited;

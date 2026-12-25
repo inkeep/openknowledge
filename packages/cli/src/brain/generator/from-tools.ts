@@ -20,7 +20,7 @@ import { retiredNameMessage, skillScopeOption } from '../../commands/previous-op
 import { addOutputFormatOptions, outputFormat } from '../../output-format.ts';
 import { brainOptionValue } from '../brain-option.ts';
 import { cliClientInfo } from '../identity.ts';
-import { printBrainResult, refusesOnlyArgument } from '../output.ts';
+import { mergedWrites, printBrainResult, refusesOnlyArgument } from '../output.ts';
 import { quantity } from '../quantity.ts';
 import {
   addSchemaOptions,
@@ -31,6 +31,7 @@ import {
   schemaFields,
   UsageError,
 } from '../schema.ts';
+import { stdinMayHoldText } from '../stdin.ts';
 import { EXIT } from './exit-codes.ts';
 import type { BrainCommandOptions } from './index.ts';
 
@@ -79,6 +80,22 @@ const ASKS_UPLOAD_CONSENT: ReadonlySet<string | undefined> = new Set([
   'create_from_folder',
   'bind_folder',
 ]);
+
+function emptyWritePath(body: unknown): string | undefined {
+  if (!object(body) || !Array.isArray(body.wrote)) return undefined;
+  const merged = new Set(mergedWrites(body).map(({ path }) => path));
+  for (const entry of body.wrote) {
+    if (
+      object(entry) &&
+      (entry.op === 'create' || entry.op === 'update') &&
+      entry.bytes === 0 &&
+      typeof entry.path === 'string' &&
+      !merged.has(entry.path)
+    )
+      return entry.path;
+  }
+  return undefined;
+}
 
 function printable(text: string): string {
   return text.replace(/\p{Cc}/gu, '');
@@ -363,6 +380,16 @@ export function addToolCommands(
               )
             : first;
         setExit(printBrainResult(definition.name, result, format, options.io));
+        if (
+          definition.name === 'exec' &&
+          !context.stdin &&
+          args.stdin === undefined &&
+          stdinMayHoldText()
+        ) {
+          const path = emptyWritePath(result.structuredContent);
+          if (path !== undefined)
+            options.io.err(`${printable(path)} is empty. Use exec -i to read piped text.\n`);
+        }
       });
       return read;
     };

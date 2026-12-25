@@ -376,14 +376,26 @@ function execChangeSummary(entries: readonly unknown[]): string {
 
 const WRITE_TIME_ADVISORIES = new Set(['content_divergence', 'disk_edit_reconciled']);
 
-function execAdvisoryLines(body: Record<string, unknown>): string[] {
-  const entries = Array.isArray(body.advisories) ? body.advisories.filter(object) : [];
-  const notices = entries.flatMap((entry) =>
+function advisoryEntries(body: Record<string, unknown>): Record<string, unknown>[] {
+  return Array.isArray(body.advisories) ? body.advisories.filter(object) : [];
+}
+
+export function mergedWrites(
+  body: Record<string, unknown>,
+): { readonly path: string; readonly code: string }[] {
+  return advisoryEntries(body).flatMap((entry) =>
     (Array.isArray(entry.warnings) ? entry.warnings : []).flatMap((warning) =>
       object(warning) && WRITE_TIME_ADVISORIES.has(String(warning.code))
-        ? [`${String(entry.path)}: ${String(warning.code)}; read it again before editing.`]
+        ? [{ path: String(entry.path), code: String(warning.code) }]
         : [],
     ),
+  );
+}
+
+function execAdvisoryLines(body: Record<string, unknown>): string[] {
+  const entries = advisoryEntries(body);
+  const notices = mergedWrites(body).map(
+    ({ path, code }) => `${path}: ${code}; read it again before editing.`,
   );
   const findings =
     entries

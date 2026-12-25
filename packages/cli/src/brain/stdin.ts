@@ -1,3 +1,4 @@
+import { fstatSync } from 'node:fs';
 import {
   type ForwardedToolCall,
   serializeToolCall,
@@ -10,6 +11,10 @@ export function assertRequestSize(call: ForwardedToolCall): void {
     throw new UsageError(
       'request-too-large: The complete request exceeds 8 MiB. Split the input into smaller requests. Nothing was sent.',
     );
+}
+
+export function stdinMayHoldText(): boolean {
+  return !fstatSync(0).isCharacterDevice();
 }
 
 export async function readTextStdin(source: AsyncIterable<Uint8Array>): Promise<string> {

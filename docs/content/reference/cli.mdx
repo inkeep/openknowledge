@@ -165,6 +165,12 @@ openknowledge links list_backlinks --brain acme/wiki --op.path notes/plan.md
 
 Put every `exec` option before the shell command, and quote the command as one argument so the brain expands globs, `~` and variables. Use `--` before an argument that starts with a hyphen. If you name a binary file directly, `exec` downloads it to a temporary folder and prints the path.
 
+To pass text from a file or a pipe to the command, add `-i`. Without it, `exec` doesn't read that text, so `cat > notes/plan.md` saves an empty page.
+
+```sh
+openknowledge exec -i --brain acme/wiki 'cat > notes/plan.md' < plan.md
+```
+
 ## History and trash
 
 Run `versions lookup_document --op.path notes/plan.md` to get a page's `id`, then pass it as `--op.documentId` to `versions list_document`, `get_document` or `restore_document`. For files, use `list_asset`, `get_asset` or `restore_asset` with `--op.assetId`.
