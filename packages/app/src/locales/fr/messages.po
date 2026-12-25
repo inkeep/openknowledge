@@ -13477,6 +13477,9 @@ msgstr "Impossible de charger les thèmes enregistrés. La dernière liste de th
 msgid "Saved to"
 msgstr "Enregistré dans"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Votre fichier de remplacement pour {path} a été enregistré dans {detail}"
+
 msgid "Saving"
 msgstr "Enregistrement"
 

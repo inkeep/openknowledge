@@ -414,7 +414,7 @@ describe('RenameSync', () => {
     expect(custody.findMappingByPath('ws-1', 'same.md')?.docId).toBe('doc-1');
   });
 
-  test('advances the mapping before the on-disk move, and base only after', async () => {
+  test('keeps the old path until the on-disk move lands, then advances the mapping and base together', async () => {
     seed('foo.md', 1);
     const content = 'seed body\n';
     let atMove: { mappingRelPath?: string; baseSeq: number | null } | undefined;
@@ -448,9 +448,42 @@ describe('RenameSync', () => {
       generation: 2,
     });
 
-    expect(atMove?.mappingRelPath).toBe('renamed.md');
+    expect(atMove?.mappingRelPath).toBe('foo.md');
     expect(atMove?.baseSeq).toBe(1);
+    expect(custody.readMapping(KEY)?.relPath).toBe('renamed.md');
     expect(custody.readBase(KEY)?.seq).toBe(2);
+  });
+
+  test('another baseline write during the on-disk move does not give the page its new path', async () => {
+    seed('foo.md', 1);
+    const sync = new RenameSync({
+      workspaceId: 'ws-1',
+      boundFolder: folder,
+      custody,
+      server: recordingServer().client,
+      fsAdapter: {
+        rename: async () => {
+          custody.commitBase(KEY, 2, bytes(3));
+          throw new Error('the local move failed');
+        },
+      },
+    });
+
+    await expect(
+      sync.applyServerRename({
+        key: KEY,
+        fromRelPath: 'foo.md',
+        toRelPath: 'renamed.md',
+        fromAbsPath: join(folder, 'foo.md'),
+        toAbsPath: join(folder, 'renamed.md'),
+        content: 'seed body\n',
+        replicaUpdate: bytes(2),
+        generation: 2,
+      }),
+    ).rejects.toThrow('the local move failed');
+
+    expect(custody.readMapping(KEY)?.relPath).toBe('foo.md');
+    expect(custody.readIncomingRename(KEY)?.toRelPath).toBe('renamed.md');
   });
 });
 

@@ -29,6 +29,12 @@ import {
   type OperationAttempt,
 } from './folder-sync/journal.ts';
 import { birthsAgree } from './fs-identity.ts';
+import {
+  decodeIncomingRename,
+  encodeIncomingRename,
+  INCOMING_RENAME_OP_ID,
+  type IncomingRename,
+} from './incoming-rename.ts';
 import { type DaemonLogger, getDaemonLogger } from './logger.ts';
 import {
   ACKNOWLEDGED_FILE_OP_ID,
@@ -151,6 +157,7 @@ export interface Settlement {
   readonly pendingOps?: readonly PendingOp[];
   readonly mapping?: DocMapping;
   readonly observedFile?: FileObservation;
+  readonly incomingRename?: IncomingRename;
 }
 
 export type OrderedCommitStep = 'replica' | 'pending' | 'mapping' | 'base';
@@ -263,6 +270,14 @@ export const MAX_CONFLICTS_PER_DOC = 20;
 export const MAX_NOTICES_PER_WORKSPACE = 500;
 const MAX_INCIDENTS_PER_WORKSPACE = 200;
 const OUTSTANDING_MODE_OP_ID = 'ok:outstanding-mode:v1';
+const RESERVED_OP_IDS: readonly string[] = [
+  PUBLICATION_OP_ID,
+  ACKNOWLEDGED_FILE_OP_ID,
+  PUBLICATION_ABSENCE_OP_ID,
+  OUTSTANDING_MODE_OP_ID,
+  INCOMING_RENAME_OP_ID,
+];
+const RESERVED_OPS = RESERVED_OP_IDS.map(() => '?').join(', ');
 const MAX_SETTLED_EPISODES_PER_WORKSPACE = 500;
 const PRUNE_EVERY_ADMISSIONS = 64;
 const PUBLICATION_OWNER_ONLY = new Uint8Array();
@@ -1153,6 +1168,8 @@ export class CustodyStore {
       this.#writeMapping(settlement);
       if (settlement.observedFile !== undefined)
         this.#putAcknowledgedFile(settlement.key, settlement.seq, settlement.observedFile);
+      if (settlement.incomingRename !== undefined)
+        this.#putIncomingRename(settlement.key, settlement.seq, settlement.incomingRename);
     });
   }
 
@@ -1170,6 +1187,43 @@ export class CustodyStore {
     if (currentBase !== undefined && seq < reqNumber(currentBase.seq)) return false;
     this.#transaction(() => this.#putBase(key, seq, baseBytes, observedFile, true));
     return true;
+  }
+
+  commitLandedRename(key: DocKey, seq: number, baseBytes: Uint8Array): void {
+    this.#transaction(() => {
+      this.commitBase(key, seq, baseBytes);
+      this.landIncomingRename(key);
+    });
+  }
+
+  incomingRenames(workspaceId: string): DocKey[] {
+    return this.#pendingKeys(workspaceId, INCOMING_RENAME_OP_ID);
+  }
+
+  readIncomingRename(key: DocKey): IncomingRename | null {
+    const row = this.#prep(
+      'SELECT payload FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id = ?',
+    ).get(key.workspaceId, key.docId, INCOMING_RENAME_OP_ID);
+    return row === undefined ? null : decodeIncomingRename(reqBytes(row.payload));
+  }
+
+  dropIncomingRename(key: DocKey): void {
+    this.#prep('DELETE FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id = ?').run(
+      key.workspaceId,
+      key.docId,
+      INCOMING_RENAME_OP_ID,
+    );
+  }
+
+  landIncomingRename(key: DocKey): void {
+    this.#transaction(() => {
+      const rename = this.readIncomingRename(key);
+      if (rename === null) return;
+      this.#prep(
+        'UPDATE doc_mapping SET rel_path = ?, rel_path_fold = ? WHERE workspace_id = ? AND doc_id = ?',
+      ).run(rename.toRelPath, pathFold(rename.toRelPath), key.workspaceId, key.docId);
+      this.dropIncomingRename(key);
+    });
   }
 
   readReplicaSeq(key: DocKey): number | null {
@@ -1524,15 +1578,8 @@ export class CustodyStore {
 
   readPendingOps(key: DocKey): PendingOp[] {
     const rows = this.#prep(
-      'SELECT op_id, payload FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id NOT IN (?, ?, ?, ?) ORDER BY op_id',
-    ).all(
-      key.workspaceId,
-      key.docId,
-      PUBLICATION_OP_ID,
-      ACKNOWLEDGED_FILE_OP_ID,
-      PUBLICATION_ABSENCE_OP_ID,
-      OUTSTANDING_MODE_OP_ID,
-    );
+      `SELECT op_id, payload FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id NOT IN (${RESERVED_OPS}) ORDER BY op_id`,
+    ).all(key.workspaceId, key.docId, ...RESERVED_OP_IDS);
     return rows.map((row) => ({ opId: reqString(row.op_id), payload: reqBytes(row.payload) }));
   }
 
@@ -2247,6 +2294,14 @@ export class CustodyStore {
     }
   }
 
+  #putIncomingRename(key: DocKey, seq: number, rename: IncomingRename): void {
+    this.#prep(
+      `INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(workspace_id, doc_id, op_id)
+       DO UPDATE SET seq = excluded.seq, payload = excluded.payload`,
+    ).run(key.workspaceId, key.docId, INCOMING_RENAME_OP_ID, seq, encodeIncomingRename(rename));
+  }
+
   #putAcknowledgedFile(key: DocKey, seq: number, observedFile: FileObservation): void {
     this.#prep(
       `INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload) VALUES (?, ?, ?, ?, ?)
@@ -2263,26 +2318,11 @@ export class CustodyStore {
 
   #writePending(s: Settlement): void {
     if (s.pendingOps === undefined) return;
-    if (
-      s.pendingOps.some(
-        (op) =>
-          op.opId === PUBLICATION_OP_ID ||
-          op.opId === ACKNOWLEDGED_FILE_OP_ID ||
-          op.opId === PUBLICATION_ABSENCE_OP_ID ||
-          op.opId === OUTSTANDING_MODE_OP_ID,
-      )
-    )
+    if (s.pendingOps.some((op) => RESERVED_OP_IDS.includes(op.opId)))
       throw new Error('Pending operations cannot replace publication custody');
     this.#prep(
-      'DELETE FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id NOT IN (?, ?, ?, ?)',
-    ).run(
-      s.key.workspaceId,
-      s.key.docId,
-      PUBLICATION_OP_ID,
-      ACKNOWLEDGED_FILE_OP_ID,
-      PUBLICATION_ABSENCE_OP_ID,
-      OUTSTANDING_MODE_OP_ID,
-    );
+      `DELETE FROM pending_op WHERE workspace_id = ? AND doc_id = ? AND op_id NOT IN (${RESERVED_OPS})`,
+    ).run(s.key.workspaceId, s.key.docId, ...RESERVED_OP_IDS);
     const insert = this.#prep(
       'INSERT INTO pending_op (workspace_id, doc_id, op_id, seq, payload) VALUES (?, ?, ?, ?, ?)',
     );

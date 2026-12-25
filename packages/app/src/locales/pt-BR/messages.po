@@ -13477,6 +13477,9 @@ msgstr "Não foi possível carregar os temas salvos. A última lista de temas di
 msgid "Saved to"
 msgstr "Salvo em"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "Seu arquivo substituto de {path} foi salvo em {detail}"
+
 msgid "Saving"
 msgstr "Salvando"
 

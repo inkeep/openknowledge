@@ -13477,6 +13477,9 @@ msgstr "无法加载已保存的主题。仍显示上次可用的主题列表。
 msgid "Saved to"
 msgstr "保存到"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "已将用于替换 {path} 的文件保存到 {detail}"
+
 msgid "Saving"
 msgstr "正在保存"
 

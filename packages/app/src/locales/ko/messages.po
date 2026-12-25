@@ -13477,6 +13477,9 @@ msgstr "저장된 테마를 불러오지 못했습니다. 마지막으로 사용
 msgid "Saved to"
 msgstr "저장 위치"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "{path}의 대체 파일을 {detail}에 저장했습니다"
+
 msgid "Saving"
 msgstr "저장 중"
 

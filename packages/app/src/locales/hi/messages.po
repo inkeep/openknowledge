@@ -13477,6 +13477,9 @@ msgstr "सहेजी गई थीम लोड नहीं हो सकी
 msgid "Saved to"
 msgstr "यहाँ सहेजा गया"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "{path} की जगह रखी गई आपकी फ़ाइल {detail} में सहेज दी गई है"
+
 msgid "Saving"
 msgstr "सहेजा जा रहा है"
 

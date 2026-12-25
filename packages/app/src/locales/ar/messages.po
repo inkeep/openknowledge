@@ -13477,6 +13477,9 @@ msgstr "تعذّر تحميل السمات المحفوظة. ما تزال آخ�
 msgid "Saved to"
 msgstr "حُفظ في"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "حُفظ الملف البديل عن {path} في {detail}"
+
 msgid "Saving"
 msgstr "يجري الحفظ"
 

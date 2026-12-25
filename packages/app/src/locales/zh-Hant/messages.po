@@ -13477,6 +13477,9 @@ msgstr "無法載入已儲存的主題。仍顯示上次可用的主題清單。
 msgid "Saved to"
 msgstr "儲存到"
 
+msgid "Saved your replacement for {path} to {detail}"
+msgstr "用來取代 {path} 的檔案已儲存至 {detail}"
+
 msgid "Saving"
 msgstr "正在儲存"
 
