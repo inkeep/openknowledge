@@ -9769,7 +9769,6 @@ test.each(STOPPABLE)('Stay during %s voids the install; a retry prepares again',
     canAsk: () => true,
     signal: () => {},
     quit: () => {},
-    defer: () => {},
     onQuitCancelled: () => gate.cancel(),
   });
   const installing = rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-now' });

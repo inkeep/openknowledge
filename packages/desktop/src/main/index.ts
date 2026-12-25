@@ -1573,6 +1573,7 @@ function handleQuitCancelled(source: QuitCancelSource): void {
   if (nativeUpdateQuitPending) autoUpdaterHandle?.withdrawRelaunch();
   else autoUpdaterHandle?.resumeRelaunchWatchdog();
   terminalReaper?.withdrawAppShutdown();
+  cloudCloseGuard?.quitCancelled();
   shutdownLatches.release(source);
 }
 

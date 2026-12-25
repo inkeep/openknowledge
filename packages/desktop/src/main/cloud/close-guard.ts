@@ -58,7 +58,6 @@ export interface CloudCloseGuardDeps<W extends CloseGuardWindow> {
   readonly quit: (source: 'app' | 'icon') => void;
   readonly onQuitCancelled?: (source: QuitCancelSource) => void;
   readonly onCloseDeclined?: () => void;
-  readonly defer?: (fn: () => void) => void;
 }
 
 export interface CloudCloseGuard {
@@ -66,6 +65,7 @@ export interface CloudCloseGuard {
   reload(window: CloseGuardWindow, reload: WindowReload): void;
   askForQuit(): Promise<QuitWindowsAnswer>;
   quitAsAgreed(): void;
+  quitCancelled(): void;
 }
 
 interface QuitAsk {
@@ -165,17 +165,24 @@ function replayOfHeldNavigation(
 export function installCloudCloseGuard<W extends CloseGuardWindow>(
   deps: CloudCloseGuardDeps<W>,
 ): CloudCloseGuard {
-  const defer = deps.defer ?? ((fn: () => void) => setImmediate(fn));
   const windows = new Map<number, GuardedWindow<W>>();
-  const quit = { waiting: new Set<number>(), leaving: new Set<number>() };
-  let quitTurn = false;
-  let quitCancelReported = false;
+  const quit = {
+    underWay: false,
+    toClose: new Set<number>(),
+    waiting: new Set<number>(),
+    leaving: new Set<number>(),
+  };
   let quitAsk: QuitAsk | null = null;
   let agreedForQuit = new Set<number>();
 
+  const endQuit = () => {
+    quit.underWay = false;
+    quit.toClose.clear();
+  };
+
   const reportQuitCancelled = (source: QuitCancelSource) => {
-    if (quitCancelReported) return;
-    quitCancelReported = true;
+    if (!quit.underWay) return;
+    endQuit();
     deps.onQuitCancelled?.(source);
   };
 
@@ -207,12 +214,8 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
   };
 
   deps.onBeforeQuit(() => {
-    if (quitTurn) return;
-    quitTurn = true;
-    quitCancelReported = false;
-    defer(() => {
-      quitTurn = false;
-    });
+    quit.underWay = true;
+    for (const id of windows.keys()) quit.toClose.add(id);
   });
 
   deps.onWindowCreated((window) => {
@@ -229,7 +232,8 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
     };
     windows.set(id, guarded);
     window.on('close', () => {
-      guarded.closingFor = quitTurn ? 'quit' : 'close';
+      const quitCloses = quit.toClose.delete(id) || (quit.underWay && quit.waiting.size === 0);
+      guarded.closingFor = quitCloses ? 'quit' : 'close';
     });
     window.webContents.on('will-prevent-unload', (event) => {
       const reloadRequested = guarded.reloadRequested;
@@ -321,10 +325,7 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
         return { ok: true };
       }
       quit.leaving.add(webContentsId);
-      if (quit.waiting.size === 0) {
-        quit.leaving.clear();
-        deps.quit('app');
-      }
+      if (quit.waiting.size === 0) deps.quit('app');
       return { ok: true };
     },
     reload(window, reload) {
@@ -366,6 +367,10 @@ export function installCloudCloseGuard<W extends CloseGuardWindow>(
       }
       agreedForQuit = new Set();
       deps.quit('icon');
+    },
+    quitCancelled() {
+      cancelQuit();
+      endQuit();
     },
   };
 }

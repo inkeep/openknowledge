@@ -3503,7 +3503,6 @@ describe('ok:cloud:dispatch close-decision', () => {
       canAsk: () => true,
       signal: () => {},
       quit: () => {},
-      defer: () => {},
     });
     hooks.created?.({
       webContents: {

@@ -205,6 +205,9 @@ class FakeWindow implements CloseGuardWindow {
 
 const noEvent = { preventDefault: () => {} };
 
+const QUIT_CLOSES = ['in one turn', 'each in its own later turn'] as const;
+type QuitCloses = (typeof QUIT_CLOSES)[number];
+
 class FakeElectron {
   readonly windows: FakeWindow[] = [];
   exited = false;
@@ -214,12 +217,17 @@ class FakeElectron {
   private readonly beforeQuit: QuitListener[] = [];
   private readonly created: Array<(window: FakeWindow) => void> = [];
 
+  constructor(private readonly quitCloses: QuitCloses) {}
+
   later(task: () => void): void {
     this.tasks.push(task);
   }
 
-  run(): void {
-    for (let task = this.tasks.shift(); task !== undefined; task = this.tasks.shift()) task();
+  run(enough = () => false): void {
+    for (let task = this.tasks.shift(); task !== undefined; task = this.tasks.shift()) {
+      task();
+      if (enough()) return;
+    }
   }
 
   onWindowCreated(listener: (window: FakeWindow) => void): void {
@@ -253,8 +261,17 @@ class FakeElectron {
     for (const listener of this.beforeQuit) listener(event);
     if (event.defaultPrevented) return;
     this.quitting = true;
-    for (const window of this.windows) window.close();
+    if (this.quitCloses === 'in one turn') for (const window of this.windows) window.close();
+    else this.closeEachInItsOwnTurn([...this.windows]);
     this.windowClosed();
+  }
+
+  private closeEachInItsOwnTurn([next, ...rest]: readonly FakeWindow[]): void {
+    if (next === undefined) return;
+    this.later(() => {
+      next.close();
+      this.closeEachInItsOwnTurn(rest);
+    });
   }
 
   closeCancelled(): void {
@@ -292,9 +309,10 @@ function rig(
   opts: {
     readonly unasked?: readonly number[];
     readonly holdsUnload?: (window: FakeWindow) => Promise<boolean>;
+    readonly quitCloses?: QuitCloses;
   } = {},
 ) {
-  const electron = new FakeElectron();
+  const electron = new FakeElectron(opts.quitCloses ?? 'in one turn');
   const onQuitCancelled = vi.fn();
   const onCloseDeclined = vi.fn();
   const signals: Array<{ readonly window: number; readonly trigger: CloudCloseTrigger }> = [];
@@ -319,7 +337,6 @@ function rig(
     quit: () => electron.quit(),
     onQuitCancelled,
     onCloseDeclined,
-    defer: (fn) => electron.later(fn),
   });
   return {
     electron,
@@ -1018,9 +1035,9 @@ describe('quitting with uploads only the sync daemon still holds', () => {
   });
 });
 
-describe('quitting with windows whose pages refuse to unload', () => {
+describe.each(QUIT_CLOSES)('quitting over pages that refuse to unload, closed %s', (quitCloses) => {
   test('the quit waits for every blocked window, reports nothing cancelled while it asks, and resumes once all leave', () => {
-    const { electron, guard, signals, onQuitCancelled } = rig();
+    const { electron, guard, signals, onQuitCancelled } = rig({ quitCloses });
     const first = electron.open(true);
     const second = electron.open(true);
     const idle = electron.open(false);
@@ -1053,7 +1070,7 @@ describe('quitting with windows whose pages refuse to unload', () => {
   });
 
   test('a window that stays cancels the quit, and a window that had agreed is asked again later', () => {
-    const { electron, guard, signals, onQuitCancelled } = rig();
+    const { electron, guard, signals, onQuitCancelled } = rig({ quitCloses });
     const agreed = electron.open(true);
     const declined = electron.open(true);
     electron.quit();
@@ -1076,7 +1093,7 @@ describe('quitting with windows whose pages refuse to unload', () => {
   });
 
   test('after a cancelled quit, leaving a window still asking closes only that window', () => {
-    const { electron, guard } = rig();
+    const { electron, guard } = rig({ quitCloses });
     const declined = electron.open(true);
     const undecided = electron.open(true);
     electron.quit();
@@ -1093,7 +1110,7 @@ describe('quitting with windows whose pages refuse to unload', () => {
   });
 
   test('a close after the quit was cancelled is asked as a window close', () => {
-    const { electron, guard, signals } = rig();
+    const { electron, guard, signals } = rig({ quitCloses });
     const window = electron.open(true);
     electron.quit();
     electron.run();
@@ -1109,7 +1126,7 @@ describe('quitting with windows whose pages refuse to unload', () => {
   });
 
   test('quitting while a window is already asking about its close turns the question into a quit', () => {
-    const { electron, guard, signals } = rig();
+    const { electron, guard, signals } = rig({ quitCloses });
     const window = electron.open(true);
     window.close();
     electron.run();
@@ -1121,6 +1138,115 @@ describe('quitting with windows whose pages refuse to unload', () => {
     expect(guard.decide(window.id, 'leave')).toEqual({ ok: true });
     electron.run();
     expect(electron.exited).toBe(true);
+  });
+});
+
+describe('a window that opens or closes late in a quit', () => {
+  test('a window opened while the quit waits for an answer closes on its own, and the quit goes on waiting', () => {
+    const { electron, guard, signals, onQuitCancelled } = rig();
+    const asking = electron.open(true);
+    electron.quit();
+    electron.run();
+
+    const opened = electron.open(true);
+    opened.close();
+    electron.run();
+    expect(signals.at(-1)).toEqual({ window: opened.id, trigger: 'close' });
+    guard.decide(opened.id, 'leave');
+    electron.run();
+    expect(opened.destroyed).toBe(true);
+    expect(onQuitCancelled).not.toHaveBeenCalled();
+
+    guard.decide(asking.id, 'leave');
+    electron.run();
+    expect(electron.exited).toBe(true);
+  });
+
+  test('a window opened once the quit has begun is asked about the quit, and staying cancels it', () => {
+    const { electron, guard, signals, onQuitCancelled } = rig();
+    const idle = electron.open(false);
+    electron.quit();
+    const opened = electron.open(true);
+    electron.run();
+    expect(idle.destroyed).toBe(true);
+    expect(electron.exited).toBe(false);
+
+    opened.close();
+    electron.run();
+    expect(signals).toEqual([{ window: opened.id, trigger: 'quit' }]);
+    guard.decide(opened.id, 'stay');
+
+    expect(onQuitCancelled).toHaveBeenCalledExactlyOnceWith('person-stayed');
+  });
+
+  test('once the app has called the quit off itself, a window that closes is asked about its own close', () => {
+    const { electron, guard, signals } = rig();
+    electron.open(false);
+    electron.quit();
+    const opened = electron.open(true);
+    electron.run();
+
+    guard.quitCancelled();
+    opened.close();
+    electron.run();
+
+    expect(signals).toEqual([{ window: opened.id, trigger: 'close' }]);
+  });
+
+  test('a window that agreed to leave asks again once the app has called the quit off itself', () => {
+    const { electron, guard, signals } = rig();
+    const agreed = electron.open(true);
+    electron.quit();
+    electron.run();
+    electron.prependBeforeQuit((event) => event.preventDefault());
+    guard.decide(agreed.id, 'leave');
+    electron.run();
+    expect(electron.quitRequests).toBe(2);
+    expect(agreed.destroyed).toBe(false);
+
+    guard.quitCancelled();
+    agreed.close();
+    electron.run();
+
+    expect(agreed.destroyed).toBe(false);
+    expect(signals.at(-1)).toEqual({ window: agreed.id, trigger: 'close' });
+  });
+
+  test('a window that still asks when the app calls the quit off closes only itself on Leave', () => {
+    const { electron, guard } = rig();
+    const asking = electron.open(true);
+    electron.quit();
+    electron.run();
+
+    guard.quitCancelled();
+    guard.decide(asking.id, 'leave');
+    electron.run();
+
+    expect(asking.destroyed).toBe(true);
+    expect(electron.quitRequests).toBe(1);
+  });
+
+  test('a window the quit reaches only after somebody stayed is asked about its own close, and leaving closes only that window', () => {
+    const { electron, guard, signals, onQuitCancelled } = rig({
+      quitCloses: 'each in its own later turn',
+    });
+    const stayed = electron.open(true);
+    const late = electron.open(true);
+    electron.quit();
+    electron.run(() => signals.length === 1);
+    guard.decide(stayed.id, 'stay');
+    expect(onQuitCancelled).toHaveBeenCalledExactlyOnceWith('person-stayed');
+
+    electron.run();
+    expect(signals).toEqual([
+      { window: stayed.id, trigger: 'quit' },
+      { window: late.id, trigger: 'close' },
+    ]);
+    guard.decide(late.id, 'leave');
+    electron.run();
+
+    expect([stayed.destroyed, late.destroyed]).toEqual([false, true]);
+    expect(electron.quitRequests).toBe(1);
   });
 });
 
@@ -1200,9 +1326,9 @@ describe('a refused ordinary close', () => {
   });
 });
 
-describe('quitting with windows whose pages unload', () => {
+describe.each(QUIT_CLOSES)('quitting over pages that unload, closed %s', (quitCloses) => {
   test('the quit exits and is not reported as cancelled', () => {
-    const { electron, onQuitCancelled } = rig();
+    const { electron, onQuitCancelled } = rig({ quitCloses });
     const first = electron.open(false);
     const second = electron.open(false);
 
