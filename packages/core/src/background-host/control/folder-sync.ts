@@ -133,6 +133,7 @@ export const CreateBrainFromFolderReplySchema = z.discriminatedUnion('kind', [
     kind: z.literal('refused'),
     code: z.string(),
     retryable: z.boolean().optional(),
+    unreadable: z.boolean().optional(),
     files: folderCount.optional(),
     bytes: folderCount.optional(),
     countComplete: z.boolean().optional(),
@@ -146,7 +147,11 @@ export const CreateBrainFromFolderReplySchema = z.discriminatedUnion('kind', [
       z.object({
         result: z.literal('created-not-synced'),
         brain: madeBrain,
-        failure: z.object({ code: z.string(), needsApproval: z.boolean().optional() }),
+        failure: z.object({
+          code: z.string(),
+          needsApproval: z.boolean().optional(),
+          unreadable: z.boolean().optional(),
+        }),
       }),
     ]),
   }),
@@ -243,6 +248,7 @@ export type FolderSyncReport =
         readonly code: string;
         readonly message: string;
         readonly needsApproval?: boolean;
+        readonly unreadable?: boolean;
       };
       readonly retry: FolderSyncRetry;
       readonly next: string;
@@ -282,6 +288,7 @@ export interface FolderSyncRefusal {
   readonly message: string;
   readonly retryable: boolean;
   readonly folder?: string;
+  readonly unreadable?: boolean;
   readonly files?: number;
   readonly bytes?: number;
   readonly countComplete?: boolean;

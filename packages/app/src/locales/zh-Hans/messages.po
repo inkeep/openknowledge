@@ -6016,6 +6016,9 @@ msgstr "桌面版"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "仅包含桌面应用日志。这个大脑在云端运行，因此不包含它的服务器日志。"
 
+msgid "Desktop Folder"
+msgstr "“桌面”文件夹"
+
 msgid "Detailed diagnostics"
 msgstr "详细诊断信息"
 
@@ -6172,6 +6175,9 @@ msgstr "文档"
 msgid "Documents"
 msgstr "文档"
 
+msgid "Documents Folder"
+msgstr "“文稿”文件夹"
+
 msgid "Documents or assets"
 msgstr "文档或资源"
 
@@ -6279,6 +6285,9 @@ msgstr "正在下载 Slidev（约 <0>{downloadMB} MB</0>）"
 
 msgid "Downloading version {version}"
 msgstr "正在下载版本 {version}"
+
+msgid "Downloads Folder"
+msgstr "“下载”文件夹"
 
 msgid "Draft a spec"
 msgstr "起草一份规格"
@@ -11281,6 +11290,15 @@ msgstr "OpenKnowledge 在此位置找不到该文件夹，因此没有任何内�
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge 无法读取此电脑上移到云端的历史记录。请先联系支持团队再重试。"
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge 无法读取此文件夹。请确认你能打开它，然后重试。"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge 无法读取此文件夹。可能是 macOS 阻止了访问。请在“系统设置”>“隐私与安全性”>“文件与文件夹”>“{productName}”中允许访问，然后重试。"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge 无法读取此文件夹。可能是 macOS 阻止了访问。请在“系统设置”>“隐私与安全性”>“文件与文件夹”>“{productName}”中打开{switchName}，然后重试。"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge 无法把该文件重新连接到它的云端副本"

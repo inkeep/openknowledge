@@ -271,6 +271,49 @@ test('a native picker refusal shows the picked folder and reason, then a cancell
 });
 
 test.each([
+  ['a suggestion', SUGGESTED],
+  ['a failed folder lookup', { ok: false, reason: 'lookup' }],
+] as const)(
+  'after %s, a picked folder that could not be read shows its own reason, and Try again opens the picker',
+  async (_lookup, suggestion) => {
+    const pickedFolder = '/Users/ada/Documents/Meeting notes';
+    const NOTHING_FOUND = "Couldn't find a folder. Try again or choose another folder.";
+    const bridge = mount(
+      null,
+      (bridge) => {
+        bridge.bindFolder
+          .mockResolvedValueOnce({
+            ok: false,
+            reason: 'folder-unreadable',
+            message: 'That folder could not be read.',
+            folder: pickedFolder,
+          })
+          .mockResolvedValueOnce(CANCELLED);
+      },
+      { suggestFolder: async () => suggestion },
+    );
+    const dialog = await setup();
+    await dialog.findByText(suggestion.ok ? FOLDER : NOTHING_FOUND);
+    await userEvent.click(dialog.getByRole('button', { name: 'Choose another folder' }));
+    await dialog.findByText(pickedFolder);
+    expect(dialog.getByRole('alert')).toHaveTextContent(
+      "OpenKnowledge couldn't read this folder. Check that you can open it, then try again.",
+    );
+    expect(dialog.queryByText(NOTHING_FOUND)).toBeNull();
+    expect(dialog.queryByText(FOLDER)).toBeNull();
+    expect(dialog.getByRole('button', { name: 'Choose another folder' })).toBeEnabled();
+
+    await userEvent.click(dialog.getByRole('button', { name: 'Try again' }));
+    await dialog.findByText(suggestion.ok ? FOLDER : NOTHING_FOUND);
+    expect(dialog.queryByText(pickedFolder)).toBeNull();
+    expect(bridge.bindFolder.mock.calls).toEqual([
+      [{ projectUrl: BRAIN_URL }],
+      [{ projectUrl: BRAIN_URL }],
+    ]);
+  },
+);
+
+test.each([
   [
     'non-empty',
     "That folder has files, and OpenKnowledge couldn't confirm they're this brain's. Choose an empty folder to download this brain into.",

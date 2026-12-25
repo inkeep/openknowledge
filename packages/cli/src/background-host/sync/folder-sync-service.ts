@@ -19,6 +19,10 @@ import {
   cloudFolderLinked,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import {
+  protectedFolderOf,
+  withFolderPermissionNotice,
+} from '@inkeep/openknowledge-core/protected-folder';
+import {
   classifyFolderState,
   type FolderSyncBlocked,
   type FolderSyncBlockedCode,
@@ -78,6 +82,7 @@ export type FolderSyncCallEvent = Readonly<{
 
 export interface FolderSyncServiceDeps {
   readonly home: string;
+  readonly platform?: NodeJS.Platform;
   readonly cliCommand: string;
   readonly productName: string;
   readonly hostKind: 'app' | 'cli';
@@ -272,6 +277,7 @@ const PREFLIGHT_CODES: Readonly<
   'folder-missing': 'folder-missing',
   'not-a-folder': 'not-a-folder',
   error: 'folder-unreadable',
+  'folder-unreadable': 'folder-unreadable',
   'unsafe-location': 'unsafe-location',
   'inside-project': 'inside-brain',
   'already-bound': 'already-bound',
@@ -310,6 +316,23 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
   const { manager, cliCommand } = deps;
   const signInCode: FolderSyncRefusalCode =
     deps.hostKind === 'app' ? 'cloud-sign-in-required' : 'cloud-cli-sign-in-required';
+
+  const readRefusal = (
+    refusal: Pick<Extract<FolderPreflight, { ok: false }>, 'reason' | 'message'>,
+    folder: string,
+  ): { readonly message: string; readonly unreadable?: true } =>
+    refusal.reason === 'folder-unreadable'
+      ? {
+          message: withFolderPermissionNotice(
+            refusal.message,
+            protectedFolderOf(folder, {
+              platform: deps.platform ?? process.platform,
+              userHome: deps.home,
+            }),
+          ),
+          unreadable: true,
+        }
+      : { message: refusal.message };
 
   const syncCommand = (folder: string) =>
     `${cliCommand} brains sync_folder --op.folder ${commandWord(folder)}`;
@@ -456,6 +479,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
 
   const bindRefusal = (
     bound: Exclude<CloudFolderBindResult, CloudFolderLinkedResult>,
+    folder: string,
     consentWithheld: boolean,
     branchesBlockedText: string | null,
   ): {
@@ -463,6 +487,7 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     readonly retryable: boolean;
     readonly message: string;
     readonly needsApproval?: boolean;
+    readonly unreadable?: true;
   } => {
     if (consentWithheld)
       return {
@@ -486,7 +511,11 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
             needsApproval: true,
           }
         : { code: signInCode, retryable: false, message: bound.message, needsApproval: true };
-    return { code: PREFLIGHT_CODES[bound.reason], retryable: false, message: bound.message };
+    return {
+      code: PREFLIGHT_CODES[bound.reason],
+      retryable: false,
+      ...readRefusal(bound, folder),
+    };
   };
 
   const bindAndSettle = (
@@ -524,7 +553,12 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
         },
       });
       if (!cloudFolderLinked(bound)) {
-        const { retryable, ...failure } = bindRefusal(bound, consentWithheld, branchesBlockedText);
+        const { retryable, ...failure } = bindRefusal(
+          bound,
+          folder,
+          consentWithheld,
+          branchesBlockedText,
+        );
         if (!created) {
           if (failure.code === 'upload-consent-required')
             return consentRefusal(folder, brain.uploadTo);
@@ -678,8 +712,10 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
     if (typeof path !== 'string') return path;
     const checked = await manager.preflightFolder(path);
     if (checked.ok) return checked;
-    return refused(PREFLIGHT_CODES[checked.reason], checked.message, {
+    const { message, ...unreadable } = readRefusal(checked, path);
+    return refused(PREFLIGHT_CODES[checked.reason], message, {
       folder: path,
+      ...unreadable,
       ...(checked.unsafeLocation === undefined ? {} : { unsafeLocation: checked.unsafeLocation }),
     });
   };

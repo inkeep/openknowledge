@@ -6016,6 +6016,9 @@ msgstr "ডেস্কটপ"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "শুধু ডেস্কটপ অ্যাপের লগ। এই ব্রেইনটি ক্লাউডে চলে, তাই এর সার্ভারের লগ অন্তর্ভুক্ত নেই।"
 
+msgid "Desktop Folder"
+msgstr "Desktop Folder"
+
 msgid "Detailed diagnostics"
 msgstr "বিস্তারিত নির্ণয়"
 
@@ -6172,6 +6175,9 @@ msgstr "নথিপত্র"
 msgid "Documents"
 msgstr "নথি"
 
+msgid "Documents Folder"
+msgstr "Documents Folder"
+
 msgid "Documents or assets"
 msgstr "নথি বা সম্পদ"
 
@@ -6279,6 +6285,9 @@ msgstr "Slidev ডাউনলোড হচ্ছে (প্রায় <0>{dow
 
 msgid "Downloading version {version}"
 msgstr "সংস্করণ {version} ডাউনলোড হচ্ছে"
+
+msgid "Downloads Folder"
+msgstr "Downloads Folder"
 
 msgid "Draft a spec"
 msgstr "একটি স্পেকের খসড়া করুন"
@@ -11281,6 +11290,15 @@ msgstr "OpenKnowledge এই জায়গায় ফোল্ডারট�
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge এই কম্পিউটারে ক্লাউডে সরানোর ইতিহাস পড়তে পারেনি। আবার চেষ্টা করার আগে সহায়তা দলের সঙ্গে যোগাযোগ করুন।"
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge এই ফোল্ডারটি পড়তে পারেনি। আপনি এটি খুলতে পারেন কি না দেখুন, তারপর আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge এই ফোল্ডারটি পড়তে পারেনি। হয়তো macOS এটি আটকে দিচ্ছে। System Settings > Privacy & Security > Files & Folders > {productName}-এ অ্যাক্সেসের অনুমতি দিন, তারপর আবার চেষ্টা করুন।"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge এই ফোল্ডারটি পড়তে পারেনি। হয়তো macOS এটি আটকে দিচ্ছে। System Settings > Privacy & Security > Files & Folders > {productName}-এ {switchName} চালু করুন, তারপর আবার চেষ্টা করুন।"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge এই ফাইলটিকে তার ক্লাউড কপির সঙ্গে আবার যুক্ত করতে পারেনি"

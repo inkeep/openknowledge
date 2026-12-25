@@ -123,11 +123,12 @@ export function CloudFolderSetupStep({
   const suggestion = read?.lookup === lookup ? read.answer : null;
   const working = write.saving || settling;
   const failed = attempt !== null && typeof write.status === 'object';
-  const pickerRefused = failed && attempt.choice.kind === 'picker';
+  const pickFailed = failed && attempt.choice.kind === 'picker';
+  const pickerRefused = pickFailed && refusal?.reason !== 'folder-unreadable';
   const preferPicker =
     failed && !pickerRefused && refusal !== null && cloudFolderBindChoosePrimary(refusal);
-  const shownSuggestion = !pickerRefused && suggestion?.ok ? suggestion : null;
-  const shownFolder = pickerRefused ? refusal?.folder : shownSuggestion?.folder;
+  const shownSuggestion = !pickFailed && suggestion?.ok ? suggestion : null;
+  const shownFolder = pickFailed ? refusal?.folder : shownSuggestion?.folder;
   const primaryBusy = working && attempt?.control === 'primary';
   const chooseBusy = working && attempt?.control === 'choose';
   const disabled = working || suggestion === null;

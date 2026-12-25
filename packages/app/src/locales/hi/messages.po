@@ -6016,6 +6016,9 @@ msgstr "डेस्कटॉप"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "केवल डेस्कटॉप ऐप के लॉग। यह ब्रेन क्लाउड में चलता है, इसलिए इसके सर्वर लॉग शामिल नहीं हैं।"
 
+msgid "Desktop Folder"
+msgstr "डेस्कटॉप फ़ोल्डर"
+
 msgid "Detailed diagnostics"
 msgstr "विस्तृत निदान"
 
@@ -6172,6 +6175,9 @@ msgstr "दस्तावेज़ीकरण"
 msgid "Documents"
 msgstr "दस्तावेज़"
 
+msgid "Documents Folder"
+msgstr "दस्तावेज़ फ़ोल्डर"
+
 msgid "Documents or assets"
 msgstr "दस्तावेज़ या एसेट"
 
@@ -6279,6 +6285,9 @@ msgstr "Slidev डाउनलोड हो रहा है (लगभग <0>{d
 
 msgid "Downloading version {version}"
 msgstr "संस्करण {version} डाउनलोड हो रहा है"
+
+msgid "Downloads Folder"
+msgstr "डाउनलोड फ़ोल्डर"
 
 msgid "Draft a spec"
 msgstr "एक स्पेक का मसौदा बनाएँ"
@@ -11281,6 +11290,15 @@ msgstr "OpenKnowledge को इस जगह पर फ़ोल्डर न�
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge इस कंप्यूटर पर क्लाउड में ले जाने का इतिहास नहीं पढ़ सका। दोबारा कोशिश करने से पहले सहायता टीम से संपर्क करें।"
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge इस फ़ोल्डर को पढ़ नहीं सका। देखें कि आप इसे खोल सकते हैं या नहीं, फिर दोबारा कोशिश करें।"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge इस फ़ोल्डर को पढ़ नहीं सका। हो सकता है macOS इसे रोक रहा हो। सिस्टम सेटिंग्ज़ > गोपनीयता और सुरक्षा > फ़ाइलें और फ़ोल्डर > {productName} में ऐक्सेस की अनुमति दें, फिर दोबारा कोशिश करें।"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge इस फ़ोल्डर को पढ़ नहीं सका। हो सकता है macOS इसे रोक रहा हो। सिस्टम सेटिंग्ज़ > गोपनीयता और सुरक्षा > फ़ाइलें और फ़ोल्डर > {productName} में {switchName} चालू करें, फिर दोबारा कोशिश करें।"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge इस फ़ाइल को उसकी क्लाउड प्रति से फिर से नहीं जोड़ सका"

@@ -6016,6 +6016,9 @@ msgstr "Desktop"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Hanya log aplikasi desktop. Otak ini berjalan di cloud, jadi log servernya tidak disertakan."
 
+msgid "Desktop Folder"
+msgstr "Folder Desktop"
+
 msgid "Detailed diagnostics"
 msgstr "Diagnostik terperinci"
 
@@ -6172,6 +6175,9 @@ msgstr "Dokumentasi"
 msgid "Documents"
 msgstr "Dokumen"
 
+msgid "Documents Folder"
+msgstr "Folder Dokumen"
+
 msgid "Documents or assets"
 msgstr "Dokumen atau aset"
 
@@ -6279,6 +6285,9 @@ msgstr "Mengunduh Slidev (sekitar <0>{downloadMB} MB</0>)"
 
 msgid "Downloading version {version}"
 msgstr "Mengunduh versi {version}"
+
+msgid "Downloads Folder"
+msgstr "Folder Unduhan"
 
 msgid "Draft a spec"
 msgstr "Susun spesifikasi"
@@ -11281,6 +11290,15 @@ msgstr "OpenKnowledge tidak dapat menemukan folder di lokasi ini, jadi tidak ada
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge tidak dapat membaca riwayat pemindahan ke cloud di komputer ini. Hubungi tim dukungan sebelum mencoba lagi."
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge tidak dapat membaca folder ini. Pastikan Anda dapat membukanya, lalu coba lagi."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge tidak dapat membaca folder ini. macOS mungkin memblokirnya. Izinkan akses di Pengaturan Sistem > Privasi & Keamanan > File & Folder > {productName}, lalu coba lagi."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge tidak dapat membaca folder ini. macOS mungkin memblokirnya. Aktifkan {switchName} di Pengaturan Sistem > Privasi & Keamanan > File & Folder > {productName}, lalu coba lagi."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge tidak dapat menghubungkan kembali berkas ini dengan salinannya di cloud"

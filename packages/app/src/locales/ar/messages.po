@@ -6016,6 +6016,9 @@ msgstr "سطح المكتب"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "سجلات تطبيق سطح المكتب فقط. يعمل هذا الدماغ في السحابة، لذا لا تُضمَّن سجلات خادمه."
 
+msgid "Desktop Folder"
+msgstr "مجلد سطح المكتب"
+
 msgid "Detailed diagnostics"
 msgstr "تشخيصات مفصّلة"
 
@@ -6172,6 +6175,9 @@ msgstr "التوثيق"
 msgid "Documents"
 msgstr "المستندات"
 
+msgid "Documents Folder"
+msgstr "مجلد المستندات"
+
 msgid "Documents or assets"
 msgstr "المستندات أو الأصول"
 
@@ -6279,6 +6285,9 @@ msgstr "جارٍ تنزيل Slidev (نحو <0>{downloadMB} MB</0>)"
 
 msgid "Downloading version {version}"
 msgstr "يجري تنزيل الإصدار {version}"
+
+msgid "Downloads Folder"
+msgstr "مجلد التنزيلات"
 
 msgid "Draft a spec"
 msgstr "صُغ مواصفات"
@@ -11281,6 +11290,15 @@ msgstr "لم يعثر OpenKnowledge على المجلد في هذا الموقع
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "تعذّرت على OpenKnowledge قراءة سجل عمليات النقل إلى السحابة على هذا الكمبيوتر. تواصل مع فريق الدعم قبل إعادة المحاولة."
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "تعذّر على OpenKnowledge قراءة هذا المجلد. تحقق من أنه يمكنك فتحه، ثم حاول مرة أخرى."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "تعذّر على OpenKnowledge قراءة هذا المجلد. ربما يحظره macOS. اسمح بالوصول في إعدادات النظام > الخصوصية والأمن > الملفات والمجلدات > {productName}، ثم حاول مرة أخرى."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "تعذّر على OpenKnowledge قراءة هذا المجلد. ربما يحظره macOS. فعّل {switchName} في إعدادات النظام > الخصوصية والأمن > الملفات والمجلدات > {productName}، ثم حاول مرة أخرى."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "تعذّر على OpenKnowledge إعادة ربط هذا الملف بنسخته في السحابة"

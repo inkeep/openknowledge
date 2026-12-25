@@ -1393,6 +1393,13 @@ export {
   isPrincipalWriterId,
   mintLocalPrincipalId,
 } from './principal-id.ts';
+export {
+  type FolderSystem,
+  folderPermissionNotice,
+  type ProtectedFolder,
+  protectedFolderOf,
+  withFolderPermissionNotice,
+} from './protected-folder.ts';
 export { FRAGMENT_FORMAT_VERSION, PROTOCOL_VERSION } from './protocol-version.ts';
 export {
   type BrainActionPermission,

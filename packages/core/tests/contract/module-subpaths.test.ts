@@ -123,6 +123,7 @@ import * as namespaceOrderSubpath from '@inkeep/openknowledge-core/namespace/ord
 import * as notificationsApiSubpath from '@inkeep/openknowledge-core/notifications-api';
 import * as pageTitleSubpath from '@inkeep/openknowledge-core/page-title';
 import * as processIdentitySubpath from '@inkeep/openknowledge-core/process-identity';
+import * as protectedFolderSubpath from '@inkeep/openknowledge-core/protected-folder';
 import * as protocolVersionSubpath from '@inkeep/openknowledge-core/protocol-version';
 import * as publicApi from '@inkeep/openknowledge-core/public-api';
 import * as publicApiActionRefusalSubpath from '@inkeep/openknowledge-core/public-api/action-refusal';
@@ -410,6 +411,7 @@ const MODULE_SUBPATHS: Record<string, object> = {
   './markdown/strip-trailing-edge': markdownStripTrailingEdgeSubpath,
   './markdown/tag-promotion': markdownTagPromotionSubpath,
   './metrics/parse-health': metricsParseHealthSubpath,
+  './protected-folder': protectedFolderSubpath,
   './registry': registrySubpath,
   './registry/types': registryTypesSubpath,
   './route-admit': routeAdmitSubpath,

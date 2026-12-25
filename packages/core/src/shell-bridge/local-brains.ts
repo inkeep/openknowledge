@@ -110,6 +110,7 @@ export const CREATE_FROM_FOLDER_REFUSALS = [
   'folder-gone',
   'folder-in-use',
   'folder-not-supported',
+  'folder-unreadable',
   'brain-already-made',
   'brain-gone',
   'git-branches',

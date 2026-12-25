@@ -6018,6 +6018,9 @@ msgstr "Десктоп"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Только журналы настольного приложения. Этот мозг работает в облаке, поэтому журналы его сервера не включены."
 
+msgid "Desktop Folder"
+msgstr "Папка «Рабочий стол»"
+
 msgid "Detailed diagnostics"
 msgstr "Подробная диагностика"
 
@@ -6174,6 +6177,9 @@ msgstr "Документация"
 msgid "Documents"
 msgstr "Документы"
 
+msgid "Documents Folder"
+msgstr "Папка «Документы»"
+
 msgid "Documents or assets"
 msgstr "Документы или ресурсы"
 
@@ -6281,6 +6287,9 @@ msgstr "Скачивание Slidev (около <0>{downloadMB} МБ</0>)"
 
 msgid "Downloading version {version}"
 msgstr "Загрузка версии {version}"
+
+msgid "Downloads Folder"
+msgstr "Папка «Загрузки»"
 
 msgid "Draft a spec"
 msgstr "Написать спецификацию"
@@ -11283,6 +11292,15 @@ msgstr "OpenKnowledge не удалось найти папку в этом ра
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge не удалось прочитать историю переносов в облако на этом компьютере. Перед повторной попыткой обратитесь в службу поддержки."
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge не удалось прочитать эту папку. Проверьте, можете ли вы её открыть, и повторите попытку."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge не удалось прочитать эту папку. Возможно, её блокирует macOS. Разрешите доступ в разделе «Системные настройки» > «Конфиденциальность и безопасность» > «Файлы и папки» > {productName} и повторите попытку."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge не удалось прочитать эту папку. Возможно, её блокирует macOS. Включите пункт {switchName} в разделе «Системные настройки» > «Конфиденциальность и безопасность» > «Файлы и папки» > {productName} и повторите попытку."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge не удалось снова связать этот файл с его копией в облаке"

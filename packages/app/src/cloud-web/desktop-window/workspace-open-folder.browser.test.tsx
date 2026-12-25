@@ -477,6 +477,26 @@ test.each([
   },
 );
 
+test('a folder in Documents that macOS keeps from the app names the setting, and Continue works once it is on', async () => {
+  let allowed = false;
+  const shell = await folderWindow({
+    startAddress: '/acme',
+    createFromFolder: () =>
+      allowed ? THREE_FILES : { kind: 'refused', reason: 'folder-unreadable' },
+  });
+  const dialog = await chooseFolder();
+  await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+
+  expect(await dialog.findByRole('alert')).toHaveTextContent(
+    "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on Documents Folder in System Settings > Privacy & Security > Files & Folders > OpenKnowledge, then try again.",
+  );
+
+  allowed = true;
+  await userEvent.click(dialog.getByRole('button', { name: 'Continue' }));
+  await dialog.findByRole('group', { name: /^The folder holds/ });
+  expect(shell.bridge.requests.createFromFolder).toHaveLength(2);
+});
+
 test('a workspace that fills up at the upload question says to go back for another one', async () => {
   const shell = await folderWindow({ startAddress: '/acme', createFromFolder: () => THREE_FILES });
   const dialog = await chooseFolder();
@@ -906,6 +926,10 @@ test.each([
   [
     'git-branches',
     "A Git repository in this folder can't be synced as it is. Check it in Git, then try again.",
+  ],
+  [
+    'folder-unreadable',
+    "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on Documents Folder in System Settings > Privacy & Security > Files & Folders > OpenKnowledge, then try again.",
   ],
 ] as const)(
   'a brain made but not syncing (%s) says the brain was made, and Continue finishes it with the consent already given',

@@ -894,6 +894,59 @@ describe('folder safety commands', () => {
   });
 });
 
+describe('a folder that cannot be read', () => {
+  const HOME = '/Users/ada';
+  const refusedIn = (
+    folder: string,
+    platform: OkDesktopBridge['platform'],
+    cliCommandName = 'openknowledge',
+  ) => {
+    vi.stubGlobal('window', {
+      okDesktop: { platform, cliCommandName, config: { homeDirectory: HOME } },
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    return cloudFolderBindFailureCopy({
+      reason: 'folder-unreadable',
+      message: 'host text',
+      folder,
+    });
+  };
+
+  test.each([
+    ['Documents/Notes', 'Turn on Documents Folder in System Settings'],
+    ['Desktop/Notes', 'Turn on Desktop Folder in System Settings'],
+    ['Downloads', 'Turn on Downloads Folder in System Settings'],
+    ['Library/Mobile Documents/com~apple~CloudDocs/Notes', 'Allow access in System Settings'],
+  ])('on a Mac, %s says which permission may be off', (folder, advice) => {
+    const copy = refusedIn(`${HOME}/${folder}`, 'darwin');
+    expect(copy).toContain(advice);
+    expect(copy).toContain('Privacy & Security > Files & Folders > OpenKnowledge,');
+  });
+
+  test.each([
+    ['openknowledge', 'OpenKnowledge'],
+    ['openknowledge-beta', 'OpenKnowledge Beta'],
+    ['openknowledge-cloud', 'OpenKnowledge Cloud'],
+  ])('on a Mac, the %s build names its own entry, %s', (cliCommandName, productName) => {
+    for (const folder of ['Documents', 'Library/Mobile Documents/com~apple~CloudDocs'])
+      expect(refusedIn(`${HOME}/${folder}`, 'darwin', cliCommandName)).toContain(
+        `Files & Folders > ${productName}, then try again.`,
+      );
+  });
+
+  test.each([
+    [`${HOME}/Projects/Notes`, 'darwin'],
+    [`${HOME}/Documents/Notes`, 'linux'],
+    ['C:\\Users\\ada\\Documents\\Notes', 'win32'],
+  ] as const)('%s on %s says to check access, without macOS settings', (folder, platform) => {
+    const copy = refusedIn(folder, platform);
+    expect(copy).toContain('Check that you can open it, then try again.');
+    expect(copy).not.toContain('macOS');
+  });
+});
+
 describe('review and staging commands', () => {
   const OUTCOMES = { applied: 2, refused: 1, checking: 0, notAttempted: 3, interrupted: true };
 

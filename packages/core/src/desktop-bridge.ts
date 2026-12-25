@@ -2042,6 +2042,7 @@ export type CloudFolderBindFailureReason =
   | 'branches-blocked'
   | 'branch-selection-stale'
   | 'not-original'
+  | 'folder-unreadable'
   | 'unsafe-location'
   | 'unsupported-project-filesystem'
   | 'not-started'

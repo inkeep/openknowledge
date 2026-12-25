@@ -57,7 +57,10 @@ function madeNotSynced(code: string): FolderSyncReply {
   };
 }
 
-function bindFailure(code: string, needsApproval?: boolean): FolderSyncReply {
+function bindFailure(
+  code: string,
+  marks: { needsApproval?: boolean; unreadable?: boolean } = {},
+): FolderSyncReply {
   return {
     kind: 'report',
     report: {
@@ -65,7 +68,7 @@ function bindFailure(code: string, needsApproval?: boolean): FolderSyncReply {
       created: true,
       brain: BRAIN,
       folder: FOLDER,
-      failure: { code, message: 'm', needsApproval },
+      failure: { code, message: 'm', ...marks },
       retry: {
         brain: BRAIN.id,
         command: 'open-knowledge-cloud brains bind_folder',
@@ -113,11 +116,13 @@ describe('what the dialog hears back from the background process', () => {
   ] as const)(
     'an account check that returns %s keeps its recovery step without reusing consent',
     (code, reason) => {
-      expect(readCreateFromFolderReply(bindFailure(code, true))?.answer).toEqual({
-        kind: 'made-not-syncing',
-        reason,
-        needsApproval: true,
-      });
+      expect(readCreateFromFolderReply(bindFailure(code, { needsApproval: true }))?.answer).toEqual(
+        {
+          kind: 'made-not-syncing',
+          reason,
+          needsApproval: true,
+        },
+      );
     },
   );
 
@@ -195,7 +200,9 @@ describe('what the dialog hears back from the background process', () => {
     ['invalid-arguments', 'brain-already-made'],
     ['cloud-brain-required', 'brain-gone'],
     ['folder-missing', 'folder-gone'],
+    ['folder-unreadable', 'folder-not-supported'],
     ['unsafe-location', 'folder-not-supported'],
+    ['unsupported-project-filesystem', 'folder-not-supported'],
     ['git-branches-required', 'git-branches'],
     ['cloud-sign-in-required', 'sign-in'],
     ['brain-action-permission', 'no-permission'],
@@ -205,6 +212,19 @@ describe('what the dialog hears back from the background process', () => {
     expect(readCreateFromFolderReply(refusal(code))).toEqual({
       answer: { kind: 'refused', reason },
       host: { code },
+    });
+  });
+
+  test('only a folder that could not be read is called unreadable, before and after its brain is made', () => {
+    expect(
+      readCreateFromFolderReply({ ...refusal('folder-unreadable'), unreadable: true })?.answer,
+    ).toEqual({ kind: 'refused', reason: 'folder-unreadable' });
+    expect(
+      readCreateFromFolderReply(bindFailure('folder-unreadable', { unreadable: true }))?.answer,
+    ).toEqual({ kind: 'made-not-syncing', reason: 'folder-unreadable' });
+    expect(readCreateFromFolderReply(bindFailure('folder-unreadable'))?.answer).toEqual({
+      kind: 'made-not-syncing',
+      reason: 'folder-not-supported',
     });
   });
 

@@ -1117,6 +1117,12 @@
       "types": "./dist/shell-bridge.d.mts",
       "default": "./dist/shell-bridge.mjs"
     },
+    "./protected-folder": {
+      "@inkeep/source": "./src/protected-folder.ts",
+      "development": "./src/protected-folder.ts",
+      "types": "./dist/protected-folder.d.mts",
+      "default": "./dist/protected-folder.mjs"
+    },
     "./process-identity": {
       "@inkeep/source": "./src/process-identity.ts",
       "development": "./src/process-identity.ts",

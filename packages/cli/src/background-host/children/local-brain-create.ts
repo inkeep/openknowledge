@@ -2,6 +2,13 @@ import { homedir } from 'node:os';
 import { basename, isAbsolute, join, resolve } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
+  type FolderSystem,
+  folderPermissionNotice,
+  type ProtectedFolder,
+  protectedFolderOf,
+  withFolderPermissionNotice,
+} from '@inkeep/openknowledge-core/protected-folder';
+import {
   type BrainServerStartFailure,
   type BrainServerStartFailureKind,
   type CreatedLocalBrain,
@@ -20,12 +27,6 @@ import type {
   FolderPreparationRequest,
 } from '../../brain-checks/brain-folder-preparation.ts';
 import type { CheckedBrain } from '../../brain-checks/questions.ts';
-import {
-  type FolderSystem,
-  folderPermissionNotice,
-  type ProtectedFolder,
-  protectedFolderOf,
-} from './protected-folder.ts';
 import type { BrainSupervisor } from './supervisor.ts';
 
 export const FOLDER_CHECK_BOUND_MS = 30_000;
@@ -339,7 +340,10 @@ export function createLocalBrainCreator(options: LocalBrainCreatorOptions): Loca
       case 'unreadable':
         return refused(
           'folder-unreadable',
-          `The folder ${folder} could not be read (${preparation.detail}).`,
+          withFolderPermissionNotice(
+            `The folder ${folder} could not be read (${preparation.detail}).`,
+            protectedFolder(folder),
+          ),
         );
       case 'missing':
         return refused(

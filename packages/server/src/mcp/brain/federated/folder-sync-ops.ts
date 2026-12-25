@@ -117,8 +117,13 @@ async function requestOf(
 }
 
 function answer(reply: FolderSyncReply): CallToolResult {
-  if (reply.kind === 'report') return toolResult(reply.report);
-  const { kind: _kind, code, message, retryable, ...data } = reply;
+  if (reply.kind === 'report') {
+    const { report } = reply;
+    if (report.result !== 'created-not-synced') return toolResult(report);
+    const { unreadable: _unreadable, ...failure } = report.failure;
+    return toolResult({ ...report, failure });
+  }
+  const { kind: _kind, unreadable: _unreadable, code, message, retryable, ...data } = reply;
   return toolResult({
     error: {
       code,

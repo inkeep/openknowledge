@@ -37,7 +37,14 @@ const REFUSALS: Readonly<Record<FolderSyncRefusalCode, CreateFromFolderRefusal>>
   'client-outdated': 'update-app',
 };
 
-function refusalFor(code: string): CreateFromFolderRefusal {
+function refusalFor({
+  code,
+  unreadable,
+}: {
+  readonly code: string;
+  readonly unreadable?: boolean;
+}): CreateFromFolderRefusal {
+  if (unreadable) return 'folder-unreadable';
   return Object.hasOwn(REFUSALS, code) ? REFUSALS[code as FolderSyncRefusalCode] : 'try-again';
 }
 
@@ -53,13 +60,13 @@ function answerFor(reply: CreateBrainFromFolderReply): CreateFromFolderAnswer | 
       return { kind: 'consent-needed', files, bytes, countComplete, approvalId: reply.approvalId };
     if (reply.code === 'cloud-brain-required' && (reply.retryable || reply.approvalExpired))
       return { kind: 'refused', reason: 'try-again' };
-    return { kind: 'refused', reason: refusalFor(reply.code) };
+    return { kind: 'refused', reason: refusalFor(reply) };
   }
   const { report } = reply;
   if (report.result === 'created-not-synced')
     return {
       kind: 'made-not-syncing',
-      reason: refusalFor(report.failure.code),
+      reason: refusalFor(report.failure),
       ...(report.failure.code === 'upload-consent-required' || report.failure.needsApproval
         ? { needsApproval: true }
         : {}),

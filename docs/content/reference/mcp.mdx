@@ -81,7 +81,7 @@ Use `create_local` on the local gateway or CLI. Pass `name`, `folder` and `sourc
 
 Check `result`. Both `created` and `already-a-brain` identify the brain. For `opening`, call `brains` again shortly.
 
-Choose a different folder if it's inside another brain, already synced or in a protected location such as your home folder. If `folder-check-unavailable` mentions macOS permissions, ask the user to answer the system prompt first. Repeat the same call only when `retryable` is true.
+Choose a different folder if it's inside another brain, already synced or in a protected location such as your home folder. If `folder-check-unavailable` mentions macOS permissions, ask the user to answer the system prompt first. If `folder-unreadable` mentions them, ask the user to allow access under **System Settings > Privacy & Security > Files & Folders**, then repeat the call. Otherwise, repeat the same call only when `retryable` is true.
 
 ### Sync a folder with the cloud
 

@@ -771,7 +771,7 @@ describe('bind admission', () => {
   test('a folder that does not exist yet is created', async () => {
     const mkdir = vi.fn(() => {});
     const h = makeHarness({
-      folderState: () => 'free',
+      folderState: () => (mkdir.mock.calls.length === 0 ? 'free' : 'exists-empty'),
       mkdir,
       custodyState: async () => 'present',
     });
@@ -796,7 +796,10 @@ describe('bind admission', () => {
 
   test('an unreadable folder is an error', async () => {
     const h = makeHarness({ discoverBrainRoot: async () => 'unreadable' });
-    expect(await h.manager.bind(URL_A, 'w')).toMatchObject({ ok: false, reason: 'error' });
+    expect(await h.manager.bind(URL_A, 'w')).toMatchObject({
+      ok: false,
+      reason: 'folder-unreadable',
+    });
   });
 
   test('a folder overlapping another binding is refused', async () => {
@@ -9436,7 +9439,7 @@ describe('folder destinations', () => {
             projectUrl: URL_A,
             choice: 'suggested',
             outcome,
-            ...(outcome === 'failure' ? { reason: 'error' } : {}),
+            ...(outcome === 'failure' ? { reason: 'folder-unreadable' } : {}),
           },
           'cloud folder bind',
         );
@@ -9543,6 +9546,49 @@ describe('folder destinations', () => {
       rmSync(home, { recursive: true, force: true });
     }
   });
+
+  test.each([
+    ['is still there and can be read now', true, '/custom/Notes'],
+    ['is gone', false, '/custom'],
+  ] as const)(
+    'after a picked folder could not be read, the next picker opens there once: the folder %s',
+    async (_now, there, start) => {
+      const d = destinationFixture();
+      d.existing.add('/custom');
+      if (there) d.existing.add('/custom/Notes');
+      let readable = false;
+      const promptFolder = vi
+        .fn(async (): Promise<string | null> => null)
+        .mockResolvedValueOnce('/custom/Notes');
+      const h = makeHarness({
+        destination: d.deps,
+        promptFolder,
+        folderState: () => (readable ? 'exists-empty' : 'free'),
+        folderCreation: { create: () => false, removeEmpty: () => {} },
+      });
+      onTestFinished(() => h.manager.stopAll());
+      expect(await h.manager.bind(URL_A, 'Notes')).toMatchObject({
+        ok: false,
+        reason: 'folder-unreadable',
+        folder: '/custom/Notes',
+      });
+      expect(d.locations.size).toBe(0);
+
+      readable = true;
+      if (there) promptFolder.mockResolvedValueOnce('/custom/Notes');
+      expect((await h.manager.bind(URL_A, 'Notes')).ok).toBe(there);
+      expect(promptFolder).toHaveBeenLastCalledWith({ projectUrl: URL_A, defaultPath: start });
+      expect(d.locations.get('workspace-1')).toBe(there ? '/custom' : undefined);
+      if (there) return;
+
+      await h.manager.bind(URL_A, 'Notes');
+      expect(promptFolder).toHaveBeenLastCalledWith({
+        projectUrl: URL_A,
+        defaultPath: '/Users/me',
+      });
+      expect(h.bindings).toEqual([]);
+    },
+  );
 
   test('picker binding resolves workspace once before commit and records no extra suggestion', async () => {
     const d = destinationFixture();
@@ -9654,10 +9700,18 @@ describe('folder destinations', () => {
     'remembers only new or empty picked folders: %s',
     async (state) => {
       const d = destinationFixture();
+      let made = false;
       const h = makeHarness({
         destination: d.deps,
         promptFolder: async () => '/custom/Notes',
-        folderState: () => state,
+        folderState: () => (made ? 'exists-empty' : state),
+        folderCreation: {
+          create: () => {
+            made = true;
+            return true;
+          },
+          removeEmpty: () => {},
+        },
         custodyState: async () => 'present',
       });
       expect((await h.manager.bind(URL_A, 'Notes')).ok).toBe(true);

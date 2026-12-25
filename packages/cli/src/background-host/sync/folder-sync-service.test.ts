@@ -95,6 +95,7 @@ interface Rig {
   }[];
   readonly binds: string[];
   readonly uploads: string[];
+  platform: NodeJS.Platform;
   accountId: string;
   credentialAccount: string;
   cloudReads: number;
@@ -158,6 +159,7 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
     created: [],
     binds: [],
     uploads: [],
+    platform: 'linux',
     accountId: 'alice',
     credentialAccount: 'alice',
     cloudReads: 0,
@@ -281,6 +283,9 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
   const start = (store = pending) =>
     createFolderSyncService({
       home: base,
+      get platform() {
+        return r.platform;
+      },
       cliCommand: 'open-knowledge-cloud',
       productName: 'OpenKnowledge Beta',
       hostKind: 'cli',
@@ -707,6 +712,68 @@ test('a folder preflight refuses is refused before Cloud is asked', async () => 
   });
   expect(r.cloudReads).toBe(0);
 });
+
+test.each([
+  ['darwin', true],
+  ['linux', false],
+] as const)(
+  'an unreadable folder in Documents names where macOS keeps that permission only on a Mac: %s',
+  async (platform, named) => {
+    const { r, service } = rig();
+    r.platform = platform;
+    const documents = join(base, 'Documents', 'notes');
+    const unreadable = {
+      ok: false,
+      reason: 'folder-unreadable',
+      message: 'That folder could not be read.',
+    } as const;
+    r.preflight = unreadable;
+    r.bindAnswers = [unreadable];
+    const answers = [
+      await service({ ...create(true), folder: documents }, signal),
+      await service({ ...bind(true), folder: documents }, signal),
+    ];
+    for (const answer of answers) {
+      if (answer.kind !== 'refused') throw new Error('Expected a refusal');
+      expect(answer.code).toBe('folder-unreadable');
+      expect(answer.message).toContain('That folder could not be read.');
+      expect(answer.message.includes('Privacy & Security > Files & Folders')).toBe(named);
+    }
+  },
+);
+
+test.each([
+  ['folder-unreadable', { unreadable: true }],
+  ['error', {}],
+] as const)(
+  'a folder refused with %s is marked unreadable only when it could not be read',
+  async (reason, mark) => {
+    const { r, service } = rig();
+    const message = 'ENOSPC: no space left on device';
+    const refusal = { ok: false, reason, message } as const;
+    const marked = { code: 'folder-unreadable', message, ...mark };
+    r.preflight = refusal;
+    expect(await service(create(true), signal)).toEqual({
+      kind: 'refused',
+      retryable: false,
+      folder,
+      ...marked,
+    });
+    r.preflight = { ok: true, folder, populated: true };
+    r.bindAnswers = [refusal, refusal];
+    const made = await service(create(true), signal);
+    if (made.kind !== 'report' || made.report.result !== 'created-not-synced')
+      throw new Error('Expected a brain without its folder');
+    expect(made.report.failure).toEqual(marked);
+    expect(await service(bind(true), signal)).toEqual({
+      kind: 'refused',
+      retryable: false,
+      folder,
+      code: 'folder-unreadable',
+      message,
+    });
+  },
+);
 
 test('with consent, the folder becomes a new brain and the answer waits for a finished pass', async () => {
   const { r, service, pending } = rig();

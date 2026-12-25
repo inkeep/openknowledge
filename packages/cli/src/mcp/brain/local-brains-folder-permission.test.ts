@@ -3,13 +3,13 @@ import { mkdir, mkdtemp, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
-import { backgroundHostPaths } from '@inkeep/openknowledge-core/server';
-import { expect, onTestFinished, test } from 'vitest';
-import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
 import {
   folderPermissionNotice,
   protectedFolderOf,
-} from '../../background-host/children/protected-folder.ts';
+} from '@inkeep/openknowledge-core/protected-folder';
+import { backgroundHostPaths } from '@inkeep/openknowledge-core/server';
+import { expect, onTestFinished, test } from 'vitest';
+import { createHolderStop } from '../../background-host/children/brain-server-operation.ts';
 import { createBrainSupervisor } from '../../background-host/children/supervisor.ts';
 import { createLocalBrains } from './local-brains.ts';
 

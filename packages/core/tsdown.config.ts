@@ -119,6 +119,7 @@ const entry = {
   'skills-catalog-builtin-skill': 'src/skills-catalog/builtin-skill.ts',
   'skills-catalog-companion-bytes': 'src/skills-catalog/companion-bytes.ts',
   'skills-catalog-served-skill': 'src/skills-catalog/served-skill.ts',
+  'protected-folder': 'src/protected-folder.ts',
   'protocol-version': 'src/protocol-version.ts',
   'namespace-order': 'src/namespace/order.ts',
   names: 'src/names/index.ts',

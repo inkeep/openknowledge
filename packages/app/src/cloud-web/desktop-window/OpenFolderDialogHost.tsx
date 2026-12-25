@@ -34,6 +34,7 @@ import { catalogWorkspace } from '@/lib/cloud-brain-catalog';
 import { subscribeLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { useActivePageAccountId } from '@/lib/page-account';
 import { thisComputerLabel } from '@/lib/platform-labels';
+import { unreadableFolderCopy } from '@/lib/unreadable-folder-copy';
 import { BRAIN_NAME_RULE, brainNameIssue } from '@/settings/kit/brain-name';
 import { homeActionsShown, openFolderInto } from '../home-actions';
 import { skippedAccountQuery } from '../shell-data';
@@ -373,6 +374,8 @@ function OpenFolderDialog({
         return t`This folder already syncs with a brain. Use Browse to choose another folder.`;
       case 'folder-not-supported':
         return t`This folder can't become a brain. Use Browse to choose another folder.`;
+      case 'folder-unreadable':
+        return unreadableFolderCopy(selected?.folder);
       case 'brain-already-made':
         return t`This folder already has a cloud brain. Once it's ready, check People and access. In Brain settings → Folder sync, choose this folder if the brain is empty. Otherwise, choose an empty folder.`;
       case 'brain-gone':
@@ -454,7 +457,9 @@ function OpenFolderDialog({
           });
           backToFolder(false);
           const next =
-            answer.reason === 'sign-in' || answer.reason === 'git-branches'
+            answer.reason === 'sign-in' ||
+            answer.reason === 'git-branches' ||
+            answer.reason === 'folder-unreadable'
               ? refusalCopy(answer.reason, workspace.workspaceName)
               : t`Try again to finish it.`;
           setError({ message: notSyncingCopy(next) });

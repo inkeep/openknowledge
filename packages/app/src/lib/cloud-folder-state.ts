@@ -41,6 +41,7 @@ import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-sc
 import { formatLocalizedFileSize } from '@/lib/byte-size';
 import { desktopWindowKind } from '@/lib/note-window-mode';
 import { toast } from '@/lib/toast';
+import { unreadableFolderCopy } from '@/lib/unreadable-folder-copy';
 
 export type CloudFolderBindFailure = {
   readonly message: string;
@@ -57,6 +58,7 @@ export type CloudFolderBindFailure = {
         CloudFolderBindFailureReason,
         'unsafe-location' | 'unsupported-project-filesystem'
       >;
+      readonly folder?: string;
       readonly unsafeLocation?: never;
     }
 );
@@ -120,6 +122,8 @@ export function cloudFolderBindFailureCopy(failure: CloudFolderBindFailure): str
       return t`The branches changed. Try again to choose branches.`;
     case 'not-original':
       return t`That isn't this brain's folder. Nothing was changed.`;
+    case 'folder-unreadable':
+      return unreadableFolderCopy(failure.folder);
     case 'unsafe-location':
       return cloudFolderUnsafeLocationCopy(failure.unsafeLocation);
     case 'unsupported-project-filesystem':
@@ -144,6 +148,7 @@ export function cloudFolderBindChoosePrimary(failure: CloudFolderBindFailure): b
     'branches-blocked': true,
     'branch-selection-stale': false,
     'not-original': true,
+    'folder-unreadable': false,
     'unsafe-location': true,
     'unsupported-project-filesystem': true,
     'not-started': false,

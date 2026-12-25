@@ -542,7 +542,7 @@ const INSIDE_BRAIN_REFUSAL = {
 
 const UNREADABLE_FOLDER_REFUSAL = {
   ok: false,
-  reason: 'error',
+  reason: 'folder-unreadable',
   message: 'That folder could not be read.',
 } as const satisfies CloudFolderBindResult;
 
@@ -3645,6 +3645,8 @@ export function createFolderBindingManager(
     }
   }
 
+  const unreadablePicks = new Map<string, string>();
+
   interface FolderSetupAttempt {
     readonly created: string[];
     picked: string | undefined;
@@ -3665,8 +3667,11 @@ export function createFolderBindingManager(
         linked = true;
         return result;
       }
-      if (result.reason !== 'cancelled' && typeof attempt.picked === 'string')
+      if (result.reason !== 'cancelled' && typeof attempt.picked === 'string') {
+        if (result.reason === 'folder-unreadable' && requestedFolder === undefined)
+          unreadablePicks.set(brainUrl, attempt.picked);
         return { ...result, folder: attempt.picked };
+      }
       return result;
     } catch (error) {
       if (stopRefused(error))
@@ -3789,7 +3794,7 @@ export function createFolderBindingManager(
         deps.logger.warn({ code }, 'a folder to sync could not be inspected');
         return {
           ok: false,
-          reason: 'error',
+          reason: 'folder-unreadable',
           message: `That folder could not be read${code === undefined ? '' : ` (${code})`}.`,
         };
       }
@@ -3844,14 +3849,12 @@ export function createFolderBindingManager(
       lookupWorkspace !== undefined
     ) {
       try {
-        const suggestion = await resolveSuggestion(
-          destination,
-          brainUrl,
-          brainName,
-          principal,
-          lookupWorkspace,
-        );
-        defaultPath = nearestExistingFolder(suggestion.folder, destination.exists);
+        const start =
+          unreadablePicks.get(brainUrl) ??
+          (await resolveSuggestion(destination, brainUrl, brainName, principal, lookupWorkspace))
+            .folder;
+        unreadablePicks.delete(brainUrl);
+        defaultPath = nearestExistingFolder(start, destination.exists);
       } catch (error) {
         defaultPath = destination.home();
         deps.logger.warn(
@@ -3961,11 +3964,13 @@ export function createFolderBindingManager(
         );
       }
     }
-    const populated = deps.folderState(folder) === 'exists-nonempty';
+    const chosenState = deps.folderState(folder);
+    const populated = chosenState === 'exists-nonempty';
     const populatedUnsynced = populated && (await deps.custodyState(brainUrl, folder)) === 'absent';
     const found = populated ? locateFolder(folder) : null;
     const original = found === null ? null : await originalOf(brainUrl, found, principal);
     if (discovery === 'inside-project' && !insideItsOwnBrain(original)) return INSIDE_BRAIN_REFUSAL;
+    if (chosenState === 'free') return UNREADABLE_FOLDER_REFUSAL;
     if (populatedUnsynced && original === null) {
       if (hasDocuments) {
         return {

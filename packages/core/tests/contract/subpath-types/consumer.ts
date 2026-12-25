@@ -533,6 +533,13 @@ export type {
   extractPageTitle,
 } from '@inkeep/openknowledge-core/page-title';
 export type { registerNativeProcessStartReader } from '@inkeep/openknowledge-core/process-identity';
+export type {
+  FolderSystem,
+  folderPermissionNotice,
+  ProtectedFolder,
+  protectedFolderOf,
+  withFolderPermissionNotice,
+} from '@inkeep/openknowledge-core/protected-folder';
 export type { actionRefusalDetails } from '@inkeep/openknowledge-core/public-api/action-refusal';
 export type {
   BrainActionCurrency,

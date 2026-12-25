@@ -1,4 +1,13 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
@@ -44,6 +53,21 @@ describe('folderState', () => {
     writeFileSync(f, 'hi');
     expect(folderState(f)).toBe('exists-nonempty');
   });
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    "returns 'free', never 'exists-empty', for a directory it cannot list",
+    () => {
+      const dir = join(tmpRoot, 'locked');
+      mkdirSync(dir);
+      chmodSync(dir, 0o000);
+      try {
+        expect(() => readdirSync(dir)).toThrow('EACCES');
+        expect(folderState(dir)).toBe('free');
+      } finally {
+        chmodSync(dir, 0o700);
+      }
+    },
+  );
 });
 
 describe('discoverBrain refuses mounted volumes and app bundles', () => {

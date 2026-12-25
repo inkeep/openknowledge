@@ -58,7 +58,7 @@ describe('checking a folder before any Cloud brain exists for it', () => {
     const h = makeHarness();
     expect(await h.manager.preflightFolder('Documents/Notes')).toMatchObject({
       ok: false,
-      reason: 'error',
+      reason: 'folder-unreadable',
     });
     const missing = makeHarness({ statKind: () => 'missing' });
     expect(await missing.manager.preflightFolder(NOTES)).toMatchObject({
@@ -81,7 +81,7 @@ describe('checking a folder before any Cloud brain exists for it', () => {
     });
     expect(await denied.manager.preflightFolder(NOTES)).toMatchObject({
       ok: false,
-      reason: 'error',
+      reason: 'folder-unreadable',
       message: 'That folder could not be read (EACCES).',
     });
     const gone = makeHarness({
@@ -96,9 +96,27 @@ describe('checking a folder before any Cloud brain exists for it', () => {
     });
   });
 
-  test('a folder that cannot be read is refused', async () => {
+  test('a folder that is there but cannot be read is refused as unreadable', async () => {
     const h = makeHarness({ folderState: () => 'free' });
-    expect(await h.manager.preflightFolder(NOTES)).toMatchObject({ ok: false, reason: 'error' });
+    expect(await h.manager.preflightFolder(NOTES)).toMatchObject({
+      ok: false,
+      reason: 'folder-unreadable',
+    });
+  });
+
+  test('a bind to a folder that cannot be read says so, though its drive check would fail too', async () => {
+    const h = makeHarness({
+      folderState: () => 'free',
+      probeContentFolderPublication: async () => {
+        throw new UnsupportedBrainFilesystemError(NOTES, NOTES, new Error('EPERM'));
+      },
+    });
+    expect(await h.manager.bind(URL_A, 'Notes', NOTES)).toMatchObject({
+      ok: false,
+      reason: 'folder-unreadable',
+      folder: NOTES,
+    });
+    expect(h.bindings).toEqual([]);
   });
 
   test('the home folder is refused as an unsafe location, the same way a bind refuses it', async () => {
@@ -190,17 +208,24 @@ describe('checking a folder before any Cloud brain exists for it', () => {
     expect(await h.manager.preflightFolder('/Users/me/Elsewhere')).toMatchObject({ ok: true });
   });
 
-  test('a filesystem folder sync cannot use is refused', async () => {
-    const h = makeHarness({
-      probeContentFolderPublication: async () => {
-        throw new UnsupportedBrainFilesystemError(NOTES, NOTES, new Error('EPERM'));
-      },
-    });
-    expect(await h.manager.preflightFolder(NOTES)).toMatchObject({
-      ok: false,
-      reason: 'unsupported-project-filesystem',
-    });
-  });
+  test.each([
+    [
+      'a drive that refuses links',
+      new UnsupportedBrainFilesystemError(NOTES, NOTES, new Error('EPERM')),
+      'unsupported-project-filesystem',
+    ],
+    ['a full disk', new Error('ENOSPC: no space left on device'), 'error'],
+  ] as const)(
+    'a readable folder on %s is refused, and not as unreadable',
+    async (_drive, error, reason) => {
+      const h = makeHarness({
+        probeContentFolderPublication: async () => {
+          throw error;
+        },
+      });
+      expect(await h.manager.preflightFolder(NOTES)).toMatchObject({ ok: false, reason });
+    },
+  );
 });
 
 describe('answering a bind for the caller instead of asking the app', () => {

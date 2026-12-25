@@ -6016,6 +6016,9 @@ msgstr "Desktop"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "Apenas logs do aplicativo desktop. Este cérebro roda na nuvem, por isso os logs do servidor dele não são incluídos."
 
+msgid "Desktop Folder"
+msgstr "Pasta Mesa"
+
 msgid "Detailed diagnostics"
 msgstr "Diagnóstico detalhado"
 
@@ -6172,6 +6175,9 @@ msgstr "Documentação"
 msgid "Documents"
 msgstr "Documentos"
 
+msgid "Documents Folder"
+msgstr "Pasta Documentos"
+
 msgid "Documents or assets"
 msgstr "Documentos ou recursos"
 
@@ -6279,6 +6285,9 @@ msgstr "Baixando o Slidev (cerca de <0>{downloadMB} MB</0>)"
 
 msgid "Downloading version {version}"
 msgstr "Baixando a versão {version}"
+
+msgid "Downloads Folder"
+msgstr "Pasta Downloads"
 
 msgid "Draft a spec"
 msgstr "Redigir uma especificação"
@@ -11281,6 +11290,15 @@ msgstr "O OpenKnowledge não encontrou a pasta neste local, então nada foi movi
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "O OpenKnowledge não conseguiu ler o histórico de transferências para a nuvem neste computador. Entre em contato com o suporte antes de tentar de novo."
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "O OpenKnowledge não conseguiu ler esta pasta. Verifique se você consegue abri-la e tente novamente."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "O OpenKnowledge não conseguiu ler esta pasta. O macOS pode estar bloqueando o acesso. Permita o acesso em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas > {productName} e tente novamente."
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "O OpenKnowledge não conseguiu ler esta pasta. O macOS pode estar bloqueando o acesso. Ative {switchName} em Ajustes do Sistema > Privacidade e Segurança > Arquivos e Pastas > {productName} e tente novamente."
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "O OpenKnowledge não conseguiu reconectar este arquivo à cópia na nuvem"

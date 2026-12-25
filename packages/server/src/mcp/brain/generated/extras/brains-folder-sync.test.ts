@@ -149,6 +149,54 @@ test('the folder creation output preserves a request for fresh approval after cr
   expect(brainsCreateFromFolder.output.parse(answer)).toEqual(report);
 });
 
+test('an agent is told a folder could not be read in the code and message, without the mark the app reads', async () => {
+  const unreadable = {
+    code: 'folder-unreadable',
+    message: 'That folder could not be read.',
+    unreadable: true,
+  } as const;
+  const { unreadable: _mark, ...told } = unreadable;
+  const retry = {
+    brain: SYNCED.brain.qualifiedName,
+    op: { kind: 'bind_folder', folder: FOLDER, uploadConsent: false },
+    command: 'openknowledge-cloud brains bind_folder --brain acme/handbook --op.folder Handbook',
+  } as const;
+  const replies: FolderSyncReply[] = [
+    { kind: 'refused', retryable: false, folder: FOLDER, ...unreadable },
+    {
+      kind: 'report',
+      report: {
+        result: 'created-not-synced',
+        created: true,
+        brain: SYNCED.brain,
+        folder: FOLDER,
+        failure: unreadable,
+        retry,
+        next: 'Fix it.',
+      },
+    },
+  ];
+  const local = host(() => {
+    const reply = replies.shift();
+    if (reply === undefined) throw new Error('no reply left for this request');
+    return reply;
+  });
+  const { brains } = await connect(local.projects);
+  const op = { kind: 'create_from_folder', folder: FOLDER };
+  expect((await brains({ op })).answer).toEqual({
+    error: { ...told, retryable: false, data: { folder: FOLDER } },
+  });
+  expect((await brains({ op })).answer).toEqual({
+    result: 'created-not-synced',
+    created: true,
+    brain: SYNCED.brain,
+    folder: FOLDER,
+    failure: told,
+    retry,
+    next: 'Fix it.',
+  });
+});
+
 test('a refusal is a tool error that carries the folder size the user is asked about', async () => {
   const local = host(() => ({
     kind: 'refused',

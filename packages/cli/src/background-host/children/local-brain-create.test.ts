@@ -718,6 +718,24 @@ describe('who owns the folder', () => {
     expect(existsSync(folder)).toBe(false);
   });
 
+  test('on a Mac, a folder in Documents that cannot be read is refused naming where macOS keeps that permission', async () => {
+    const r = rig();
+    const options: LocalBrainCreatorOptions = {
+      ...r.options,
+      protectedFolderSystem: { platform: 'darwin', userHome: root },
+      prepare: async () => ({
+        kind: 'answered',
+        value: { kind: 'unreadable', detail: 'EPERM: operation not permitted' },
+      }),
+    };
+    const folder = join(root, 'Documents', 'notes');
+    expect(await create(options, { source: 'existing', folder })).toMatchObject({
+      kind: 'refused',
+      reason: 'folder-unreadable',
+      message: expect.stringMatching(/EPERM.*permission to use your Documents folder/),
+    });
+  });
+
   test('a folder of keys under the home folder is refused as unsafe', async () => {
     const home = join(root, 'home');
     mkdirSync(join(home, '.ssh'), { recursive: true });

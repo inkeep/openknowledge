@@ -6016,6 +6016,9 @@ msgstr "ڈیسک ٹاپ"
 msgid "Desktop app logs only. This brain runs in the cloud, so its server logs are not included."
 msgstr "صرف ڈیسک ٹاپ ایپ کے لاگز۔ یہ دماغ کلاؤڈ میں چلتا ہے، اس لیے اس کے سرور کے لاگز شامل نہیں ہیں۔"
 
+msgid "Desktop Folder"
+msgstr "Desktop Folder"
+
 msgid "Detailed diagnostics"
 msgstr "تفصیلی تشخیص"
 
@@ -6172,6 +6175,9 @@ msgstr "دستاویزات"
 msgid "Documents"
 msgstr "دستاویزات"
 
+msgid "Documents Folder"
+msgstr "Documents Folder"
+
 msgid "Documents or assets"
 msgstr "دستاویزات یا اثاثے"
 
@@ -6279,6 +6285,9 @@ msgstr "Slidev ڈاؤن لوڈ ہو رہا ہے (تقریباً <0>{downloadMB} 
 
 msgid "Downloading version {version}"
 msgstr "ورژن {version} ڈاؤن لوڈ ہو رہا ہے"
+
+msgid "Downloads Folder"
+msgstr "Downloads Folder"
 
 msgid "Draft a spec"
 msgstr "ایک اسپیک لکھیں"
@@ -11281,6 +11290,15 @@ msgstr "OpenKnowledge کو اس مقام پر فولڈر نہیں ملا، اس 
 
 msgid "OpenKnowledge couldn't read the history of moves to the cloud on this computer. Contact support before trying again."
 msgstr "OpenKnowledge اس کمپیوٹر پر کلاؤڈ میں منتقلی کا ریکارڈ نہیں پڑھ سکا۔ دوبارہ کوشش کرنے سے پہلے سپورٹ ٹیم سے رابطہ کریں۔"
+
+msgid "OpenKnowledge couldn't read this folder. Check that you can open it, then try again."
+msgstr "OpenKnowledge یہ فولڈر نہیں پڑھ سکا۔ دیکھیں کہ آپ اسے کھول سکتے ہیں یا نہیں، پھر دوبارہ کوشش کریں۔"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Allow access in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge یہ فولڈر نہیں پڑھ سکا۔ ہو سکتا ہے macOS اسے روک رہا ہو۔ System Settings > Privacy & Security > Files & Folders > {productName} میں رسائی کی اجازت دیں، پھر دوبارہ کوشش کریں۔"
+
+msgid "OpenKnowledge couldn't read this folder. macOS may be blocking it. Turn on {switchName} in System Settings > Privacy & Security > Files & Folders > {productName}, then try again."
+msgstr "OpenKnowledge یہ فولڈر نہیں پڑھ سکا۔ ہو سکتا ہے macOS اسے روک رہا ہو۔ System Settings > Privacy & Security > Files & Folders > {productName} میں {switchName} آن کریں، پھر دوبارہ کوشش کریں۔"
 
 msgid "OpenKnowledge couldn't reconnect this file to its cloud copy"
 msgstr "OpenKnowledge اس فائل کو اس کی کلاؤڈ کاپی سے دوبارہ نہیں جوڑ سکا"

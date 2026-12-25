@@ -1,5 +1,3 @@
-import { posix } from 'node:path';
-
 const HOME_FOLDERS = ['Desktop', 'Documents', 'Downloads'] as const;
 
 export type ProtectedFolder =
@@ -8,21 +6,25 @@ export type ProtectedFolder =
   | { readonly kind: 'volume'; readonly name: string };
 
 export interface FolderSystem {
-  readonly platform: NodeJS.Platform;
+  readonly platform: string;
   readonly userHome: string;
+}
+
+function pathSegments(path: string): string[] {
+  return path.split('/').filter((segment) => segment !== '');
 }
 
 export function protectedFolderOf(folder: string, system: FolderSystem): ProtectedFolder | null {
   if (system.platform !== 'darwin') return null;
-  const path = posix.resolve(folder);
-  const home = posix.resolve(system.userHome);
-  if (path.startsWith(`${home}/`)) {
-    const [first, second] = path.slice(home.length + 1).split('/');
+  const path = pathSegments(folder);
+  const home = pathSegments(system.userHome);
+  if (home.every((segment, index) => path[index] === segment)) {
+    const [first, second] = path.slice(home.length);
     const homeFolder = HOME_FOLDERS.find((name) => name === first);
     if (homeFolder !== undefined) return { kind: 'home-folder', name: homeFolder };
     if (first === 'Library' && second === 'Mobile Documents') return { kind: 'icloud-drive' };
   }
-  const [, top, volume] = path.split('/');
+  const [top, volume] = path;
   return top === 'Volumes' && volume !== undefined ? { kind: 'volume', name: volume } : null;
 }
 

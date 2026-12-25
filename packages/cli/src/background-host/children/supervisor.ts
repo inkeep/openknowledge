@@ -27,6 +27,12 @@ import {
 } from '@inkeep/openknowledge-core/brain-discovery';
 import { desktopOwner } from '@inkeep/openknowledge-core/constants/product';
 import { type KeepaliveHandle, startKeepalive } from '@inkeep/openknowledge-core/keepalive';
+import {
+  type FolderSystem,
+  type ProtectedFolder,
+  protectedFolderOf,
+  withFolderPermissionNotice,
+} from '@inkeep/openknowledge-core/protected-folder';
 import { isSafePathSegment } from '@inkeep/openknowledge-core/resource-ids';
 import {
   type BrainServerHolder,
@@ -103,12 +109,6 @@ import {
   spawnedServer,
   stepChild,
 } from './child-serving-state.ts';
-import {
-  type FolderSystem,
-  type ProtectedFolder,
-  protectedFolderOf,
-  withFolderPermissionNotice,
-} from './protected-folder.ts';
 
 const GIT_OPERATION_MARKERS = [
   'MERGE_HEAD',
