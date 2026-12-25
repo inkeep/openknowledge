@@ -69,7 +69,7 @@ function loadPdfjs(): Promise<PdfJsModule> {
     pdfjsPromise = (async () => {
       const mod = await import('pdfjs-dist');
       if (!mod.GlobalWorkerOptions.workerSrc) {
-        const workerUrl = (await import('pdfjs-dist/build/pdf.worker.mjs?url')).default;
+        const workerUrl = (await import('./pdf.worker.ts?worker&url')).default;
         mod.GlobalWorkerOptions.workerSrc = workerUrl;
       }
       return mod;

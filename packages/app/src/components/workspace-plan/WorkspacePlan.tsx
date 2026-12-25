@@ -8,7 +8,7 @@ export function PlanBadge({ name, kind }: { name: string; kind: WorkspaceKind })
     <Badge
       size="sm"
       variant={kind === 'personal' ? 'workspace-personal' : 'workspace-team'}
-      className="inset-ring inset-ring-current/50"
+      className="outline outline-current/50 -outline-offset-2 forced-colors:outline-none"
       data-testid="plan-badge"
     >
       {name}

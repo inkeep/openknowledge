@@ -55,6 +55,15 @@ export const FILE_TREE_FRACTIONAL_ZOOM_TRUNCATION_GUARD_CSS = `
   }
 `;
 
+// UPSTREAM(tailwindlabs/tailwindcss#17194): Safari 16.4 crashes on color-mix() of currentcolor in color or box-shadow, and @pierre/trees colors this marker so.
+export const FILE_TREE_OLD_SAFARI_MARKER_CSS = `
+  @supports not (content-visibility: auto) {
+    [data-truncate-marker] {
+      color: inherit;
+    }
+  }
+`;
+
 export const FILE_TREE_DECORATION_LANE_CSS = `
   [data-item-section='decoration'] {
     flex: 1 0 auto;
@@ -117,6 +126,7 @@ export const OK_FILE_TREE_READONLY_UNSAFE_CSS = [
   FILE_TREE_STICKY_HEADER_CSS,
   FILE_TREE_USER_NAME_DIRECTION_CSS,
   FILE_TREE_FRACTIONAL_ZOOM_TRUNCATION_GUARD_CSS,
+  FILE_TREE_OLD_SAFARI_MARKER_CSS,
   FILE_TREE_DECORATION_LANE_CSS,
   FILE_TREE_FOCUS_RING_CSS,
   FILE_TREE_TOUCH_CSS,

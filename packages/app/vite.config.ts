@@ -86,6 +86,7 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
     // and appeared as a scan entry in the CI dep-scan failures ("Failed to
     // run dependency scan … The server is being restarted or closed").
     entries: Object.values(RENDERER_HTML_ENTRIES),
+    include: ['pdfjs-dist/build/pdf.worker.mjs'],
   },
   // Default Vite envPrefix is `VITE_` only — keep it that way. The cold-mount
   // PROD-build override lives at `VITE_OK_PERF_INSTRUMENT` (alongside the
@@ -123,6 +124,15 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
   ],
   worker: {
     plugins: () => [workerDomFreeParserPlugin()],
+    rolldownOptions: {
+      output: {
+        // UPSTREAM(pdfjs-dist@6.2.108): when its worker can't start, pdf.js imports the same file into the page and reads this export, and Vite's worker builds have none.
+        postFooter: ({ name }) =>
+          name === 'pdf.worker'
+            ? 'export const { WorkerMessageHandler } = globalThis.pdfjsWorker;'
+            : '',
+      },
+    },
   },
   resolve: {
     tsconfigPaths: true,
@@ -163,6 +173,12 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
       output: {
         codeSplitting: {
           groups: [
+            // STOP: older-browsers.ts must keep a chunk of its own. In the entry chunk it would run after every chunk that main.tsx imports.
+            {
+              name: 'older-browsers',
+              test: /[\\/]src[\\/]lib[\\/]older-browsers\.ts$/,
+              priority: 1,
+            },
             { name: 'react', test: /[\\/]node_modules[\\/]react[\\/]/, priority: 1 },
             { name: 'pierre-trees', test: /[\\/]node_modules[\\/]@pierre[\\/]trees[\\/]/ },
             // STOP: zod-jitless.ts must share zod's chunk, so it runs before any other chunk builds a schema.

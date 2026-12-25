@@ -133,7 +133,7 @@ const browserOptions = {
     alias: [{ find: /^@\//, replacement: srcDir }, ...rendererShikiShimAliases(appRoot)],
     dedupe: [...RENDERER_DEDUPE],
   },
-  optimizeDeps: { force: true },
+  optimizeDeps: { force: true, include: ['pdfjs-dist/build/pdf.worker.mjs'] },
   test: {
     sequence: durationSequence(new URL('./', import.meta.url), {
       companionShare: 0.01,

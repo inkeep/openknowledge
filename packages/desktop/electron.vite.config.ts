@@ -41,6 +41,7 @@ injectAppVersionEnv();
 const appRoot = resolve(__dirname, '../app');
 const developmentRenderer: RendererViteConfig = {
   root: appRoot,
+  optimizeDeps: { include: ['pdfjs-dist/build/pdf.worker.mjs'] },
   plugins: [
     mermaidLayoutPlugin(),
     devDomFreeParserAliasPlugin(),

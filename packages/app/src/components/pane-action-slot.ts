@@ -66,9 +66,10 @@ export function bindPaneActionSlot(host: HTMLDivElement, row: HTMLElement) {
     if (!tab || !scroll || tab.hasAttribute('aria-current')) return;
     const viewport = scroll.getBoundingClientRect();
     const target = tab.getBoundingClientRect();
-    const toTabEnd = scroll.matches(':dir(rtl)')
-      ? viewport.right - target.left
-      : target.right - viewport.left;
+    const toTabEnd =
+      getComputedStyle(scroll).direction === 'rtl'
+        ? viewport.right - target.left
+        : target.right - viewport.left;
     const occupied =
       scroll.scrollWidth > scroll.clientWidth ? Math.min(viewport.width, toTabEnd) : viewport.width;
     pointerTab = {

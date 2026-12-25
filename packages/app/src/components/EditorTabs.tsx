@@ -136,7 +136,7 @@ function scrollTabStripTo(scrollContainer: HTMLElement, tab: HTMLElement): void 
 function syncTabOverflowFade(scrollContainer: HTMLElement): void {
   const scrollRange = Math.max(0, scrollContainer.scrollWidth - scrollContainer.clientWidth);
   const offset = scrollContainer.scrollLeft;
-  const logicalOffset = scrollContainer.matches(':dir(rtl)') ? -offset : offset;
+  const logicalOffset = getComputedStyle(scrollContainer).direction === 'rtl' ? -offset : offset;
   const hiddenAtStart = Math.min(scrollRange, Math.max(0, Math.round(logicalOffset)));
   scrollContainer.style.setProperty('--tabs-hidden-at-start', `${hiddenAtStart}px`);
   scrollContainer.style.setProperty('--tabs-hidden-at-end', `${scrollRange - hiddenAtStart}px`);

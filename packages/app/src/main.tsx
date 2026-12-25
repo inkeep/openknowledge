@@ -1,8 +1,8 @@
+import '@/lib/older-browsers';
 import '@/lib/zod-jitless';
 import { sentryRootOptions } from './sentry';
 
 import '@/lib/perf/scheduler-polyfill-shim';
-import '@/lib/promise-with-resolvers-polyfill';
 
 import { isCloudWebShell, isLauncherShell } from '@inkeep/openknowledge-core/launcher-shell';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
