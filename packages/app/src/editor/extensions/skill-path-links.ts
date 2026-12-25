@@ -152,8 +152,7 @@ export const SkillPathLinks = Extension.create<{
               event.target instanceof HTMLElement ? event.target.closest('[data-skill-ref]') : null;
             const slug = el instanceof HTMLElement ? el.dataset.skillRef : undefined;
             if (slug !== undefined) {
-              const known = getSkillNameSnapshot();
-              const hit = known?.get(slug);
+              const hit = getSkillNameSnapshot(target.scope)?.get(slug);
               const view = isStudioDoc(documentPath) ? 'studio' : 'plain';
               if (hit !== undefined) {
                 pushRoute(skillRefNavHashForHit(slug, hit, view));

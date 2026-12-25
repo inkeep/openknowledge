@@ -746,6 +746,7 @@ function skillMoveRetentionClass(
 interface RetainedSkillMoveNotice {
   readonly description: ReactElement;
   readonly id: ToastId;
+  readonly scope: 'brain' | undefined;
   readonly lifetime: { readonly kind: 'until-closed' };
 }
 
@@ -758,6 +759,7 @@ export function skillMoveRetainedCopyToast(input: {
   const retention = skillMoveRetentionClass(outcome);
   if (retention === 'none') return undefined;
   const id = skillMoveRetainedToastId(toScope, name);
+  const scope = toScope === 'project' ? 'brain' : undefined;
   const scopeLabel = renderLocalizedMessage(skillScopeLabel[toScope]);
   const skillName = renderEntityName(name);
   if (outcome.kind === 'unverified') {
@@ -771,6 +773,7 @@ export function skillMoveRetainedCopyToast(input: {
         { scopeLabel, names },
       ),
       id,
+      scope,
       lifetime: { kind: 'until-closed' },
     };
   }
@@ -784,6 +787,7 @@ export function skillMoveRetainedCopyToast(input: {
         { name: skillName, scopeLabel },
       ),
       id,
+      scope,
       lifetime: { kind: 'until-closed' },
     };
   }
@@ -803,7 +807,7 @@ export function skillMoveRetainedCopyToast(input: {
           }),
           { name: skillName, scopeLabel },
         );
-  return { description, id, lifetime: { kind: 'until-closed' } };
+  return { description, id, scope, lifetime: { kind: 'until-closed' } };
 }
 
 const RETAINED_NAMES_SHOWN = 3;

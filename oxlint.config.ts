@@ -139,6 +139,7 @@ const routePrimitiveImports = {
 export const ROUTE_ADMIT_CONSUMERS = [
   'packages/app/src/components/FileTree.tsx',
   'packages/app/src/components/NewItemDialog.tsx',
+  'packages/app/src/components/SkillFileCreateDialog.tsx',
   'packages/app/src/editor/image-upload/cloud-markdown-import.ts',
   'packages/app/src/editor/image-upload/cloud-upload-queue.ts',
   'packages/app/src/lib/acp/open-file-attachment.ts',

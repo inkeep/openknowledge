@@ -15658,6 +15658,9 @@ msgstr "আপনি প্রতিস্থাপন করার সময়
 msgid "The file could not be saved. Try again."
 msgstr "ফাইলটি সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "The file in this invitation can't be shared until we fix a problem with its brain."
+msgstr "এই আমন্ত্রণের ফাইলটির ব্রেইনের একটি সমস্যা আমরা ঠিক না করা পর্যন্ত ফাইলটি শেয়ার করা যাবে না।"
+
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}"
 msgstr "ফাইলটি {assetPath}-এ আছে। এই নথিগুলো এখনও পুরোনো পথ দিয়ে এটির সাথে লিঙ্ক করা আছে এবং আপডেট করা প্রয়োজন: {names}"
 

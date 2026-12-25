@@ -1837,14 +1837,25 @@ describe('SetupWorkspaceApp', () => {
     ['GUEST_WORKSPACE_LIMIT', "Leave a workspace where you're a Guest, then try again."],
     ['CONCURRENT_OPERATION', 'A permission change is still being applied. Try again in a moment.'],
     ['WORKSPACE_READ_ONLY', 'This workspace is read-only until a workspace owner subscribes.'],
+    [
+      'ADMINISTRATOR_REQUIRED',
+      'This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.',
+    ],
+    [
+      'BRAIN_ACCESS_BLOCKED',
+      "The file in this invitation can't be shared until we fix a problem with its brain.",
+      { brainId: '12345678-1234-4312-8111-123456789abc' },
+    ],
   ])(
     'a shared file the server refuses with %s says what to do and stays on setup',
-    async (code, message) => {
+    async (code, message, data?: { brainId: string }) => {
       signedIn({
         fileInvitationsList: servedFileInvitations([fileInvitationForYou()]),
         accept: async (input) => {
           throw await caught(
-            realClient(async () => publicApiError(409, code, 'Refused')).me.invitations.accept({
+            realClient(async () =>
+              publicApiError(409, code, 'Refused', data),
+            ).me.invitations.accept({
               invitationId: String(input.invitationId),
             }),
           );

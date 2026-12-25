@@ -209,6 +209,44 @@ test('a refused name puts focus back on the path, which it describes, and is ann
   expect(input).toHaveAccessibleDescription(refusal);
 });
 
+test('an attachment cannot be created in a brain skill, says why on the path and sends nothing', async () => {
+  renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
+  const input = screen.getByRole('textbox', { name: 'Path' });
+  const create = screen.getByRole('button', { name: 'Create' });
+  await userEvent.fill(input, 'assets/logo.svg');
+  await userEvent.click(create);
+
+  await expect.element(input).toHaveAccessibleDescription('Unsupported file type: .svg.');
+  expect(input).toHaveFocus();
+  expect(create).toBeDisabled();
+  expect(writeSkillFile).not.toHaveBeenCalled();
+
+  await userEvent.fill(input, 'assets/logo.json');
+  expect(input).not.toHaveAccessibleDescription(/Unsupported/);
+  await userEvent.click(create);
+  expect(writeSkillFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ path: 'assets/logo.json' }),
+  );
+});
+
+test('a Global skill still takes a new attachment', async () => {
+  const path = 'assets/logo.svg';
+  writeSkillFile.mockResolvedValueOnce({ ok: true, path });
+  const { skill } = skillTarget('demo');
+  renderWithI18n(
+    <SkillFileCreateDialog
+      target={{ skill: { ...skill, scope: 'global' } }}
+      onOpenChange={vi.fn()}
+    />,
+  );
+  await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), path);
+  await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+  expect(writeSkillFile).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ scope: 'global', path }),
+  );
+});
+
 test('a refusal does not carry over after the dialog closes and reopens for the same skill', async () => {
   const { rerender } = renderWithI18n(
     <SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />,

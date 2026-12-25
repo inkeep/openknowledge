@@ -58,7 +58,7 @@ export interface FakeShareApi {
   failNextRead: (read: FakeRead, response: Response, times?: number) => void;
   holdMembersRead: () => () => void;
   staleNextAccessCursor: () => void;
-  changeGeneralAccessElsewhere: () => void;
+  changeGeneralAccessElsewhere: (next?: string) => void;
   setRole: (next: FakeRole) => void;
 }
 
@@ -248,7 +248,8 @@ export function fakeShareApi({
     staleNextAccessCursor: () => {
       staleCursor = true;
     },
-    changeGeneralAccessElsewhere: () => {
+    changeGeneralAccessElsewhere: (next = fileGeneralAccess) => {
+      fileGeneralAccess = next;
       generalAccessRevision += 1;
     },
     setRole: (next) => {

@@ -1,7 +1,12 @@
 import type { PublicApiClient, PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { siteAddress } from '@/lib/app-route';
 import { endAccountSession } from '@/lib/data/end-account-session';
-import { type GuestLimit, guestLimitOf, invitationHoldUp } from '@/lib/invitation-hold-up';
+import {
+  type GuestLimit,
+  guestLimitOf,
+  type InvitationHoldUp,
+  invitationHoldUp,
+} from '@/lib/invitation-hold-up';
 import type { PublicApiFailure } from '@/lib/public-api-failure-data';
 
 export type FileInvitationPreview = Extract<
@@ -16,7 +21,7 @@ export interface FileInvitationLink {
 
 type SignedInAccount = PublicApiOutputs['me']['get'];
 
-type PendingReason = 'workspace-read-only' | 'busy' | GuestLimit;
+type PendingReason = InvitationHoldUp['reason'] | GuestLimit;
 
 export type FileInvitationView =
   | { readonly kind: 'deactivated'; readonly account: SignedInAccount }
@@ -56,23 +61,18 @@ export function fileInvitationHref(link: FileInvitationLink): string {
   return `/file-invitations/${encodeURIComponent(link.invitationId)}?${new URLSearchParams({ token: link.token })}`;
 }
 
-type FailureKind =
-  | PublicApiFailure['kind']
-  | 'account-deactivated'
-  | 'brain-access-blocked'
-  | PendingReason;
+type Failure =
+  | { readonly kind: PublicApiFailure['kind'] | 'account-deactivated' }
+  | { readonly kind: 'pending'; readonly reason: PendingReason };
 
-async function failureKind(error: unknown): Promise<FailureKind> {
+async function failureOf(error: unknown): Promise<Failure> {
   const publicApi = await import('@inkeep/openknowledge-core/public-api');
-  if (publicApi.isAccountDeactivatedRefusal(error)) return 'account-deactivated';
+  if (publicApi.isAccountDeactivatedRefusal(error)) return { kind: 'account-deactivated' };
   const failure = publicApi.classifyPublicApiError(error);
-  const guestLimit = guestLimitOf(failure);
-  if (guestLimit !== null) return guestLimit;
-  const holdUp = invitationHoldUp(publicApi, failure)?.reason;
-  if (holdUp === 'workspace-read-only' || holdUp === 'busy' || holdUp === 'brain-access-blocked')
-    return holdUp;
+  const reason = guestLimitOf(failure) ?? invitationHoldUp(publicApi, failure)?.reason;
+  if (reason !== undefined) return { kind: 'pending', reason };
   if (failure.kind === 'unauthorized') endAccountSession();
-  return failure.kind;
+  return { kind: failure.kind };
 }
 
 function unavailable(stage: string, error: unknown): FileInvitationView {
@@ -108,7 +108,7 @@ async function otherAccountView(
     return { kind: 'wrong-account', preview, accountEmail: account.email };
   } catch (error) {
     signal.throwIfAborted();
-    if ((await failureKind(error)) === 'unauthorized') return { kind: 'signed-out', preview };
+    if ((await failureOf(error)).kind === 'unauthorized') return { kind: 'signed-out', preview };
     return unavailable('account', error);
   }
 }
@@ -128,15 +128,10 @@ async function acceptedView(
     return { kind: 'open', href: siteAddress(accepted.url) };
   } catch (error) {
     signal.throwIfAborted();
-    const kind = await failureKind(error);
+    const failure = await failureOf(error);
+    if (failure.kind === 'pending') return { kind: failure.reason };
+    const { kind } = failure;
     if (kind === 'account-deactivated') return deactivatedAccount(api, signal, 'accept', error);
-    if (
-      kind === 'workspace-read-only' ||
-      kind === 'busy' ||
-      kind === 'guest-limit' ||
-      kind === 'guest-workspace-limit'
-    )
-      return { kind };
     if (kind === 'conflict' || kind === 'not-found' || kind === 'forbidden')
       return { kind: 'ended', preview };
     if (kind === 'unauthorized') return { kind: 'signed-out', preview };
@@ -159,7 +154,7 @@ export async function loadFileInvitation(
     preview = read;
   } catch (error) {
     signal.throwIfAborted();
-    const kind = await failureKind(error);
+    const { kind } = await failureOf(error);
     return kind === 'not-found' || kind === 'invalid-request'
       ? { kind: 'not-found' }
       : unavailable('preview', error);
@@ -175,7 +170,7 @@ export async function loadFileInvitation(
     if (invitation.kind !== 'document') return { kind: 'not-found' };
   } catch (error) {
     signal.throwIfAborted();
-    const kind = await failureKind(error);
+    const { kind } = await failureOf(error);
     if (kind === 'unauthorized') return { kind: 'signed-out', preview };
     if (kind === 'not-found') return otherAccountView(api, preview, signal);
     if (kind === 'account-deactivated') return deactivatedAccount(api, signal, 'invitation', error);

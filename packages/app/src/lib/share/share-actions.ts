@@ -214,12 +214,12 @@ export function inviteByEmail(target: ShareTarget, email: string): Promise<Invit
   });
 }
 
-export function setGeneralAccess(
+export async function setGeneralAccess(
   target: ShareTarget,
   generalAccess: GeneralAccess,
   generalAccessEtag: string,
 ): Promise<void> {
-  return runAccessChange(target.documentId, (api) =>
+  await runAccessChange(target.documentId, (api) =>
     api.brains.documents.access.update({
       brainId: target.brainId,
       documentId: target.documentId,
@@ -227,6 +227,9 @@ export function setGeneralAccess(
       generalAccess,
     }),
   );
+  const { queryKey } = documentAccessReadOptions(pageBrainReadScope(), target.documentId);
+  if (queryClient.getQueryData(queryKey)?.generalAccess !== generalAccess)
+    throw new ShareActionError({ kind: 'changed' }, null);
 }
 
 export function removeViewer(

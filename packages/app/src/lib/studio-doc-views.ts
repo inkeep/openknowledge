@@ -24,7 +24,7 @@ export function publishStudioPaths(next: ReadonlySet<string>): void {
 }
 
 export function isStudioDoc(documentPath: string): boolean {
-  return studioPaths.has(documentPath);
+  return studioPaths.has(documentPath) || parseManagedArtifactName(documentPath)?.kind === 'skill';
 }
 
 export function useStudioPaths(): ReadonlySet<string> {

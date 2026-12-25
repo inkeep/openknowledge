@@ -2950,6 +2950,38 @@ describe('general access on a file in a Private brain', () => {
     await waitFor(() => expect(shownSetting(dialog)).toBe('Only people with access'));
   });
 
+  test.each([
+    { generalAccess: 'restricted', before: 'Only people with access', next: /^Everyone in Inkeep/ },
+    { generalAccess: 'workspace', before: 'Everyone in Inkeep', next: /^Only people with access/ },
+  ] as const)(
+    'when another person puts Workspace access back to $generalAccess before the change is confirmed, no success claims who can open the file',
+    async ({ generalAccess, before, next }) => {
+      const fake = fakeShareApi({
+        role: 'owner',
+        audience: 'restricted',
+        generalAccess,
+        access: [owner],
+      });
+      await renderShare({
+        ...fake,
+        fetch: async (input, init) => {
+          const request = input instanceof Request ? input : new Request(String(input), init);
+          const response = await fake.fetch(request);
+          if (request.method === 'PATCH') fake.changeGeneralAccessElsewhere(generalAccess);
+          return response;
+        },
+      });
+      const dialog = await openDialog();
+      await waitFor(() => expect(shownSetting(dialog)).toBe(before));
+      await pickGeneralAccess(dialog, next);
+      await waitForShareFeedback();
+      expect(titles('success')).toEqual([]);
+      expect(titles('error')).toEqual(['Access to this page changed. Try again.']);
+      expect(generalWrites()).toHaveLength(1);
+      await waitFor(() => expect(shownSetting(dialog)).toBe(before));
+    },
+  );
+
   test('a refused change puts the previous setting back and says why, even when the access read after it fails', async () => {
     const fake = fakeShareApi({ role: 'owner', audience: 'restricted', access: [owner] });
     const { server, statuses } = failAccessAfterWrite(fake, GENERAL_PATH);

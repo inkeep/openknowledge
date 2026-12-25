@@ -315,8 +315,8 @@ describe('FileInvitationApp', () => {
       answer: readOnlyRefusal,
       says: 'This workspace is read-only until a workspace owner subscribes.',
     };
-    const refusedWith = (code: string, says: string) => ({
-      answer: () => publicApiError(409, code, code),
+    const refusedWith = (code: string, says: string, data?: { brainId: string }) => ({
+      answer: () => publicApiError(409, code, code, data),
       says,
     });
     const laterHolds = [
@@ -329,6 +329,15 @@ describe('FileInvitationApp', () => {
       refusedWith(
         'CONCURRENT_OPERATION',
         'A permission change is still being applied. Try again in a moment.',
+      ),
+      refusedWith(
+        'ADMINISTRATOR_REQUIRED',
+        'This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.',
+      ),
+      refusedWith(
+        'BRAIN_ACCESS_BLOCKED',
+        "The file in this invitation can't be shared until we fix a problem with its brain.",
+        { brainId: '12345678-1234-4312-8111-123456789abc' },
       ),
     ];
     let answer = readOnly.answer;
@@ -374,37 +383,6 @@ describe('FileInvitationApp', () => {
     await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
     expect(accept).toHaveBeenCalledTimes(laterHolds.length + 2);
     expect(assign).not.toHaveBeenCalled();
-  });
-
-  test('an invitation held by a stuck sharing change can be tried again instead of being called invalid', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    onTestFinished(() => warn.mockRestore());
-    const destination = '/acme/roadmaps/~/Q4%20roadmap.md';
-    let stuck = true;
-    const accept = vi.fn(() =>
-      stuck
-        ? publicApiError(409, 'BRAIN_ACCESS_BLOCKED', 'BRAIN_ACCESS_BLOCKED', {
-            brainId: '12345678-1234-4312-8111-123456789abc',
-          })
-        : Response.json({
-            ...invitationForYou({
-              id: RECIPIENT_LINK.invitationId,
-              status: 'accepted',
-              acceptedByYou: true,
-            }),
-            url: `https://cloud.example.test${destination}`,
-          }),
-    );
-    renderRecipientInvitation(accept);
-    await expect
-      .element(page.getByRole('heading', { name: 'We could not load this invitation' }))
-      .toBeVisible();
-    expect(replace).not.toHaveBeenCalled();
-
-    stuck = false;
-    await page.getByRole('button', { name: 'Try again' }).click();
-    await waitFor(() => expect(accept).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(replace).toHaveBeenCalledExactlyOnceWith(destination));
   });
 
   test('a refused acceptance shows the invitation is no longer valid', async () => {

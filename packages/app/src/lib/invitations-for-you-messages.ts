@@ -122,7 +122,6 @@ export function fileInvitationOpenMessage(
     case 'offline':
       return t`You appear to be offline. Check your connection and try again.`;
     case 'unavailable':
-    case 'brain-access-blocked':
       return t`OpenKnowledge is temporarily unavailable. Try again in a few minutes.`;
     case 'guest-limit':
       return t`Ask a workspace Owner to free up a spot for you.`;
@@ -130,16 +129,20 @@ export function fileInvitationOpenMessage(
       return t`Leave a workspace where you're a Guest, then try again.`;
     case 'busy':
       return t(REASON_COPY.membership_pending());
+    case 'administrator-required':
+      return t`This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.`;
     case 'workspace-read-only':
       return t(REASON_COPY.workspace_read_only());
+    case 'brain-access-blocked':
+      return t`The file in this invitation can't be shared until we fix a problem with its brain.`;
+    case 'brain-setting-up':
+      return t(REASON_COPY.brain_setting_up());
     case 'unconfirmed':
     case 'failed':
     case 'membership-limit':
     case 'seat-payment-failed':
     case 'seat-billing-blocked':
     case 'seat-billing-unavailable':
-    case 'administrator-required':
-    case 'brain-setting-up':
       return namedMessage(msg({ message: "Couldn't open {file}. Try again." }), { file });
   }
 }

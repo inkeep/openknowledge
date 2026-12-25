@@ -148,7 +148,7 @@ export function createSkillPathLinksSourceExtension(documentPath: string): Exten
       const slug = refEl instanceof HTMLElement ? refEl.dataset.skillRef : undefined;
       if (slug !== undefined) {
         event.preventDefault();
-        const hit = getSkillNameSnapshot()?.get(slug);
+        const hit = getSkillNameSnapshot(target.scope)?.get(slug);
         if (hit !== undefined) {
           pushRoute(
             skillRefNavHashForHit(slug, hit, isStudioDoc(documentPath) ? 'studio' : 'plain'),

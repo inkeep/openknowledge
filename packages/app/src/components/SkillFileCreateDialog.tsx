@@ -1,4 +1,5 @@
 import { fileNameTitle } from '@inkeep/openknowledge-core/constants/doc-extensions';
+import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { t } from '@lingui/core/macro';
@@ -43,6 +44,11 @@ function bundlePathProblem(trimmed: string): string | null {
   return null;
 }
 
+function attachmentTypeOf(path: string): string | null {
+  if (isDocumentName(path)) return null;
+  return /[^/](\.[^./]+)$/.exec(path)?.[1] ?? null;
+}
+
 export function SkillFileCreateDialog({
   target,
   onOpenChange,
@@ -56,11 +62,11 @@ export function SkillFileCreateDialog({
   const [path, setPath] = useState('');
   const write = useFileWriteKey();
   const [saving, setSaving] = useState(false);
-  const [taken, setTaken] = useState<string | null>(null);
+  const [refused, setRefused] = useState<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: re-seed only when the target changes, not on every keystroke.
   useEffect(() => {
-    setTaken(null);
+    setRefused(null);
     if (target) setPath(target.prefix ?? 'references/');
   }, [target?.skill.scope, target?.skill.name, target?.prefix]);
 
@@ -71,15 +77,29 @@ export function SkillFileCreateDialog({
   const incomplete = trimmed === '' || trimmed.endsWith('/');
   const basename = trimmed.split('/').pop() ?? '';
   const effective = basename !== '' && !basename.includes('.') ? `${trimmed}.md` : trimmed;
-  const takenMessage =
-    taken === effective ? t`A file named ${effective} already exists in this skill.` : null;
-  const problem = incomplete ? null : (bundlePathProblem(trimmed) ?? takenMessage);
+  const fileType = target.skill.scope === 'project' ? attachmentTypeOf(effective) : null;
+  const refusedMessage =
+    refused !== effective
+      ? null
+      : fileType === null
+        ? t`A file named ${effective} already exists in this skill.`
+        : t`Unsupported file type: ${fileType}.`;
+  const problem = incomplete ? null : (bundlePathProblem(trimmed) ?? refusedMessage);
   const invalid = incomplete || problem !== null;
   const canSave = !invalid && !saving;
   const folderPart = trimmed.includes('/') ? trimmed.split('/').slice(0, -1).join('/') : null;
 
+  function refusePath() {
+    setRefused(effective);
+    inputRef.current?.focus();
+  }
+
   async function submit() {
     if (!target || !canSave) return;
+    if (fileType !== null) {
+      refusePath();
+      return;
+    }
     const fileAttempt =
       target.skill.scope === 'project' ? write.begin(target, effective) : undefined;
     if (fileAttempt === null) {
@@ -101,8 +121,7 @@ export function SkillFileCreateDialog({
     setSaving(false);
     if (fileAttempt !== undefined) write.settleSkillWrite(fileAttempt, result);
     if (!result.ok && result.exists) {
-      setTaken(effective);
-      inputRef.current?.focus();
+      refusePath();
       return;
     }
     if (!result.ok && result.unconfirmed) {

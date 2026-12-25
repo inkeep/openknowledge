@@ -560,6 +560,7 @@ describe('skillMoveRetainedCopyToast', () => {
         description:
           "Something named example is already in Brain, and the server couldn't confirm what it is. An earlier failed move may have kept it there on purpose: compare it with the original before you delete or replace it.",
         id: toastId('skill-move-retained:project:example'),
+        scope: 'brain',
         lifetime: { kind: 'until-closed' },
       });
     },

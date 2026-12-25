@@ -2,7 +2,7 @@ import type { Editor } from '@tiptap/core';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
-import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { hashFromSkillFile } from '@/lib/doc-hash';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { getSkillNameSnapshot } from '@/lib/skill-name-set';
@@ -105,6 +105,43 @@ describe('A skill name link in a skill document', () => {
       expect(window.location.hash).toBe(hash);
     },
   );
+
+  test.each([
+    {
+      from: 'a Global skill',
+      documentPath: '__skill__/global/foo',
+      global: ['triage'],
+      opens: 'the Global one when the brain has it too',
+      hash: '#/__skill__/global/triage',
+    },
+    {
+      from: "a brain's skill",
+      documentPath: SKILL_DOC,
+      global: ['triage'],
+      opens: "the brain's when Global has it too",
+      hash: '#/.claude/skills/triage/SKILL.md',
+    },
+    {
+      from: 'a Global skill',
+      documentPath: '__skill__/global/foo',
+      global: ['foo'],
+      opens: 'one that only the brain has in Skills Studio',
+      hash: '#/__skills__/.claude/skills/triage/SKILL.md',
+    },
+  ])('in $from opens $opens', async ({ documentPath, global, hash }) => {
+    serveDeviceSkills(global.map((name) => deviceSkill(name)));
+    serveBrain([linkedSkill('triage')]);
+    publishListedDocuments(['.claude/skills/triage/SKILL.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+    editor = mountLightEditor({
+      content: '<p>Hand off to /triage when stuck</p>',
+      extensions: [SkillPathLinks.configure({ documentPath })],
+    });
+
+    await userEvent.click(await skillLink('triage'));
+
+    expect(window.location.hash).toBe(hash);
+  });
 
   test('a skill an agent adds reaches the links and the slash menu of an open page with one read per list', async () => {
     const endpoint = serveDeviceSkills();

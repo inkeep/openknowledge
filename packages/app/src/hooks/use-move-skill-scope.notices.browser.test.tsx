@@ -10,8 +10,9 @@ import type { PropsWithChildren } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createEmptyEditorWorkspace, focusedPane } from '@/editor/editor-panes';
 import { skillFileTabId } from '@/editor/editor-tabs';
+import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
-import { type Notice, toast, toastId } from '@/lib/toast';
+import { isNoticeActive, type Notice, toast, toastId } from '@/lib/toast';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 
 const remapTabIds = vi.fn();
@@ -293,6 +294,35 @@ describe('a failed move reports the retained copy it actually left behind', () =
     expect(first?.id).toBe(toastId('skill-move-retained:global:trip-log'));
     expect(second?.id).toBe(first?.id);
   });
+
+  test.for([
+    { fromScope: 'global', toScope: 'project', outlivesBrain: false },
+    { fromScope: 'project', toScope: 'global', outlivesBrain: true },
+  ] as const)(
+    'a warning about a copy left in $toScope outlives a brain switch: $outlivesBrain',
+    async ({ fromScope, toScope, outlivesBrain }) => {
+      const startScope = getBrainScope();
+      onTestFinished(() => switchBrainScope(startScope));
+      const api = await import('@/lib/skills-api');
+      vi.mocked(api.moveSkillScope).mockResolvedValueOnce({
+        ok: false,
+        error: 'The original could not be removed.',
+        droppedLocations: [],
+        outcome: interpretSkillMoveFailure({
+          moveState: 'destination_retained',
+          sourceState: 'lossy',
+        }),
+      });
+      const { result } = renderHook(() => useMoveSkillScope(), { wrapper: Locale });
+      await result.current({ scope: fromScope, name: 'trip-log' }, toScope);
+      const warning = toastId(`skill-move-retained:${toScope}:trip-log`);
+      expect(isNoticeActive(warning)).toBe(true);
+
+      switchBrainScope({ brainPath: '/workspace/another-brain' });
+
+      expect(isNoticeActive(warning)).toBe(outlivesBrain);
+    },
+  );
 
   test('a retention-ledger code warns about the unverifiable occupant on an otherwise-quiet moveState', async () => {
     for (const retentionLedger of ['unreadable', 'occupant_unverifiable'] as const) {

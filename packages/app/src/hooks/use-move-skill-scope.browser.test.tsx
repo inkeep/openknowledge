@@ -8,7 +8,11 @@ import {
   hasCommentDraftFlushers,
   registerCommentDraftFlush,
 } from '@/comments/comment-draft-lifecycle';
-import { docNavigationTarget, skillFileNavigationTarget } from '@/components/navigation-targets';
+import {
+  type DocumentView,
+  docNavigationTarget,
+  skillFileNavigationTarget,
+} from '@/components/navigation-targets';
 import { createClientRemovalReconciler } from '@/editor/client-removal-reconciliation';
 import { DocumentProvider, useDocumentContext } from '@/editor/DocumentContext';
 import { docTabId, skillFileTabId } from '@/editor/editor-tabs';
@@ -403,12 +407,17 @@ test('a renamed skill whose old copy cannot be cleared does not leave its old ta
 });
 
 test('a confirmed Global move follows its only open companion to the Brain skill', () =>
-  verifyMoveToBrain('return-companion', 'references/guide.md', false));
+  verifyMoveToBrain('return-companion', 'references/guide.md', false, 'plain'));
 
-test('a confirmed Global move keeps the Brain skill active through a stale catalog', () =>
-  verifyMoveToBrain('return-root', 'SKILL.md', true));
+test('a confirmed Global move keeps the Brain skill active in Studio through a stale catalog', () =>
+  verifyMoveToBrain('return-root', 'SKILL.md', true, 'studio'));
 
-async function verifyMoveToBrain(name: string, path: string, holdCatalog: boolean) {
+async function verifyMoveToBrain(
+  name: string,
+  path: string,
+  holdCatalog: boolean,
+  view: DocumentView,
+) {
   const directory = `.agents/skills/${name}`;
   const source: SkillsListEntry = {
     scope: 'global',
@@ -498,6 +507,11 @@ async function verifyMoveToBrain(name: string, path: string, holdCatalog: boolea
   );
   expect(read().documents.activeTabId).toBe(destinationTab);
   expect(read().documents.openTabs).toEqual([...otherTabs, destinationTab]);
+  const destinationHash = {
+    studio: `#/__skills__/${directory}/SKILL.md`,
+    plain: `#/${directory}/SKILL.md`,
+  };
+  expect(window.location.hash).toBe(destinationHash[view]);
 }
 
 test('a Global copy moved to the brain in one call leaves its same-name sibling active', async () => {

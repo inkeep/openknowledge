@@ -15658,6 +15658,9 @@ msgstr "Le fichier a changé pendant que vous le remplaciez. Réessayez."
 msgid "The file could not be saved. Try again."
 msgstr "Le fichier n'a pas pu être enregistré. Réessayez."
 
+msgid "The file in this invitation can't be shared until we fix a problem with its brain."
+msgstr "Le fichier de cette invitation ne peut pas être partagé tant que nous n’avons pas corrigé un problème qui concerne son cerveau."
+
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}"
 msgstr "Le fichier se trouve à {assetPath}. Ces documents pointent encore vers son ancien chemin et doivent être mis à jour : {names}"
 

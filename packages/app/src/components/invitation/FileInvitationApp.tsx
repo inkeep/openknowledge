@@ -192,14 +192,20 @@ function FileInvitationMessage({
         />
       );
     case 'unavailable':
-    case 'workspace-read-only':
     case 'busy':
+    case 'administrator-required':
+    case 'workspace-read-only':
+    case 'brain-access-blocked':
+    case 'brain-setting-up':
     case 'guest-limit':
     case 'guest-workspace-limit': {
       const description = {
         unavailable: t`OpenKnowledge could not be reached. Check your connection and try again.`,
-        'workspace-read-only': t(REASON_COPY.workspace_read_only()),
         busy: t(REASON_COPY.membership_pending()),
+        'administrator-required': t`This invitation cannot be accepted right now. If this keeps happening, contact support at support@openknowledge.com.`,
+        'workspace-read-only': t(REASON_COPY.workspace_read_only()),
+        'brain-access-blocked': t`The file in this invitation can't be shared until we fix a problem with its brain.`,
+        'brain-setting-up': t(REASON_COPY.brain_setting_up()),
         'guest-limit': t`Ask a workspace Owner to free up a spot for you.`,
         'guest-workspace-limit': t`Leave a workspace where you're a Guest, then try again.`,
       }[view.kind];

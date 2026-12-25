@@ -15660,6 +15660,9 @@ msgstr "Файл изменился, пока вы его заменяли. По
 msgid "The file could not be saved. Try again."
 msgstr "Не удалось сохранить файл. Повторите попытку."
 
+msgid "The file in this invitation can't be shared until we fix a problem with its brain."
+msgstr "Файл из этого приглашения нельзя открыть для общего доступа, пока мы не устраним проблему с его мозгом."
+
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}"
 msgstr "Файл находится здесь: {assetPath}. Эти документы всё ещё ссылаются на него по старому пути, и их нужно обновить: {names}"
 

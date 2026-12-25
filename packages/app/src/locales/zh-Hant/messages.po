@@ -15658,6 +15658,9 @@ msgstr "取代期間檔案已變更。請再試一次。"
 msgid "The file could not be saved. Try again."
 msgstr "無法儲存該檔案。請重試。"
 
+msgid "The file in this invitation can't be shared until we fix a problem with its brain."
+msgstr "此邀請中的檔案所在的大腦有問題，修復之前無法共用。"
+
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}"
 msgstr "檔案位於 {assetPath}。以下文件仍透過舊路徑連結到它，需要更新：{names}"
 

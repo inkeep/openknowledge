@@ -15658,6 +15658,9 @@ msgstr "آپ کے بدلنے کے دوران فائل بدل گئی۔ دوبار
 msgid "The file could not be saved. Try again."
 msgstr "فائل محفوظ نہیں کی جا سکی۔ دوبارہ کوشش کریں۔"
 
+msgid "The file in this invitation can't be shared until we fix a problem with its brain."
+msgstr "اس دعوت میں شامل فائل کو اس وقت تک شیئر نہیں کیا جا سکتا جب تک ہم اس کے دماغ میں موجود ایک مسئلہ ٹھیک نہ کر دیں۔"
+
 msgid "The file is at {assetPath}. These documents still link to it by its old path and need updating: {names}"
 msgstr "فائل {assetPath} پر ہے۔ یہ دستاویزات اب بھی اس کے پرانے راستے سے لنک ہیں اور انہیں اپ ڈیٹ کرنا ہوگا: {names}"
 

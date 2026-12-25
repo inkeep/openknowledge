@@ -82,8 +82,12 @@ export function skillRefNavHashForHit(
   );
 }
 
-export function getSkillNameSnapshot(): Map<string, SkillNameInfo> | null {
-  const lists = shownSkillScopes().map((scope) => skillListState(scope));
+export function getSkillNameSnapshot(
+  readFrom: SkillScope = 'project',
+): Map<string, SkillNameInfo> | null {
+  const lists = shownSkillScopes()
+    .toSorted((a, b) => Number(b === readFrom) - Number(a === readFrom))
+    .map((scope) => skillListState(scope));
   if (lists.some((list) => list === undefined || awaitsFirstAnswer(list))) return null;
   return namesIn(lists.flatMap((list) => list?.data?.skills ?? []));
 }

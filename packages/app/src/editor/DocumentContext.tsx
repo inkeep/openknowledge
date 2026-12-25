@@ -93,6 +93,7 @@ import { mark } from '@/lib/perf';
 import type { PrincipalIdentity } from '@/lib/principal-identity';
 import { revealEditor, revealEditorBeforeActing } from '@/lib/reveal-editor';
 import { refreshServerInfo, startServerInfoRefresh } from '@/lib/server-info-refresh';
+import { SKILL_MD_PATH } from '@/lib/skill-sort';
 import { brainStorageScope } from '@/lib/storage-scope';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
 import { showTabSessionRestoreRecoveryNotice } from '@/lib/tab-session-restore-recovery-notice';
@@ -434,6 +435,11 @@ function recordedDocTarget(
   studioPaths: ReadonlySet<string>,
 ): DocNavigationTarget {
   return docNavigationTarget(documentPath, studioPaths.has(documentPath) ? 'studio' : 'plain');
+}
+
+function isGlobalSkillRootTab(tabId: string): boolean {
+  const tab = parseEditorTabId(tabId);
+  return tab.kind === 'skill-file' && tab.scope === 'global' && tab.path === SKILL_MD_PATH;
 }
 
 function hashFromDocTab(documentPath: string, studioPaths: ReadonlySet<string>): string {
@@ -1070,8 +1076,12 @@ export function DocumentProvider({
 
   function carryStudioViews(remap: (tabId: string) => string | null) {
     const carried = new Set<string>();
-    for (const documentPath of studioPathsRef.current) {
-      const mapped = remap(docTabId(documentPath));
+    const studioTabs = [
+      ...[...studioPathsRef.current].map(docTabId),
+      ...flattenWorkspaceTabs(workspaceRef.current).filter(isGlobalSkillRootTab),
+    ];
+    for (const tabId of studioTabs) {
+      const mapped = remap(tabId);
       if (mapped === null) continue;
       const next = parseEditorTabId(mapped);
       if (next.kind === 'doc') carried.add(next.documentPath);

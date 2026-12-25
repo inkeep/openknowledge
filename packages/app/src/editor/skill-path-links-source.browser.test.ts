@@ -4,6 +4,7 @@ import { EditorView } from '@codemirror/view';
 import { GFM } from '@lezer/markdown';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { hashFromSkillFile } from '@/lib/doc-hash';
 import { emitDocumentsChanged } from '@/lib/documents-events';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
@@ -28,7 +29,7 @@ afterEach(() => {
   window.history.replaceState(null, '', startHref);
 });
 
-function mountSource(doc: string): EditorView {
+function mountSource(doc: string, documentPath = SKILL_DOC): EditorView {
   const parent = document.createElement('div');
   document.body.appendChild(parent);
   view = new EditorView({
@@ -37,7 +38,7 @@ function mountSource(doc: string): EditorView {
       doc,
       extensions: [
         markdown({ base: markdownLanguage, extensions: [GFM] }),
-        createSkillPathLinksSourceExtension(SKILL_DOC),
+        createSkillPathLinksSourceExtension(documentPath),
       ],
     }),
   });
@@ -78,6 +79,37 @@ describe('A skill name link in a skill document in source mode', () => {
       expect(window.location.hash).toBe(hash);
     },
   );
+
+  test.each([
+    {
+      from: 'a Global skill',
+      documentPath: '__skill__/global/foo',
+      opens: 'the Global one',
+      hash: '#/__skill__/global/triage',
+    },
+    {
+      from: "a brain's skill",
+      documentPath: SKILL_DOC,
+      opens: "the brain's",
+      hash: '#/.claude/skills/triage/SKILL.md',
+    },
+  ])('in $from opens $opens when both have the name', async ({ documentPath, hash }) => {
+    serveDeviceSkills([deviceSkill('triage')]);
+    serveBrain([triage]);
+    publishListedDocuments(['.claude/skills/triage/SKILL.md']);
+    onTestFinished(() => __resetPageListCacheForTests());
+    const mounted = mountSource('Hand off to /triage when stuck', documentPath);
+
+    await userEvent.click(
+      await vi.waitFor(() => {
+        const ref = mounted.contentDOM.querySelector<HTMLElement>('.cm-skill-ref');
+        assert(ref?.className === 'cm-skill-ref', `the link reads ${ref?.className}`);
+        return ref;
+      }),
+    );
+
+    expect(window.location.hash).toBe(hash);
+  });
 
   test('a script path opens the skill file viewer', async () => {
     serveBrain();
