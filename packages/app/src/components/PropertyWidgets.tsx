@@ -1,5 +1,6 @@
 // oxlint-disable ok/no-physical-direction-utility -- pre-rule backlog — physical margin/padding/inset utilities predate the rule; drain by swapping ml/mr → ms/me, pl/pr → ps/pe, left/right → start/end, then deleting this line. See https://github.com/inkeep/open-knowledge/blob/main/lint-plugins/ok-rules/README.md#no-physical-direction-utility
 
+import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import type {
   FrontmatterType,
   FrontmatterValue,
@@ -44,12 +45,16 @@ import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
 import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { cn } from '@/lib/utils';
+import { useEditStart } from './FrontmatterBindingContext';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
+import { usePropertyDraft } from './property-draft';
 import { hasInlineLinks } from './property-inline-link-tokens';
 
 export type CommitOutcome = 'refused' | undefined;
 
-export type CommitHandler<T> = ((next: T) => void) | ((next: T) => CommitOutcome);
+export type CommitHandler<T> =
+  | ((next: T, begunAt?: FrontmatterPlace) => void)
+  | ((next: T, begunAt?: FrontmatterPlace) => CommitOutcome);
 
 export interface CommonWidgetProps<T extends FrontmatterValue> {
   keyName: string;
@@ -75,16 +80,18 @@ export function TextWidget({
   describedBy,
 }: CommonWidgetProps<string>) {
   const { t } = useLingui();
-  const [draft, setDraft] = useState(value);
-  const editedRef = useRef(false);
-  const focusedRef = useRef(false);
-  const revertingRef = useRef(false);
+  const { field, isDrafting } = usePropertyDraft(
+    value,
+    onCommit,
+    onSubmit &&
+      ((text) => {
+        if (text !== value) onCommit(text);
+        onSubmit(text);
+      }),
+  );
   const [isEditing, setIsEditing] = useState(false);
   const [hasFocus, setHasFocus] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(value);
-  }, [value]);
   useEffect(() => {
     if (isEditing) {
       textareaRef.current?.focus();
@@ -94,7 +101,7 @@ export function TextWidget({
   }, [isEditing]);
 
   const trimmedValue = value.trim();
-  const showsEditor = isEditing || hasFocus;
+  const showsEditor = isEditing || hasFocus || isDrafting;
   const isPureUrl =
     !showsEditor && trimmedValue.length > 0 && /^https?:\/\/\S+$/i.test(trimmedValue);
   const hasMixedLinks = !showsEditor && !isPureUrl && hasInlineLinks(value);
@@ -169,47 +176,17 @@ export function TextWidget({
       data-testid="text-widget"
       data-key={keyName}
       rows={1}
-      value={draft}
+      {...field}
       readOnly={readOnly}
       placeholder={t`Empty`}
       aria-label={t`${keyName} value`}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
-      onChange={(e) => {
-        editedRef.current = true;
-        setDraft(e.target.value);
-      }}
-      onFocus={() => {
-        focusedRef.current = true;
-        editedRef.current = false;
-        setHasFocus(true);
-      }}
+      onFocus={() => setHasFocus(true)}
       onBlur={() => {
-        focusedRef.current = false;
         setHasFocus(false);
         setIsEditing(false);
-        if (revertingRef.current) {
-          revertingRef.current = false;
-          return;
-        }
-        if (!editedRef.current) setDraft(value);
-        else if (draft !== value) onCommit(draft);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter' && !e.shiftKey && !e.metaKey && !e.ctrlKey) {
-          e.preventDefault();
-          if (onSubmit) {
-            if (draft !== value) onCommit(draft);
-            onSubmit(draft);
-          } else {
-            (e.currentTarget as HTMLTextAreaElement).blur();
-          }
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          revertingRef.current = true;
-          setDraft(value);
-          (e.currentTarget as HTMLTextAreaElement).blur();
-        }
+        field.onBlur();
       }}
       className={cn(PLAIN_FIELD_CLASS, 'h-auto min-h-7 resize-none py-1 leading-tight')}
     />
@@ -228,67 +205,30 @@ export function NumberWidget({
 }: Omit<CommonWidgetProps<number>, 'value'> & ClearableWidgetProps & { value: number | null }) {
   const { t } = useLingui();
   const shown = value === null ? '' : String(value);
-  const [draft, setDraft] = useState<string>(shown);
-  const editedRef = useRef(false);
-  const focusedRef = useRef(false);
-  const revertingRef = useRef(false);
-  useEffect(() => {
-    if (!focusedRef.current) setDraft(shown);
-  }, [shown]);
+  const { field } = usePropertyDraft(
+    shown,
+    (text, begunAt) => {
+      if (text.trim() === '') return onClear?.();
+      const next = Number.parseFloat(text);
+      return Number.isFinite(next) && next !== value ? onCommit(next, begunAt) : undefined;
+    },
+    onSubmit &&
+      ((text) => {
+        const next = text.trim() === '' ? null : Number.parseFloat(text);
+        if (next !== null && next !== value) onCommit(next);
+        onSubmit(next);
+      }),
+  );
   return (
     <Input
       data-testid="number-widget"
       data-key={keyName}
       type="number"
-      value={draft}
+      {...field}
       readOnly={readOnly}
       aria-label={t`${keyName} value`}
       aria-invalid={invalid ? true : undefined}
       aria-describedby={describedBy}
-      onChange={(e) => {
-        editedRef.current = true;
-        setDraft(e.target.value);
-      }}
-      onFocus={() => {
-        focusedRef.current = true;
-        editedRef.current = false;
-      }}
-      onBlur={() => {
-        focusedRef.current = false;
-        if (revertingRef.current || !editedRef.current) {
-          revertingRef.current = false;
-          setDraft(shown);
-          return;
-        }
-        if (draft.trim() === '' && onClear) {
-          onClear();
-          return;
-        }
-        const next = Number.parseFloat(draft);
-        if (Number.isFinite(next) && next !== value) onCommit(next);
-        else setDraft(shown);
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          if (onSubmit) {
-            if (draft.trim() === '') {
-              onSubmit(null);
-              return;
-            }
-            const next = Number.parseFloat(draft);
-            if (next !== value) onCommit(next);
-            onSubmit(next);
-          } else {
-            (e.currentTarget as HTMLInputElement).blur();
-          }
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          revertingRef.current = true;
-          setDraft(shown);
-          (e.currentTarget as HTMLInputElement).blur();
-        }
-      }}
       className={PLAIN_FIELD_CLASS}
     />
   );
@@ -332,45 +272,40 @@ export function DateWidget({
 }: CommonWidgetProps<string> & ClearableWidgetProps) {
   const { t, i18n } = useLingui();
   const date = parseDate(value);
-  const [inputValue, setInputValue] = useState(formatDateForInput(date));
-  const editedRef = useRef(false);
   const [month, setMonth] = useState<Date | undefined>(date);
   const [open, setOpen] = useState(false);
-  const focusedRef = useRef(false);
-  const revertingRef = useRef(false);
+  const { begunAt, begin } = useEditStart();
 
-  useEffect(() => {
-    if (!focusedRef.current) {
-      const next = parseDate(value);
-      setInputValue(formatDateForInput(next));
-      setMonth(next);
-    }
-  }, [value]);
+  useEffect(() => setMonth(parseDate(value)), [value]);
 
-  function showValue() {
-    setInputValue(formatDateForInput(date));
-    setMonth(date);
+  function commitDate(
+    next: Date | undefined,
+    place?: FrontmatterPlace,
+  ): ReturnType<typeof onCommit> {
+    const iso = next && format(next, 'yyyy-MM-dd');
+    return iso && iso !== value ? onCommit(iso, place) : undefined;
   }
 
-  function commitInput(): string | undefined {
-    const parsed = parseFromInput(inputValue);
-    if (parsed) {
-      const iso = format(parsed, 'yyyy-MM-dd');
-      if (iso !== value) onCommit(iso);
-      setInputValue(formatDateForInput(parsed));
-      setMonth(parsed);
-      return iso;
-    }
-    showValue();
-    return undefined;
+  const { field, dropRefused } = usePropertyDraft(
+    formatDateForInput(date),
+    (text, place) => (text.trim() === '' ? onClear?.() : commitDate(parseFromInput(text), place)),
+    onSubmit &&
+      ((text) => {
+        const typed = parseFromInput(text);
+        commitDate(typed);
+        if (typed) onSubmit(format(typed, 'yyyy-MM-dd'));
+        else if (text.trim() === '') onSubmit(null);
+      }),
+  );
+
+  function changeOpen(next: boolean) {
+    if (next) begin();
+    setOpen(next);
   }
 
   function handleCalendarSelect(selected: Date | undefined) {
     if (!selected) return;
-    const iso = format(selected, 'yyyy-MM-dd');
-    if (iso !== value) onCommit(iso);
-    setInputValue(formatDateForInput(selected));
-    setMonth(selected);
+    if (commitDate(selected, begunAt.current) !== 'refused') dropRefused();
     setOpen(false);
   }
 
@@ -378,59 +313,31 @@ export function DateWidget({
     <div data-testid="date-widget" data-key={keyName} className="relative flex h-7 items-center">
       <Input
         type="text"
-        value={inputValue}
+        {...field}
         readOnly={readOnly}
         placeholder={t`Empty`}
         aria-label={t`${keyName} value`}
         aria-invalid={invalid ? true : undefined}
         aria-describedby={describedBy}
         onChange={(e) => {
-          editedRef.current = true;
-          setInputValue(e.target.value);
+          field.onChange(e);
           const parsed = parseFromInput(e.target.value);
           if (parsed) setMonth(parsed);
         }}
-        onFocus={() => {
-          focusedRef.current = true;
-          editedRef.current = false;
-        }}
         onBlur={() => {
-          focusedRef.current = false;
-          if (revertingRef.current) {
-            revertingRef.current = false;
-            return;
-          }
-          if (!editedRef.current) showValue();
-          else if (inputValue.trim() === '' && onClear) onClear();
-          else commitInput();
+          setMonth(date);
+          field.onBlur();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter') {
+          if (e.key === 'ArrowDown' && !readOnly) {
             e.preventDefault();
-            if (onSubmit) {
-              if (inputValue.trim() === '') {
-                onSubmit(null);
-                return;
-              }
-              const committed = commitInput();
-              if (committed !== undefined) onSubmit(committed);
-            } else {
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          } else if (e.key === 'Escape') {
-            e.preventDefault();
-            revertingRef.current = true;
-            setInputValue(formatDateForInput(date));
-            (e.currentTarget as HTMLInputElement).blur();
-          } else if (e.key === 'ArrowDown' && !readOnly) {
-            e.preventDefault();
-            setOpen(true);
-          }
+            changeOpen(true);
+          } else field.onKeyDown(e);
         }}
         className={cn(PLAIN_FIELD_CLASS, 'pe-7')}
       />
       {readOnly ? null : (
-        <Popover open={open} onOpenChange={setOpen}>
+        <Popover open={open} onOpenChange={changeOpen}>
           <PopoverTrigger
             render={
               <Button
@@ -543,26 +450,20 @@ export function ListWidget({
   describedBy,
 }: CommonWidgetProps<string[]>) {
   const { t } = useLingui();
-  const [draft, setDraft] = useState('');
-  const [draftRejected, setDraftRejected] = useState(false);
-  const revertingRef = useRef(false);
   const isTagsField = keyName === 'tags';
-  function addChip(raw: string) {
-    const trimmed = raw.trim();
-    if (!trimmed) return;
-    if (isTagsField && !isValidFrontmatterTagValue(trimmed)) {
-      setDraftRejected(true);
-      return;
-    }
+  const isInvalidTag = (text: string) => isTagsField && !isValidFrontmatterTagValue(text.trim());
+  const { field, isRefused, save, renew } = usePropertyDraft('', (text, begunAt) => {
+    const trimmed = text.trim();
+    if (!trimmed) return undefined;
+    if (isInvalidTag(trimmed)) return 'refused';
     const normalized = isTagsField && trimmed.startsWith('#') ? trimmed.slice(1) : trimmed;
-    setDraftRejected(false);
-    if (onCommit([...value, normalized]) === 'refused') return;
-    setDraft('');
-  }
+    return onCommit([...value, normalized], begunAt);
+  });
+  const draftRejected = isRefused && isInvalidTag(field.value);
   function removeChip(index: number) {
     const next = value.slice();
     next.splice(index, 1);
-    onCommit(next);
+    if (onCommit(next) !== 'refused') renew();
   }
   return (
     <div
@@ -636,7 +537,7 @@ export function ListWidget({
           data-testid="list-chip-input"
           data-tag-invalid={draftRejected ? 'true' : undefined}
           type="text"
-          value={draft}
+          {...field}
           placeholder={value.length === 0 ? t`Empty` : ''}
           aria-label={t`${keyName} value`}
           aria-invalid={draftRejected || invalid ? 'true' : undefined}
@@ -645,28 +546,14 @@ export function ListWidget({
               .filter((id) => id !== null)
               .join(' ') || undefined
           }
-          onChange={(e) => {
-            setDraft(e.target.value);
-            if (draftRejected) setDraftRejected(false);
-          }}
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault();
-              addChip(draft);
-            } else if (e.key === 'Backspace' && draft === '' && value.length > 0) {
+              save();
+            } else if (e.key === 'Backspace' && field.value === '' && value.length > 0) {
               e.preventDefault();
               removeChip(value.length - 1);
-            } else if (e.key === 'Escape') {
-              e.preventDefault();
-              setDraft('');
-              setDraftRejected(false);
-              revertingRef.current = true;
-              e.currentTarget.blur();
-              revertingRef.current = false;
-            }
-          }}
-          onBlur={() => {
-            if (!revertingRef.current && draft) addChip(draft);
+            } else field.onKeyDown(e);
           }}
           className={cn(
             PLAIN_FIELD_CLASS,
@@ -723,7 +610,7 @@ export function defaultValueForType(type: FrontmatterType): FrontmatterValue {
 interface TypeIconButtonProps {
   keyName: string;
   type: FrontmatterType;
-  onChangeType: (next: FrontmatterType) => void;
+  onChangeType: (next: FrontmatterType, begunAt?: FrontmatterPlace) => void;
   disabled?: boolean;
   finalFocus?: ComponentProps<typeof DropdownMenuContent>['finalFocus'];
 }
@@ -738,6 +625,7 @@ export function TypeIconButton({
   const { t } = useLingui();
   const Icon = TYPE_ICON[type];
   const typeLabel = t(TYPE_LABEL[type]);
+  const { begunAt, begin } = useEditStart();
   if (disabled) {
     return (
       <Tooltip>
@@ -765,7 +653,11 @@ export function TypeIconButton({
     );
   }
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) begin();
+      }}
+    >
       <DropdownMenuTrigger
         render={
           <Button
@@ -789,7 +681,7 @@ export function TypeIconButton({
       >
         <DropdownMenuRadioGroup
           value={type}
-          onValueChange={(next) => onChangeType(next as FrontmatterType)}
+          onValueChange={(next) => onChangeType(next as FrontmatterType, begunAt.current)}
         >
           {(Object.keys(TYPE_ICON) as FrontmatterType[])
             .filter((typeKey) => typeKey !== 'object')

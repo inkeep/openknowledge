@@ -55,6 +55,7 @@ export {
   parsedBodyOf,
   splitFmBoundarySlot,
 } from './doc-boundary-space.ts';
+export { type FrontmatterPlace, placeOfSameItem } from './frontmatter-place.ts';
 export {
   applyPatchToFm,
   applyPathDeleteToFm,

@@ -18,11 +18,16 @@ import {
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import { placeOfSameItem } from '@inkeep/openknowledge-core/bridge';
 import type { FrontmatterValue } from '@inkeep/openknowledge-core/frontmatter/schema';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ChevronRight, GripVertical, Plus, Trash2 } from 'lucide-react';
-import { type CSSProperties, useState } from 'react';
-import { useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
+import { type CSSProperties, use, useState } from 'react';
+import {
+  EditPlaceContext,
+  useEditStart,
+  useFrontmatterBinding,
+} from '@/components/FrontmatterBindingContext';
 import { describeError } from '@/components/frontmatter-error-utils';
 import { ObjectWidget } from '@/components/ObjectWidget';
 import { usePropertyMoveAnnouncer } from '@/components/PropertyMoveAnnouncer';
@@ -42,57 +47,16 @@ interface ItemIdentity {
   next: number;
 }
 
-function placeByPrint(items: ReadonlyArray<ObjectItem>): Map<string, number | null> {
-  const places = new Map<string, number | null>();
-  items.forEach((item, index) => {
-    const print = JSON.stringify(item);
-    places.set(print, places.has(print) ? null : index);
-  });
-  return places;
-}
+const NO_ITEMS: ItemIdentity = { items: [], ids: [], next: 0 };
 
-function idByUniquePrint(identity: ItemIdentity): Map<string, string | null> {
-  const ids = new Map<string, string | null>();
-  identity.items.forEach((item, index) => {
-    const print = JSON.stringify(item);
-    ids.set(print, ids.has(print) ? null : identity.ids[index]);
-  });
-  return ids;
-}
-
-function idsFollowingContent(
-  previous: ItemIdentity,
-  items: ReadonlyArray<ObjectItem>,
-): string[] | null {
-  const oldIds = idByUniquePrint(previous);
-  const ids: string[] = [];
-  for (const item of items) {
-    const id = oldIds.get(JSON.stringify(item));
-    if (id == null) return null;
-    ids.push(id);
-  }
-  return new Set(ids).size === ids.length ? ids : null;
-}
-
-function identifyItems(
-  previous: ItemIdentity | null,
-  items: ReadonlyArray<ObjectItem>,
-): ItemIdentity {
-  if (previous && previous.ids.length === items.length) {
-    const ids = idsFollowingContent(previous, items) ?? previous.ids;
-    return { items, ids, next: previous.next };
-  }
-  const kept = new Map<number, string>();
-  if (previous) {
-    const oldIds = idByUniquePrint(previous);
-    for (const [print, index] of placeByPrint(items)) {
-      const id = oldIds.get(print);
-      if (index !== null && id != null) kept.set(index, id);
-    }
-  }
-  let next = previous?.next ?? 0;
-  const ids = items.map((_, index) => {
-    const id = kept.get(index);
+function identifyItems(previous: ItemIdentity, items: ReadonlyArray<ObjectItem>): ItemIdentity {
+  const origins = items.map((_, index) => placeOfSameItem(index, items, previous.items));
+  const placesKept = items.length === previous.items.length;
+  const openIds = placesKept ? previous.ids.filter((_, at) => !origins.includes(at)) : [];
+  let next = previous.next;
+  const ids = origins.map((origin, index) => {
+    const placeId = origins.includes(index) ? undefined : previous.ids[index];
+    const id = origin === undefined ? (openIds.shift() ?? placeId) : previous.ids[origin];
     if (id !== undefined) return id;
     next += 1;
     return `item-${next}`;
@@ -118,9 +82,10 @@ export function ArrayOfObjectsWidget({
   const { t } = useLingui();
   const binding = useFrontmatterBinding();
   const [open, setOpen] = useState(depth === 0);
-  const [itemErrors, setItemErrors] = useState<Record<number, string>>({});
+  const drag = useEditStart();
+  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [addError, setAddError] = useState<string | null>(null);
-  const [identity, setIdentity] = useState(() => identifyItems(null, value));
+  const [identity, setIdentity] = useState(() => identifyItems(NO_ITEMS, value));
   const { announce, clear, announcer } = usePropertyMoveAnnouncer();
   let currentIdentity = identity;
   if (identity.items !== value) {
@@ -136,22 +101,22 @@ export function ArrayOfObjectsWidget({
     return [...path, idx];
   }
 
-  function clearItemError(idx: number) {
+  function clearItemError(id: string) {
     setItemErrors((prev) => {
-      if (!Object.hasOwn(prev, idx)) return prev;
+      if (!Object.hasOwn(prev, id)) return prev;
       const next = { ...prev };
-      delete next[idx];
+      delete next[id];
       return next;
     });
   }
 
-  function applyItemError(idx: number, message: string) {
-    setItemErrors((prev) => ({ ...prev, [idx]: message }));
+  function applyItemError(id: string, message: string) {
+    setItemErrors((prev) => ({ ...prev, [id]: message }));
   }
 
   function removeItem(idx: number) {
     if (!binding) return;
-    clearItemError(idx);
+    clearItemError(itemIds[idx]);
     const result =
       value.length <= 1
         ? binding.deletePath(path, { onlyShownItems: true })
@@ -166,7 +131,7 @@ export function ArrayOfObjectsWidget({
       return;
     }
     const message = describeError(result.error, String(idx), t`Failed to delete item`);
-    applyItemError(idx, message);
+    applyItemError(itemIds[idx], message);
   }
 
   function addItem() {
@@ -205,7 +170,7 @@ export function ArrayOfObjectsWidget({
     if (moved === undefined) return;
     want.splice(newIndex, 0, moved);
 
-    const result = binding.reorderSeqPath(path, want);
+    const result = binding.reorderSeqPath(path, want, { begunAt: drag.begunAt.current });
     if (result.ok) {
       setIdentity((current) => ({
         ...current,
@@ -218,8 +183,8 @@ export function ArrayOfObjectsWidget({
       return;
     }
     const message = describeError(result.error, String(oldIndex), t`Failed to reorder`);
-    if (itemErrors[oldIndex] === message) announce(message);
-    applyItemError(oldIndex, message);
+    if (itemErrors[itemIds[oldIndex]] === message) announce(message);
+    applyItemError(itemIds[oldIndex], message);
   }
 
   function dragItem(id: string | number) {
@@ -309,6 +274,7 @@ export function ArrayOfObjectsWidget({
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              onDragStart={drag.begin}
               onDragEnd={handleDragEnd}
               accessibility={{ announcements }}
             >
@@ -324,7 +290,7 @@ export function ArrayOfObjectsWidget({
                     index={idx}
                     value={item}
                     path={pathOfItem(idx)}
-                    error={itemErrors[idx] ?? null}
+                    error={itemErrors[itemIds[idx]] ?? null}
                     viewOnly={viewOnly}
                     onRemove={readOnly ? undefined : () => removeItem(idx)}
                   />
@@ -528,6 +494,7 @@ function ArrayItemBody({
   onRemove: (() => void) | undefined;
 }) {
   const { t } = useLingui();
+  const { shown } = use(EditPlaceContext);
   const indexLabel = t`Item ${index + 1}`;
   return (
     <>
@@ -558,13 +525,15 @@ function ArrayItemBody({
         ) : null}
       </div>
       <div className="mt-0.5">
-        <ObjectWidget
-          keyName={`${arrayKey}[${index}]`}
-          value={value}
-          path={path}
-          depth={0}
-          readOnly={viewOnly}
-        />
+        <EditPlaceContext value={{ path, shown }}>
+          <ObjectWidget
+            keyName={`${arrayKey}[${index}]`}
+            value={value}
+            path={path}
+            depth={0}
+            readOnly={viewOnly}
+          />
+        </EditPlaceContext>
       </div>
       {error ? (
         <div

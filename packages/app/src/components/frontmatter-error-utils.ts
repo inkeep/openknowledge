@@ -9,7 +9,10 @@ export function heldForEditsNotice(): string {
 }
 
 export function keepsUnsavedInput(error: FrontmatterValidationError): boolean {
-  return error.code === 'WRITE_ERROR' && error.reason === 'change_not_verified';
+  return (
+    error.code === 'WRITE_ERROR' &&
+    (error.reason === 'change_not_verified' || error.reason === 'list_changed')
+  );
 }
 
 export function describeWriteError(
@@ -20,6 +23,9 @@ export function describeWriteError(
   }
   if (error.reason === 'change_not_verified') {
     return t`This change cannot be checked here. Copy what you typed, then make the change in source mode.`;
+  }
+  if (error.reason === 'list_changed') {
+    return t`The list changed, so this was not saved. Check it and try again.`;
   }
   return error.detail;
 }

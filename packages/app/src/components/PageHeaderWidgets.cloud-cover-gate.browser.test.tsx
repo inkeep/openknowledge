@@ -101,7 +101,7 @@ describe('PageCoverWidget uploads a cover on a cloud project host', () => {
     uploadQueue = installTestCloudUploadQueue();
     const onCommit = renderCoverWidgetAt(CLOUD_BRAIN_PATHNAME);
     pickCoverFile();
-    await waitFor(() => expect(onCommit).toHaveBeenCalledWith('/assets/cover.png'));
+    await waitFor(() => expect(onCommit.mock.lastCall?.[0]).toBe('/assets/cover.png'));
     expect(cloud.routes).toEqual([
       `POST ${TEST_UPLOADS}`,
       `PUT ${TEST_UPLOADS}/u1/parts/1`,
@@ -144,7 +144,7 @@ describe('PageCoverWidget uploads a cover on a cloud project host', () => {
     uploadQueue = installTestCloudUploadQueue();
     const onCommit = renderCoverWidgetAt(LOCAL_PATHNAME);
     pickCoverFile();
-    await waitFor(() => expect(onCommit).toHaveBeenCalledWith('/assets/cover.png'));
+    await waitFor(() => expect(onCommit.mock.lastCall?.[0]).toBe('/assets/cover.png'));
     expect(cloud.routes).toEqual([
       `POST ${TEST_UPLOADS}`,
       `PUT ${TEST_UPLOADS}/u1/parts/1`,
@@ -175,7 +175,7 @@ describe('PageCoverWidget in a Web tab that went offline', () => {
     rerender(view('hidden'));
     act(() => offline.goOnline());
 
-    await waitFor(() => expect(onCommit).toHaveBeenCalledWith('/assets/cover.png'));
+    await waitFor(() => expect(onCommit.mock.lastCall?.[0]).toBe('/assets/cover.png'));
     rerender(view('visible'));
     expect(screen.queryByTestId('page-cover-waiting')).toBeNull();
   });

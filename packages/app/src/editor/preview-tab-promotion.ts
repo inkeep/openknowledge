@@ -50,16 +50,17 @@ export function withPreviewTabPromotion(
     current: () => binding.current(),
     subscribe: (fn) => binding.subscribe(fn),
     dispose: () => binding.dispose(),
-    patch: (patch) => announceOnSuccess(binding.patch(patch)),
+    patch: (patch, options) => announceOnSuccess(binding.patch(patch, options)),
     rename: (oldKey, newKey, options) => announceOnSuccess(binding.rename(oldKey, newKey, options)),
     reorder: (orderedKeys) => announceOnSuccess(binding.reorder(orderedKeys)),
-    patchPath: (path, value) => announceOnSuccess(binding.patchPath(path, value)),
+    patchPath: (path, value, options) => announceOnSuccess(binding.patchPath(path, value, options)),
     deletePath: (path, options) => announceOnSuccess(binding.deletePath(path, options)),
     renamePath: (path, newKey, options) =>
       announceOnSuccess(binding.renamePath(path, newKey, options)),
-    reorderPath: (path, orderedKeys) => announceOnSuccess(binding.reorderPath(path, orderedKeys)),
-    reorderSeqPath: (path, oldIndicesInNewOrder) =>
-      announceOnSuccess(binding.reorderSeqPath(path, oldIndicesInNewOrder)),
+    reorderPath: (path, orderedKeys, options) =>
+      announceOnSuccess(binding.reorderPath(path, orderedKeys, options)),
+    reorderSeqPath: (path, oldIndicesInNewOrder, options) =>
+      announceOnSuccess(binding.reorderSeqPath(path, oldIndicesInNewOrder, options)),
   };
 }
 

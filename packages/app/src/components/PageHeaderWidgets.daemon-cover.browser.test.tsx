@@ -29,6 +29,7 @@ let host: DesktopCloudHost;
 let commits: string[];
 let setCoverElsewhere: (value: string) => void = () => undefined;
 let previousUrl: string;
+let refusesCommits = false;
 
 function CoverRow() {
   const [value, setValue] = useState('');
@@ -39,7 +40,9 @@ function CoverRow() {
       value={value}
       onCommit={(next) => {
         commits.push(next);
+        if (refusesCommits) return 'refused';
         setValue(next);
+        return undefined;
       }}
     />
   );
@@ -77,6 +80,7 @@ function coverInput(): HTMLInputElement {
 
 beforeEach(() => {
   commits = [];
+  refusesCommits = false;
   previousUrl = window.location.href;
   window.history.replaceState(window.history.state, '', '#/docs/note.md');
   __resetFileOpsCapabilityStoreForTests();
@@ -149,6 +153,16 @@ describe('a cover set before the daemon created the upload', () => {
 
     expect(commits).toEqual([`/${LOCAL}`]);
     expect(coverInput().value).toBe(otherCover);
+  });
+
+  test('is no longer followed once saving it was refused', async () => {
+    refusesCommits = true;
+    await setAtTheBudget();
+    refusesCommits = false;
+
+    await act(async () => created(RESERVED));
+
+    expect(commits).toEqual([`/${LOCAL}`]);
   });
 
   test('is no longer followed once the property row is gone', async () => {

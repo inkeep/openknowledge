@@ -14,6 +14,7 @@ import {
   sortableKeyboardCoordinates,
   verticalListSortingStrategy,
 } from '@dnd-kit/sortable';
+import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import type { FrontmatterValidationError } from '@inkeep/openknowledge-core/frontmatter/errors';
 import {
   type FrontmatterType,
@@ -23,11 +24,16 @@ import {
   isFrontmatterValueEmpty,
   RESERVED_FRONTMATTER_KEY,
 } from '@inkeep/openknowledge-core/frontmatter/schema';
+import { msg } from '@lingui/core/macro';
 import { Plural, Trans, useLingui } from '@lingui/react/macro';
 import { ChevronRight, Plus } from 'lucide-react';
-import { useState } from 'react';
+import { use, useEffect, useRef, useState } from 'react';
 import { PropertyCommentButton } from '@/comments/PropertyCommentButton';
-import { useFrontmatterBinding } from '@/components/FrontmatterBindingContext';
+import {
+  EditPlaceContext,
+  useEditStart,
+  useFrontmatterBinding,
+} from '@/components/FrontmatterBindingContext';
 import {
   type AddDraft,
   AddPropertyRow,
@@ -45,6 +51,12 @@ import {
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/base-collapsible';
+import { namedMessage } from '@/lib/named-message';
+import { toast } from '@/lib/toast';
+
+interface Begun {
+  begunAt: FrontmatterPlace;
+}
 
 interface ObjectWidgetProps {
   keyName: string;
@@ -64,9 +76,16 @@ export function ObjectWidget({
   const { t } = useLingui();
   const binding = useFrontmatterBinding();
   const { announce, clear, announcer } = usePropertyMoveAnnouncer();
+  const place = use(EditPlaceContext);
+  const drag = useEditStart();
+  const childrenRef = useRef<HTMLDivElement>(null);
+  const shownValue = useRef(value);
+  useEffect(() => {
+    shownValue.current = value;
+  }, [value]);
   const [open, setOpen] = useState(depth === 0);
-  const [renaming, setRenaming] = useState<RenameDraft | null>(null);
-  const [adding, setAdding] = useState<AddDraft | null>(null);
+  const [renaming, setRenaming] = useState<(RenameDraft & Begun) | null>(null);
+  const [adding, setAdding] = useState<(AddDraft & Begun) | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [resetCounters, setResetCounters] = useState<Record<string, number>>({});
 
@@ -93,13 +112,26 @@ export function ObjectWidget({
     return [...path, childKey];
   }
 
-  function commitChild(childKey: string, nextValue: FrontmatterValue): CommitOutcome {
+  function commitChild(
+    childKey: string,
+    nextValue: FrontmatterValue,
+    begunAt?: FrontmatterPlace,
+  ): CommitOutcome {
     if (!binding) return 'refused';
     clearError(childKey);
-    const result = binding.patchPath(pathOf(childKey), nextValue);
+    const result = binding.patchPath(pathOf(childKey), nextValue, { begunAt });
     if (result.ok) return undefined;
     const message = describeError(result.error, childKey, t`Failed to update property`);
     applyError(childKey, result.error, message);
+    const isShown = childrenRef.current !== null && Object.hasOwn(shownValue.current, childKey);
+    if (!isShown && keepsUnsavedInput(result.error)) {
+      toast.show({
+        scope: 'brain',
+        title: namedMessage(msg({ message: "Couldn't save {name}" }), { name: childKey }).rich,
+        description: message,
+        tone: 'error',
+      });
+    }
     return 'refused';
   }
 
@@ -112,17 +144,21 @@ export function ObjectWidget({
     applyError(childKey, result.error, message);
   }
 
-  function changeChildType(childKey: string, nextType: FrontmatterType) {
+  function changeChildType(
+    childKey: string,
+    nextType: FrontmatterType,
+    begunAt?: FrontmatterPlace,
+  ) {
     if (!binding) return;
     const current = value[childKey];
     if (current === undefined) return;
     const coerced = coerceValue(current, nextType);
     if (frontmatterValuesEqual(current, coerced)) return;
-    commitChild(childKey, coerced);
+    commitChild(childKey, coerced, begunAt);
   }
 
   function beginChildRename(childKey: string) {
-    setRenaming({ key: childKey, draft: childKey, error: null });
+    setRenaming({ key: childKey, draft: childKey, error: null, begunAt: place });
   }
 
   function changeRenameDraft(draft: string) {
@@ -148,18 +184,20 @@ export function ObjectWidget({
       setRenaming({ ...renaming, error: t`Property "${trimmed}" already exists` });
       return;
     }
-    const result = binding.renamePath(pathOf(renaming.key), trimmed);
+    const result = binding.renamePath(pathOf(renaming.key), trimmed, {
+      begunAt: renaming.begunAt,
+    });
     if (result.ok) {
       clearError(renaming.key);
       setRenaming(null);
       return;
     }
     const message = describeError(result.error, trimmed, t`Failed to rename property`);
-    setRenaming({ ...renaming, error: message });
+    setRenaming({ ...renaming, error: message, begunAt: place });
   }
 
   function beginAdd() {
-    setAdding({ name: '', type: 'text', value: '', error: null });
+    setAdding({ name: '', type: 'text', value: '', error: null, begunAt: place });
   }
 
   function changeAddName(name: string) {
@@ -199,12 +237,15 @@ export function ObjectWidget({
       fail(t`Property "${trimmed}" already exists`);
       return;
     }
-    const result = binding.patchPath(pathOf(trimmed), submitted);
+    const result = binding.patchPath(pathOf(trimmed), submitted, {
+      begunAt: adding.begunAt,
+    });
     if (result.ok) {
       setAdding(null);
       return;
     }
-    fail(describeError(result.error, trimmed, t`Failed to add property`));
+    const error = describeError(result.error, trimmed, t`Failed to add property`);
+    setAdding({ ...adding, value: submitted, error, errorField: undefined, begunAt: place });
   }
 
   function cancelAdd() {
@@ -232,7 +273,7 @@ export function ObjectWidget({
     if (!moved) return;
     next.splice(newIndex, 0, moved);
 
-    const result = binding.reorderPath(path, next);
+    const result = binding.reorderPath(path, next, { begunAt: drag.begunAt.current });
     if (result.ok) {
       clearError(moved);
       clear();
@@ -296,6 +337,7 @@ export function ObjectWidget({
         </CollapsibleTrigger>
         <CollapsibleContent className={COLLAPSIBLE_CONTENT_MOTION}>
           <div
+            ref={childrenRef}
             data-testid="object-widget-children"
             data-key={keyName}
             className="mt-0.5 ml-2 border-l border-border/60 pl-2"
@@ -303,6 +345,7 @@ export function ObjectWidget({
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
+              onDragStart={drag.begin}
               onDragEnd={handleDragEnd}
             >
               <SortableContext
@@ -337,8 +380,10 @@ export function ObjectWidget({
                               onCancel: cancelRename,
                             }
                       }
-                      onCommit={(v) => commitChild(childKey, v)}
-                      onChangeType={(nextType) => changeChildType(childKey, nextType)}
+                      onCommit={(v, begunAt) => commitChild(childKey, v, begunAt)}
+                      onChangeType={(nextType, begunAt) =>
+                        changeChildType(childKey, nextType, begunAt)
+                      }
                       onRemove={readOnly ? undefined : () => removeChild(childKey)}
                       actionSlot={
                         <PropertyCommentButton

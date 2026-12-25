@@ -15710,6 +15710,9 @@ msgstr "A última meia hora de mensagens do console e erros, eventos de sincroni
 msgid "The link to this file expired before it finished loading."
 msgstr "O link para este arquivo expirou antes de terminar de carregar."
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "A lista mudou, por isso isto não foi salvo. Confira a lista e tente novamente."
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "Não foi possível atualizar a lista de cérebros, então um cérebro novo pode estar faltando."
 

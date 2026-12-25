@@ -1,12 +1,14 @@
+import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import { ALLOWED_IMAGE_MIME_TYPES } from '@inkeep/openknowledge-core/constants/upload';
 import { useLingui } from '@lingui/react/macro';
 import { ImagePlus, Smile, Upload, X } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { heldControlProps, type WriteHoldNotice } from '@/components/BrainOpenStatus';
 import { FrimousseEmojiPicker } from '@/components/emoji-picker';
+import { useEditStart } from '@/components/FrontmatterBindingContext';
 import { WAITING_TO_UPLOAD_MESSAGE } from '@/components/file-status-copy';
 import { PickedCoverImage } from '@/components/PickedCoverImage';
-import type { CommonWidgetProps } from '@/components/PropertyWidgets';
+import type { CommitOutcome, CommonWidgetProps } from '@/components/PropertyWidgets';
 import {
   isPageCoverKey,
   type PageCoverKey,
@@ -41,8 +43,9 @@ export function PageIconWidget({
   readOnly = false,
 }: CommonWidgetProps<string>) {
   const { t } = useLingui();
-  const field = usePropertyDraft(value, onCommit);
+  const { field, dropRefused } = usePropertyDraft(value, onCommit);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const { begunAt, begin } = useEditStart();
 
   const iconPath = pageIconAssetPath(field.value);
   const iconVersion = useAssetVersion(iconPath);
@@ -72,7 +75,13 @@ export function PageIconWidget({
           <PageIconPreviewContent resolved={resolved} assetPath={iconPath} version={iconVersion} />
         </span>
       ) : (
-        <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
+        <Popover
+          open={pickerOpen}
+          onOpenChange={(open) => {
+            if (open) begin();
+            setPickerOpen(open);
+          }}
+        >
           <PopoverTrigger
             render={
               <Button
@@ -97,7 +106,7 @@ export function PageIconWidget({
           <PopoverContent className="w-auto p-0" align="end" aria-label={t`Emoji picker`}>
             <FrimousseEmojiPicker
               onSelect={(emoji) => {
-                onCommit(emoji);
+                if (onCommit(emoji, begunAt.current) !== 'refused') dropRefused();
                 setPickerOpen(false);
               }}
             />
@@ -118,7 +127,8 @@ export function PageCoverWidget({
   coverScope = null,
 }: CommonWidgetProps<string> & { coverScope?: PageCoverScope | null }) {
   const { t, i18n } = useLingui();
-  const field = usePropertyDraft(value, replaceCover);
+  const { field, dropRefused } = usePropertyDraft(value, replaceCover);
+  const { begunAt, begin } = useEditStart();
   const pickRef = useRef<PageCoverPick | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -142,7 +152,11 @@ export function PageCoverWidget({
     entry: 'cover',
     value,
     accept: ALLOWED_IMAGE_MIME_TYPES,
-    onUploaded: onCommit,
+    onUploaded: (url, isMove) => {
+      if (onCommit(url, isMove ? undefined : begunAt.current) === 'refused') return 'refused';
+      dropRefused();
+      return undefined;
+    },
     keepAnswer: () => pickRef.current?.stillPicked() ?? true,
   });
   const uploading = action.busy;
@@ -167,11 +181,11 @@ export function PageCoverWidget({
     pick?.uploaded(url);
   }
 
-  function replaceCover(next: string) {
+  function replaceCover(next: string, place?: FrontmatterPlace): CommitOutcome {
     if (uploading) action.abandon();
     pickRef.current?.withdraw();
     pickRef.current = null;
-    onCommit(next);
+    return onCommit(next, place) === 'refused' ? 'refused' : undefined;
   }
 
   function pickFile() {
@@ -182,11 +196,12 @@ export function PageCoverWidget({
     }
     action.dismiss();
     if (refuseOverStorageLimit(['upload'])) return;
+    begin();
     fileInputRef.current?.click();
   }
 
   function clearCover() {
-    replaceCover('');
+    if (replaceCover('') !== 'refused') dropRefused();
     action.dismiss();
   }
 

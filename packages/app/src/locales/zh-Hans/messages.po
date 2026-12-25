@@ -15710,6 +15710,9 @@ msgstr "此浏览器最近半小时的控制台消息和错误、同步事件、
 msgid "The link to this file expired before it finished loading."
 msgstr "此文件的链接在加载完成前已过期。"
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "列表已更改，因此未保存。请检查列表后重试。"
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "无法刷新大脑列表，因此可能缺少新的大脑。"
 

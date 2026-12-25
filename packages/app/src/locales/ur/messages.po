@@ -15710,6 +15710,9 @@ msgstr "اس براؤزر کی آخری آدھے گھنٹے کے کنسول پی
 msgid "The link to this file expired before it finished loading."
 msgstr "اس فائل کا لنک لوڈ مکمل ہونے سے پہلے ہی ختم ہو گیا۔"
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "فہرست بدل گئی ہے، اس لیے یہ محفوظ نہیں ہوا۔ فہرست دیکھیں اور دوبارہ کوشش کریں۔"
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "دماغوں کی فہرست تازہ نہیں ہو سکی، اس لیے ممکن ہے کوئی نیا دماغ اس میں موجود نہ ہو۔"
 

@@ -15710,6 +15710,9 @@ msgstr "此瀏覽器最近半小時的主控台訊息和錯誤、同步事件、
 msgid "The link to this file expired before it finished loading."
 msgstr "此檔案的連結在載入完成前已過期。"
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "清單已變更，因此未儲存。請檢查清單後再試一次。"
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "無法重新整理大腦清單，因此可能缺少新的大腦。"
 

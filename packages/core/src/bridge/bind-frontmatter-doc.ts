@@ -6,11 +6,18 @@ import {
   type FrontmatterPatch,
   FrontmatterPatchSchema,
   type FrontmatterValue,
+  frontmatterValuesEqual,
   RESERVED_FRONTMATTER_KEY,
 } from '../frontmatter/schema.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 import type { Err, Ok, Result } from '../types/result.ts';
 import { composeWithDerivedFrontmatter } from './compose.ts';
+import {
+  type FrontmatterPath,
+  type FrontmatterPlace,
+  followPlace,
+  outermostListOn,
+} from './frontmatter-place.ts';
 import {
   applyPatchToFm,
   applyPathDeleteToFm,
@@ -43,6 +50,11 @@ export interface FrontmatterDocProvider {
 
 export interface FrontmatterBindingOptions {
   readonly localEditsAwaitServer: () => boolean;
+  readonly shownMap?: () => FrontmatterMap;
+}
+
+interface BegunChange {
+  readonly begunAt?: FrontmatterPlace;
 }
 
 export interface FrontmatterBindingPatchSuccess {
@@ -99,7 +111,7 @@ type DeletePathOptions = Pick<PanelEditOptions, 'onlyShownItems'>;
 
 export interface FrontmatterBinding {
   current(): FrontmatterSnapshot;
-  patch(patch: FrontmatterPatch): FrontmatterBindingPatchResult;
+  patch(patch: FrontmatterPatch, options?: BegunChange): FrontmatterBindingPatchResult;
   rename(
     oldKey: string,
     newKey: string,
@@ -109,6 +121,7 @@ export interface FrontmatterBinding {
   patchPath(
     path: ReadonlyArray<string | number>,
     value: FrontmatterValue,
+    options?: BegunChange,
   ): FrontmatterBindingPathResult;
   deletePath(
     path: ReadonlyArray<string | number>,
@@ -117,15 +130,17 @@ export interface FrontmatterBinding {
   renamePath(
     path: ReadonlyArray<string | number>,
     newKey: string,
-    options?: { allowDuplicate?: boolean },
+    options?: { allowDuplicate?: boolean } & BegunChange,
   ): FrontmatterBindingPathResult;
   reorderPath(
     path: ReadonlyArray<string | number>,
     orderedKeys: readonly string[],
+    options?: BegunChange,
   ): FrontmatterBindingPathResult;
   reorderSeqPath(
     path: ReadonlyArray<string | number>,
     oldIndicesInNewOrder: readonly number[],
+    options?: BegunChange,
   ): FrontmatterBindingPathResult;
   subscribe(listener: FrontmatterListener): Unsubscribe;
   dispose(): void;
@@ -152,6 +167,12 @@ function okPath(value: FrontmatterBindingPathSuccess): Ok<FrontmatterBindingPath
 }
 
 const FROM_PANEL = { fromPanel: true } as const;
+
+const LIST_CHANGED = err({
+  code: 'WRITE_ERROR',
+  detail: 'the list changed after it was shown',
+  reason: 'list_changed',
+});
 
 function fmEditErrorToValidation(e: FmEditError): FrontmatterValidationError {
   switch (e.kind) {
@@ -278,6 +299,8 @@ export function bindFrontmatterDoc(
   let lastFenced = detectFmRegion(initial.raw).fenced;
   let hasOpenFencePrefix = detectOpenFencePrefix(initial.raw);
   let disposed = false;
+  let lastReadable = initial.snapshot;
+  const nextChange = new WeakMap<FrontmatterMap, { map: FrontmatterMap; isOwn: boolean }>();
 
   function fireListeners(source: FrontmatterChangeSource, force = false): void {
     if (disposed) return;
@@ -291,13 +314,15 @@ export function bindFrontmatterDoc(
       console.warn('[bindFrontmatterDoc] readSnapshotFromYText threw:', e);
       return;
     }
-    if (!force && snapshotsEqual(lastSnapshot, next)) {
-      hasOpenFencePrefix = detectOpenFencePrefix(raw);
-      return;
-    }
-    lastSnapshot = next;
     lastFenced = detectFmRegion(raw).fenced;
     hasOpenFencePrefix = detectOpenFencePrefix(raw);
+    if (!force && snapshotsEqual(lastSnapshot, next)) return;
+    if (next.parseError === undefined && !next.unclosedFence) {
+      const isOwn = source === 'local' && lastReadable === lastSnapshot;
+      nextChange.set(lastReadable.map, { map: next.map, isOwn });
+      lastReadable = next;
+    }
+    lastSnapshot = next;
     for (const listener of listeners) {
       try {
         listener(next, source);
@@ -318,6 +343,27 @@ export function bindFrontmatterDoc(
   provider.on('synced', forceFireListeners);
   function forceFireListeners(): void {
     fireListeners('synced', true);
+  }
+
+  function hasLeft(path: FrontmatterPath, begunAt: FrontmatterPlace | undefined): boolean {
+    if (begunAt === undefined) return false;
+    const [begunOn, now] = [begunAt.shown, lastReadable.map].map((map) =>
+      outermostListOn(map, begunAt.path),
+    );
+    let map = frontmatterValuesEqual(begunOn, now) ? lastReadable.map : begunAt.shown;
+    let place: FrontmatterPath | null = begunAt.path;
+    while (place !== null && map !== lastReadable.map) {
+      const change = nextChange.get(map) ?? { map: lastReadable.map, isOwn: false };
+      place = followPlace(place, map, change.map, change.isOwn);
+      map = change.map;
+    }
+    return place === null || place.some((step, at) => step !== path[at]);
+  }
+
+  function isOnAnotherList(path: FrontmatterPath, shown = options?.shownMap?.()): boolean {
+    if (shown === undefined) return false;
+    const live = readSnapshotFromYText(ytext).snapshot.map;
+    return !frontmatterValuesEqual(outermostListOn(live, path), outermostListOn(shown, path));
   }
 
   function commitFmEdit(
@@ -350,7 +396,10 @@ export function bindFrontmatterDoc(
     }, FORM_WRITE_ORIGIN);
   }
 
-  function patchInner(patch: FrontmatterPatch): FrontmatterBindingPatchResult {
+  function patchInner(
+    patch: FrontmatterPatch,
+    { begunAt }: BegunChange = {},
+  ): FrontmatterBindingPatchResult {
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
@@ -378,6 +427,11 @@ export function bindFrontmatterDoc(
 
     const validated = parsed.data;
     const appliedKeys = Object.keys(validated);
+    if (
+      appliedKeys.some((key) => validated[key] !== null && isOnAnotherList([key], begunAt?.shown))
+    ) {
+      return LIST_CHANGED;
+    }
 
     const result = commitFmEdit((currentFenced) =>
       applyPatchToFm(currentFenced, validated, {}, FROM_PANEL),
@@ -417,10 +471,12 @@ export function bindFrontmatterDoc(
   function patchPathInner(
     path: ReadonlyArray<string | number>,
     value: FrontmatterValue,
+    { begunAt }: BegunChange = {},
   ): FrontmatterBindingPathResult {
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
+    if (hasLeft(path, begunAt) || isOnAnotherList(path)) return LIST_CHANGED;
     const result = commitFmEdit((currentFenced) =>
       applyPathSetToFm(currentFenced, path, value, FROM_PANEL),
     );
@@ -435,6 +491,7 @@ export function bindFrontmatterDoc(
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
+    if (isOnAnotherList(options.onlyShownItems ? path : path.slice(0, -1))) return LIST_CHANGED;
     const result = commitFmEdit((currentFenced) =>
       applyPathDeleteToFm(currentFenced, path, { ...options, ...FROM_PANEL }),
     );
@@ -445,11 +502,12 @@ export function bindFrontmatterDoc(
   function renamePathInner(
     path: ReadonlyArray<string | number>,
     newKey: string,
-    options: { allowDuplicate?: boolean } = {},
+    { begunAt, ...options }: { allowDuplicate?: boolean } & BegunChange = {},
   ): FrontmatterBindingPathResult {
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
+    if (hasLeft(path, begunAt) || isOnAnotherList(path.slice(0, -1))) return LIST_CHANGED;
     const result = commitFmEdit((currentFenced) =>
       applyPathRenameToFm(currentFenced, path, newKey, { ...options, ...FROM_PANEL }),
     );
@@ -460,10 +518,12 @@ export function bindFrontmatterDoc(
   function reorderPathInner(
     path: ReadonlyArray<string | number>,
     orderedKeys: readonly string[],
+    { begunAt }: BegunChange = {},
   ): FrontmatterBindingPathResult {
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
+    if (isOnAnotherList(path, begunAt?.shown)) return LIST_CHANGED;
     const result = commitFmEdit((currentFenced) =>
       applyPathReorderToFm(currentFenced, path, orderedKeys),
     );
@@ -474,10 +534,12 @@ export function bindFrontmatterDoc(
   function reorderSeqPathInner(
     path: ReadonlyArray<string | number>,
     oldIndicesInNewOrder: readonly number[],
+    { begunAt }: BegunChange = {},
   ): FrontmatterBindingPathResult {
     if (disposed) {
       return err({ code: 'WRITE_ERROR', detail: 'FrontmatterBinding has been disposed' });
     }
+    if (isOnAnotherList(path, begunAt?.shown)) return LIST_CHANGED;
     const result = commitFmEdit((currentFenced) =>
       applyPathReorderSeqToFm(currentFenced, path, oldIndicesInNewOrder),
     );
@@ -487,60 +549,18 @@ export function bindFrontmatterDoc(
 
   return {
     current(): FrontmatterSnapshot {
-      return readSnapshotFromYText(ytext).snapshot;
+      const { snapshot } = readSnapshotFromYText(ytext);
+      return snapshotsEqual(lastSnapshot, snapshot) ? lastSnapshot : snapshot;
     },
 
-    patch(patch: FrontmatterPatch): FrontmatterBindingPatchResult {
-      return patchInner(patch);
-    },
-
-    rename(
-      oldKey: string,
-      newKey: string,
-      options?: { allowDuplicate?: boolean },
-    ): FrontmatterBindingRenameResult {
-      return renameInner(oldKey, newKey, options);
-    },
-
-    reorder(orderedKeys: readonly string[]): FrontmatterBindingReorderResult {
-      return reorderInner(orderedKeys);
-    },
-
-    patchPath(
-      path: ReadonlyArray<string | number>,
-      value: FrontmatterValue,
-    ): FrontmatterBindingPathResult {
-      return patchPathInner(path, value);
-    },
-
-    deletePath(
-      path: ReadonlyArray<string | number>,
-      options?: DeletePathOptions,
-    ): FrontmatterBindingPathResult {
-      return deletePathInner(path, options);
-    },
-
-    renamePath(
-      path: ReadonlyArray<string | number>,
-      newKey: string,
-      options?: { allowDuplicate?: boolean },
-    ): FrontmatterBindingPathResult {
-      return renamePathInner(path, newKey, options);
-    },
-
-    reorderPath(
-      path: ReadonlyArray<string | number>,
-      orderedKeys: readonly string[],
-    ): FrontmatterBindingPathResult {
-      return reorderPathInner(path, orderedKeys);
-    },
-
-    reorderSeqPath(
-      path: ReadonlyArray<string | number>,
-      oldIndicesInNewOrder: readonly number[],
-    ): FrontmatterBindingPathResult {
-      return reorderSeqPathInner(path, oldIndicesInNewOrder);
-    },
+    patch: patchInner,
+    rename: renameInner,
+    reorder: reorderInner,
+    patchPath: patchPathInner,
+    deletePath: deletePathInner,
+    renamePath: renamePathInner,
+    reorderPath: reorderPathInner,
+    reorderSeqPath: reorderSeqPathInner,
 
     subscribe(listener: FrontmatterListener): Unsubscribe {
       listeners.add(listener);

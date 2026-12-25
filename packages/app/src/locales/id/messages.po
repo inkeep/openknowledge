@@ -15710,6 +15710,9 @@ msgstr "Setengah jam terakhir pesan konsol dan kesalahan, peristiwa sinkronisasi
 msgid "The link to this file expired before it finished loading."
 msgstr "Tautan ke file ini kedaluwarsa sebelum selesai dimuat."
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "Daftar telah berubah, jadi ini tidak disimpan. Periksa daftar dan coba lagi."
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "Daftar otak tidak dapat diperbarui, jadi otak baru mungkin belum ada."
 

@@ -15710,6 +15710,9 @@ msgstr "इस ब्राउज़र के पिछले आधे घं�
 msgid "The link to this file expired before it finished loading."
 msgstr "इस फ़ाइल का लिंक लोड होने से पहले ही समाप्त हो गया।"
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "सूची बदल गई है, इसलिए यह सहेजा नहीं गया। सूची देखें और फिर से कोशिश करें।"
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "ब्रेन की सूची रीफ़्रेश नहीं हो सकी, इसलिए कोई नया ब्रेन छूट सकता है।"
 

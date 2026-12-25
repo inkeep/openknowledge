@@ -13,7 +13,7 @@ import {
 import type { PickerUploadEntry } from './upload-breadcrumbs.ts';
 import { UploadFailedError } from './upload-failure.ts';
 import { uploadFile } from './upload-file.ts';
-import { useUploadedValue } from './use-uploaded-value.ts';
+import { type UploadedCommit, useUploadedValue } from './use-uploaded-value.ts';
 
 export interface UploadOwner {
   readonly stillPicked: (url: string) => boolean;
@@ -34,7 +34,7 @@ interface UploadActionOptions {
   readonly entry: PickerUploadEntry;
   readonly value: string;
   readonly accept: readonly string[];
-  readonly onUploaded: (url: string) => void;
+  readonly onUploaded: UploadedCommit;
   readonly onFailed?: (message: string) => void;
   readonly keepAnswer?: () => boolean;
 }

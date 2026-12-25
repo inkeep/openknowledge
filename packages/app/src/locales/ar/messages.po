@@ -15710,6 +15710,9 @@ msgstr "آخر نصف ساعة من رسائل وحدة التحكم وأخطا�
 msgid "The link to this file expired before it finished loading."
 msgstr "انتهت صلاحية رابط هذا الملف قبل أن يكتمل تحميله."
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "تغيّرت القائمة، لذلك لم يُحفظ هذا. تحقق منها وحاول مرة أخرى."
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "تعذّر تحديث قائمة الأدمغة، لذا قد يكون دماغ جديد مفقودًا."
 

@@ -15710,6 +15710,9 @@ msgstr "The last half hour of this browser's console messages and errors, sync e
 msgid "The link to this file expired before it finished loading."
 msgstr "The link to this file expired before it finished loading."
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "The list changed, so this was not saved. Check it and try again."
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "The list of brains could not be refreshed, so a new brain can be missing."
 

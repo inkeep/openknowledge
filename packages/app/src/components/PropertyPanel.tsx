@@ -18,6 +18,7 @@ import {
   bindFrontmatterDoc,
   detectFmRegion,
   type FrontmatterBinding,
+  type FrontmatterPlace,
   type FrontmatterSnapshot,
   readFrontmatterSnapshot,
 } from '@inkeep/openknowledge-core/bridge';
@@ -132,11 +133,11 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
   const panelRef = useRef<HTMLDivElement>(null);
   usePublishFrontmatterSelection(panelRef, documentPath);
 
-  function commitPatch(patch: FrontmatterPatch): PatchResult {
+  function commitPatch(patch: FrontmatterPatch, begunAt?: FrontmatterPlace): PatchResult {
     if (!binding) {
       return { kind: 'rejected', error: t`Connecting` };
     }
-    const result = binding.patch(patch);
+    const result = binding.patch(patch, { begunAt });
     if (result.ok) return { kind: 'applied' };
     if (result.error.code === 'NOT_SYNCED') {
       return { kind: 'held' };
@@ -188,9 +189,13 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
     });
   }
 
-  function commitProperty(key: string, value: FrontmatterValue): CommitOutcome {
+  function commitProperty(
+    key: string,
+    value: FrontmatterValue,
+    begunAt?: FrontmatterPlace,
+  ): CommitOutcome {
     clearError(key);
-    const result = commitPatch({ [key]: value });
+    const result = commitPatch({ [key]: value }, begunAt);
     setErrorForKeys(result, [key]);
     setPropertiesHeldForEdits((prev) => {
       if (result.kind === 'held') return { ...prev, [key]: value };
@@ -306,12 +311,12 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
 
-  function setType(key: string, nextType: FrontmatterType) {
+  function setType(key: string, nextType: FrontmatterType, begunAt?: FrontmatterPlace) {
     const current = map[key];
     if (current === undefined) return;
     const coerced = coerceValue(current, nextType);
     const changes = !Object.hasOwn(map, key) || !frontmatterValuesEqual(current, coerced);
-    if (changes && commitProperty(key, coerced) === 'refused') return;
+    if (changes && commitProperty(key, coerced, begunAt) === 'refused') return;
     setOverrides((prev) => ({ ...prev, [key]: nextType }));
   }
 
@@ -510,10 +515,13 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
     };
   }, [provider, providerPool, holdsWritesForEdits, readOnly, heldWriteOwner]);
 
+  const readShownMap = useEffectEvent(() => map);
+
   useEffect(() => {
     const next = withPreviewTabPromotion(
       bindFrontmatterDoc(provider, {
         localEditsAwaitServer: () => providerPool?.localEditsAwaitServer(provider) === true,
+        shownMap: () => readShownMap(),
       }),
       provider.configuration.name ?? '',
     );
@@ -606,7 +614,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
   const PROP_GUTTER_COMPENSATE = 'ml-(--prop-drag-gutter)';
 
   return (
-    <FrontmatterBindingProvider binding={binding} documentPath={documentPath}>
+    <FrontmatterBindingProvider binding={binding} documentPath={documentPath} shown={map}>
       <CommentedDocProvider
         documentPath={documentPath === '' ? null : documentPath}
         docId={commentDocId}
@@ -680,7 +688,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
                           }
                     }
                     onCommit={(v) => commitProperty(key, v)}
-                    onChangeType={(t) => setType(key, t)}
+                    onChangeType={(type, begunAt) => setType(key, type, begunAt)}
                     onRemove={readOnly ? undefined : () => removeProperty(key)}
                     actionSlot={<PropertyCommentButton propertyKey={key} />}
                   />

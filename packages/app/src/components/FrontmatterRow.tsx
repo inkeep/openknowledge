@@ -1,5 +1,6 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
+import type { FrontmatterPlace } from '@inkeep/openknowledge-core/bridge';
 import {
   type FrontmatterType,
   type FrontmatterValue,
@@ -95,7 +96,7 @@ interface FrontmatterRowProps {
   path?: ReadonlyArray<string | number>;
   coverScope?: PageCoverScope;
   onCommit: CommitHandler<FrontmatterValue>;
-  onChangeType: (next: FrontmatterType) => void;
+  onChangeType: (next: FrontmatterType, begunAt?: FrontmatterPlace) => void;
   onRemove?: () => void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
@@ -497,7 +498,9 @@ function RenameInput({
         aria-invalid={error ? true : undefined}
         aria-describedby={errorId}
         onChange={(e) => onChangeDraft(e.target.value)}
-        onBlur={onCommit}
+        onBlur={() => {
+          if (!error) onCommit();
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();

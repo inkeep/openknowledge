@@ -111,7 +111,7 @@ function mountNote(content: { markdown: string } | { pastedHtml: string }): Moun
 
 function renderPropertyLink(href: string): HTMLElement {
   const { getByRole } = renderWithI18n(
-    <FrontmatterBindingProvider binding={null} documentPath={NOTE}>
+    <FrontmatterBindingProvider binding={null} documentPath={NOTE} shown={{}}>
       <PropertyInlineLinks text={`see [the link](${href}) today`} />
     </FrontmatterBindingProvider>,
   );

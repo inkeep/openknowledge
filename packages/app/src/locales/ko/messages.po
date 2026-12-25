@@ -15710,6 +15710,9 @@ msgstr "이 브라우저의 최근 30분 동안의 콘솔 메시지와 오류, �
 msgid "The link to this file expired before it finished loading."
 msgstr "이 파일의 링크가 로드를 마치기 전에 만료되었습니다."
 
+msgid "The list changed, so this was not saved. Check it and try again."
+msgstr "목록이 변경되어 저장되지 않았습니다. 목록을 확인하고 다시 시도하세요."
+
 msgid "The list of brains could not be refreshed, so a new brain can be missing."
 msgstr "브레인 목록을 새로 고치지 못해 새 브레인이 빠져 있을 수 있습니다."
 

@@ -170,7 +170,7 @@ test('a picked cover says Waiting to upload, sends nothing, and is committed onc
 
   goOnline();
 
-  await expect.poll(() => onCommit.mock.calls).toEqual([['/docs/cover.png']]);
+  await expect.poll(() => onCommit.mock.calls.map(([url]) => url)).toEqual(['/docs/cover.png']);
   await expect.poll(() => screen.queryByTestId('page-cover-waiting')).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
 });
