@@ -1,12 +1,16 @@
+import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { LOCAL_TRASH_LIFETIME_MS } from '@inkeep/openknowledge-core';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import {
   createSealDoc,
   openSealFixture,
   type SealFixture,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/seal.test-helper';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   HELD_WARN_MS,
   LOCAL_ERASE_FAILED_EVENT,
@@ -24,10 +28,11 @@ let now = T0;
 let fixture: SealFixture;
 let runner: LocalEraseRunner | undefined;
 
-async function open(): Promise<void> {
+async function open(file?: string): Promise<void> {
   now = T0;
   fixture = await openSealFixture({
     now: () => now,
+    ...(file === undefined ? {} : { file }),
     deletedDocCleanup: true,
     trashLifetimeMs: LOCAL_TRASH_LIFETIME_MS,
   });
@@ -272,6 +277,91 @@ describe('the local erase runner', () => {
     await start({ afterErase: (pass) => void runs.push(pass.outcome) }).idle();
 
     expect(runs).toEqual(['ran']);
+  });
+
+  const openOnDisk = async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ok-erase-runner-'));
+    onTestFinished(() => rm(directory, { recursive: true, force: true }));
+    const file = join(directory, 'project.sqlite');
+    await open(file);
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const reader = openNodeSqliteDb(file, { fileMustExist: true });
+    onTestFinished(() => reader.close());
+    return { reader, logSize: async () => (await stat(`${file}-wal`)).size };
+  };
+  const retry = async (active: LocalEraseRunner, after = RETRY_MS) => {
+    now += after;
+    await vi.advanceTimersByTimeAsync(RETRY_MS);
+    await active.idle();
+  };
+
+  test.each([
+    ['one retry after the reader ends', (active: LocalEraseRunner) => retry(active)],
+    [
+      'at the next start',
+      async (active: LocalEraseRunner) => {
+        await active.close();
+        await start().idle();
+      },
+    ],
+  ] as const)(
+    'erases while another connection reads, and empties the write-ahead log %s',
+    async (_when, passAgain) => {
+      const { reader, logSize } = await openOnDisk();
+      const docId = await deletedPage(storedDocumentPath('gone.md'), true);
+      await reader.query('BEGIN');
+      await reader.query('SELECT COUNT(*) FROM docs');
+
+      const active = start();
+      await active.idle();
+      expect(await pageRows(docId)).toBe(0);
+      expect(await logSize()).toBeGreaterThan(0);
+
+      await reader.query('COMMIT');
+      await passAgain(active);
+      expect(await logSize()).toBe(0);
+    },
+  );
+
+  test('empties the write-ahead log after a pass that erased a page and then failed', async () => {
+    const { logSize } = await openOnDisk();
+    const active = start();
+    await active.idle();
+    expect(await logSize()).toBe(0);
+    const docId = await deletedPage(storedDocumentPath('gone.md'), true);
+    await fixture.db.query(`CREATE TEMP TRIGGER refused BEFORE UPDATE ON main.doc_cleanup_schedule
+      BEGIN SELECT RAISE(ABORT, 'refused'); END`);
+
+    active.wake();
+    await active.idle();
+    expect(await pageRows(docId)).toBe(0);
+    expect(fixture.errorsNamed(LOCAL_ERASE_FAILED_EVENT)).toHaveLength(1);
+    expect(await logSize()).toBeGreaterThan(0);
+
+    await fixture.db.query('DROP TRIGGER refused');
+    await retry(active);
+    expect(await logSize()).toBe(0);
+  });
+
+  test('warns once when a reader has kept erased text in the write-ahead log past the threshold', async () => {
+    const { reader, logSize } = await openOnDisk();
+    await deletedPage(storedDocumentPath('gone.md'), true);
+    await reader.query('BEGIN');
+    await reader.query('SELECT COUNT(*) FROM docs');
+
+    const active = start();
+    await active.idle();
+    await retry(active, HELD_WARN_MS - 1);
+    expect(fixture.eventsNamed(LOCAL_ERASE_HELD_EVENT)).toEqual([]);
+    await retry(active, 1);
+    await retry(active);
+    expect(fixture.eventsNamed(LOCAL_ERASE_HELD_EVENT)).toEqual([
+      { event: LOCAL_ERASE_HELD_EVENT, overdueMs: HELD_WARN_MS },
+    ]);
+
+    await reader.query('COMMIT');
+    await retry(active);
+    expect(await logSize()).toBe(0);
   });
 
   test('its erase events carry bounded attributes and no page name, path or text', async () => {

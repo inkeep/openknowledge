@@ -5,6 +5,11 @@ const log = getLogger('sqlite-storage:wal-checkpoints');
 
 export const BULK_WRITE_CHECKPOINT_PAGES = 16_384;
 
+export async function truncateWal(db: BrainQueryable): Promise<boolean> {
+  const { rows } = await db.query<{ busy: number }>('PRAGMA wal_checkpoint(TRUNCATE)');
+  return rows[0]?.busy === 0;
+}
+
 export async function raiseWalCheckpointSize(
   db: BrainQueryable,
   context: Readonly<Record<string, unknown>>,
@@ -23,7 +28,7 @@ export async function raiseWalCheckpointSize(
       );
     }
     try {
-      await db.query('PRAGMA wal_checkpoint(TRUNCATE)');
+      await truncateWal(db);
     } catch (error) {
       log.warn(
         { ...context, err: error, outcome: 'wal-not-truncated' },

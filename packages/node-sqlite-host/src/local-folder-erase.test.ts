@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -133,6 +133,27 @@ const trashIds = async (host: LocalFolderHost): Promise<string[]> => {
   expect(listed.status).toBe(200);
   return listed.body.items.map((entry: { id: string }) => entry.id).sort();
 };
+
+test('emptying the trash leaves none of the page’s text in the write-ahead log', async () => {
+  const rig = await boot({ 'kept.md': '# Kept\n' }, { backgroundWorkGraceMs: 60 * 60_000 });
+  const words = 'private words only this page has';
+  await writeAsAgent(rig.host, 'plan', `# Plan\n\n${words}\n`);
+  const subject = await pageSubject(rig.host, storedDocumentPath('plan.md'));
+  const log = join(
+    rig.root,
+    'state',
+    'brains',
+    rig.host.localBrain.project.projectId,
+    `${BRAIN_DATABASE_FILE}-wal`,
+  );
+  await deleteFile(rig.host, 'plan.md');
+  expect((await readFile(log)).includes(words)).toBe(true);
+
+  expect(await emptyTrash(rig.host)).toMatchObject({ status: 200, body: { removed: 1 } });
+  await erasedOnWake(rig, rig.host, [subject]);
+
+  expect((await readFile(log)).includes(words)).toBe(false);
+}, 60_000);
 
 test('emptying the trash right after a delete erases the page once its file removal settles', async () => {
   const rig = await boot({ 'plan.md': '# Plan\n\nPrivate words.\n', 'kept.md': '# Kept\n' });

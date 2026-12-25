@@ -3,6 +3,7 @@ import type { DocumentPath } from '@inkeep/openknowledge-core';
 import { getLogger } from '@inkeep/openknowledge-server/runtime-logger';
 import type { ArchivePrefixDelete } from '@inkeep/openknowledge-sqlite-storage/archive/archive';
 import type { BrainDb } from '@inkeep/openknowledge-sqlite-storage/db/contract';
+import { truncateWal } from '@inkeep/openknowledge-sqlite-storage/db/wal-checkpoints';
 import { removedPageEntryName } from '@inkeep/openknowledge-sqlite-storage/doclog/cleanup';
 import {
   type CleanupPassRun,
@@ -62,6 +63,7 @@ export class LocalEraseRunner {
   #warnedDueAt: number | undefined;
   #cycling: Promise<void> | undefined;
   #again = false;
+  #logHoldsErasedSince: number | undefined;
   #started = false;
   #closed = false;
 
@@ -73,6 +75,7 @@ export class LocalEraseRunner {
   start(): void {
     if (this.#started || this.#closed) return;
     this.#started = true;
+    this.#logHoldsErasedSince = this.#now();
     this.wake();
   }
 
@@ -110,6 +113,7 @@ export class LocalEraseRunner {
           'the local erase failed, so it tries again later',
         );
         const failedAt = this.#now();
+        this.#logHoldsErasedSince ??= failedAt;
         this.#arm(failedAt, failedAt);
         this.#retryAt = failedAt + this.#retryDelay();
         return;
@@ -133,6 +137,7 @@ export class LocalEraseRunner {
         eraseGate: LOCAL_ERASE_GATE,
         recordsErasedItems: false,
       });
+      if (pass.run.outcome !== 'idle') this.#logHoldsErasedSince ??= at;
       if (erasedSomething(pass.run)) {
         await this.#options.afterErase?.(pass.run);
         await this.#options.reconcileBytes?.();
@@ -142,9 +147,26 @@ export class LocalEraseRunner {
         pass.run.outcome === 'backed-off' ||
         pass.run.outcome === 'gave-up'
       ) {
-        this.#arm(pass.dueAt, at);
+        await this.#clearLog();
+        const waitingSince = this.#logHoldsErasedSince;
+        this.#arm(
+          waitingSince === undefined ? pass.dueAt : Math.min(pass.dueAt ?? at, waitingSince, at),
+          at,
+        );
         return;
       }
+    }
+  }
+
+  async #clearLog(): Promise<void> {
+    if (this.#logHoldsErasedSince === undefined) return;
+    try {
+      if (await truncateWal(this.#options.db)) this.#logHoldsErasedSince = undefined;
+    } catch (error) {
+      log.warn(
+        failureOf(error),
+        'Could not clear erased text from the write-ahead log; the next pass tries again',
+      );
     }
   }
 
@@ -181,7 +203,7 @@ export class LocalEraseRunner {
     this.#warnedDueAt = dueAt;
     log.warn(
       { event: LOCAL_ERASE_HELD_EVENT, overdueMs },
-      'the local erase has held due work past the warning threshold because its delete has not settled',
+      'the local erase has held due work past the warning threshold because its delete has not settled or a reader keeps its text in the write-ahead log',
     );
   }
 
