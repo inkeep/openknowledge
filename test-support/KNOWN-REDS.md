@@ -28,7 +28,7 @@ test(
 );
 ```
 
-The pin passes only on that failure. If the assertion starts passing, the pin fails with “known bug appears fixed”. Any other error propagates.
+The pin passes only on that failure. If the assertion starts passing, the pin fails with “known bug appears fixed”. Any other error propagates. CI gives a failed pin no second try, because a second run could bring the pinned failure back and hide the change.
 
 **The signature** names the wrong outcome itself: the whole received value, or the Playwright call-log line that shows it. An assertion's name or a timeout alone is not enough, because a broken selector would match it too. The guard refuses a signature without at least 4 literal characters in a row, such as `/./`.
 

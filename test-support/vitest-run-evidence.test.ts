@@ -400,8 +400,8 @@ describe('each run names its report after the script that ran it and records whe
         ).toEqual({
           report,
           platform: process.platform,
-        unfiltered: true,
-        projects: [''],
+          unfiltered: true,
+          projects: [''],
           package: '@ok-fixture/direct',
           script: null,
           config: 'vitest.config.mjs',
@@ -674,6 +674,75 @@ describe('the provenance confirms an unfiltered selection for a run that went to
       expect(run.status, run.output).toBe(1);
       expect(run.output).toContain('1 failed');
       expect(recordedUnfiltered(root)).toBe(true);
+    },
+    BOUNDED_BY_CHILD_SILENCE,
+  );
+});
+
+describe('a failed run records what failed and how it was started, for a second try in CI', () => {
+  const FAILS_BESIDE_A_BROKEN_HOOK = {
+    'nested/fails.fixture.test.mjs':
+      "describe('group', () => { test('fails', () => { expect(1).toBe(2); }); });\n",
+    'hook.fixture.test.mjs':
+      "beforeAll(() => { throw new Error('no database'); });\ntest('never ran', () => {});\n",
+  };
+  const PROJECT_CONFIG = BASE_CONFIG.replace(
+    "include: ['*.fixture.test.mjs']",
+    "projects: [{ extends: true, test: { name: 'unit', include: ['**/*.fixture.test.mjs'] } }]",
+  );
+  const failureOf = (root: string) =>
+    readJson<{ failure?: { env: string[] } }>(
+      join(root, 'test-results', 'vitest-test.provenance.json'),
+    ).failure;
+
+  test(
+    'on GitHub Actions it names each failed test and each failure outside a test, with the flags but not the files or the shard',
+    async ({ signal }) => {
+      const root = fixturePackage(
+        '@ok-fixture/failure',
+        FAILS_BESIDE_A_BROKEN_HOOK,
+        PROJECT_CONFIG,
+      );
+      const run = await runVitest(
+        signal,
+        root,
+        ['run', '--shard=1/1', '--maxWorkers', '2', 'fails', 'hook'],
+        { GITHUB_ACTIONS: 'true', npm_lifecycle_event: 'test' },
+      );
+      expect(run.status, run.output).toBe(1);
+      const failure = failureOf(root);
+      expect(failure).toEqual({
+        startedFiles: 2,
+        args: ['run', '--maxWorkers', '2'],
+        env: expect.arrayContaining(['GITHUB_ACTIONS', 'PATH']),
+        failedTests: [
+          {
+            project: 'unit',
+            file: 'nested/fails.fixture.test.mjs',
+            title: 'group > fails',
+            error: 'expected 1 to be 2 // Object.is equality',
+            pinned: false,
+          },
+        ],
+        failedOutsideTests: ['no database'],
+      });
+    },
+    BOUNDED_BY_CHILD_SILENCE,
+  );
+
+  test(
+    'a passing run on GitHub Actions and a failing run elsewhere record none',
+    async ({ signal }) => {
+      const passing = fixturePackage('@ok-fixture/passing', ONE_EXECUTED);
+      await runVitest(signal, passing, ['run'], {
+        GITHUB_ACTIONS: 'true',
+        npm_lifecycle_event: 'test',
+      });
+      expect(failureOf(passing)).toBeUndefined();
+      const local = fixturePackage('@ok-fixture/local', FAILURE_BESIDE_A_SKIP);
+      const run = await runVitest(signal, local, ['run'], { npm_lifecycle_event: 'test' });
+      expect(run.status, run.output).toBe(1);
+      expect(failureOf(local)).toBeUndefined();
     },
     BOUNDED_BY_CHILD_SILENCE,
   );

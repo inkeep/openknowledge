@@ -10,7 +10,14 @@ import {
 } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
 import type { Plugin } from 'vitest/config';
-import { experimental_getRunnerTask, type Reporter, type TestCase, type TestModule, type VitestPluginContext } from 'vitest/node';
+import {
+  experimental_getRunnerTask,
+  parseCLI,
+  type Reporter,
+  type TestCase,
+  type TestModule,
+  type VitestPluginContext,
+} from 'vitest/node';
 import { testRunProvenance } from './test-run-provenance.ts';
 import {
   executed,
@@ -94,13 +101,58 @@ function runEvidenceFiles(root: string, script: string | null): RunEvidenceFiles
   };
 }
 
-function writeProvenance(files: RunEvidenceFiles, identity: RunIdentity, nativeRunner: boolean, unfiltered: boolean, projects: string[]): void {
+type RunEnd = Parameters<NonNullable<Reporter['onTestRunEnd']>>;
+
+function flagsWithoutFiles(argv: string[]): string[] {
+  const { filter } = parseCLI(['vitest', ...argv]);
+  return argv.filter((arg) => !filter.includes(arg) && !arg.startsWith('--shard='));
+}
+
+function failureRecord(
+  root: string,
+  startedFiles: number,
+  ...[testModules, errors, reason]: RunEnd
+) {
+  const unfinished = testModules.flatMap((module) => [...module.children.allTests('pending')]);
+  return {
+    startedFiles,
+    args: flagsWithoutFiles(process.argv.slice(2)),
+    env: Object.keys(process.env),
+    failedTests: testModules.flatMap((module) =>
+      [...module.children.allTests('failed')].map((testCase) => ({
+        project: module.project.name,
+        file: relative(root, module.moduleId).split(sep).join('/'),
+        title: testCase.fullName,
+        error: testCase.result().errors?.[0]?.message ?? '',
+        pinned: testCase.tags.includes('known-bug'),
+      })),
+    ),
+    failedOutsideTests: [
+      ...(reason === 'interrupted' ? ['the run was interrupted'] : []),
+      ...unfinished.map((testCase) => `${testCase.fullName} never finished`),
+      ...errors.map(({ message }) => message),
+      ...testModules
+        .flatMap((module) => [module, ...module.children.allSuites()])
+        .flatMap((entity) => entity.errors().map(({ message }) => message)),
+    ],
+  };
+}
+
+function writeProvenance(
+  files: RunEvidenceFiles,
+  identity: RunIdentity,
+  nativeRunner: boolean,
+  unfiltered: boolean,
+  projects: string[],
+  failure: ReturnType<typeof failureRecord> | null,
+): void {
   const provenance = {
     report: files.report,
     unfiltered,
     projects,
     ...identity,
     ...testRunProvenance(nativeRunner ? process.platform : null),
+    ...(failure === null ? {} : { failure }),
   };
   mkdirSync(files.directory, { recursive: true });
   writeFileSync(
@@ -116,11 +168,23 @@ function evidenceReporter(
 ): Reporter {
   const started = new WeakSet<TestCase>();
   let allCasesSelected = false;
+  let startedFiles = 0;
   return {
     onTestRunStart(specifications) {
-      allCasesSelected = !vitest.getGlobalTestNamePattern() && !vitest.config.tagsFilter?.length &&
-        specifications.every((spec) => !spec.testNamePattern && !spec.testLines?.length &&
-          !spec.testTagsFilter?.length && !spec.testIds && !spec.testNames);
+      allCasesSelected =
+        !vitest.getGlobalTestNamePattern() &&
+        !vitest.config.tagsFilter?.length &&
+        specifications.every(
+          (spec) =>
+            !spec.testNamePattern &&
+            !spec.testLines?.length &&
+            !spec.testTagsFilter?.length &&
+            !spec.testIds &&
+            !spec.testNames,
+        );
+    },
+    onTestModuleQueued() {
+      startedFiles += 1;
     },
     onTestCaseReady(testCase) {
       started.add(testCase);
@@ -132,14 +196,32 @@ function evidenceReporter(
           !project.isBrowserEnabled() &&
           ['forks', 'threads', 'vmForks', 'vmThreads'].includes(project.config.pool),
       );
-      const unfiltered = allCasesSelected && reason !== 'interrupted' && errors.length === 0 &&
+      const unfiltered =
+        allCasesSelected &&
+        reason !== 'interrupted' &&
+        errors.length === 0 &&
         testModules.every((module) => {
           const task = experimental_getRunnerTask(module);
           return task.type === 'suite' && 'containsOnly' in task && task.containsOnly === false;
         });
-      writeProvenance(evidence, identity, nativeRunner, unfiltered, [...new Set(testModules.map(({ project }) => project.name))]);
-      if (process.env.GITHUB_ACTIONS !== 'true') return;
       const { root, testNamePattern } = vitest.config;
+      const failure =
+        process.env.GITHUB_ACTIONS === 'true' && (reason !== 'passed' || errors.length > 0)
+          ? failureRecord(root, startedFiles, testModules, errors, reason)
+          : null;
+      const projects = [...new Set(testModules.map(({ project }) => project.name))];
+      const record = (failed: typeof failure) =>
+        writeProvenance(evidence, identity, nativeRunner, unfiltered, projects, failed);
+      record(failure);
+      if (failure !== null) {
+        process.once('uncaughtExceptionMonitor', (crash) =>
+          record({
+            ...failure,
+            failedOutsideTests: [...failure.failedOutsideTests, String(crash)],
+          }),
+        );
+      }
+      if (process.env.GITHUB_ACTIONS !== 'true') return;
       const files = tallyVitestRun(testModules, root, started);
       if (sumAcrossFiles(files, executed) > 0) return;
       process.exitCode = 1;
