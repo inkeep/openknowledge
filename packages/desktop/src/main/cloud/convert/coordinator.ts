@@ -99,7 +99,7 @@ import {
   startConvertAttempt,
   transitionConvertAttempt,
 } from './attempt-state.ts';
-import { ConvertProblemError, ConvertStoppedError } from './errors.ts';
+import { ConvertHostRequestError, ConvertProblemError, ConvertStoppedError } from './errors.ts';
 import {
   type CloudImportClient,
   CloudImportHttpError,
@@ -390,6 +390,7 @@ export function classifyConvertError(err: unknown): {
     return { problem: 'schema-mismatch', message: errorMessage(err) };
   if (
     name === 'FolderLockedError' ||
+    name === 'BrainFileHeldError' ||
     code === LOCAL_BRAIN_OPEN_ERROR_CODES.converted ||
     code === 'project-converted' ||
     code === 'folder-locked'
@@ -1677,6 +1678,7 @@ export function createCloudConvertCoordinator(
       {
         attemptId: attempt.id,
         stage,
+        step: err instanceof ConvertHostRequestError ? err.step : null,
         problem: stopped ? null : problem,
         err: errorMessage(err),
         sealed: state.holds.cloud === 'sealed',

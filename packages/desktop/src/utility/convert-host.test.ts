@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { closeSync, openSync } from 'node:fs';
 import {
   chmod,
   mkdir,
@@ -16,6 +17,8 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
+import { brainLocatorFileName } from '@inkeep/openknowledge-core/constants/product';
 import { carriedHoldDetail } from '@inkeep/openknowledge-core/desktop-bridge';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import * as daemon from '@inkeep/openknowledge-daemon';
@@ -29,11 +32,29 @@ import {
 import * as records from '@inkeep/openknowledge-sqlite-storage/brain-import/records';
 import { resolveInstalledNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/installed-native-binding.test-helper';
 import * as binding from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { classifyConvertError } from '../main/cloud/convert/coordinator.ts';
 import { readExportText } from '../shared/convert-files.ts';
 import type { ConvertExportSummary, ConvertHostOutgoing } from '../shared/convert-host-protocol.ts';
 import { handleConvertHostRequest, setupConvertHost } from './convert-host.ts';
+
+const publication = vi.hoisted((): { refused?: (target: string) => void } => ({}));
+
+vi.mock('@inkeep/openknowledge-native-config', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@inkeep/openknowledge-native-config')>();
+  return {
+    ...actual,
+    publishFile: (...args: Parameters<typeof actual.publishFile>) => {
+      try {
+        actual.publishFile(...args);
+      } catch (error) {
+        publication.refused?.(args[1]);
+        throw error;
+      }
+    },
+  };
+});
 
 async function writeAll<T, U>(values: readonly T[], write: (value: T) => Promise<U>) {
   const results: U[] = [];
@@ -674,6 +695,100 @@ test('a folder export carries its links into the seed, which records each one st
   } finally {
     custody.close();
   }
+});
+
+describe.skipIf(process.platform !== 'win32')('the brain’s files held open on Windows', () => {
+  async function brainToMove() {
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-held-')));
+    made.push(root);
+    const folder = join(root, 'source');
+    const stateRoot = join(root, 'local');
+    await mkdir(folder);
+    await writeFile(join(folder, 'source.md'), '# Source\n');
+    const open = async () => {
+      const brain = await local.openLocalBrain({ projectDir: folder, folder, stateRoot });
+      brain.close();
+      return brain.projectId;
+    };
+    const brainId = await open();
+    const context = {
+      modules: { local, daemon, receipt, records, binding, named },
+      nativeBindingRoot: undefined,
+      stateRoot,
+    };
+    const owner = {
+      ...move,
+      localBrainId: brainId,
+      project: { kind: 'folder', projectDir: folder, contentDir: folder, name: 'source' },
+    } as const;
+    return {
+      root,
+      brainId,
+      open,
+      mark: (state: 'converting' | 'converted') =>
+        handleConvertHostRequest(context, { kind: 'mark', ...destination, ...owner, state }),
+      clear: () => handleConvertHostRequest(context, { kind: 'clear', ...owner }),
+      locator: join(brainLockDir(folder), brainLocatorFileName()),
+      record: local.brainConversionRecordPath(stateRoot, brainId),
+    };
+  }
+
+  const held = new Map<string, number>();
+  const hold = (...paths: string[]) => {
+    for (const path of paths) held.set(path, openSync(path, 'r'));
+  };
+  const letGo = (path: string) => {
+    const fd = held.get(path);
+    held.delete(path);
+    if (fd !== undefined) closeSync(fd);
+  };
+  afterEach(() => {
+    publication.refused = undefined;
+    for (const path of held.keys()) letGo(path);
+  });
+
+  test('a program that lets go of them stops neither the move, nor its last step, nor its undoing', async () => {
+    const { mark, clear, locator, record } = await brainToMove();
+    const refused: string[] = [];
+    publication.refused = (path) => {
+      if (!held.has(path)) return;
+      refused.push(path);
+      letGo(path);
+    };
+    hold(locator);
+    await mark('converting');
+    hold(locator, record);
+    await mark('converted');
+    hold(locator, record);
+    expect(await clear()).toBe('cleared');
+    expect(refused).toEqual([locator, record, locator, record, locator]);
+  });
+
+  test('one that keeps them open ends the move, which names the file and leaves the brain as it was', async () => {
+    const { root, brainId, open, mark, clear, locator } = await brainToMove();
+    const before = await readFile(locator, 'utf8');
+    hold(locator);
+    const failure: unknown = await mark('converting').catch((error: unknown) => error);
+    expect(String(failure)).toMatch(/Another program kept the brain's locator open: /);
+    expect(String(failure)).not.toContain(root);
+    expect(classifyConvertError(failure).problem).toBe('local-busy');
+    expect(await readFile(locator, 'utf8')).toBe(before);
+    expect(await clear()).toBe('cleared');
+    letGo(locator);
+    expect(await open()).toBe(brainId);
+    await mark('converting');
+  });
+
+  test('a read-only file ends the move too, without blaming another program', async () => {
+    const { mark, locator } = await brainToMove();
+    await chmod(locator, 0o444);
+    const failure: unknown = await mark('converting').catch((error: unknown) => error);
+    await chmod(locator, 0o600);
+    expect(classifyConvertError(failure)).toEqual({
+      problem: 'unexpected',
+      message: 'Access is denied. (os error 5)',
+    });
+  });
 });
 
 test('a delayed export or folder sync cannot attach to another folder at the same path', async () => {

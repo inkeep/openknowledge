@@ -6,7 +6,6 @@ import {
   type DesktopProductName,
   resolveDesktopProductName,
 } from '@inkeep/openknowledge-core';
-import { publishFile } from '@inkeep/openknowledge-native-config';
 import {
   getLocalDir,
   getLogger,
@@ -17,7 +16,6 @@ import {
   StateManifestError,
   type StateManifestRecord,
   tracedMkdir,
-  tracedRename,
   tracedRm,
   tracedWriteFile,
 } from '@inkeep/openknowledge-server';
@@ -33,6 +31,7 @@ import {
   replaceBrainLocator,
 } from './locator.ts';
 import { importMappingPath, readImportMapping, writeImportMapping } from './mapping.ts';
+import { publishBrainFile } from './publish-brain-file.ts';
 import { brainDatabasePath } from './state-root.ts';
 
 export interface ConvergeOptions {
@@ -410,9 +409,7 @@ async function publishStateManifest(
     flush: true,
   });
   try {
-    await tracedRename(temporary, target, async () => {
-      publishFile(temporary, target, replace);
-    });
+    await publishBrainFile('state manifest', temporary, target, replace);
   } finally {
     await tracedRm(temporary, { force: true });
   }

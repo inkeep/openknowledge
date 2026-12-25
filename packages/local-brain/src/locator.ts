@@ -42,6 +42,7 @@ import {
   renamedLocatorName,
   UnsafeBrainMetadataError,
 } from './locator-read.ts';
+import { publishBrainFile } from './publish-brain-file.ts';
 
 export {
   type BrainConversionState,
@@ -305,9 +306,7 @@ export async function restoreSetAsideLocator(
 }
 
 async function setLocatorAside({ path, locator }: LocatorFile): Promise<void> {
-  await tracedRename(path, setAsidePath(path, locator.projectId), async (from, to) => {
-    publishFile(from, to, true);
-  });
+  await publishBrainFile('locator', path, setAsidePath(path, locator.projectId), true);
 }
 
 export async function publishBrainLocator(
@@ -389,9 +388,7 @@ export async function replaceBrainLocator(
   });
   try {
     await assertRootIdentity(root);
-    await tracedRename(temporary, target, async () => {
-      publishFile(temporary, target, true);
-    });
+    await publishBrainFile('locator', temporary, target, true);
   } finally {
     await tracedRm(temporary, { force: true });
   }

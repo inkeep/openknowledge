@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { LocatorVersionCeiling } from '@inkeep/openknowledge-core/server';
-import { publishFile } from '@inkeep/openknowledge-native-config';
-import { tracedMkdir, tracedRename, tracedRm, tracedWriteFile } from '@inkeep/openknowledge-server';
+import { tracedMkdir, tracedRm, tracedWriteFile } from '@inkeep/openknowledge-server';
 import { type BrainLocator, parseBrainLocator } from './locator.ts';
+import { publishBrainFile } from './publish-brain-file.ts';
 
 export { importMappingPath, readImportMappingSync } from './mapping-read.ts';
 
@@ -43,9 +43,7 @@ export async function writeImportMapping(
   });
   try {
     try {
-      await tracedRename(temporary, path, async () => {
-        publishFile(temporary, path, write.replace);
-      });
+      await publishBrainFile('import mapping', temporary, path, write.replace);
     } catch (error) {
       const onDisk = write.adopt ? await readImportMapping(path, write.ceiling) : null;
       if (onDisk && (await write.adopt?.(onDisk))) return onDisk;

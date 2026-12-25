@@ -6763,9 +6763,10 @@ describe('convert error classification and receipts', () => {
       message:
         'This import is in format version 1, but OpenKnowledge Cloud reads format version 2. Update OpenKnowledge and try again.',
     });
-    expect(
-      classifyConvertError(Object.assign(new Error('x'), { name: 'FolderLockedError' })).problem,
-    ).toBe('local-busy');
+    for (const name of ['FolderLockedError', 'BrainFileHeldError'])
+      expect(classifyConvertError(Object.assign(new Error('x'), { name })).problem).toBe(
+        'local-busy',
+      );
     for (const produced of [
       new BrainConvertedError('/work/notes', CONVERTED_BRAIN),
       new NamedBrainConvertedError('notes', '/brains/notes', CONVERTED_BRAIN),

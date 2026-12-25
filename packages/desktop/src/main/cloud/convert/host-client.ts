@@ -1,11 +1,11 @@
 import type {
-  ConvertHostError,
   ConvertHostIncoming,
   ConvertHostOutgoing,
   ConvertHostRequest,
   ConvertHostResults,
 } from '../../../shared/convert-host-protocol.ts';
 import type { ConvertHostClient } from './coordinator.ts';
+import { ConvertHostRequestError } from './errors.ts';
 
 export interface ConvertHostProcess {
   postMessage(message: ConvertHostIncoming): void;
@@ -14,16 +14,8 @@ export interface ConvertHostProcess {
   kill(): boolean;
 }
 
-class ConvertHostRequestError extends Error {
-  readonly code: string | null;
-  constructor(error: ConvertHostError) {
-    super(error.message);
-    this.name = error.name;
-    this.code = error.code;
-  }
-}
-
 interface Pending {
+  readonly step: ConvertHostRequest['kind'];
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: unknown) => void;
   readonly onProgress: ((done: number, total: number) => void) | undefined;
@@ -58,14 +50,12 @@ export function createConvertHostClient(options: {
   let lifecycle: ConvertHostLifecycle = { kind: 'idle' };
   const pending = new Map<string, Pending>();
 
-  function failAll(error: Error): void {
-    for (const entry of pending.values()) entry.reject(error);
-    pending.clear();
-  }
-
   function close(reason: ConvertHostClosedReason): void {
     lifecycle = { kind: 'closed', reason };
-    failAll(new Error(closedMessage(reason)));
+    const error = { name: 'Error', message: closedMessage(reason), code: null };
+    for (const entry of pending.values())
+      entry.reject(new ConvertHostRequestError(error, entry.step));
+    pending.clear();
   }
 
   function ensure(): ConvertHostProcess {
@@ -82,7 +72,7 @@ export function createConvertHostClient(options: {
       }
       pending.delete(message.id);
       if (message.ok) entry.resolve(message.result);
-      else entry.reject(new ConvertHostRequestError(message.error));
+      else entry.reject(new ConvertHostRequestError(message.error, entry.step));
     });
     forked.on('exit', (code: number | null) => {
       if (lifecycle.kind === 'running' && lifecycle.child === forked)
@@ -110,6 +100,7 @@ export function createConvertHostClient(options: {
         }
         const id = options.randomUUID();
         pending.set(id, {
+          step: request.kind,
           resolve: (value) => resolve(value as ConvertHostResults[K]),
           reject,
           onProgress,

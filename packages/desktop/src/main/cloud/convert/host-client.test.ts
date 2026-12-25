@@ -86,6 +86,7 @@ describe('convert host client', () => {
       name: 'FolderLockedError',
       message: 'busy',
       code: 'folder-locked',
+      step: 'clear',
     });
     expect(progress).toEqual([[1, 2]]);
     expect(client.closed).toBe(false);
@@ -109,7 +110,10 @@ describe('convert host client', () => {
       project: { kind: 'folder', projectDir: '/p', contentDir: '/p', name: 'p' },
     });
     fake.exit(1);
-    await expect(pending).rejects.toThrow('exited unexpectedly (code 1)');
+    await expect(pending).rejects.toMatchObject({
+      message: expect.stringContaining('exited unexpectedly (code 1)'),
+      step: 'clear',
+    });
     expect(client.closed).toBe(true);
     await expect(
       client.request({

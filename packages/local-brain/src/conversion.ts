@@ -4,14 +4,7 @@ import { currentCloudBrainUrl } from '@inkeep/openknowledge-core';
 import { LOCAL_BRAIN_OPEN_ERROR_CODES } from '@inkeep/openknowledge-core/brain-discovery';
 import { LOCATOR_VERSION_CEILING } from '@inkeep/openknowledge-core/server';
 import { FolderLock } from '@inkeep/openknowledge-daemon';
-import { publishFile } from '@inkeep/openknowledge-native-config';
-import {
-  getLogger,
-  tracedMkdir,
-  tracedRename,
-  tracedRm,
-  tracedWriteFile,
-} from '@inkeep/openknowledge-server';
+import { getLogger, tracedMkdir, tracedRm, tracedWriteFile } from '@inkeep/openknowledge-server';
 import { resolveCurrentNativeBinding } from '@inkeep/openknowledge-sqlite-storage/db/native-binding';
 import { openNodeSqliteDb } from '@inkeep/openknowledge-sqlite-storage/db/open';
 import { readStoredBrainNames } from '@inkeep/openknowledge-sqlite-storage/db/stored-brain-names';
@@ -41,6 +34,7 @@ import {
   replaceBrainLocator,
   restoreSetAsideLocator,
 } from './locator.ts';
+import { publishBrainFile } from './publish-brain-file.ts';
 import { brainDatabasePath, folderStateRoot } from './state-root.ts';
 import { refreshBrainSummary } from './write-brain-summary.ts';
 
@@ -131,9 +125,7 @@ async function writeRecord(stateRoot: string, record: BrainConversionRecord): Pr
     flush: true,
   });
   try {
-    await tracedRename(temporary, target, async () => {
-      publishFile(temporary, target, true);
-    });
+    await publishBrainFile('cloud move record', temporary, target, true);
   } finally {
     await tracedRm(temporary, { force: true });
   }

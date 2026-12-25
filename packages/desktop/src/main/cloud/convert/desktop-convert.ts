@@ -7,7 +7,6 @@ import {
   openSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   writeFileSync,
 } from 'node:fs';
@@ -23,6 +22,7 @@ import type {
   CloudOpenResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { localStateRootFor } from '@inkeep/openknowledge-core/server';
+import { renameSyncWithRetries } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
 import { retireLocalServer, unsafeFolderLocation } from '@inkeep/openknowledge-server';
 import { readExportText } from '../../../shared/convert-files.ts';
 import type { DesktopLogger } from '../../desktop-logger.ts';
@@ -94,7 +94,7 @@ function writeAtomically(path: string, contents: string): void {
   mkdirSync(join(path, '..'), { recursive: true });
   const temporary = `${path}.${process.pid}.${randomUUID()}.tmp`;
   writeFileSync(temporary, contents, { mode: 0o600, flush: true });
-  renameSync(temporary, path);
+  renameSyncWithRetries(temporary, path);
   if (process.platform === 'win32') return;
   const directory = openSync(dirname(path), 'r');
   try {
