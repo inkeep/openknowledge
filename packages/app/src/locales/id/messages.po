@@ -246,6 +246,9 @@ msgstr "Properti {0}"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} berjalan di terminal dan tidak menerima lampiran — pilih agen dalam aplikasi."
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "{0} menyiapkan entri ini. Jika diaktifkan, entri ini akan beralih ke {1}."
+
 msgid "{0} skills selected"
 msgstr "{0} keterampilan dipilih"
 
@@ -16718,6 +16721,9 @@ msgstr "Dokumen ini dipindahkan di cloud ke {cloudPath}. Ini menghapusnya di san
 
 msgid "This document's recent history"
 msgstr "Riwayat terbaru dokumen ini"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "Entri ini berubah setelah ditulis oleh {0}. Pindahkan entri ini ke tempat lain sebelum mengaktifkan Keterampilan."
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "Entri ini berubah setelah ditulis OpenKnowledge. Mengaktifkannya akan menggantinya."

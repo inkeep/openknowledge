@@ -246,6 +246,9 @@ msgstr "{0} प्रॉपर्टी"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} टर्मिनल में चलता है और अनुलग्नक स्वीकार नहीं करता — इसके बजाय ऐप के भीतर का एजेंट चुनें।"
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "इसे {0} ने सेट अप किया था। चालू करने पर यह {1} में चला जाएगा।"
+
 msgid "{0} skills selected"
 msgstr "{0} स्किलें चुनी गईं"
 
@@ -16718,6 +16721,9 @@ msgstr "यह दस्तावेज़ क्लाउड में {cloudPa
 
 msgid "This document's recent history"
 msgstr "इस दस्तावेज़ का हाल का इतिहास"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "{0} द्वारा लिखे जाने के बाद यह प्रविष्टि बदल गई। स्किल चालू करने से पहले इसे दूसरी जगह ले जाएँ।"
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "OpenKnowledge द्वारा लिखे जाने के बाद यह प्रविष्टि बदल गई। इसे चालू करने पर यह बदल दी जाएगी।"

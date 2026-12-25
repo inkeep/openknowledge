@@ -16,6 +16,9 @@ import { delimiter, dirname, join } from 'node:path';
 import {
   ALL_EDITOR_IDS,
   DESKTOP_PRODUCTS,
+  type DesktopProduct,
+  type DesktopProductName,
+  desktopWindowsInstallDirNames,
   parseFrontmatterRecord,
   pathShimBinDir,
   pathShimMarkerPath,
@@ -26,7 +29,7 @@ import {
   folderBindingsRegistryPath,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { savedCloudBrains } from '../brain/saved-cloud-brains.ts';
 import { catalogAccount } from '../brain/token-subject.ts';
 import {
@@ -37,6 +40,7 @@ import {
   DISCOVERY_BASE_HASH_KEY,
   type DiscoveryCatalog,
   discoverySkillRefresher,
+  discoverySkillTextFor,
   readBrainIndex,
   refreshDiscoverySkill,
   refreshDiscoverySkillIndex,
@@ -45,6 +49,7 @@ import {
   writeBrainIndex,
 } from './discovery-skill-index.ts';
 import { prepareUserSkillSetup } from './user-skill-setup.ts';
+import { writeUserSkill } from './write-user-skill.ts';
 
 const SHIPPED = readFileSync(
   join(import.meta.dirname, '../../../server/assets/skills/discovery/SKILL.md'),
@@ -90,6 +95,35 @@ const description = (file: string) =>
   parseFrontmatterRecord(readFileSync(file, 'utf8'))?.description as string;
 const metadata = (file: string) =>
   parseFrontmatterRecord(readFileSync(file, 'utf8'))?.metadata as Record<string, unknown>;
+
+function installTerminalCommand(
+  home: string,
+  channel: DesktopProductName,
+  { platform = process.platform, consent = {} }: { platform?: string; consent?: object } = {},
+) {
+  const bin = pathShimBinDir(channel, home);
+  mkdirSync(bin, { recursive: true });
+  writeFileSync(join(bin, DESKTOP_PRODUCTS[channel].cliCommandName), '#!/bin/sh\n');
+  const marker = pathShimMarkerPath(channel, home, platform);
+  mkdirSync(dirname(marker), { recursive: true });
+  writeFileSync(marker, JSON.stringify({ version: 1, rcFiles: [], ...consent }));
+}
+
+function installApp(
+  home: string,
+  product: DesktopProduct,
+  platform: 'linux' | 'darwin' | 'win32',
+): string {
+  const app = {
+    linux: join(home, 'opt', product.productName),
+    darwin: join(home, 'Applications', `${product.productName}.app`),
+    win32: join(home, 'local', 'Programs', desktopWindowsInstallDirNames(product)[0] ?? ''),
+  }[platform];
+  const cli = join(app, platform === 'darwin' ? 'Contents/Resources' : 'resources', 'cli');
+  mkdirSync(cli, { recursive: true });
+  writeFileSync(join(cli, 'package.json'), JSON.stringify({ name: '@inkeep/openknowledge' }));
+  return app;
+}
 
 const complete = (account: string, ...names: string[]): DiscoveryCatalog => ({
   kind: 'complete',
@@ -142,6 +176,83 @@ describe('refreshDiscoverySkillIndex', () => {
     const { home, file } = homeWith('.claude/skills');
     refresh(home, complete('alice'));
     expect(description(file)).toBe(parseFrontmatterRecord(SHIPPED)?.description);
+  });
+
+  it.each([
+    { writer: 'stable', platform: 'linux', by: 'command' },
+    { writer: 'cloud', platform: 'linux', by: 'command' },
+    { writer: 'stable', platform: 'linux', by: 'app' },
+    { writer: 'stable', platform: 'darwin', by: 'app' },
+    { writer: 'stable', platform: 'win32', by: 'app' },
+  ] as const)(
+    'on $platform leaves the copy $writer wrote alone while its $by is installed, and takes it over once that is gone',
+    ({ writer, platform, by }) => {
+      vi.stubEnv('XDG_CONFIG_HOME', undefined);
+      const product = DESKTOP_PRODUCTS[writer];
+      const { home, file } = homeWith('.claude/skills', discoverySkillTextFor(SHIPPED, product));
+      const installed = by === 'app' ? installApp(home, product, platform) : undefined;
+      if (by === 'command') installTerminalCommand(home, writer, { platform });
+      const refreshAs = (channel: DesktopProductName, catalog: DiscoveryCatalog) =>
+        refreshDiscoverySkillIndex({
+          home,
+          catalog,
+          env: { LOCALAPPDATA: join(home, 'local') },
+          shippedSkillMd: SHIPPED,
+          channel,
+          platform,
+          systemRoot: home,
+        });
+      expect(refreshAs(writer, complete('alice', 'wine'))).toEqual([
+        { path: file, action: 'updated' },
+      ]);
+      const written = readFileSync(file, 'utf8');
+
+      for (const catalog of [complete('bob', 'cheese'), { kind: 'signed-out' }] as const) {
+        expect(refreshAs('beta', catalog)).toEqual([{ path: file, action: 'unchanged' }]);
+        expect(readFileSync(file, 'utf8')).toBe(written);
+      }
+
+      rmSync(installed ?? pathShimBinDir(writer, home), {
+        recursive: true,
+      });
+      expect(refreshAs('beta', complete('bob', 'cheese'))).toEqual([
+        { path: file, action: 'updated' },
+      ]);
+      expect(readFileSync(file, 'utf8')).toContain('openknowledge-beta');
+    },
+  );
+
+  it('keeps a signed-out npm Stable update until the command file disappears, even with an empty PATH', () => {
+    const { home, file } = homeWith('.claude/skills');
+    const entry = join(home, 'prefix/lib/node_modules/@inkeep/openknowledge/dist/cli.mjs');
+    mkdirSync(dirname(entry), { recursive: true });
+    writeFileSync(entry, '');
+    const argv = process.argv;
+    onTestFinished(() => {
+      process.argv = argv;
+    });
+    process.argv = [process.execPath, entry];
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
+    vi.stubEnv('OK_BUNDLED_SKILLS_DIR', join(import.meta.dirname, '../../../server/assets/skills'));
+    expect(writeUserSkill('claude', home).action).toBe('overwritten');
+    const stable = readFileSync(file, 'utf8');
+
+    const beta = (catalog: DiscoveryCatalog) =>
+      refreshDiscoverySkillIndex({
+        home,
+        catalog,
+        channel: 'beta',
+        env: { PATH: '' },
+        systemRoot: home,
+        shippedSkillMd: `${SHIPPED}\nNew instructions in Beta.\n`,
+      });
+    expect(beta(complete('bob', 'cheese'))).toEqual([{ path: file, action: 'unchanged' }]);
+    expect(beta({ kind: 'signed-out' })).toEqual([{ path: file, action: 'unchanged' }]);
+    expect(readFileSync(file, 'utf8')).toBe(stable);
+
+    rmSync(entry);
+    expect(beta(complete('bob', 'cheese'))).toEqual([{ path: file, action: 'updated' }]);
+    expect(readFileSync(file, 'utf8')).toContain('openknowledge-beta');
   });
 
   it('preserves a user-edited copy byte for byte and reports a conflict', () => {
@@ -352,13 +463,7 @@ describe('refreshDiscoverySkillIndex', () => {
     },
   ])('counts a terminal command that $state as installed: $installed', ({ consent, installed }) => {
     const { home } = homeWith('.claude/skills');
-    const bin = pathShimBinDir('beta', home);
-    mkdirSync(bin, { recursive: true });
-    writeFileSync(join(bin, 'openknowledge-beta'), '#!/bin/sh\n');
-    writeFileSync(
-      pathShimMarkerPath('beta', home),
-      JSON.stringify({ version: 1, rcFiles: [], ...consent }),
-    );
+    installTerminalCommand(home, 'beta', { consent });
     expect(cloudCliInstalled(home, 'beta')).toBe(installed);
   });
 
@@ -422,6 +527,7 @@ describe('refreshDiscoverySkillIndex', () => {
     writeBrainIndex(home, { kind: 'signed-out' });
     expect(readBrainIndex(home)).toEqual([]);
     expect(JSON.parse(readFileSync(join(data, 'brain-index.json'), 'utf8'))).toEqual({
+      cliEntry: process.argv[1],
       brains: [],
       projects: [],
     });

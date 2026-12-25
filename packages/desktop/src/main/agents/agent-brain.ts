@@ -143,6 +143,7 @@ export function agentBrainFor(input: {
   const stateDir = join(agentStateRoot(input.home), ...stateFolders(input.project));
   const command = input.cliCommandName;
   const oss = command === DESKTOP_PRODUCTS.oss.cliCommandName;
+  const skillCommand = `Where a skill names another OpenKnowledge command, use \`${command}\` instead. `;
   const noteFor = (folder: string) =>
     `The user's brain is "${input.name}", stored in OpenKnowledge. ${folder} ` +
     'When the user asks about their files, documents, or brain, they mean this ' +
@@ -150,6 +151,7 @@ export function agentBrainFor(input: {
     'pinned to it, so leave out `--brain`, also where a skill says to pass it; only `brains bind_folder` ' +
     `and \`brains delete\` need it, with the \`scope/name\` that \`${command} brains\` lists; ` +
     `"${input.name}" is a display name, not a value for \`--brain\`. ` +
+    skillCommand +
     pageTextRule(command);
   const home = input.project.kind === 'home';
   const place = input.project.kind === 'home' ? input.project.place : null;
@@ -166,6 +168,7 @@ export function agentBrainFor(input: {
     `(a folder on this computer) or \`${command} brains create\` (Cloud) when the user asks for a brain ` +
     'or when a migration should become one. To work in a brain, pass `--brain` its name or `scope/name` ' +
     `as \`${command} brains\` lists it. ` +
+    skillCommand +
     pageTextRule(command, '--brain <scope/name> ') +
     workspaceNote;
   const scratchNote = home

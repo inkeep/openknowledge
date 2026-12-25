@@ -8,7 +8,9 @@ import {
   cloudSkillDir,
   cloudSkillFolderState,
   cloudUserSkillBase,
+  cloudUserSkillRootBase,
   findCloudSkillCopy,
+  folderEntryPath,
   isCloudUserSkillHostPresent,
 } from './cloud-skill-roots.ts';
 import {
@@ -16,8 +18,11 @@ import {
   classifyDiscoverySkillCopy,
   discoverySkillTextFor,
   matchesDiscoverySkillEdition,
+  otherEditionSkillCopies,
   refreshDiscoverySkill,
+  renderDiscoverySkill,
   skillRefreshLog,
+  writeBrainIndex,
 } from './discovery-skill-index.ts';
 import { replaceBundleDir } from './replace-bundle-dir.ts';
 import { sweepRetiredBuiltinSkillCopies } from './retired-skill-copies.ts';
@@ -87,45 +92,53 @@ export function writeUserSkill(
     return { editorId: editor, label: editor, action: 'skipped-unsupported', path: skillPath };
   }
   const copy = findCloudSkillCopy('user', editor, home, product.discoverySkillDirName);
+  let path = skillPath;
   try {
-    if (copy === null || copy.own) {
+    const others = otherEditionSkillCopies(editor, home, product);
+    const targets = new Map<string, string>();
+    for (const other of others) {
+      path = join(other.dir, 'SKILL.md');
+      if (other.edited)
+        throw new Error(
+          `The discovery skill written by ${other.edition} was modified. Move it aside before installing this copy.`,
+        );
+      assertSkillTargetContained(other.dir, cloudUserSkillRootBase(home, other.root));
+      targets.set(folderEntryPath(other.dir), path);
+    }
+    if (others.length === 0 && (copy === null || copy.own)) {
       const blocked = ownershipBlock(editor, skillPath);
       if (blocked !== null) return blocked;
       assertSkillTargetContained(dirname(skillPath), cloudUserSkillBase(editor, home));
+      targets.set(dirname(skillPath), skillPath);
     }
-    if (copy !== null) {
+    if (copy !== null && (copy.own || others.length === 0)) {
+      path = join(copy.dir, 'SKILL.md');
       const existing = classifyDiscoverySkillCopy(copy.dir, product);
       if (!matchesDiscoverySkillEdition(existing, product, copy.own ? 'write' : 'read'))
         throw new Error(
           'The existing discovery skill was modified or belongs to another installation. Move it aside before installing this copy.',
         );
-      if (!copy.own) {
-        if (product.discoverySkillDirName !== 'openknowledge-oss')
-          sweepRetiredBuiltinSkillCopies({ home, editors: [editor] });
-        return {
-          editorId: editor,
-          label: editor,
-          action: 'skipped-present',
-          path: join(copy.dir, 'SKILL.md'),
-        };
-      }
     }
-    const sourceDir = resolveBundledSkillDir('discovery');
-    const action = replaceBundleDir(sourceDir, skillPath, (text) =>
-      discoverySkillTextFor(text, product),
-    );
-    if (product.discoverySkillDirName === 'openknowledge-oss')
-      return { editorId: editor, label: editor, action, path: skillPath };
-    const cached = cachedDiscoveryCatalog(home, product);
-    if (cached.kind === 'complete') refreshDiscoverySkill(home, skillRefreshLog(home), cached);
-    sweepRetiredBuiltinSkillCopies({ home, editors: [editor] });
-    return { editorId: editor, label: editor, action, path: skillPath };
+    const oss = product.discoverySkillDirName === 'openknowledge-oss';
+    const cached = !oss && targets.size > 0 ? cachedDiscoveryCatalog(home, product) : undefined;
+    if (cached !== undefined) writeBrainIndex(home, cached, product);
+    let action: UserSkillWriteResult['action'] = 'skipped-present';
+    for (path of targets.values())
+      action = replaceBundleDir(resolveBundledSkillDir('discovery'), path, (text) => {
+        const shipped = discoverySkillTextFor(text, product);
+        return oss ? shipped : renderDiscoverySkill(shipped, [], [], undefined);
+      });
+    if (!oss) {
+      if (cached?.kind === 'complete') refreshDiscoverySkill(home, skillRefreshLog(home));
+      sweepRetiredBuiltinSkillCopies({ home, editors: [editor] });
+    }
+    return { editorId: editor, label: editor, action, path };
   } catch (err) {
     return {
       editorId: editor,
       label: editor,
       action: 'failed',
-      path: skillPath,
+      path,
       error: err instanceof Error ? err.message : String(err),
     };
   }

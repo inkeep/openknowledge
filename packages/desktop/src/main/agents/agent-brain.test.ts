@@ -266,6 +266,24 @@ describe('agentBrainFor', () => {
     },
   );
 
+  test.each([CLOUD_BRAIN, cloudHome('ws-1')])(
+    'uses this app’s command over a skill’s in $kind chats',
+    (project) => {
+      const { note } = agentBrainFor({
+        home: HOME,
+        cliPath: '/app/ok.sh',
+        cliCommand: '/app/openknowledge-beta.sh',
+        cliCommandName: 'openknowledge-beta',
+        name: 'notes',
+        project,
+        syncedFolder: null,
+      });
+      expect(note).toContain(
+        'Where a skill names another OpenKnowledge command, use `openknowledge-beta` instead.',
+      );
+    },
+  );
+
   test('directs the agent to the channel command for brain work', () => {
     const { note } = agentBrainFor({
       home: HOME,

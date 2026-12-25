@@ -246,6 +246,9 @@ msgstr "{0} Properties"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "{0} set this up. Turning it on moves it to {1}."
+
 msgid "{0} skills selected"
 msgstr "{0} skills selected"
 
@@ -16718,6 +16721,9 @@ msgstr "This document was moved in the cloud to {cloudPath}. This deletes it the
 
 msgid "This document's recent history"
 msgstr "This document's recent history"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "This entry changed after {0} wrote it. Move it aside before turning on Skill."
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."

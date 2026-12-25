@@ -629,16 +629,21 @@ function ToolPartRow({
   const { t } = useLingui();
   const id = useId();
   const label = part === 'globalMcp' ? t`Global MCP server` : t`Skill`;
-  const disabled = cell.disabledReason !== null;
+  const source = cell.skillSource;
+  const disabled = cell.disabledReason !== null || source?.edited === true;
   const { sharedFolderWith, locked } = skillSharing(cell, isInstalled);
   const isWarning = cell.exception === 'warning' || cell.exception === 'error';
   const warning = !isWarning
     ? null
-    : cell.state === 'foreign'
-      ? t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`
-      : cell.state === 'foreign-replaceable'
-        ? t`OpenKnowledge does not recognize this entry. Turning it on replaces it.`
-        : t`This entry changed after OpenKnowledge wrote it. Turning it on replaces it.`;
+    : source !== undefined
+      ? source.edited
+        ? t`This entry changed after ${source.edition} wrote it. Move it aside before turning on Skill.`
+        : t`${source.edition} set this up. Turning it on moves it to ${source.target}.`
+      : cell.state === 'foreign'
+        ? t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`
+        : cell.state === 'foreign-replaceable'
+          ? t`OpenKnowledge does not recognize this entry. Turning it on replaces it.`
+          : t`This entry changed after OpenKnowledge wrote it. Turning it on replaces it.`;
   const reasons: Record<BlockedReason, string> = {
     foreign: t`OpenKnowledge does not recognize this entry, and cannot safely replace it in this file's format.`,
     'structural-na': t`This agent has no file of this kind on this device yet. You can turn this on once the agent has been opened.`,
@@ -722,6 +727,7 @@ function ToolPartRow({
           <div id={id} className="col-start-2 flex flex-col gap-1.5 text-sm text-muted-foreground">
             {description === null ? null : <p>{description}</p>}
             {warning === null ? null : <p className="text-warning">{warning}</p>}
+            {source?.edited && path !== null ? renderFilePath(path) : null}
             {notes.map((note) => (
               <p key={note}>{note}</p>
             ))}

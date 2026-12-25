@@ -246,6 +246,9 @@ msgstr "Propiedades de {0}"
 msgid "{0} runs in a terminal and doesn't accept attachments — choose an in-app agent instead."
 msgstr "{0} se ejecuta en una terminal y no acepta adjuntos — elige un agente integrado en la app."
 
+msgid "{0} set this up. Turning it on moves it to {1}."
+msgstr "{0} configuró esta entrada. Al activarla, pasará a {1}."
+
 msgid "{0} skills selected"
 msgstr "{0} habilidades seleccionadas"
 
@@ -16718,6 +16721,9 @@ msgstr "Este documento se movió en la nube a {cloudPath}. Esto lo elimina allí
 
 msgid "This document's recent history"
 msgstr "Historial reciente de este documento"
+
+msgid "This entry changed after {0} wrote it. Move it aside before turning on Skill."
+msgstr "Esta entrada cambió después de que {0} la escribiera. Muévela a otro lugar antes de activar Habilidad."
 
 msgid "This entry changed after OpenKnowledge wrote it. Turning it on replaces it."
 msgstr "Esta entrada cambió después de que OpenKnowledge la escribiera. Activarla la reemplaza."

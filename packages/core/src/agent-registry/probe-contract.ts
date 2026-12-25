@@ -2,7 +2,7 @@ import { ALL_SATISFIERS, isInRegistryView } from './agents.ts';
 import type { AgentId, IntegrationPiece, PathId, SatisfierId, SatisfierScope } from './ids.ts';
 import type { SatisfierRecord } from './schema.ts';
 import type { EnvTier, ProbeSnapshot, SatisfierProbe } from './snapshot.ts';
-import type { ProbeStrictness, SatisfierKind, SurfaceState } from './vocabulary.ts';
+import type { ProbeStrictness, SatisfierKind } from './vocabulary.ts';
 
 export interface ProbeWorkItem {
   readonly satisfierId: SatisfierId;
@@ -46,13 +46,7 @@ export function planProbes(agentIds?: readonly AgentId[]): readonly ProbeWorkIte
   ).map(({ item }) => item);
 }
 
-export type ProbeAnswer = {
-  readonly state: SurfaceState;
-  readonly strictness?: readonly ProbeStrictness[];
-  readonly sharedWith?: readonly AgentId[];
-  readonly path?: string;
-  readonly alsoLoads?: readonly string[];
-} | null;
+export type ProbeAnswer = SatisfierProbe | null;
 
 export type ProbeResolver = (item: ProbeWorkItem) => ProbeAnswer | Promise<ProbeAnswer>;
 
@@ -89,6 +83,7 @@ function toProbe(item: ProbeWorkItem, answer: ProbeAnswer): SatisfierProbe {
   const alsoLoads = answer.alsoLoads?.filter((loaded) => loaded.length > 0) ?? [];
   return {
     state: answer.state,
+    ...(answer.skillSource === undefined ? {} : { skillSource: answer.skillSource }),
     ...(strictness === undefined ? {} : { strictness }),
     ...(shared === undefined || shared.length === 0 ? {} : { sharedWith: shared }),
     ...(path === undefined ? {} : { path }),

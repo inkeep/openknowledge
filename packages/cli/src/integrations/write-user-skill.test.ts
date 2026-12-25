@@ -80,7 +80,7 @@ describe('writeUserSkill', () => {
     expect(writeUserSkill('claude', home).action).toBe('written');
 
     const installed = join(home, '.claude', 'skills', DISCOVERY_DIR, 'SKILL.md');
-    expect(readFileSync(installed, 'utf8')).toBe(writtenBy('stable'));
+    expect(readFileSync(installed, 'utf8')).toBe(renderedCopy(writtenBy('stable')));
   });
 
   test('replaces the copy an earlier build wrote under the retired name and keeps an unstamped one', () => {
@@ -222,6 +222,43 @@ describe('user Skill copies across editions', () => {
     },
   );
 
+  test.each([false, true])(
+    'replaces a Beta copy once, even when shared through a link: %s',
+    async (linked) => {
+      mkdirSync(join(home, '.cursor'));
+      const skills = join(home, '.cursor', 'skills');
+      seedSkill(join(skills, DISCOVERY_DIR), writtenBy('beta'));
+      if (linked) {
+        mkdirSync(join(home, '.agents'));
+        symlinkSync(skills, join(home, '.agents', 'skills'), 'junction');
+      }
+      const writes = vi.spyOn(await import('./replace-bundle-dir.ts'), 'replaceBundleDir');
+      onTestFinished(() => writes.mockRestore());
+
+      expect(writeUserSkill('cursor', home).action).toBe('overwritten');
+      expect(readFileSync(join(skills, DISCOVERY_DIR, 'SKILL.md'), 'utf8')).toBe(
+        renderedCopy(writtenBy('stable')),
+      );
+      expect(writes).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('Cursor checks its own edited copy before switching a shared Beta copy', () => {
+    const own = join(home, '.cursor/skills/openknowledge');
+    const shared = join(home, '.agents/skills/openknowledge');
+    const edited = writtenBy('stable') + '\nAlso try openknowledge-beta.\n';
+    const beta = writtenBy('beta');
+    seedSkill(own, edited);
+    seedSkill(shared, beta);
+
+    expect(writeUserSkill('cursor', home)).toMatchObject({
+      action: 'failed',
+      path: join(own, 'SKILL.md'),
+    });
+    expect(readFileSync(join(shared, 'SKILL.md'), 'utf8')).toBe(beta);
+    expect(readFileSync(join(own, 'SKILL.md'), 'utf8')).toBe(edited);
+  });
+
   test('Cursor refuses an OSS skill alias to a Stable copy in the Claude root', () => {
     mkdirSync(join(home, '.cursor'));
     const skills = join(home, '.claude', 'skills');
@@ -284,6 +321,18 @@ describe('a user skills folder aliased outside the home directory', () => {
 
   afterEach(() => {
     rmSync(root, { recursive: true, force: true });
+  });
+
+  test('Cursor cannot switch a shared Beta copy outside home to Stable', () => {
+    mkdirSync(join(home, '.cursor'));
+    const beta = writtenBy('beta');
+    seedSkill(join(outside, DISCOVERY_DIR), beta);
+
+    const result = writeUserSkill('cursor', home);
+
+    expect(result.action).toBe('failed');
+    expect(result.error).toContain('outside');
+    expect(readFileSync(join(outside, DISCOVERY_DIR, 'SKILL.md'), 'utf8')).toBe(beta);
   });
 
   test('is not removed through the alias', () => {

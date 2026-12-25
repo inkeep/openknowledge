@@ -10,6 +10,11 @@ export interface SatisfierProbe {
   readonly strictness?: readonly ProbeStrictness[];
   readonly sharedWith?: readonly AgentId[];
   readonly path?: string;
+  readonly skillSource?: {
+    readonly edition: string;
+    readonly target: string;
+    readonly edited: boolean;
+  };
   readonly alsoLoads?: readonly string[];
 }
 
@@ -50,12 +55,7 @@ export function readSatisfierProbe(
   if (!isRecord(satisfiers)) return undefined;
   const entry = satisfiers[id];
   if (!isRecord(entry)) return undefined;
-  const { state, strictness, sharedWith, alsoLoads } = entry as {
-    state?: unknown;
-    strictness?: unknown;
-    sharedWith?: unknown;
-    alsoLoads?: unknown;
-  };
+  const { state, strictness, sharedWith, alsoLoads, skillSource } = entry;
   if (typeof state !== 'string' || state.length === 0) return undefined;
   const keys = Array.isArray(strictness)
     ? strictness
@@ -70,6 +70,18 @@ export function readSatisfierProbe(
     : [];
   return {
     state,
+    ...(isRecord(skillSource) &&
+    typeof skillSource.edition === 'string' &&
+    typeof skillSource.target === 'string' &&
+    typeof skillSource.edited === 'boolean'
+      ? {
+          skillSource: {
+            edition: skillSource.edition,
+            target: skillSource.target,
+            edited: skillSource.edited,
+          },
+        }
+      : {}),
     ...(keys === undefined ? {} : { strictness: keys }),
     ...(shared === undefined || shared.length === 0 ? {} : { sharedWith: shared }),
     ...(loaded.length === 0 ? {} : { alsoLoads: loaded }),
