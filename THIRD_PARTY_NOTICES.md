@@ -17262,7 +17262,7 @@ Homepage: https://fzf.netlify.app
 
 Copyright (c) 2021, Ajit
 
-### `highlight.js@11.11.1`
+### `highlight.js@11.13.0`
 Homepage: https://highlightjs.org/
 
 Copyright (c) 2006, Ivan Sagalaev.
