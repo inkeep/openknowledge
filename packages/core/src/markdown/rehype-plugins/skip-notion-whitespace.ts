@@ -1,15 +1,17 @@
 import type { Comment, Element, Root, RootContent, Text } from 'hast';
 import type { Plugin } from 'unified';
+import { wrapNotionCallouts } from './wrap-notion-callouts.ts';
 
 const NOTION_COMMENT_RE = /notionvc:/i;
 const LINE_END_TAGS =
   /^(?:aside|blockquote|br|details|div|figcaption|figure|h[1-6r]|li|ol|p|pre|summary|table|tbody|td|tfoot|th|thead|tr|ul)$/;
 
-export const rehypeSkipNotionWhitespace: Plugin<[], Root> = () => {
+export const rehypeSkipNotionWhitespace: Plugin<[{ callouts?: boolean }?], Root> = (options) => {
   return (tree) => {
     if (!hasNotionMarker(tree)) return;
     convertLiteralNewlinesToBreaks(tree);
     dropNotionMarkerComments(tree);
+    if (options?.callouts !== false) wrapNotionCallouts(tree);
   };
 };
 

@@ -87,6 +87,20 @@ describe('a paste into an empty paragraph', () => {
       '# Heading',
     ],
     [
+      'the Markdown flavor of a copied Slack message wins over its flat text',
+      { 'text/markdown': '- Soil\n  - Compost\n- Water', 'text/plain': 'Soil\nCompost\nWater' },
+      '- Soil\n  - Compost\n- Water',
+    ],
+    [
+      'HTML wins over the Markdown flavor beside it',
+      {
+        'text/markdown': '# From Markdown',
+        'text/plain': 'rich html',
+        'text/html': '<p>rich <b>html</b></p>',
+      },
+      'rich **html**',
+    ],
+    [
       'text that reads as Markdown wins over the HTML beside it',
       { 'text/plain': '# H\n\n- a\n- b', 'text/html': '<h1>From HTML</h1>' },
       '# H\n\n- a\n- b',
@@ -204,11 +218,6 @@ describe('a paste into an empty paragraph', () => {
       { 'text/x-gfm': `${'> '.repeat(5000)}deep`, 'text/plain': 'deep quote' },
       'deep quote',
     ],
-    [
-      'HTML too large to convert still lands as its text',
-      { 'text/html': '<b>big</b>'.padEnd(HTML_MAX_BYTES + 1), 'text/plain': 'big page' },
-      'big page',
-    ],
   ])('%s', (_name, clipboard, text) => {
     const editor = editorWith('');
 
@@ -245,7 +254,7 @@ describe('a paste from another app drops what that app adds around the words', (
     ],
     [
       'Word, with its own elements between the words',
-      '<html xmlns:o="urn:schemas-microsoft-com:office:office"><p class="MsoNormal" style="mso-margin-top-alt:auto">Quarterly<o:p>hidden field</o:p> report</p></html>',
+      '<html xmlns:o="urn:schemas-microsoft-com:office:office"><p class="MsoNormal" style="mso-margin-top-alt:auto">Quarterly<o:p>&nbsp;</o:p> report<o:p></o:p></p></html>',
       'Quarterly report\n',
     ],
     [
@@ -475,6 +484,70 @@ describe('text that reads as Markdown beside HTML', () => {
     expect(blocksOf(editor)).toEqual(readAsMarkdown(markdown));
   });
 
+  test.each<[string, Clipboard, string]>([
+    [
+      'its Markdown',
+      {
+        'text/plain':
+          '# Plan\n- one\n\n<aside>\n💡 Water early\n\n<aside>\n📌 Rest\n\n</aside>\n\n</aside>\n\nEnd',
+        'text/html':
+          '<h1>Plan</h1>\n<ul>\n<li>one</li>\n</ul>\n<p>&lt;aside&gt;<br>\n💡 Water early</p>\n<p>&lt;aside&gt;<br>\n📌 Rest</p>\n<p>&lt;/aside&gt;</p>\n<p>&lt;/aside&gt;</p>\n<p>End</p>\n<!-- notionvc: 1 -->',
+      },
+      '# Plan\n- one\n\n> [!note]\n> Water early\n>\n> > [!note]\n> > Rest\n\nEnd',
+    ],
+    [
+      'its HTML, where its text lacks a link',
+      {
+        'text/plain': '<aside>\n💡 Read Seed list\n\n</aside>\n\nEnd',
+        'text/html':
+          '<p>&lt;aside&gt;<br>\n💡 Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n<p>&lt;/aside&gt;</p>\n<p>End</p>\n<!-- notionvc: 1 -->',
+      },
+      '> [!note]\n> Read [Seed list](https://app.notion.com/p/1)\n\nEnd',
+    ],
+  ])('a callout from Notion becomes a callout from %s', (_name, clipboard, markdown) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(blocksOf(editor)).toEqual(readAsMarkdown(markdown));
+  });
+
+  test.each<[string, Clipboard]>([
+    ['its Markdown', { 'text/plain': '# Plan\n\n<aside>\n💡 Rest\n\n</aside>' }],
+    ['its HTML', { 'text/plain': 'Rest' }],
+  ])('the tag of a callout from another app stays as it is in %s', (_name, clipboard) => {
+    const editor = editorWith('');
+    const html = '<h1>Plan</h1><p>&lt;aside&gt;<br>💡 Rest</p><p>&lt;/aside&gt;</p>';
+
+    expect(paste(editor, { 'text/html': html, ...clipboard })).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).toContain('<aside>');
+    expect(JSON.stringify(editor.getJSON())).not.toContain('Callout');
+  });
+
+  test.each<[string, Clipboard]>([
+    [
+      'its HTML',
+      {
+        'text/plain': '<aside>\n💡 Water early\n\n</aside>',
+        'text/html':
+          '<p>&lt;aside&gt;<br>\n💡 Water early</p>\n<p>&lt;/aside&gt;</p>\n<!-- notionvc: 1 -->',
+      },
+    ],
+    [
+      'its Markdown',
+      {
+        'text/plain': '<aside>\n💡 Water early\n\n- [[Beds]]\n\n</aside>',
+        'text/html':
+          '<p>&lt;aside&gt;<br>\n💡 Water early</p>\n<ul><li>Beds</li></ul>\n<p>&lt;/aside&gt;</p>\n<!-- notionvc: 1 -->',
+      },
+    ],
+  ])('a callout from Notion stays text in a table cell, from %s', (_name, clipboard) => {
+    const editor = editorWith('| a |\n| --- |');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(editor.state.doc.textContent).toContain('Water early');
+    expect(JSON.stringify(editor.getJSON())).not.toContain('Callout');
+  });
+
   const source =
     '# Garden\n\n- [x] **Order** seeds\n\n```sh\n# daily\nwater\n```\n\nRead https://example.com/guide';
   const lines = source.split('\n');
@@ -593,6 +666,30 @@ describe('text that reads as Markdown beside HTML', () => {
 
     expect(paste(editor, { 'text/plain': plain, 'text/html': `<div>${html}</div>` })).toBe(true);
     expect(blocksOf(editor)).toEqual(readAsMarkdown(plain));
+  });
+
+  test('formatted text too large to convert lands as its text, with one warning', () => {
+    resetPasteFailureThrottle();
+    const told = vi.spyOn(toast, 'show');
+    onTestFinished(() => told.mockRestore());
+    const editor = editorWith('');
+    const html = '<b>big</b>'.padEnd(HTML_MAX_BYTES + 1);
+
+    expect(paste(editor, { 'text/plain': 'big page', 'text/html': html })).toBe(true);
+    expect(editor.state.doc.textContent).toBe('big page');
+    expect(told).toHaveBeenCalledOnce();
+  });
+
+  test('Markdown from a page too large to convert lands in a table cell without a warning', () => {
+    resetPasteFailureThrottle();
+    const told = vi.spyOn(toast, 'show');
+    onTestFinished(() => told.mockRestore());
+    const editor = editorWith('| a |\n| --- |');
+    const html = '<p>Order <b>seeds</b></p>'.padEnd(HTML_MAX_BYTES + 1);
+
+    expect(paste(editor, { 'text/plain': 'Order **seeds**', 'text/html': html })).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).toContain('Order **seeds**');
+    expect(told).not.toHaveBeenCalled();
   });
 
   test('a page whose text cannot be read as Markdown keeps its formatting without a warning', () => {
@@ -991,6 +1088,213 @@ describe('typing goes on behind pasted blocks', () => {
     expect(paste(editor, asMarkdown('red\n\n---'))).toBe(true);
     expect(typedInto(editor, 'x')).toBe('- one\n\nred\n\n---\n\n- xtwo');
   });
+});
+
+describe('cells of a spreadsheet pasted into a table', () => {
+  const page = '| Crop | Month |\n| --- | --: |\n| peas | May |\n| kale | June |';
+  const cellsOf = (...rows: string[][]): Clipboard => ({
+    'text/plain': rows
+      .map((row) => row.map((value) => value.replace(/<[^>]*>/g, ' ')).join('\t'))
+      .join('\n'),
+    'text/html': `<meta charset="utf-8"><table><colgroup><col></colgroup><tbody>${rows
+      .map((row) => `<tr>${row.map((value) => `<td>${value}</td>`).join('')}</tr>`)
+      .join('')}</tbody></table>`,
+  });
+  const twoByTwo = cellsOf(['a1', 'b1'], ['a2', 'b2']);
+
+  function selectCells(editor: Editor, from: string, to: string): void {
+    const cellPos = (text: string) => {
+      selectText(editor, text);
+      return editor.state.selection.$from.before(-1);
+    };
+    const [anchor, head] = [cellPos(from), cellPos(to)];
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, anchor, head)));
+  }
+
+  test.each<[string, string, Clipboard, string]>([
+    [
+      'its neighbors',
+      'peas',
+      twoByTwo,
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1 |\n| a2 | b2! |',
+    ],
+    [
+      'new rows and columns where the table ends',
+      'June',
+      twoByTwo,
+      '| Crop | Month |  |\n| --- | --: | - |\n| peas | May |  |\n| kale | a1 | b1 |\n|  | a2 | b2! |',
+    ],
+    [
+      'the heading row',
+      'Crop',
+      twoByTwo,
+      '| a1 | b1 |\n| --- | --: |\n| a2 | b2! |\n| kale | June |',
+    ],
+    [
+      'its neighbors, with a line break beside the table as in Google Docs',
+      'peas',
+      {
+        'text/html': `<b style="font-weight:normal;" id="docs-internal-guid-1"><br />${twoByTwo['text/html']}<br /></b>`,
+      },
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1 |\n| a2 | b2! |',
+    ],
+    [
+      'one row',
+      'peas',
+      cellsOf(['a1', 'b1']),
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1! |\n| kale | June |',
+    ],
+    [
+      'rows of different lengths',
+      'peas',
+      cellsOf(['a1', 'b1'], ['a2']),
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1 |\n| a2 | ! |',
+    ],
+  ])('fill the cell with the cursor and %s', (_where, cell, clipboard, typed) => {
+    const editor = editorWith(page);
+    selectText(editor, cell);
+    editor.commands.setTextSelection(editor.state.selection.to);
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(typedInto(editor, '!')).toBe(typed);
+    expect(cellsAndAlignment(blocksOf(editor))).toEqual(cellsAndAlignment(readAsMarkdown(typed)));
+  });
+
+  test('fill the selected cells', () => {
+    const editor = editorWith(page);
+    selectCells(editor, 'peas', 'June');
+
+    expect(paste(editor, cellsOf(['a1', 'b1']))).toBe(true);
+    expect(typedInto(editor, '!')).toBe(
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1 |\n| a1 | b1! |',
+    );
+  });
+
+  test('are cut to the selected cells', () => {
+    const editor = editorWith(page);
+    selectCells(editor, 'May', 'June');
+
+    expect(paste(editor, cellsOf(['a1', 'b1'], ['a2', 'b2'], ['a3', 'b3']))).toBe(true);
+    expect(typedInto(editor, '!')).toBe(
+      '| Crop | Month |\n| --- | --: |\n| peas | a1 |\n| kale | a2! |',
+    );
+  });
+
+  test('fill their cells, also where their text looks like Markdown', () => {
+    const editor = editorWith(page);
+    selectText(editor, 'peas');
+
+    expect(paste(editor, cellsOf(['1. Dig'], ['2. **Sow**']))).toBe(true);
+    expect(
+      editor.state.doc.firstChild?.children.map(({ children }) => children[0]?.textContent),
+    ).toEqual(['Crop', '1. Dig', '2. **Sow**']);
+  });
+
+  test.each<[string, string[][], string]>([
+    [
+      'with a blank first row',
+      [
+        ['', ''],
+        ['a2', 'b2'],
+      ],
+      '| Crop | Month |\n| --- | --: |\n|  |  |\n| a2 | b2! |',
+    ],
+    [
+      'with a line break in a cell',
+      [['a1<br>and more', 'b1']],
+      '| Crop | Month |\n| --- | --: |\n| a1<br />and more | b1! |\n| kale | June |',
+    ],
+    [
+      'of one paragraph each',
+      [['<p>a1</p>', '<div>b1</div>']],
+      '| Crop | Month |\n| --- | --: |\n| a1 | b1! |\n| kale | June |',
+    ],
+  ])('fill their cells %s', (_what, rows, typed) => {
+    const editor = editorWith(page);
+    selectText(editor, 'peas');
+
+    expect(paste(editor, cellsOf(...rows))).toBe(true);
+    expect(typedInto(editor, '!')).toBe(typed);
+  });
+
+  test.each([
+    ['paragraphs', '<p>Hi Kim</p><p>Beds are done.</p>', 'Hi Kim<br />Beds are done.'],
+    ['a list', '<ul><li>Dig</li></ul>', '- Dig'],
+    [
+      'bold paragraphs',
+      '<b><p>Hi Kim</p><p>Beds are done.</p></b>',
+      '**Hi Kim<br />Beds are done.**',
+    ],
+    [
+      'a table',
+      '<table><tr><td>Hi Kim</td></tr><tr><td>Beds are done.</td></tr></table>',
+      'Hi Kim<br />Beds are done.',
+    ],
+    ['a table of one row', '<table><tr><td>Hi Kim</td></tr></table>', 'Hi Kim'],
+  ])('go in at the cursor as text when one of them lays out %s', (_what, block, lines) => {
+    const editor = editorWith(page);
+    selectText(editor, 'peas');
+
+    expect(paste(editor, cellsOf([block], ['Bye']))).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).toBe(
+      `| Crop | Month |\n| --- | --: |\n| ${lines}<br />Bye | May |\n| kale | June |\n`,
+    );
+  });
+
+  test('replace a selection that begins above the table and leave the cells outside it', () => {
+    const editor = editorWith(`Intro\n\n${page}`);
+    selectText(editor, 'peas');
+    const { to } = editor.state.selection;
+    selectText(editor, 'Intro');
+    const { from } = editor.state.selection;
+    editor.commands.setTextSelection({ from, to });
+
+    expect(paste(editor, twoByTwo)).toBe(true);
+    const { textContent } = editor.state.doc;
+    expect(textContent).not.toMatch(/Intro|Crop|peas/);
+    expect(textContent).toMatch(/a1b1a2b2.*May.*kale.*June/);
+  });
+
+  test('go in at the cursor when there is only one, and leave what the cell holds', () => {
+    const editor = editorWith(page);
+    selectText(editor, 'peas');
+    editor.commands.setTextSelection(editor.state.selection.to);
+
+    expect(paste(editor, cellsOf(['12']))).toBe(true);
+    expect(typedInto(editor, '!')).toBe(
+      '| Crop | Month |\n| --- | --: |\n| peas12! | May |\n| kale | June |',
+    );
+  });
+
+  test('fill every selected cell when there is only one', () => {
+    const editor = editorWith(page);
+    selectCells(editor, 'peas', 'June');
+
+    expect(paste(editor, cellsOf(['12']))).toBe(true);
+    expect(typedInto(editor, '!')).toBe(
+      '| Crop | Month |\n| --- | --: |\n| 12 | 12 |\n| 12 | 12! |',
+    );
+  });
+
+  test('stay in the one cell when other text was copied with them', () => {
+    const editor = editorWith(page);
+    selectText(editor, 'peas');
+    const clipboard = { 'text/html': `<p>Beds</p>${twoByTwo['text/html']}` };
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(mdManager.serialize(editor.getJSON())).toContain(
+      '| Beds<br />a1<br />b1<br />a2<br />b2 | May |',
+    );
+  });
+
+  function cellsAndAlignment(content: unknown): unknown {
+    return JSON.parse(
+      JSON.stringify(content, (key, value) =>
+        key === 'attrs' ? { align: value.align ?? null } : value,
+      ),
+    );
+  }
 });
 
 describe('a copied list item pasted into the text of a paragraph or heading', () => {

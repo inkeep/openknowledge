@@ -1,3 +1,4 @@
+import { markdown } from '@codemirror/lang-markdown';
 import { EditorSelection } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
@@ -18,6 +19,7 @@ function openMarkdown(source: string, selection: { anchor: number; head?: number
     selection: EditorSelection.single(selection.anchor, selection.head ?? selection.anchor),
     extensions: [
       sourceModeSetup,
+      markdown(),
       markdownSourceCollab(ytext, new Y.UndoManager(ytext)),
       createSourceClipboardExtension(),
     ],
@@ -45,6 +47,9 @@ function clipboardWith(data: Readonly<Record<string, string>>): DataTransfer {
 
 const everything = (source: string) => ({ anchor: 0, head: source.length });
 
+const NOTION_CALLOUT =
+  '<p>&lt;aside&gt;<br>\n💡 Rest</p>\n<p>&lt;/aside&gt;</p>\n<!-- notionvc: 1 -->';
+
 test('a cut with nothing selected leaves the line, and the next words follow a paste', () => {
   const { view, ytext } = openMarkdown('one two', { anchor: 4 });
 
@@ -54,6 +59,30 @@ test('a cut with nothing selected leaves the line, and the next words follow a p
   send(view, 'paste', clipboardWith({ 'text/html': '<p>rich <b>html</b></p>' }));
   view.dispatch(view.state.replaceSelection('|'));
   expect(ytext.toString()).toBe('one rich **html**\n|two');
+});
+
+const FENCE = '```\nhost\n```\n';
+
+test.each([
+  ['a callout from Notion', '<aside>\n💡 Rest\n\n</aside>', { 'text/html': NOTION_CALLOUT }],
+  ['formatted words', 'rich html', { 'text/html': '<p>rich <b>html</b></p>' }],
+  ['an address over selected words', 'https://example.com', {}],
+  [
+    'text cut in the visual editor, without its comment',
+    'Ask Kim',
+    { [OK_INTERNAL_CLIPBOARD_MIME]: 'Ask Kim %%note%%' },
+  ],
+])('%s goes into a code block as the text it is', (_name, plain, others) => {
+  for (const [source, anchor] of [
+    [FENCE, 4],
+    ['Before.\n\n    host\n', 13],
+  ] as const) {
+    const { view, ytext } = openMarkdown(source, { anchor, head: anchor + 'host'.length });
+
+    send(view, 'paste', clipboardWith({ 'text/plain': plain, ...others }));
+
+    expect(ytext.toString()).toBe(source.replace('host', plain));
+  }
 });
 
 test.each(['copy', 'cut'] as const)(
@@ -81,6 +110,8 @@ const CUT_IN_THE_VISUAL_EDITOR = {
   'text/plain': 'Ask Ada\n',
   'text/html': '<p data-pm-slice="1 1 []">Ask Ada</p>',
 };
+
+const SLACK_MESSAGE = { 'text/markdown': '- Soil\n  - Compost', 'text/plain': 'Soil\nCompost' };
 
 test.each([
   [
@@ -127,6 +158,27 @@ test.each([
         '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p>Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n</ul>\n<!-- notionvc: 1 -->',
     },
     '- [ ]  Buy beans\n- Read Seed list',
+  ],
+  [
+    'a callout from Notion as one, from its Markdown',
+    {
+      'text/plain': '- one\n\n<aside>\n💡 Rest\n\n</aside>',
+      'text/html': NOTION_CALLOUT,
+    },
+    '- one\n\n> [!note]\n> Rest',
+  ],
+  [
+    'a callout from Notion as one, from its HTML',
+    { 'text/plain': '<aside>\n💡 Rest\n\n</aside>', 'text/html': NOTION_CALLOUT },
+    '> [!note]\n> Rest\n',
+  ],
+  [
+    'the tag of a callout from another app as it is',
+    {
+      'text/plain': '# Plan\n\n<aside>\n💡 Rest\n\n</aside>',
+      'text/html': '<h1>Plan</h1><p>&lt;aside&gt;<br>💡 Rest</p><p>&lt;/aside&gt;</p>',
+    },
+    '# Plan\n\n<aside>\n💡 Rest\n\n</aside>',
   ],
   [
     'a long list from Notion of nothing but to-dos',
@@ -177,6 +229,15 @@ test.each([
     'rich **html**\n',
   ],
   [
+    'web content rather than the Markdown beside it',
+    {
+      'text/markdown': '# From Markdown',
+      'text/plain': 'rich html',
+      'text/html': '<p>rich <b>html</b></p>',
+    },
+    'rich **html**\n',
+  ],
+  [
     'a part of a web page copied on Windows, without the marks around it',
     {
       'text/plain': 'Water the beds',
@@ -212,6 +273,7 @@ test.each([
 test.each([
   ['text cut in the visual editor', CUT_IN_THE_VISUAL_EDITOR, 'Ask <@usr_1> %%note%%\n'],
   ['formatted text', { 'text/html': '<p>Ask <b>Ada</b></p>' }, 'Ask **Ada**\n'],
+  ['the Markdown of a copied Slack message', SLACK_MESSAGE, '- Soil\n  - Compost'],
 ])('pastes %s at every cursor, which then stands behind it', (_what, data, pasted) => {
   const { view, ytext } = openMarkdown('A: B: ', { anchor: 0 });
   const cursors = [EditorSelection.cursor(3), EditorSelection.cursor(6)];

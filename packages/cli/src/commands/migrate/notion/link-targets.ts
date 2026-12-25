@@ -1,5 +1,5 @@
-import { maskNonRenderingContexts, stripFrontmatter } from '@inkeep/openknowledge-core';
-import { markdownSourcePositions } from '@inkeep/openknowledge-core/markdown';
+import { stripFrontmatter } from '@inkeep/openknowledge-core';
+import { markdownSourcePositions, maskCodeAndHtml } from '@inkeep/openknowledge-core/markdown';
 import {
   formatAngleDestination,
   formatRawDestination,
@@ -11,22 +11,6 @@ export interface LinkTargetOptions {
     href: string,
     line: number,
   ) => { href: string; title?: string; database?: ReadonlySet<string> };
-}
-
-function maskCodeAndHtml(body: string, codeRanges: { start: number; end: number }[]) {
-  let cursor = 0;
-  let visible = '';
-  for (const { start, end } of codeRanges) {
-    visible += body.slice(cursor, start) + body.slice(start, end).replace(/[^\r\n]/g, ' ');
-    cursor = end;
-  }
-  return maskNonRenderingContexts(visible + body.slice(cursor));
-}
-
-export function visibleMarkdown(source: string): string {
-  const { frontmatter, body } = stripFrontmatter(source);
-  const { codeRanges } = markdownSourcePositions(body);
-  return frontmatter.replace(/[^\r\n]/g, ' ') + maskCodeAndHtml(body, codeRanges);
 }
 
 export function settingsLength(lines: string[], start: number, fields: ReadonlySet<string>) {

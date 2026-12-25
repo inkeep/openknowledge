@@ -1,4 +1,5 @@
-import { visibleMarkdown } from './link-targets.ts';
+import { visibleMarkdown } from '@inkeep/openknowledge-core/markdown';
+
 export interface Base64Result {
   markdown: string;
   assets: Array<{ filename: string; bytes: Uint8Array }>;

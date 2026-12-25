@@ -30,8 +30,8 @@ import {
   LOCAL_DIR,
   RETIRED_HYPHENATED_CONFIG_DIR,
 } from '@inkeep/openknowledge-core/constants/openknowledge-dir';
+import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import { escapeDisplayPath } from '../../../utils/escape-display-path.ts';
-import { asideToCallout } from './aside-callout.ts';
 import { extractBase64Images } from './base64-images.ts';
 import { detectDatabases } from './databases.ts';
 import { isNotionExport } from './detect.ts';

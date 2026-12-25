@@ -1,4 +1,15 @@
-import type { Html, List, Nodes, PhrasingContent, Root, TableCell } from 'mdast';
+import type {
+  Delete,
+  Emphasis,
+  Html,
+  Link,
+  List,
+  Nodes,
+  PhrasingContent,
+  Root,
+  Strong,
+  TableCell,
+} from 'mdast';
 import { visit } from 'unist-util-visit';
 import { escapeDecodedTableCellPipes } from './wiki-escape.ts';
 
@@ -17,6 +28,8 @@ const CELL_PHRASING_TYPES: ReadonlySet<string> = new Set([
   'strong',
   'text',
 ]);
+
+const MARK_TYPES: ReadonlySet<string> = new Set(['delete', 'emphasis', 'link', 'strong']);
 
 function substituteBreaksWithBrHtml(node: { children?: Nodes[] }): void {
   const children = node.children;
@@ -52,6 +65,19 @@ function isInline(node: Nodes): node is PhrasingContent {
   );
 }
 
+function isMarkAroundBlocks(node: Nodes): node is Delete | Emphasis | Link | Strong {
+  return MARK_TYPES.has(node.type) && !isInline(node);
+}
+
+function flattenBlocksInMarks(node: { children?: Nodes[] }): void {
+  for (const child of node.children ?? []) {
+    flattenBlocksInMarks(child as { children?: Nodes[] });
+    if (isMarkAroundBlocks(child)) {
+      child.children = flattenCellBlocks(inlineRunsAsParagraphs(child.children));
+    }
+  }
+}
+
 function inlineRunsAsParagraphs(children: readonly Nodes[]): Nodes[] {
   const blocks: Nodes[] = [];
   let run: PhrasingContent[] = [];
@@ -74,6 +100,7 @@ function inlineRunsAsParagraphs(children: readonly Nodes[]): Nodes[] {
 
 export function flattenTableCellsInTree(tree: Root): void {
   visit(tree, 'tableCell', (cell: TableCell) => {
+    flattenBlocksInMarks(cell);
     const hasBlockChild = cell.children.some((child) => !CELL_PHRASING_TYPES.has(child.type));
     if (hasBlockChild) {
       cell.children = flattenCellBlocks(inlineRunsAsParagraphs(cell.children));

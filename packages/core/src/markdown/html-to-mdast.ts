@@ -9,7 +9,7 @@ import type {
   Root as MdastRoot,
   Strong,
 } from 'mdast';
-import type { Handle } from 'mdast-util-to-markdown';
+import type { Handle, Join } from 'mdast-util-to-markdown';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
@@ -24,6 +24,7 @@ import { rehypeHeadFirstRow } from './rehype-plugins/head-first-row.ts';
 import { rehypeLiftFormulas } from './rehype-plugins/lift-formulas.ts';
 import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
 import { rehypeNestMsoLists } from './rehype-plugins/nest-mso-lists.ts';
+import { rehypeNestSlackLists } from './rehype-plugins/nest-slack-lists.ts';
 import { rehypeSkipNotionWhitespace } from './rehype-plugins/skip-notion-whitespace.ts';
 import { rehypeStripCocoaMeta } from './rehype-plugins/strip-cocoa-meta.ts';
 import { rehypeStripGdocsWrapper } from './rehype-plugins/strip-gdocs-wrapper.ts';
@@ -33,6 +34,8 @@ import { rehypeStripGsheetsWrapper } from './rehype-plugins/strip-gsheets-wrappe
 import { rehypeStripMsoStyles } from './rehype-plugins/strip-mso-styles.ts';
 import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts';
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
+import { styleValue } from './rehype-plugins/style-value.ts';
+import { textOf } from './rehype-plugins/text-of.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { isUserMentionId } from './user-mention-id.ts';
 
@@ -41,6 +44,7 @@ interface HtmlToMdastOptions {
   maxBytes?: number;
   bounded?: boolean;
   dropComments?: boolean;
+  notionCallouts?: boolean;
 }
 
 export const HTML_MAX_BYTES = 5 * 1024 * 1024;
@@ -68,6 +72,7 @@ export const cleanupPlugins: Plugin[] = [
   rehypeSkipNotionWhitespace as Plugin,
   rehypeStripVscodeSpans as Plugin,
   rehypeStripGsheetsWrapper as Plugin,
+  rehypeNestSlackLists as Plugin,
   rehypeStripSlackClasses as Plugin,
   rehypeStripGithubHovercard as Plugin,
 ];
@@ -263,6 +268,28 @@ const spanHandler: RehypeRemarkHandler = (state, node) => {
   return result;
 };
 
+function isLayoutRow(node: ElementContent | undefined): node is HastElement {
+  if (node?.type !== 'element' || node.tagName !== 'tr') return false;
+  return styleValue(node, 'display') === 'none' && textOf(node).trim() === '';
+}
+
+function rehypeDropLayoutRows() {
+  return (tree: HastRoot) => {
+    visit(tree, 'element', (el: HastElement) => {
+      const last = el.children.findLast((child) => child.type === 'element');
+      if (isLayoutRow(last)) el.children.splice(el.children.indexOf(last), 1);
+    });
+  };
+}
+
+function rehypeUnlinkNamedAnchors() {
+  return (tree: HastRoot) => {
+    visit(tree, 'element', (el: HastElement) => {
+      if (el.tagName === 'a' && el.properties.href === undefined) el.tagName = 'span';
+    });
+  };
+}
+
 const LIST_TAGS: ReadonlySet<string> = new Set(['ol', 'ul']);
 
 function rehypeNestListsInItems() {
@@ -286,6 +313,23 @@ function rehypeNestListsInItems() {
       list.children = children;
     });
   };
+}
+
+const CELL_TAGS: ReadonlySet<string> = new Set(['td', 'th']);
+const TABLE_BLOCK_TAGS: ReadonlySet<string> = new Set(['table', 'tbody', 'tfoot', 'thead', 'tr']);
+
+function rehypeTablesInCellsAsLines() {
+  const walk = (parent: HastRoot | HastElement, inCell: boolean): void => {
+    parent.children = (parent.children as ElementContent[]).flatMap((child): ElementContent[] => {
+      if (child.type !== 'element') return [child];
+      const isCell = CELL_TAGS.has(child.tagName);
+      walk(child, inCell || isCell);
+      if (!inCell) return [child];
+      if (TABLE_BLOCK_TAGS.has(child.tagName)) child.tagName = 'div';
+      return isCell ? [...child.children, { type: 'text', value: ' ' }] : [child];
+    });
+  };
+  return (tree: HastRoot) => walk(tree, false);
 }
 
 const elementHandlers: RehypeRemarkHandlers = {
@@ -338,19 +382,29 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
 
   const processor = unified().use(rehypeParse, { fragment: true });
 
+  processor.use(rehypeDropLayoutRows);
   for (const plugin of cleanupPlugins) {
     processor.use(plugin);
   }
+  processor.use(rehypeSkipNotionWhitespace, { callouts: options?.notionCallouts });
   for (const plugin of options?.additionalCleanupPlugins ?? []) {
     processor.use(plugin);
   }
 
+  processor.use(rehypeTablesInCellsAsLines);
   processor.use(rehypeHeadFirstRow);
   processor.use(rehypeMarkStyledSpans);
+  processor.use(rehypeUnlinkNamedAnchors);
   processor.use(rehypeNestListsInItems);
   processor.use(rehypeRemark, {
     handlers: elementHandlers,
-    nodeHandlers: options?.dropComments ? { comment: () => undefined } : {},
+    nodeHandlers: {
+      raw: (_state, { value }: Extract<ElementContent, { type: 'raw' }>): Html => ({
+        type: 'html',
+        value,
+      }),
+      ...(options?.dropComments ? { comment: () => undefined } : {}),
+    },
   });
 
   const hastTree = options?.bounded ? boundedHtmlFragment(html) : processor.parse(html);
@@ -375,6 +429,9 @@ function starred(marker: '*' | '**'): Handle {
   return Object.assign(write, { peek: () => '*' });
 }
 
+const calloutTextUnderItsMarkerJoin: Join = (left, right) =>
+  left.type === 'html' && left.value === '[!note]' && right.type === 'paragraph' ? 0 : undefined;
+
 export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): string {
   flattenTableCellsInTree(tree);
   if (maxOutputBytes !== undefined && projectMarkdownBytes(tree) > maxOutputBytes) {
@@ -387,7 +444,7 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): strin
         bullet: '-',
         rule: '-',
         fences: true,
-        join: [blankLineBeforeRunOnBlockJoin],
+        join: [blankLineBeforeRunOnBlockJoin, calloutTextUnderItsMarkerJoin],
         handlers: { ...formulaHandlers(tree), emphasis: starred('*'), strong: starred('**') },
       })
       .stringify(tree),

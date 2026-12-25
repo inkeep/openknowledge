@@ -494,3 +494,108 @@ test.each([
     expect(paragraphWith('new words')?.checkVisibility()).toBe(true);
   },
 );
+
+const CELLS = {
+  'text/html': '<table><tr><td>a1</td><td>b1</td></tr><tr><td>a2</td><td>b2</td></tr></table>',
+  'text/plain': 'a1\tb1\na2\tb2',
+};
+const ONE_CELL = { 'text/html': '<table><tr><td>12</td></tr></table>', 'text/plain': '12' };
+const CALLOUT_OF_NOTION = {
+  'text/html': '<p>&lt;aside&gt;<br>\n💡 Rest</p>\n<p>&lt;/aside&gt;</p><!-- notionvc: 1 -->',
+};
+const OWN_TABLE = '| a1 | b1 |\n| -- | -- |\n| a2 | b2 |\n';
+const NOTE = '> [!note]\n> Rest\n';
+const LONG_CELL = '| Crop | Month |\n| --- | --- |\n| peas | May<br />June<br />July |\n';
+const LIST = '- two\n\n  more\n';
+const ACCORDION = '<Accordion title="More">\n  Folded part.\n</Accordion>\n';
+const indented = (block: string) => block.replace(/^(?=.)/gm, '  ');
+const underTheWordsOf =
+  (text: string): Place =>
+  (editor) => {
+    const { x, y } = before(text)(editor);
+    return { x: x + 4, y: y + 40 };
+  };
+
+test.each<[string, string, Place, Readonly<Record<string, string>>, string]>([
+  [
+    'cells onto a cell fill it and its neighbors',
+    `${TABLE}| three | four |\n`,
+    before('one'),
+    CELLS,
+    `${TABLE.replace('| one | two |', '| a1 | b1 |')}| a2 | b2 |\n`,
+  ],
+  [
+    'cells under the words of a cell fill it and its neighbors',
+    LONG_CELL,
+    underTheWordsOf('peas'),
+    CELLS,
+    '| Crop | Month |\n| --- | --- |\n| a1 | b1 |\n| a2 | b2 |\n',
+  ],
+  [
+    'cells beside a table become one above it',
+    TABLE,
+    gapIn('table', 0, 'Left'),
+    CELLS,
+    TABLE.replace('| Left', `${OWN_TABLE}\n| Left`),
+  ],
+  [
+    'cells into a sentence become a table there',
+    'Last part.\n',
+    before('part'),
+    CELLS,
+    `Last\n\n${OWN_TABLE}\npart.\n`,
+  ],
+  [
+    'cells into a list item become a table there',
+    LIST,
+    gapIn('listItem', 1, 'two'),
+    CELLS,
+    `- two\n\n${indented(OWN_TABLE)}\n  more\n`,
+  ],
+  [
+    'cells onto a closed accordion become a table above it',
+    ACCORDION,
+    middleOf('[data-jsx-component]'),
+    CELLS,
+    `${OWN_TABLE}\n${ACCORDION}`,
+  ],
+  [
+    'one cell onto a cell goes in there',
+    TABLE,
+    before('two'),
+    ONE_CELL,
+    TABLE.replace('two', '12two'),
+  ],
+  [
+    'a callout from Notion between the rows of a table goes above it',
+    `${TABLE}| three | four |\n`,
+    gapIn('tableRow', 0, 'three'),
+    CALLOUT_OF_NOTION,
+    `${TABLE}| three | four |\n`.replace('| Left', `${NOTE}\n| Left`),
+  ],
+  [
+    'a callout from Notion into a list item is one there',
+    LIST,
+    gapIn('listItem', 1, 'two'),
+    CALLOUT_OF_NOTION,
+    `- two\n\n${indented(NOTE)}\n  more\n`,
+  ],
+  [
+    'a callout from Notion onto a closed accordion goes above it',
+    ACCORDION,
+    middleOf('[data-jsx-component]'),
+    CALLOUT_OF_NOTION,
+    `> [!NOTE]\n>\n> Rest\n\n${ACCORDION}`,
+  ],
+])(
+  '%s, and the table with the cursor stays as it is',
+  async (_what, source, place, data, expected) => {
+    const own = '| Here | There |\n| --- | --- |\n| is | mine |\n\nBetween.\n\n';
+    const editor = await mountClipboardEditor(own + source);
+    editor.commands.setTextSelection(textPosition(editor, 'Here'));
+
+    drop(editor, place, data);
+
+    expect(saved(editor)).toBe(own + expected);
+  },
+);

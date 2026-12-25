@@ -31,6 +31,12 @@ describe('brain html-to-markdown uses the editor dialect', () => {
   }
 });
 
+test('a callout on a page of Notion becomes a callout', () => {
+  const notion =
+    '<p>&lt;aside&gt;<br>\n&lt;img src="/icons/bulb_gray.svg" alt="" /&gt; Water early</p>\n<p>&lt;/aside&gt;</p><!-- notionvc: 1 -->';
+  expect(convertHtmlToMarkdown(notion).stdout).toMatch(/^> \[!note\]\n> Water early\n/);
+});
+
 describe('editor converter input limit', () => {
   const limit = 5 * 1024 * 1024;
 

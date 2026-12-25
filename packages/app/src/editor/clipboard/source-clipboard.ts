@@ -3,8 +3,10 @@
  * precedent #mdast-canonical-clipboard(source-dom-event-handlers).
  */
 
-import type { Extension } from '@codemirror/state';
+import { ensureSyntaxTree, syntaxTree } from '@codemirror/language';
+import { type Extension, Prec } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
+import { asideToCallout } from '@inkeep/openknowledge-core/markdown';
 import { htmlToMdast, mdastToMarkdown } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
@@ -23,12 +25,19 @@ import { installShiftTracker, isShiftHeld } from './shift-tracker.ts';
 
 export function createSourceClipboardExtension(): Extension {
   installShiftTracker();
-  return EditorView.domEventHandlers({
-    copy: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'copy'),
-    cut: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'cut'),
-    paste: (event: ClipboardEvent, view: EditorView) => handlePaste(event, view),
-    drop: (event: DragEvent) => handleDrop(event),
-  });
+  return [
+    Prec.high(
+      EditorView.domEventHandlers({
+        paste: (event: ClipboardEvent, view: EditorView) => pasteIntoCodeBlock(event, view),
+      }),
+    ),
+    EditorView.domEventHandlers({
+      copy: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'copy'),
+      cut: (event: ClipboardEvent, view: EditorView) => handleCopyOrCut(event, view, 'cut'),
+      paste: (event: ClipboardEvent, view: EditorView) => handlePaste(event, view),
+      drop: (event: DragEvent) => handleDrop(event),
+    }),
+  ];
 }
 
 function buildSourceModeHtml(markdown: string): string {
@@ -79,6 +88,28 @@ function handleCopyOrCut(event: ClipboardEvent, view: EditorView, kind: 'copy' |
   }
 }
 
+function isInCodeBlock({ state }: EditorView): boolean {
+  const { from } = state.selection.main;
+  const tree = ensureSyntaxTree(state, from, 50) ?? syntaxTree(state);
+  const isWithin = (block: 'FencedCode' | 'CodeBlock', side: -1 | 1): boolean => {
+    let node = tree.resolveInner(from, side);
+    while (node.parent && node.name !== block) node = node.parent;
+    return node.name === block;
+  };
+  return isWithin('FencedCode', -1) || isWithin('CodeBlock', -1) || isWithin('CodeBlock', 1);
+}
+
+function pasteIntoCodeBlock(event: ClipboardEvent, view: EditorView): boolean {
+  const dt = event.clipboardData;
+  const plain = dt?.getData('text/plain');
+  if (!dt || !plain || !isInCodeBlock(view)) return false;
+  if (refusedForLocalRenderUrl(event, dt)) return true;
+  event.preventDefault();
+  insertMarkdown(view, plain);
+  logSourceDetected({ view: 'source', branch: 'codeblock', source: detectSource(dt) });
+  return true;
+}
+
 function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   const dt = event.clipboardData;
   if (!dt || dt.types.length === 0) return false;
@@ -111,6 +142,15 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
     return false;
   }
 
+  const markdown = html ? '' : dt.getData('text/markdown');
+  if (markdown) {
+    event.preventDefault();
+    insertMarkdown(view, markdown);
+    logSourceDetected({ view: 'source', branch: 'B', source });
+    logIfSlow(start, { op: 'paste', view: 'source', branch: 'B', source });
+    return true;
+  }
+
   if (plain && html && isSourceModeHtmlWrapper(html)) {
     logSourceDetected({ view: 'source', branch: 'B-wrapper', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B-wrapper', source });
@@ -118,9 +158,14 @@ function handlePaste(event: ClipboardEvent, view: EditorView): boolean {
   }
 
   if (plain && html && isMarkdown(plain, source) && !isPageText(plain, html, 'source', source)) {
+    const text = source === 'notion' ? asideToCallout(plain) : plain;
+    if (text !== plain) {
+      event.preventDefault();
+      insertMarkdown(view, text);
+    }
     logSourceDetected({ view: 'source', branch: 'B', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B', source });
-    return false;
+    return text !== plain;
   }
 
   if (html && /data-pm-slice/i.test(html)) {

@@ -1,5 +1,6 @@
 import type { Comment, Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
+import { textOf } from './text-of.ts';
 
 const OFFICE_NAMESPACES = ['o:', 'w:', 'm:', 'v:', 'u1:'];
 const MSO_CLASS_RE = /^Mso[A-Z]/;
@@ -16,6 +17,7 @@ function walk(node: Root | Element): void {
   for (const child of node.children) {
     if ((child as Element).type === 'element') walk(child as Element);
   }
+  const inSettings = node.type === 'element' && node.tagName === 'xml';
   node.children = node.children.flatMap((c): ElementContent[] => {
     if ((c as Comment).type === 'comment') {
       const value = String((c as Comment).value ?? '');
@@ -24,7 +26,7 @@ function walk(node: Root | Element): void {
     }
     if ((c as Element).type !== 'element') return [c as ElementContent];
     const el = c as Element;
-    if (isOfficeNamespaced(el)) return [];
+    if (isOfficeNamespaced(el)) return inSettings || textOf(el).trim() === '' ? [] : el.children;
     stripMsoAttributes(el);
     return [el];
   });
