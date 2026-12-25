@@ -72,10 +72,12 @@ function statHints(stats: BigIntStats): StatHints {
   return { ino: fileIdOf(stats), size: Number(stats.size), mtimeMs: statMtimeMs(stats) };
 }
 
+const UNREADABLE = 'unreadable';
+
 function unreadableDigest(stats: BigIntStats | null): string {
-  if (stats === null) return 'unreadable';
+  if (stats === null) return UNREADABLE;
   const { ino, size, mtimeMs } = statHints(stats);
-  return `unreadable:${ino}:${size}:${mtimeMs}`;
+  return `${UNREADABLE}:${ino}:${size}:${mtimeMs}`;
 }
 
 function within(relPath: string, dir: string): boolean {
@@ -88,6 +90,8 @@ type Probe =
   | { readonly kind: 'absent' }
   | { readonly kind: 'other' }
   | { readonly kind: 'unreadable'; readonly code: string };
+
+const REFUSED_PROBES: ReadonlySet<string> = new Set(['SYMLINK', 'SYMLINK_ALIAS', 'PATH_REFUSED']);
 
 async function probe(boundFolder: string, relPath: string): Promise<Probe> {
   try {
@@ -381,6 +385,39 @@ export async function observeSettled(
         inode: null,
       });
     }
+  }
+
+  const unseen = [...unlisted, ...unavailable];
+  const mayStillHold = async (lane: ContentLane, relPath: string): Promise<boolean> => {
+    if (entries.get(keyOf(lane, relPath))?.kind === 'present') return true;
+    const inOtherLane = entries.get(keyOf(lane === 'asset' ? 'document' : 'asset', relPath));
+    if (inOtherLane?.kind === 'present') return inOtherLane.digest.startsWith(UNREADABLE);
+    if (unseen.some((path) => pathFold(path) === pathFold(relPath) || within(relPath, path)))
+      return true;
+    const seen = await probe(deps.boundFolder, relPath);
+    if (seen.kind === 'unreadable') {
+      if (REFUSED_PROBES.has(seen.code)) return false;
+      stats.unreadable += 1;
+      return true;
+    }
+    if (seen.kind !== 'file' || inScope(relPath)) return false;
+    try {
+      return deps.lane(relPath) === lane;
+    } catch (error) {
+      if (!isObservationUnavailable(error)) throw error;
+      deps.onUnavailable?.(error);
+      return true;
+    }
+  };
+  for (const { lane, relPath, refusedRename } of baseline) {
+    const key = keyOf(lane, relPath);
+    const entry = entries.get(key);
+    if (
+      refusedRename != null &&
+      entry?.kind === 'absent' &&
+      (await mayStillHold(lane, refusedRename))
+    )
+      entries.set(key, { ...entry, heldAs: refusedRename });
   }
 
   return {

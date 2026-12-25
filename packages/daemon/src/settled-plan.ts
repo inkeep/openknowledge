@@ -1,5 +1,6 @@
 import { pathFold, type StatHints } from './asset-model.ts';
 import type { FileId } from './file-id.ts';
+import { attachmentPathRefused, pagePathRefusal } from './folder-sync/path-refusal.ts';
 import { birthsAgree, bornTogether } from './fs-identity.ts';
 import type { ContentLane, OutboundPlan, PlanOperation } from './outbound-plan.ts';
 import type {
@@ -17,6 +18,7 @@ export interface BaselineEntity {
   readonly digest: string;
   readonly inode: FileId | null;
   readonly fileBirth?: string | null;
+  readonly refusedRename?: string | null;
   readonly hints?: StatHints | null;
 }
 
@@ -29,7 +31,12 @@ export type LocalEntry =
       readonly inode: FileId | null;
       readonly fileBirth?: string | null;
     }
-  | { readonly kind: 'absent'; readonly lane: ContentLane; readonly relPath: string };
+  | {
+      readonly kind: 'absent';
+      readonly lane: ContentLane;
+      readonly relPath: string;
+      readonly heldAs?: string;
+    };
 
 export interface CloudSnapshotSource {
   item(itemId: string): CloudItemPresence | undefined;
@@ -207,6 +214,10 @@ function addCreate(
   });
 }
 
+function nameRefused({ lane, relPath }: LocalEntry): boolean {
+  return lane === 'document' ? pagePathRefusal(relPath) !== null : attachmentPathRefused(relPath);
+}
+
 function laneKey(lane: ContentLane, relPath: string): string {
   return `${lane}\u0000${pathFold(relPath)}`;
 }
@@ -253,20 +264,26 @@ export function buildSettledPlan(input: SettledPlanInput): SettledPlan {
               birthsAgree(candidate.fileBirth, entity.fileBirth) &&
               (candidate.digest === entity.digest ||
                 (candidate.lane === 'document' &&
-                  bornTogether(candidate.fileBirth, entity.fileBirth))),
+                  (nameRefused(candidate) || bornTogether(candidate.fileBirth, entity.fileBirth)))),
           );
     if (moved !== undefined && moved.kind === 'present') {
-      claimed.add(moved);
-      const renameId = addRename(builder, input.cloud, entity, moved);
-      if (entry.kind === 'present') replaced.push({ entry, after: renameId });
-      continue;
+      if (nameRefused(moved)) claimed.add(moved);
+      else if (entry.kind === 'absent' || !nameRefused(entry)) {
+        claimed.add(moved);
+        const renameId = addRename(builder, input.cloud, entity, moved);
+        if (entry.kind === 'present') replaced.push({ entry, after: renameId });
+        continue;
+      }
     }
-    if (entry.kind === 'absent') addDelete(builder, input.cloud, entity);
-    else if (entry.digest !== entity.digest) addUpdate(builder, input.cloud, entity, entry, []);
+    if (entry.kind === 'absent') {
+      if (moved === undefined && entry.heldAs === undefined)
+        addDelete(builder, input.cloud, entity);
+    } else if (entry.digest !== entity.digest) addUpdate(builder, input.cloud, entity, entry, []);
   }
   for (const { entry, after } of replaced) addCreate(builder, entry, [after]);
   for (const entry of unmapped)
-    if (entry.kind === 'present' && !claimed.has(entry)) addCreate(builder, entry, []);
+    if (entry.kind === 'present' && !claimed.has(entry) && !nameRefused(entry))
+      addCreate(builder, entry, []);
 
   const local = new Map<string, LocalPresence>();
   for (const entry of observed.values()) local.set(entry.relPath, presenceOf(entry));

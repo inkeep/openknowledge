@@ -7,7 +7,6 @@ import type {
   FolderSyncReceipt,
 } from '@inkeep/openknowledge-core/public-api';
 import { servedDigester, servedDigestMatches } from '@inkeep/openknowledge-core/server';
-import { validateDestinationPath } from '@inkeep/openknowledge-core/util/doc-name';
 import type {
   AssetBaseHttp,
   AssetDeleteOutcome,
@@ -65,6 +64,7 @@ import {
   pathSubjects,
   SnapshotIndex,
 } from './manifest.ts';
+import { attachmentPathRefused } from './path-refusal.ts';
 import { type AutomaticResult, effectFor, type FolderSyncSession, targetPath } from './session.ts';
 import {
   SharedUplink,
@@ -615,7 +615,7 @@ export class FolderSyncAssets {
         etag: etagOfEntry(existing),
       };
     }
-    if (!validateDestinationPath(path).ok) return { kind: 'name-refused' };
+    if (attachmentPathRefused(path)) return { kind: 'name-refused' };
     try {
       return input.naming === 'exact'
         ? builder.create('asset_create', path, content)

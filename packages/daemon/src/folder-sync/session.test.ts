@@ -3676,6 +3676,25 @@ describe('the folder sync session on the final wire contract', () => {
     expect(gate.status.holds).toEqual([]);
   });
 
+  test.each([
+    { refused: 'holding a backslash', toPath: 'a\\b.md' },
+    { refused: 'longer than folder sync accepts', toPath: `${'nested/'.repeat(600)}page.md` },
+  ])(
+    'a page renamed to a path $refused is refused by name before any request',
+    async ({ toPath }) => {
+      await session.ready();
+      const before = cloud.requests().length;
+      expect(before).toBeGreaterThan(0);
+
+      await expect(
+        new FolderSyncDocuments(session, silent).rename('plain.md', toPath),
+      ).resolves.toEqual({ kind: 'name-refused' });
+
+      expect(cloud.requests()).toHaveLength(before);
+      expect(gate.status.holds).toEqual([]);
+    },
+  );
+
   test('a forced page delete the cloud refuses, whose page then cannot be read settled, records no deletion and fails for a retry', async () => {
     await session.ready();
     const relPath = 'forced.md';

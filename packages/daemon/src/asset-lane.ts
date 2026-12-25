@@ -1989,6 +1989,15 @@ export class AssetLane {
     return keptSpellings.length === 1 ? (keptSpellings[0]?.relPath ?? null) : null;
   }
 
+  refusedRenameOf(assetId: AssetId): RelPath | null {
+    for (const [fold, renamed] of this.#renameHeld) {
+      if (renamed !== assetId) continue;
+      const hold = this.#custody.holdFor(this.#ws, { kind: 'path', fold });
+      if (hold?.reason === 'name-refused') return hold.relPath;
+    }
+    return null;
+  }
+
   localCopies(): LocalCopy[] {
     const settlements = this.#custody.settlements(this.#ws);
     const settledFolds = new Set(settlements.map((settled) => settled.relPathFold));
@@ -6922,6 +6931,8 @@ export class AssetLane {
   }
 
   noteCloudChange(assetId: AssetId): void {
+    for (const [fold, renamed] of this.#renameHeld)
+      if (renamed === assetId) this.#renameHeld.delete(fold);
     this.#cloudChanged(assetId);
   }
 

@@ -358,11 +358,10 @@ import {
 import { failureOf } from './folder-sync/api.ts';
 import { approvedWriteLanded } from './folder-sync/approved-write.ts';
 import type { AssetMoveLinks } from './folder-sync/asset-operations.ts';
-import {
-  type AdmittedPageCreation,
-  type ConditionalCreateOutcome,
-  type InitialCreateResult,
-  pagePathRefusal,
+import type {
+  AdmittedPageCreation,
+  ConditionalCreateOutcome,
+  InitialCreateResult,
 } from './folder-sync/document-operations.ts';
 import {
   type ConflictSides,
@@ -378,6 +377,7 @@ import type { OperationAttempt } from './folder-sync/journal.ts';
 import type { LinkSyncOutcome } from './folder-sync/link-operations.ts';
 import type { AutomaticPageReceipt, CreatedPageSettlement } from './folder-sync/local-phases.ts';
 import { type DocumentContent, holdsDocumentContent } from './folder-sync/manifest.ts';
+import { pagePathRefusal } from './folder-sync/path-refusal.ts';
 import { ReviewItemReader } from './folder-sync/review-item-content.ts';
 import {
   ACCESS_PROBE_INTERVAL_MS,
@@ -1667,7 +1667,7 @@ interface InventoryChange {
 
 type FeedEntry =
   | { readonly kind: 'read'; readonly relPath: string }
-  | { readonly kind: 'gone'; readonly relPath: string };
+  | { readonly kind: 'gone'; readonly relPath: string; readonly heldAs?: string };
 
 function opPaths(op: DetectedOp): string[] {
   switch (op.kind) {
@@ -2061,7 +2061,7 @@ export class SyncCoordinator {
         this.#dropBinding(docId);
       },
       clearStuck: (docId) => {
-        this.#stuck.clear(docId, 'local');
+        this.#clearStuckOfGonePage(docId);
       },
       relocateStuck: (docId, relPath) => {
         this.#stuck.relocate(docId, relPath);
@@ -6354,6 +6354,7 @@ export class SyncCoordinator {
         digest: sha256Bytes(base.baseBytes),
         inode: inode ?? null,
         fileBirth: mapping.fileBirth ?? null,
+        refusedRename: this.#refusedRenameOf(mapping.docId, mapping.relPath),
         hints:
           inode == null || size == null || mtimeMs == null ? null : { ino: inode, size, mtimeMs },
       });
@@ -6371,6 +6372,7 @@ export class SyncCoordinator {
         relPath: settled.relPath,
         digest: settled.sha256,
         inode: settled.hints?.ino ?? null,
+        refusedRename: this.#assets.refusedRenameOf(settled.assetId),
         hints: settled.hints,
       });
     }
@@ -6384,6 +6386,14 @@ export class SyncCoordinator {
       this.#custody.readConflicts(key).length > 0 ||
       this.#conflictOpen(key.docId, documentPath)
     );
+  }
+
+  #refusedRenameOf(docId: string, relPath: string): string | null {
+    const row = this.#stuck.get(docId);
+    if (row === null || pathFold(row.relPath) === pathFold(relPath)) return null;
+    return row.reason === 'name-refused' || pagePathRefusal(row.relPath) !== null
+      ? row.relPath
+      : null;
   }
 
   async #observeSettled(dirty: DirtySet): Promise<SettledObservation> {
@@ -6599,7 +6609,12 @@ export class SyncCoordinator {
         (entry.kind === 'present' ? assetPresent : assetGone).push(entry.relPath as RelPath);
         continue;
       }
-      if (entry.kind === 'absent') gone.push({ kind: 'gone', relPath: entry.relPath });
+      if (entry.kind === 'absent')
+        gone.push({
+          kind: 'gone',
+          relPath: entry.relPath,
+          ...(entry.heldAs === undefined ? {} : { heldAs: entry.heldAs }),
+        });
       else if (!rescan || !this.#alreadyCurrent(entry.relPath))
         read.push({ kind: 'read', relPath: entry.relPath });
     }
@@ -6951,7 +6966,13 @@ export class SyncCoordinator {
           : this.#custody.findMappingByPath(this.#workspaceId, relPath);
       const absPath = join(this.#boundFolder, relPath);
       if (entry.kind === 'gone') {
-        if (mapping !== null) events.push({ kind: 'unlink', relPath: mapping.relPath, absPath });
+        if (mapping !== null)
+          events.push({
+            kind: 'unlink',
+            relPath: mapping.relPath,
+            absPath,
+            ...(entry.heldAs === undefined ? {} : { heldAs: entry.heldAs }),
+          });
         continue;
       }
       const { target, observation } = await this.#readObserved(relPath);
@@ -7262,7 +7283,14 @@ export class SyncCoordinator {
         },
       },
       async (span) => {
-        const ops = await this.#classify(nonEcho);
+        const held = new Set(
+          nonEcho.flatMap((event) =>
+            event.kind === 'unlink' && event.heldAs !== undefined ? [pathFold(event.relPath)] : [],
+          ),
+        );
+        const ops = (await this.#classify(nonEcho)).filter(
+          (op) => op.kind !== 'delete' || !held.has(pathFold(op.fromPath)),
+        );
         span.setAttributes({ 'batch.ops': ops.length });
         const pending = new Map<string, InitialPage>();
         for (const [index, op] of ops.entries()) {

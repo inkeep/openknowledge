@@ -199,6 +199,123 @@ describe('buildSettledPlan', () => {
     expect(classifyOutboundPlan(plan.plan).summary).toMatchObject({ affected: 2, deleted: 0 });
   });
 
+  test('a new file whose name the cloud cannot take is left out, and other files in the folder are kept', () => {
+    const image = (relPath: string): LocalEntry => ({
+      kind: 'present',
+      lane: 'asset',
+      relPath,
+      digest: 'h1',
+      inode: null,
+    });
+    const long = 'nested/'.repeat(600);
+    const plan = buildSettledPlan({
+      baseline: [],
+      local: [
+        present('a\\b.md', 'h1'),
+        present(`${long}page.md`, 'h1'),
+        image('a\\b.png'),
+        image('CON.png'),
+        image(`${long}a.png`),
+        present('kept.md', 'h1'),
+        image('kept.png'),
+        image('cafe\u0301.png'),
+      ],
+      cloud: cloudOf(),
+    });
+    expect(kinds(plan)).toEqual(['create:>cafe\u0301.png', 'create:>kept.md', 'create:>kept.png']);
+  });
+
+  test.each([
+    { left: 'nothing', at: absent('a.md'), expected: [] },
+    { left: 'its synced text', at: present('a.md', 'h1', 8), expected: [] },
+    { left: 'other text', at: present('a.md', 'h2', 8), expected: ['update:>a.md'] },
+  ])(
+    'a page moved to a name the cloud cannot take, leaving $left at its old path, is never a rename or a delete',
+    ({ at, expected }) => {
+      const plan = buildSettledPlan({
+        baseline: [doc('a', 'h1', 5)],
+        local: [at, present('a\\b.md', 'h1', 5)],
+        cloud: cloudOf(),
+      });
+      expect(kinds(plan)).toEqual(expected);
+    },
+  );
+
+  test('an attachment moved to a name the cloud cannot take is never a rename or a delete', () => {
+    const image = (relPath: string) => ({
+      lane: 'asset' as const,
+      relPath,
+      digest: 'h1',
+      inode: 5,
+    });
+    const plan = buildSettledPlan({
+      baseline: [{ ...image('a.png'), key: 'asset:a', itemId: 'asset:a' }],
+      local: [
+        { kind: 'absent', lane: 'asset', relPath: 'a.png' },
+        { ...image('a\\b.png'), kind: 'present' },
+      ],
+      cloud: cloudOf(),
+    });
+    expect(kinds(plan)).toEqual([]);
+  });
+
+  test('a page moved to a name the cloud cannot take and edited in place is kept when no birth time is known', () => {
+    const plan = buildSettledPlan({
+      baseline: [doc('a', 'h1', 5)],
+      local: [absent('a.md'), present('a\\b.md', 'h2', 5)],
+      cloud: cloudOf(),
+    });
+    expect(kinds(plan)).toEqual([]);
+  });
+
+  test('a new file saved over a stored one whose name the cloud no longer takes updates it, and the moved file is new', () => {
+    const image = (relPath: string, digest: string, inode: number) => ({
+      lane: 'asset' as const,
+      relPath,
+      digest,
+      inode,
+    });
+    const plan = buildSettledPlan({
+      baseline: [{ ...image('CON.png', 'h1', 5), key: 'asset:a', itemId: 'asset:a' }],
+      local: [
+        { ...image('CON.png', 'h2', 8), kind: 'present' },
+        { ...image('ok.png', 'h1', 5), kind: 'present' },
+      ],
+      cloud: cloudOf(),
+    });
+    expect(kinds(plan)).toEqual(['update:>CON.png', 'create:>ok.png']);
+  });
+
+  test('a file moved to a name the cloud cannot take is matched to one page only', () => {
+    const plan = buildSettledPlan({
+      baseline: [doc('a', 'h1', 5), doc('b', 'h1', 5)],
+      local: [absent('a.md'), absent('b.md'), present('a\\b.md', 'h1', 5)],
+      cloud: cloudOf(),
+    });
+    expect(kinds(plan)).toEqual(['delete:b.md>']);
+  });
+
+  test('a page whose refused rename still has its file is kept when that file was replaced, and follows it to an allowed name', () => {
+    const held: LocalEntry = {
+      kind: 'absent',
+      lane: 'document',
+      relPath: 'a.md',
+      heldAs: 'a\\b.md',
+    };
+    const planOf = (...files: LocalEntry[]) =>
+      kinds(
+        buildSettledPlan({
+          baseline: [doc('a', 'h1', 5)],
+          local: [held, ...files],
+          cloud: cloudOf(),
+        }),
+      );
+    expect(planOf(present('a\\b.md', 'h2', 8))).toEqual([]);
+    expect(planOf(present('a\\b.md', 'h2', 8), present('b.md', 'h1', 5))).toEqual([
+      'rename:a.md>b.md',
+    ]);
+  });
+
   test('baseline items outside the observed scope are left alone', () => {
     const plan = buildSettledPlan({
       baseline: [doc('a', 'h1', 1), doc('b', 'h2', 2)],
