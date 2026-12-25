@@ -9,7 +9,6 @@ import { type ReactNode, useState } from 'react';
 import type { FieldPathByValue, FieldValues } from 'react-hook-form';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import type { SettingsConfirmation } from '@/lib/data/settings-write';
-import { isolatePath } from '@/lib/path-utils';
 import type { SettingChange, SettingName, SettingValue } from '@/settings/root/setting-names';
 import { useSetting } from '@/settings/root/use-setting';
 import {
@@ -243,11 +242,7 @@ function NamedTextEditRow<N extends SettingName>({
     <SettingsTextEditRowBody
       {...row}
       note={sourceNote === 'here' ? note : undefined}
-      blockedMessage={
-        place === undefined
-          ? undefined
-          : i18n._(settingFileRepairMessage({ ...place, file: isolatePath(place.file) }))
-      }
+      blockedMessage={place === undefined ? undefined : i18n._(settingFileRepairMessage(place))}
       editing={editing}
       onEditingChange={setEditing}
       write={settingRowWrite(handle)}

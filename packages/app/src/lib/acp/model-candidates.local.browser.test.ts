@@ -68,7 +68,7 @@ test('the model picker offers every model this computer’s agent lists, across 
   );
   expect(sent.map((url) => url.searchParams.get('cursor'))).toEqual([null, '2']);
   expect(sent.every((url) => url.searchParams.get('agent') === 'codex-local-paging')).toBe(true);
-  expect(cachedModelCandidates('codex-local-paging').map((candidate) => candidate.value)).toEqual([
+  expect(cachedModelCandidates('codex-local-paging')?.map((candidate) => candidate.value)).toEqual([
     'gpt-a',
     'gpt-b',
     'gpt-c',
@@ -127,9 +127,9 @@ test('closing the picker while a later page is read still leaves every model for
   release.resolve();
 
   await waitFor(() =>
-    expect(cachedModelCandidates('codex-local-closed').map((candidate) => candidate.value)).toEqual(
-      ['gpt-a', 'gpt-b', 'gpt-c'],
-    ),
+    expect(
+      cachedModelCandidates('codex-local-closed')?.map((candidate) => candidate.value),
+    ).toEqual(['gpt-a', 'gpt-b', 'gpt-c']),
   );
 });
 
@@ -155,7 +155,7 @@ test('a read again that a later page cuts short still leaves every model the who
   );
 
   expect(sent.map((url) => url.searchParams.get('cursor'))).toEqual([null, '2', null, '2']);
-  expect(cachedModelCandidates('codex-local-reread').map((candidate) => candidate.value)).toEqual([
+  expect(cachedModelCandidates('codex-local-reread')?.map((candidate) => candidate.value)).toEqual([
     'gpt-a',
     'gpt-b',
     'gpt-c',

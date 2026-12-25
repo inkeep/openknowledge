@@ -14,33 +14,24 @@ import type {
   SessionConfigOption,
   ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { t } from '@lingui/core/macro';
+import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { useLingui } from '@lingui/react/macro';
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import { forgetChatValues, noteSavedChoices } from '@/lib/acp/agent-chat-values';
 import { withoutAgentDefaults } from '@/lib/acp/config-value-hints';
 import { cachedModelCandidates, largerContextWindow } from '@/lib/acp/model-candidates';
 import type { SettingsWriteError } from '@/lib/data/settings-write';
 import { toast } from '@/lib/toast';
+import { settingFileReason, settingFileRepairMessage } from '@/settings/kit/unusable-setting-note';
 import { useSetting } from '@/settings/root/use-setting';
 
 export type NewChatSettingsHandle = ReturnType<typeof useNewChatSettings>;
 
-function notSaved(error: SettingsWriteError): void {
-  if (error.failure.kind === 'superseded') return;
-  toast.show({
-    title: error.failure.kind === 'unanswered' ? t`There was a problem` : t`Not saved`,
-    description: t`What new chats start with`,
-    tone: 'error',
-  });
-}
-
 export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>) {
   const { t } = useLingui();
-  const saved = useSetting('agents.newChats', {
-    setting: t`What new chats start with`,
-    completionNotice: 'feature',
-  });
+  const setting = t`What new chats start with`;
+  const saved = useSetting('agents.newChats', { setting, completionNotice: 'feature' });
+  const blockedNoteId = useId();
   const latest = useRef(saved);
   const latestValue = useRef<NewChatSettingsDocument>(saved.value);
   useEffect(() => {
@@ -52,13 +43,6 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
   const agentId = info.agent.id;
   const agentName = info.agent.name;
   const archived = info.archived === true;
-  const pickedModel = (modelId: string | null) =>
-    modelId === null
-      ? null
-      : {
-          id: modelId,
-          hasLargerWindow: largerContextWindow(cachedModelCandidates(agentId), modelId) !== null,
-        };
   const stored = resolveNewChatSettings([saved.value], agentId);
   const answeredValue = saved.answeredEntry?.value;
   useEffect(() => {
@@ -70,6 +54,21 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
     });
   }, [agentId, answeredValue]);
 
+  const notSaved = (error: SettingsWriteError): void => {
+    if (error.failure.kind === 'superseded') return;
+    const refusal = classifyPublicApiError(error.cause);
+    const refusedAt = refusal.cause === 'SETTINGS_UNREADABLE' ? refusal.data.location : undefined;
+    const reason =
+      refusedAt === undefined
+        ? settingFileReason(latest.current)
+        : settingFileRepairMessage(refusedAt);
+    const problem = reason && t(reason);
+    toast.show({
+      title: error.failure.kind === 'unanswered' ? t`There was a problem` : t`Not saved`,
+      description: problem === undefined ? setting : t`${setting}: ${problem}`,
+      tone: 'error',
+    });
+  };
   const save = (
     change: (document: NewChatSettingsDocument) => NewChatSettingsDocument,
     onSaved?: () => void,
@@ -81,24 +80,36 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
       onSaved === undefined ? { onFailed: notSaved } : { onSaved, onFailed: notSaved },
     );
   };
+  const pickedModel = (modelId: string | null) => {
+    if (modelId === null) return null;
+    const candidates = cachedModelCandidates(agentId);
+    return {
+      id: modelId,
+      hasLargerWindow:
+        candidates === undefined || largerContextWindow(candidates, modelId) !== null,
+    };
+  };
   const rememberOnceApplied = (
     applied: Promise<boolean>,
     change: (document: NewChatSettingsDocument) => NewChatSettingsDocument,
   ): void => {
     if (archived) return;
     void applied.then((answer) => {
-      if (answer)
-        save(change, () =>
-          toast.show({
-            title: t`New ${agentName} chats will start with this too.`,
-            tone: 'success',
-          }),
-        );
+      if (!answer || latest.current.state === 'not-served') return;
+      save(change, () =>
+        toast.show({
+          title: t`New ${agentName} chats will start with this too.`,
+          tone: 'success',
+        }),
+      );
     });
   };
 
   return {
     canChange: saved.canChange,
+    answeredEntry: saved.answeredEntry,
+    unreadable: saved.unreadable,
+    blockedNoteId: settingFileReason(saved) === undefined ? undefined : blockedNoteId,
     resolved: { ...stored, configOptions: withoutAgentDefaults(agentId, stored.configOptions) },
     pickedOption(
       option: SessionConfigOption,

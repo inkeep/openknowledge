@@ -14,6 +14,7 @@ import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
 } from '@/lib/local-menu-action-bus';
+import { isolatePath } from '@/lib/path-utils';
 import { getViewMenuState, useWithholdEditorMenu } from '@/lib/view-menu-state-store';
 import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
 import { HiddenFilesMenuState } from '@/settings/root/HiddenFilesMenuState';
@@ -285,7 +286,7 @@ test('a settings file that cannot be read at any known place asks to fix or dele
   );
 
   expect(
-    await screen.findAllByText(`The defaults are in effect. Fix or delete ${file}.`),
+    await screen.findAllByText(`The defaults are in effect. Fix or delete ${isolatePath(file)}.`),
   ).not.toHaveLength(0);
   expect(screen.queryByText(/Fix line/)).toBeNull();
 });

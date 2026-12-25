@@ -30,6 +30,7 @@ import { deviceBrainSettingsReadOptions } from './device-brain-settings';
 import { deviceSettingsReadOptions } from './device-settings';
 import { personalSettingsReadOptions } from './personal-settings';
 import {
+  answeredSettingValue,
   type NamedSettingsChange,
   type NamedSettingsReading,
   type SettingName,
@@ -301,7 +302,7 @@ export function settingWriteRun(
   const track: SettingsWriteTrack<SettingsSnapshot> = {
     resource: settingPlaceRead(places, name).options.queryKey,
     mutationKey: [mutation, ...key],
-    settingOf: storedChoice,
+    settingOf: (reading, path) => answeredSettingValue(path, storedChoice(reading, path)),
     observesSetting: (reading, path) =>
       reading.cloudUnreachable === undefined && observesStoredChoice(reading, path),
   };
@@ -311,7 +312,10 @@ export function settingWriteRun(
     noticeIdentity: [name],
     track,
     leaves: (change) => [
-      ...Object.entries(change.set ?? {}).map(([path, value]) => ({ path, value })),
+      ...Object.entries(change.set ?? {}).map(([path, value]) => ({
+        path,
+        value: answeredSettingValue(path, value),
+      })),
       ...(change.reset ?? []).map((path) => ({ path, value: undefined })),
     ],
     options: (report) => ({

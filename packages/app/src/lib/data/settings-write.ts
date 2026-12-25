@@ -425,7 +425,7 @@ export interface SettingsCommitOptions {
 function sameSetting(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;
-  return JSON.stringify(a) === JSON.stringify(b);
+  return hashKey([a]) === hashKey([b]);
 }
 
 function isCommit(value: unknown): value is { readonly leaves: readonly SettingLeaf[] } {

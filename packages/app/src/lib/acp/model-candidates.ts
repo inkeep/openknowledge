@@ -129,8 +129,10 @@ export function contextChoicesForModel(
   return candidates.find((candidate) => candidate.value === modelValue)?.contextChoices ?? [];
 }
 
-export function cachedModelCandidates(agentId: string): readonly RemoteModelCandidate[] {
-  return cache.get(agentId)?.rows ?? [];
+export function cachedModelCandidates(
+  agentId: string,
+): readonly RemoteModelCandidate[] | undefined {
+  return cache.get(agentId)?.rows;
 }
 
 export function largerContextWindow(

@@ -21,13 +21,21 @@ import { requestAgentThreadLaunch } from './handoff/thread-launch-events';
 import { dispatchNoteWindowMainAction } from './NoteWindowMainActionReceiver';
 import { openPaneDocument, paneButton } from './pane-window.test-helper';
 
-const modelCandidates: { current: readonly RemoteModelCandidate[] } = { current: [] };
+const modelCandidates: { current: readonly RemoteModelCandidate[] | 'from-the-agent-host' } = {
+  current: [],
+};
 
-vi.mock('@/lib/acp/model-candidates', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/acp/model-candidates')>()),
-  useModelCandidates: () => modelCandidates.current,
-  cachedModelCandidates: () => modelCandidates.current,
-}));
+vi.mock('@/lib/acp/model-candidates', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/acp/model-candidates')>();
+  const listed = <Answer,>(fromHost: () => Answer) =>
+    modelCandidates.current === 'from-the-agent-host' ? fromHost() : modelCandidates.current;
+  return {
+    ...actual,
+    useModelCandidates: (agentId: string | null) =>
+      listed(() => actual.useModelCandidates(agentId)),
+    cachedModelCandidates: (agentId: string) => listed(() => actual.cachedModelCandidates(agentId)),
+  };
+});
 
 const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude Agent' } as const;
 const OPEN_CHAT_DRAFT = 'half-written reply';
@@ -492,6 +500,34 @@ describe("the Ask composer's chat settings gear", () => {
       .toHaveAttribute('aria-checked', 'true');
   });
 
+  test('shows the speed Codex lists beside the model until its standard one is picked', async () => {
+    await openBrainWithChatOpen([
+      {
+        ...openChatOnSonnet,
+        configOptions: [
+          ...(openChatOnSonnet.configOptions ?? []),
+          {
+            id: 'fast-mode',
+            name: 'Speed',
+            category: 'speed',
+            type: 'select',
+            currentValue: 'fast',
+            options: [
+              { value: 'off', name: 'Standard' },
+              { value: 'fast', name: 'Fast' },
+            ],
+          },
+        ],
+      },
+    ]);
+    await openPaneDocument();
+
+    const speed = askComposer().getByTestId('create-chat-settings-fast');
+    await expect.element(speed).toHaveTextContent('Fast');
+    await pickInGearRow(/^Speed\b/, 'Standard');
+    await expect.element(speed).not.toBeInTheDocument();
+  });
+
   test("a saved default session mode shows the agent's own mode it names", async () => {
     await openBrainWithChatOpen([openChatWithSessionModes], (endpoint) => {
       void endpoint.personalSettings.set({
@@ -589,7 +625,7 @@ describe("the Ask composer's chat settings gear", () => {
     expect(menu.getByTestId('agent-thread-new-chats-reset').elements()).toHaveLength(0);
   });
 
-  test('a model saved in the gear before the model list loads also turns a saved larger context window off', async () => {
+  test('a model saved in the gear of an agent that lists no models turns a saved larger context window off', async () => {
     const server = await openBrainWithChatOpen([openChatOnSonnet], (endpoint) => {
       void endpoint.personalSettings.set({
         'agents.newChats': {
@@ -614,6 +650,85 @@ describe("the Ask composer's chat settings gear", () => {
       .filter((frame) => frame.op === 'create');
     expect(creates).toHaveLength(1);
     expect(creates[0]?.newChatSettings).toEqual({ configOptions: { model: 'opus' } });
+  });
+
+  test('a model saved in the gear before the model list loads leaves a saved larger context window as it is', async () => {
+    modelCandidates.current = 'from-the-agent-host';
+    onTestFinished(() => {
+      modelCandidates.current = [];
+    });
+    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
+    await openBrainWithChatOpen([openChatOnSonnet], (endpoint) => {
+      void endpoint.personalSettings.set({
+        'agents.newChats': {
+          'claude-acp': { configOptions: { model: 'sonnet' }, contextWindow: 'largest' },
+        },
+      });
+      endpointReady.resolve(endpoint);
+    });
+    const endpoint = await endpointReady.promise;
+    const listAnswered = Promise.withResolvers<void>();
+    const brainFetch = window.fetch;
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href);
+      if (url.pathname !== '/v1/local/agents/models') return brainFetch(input, init);
+      await listAnswered.promise;
+      return Response.json({
+        agentId: 'claude-acp',
+        reason: null,
+        items: ['sonnet', 'opus'].map((value) => ({
+          value,
+          label: value,
+          description: null,
+          group: null,
+          contextChoices: [200_000, 1_000_000],
+          context: null,
+          selectability: 'selectable',
+          setPhase: 'any',
+        })),
+        nextCursor: null,
+      });
+    };
+    onTestFinished(() => {
+      listAnswered.resolve();
+      window.fetch = brainFetch;
+    });
+    await openPaneDocument();
+
+    await pickInGearRow(/^Model\b/, 'Opus');
+    await expect
+      .poll(
+        async () =>
+          (await endpoint.personalSettings.read()).settings['agents.newChats'].value['claude-acp'],
+      )
+      .toEqual({ configOptions: { model: 'opus' }, mode: null, contextWindow: 'largest' });
+
+    listAnswered.resolve();
+    const menu = await openGear();
+    await expect
+      .element(menu.getByTestId('agent-thread-larger-context'))
+      .toHaveAttribute('aria-checked', 'true');
+  });
+
+  test('a settings file that breaks while the pointer is in the gear says which line to fix', async () => {
+    const endpointReady = Promise.withResolvers<LocalEndpointStandIn>();
+    await openBrainWithChatOpen([openChatOnSonnet], endpointReady.resolve);
+    const endpoint = await endpointReady.promise;
+    await openPaneDocument();
+
+    const model = (await openGear()).getByRole('menuitem', { name: /^Model\b/ });
+    await model.hover();
+    endpoint.personalSettings.setUnreadable({
+      file: '/test/settings.yml',
+      line: 7,
+      column: 2,
+      message: 'invalid YAML',
+    });
+    endpoint.sendEvent('settings');
+    await expect.element(model).toBeDisabled();
+    await expect
+      .element(model)
+      .toHaveAccessibleDescription(/^The defaults are in effect\. Fix line 7, column 2 of /);
   });
 
   test.each([

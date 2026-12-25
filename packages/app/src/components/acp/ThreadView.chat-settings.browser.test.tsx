@@ -1,16 +1,26 @@
 import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { LocalMySettingsSchema } from '@inkeep/openknowledge-core/local-api';
 import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, assert, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import {
+  noticeTitlesUntilNow,
+  recordNoticeAttachments,
+  shownNotices,
+} from '@/components/ui/base-toast.test-helper';
 import type { RemoteModelCandidate } from '@/lib/acp/model-candidates';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
-import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import {
+  createLocalEndpointStandIn,
+  type LocalEndpointStandIn,
+} from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import {
   type PersonalSettingsPlace,
   personalSettingsClient,
@@ -18,7 +28,10 @@ import {
 import { queryClient } from '@/lib/data/query-client';
 import { SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { i18n } from '@/lib/i18n';
+import { isolatePath } from '@/lib/path-utils';
+import { toast } from '@/lib/toast';
 import { SettingsRoot } from '@/settings/root/settings-root';
+import { TodaySettingsHost } from '@/settings/today/TodaySettingsHost';
 import { ThreadView } from './ThreadView';
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -48,6 +61,7 @@ class Socket {
 }
 
 afterEach(() => {
+  toast.clearAll();
   cleanup();
   queryClient.clear();
   codexCandidates.current = [];
@@ -87,23 +101,46 @@ const codexChat = (): ThreadInfo => ({
   ],
 });
 
-function Shell({ info, account }: { info: ThreadInfo; account: PersonalSettingsPlace }): ReactNode {
+function Shell({
+  info,
+  account,
+}: {
+  info: ThreadInfo;
+  account: PersonalSettingsPlace | 'local-browser-editor';
+}): ReactNode {
+  const thread = (
+    <div className="h-[40rem] w-[40rem]">
+      <ThreadView info={info} />
+    </div>
+  );
   return (
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
-        <SettingsRoot place={account}>
-          <div className="h-[40rem] w-[40rem]">
-            <ThreadView info={info} />
-          </div>
-        </SettingsRoot>
+        {account === 'local-browser-editor' ? (
+          <TodaySettingsHost>{thread}</TodaySettingsHost>
+        ) : (
+          <SettingsRoot place={account}>{thread}</SettingsRoot>
+        )}
+        <BaseToaster />
       </QueryClientProvider>
     </I18nProvider>
   );
 }
 
-function mountThread(info: ThreadInfo, events: unknown[] = []) {
+function mountThread(
+  info: ThreadInfo,
+  events: unknown[] = [],
+  {
+    host = 'desktop',
+    prepare,
+  }: {
+    readonly host?: 'desktop' | 'local-browser-editor';
+    readonly prepare?: (endpoint: LocalEndpointStandIn) => void;
+  } = {},
+) {
   vi.stubGlobal('WebSocket', Socket);
   const endpoint = createLocalEndpointStandIn();
+  prepare?.(endpoint);
   const connections = createDesktopClients({
     cloudServer: CloudServerSchema.parse(location.origin),
     ...endpoint.inputs,
@@ -112,7 +149,7 @@ function mountThread(info: ThreadInfo, events: unknown[] = []) {
   const accountClient = personalSettingsClient(connections, null, () => {});
   if (accountClient === null)
     throw new Error('The desktop serves personal settings when signed out.');
-  const account: PersonalSettingsPlace = { person: 'device', client: accountClient };
+  const account = host === 'desktop' ? { person: 'device' as const, client: accountClient } : host;
   queryClient.setQueryData(SIGNED_IN_SESSION_KEY, { status: 'signed-out' });
   const client = getAgentThreadClient();
   client.setUrl('ws://chat-settings/collab/thread');
@@ -677,4 +714,158 @@ test('a chat that could not use a saved choice says what changed on this compute
   expect((await nextChatCreateFrame('codex-acp')).newChatSettings).toEqual({
     configOptions: { model: 'gpt-5.5' },
   });
+});
+
+test('the local browser editor, which keeps no personal settings, applies a pick without reporting an unsaved one', async () => {
+  const info = codexChat();
+  const view = mountThread(info, [], { host: 'local-browser-editor' });
+
+  await pick(await openSettings(), 'Model', '5.5');
+  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+  view.agentAnswers('model', true);
+
+  await vi.waitFor(() =>
+    expect(screen.getByRole('button', { name: /^Agent settings/ })).toMatchTextContent(/5\.5$/),
+  );
+  expect(await noticeTitlesUntilNow()).toEqual([]);
+});
+
+const SAVED_FOR_CODEX = {
+  'agents.newChats': { 'codex-acp': { configOptions: { model: 'gpt-5.6-sol' } } },
+};
+const SETTINGS_FILE = '/test/settings.yml';
+const MALFORMED_GROUP = { file: SETTINGS_FILE, line: 4, column: 3, message: 'agents' };
+const INVALID_YAML = { file: SETTINGS_FILE, line: 7, column: 2, message: 'invalid YAML' };
+
+test.each([
+  {
+    fault: 'one part of it is malformed',
+    prepare: (endpoint: LocalEndpointStandIn) =>
+      endpoint.answerLocal('me.settings.get', () =>
+        Response.json({
+          settings: {
+            'agents.newChats': {
+              value: {},
+              source: 'unusable',
+              capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
+              problem: MALFORMED_GROUP,
+            },
+          },
+        }),
+      ),
+    note: `The saved value can't be used, so the default is in effect. To change this setting, fix line 4, column 3 of ${SETTINGS_FILE}.`,
+    toast: `What new chats start with: To change this setting, fix line 4, column 3 of ${isolatePath(SETTINGS_FILE)}.`,
+  },
+  {
+    fault: 'it is not valid YAML',
+    prepare: (endpoint: LocalEndpointStandIn) =>
+      endpoint.personalSettings.setUnreadable(INVALID_YAML),
+    note: `The defaults are in effect. Fix line 7, column 2 of ${SETTINGS_FILE}, or delete the file.`,
+    toast: `What new chats start with: The defaults are in effect. Fix line 7, column 2 of ${isolatePath(SETTINGS_FILE)}, or delete the file.`,
+  },
+])(
+  'a settings file that blocks changes because $fault is named by the switch it disables and when a pick is not saved',
+  async ({ prepare, note, toast: description }) => {
+    codexCandidates.current = [
+      { value: 'gpt-5.6-sol', label: '5.6 Sol', contextChoices: [272_000, 872_000], context: null },
+    ];
+    const info = codexChat();
+    const view = mountThread(info, [], { prepare });
+
+    const menu = await openSettings();
+    await waitFor(() => expect(menu).toMatchTextContent(note));
+    const larger = within(menu).getByRole('menuitemcheckbox', { name: 'Larger context window' });
+    expect(larger).toHaveAttribute('aria-disabled', 'true');
+    expect(larger).toHaveAccessibleDescription(note);
+    expect(
+      within(menu).getByRole('menuitem', { name: /^Model\b/ }),
+    ).not.toHaveAccessibleDescription(note);
+
+    await pick(menu, 'Model', '5.5');
+    view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+    view.agentAnswers('model', true);
+
+    await vi.waitFor(() =>
+      expect(shownNotices()).toEqual([{ type: 'error', title: 'Not saved', description }]),
+    );
+  },
+);
+
+test('a pick refused because the settings file broke after it was read names the line the refusal gives', async () => {
+  const info = codexChat();
+  let breakFile = () => {};
+  const view = mountThread(info, [], {
+    prepare: (endpoint) => {
+      void endpoint.personalSettings.set(SAVED_FOR_CODEX);
+      breakFile = () => endpoint.personalSettings.setUnreadable(INVALID_YAML);
+    },
+  });
+  await expectNewChatsLine('New Codex chats start with 5.6 Sol.');
+  breakFile();
+
+  await pick(await openSettings(), 'Model', '5.5');
+  view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+  view.agentAnswers('model', true);
+
+  await vi.waitFor(() =>
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: 'Not saved',
+        description: `What new chats start with: To change this setting, fix line 7, column 2 of ${isolatePath(SETTINGS_FILE)}.`,
+      },
+    ]),
+  );
+});
+
+test('a pick whose save lost its answer is confirmed by the padded, reordered answer of the next read', async () => {
+  const info = codexModesChat();
+  const view = mountThread(info, [], {
+    prepare: (endpoint) => {
+      void endpoint.personalSettings.set(SAVED_FOR_CODEX);
+      endpoint.answerLocal('me.settings.update', async (request) => {
+        await endpoint.personalSettings.change(request);
+        throw new TypeError('The answer was lost');
+      });
+      endpoint.answerLocal('me.settings.get', async () => {
+        const reading = LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
+        const saved = reading.settings['agents.newChats'];
+        assert(saved, 'the account keeps what new chats start with');
+        return {
+          ...reading,
+          settings: {
+            ...reading.settings,
+            'agents.newChats': {
+              ...saved,
+              value: Object.fromEntries(
+                Object.entries(saved.value).map(([agentId, choices]) => [
+                  agentId,
+                  {
+                    ...choices,
+                    configOptions: Object.fromEntries(
+                      Object.entries(choices.configOptions).reverse(),
+                    ),
+                  },
+                ]),
+              ),
+            },
+          },
+        };
+      });
+    },
+  });
+  const confirmed = 'New Codex chats will start with this too.';
+  const notices = recordNoticeAttachments();
+  await expectNewChatsLine('New Codex chats start with 5.6 Sol.');
+
+  await pick(await openSettings(), 'Model', '5.5');
+  const modelAnswered = withValue(info, 'model', 'gpt-5.5');
+  view.agentReports(modelAnswered);
+  view.agentAnswers('model', true);
+  await vi.waitFor(() => expect(notices()).toEqual([confirmed]));
+  await pick(await openSettings(), 'Mode', 'Read only');
+  view.agentReports(withValue(modelAnswered, 'mode', 'read-only'));
+  view.agentAnswers('mode', true);
+
+  await vi.waitFor(() => expect(notices()).toEqual([confirmed, confirmed]));
 });

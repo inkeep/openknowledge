@@ -74,6 +74,7 @@ function useNamedRead<N extends SettingName>(name: N) {
     entry,
     answeredEntry,
     unrecognized,
+    unreadable: read.data?.unreadable,
     placeAnswered: read.data !== undefined,
     readFailed: read.isError,
     state,

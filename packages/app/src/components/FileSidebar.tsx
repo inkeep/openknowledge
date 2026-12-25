@@ -6,7 +6,6 @@ import {
   type DirectoryLexicographicOrder,
   type DirectorySortOrder,
 } from '@inkeep/openknowledge-core/namespace/order';
-import type { SettingReading } from '@inkeep/openknowledge-core/settings';
 import { Trans, useLingui } from '@lingui/react/macro';
 import {
   ChevronRight,
@@ -140,8 +139,8 @@ import { useSettingsLoadingReason } from '@/lib/use-settings-loading-reason';
 import { cn } from '@/lib/utils';
 import { editorMenuWithheld, setViewMenuState } from '@/lib/view-menu-state-store';
 import { useSettingNote } from '@/settings/kit/setting-rows';
-import { settingFileRepairMessage } from '@/settings/kit/unusable-setting-note';
-import { useSetting, useSettingsRead } from '@/settings/root/use-setting';
+import { settingFileReason } from '@/settings/kit/unusable-setting-note';
+import { useSetting } from '@/settings/root/use-setting';
 
 const EMPTY_FOLDER_STATE: { folderCount: number; expandedCount: number } = {
   folderCount: 0,
@@ -355,23 +354,13 @@ function FileSidebarInner() {
   const order = useSetting('files.sortOrder', filesSettingNotice(t`Sort by`));
   const names = useSetting('files.nameOrder', filesSettingNotice(t`Name order`));
   const reverse = useSetting('files.sortReverse', filesSettingNotice(t`Reverse order`));
-  const {
-    unreadable: [problem],
-  } = useSettingsRead(['files.showHidden']);
   const loading = useSettingsLoadingReason();
-  const { file, line, column } = problem ?? {};
-  const repair =
-    file &&
-    (line === null || column === null
-      ? t`The defaults are in effect. Fix or delete ${file}.`
-      : t`The defaults are in effect. Fix line ${line}, column ${column} of ${file}, or delete the file.`);
-  const reason = (choice: {
-    readonly canChange: boolean;
-    readonly answeredEntry?: SettingReading<unknown>;
-  }) => {
+  const reason = (
+    choice: Parameters<typeof settingFileReason>[0] & { readonly canChange: boolean },
+  ) => {
     if (choice.canChange) return null;
-    const blocked = choice.answeredEntry?.problem;
-    return blocked ? t(settingFileRepairMessage(blocked)) : (repair ?? loading);
+    const blocked = settingFileReason(choice);
+    return blocked ? t(blocked) : loading;
   };
   const deviceSettingsReason = hidden.state === 'not-served' ? null : reason(hidden);
   const sortChoices = [order, names, reverse].filter((choice) => choice.state !== 'not-served');

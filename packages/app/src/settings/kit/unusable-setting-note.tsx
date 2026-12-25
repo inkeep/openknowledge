@@ -1,8 +1,9 @@
-import type { SettingReading } from '@inkeep/openknowledge-core/settings';
+import type { SettingReading, UnreadableSettings } from '@inkeep/openknowledge-core/settings';
 import { msg } from '@lingui/core/macro';
 import { Trans } from '@lingui/react/macro';
 import { useRef } from 'react';
 import { TextLinkButton } from '@/components/ui/text-link';
+import { isolatePath } from '@/lib/path-utils';
 
 function controlDescribedByNote(button: HTMLElement) {
   const description = button.closest('[data-slot="field-description"]');
@@ -61,12 +62,44 @@ export function UnusableSettingNote({
   );
 }
 
-type BlockedPlace = NonNullable<SettingReading<unknown>['problem']>;
+type BlockedPlace = Pick<UnreadableSettings, 'file' | 'line' | 'column'>;
 
-export function settingFileRepairMessage({ file, line, column }: BlockedPlace) {
+export function settingFileRepairMessage({ line, column, ...place }: BlockedPlace) {
+  const file = isolatePath(place.file);
   return line === null || column === null
     ? msg`To change this setting, fix ${file}.`
     : msg`To change this setting, fix line ${line}, column ${column} of ${file}.`;
+}
+
+export function settingFileReason({
+  answeredEntry,
+  unreadable,
+}: {
+  readonly answeredEntry?: SettingReading<unknown>;
+  readonly unreadable?: UnreadableSettings;
+}) {
+  if (answeredEntry?.problem !== undefined) return settingFileRepairMessage(answeredEntry.problem);
+  if (unreadable === undefined) return undefined;
+  const { line, column } = unreadable;
+  const file = isolatePath(unreadable.file);
+  return line === null || column === null
+    ? msg`The defaults are in effect. Fix or delete ${file}.`
+    : msg`The defaults are in effect. Fix line ${line}, column ${column} of ${file}, or delete the file.`;
+}
+
+export function UnreadableFileRepair({ line, column, ...place }: BlockedPlace) {
+  const file = (
+    <bdi dir="ltr" translate="no" className="font-medium">
+      {place.file}
+    </bdi>
+  );
+  return line === null || column === null ? (
+    <Trans>The defaults are in effect. Fix or delete {file}.</Trans>
+  ) : (
+    <Trans>
+      The defaults are in effect. Fix line {line}, column {column} of {file}, or delete the file.
+    </Trans>
+  );
 }
 
 export function BlockedSettingNote({

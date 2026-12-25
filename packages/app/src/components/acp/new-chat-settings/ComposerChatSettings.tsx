@@ -6,6 +6,7 @@ import {
   flattenSelectValues,
   type SelectConfigOption,
   selectOptionHeaderText,
+  speedHeaderText,
 } from '@/components/acp/config-menu-items';
 import {
   ComposerSettingsSummary,
@@ -198,7 +199,7 @@ function ComposerChatSettingsMenu({
   const {
     primary: modelOption,
     effort: effortOption,
-    fast: fastOption,
+    speed: speedOption,
   } = composerSettingsParts(offered);
   const primaryText =
     modelOption !== undefined
@@ -215,11 +216,12 @@ function ComposerChatSettingsMenu({
     chosenEffort !== AGENT_DEFAULT_VALUE
       ? selectOptionHeaderText(agent.id, { ...effortOption, currentValue: chosenEffort })
       : null;
-  const fastOn = fastOption !== undefined && nextChatValues[fastOption.id] === true;
+  const speedText =
+    speedOption === undefined
+      ? null
+      : speedHeaderText(agent.id, speedOption, listedValue(speedOption, nextChatValues));
   const summary = formatUnitList(
-    [primaryText, fastOn ? t`Fast` : null, effortText].filter(
-      (part): part is string => part !== null,
-    ),
+    [primaryText, speedText, effortText].filter((part): part is string => part !== null),
     i18n.locale,
   );
 
@@ -236,7 +238,7 @@ function ComposerChatSettingsMenu({
       >
         <ComposerSettingsSummary
           primary={primaryText}
-          fast={fastOn}
+          speed={speedText}
           effort={effortText}
           testIdPrefix="create-chat-settings"
         />
@@ -261,6 +263,7 @@ function ComposerChatSettingsMenu({
               value === NOTHING_SAVED ? settings.clearMode() : settings.setMode(value)
             }
             disabled={!settings.canChange}
+            describedBy={settings.blockedNoteId}
           />
         </ComposerChatSettingsItems>
       </DropdownMenuContent>

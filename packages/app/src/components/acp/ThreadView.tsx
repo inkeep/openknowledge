@@ -314,6 +314,7 @@ import {
   deriveModeSurface,
   isShowableConfigOption,
   selectOptionHeaderText,
+  speedHeaderText,
 } from './config-menu-items';
 import { buildDocPathResolver } from './doc-path-links';
 import {
@@ -3063,7 +3064,7 @@ function AgentSettingsPopover({
   const {
     primary: primarySelect,
     effort: effortSelect,
-    fast: fastToggle,
+    speed: speedOption,
   } = composerSettingsParts(configOptions);
   const triggerText =
     primarySelect !== undefined
@@ -3073,11 +3074,12 @@ function AgentSettingsPopover({
     effortSelect !== undefined && effortSelect.currentValue !== AGENT_DEFAULT_VALUE
       ? selectOptionHeaderText(info.agent.id, effortSelect)
       : null;
-  const fastOn = fastToggle?.currentValue === true;
+  const speedText =
+    speedOption === undefined
+      ? null
+      : speedHeaderText(info.agent.id, speedOption, speedOption.currentValue);
   const headerSummary = formatUnitList(
-    [agentName, triggerText, fastOn ? t`Fast` : null, effortText].filter(
-      (part): part is string => part !== null,
-    ),
+    [agentName, triggerText, speedText, effortText].filter((part): part is string => part !== null),
     i18n.locale,
   );
   const settingsLabel =
@@ -3100,7 +3102,7 @@ function AgentSettingsPopover({
         {agentLogo}
         <ComposerSettingsSummary
           primary={triggerText}
-          fast={fastOn}
+          speed={speedText}
           effort={effortText}
           testIdPrefix="agent-thread"
         />

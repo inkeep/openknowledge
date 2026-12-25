@@ -2,6 +2,7 @@ import type {
   SessionConfigOption,
   ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
+import { t } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { cloneElement, Fragment, type ReactElement, type ReactNode } from 'react';
 import {
@@ -20,6 +21,8 @@ import {
   resolveDefaultModelName,
   resolveDefaultOptionLabel,
 } from '@/lib/acp/config-value-hints';
+
+const STANDARD_SPEED = 'off';
 
 export type SelectConfigOption = Extract<SessionConfigOption, { type: 'select' }>;
 
@@ -65,6 +68,17 @@ export function selectOptionHeaderText(agentId: string, option: SelectConfigOpti
   const entry = currentSelectEntry(option);
   if (entry === undefined) return humanizeValueId(option.currentValue);
   return resolveDefaultModelName(agentId, option) ?? entry.name;
+}
+
+export function speedHeaderText(
+  agentId: string,
+  option: Omit<SelectConfigOption, 'currentValue'> | { readonly type: 'boolean' },
+  value: string | boolean | undefined,
+): string | null {
+  if (option.type === 'boolean') return value === true ? t`Fast` : null;
+  return typeof value === 'string' && value !== STANDARD_SPEED
+    ? selectOptionHeaderText(agentId, { ...option, currentValue: value })
+    : null;
 }
 
 function selectOptionSummary(agentId: string, option: SelectConfigOption): string {
@@ -137,11 +151,13 @@ export function ConfigSelectSub({
   option,
   onSelect,
   disabled,
+  describedBy,
 }: {
   agentId: string;
   option: SelectConfigOption;
   onSelect: (valueId: string) => void;
   disabled?: boolean;
+  describedBy?: string;
 }): ReactNode {
   const withHint = <E extends { value: string; name: string; description?: string | null }>(
     entry: E,
@@ -164,6 +180,7 @@ export function ConfigSelectSub({
           <DropdownMenuSubTrigger
             className="gap-2"
             disabled={disabled}
+            aria-describedby={describedBy}
             data-testid={`agent-thread-config-${option.id}`}
           />
         }
@@ -237,10 +254,12 @@ export function ConfigBooleanItem({
   option,
   onCheckedChange,
   disabled,
+  describedBy,
 }: {
   option: Extract<SessionConfigOption, { type: 'boolean' }>;
   onCheckedChange: (value: boolean) => void;
   disabled?: boolean;
+  describedBy?: string;
 }): ReactNode {
   return (
     <DescribedMenuItem
@@ -250,6 +269,7 @@ export function ConfigBooleanItem({
           checked={option.currentValue}
           onCheckedChange={onCheckedChange}
           disabled={disabled}
+          aria-describedby={describedBy}
           className="justify-between gap-4 pe-2 [&_[data-slot=dropdown-menu-checkbox-item-indicator]]:hidden"
           data-testid={`agent-thread-config-${option.id}`}
         />
@@ -274,6 +294,7 @@ export function ConfigOptionRows({
   onSelectOption,
   onSelectMode,
   disabled,
+  describedBy,
 }: {
   agentId: string;
   options: readonly SessionConfigOption[];
@@ -281,6 +302,7 @@ export function ConfigOptionRows({
   onSelectOption: (option: SessionConfigOption, value: string | boolean) => void;
   onSelectMode: (modeId: string) => void;
   disabled?: boolean;
+  describedBy?: string;
 }): ReactNode {
   const { t } = useLingui();
   return (
@@ -293,6 +315,7 @@ export function ConfigOptionRows({
             option={option}
             onSelect={(value) => onSelectOption(option, value)}
             disabled={disabled}
+            describedBy={describedBy}
           />
         ) : (
           <ConfigBooleanItem
@@ -300,6 +323,7 @@ export function ConfigOptionRows({
             option={option}
             onCheckedChange={(value) => onSelectOption(option, value)}
             disabled={disabled}
+            describedBy={describedBy}
           />
         ),
       )}
@@ -316,6 +340,7 @@ export function ConfigOptionRows({
           }}
           onSelect={onSelectMode}
           disabled={disabled}
+          describedBy={describedBy}
         />
       ) : null}
     </>

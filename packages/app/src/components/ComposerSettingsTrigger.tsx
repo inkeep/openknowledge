@@ -1,4 +1,3 @@
-import { useLingui } from '@lingui/react/macro';
 import { ChevronDown } from 'lucide-react';
 import type { ComponentProps, ReactNode } from 'react';
 import { Button } from '@/components/ui/base-button';
@@ -46,22 +45,21 @@ export function ComposerSettingsTrigger({
 
 export function ComposerSettingsSummary({
   primary,
-  fast,
+  speed,
   effort,
   testIdPrefix,
 }: {
   primary: string;
-  fast: boolean;
+  speed: string | null;
   effort: string | null;
   testIdPrefix: string;
 }): ReactNode {
-  const { t } = useLingui();
   return (
     <>
       <span className="min-w-0 truncate">{primary}</span>
-      {fast ? (
+      {speed !== null ? (
         <span className="shrink-0 text-muted-foreground" data-testid={`${testIdPrefix}-fast`}>
-          {t`Fast`}
+          {speed}
         </span>
       ) : null}
       {effort !== null ? (

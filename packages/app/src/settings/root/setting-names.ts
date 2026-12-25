@@ -1,6 +1,7 @@
 import {
   type SettingName as NameIn,
   SETTINGS,
+  type SettingEntry,
   type SettingKeptPer,
   type SettingReading,
   type SettingsReading,
@@ -52,6 +53,12 @@ const definitions = Object.fromEntries<{ readonly per: SettingKeptPer; readonly 
 
 export function settingDefault<N extends SettingName>(name: N): SettingValue<N> {
   return definitions[name].default;
+}
+
+export function answeredSettingValue(name: string, value: unknown): unknown {
+  const entry: SettingEntry | undefined = SETTINGS.find((setting) => setting.name === name);
+  const answered = entry?.answer?.({ description: entry.description }).safeParse(value);
+  return answered?.success === true ? answered.data : value;
 }
 
 export function settingPer(name: SettingName): SettingPer {

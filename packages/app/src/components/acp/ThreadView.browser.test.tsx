@@ -622,6 +622,20 @@ afterEach(() => {
   window.location.hash = '';
 });
 
+function codexSpeed(currentValue: 'off' | 'fast' | 'ultrafast') {
+  return {
+    id: 'fast-mode',
+    name: 'Speed',
+    type: 'select' as const,
+    currentValue,
+    options: [
+      { value: 'off', name: 'Standard' },
+      { value: 'fast', name: 'Fast' },
+      { value: 'ultrafast', name: 'Ultrafast' },
+    ],
+  };
+}
+
 describe('ThreadView chat header', () => {
   const headerInfo = (over?: { effort?: string; fast?: boolean; mode?: string }) =>
     makeInfo({
@@ -679,6 +693,33 @@ describe('ThreadView chat header', () => {
     expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
     expect(screen.getByTestId('agent-thread-fast').textContent).toBe('Fast');
   });
+
+  test.each([
+    {
+      sender: 'Claude',
+      option: { id: 'fast', name: 'Fast mode', type: 'boolean', currentValue: true },
+      shown: 'Fast',
+    },
+    { sender: 'Codex', option: codexSpeed('fast'), shown: 'Fast' },
+    { sender: 'Codex', option: codexSpeed('ultrafast'), shown: 'Ultrafast' },
+    { sender: 'Codex', option: codexSpeed('off'), shown: undefined },
+  ] as const)(
+    'a speed option as $sender sends it shows $shown beside the model',
+    ({ option, shown }) => {
+      const info = headerInfo({ effort: 'max' });
+      const configOptions = (info.configOptions ?? []).filter(({ id }) => id !== 'fast');
+      render(
+        <ThreadView
+          info={{ ...info, configOptions: [...configOptions, { ...option, category: 'speed' }] }}
+        />,
+      );
+      expect(textWithoutIcons(screen.getByTestId('agent-thread-effort'))).toBe('Max');
+      expect(screen.queryByTestId('agent-thread-fast')?.textContent).toBe(shown);
+      expect(screen.getByRole('button', { name: /^Agent settings/ })).toHaveAccessibleName(
+        `Agent settings — Claude, Opus 5, ${shown === undefined ? '' : `${shown}, `}Max`,
+      );
+    },
+  );
 
   test('Fast mode is shown by its presence, so it is absent when off', () => {
     render(<ThreadView info={headerInfo({ effort: 'max', fast: false })} />);

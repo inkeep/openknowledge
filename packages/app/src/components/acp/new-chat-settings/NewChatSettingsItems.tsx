@@ -14,6 +14,7 @@ import {
   DropdownMenuSeparator,
 } from '@/components/ui/base-dropdown-menu';
 import { formatCompactTokens } from '@/lib/acp/format-compact-tokens';
+import { BlockedSettingNote, UnreadableFileRepair } from '@/settings/kit/unusable-setting-note';
 import { DescribedMenuItem } from '../config-menu-items';
 import { LargerContextSwitch, useLargerContextWindow } from './LargerContextSwitch';
 import { type NamedChatSettings, newChatSummaryParts } from './summary';
@@ -32,8 +33,15 @@ function useNewChatSettingsFooter(info: NewChatSettingsInfo, settings: NewChatSe
   );
   const summary = new Intl.ListFormat(i18n.locale, { type: 'unit', style: 'short' }).format(parts);
   const offersReset = parts.length > 0 && settings.canChange;
+  const { problem, source } = settings.answeredEntry ?? {};
   return {
     window,
+    blocked:
+      problem !== undefined ? (
+        <BlockedSettingNote place={problem} unusable={source === 'unusable'} />
+      ) : settings.unreadable !== undefined ? (
+        <UnreadableFileRepair {...settings.unreadable} />
+      ) : null,
     resetDescription: offersReset ? t`New ${agentName} chats start with ${summary}.` : null,
   };
 }
@@ -52,10 +60,19 @@ function NewChatSettingsFooter({
   settings: NewChatSettingsHandle;
 }): ReactNode {
   const { t } = useLingui();
-  if (layout.window === null && layout.resetDescription === null) return null;
+  if (layout.window === null && footer.blocked === null && layout.resetDescription === null)
+    return null;
   return (
     <>
       <DropdownMenuSeparator />
+      {footer.blocked !== null ? (
+        <div
+          id={settings.blockedNoteId}
+          className="wrap-anywhere px-1.5 py-1 text-muted-foreground text-xs"
+        >
+          {footer.blocked}
+        </div>
+      ) : null}
       {layout.window !== null ? (
         <LargerContextSwitch window={footer.window} settings={settings} />
       ) : null}

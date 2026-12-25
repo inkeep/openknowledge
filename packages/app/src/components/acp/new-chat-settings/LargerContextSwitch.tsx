@@ -41,6 +41,7 @@ export function LargerContextSwitch({
         <DropdownMenuCheckboxItem
           checked={on}
           disabled={window === null || !settings.canChange}
+          aria-describedby={settings.blockedNoteId}
           onCheckedChange={(next) => settings.setLargestContextWindow(next)}
           className="justify-between gap-4 pe-2 [&_[data-slot=dropdown-menu-checkbox-item-indicator]]:hidden"
           data-testid="agent-thread-larger-context"

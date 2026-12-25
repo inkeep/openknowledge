@@ -6,6 +6,7 @@ import { userEvent } from 'vitest/browser';
 import { TEST_LOCAL_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { i18n } from '@/lib/i18n';
+import { isolatePath } from '@/lib/path-utils';
 import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
 
 const toasts = vi.hoisted(() => ({ shown: [] as import('@/lib/toast').Notice[] }));
@@ -197,6 +198,7 @@ describe('the hidden files switch for a brain on this computer', () => {
 });
 
 test('a blocked hidden-files choice gives the focused item its repair reason and Escape returns to the trigger', async () => {
+  const repair = `To change this setting, fix line 3, column 5 of ${isolatePath('/test/settings.yml')}.`;
   const fixture = filesSettingsFixture();
   fixture.endpoint.answerLocal('device.brains.settings.get', () =>
     Response.json({
@@ -218,13 +220,11 @@ test('a blocked hidden-files choice gives the focused item its repair reason and
   await userEvent.keyboard('{Home}');
   await vi.waitFor(() => {
     expect(item).toHaveFocus();
-    expect(item).toHaveAccessibleDescription(
-      'To change this setting, fix line 3, column 5 of /test/settings.yml.',
-    );
+    expect(item).toHaveAccessibleDescription(repair);
   });
   expect(item).toHaveAttribute('aria-disabled', 'true');
   expect(
-    await screen.findByText('To change this setting, fix line 3, column 5 of /test/settings.yml.', {
+    await screen.findByText(repair, {
       selector: '[data-slot="tooltip-content"]',
     }),
   ).toBeVisible();
