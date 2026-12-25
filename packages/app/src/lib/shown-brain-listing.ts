@@ -17,6 +17,10 @@ function useShownLocalBrainListing(load = false): LocalListedBrain | undefined {
   ).data;
 }
 
+export function useListedLocalBrains(load: boolean): readonly LocalListedBrain[] | undefined {
+  return useQuery({ ...thisComputerBrainsReadOptions(), enabled: load }, queryClient).data;
+}
+
 export function useShownBrainName(): string | null {
   const shown = useShownBrain();
   const listed = useShownLocalBrainListing();

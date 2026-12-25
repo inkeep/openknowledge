@@ -130,6 +130,7 @@ export interface TwoBrainsAndHomeOptions {
   readonly listsEveryBrain?: true;
   readonly pInCloud?: boolean;
   readonly refusePListingOnce?: boolean;
+  readonly brainsListed?: Promise<void>;
 }
 
 const closeWindows = new Set<() => Promise<void>>();
@@ -705,10 +706,13 @@ export async function openTwoBrainsAndHome(
           reachable: () => cloudPReachable,
           retryAfter: () => cloudPRetryAfter,
         });
-      endpoint.answerLocal('brains.list', () => ({
-        items: [...(options.pInCloud ? [] : [brainRecord(P, 'P')]), brainRecord(Q, 'Q')],
-        nextCursor: null,
-      }));
+      endpoint.answerLocal('brains.list', async () => {
+        await options.brainsListed;
+        return {
+          items: [...(options.pInCloud ? [] : [brainRecord(P, 'P')]), brainRecord(Q, 'Q')],
+          nextCursor: null,
+        };
+      });
     },
     members: {
       ...(options.pInCloud

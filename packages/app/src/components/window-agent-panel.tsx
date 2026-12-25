@@ -60,7 +60,7 @@ import type { DockEdge } from '@/lib/dock-tree';
 import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
 import { thisComputerLabel } from '@/lib/platform-labels';
 import { moveHostPreservingScroll, observeHostScrollRestore } from '@/lib/preserve-subtree-scroll';
-import { useShownBrainName } from '@/lib/shown-brain-listing';
+import { useListedLocalBrains, useShownBrainName } from '@/lib/shown-brain-listing';
 import { toast } from '@/lib/toast';
 import { useBrain } from '@/lib/use-brain';
 import { cn } from '@/lib/utils';
@@ -463,10 +463,19 @@ export function WindowAgentPanel({
     windowOrder.includes(guest)
       ? guestHost
       : null;
+  const listedBrains = useListedLocalBrains(
+    [...groups.values()].some(({ pin }) => pin.shown?.kind === 'local'),
+  );
   const labels = new Map<AgentChatHost, PlaceLabel>();
   for (const [host, ids] of publishedIds) {
     const group = groups.get(host);
-    if (group !== undefined && ids.length > 0) labels.set(host, group.label);
+    if (group === undefined || ids.length === 0) continue;
+    const { shown } = group.pin;
+    const listed =
+      shown?.kind === 'local'
+        ? listedBrains?.find((brain) => brain.id === shown.brain.brainId)
+        : undefined;
+    labels.set(host, { ...group.label, brain: listed?.name ?? group.label.brain });
   }
   const brains = tabBrains(labels);
   const totalTabs = windowOrder.length;

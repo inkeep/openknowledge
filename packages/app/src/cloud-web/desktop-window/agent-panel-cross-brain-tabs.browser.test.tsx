@@ -191,6 +191,17 @@ function withNoFolders(tabs: OkAgentPanelTabs): OkAgentPanelTabs {
   };
 }
 
+function withEveryBrainNamed(tabs: OkAgentPanelTabs, brain: string): OkAgentPanelTabs {
+  const record = recordOf(tabs);
+  return {
+    ...tabs,
+    record: {
+      ...record,
+      places: record.places.map((place) => ({ ...place, label: { ...place.label, brain } })),
+    },
+  };
+}
+
 function shownTabOrder(): readonly (ChatPlace | null)[] {
   return Array.from(document.querySelectorAll('[role="tab"]'))
     .filter((tab) => tab.checkVisibility() && tab.closest('[inert],[aria-hidden="true"]') === null)
@@ -270,6 +281,41 @@ test("brain P's chat stays a tab on Q, with the brain named after the title on t
   await expect
     .poll(() => [brainNameOf('p'), brainNameOf('q'), brainNameOf('home')])
     .toEqual(['P', 'Q', 'Home']);
+});
+
+test("P's tab gets its brain's name when this computer's list of brains arrives after the window has gone to Q", async () => {
+  const listed = Promise.withResolvers<void>();
+  onTestFinished(() => listed.resolve());
+  const window = await openTwoBrainsAndHome(EVERY_PLACE, { brainsListed: listed.promise });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await window.goTo('q');
+  await expect.element(chatTab('q')).toBeVisible();
+  expect(brainNameOf('p')).toBe('');
+
+  listed.resolve();
+
+  await expect.poll(() => [brainNameOf('p'), brainNameOf('q')]).toEqual(['P', 'Q']);
+});
+
+test("after a reload on a Cloud brain P, Q's tab changes from its remembered name to the one in this computer's list of brains", async () => {
+  const remembered = await tabsRememberedAfterLeaving('q', { pInCloud: true });
+  const listed = Promise.withResolvers<void>();
+  onTestFinished(() => listed.resolve());
+  await openTwoBrainsAndHome(EVERY_PLACE, {
+    start: 'p',
+    agentTabs: withEveryBrainNamed(remembered, 'Old name'),
+    pInCloud: true,
+    brainsListed: listed.promise,
+  });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await expect.element(chatTab('q')).toBeVisible();
+  await expect.poll(() => brainNameOf('q')).toBe('Old name');
+
+  listed.resolve();
+
+  await expect.poll(() => brainNameOf('q')).toBe('Q');
 });
 
 test('on Home with P and Q held, every tab element id in the window names one tab, and renaming P from the strip returns focus to the tab on screen', async () => {
