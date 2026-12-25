@@ -42,7 +42,7 @@ export interface AtomicWriteSyncOptions {
   mode?: number;
 }
 
-// STOP: removes <target>.tmp.<uuid> siblings older than 30 s, safe only for temps that live one write-then-rename; a temp that can outlive 30 s needs its own record, not this sweep.
+// STOP: removes <target>.tmp.<uuid> and .ok-<digest>.tmp.<uuid> siblings older than 30 s, safe only for temps that live one write-then-rename; a temp that can outlive 30 s needs its own record, not this sweep.
 export async function sweepStaleAtomicTemps(absPath: string): Promise<void> {
   try {
     const parent = dirname(absPath);

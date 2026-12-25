@@ -1,4 +1,5 @@
 import type { OutgoingHttpHeaders } from 'node:http';
+import { isDeepStrictEqual } from 'node:util';
 import {
   type LocalEndpointState,
   type LocalMySettings,
@@ -15,12 +16,16 @@ import { PAGE_LIMIT_DEFAULT } from '@inkeep/openknowledge-core/public-api';
 import type { BackgroundHostPaths } from '@inkeep/openknowledge-core/server';
 import {
   ACCOUNT_SETTINGS,
+  type AccountSettingName,
   type AccountSettingsList,
+  type AppliedSettingsChange,
   createSettingsService,
   type SettingsAnswer,
   type SettingsChange,
   type SettingsChangeIssue,
+  type SettingsReading,
   savedThemeIdsInUse,
+  settingsAnswerFromStore,
   settingsChangeSchema,
   type UnreadableSettings,
 } from '@inkeep/openknowledge-core/settings';
@@ -212,6 +217,10 @@ function withThemesInUse(
 
 export interface ThisComputersSettings extends LocalEndpointMySettings {
   readForSignIn(): Promise<SettingsAnswer<AccountSettingsList>>;
+  resetUnchanged(
+    names: readonly AccountSettingName[],
+    read: SettingsReading<AccountSettingsList>['settings'],
+  ): Promise<Pick<AppliedSettingsChange, 'kind'>>;
   read(): Promise<{ readonly kind: 'settings'; readonly settings: LocalMySettings }>;
   listThemes(
     page: MyThemesPage,
@@ -247,6 +256,26 @@ export function createThisComputersSettings(options: {
   };
   return {
     readForSignIn: () => service.read(),
+    resetUnchanged: async (names, read) => {
+      const applied = await options.store.apply(
+        names,
+        (values) => {
+          const { settings } = settingsAnswerFromStore(ACCOUNT_SETTINGS, {
+            kind: 'stored',
+            values,
+          });
+          const reset = names.filter(
+            (name) =>
+              settings[name].source === 'chosen' &&
+              isDeepStrictEqual(settings[name].value, read[name]?.value),
+          );
+          return reset.length === 0 ? undefined : { set: {}, reset };
+        },
+        names,
+      );
+      if (applied.kind === 'stored') options.changed();
+      return applied;
+    },
     read: async () => ({
       kind: 'settings',
       settings: withThemesInUse(await service.read(), themes),

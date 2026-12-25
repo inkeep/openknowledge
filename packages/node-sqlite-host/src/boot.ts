@@ -20,6 +20,7 @@ import {
   type MutationGate,
   type Principal,
   type PublicApiRouteLabels,
+  RUNTIME_VERSION,
   ServerShuttingDownError,
   tracedMkdir,
   uploadedItemReads,
@@ -344,6 +345,7 @@ export async function composeNodeBrain(
     runtime = await createBrainRuntime({
       websiteTransport,
       projectId: brainId,
+      runtimeVersion: RUNTIME_VERSION,
       acceptLocalAlias,
       storage,
       serverInstanceId,

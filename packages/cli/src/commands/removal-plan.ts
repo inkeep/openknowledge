@@ -18,6 +18,7 @@ import {
   DEV_CHANNEL,
   type DesktopProduct,
   type DesktopProductName,
+  desktopWindowsInstallDirNames,
   EDITOR_PROJECT_SKILL_ROOT,
   INSTALLED_DESKTOP_PRODUCT_NAMES,
   LOCAL_DIR,
@@ -82,6 +83,7 @@ import {
 } from '../integrations/retired-skill-copies.ts';
 import { userGlobalSkillBundleTargets } from '../integrations/skill-teardown.ts';
 import { assertBrainRemovalSafe } from '../integrations/write-brain-skill.ts';
+import { NPM_PACKAGE } from '../npm-package.ts';
 import { ownedShadowRepo, shadowRepoCandidate } from '../sharing/git-cleanup.ts';
 import {
   getInstalledSkillProjectionPaths,
@@ -183,6 +185,7 @@ export type RemovalOp = (
       folderState?: { channel: DesktopProductName; layout: 'external' | 'in-folder' };
       requireOurState?: boolean;
       requireOurSkill?: boolean;
+      skillAlsoUsedBy?: DesktopProduct['productName'];
       requireOurShadow?: true;
       containWithin?: string;
       requiresSuccessfulCleanup?: boolean;
@@ -496,6 +499,7 @@ export function folderCleanupOps(
 
 export interface UninstallPlanInput {
   home: string;
+  systemRoot?: string;
   platform: NodeJS.Platform;
   channel?: DesktopProductName;
   env?: NodeJS.ProcessEnv;
@@ -604,17 +608,23 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
     });
   }
 
+  const sharing = installedEditionSharingSkill(channel, input);
   for (const target of userGlobalSkillBundleTargets(home, { cloud: true, env: input.env })) {
     const requireOurSkill = target.requireOurSkill === true || target.bundleId === 'discovery';
+    const skillAlsoUsedBy =
+      basename(target.path) === product.discoverySkillDirName ? sharing : undefined;
     ops.push({
       kind: 'remove-path',
       group: 'Skill bundles',
-      label: requireOurSkill
-        ? `Remove ${tildify(target.path, home)} (only if it is ${appName}'s)`
-        : `Remove ${tildify(target.path, home)}`,
+      label: skillAlsoUsedBy
+        ? `Remove ${tildify(target.path, home)} (kept while ${skillAlsoUsedBy} is installed)`
+        : requireOurSkill
+          ? `Remove ${tildify(target.path, home)} (only if it is ${appName}'s)`
+          : `Remove ${tildify(target.path, home)}`,
       path: target.path,
       containWithin: target.containWithin,
       ...(requireOurSkill ? { requireOurSkill: true } : {}),
+      ...(skillAlsoUsedBy ? { skillAlsoUsedBy } : {}),
     });
   }
 
@@ -634,6 +644,47 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
   }
 
   return { ops };
+}
+
+function installedEditionSharingSkill(
+  channel: DesktopProductName,
+  { home, systemRoot = '/', platform, env }: UninstallPlanInput,
+): DesktopProduct['productName'] | undefined {
+  const { discoverySkillDirName } = DESKTOP_PRODUCTS[channel];
+  const appResources = (product: DesktopProduct): string[] => {
+    switch (platform) {
+      case 'darwin':
+        return [systemRoot, home].map((root) =>
+          join(root, 'Applications', `${product.productName}.app`, 'Contents', 'Resources'),
+        );
+      case 'win32': {
+        const localAppData = env?.LOCALAPPDATA;
+        return localAppData === undefined
+          ? []
+          : desktopWindowsInstallDirNames(product).map((dir) =>
+              join(localAppData, 'Programs', dir, 'resources'),
+            );
+      }
+      default:
+        return [join(systemRoot, 'opt', product.productName, 'resources')];
+    }
+  };
+  return INSTALLED_DESKTOP_PRODUCT_NAMES.filter((name) => name !== channel)
+    .map((name) => DESKTOP_PRODUCTS[name])
+    .find(
+      (product) =>
+        product.discoverySkillDirName === discoverySkillDirName &&
+        appResources(product).some((resources) => bundlesThisCli(resources)),
+    )?.productName;
+}
+
+function bundlesThisCli(resources: string): boolean {
+  try {
+    const text = readFileSync(join(resources, 'cli', 'package.json'), 'utf8');
+    return (JSON.parse(text) as { readonly name?: unknown }).name === NPM_PACKAGE;
+  } catch {
+    return false;
+  }
 }
 
 const KEPT_USER_CONTENT = [SKILLS_STORE_DIRNAME, EARLIER_LOCAL_PROJECTS_FOLDER] as const;
@@ -1781,7 +1832,13 @@ function keptSkillCopy(op: Extract<RemovalOp, { kind: 'remove-path' }>): Removal
   const copy = classifyDiscoverySkillCopy(op.path, currentDesktopProduct());
   switch (copy.kind) {
     case 'ours':
-      return null;
+      return op.skillAlsoUsedBy === undefined
+        ? null
+        : {
+            op,
+            status: 'skipped',
+            detail: `${op.skillAlsoUsedBy} uses it too — left untouched`,
+          };
     case 'changed':
       return { op, status: 'skipped', detail: CHANGED_SKILL_COPY_DETAIL };
     case 'other-edition':

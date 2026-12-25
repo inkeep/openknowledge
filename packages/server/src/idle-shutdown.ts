@@ -10,6 +10,7 @@ import { defaultScheduler, type Scheduler } from '@inkeep/openknowledge-core';
 import type { PinoLogger } from './logger.ts';
 
 const DEFAULT_WARN_BEFORE_MS = 5 * 60 * 1000;
+const LONGEST_TIMER_MS = 2_147_483_647;
 
 export interface AttachIdleShutdownOptions {
   httpServer: HttpServer;
@@ -95,13 +96,23 @@ export function attachIdleShutdown(opts: AttachIdleShutdownOptions): IdleShutdow
     }
   }
 
+  function runAfter(
+    delayMs: number,
+    run: () => void,
+    hold: (timer: ReturnType<typeof setTimeout>) => void,
+  ): void {
+    const slice = Math.min(delayMs, LONGEST_TIMER_MS);
+    const next = delayMs > slice ? () => runAfter(delayMs - slice, run, hold) : run;
+    hold(scheduler.setTimeout(next, slice));
+  }
+
   function scheduleShutdown(): void {
     clearTimers();
     if (detached || fired) return;
     if (counter.getCount() !== 0) return;
 
     if (warnBeforeMs > 0 && warnBeforeMs < opts.thresholdMs) {
-      warnTimer = scheduler.setTimeout(() => {
+      const warn = () => {
         warnTimer = null;
         if (counter.getCount() === 0 && !fired) {
           opts.log?.warn(
@@ -109,10 +120,13 @@ export function attachIdleShutdown(opts: AttachIdleShutdownOptions): IdleShutdow
             'idle shutdown pending: no WebSocket clients',
           );
         }
-      }, opts.thresholdMs - warnBeforeMs);
+      };
+      runAfter(opts.thresholdMs - warnBeforeMs, warn, (timer) => {
+        warnTimer = timer;
+      });
     }
 
-    shutdownTimer = scheduler.setTimeout(() => {
+    const shutdown = () => {
       shutdownTimer = null;
       if (detached || fired) return;
       if (counter.getCount() !== 0) return;
@@ -128,7 +142,10 @@ export function attachIdleShutdown(opts: AttachIdleShutdownOptions): IdleShutdow
       } catch (err) {
         opts.log?.error({ err }, 'idle shutdown handler threw');
       }
-    }, opts.thresholdMs);
+    };
+    runAfter(opts.thresholdMs, shutdown, (timer) => {
+      shutdownTimer = timer;
+    });
   }
 
   const onCount = (count: number): void => {

@@ -552,6 +552,44 @@ test('Always open saves the computer beside the ones already saved, for this run
   expect(nextRun()).toEqual(['nas', 'FILESERVER']);
 });
 
+test('Always open keeps a computer that was saved after this run last read the list', async () => {
+  const { settings, service, nextRun } = await followedLinkSettings(['nas']);
+  await service.change({ set: { 'links.trustedComputers': ['nas', 'laptop'] } });
+  expect(settings.trustedComputers.names()).toEqual(['nas']);
+
+  await settings.trustedComputers.remember('FILESERVER');
+
+  expect(nextRun()).toEqual(['nas', 'laptop', 'FILESERVER']);
+});
+
+test('Always open for two computers at once saves both', async () => {
+  const { settings, nextRun } = await followedLinkSettings(['nas']);
+
+  await Promise.all([
+    settings.trustedComputers.remember('FILESERVER'),
+    settings.trustedComputers.remember('laptop'),
+  ]);
+
+  expect(nextRun()).toEqual(['nas', 'FILESERVER', 'laptop']);
+});
+
+test('Always open saves the next computer after one could not be saved', async () => {
+  let failing = true;
+  const { settings, nextRun } = await followedLinkSettings(['nas'], (real) => ({
+    ...real,
+    change: async (input) => {
+      if (failing) throw new Error('the disk is full');
+      return real.change(input);
+    },
+  }));
+
+  await expect(settings.trustedComputers.remember('FILESERVER')).rejects.toThrow();
+  failing = false;
+  await settings.trustedComputers.remember('laptop');
+
+  expect(nextRun()).toEqual(['nas', 'laptop']);
+});
+
 test('Always open for a computer already saved under another case keeps one entry for it', async () => {
   const { settings, nextRun } = await followedLinkSettings(['nas', 'FILESERVER']);
 

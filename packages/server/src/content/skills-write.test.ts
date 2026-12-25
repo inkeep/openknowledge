@@ -11,6 +11,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { atomicTempPath } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import {
   applySkillBundleFileDelete,
@@ -78,6 +79,23 @@ test.each([
   expect(existsSync(join(dir, temp))).toBe(false);
   expect(readdirSync(dir)).toEqual(expect.arrayContaining(keep));
   for (const name of keep) expect(readFileSync(join(dir, name), 'utf8')).toBe(name);
+});
+
+test('a skill file whose name nearly fills the limit of the disk is saved, and the next save removes only what a crashed one left', () => {
+  const target = `${'あ'.repeat(80)}.md`;
+  const dir = join(skillsRoot, 's');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'SKILL.md'), '---\nname: s\ndescription: Original\n---\nOld');
+  const save = (content: string) =>
+    applySkillBundleFileWrite({ boundary: root, skillsRoot, name: 's', relPath: target, content });
+
+  expect(save('first')).toMatchObject({ ok: true, created: true });
+  const keep = [`${target}.backup`, atomicTempPath(`い${target.slice(1)}`)];
+  for (const name of [atomicTempPath(target), ...keep]) writeFileSync(join(dir, name), name);
+  expect(save('second')).toMatchObject({ ok: true, created: false });
+
+  expect(readFileSync(join(dir, target), 'utf8')).toBe('second');
+  expect(readdirSync(dir).toSorted()).toEqual(['SKILL.md', target, ...keep].toSorted());
 });
 
 describe('applySkillWrite', () => {

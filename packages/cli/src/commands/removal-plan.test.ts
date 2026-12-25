@@ -54,6 +54,7 @@ import {
   createTomlConfigEngine,
   setTomlConfigEngineForTesting,
 } from '../native/toml-config-engine.ts';
+import { NPM_PACKAGE, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { createCliCloudAuth, withCliAuthLock } from './cli-auth.ts';
 import { buildManagedServerEntry } from './editors.ts';
@@ -242,6 +243,7 @@ function markerFor(home: string): PathInstallMarker {
 function baseInput(home: string, over: Partial<UninstallPlanInput> = {}): UninstallPlanInput {
   return {
     home,
+    systemRoot: home,
     platform: 'darwin',
     host: 'github.com',
     lockDirs: [],
@@ -993,6 +995,65 @@ describe('runRemoval — uninstall end to end', () => {
       );
       expect(result?.status).toBe(status);
       expect(existsSync(folder)).toBe(status === 'skipped');
+    },
+  );
+
+  const BETA_APP = 'Applications/OpenKnowledge Beta.app/Contents/Resources';
+  test.for([
+    { beta: 'in Applications', platform: 'darwin', app: BETA_APP },
+    { beta: 'in the home Applications', platform: 'darwin', app: `home/${BETA_APP}` },
+    { beta: 'from a Linux package', platform: 'linux', app: 'opt/OpenKnowledge Beta/resources' },
+    {
+      beta: 'on Windows',
+      platform: 'win32',
+      app: 'local/Programs/openknowledge-beta-desktop/resources',
+    },
+    { beta: 'moved to the Trash', platform: 'darwin', app: null },
+    { beta: 'uninstalled from Linux', platform: 'linux', app: null },
+    {
+      beta: 'at version 0',
+      platform: 'linux',
+      app: 'opt/OpenKnowledge Beta/resources',
+      cli: PRE_RENAME_NPM_PACKAGE,
+    },
+  ] as const)(
+    'a Stable uninstall leaves the skill Stable wrote to a version 1 Beta that is still installed: $beta',
+    async ({ platform, app, ...rest }) => {
+      const systemRoot = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+      onTestFinished(() => rmSync(systemRoot, { recursive: true, force: true }));
+      const home = join(systemRoot, 'home');
+      const cli = 'cli' in rest ? rest.cli : NPM_PACKAGE;
+      const kept = app !== null && !('cli' in rest);
+      const folder = join(home, '.claude', 'skills', BUNDLE_SKILL_NAME.discovery);
+      write(join(folder, 'SKILL.md'), OK_WRITTEN_SKILL);
+      write(join(home, '.openknowledge-beta', 'path-install.json'), '{}');
+      if (app !== null)
+        write(join(systemRoot, app, 'cli', 'package.json'), JSON.stringify({ name: cli }));
+
+      const plan = buildUninstallPlan(
+        baseInput(home, {
+          platform,
+          systemRoot,
+          env: { LOCALAPPDATA: join(systemRoot, 'local') },
+        }),
+      );
+      const outcome = await runRemoval(plan, stubDeps());
+
+      const result = outcome.results.find(
+        (r) => r.op.kind === 'remove-path' && r.op.path === folder,
+      );
+      expect(existsSync(join(folder, 'SKILL.md'))).toBe(kept);
+      expect(result).toMatchObject(
+        kept
+          ? {
+              status: 'skipped',
+              op: {
+                label: expect.stringContaining('(kept while OpenKnowledge Beta is installed)'),
+              },
+              detail: 'OpenKnowledge Beta uses it too — left untouched',
+            }
+          : { status: 'removed' },
+      );
     },
   );
 

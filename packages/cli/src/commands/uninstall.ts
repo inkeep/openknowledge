@@ -536,6 +536,7 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
     ? { ops: [...refusals, ...selectedBrainRoots.flatMap((root) => folderCleanupOps(root, home))] }
     : buildUninstallPlan({
         home,
+        systemRoot: opts.home ?? '/',
         platform,
         channel: selfChannel,
         env,

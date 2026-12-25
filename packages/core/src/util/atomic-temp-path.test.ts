@@ -1,7 +1,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import {
@@ -11,6 +11,7 @@ import {
   ATOMIC_TEMP_PATH_RE,
   atomicTempPath,
   isAssetPublishTemp,
+  isAtomicTempOf,
 } from './atomic-temp-path.ts';
 
 const UUID = '0123abcd-0123-0123-0123-0123456789ab';
@@ -138,6 +139,30 @@ describe('atomicTempPath', () => {
     const produced = atomicTempPath(given);
     expect(produced.slice(0, given.length)).toBe(given);
     expect(ATOMIC_TEMP_PATH_RE.test(produced)).toBe(true);
+  });
+
+  test.each([
+    { fits: 'whole', name: `${'a'.repeat(211)}.md` },
+    { fits: 'shortened', name: `${'a'.repeat(212)}.md` },
+    { fits: 'shortened', name: `${'あ'.repeat(84)}.md` },
+  ])('names a sibling the disk accepts, with the file name $fits, for $name', ({ fits, name }) => {
+    const target = join('/notes', name);
+    const staged = atomicTempPath(target);
+    const temp = basename(staged);
+
+    expect(dirname(staged)).toBe(dirname(target));
+    expect(Buffer.byteLength(temp)).toBeLessThanOrEqual(255);
+    expect(temp.startsWith(name)).toBe(fits === 'whole');
+    expect(ATOMIC_TEMP_PATH_RE.test(temp)).toBe(true);
+    expect(isAtomicTempOf(temp, name)).toBe(true);
+    expect(isAtomicTempOf(temp, `b${name.slice(1)}`)).toBe(false);
+  });
+
+  test('a leftover named after the whole file is still found when the name is too long to stage that way now', () => {
+    const name = `${'a'.repeat(212)}.md`;
+    expect(isAtomicTempOf(`${name}.tmp.${UUID}`, name)).toBe(true);
+    expect(isAtomicTempOf(`${name}.tmp.backup`, name)).toBe(false);
+    expect(isAtomicTempOf(`${name}.tmp.backup.tmp.${UUID}`, name)).toBe(false);
   });
 
   test('two calls for the same target do not collide', () => {

@@ -2,8 +2,9 @@ import { EventEmitter } from 'node:events';
 import type { Server as HttpServer, IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { Scheduler } from '@inkeep/openknowledge-core';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { attachCollabClientCounter, attachIdleShutdown } from './idle-shutdown';
+import type { PinoLogger } from './logger.ts';
 
 interface ManualScheduler extends Scheduler {
   advanceTime(ms: number): void;
@@ -139,6 +140,40 @@ describe('attachIdleShutdown', () => {
     emitUpgrade(server, '/collab', createFakeSocket());
     scheduler.advanceTime(20_000);
     expect(onShutdown).toHaveBeenCalledTimes(0);
+  });
+
+  test('a threshold longer than one Node timer can hold is waited out in full, and a client that connects late in it and leaves again restarts it', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const hour = 3_600_000;
+    const onShutdown = vi.fn();
+    const warn = vi.fn();
+    const server = createFakeHttpServer();
+    attachIdleShutdown({
+      httpServer: server,
+      thresholdMs: 600 * hour,
+      warnBeforeMs: hour,
+      onShutdown,
+      log: { warn, info: vi.fn(), error: vi.fn() } as unknown as PinoLogger,
+    });
+
+    vi.advanceTimersByTime(598 * hour);
+    expect(warn).not.toHaveBeenCalled();
+    const socket = createFakeSocket();
+    emitUpgrade(server, '/collab', socket);
+    vi.advanceTimersByTime(hour / 2);
+    socket.emit('close');
+
+    vi.advanceTimersByTime(599 * hour - 1);
+    expect(warn).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(warn).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(hour - 1);
+    expect(onShutdown).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(onShutdown).toHaveBeenCalledTimes(1);
   });
 
   test('upgrades on non-/collab paths do NOT count', () => {

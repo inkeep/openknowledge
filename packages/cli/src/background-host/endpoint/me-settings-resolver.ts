@@ -414,14 +414,13 @@ function savedThemeInSetting(name: string, value: unknown): string | undefined {
 
 function savedThemesNamedHere(
   thisComputer: SettingsReading<AccountSettingsList>['settings'],
-  except: readonly string[] = [],
 ): Set<string> {
   return new Set(
     COLOUR_THEME_SETTINGS.flatMap((name) => {
       const setting = thisComputer[name];
       const savedTheme =
         setting?.source === 'chosen' ? savedThemeInSetting(name, setting.value) : undefined;
-      return savedTheme === undefined || except.includes(name) ? [] : [savedTheme];
+      return savedTheme === undefined ? [] : [savedTheme];
     }),
   );
 }
@@ -791,16 +790,15 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
 
   const removeFromThisComputer = async (
     names: readonly AccountSettingName[],
-  ): Promise<readonly AccountSettingName[]> => {
-    if (names.length === 0) return names;
+    read: SettingsReading<AccountSettingsList>['settings'],
+  ): Promise<void> => {
+    if (names.length === 0) return;
     try {
-      const outcome = await thisComputers.change({ reset: [...names] });
-      if (outcome.kind === 'settings') return names;
-      notRemoved(outcome.kind);
+      const outcome = await thisComputers.resetUnchanged(names, read);
+      if (outcome.kind === 'unreadable') notRemoved(outcome.kind);
     } catch (error) {
       notRemoved(failureCode(error));
     }
-    return [];
   };
 
   const removeThemesFromThisComputer = async (
@@ -965,11 +963,16 @@ export function createMySettingsResolver(options: MySettingsResolverOptions): My
       readAgain = false,
     ): Promise<boolean> => {
       if (!(await stillCurrent(held.accountId))) return false;
-      const removed = await removeFromThisComputer(settingNames);
-      const stillNamedHere = savedThemesNamedHere(thisComputer, removed);
-      await removeThemesFromThisComputer(
-        confirmedLocalThemes.filter((theme) => !stillNamedHere.has(theme.id)),
-      );
+      await removeFromThisComputer(settingNames, thisComputer);
+      if (confirmedLocalThemes.length > 0) {
+        const left = await thisComputers.readForSignIn();
+        if (left.unreadable === undefined) {
+          const stillNamedHere = savedThemesNamedHere(left.settings);
+          await removeThemesFromThisComputer(
+            confirmedLocalThemes.filter((theme) => !stillNamedHere.has(theme.id)),
+          );
+        } else notSettingsRead();
+      }
       if (!readAgain) return writeCopy(held.accountId, answer);
       const latest = await callCloud(held.accountId, READ_SETTINGS);
       const latestAnswer = accountAnswerOf(latest);

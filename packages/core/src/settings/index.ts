@@ -73,6 +73,7 @@ export {
   type StoredSettings,
   type StoredSettingsChange,
   type StoredValues,
+  settingsAnswerFromStore,
   type UnreadableStoredSettings,
 } from './service.ts';
 export {

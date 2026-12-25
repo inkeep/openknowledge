@@ -10,8 +10,7 @@ import {
   rename as nodeRename,
   unlink as nodeUnlink,
 } from 'node:fs/promises';
-import { basename, dirname, join, relative, sep } from 'node:path';
-import { STORED_ASSET_NAME_MAX_BYTES } from '@inkeep/openknowledge-core/asset-naming';
+import { dirname, join, relative, sep } from 'node:path';
 import {
   ASSET_CLASS_PROBE_BYTES,
   cloudAssetClassFor,
@@ -23,6 +22,7 @@ import {
   type MachineTransitionLog,
 } from '@inkeep/openknowledge-core/machine-transition-log';
 import {
+  ATOMIC_TEMP_INFIX,
   atomicTempPath,
   replacedFileMode,
   statMtimeMs,
@@ -871,9 +871,8 @@ function asError(err: unknown): Error {
 }
 
 function downloadStagingPaths(abs: string): readonly [string, ...string[]] {
-  const full = atomicTempPath(abs);
-  const short = join(dirname(abs), full.slice(abs.length));
-  return Buffer.byteLength(basename(full)) <= STORED_ASSET_NAME_MAX_BYTES ? [full, short] : [short];
+  const staged = atomicTempPath(abs);
+  return [staged, join(dirname(abs), staged.slice(staged.lastIndexOf(ATOMIC_TEMP_INFIX)))];
 }
 
 function isNameRefusal(err: unknown): boolean {

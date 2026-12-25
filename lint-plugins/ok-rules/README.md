@@ -687,7 +687,7 @@ Rule: [`no-doclog-bypass.mjs`](rules/no-doclog-bypass.mjs). Fixture: [`no-doclog
 
 ### `no-atomic-temp-prefix`
 
-A check like `entry.startsWith('SKILL.md.tmp.')` also matches a user's `SKILL.md.tmp.backup` and the backup's own temporary file. Before cleanup, use `isAtomicTempOf(entry, target)` from `@inkeep/openknowledge-core/server` with the target basename. It matches that basename followed by [`.tmp.` and a lowercase UUID](../../packages/core/src/util/atomic-temp-name.ts) at the end of the filename. See the [canonical STOP rule](../../AGENTS.md#stop-rules).
+A check like `entry.startsWith('SKILL.md.tmp.')` also matches a user's `SKILL.md.tmp.backup` and the backup's own temporary file. Before cleanup, use `isAtomicTempOf(entry, target)` from `@inkeep/openknowledge-core/server` with the target basename. It matches that basename followed by [`.tmp.` and a lowercase UUID](../../packages/core/src/util/atomic-temp-name.ts) at the end of the filename, or, when the disk could not hold that name, the short `.ok-<digest>` name `atomicTempPath` gives the same target. See the [canonical STOP rule](../../AGENTS.md#stop-rules).
 
 The rule reports `startsWith` calls whose first argument ends at a target-specific `.tmp.` marker. It follows string literals, templates, concatenation, named imports of `ATOMIC_TEMP_INFIX` and local `const` aliases in their lexical scope. It leaves bare `.tmp.` prefixes, complete temporary names and the exact suffix-position check alone.
 
