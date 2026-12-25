@@ -16,6 +16,7 @@ import { mdManager, schema } from './md-manager.ts';
 import { getLogger } from './runtime-logger.ts';
 import { type AgentWriteContext, isStagingRequest } from './storage/providers.ts';
 import { setActiveSpanAttributes, withSpanSync } from './telemetry-api.ts';
+import { withWaitingSpelling } from './waiting-spelling.ts';
 
 const log = getLogger('bridge-derive-loss');
 
@@ -197,7 +198,7 @@ export function composeAndWriteRawBody(
 
       const { parsedJson, strict } = parseBodyWithPrecompute(
         document,
-        rawContent,
+        withWaitingSpelling(document, rawContent),
         embedResolver,
         precomputed,
       );
@@ -252,7 +253,7 @@ export function replaceRawBody(
 
       const { parsedJson } = parseBodyWithPrecompute(
         document,
-        rawContent,
+        withWaitingSpelling(document, rawContent),
         embedResolver,
         precomputed,
       );
@@ -294,9 +295,8 @@ export function deriveFragmentFromYtext(
   detect?: DeriveLossDetectOptions,
 ): void {
   const xmlFragment = document.getXmlFragment('default');
-  const ytext = document.getText('source');
 
-  const fullMd = ytext.toString();
+  const fullMd = withWaitingSpelling(document, document.getText('source').toString());
   const parseOpts = buildParseOpts(embedResolver);
   const parsedJson = mdManager.parseWithFallback(parsedBodyOf(fullMd), parseOpts);
   const pmNode = schema.nodeFromJSON(parsedJson);

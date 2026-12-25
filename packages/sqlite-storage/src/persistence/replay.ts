@@ -14,12 +14,15 @@ export interface Replayed {
   readonly seq: number;
 }
 
-interface TailRow {
+export interface TailRow {
   readonly seq: number;
   readonly total_bytes: number;
 }
 
-function replayPages(afterSeq: number, tail: readonly TailRow[]): (readonly [number, number])[] {
+export function replayPages(
+  afterSeq: number,
+  tail: readonly TailRow[],
+): (readonly [number, number])[] {
   const pages: (readonly [number, number])[] = [];
   let from = afterSeq;
   let through = afterSeq;
@@ -67,7 +70,7 @@ function readTail(
   ).rows;
 }
 
-function applyStoredUpdate(doc: Y.Doc, update: Uint8Array): void {
+export function applyStoredUpdate(doc: Y.Doc, update: Uint8Array): void {
   try {
     Y.applyUpdate(doc, update, CLOUD_LOAD_ORIGIN);
   } catch (error) {

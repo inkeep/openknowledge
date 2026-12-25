@@ -1712,6 +1712,10 @@ export async function createBrainRuntime(options: BrainRuntimeOptions) {
         ...(options.parseEquivalenceMemo === undefined
           ? {}
           : { parseEquivalenceMemo: options.parseEquivalenceMemo }),
+        readTextAuthorship: async (documentName) => {
+          const path = documentPathOfRoom(documentName);
+          return path && storage.collaborationPersistence.readTextAuthorship?.(path);
+        },
         admitAttachRetry: (documentName, document) =>
           admission.admit(admission.keysForResident(document, documentName), 'mutation'),
         attachExhausted: (_documentName, document) => admission.bridgeFailed(document),

@@ -125,6 +125,7 @@ import {
 } from './pre-drain-discriminator.ts';
 import { getLogger, LOG_PATH } from './runtime-logger.ts';
 import { setActiveSpanAttributes } from './telemetry-api.ts';
+import { awaitsSpelling, letSpellingWait, readSource } from './waiting-spelling.ts';
 
 const log = getLogger('server-observers');
 
@@ -869,7 +870,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         ? canonicalizeBody
         : (body: string) =>
             body === attachedCanonical.body ? attachedCanonical.canonical : canonicalizeBody(body);
-    const restingSource = ytext.toString();
+    const restingSource = readSource(doc);
     const memo = opts.parseEquivalenceMemo;
     const memoName = opts.documentPath;
     const sourceSplit = stripFrontmatter(restingSource);
@@ -1661,7 +1662,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   let priorFmForTelemetry = readCurrentFm();
   const runObserverBSyncImpl = (): void => {
     try {
-      const md = ytext.toString();
+      const md = readSource(doc);
 
       const { frontmatter, body } = stripFrontmatter(md);
       const { slot: fmBoundarySlot, body: parseBody } = splitFmBoundarySlot(frontmatter, body);
@@ -1748,7 +1749,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       try {
         const canonicalBody = mdManager.serialize(parsedJson);
         const canonicalYText = prependFrontmatter(frontmatter, fmBoundarySlot + canonicalBody);
-        assertBridgeInvariant(ytext.toString(), canonicalYText, {
+        assertBridgeInvariant(md, canonicalYText, {
           site: 'observer-b',
           telemetry: telemetry.enabled,
           documentPath: opts.documentPath,
@@ -1809,6 +1810,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       try {
         const frontmatter = readCurrentFm();
         refreshYTextWitness();
+        textDirty ||= awaitsSpelling(doc);
         priorFmForTelemetry = frontmatter;
       } catch (err) {
         telemetry.effect(() => incrementServerObserverError('b'));
@@ -1860,6 +1862,23 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
     }
   };
 
+  const printsTheSame = (): boolean => {
+    const page = yXmlFragmentToProseMirrorRootNode(xmlFragment, schema).toJSON();
+    const body = mdManager.serialize(page);
+    return composeDerivedBodyMd(readCurrentFm(), body).md === lastConvergedFragmentMd;
+  };
+
+  const writeWaitingSpelling = (): void => {
+    const currentText = ytext.toString();
+    const wasSettled = currentText === lastSyncedYTextBytes;
+    const mended = readSource(doc);
+    letSpellingWait(doc, mended, []);
+    doc.transact(() => {
+      applyFastDiff(ytext, currentText, mended);
+    }, OBSERVER_SYNC_ORIGIN);
+    if (wasSettled) refreshRawWitness();
+  };
+
   const dispatchDrain = (transactions: Y.Transaction[], beforePublication: boolean): boolean => {
     const links = telemetry.enabled ? connectionTraceLinks(transactions) : [];
     return telemetry.span(
@@ -1884,7 +1903,12 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
         drainDeferred = false;
         drainRefusedMerge = false;
 
+        if (awaitsSpelling(doc) && xmlDirty && !textDirty && printsTheSame()) {
+          xmlDirty = false;
+          fragmentMutatedSinceConverge = false;
+        }
         const ranA = beforePublication || xmlDirty;
+        if (ranA && awaitsSpelling(doc)) writeWaitingSpelling();
         if (ranA) {
           xmlDirty = false;
           opts.onDispatch?.('a');
@@ -2009,6 +2033,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   };
   const publicationReady = (): boolean => {
     if (escapedFailure || xmlDirty || textDirty || fragmentMutatedSinceConverge) return false;
+    if (awaitsSpelling(doc)) return true;
     const current = ytext.toString();
     if (current !== lastSyncedYTextBytes) return false;
     try {

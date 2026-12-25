@@ -117,8 +117,11 @@ export function writeBrainContent(
 ): Promise<void> | undefined {
   if (persistence.captureAgentWrite) {
     const authorization: AgentWriteAuthorization = authority
-      ? { authority, createStage: () => new StageDocument(documentName) }
-      : { authority: undefined, createStage: () => new StageDocument(documentName) };
+      ? { authority, createStage: () => new StageDocument(documentName, session.dc.document) }
+      : {
+          authority: undefined,
+          createStage: () => new StageDocument(documentName, session.dc.document),
+        };
     return persistence.captureAgentWrite({
       document: session.dc.document,
       origin: session.origin,

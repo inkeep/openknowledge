@@ -96,6 +96,7 @@ import { createResidentLifetimeLedger, type ResidentLifetimeLedger } from './res
 import { appendResidualUpdate, attachResidualListener, CaptureWindowRegistry } from './residual.ts';
 import { createStoredHeadReader, type ReplayedSink } from './stored-head-read.ts';
 import { createStoredStateSizeReader, readStoredBytes } from './stored-state-size.ts';
+import { createTextAuthorshipReader } from './text-authorship.ts';
 
 const log = getLogger('sqlite-storage:persistence');
 
@@ -342,6 +343,7 @@ export function createSqlitePersistence(
     archive: options.archive,
     reads: options.archivedReads,
   });
+  const readTextAuthorship = createTextAuthorshipReader({ db, registry });
   const recentlyWrittenDocs = createRecentWritesReader({ db, registry });
   const findCommittedCommand = (
     session: string,
@@ -560,6 +562,7 @@ export function createSqlitePersistence(
       linkRenameWindows: renameWindows,
       statStoredHeads,
       replayStoredState,
+      readTextAuthorship,
       recentlyWrittenDocs,
       findCommittedCommand,
       publishCommittedRevision: async () => {
@@ -1397,6 +1400,7 @@ export function createSqlitePersistence(
     linkRenameWindows: renameWindows,
     statStoredHeads,
     replayStoredState,
+    readTextAuthorship,
     recentlyWrittenDocs,
     findCommittedCommand,
     captureAgentWrite: captureAgentWriteToLog,

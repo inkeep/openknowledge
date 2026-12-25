@@ -19,10 +19,13 @@ import {
 import type * as Y from 'yjs';
 import { deriveFragmentFromYtext } from './bridge-intake.ts';
 import { isSystemDoc, isTextOnlyDoc } from './cc1-broadcast.ts';
+import { newFormsFor } from './changed-lines.ts';
 import { createDocCanonicalizer } from './doc-canonicalizer.ts';
 import { identifiedLineageOfLoadedDoc } from './doc-lineage-guard.ts';
 import { seedEmptyFragment } from './empty-fragment-seed.ts';
 import type { LossCaptureSink } from './loss-capture-model.ts';
+import type { MarkdownParseEmbedResolver } from './markdown-parse.ts';
+import { mdManager, schema } from './md-manager.ts';
 import { incrementServerObserverError } from './metrics.ts';
 import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalence-memo.ts';
 import { getLogger } from './runtime-logger.ts';
@@ -31,6 +34,9 @@ import {
   OBSERVER_SYNC_ORIGIN,
   setupServerObservers,
 } from './server-observers.ts';
+import type { TextAuthorship } from './storage/providers.ts';
+import { takesFromPage } from './stored-page.ts';
+import { awaitsSpelling, letSpellingWait, readSource } from './waiting-spelling.ts';
 
 const log = getLogger('server-observers');
 
@@ -51,6 +57,7 @@ export interface ServerObserverExtensionOptions {
     document: Y.Doc,
   ) => Promise<{ finish(): Promise<unknown> } | undefined>;
   attachExhausted?: (documentName: string, document: Y.Doc) => void;
+  readTextAuthorship?: (documentName: string) => Promise<TextAuthorship | undefined>;
   parseEquivalenceMemo?: ParseEquivalenceMemo;
 }
 
@@ -59,6 +66,7 @@ export type BridgeAttachment = 'attached' | 'attach-failed' | 'not-applicable';
 export type BridgeAttachCheck =
   | 'bytes-match'
   | 'parse-equivalent'
+  | 'earlier-spelling'
   | 'rebuilt'
   | 'rebuilt-no-change';
 
@@ -320,14 +328,14 @@ function compareFragmentToSource(
   doc: Y.Doc,
   documentName: string,
   check: FragmentSourceCheck,
-  attach?: { memo: ParseEquivalenceMemo | undefined; fragment: Node },
+  attach?: { memo: ParseEquivalenceMemo | undefined; fragment: Node; fragmentBody?: string },
 ): FragmentSourceComparison {
-  const source = doc.getText('source').toString();
+  const source = readSource(doc);
   const { frontmatter } = stripFrontmatter(source);
   const fragment =
     attach?.fragment ??
     yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), check.schema);
-  const fragmentBody = check.mdManager.serialize(fragment.toJSON());
+  const fragmentBody = attach?.fragmentBody ?? check.mdManager.serialize(fragment.toJSON());
   const rendered = composeWithDerivedBody(frontmatter, fragmentBody).md;
   if (attach && holdsStructuralUnknownComponent(fragment, check))
     return {
@@ -388,6 +396,72 @@ function compareFragmentToSource(
   return { matches: true, check: 'parse-equivalent', attached, ...embedsConsulted };
 }
 
+function waitWithStoredPage(
+  doc: Y.Doc,
+  documentName: string,
+  stored: Node,
+  authorship: TextAuthorship,
+  { mdManager, resolveEmbed, resolveSize }: FragmentSourceCheck,
+  { fragmentBody, canonicalSource }: AttachedFragment,
+): boolean {
+  const { textInStep } = authorship;
+  const { frontmatter, body } = stripFrontmatter(textInStep);
+  const readBody =
+    canonicalSource?.body === body
+      ? canonicalSource.canonical
+      : mdManager.serialize(
+          mdManager.parseWithFallback(
+            parsedBodyOf(textInStep),
+            resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
+          ),
+        );
+  const written = (printed: string) => composeWithDerivedBody(frontmatter, printed).md;
+  const { forms, holdsAll } = newFormsFor(
+    textInStep,
+    written(readBody),
+    written(fragmentBody),
+    takesFromPage(mdManager, authorship, stored.toJSON()),
+  );
+  letSpellingWait(doc, textInStep, forms);
+  return holdsAll && forms.length > 0 && doc.getText('source').toString() === textInStep;
+}
+
+function reportTextWins(documentPath: string, err: unknown, failure: string): void {
+  log.error(
+    { documentPath, err },
+    `[ServerObserverExtension] ${failure} '${documentPath}'; the page is read from its text and may lose what an earlier version had not written there`,
+  );
+  incrementServerObserverError('a');
+  incrementServerObserverError('b');
+}
+
+function textWinsOnFailure(documentPath: string, doc: Y.Doc, weigh: () => boolean): boolean {
+  try {
+    return weigh();
+  } catch (err) {
+    letSpellingWait(doc, '', []);
+    reportTextWins(documentPath, err, 'Could not weigh the stored page against the text of');
+    return false;
+  }
+}
+
+export function keepStoredPage(
+  doc: Y.Doc,
+  embeds: MarkdownParseEmbedResolver | undefined,
+  readTextAuthorship: () => TextAuthorship | undefined,
+): void {
+  const documentPath = embeds?.sourcePath ?? '';
+  textWinsOnFailure(documentPath, doc, () => {
+    const check = { mdManager, schema, ...embeds };
+    const comparison = compareFragmentToSource(doc, documentPath, check);
+    if (comparison.matches) return true;
+    const authorship = readTextAuthorship();
+    if (!authorship) return false;
+    const stored = yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), schema);
+    return waitWithStoredPage(doc, documentPath, stored, authorship, check, comparison.attached);
+  });
+}
+
 function rebuildFragmentFromSource(
   doc: Y.Doc,
   documentName: string,
@@ -413,6 +487,26 @@ function rebuildFragmentFromSource(
   return { changed, embedsConsulted: embeds.consulted() };
 }
 
+async function readAuthorship(
+  { readTextAuthorship }: ServerObserverExtensionOptions,
+  documentPath: string,
+): Promise<TextAuthorship | undefined> {
+  try {
+    return await readTextAuthorship?.(documentPath);
+  } catch (err) {
+    log.warn(
+      { documentPath, err },
+      `[ServerObserverExtension] Could not read who wrote the text of '${documentPath}'; it is read once more`,
+    );
+  }
+  try {
+    return await readTextAuthorship?.(documentPath);
+  } catch (err) {
+    reportTextWins(documentPath, err, 'Could not read who wrote the text of');
+    return undefined;
+  }
+}
+
 export function createServerObserverExtension(opts: ServerObserverExtensionOptions): Extension {
   const cleanups = new Map<string, () => void>();
   const pendingRetries = new Map<string, ReturnType<typeof setTimeout>>();
@@ -430,18 +524,55 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
       const ytext = doc.getText('source');
       const { onDeriveTimingDefer } = opts;
 
-      const attach = (): boolean => {
+      let authorship: TextAuthorship | 'unknown' | undefined;
+      let compared: { readonly fragment: Node; check: FragmentSourceComparison } | undefined;
+      const compareAgain = (): void => {
+        compared = undefined;
+      };
+      const attach = (): boolean | 'needs-authorship' => {
         try {
-          const lineage = identifiedLineageOfLoadedDoc(doc);
-          if (lineage) seedEmptyFragment(doc, lineage, opts.mdManager, opts.schema);
-          bridgeParseEquivalences.delete(doc);
           const memo =
             opts.parseEquivalenceMemo && recordingParseEquivalence(opts.parseEquivalenceMemo, doc);
-          const fragment = upgradeStoredReading(doc, documentName, opts);
-          const attachCheck = compareFragmentToSource(doc, documentName, opts, { memo, fragment });
+          if (compared === undefined) {
+            const lineage = identifiedLineageOfLoadedDoc(doc);
+            if (lineage) seedEmptyFragment(doc, lineage, opts.mdManager, opts.schema);
+            bridgeParseEquivalences.delete(doc);
+            const stored = upgradeStoredReading(doc, documentName, opts);
+            const check = compareFragmentToSource(doc, documentName, opts, {
+              memo,
+              fragment: stored,
+            });
+            compared = { fragment: stored, check };
+          }
+          const { fragment } = compared;
+          let attachCheck = compared.check;
+          doc.off('update', compareAgain);
+          if (!attachCheck.matches && !attachCheck.rebuildChangesNothing) {
+            if (authorship === undefined && opts.readTextAuthorship !== undefined) {
+              doc.on('update', compareAgain);
+              return 'needs-authorship';
+            }
+            const known = authorship === 'unknown' ? undefined : authorship;
+            const { attached } = attachCheck;
+            const pageStands =
+              known !== undefined &&
+              textWinsOnFailure(documentName, doc, () =>
+                waitWithStoredPage(doc, documentName, fragment, known, opts, attached),
+              );
+            if (pageStands)
+              attachCheck = compareFragmentToSource(doc, documentName, opts, {
+                memo,
+                fragment,
+                fragmentBody: attached.fragmentBody,
+              });
+          }
+          compareAgain();
           let fragmentUnchanged = true;
           if (attachCheck.matches) {
-            bridgeAttachChecks.set(doc, attachCheck.check);
+            bridgeAttachChecks.set(
+              doc,
+              awaitsSpelling(doc) ? 'earlier-spelling' : attachCheck.check,
+            );
           } else if (attachCheck.rebuildChangesNothing) {
             bridgeAttachChecks.set(doc, 'rebuilt-no-change');
           } else {
@@ -451,6 +582,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
             bridgeAttachChecks.set(doc, rebuild.changed ? 'rebuilt' : 'rebuilt-no-change');
             if (
               fragmentUnchanged &&
+              !awaitsSpelling(doc) &&
               !attachCheck.embedsConsulted &&
               !attachCheck.canonicalizeThrew &&
               !rebuild.embedsConsulted
@@ -501,18 +633,32 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
         }
       };
 
+      const attachWithAuthorship = async (isWanted = () => true): Promise<boolean> => {
+        const attached = attach();
+        if (attached !== 'needs-authorship') return attached;
+        authorship = (await readAuthorship(opts, documentName)) ?? 'unknown';
+        return !isWanted() || attach() === true;
+      };
+      const attachNow = (): boolean => {
+        const attached = attach();
+        if (attached !== 'needs-authorship') return attached;
+        authorship = 'unknown';
+        return attach() === true;
+      };
+
       const resident = (): boolean => instance.documents.get(documentName) === document;
-      bridgeReattachers.set(doc, () => resident() && (cleanups.has(documentName) || attach()));
+      bridgeReattachers.set(doc, () => resident() && (cleanups.has(documentName) || attachNow()));
 
       const retry = async (): Promise<void> => {
         const owner = await opts.admitAttachRetry?.(documentName, doc);
         try {
-          if (!resident() || cleanups.has(documentName)) return;
+          const isWanted = () => resident() && !cleanups.has(documentName);
+          if (!isWanted()) return;
           log.warn(
             { documentPath: documentName },
             `[ServerObserverExtension] Retrying observer attachment for '${documentName}'`,
           );
-          if (attach()) return;
+          if (await attachWithAuthorship(isWanted)) return;
           log.error(
             { documentPath: documentName },
             `[ServerObserverExtension] Observers for '${documentName}' still failed to attach; the document refuses changes until recovery attaches them`,
@@ -523,7 +669,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
         }
       };
 
-      if (!attach()) {
+      if (!(await attachWithAuthorship())) {
         const retryId = setTimeout(() => {
           pendingRetries.delete(documentName);
           if (cleanups.has(documentName)) return;
