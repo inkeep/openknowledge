@@ -317,33 +317,40 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
     ];
   }
 
-  function drawnWith(
-    deliver: (events: ThreadEvent[]) => void,
+  async function drawnWith(
+    rowCount: number,
+    deliver: (events: ThreadEvent[]) => void | Promise<void>,
     retainedThrough = -1,
-  ): [string, string][] {
+  ): Promise<[string, string][]> {
     render(<ThreadView info={openThread({ lastSeq: retainedThrough })} />);
-    deliver(sourceEvents());
+    await deliver(sourceEvents());
+    await waitFor(() => expect(transcriptRows()).toHaveLength(rowCount));
     const rows = transcriptRows();
     cleanup();
     return rows;
   }
 
-  test('live, one-shot, batched, and replayed delivery draw the same transcript', () => {
-    const live = drawnWith((events) => {
-      events.forEach((event, index) => {
+  test('live, one-shot, batched, and replayed delivery draw the same transcript', async () => {
+    const live = await drawnWith(6, async (events) => {
+      for (const [index, event] of events.entries()) {
         pushEvent(event, index);
-      });
+        await waitFor(() => expect(transcriptRows()).toHaveLength(index + 1));
+      }
     });
-    const oneShot = drawnWith((events) => pushEvents(events, 0));
-    const batched = drawnWith((events) => {
+    const oneShot = await drawnWith(6, (events) => pushEvents(events, 0));
+    const batched = await drawnWith(6, (events) => {
       pushEvents(events.slice(0, 2), 0);
       pushEvents(events.slice(2, 4), 2);
       pushEvents(events.slice(4), 4);
     });
-    const replayed = drawnWith((events) => {
-      pushEvents(events.slice(0, 3), 0);
-      pushEvents(events.slice(3), 3);
-    }, sourceEvents().length - 1);
+    const replayed = await drawnWith(
+      6,
+      (events) => {
+        pushEvents(events.slice(0, 3), 0);
+        pushEvents(events.slice(3), 3);
+      },
+      sourceEvents().length - 1,
+    );
 
     expect(live.map(([id]) => id)).toEqual([
       'agent-thread-user-message',
@@ -372,10 +379,10 @@ describe('composed transcript: delivery shape does not change what is drawn', ()
 
     pushEvents([su(shortened.update)], 0);
     pushEvents([su(summaryOnly.update)], 1);
-    expect(noticeCards()).toHaveLength(2);
+    await waitFor(() => expect(noticeCards()).toHaveLength(2));
 
     pushEvent(su(live.update), 2);
-    expect(noticeCards()).toHaveLength(3);
+    await waitFor(() => expect(noticeCards()).toHaveLength(3));
     const announcement = `Codex reported: ${live.update.content.text.trim().split('\n')[0]}`;
     await waitFor(() => expect(announcer.textContent).toBe(announcement));
     expect(spoken.filter((text) => text !== '')).toEqual([announcement]);

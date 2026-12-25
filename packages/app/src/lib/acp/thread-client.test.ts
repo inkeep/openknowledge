@@ -2142,3 +2142,240 @@ describe('a sent message the agent host refuses', () => {
     expect(shown).not.toHaveBeenCalled();
   });
 });
+
+describe('an answer that is being written', () => {
+  const info: ThreadInfo = {
+    threadId: 'writing',
+    agent: { id: 'a', name: 'A', source: 'custom' },
+    title: 'Writing',
+    status: 'running',
+    createdAt: 1,
+    lastActivityAt: 1,
+    lastSeq: -1,
+  };
+
+  interface ArrivingText {
+    readonly begins: readonly ThreadEvent[];
+    readonly piece: (text: string) => ThreadEvent;
+  }
+
+  const says = (sessionUpdate: 'agent_message_chunk' | 'agent_thought_chunk'): ArrivingText => ({
+    begins: [],
+    piece: (text) => ({
+      kind: 'session_update',
+      update: { sessionUpdate, content: { type: 'text', text } },
+      ts: 2,
+    }),
+  });
+  const commandUpdate = (fields: object): ThreadEvent => ({
+    kind: 'session_update',
+    update: { sessionUpdate: 'tool_call_update', toolCallId: 'command', ...fields },
+    ts: 2,
+  });
+  const words = says('agent_message_chunk');
+  const thoughts = says('agent_thought_chunk');
+  const commandOutput: ArrivingText = {
+    begins: [
+      {
+        kind: 'session_update',
+        update: { sessionUpdate: 'tool_call', toolCallId: 'command', title: 'wc' },
+        ts: 2,
+      },
+    ],
+    piece: (data) => commandUpdate({ _meta: { terminal_output_delta: { data } } }),
+  };
+  const commandOutputWithStep: ArrivingText = {
+    begins: commandOutput.begins,
+    piece: (data) =>
+      commandUpdate({
+        status: 'in_progress',
+        title: 'wc',
+        _meta: { terminal_output_delta: { data } },
+      }),
+  };
+  const terminalOutput: ArrivingText = {
+    begins: [{ kind: 'terminal_created', terminalId: 'terminal', command: 'wc', args: [], ts: 2 }],
+    piece: (chunk) => ({ kind: 'terminal_output', terminalId: 'terminal', chunk, ts: 2 }),
+  };
+
+  function shownText(client: AgentThreadClient): string {
+    const model = client.getThreadModel(info.threadId);
+    if (model === null) return '';
+    const rows = model.items.map((item) => {
+      if (item.kind === 'message') return item.text;
+      return item.kind === 'tool_call' && item.printed !== undefined ? item.printed.text : '';
+    });
+    return [...rows, ...Object.values(model.terminals).map(({ output }) => output)].join('');
+  }
+
+  function watchedChat({
+    drawingTakes,
+    text = words,
+    hidden = false,
+  }: {
+    drawingTakes: number;
+    text?: ArrivingText;
+    hidden?: boolean;
+  }) {
+    let now = 0;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const clock = vi.spyOn(performance, 'now').mockImplementation(() => now);
+    if (hidden) vi.stubGlobal('requestAnimationFrame', () => 0);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+      clock.mockRestore();
+      vi.useRealTimers();
+    });
+    const client = new AgentThreadClient();
+    const receive = (frame: ThreadServerFrame) => client.receiveServerFrame(JSON.stringify(frame));
+    receive({ op: 'subscribed', threadId: info.threadId, fromSeq: 0, info });
+    let seq = 0;
+    const happens = (...events: ThreadEvent[]) => {
+      receive({ op: 'events', threadId: info.threadId, fromSeq: seq, events });
+      seq += events.length;
+    };
+    for (const event of text.begins) happens(event);
+    const drawn: string[] = [];
+    const drawnAt: number[] = [];
+    client.subscribe(() => {
+      drawn.push(shownText(client));
+      drawnAt.push(now);
+      setTimeout(() => {
+        now += drawingTakes;
+      });
+    });
+    return {
+      drawn,
+      drawnAt,
+      happens,
+      agentWrites: (piece: string) => happens(text.piece(piece)),
+      pass(milliseconds: number): void {
+        for (let step = 0; step < milliseconds; step += 1) {
+          now += 1;
+          vi.advanceTimersByTime(1);
+        }
+      },
+      passWithTimersHeldBack(milliseconds: number): void {
+        now += milliseconds;
+      },
+    };
+  }
+
+  test('shows each piece as it comes while drawing it takes no time to speak of', () => {
+    const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 1 });
+
+    agentWrites('One ');
+    pass(25);
+    agentWrites('two ');
+    pass(25);
+    agentWrites('three ');
+
+    expect(drawn).toEqual(['One ', 'One two ', 'One two three ']);
+  });
+
+  test.for([
+    { of: 'what the agent says', text: words },
+    { of: 'what the agent thinks', text: thoughts },
+    { of: 'what a command prints', text: commandOutput },
+    { of: 'what a command prints, sent with its step', text: commandOutputWithStep },
+    { of: 'what a command prints in a terminal', text: terminalOutput },
+  ])(
+    'gathers the pieces of $of that come while a slow drawing is made and rested from, then shows them together',
+    ({ text }) => {
+      const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 100, text });
+
+      agentWrites('One ');
+      agentWrites('two ');
+      pass(50);
+      agentWrites('three ');
+      expect(drawn).toEqual(['One ']);
+
+      pass(100);
+      expect(drawn).toEqual(['One ', 'One two three ']);
+    },
+  );
+
+  test('leaves the window as much time as each drawing took, for as long as the agent writes', () => {
+    const drawingTakes = 100;
+    const { drawnAt, agentWrites, pass } = watchedChat({ drawingTakes });
+
+    for (let piece = 0; piece < 200; piece += 1) {
+      agentWrites('word ');
+      pass(25);
+    }
+
+    const free = drawnAt
+      .slice(1)
+      .map((start, index) => start - (drawnAt[index] ?? 0) - drawingTakes);
+    expect(free.length).toBeGreaterThan(10);
+    expect(Math.min(...free)).toBeGreaterThanOrEqual(drawingTakes);
+  });
+
+  test('shows the text that waited although its timer comes a moment before the rest is over', () => {
+    const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 100.5 });
+    agentWrites('One ');
+    agentWrites('two ');
+
+    pass(1000);
+
+    expect(drawn).toEqual(['One ', 'One two ']);
+  });
+
+  test('rests only briefly after a drawing that took very long', () => {
+    const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 5000 });
+    agentWrites('One ');
+    agentWrites('two ');
+
+    pass(1000);
+
+    expect(drawn).toEqual(['One ', 'One two ']);
+  });
+
+  test.for([
+    { status: 'completed', exitCode: 0 },
+    { status: 'failed', exitCode: 1 },
+  ])('shows a step that $status at once, with the output that waited', ({ status, exitCode }) => {
+    const { drawn, agentWrites, happens } = watchedChat({ drawingTakes: 100, text: commandOutput });
+    agentWrites('One ');
+    agentWrites('two.');
+    expect(drawn).toEqual(['One ']);
+
+    happens(commandUpdate({ status, _meta: { terminal_exit: { exit_code: exitCode } } }));
+
+    expect(drawn).toEqual(['One ', 'One two.']);
+  });
+
+  test('shows its last words at once when the turn ends, and draws them only once', () => {
+    const { drawn, agentWrites, happens, pass } = watchedChat({ drawingTakes: 100 });
+    agentWrites('One ');
+    agentWrites('two ');
+
+    happens(words.piece('three.'), { kind: 'turn_ended', stopReason: 'end_turn', ts: 3 });
+    expect(drawn).toEqual(['One ', 'One two three.']);
+
+    pass(1000);
+    expect(drawn).toEqual(['One ', 'One two three.']);
+  });
+
+  test('goes on taking in text while the window is hidden and draws no frames', () => {
+    const { drawn, agentWrites, pass } = watchedChat({ drawingTakes: 1, hidden: true });
+    agentWrites('One ');
+    agentWrites('two ');
+    expect(drawn).toEqual(['One ']);
+
+    pass(10_000);
+
+    expect(drawn).toEqual(['One ', 'One two ']);
+  });
+
+  test('goes on taking in text while the window is hidden and its timers are held back', () => {
+    const chat = watchedChat({ drawingTakes: 1, hidden: true });
+    chat.agentWrites('One ');
+    chat.agentWrites('two ');
+
+    chat.passWithTimersHeldBack(10_000);
+    chat.agentWrites('three ');
+
+    expect(chat.drawn).toEqual(['One ', 'One two three ']);
+  });
+});

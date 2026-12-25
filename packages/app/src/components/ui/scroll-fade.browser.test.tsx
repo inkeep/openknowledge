@@ -48,3 +48,30 @@ test('a web address, which reads left to right in every language, fades at its r
 
   await expect.poll(() => fadedEdges(address)).toEqual(['right']);
 });
+
+test('a list keeps its moving fade to itself, so that scrolling it restyles nothing inside', async () => {
+  render(
+    <div data-testid="list" className="scroll-fade-mask" style={{ height: 100, overflowY: 'auto' }}>
+      <div data-testid="rows" style={{ height: 900 }}>
+        A long list
+      </div>
+    </div>,
+  );
+  const list = page.getByTestId('list').element();
+  const rows = page.getByTestId('rows').element();
+  const inheritedByRows = () => {
+    const values: Record<string, string> = {};
+    rows.computedStyleMap().forEach(([value], name) => {
+      if (name.startsWith('--')) values[name] = String(value);
+    });
+    return values;
+  };
+  await expect.poll(() => fadedEdges(list)).toEqual(['bottom']);
+  const atTheTop = inheritedByRows();
+
+  list.scrollTop = 400;
+  await expect.poll(() => fadedEdges(list)).toEqual(['top', 'bottom']);
+
+  expect(atTheTop).toHaveProperty(['--scroll-fade-reveal']);
+  expect(inheritedByRows()).toEqual(atTheTop);
+});

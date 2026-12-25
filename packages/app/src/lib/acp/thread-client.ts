@@ -93,6 +93,7 @@ import { type ThreadRenderModel, ThreadRenderModelBuilder } from './thread-event
 import { threadChannelRunner } from './thread-machine';
 import { threadChannelTelemetry } from './thread-machine-telemetry';
 import { dropFirstMessage, isFirstMessageHeld } from './unsent-first-message';
+import { createWritingPace } from './writing-pace';
 
 interface OpenThreadTab extends ThreadInfo {
   readonly recoveredFrom?: string;
@@ -652,6 +653,7 @@ export class AgentThreadClient {
     this.pendingAssociations.clear();
     this.associationTail = Promise.resolve();
     this.bump();
+    this.writingPace = this.startWritingPace();
     if (url !== null) this.connect();
   }
 
@@ -2302,7 +2304,8 @@ export class AgentThreadClient {
       lastSeq: fromSeq + events.length - 1,
       replayThroughSeq: state.replayThroughSeq,
     });
-    this.bump();
+    if (fresh.every(onlyReportsProgress)) this.writingPace.progressArrived();
+    else this.bump();
   }
 
   private upsertInfo(info: ThreadInfo, batchedCommands?: ThreadInfoUpdate[]): void {
@@ -2355,9 +2358,28 @@ export class AgentThreadClient {
     if (batchedCommands === undefined) this.bump();
   }
 
+  private readonly startWritingPace = () => createWritingPace(() => this.bump());
+  private writingPace = this.startWritingPace();
+
   private bump(): void {
+    this.writingPace.everythingShown();
     this.version += 1;
     for (const listener of this.listeners) listener();
+  }
+}
+
+function onlyReportsProgress(event: ThreadEvent): boolean {
+  if (event.kind === 'terminal_output') return true;
+  if (event.kind !== 'session_update') return false;
+  const { update } = event;
+  switch (update.sessionUpdate) {
+    case 'agent_message_chunk':
+    case 'agent_thought_chunk':
+      return true;
+    case 'tool_call_update':
+      return update.status !== 'completed' && update.status !== 'failed';
+    default:
+      return false;
   }
 }
 
