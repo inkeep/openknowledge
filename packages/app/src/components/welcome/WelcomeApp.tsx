@@ -567,14 +567,17 @@ export function WelcomeApp() {
               {emailCodeStep ? null : challengeStatus}
             </div>
           )}
-          <p className="text-center text-muted-foreground text-xs" data-testid="welcome-terms">
+          <p
+            className="text-balance text-center text-muted-foreground text-xs"
+            data-testid="welcome-terms"
+          >
             <Trans>
               By continuing, you agree to our{' '}
               <a
                 href={CLOUD_LINKS.termsOfService}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary underline decoration-primary/60 underline-offset-4 hover:decoration-primary"
+                className="whitespace-nowrap text-primary underline decoration-primary/60 underline-offset-4 hover:decoration-primary"
               >
                 Terms of Service
               </a>{' '}
@@ -583,7 +586,7 @@ export function WelcomeApp() {
                 href={CLOUD_LINKS.privacyPolicy}
                 target="_blank"
                 rel="noreferrer"
-                className="text-primary underline decoration-primary/60 underline-offset-4 hover:decoration-primary"
+                className="whitespace-nowrap text-primary underline decoration-primary/60 underline-offset-4 hover:decoration-primary"
               >
                 Privacy Policy
               </a>

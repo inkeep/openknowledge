@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } fro
 import { userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
+import { dynamicActivate } from '@/lib/activate-locale';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
@@ -435,6 +436,29 @@ describe('WelcomeApp', () => {
       'https://openknowledge.com/legal/privacy-policy',
     );
   });
+
+  test.each([
+    { locale: 'en', service: 'Terms of Service' },
+    { locale: 'es', service: 'Términos del servicio' },
+  ] as const)(
+    'keeps the words of each legal link on one line at any phone width in $locale',
+    async ({ locale, service }) => {
+      server(allMethods);
+      renderWelcome();
+      const terms = await screen.findByTestId('welcome-terms');
+      onTestFinished(() => dynamicActivate('en'));
+      await act(() => dynamicActivate(locale));
+      expect(within(terms).getByRole('link', { name: service })).toBeTruthy();
+      const links = within(terms).getAllByRole('link');
+      const brokenAt: number[] = [];
+      for (let width = 272; width <= 382; width += 2) {
+        terms.style.width = `${width}px`;
+        if (links.some((link) => link.getClientRects().length > 1)) brokenAt.push(width);
+      }
+      expect(links).toHaveLength(2);
+      expect(brokenAt).toEqual([]);
+    },
+  );
 
   test('shows Microsoft only when enabled, and the email option only when the server offers it', async () => {
     server({ socialProviders: ['microsoft'], emailCode: true });
