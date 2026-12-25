@@ -16,7 +16,6 @@ afterEach(async () => {
 });
 
 afterAll(async () => {
-  const { getBrainScope, initializeBrainScope } = await loadBrainScope();
-  if (getBrainScope().brainPath === null) return;
-  initializeBrainScope({ brainPath: null });
+  const { switchBrainScope } = await loadBrainScope();
+  switchBrainScope({ brainPath: null });
 });
