@@ -25,17 +25,26 @@ function findNode(node: PmNode, predicate: (n: PmNode) => boolean): PmNode | nul
   return null;
 }
 
+function element(name: string, ...content: (Y.XmlElement | Y.XmlText)[]): Y.XmlElement {
+  const created = new Y.XmlElement(name);
+  created.insert(0, content);
+  return created;
+}
+
+const paragraphWith = (text: string) => element('paragraph', new Y.XmlText(text));
+
 describe('R13 @tiptap/y-tiptap schema.node() throw substitution', () => {
   test('rawMdxFallback node type exists in the shared schema (precondition)', () => {
     expect(schema.nodes.rawMdxFallback).toBeDefined();
   });
 
-  test('unknown nodeName → rawMdxFallback substitution, no Y.Item tombstone', () => {
+  test('unknown nodeName → rawMdxFallback with its words and its name in the reason, no Y.Item tombstone', () => {
     const ydoc = new Y.Doc();
     const fragment = ydoc.getXmlFragment('default');
 
     const unknown = new Y.XmlElement('thisNodeTypeDoesNotExist');
     fragment.insert(0, [unknown]);
+    unknown.insert(0, [paragraphWith('Buy milk'), paragraphWith('Call Ann')]);
 
     expect(unknown._item).not.toBeNull();
     const beforeId = unknown._item?.id;
@@ -51,9 +60,8 @@ describe('R13 @tiptap/y-tiptap schema.node() throw substitution', () => {
 
     const fallback = findNode(doc, (n) => n.type.name === 'rawMdxFallback');
     expect(fallback).not.toBeNull();
-    expect(fallback?.attrs.reason).toBeDefined();
-    expect(String(fallback?.attrs.reason ?? '').length).toBeGreaterThan(0);
-    expect(fallback?.textContent).toBe('thisNodeTypeDoesNotExist');
+    expect(fallback?.attrs.reason).toContain('thisNodeTypeDoesNotExist');
+    expect(fallback?.textContent).toBe('Buy milk\n\nCall Ann');
   });
 
   test('valid siblings survive a thrown sibling — fallback is local, not fatal', () => {
@@ -87,6 +95,86 @@ describe('R13 @tiptap/y-tiptap schema.node() throw substitution', () => {
     expect(doc.child(2).type.name).toBe('paragraph');
     expect(doc.child(0).textContent).toBe('before');
     expect(doc.child(2).textContent).toBe('after');
+  });
+});
+
+describe('a known block whose content its schema does not take', () => {
+  test('a list item without content is shown as an empty item, and its list stays a list', () => {
+    const fragment = new Y.Doc().getXmlFragment('default');
+    const list = new Y.XmlElement('list');
+    const items = [new Y.XmlElement('listItem'), new Y.XmlElement('listItem')];
+    fragment.insert(0, [list]);
+    list.insert(0, items);
+    items[0]?.insert(0, [paragraphWith('one')]);
+
+    const { doc } = initProseMirrorDoc(fragment, schema);
+
+    doc.check();
+    expect(doc.toString()).toBe('doc(list(listItem(paragraph("one")), listItem(paragraph)))');
+  });
+
+  test('a list item that lost its own line keeps its code and its sub-list', () => {
+    const fragment = new Y.Doc().getXmlFragment('default');
+    const code = element('codeBlock', new Y.XmlText('let a = 1;'));
+    const subList = element('list', element('listItem', paragraphWith('deep')));
+    fragment.insert(0, [element('list', element('listItem', code, subList))]);
+
+    const { doc } = initProseMirrorDoc(fragment, schema);
+
+    doc.check();
+    expect(doc.toString()).toBe(
+      'doc(list(listItem(paragraph, codeBlock("let a = 1;"), list(listItem(paragraph("deep"))))))',
+    );
+  });
+
+  test('a list that cannot hold one of its blocks shows the words of all of them', () => {
+    const fragment = new Y.Doc().getXmlFragment('default');
+    const item = (text: string) => element('listItem', paragraphWith(text));
+    const list = element(
+      'list',
+      item('one'),
+      element('unknown', paragraphWith('two')),
+      item('three'),
+    );
+    fragment.insert(0, [list]);
+
+    const { doc } = initProseMirrorDoc(fragment, schema);
+
+    expect(doc.childCount).toBe(1);
+    expect(doc.child(0).type.name).toBe('rawMdxFallback');
+    expect(doc.child(0).textContent).toBe('one\n\ntwo\n\nthree');
+    expect(list._item?.deleted).toBe(false);
+  });
+
+  test('reading a list item without content leaves the shared page without it', () => {
+    const page = new Y.Doc();
+    const fragment = page.getXmlFragment('default');
+    const item = element('listItem');
+    fragment.insert(0, [element('list', item)]);
+    let updates = 0;
+    page.on('update', () => {
+      updates += 1;
+    });
+
+    const { doc } = initProseMirrorDoc(fragment, schema);
+
+    expect(doc.toString()).toBe('doc(list(listItem(paragraph)))');
+    expect(item.length).toBe(0);
+    expect(updates).toBe(0);
+  });
+
+  test('code with a mark that code does not take keeps its words and loses the mark', () => {
+    const fragment = new Y.Doc().getXmlFragment('default');
+    const code = new Y.XmlElement('codeBlock');
+    const text = new Y.XmlText('let a = 1;');
+    fragment.insert(0, [code]);
+    code.insert(0, [text]);
+    text.format(4, 1, { strong: {} });
+
+    const { doc } = initProseMirrorDoc(fragment, schema);
+
+    doc.check();
+    expect(doc.toString()).toBe('doc(codeBlock("let a = 1;"))');
   });
 });
 

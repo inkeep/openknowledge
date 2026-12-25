@@ -631,6 +631,150 @@ function deliveredAsOneUpdate(from: Writer, to: Writer, edits: () => void): void
   Y.applyUpdate(to.doc, Y.mergeUpdates(updates), REMOTE);
 }
 
+describe('a block two writers empty between them', () => {
+  function deleteParagraph(writer: Writer, text: string): void {
+    const { editor } = writer;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph' && node.textContent === text)
+        editor.dispatch(editor.state.tr.delete(pos, pos + node.nodeSize));
+    });
+  }
+
+  function typeAtEndOfParagraph(writer: Writer, text: string, typed: string): void {
+    const { editor } = writer;
+    let end = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'paragraph' && node.textContent === text)
+        end = pos + node.nodeSize - 1;
+    });
+    editor.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, end)));
+    type(writer, typed);
+  }
+
+  function addParagraphBelow({ editor }: Writer, text: string): void {
+    const paragraph = schema.node('paragraph', null, schema.text(text));
+    editor.dispatch(editor.state.tr.insert(editor.state.doc.content.size, paragraph));
+  }
+
+  function emptiedBetweenTwo(markdown: string): [Writer, Writer] {
+    const [adding, deleting] = writersOn(markdown, { withUndo: true });
+    eachChangeOneUndoStep(adding);
+    typeAtEndOfParagraph(adding, 'words', '');
+    splitBlock(adding.editor.state, (tr) => adding.editor.dispatch(tr));
+    type(adding, 'added');
+    deleteParagraph(deleting, 'words');
+    undo(adding.editor.state);
+    return [adding, deleting];
+  }
+
+  const markdownOf = (doc: PmNode) => mdManager.serialize(doc.toJSON());
+
+  test.each([
+    ['a to-do', '- [ ] one\n- [ ] words\n- [ ] three\n', '- [ ] one\n- [ ] &#x20;\n- [ ] three\n'],
+    ['a sub-item', '- one\n  - words\n  - deep\n', '- one\n\n  - \n  - deep\n'],
+    ['a quote', 'Above.\n\n> words\n', 'Above.\n\n>\n'],
+    ['a table cell', '| a | b |\n| - | - |\n| words | d |\n', '| a | b |\n| - | - |\n|  | d |\n'],
+    ['a footnote', 'one[^1]\n\n[^1]: words\n', 'one[^1]\n\n[^1]: \n'],
+    ['a comment', '%%\n\nwords\n\n%%\n\nBelow.\n', '%%\n\n&#x20;\n\n%%\n\nBelow.\n'],
+  ])('%s stays, with an empty place in it, for both and in the file', (_block, page, expected) => {
+    const writers = emptiedBetweenTwo(page);
+
+    for (const writer of writers) {
+      expect(markdownOf(writer.editor.state.doc)).toBe(expected);
+      expect(markdownOf(freshReaderDoc(writer))).toBe(expected);
+    }
+  });
+
+  test.each([
+    ['a quote', '> words\n\nBelow.\n', '> x\n\nBelow.\n\nmine\n'],
+    ['a single to-do', '- [ ] words\n\nBelow.\n', '- [ ] x\n\nBelow.\n\nmine\n'],
+    ['an item with a sub-item', '- words\n  - deep\n', '- x\n  - deep\n\nmine\n'],
+  ])(
+    'the next letter goes into the empty place of %s after the other writer adds a paragraph',
+    (_block, page, expected) => {
+      const [writer, other] = emptiedBetweenTwo(page);
+
+      addParagraphBelow(other, 'mine');
+      type(writer, 'x');
+
+      expect(markdownOf(freshReaderDoc(writer))).toBe(expected);
+    },
+  );
+
+  test('the next letter joins what the other writer has typed in the empty place', () => {
+    const [writer, other] = emptiedBetweenTwo('> words\n\nBelow.\n');
+
+    typeAtEndOfParagraph(other, '', 'y');
+    type(writer, 'x');
+
+    expect(markdownOf(freshReaderDoc(writer))).toBe('> xy\n\nBelow.\n');
+  });
+
+  test('the next letter stays in the sub-item of an item without a line of its own while the other writer types below and there', () => {
+    const [writer, other] = emptiedBetweenTwo('- words\n  - deep\n- three\n');
+    typeAtEndOfParagraph(writer, 'deep', '');
+
+    addParagraphBelow(other, 'mine');
+    typeAtEndOfParagraph(other, 'deep', '');
+    const { from } = other.editor.state.selection;
+    other.editor.dispatch(other.editor.state.tr.insertText('so ', from - 'deep'.length));
+    type(writer, 'x');
+
+    expect(listItemTexts(freshReaderDoc(writer))).toEqual(['so deepx', 'three']);
+  });
+
+  test('the next letter stays where it was in an item without a line of its own that the writer has moved', () => {
+    const [writer, other] = emptiedBetweenTwo('- words\n  - deep\n- three\n');
+    rearrangeListItems(writer, [1, 0]);
+    typeAtEndOfParagraph(writer, 'deep', '');
+
+    typeAtEndOfParagraph(other, 'deep', '');
+    const { from } = other.editor.state.selection;
+    other.editor.dispatch(other.editor.state.tr.insertText('so ', from - 'deep'.length));
+    type(writer, 'x');
+
+    expect(listItemTexts(freshReaderDoc(writer))).toEqual(['three', 'so deepx']);
+  });
+
+  test.each([
+    ['right behind the added line', '- words\n\n  ```\n  code\n  ```\n\n  > quoted\n'],
+    ['further down', '- words\n\n  > quoted\n\n  ```\n  code\n  ```\n'],
+  ])(
+    'code %s of an item stays selected while the other writer types below and there',
+    (_place, page) => {
+      const [writer, other] = emptiedBetweenTwo(page);
+      const { editor } = writer;
+      editor.state.doc.descendants((node, pos) => {
+        if (node.type.name === 'codeBlock')
+          editor.dispatch(
+            editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)),
+          );
+      });
+      const selectedNode = () =>
+        (editor.state.selection as Partial<NodeSelection>).node?.textContent;
+
+      addParagraphBelow(other, 'mine');
+      expect(selectedNode()).toBe('code');
+
+      typeAtEndOfParagraph(other, 'quoted', '!');
+      expect(selectedNode()).toBe('code');
+    },
+  );
+
+  test('what both writers type in the empty place at once is kept once each, in that item', () => {
+    const writers = emptiedBetweenTwo('- [ ] one\n- [ ] words\n- [ ] three\n');
+
+    beforeEitherHearsTheOther(() => {
+      for (const [index, letter] of ['x', 'y'].entries())
+        typeAtEndOfParagraph(writers[index] as Writer, '', letter);
+    });
+
+    const [, item] = listItemTexts(freshReaderDoc(writers[0]));
+    const typed = item === 'xy' ? 'xy' : 'yx';
+    expectSavedAndShown(listItemTexts, writers, ['x', 'y'], ['one', typed, 'three']);
+  });
+});
+
 describe('a moved paragraph in the shared document', () => {
   function receiveMove() {
     const [writer, peer] = writersOn('Alpha.\n\nBravo.\n\nCharlie.\n');

@@ -845,7 +845,7 @@ export const toMarkdownHandlers = {
     // biome-ignore lint/suspicious/noExplicitAny: containerFlow's FlowParents type narrows to a closed set; commentBlock is a custom block-level promoted type that holds flow children, but its augmented mdast type isn't in the FlowParents union. The runtime call is correct.
     const inner = state.containerFlow(node as any, tracker.current());
     exit();
-    return `%%\n\n${inner}\n\n%%`;
+    return `%%\n\n${inner.trim() ? inner : '&#x20;'}\n\n%%`;
   },
 
   mdxJsxTextElement(node) {
