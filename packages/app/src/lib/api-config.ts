@@ -38,7 +38,11 @@ import { createConnectivityRetry } from './connectivity-retry';
 import { configuredClients } from './data/clients/installed-clients';
 import { takeEarlyBrainConfig } from './early-brain-data';
 import { setServedSingleFile } from './local-single-file-host';
-import { readOfflineBootstrap, saveOfflineBootstrap } from './offline-bootstrap';
+import {
+  offlineBootstrapRemovalCheck,
+  readOfflineBootstrap,
+  saveOfflineBootstrap,
+} from './offline-bootstrap';
 import { rememberRouteBrain } from './offline-routes';
 import { pageAccountId } from './page-account';
 import type { PrincipalIdentity } from './principal-identity';
@@ -307,6 +311,7 @@ async function readShownCloudBrainConfig(
   shown: CloudBrainShown,
   signal?: AbortSignal,
 ): Promise<LiveApiConfigResult> {
+  const removedMeanwhile = offlineBootstrapRemovalCheck();
   let facts: BrainServer;
   try {
     facts = await readShownBrainServer(signal);
@@ -340,7 +345,7 @@ async function readShownCloudBrainConfig(
     'report',
   );
   if (applied.status !== 'ok') return applied;
-  saveOfflineBootstrap(config, applied.principal);
+  if (!removedMeanwhile()) saveOfflineBootstrap(config, applied.principal);
   return { status: 'ok', config: applied.config };
 }
 
@@ -388,6 +393,7 @@ async function readLiveApiConfig(
   signal: AbortSignal | undefined,
   absent: 'clear-runtime' | 'keep-runtime',
 ): Promise<LiveApiConfigResult> {
+  const removedMeanwhile = offlineBootstrapRemovalCheck();
   const shown = getShownBrain();
   const brainId = shown?.kind === 'cloud' ? shown.brain.brainId : null;
   let permissionGeneration = brainEntryGeneration();
@@ -452,7 +458,7 @@ async function readLiveApiConfig(
     'report',
   );
   if (applied.status !== 'ok') return applied;
-  if (typeof obj.projectId === 'string') {
+  if (typeof obj.projectId === 'string' && !removedMeanwhile()) {
     saveOfflineBootstrap(obj, applied.principal);
     rememberShownRoute(applied.principal);
   }

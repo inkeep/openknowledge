@@ -18,7 +18,7 @@ import {
   rememberLastOpenBrain,
   rememberLastWorkspace,
 } from '@/lib/last-open-brain';
-import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import { resetPageAccountForTests } from '@/lib/page-account';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import {
   announceCloudReporter,
@@ -425,7 +425,6 @@ describe('the bare address when it cannot decide', () => {
   test('an ended session goes to log-in and back to the bare address, leaving no account data', async () => {
     resetPageAccountForTests();
     onTestFinished(resetPageAccountForTests);
-    bindPageAccount(SETTINGS_API_ACCOUNT.id);
     installed = installSettingsApi({ account: null, workspaces: [ACME] });
     rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, ACME.workspaceId);
     const navigations = recordDocumentNavigations();

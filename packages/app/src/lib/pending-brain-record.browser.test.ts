@@ -4,7 +4,16 @@ import {
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
 import { type CloudServer, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  type MockInstance,
+  onTestFinished,
+  test,
+  vi,
+} from 'vitest';
 import { openPage } from '@/test-utils/page-realm.test-helper';
 import { CLOUD_CREATION_SETTLES_WITHIN_MS } from './cloud-creation-window';
 import { installClients } from './data/clients/installed-clients';
@@ -18,15 +27,19 @@ import {
   markPendingBrainFailed,
   markPendingBrainReady,
   markPendingBrainSynced,
+  notePageMadeDuringSetup,
   notePendingWriting,
   type PendingBrainIdentity,
+  pagesMadeDuringSetup,
   pendingBrainAt,
   pendingBrainRoute,
   readPendingBrains,
   recordAcceptedBrain,
   resetPendingBrainsForTests,
   signedInAccountHoldsUnacknowledgedWriting,
+  signedInAccountUnacknowledgedWritingNames,
   subscribePendingBrains,
+  takesPendingWriting,
 } from './pending-brain-record';
 
 type PendingBrainRecordModule = typeof import('./pending-brain-record');
@@ -64,6 +77,20 @@ function anotherWindow(): Window {
   const view = frame.contentWindow;
   if (view === null) throw new Error('the second window did not open');
   return view;
+}
+
+function fillStorage(): () => void {
+  let held = '';
+  for (let size = 2 ** 23; size >= 1; size /= 2) {
+    const more = held + 'x'.repeat(size);
+    try {
+      localStorage.setItem('filler', more);
+      held = more;
+    } catch (error) {
+      if (!(error instanceof DOMException)) throw error;
+    }
+  }
+  return () => localStorage.removeItem('filler');
 }
 
 function signInAs(accountId: string): void {
@@ -379,5 +406,118 @@ describe('whether the signed-in account holds writing the server has not acknowl
     expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
     markPendingBrainFailed('account-a', roadmap.brainId, 'setup-failed');
     expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
+  });
+});
+
+describe('a change the browser has no room to store', () => {
+  const WROTE_AT = Date.parse('2026-12-25T07:54:00Z');
+  const storedNow = () => JSON.parse(localStorage.getItem(RECORDS_OF_USR_1A2B) ?? '[]');
+  let warn: MockInstance<typeof console.warn>;
+
+  beforeEach(() => {
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    signInAs('usr_1a2b');
+  });
+
+  function writeWithStorageFull(): () => void {
+    recordAcceptedBrain('usr_1a2b', roadmap);
+    const makeRoom = fillStorage();
+    notePendingWriting('usr_1a2b', roadmap.brainId, WROTE_AT);
+    expect(storedNow()).toEqual([{ ...roadmapStored, phase: 'accepted', wroteAt: null }]);
+    expect(warn).toHaveBeenCalledWith('[pending-brain] records could not be saved');
+    return makeRoom;
+  }
+
+  test('counts here until the writing is synced, while storage stays full', () => {
+    let told = 0;
+    onTestFinished(
+      subscribePendingBrains(() => {
+        told += 1;
+      }),
+    );
+    writeWithStorageFull();
+    expect(told).toBe(2);
+    expect(signedInAccountUnacknowledgedWritingNames()).toEqual(['Roadmap']);
+    expect(pendingBrainAt('usr_1a2b', at)).toMatchObject({ phase: 'accepted', wroteAt: WROTE_AT });
+
+    markPendingBrainReady('usr_1a2b', roadmap.brainId);
+    expect(readPendingBrains('usr_1a2b')).toEqual([
+      { ...roadmapStored, phase: 'ready', wroteAt: WROTE_AT },
+    ]);
+    expect(readPendingBrains('usr_1a2b')).toBe(readPendingBrains('usr_1a2b'));
+    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
+
+    markPendingBrainSynced('usr_1a2b', roadmap.brainId, []);
+    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
+    expect(readPendingBrains('usr_1a2b')).toEqual([]);
+    expect(localStorage.getItem(RECORDS_OF_USR_1A2B)).toBeNull();
+  });
+
+  test('offers the writing back when setup fails while storage stays full, until it is discarded', () => {
+    writeWithStorageFull();
+    markPendingBrainFailed('usr_1a2b', roadmap.brainId, 'setup-failed');
+    expect(failedPendingBrains('usr_1a2b')).toEqual([
+      { ...roadmapStored, phase: 'failed', wroteAt: WROTE_AT, failure: 'setup-failed' },
+    ]);
+    discardPendingBrain('usr_1a2b', roadmap.brainId);
+    expect(readPendingBrains('usr_1a2b')).toEqual([]);
+  });
+
+  test.each([
+    {
+      change: 'the brain is ready',
+      apply: () => markPendingBrainReady('usr_1a2b', roadmap.brainId),
+      stored: { ...roadmapStored, phase: 'ready', wroteAt: WROTE_AT },
+    },
+    {
+      change: 'setup failed',
+      apply: () => markPendingBrainFailed('usr_1a2b', roadmap.brainId, 'setup-failed'),
+      stored: { ...roadmapStored, phase: 'failed', wroteAt: WROTE_AT, failure: 'setup-failed' },
+    },
+    {
+      change: 'more is written',
+      apply: () => notePendingWriting('usr_1a2b', roadmap.brainId, WROTE_AT + 1),
+      stored: { ...roadmapStored, phase: 'accepted', wroteAt: WROTE_AT },
+    },
+  ])(
+    'is stored with the next change once there is room, here when $change',
+    ({ apply, stored }) => {
+      const makeRoom = writeWithStorageFull();
+      makeRoom();
+      apply();
+      expect(storedNow()).toEqual([stored]);
+    },
+  );
+
+  test('still counts after another window changes the stored records', () => {
+    writeWithStorageFull();
+    anotherWindow().localStorage.setItem(
+      RECORDS_OF_USR_1A2B,
+      JSON.stringify([{ ...roadmapStored, phase: 'ready', wroteAt: null }]),
+    );
+    expect(readPendingBrains('usr_1a2b')).toEqual([
+      { ...roadmapStored, phase: 'ready', wroteAt: WROTE_AT },
+    ]);
+  });
+
+  test('is forgotten once the account signs out', async () => {
+    writeWithStorageFull();
+    await clearSignedOutAccount({ server: SERVER, accountId: 'usr_1a2b' });
+    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(false);
+    expect(readPendingBrains('usr_1a2b')).toEqual([]);
+  });
+
+  test('does not count when it is the record of a new brain, so its creation waits for setup', () => {
+    fillStorage();
+    recordAcceptedBrain('usr_1a2b', roadmap);
+    expect(warn).toHaveBeenCalledWith('[pending-brain] records could not be saved');
+    expect(takesPendingWriting('usr_1a2b', roadmap.brainId)).toBe(false);
+  });
+
+  test('does not count when it is a new page, so making the page is refused', () => {
+    writeWithStorageFull();
+    notePageMadeDuringSetup('usr_1a2b', roadmap.brainId, 'plan.md');
+    expect(pagesMadeDuringSetup('usr_1a2b', roadmap.brainId)).toEqual([]);
+    expect(signedInAccountHoldsUnacknowledgedWriting()).toBe(true);
   });
 });

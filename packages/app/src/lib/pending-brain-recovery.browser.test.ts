@@ -386,6 +386,9 @@ describe('creating the Brain again with the writing', () => {
     await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
       PendingWritingHandOffError,
     );
+    expect(readPendingBrains(ACCOUNT).find(({ brainId }) => brainId === NEW_BRAIN)?.wroteAt).toBe(
+      null,
+    );
     vi.mocked(Storage.prototype.setItem).mockRestore();
     expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
     expect(
@@ -393,6 +396,27 @@ describe('creating the Brain again with the writing', () => {
     ).toMatchObject({ phase: 'failed', wroteAt: 2_000 });
     expect(await listPendingWriting(ACCOUNT, NEW_BRAIN)).toEqual([]);
     expect(pendingDocuments(NEW_BRAIN)).toBeNull();
+  });
+
+  test('keeps the writing where it was when only this window knows the new brain was written in', async () => {
+    failedRecord();
+    newBrainRecord();
+    await storeCopy({ documentPath: 'untitled.md' });
+    const setItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      if (key.endsWith(':pending-brains-v1')) throw new DOMException('full', 'QuotaExceededError');
+      setItem.call(this, key, value);
+    });
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    notePendingWriting(ACCOUNT, NEW_BRAIN, 3_000);
+    await expect(moveFailedWritingToBrain(ACCOUNT, FAILED_BRAIN, NEW_BRAIN)).rejects.toThrow(
+      PendingWritingHandOffError,
+    );
+    expect(await listPendingWriting(ACCOUNT, FAILED_BRAIN)).toHaveLength(1);
   });
 
   test('counts a target that already holds the carried writing, edited further or not, as moved', async () => {

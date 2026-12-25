@@ -10,7 +10,7 @@ import { useAppUpdateRequiredForShownBrain } from '@/lib/app-update-required';
 import { isDesktopPage } from '@/lib/brain-capabilities';
 import { okCliCommandName, okProductName } from '@/lib/channel-cli-copy';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
-import { type CollabUrlError, isCloudAuthRejection } from '@/lib/use-collab-url';
+import type { CollabUrlError } from '@/lib/use-collab-url';
 
 const GRACE_PERIOD_MS = 500;
 
@@ -41,16 +41,18 @@ export function describeError(err: CollabError): string {
   return t`The server returned HTTP ${code}`;
 }
 
+function isSignedOut(err: CollabError): boolean {
+  return err?.kind === 'error' && err.code === 401;
+}
+
 export function cloudConnectingCopy(err: CollabError): string {
   if (err === null) return t`Connecting to the cloud…`;
-  if (isCloudAuthRejection(err))
-    return t`You're signed out of this brain. Sign in again to reconnect.`;
+  if (isSignedOut(err)) return t`You're signed out of this brain. Sign in again to reconnect.`;
   return t`Can't reach the cloud. Retrying automatically.`;
 }
 
 export function cloudGaveUpCopy(err: CollabError): string {
-  if (isCloudAuthRejection(err))
-    return t`You're signed out of this brain. Sign in again to reconnect.`;
+  if (isSignedOut(err)) return t`You're signed out of this brain. Sign in again to reconnect.`;
   return t`The cloud kept answering with an error. Try again in a moment.`;
 }
 

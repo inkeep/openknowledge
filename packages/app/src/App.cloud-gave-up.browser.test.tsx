@@ -70,7 +70,7 @@ describe('a desktop window whose collab poll has given up', () => {
   test('a Cloud brain window shows the gave-up page, and the window stays draggable above its buttons', () => {
     openWindow({});
     showCloudBrain();
-    poll.lastError = { kind: 'error', code: 403 };
+    poll.lastError = { kind: 'error', code: 401 };
 
     renderBrainWindow();
 

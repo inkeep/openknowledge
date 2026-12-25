@@ -47,6 +47,9 @@ const lastRead = new Map<
   { readonly raw: string | null; readonly records: readonly PendingBrainRecord[] }
 >();
 
+// precedent #project-scope-as-one-unit app-wide: changes the browser refused to store, by account storage key, which count on this page until a write succeeds.
+const refusedChanges = new Map<string, readonly PendingBrainEvent[]>();
+
 interface StoredRecords {
   readonly name: string;
   readonly item: StoredItem;
@@ -92,24 +95,33 @@ function readRecords(stored: StoredRecords | undefined): readonly PendingBrainRe
     console.warn('[pending-brain] a stored record does not match its schema', parsed.error.issues);
     return [];
   });
-  const records = readable.length > 0 ? readable : NO_PENDING_BRAINS;
+  const records = (refusedChanges.get(stored.name) ?? []).reduce(
+    transitionPendingBrains,
+    readable.length > 0 ? readable : NO_PENDING_BRAINS,
+  );
   lastRead.set(stored.name, { raw, records });
   return records;
 }
 
-function writeRecords(stored: StoredRecords, records: readonly PendingBrainRecord[]): void {
-  const saved =
-    records.length === 0 ? stored.item.remove() : stored.item.write(JSON.stringify(records));
-  if (!saved) console.warn('[pending-brain] records could not be saved');
-  for (const listener of listeners) listener();
-}
-
-function apply(accountId: string, event: PendingBrainEvent): void {
+function apply(
+  accountId: string,
+  event: PendingBrainEvent,
+  ifRefused: 'counts-here' | 'is-dropped' = 'counts-here',
+): boolean {
   const stored = recordsOfAccount(accountId);
-  if (stored === undefined) return;
+  if (stored === undefined) return false;
   const records = readRecords(stored);
   const next = transitionPendingBrains(records, event);
-  if (next !== records) writeRecords(stored, next);
+  const refused = refusedChanges.get(stored.name) ?? [];
+  if (next === records && refused.length === 0) return true;
+  const saved = next.length === 0 ? stored.item.remove() : stored.item.write(JSON.stringify(next));
+  if (!saved) console.warn('[pending-brain] records could not be saved');
+  if (saved || (next !== records && ifRefused === 'counts-here')) {
+    refusedChanges.set(stored.name, saved ? [] : [...refused, event]);
+    lastRead.delete(stored.name);
+  }
+  if (next !== records) for (const listener of listeners) listener();
+  return saved;
 }
 
 export function readPendingBrains(accountId: string): readonly PendingBrainRecord[] {
@@ -138,12 +150,16 @@ export function preparePendingBrainWrite(
     return { ...previous, status: 'verify' };
   if (verifyOnly) return undefined;
   const idempotencyKey = previous?.idempotencyKey ?? crypto.randomUUID();
-  apply(accountId, {
-    kind: 'write-started',
-    brainId,
-    request,
-    attempt: { idempotencyKey, firstSentAt: Date.now() },
-  });
+  apply(
+    accountId,
+    {
+      kind: 'write-started',
+      brainId,
+      request,
+      attempt: { idempotencyKey, firstSentAt: Date.now() },
+    },
+    'is-dropped',
+  );
   const saved = current();
   if (!saved || saved.refused || saved.idempotencyKey !== idempotencyKey) return undefined;
   if (resuming && (saved.unconfirmedSends ?? 1) <= (previous.unconfirmedSends ?? 1))
@@ -199,11 +215,15 @@ export function subscribePendingBrains(listener: () => void): () => void {
 }
 
 export function recordAcceptedBrain(accountId: string, brain: PendingBrainIdentity): void {
-  apply(accountId, { kind: 'accepted', brain });
+  apply(accountId, { kind: 'accepted', brain }, 'is-dropped');
 }
 
 export function notePendingWriting(accountId: string, brainId: string, at = Date.now()): void {
   apply(accountId, { kind: 'wrote', brainId, at });
+}
+
+export function storeWritingHandedOver(accountId: string, brainId: string, at: number): boolean {
+  return apply(accountId, { kind: 'wrote', brainId, at }, 'is-dropped');
 }
 
 export function markPendingBrainReady(accountId: string, brainId: string): void {
@@ -223,7 +243,7 @@ export function notePageMadeDuringSetup(
   brainId: string,
   documentPath: string,
 ): void {
-  apply(accountId, { kind: 'page-made', brainId, documentPath });
+  apply(accountId, { kind: 'page-made', brainId, documentPath }, 'is-dropped');
 }
 
 export function notePageChangedDuringSetup(
@@ -307,6 +327,12 @@ export function signedInAccountHoldsUnacknowledgedWriting(): boolean {
   return holdsUnacknowledgedWriting(readRecords(recordsOfSignedInAccount()));
 }
 
+export function signedInAccountOffersWritingOnlyHere(): boolean {
+  const stored = recordsOfSignedInAccount();
+  if (stored === undefined || (refusedChanges.get(stored.name) ?? []).length === 0) return false;
+  return readRecords(stored).some((record) => record.phase === 'failed');
+}
+
 export function signedInAccountUnacknowledgedWritingNames(): readonly string[] {
   return unacknowledgedWritingNames(readRecords(recordsOfSignedInAccount()));
 }
@@ -314,4 +340,5 @@ export function signedInAccountUnacknowledgedWritingNames(): readonly string[] {
 export function resetPendingBrainsForTests(): void {
   listeners.clear();
   lastRead.clear();
+  refusedChanges.clear();
 }

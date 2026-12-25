@@ -1,6 +1,9 @@
 import { useSyncExternalStore } from 'react';
 import { brainSessionLeaving, brainSessionSigningOut } from '@/lib/brain-session-ended';
-import { signedInAccountHoldsUnacknowledgedWriting } from '@/lib/pending-brain-record';
+import {
+  signedInAccountHoldsUnacknowledgedWriting,
+  signedInAccountOffersWritingOnlyHere,
+} from '@/lib/pending-brain-record';
 import {
   type CreationWatchEvent,
   NO_CREATIONS,
@@ -37,7 +40,8 @@ export function installCreationUnloadHandler(): () => void {
     if (brainSessionSigningOut() || brainSessionLeaving()) return;
     if (
       !watched.some((creation) => creation.phase === 'pending') &&
-      !signedInAccountHoldsUnacknowledgedWriting()
+      !signedInAccountHoldsUnacknowledgedWriting() &&
+      !signedInAccountOffersWritingOnlyHere()
     )
       return;
     event.preventDefault();

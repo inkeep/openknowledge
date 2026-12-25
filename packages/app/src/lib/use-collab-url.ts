@@ -40,7 +40,7 @@ function collabErrorLabel(err: CollabUrlError | null): string {
   return err.kind === 'error' ? String(err.code) : err.kind;
 }
 
-export function isCloudAuthRejection(err: CollabUrlError | null): boolean {
+function isCloudAuthRejection(err: CollabUrlError | null): boolean {
   return err?.kind === 'error' && (err.code === 401 || err.code === 403);
 }
 

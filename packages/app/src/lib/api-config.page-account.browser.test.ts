@@ -1,5 +1,7 @@
+import { clearSignedOutAccountAt } from '@inkeep/openknowledge-core/cloud-constants';
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import type { BrainServer } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, test, vi } from 'vitest';
 import { openPage } from '@/test-utils/page-realm.test-helper';
 import {
@@ -17,17 +19,51 @@ const brainConfig = {
   collabUrl: `wss://cloud.example.com/projects/${brainId}/collab`,
 };
 
-async function openBrainPage() {
+const brainServer: BrainServer = {
+  serverInstanceId: 'opening-1',
+  runtimeVersion: '0.0.0-unknown',
+  protocolVersion: 1,
+  serves: {
+    history: true,
+    comments: true,
+    search: true,
+    uploads: true,
+    trash: true,
+    deleteUndo: true,
+    linkGraph: true,
+    agentThreads: false,
+    skillMoves: false,
+  },
+  uploadLimits: null,
+  trashRetentionDays: null,
+  collaborationKeepAlive: null,
+  editorOpenByteLimit: null,
+};
+
+async function openBrainPage({ desktop = false } = {}) {
   const page = await openPage(pathname);
+  if (desktop)
+    Object.assign(page.window, {
+      okDesktop: { config: { cloudServer: page.window.location.origin } },
+    });
   const requestUrl = (input: RequestInfo | URL): string =>
     input instanceof page.window.Request ? input.url : String(input);
-  const answers = { principalId: 'account-a', reachable: true };
+  const answers = {
+    principalId: 'account-a',
+    reachable: true,
+    accountRead: Promise.resolve(),
+  };
   const network = vi.fn(async (input: RequestInfo | URL) => {
     if (!answers.reachable) throw new page.window.TypeError('Failed to fetch');
     const url = requestUrl(input);
     const { pathname: path } = new URL(url, page.window.location.origin);
     const person = brainPrincipalFor('editor', answers.principalId);
-    if (path === '/v1/me') return page.window.Response.json(accountAnswerFor(person));
+    if (path.endsWith(`/v1/brains/${brainId}/server`))
+      return page.window.Response.json(brainServer);
+    if (path === '/v1/me') {
+      await answers.accountRead;
+      return page.window.Response.json(accountAnswerFor(person));
+    }
     if (path === `/v1/brains/${brainId}`)
       return page.window.Response.json(brainAnswerFor(brainId, person));
     if (/\/v1\/(?:workspaces\/[^/]+\/)?brains\/[^/]+\/bootstrap$/.test(url))
@@ -56,6 +92,12 @@ async function openBrainPage() {
   const offlineRoutes = await page.load<typeof import('./offline-routes')>(
     '/src/lib/offline-routes.ts',
   );
+  const { endAccountSession } = await page.load<typeof import('./data/end-account-session')>(
+    '/src/lib/data/end-account-session.ts',
+  );
+  const { accountForgottenCheck } = await page.load<
+    typeof import('@/comments/comment-thread-list-cache')
+  >('/src/comments/comment-thread-list-cache.ts');
   const server = defined(parseCloudServer(page.window.location.origin), 'server');
   const installed = await page.load<typeof import('./data/clients/installed-clients')>(
     '/src/lib/data/clients/installed-clients.ts',
@@ -97,6 +139,7 @@ async function openBrainPage() {
     );
   return {
     answers,
+    server,
     requestedPaths,
     fetchApiConfig,
     capabilities,
@@ -104,6 +147,8 @@ async function openBrainPage() {
     session,
     offlineBootstrap,
     enterBrainAs,
+    endAccountSession,
+    accountForgottenCheck,
     offlineEntry,
     laterRequestNames,
     warnings,
@@ -155,6 +200,44 @@ test("a page bound to one account does not enter a brain offline from another ac
   expect(page.session.brainAccountChangePending()).toBe(false);
   expect(page.capabilities.getBrowserBrainPrincipal()).toBeNull();
 });
+
+test.each([
+  { from: 'another window', desktop: false, opened: 'again', savedBefore: true },
+  { from: 'another window', desktop: true, opened: 'again', savedBefore: true },
+  { from: 'another window', desktop: false, opened: 'for the first time', savedBefore: false },
+  { from: 'another window', desktop: true, opened: 'for the first time', savedBefore: false },
+  { from: "the service's own page", desktop: false, opened: 'again', savedBefore: true },
+])(
+  'a page (desktop: $desktop) still opening a brain $opened saves no offline start when the account signs out in $from',
+  async ({ from, desktop, savedBefore }) => {
+    const signingOut = await openBrainPage({ desktop });
+    signingOut.pageAccount.bindPageAccount('account-a');
+    signingOut.enterBrainAs('account-a');
+    if (savedBefore) expect(await signingOut.fetchApiConfig()).toMatchObject({ status: 'ok' });
+    expect(signingOut.offlineBootstrap.readOfflineBootstrap()?.principal?.id).toBe(
+      savedBefore ? 'account-a' : undefined,
+    );
+    const starting = await openBrainPage({ desktop });
+    starting.enterBrainAs('account-a');
+    const accountRead = Promise.withResolvers<void>();
+    starting.answers.accountRead = accountRead.promise;
+    const start = starting.fetchApiConfig();
+    await vi.waitFor(() => expect(starting.requestedPaths()).toContain('/v1/me'));
+    const toldOfSignOut = starting.accountForgottenCheck({
+      server: starting.server,
+      accountId: 'account-a',
+    });
+
+    if (from === 'another window') {
+      await signingOut.endAccountSession();
+      await vi.waitFor(() => expect(toldOfSignOut()).toBe(true));
+    } else await clearSignedOutAccountAt(location.origin, 'account-a');
+    accountRead.resolve();
+
+    expect(await start).toMatchObject({ status: 'ok' });
+    await vi.waitFor(() => expect(Object.keys(localStorage)).toEqual([]));
+  },
+);
 
 test('a page bound to an account enters a brain as that account and names it on later brain requests', async () => {
   const page = await openBrainPage();

@@ -9,6 +9,12 @@ const SCRIPT = readFileSync(join(import.meta.dirname, '../../public/offline-sw.j
 
 type Listener = (event: unknown) => void;
 
+const START_SCRIPT = '/assets/index.js';
+
+function brainPage(body: string) {
+  return `<html><script src="${START_SCRIPT}"></script>${body}</html>`;
+}
+
 function htmlResponse(body: string) {
   return new Response(body, { headers: { 'content-type': 'text/html' } });
 }
@@ -93,13 +99,23 @@ function loadWorker(network: (url: string) => Promise<Response>) {
   const load = (path: string, destination?: RequestDestination) =>
     dispatchFetch(path, 'cors', 'follow', destination);
 
-  async function register(shell: string, urls: string[] = []) {
+  async function register(shell: string, urls = [`${ORIGIN}${START_SCRIPT}`]) {
     const pending: Promise<unknown>[] = [];
     listeners.get('message')?.({
       data: { type: 'warm', shell, urls },
       waitUntil: (work: Promise<unknown>) => pending.push(work),
     });
     await Promise.all(pending);
+  }
+
+  async function visit(path: string, loadedLater: string[] = []) {
+    const page = await navigate(path);
+    if (page === 'passed-through') throw new Error('the worker did not handle the page');
+    const scripts = Array.from((await page.text()).matchAll(/src="([^"]+)"/g), ([, src]) => src);
+    await register(
+      `${path}/`,
+      [...scripts, ...loadedLater].map((file) => `${ORIGIN}${file}`),
+    );
   }
 
   async function activate() {
@@ -150,6 +166,7 @@ function loadWorker(network: (url: string) => Promise<Response>) {
     navigate,
     load,
     register,
+    visit,
     activate,
     install,
     signOutInAPage,
@@ -217,6 +234,9 @@ function deployedCloud({ listVersion = 1 } = {}) {
     goOffline: () => {
       online = false;
     },
+    goOnline: () => {
+      online = true;
+    },
   };
 }
 
@@ -242,7 +262,7 @@ describe('the offline service worker', () => {
 
   test('a browser that takes routes starts each brain page load on the network while the worker starts', async () => {
     const routes: unknown[] = [];
-    const worker = loadWorker(async () => htmlResponse('<html>project</html>'));
+    const worker = loadWorker(async () => htmlResponse(brainPage('project')));
     await worker.install(async (route) => {
       routes.push(route);
     });
@@ -279,7 +299,7 @@ describe('the offline service worker', () => {
   test('a browser that refuses the page load route says so in a warning', async () => {
     const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
-      const worker = loadWorker(async () => htmlResponse('<html>project</html>'));
+      const worker = loadWorker(async () => htmlResponse(brainPage('project')));
 
       await worker.install(async () => {
         throw new TypeError('Failed to execute addRoutes');
@@ -301,32 +321,33 @@ describe('the offline service worker', () => {
     let online = true;
     const worker = loadWorker(async () => {
       if (!online) return offline();
-      return htmlResponse(`<html>v${version}</html>`);
+      return htmlResponse(brainPage(`v${version}`));
     });
 
     expect(await worker.install()).toBe(0);
 
-    await worker.register('/acme/handbook/');
+    await worker.visit('/acme/handbook');
     version = 2;
-    expect(await text(worker.navigate('/acme/handbook'))).toBe('<html>v2</html>');
+    expect(await text(worker.navigate('/acme/handbook'))).toBe(brainPage('v2'));
+    await worker.visit('/acme/handbook');
     online = false;
-    expect(await text(worker.navigate('/acme/handbook'))).toBe('<html>v2</html>');
+    expect(await text(worker.navigate('/acme/handbook'))).toBe(brainPage('v2'));
   });
 
   test('opens a registered brain page offline by its readable address', async () => {
     let online = true;
     const worker = loadWorker(async (url) => {
       if (!online) return offline();
-      return htmlResponse(`<html>${new URL(url).pathname}</html>`);
+      return htmlResponse(brainPage(new URL(url).pathname));
     });
     await worker.register('/acme/notes/');
     await worker.register('/acme/handbook/');
     online = false;
 
-    expect(await text(worker.navigate('/acme/notes'))).toBe('<html>/acme/notes/</html>');
-    expect(await text(worker.navigate('/acme/handbook'))).toBe('<html>/acme/handbook/</html>');
+    expect(await text(worker.navigate('/acme/notes'))).toBe(brainPage('/acme/notes/'));
+    expect(await text(worker.navigate('/acme/handbook'))).toBe(brainPage('/acme/handbook/'));
     expect(await text(worker.navigate('/acme/handbook/~/docs/onboarding'))).toBe(
-      '<html>/acme/handbook/</html>',
+      brainPage('/acme/handbook/'),
     );
   });
 
@@ -335,14 +356,34 @@ describe('the offline service worker', () => {
     let online = true;
     const worker = loadWorker(async () => {
       if (!online) return offline();
-      return htmlResponse(`<html>v${version}</html>`);
+      return htmlResponse(brainPage(`v${version}`));
     });
-    await worker.register('/acme/handbook/');
+    await worker.visit('/acme/handbook');
     version = 2;
-    await worker.navigate('/acme/handbook');
+    await worker.visit('/acme/handbook');
     online = false;
 
-    expect(await text(worker.navigate('/acme/handbook'))).toBe('<html>v2</html>');
+    expect(await text(worker.navigate('/acme/handbook'))).toBe(brainPage('v2'));
+  });
+
+  test('a first page is saved only once every file it names is', async () => {
+    let online = true;
+    let styleReachable = false;
+    const worker = loadWorker(async (url) => {
+      if (!online) return offline();
+      if (url.endsWith('/assets/index.css') && !styleReachable) return offline();
+      if (url.includes('/assets/')) return new Response('file');
+      return htmlResponse(brainPage('<link rel="stylesheet" href="/assets/index.css">'));
+    });
+    await worker.visit('/acme/handbook');
+    online = false;
+    await expect(worker.navigate('/acme/handbook')).rejects.toThrow('Failed to fetch');
+
+    online = true;
+    styleReachable = true;
+    await worker.visit('/acme/handbook');
+    online = false;
+    expect(await text(worker.navigate('/acme/handbook'))).toContain('/assets/index.css');
   });
 
   test('a new version of a saved page is used offline only once its files are saved', async () => {
@@ -355,17 +396,82 @@ describe('the offline service worker', () => {
       if (url.includes('/assets/')) return new Response('chunk');
       return htmlResponse(`<html><script src="/assets/v${version}.js"></script></html>`);
     });
-    await worker.register('/acme/handbook/');
+    await worker.visit('/acme/handbook');
     version = 2;
-    await worker.navigate('/acme/handbook');
+    await worker.visit('/acme/handbook');
     online = false;
     expect(await text(worker.navigate('/acme/handbook'))).toContain('/assets/v1.js');
 
     online = true;
     newFilesReachable = true;
-    await worker.navigate('/acme/handbook');
+    await worker.visit('/acme/handbook');
     online = false;
     expect(await text(worker.navigate('/acme/handbook'))).toContain('/assets/v2.js');
+  });
+
+  test('after a new version comes out, a saved brain page stays until a page of that version has loaded its editor', async () => {
+    const cloud = deployedCloud();
+    const worker = loadWorker(cloud.network);
+    cloud.deploy();
+    await worker.visit('/acme/notes', ['/assets/lazy-build001.js']);
+    cloud.deploy();
+
+    expect(await text(worker.navigate('/acme/notes'))).toContain('/assets/index-build002.js');
+    cloud.goOffline();
+
+    expect(await text(worker.navigate('/acme/notes'))).toContain('/assets/index-build001.js');
+    expect(await text(worker.load('/assets/lazy-build001.js'))).toBe('chunk');
+  });
+
+  test('a page still open from before a new version never saves the page of the new version', async () => {
+    const cloud = deployedCloud();
+    const worker = loadWorker(cloud.network);
+    cloud.deploy();
+    await worker.visit('/acme/notes', ['/assets/lazy-build001.js']);
+    cloud.deploy();
+
+    const loadedByTheOpenPage = savedBuildFiles(1).map((file) => `${ORIGIN}${file}`);
+    await worker.register('/acme/notes/', loadedByTheOpenPage);
+    await worker.register('/acme/handbook/', loadedByTheOpenPage);
+    cloud.goOffline();
+
+    expect(await text(worker.navigate('/acme/notes'))).toContain('/assets/index-build001.js');
+    await expect(worker.navigate('/acme/handbook')).rejects.toThrow('Failed to fetch');
+  });
+
+  test('a saved brain page stays until every file of the new version is saved, and a first one is saved without waiting for them', async () => {
+    const cloud = deployedCloud();
+    const lost = new Set<string>();
+    const worker = loadWorker(async (url) =>
+      lost.has(new URL(url).pathname) ? new Response(null, { status: 503 }) : cloud.network(url),
+    );
+    cloud.deploy();
+    await worker.visit('/acme/notes', ['/assets/lazy-build001.js']);
+    cloud.deploy();
+    lost.add('/assets/lazy-build002.js');
+    await worker.visit('/acme/notes', ['/assets/lazy-build002.js']);
+    await worker.visit('/acme/handbook', ['/assets/lazy-build002.js']);
+
+    const savedPages = async () => {
+      cloud.goOffline();
+      const pages = [
+        await text(worker.navigate('/acme/notes')),
+        await text(worker.navigate('/acme/handbook')),
+      ];
+      cloud.goOnline();
+      return pages;
+    };
+    expect(await savedPages()).toEqual([
+      expect.stringContaining('/assets/index-build001.js'),
+      expect.stringContaining('/assets/index-build002.js'),
+    ]);
+
+    lost.clear();
+    await worker.visit('/acme/notes', ['/assets/lazy-build002.js']);
+    expect(await savedPages()).toEqual([
+      expect.stringContaining('/assets/index-build002.js'),
+      expect.stringContaining('/assets/index-build002.js'),
+    ]);
   });
 
   test('a brain opens offline only once the files its page loads later are saved', async () => {
@@ -376,9 +482,9 @@ describe('the offline service worker', () => {
       const { pathname } = new URL(url);
       if (pathname === '/assets/App.js') return editor.promise;
       if (pathname.startsWith('/assets/')) return new Response('chunk');
-      return htmlResponse('<html><script src="/assets/index.js"></script></html>');
+      return htmlResponse(brainPage('project'));
     });
-    const saveBrain = () => worker.register('/acme/notes/', [`${ORIGIN}/assets/App.js`]);
+    const saveBrain = () => worker.visit('/acme/notes', ['/assets/App.js']);
     const interrupted = saveBrain();
     await vi.waitFor(() => expect(worker.requested).toContain('/assets/App.js'));
     online = false;
@@ -404,12 +510,12 @@ describe('the offline service worker', () => {
         if (url.includes('/assets/')) return new Response('chunk');
         return htmlResponse(`<html><script src="/assets/v${version}.js"></script></html>`);
       });
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets()).toEqual(['/assets/v1.js']);
 
       version = 2;
       vi.setSystemTime(new Date('2026-10-16T00:00:00Z'));
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       expect(worker.savedAssets()).toEqual(['/assets/v2.js']);
     } finally {
@@ -424,21 +530,21 @@ describe('the offline service worker', () => {
       const cloud = deployedCloud();
       const worker = loadWorker(cloud.network);
       cloud.deploy();
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build001.js');
       for (let day = 1; day <= 5; day++) {
         atDay(day);
         cloud.deploy();
-        await worker.navigate('/acme/handbook');
+        await worker.visit('/acme/handbook');
         await worker.load(`/assets/lazy-build00${day + 1}.js`);
       }
 
       atDay(5.5);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets().sort()).toEqual(savedBuildFiles(4, 5, 6));
 
       atDay(9);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets().sort()).toEqual(savedBuildFiles(6));
     } finally {
       vi.useRealTimers();
@@ -452,18 +558,18 @@ describe('the offline service worker', () => {
       const cloud = deployedCloud();
       const worker = loadWorker(cloud.network);
       cloud.deploy();
-      await worker.register('/acme/notes/');
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/notes');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build001.js');
       for (let day = 1; day <= 5; day++) {
         atDay(day);
         cloud.deploy();
-        await worker.navigate('/acme/handbook');
+        await worker.visit('/acme/handbook');
         await worker.load(`/assets/lazy-build00${day + 1}.js`);
       }
 
       atDay(9);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets().sort()).toEqual(savedBuildFiles(1, 6));
 
       cloud.goOffline();
@@ -485,11 +591,11 @@ describe('the offline service worker', () => {
             ? new Response('chunk', { headers: { 'content-type': 'text/javascript' } })
             : htmlResponse('<html><script src="/assets/index-build001.js"></script></html>'),
       );
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build001.js');
 
       atDay(10);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       expect(worker.savedAssets().sort()).toEqual(savedBuildFiles(1));
     } finally {
@@ -504,14 +610,14 @@ describe('the offline service worker', () => {
       const cloud = deployedCloud();
       const worker = loadWorker(cloud.network);
       cloud.deploy();
-      await worker.register('/acme/notes/');
+      await worker.visit('/acme/notes');
       await worker.load('/assets/lazy-build001.js');
       await worker.activate();
       atDay(1);
       cloud.deploy();
 
       atDay(15);
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
 
       expect(worker.savedAssets()).toContain('/assets/lazy-build001.js');
     } finally {
@@ -527,18 +633,18 @@ describe('the offline service worker', () => {
       const worker = loadWorker(cloud.network);
       cloud.deploy();
       cloud.listBuilds(false);
-      await worker.register('/acme/notes/');
+      await worker.visit('/acme/notes');
       await worker.load('/assets/lazy-build001.js');
       for (let day = 1; day <= 5; day++) {
         atDay(day);
         cloud.listBuilds(day === 5);
         cloud.deploy();
-        await worker.register('/acme/handbook/');
+        await worker.visit('/acme/handbook');
         await worker.load(`/assets/lazy-build00${day + 1}.js`);
       }
 
       atDay(5.5);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets()).toContain('/assets/lazy-build001.js');
 
       cloud.goOffline();
@@ -556,14 +662,14 @@ describe('the offline service worker', () => {
       const cloud = deployedCloud({ listVersion: 2 });
       const worker = loadWorker(cloud.network);
       cloud.deploy();
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build001.js');
       atDay(1);
       cloud.deploy();
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       atDay(5);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       expect(worker.savedAssets().sort()).toEqual(
         [...savedBuildFiles(1), '/assets/index-build002.js'].sort(),
@@ -581,14 +687,14 @@ describe('the offline service worker', () => {
       const cloud = deployedCloud();
       const worker = loadWorker(cloud.network);
       cloud.deploy();
-      await worker.register('/acme/handbook/', [`${ORIGIN}${font}`]);
+      await worker.visit('/acme/handbook', [font]);
       await worker.load('/assets/lazy-build001.js');
       atDay(1);
       cloud.deploy();
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       atDay(5);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       expect(worker.savedAssets().sort()).toEqual([font, '/assets/index-build002.js'].sort());
 
       cloud.goOffline();
@@ -607,15 +713,15 @@ describe('the offline service worker', () => {
       const worker = loadWorker(cloud.network);
       worker.failWritesTo('ok-offline-builds-v1');
       cloud.deploy();
-      await worker.register('/acme/handbook/');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build001.js');
       atDay(1);
       cloud.deploy();
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
       await worker.load('/assets/lazy-build002.js');
 
       atDay(5);
-      await worker.navigate('/acme/handbook');
+      await worker.visit('/acme/handbook');
 
       expect(worker.savedAssets().sort()).toEqual(savedBuildFiles(2));
       expect(warned).toHaveBeenCalledWith(
@@ -730,7 +836,7 @@ describe('the offline service worker', () => {
     try {
       vi.setSystemTime(new Date('2026-10-01T00:00:00Z'));
       const worker = loadWorker(async (url) =>
-        url.includes('/assets/') ? new Response('chunk') : htmlResponse('<html></html>'),
+        url.includes('/assets/') ? new Response('chunk') : htmlResponse(brainPage('project')),
       );
       await worker.register('/acme/handbook/');
       await worker.load('/assets/editor-Ab3_d-9Z.js');
@@ -740,7 +846,7 @@ describe('the offline service worker', () => {
       vi.setSystemTime(new Date('2026-10-18T00:00:00Z'));
       await worker.navigate('/acme/handbook');
 
-      expect(worker.savedAssets()).toEqual(['/assets/editor-Ab3_d-9Z.js']);
+      expect(worker.savedAssets()).toEqual([START_SCRIPT, '/assets/editor-Ab3_d-9Z.js']);
     } finally {
       vi.useRealTimers();
     }
@@ -750,7 +856,7 @@ describe('the offline service worker', () => {
     let online = true;
     const worker = loadWorker(async () => {
       if (!online) return offline();
-      return htmlResponse('<html>project</html>');
+      return htmlResponse(brainPage('project'));
     });
     await worker.register('/acme/notes/');
     await worker.register('/acme/handbook/');
@@ -763,7 +869,7 @@ describe('the offline service worker', () => {
   });
 
   test('a page outside a brain open after sign-out leaves no saved page store behind', async () => {
-    const worker = loadWorker(async () => htmlResponse('<html>project</html>'));
+    const worker = loadWorker(async () => htmlResponse(brainPage('project')));
     await worker.register('/acme/notes/');
     await worker.signOutInAPage();
 
@@ -774,9 +880,10 @@ describe('the offline service worker', () => {
 
   test('a brain page still downloading at sign-out is not saved', async () => {
     const held = Promise.withResolvers<void>();
-    const worker = loadWorker(async () => {
+    const worker = loadWorker(async (url) => {
+      if (url.includes('/assets/')) return new Response('chunk');
       await held.promise;
-      return htmlResponse('<html>project</html>');
+      return htmlResponse(brainPage('project'));
     });
     const saving = worker.register('/acme/notes/');
     await vi.waitFor(() => expect(worker.requested).toContain('/acme/notes/'));
@@ -792,7 +899,7 @@ describe('the offline service worker', () => {
     let held: Promise<void> | null = null;
     const worker = loadWorker(async () => {
       await held;
-      return htmlResponse('<html>project</html>');
+      return htmlResponse(brainPage('project'));
     });
     await worker.register('/acme/notes/');
     const release = Promise.withResolvers<void>();
@@ -814,10 +921,13 @@ describe('the offline service worker', () => {
         await held.promise;
         return new Response('editor', { headers: { 'content-type': 'text/javascript' } });
       }
-      return htmlResponse('<html>project</html>');
+      return htmlResponse(brainPage('project'));
     });
     await worker.register('/acme/notes/');
-    const saving = worker.register('/acme/notes/', [`${ORIGIN}/assets/editor-AAAAAAAA.js`]);
+    const saving = worker.register('/acme/notes/', [
+      `${ORIGIN}${START_SCRIPT}`,
+      `${ORIGIN}/assets/editor-AAAAAAAA.js`,
+    ]);
     await vi.waitFor(() => expect(worker.requested).toContain('/assets/editor-AAAAAAAA.js'));
 
     await worker.signOutInAPage();
@@ -827,25 +937,36 @@ describe('the offline service worker', () => {
     expect(worker.cacheNames()).not.toContain('ok-offline-shell-v1');
   });
 
-  test('a sign-in page or a redirect seen online never replaces the saved brain page', async () => {
-    let answer: () => Response = () => htmlResponse('<html>project</html>');
+  test.each([
+    {
+      answer: 'a sign-in page',
+      respond: () =>
+        new Response(brainPage('sign in'), {
+          status: 401,
+          headers: { 'content-type': 'text/html' },
+        }),
+    },
+    { answer: 'a redirect', respond: () => redirected(htmlResponse(brainPage('login'))) },
+    {
+      answer: 'a page with no script of ours',
+      respond: () => htmlResponse('<html>blocked by your network</html>'),
+    },
+  ])('$answer seen online never replaces the saved brain page', async ({ respond }) => {
+    let answer = () => htmlResponse(brainPage('project'));
     let online = true;
-    const worker = loadWorker(async () => {
+    const worker = loadWorker(async (url) => {
       if (!online) return offline();
-      return answer();
+      return url.includes('/assets/') ? new Response('chunk') : answer();
     });
     await worker.register('/acme/handbook/');
-    answer = () =>
-      new Response('<html>sign in</html>', {
-        status: 401,
-        headers: { 'content-type': 'text/html' },
-      });
+    answer = respond;
     await worker.navigate('/acme/handbook');
-    answer = () => redirected(htmlResponse('<html>login</html>'));
-    await worker.navigate('/acme/handbook');
+    worker.requested.length = 0;
+    await worker.register('/acme/handbook/');
+    expect(worker.requested).toContain('/acme/handbook/');
     online = false;
 
-    expect(await text(worker.navigate('/acme/handbook'))).toBe('<html>project</html>');
+    expect(await text(worker.navigate('/acme/handbook'))).toBe(brainPage('project'));
   });
 
   test('saving the page of a brain the browser is not signed in to never starts a brain sign-in', async () => {
@@ -870,7 +991,7 @@ describe('the offline service worker', () => {
     await worker.register(shell);
     online = false;
 
-    expect(worker.requested).toEqual([shell]);
+    expect(worker.requested).toEqual([START_SCRIPT, shell]);
     await expect(worker.navigate(shell)).rejects.toThrow('Failed to fetch');
   });
 
@@ -878,7 +999,7 @@ describe('the offline service worker', () => {
     let online = true;
     const worker = loadWorker(async () => {
       if (!online) return offline();
-      return htmlResponse('<html>some page</html>');
+      return htmlResponse(brainPage('some page'));
     });
     await worker.navigate('/acme/handbook');
     online = false;

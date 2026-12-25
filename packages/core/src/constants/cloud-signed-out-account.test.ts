@@ -150,16 +150,23 @@ describe("a sign-out clears the signed-out account's removable names", () => {
     },
   );
 
-  it('with no account known, removes no names and still deletes the offline shell cache', async () => {
-    const kept = removable.map((base) => name(base, accountScopes(SIGNED_OUT)[0]));
-    const local = webStorage(kept);
+  it('with no account known, forgets where every account last was, keeps their other names and deletes the offline shell cache', async () => {
+    const { lastPlace, lastOpen, ...others } = ACCOUNT_BASES_REMOVED_AT_SIGN_OUT;
+    const lastPlaces = [SIGNED_OUT, LONGER_ID].flatMap((account) => [
+      name(lastPlace, accountScopes(account)[0]),
+      name(lastOpen, accountScopes(account)[1]),
+    ]);
+    const kept = Object.values(others).map((base) => name(base, accountScopes(SIGNED_OUT)[0]));
+    const local = webStorage([...lastPlaces, ...kept]);
+    const session = webStorage([name(lastOpen, accountScopes(SIGNED_OUT)[1])]);
     const offline = cacheStorage([OFFLINE_SHELL_CACHE_NAME]);
     vi.stubGlobal('localStorage', local.area);
-    vi.stubGlobal('sessionStorage', webStorage([]).area);
+    vi.stubGlobal('sessionStorage', session.area);
     vi.stubGlobal('caches', offline.caches);
 
-    expect(await clearSignedOutAccount(undefined)).toBe(0);
+    expect(await clearSignedOutAccount(undefined)).toBe(lastPlaces.length + 1);
     expect([...local.entries.keys()]).toEqual(kept);
+    expect([...session.entries.keys()]).toEqual([]);
     expect([...offline.stored]).toEqual([]);
   });
 });
@@ -178,8 +185,10 @@ describe('a sign-out page names the signed-out account by its origin and account
     expect([...local.entries.keys()]).toEqual(kept);
   });
 
-  it('removes no names when the page carries no account id', async () => {
-    const kept = removable.map((base) => name(base, accountScopes(SIGNED_OUT)[0]));
+  it("keeps an account's unsent writing notes when the page carries no account id", async () => {
+    const kept = [
+      name(ACCOUNT_BASES_REMOVED_AT_SIGN_OUT.pendingBrains, accountScopes(SIGNED_OUT)[0]),
+    ];
     const local = webStorage(kept);
     vi.stubGlobal('localStorage', local.area);
     vi.stubGlobal('sessionStorage', webStorage([]).area);

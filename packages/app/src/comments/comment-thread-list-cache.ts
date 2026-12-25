@@ -93,6 +93,13 @@ function generationOf(key: string): number {
   return forgetEveryGeneration + (forgetGenerations.get(key) ?? 0);
 }
 
+export function accountForgottenCheck(account: CloudAccountRef): () => boolean {
+  listenForForgets();
+  const key = accountKey(account.server, account.accountId);
+  const generation = generationOf(key);
+  return () => generationOf(key) !== generation;
+}
+
 function accountOf(scope: Pick<CommentDraftScope, 'backendId' | 'principalId'>): string {
   return accountKey(scope.backendId, scope.principalId);
 }

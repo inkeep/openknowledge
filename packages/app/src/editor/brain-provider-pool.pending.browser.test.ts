@@ -37,6 +37,7 @@ import {
   pendingBrainRoute,
   readPendingBrains,
   recordAcceptedBrain,
+  signedInAccountUnacknowledgedWritingNames,
 } from '@/lib/pending-brain-record';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
 import {
@@ -161,6 +162,24 @@ test('a page of a Brain this account is setting up opens without the server, and
 
   await vi.waitFor(() => expect(recordOf(brainId)?.wroteAt).toEqual(expect.any(Number)));
   expect(recordOf(brainId)?.phase).toBe('accepted');
+});
+
+test('writing in a Brain being set up counts as not yet there when the browser has no room to note it', async () => {
+  newBrain();
+  const entry = pendingPool().open('untitled.md');
+  if (entry?.kind !== 'active') throw new Error('expected an active pool entry');
+  await syncPromise('untitled.md', entry.provider);
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  onTestFinished(() => warn.mockRestore());
+  const full = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Storage is full', 'QuotaExceededError');
+  });
+  onTestFinished(() => full.mockRestore());
+
+  seedFragmentParagraph(entry.provider.document, 'Written before setup finished');
+
+  await vi.waitFor(() => expect(signedInAccountUnacknowledgedWritingNames()).toEqual(['Roadmap']));
+  expect(full).toHaveBeenCalled();
 });
 
 test('a never-synced page opens from this device while its desktop Brain is being set up', async () => {

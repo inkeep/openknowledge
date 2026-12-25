@@ -177,7 +177,7 @@ async function advanceMinutes(count: number) {
 
 describe('a Brain whose config read the cloud keeps refusing', () => {
   test.each([
-    { status: 403, cause: "You're signed out of this brain. Sign in again to reconnect." },
+    { status: 403, cause: 'The cloud kept answering with an error. Try again in a moment.' },
     { status: 500, cause: 'The cloud kept answering with an error. Try again in a moment.' },
   ])(
     'answering $status keeps connecting for 12 minutes, then says it could not open the Brain and why, and Try again starts over',

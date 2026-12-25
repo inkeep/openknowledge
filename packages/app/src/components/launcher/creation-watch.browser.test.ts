@@ -2,7 +2,7 @@ import {
   CLOUD_WEB_SHELL_META_CONTENT,
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import {
   beginBrainSessionSignOut,
   cancelBrainSessionSignOut,
@@ -11,6 +11,7 @@ import {
 } from '@/lib/brain-session-ended';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import {
+  discardPendingBrain,
   markPendingBrainFailed,
   markPendingBrainReady,
   markPendingBrainSynced,
@@ -83,6 +84,25 @@ test('asks before the tab is left while a creation it started is pending, and st
   noteCreation({ kind: 'accepted', creation: creation('op-1', 'Roadmap') });
   expect(leavingIsQuestioned()).toBe(true);
   noteCreation({ kind: 'ended', brainId: 'op-1' });
+  expect(leavingIsQuestioned()).toBe(false);
+});
+
+test('asks while a failed setup offers writing back in this tab only, until it is discarded', () => {
+  signedInToCloudWebAs('account-a');
+  const brainId = pendingBrain('account-a');
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new DOMException('Full', 'QuotaExceededError');
+  });
+  notePendingWriting('account-a', brainId);
+
+  markPendingBrainFailed('account-a', brainId, 'setup-failed');
+  expect(leavingIsQuestioned()).toBe(true);
+
+  discardPendingBrain('account-a', brainId);
   expect(leavingIsQuestioned()).toBe(false);
 });
 

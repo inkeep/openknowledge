@@ -95,6 +95,7 @@ describe('cloudConnectingCopy', () => {
   test('a failed attempt says the cloud is unreachable and retrying, with no local-server advice', () => {
     for (const err of [
       { kind: 'error', code: 'network' },
+      { kind: 'error', code: 403 },
       { kind: 'error', code: 503 },
     ] as const) {
       const copy = cloudConnectingCopy(err);
@@ -104,10 +105,8 @@ describe('cloudConnectingCopy', () => {
   });
 
   test('a rejected sign-in says the brain is signed out rather than unreachable', () => {
-    for (const code of [401, 403] as const) {
-      expect(cloudConnectingCopy({ kind: 'error', code })).toBe(
-        "You're signed out of this brain. Sign in again to reconnect.",
-      );
-    }
+    expect(cloudConnectingCopy({ kind: 'error', code: 401 })).toBe(
+      "You're signed out of this brain. Sign in again to reconnect.",
+    );
   });
 });

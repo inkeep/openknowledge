@@ -28,11 +28,11 @@ import { downloadMarkdown } from './download-markdown';
 import {
   discardPendingBrain,
   noteCopyDelivered,
-  notePendingWriting,
   preparePendingBrainWrite,
   readPendingBrains,
   recordUnappliedBrainWrite,
   rememberSetupPageReceipt,
+  storeWritingHandedOver,
   takesPendingWriting,
   type WritingCarryTarget,
 } from './pending-brain-record';
@@ -288,11 +288,11 @@ export async function moveFailedWritingToBrain(
       const wroteAt = readPendingBrains(accountId).find(
         (record) => record.brainId === fromBrainId,
       )?.wroteAt;
-      notePendingWriting(accountId, toBrainId, wroteAt ?? Date.now());
+      const stored = storeWritingHandedOver(accountId, toBrainId, wroteAt ?? Date.now());
       const handedOver = readPendingBrains(accountId).find(
         (record) => record.brainId === toBrainId,
       )?.wroteAt;
-      if (handedOver === null || handedOver === undefined)
+      if (!stored || handedOver === null || handedOver === undefined)
         throw new PendingWritingHandOffError(toBrainId);
     }
   } catch (error) {

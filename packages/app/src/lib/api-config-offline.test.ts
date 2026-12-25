@@ -161,13 +161,13 @@ function brainRefusesAnotherAccount(
   );
 }
 
-function onlineFetch(accountId: string = principal.id) {
+function onlineFetch(accountId: string = principal.id, config = cloudConfig) {
   return vi.fn(async (input: unknown, init?: RequestInit) => {
     const request = sentRequest(input, init);
     return (
       accountRead(request.url, accountId) ??
       brainRefusesAnotherAccount(request, accountId) ??
-      Response.json(cloudConfig)
+      Response.json(config)
     );
   });
 }
@@ -254,6 +254,16 @@ describe('starting a cloud brain without a network connection', () => {
       },
       name: 'Offline project',
     });
+  });
+
+  it('replaces the remembered settings at the next online start', async () => {
+    await startOnline();
+    globalThis.fetch = onlineFetch(principal.id, {
+      ...cloudConfig,
+      projectName: 'Renamed project',
+    }) as unknown as typeof fetch;
+    expect((await fetchApiConfig()).status).toBe('ok');
+    expect(readOfflineBootstrap()?.config.projectName).toBe('Renamed project');
   });
 
   it('starts from the remembered settings and account when the network is unreachable', async () => {

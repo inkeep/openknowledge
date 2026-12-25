@@ -4,6 +4,7 @@ import {
   PrincipalSuccessSchema,
   principalCreatedAtOf,
 } from '@inkeep/openknowledge-core/schemas/api';
+import { accountForgottenCheck } from '@/comments/comment-thread-list-cache';
 import { localItem, type StoredItem } from './browser-storage/web-storage';
 import type { CloudBrainRef } from './data/clients/clients';
 import { pageBrain } from './storage-scope';
@@ -23,6 +24,16 @@ function offlineBootstrapItemFor(brain: CloudBrainRef): StoredItem | undefined {
 function offlineBootstrapItem(): StoredItem | undefined {
   const shown = pageBrain();
   return shown?.kind === 'cloud' ? offlineBootstrapItemFor(shown.brain) : undefined;
+}
+
+export function offlineBootstrapRemovalCheck(): () => boolean {
+  const shown = pageBrain();
+  if (shown?.kind !== 'cloud') return () => false;
+  const accountForgotten = accountForgottenCheck(shown.brain.account);
+  const item = offlineBootstrapItemFor(shown.brain);
+  const isSaved = () => (item?.read() ?? null) !== null;
+  const savedAtStart = isSaved();
+  return () => accountForgotten() || (savedAtStart && !isSaved());
 }
 
 export function saveOfflineBootstrap(

@@ -239,17 +239,10 @@ async function savedShells() {
   return (await caches.has(SHELL_CACHE)) ? caches.open(SHELL_CACHE) : null;
 }
 
-async function refreshRegisteredShell(shells, key, response) {
-  if (shells !== null) await promoteShell(shells, key, response, true);
-  await pruneAssets(shells);
-}
-
 async function navigate(event, key) {
-  const shells = savedShells();
   try {
     const response = await fetch(event.request);
-    const copy = response.clone();
-    event.waitUntil(shells.then((saved) => refreshRegisteredShell(saved, key, copy)));
+    event.waitUntil(savedShells().then(pruneAssets));
     return response;
   } catch (error) {
     const cached = await caches.match(key, { cacheName: SHELL_CACHE });
@@ -296,12 +289,26 @@ async function hashedFile(event) {
 }
 
 const SHELL_ASSET_REFERENCE = /(?:src|href)="(\/(?:assets|excalidraw-assets)\/[^"]+)"/g;
+const SHELL_SCRIPT_REFERENCE = /src="(\/assets\/[^"]+)"/g;
 const WARM_CONCURRENCY = 8;
 
-async function shellAssetUrls(response) {
+async function shellReferences(response, pattern) {
   if (!isCacheableShell(response)) return [];
   const html = await response.clone().text();
-  return Array.from(html.matchAll(SHELL_ASSET_REFERENCE), (match) => match[1]);
+  return Array.from(html.matchAll(pattern), (match) => match[1]);
+}
+
+function shellAssetUrls(response) {
+  return shellReferences(response, SHELL_ASSET_REFERENCE);
+}
+
+async function startsFromLoadedScripts(response, loadedUrls) {
+  const loaded = new Set(loadedUrls);
+  const scripts = await shellReferences(response, SHELL_SCRIPT_REFERENCE);
+  return (
+    scripts.length > 0 &&
+    scripts.every((script) => loaded.has(new URL(script, self.location.origin).href))
+  );
 }
 
 async function warmAsset(cache, value) {
@@ -333,9 +340,8 @@ async function warmAll(urls) {
   return complete;
 }
 
-async function promoteShell(shells, key, response, onlyIfSaved) {
+async function promoteShell(shells, key, response) {
   if (!isCacheableShell(response)) return;
-  if (onlyIfSaved && !(await shells.match(key))) return;
   if (!(await warmAll(await shellAssetUrls(response)))) return;
   await shells.put(key, response);
 }
@@ -448,15 +454,11 @@ async function pruneAssets(shells) {
 async function warm(shell, urls) {
   const key = projectShellKey(shell);
   const shells = key === null ? await savedShells() : await caches.open(SHELL_CACHE);
-  await warmAll(urls);
-  if (key !== null) {
+  const allSaved = await warmAll(urls);
+  if (key !== null && (allSaved || !(await shells.match(key)))) {
     try {
-      await promoteShell(
-        shells,
-        key,
-        await fetch(key, { credentials: 'same-origin', redirect: 'manual' }),
-        false,
-      );
+      const page = await fetch(key, { credentials: 'same-origin', redirect: 'manual' });
+      if (await startsFromLoadedScripts(page, urls)) await promoteShell(shells, key, page);
     } catch (error) {
       console.warn('[offline] could not save project page', error);
     }

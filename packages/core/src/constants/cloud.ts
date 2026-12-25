@@ -86,6 +86,11 @@ const BASES_REMOVED_AT_SIGN_OUT: ReadonlySet<string> = new Set(
   Object.values(ACCOUNT_BASES_REMOVED_AT_SIGN_OUT),
 );
 
+const BASES_REMOVED_WITH_NO_ACCOUNT_KNOWN: ReadonlySet<string> = new Set([
+  ACCOUNT_BASES_REMOVED_AT_SIGN_OUT.lastPlace,
+  ACCOUNT_BASES_REMOVED_AT_SIGN_OUT.lastOpen,
+]);
+
 export const APP_BASES_REMOVED_AT_SIGN_OUT = {
   offlineRoutes: 'ok-offline-routes-v1',
 } as const;
@@ -96,12 +101,11 @@ const APP_NAMES_REMOVED_AT_SIGN_OUT: ReadonlySet<string> = new Set(
 
 function removedAtSignOut(name: string, account: CloudAccountRef | undefined): boolean {
   if (APP_NAMES_REMOVED_AT_SIGN_OUT.has(name)) return true;
-  if (account === undefined) return false;
   const base = storageNameBase(name);
+  if (base === undefined) return false;
+  if (account === undefined) return BASES_REMOVED_WITH_NO_ACCOUNT_KNOWN.has(base);
   return (
-    base !== undefined &&
-    BASES_REMOVED_AT_SIGN_OUT.has(base) &&
-    isStorageNameInScope(name, { per: 'account', account })
+    BASES_REMOVED_AT_SIGN_OUT.has(base) && isStorageNameInScope(name, { per: 'account', account })
   );
 }
 
