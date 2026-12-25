@@ -16647,6 +16647,7 @@ describe('asset effects under a binding safety hold', () => {
   );
 
   test('an owed upload end and a pending link fix wait out a hold at the first tick and replay once it clears', async () => {
+    useFakeClock();
     const { rig, gate } = createGatedRig({ principal: () => 'u1' });
     rig.write('shot.png', bytes(207, 90));
     rig.custody.recordOwedEnd(WS, {
