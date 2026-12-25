@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -28,6 +29,8 @@ import { locateDocTarget, resolveDocTarget } from './doc-target.ts';
 import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { fileIdOf } from './file-id.ts';
 import { createFolderFailureReporter } from './folder-diagnostics.ts';
+import { createFolderRouter, createFolderScope } from './folder-scope.ts';
+import { walkFolder } from './folder-walk.ts';
 import { createDaemonLogger } from './logger.ts';
 import { observeSettled, type SettledInventoryDeps } from './settled-inventory.ts';
 import { type BaselineEntity, buildSettledPlan } from './settled-plan.ts';
@@ -597,6 +600,163 @@ test("an unmapped document on a deleted document's reused inode carries its own 
   );
   expect(planOf(observation).operations.map((op) => op.kind)).toEqual(['delete', 'create']);
 });
+
+const UNREADABLE_NAME = `${'long'.repeat(100)}\\b.md`;
+
+test.skipIf(process.platform === 'win32').each([
+  { seen: 'lists', walk: { document: ['plan\\b.md'] }, kept: true },
+  {
+    seen: 'cannot apply the ignore rules to',
+    walk: {
+      entryFailures: [
+        { relPath: 'plan\\b.md', err: new IgnorePolicyUnavailableError('policy unavailable') },
+      ],
+    },
+    kept: true,
+  },
+  { seen: 'cannot list the folder of', walk: { unlistedDir: 'locked' }, kept: true },
+  { seen: 'does not list', walk: {}, kept: false },
+  { seen: 'now lists as an attachment', walk: { asset: ['plan\\b.md'] }, kept: false },
+  { seen: 'cannot look up', walk: { asset: [UNREADABLE_NAME] }, kept: true },
+  {
+    seen: 'cannot read the bytes of',
+    walk: { asset: ['plan\\b.md'] },
+    unreadable: true,
+    kept: true,
+  },
+])(
+  'a page listed under a refused name keeps its cloud copy out of deletion when the scan $seen that file: $kept',
+  async ({ walk, kept, unreadable = false }) => {
+    const { deps } = fixture('absent');
+    unlinkSync(join(deps.boundFolder, 'guarded.md'));
+    writeFileSync(join(deps.boundFolder, 'plan\\b.md'), '# Edited\n');
+    const refusedRename =
+      'unlistedDir' in walk
+        ? `${walk.unlistedDir}/plan\\b.md`
+        : 'asset' in walk
+          ? walk.asset[0]
+          : 'plan\\b.md';
+    const observation = await observeSettled(
+      {
+        ...deps,
+        baseline: () => ({
+          entities: deps
+            .baseline(() => true)
+            .entities.map((entity) =>
+              entity.relPath === 'guarded.md' ? { ...entity, refusedRename } : entity,
+            ),
+          excluded: [],
+        }),
+        walk: async () => ({
+          document: ['healthy.md', ...('document' in walk ? walk.document : [])],
+          asset: 'asset' in walk ? walk.asset : [],
+          outOfScope: 0,
+          unlisted:
+            'unlistedDir' in walk
+              ? [
+                  {
+                    dir: join(deps.boundFolder, walk.unlistedDir),
+                    err: Object.assign(new Error('denied'), { code: 'EACCES' }),
+                  },
+                ]
+              : [],
+          entryFailures: 'entryFailures' in walk ? walk.entryFailures : [],
+        }),
+        assertAdmitted: () => {
+          if (unreadable) throw Object.assign(new Error('denied'), { code: 'EACCES' });
+        },
+        readDocument: (path) => resolveDocTarget(deps.boundFolder, path),
+      },
+      { kind: 'rescan' },
+    );
+    const deleted = planOf(observation).operations.filter((op) => op.kind === 'delete');
+    expect(deleted.map((op) => op.itemId)).toEqual(kept ? [] : ['doc:guarded']);
+  },
+);
+
+function refusedFixture(refusedRename: string): SettledInventoryDeps {
+  const { deps } = fixture('absent');
+  unlinkSync(join(deps.boundFolder, 'guarded.md'));
+  return {
+    ...deps,
+    baseline: (inScope) => ({
+      entities: deps
+        .baseline(inScope)
+        .entities.map((entity) =>
+          entity.relPath === 'guarded.md' ? { ...entity, refusedRename } : entity,
+        ),
+      excluded: [],
+    }),
+    readDocument: (path) => resolveDocTarget(deps.boundFolder, path),
+  };
+}
+
+test.skipIf(process.platform === 'win32').each([
+  { file: 'still syncs as a page', lane: () => 'document' as const, kept: true },
+  { file: 'is ignored', lane: () => null, kept: false },
+  {
+    file: 'has ignore rules that cannot be read',
+    lane: () => {
+      throw new IgnorePolicyUnavailableError('policy unavailable');
+    },
+    kept: true,
+  },
+])(
+  'a pass over only the old path of a page listed under a refused name keeps it out of deletion when the file $file: $kept',
+  async ({ lane, kept }) => {
+    const deps = refusedFixture('plan\\b.md');
+    writeFileSync(join(deps.boundFolder, 'plan\\b.md'), '# Edited\n');
+    const observation = await observeSettled(
+      { ...deps, lane: (path) => (path === 'plan\\b.md' ? lane() : 'document') },
+      { kind: 'hints', hints: [{ scope: 'path', relPath: 'guarded.md' }] },
+    );
+    expect(planOf(observation).operations.map((op) => `${op.kind}:${op.itemId}`)).toEqual(
+      kept ? [] : ['delete:doc:guarded'],
+    );
+  },
+);
+
+test.skipIf(process.platform === 'win32')(
+  'a page listed under a refused name is deleted once a folder link takes the place of its folder',
+  async () => {
+    const deps = refusedFixture('a\\b/plan.md');
+    mkdirSync(join(deps.boundFolder, 'archive'));
+    writeFileSync(join(deps.boundFolder, 'archive/plan.md'), '# Original\n');
+    symlinkSync('archive', join(deps.boundFolder, 'a\\b'));
+    const observation = await observeSettled(deps, {
+      kind: 'hints',
+      hints: [{ scope: 'path', relPath: 'guarded.md' }],
+    });
+    expect(planOf(observation).operations.map((op) => `${op.kind}:${op.itemId}`)).toEqual([
+      'delete:doc:guarded',
+    ]);
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a page listed under a refused name keeps its cloud copy when its folder can be listed but not entered',
+  async () => {
+    const deps = refusedFixture('a\\b/plan.md');
+    const locked = join(deps.boundFolder, 'a\\b');
+    mkdirSync(locked);
+    writeFileSync(join(locked, 'plan.md'), '# Original\n');
+    chmodSync(locked, 0o600);
+    try {
+      const scope = createFolderScope(deps.boundFolder);
+      const router = createFolderRouter(deps.boundFolder, scope);
+      const observation = await observeSettled(
+        { ...deps, walk: () => walkFolder(deps.boundFolder, router, scope) },
+        { kind: 'rescan' },
+      );
+      expect(planOf(observation).operations.map((op) => `${op.kind}:${op.itemId}`)).toEqual([
+        'update:doc:healthy',
+      ]);
+      expect(observation.stats.unreadable).toBe(1);
+    } finally {
+      chmodSync(locked, 0o755);
+    }
+  },
+);
 
 test.each([
   { tracked: false, reported: [] },

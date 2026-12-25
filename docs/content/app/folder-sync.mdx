@@ -84,7 +84,7 @@ OpenKnowledge merges compatible edits automatically. When manual resolution is n
 
 ## Large changes and Git branches [#git-branches]
 
-- **Large changes:** Editing or deleting 50 or more existing files at once pauses sync. Open **Review changes > Show details**, undo anything unwanted locally, then choose **Apply changes**, **Reject changes** (restores cloud copies, removes files you added and moves removed or replaced files to the sync trash) or **Keep paused**.
+- **Large changes:** Editing or deleting 50 or more existing files at once pauses sync. Open **Review changes > Show details**, undo anything unwanted locally, then choose **Apply changes**, **Reject changes** (restores cloud copies, removes files you added and moves removed or replaced files to the sync trash) or **Keep paused**. The review leaves out files with a backslash in their name, and new images and other attachments whose names can't be stored, such as `CON.png` or `What?.png`. Applying or rejecting it keeps them in the folder, with a warning until you rename them.
 - **Git branches:** Switching branches in any repository pauses the folder. Switch back to resume, or choose **Sync `<branch>` instead** after backing up local edits (pages absent from the new branch are removed from the brain unless edited there during the pause). To work on two branches at once, use `git worktree add` and open the second folder as a separate brain. Finish any in-progress Git operation (merge, rebase, cherry-pick, revert or bisect) and check out a branch if HEAD is detached before resuming; Git submodules aren't supported.
 
 ## Stop syncing

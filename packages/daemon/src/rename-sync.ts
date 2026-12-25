@@ -10,6 +10,7 @@ import { PageRenameNameRefusedError } from './failure-classes.ts';
 import type { FileId } from './file-id.ts';
 import { isWithinFolder, WriteEscapeError } from './folder-escape.ts';
 import type { ConditionalRenameOutcome } from './folder-sync/document-operations.ts';
+import { pagePathRefusal } from './folder-sync/path-refusal.ts';
 import { fileStatHints, probeFsIdentity, sameFsIdentity } from './fs-identity.ts';
 import type { IdentityLookup, PathIdentity } from './rename-detect.ts';
 import { countRenameGuard } from './telemetry.ts';
@@ -194,7 +195,11 @@ export class RenameSync {
     }
     const outcome = await this.#server.conditionalRename(rename.fromPath, rename.toPath, permit);
     if (outcome.kind === 'name-refused')
-      throw new PageRenameNameRefusedError(rename.fromPath, rename.toPath);
+      throw new PageRenameNameRefusedError(
+        rename.fromPath,
+        rename.toPath,
+        pagePathRefusal(rename.toPath) === null ? 'name' : 'path',
+      );
     if (outcome.kind !== 'renamed')
       throw new ConditionalRenameRefusedError(rename.fromPath, rename.toPath, outcome.kind);
 

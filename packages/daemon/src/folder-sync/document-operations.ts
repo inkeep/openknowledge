@@ -1,9 +1,8 @@
 import { isReservedCatalogPath } from '@inkeep/openknowledge-core';
 import { decomposedPathSegment } from '@inkeep/openknowledge-core/asset-naming';
-import {
-  FolderSyncDocumentPathSchema,
-  type FolderSyncOperationRefusalReason,
-  type FolderSyncReceipt,
+import type {
+  FolderSyncOperationRefusalReason,
+  FolderSyncReceipt,
 } from '@inkeep/openknowledge-core/public-api';
 import type { SafetyPermit } from '../binding-safety/safety-model.ts';
 import {
@@ -17,7 +16,6 @@ import {
   failureDetail,
   PageInReservedPathError,
   PageNameNotComposedError,
-  PagePathRefusedError,
 } from '../failure-classes.ts';
 import { type PageDestination, pageDestination } from '../lane.ts';
 import type { DaemonLogger } from '../logger.ts';
@@ -32,6 +30,7 @@ import {
   pathSubjects,
   SnapshotIndex,
 } from './manifest.ts';
+import { pagePathRefusal } from './path-refusal.ts';
 import { refusesThePath } from './refusal-reasons.ts';
 import { type AutomaticResult, effectFor, type FolderSyncSession, targetPath } from './session.ts';
 
@@ -146,12 +145,6 @@ function decomposedNewName(relPath: string, view: SnapshotIndex): string | undef
       .normalize('NFC');
     return view.at(folder)?.kind !== 'folder';
   });
-}
-
-export function pagePathRefusal(relPath: string): PagePathRefusedError | null {
-  return FolderSyncDocumentPathSchema.safeParse(relPath.normalize('NFC')).success
-    ? null
-    : new PagePathRefusedError(relPath);
 }
 
 function documentAt(view: SnapshotIndex, path: string): DocumentEntry | 'absent' | 'busy' {
@@ -286,6 +279,7 @@ export class FolderSyncDocuments {
       throw new DocumentAdmissionRefused();
     },
   ): Promise<ConditionalRenameOutcome> {
+    if (pagePathRefusal(toPath) !== null) return Promise.resolve({ kind: 'name-refused' });
     const cloudFromPath = fromPath.normalize('NFC');
     const destination = pageDestination({ sourcePath: fromPath, destinationPath: toPath });
     const cloudToPath = destination?.cloudPath ?? toPath;

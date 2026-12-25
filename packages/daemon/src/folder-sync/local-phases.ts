@@ -310,6 +310,7 @@ export class CustodyLocalPhases implements ApprovedLocalState {
     const key: DocKey = { workspaceId, docId: mapping.docId };
     const base = custody.readBase(key);
     this.#host.dropBinding(mapping.docId);
+    this.#host.clearStuck(mapping.docId);
     custody.commitDeletion(
       key,
       {

@@ -614,6 +614,43 @@ test.each([
   },
 );
 
+test('a new attachment whose path is longer than folder sync accepts is refused by name before any request', async () => {
+  const fetch = vi.fn(async () => Response.json({}, { status: 500 }));
+  const serverUrl = 'https://cloud.test/projects/11111111-1111-4111-8111-111111111111';
+  const session = {
+    api: createFolderSyncApi(serverUrl, { fetch }),
+    exclusive: async (body: (identity: unknown) => unknown) =>
+      body({
+        bindingId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        incarnationId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+      }),
+  } as unknown as FolderSyncSession;
+  const assets = new FolderSyncAssets({
+    channel: 'desktop_daemon',
+    session,
+    assertAdmitted: () => {},
+    serverUrl,
+    fetch,
+    logger: createDaemonLogger('long-path-test', { level: 'silent' }),
+  });
+  const publish = (folder: string) =>
+    publishAlone(assets, {
+      name: 'a.png',
+      size: 1,
+      contentType: 'image/png',
+      sha256: sha256Bytes(Buffer.of(0)),
+      idempotencyKey: 'long-path',
+      target: { kind: 'mint', folder },
+      localPath: join(tmpdir(), 'a.png'),
+    });
+
+  await expect(publish(`${'nested/'.repeat(600)}deep`)).resolves.toEqual({ kind: 'name-refused' });
+  expect(fetch).not.toHaveBeenCalled();
+
+  await publish('shallow');
+  expect(fetch).toHaveBeenCalled();
+});
+
 test('a lane stop during a refused grouped attachment snapshot sends no per-file snapshot reads', async () => {
   const stop = new AbortController();
   const fetch = vi.fn(async () => {

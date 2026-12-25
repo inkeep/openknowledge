@@ -63,6 +63,7 @@ export type FolderEvent =
       relPath: string;
       absPath: string;
       signals?: readonly RelevanceToken[];
+      heldAs?: string;
       readonly [REVIEWED_UNLINK]?: true;
     }
   | { kind: 'addDir'; relPath: string; absPath: string; signals?: readonly RelevanceToken[] }

@@ -235,19 +235,22 @@ export class PageNameNotComposedError extends Error {
   }
 }
 
+const PAGE_PATH_LIMITS = `a page path holds no backslash and at most ${FOLDER_SYNC_LIMITS.pathLength} characters`;
+
 export class PagePathRefusedError extends Error {
   constructor(relPath: string) {
     super(
-      `'${relPath}' stays on this computer because the cloud won't accept its path for a page: a page path holds no backslash and at most ${FOLDER_SYNC_LIMITS.pathLength} characters. Rename it or a folder it's in to sync it`,
+      `'${relPath}' stays on this computer because the cloud won't accept its path for a page: ${PAGE_PATH_LIMITS}. Rename it or a folder it's in to sync it`,
     );
     this.name = 'PagePathRefusedError';
   }
 }
 
 export class PageRenameNameRefusedError extends Error {
-  constructor(fromPath: string, toPath: string) {
+  constructor(fromPath: string, toPath: string, refused: 'name' | 'path') {
+    const cause = refused === 'path' ? `path for a page: ${PAGE_PATH_LIMITS}` : 'name';
     super(
-      `'${toPath}' stays on this computer because the cloud won't accept its name. The cloud keeps the page as '${fromPath}'. Rename it or a folder it's in to sync it`,
+      `'${toPath}' stays on this computer because the cloud won't accept its ${cause}. The cloud keeps the page as '${fromPath}'. Rename it or a folder it's in to sync it`,
     );
     this.name = 'PageRenameNameRefusedError';
   }
