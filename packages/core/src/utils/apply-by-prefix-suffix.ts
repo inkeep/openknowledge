@@ -1,4 +1,4 @@
-import type * as Y from 'yjs';
+import type { TextEdits } from '../bridge/apply-diff.ts';
 
 function isHighSurrogate(code: number): boolean {
   return code >= 0xd800 && code <= 0xdbff;
@@ -8,7 +8,12 @@ function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
 
-export function applyByPrefixSuffix(ytext: Y.Text, currentText: string, newText: string): void {
+export function applyByPrefixSuffix(
+  ytext: TextEdits,
+  currentText: string,
+  newText: string,
+  offset = 0,
+): void {
   if (currentText === newText) return;
 
   let prefixLen = 0;
@@ -46,6 +51,6 @@ export function applyByPrefixSuffix(ytext: Y.Text, currentText: string, newText:
 
   const deleteLen = currentText.length - prefixLen - suffixLen;
   const insertStr = newText.slice(prefixLen, newText.length - suffixLen);
-  if (deleteLen > 0) ytext.delete(prefixLen, deleteLen);
-  if (insertStr.length > 0) ytext.insert(prefixLen, insertStr);
+  if (deleteLen > 0) ytext.delete(offset + prefixLen, deleteLen);
+  if (insertStr.length > 0) ytext.insert(offset + prefixLen, insertStr);
 }

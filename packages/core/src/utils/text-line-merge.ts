@@ -281,7 +281,14 @@ export function mergeTextLines(
     );
     return isChanged !== edges.base[of];
   };
-  const body = edge('isOpen') ? settled.text.replace(/(?:\r\n|\r|\n)$/, '') : settled.text;
+  const lastLine = linesWithEndings(settled.text).at(-1);
+  const endsWithItsLine = (side: Side): boolean =>
+    linesWithEndings(closed(side)).at(-1) === lastLine;
+  const isOpen =
+    endsWithItsLine('ours') === endsWithItsLine('theirs')
+      ? edge('isOpen')
+      : edges[endsWithItsLine('ours') ? 'ours' : 'theirs'].isOpen;
+  const body = isOpen ? settled.text.replace(/(?:\r\n|\r|\n)$/, '') : settled.text;
   return {
     kind: 'conflicts',
     text: edge('hadBom') ? `\uFEFF${body}` : body,
