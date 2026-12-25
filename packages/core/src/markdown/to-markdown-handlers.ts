@@ -18,9 +18,11 @@ import {
   type UserMentionMdast,
   validateEscapeProvenance,
 } from './mdast-augmentation.ts';
+import { writeQuote } from './quote-markers.ts';
 import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler } from './serialize-block-memo.ts';
 import { isValidSourceLiteralRaw } from './source-literal.ts';
+import { TYPED_WS_REF_PUA } from './typed-ws-ref-sentinel.ts';
 import { isInlineWhitespaceNumericCharRef } from './whitespace-char-ref.ts';
 import { escapeDecodedTableCellPipes, escapeTableCellPipes } from './wiki-escape.ts';
 
@@ -65,9 +67,6 @@ const upstreamMdxJsxFlowHandler: Handle = (() => {
       'markdown-pipeline upgrade protocol (test:fidelity).',
   );
 })();
-
-const LAZY_UNSAFE_LINE_RE =
-  /^[ \t]*(?:$|#{1,6}(?:[ \t]|[ \t]*$)|>|(?:[-+*]|\d{1,9}[.)])[ \t]|`{3,}|~{3,}|=+[ \t]*$|-+[ \t]*$|(?:\*[ \t]*){3,}$|(?:_[ \t]*){3,}$)/;
 
 const BACKTICK_FENCE_LINE_RE = /^ {0,3}(`{3,})([^`]*)$/;
 
@@ -839,27 +838,18 @@ export const toMarkdownHandlers = {
   },
 
   blockquote(node, _parent, state, info) {
+    const isInsideQuote = state.stack.includes('blockquote');
     const exit = state.enter('blockquote');
     const tracker = state.createTracker(info);
     tracker.move('> ');
     tracker.shift(2);
-    const inner = state.containerFlow(node, tracker.current());
-    exit();
-
-    const spacings = node.data?.sourceMarkerSpacings;
-    let nonBlankIdx = 0;
-
-    return state.indentLines(inner, (line, _lineNumber, blank) => {
-      if (blank) return '>';
-      const lineIdx = nonBlankIdx++;
-      const spacing = spacings?.[lineIdx];
-      if (spacing === 'lazy' && lineIdx > 0 && !LAZY_UNSAFE_LINE_RE.test(line)) return line;
-      if (spacing === 'none' || spacing === 0) return `>${line}`;
-      if (typeof spacing === 'number' && spacing >= 2 && !line.startsWith(' ')) {
-        return `>${' '.repeat(spacing)}${line}`;
-      }
-      return `> ${line}`;
+    const written = writeQuote(node, {
+      isInsideQuote,
+      writeInner: (quote) => state.containerFlow(quote, tracker.current()),
+      mapLines: state.indentLines,
     });
+    exit();
+    return written;
   },
 } satisfies Partial<MdastToMarkdownHandlers>;
 
@@ -1090,8 +1080,6 @@ function isWhitespaceNumericCharRef(body: string): boolean {
     code === 0xa0
   );
 }
-
-export const TYPED_WS_REF_PUA = '';
 
 const NUMERIC_CHAR_REF_TOKEN_RE = /&#(?:x[0-9A-Fa-f]+|X[0-9A-Fa-f]+|[0-9]+);/g;
 

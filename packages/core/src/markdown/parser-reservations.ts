@@ -16,7 +16,7 @@ import {
   restoreEntityRefs,
 } from './entity-ref-guard.ts';
 import { restoreProtectedFields } from './protected-fields.ts';
-import { TYPED_WS_REF_PUA } from './to-markdown-handlers.ts';
+import { TYPED_WS_REF_PUA } from './typed-ws-ref-sentinel.ts';
 
 type GuardSubstitutions = ReadonlyArray<{ from: string; to: string }>;
 
