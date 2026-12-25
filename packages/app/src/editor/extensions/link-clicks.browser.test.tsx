@@ -358,17 +358,20 @@ describe('a link to another file in a desktop single-file window', () => {
   test('a property link hands its text to desktop on a click and on a middle-click', async () => {
     const desktop = desktopSingleFileWindow(() => 'opened');
     const open = refuseTabs();
-    const markdown = (text: string) => ({ text, kind: 'markdown' });
 
-    await userEvent.click(renderPropertyLink('packing-list.md'));
-    await userEvent.click(renderPropertyLink('C:\\notes\\x.md'));
-    expect(middleClick(renderPropertyLink('../budget.md')), 'kept from the browser').toBe(false);
-
-    await waitFor(() =>
-      expect(desktop.requests.openLink).toEqual(
-        ['packing-list.md', 'C:\\notes\\x.md', '../budget.md'].map(markdown),
-      ),
-    );
+    for (const { text, act: perform } of [
+      { text: 'packing-list.md', act: (link: HTMLElement) => userEvent.click(link) },
+      { text: 'C:\\notes\\x.md', act: (link: HTMLElement) => userEvent.click(link) },
+      {
+        text: '../budget.md',
+        act: (link: HTMLElement) => expect(middleClick(link), 'kept from the browser').toBe(false),
+      },
+    ]) {
+      const before = desktop.requests.openLink.length;
+      await perform(renderPropertyLink(text));
+      await releasePendingLinkOpens();
+      expect(desktop.requests.openLink.slice(before), text).toEqual([{ text, kind: 'markdown' }]);
+    }
     expect(open).not.toHaveBeenCalled();
     expect(window.location.hash).toBe(NOTE_HASH);
   });
