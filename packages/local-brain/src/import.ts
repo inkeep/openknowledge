@@ -1060,6 +1060,14 @@ export class LocalBrainImport {
           brainId,
           actorTimestamp: Date.now(),
         });
+        if (!existing) {
+          const modified = Number(BigInt(file.modifiedNs) / 1_000_000n);
+          const now = Date.now();
+          tx.query('UPDATE docs SET content_modified_at = ? WHERE doc_id = ?', [
+            modified > 0 && modified < now ? modified : now,
+            docId,
+          ]);
+        }
         HeadMirrorProjection.enqueue(tx, docId, epoch, seq, this.#options.db.now());
         const minted = mintImportObligation(
           tx,

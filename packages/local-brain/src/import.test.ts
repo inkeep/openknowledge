@@ -1,5 +1,15 @@
 import { randomUUID } from 'node:crypto';
-import { chmod, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises';
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readFile,
+  rename,
+  rm,
+  unlink,
+  utimes,
+  writeFile,
+} from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
@@ -147,6 +157,39 @@ test('folder import keeps the folder listing and its revision current as files c
   const again = await listedIn();
   expect(again.paths).toEqual(['notes/file10.md', 'notes/file2.mdx']);
   expect(again.revision).not.toBe(one.revision);
+});
+
+test('an imported page keeps the time its file was last modified, unless that is still to come or from before 1970', async () => {
+  const longAgo = new Date('2025-03-04T05:06:07Z');
+  const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+  for (const [name, modified] of [
+    ['ahead.md', nextYear],
+    ['before-1970.md', new Date('1969-07-20T20:17:40Z')],
+    ['old.md', longAgo],
+    ['zeroed.md', new Date(0)],
+  ] as const) {
+    await writeFile(join(folder, name), `# ${name}\n`);
+    await utimes(join(folder, name), modified, modified);
+  }
+  const before = Date.now();
+  expect(await importer.stage()).toBe(4);
+  const after = Date.now();
+
+  const { rows } = await new SqliteNamespaceRepository(db, options.projectId).listFiles({
+    folder: null,
+    recursive: false,
+  });
+  const listed = new Map(rows.map((row) => [row.path, row]));
+  expect(listed.get('old.md')?.updatedAt).toBe(longAgo.getTime());
+  for (const time of [
+    listed.get('old.md')?.createdAt,
+    listed.get('ahead.md')?.updatedAt,
+    listed.get('before-1970.md')?.updatedAt,
+    listed.get('zeroed.md')?.updatedAt,
+  ]) {
+    expect(time).toBeGreaterThanOrEqual(before);
+    expect(time).toBeLessThanOrEqual(after);
+  }
 });
 
 test('a failed locator publication leaves SQLite non-authoritative and resumes after restart', async () => {
