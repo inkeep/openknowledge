@@ -677,7 +677,7 @@ export async function runWriteBack({
 
     const children = candidate.hasChildren === false ? [] : await listChildren(candidate.id);
 
-    const considered = children.length > 0 ? children : [candidate];
+    const considered = [candidate, ...children];
 
     const versions = new Map();
     for (const node of considered) {
@@ -714,7 +714,10 @@ export async function runWriteBack({
       return;
     }
 
-    if (channel === 'beta' && isStableVersion(gate.version)) {
+    if (
+      channel === 'beta' &&
+      gate.coverage.some((identifier) => isStableVersion(versions.get(identifier)))
+    ) {
       skip(candidate.identifier, 'stable-covers-it');
       return;
     }
@@ -1333,6 +1336,7 @@ function realResolvePrMergeSha({ owner, repo, number }) {
         owner,
         repo,
       },
+      { timeout: REQUEST_TIMEOUT_MS },
     );
   } catch (err) {
     throw new Error(

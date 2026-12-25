@@ -1337,7 +1337,9 @@ describe('write-back run', () => {
       ],
     });
     await h.run();
-    expect(h.writes.find((w) => w.kind === 'post').text).toContain('Covers PRD-7398, PRD-7403.');
+    expect(h.writes.find((w) => w.kind === 'post').text).toContain(
+      'Covers PRD-7398, PRD-7403, PRD-7539.',
+    );
   });
 });
 
@@ -1638,7 +1640,7 @@ describe('emailing a reporter who left a contact email', () => {
     });
     await h.run();
     const [github, email] = h.writes.filter((w) => w.kind === 'post');
-    expect(github.text).toContain('Covers PRD-7398.');
+    expect(github.text).toContain('Covers PRD-7398, PRD-7539.');
     expect(email.text).not.toContain('PRD-7398');
   });
 
@@ -2900,6 +2902,24 @@ describe('the beta leg', () => {
 
   test('a fix that only ever appeared in a stable is left to the stable leg', async () => {
     const h = betaHarness({ versionFor: async () => '0.35.6' });
+    const result = await h.run();
+    expect(h.writes).toEqual([]);
+    expect(result.skipped).toEqual([{ identifier: 'PRD-7539', reason: 'stable-covers-it' }]);
+  });
+
+  test('a family with one fix that came out in a point release first is left to the stable leg', async () => {
+    const h = betaHarness({
+      listChildren: async () => [
+        {
+          id: 'a',
+          identifier: 'PRD-7398',
+          stateType: 'completed',
+          labels: ['Bug'],
+          attachmentUrls: [GH_PULL],
+        },
+      ],
+      versionFor: async (node) => (node.identifier === 'PRD-7398' ? '0.36.1' : '0.37.0-beta.0'),
+    });
     const result = await h.run();
     expect(h.writes).toEqual([]);
     expect(result.skipped).toEqual([{ identifier: 'PRD-7539', reason: 'stable-covers-it' }]);

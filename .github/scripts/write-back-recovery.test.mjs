@@ -239,20 +239,26 @@ test('a missed beta notice is suppressed once all required work is available in 
   expect(r.skipped).toContainEqual({ identifier: 'PRD-8413', reason: 'stable-covers-it' });
 });
 
-test('one stable child does not suppress beta availability for the remaining required work', async () => {
-  const h = recoveryHarness({
-    listChildren: async () =>
-      ['a', 'b'].map((id) => ({
-        id,
-        identifier: id,
-        stateType: 'completed',
-        attachmentUrls: [pull],
-      })),
-    stableVersionFor: async (node) => (node.id === 'a' ? '0.78.0' : null),
-  });
-  await h.run();
-  expect(h.posts).toHaveLength(1);
-});
+test.each([
+  { remaining: 'another child', children: ['a', 'b'], inStable: ['ticket', 'a'] },
+  { remaining: 'the parent itself', children: ['a'], inStable: ['a'] },
+])(
+  'one stable child does not suppress beta availability for the work of $remaining',
+  async ({ children, inStable }) => {
+    const h = recoveryHarness({
+      listChildren: async () =>
+        children.map((id) => ({
+          id,
+          identifier: id,
+          stateType: 'completed',
+          attachmentUrls: [pull],
+        })),
+      stableVersionFor: async (node) => (inStable.includes(node.id) ? '0.78.0' : null),
+    });
+    await h.run();
+    expect(h.posts).toHaveLength(1);
+  },
+);
 
 test('a corrected beta receipt does not suppress the later stable follow-up', async () => {
   const h = recoveryHarness();

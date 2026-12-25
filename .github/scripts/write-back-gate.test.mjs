@@ -252,6 +252,40 @@ describe('fan-in gate', () => {
     expect(r.coverage).toEqual([]);
   });
 
+  test.each([
+    {
+      shape: 'shipped later than its descendants',
+      own: 'v0.36.1',
+      child: 'completed',
+      expected: { decision: 'notify', version: '0.36.1', coverage: ['PRD-7394', 'PRD-7398'] },
+    },
+    {
+      shape: 'not in a release yet',
+      own: null,
+      child: 'completed',
+      expected: { decision: 'withhold', blocking: ['PRD-7394'], unresolved: ['PRD-7394'] },
+    },
+    {
+      shape: 'shipped while every descendant was canceled',
+      own: 'v0.36.0',
+      child: 'canceled',
+      expected: { decision: 'notify', version: '0.36.0', coverage: ['PRD-7394'] },
+    },
+    {
+      shape: 'shipped while a descendant is outstanding',
+      own: 'v0.36.0',
+      child: 'started',
+      expected: { decision: 'withhold', blocking: ['PRD-7398'] },
+    },
+  ])('a parent whose own fix is $shape', ({ own, child, expected }) => {
+    const r = evaluate({
+      ticket: { ...node('PRD-7394', 'completed', []), attachmentUrls: [GH_PULL] },
+      descendants: [node('PRD-7398', child)],
+      resolveVersion: versionsFrom({ 'PRD-7394': own, 'PRD-7398': 'v0.36.0' }),
+    });
+    expect(r).toMatchObject({ ...expected, unlabelledDescendants: [] });
+  });
+
   test('a missing ticket or resolver is a wiring error and throws rather than deciding', () => {
     expect(() => evaluateFanIn({ ticket: null, resolveVersion: () => null })).toThrow(/identifier/);
     expect(() => evaluateFanIn({ ticket: { identifier: 'PRD-1' } })).toThrow(/resolveVersion/);

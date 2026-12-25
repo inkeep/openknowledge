@@ -206,7 +206,8 @@ export function evaluateFanIn({ ticket, descendants = [], resolveVersion, log = 
   if (typeof resolveVersion !== 'function')
     throw new Error('evaluateFanIn needs a resolveVersion function');
 
-  const considered = descendants.length > 0 ? descendants : [ticket];
+  const hasOwnFix = partitionAttachments(ticket.attachmentUrls ?? []).fixReferences.length > 0;
+  const considered = hasOwnFix || descendants.length === 0 ? [ticket, ...descendants] : descendants;
 
   const coverage = [];
   const versions = [];
@@ -216,7 +217,7 @@ export function evaluateFanIn({ ticket, descendants = [], resolveVersion, log = 
   const unlabelledDescendants = [];
 
   for (const node of considered) {
-    if (descendants.length > 0 && (node.labels ?? []).length === 0) {
+    if (node !== ticket && (node.labels ?? []).length === 0) {
       unlabelledDescendants.push(node.identifier);
     }
 
