@@ -1,6 +1,12 @@
 import { Banner } from 'fumadocs-ui/components/banner';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
+import {
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
+} from 'fumadocs-ui/layouts/docs/slots/sidebar';
 import { Inter, JetBrains_Mono } from 'next/font/google';
+import { DocsSidebar } from '@/components/docs-sidebar';
 import { DocsSidebarCta } from '@/components/docs-sidebar-cta';
 import { DocsSidebarItem } from '@/components/docs-sidebar-item';
 import { DocsSidebarSeparator } from '@/components/docs-sidebar-separator';
@@ -27,6 +33,14 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
       <DocsLayout
         containerProps={{ className: 'mt-(--fd-banner-height) overflow-x-visible' }}
         tree={source.pageTree}
+        slots={{
+          sidebar: {
+            provider: SidebarProvider,
+            root: DocsSidebar,
+            trigger: SidebarTrigger,
+            useSidebar,
+          },
+        }}
         sidebar={{
           banner: ISOLATED ? (
             <a className="underline underline-offset-4 hover:text-fd-primary" href={ISOLATED.cloud}>

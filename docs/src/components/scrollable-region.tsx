@@ -14,7 +14,6 @@ function manageTabStop(region: HTMLElement | null | undefined) {
   const observer = new ResizeObserver(sync);
   for (const node of [region, ...region.children]) observer.observe(node);
   region.addEventListener('focusout', sync);
-  void document.fonts.ready.then(sync);
   return () => {
     observer.disconnect();
     region.removeEventListener('focusout', sync);
