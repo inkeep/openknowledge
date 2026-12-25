@@ -3316,6 +3316,12 @@ msgstr "ब्रेन रूट"
 msgid "Brain settings"
 msgstr "ब्रेन सेटिंग्स"
 
+msgid "Brain settings still need attention."
+msgstr "ब्रेन सेटिंग्स पर अब भी ध्यान देना ज़रूरी है।"
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "ब्रेन सेटिंग्स पर अब भी ध्यान देना ज़रूरी है। वे क्लाउड में नहीं गईं, इसलिए उन्हें क्लाउड ब्रेन की सेटिंग्स में फिर से चुनें।"
+
 msgid "Brain-level disconnected pages"
 msgstr "ब्रेन-स्तर के असंबद्ध पेज"
 
@@ -15410,6 +15416,9 @@ msgstr "वे एजेंट जिन्हें आप कंपोज़�
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "ऐप पुष्टि नहीं कर सका कि ब्रेन ट्रांसफ़र हुआ या नहीं। स्थानीय संपादन रुका हो सकता है। कनेक्शन जाँचें और फिर से कोशिश करें।"
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "ऐप अपने-आप क्लाउड ब्रेन पर चला जाता है।"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "ऐप अपने-आप क्लाउड ब्रेन पर चला जाता है। आपको और कुछ नहीं करना है।"
 
@@ -16345,9 +16354,6 @@ msgstr "यह ब्रेन {percent}% भर चुका है। जग�
 
 msgid "This brain is already in {workspaceName}."
 msgstr "यह ब्रेन पहले से {workspaceName} में है।"
-
-msgid "This brain is already moving to the cloud."
-msgstr "यह ब्रेन पहले से क्लाउड में ले जाया जा रहा है।"
 
 msgid "This brain is available again"
 msgstr "यह ब्रेन फिर से उपलब्ध है"

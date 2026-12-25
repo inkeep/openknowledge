@@ -215,6 +215,7 @@ export function landingRig(initial: AppState = emptyState()) {
     opened,
     sent,
     lastDelivery,
+    lastUsedFirst: () => focusOrder.map(id),
     frames,
     identities,
     raised,

@@ -131,6 +131,14 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
   const { t, i18n } = useLingui();
   const numberFormat = new Intl.NumberFormat(i18n.locale || undefined);
   const stages = ACTIVE_STAGES.filter((stage) => showFolderStage || stage !== 'connecting');
+  const settingsNote = status.settingsNotMoved ? (
+    <p className="text-foreground">
+      <Trans>
+        Brain settings still need attention. They didn't move, so choose them again in the cloud
+        brain's settings.
+      </Trans>
+    </p>
+  ) : null;
 
   if (status.stage === 'ready') {
     const waitingFiles = cloudConvertWaitingFileCount(status.waiting);
@@ -144,6 +152,7 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
           <p className="font-medium text-foreground">
             <Trans>This brain is now in the cloud</Trans>
           </p>
+          {settingsNote}
           <p className="text-muted-foreground">
             {waitingFiles > 0 ? (
               <Plural
@@ -151,6 +160,8 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
                 one="# file still needs attention. The move didn't change it, and it doesn't sync until it's resolved or fixed. The app switches to the cloud brain automatically."
                 other="# files still need attention. The move didn't change them, and they don't sync until they're resolved or fixed. The app switches to the cloud brain automatically."
               />
+            ) : status.settingsNotMoved ? (
+              <Trans>The app switches to the cloud brain automatically.</Trans>
             ) : (
               <Trans>
                 The app switches to the cloud brain automatically. There's nothing else to do.
@@ -260,6 +271,7 @@ export function AddToCloudProgress({ status, showFolderStage }: AddToCloudProgre
               </Trans>
             </p>
           ) : null}
+          {settingsNote}
         </div>
       </div>
     );

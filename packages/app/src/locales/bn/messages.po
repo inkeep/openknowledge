@@ -3316,6 +3316,12 @@ msgstr "ব্রেইনের রুট"
 msgid "Brain settings"
 msgstr "ব্রেইন সেটিংস"
 
+msgid "Brain settings still need attention."
+msgstr "ব্রেইন সেটিংসে এখনও মনোযোগ প্রয়োজন।"
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "ব্রেইন সেটিংসে এখনও মনোযোগ প্রয়োজন। এগুলো সরানো হয়নি, তাই ক্লাউড ব্রেইনের সেটিংসে এগুলো আবার বেছে নিন।"
+
 msgid "Brain-level disconnected pages"
 msgstr "ব্রেইন-স্তরের বিচ্ছিন্ন পাতা"
 
@@ -15410,6 +15416,9 @@ msgstr "যে এজেন্টগুলো আপনি কম্পোজা
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "স্থানান্তর সম্পন্ন হয়েছে কি না অ্যাপটি নিশ্চিত করতে পারেনি। স্থানীয়ভাবে সম্পাদনা সাময়িক বন্ধ থাকতে পারে। সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "অ্যাপটি নিজে থেকেই ক্লাউড ব্রেইনে চলে যায়।"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "অ্যাপটি নিজে থেকেই ক্লাউড ব্রেইনে চলে যায়। আপনাকে আর কিছু করতে হবে না।"
 
@@ -16345,9 +16354,6 @@ msgstr "এই ব্রেইনটি {percent}% পূর্ণ। জায�
 
 msgid "This brain is already in {workspaceName}."
 msgstr "এই ব্রেইনটি ইতিমধ্যে {workspaceName}-এ আছে।"
-
-msgid "This brain is already moving to the cloud."
-msgstr "এই ব্রেইনটি ইতিমধ্যে ক্লাউডে সরানো হচ্ছে।"
 
 msgid "This brain is available again"
 msgstr "এই ব্রেইন আবার ব্যবহার করা যাচ্ছে"

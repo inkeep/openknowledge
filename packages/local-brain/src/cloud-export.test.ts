@@ -282,6 +282,29 @@ test('after the server stopped, the move carries a choice equal to the default a
   expect(exported.settings).toEqual({ 'validation.links': 'on' });
 });
 
+test('a settings file that cannot be read leaves with the export as the place of its problem, not as nothing chosen', async () => {
+  await startRuntime();
+  await stopRuntime();
+  await writeFile(join(folder, '.openknowledge/config.yml'), 'validation:\n  links: "off\n: [\n');
+
+  const exported = await exportLocalBrainForCloud({
+    maxFileBytes: MOVE_LIMIT_BYTES,
+    contentDir: folder,
+    projectDir: folder,
+    stateRoot,
+    ownerLocalIds: [OWNER],
+    include: { history: false, comments: false, attachments: false, settings: true },
+  });
+
+  expect(exported.settings).toEqual({
+    unreadable: {
+      file: join(folder, '.openknowledge/config.yml'),
+      line: expect.any(Number),
+      column: expect.any(Number),
+    },
+  });
+});
+
 test('Move to cloud offers the stored name and description of a renamed folder brain', async () => {
   const active = await startRuntime();
   await active.project.updateDetails({

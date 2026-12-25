@@ -4080,6 +4080,7 @@ function moveWindows(): MoveWindows {
     windowByContents: (webContentsId) =>
       installedAppWindows().registry.byWebContents(webContentsId),
     shownBrainFolder: (id) => shellWindowMain?.shownBrainFolder(id) ?? null,
+    windowsShowing: (brain) => shellWindowMain?.states.showing(brain) ?? [],
     land: (target) => installedLanding().land(target),
     landIn: (window, target) => installedLanding().landIn(window, target),
     forgetBrain: (brain) => installedLanding().forgetBrain(brain),

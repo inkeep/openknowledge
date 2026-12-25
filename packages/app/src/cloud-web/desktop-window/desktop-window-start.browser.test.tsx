@@ -12,12 +12,15 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page as browserPage, userEvent } from 'vitest/browser';
 import { recordNoticeAttachments, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { getBrainScopeGeneration, getShownBrain } from '@/lib/brain-scope';
+import { CONVERT_STATUS_POLL_MS } from '@/lib/cloud-convert';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { recordLiveRegions } from '@/test-utils/live-region-frames.test-helper';
 import {
+  advanceTime,
   framesPassed,
   useControlledTime,
 } from '../../../tests/foundation/controlled-time.test-helper';
@@ -730,6 +733,52 @@ test.each([
     expect(await screen.findByText(body)).toBeTruthy();
   },
 );
+
+test('closing a stopped move on Home stays there and lists its brain again', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const move: CloudConvertStatus = {
+    attemptId: 'attempt-1',
+    stage: 'uploading',
+    progress: null,
+    problem: null,
+    planLimit: null,
+    message: null,
+    projectUrl: null,
+    canStop: true,
+    canResume: false,
+    waiting: [],
+  };
+  let stopped = false;
+  const window = await openDesktopWindow({
+    windowKind: 'main',
+    prepare(endpoint) {
+      signedOutThisComputer(endpoint);
+      endpoint.answerLocal('brains.list', () => ({
+        items: stopped ? [ATLAS] : [],
+        nextCursor: null,
+      }));
+    },
+    beforeStart() {
+      const desktop = globalThis.window.okDesktop;
+      if (!desktop) throw new Error('Expected an installed window bridge');
+      Object.assign(desktop.cloud, {
+        convertStatus: async () => (stopped ? { ...move, stage: 'stopped', canStop: false } : move),
+        convertDismiss: async () => {},
+      });
+    },
+  });
+  await window.shownAt('/this-device/');
+  await screen.findByRole('button', { name: 'Stop setup' });
+  stopped = true;
+  await advanceTime(CONVERT_STATUS_POLL_MS);
+  await userEvent.click(await screen.findByTestId('add-to-cloud-close'));
+
+  expect(await screen.findByRole('link', { name: /^Atlas/ })).toBeVisible();
+  expect(desktopWindowRouter().state.location.pathname).toBe('/this-device/');
+});
 
 test('File, Open Folder in a main window asks main for a folder and goes to the brain it opened', async () => {
   const window = await openDesktopWindow({

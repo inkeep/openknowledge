@@ -3318,6 +3318,12 @@ msgstr "Корень мозга"
 msgid "Brain settings"
 msgstr "Настройки мозга"
 
+msgid "Brain settings still need attention."
+msgstr "Настройки мозга всё ещё требуют внимания."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "Настройки мозга всё ещё требуют внимания. Они не были перенесены, поэтому выберите их заново в настройках облачного мозга."
+
 msgid "Brain-level disconnected pages"
 msgstr "Несвязанные страницы всего мозга"
 
@@ -15412,6 +15418,9 @@ msgstr "Агенты, которых можно выбрать в поле за�
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "Приложению не удалось подтвердить перенос. Локальное редактирование может быть приостановлено. Проверьте подключение и повторите попытку."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "Приложение автоматически переключится на облачный мозг."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "Приложение автоматически переключится на облачный мозг. Больше ничего делать не нужно."
 
@@ -16347,9 +16356,6 @@ msgstr "Этот мозг заполнен на {percent}%. Чтобы осво�
 
 msgid "This brain is already in {workspaceName}."
 msgstr "Этот мозг уже находится в рабочем пространстве {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "Этот мозг уже переносится в облако."
 
 msgid "This brain is available again"
 msgstr "Этот мозг снова доступен"

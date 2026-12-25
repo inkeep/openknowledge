@@ -308,7 +308,9 @@ export function AddToCloudDialog({
       if (result.reason === 'converting') {
         const current = await readStatus(bridge);
         if (cancelled) return;
-        if (current !== null) {
+        const retriedMoveEnded =
+          current?.attemptId === retryOf && isConvertStageTerminal(current.stage);
+        if (current !== null && !retriedMoveEnded) {
           send({ kind: 'run-found', status: current });
           return;
         }
@@ -484,7 +486,7 @@ export function AddToCloudDialog({
   const cloudWindowFailed = status?.problem === 'cloud-open-failed';
   const resumeFailedCopy =
     resumeFailure === 'busy'
-      ? msg`Wait for the other brain to finish moving, then try again.`
+      ? PREVIEW_FAILURE_COPY.converting
       : cloudWindowFailed
         ? msg`Couldn't open the cloud brain. Try again.`
         : PROBLEM_COPY.unexpected;
@@ -716,20 +718,23 @@ export function AddToCloudDialog({
   const statusAnnouncement = (shown: CloudConvertStatus): string => {
     const stage = t(STAGE_LABELS[shown.stage]);
     if (shown.stage === 'stopped') return `${stage}. ${t`Your files are still on this computer.`}`;
-    return shown.stage === 'failed' || shown.stage === 'needs-attention'
-      ? `${stage}. ${cloudMoveProblem(shown, t)}`
-      : stage;
+    if (shown.stage === 'failed' || shown.stage === 'needs-attention')
+      return `${stage}. ${cloudMoveProblem(shown, t)}`;
+    if (waitingFilesAtReady > 0)
+      return t`Ready. ${plural(waitingFilesAtReady, {
+        one: '# file still needs attention.',
+        other: '# files still need attention.',
+      })}`;
+    return shown.settingsNotMoved ? `${stage}.` : stage;
   };
+  const settingsAnnouncement = status?.settingsNotMoved
+    ? ` ${t`Brain settings still need attention.`}`
+    : '';
   const announcement =
     step === 'progress'
       ? status === null
         ? t`Starting setup`
-        : waitingFilesAtReady > 0
-          ? t`Ready. ${plural(waitingFilesAtReady, {
-              one: '# file still needs attention.',
-              other: '# files still need attention.',
-            })}`
-          : statusAnnouncement(status)
+        : statusAnnouncement(status) + settingsAnnouncement
       : step === 'review'
         ? destinationUnavailable
           ? destinationError
@@ -1083,7 +1088,9 @@ export function AddToCloudDialog({
     previewFailureKind === 'sign-in-failed' ||
     previewFailureKind === 'account-deactivated';
   const retryPreviewOffered =
-    previewFailureKind === 'unavailable' || previewFailureKind === 'different-account';
+    previewFailureKind === 'unavailable' ||
+    previewFailureKind === 'converting' ||
+    previewFailureKind === 'different-account';
 
   return (
     <Dialog open={open} onOpenChange={onDialogOpenChange}>
@@ -1393,7 +1400,7 @@ export function AddToCloudDialog({
       </DialogContent>
 
       <AlertDialog
-        open={stopConfirmOpen}
+        open={open && stopConfirmOpen}
         onOpenChange={(next) => {
           if (!next) send({ kind: 'stop-dismissed' });
         }}

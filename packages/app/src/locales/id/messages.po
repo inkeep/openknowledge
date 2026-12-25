@@ -3316,6 +3316,12 @@ msgstr "Akar otak"
 msgid "Brain settings"
 msgstr "Pengaturan otak"
 
+msgid "Brain settings still need attention."
+msgstr "Pengaturan otak masih perlu perhatian."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "Pengaturan otak masih perlu perhatian. Pengaturan itu tidak ikut dipindahkan, jadi pilih lagi di pengaturan otak cloud."
+
 msgid "Brain-level disconnected pages"
 msgstr "Halaman terputus di tingkat otak"
 
@@ -15410,6 +15416,9 @@ msgstr "Agen yang dapat Anda pilih di composer."
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "Aplikasi tidak dapat memastikan pemindahan. Pengeditan lokal mungkin dijeda. Periksa koneksi Anda dan coba lagi."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "Aplikasi beralih ke otak cloud secara otomatis."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "Aplikasi beralih ke otak cloud secara otomatis. Tidak ada lagi yang perlu dilakukan."
 
@@ -16345,9 +16354,6 @@ msgstr "Otak ini sudah {percent}% penuh. Untuk mengosongkan ruang, hapus halaman
 
 msgid "This brain is already in {workspaceName}."
 msgstr "Otak ini sudah ada di {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "Otak ini sudah sedang dipindahkan ke cloud."
 
 msgid "This brain is available again"
 msgstr "Otak ini tersedia kembali"

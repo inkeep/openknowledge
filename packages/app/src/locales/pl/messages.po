@@ -3316,6 +3316,12 @@ msgstr "Katalog główny mózgu"
 msgid "Brain settings"
 msgstr "Ustawienia mózgu"
 
+msgid "Brain settings still need attention."
+msgstr "Ustawienia mózgu nadal wymagają uwagi."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "Ustawienia mózgu nadal wymagają uwagi. Nie zostały przeniesione, więc wybierz je ponownie w ustawieniach mózgu w chmurze."
+
 msgid "Brain-level disconnected pages"
 msgstr "Strony mózgu bez powiązań"
 
@@ -15410,6 +15416,9 @@ msgstr "Agenty, które możesz wybrać w polu wiadomości."
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "Aplikacja nie mogła potwierdzić przeniesienia. Edycja lokalna może być wstrzymana. Sprawdź połączenie i spróbuj ponownie."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "Aplikacja automatycznie przełączy się na mózg w chmurze."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "Aplikacja automatycznie przełączy się na mózg w chmurze. Nie musisz nic więcej robić."
 
@@ -16345,9 +16354,6 @@ msgstr "Ten mózg jest zapełniony w {percent}%. Aby zwolnić miejsce, usuń str
 
 msgid "This brain is already in {workspaceName}."
 msgstr "Ten mózg jest już w {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "Ten mózg jest już przenoszony do chmury."
 
 msgid "This brain is available again"
 msgstr "Ten mózg jest znów dostępny"

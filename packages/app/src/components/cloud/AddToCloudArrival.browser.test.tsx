@@ -416,6 +416,109 @@ test('a window that lands on any other cloud brain shows no move', async () => {
   await screen.findByRole('dialog');
 });
 
+const HIDDEN_OVER = [
+  { where: 'Home', arrive: () => {} },
+  { where: 'its cloud brain', arrive: () => arriveAt(MOVED_BRAIN) },
+];
+
+test.each(HIDDEN_OVER)(
+  'a move hidden over $where that ends well stays hidden',
+  async ({ arrive }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { bridge, status } = moveInto(MOVED_BRAIN, 'connecting');
+    arrive();
+    renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+    await userEvent.click(await screen.findByTestId('add-to-cloud-hide'));
+    await expectDialogClosed();
+
+    status.current = { ...status.current, stage: 'ready' };
+    bridge.cloud.convertStatus.mockClear();
+    await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+    await statusAnswered(bridge);
+    expectNoMoveShown();
+  },
+);
+
+test.each(HIDDEN_OVER)(
+  'a move hidden over $where that ends with brain settings left behind comes back at its last step, once',
+  async ({ arrive }) => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { bridge, status } = moveInto(MOVED_BRAIN, 'connecting');
+    arrive();
+    renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+    await userEvent.click(await screen.findByTestId('add-to-cloud-hide'));
+    await expectDialogClosed();
+
+    status.current = { ...status.current, stage: 'ready', settingsNotMoved: true };
+    await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+    const ended = await screen.findByTestId('add-to-cloud-ready');
+    expect(ended.textContent).toContain('Brain settings still need attention.');
+
+    await userEvent.click(screen.getByTestId('add-to-cloud-close'));
+    await expectDialogClosed();
+    await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+    await statusAnswered(bridge);
+    expectNoMoveShown();
+  },
+);
+
+test('a move watched to its end with brain settings left behind does not come back once closed', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'connecting');
+  renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+  await screen.findByTestId('add-to-cloud-hide');
+  status.current = { ...status.current, stage: 'ready', settingsNotMoved: true };
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+
+  await userEvent.click(await screen.findByTestId('add-to-cloud-close'));
+  await expectDialogClosed();
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  await statusAnswered(bridge);
+  expectNoMoveShown();
+});
+
+test('a move waiting for the answer to Stop setup goes away with its question when the window opens a local brain', async () => {
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'uploading');
+  status.current = { ...status.current, canStop: true };
+  renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+  await userEvent.click(await screen.findByTestId('add-to-cloud-stop'));
+  await screen.findByRole('alertdialog', { name: 'Stop setup?' });
+
+  showLocalBrain();
+  await expectDialogClosed('Moving this brain to the cloud');
+  await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+});
+
+test('a stopped move shown over Home goes away when the window opens a local brain, and does not come back with Home', async () => {
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const { bridge, status } = moveInto(MOVED_BRAIN, 'uploading');
+  renderWithI18n(<AddToCloudArrival bridge={bridge} />);
+  await screen.findByRole('dialog', { name: 'Moving this brain to the cloud' });
+  status.current = { ...status.current, stage: 'stopped' };
+  await act(() => vi.advanceTimersByTimeAsync(CONVERT_STATUS_POLL_MS));
+  await screen.findByTestId('add-to-cloud-stopped');
+
+  showLocalBrain();
+  await expectDialogClosed('Moving this brain to the cloud');
+  expect(bridge.cloud.convertDismiss).not.toHaveBeenCalled();
+
+  leaveBrain();
+  await statusAnswered(bridge);
+  expectNoMoveShown();
+});
+
 test('hiding a move the window opened over a note puts the caret back in the note', async () => {
   const { bridge } = moveInto(MOVED_BRAIN, 'uploading');
   showLocalBrain();

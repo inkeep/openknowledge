@@ -47,7 +47,6 @@ import {
 import { type DeviceBrainId, DeviceBrainIdSchema } from '@inkeep/openknowledge-core/names';
 import {
   BrainAudienceSchema,
-  createPublicApiClient,
   isAccountDeactivatedRefusal,
   onlyCloudBrain,
   retryAfterMs,
@@ -55,6 +54,7 @@ import {
 import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/import-records';
 import { AliasSchema } from '@inkeep/openknowledge-core/public-api-alias';
 import type { OtherInstallSync } from '@inkeep/openknowledge-core/server';
+import { BRAIN_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import type { BrainLockHold } from '@inkeep/openknowledge-daemon';
 import { parseBranchSelections } from '@inkeep/openknowledge-daemon/bindings';
 import { mapWithConcurrency } from '@inkeep/openknowledge-daemon/concurrency';
@@ -176,6 +176,7 @@ export interface CloudConvertCoordinatorDeps {
   readonly openCloudBrain: (
     brainUrl: string,
     movingWebContentsId: number | undefined,
+    localBrainId: DeviceBrainId,
   ) => Promise<CloudOpenResult>;
   readonly bindingTarget: (
     brainUrl: string,
@@ -195,10 +196,7 @@ export interface CloudConvertCoordinatorDeps {
   }) => Promise<CloudFolderBindResult>;
   readonly branchProposal?: (folder: string) => Promise<CloudFolderBranchProposal | null>;
   readonly closeWindow: (webContentsId: number) => Promise<void>;
-  readonly reopenLocalBrain: (
-    source: ConvertWindowBrain,
-    recipient: 'origin' | 'landing',
-  ) => Promise<void>;
+  readonly reopenLocalBrain: (source: ConvertWindowBrain) => Promise<void>;
   readonly forgetLocalRecent: (brainId: DeviceBrainId) => void;
   readonly journal: ConversionJournal;
   readonly readBytes: (path: string) => Promise<Uint8Array>;
@@ -234,6 +232,7 @@ interface Attempt extends ConvertWindowBrain {
   assetIds: Map<string, string>;
   folderLinked: boolean;
   waiting: CloudConvertWaiting;
+  settingsMoved: boolean;
   readonly maxFileBytes: number;
 }
 
@@ -424,7 +423,7 @@ export function compareConvertReceipts(
 }
 
 function moves(inventory: ConvertInventory): CloudConvertCategory[] {
-  const settings = Object.keys(inventory.settings).length;
+  const settings = 'unreadable' in inventory.settings ? 0 : Object.keys(inventory.settings).length;
   return [
     { key: 'documents', count: inventory.counts.documents },
     { key: 'read-only-pages', ...inventory.readOnlyPages },
@@ -597,6 +596,9 @@ export function createCloudConvertCoordinator(
       canStop: convertStopAllowed(attempt.state),
       canResume: keptHandoff(attempt.state) !== null,
       waiting: attempt.waiting,
+      ...(attempt.state.holds.local === 'moved' && !isRunning(attempt) && !attempt.settingsMoved
+        ? { settingsNotMoved: true }
+        : {}),
       destination,
     };
   }
@@ -833,22 +835,46 @@ export function createCloudConvertCoordinator(
     });
   }
 
-  async function applySettings(
+  async function moveSettings(
     attempt: Attempt,
     settings: ConvertExportSummary['settings'],
+    pass: 'early' | 'late',
   ): Promise<void> {
     const brainUrl = attempt.projectUrl;
     const brainId = attempt.projectId;
-    if (brainUrl === null || brainId === null) return;
-    if (Object.keys(settings).length === 0) return;
-    const client = createPublicApiClient({
-      connection: { connectionType: 'desktop' },
-      validation: 'except-outputs',
-      origin: new URL(brainUrl).origin,
+    if (attempt.settingsMoved || brainUrl === null || brainId === null) return;
+    if ('unreadable' in settings) {
+      if (pass === 'early')
+        deps.logger.warn(
+          { attemptId: attempt.id, ...settings.unreadable },
+          'cloud.convert.settings-failed',
+        );
+      return;
+    }
+    const account = createConvertAccountApi({
+      apiOrigin: new URL(brainUrl).origin,
       token: () => apiTokenForBrain(attempt),
-      fetch: (url, init) => deps.fetch(String(url), init),
+      fetch: deps.fetch,
     });
-    await client.brains.settings.update({ brainId, set: settings });
+    const update = () =>
+      accountRequest(account, 'Moving the brain settings', async ({ brains }) => {
+        const set = { ...settings };
+        if (pass === 'late') {
+          const cloud = await brains.settings.get({ brainId });
+          for (const { name } of BRAIN_SETTINGS)
+            if ((cloud.settings[name]?.source ?? 'default') !== 'default') delete set[name];
+        }
+        if (Object.keys(set).length > 0) await brains.settings.update({ brainId, set });
+      });
+    try {
+      await (pass === 'early' ? update() : withRetry(attempt, update));
+      attempt.settingsMoved = true;
+    } catch (err) {
+      deps.logger.warn(
+        { attemptId: attempt.id, err: errorMessage(err) },
+        pass === 'early' ? 'cloud.convert.retry' : 'cloud.convert.settings-failed',
+      );
+    }
   }
 
   function logStep(
@@ -1246,7 +1272,7 @@ export function createCloudConvertCoordinator(
     }
   }
 
-  async function handOff(
+  async function openAndConnect(
     host: ConvertHostClient,
     attempt: Attempt,
     exported: ConvertExportSummary,
@@ -1258,6 +1284,7 @@ export function createCloudConvertCoordinator(
       const opened = await deps.openCloudBrain(
         brainUrl,
         origin?.brainId === attempt.brainId ? attempt.windowId : undefined,
+        attempt.brainId,
       );
       if (!opened.ok) {
         deps.logger.warn(
@@ -1269,6 +1296,9 @@ export function createCloudConvertCoordinator(
       attempt.cloudWindow = 'opened';
     }
     await connectFolder(host, attempt, exported);
+  }
+
+  function finishHandoff(attempt: Attempt): void {
     send(attempt, { kind: 'handed-off' });
     deps.logger.info({ attemptId: attempt.id, brainId: attempt.projectId }, 'cloud.convert.ready');
   }
@@ -1327,7 +1357,8 @@ export function createCloudConvertCoordinator(
   async function resumeHandoff(attempt: Attempt, exported: ConvertExportSummary): Promise<void> {
     const host = deps.host();
     try {
-      await handOff(host, attempt, exported);
+      await openAndConnect(host, attempt, exported);
+      finishHandoff(attempt);
     } catch (err) {
       await fail(host, attempt, err, exported);
     } finally {
@@ -1698,6 +1729,7 @@ export function createCloudConvertCoordinator(
         problem: stopped ? null : problem,
         err: errorMessage(err),
         sealed: state.holds.cloud === 'sealed',
+        settingsMoved: attempt.settingsMoved,
       },
       'cloud.convert.failed',
     );
@@ -1891,17 +1923,10 @@ export function createCloudConvertCoordinator(
     saveMove(sealed, {}, 'converted');
     send(attempt, { kind: 'local-moved' });
     deps.forgetLocalRecent(attempt.brainId);
-    if (attempt.input.include.settings) {
-      try {
-        await applySettings(attempt, summary.settings);
-      } catch (err) {
-        deps.logger.warn(
-          { attemptId: attempt.id, err: errorMessage(err) },
-          'cloud.convert.settings-failed',
-        );
-      }
-    }
-    await handOff(host, attempt, summary);
+    await moveSettings(attempt, summary.settings, 'early');
+    await openAndConnect(host, attempt, summary);
+    await moveSettings(attempt, summary.settings, 'late');
+    finishHandoff(attempt);
   }
 
   function resumeDeclineReason(err: unknown): string {
@@ -1984,6 +2009,7 @@ export function createCloudConvertCoordinator(
       assetIds: new Map(),
       folderLinked: false,
       waiting: [],
+      settingsMoved: !resume.include.settings,
       maxFileBytes: resume.maxFileBytes,
     };
     attempts.set(attempt.id, attempt);
@@ -2396,6 +2422,7 @@ export function createCloudConvertCoordinator(
             assetIds: new Map(),
             folderLinked: false,
             waiting: [],
+            settingsMoved: !input.include.settings,
             maxFileBytes,
           };
           if (previous) forgetAttempt(previous);
@@ -2469,12 +2496,8 @@ export function createCloudConvertCoordinator(
             }
             throw new ConvertProblemError('move-unconfirmed', message);
           }
-          if (outcome === 'released' && attempt.reopen && displayedAttempt(event) === attempt) {
-            const here =
-              event.sender.id === attempt.windowId &&
-              deps.windowProject(attempt.windowId)?.brainId === attempt.brainId;
-            await deps.reopenLocalBrain(attempt, here ? 'origin' : 'landing');
-          }
+          if (outcome === 'released' && attempt.reopen && displayedAttempt(event) === attempt)
+            await deps.reopenLocalBrain(attempt);
         }
         forgetAttempt(attempt);
       } finally {

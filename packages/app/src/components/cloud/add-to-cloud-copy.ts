@@ -218,7 +218,7 @@ export const PREVIEW_FAILURE_COPY: Record<PreviewFailure, MessageDescriptor> = {
   'journal-unreadable': PROBLEM_COPY['journal-unreadable'],
   'different-account': msg`Sign out from the account menu at the bottom of the sidebar. Sign in with the account that started this move, then try again.`,
   unavailable: msg`Couldn't check this brain right now. Try again.`,
-  converting: msg`This brain is already moving to the cloud.`,
+  converting: msg`Wait for the other brain to finish moving, then try again.`,
   'already-converted': msg`This brain already moved to the cloud.`,
   'still-opening': msg`This brain is still opening. You can move it to the cloud once it finishes.`,
   'open-failed': msg`This brain couldn't finish opening, so it can't move to the cloud.`,

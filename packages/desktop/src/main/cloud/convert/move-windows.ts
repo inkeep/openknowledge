@@ -31,6 +31,7 @@ export interface MoveWindowsDeps<W extends ClosableWindow> {
   readonly shownBrainFolder: (
     id: AppWindowId,
   ) => { readonly brain: BrainRef; readonly folder: string | null } | null;
+  readonly windowsShowing: (brain: BrainIdentity) => readonly AppWindowId[];
   readonly land: (target: WindowTarget) => void;
   readonly landIn: (window: AppWindowId, target: WindowTarget) => void;
   readonly forgetBrain: (brain: BrainIdentity) => void;
@@ -95,7 +96,7 @@ export function createMoveWindows<W extends ClosableWindow>(deps: MoveWindowsDep
       });
       if (response === 0) deps.land({ kind: 'brain', brain });
     },
-    openCloudBrain: async (brainUrl, movingWebContentsId) => {
+    openCloudBrain: async (brainUrl, movingWebContentsId, localBrainId) => {
       const brain = cloudBrainOfUrl(brainUrl);
       if (brain === null) {
         return { ok: false, reason: 'invalid-link', message: 'That is not a cloud brain link.' };
@@ -103,7 +104,9 @@ export function createMoveWindows<W extends ClosableWindow>(deps: MoveWindowsDep
       const target: WindowTarget = { kind: 'brain', brain };
       const moving =
         movingWebContentsId === undefined ? undefined : deps.windowByContents(movingWebContentsId);
-      if (moving !== undefined) deps.landIn(moving.id, { ...target, reopenAfterMove: true });
+      const [waiting] = deps.windowsShowing({ host: 'device', brainId: localBrainId });
+      const window = moving?.id ?? waiting;
+      if (window !== undefined) deps.landIn(window, { ...target, reopenAfterMove: true });
       else deps.land(target);
       return { ok: true, projectUrl: brainUrl };
     },
@@ -111,22 +114,11 @@ export function createMoveWindows<W extends ClosableWindow>(deps: MoveWindowsDep
       const entry = deps.windowByContents(webContentsId);
       return entry === undefined ? Promise.resolve() : closeWithin(entry.window);
     },
-    openLocalBrain: async (brainId, originWindowId) => {
-      const target: WindowTarget = {
-        kind: 'brain',
-        brain: { host: 'device', brainId },
-        reopenAfterMove: true,
-      };
-      const moving =
-        originWindowId === undefined ? undefined : deps.windowByContents(originWindowId);
-      if (moving && !moving.window.isDestroyed()) {
-        const shown = deps.shownBrainFolder(moving.id);
-        if (shown === null || (shown.brain.host === 'device' && shown.brain.brainId === brainId)) {
-          deps.landIn(moving.id, target);
-          return;
-        }
-      }
-      deps.land(target);
+    openLocalBrain: async (brainId) => {
+      const brain: BrainIdentity = { host: 'device', brainId };
+      const [window] = deps.windowsShowing(brain);
+      if (window !== undefined)
+        deps.landIn(window, { kind: 'brain', brain, reopenAfterMove: true });
     },
     forgetLocalRecent: (brainId) => deps.forgetBrain({ host: 'device', brainId }),
   };

@@ -1,5 +1,10 @@
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import type { BrainIdentity, BrainRef } from '@inkeep/openknowledge-core/names';
+import {
+  type BrainIdentity,
+  type BrainRef,
+  brainKey,
+  identityOf,
+} from '@inkeep/openknowledge-core/names';
 import type { WindowTarget } from '@inkeep/openknowledge-core/shell-bridge';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { OkDesktopWindowKind } from '../../../shared/bridge-contract.ts';
@@ -85,6 +90,13 @@ function moveRig() {
     windowByContents: (webContentsId) =>
       windows.find((entry) => entry.webContentsId === webContentsId),
     shownBrainFolder: (id) => shown.get(id) ?? null,
+    windowsShowing: (brain) =>
+      windows
+        .map((entry) => entry.id)
+        .filter((id) => {
+          const at = shown.get(id)?.brain;
+          return at !== undefined && brainKey(identityOf(at)) === brainKey(brain);
+        }),
     land: (target) => landed.push(target),
     landIn: (window, target) => landedIn.push({ window, target }),
     forgetBrain: (brain) => forgotten.push(brain),
@@ -165,24 +177,27 @@ describe('the windows a move to the Cloud uses', () => {
     ).toEqual([false, false, false, false, true]);
   });
 
-  it('shows the moved Cloud brain in the main window that ran the move, and opens nothing for an address that names no Cloud brain', async () => {
+  it('shows the moved Cloud brain in the main window that ran the move, also when another window on that brain was used last, and opens nothing for an address that names no Cloud brain', async () => {
     const rig = moveRig();
+    rig.addWindow('main', { brain: localBrainRef(1), folder: '/work/notes' });
     const moving = rig.addWindow('main', { brain: localBrainRef(1), folder: '/work/notes' });
     rig.addWindow('main');
     const brain = cloudBrain(4);
 
     const brainUrl = cloudBrainBaseUrl(CLOUD_SERVER, brain.brainId);
-    await expect(rig.moves.openCloudBrain(brainUrl, moving.webContentsId)).resolves.toEqual({
+    await expect(
+      rig.moves.openCloudBrain(brainUrl, moving.webContentsId, localBrain(1).brainId),
+    ).resolves.toEqual({
       ok: true,
       projectUrl: brainUrl,
     });
-    await expect(rig.moves.openCloudBrain('not an address', moving.webContentsId)).resolves.toEqual(
-      {
-        ok: false,
-        reason: 'invalid-link',
-        message: 'That is not a cloud brain link.',
-      },
-    );
+    await expect(
+      rig.moves.openCloudBrain('not an address', moving.webContentsId, localBrain(1).brainId),
+    ).resolves.toEqual({
+      ok: false,
+      reason: 'invalid-link',
+      message: 'That is not a cloud brain link.',
+    });
 
     expect(rig.landedIn).toEqual([
       { window: moving.id, target: { kind: 'brain', brain, reopenAfterMove: true } },
@@ -191,14 +206,21 @@ describe('the windows a move to the Cloud uses', () => {
     expect(moving.window.calls).toEqual([]);
   });
 
-  it('opens the moved Cloud brain through the landing once the window that ran the move is gone', async () => {
+  it('shows the moved Cloud brain in a window waiting at its local brain when no window that ran the move is left', async () => {
     const rig = moveRig();
     const brain = cloudBrain(4);
+    const brainUrl = cloudBrainBaseUrl(CLOUD_SERVER, brain.brainId);
+    rig.addWindow('main');
+    const waiting = rig.addWindow('main', { brain: localBrainRef(1), folder: null });
 
-    await rig.moves.openCloudBrain(cloudBrainBaseUrl(CLOUD_SERVER, brain.brainId), 999);
+    await rig.moves.openCloudBrain(brainUrl, undefined, localBrain(1).brainId);
+    expect(rig.landedIn).toEqual([
+      { window: waiting.id, target: { kind: 'brain', brain, reopenAfterMove: true } },
+    ]);
+    expect(rig.landed).toEqual([]);
 
+    await rig.moves.openCloudBrain(brainUrl, 999, localBrain(2).brainId);
     expect(rig.landed).toEqual([{ kind: 'brain', brain }]);
-    expect(rig.landedIn).toEqual([]);
   });
 
   it('closes the window that ran the move and resolves once it has closed', async () => {
@@ -230,35 +252,23 @@ describe('the windows a move to the Cloud uses', () => {
     expect(stuck.window.isDestroyed()).toBe(true);
   });
 
-  it('reopens a stopped device brain by ID outside its issuing window', async () => {
+  it('reopens the local brain in the last used window that shows it, and leaves Home and every other window where it is', async () => {
     const rig = moveRig();
-    const source = localBrain(1);
-    await rig.moves.openLocalBrain(source.brainId);
-    expect(rig.landed).toEqual([{ kind: 'brain', brain: source, reopenAfterMove: true }]);
-  });
+    const brain = localBrain(1);
+    rig.addWindow('main');
+    await rig.moves.openLocalBrain(brain.brainId);
+    expect(rig.landedIn).toEqual([]);
 
-  it('reopens the original device brain in its own window', async () => {
-    const rig = moveRig();
-    const source = localBrain(1);
-    const origin = rig.addWindow('main', { brain: localBrainRef(1), folder: '/work/notes' });
-    await rig.moves.openLocalBrain(source.brainId, origin.webContentsId);
+    rig.addWindow('main', { brain: localBrainRef(2), folder: '/work/other' });
+    const lastUsed = rig.addWindow('main', { brain: localBrainRef(1), folder: null });
+    rig.addWindow('main', { brain: localBrainRef(1), folder: null });
+    await rig.moves.openLocalBrain(brain.brainId);
+
     expect(rig.landedIn).toEqual([
-      { window: origin.id, target: { kind: 'brain', brain: source, reopenAfterMove: true } },
+      { window: lastUsed.id, target: { kind: 'brain', brain, reopenAfterMove: true } },
     ]);
+    expect(rig.landed).toEqual([]);
   });
-
-  it.each(['closed', 'replaced'])(
-    'reopens the original device brain by ID after the issuing window was %s',
-    async (kind) => {
-      const rig = moveRig();
-      const source = localBrain(1);
-      const origin = rig.addWindow('main', { brain: localBrainRef(2), folder: '/work/notes' });
-      if (kind === 'closed') origin.window.close();
-      await rig.moves.openLocalBrain(source.brainId, origin.webContentsId);
-      expect(rig.landedIn).toEqual([]);
-      expect(rig.landed).toEqual([{ kind: 'brain', brain: source, reopenAfterMove: true }]);
-    },
-  );
 
   it('forgets only the exact moved device brain', () => {
     const rig = moveRig();

@@ -3316,6 +3316,12 @@ msgstr "جذر الدماغ"
 msgid "Brain settings"
 msgstr "إعدادات الدماغ"
 
+msgid "Brain settings still need attention."
+msgstr "لا تزال إعدادات الدماغ بحاجة إلى انتباه."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "لا تزال إعدادات الدماغ بحاجة إلى انتباه. لم تُنقل، لذا اخترها من جديد في إعدادات الدماغ السحابي."
+
 msgid "Brain-level disconnected pages"
 msgstr "صفحات منفصلة على مستوى الدماغ"
 
@@ -15410,6 +15416,9 @@ msgstr "الوكلاء الذين يمكنك اختيارهم في مربع ال
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "تعذّر على التطبيق تأكيد اكتمال النقل. قد يكون التحرير المحلي متوقفًا مؤقتًا. تحقّق من اتصالك وحاول مرة أخرى."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "ينتقل التطبيق إلى الدماغ السحابي تلقائيًا."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "ينتقل التطبيق إلى الدماغ السحابي تلقائيًا. لا شيء آخر عليك فعله."
 
@@ -16345,9 +16354,6 @@ msgstr "هذا الدماغ ممتلئ بنسبة {percent}%. لتحرير مس�
 
 msgid "This brain is already in {workspaceName}."
 msgstr "هذا الدماغ موجود بالفعل في {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "يجري نقل هذا الدماغ إلى السحابة بالفعل."
 
 msgid "This brain is available again"
 msgstr "هذا الدماغ متاح مجددًا"

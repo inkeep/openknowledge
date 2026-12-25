@@ -3316,6 +3316,12 @@ msgstr "大腦根目錄"
 msgid "Brain settings"
 msgstr "大腦設定"
 
+msgid "Brain settings still need attention."
+msgstr "大腦設定仍需處理。"
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "大腦設定仍需處理。這些設定沒有移到雲端，請在雲端大腦的設定中重新選擇。"
+
 msgid "Brain-level disconnected pages"
 msgstr "大腦層級的孤立頁面"
 
@@ -15410,6 +15416,9 @@ msgstr "你可以在輸入框中選擇的智慧代理。"
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "應用程式無法確認移動是否完成。本機編輯可能已暫停。請檢查網路連線後再試一次。"
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "應用程式會自動切換到雲端大腦。"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "應用程式會自動切換到雲端大腦，你不需要再做任何事。"
 
@@ -16345,9 +16354,6 @@ msgstr "這個大腦已使用 {percent}% 的空間。若要釋出空間，請刪
 
 msgid "This brain is already in {workspaceName}."
 msgstr "此大腦已在 {workspaceName} 中。"
-
-msgid "This brain is already moving to the cloud."
-msgstr "這個大腦已在移到雲端的過程中。"
 
 msgid "This brain is available again"
 msgstr "這個大腦已可再次使用"

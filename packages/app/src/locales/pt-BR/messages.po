@@ -3316,6 +3316,12 @@ msgstr "Raiz do cérebro"
 msgid "Brain settings"
 msgstr "Configurações do cérebro"
 
+msgid "Brain settings still need attention."
+msgstr "As configurações do cérebro ainda precisam de atenção."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "As configurações do cérebro ainda precisam de atenção. Elas não foram movidas, então escolha-as de novo nas configurações do cérebro na nuvem."
+
 msgid "Brain-level disconnected pages"
 msgstr "Páginas desconectadas em todo o cérebro"
 
@@ -15410,6 +15416,9 @@ msgstr "Os agentes que você pode escolher no compositor."
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "O aplicativo não conseguiu confirmar a transferência. A edição local pode estar pausada. Confira sua conexão e tente de novo."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "O app muda para o cérebro na nuvem automaticamente."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "O app muda para o cérebro na nuvem automaticamente. Não há mais nada a fazer."
 
@@ -16345,9 +16354,6 @@ msgstr "Este cérebro está {percent}% cheio. Para liberar espaço, exclua as p�
 
 msgid "This brain is already in {workspaceName}."
 msgstr "Este cérebro já está em {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "Este cérebro já está sendo movido para a nuvem."
 
 msgid "This brain is available again"
 msgstr "Este cérebro está disponível novamente"

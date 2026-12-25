@@ -3316,6 +3316,12 @@ msgstr "브레인 루트"
 msgid "Brain settings"
 msgstr "브레인 설정"
 
+msgid "Brain settings still need attention."
+msgstr "브레인 설정에 아직 확인이 필요합니다."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "브레인 설정에 아직 확인이 필요합니다. 설정이 이동되지 않았으니 클라우드 브레인의 설정에서 다시 선택하세요."
+
 msgid "Brain-level disconnected pages"
 msgstr "브레인 수준 연결 끊긴 페이지"
 
@@ -15410,6 +15416,9 @@ msgstr "작성기에서 고를 수 있는 에이전트입니다."
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "앱에서 이동이 완료되었는지 확인하지 못했습니다. 로컬 편집이 일시 중지되었을 수 있습니다. 연결을 확인한 후 다시 시도하세요."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "앱이 자동으로 클라우드 브레인으로 전환됩니다."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "앱이 자동으로 클라우드 브레인으로 전환됩니다. 더 할 일은 없습니다."
 
@@ -16345,9 +16354,6 @@ msgstr "이 브레인은 {percent}% 찼습니다. 공간을 확보하려면 더 
 
 msgid "This brain is already in {workspaceName}."
 msgstr "이 브레인은 이미 {workspaceName}에 있습니다."
-
-msgid "This brain is already moving to the cloud."
-msgstr "이 브레인은 이미 클라우드로 옮기는 중입니다."
 
 msgid "This brain is available again"
 msgstr "이 브레인을 다시 사용할 수 있습니다"

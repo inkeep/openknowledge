@@ -19,7 +19,6 @@ import type {
   CloudFolderBindResult,
   CloudFolderBranchProposal,
   CloudFolderBranchSelection,
-  CloudOpenResult,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { localStateRootFor } from '@inkeep/openknowledge-core/server';
 import { renameSyncWithRetries } from '@inkeep/openknowledge-core/util/atomic-yaml-write';
@@ -51,10 +50,7 @@ export interface DesktopConvertInput {
   readonly boundFolders: () => readonly string[];
   readonly otherAppSyncing: CloudConvertCoordinatorDeps['otherAppSyncing'];
   readonly showRecoveredBrain: CloudConvertCoordinatorDeps['showRecoveredBrain'];
-  readonly openCloudBrain: (
-    brainUrl: string,
-    movingWebContentsId: number | undefined,
-  ) => Promise<CloudOpenResult>;
+  readonly openCloudBrain: CloudConvertCoordinatorDeps['openCloudBrain'];
   readonly bindingTarget: (
     brainUrl: string,
     folder: string,
@@ -73,10 +69,7 @@ export interface DesktopConvertInput {
   }) => Promise<CloudFolderBindResult>;
   readonly branchProposal?: (folder: string) => Promise<CloudFolderBranchProposal | null>;
   readonly closeWindow: (webContentsId: number) => Promise<void>;
-  readonly openLocalBrain: (
-    brainId: ConvertWindowBrain['brainId'],
-    originWindowId?: number,
-  ) => Promise<void>;
+  readonly openLocalBrain: (brainId: ConvertWindowBrain['brainId']) => Promise<void>;
   readonly forgetLocalRecent: CloudConvertCoordinatorDeps['forgetLocalRecent'];
   readonly userDataDir: string;
   readonly forkHost: () => ConvertHostProcess;
@@ -202,12 +195,9 @@ export function createDesktopConvertCoordinator(
     bindPrepared: input.bindPrepared,
     ...(input.branchProposal === undefined ? {} : { branchProposal: input.branchProposal }),
     closeWindow: input.closeWindow,
-    reopenLocalBrain: async (source, recipient) => {
-      if (recipient === 'origin') knownWindows.delete(source.windowId);
-      await input.openLocalBrain(
-        source.brainId,
-        recipient === 'origin' ? source.windowId : undefined,
-      );
+    reopenLocalBrain: async ({ brainId, windowId }) => {
+      if (knownWindows.get(windowId)?.brainId === brainId) knownWindows.delete(windowId);
+      await input.openLocalBrain(brainId);
     },
     forgetLocalRecent: input.forgetLocalRecent,
     journal: createFileConversionJournal(journalPath),

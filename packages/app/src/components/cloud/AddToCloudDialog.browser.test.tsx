@@ -2243,7 +2243,10 @@ test('a Git operation in progress is named before the waiting pages and describe
   expect(bridge.cloud.convertStart).not.toHaveBeenCalled();
 });
 
-function finishedMove(waiting: CloudConvertWaiting): CloudConvertStatus {
+function finishedMove(
+  waiting: CloudConvertWaiting,
+  settings: Pick<CloudConvertStatus, 'settingsNotMoved'> = {},
+): CloudConvertStatus {
   return {
     attemptId: 'attempt-1',
     stage: 'ready',
@@ -2255,11 +2258,12 @@ function finishedMove(waiting: CloudConvertWaiting): CloudConvertStatus {
     canStop: false,
     canResume: false,
     waiting,
+    ...settings,
   };
 }
 
-function renderFinishedMove(waiting: CloudConvertWaiting) {
-  const ready = finishedMove(waiting);
+function renderFinishedMove(...move: Parameters<typeof finishedMove>) {
+  const ready = finishedMove(...move);
   renderWithI18n(
     <AddToCloudDialog
       open
@@ -2319,6 +2323,49 @@ test('a finished move with nothing waiting says there is nothing else to do, ann
   expect((await screen.findByTestId('add-to-cloud-ready')).textContent).toContain(NOTHING_ELSE);
   expect(screen.getByTestId('add-to-cloud-announcer').textContent).toBe('Ready');
   expect(screen.queryByRole('region', { name: STILL_NEEDS_ATTENTION_HEADING })).toBeNull();
+});
+
+test.each([
+  { left: 'nothing else', waiting: [], announced: 'Ready.' },
+  {
+    left: 'a waiting file',
+    waiting: [{ cause: 'hard-link', paths: ['notes/short.md'] }],
+    announced: 'Ready. 1 file still needs attention.',
+  },
+] as const)(
+  'a finished move that left brain settings and $left behind says where to choose them again and announces that they need attention',
+  async ({ waiting, announced }) => {
+    renderFinishedMove(waiting, { settingsNotMoved: true });
+
+    const panel = await screen.findByTestId('add-to-cloud-ready');
+    expect(panel.textContent).toContain(
+      "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings.",
+    );
+    expect(panel.textContent).toContain('The app switches to the cloud brain automatically.');
+    expect(panel.textContent).not.toContain(NOTHING_ELSE);
+    expect(screen.getByTestId('add-to-cloud-announcer').textContent).toBe(
+      `${announced} Brain settings still need attention.`,
+    );
+  },
+);
+
+test('a move whose folder could not connect also says that brain settings were left behind', async () => {
+  const status = movingStatus({
+    stage: 'needs-attention',
+    problem: 'folder-sync-not-started',
+    canResume: true,
+    settingsNotMoved: true,
+  });
+  renderWithI18n(
+    <AddToCloudDialog open onOpenChange={() => {}} bridge={terminalBridge(async () => status)} />,
+  );
+
+  expect((await screen.findByTestId('add-to-cloud-needs-attention')).textContent).toContain(
+    'Brain settings still need attention.',
+  );
+  expect(screen.getByTestId('add-to-cloud-announcer').textContent).toBe(
+    "Needs attention. The cloud brain is ready, but folder sync couldn't start. Try again. Brain settings still need attention.",
+  );
 });
 
 test('pages too large to edit in cloud move as read-only files, and pages with too much history keep it on this computer', async () => {
@@ -2605,6 +2652,30 @@ describe('AddToCloudDialog progress', () => {
     expect(cloud.convertDismiss).toHaveBeenCalledWith('attempt-1');
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
   });
+
+  test.each(['failed', 'stopped', 'needs-attention'] as const)(
+    'trying a move that ended as %s again while another brain moves asks to wait for that brain, and works once it is done',
+    async (stage) => {
+      const { bridge, cloud } = progressBridge(movingStatus({ stage, problem: 'network' }));
+      cloud.convertPreview.mockResolvedValueOnce({ ok: false, reason: 'converting' });
+      renderDialog(bridge);
+
+      await userEvent.click(
+        await screen.findByRole('button', {
+          name: stage === 'stopped' ? 'Start again' : 'Try again',
+        }),
+      );
+      await waitFor(() =>
+        expect(screen.getByTestId('add-to-cloud-preview-state').textContent).toBe(
+          'Wait for the other brain to finish moving, then try again.',
+        ),
+      );
+
+      await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+      await waitForDestination();
+      expect(cloud.convertPreview).toHaveBeenCalledTimes(2);
+    },
+  );
 
   const OPEN_TEAM = READY_PREVIEW.workspaces[0];
 

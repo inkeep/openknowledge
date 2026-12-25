@@ -2359,6 +2359,7 @@ export interface CloudConvertStatus {
   readonly canStop: boolean;
   readonly canResume: boolean;
   readonly waiting: CloudConvertWaiting;
+  readonly settingsNotMoved?: true;
   readonly destination?: Pick<CloudConvertStartInput, 'workspaceId' | 'name' | 'audience'>;
 }
 

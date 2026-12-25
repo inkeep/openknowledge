@@ -3316,6 +3316,12 @@ msgstr "大脑根目录"
 msgid "Brain settings"
 msgstr "大脑设置"
 
+msgid "Brain settings still need attention."
+msgstr "大脑设置仍需处理。"
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "大脑设置仍需处理。这些设置没有移到云端，请在云端大脑的设置中重新选择。"
+
 msgid "Brain-level disconnected pages"
 msgstr "大脑级孤立页面"
 
@@ -15410,6 +15416,9 @@ msgstr "你可以在输入框中选择的智能体。"
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "应用无法确认移动是否完成。本地编辑可能已暂停。请检查网络连接后重试。"
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "应用会自动切换到云端大脑。"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "应用会自动切换到云端大脑，你无需再做任何操作。"
 
@@ -16345,9 +16354,6 @@ msgstr "此大脑已使用 {percent}% 的空间。要释放空间，请删除不
 
 msgid "This brain is already in {workspaceName}."
 msgstr "此大脑已在 {workspaceName} 中。"
-
-msgid "This brain is already moving to the cloud."
-msgstr "此大脑已在移到云端的过程中。"
 
 msgid "This brain is available again"
 msgstr "此大脑已恢复可用"

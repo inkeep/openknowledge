@@ -8,6 +8,9 @@ import { useShownBrain } from '@/lib/brain-scope';
 import { sessionItem } from '@/lib/browser-storage/web-storage';
 import { CONVERT_STATUS_POLL_MS, isConvertStageTerminal } from '@/lib/cloud-convert';
 import { reportCloudConvertStatus } from '@/lib/cloud-convert-running';
+import { queryClient } from '@/lib/data/query-client';
+import { readAgain } from '@/lib/data/read-again';
+import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import type { CloudConvertStatus } from '@/lib/desktop-bridge-types';
 import type { AddToCloudBridge } from './AddToCloudDialog';
 import { PROBLEM_COPY } from './add-to-cloud-copy';
@@ -41,6 +44,7 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
   const showsLocalBrain = shown?.kind === 'local';
   const shownCloudBrain = shown?.kind === 'cloud' ? shown.brain.brainId : null;
   const [move, setMove] = useState<ShownMove | null>(null);
+  if (showsLocalBrain && move !== null) setMove(null);
   const hidden = move?.open === false ? move.found : null;
 
   const returnToNotice = useRef<string | null>(null);
@@ -85,7 +89,9 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
             );
             return;
           }
-          if (closedMove.read() === status.attemptId) {
+          const closed = closedMove.read();
+          const endUnseen = closed === status.attemptId && status.settingsNotMoved === true;
+          if (closed?.startsWith(status.attemptId) && !endUnseen) {
             if (isConvertStageTerminal(status.stage)) setMove(null);
             else if (hidden?.attemptId !== status.attemptId || recovery)
               setMove({ found: status, open: false });
@@ -95,6 +101,7 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
             isConvertStageTerminal(status.stage) &&
             !failedOnSource &&
             !status.canResume &&
+            !endUnseen &&
             (registered !== null || !landed)
           ) {
             if (watching) setMove(null);
@@ -134,8 +141,9 @@ export function AddToCloudArrival({ bridge }: { bridge: AddToCloudBridge }) {
     if (move === null) return;
     const found = status ?? move.found;
     if (!next) {
-      closedMove.write(found.attemptId);
+      closedMove.write(status ? found.attemptId : `${found.attemptId} ended`);
       returnToNotice.current = status && recoveryProblem(status) ? status.attemptId : null;
+      void readAgain(queryClient, { queryKey: thisComputerBrainsReadOptions().queryKey });
     }
     setMove({ found, open: next });
   };

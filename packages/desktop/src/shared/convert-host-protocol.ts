@@ -5,7 +5,11 @@ import type {
   CloudConvertStaysLocalItem,
   CloudConvertWaiting,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { BrainSettingsList, SettingValues } from '@inkeep/openknowledge-core/settings';
+import type {
+  BrainSettingsList,
+  SettingValues,
+  UnreadableSettings,
+} from '@inkeep/openknowledge-core/settings';
 
 export interface ConvertBrainRef {
   readonly kind: 'folder' | 'app-only';
@@ -14,7 +18,9 @@ export interface ConvertBrainRef {
   readonly name: string;
 }
 
-export type ConvertBrainSettings = Partial<SettingValues<BrainSettingsList>>;
+export type ConvertBrainSettings =
+  | Partial<SettingValues<BrainSettingsList>>
+  | { readonly unreadable: Omit<UnreadableSettings, 'message'> };
 
 export interface ConvertInventory {
   readonly latestSpaceBytes: number;

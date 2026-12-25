@@ -3316,6 +3316,12 @@ msgstr "Brain root"
 msgid "Brain settings"
 msgstr "Brain settings"
 
+msgid "Brain settings still need attention."
+msgstr "Brain settings still need attention."
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+
 msgid "Brain-level disconnected pages"
 msgstr "Brain-level disconnected pages"
 
@@ -15410,6 +15416,9 @@ msgstr "The agents you can pick in the composer."
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "The app switches to the cloud brain automatically."
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "The app switches to the cloud brain automatically. There's nothing else to do."
 
@@ -16345,9 +16354,6 @@ msgstr "This brain is {percent}% full. To free space, delete pages you no longer
 
 msgid "This brain is already in {workspaceName}."
 msgstr "This brain is already in {workspaceName}."
-
-msgid "This brain is already moving to the cloud."
-msgstr "This brain is already moving to the cloud."
 
 msgid "This brain is available again"
 msgstr "This brain is available again"

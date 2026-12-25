@@ -28,6 +28,7 @@ import {
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
 import { IMPORT_FORMAT_VERSION } from '@inkeep/openknowledge-core/public-api/import-records';
+import { BRAIN_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { BrainConvertedError, LocalBrainHeldByOpenError } from '@inkeep/openknowledge-local-brain';
 import { NamedBrainConvertedError } from '@inkeep/openknowledge-node-sqlite-host/named-brain-metadata';
 import type { RetireOutcome } from '@inkeep/openknowledge-server';
@@ -162,6 +163,12 @@ const EXPORTED: ConvertExportSummary = {
   storageBytes: { documentStorage: 40, assetStorage: 3 },
 };
 
+const BROKEN_SETTINGS_FILE = {
+  file: '/work/notes/.openknowledge/config.yml',
+  line: 3,
+  column: 1,
+};
+
 interface FakeCloudOptions {
   readonly onCreated?: (count: number) => void;
   readonly otherBrains?: Readonly<Record<string, { readonly name: string }>>;
@@ -208,6 +215,7 @@ interface FakeCloudOptions {
   >;
   readonly workspaceUsageStatus?: number;
   readonly workspaceUsageLater?: WorkspaceUsageFixture | number;
+  readonly settingsRefusals?: readonly (403 | 429 | 503)[];
 }
 
 type WorkspaceUsageFixture = NonNullable<FakeCloudOptions['workspaceUsage']>;
@@ -252,6 +260,7 @@ function importRefusal(
 }
 
 const IMPORTS_PATH = `/v1/brains/${BRAIN_ID}/imports/`;
+const SETTINGS_PATH = `/v1/brains/${BRAIN_ID}/settings`;
 const IMPORT_ROUTE = new RegExp(`^${IMPORTS_PATH}([^/]+)(?:/batches/([0-9]+)|/(asset|seal))?$`);
 const IMPORT_CANCELLED = expect.stringMatching(new RegExp(`^DELETE ${IMPORTS_PATH}[^/]+$`));
 
@@ -272,6 +281,8 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
   let accountReads = 0;
   let brainReads = 0;
   let settingsChange: unknown = null;
+  let settingsWrites = 0;
+  const chosenSettings: Record<string, unknown> = {};
   let brainName = INPUT.name;
   let brainDescription = '';
   const createKeys: string[] = [];
@@ -521,21 +532,29 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
         JSON.stringify({ code: 'brain-importing', message: 'This brain is still being set up' }),
         { status: 503, headers: { 'content-type': 'application/json', 'retry-after': '5' } },
       );
-    if (path === `/v1/brains/${BRAIN_ID}/settings` && method === 'PATCH') {
-      settingsChange = body;
+    if (path === SETTINGS_PATH) {
+      if (method === 'PATCH') {
+        const refusal = options.settingsRefusals?.[settingsWrites++];
+        if (refusal === 429) return rateLimitResponse(60);
+        if (refusal !== undefined)
+          return json(
+            { code: refusal === 403 ? 'FORBIDDEN' : 'SERVICE_UNAVAILABLE', message: 'Refused' },
+            refusal,
+          );
+        settingsChange = body;
+        Object.assign(chosenSettings, body.set);
+      }
       return json({
-        settings: {
-          'validation.links': {
-            value: 'on',
-            source: 'chosen',
-            capabilities: { change: { allowed: true, reasons: [] } },
-          },
-          'content.attachmentFolderPath': {
-            value: './{{filename}}.assets',
-            source: 'default',
-            capabilities: { change: { allowed: true, reasons: [] } },
-          },
-        },
+        settings: Object.fromEntries(
+          BRAIN_SETTINGS.map((setting) => [
+            setting.name,
+            {
+              value: chosenSettings[setting.name] ?? setting.default,
+              source: setting.name in chosenSettings ? 'chosen' : 'default',
+              capabilities: { change: { allowed: true, reasons: [] } },
+            },
+          ]),
+        ),
       });
     }
     expect(new Headers(init.headers).get('authorization')).toBe('Bearer import-api-token');
@@ -653,6 +672,8 @@ function createFakeCloud(options: FakeCloudOptions = {}) {
     get settingsChange() {
       return settingsChange;
     },
+    chosenSettings,
+    settingsWrites: () => log.filter((entry) => entry === `PATCH ${SETTINGS_PATH}`),
   };
 }
 
@@ -871,7 +892,7 @@ function createRig(options: RigOptions = {}) {
     closeWindow: async (id) => {
       calls.push(`close-window:${id}`);
     },
-    reopenLocalBrain: async (source, recipient) => {
+    reopenLocalBrain: async (source) => {
       const markedBy = markers.get(source.brainId);
       if (markedBy !== undefined)
         throw new BrainConvertedError(source.projectPath, {
@@ -881,10 +902,7 @@ function createRig(options: RigOptions = {}) {
           attemptId: markedBy,
           at: '2026-12-12T00:00:00.000Z',
         });
-      calls.push(
-        `reopen:${source.projectPath}:${recipient === 'landing' ? null : source.windowId}:${source.project.kind}`,
-      );
-      calls.push(`recipient:${recipient}`);
+      calls.push(`reopen:${source.projectPath}:${source.windowId}:${source.project.kind}`);
     },
     forgetLocalRecent: (path) => {
       calls.push(`forget:${path}`);
@@ -1001,11 +1019,12 @@ function localMoveWindows(folder: string) {
       };
     },
     shownBrainFolder: () => ({ brain, folder }),
+    windowsShowing: landing.lastUsedFirst,
     forgetBrain: vi.fn(),
     land: landing.core.land,
     landIn: landing.core.landIn,
   });
-  return { landing, brain, moves, origin };
+  return { landing, brain, moves, origin, lastUsed: other };
 }
 
 const FOLDER_HELD = Object.assign(
@@ -1018,7 +1037,7 @@ describe('local recovery on move dismissal', () => {
     { ending: 'stopped', problem: null },
     { ending: 'failed', problem: 'receipt-mismatch' },
   ] as const)(
-    'returns the local brain to the initiating window after a move that ended as $ending',
+    'reopens the local brain in the last used window that shows it after a move that ended as $ending',
     async ({ ending, problem }) => {
       const folder = await mkdtemp(join(tmpdir(), 'ok-move-recovery-'));
       onTestFinished(() => rm(folder, { recursive: true, force: true }));
@@ -1030,7 +1049,7 @@ describe('local recovery on move dismissal', () => {
       const batchFile = join(folder, 'batch.json');
       await writeFile(manifestFile, JSON.stringify({ formatVersion: IMPORT_FORMAT_VERSION }));
       await writeFile(batchFile, JSON.stringify({ kind: 'document', records: [] }));
-      const { landing, brain, moves, origin } = localMoveWindows(folder);
+      const { landing, brain, moves, origin, lastUsed } = localMoveWindows(folder);
       const event = { sender: { id: origin.webContentsId } } as IpcMainInvokeEvent;
       const rig = createRig({
         exported: { ...EXPORTED, manifestFile, batchFiles: [batchFile], attachments: [] },
@@ -1093,7 +1112,7 @@ describe('local recovery on move dismissal', () => {
         recovered: landing.sent().at(-1),
       }).toMatchObject({
         originStillOpen: true,
-        recovered: { id: origin.id, target: { kind: 'brain', brain } },
+        recovered: { id: lastUsed, target: { kind: 'brain', brain } },
       });
     },
   );
@@ -1229,6 +1248,13 @@ describe('cloud convert coordinator', () => {
     ]);
     expect(preview.moves.find((move) => move.key === 'history')?.count).toBe(5);
     expect(preview.moves.find((move) => move.key === 'settings')?.count).toBe(1);
+
+    const unreadable = createRig({
+      inventory: inventory({ settings: { unreadable: BROKEN_SETTINGS_FILE } }),
+    });
+    expect(await unreadable.coordinator.preview(unreadable.event, false)).toMatchObject({
+      moves: expect.arrayContaining([{ key: 'settings', count: 0 }]),
+    });
   });
 
   test('preview still reports a read-only workspace as read-only while a membership change in it is being applied', async () => {
@@ -1527,9 +1553,9 @@ describe('cloud convert coordinator', () => {
     expect(rig.cloud.batches).toEqual([1, 2, 3]);
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.cloud.settingsChange).toEqual({ set: { 'validation.links': 'on' } });
-    expect(
-      rig.cloud.log.filter((entry) => entry.endsWith(`/v1/brains/${BRAIN_ID}/settings`)),
-    ).toEqual([`PATCH /v1/brains/${BRAIN_ID}/settings`]);
+    expect(rig.cloud.log.filter((entry) => entry.endsWith(SETTINGS_PATH))).toEqual([
+      `PATCH ${SETTINGS_PATH}`,
+    ]);
     const order = rig.calls.filter((call) => call !== 'host:inventory');
     expect(order).toEqual([
       'host:owner-ids',
@@ -1551,6 +1577,117 @@ describe('cloud convert coordinator', () => {
       localOnly: ['media/huge.zip'],
       keptAttachments: [],
     });
+  });
+
+  test.each([
+    { cloud: 'is busy at first', settingsRefusals: [503, 503, 503] },
+    { cloud: 'asks to wait a minute', settingsRefusals: [429, 429] },
+  ] as const)(
+    'brain settings are sent before the cloud brain opens, and when Cloud $cloud they still move without the brain waiting for them to open and connect its folder',
+    async ({ settingsRefusals }) => {
+      const rig = createRig({ settingsRefusals });
+      const open = rig.deps.openCloudBrain;
+      vi.spyOn(rig.deps, 'openCloudBrain').mockImplementation(async (...args) => {
+        expect(rig.cloud.settingsWrites()).toHaveLength(1);
+        return open(...args);
+      });
+      const slept = vi.spyOn(rig.deps, 'sleep').mockImplementation(async () => {
+        expect(rig.calls).toContain(`open:${BRAIN_URL}:${WINDOW}`);
+        expect(rig.calls).toContain('bind:/work/notes:true');
+      });
+      await rig.coordinator.start(rig.event, INPUT);
+      expect(await rig.settle()).not.toHaveProperty('settingsNotMoved');
+      expect(rig.coordinator.status(rig.event)).toMatchObject({ stage: 'ready' });
+      expect(rig.cloud.settingsChange).toEqual({ set: { 'validation.links': 'on' } });
+      expect(slept).toHaveBeenCalled();
+      const logged = rig.logs.map((log) => log.message);
+      expect(logged).toContain('cloud.convert.retry');
+      expect(logged).not.toContain('cloud.convert.settings-failed');
+    },
+  );
+
+  test.each([
+    { others: 'nothing else', settings: { 'validation.links': 'on' }, writes: 3 },
+    {
+      others: 'the rest',
+      settings: { 'validation.links': 'on', 'content.attachmentFolderPath': '/files' },
+      writes: 4,
+    },
+  ] as const)(
+    'brain settings that move late leave what somebody chose in the cloud brain meanwhile and send $others',
+    async ({ settings, writes }) => {
+      const rig = createRig({
+        settingsRefusals: [503, 503],
+        exported: { ...EXPORTED, settings },
+      });
+      vi.spyOn(rig.deps, 'sleep').mockImplementationOnce(async () => {
+        await rig.cloud.fetch(`${ORIGIN}${SETTINGS_PATH}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ set: { 'validation.links': 'off' } }),
+        });
+      });
+      await rig.coordinator.start(rig.event, INPUT);
+      const ended = await rig.settle();
+      expect(ended).toMatchObject({ stage: 'ready' });
+      expect(ended).not.toHaveProperty('settingsNotMoved');
+      expect(rig.cloud.chosenSettings).toEqual({ ...settings, 'validation.links': 'off' });
+      expect(rig.cloud.settingsWrites()).toHaveLength(writes);
+    },
+  );
+
+  test.each([
+    {
+      why: 'Cloud refuses them',
+      settingsRefusals: [403, 403],
+      logged: { err: 'Moving the brain settings failed with HTTP 403' },
+    },
+    {
+      why: 'Cloud stays unavailable',
+      settingsRefusals: Array(10).fill(503),
+      logged: { err: 'Moving the brain settings failed with HTTP 503' },
+    },
+    {
+      why: 'their file cannot be read',
+      exported: { ...EXPORTED, settings: { unreadable: BROKEN_SETTINGS_FILE } },
+      logged: BROKEN_SETTINGS_FILE,
+    },
+  ])(
+    'a finished move says that brain settings did not move when $why, and logs it once',
+    async ({ logged, ...options }) => {
+      const rig = createRig(options);
+      await rig.coordinator.start(rig.event, INPUT);
+      expect(await rig.settle()).toMatchObject({
+        stage: 'ready',
+        problem: null,
+        settingsNotMoved: true,
+      });
+      expect(rig.cloud.settingsChange).toBeNull();
+      expect(rig.calls).toContain('bind:/work/notes:true');
+      expect(rig.logs.filter((log) => log.message === 'cloud.convert.settings-failed')).toEqual([
+        expect.objectContaining({ payload: { attemptId: rig.attemptId, ...logged } }),
+      ]);
+    },
+  );
+
+  test('trying again after the folder could not connect sends no brain settings, since the screen has asked to choose them again', async () => {
+    const rig = createRig({ seedFailures: 1, settingsRefusals: [503] });
+    await rig.coordinator.start(rig.event, INPUT);
+    expect(await rig.settle()).toMatchObject({
+      stage: 'needs-attention',
+      canResume: true,
+      settingsNotMoved: true,
+    });
+    expect(rig.cloud.settingsWrites()).toHaveLength(1);
+    expect(rig.logs).toContainEqual({
+      level: 'warn',
+      message: 'cloud.convert.failed',
+      payload: expect.objectContaining({ settingsMoved: false }),
+    });
+
+    await rig.coordinator.resume(rig.event, rig.attemptId);
+    expect(await rig.settle()).toMatchObject({ stage: 'ready', settingsNotMoved: true });
+    expect(rig.cloud.settingsWrites()).toHaveLength(1);
+    expect(rig.cloud.settingsChange).toBeNull();
   });
 
   test('a moved brain keeps the description it has on this computer, and one without a description sends none', async () => {
@@ -2943,7 +3080,7 @@ describe('cloud convert coordinator', () => {
     await rig.coordinator.dismiss(rig.event, result.attemptId);
     await createRig({ cloud: rig.cloud, journalText: rig.journalText }).coordinator.recover();
     expect(rig.cloud.log).not.toContain(`DELETE /v1/brains/${BRAIN_ID}`);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
   });
 
   describe('a restart during upload', () => {
@@ -3473,7 +3610,7 @@ describe('cloud convert coordinator', () => {
     expect(rig.deps.journal.list()).toMatchObject([{ move: { local: 'released' } }]);
     expect(cancellations).toBe(1);
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(cancellations).toBe(1);
     expect(await rig.coordinator.preview(rig.event, false)).toMatchObject({ ok: true });
     taken = true;
@@ -3549,7 +3686,6 @@ describe('cloud convert coordinator', () => {
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
-    expect(rig.calls).toContain('recipient:origin');
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
 
@@ -3588,7 +3724,7 @@ describe('cloud convert coordinator', () => {
       attemptId: failed.attemptId,
     });
     expect(rig.calls).not.toContain('host:clear');
-    expect(rig.calls).not.toContain('recipient:origin');
+    expect(rig.calls).not.toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
@@ -3652,7 +3788,7 @@ describe('cloud convert coordinator', () => {
     journalWritable = false;
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
     expect(rig.calls).toContain('host:clear');
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
 
@@ -3670,7 +3806,9 @@ describe('cloud convert coordinator', () => {
 
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
-    expect(rig.calls.filter((call) => call === 'recipient:origin')).toHaveLength(1);
+    expect(rig.calls.filter((call) => call === `reopen:/work/notes:${WINDOW}:folder`)).toHaveLength(
+      1,
+    );
     expect(rig.coordinator.status(rig.event)).toBeNull();
     expect(rig.deps.journal.list()).toEqual([]);
   });
@@ -3685,7 +3823,7 @@ describe('cloud convert coordinator', () => {
       rig.attemptId,
     );
 
-    expect(rig.calls).not.toContain('recipient:landing');
+    expect(rig.calls).not.toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.coordinator.status(rig.event)).toMatchObject({ stage: 'failed' });
     const source = rig.deps.windowProject(WINDOW);
     Object.assign(rig.deps, {
@@ -3696,7 +3834,7 @@ describe('cloud convert coordinator', () => {
       { sender: { id: WINDOW + 1 } } as IpcMainInvokeEvent,
       rig.attemptId,
     );
-    expect(rig.calls).toContain('recipient:landing');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
   });
 
   test('a delayed Close from an earlier attempt cannot dismiss its replacement', async () => {
@@ -3708,9 +3846,11 @@ describe('cloud convert coordinator', () => {
     expect(second.attemptId).not.toBe(first.attemptId);
     await rig.coordinator.dismiss(rig.event, first.attemptId);
     expect(rig.coordinator.status(rig.event)).toEqual(second);
-    expect(rig.calls).not.toContain('recipient:origin');
+    expect(rig.calls).not.toContain(`reopen:/work/notes:${WINDOW}:folder`);
     await rig.coordinator.dismiss(rig.event, second.attemptId);
-    expect(rig.calls.filter((call) => call === 'recipient:origin')).toHaveLength(1);
+    expect(rig.calls.filter((call) => call === `reopen:/work/notes:${WINDOW}:folder`)).toHaveLength(
+      1,
+    );
   });
 
   test('a retry of the same brain waits for a Close that is already reopening it', async () => {
@@ -3733,7 +3873,9 @@ describe('cloud convert coordinator', () => {
     expect(await rig.coordinator.start(rig.event, INPUT)).toEqual({ ok: false, reason: 'busy' });
     release.resolve();
     await dismissal;
-    expect(rig.calls.filter((call) => call === 'recipient:origin')).toHaveLength(1);
+    expect(rig.calls.filter((call) => call === `reopen:/work/notes:${WINDOW}:folder`)).toHaveLength(
+      1,
+    );
   });
 
   test.each(['before', 'after'] as const)(
@@ -4428,7 +4570,6 @@ describe('cloud convert coordinator', () => {
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
     expect(rig.cloud.deleted).toBe(false);
     expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
-    expect(rig.calls).toContain('recipient:origin');
   });
 
   test('the brain is created with the access chosen in the dialog', async () => {
@@ -4621,7 +4762,7 @@ describe('cloud convert coordinator', () => {
       expect(retryRequests).not.toContain(`DELETE /v1/brains/${BRAIN_ID}`);
       expect(rig.calls.filter((call) => call === 'retire')).toHaveLength(1);
       await rig.coordinator.dismiss(rig.event, rig.attemptId);
-      expect(rig.calls).toContain('recipient:origin');
+      expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     },
   );
 
@@ -4640,7 +4781,6 @@ describe('cloud convert coordinator', () => {
     expect(rig.calls.filter((call) => call === 'retire')).toHaveLength(1);
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
     expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
-    expect(rig.calls).toContain('recipient:origin');
   });
 
   test('after its cloud brain is deleted, a kept moved folder has its move markers cleared and is forgotten', async () => {
@@ -5657,7 +5797,7 @@ describe('cloud convert coordinator', () => {
       expect(rig.deps.journal.list()).toEqual([]);
       if (example.action === 'close') {
         await rig.coordinator.dismiss(rig.event, failed.attemptId);
-        expect(rig.calls).toContain('recipient:origin');
+        expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
         expect(rig.coordinator.status(rig.event)).toBeNull();
         return;
       }
@@ -5680,7 +5820,7 @@ describe('cloud convert coordinator', () => {
       canResume: false,
     });
     await rig.coordinator.dismiss(rig.event, sealed.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.coordinator.status(rig.event)).toBeNull();
   });
 
@@ -5698,7 +5838,7 @@ describe('cloud convert coordinator', () => {
       canResume: false,
     });
     await rig.coordinator.dismiss(rig.event, kept.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.removedDirs).toEqual(['/tmp/out']);
   });
 
@@ -5729,7 +5869,7 @@ describe('cloud convert coordinator', () => {
     expect(rig.deps.journal.list()).toMatchObject([{ state: 'clearing' }]);
     missing.length = 0;
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
     expect(rig.markedBy).toBeUndefined();
   });
 
@@ -5772,7 +5912,7 @@ describe('cloud convert coordinator', () => {
     expect(rig.calls.filter((call) => call === 'host:clear')).toHaveLength(1);
     expect(rig.deps.journal.list()).toEqual([]);
     await rig.coordinator.dismiss(rig.event, rig.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
   });
 
   test.each(['entry', 'metadata', 'id'])(
@@ -6084,7 +6224,7 @@ describe('cloud convert coordinator', () => {
     expect(kill).toHaveBeenCalledOnce();
     expect(rig.deps.journal.list()).toMatchObject([{ attemptId: failed.attemptId }]);
     await rig.coordinator.dismiss(rig.event, failed.attemptId);
-    expect(rig.calls).toContain('recipient:origin');
+    expect(rig.calls).toContain(`reopen:/work/notes:${WINDOW}:folder`);
   });
 
   test('resuming a finished upload while another brain moves is refused instead of reported as started', async () => {

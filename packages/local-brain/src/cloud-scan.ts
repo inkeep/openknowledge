@@ -39,6 +39,7 @@ import {
   createSettingsReader,
   type SettingsSource,
   type SettingValues,
+  type UnreadableSettings,
 } from '@inkeep/openknowledge-core/settings';
 import {
   createFolderRouteScope,
@@ -55,7 +56,9 @@ const PATH_SAMPLE_LIMIT = 5;
 
 export const STAYS_LOCAL_PATH_LIMIT = 200;
 
-export type CloudConversionSettings = Partial<SettingValues<BrainSettingsList>>;
+export type CloudConversionSettings =
+  | Partial<SettingValues<BrainSettingsList>>
+  | { readonly unreadable: Omit<UnreadableSettings, 'message'> };
 
 export interface CloudExportAttachment {
   readonly relPath: string;
@@ -367,6 +370,10 @@ export async function chosenBrainSettings(
   source: SettingsSource,
 ): Promise<CloudConversionSettings> {
   const answer = await createSettingsReader({ settings: BRAIN_SETTINGS, source }).read();
+  if (answer.unreadable !== undefined) {
+    const { file, line, column } = answer.unreadable;
+    return { unreadable: { file, line, column } };
+  }
   return Object.fromEntries(
     BRAIN_SETTINGS.flatMap(({ name }) => {
       const reading = answer.settings[name];

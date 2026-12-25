@@ -3316,6 +3316,12 @@ msgstr "دماغ کی جڑ"
 msgid "Brain settings"
 msgstr "دماغ کی ترتیبات"
 
+msgid "Brain settings still need attention."
+msgstr "دماغ کی ترتیبات پر ابھی بھی توجہ درکار ہے۔"
+
+msgid "Brain settings still need attention. They didn't move, so choose them again in the cloud brain's settings."
+msgstr "دماغ کی ترتیبات پر ابھی بھی توجہ درکار ہے۔ یہ منتقل نہیں ہوئیں، اس لیے انہیں کلاؤڈ دماغ کی ترتیبات میں دوبارہ منتخب کریں۔"
+
 msgid "Brain-level disconnected pages"
 msgstr "دماغ کی سطح کے منقطع صفحات"
 
@@ -15410,6 +15416,9 @@ msgstr "وہ ایجنٹ جنہیں آپ کمپوزر میں چن سکتے ہیں
 msgid "The app couldn't confirm the move. Local editing may be paused. Check your connection and try again."
 msgstr "ایپ منتقلی کی تصدیق نہیں کر سکی۔ مقامی تدوین عارضی طور پر رکی ہوئی ہو سکتی ہے۔ اپنا کنکشن چیک کریں اور دوبارہ کوشش کریں۔"
 
+msgid "The app switches to the cloud brain automatically."
+msgstr "ایپ خود بخود کلاؤڈ دماغ پر چلی جاتی ہے۔"
+
 msgid "The app switches to the cloud brain automatically. There's nothing else to do."
 msgstr "ایپ خود بخود کلاؤڈ دماغ پر چلی جاتی ہے۔ آپ کو مزید کچھ نہیں کرنا۔"
 
@@ -16345,9 +16354,6 @@ msgstr "یہ دماغ {percent}% بھر چکا ہے۔ جگہ خالی کرنے �
 
 msgid "This brain is already in {workspaceName}."
 msgstr "یہ دماغ پہلے سے {workspaceName} میں ہے۔"
-
-msgid "This brain is already moving to the cloud."
-msgstr "یہ دماغ پہلے ہی کلاؤڈ میں منتقل کیا جا رہا ہے۔"
 
 msgid "This brain is available again"
 msgstr "یہ دماغ دوبارہ دستیاب ہے"
