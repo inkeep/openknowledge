@@ -396,6 +396,20 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     stopReason,
     ts: 9,
   });
+  const asked = (requestId: string, title: string): ThreadEvent => ({
+    kind: 'permission_request',
+    requestId,
+    toolCall: { toolCallId: requestId, title },
+    options: [{ optionId: 'yes', name: 'Allow', kind: 'allow_once' }],
+    ts: 2,
+  });
+  const answered = (requestId: string): ThreadEvent => ({
+    kind: 'permission_resolved',
+    requestId,
+    optionId: 'yes',
+    auto: false,
+    ts: 3,
+  });
   const warning = () => su(fixture.candidates[0].update);
   const announcer = () => screen.getByTestId('agent-thread-warning-announcer');
 
@@ -403,7 +417,7 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     const heard: string[] = [];
     const observer = new MutationObserver(() => {
       const text = announcer().textContent ?? '';
-      if (text !== '' && text !== heard.at(-1)) heard.push(text);
+      if (text !== '') heard.push(text);
     });
     observer.observe(announcer(), { childList: true, characterData: true, subtree: true });
     onTestFinished(() => observer.disconnect());
@@ -431,6 +445,73 @@ describe('composed transcript: a screen reader hears that the agent answered', (
     heard.length = 0;
     pushEvents([started, chunk('Second answer.', 'a2'), ended('end_turn')], 6);
     await waitFor(() => expect(heard).toEqual(['Codex replied']));
+  });
+
+  test('that the agent waits for approval, once for each request and with what it is about', async () => {
+    render(<ThreadView info={openThread()} />);
+    const heard = recordAnnouncements();
+
+    pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+    pushEvent(asked('menu-again', 'Remove the old menu'), 2);
+    pushEvent(warning(), 3);
+
+    await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
+    expect(heard.slice(0, -1)).toEqual([
+      'Waiting for your approval. Remove the old menu',
+      'Waiting for your approval. Remove the old menu',
+    ]);
+  });
+
+  test('that a request from before the chat was opened still waits, but not one answered further on in its history', async () => {
+    render(<ThreadView info={openThread({ lastSeq: 3, status: 'awaiting_permission' })} />);
+    const heard = recordAnnouncements();
+
+    pushEvents([started, asked('notes', 'Read the old notes')], 0);
+    pushEvents([answered('notes'), asked('menu', 'Remove the old menu')], 2);
+    pushEvent(warning(), 4);
+
+    await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
+    expect(heard.slice(0, -1)).toEqual(['Waiting for your approval. Remove the old menu']);
+  });
+
+  test('that a request from while the connection was down still waits, but not one answered by then', async () => {
+    const info = openThread();
+    render(<ThreadView info={info} />);
+    const heard = recordAnnouncements();
+    pushEvent(started, 0);
+
+    const dropped = socket;
+    act(() => dropped.close());
+    await waitFor(() => expect(FakeSocket.last).not.toBe(dropped), { timeout: 5_000 });
+    if (FakeSocket.last === null) throw new Error('the client did not reconnect');
+    socket = FakeSocket.last;
+    act(() => {
+      socket.openFromServer();
+      socket.deliver({ op: 'subscribed', threadId, fromSeq: 1, info: { ...info, lastSeq: 3 } });
+    });
+    pushEvents(
+      [
+        asked('notes', 'Read the old notes'),
+        answered('notes'),
+        asked('menu', 'Remove the old menu'),
+      ],
+      1,
+    );
+    pushEvent(warning(), 4);
+
+    await waitFor(() => expect(heard.at(-1)).toMatch(/^Codex reported:/));
+    expect(heard.slice(0, -1)).toEqual(['Waiting for your approval. Remove the old menu']);
+  });
+
+  test('not that an agent which has stopped still waits', async () => {
+    render(<ThreadView info={openThread({ lastSeq: 1, status: 'exited' })} />);
+    const heard = recordAnnouncements();
+
+    pushEvents([started, asked('menu', 'Remove the old menu')], 0);
+    pushEvent(warning(), 2);
+
+    await waitFor(() => expect(heard).not.toEqual([]));
+    expect(heard).toEqual([expect.stringContaining('Codex reported:')]);
   });
 
   test('not for a turn that was stopped, nor for one read back from history', async () => {

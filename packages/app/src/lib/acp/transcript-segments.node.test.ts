@@ -71,6 +71,7 @@ function permission(
     resolved,
     toolCallId,
     mergedIntoToolCall: toolCallId !== null,
+    seq: 1,
   };
 }
 

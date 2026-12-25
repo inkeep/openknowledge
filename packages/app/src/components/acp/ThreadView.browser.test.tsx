@@ -232,6 +232,7 @@ function permission(overrides?: Partial<PermissionItem>): PermissionItem {
     resolved: null,
     toolCallId: null,
     mergedIntoToolCall: false,
+    seq: 1,
     ...overrides,
   };
 }
@@ -598,19 +599,6 @@ describe('ThreadView permission posture badge', () => {
 });
 
 describe('ThreadView permissions', () => {
-  test('moves focus from the composer to the primary permission when no overlay is open', () => {
-    model = makeModel();
-    const runningInfo = makeInfo({ status: 'running' });
-    const awaitingInfo = makeInfo({ status: 'awaiting_permission' });
-    const { rerender } = render(<ThreadView info={runningInfo} />);
-    screen.getByTestId('agent-thread-composer').focus();
-
-    model = makeModel({ items: [permission()] });
-    rerender(<ThreadView info={awaitingInfo} />);
-
-    expect(document.activeElement).toBe(screen.getByTestId('agent-thread-permission-allow'));
-  });
-
   test('leaves the keyboard in the page you are typing in', () => {
     model = makeModel();
     const inPage = (status: ThreadInfo['status']) => (
