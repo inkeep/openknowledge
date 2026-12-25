@@ -14,6 +14,7 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { localBrainPath } from '@/cloud-web/this-computer-paths';
 import { PendingImageStrip } from '@/components/acp/PendingImageStrip';
@@ -22,7 +23,9 @@ import {
   clearComposerDraft,
   getComposerDraft,
   sentComposerDraft,
+  setComposerDraftAgent,
   setComposerDraftDoc,
+  subscribeComposerDraft,
   useClearSentDraft,
 } from '@/components/composer-draft-store';
 import {
@@ -60,13 +63,15 @@ import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
-import { enabledOverridesOnTheirWay, useEnabledOverridesSettled } from '@/lib/acp/enabled-agents';
+import { enabledOverridesOnTheirWay } from '@/lib/acp/enabled-agents';
 import {
   type LauncherRecipient,
   type LauncherSelection,
   launcherSelectionKey,
   launcherSelectionName,
+  pickAwaitsAnswer,
 } from '@/lib/acp/launcher-selection';
+import type { RegisteredAgent } from '@/lib/acp/registered-agents';
 import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import { getBrainScopeSignal, getShownBrain } from '@/lib/brain-scope';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
@@ -168,14 +173,29 @@ export function CreatePromptComposer({
   const workspace = useBrain({ onUnreadable: () => setFolderUnreadable(true) });
   const stickyId = useStickyAgent();
   const clisWithoutTerminal = useClisWithoutTerminal();
+  const transientDraft = onTransientDraftSent !== undefined;
+  const [heldArrival, setHeldArrival] = useState<string | null>(null);
+  const [unsavedPick, setUnsavedPick] = useState<string | null>(null);
+  const unsavedPickByHand = useRef<string | null>(null);
+  const savedPick = useSyncExternalStore(subscribeComposerDraft, () => getComposerDraft().agent);
+  const [waitingArrival, setWaitingArrival] = useState<ArrivalAsk | null>(null);
+  const holdsSavedDraft = !transientDraft && (heldArrival === null || waitingArrival !== null);
+  const pick = holdsSavedDraft ? savedPick : unsavedPick;
   const launcher = useAgentLauncherWithDefault(stickyId, {
+    pick,
+    onPick: holdsSavedDraft
+      ? setComposerDraftAgent
+      : (agentId) => {
+          unsavedPickByHand.current = agentId;
+          setUnsavedPick(agentId);
+        },
     outsideApps,
     terminalCliSource:
       terminalCliSource === 'confirmed'
         ? {
             kind: 'confirmed',
             clis: clisWithoutTerminal.confirmedClis,
-            lastConfirmed: clisWithoutTerminal.lastConfirmedClis,
+            notRuledOut: clisWithoutTerminal.notRuledOutClis,
           }
         : { kind: terminalCliSource },
   });
@@ -183,15 +203,23 @@ export function CreatePromptComposer({
     states,
     refresh: refreshInstalledAgents,
     terminalLaunch,
+    settingsRead,
     selection,
+    pickUnavailable,
     selectedCli,
-    defaultThreadAgent,
     probeSettled,
     noAgents: noAgentsInstalled,
     discoveryFailed,
     retryDiscovery,
   } = launcher;
-  const agentUnsure = !useEnabledOverridesSettled() && launcher.picks === 0;
+  const agentUnsure =
+    pick === null
+      ? !settingsRead
+      : pickAwaitsAnswer(selection, {
+          settingsRead,
+          pickedHere: launcher.picks > 0,
+          clisRead: !clisWithoutTerminal.firstProbePending,
+        });
   const threadSelected = selection.kind === 'thread';
   const acceptsFiles = threadSelected;
   const agentCommands = useAgentCommands(threadSelected ? selection.agent.id : null);
@@ -204,10 +232,7 @@ export function CreatePromptComposer({
   const arrivalInInput = useRef<string | null>(null);
   const untouchedSeed = useRef<string | null>(null);
   const seedHeld = useRef(false);
-  const [heldArrival, setHeldArrival] = useState<string | null>(null);
-  const [waitingArrival, setWaitingArrival] = useState<ArrivalAsk | null>(null);
 
-  const transientDraft = onTransientDraftSent !== undefined;
   const [initialDraftDoc] = useState(() =>
     transientDraft ? undefined : (getComposerDraft().doc ?? undefined),
   );
@@ -261,7 +286,9 @@ export function CreatePromptComposer({
       case 'terminal':
         return t`This composer doesn't accept attachments.`;
       case 'none':
-        return noAgentsHint;
+        return pickUnavailable
+          ? t`This agent doesn't accept attachments — remove them or choose an in-app agent.`
+          : noAgentsHint;
       default: {
         const _exhaustive: never = selection;
         throw new Error(`Unhandled launcher selection: ${String(_exhaustive)}`);
@@ -330,8 +357,10 @@ export function CreatePromptComposer({
   function endArrival(arrival: string, sent: string) {
     if (arrivalInInput.current === arrival) {
       const doc = inputRef.current?.getDoc() ?? null;
-      if (doc !== null && JSON.stringify(inputRef.current?.getContent()) !== sent)
+      if (doc !== null && JSON.stringify(inputRef.current?.getContent()) !== sent) {
         setComposerDraftDoc(doc);
+        setComposerDraftAgent(unsavedPickByHand.current);
+      }
       arrivalInInput.current = null;
       setHeldArrival(null);
     }
@@ -355,7 +384,7 @@ export function CreatePromptComposer({
   }
 
   async function launchThread(
-    agent = defaultThreadAgent,
+    agent: RegisteredAgent,
     home?: {
       readonly clickedAt: number | undefined;
       readonly refusal: () => string | null;
@@ -366,7 +395,7 @@ export function CreatePromptComposer({
     submissionPending.current = true;
     const sentFrom = shownChatPlace();
     const named =
-      home === undefined && launcher.picks === 0 && enabledOverridesOnTheirWay() ? null : agent;
+      home === undefined && pick === null && enabledOverridesOnTheirWay() ? null : agent;
     setPendingRecipient(named === null ? { kind: 'none' } : { kind: 'thread', agent: named });
     const operation = async () => {
       const carriedArrival = arrivalInInput.current;
@@ -619,7 +648,7 @@ export function CreatePromptComposer({
 
   function handleSubmit() {
     if (submissionPending.current || pendingUploads.length > 0) return;
-    const waitsAsAChat = threadSelected && handOff === undefined;
+    const waitsAsAChat = threadSelected && pick === null && handOff === undefined;
     const { instruction, mentions } = inputRef.current?.getContent() ?? {
       instruction: '',
       mentions: [],
@@ -628,9 +657,13 @@ export function CreatePromptComposer({
       setSendOwed(true);
       return;
     }
+    if (pickUnavailable) {
+      launcher.showPicker(true);
+      return;
+    }
     if (handedOff()) return;
-    if (threadSelected) {
-      launchThread();
+    if (selection.kind === 'thread') {
+      launchThread(selection.agent);
     } else {
       void sendOutsideApp();
     }
@@ -645,10 +678,12 @@ export function CreatePromptComposer({
   }, [sendOwed, agentUnsure, pendingUploads.length]);
 
   function arrivalRoute(arrival: ArrivalAsk): LauncherRecipient | null {
-    if (defaultThreadAgent !== null && threadAgentId(defaultThreadAgent) === arrival.agent)
-      return { kind: 'thread', agent: defaultThreadAgent };
-    const target = launcher.desktopTargets.find((candidate) => candidate.id === arrival.agent);
-    if (target) return { kind: 'desktop', target: target.id };
+    const agent = launcher.threadAgents.find((agent) => threadAgentId(agent) === arrival.agent);
+    if (agent !== undefined) return { kind: 'thread', agent };
+    const target =
+      launcher.desktopTargets.find(({ id }) => id === arrival.agent)?.id ??
+      launcher.unansweredTargets.find((id) => id === arrival.agent);
+    if (target !== undefined) return { kind: 'desktop', target };
     const brain = getShownBrain();
     if (
       terminalLaunch === null ||
@@ -662,8 +697,12 @@ export function CreatePromptComposer({
     return cli === undefined ? null : { kind: 'cli', cli };
   }
 
-  function unavailableReason(homeAgent: string): string {
-    const brainAgent = launcherSelectionName(selection);
+  function dropHomeAgent(homeAgent: string): string {
+    const picked = unsavedPickByHand.current;
+    setUnsavedPick(picked);
+    const brainAgent = launcherSelectionName(
+      picked === null ? launcher.defaultSelection : selection,
+    );
     return brainAgent === null
       ? t`Not sent: ${homeAgent} isn't available in this brain, and no other agent is turned on. Turn one on, then send.`
       : t`Not sent: ${homeAgent} isn't available in this brain, which would use ${brainAgent}. Choose an agent, then send.`;
@@ -672,7 +711,7 @@ export function CreatePromptComposer({
   const turnedOffReason = useEffectEvent((agentId: string, homeAgent: string) =>
     launcher.threadAgents.some((agent) => threadAgentId(agent) === agentId)
       ? null
-      : unavailableReason(homeAgent),
+      : dropHomeAgent(homeAgent),
   );
 
   const sendArrival = useEffectEvent((route: LauncherRecipient, arrival: ArrivalAsk) => {
@@ -721,10 +760,12 @@ export function CreatePromptComposer({
     arrivalInInput.current = arrival.id;
     if (arrival.doc === undefined || inputRef.current?.setDoc(arrival.doc) !== true)
       inputRef.current?.setText(arrival.prompt);
+    unsavedPickByHand.current = null;
+    setUnsavedPick(arrival.agent);
     const route = arrivalRoute(arrival);
     const plan: ArrivalPlan =
       route === null
-        ? { kind: 'refuse', reason: unavailableReason(arrival.agentName) }
+        ? { kind: 'refuse', reason: dropHomeAgent(arrival.agentName) }
         : arrival.files.length !== arrival.fileCount
           ? { kind: 'refuse', reason: filesDidNotArrive }
           : { kind: 'send', route };
@@ -771,7 +812,7 @@ export function CreatePromptComposer({
     composerBrain(workspace) === null;
   const arrivalCanLand =
     probeSettled &&
-    (selection.kind !== 'none' || noAgentsInstalled) &&
+    (selection.kind !== 'none' || pickUnavailable || noAgentsInstalled) &&
     cliCheckHolds === null &&
     !folderHolds &&
     pendingRecipient === null;
@@ -849,7 +890,7 @@ export function CreatePromptComposer({
   const showsSuggestions = scenario === 'new-project' && suggestions.length > 0;
   const checkingCli = cliCheckHolds?.agentName;
 
-  const canCreate = pendingRecipient !== null || selection.kind !== 'none';
+  const canCreate = pendingRecipient !== null || pickUnavailable || selection.kind !== 'none';
 
   const takeFiles = (files: readonly File[]): void => {
     if (!acceptsFiles) {
@@ -1044,7 +1085,9 @@ export function CreatePromptComposer({
                     launcher={launcher}
                     onSend={handleSubmit}
                     sendDisabled={pendingUploads.length > 0}
-                    pendingRecipient={pendingRecipient ?? (sendOwed ? { kind: 'none' } : null)}
+                    pendingRecipient={
+                      pendingRecipient ?? (sendOwed && pick === null ? { kind: 'none' } : null)
+                    }
                     busy={showSubmissionPending}
                     unavailableTerminals={
                       terminalCliSource === 'window-terminal' && scenario !== 'home'

@@ -30,17 +30,25 @@ export function AgentLauncherButton({
 }) {
   const { t } = useLingui();
   const configureAgents = useAgentSettingsOpener();
+  const opensMenu = pendingRecipient == null && launcher.pickUnavailable;
   return (
     <AgentSplitButton
       primary={
         <>
           {busy ? <Spinner className="size-3.5" aria-hidden="true" /> : null}
-          <AgentLauncherLabel selection={pendingRecipient ?? launcher.selection} />
+          {opensMenu ? (
+            <span>
+              <Trans>Choose agent</Trans>
+            </span>
+          ) : (
+            <AgentLauncherLabel selection={pendingRecipient ?? launcher.selection} />
+          )}
         </>
       }
       onPrimary={onSend}
       primaryDisabled={sendDisabled}
       primaryBusy={busy}
+      primaryOpensMenu={opensMenu}
       {...agentSplitButtonMenu(launcher)}
       unavailableTerminals={unavailableTerminals}
       onOpenSettings={configureAgents}

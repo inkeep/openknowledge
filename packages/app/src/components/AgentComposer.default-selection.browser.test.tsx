@@ -1,19 +1,26 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { TerminalCli } from '@inkeep/openknowledge-core/handoff';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { notifyManager } from '@tanstack/react-query';
 import { act, cleanup } from '@testing-library/react';
 import type { ReactElement } from 'react';
-import { beforeEach, expect, onTestFinished, test } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
 import { composerArrivesAtRest } from '@/components/composer-at-rest.test-helper';
-import { __resetComposerDraftForTests } from '@/components/composer-draft-store';
+import {
+  __resetComposerDraftForTests,
+  setComposerDraftAgent,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
 import { CreatePromptComposer } from '@/components/empty-state/CreatePromptComposer';
+import { DesktopTerminalLaunchProvider } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
 import {
   type TerminalLaunchContextValue,
   TerminalLaunchProvider,
 } from '@/components/handoff/TerminalLaunchContext';
+import { subscribeToTerminalLaunchRequests } from '@/components/handoff/terminal-launch-events';
 import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
@@ -21,9 +28,17 @@ import {
 import type { HandoffDispatchInput } from '@/components/handoff/useHandoffDispatch';
 import { HomeComposer, type HomeComposerBrain } from '@/components/home/composer/HomeComposer';
 import { PageListProvider } from '@/components/PageListContext';
-import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { Button } from '@/components/ui/base-button';
+import { publishSelectionContext } from '@/editor/selection-context';
+import { inAppEnabledKey, terminalEnabledKey } from '@/lib/acp/enabled-agents';
+import {
+  type RegisteredAgent,
+  registerAgent,
+  reloadRegisteredAgentsFromStorage,
+} from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import { thisComputerBrainsReadOptions } from '@/lib/data/this-computer-brains';
 import { peekHomeAsk, queueHomeArrival, rememberHomeAsk, settleHomeAsk } from '@/lib/home-ask';
 import {
@@ -34,7 +49,11 @@ import {
   UNIFIED_AGENT_KEY,
 } from '@/lib/unified-agent-store';
 import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { useSetting } from '@/settings/root/use-setting';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+
+vi.mock('@/lib/acp/agent-choices-wait', () => ({ AGENT_CHOICES_WAIT_MS: 60_000 }));
 
 composerArrivesAtRest();
 
@@ -278,7 +297,587 @@ for (const surface of surfaces) {
   });
 }
 
-test('new-page composer keeps a pending Home prompt for retry when the default switches to a CLI', async ({
+describe('an agent picked for an unsent prompt', () => {
+  const CLAUDE = { source: 'registry', id: 'claude-acp', name: 'Claude' } as const;
+  const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex' } as const;
+  const [barBox, newTabBox] = surfaces;
+  type Box = (typeof surfaces)[number];
+
+  const inputOf = (box: Box) => page.getByRole('textbox', { name: box.inputName });
+  const sendOf = (box: Box) => page.getByTestId(box.sendId);
+
+  async function pick(box: Box, name: string) {
+    await page.getByTestId(box.pickerId).click();
+    await page.getByRole('menuitem', { name, exact: true }).click();
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+  }
+
+  async function write(box: Box, text: string) {
+    await inputOf(box).click();
+    await userEvent.keyboard(text);
+  }
+
+  function makeDefault(agent: RegisteredAgent) {
+    act(() => {
+      registerAgent(agent);
+      saveStickyAgent(threadAgentId(agent));
+    });
+  }
+
+  function TurnOff({ agentKey }: { agentKey: string }) {
+    const menus = useSetting('agents.inMenus', { setting: 'Agent', completionNotice: 'feature' });
+    return (
+      <Button disabled={!menus.canChange} onClick={() => menus.set({ [agentKey]: false })}>
+        Turn off
+      </Button>
+    );
+  }
+
+  function reload() {
+    cleanup();
+    __resetComposerDraftForTests();
+  }
+
+  function arriveFromHome(prompt: string, agent: string, agentName: string) {
+    act(() => {
+      rememberHomeAsk({ brainPath: window.location.pathname, prompt, agent, agentName });
+      queueHomeArrival();
+    });
+  }
+
+  function saveDraftFor(agent: string) {
+    setComposerDraftDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: PROMPT }] }],
+    });
+    setComposerDraftAgent(agent);
+  }
+
+  let chatStarts: boolean | Promise<boolean> = true;
+  let asked: AgentThreadLaunchDetail['agent'][] = [];
+
+  beforeEach(({ onTestFinished }) => {
+    chatStarts = true;
+    asked = [];
+    registerAgent(CLAUDE);
+    registerAgent(CODEX);
+    onTestFinished(
+      subscribeToAgentThreadLaunchRequests((request) => {
+        asked.push(request.agent);
+        if (typeof chatStarts === 'boolean') request.onSettled?.(chatStarts);
+        else void chatStarts.then(request.onSettled);
+      }),
+    );
+  });
+
+  for (const [box, other] of [
+    [barBox, newTabBox],
+    [newTabBox, barBox],
+  ] as const) {
+    test(`stays with it from the ${box.name} box through a reload, the ${other.name} box and a failed send, whatever the default becomes`, async () => {
+      mountLocalComposer(box.composer);
+      await write(box, PROMPT);
+      await pick(box, 'Claude');
+      makeDefault(CODEX);
+      expect.soft(sendOf(box).element()).toHaveAccessibleName('Ask Claude');
+
+      reload();
+      mountLocalComposer(box.composer);
+      await expect.element(inputOf(box)).toHaveTextContent(PROMPT);
+      await expect.element(sendOf(box)).toHaveAccessibleName('Ask Claude');
+
+      cleanup();
+      mountLocalComposer(other.composer);
+      await expect.element(inputOf(other)).toHaveTextContent(PROMPT);
+      await expect.element(sendOf(other)).toHaveAccessibleName('Ask Claude');
+
+      chatStarts = false;
+      await sendOf(other).click();
+      await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'claude-acp' }]);
+      await expect.element(inputOf(other)).toHaveTextContent(PROMPT);
+      chatStarts = true;
+      await sendOf(other).click();
+      await expect
+        .poll(() => asked)
+        .toEqual([
+          { source: 'registry', id: 'claude-acp' },
+          { source: 'registry', id: 'claude-acp' },
+        ]);
+    });
+  }
+
+  for (const box of surfaces) {
+    test(`does not get the next prompt from the ${box.name} box once it was sent or deleted by hand`, async () => {
+      const launches = mountLocalComposer(box.composer);
+      await write(box, PROMPT);
+      await pick(box, 'Claude CLI');
+      makeDefault(CODEX);
+      await sendOf(box).click();
+      await expect.poll(() => launches).toMatchObject([{ cli: 'claude' }]);
+      await expect.element(sendOf(box)).toHaveAccessibleName('Ask Codex');
+
+      await write(box, PROMPT);
+      await pick(box, 'Claude CLI');
+      makeDefault(CODEX);
+      await expect.element(sendOf(box)).toHaveAccessibleName('Ask Claude CLI');
+      await inputOf(box).click();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}{Backspace}');
+      await expect.element(sendOf(box)).toHaveAccessibleName('Ask Codex');
+    });
+
+    test(`stays when it is picked in the ${box.name} box before the first word`, async () => {
+      mountLocalComposer(box.composer);
+      await pick(box, 'Claude');
+      await write(box, PROMPT);
+      makeDefault(CODEX);
+      reload();
+      mountLocalComposer(box.composer);
+      await expect.element(sendOf(box)).toHaveAccessibleName('Ask Claude');
+    });
+
+    for (const gone of [
+      { agent: 'Claude', key: inAppEnabledKey('registry', 'claude-acp'), kind: 'in-app' },
+      { agent: 'Codex CLI', key: terminalEnabledKey('codex'), kind: 'terminal' },
+    ]) {
+      test(`keeps the words in the ${box.name} box and opens the picker when that ${gone.kind} agent is turned off`, async () => {
+        const device = createDeviceSettingsFixture(queryClient);
+        const launches = mountLocalComposer(
+          <device.Wrapper>
+            {box.composer}
+            <TurnOff agentKey={gone.key} />
+          </device.Wrapper>,
+        );
+        await write(box, PROMPT);
+        await pick(box, gone.agent);
+        await expect.element(sendOf(box)).toHaveAccessibleName(`Ask ${gone.agent}`);
+        await page.getByRole('button', { name: 'Turn off' }).click();
+        await expect.element(sendOf(box)).toHaveAccessibleName('Choose agent');
+        expect(sendOf(box).element()).toHaveAttribute('aria-haspopup', 'menu');
+        expect(sendOf(box).element()).toHaveAttribute('aria-expanded', 'false');
+
+        await inputOf(box).click();
+        await userEvent.keyboard('{Enter}');
+        await expect.element(page.getByRole('menu')).toBeVisible();
+        expect(sendOf(box).element()).toHaveAttribute('aria-expanded', 'true');
+        await userEvent.keyboard('{Escape}');
+        await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+        await sendOf(box).click();
+        await page.getByRole('menuitem', { name: 'Codex', exact: true }).click();
+        expect(asked).toEqual([]);
+        expect(launches).toEqual([]);
+
+        await expect.element(inputOf(box)).toHaveTextContent(PROMPT);
+        await expect.element(sendOf(box)).toHaveAccessibleName('Ask Codex');
+        expect(sendOf(box).element()).not.toHaveAttribute('aria-haspopup');
+        expect(sendOf(box).element()).not.toHaveAttribute('aria-expanded');
+        await sendOf(box).click();
+        await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'codex-acp' }]);
+      });
+    }
+  }
+
+  describe('and not known yet to be there after a reload', () => {
+    type SettingsAnswer = Awaited<
+      ReturnType<ReturnType<typeof createDeviceSettingsFixture>['settings']['get']>
+    >;
+    const inMenus = (value: Record<string, boolean>): SettingsAnswer => ({
+      settings: {
+        'agents.inMenus': {
+          value,
+          source: 'chosen',
+          capabilities: { change: { allowed: true, reasons: [] } },
+        },
+      },
+    });
+    const CLAUDE_KEY = inAppEnabledKey('registry', 'claude-acp');
+    const sending = () => page.getByTestId('composer-submission-status');
+    const boxesHearAnswers = () =>
+      act(() => new Promise<void>((resolve) => notifyManager.schedule(resolve)));
+
+    function settingsStillRead() {
+      const device = createDeviceSettingsFixture(queryClient);
+      const read = Promise.withResolvers<SettingsAnswer>();
+      device.endpoint.answerLocal('device.settings.get', () => read.promise);
+      return {
+        device,
+        answer: async (value: Record<string, boolean>) => {
+          await act(async () => read.resolve(inMenus(value)));
+          await expect.poll(() => queryClient.getQueryData(DEVICE_SETTINGS_KEY)).toBeDefined();
+          await boxesHearAnswers();
+        },
+      };
+    }
+
+    function mountWhileSettingsAreRead(box: Box) {
+      const { device, answer } = settingsStillRead();
+      const launches = mountLocalComposer(<device.Wrapper>{box.composer}</device.Wrapper>);
+      return { launches, answer };
+    }
+
+    async function pickAndReload(box: Box) {
+      mountLocalComposer(box.composer);
+      await write(box, PROMPT);
+      await pick(box, 'Claude');
+      makeDefault(CODEX);
+      reload();
+    }
+
+    async function sendAndSeeItHeld(box: Box, name: string) {
+      await expect.element(sendOf(box)).toHaveAccessibleName(name);
+      await inputOf(box).click();
+      await userEvent.keyboard('{Enter}{Enter}');
+      await expect.element(sending()).toHaveTextContent('Sending');
+      expect(sendOf(box).element()).toHaveAccessibleName(name);
+      expect(asked).toEqual([]);
+    }
+
+    for (const box of surfaces) {
+      test(`gets the prompt from the ${box.name} box once the agent settings say it is on`, async () => {
+        await pickAndReload(box);
+        const { answer } = mountWhileSettingsAreRead(box);
+        await sendAndSeeItHeld(box, 'Ask Claude');
+
+        await answer({ [CLAUDE_KEY]: true });
+
+        await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'claude-acp' }]);
+        await expect.element(sending()).not.toHaveTextContent('Sending');
+        await expect.element(inputOf(box)).toHaveTextContent('');
+      });
+
+      test(`leaves the words in the ${box.name} box and opens the picker once the agent settings say it is off`, async () => {
+        await pickAndReload(box);
+        const { answer } = mountWhileSettingsAreRead(box);
+        await sendAndSeeItHeld(box, 'Ask Claude');
+
+        await answer({ [CLAUDE_KEY]: false });
+
+        await expect.element(sendOf(box)).toHaveAccessibleName('Choose agent');
+        await expect.element(page.getByRole('menu')).toBeVisible();
+        await expect.element(sending()).not.toHaveTextContent('Sending');
+        await expect.element(inputOf(box)).toHaveTextContent(PROMPT);
+        expect(asked).toEqual([]);
+      });
+
+      test(`gives a prompt held in the ${box.name} box to the agent picked meanwhile, once`, async () => {
+        await pickAndReload(box);
+        const { answer, launches } = mountWhileSettingsAreRead(box);
+        await sendAndSeeItHeld(box, 'Ask Claude');
+
+        await pick(box, 'Codex CLI');
+        await expect.poll(() => launches).toMatchObject([{ cli: 'codex' }]);
+        await answer({ [CLAUDE_KEY]: true });
+
+        await expect.element(sending()).not.toHaveTextContent('Sending');
+        await expect.element(inputOf(box)).toHaveTextContent('');
+        expect(asked).toEqual([]);
+        expect(launches).toHaveLength(1);
+      });
+
+      test(`does not send a prompt held in the ${box.name} box once its words are changed`, async () => {
+        await pickAndReload(box);
+        const { answer } = mountWhileSettingsAreRead(box);
+        await sendAndSeeItHeld(box, 'Ask Claude');
+
+        await userEvent.keyboard('{End} today');
+        await expect.element(sending()).not.toHaveTextContent('Sending');
+        await answer({ [CLAUDE_KEY]: true });
+
+        await expect.element(inputOf(box)).toHaveTextContent(`${PROMPT} today`);
+        await expect.element(sendOf(box)).toHaveAccessibleName('Ask Claude');
+        expect(asked).toEqual([]);
+      });
+
+      test(`stays named in the ${box.name} box when it is an app turned on by hand and only its check has answered`, async () => {
+        saveStickyAgent('cursor');
+        mountLocalComposer(box.composer);
+        await write(box, PROMPT);
+        await pick(box, 'Cursor Desktop');
+        makeDefault(CODEX);
+        reload();
+        queryClient.clear();
+        Object.assign(window.okDesktop ?? {}, {
+          shell: { detectProtocol: async () => ({ installed: false }) },
+        });
+        const { answer } = mountWhileSettingsAreRead(box);
+        await expect
+          .poll(() => queryClient.getQueryData([DEVICE_ROOT, 'installed-apps']))
+          .toBeDefined();
+        await boxesHearAnswers();
+        await expect.element(sendOf(box)).toHaveAccessibleName('Open Cursor Desktop');
+
+        await answer({ 'desktop:cursor': true });
+        await expect.element(sendOf(box)).toHaveAccessibleName('Open Cursor Desktop');
+      });
+
+      for (const { installed, outcome } of [
+        { installed: true, outcome: 'gets the prompt' },
+        { installed: false, outcome: 'opens the picker' },
+      ])
+        test(`${outcome} from the ${box.name} box once the terminal agents are listed: installed ${installed}`, async () => {
+          saveStickyAgent(terminalCliId('claude'));
+          const listed = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
+          const started: string[] = [];
+          onTestFinished(
+            subscribeToTerminalLaunchRequests((request) => {
+              if (request.kind !== 'cli') return;
+              started.push(request.cli);
+              request.receipt?.settle(true);
+            }),
+          );
+          mountLocalComposer(box.composer);
+          await write(box, PROMPT);
+          await pick(box, 'Claude CLI');
+          makeDefault(CODEX);
+          reload();
+          Object.assign(window.okDesktop ?? {}, {
+            config: { mcpLauncher: 'cloud', ptyAvailable: true },
+            terminal: { cliInstalledMap: () => listed.promise },
+          });
+          mountComposer(
+            <DesktopTerminalLaunchProvider bridge={window.okDesktop ?? null}>
+              {box.composer}
+            </DesktopTerminalLaunchProvider>,
+            null,
+          );
+          await sendAndSeeItHeld(box, 'Ask Claude CLI');
+          expect(started).toEqual([]);
+
+          await act(async () => listed.resolve({ claude: installed, codex: true }));
+
+          if (installed) await expect.poll(() => started).toEqual(['claude']);
+          else {
+            await expect.element(sendOf(box)).toHaveAccessibleName('Choose agent');
+            await expect.element(page.getByRole('menu')).toBeVisible();
+            expect(started).toEqual([]);
+          }
+          await expect.element(inputOf(box)).toHaveTextContent(installed ? '' : PROMPT);
+          expect(asked).toEqual([]);
+        });
+    }
+
+    const quoteOtherText = () =>
+      act(() =>
+        publishSelectionContext('field-notes', 'wysiwyg', {
+          surface: 'wysiwyg',
+          documentPath: 'field-notes',
+          markdown: 'the second trip',
+          charLen: 15,
+          lineCount: 1,
+        }),
+      );
+    test.each([
+      { first: 'Ask AI is collapsed', shown: { dismissed: true }, quote: () => {} },
+      { first: 'another page is opened', shown: { documentPath: 'trip-plan' }, quote: () => {} },
+      { first: 'other text is quoted', shown: {}, quote: quoteOtherText },
+    ])(
+      'is not sent when $first first, and keeps its words and its agent',
+      async ({ shown, quote }) => {
+        await pickAndReload(barBox);
+        const { device, answer } = settingsStillRead();
+        enterLocalFixture();
+        const bar = (shown: { dismissed?: boolean; documentPath?: string }) => (
+          <PageListProvider enabled={false}>
+            <ExternalHandoffGateProvider>
+              <device.Wrapper>
+                <BottomComposer documentPath="field-notes" surface="wysiwyg" {...shown} />
+              </device.Wrapper>
+            </ExternalHandoffGateProvider>
+          </PageListProvider>
+        );
+        const view = renderWithI18n(bar({}));
+        await sendAndSeeItHeld(barBox, 'Ask Claude');
+
+        view.rerender(bar(shown));
+        quote();
+        await answer({ [CLAUDE_KEY]: true });
+        view.rerender(bar({}));
+
+        await expect.element(inputOf(barBox)).toHaveTextContent(PROMPT);
+        await expect.element(sendOf(barBox)).toHaveAccessibleName('Ask Claude');
+        expect(asked).toEqual([]);
+      },
+    );
+
+    test.each([
+      { answer: 'is there', listed: { claude: true, codex: true }, sent: ['claude'] },
+      { answer: 'gave no answer', listed: { codex: true }, sent: ['claude'] },
+      { answer: 'is not there', listed: { claude: false, codex: true }, sent: [] },
+    ])(
+      'is still named on Home while the terminal agents are listed: it $answer',
+      async ({ listed: answer, sent }) => {
+        confirmClisOnThisComputer({ claude: true, codex: true });
+        const home = <HomeComposer brains={[]} onOpen={() => {}} />;
+        mountWithTerminals(home);
+        await write(newTabBox, PROMPT);
+        await pick(newTabBox, 'Claude CLI');
+        makeDefault(CODEX);
+
+        reload();
+        queryClient.clear();
+        const listed = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
+        Object.assign(window.okDesktop ?? {}, {
+          terminal: { cliInstalledMap: () => listed.promise },
+        });
+        const launches = mountWithTerminals(home);
+        await sendAndSeeItHeld(newTabBox, 'Ask Claude CLI');
+        expect(launches).toEqual([]);
+
+        await act(async () => listed.resolve(answer));
+        await expect.element(sending()).not.toHaveTextContent('Sending');
+        await expect.poll(() => launches.map(({ cli }) => cli)).toEqual(sent);
+        await expect
+          .element(sendOf(newTabBox))
+          .toHaveAccessibleName(sent.length > 0 ? 'Ask Codex' : 'Choose agent');
+        expect(asked).toEqual([]);
+      },
+    );
+  });
+
+  test('on Home stays with it through a reload and goes with it into the chosen brain, whatever the default becomes', async () => {
+    confirmClisOnThisComputer({ claude: true, codex: true });
+    const brain = { id: 'fixture', name: 'field-notes', path: BRAIN_DIR, acceptsTerminalCli: true };
+    const home = <HomeComposer brains={[brain]} onOpen={() => {}} />;
+    mountWithTerminals(home);
+    await write(newTabBox, PROMPT);
+    await pick(newTabBox, 'Claude CLI');
+    makeDefault(CODEX);
+
+    reload();
+    mountWithTerminals(home);
+    await expect.element(inputOf(newTabBox)).toHaveTextContent(PROMPT);
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Claude CLI');
+    await page.getByRole('button', { name: 'Choose a brain' }).click();
+    await page.getByRole('menuitemradio', { name: brain.name }).click();
+    await sendOf(newTabBox).click();
+
+    await expect
+      .poll(() => peekHomeAsk(BRAIN_DIR))
+      .toMatchObject({ prompt: PROMPT, agent: terminalCliId('claude') });
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Codex');
+  });
+
+  test('gets the prompt that Home sends into a brain, whatever the default is there', async () => {
+    makeDefault(CODEX);
+    mountLocalComposer(newTabBox.composer);
+    arriveFromHome(PROMPT, threadAgentId(CLAUDE), CLAUDE.name);
+
+    await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'claude-acp' }]);
+  });
+
+  test('stays named with its words while a prompt from Home waits for its own agent to be checked', async () => {
+    mountLocalComposer(newTabBox.composer);
+    await write(newTabBox, PROMPT);
+    await pick(newTabBox, 'Claude');
+    makeDefault(CODEX);
+    reload();
+    const listed = Promise.withResolvers<Partial<Record<TerminalCli, boolean>>>();
+    Object.assign(window.okDesktop ?? {}, {
+      config: { mcpLauncher: 'cloud', ptyAvailable: true },
+      terminal: { cliInstalledMap: () => listed.promise },
+    });
+    mountLocalComposer(newTabBox.composer);
+    arriveFromHome('List the open questions', terminalCliId('codex'), 'Codex CLI');
+    await expect.element(page.getByText(/^Checking that Codex CLI is on this/)).toBeVisible();
+
+    await expect.element(inputOf(newTabBox)).toHaveTextContent(PROMPT);
+    expect(sendOf(newTabBox).element()).toHaveAccessibleName('Ask Claude');
+    await act(async () => listed.resolve({ claude: true, codex: true }));
+  });
+
+  test('is still there after a prompt from Home was sent to its own agent from the same box', async () => {
+    mountLocalComposer(newTabBox.composer);
+    await write(newTabBox, PROMPT);
+    await pick(newTabBox, 'Claude');
+    makeDefault(CODEX);
+    arriveFromHome('List the open questions', threadAgentId(CODEX), CODEX.name);
+
+    await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'codex-acp' }]);
+    await expect.element(inputOf(newTabBox)).toHaveTextContent(PROMPT);
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Claude');
+  });
+
+  test.each([
+    { saved: 'there', agent: threadAgentId(CLAUDE), named: 'Ask Claude' },
+    { saved: 'gone', agent: terminalCliId('pi'), named: 'Choose agent' },
+  ])(
+    'has no say in a prompt from Home that the brain refuses, and is not replaced by the agent picked for that one: it is $saved',
+    async ({ agent, named }) => {
+      makeDefault(CODEX);
+      enterLocalFixture();
+      saveDraftFor(agent);
+      const launches = mountWithTerminals(newTabBox.composer);
+      await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
+      arriveFromHome('List the open questions', 'in-app-thread:registry:retired-acp', 'Retired');
+
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent(
+          "Not sent: Retired isn't available in this brain, which would use Codex. Choose an agent, then send.",
+        );
+      expect(sendOf(newTabBox).element()).toHaveAccessibleName('Ask Codex');
+
+      await pick(newTabBox, 'Claude CLI');
+      await sendOf(newTabBox).click();
+      await expect.poll(() => launches).toMatchObject([{ cli: 'claude' }]);
+      await expect.element(inputOf(newTabBox)).toHaveTextContent(PROMPT);
+      await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  test('has no say in the migration prompt, and is not replaced by the agent picked for that one', async () => {
+    makeDefault(CODEX);
+    enterLocalFixture();
+    saveDraftFor(threadAgentId(CLAUDE));
+    mountWithTerminals(
+      <CreatePromptComposer
+        scenario="home"
+        seedText="Move my notes over"
+        onTransientDraftSent={() => {}}
+      />,
+    );
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Codex');
+    await pick(newTabBox, 'Codex CLI');
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Codex CLI');
+
+    cleanup();
+    mountWithTerminals(newTabBox.composer);
+    await expect.element(inputOf(newTabBox)).toHaveTextContent(PROMPT);
+    await expect.element(sendOf(newTabBox)).toHaveAccessibleName('Ask Claude');
+  });
+
+  test.each([
+    { meanwhile: 'one is picked by hand', picked: 'Codex CLI', named: 'Ask Codex CLI' },
+    { meanwhile: 'none is picked', picked: null, named: 'Ask Codex' },
+  ])(
+    'goes with words that replaced a prompt from Home during its send only when picked by hand: $meanwhile',
+    async ({ picked, named }) => {
+      const started = Promise.withResolvers<boolean>();
+      chatStarts = started.promise;
+      makeDefault(CODEX);
+      enterLocalFixture();
+      saveDraftFor(terminalCliId('claude'));
+      mountWithTerminals(newTabBox.composer);
+      arriveFromHome('List the open questions', threadAgentId(CLAUDE), CLAUDE.name);
+      await expect.poll(() => asked).toEqual([{ source: 'registry', id: 'claude-acp' }]);
+
+      await inputOf(newTabBox).click();
+      await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}Draft the agenda');
+      if (picked !== null) await pick(newTabBox, picked);
+      makeDefault(CODEX);
+      await act(async () => started.resolve(true));
+
+      await expect.element(inputOf(newTabBox)).toHaveTextContent('Draft the agenda');
+      await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
+      reload();
+      mountWithTerminals(newTabBox.composer);
+      await expect.element(inputOf(newTabBox)).toHaveTextContent('Draft the agenda');
+      await expect.element(sendOf(newTabBox)).toHaveAccessibleName(named);
+    },
+  );
+});
+
+test('new-page composer keeps a pending Home prompt for retry with its agent when the default switches to a CLI, and sends it once to the agent picked by hand', async ({
   onTestFinished,
 }) => {
   const launches = mountLocalComposer(<CreatePromptComposer scenario="new-project" />);
@@ -322,13 +921,26 @@ test('new-page composer keeps a pending Home prompt for retry when the default s
   await expect.element(draft).toHaveTextContent(PROMPT);
   expect(peekHomeAsk()?.prompt).toBe(PROMPT);
   await expect.element(send).toBeEnabled();
+  await expect.element(send).toHaveAccessibleName('Ask Codex');
+  await send.click();
+  await expect.poll(() => threadLaunches.length).toBe(2);
+  expect(threadLaunches[1]).toMatchObject({
+    agent: { source: agent.source, id: agent.id },
+    prompt: PROMPT,
+  });
+  await act(async () => threadLaunches[1]?.onSettled?.(false));
+  expect(launches).toEqual([]);
+  expect(peekHomeAsk()?.prompt).toBe(PROMPT);
+
+  await page.getByTestId('create-with-agent-menu').click();
+  await page.getByRole('menuitem', { name: 'Codex CLI', exact: true }).click();
   await expect.element(send).toHaveAccessibleName('Ask Codex CLI');
-  await draft.click();
-  await expect.element(draft).toHaveFocus();
-  await userEvent.keyboard('{Enter}');
+  await send.click();
+  await expect.poll(() => launches.length).toBe(1);
   expect(launches).toEqual([
     { cli: 'codex', input: expect.objectContaining({ createDescription: PROMPT }) },
   ]);
+  expect(threadLaunches).toHaveLength(2);
   expect(peekHomeAsk()).toBeNull();
 });
 

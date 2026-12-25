@@ -1,6 +1,7 @@
 import type { HandoffTarget, InstallState, TerminalCli } from '@inkeep/openknowledge-core/handoff';
 import { TERMINAL_CLI_IDS, TERMINAL_CLIS } from '@inkeep/openknowledge-core/handoff';
 import { t } from '@lingui/core/macro';
+import type { ListedInstallState } from '@/lib/handoff/install-detect';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import {
   parseStickyCliId,
@@ -61,12 +62,15 @@ export function enabledDesktopTargets(
 
 export function unresolvedDesktopTargets(
   overrides: EnabledOverrides,
-  installStates: Partial<Record<HandoffTarget, InstallState>>,
+  installStates: Partial<Record<HandoffTarget, ListedInstallState>>,
 ): HandoffTarget[] {
-  return VISIBLE_TARGETS.filter(
-    (t) =>
-      overrides[desktopEnabledKey(t.id)] === undefined && installStates[t.id]?.installed == null,
-  ).map((t) => t.id);
+  return VISIBLE_TARGETS.filter((t) => {
+    const state = installStates[t.id];
+    return (
+      overrides[desktopEnabledKey(t.id)] === undefined &&
+      (state?.installed == null || state.unanswered === true)
+    );
+  }).map((t) => t.id);
 }
 
 export interface LauncherSelectionInputs {
@@ -132,6 +136,47 @@ export function resolveLauncherSelection(inputs: LauncherSelectionInputs): Launc
   }
   if (bareTerminalFallback && terminalAvailable) return { kind: 'terminal' };
   return { kind: 'none' };
+}
+
+export function resolveDraftSelection(
+  pick: string | null,
+  {
+    threadAgents,
+    settingsRead,
+  }: { readonly threadAgents: readonly RegisteredAgent[]; readonly settingsRead: boolean },
+  inputs: LauncherSelectionInputs,
+): LauncherSelection {
+  if (pick === null) return resolveLauncherSelection(inputs);
+  const selection = resolveLauncherSelection({
+    ...inputs,
+    ...(settingsRead
+      ? {}
+      : {
+          enabledClis: TERMINAL_CLI_IDS,
+          unresolvedDesktopTargets: VISIBLE_TARGETS.map(({ id }) => id),
+        }),
+    sticky: pick,
+    effectiveThreadAgent: threadAgents.find((agent) => threadAgentId(agent) === pick) ?? null,
+  });
+  const isPicked =
+    selection.kind !== 'none' &&
+    selection.kind !== 'terminal' &&
+    launcherSelectionKey(selection) === pick;
+  return isPicked ? selection : { kind: 'none' };
+}
+
+export function pickAwaitsAnswer(
+  selection: LauncherSelection,
+  known: {
+    readonly settingsRead: boolean;
+    readonly pickedHere: boolean;
+    readonly clisRead: boolean;
+  },
+): boolean {
+  if (selection.kind === 'none') return false;
+  return (
+    (!known.settingsRead && !known.pickedHere) || (selection.kind === 'cli' && !known.clisRead)
+  );
 }
 
 export function launcherSelectionKey(selection: LauncherRecipient): string {

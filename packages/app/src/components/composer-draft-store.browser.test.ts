@@ -6,6 +6,7 @@ import {
   getComposerDraft,
   sentComposerDraft,
   setComposerDismissed,
+  setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
 } from './composer-draft-store';
@@ -156,6 +157,77 @@ describe('the Ask AI draft while signed out', () => {
       expect(openWindow().load(() => getComposerDraft().doc)).toEqual(newer);
     },
   );
+
+  test('two windows each bring back the agent picked for their own prompt after a reload, and a new window starts with the last prompt typed and its agent', () => {
+    const [one, other] = [openWindow(), openWindow()];
+    const first = doc(text('summarize the plan'));
+    const second = doc(text('compare the two budgets'));
+    one.load(() => {
+      setComposerDraftDoc(first);
+      setComposerDraftAgent('cursor');
+    });
+    other.load(() => {
+      setComposerDraftAgent('codex');
+      setComposerDraftDoc(second);
+    });
+
+    one.load(() => setComposerDraftAgent('claude-code'));
+
+    expect(one.load(getComposerDraft)).toMatchObject({ doc: first, agent: 'claude-code' });
+    expect(other.load(getComposerDraft)).toMatchObject({ doc: second, agent: 'codex' });
+    expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: second, agent: 'codex' });
+  });
+
+  test('a window that only showed a prompt keeps its agent, though another window picked one for the same words since', () => {
+    const shown = doc(text('summarize the plan'));
+    localStorage.setItem(DRAFT_KEY, JSON.stringify({ ...shown, agent: 'cursor' }));
+    const [one, other] = [openWindow(), openWindow()];
+    one.load(getComposerDraft);
+    other.load(() => setComposerDraftAgent('codex'));
+
+    expect(one.load(getComposerDraft)).toMatchObject({ doc: shown, agent: 'cursor' });
+    expect(openWindow().load(getComposerDraft)).toMatchObject({ doc: shown, agent: 'codex' });
+  });
+
+  test('a draft stored without an agent opens with none', () => {
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(doc(text('condense my AGENTS.md'))));
+    expect(getComposerDraft()).toMatchObject({
+      doc: doc(text('condense my AGENTS.md')),
+      agent: null,
+    });
+  });
+
+  test('a draft stored with an agent keeps its words at the root, where every released version reads them', () => {
+    setComposerDraftDoc(doc(text('condense my AGENTS.md')));
+    setComposerDraftAgent('cursor');
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY) ?? 'null')).toEqual({
+      ...doc(text('condense my AGENTS.md')),
+      agent: 'cursor',
+    });
+  });
+
+  test('a sent prompt takes its agent with it, from this window and from the copy a new window starts with', () => {
+    const sent = doc(text('condense my AGENTS.md'));
+    setComposerDraftDoc(sent);
+    setComposerDraftAgent('cursor');
+    sentComposerDraft(sent).clear();
+    __resetComposerDraftForTests();
+    expect(getComposerDraft()).toMatchObject({ doc: null, agent: null });
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull();
+  });
+
+  test('a prompt sent without words takes its agent with it, unless words were typed since', () => {
+    setComposerDraftAgent('cursor');
+    sentComposerDraft(doc()).clear();
+    expect(getComposerDraft()).toMatchObject({ doc: null, agent: null });
+
+    setComposerDraftAgent('cursor');
+    const sent = sentComposerDraft(doc());
+    const typed = doc(text('compare the two budgets'));
+    setComposerDraftDoc(typed);
+    sent.clear();
+    expect(getComposerDraft()).toMatchObject({ doc: typed, agent: 'cursor' });
+  });
 
   test('notifies subscribers on every set, and not after unsubscribe', () => {
     let notifications = 0;

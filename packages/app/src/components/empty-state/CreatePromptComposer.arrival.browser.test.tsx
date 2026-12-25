@@ -456,6 +456,7 @@ describe('a prompt sent from Home', () => {
         .toHaveTextContent(
           "Not sent: Codex isn't available in this brain, which would use Claude. Choose an agent, then send.",
         );
+      expect(screen.getByTestId('create-with-agent')).toHaveAccessibleName('Ask Claude');
       expect(launches).toEqual([]);
       expect(screen.getByRole('button', { name: /Remove notes\.md/ })).toBeVisible();
       expect(peekHomeAsk()).toMatchObject({ prompt: 'Summarize these notes', files: [file] });
@@ -1059,9 +1060,9 @@ describe('a prompt sent from Home', () => {
 
     finish({ ok: false, reason: 'dispatch-error' });
     expect(await screen.findByRole('alert')).toBeVisible();
-    expect(screen.getByTestId('create-with-agent')).toHaveAccessibleName('Open ChatGPT Desktop');
+    expect(screen.getByTestId('create-with-agent')).toHaveAccessibleName('Open Cursor Desktop');
     await userEvent.keyboard('{Enter}');
-    expect(dispatch.mock.calls.map((call) => call[0])).toEqual(['cursor', 'codex']);
+    expect(dispatch.mock.calls.map((call) => call[0])).toEqual(['cursor', 'cursor']);
   });
 
   test('keeps what was typed while the external app opened, and Home lets the prompt go', async () => {

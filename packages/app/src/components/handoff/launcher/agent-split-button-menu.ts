@@ -3,7 +3,7 @@ import { t } from '@lingui/core/macro';
 import type { AgentLauncher } from './use-agent-launcher';
 
 export function agentSplitButtonMenu(launcher: AgentLauncher) {
-  const { selection, defaultThreadAgent, selectedCli, selectedTarget } = launcher;
+  const { selection, selectedCli, selectedTarget } = launcher;
   return {
     enabledTargets: launcher.desktopTargets,
     selectedTargetId: selectedTarget,
@@ -15,9 +15,8 @@ export function agentSplitButtonMenu(launcher: AgentLauncher) {
       ...(agent.iconUrl !== undefined ? { iconUrl: agent.iconUrl } : {}),
       selected:
         selection.kind === 'thread' &&
-        defaultThreadAgent !== null &&
-        defaultThreadAgent.source === agent.source &&
-        defaultThreadAgent.id === agent.id,
+        selection.agent.source === agent.source &&
+        selection.agent.id === agent.id,
       onSelect: () => launcher.chooseThreadAgent(agent),
     })),
     terminals: launcher.terminalClis.map((cli) => {
@@ -30,8 +29,7 @@ export function agentSplitButtonMenu(launcher: AgentLauncher) {
         onSelect: () => launcher.chooseCli(cli),
       };
     }),
-    onMenuOpenChange: (open: boolean) => {
-      if (open) void launcher.refresh();
-    },
+    menuOpen: launcher.pickerOpen,
+    onMenuOpenChange: launcher.showPicker,
   };
 }

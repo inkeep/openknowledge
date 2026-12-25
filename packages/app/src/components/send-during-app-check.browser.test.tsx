@@ -3,24 +3,32 @@ import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render } from '@testing-library/react';
+import { act, cleanup, render } from '@testing-library/react';
 import type { JSONContent } from '@tiptap/core';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
-import { getComposerDraft, setComposerDraftDoc } from '@/components/composer-draft-store';
+import {
+  __resetComposerDraftForTests,
+  getComposerDraft,
+  setComposerDraftAgent,
+  setComposerDraftDoc,
+} from '@/components/composer-draft-store';
 import { CreatePromptComposer } from '@/components/empty-state/CreatePromptComposer';
 import { FileTargetMenuActionHandler } from '@/components/FileTargetMenuActionHandler';
 import { ExternalHandoffGateProvider } from '@/components/handoff/ExternalHandoffGate';
+import { subscribeToAgentThreadLaunchRequests } from '@/components/handoff/thread-launch-events';
 import { useHandoffDispatch } from '@/components/handoff/useHandoffDispatch';
 import { Button } from '@/components/ui/base-button';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
+import { DEVICE_ROOT } from '@/lib/data/query-roots';
+import { peekHomeAsk, queueHomeArrival, rememberHomeAsk, settleHomeAsk } from '@/lib/home-ask';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
-import { saveStickyAgent } from '@/lib/unified-agent-store';
+import { IN_APP_THREAD_ID, saveStickyAgent } from '@/lib/unified-agent-store';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null, activeTarget: null }),
@@ -88,6 +96,7 @@ function openOnDesktop(id = '3f2504e0-4f89-41d3-9a0c-0305e82c3301') {
 
 function openInLocalBrowserEditor() {
   const answer = Promise.withResolvers<Response>();
+  answer.promise.catch(() => {});
   answerCheck = (installed) =>
     answer.resolve(Response.json({ 'claude-cli': installed, codex: installed, cursor: installed }));
   failCheck = () => answer.reject(new TypeError('Failed to fetch'));
@@ -289,6 +298,127 @@ describe.each(BOXES)('a prompt sent from "$box" while installed apps are checked
     await expect
       .element(page.getByRole('textbox', { name: box }))
       .toHaveTextContent('Draft the launch post');
+  });
+});
+
+const HOSTS = [
+  { host: 'the desktop app', open: openOnDesktop },
+  { host: 'the local browser editor', open: openInLocalBrowserEditor },
+];
+
+describe('an app that was chosen and whose check has failed', () => {
+  let chats: unknown[] = [];
+
+  beforeEach(() => {
+    chats = [];
+    onTestFinished(subscribeToAgentThreadLaunchRequests(({ prompt }) => chats.push(prompt)));
+    onTestFinished(() => {
+      sessionStorage.clear();
+      __resetComposerDraftForTests();
+    });
+  });
+
+  async function checkHasFailed() {
+    failCheck();
+    await expect
+      .poll(() => queryClient.getQueryState([DEVICE_ROOT, 'installed-apps']))
+      .toMatchObject({ status: 'success', fetchStatus: 'idle', data: { complete: false } });
+  }
+
+  const CHOICES = [
+    { choice: 'as the default', choose: () => saveStickyAgent('cursor') },
+    { choice: 'for this prompt', choose: () => setComposerDraftAgent('cursor') },
+  ];
+
+  for (const { box, composer } of BOXES)
+    for (const { host, open } of HOSTS)
+      test.each(CHOICES)(
+        `still gets the prompt from "${box}" in ${host}, chosen $choice`,
+        async ({ choose }) => {
+          open();
+          setComposerDraftDoc(PROMPT);
+          choose();
+          render(editor(composer));
+          await checkHasFailed();
+
+          await expect
+            .element(page.getByRole('button', { name: 'Open Cursor Desktop' }))
+            .toBeVisible();
+          await pressSend(box);
+
+          await expect.poll(openedApps).toEqual(['cursor']);
+          expect(chats).toEqual([]);
+          expect(openExternal).not.toHaveBeenCalled();
+        },
+      );
+
+  test.each(BOXES)(
+    'still gets the prompt from "$box" when no other agent is there',
+    async ({ box, composer }) => {
+      localStorage.clear();
+      reloadRegisteredAgentsFromStorage();
+      openOnDesktop();
+      saveStickyAgent('cursor');
+      setComposerDraftDoc(PROMPT);
+      render(editor(composer));
+      await checkHasFailed();
+
+      await expect.element(page.getByRole('button', { name: 'Open Cursor Desktop' })).toBeVisible();
+      await pressSend(box);
+
+      await expect.poll(openedApps).toEqual(['cursor']);
+    },
+  );
+
+  test.each(BOXES)('is not listed among the agents to choose in "$box"', async ({ composer }) => {
+    openOnDesktop();
+    saveStickyAgent('cursor');
+    setComposerDraftDoc(PROMPT);
+    render(editor(composer));
+    await checkHasFailed();
+
+    await page.getByRole('button', { name: 'Choose agent' }).click();
+    await expect.element(page.getByRole('menuitem', { name: 'Claude' })).toBeVisible();
+    expect(page.getByRole('menuitem', { name: 'Cursor Desktop' }).query()).toBeNull();
+  });
+
+  test.each([
+    { now: 'the default', sticky: 'cursor' },
+    { now: 'not the default', sticky: IN_APP_THREAD_ID },
+  ])('still gets the prompt sent to it from Home when it is $now', async ({ sticky }) => {
+    openOnDesktop();
+    saveStickyAgent(sticky);
+    render(editor(<CreatePromptComposer scenario="existing-repo" />));
+    await checkHasFailed();
+    onTestFinished(() => {
+      const kept = peekHomeAsk();
+      if (kept !== null) settleHomeAsk(kept.id);
+    });
+
+    act(() => {
+      rememberHomeAsk({
+        brainPath: window.location.pathname,
+        prompt: 'List the open questions',
+        agent: 'cursor',
+        agentName: 'Cursor Desktop',
+      });
+      queueHomeArrival();
+    });
+
+    await expect.poll(openedApps).toEqual(['cursor']);
+    expect(page.getByRole('alert').query()).toBeNull();
+  });
+
+  test('still gets the page from the file menu', async () => {
+    openOnDesktop();
+    saveStickyAgent('cursor');
+    render(editor(<FileTargetMenuActionHandler />));
+    await checkHasFailed();
+
+    emitLocalMenuAction('send-to-ai');
+
+    await expect.poll(openedApps).toEqual(['cursor']);
+    expect(chats).toEqual([]);
   });
 });
 

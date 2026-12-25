@@ -9,14 +9,19 @@ export const UNIQUE_SCHEMES: ReadonlyArray<string> = [
 interface SchemeProbeResult {
   readonly installed: boolean;
   readonly displayName?: string;
+  readonly unanswered?: true;
+}
+
+export interface ListedInstallState extends InstallState {
+  readonly unanswered?: true;
 }
 
 export type SchemeStates = Readonly<Record<string, SchemeProbeResult>>;
 
 export function schemeStatesToTargetStates(
   schemeStates: SchemeStates,
-): Record<HandoffTarget, InstallState> {
-  const out = {} as Record<HandoffTarget, InstallState>;
+): Record<HandoffTarget, ListedInstallState> {
+  const out = {} as Record<HandoffTarget, ListedInstallState>;
   for (const target of KNOWN_TARGETS) {
     const scheme = target.schemes[0];
     const probed = scheme !== undefined ? schemeStates[scheme] : undefined;
@@ -26,6 +31,7 @@ export function schemeStatesToTargetStates(
         : {
             installed: probed.installed,
             ...(probed.displayName !== undefined ? { displayName: probed.displayName } : {}),
+            ...(probed.unanswered === true ? { unanswered: true } : {}),
           };
   }
   return out;
@@ -72,12 +78,13 @@ export async function probeViaLocalApi(
   return out;
 }
 
-export const NOT_INSTALLED: SchemeStates = Object.fromEntries(
-  UNIQUE_SCHEMES.map((scheme) => [scheme, { installed: false }]),
+export const NO_ANSWER: SchemeStates = Object.fromEntries(
+  UNIQUE_SCHEMES.map((scheme) => [scheme, { installed: false, unanswered: true }]),
 );
 
 export interface InstalledApps {
   readonly states: SchemeStates;
+  readonly lastAnswers: SchemeStates;
   readonly complete: boolean;
 }
 
@@ -90,6 +97,7 @@ export function installedAppsAfter(
   );
   return {
     states: { ...foundInstalled, ...answered },
+    lastAnswers: { ...known?.lastAnswers, ...answered },
     complete: UNIQUE_SCHEMES.every((scheme) => scheme in answered),
   };
 }

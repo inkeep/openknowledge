@@ -62,12 +62,17 @@ import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { isDesktopTargetEnabled, isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
 import { type ChatPlace, prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
-import { enabledOverridesOnTheirWay, useEnabledOverrides } from '@/lib/acp/enabled-agents';
+import {
+  enabledOverridesOnTheirWay,
+  useEnabledOverrides,
+  useEnabledOverridesSettled,
+} from '@/lib/acp/enabled-agents';
 import {
   enabledDesktopTargets,
   enabledTerminalClis,
   type LauncherSelection,
-  resolveLauncherSelection,
+  pickAwaitsAnswer,
+  resolveDraftSelection,
   unresolvedDesktopTargets,
 } from '@/lib/acp/launcher-selection';
 import {
@@ -93,6 +98,7 @@ import {
   IN_APP_THREAD_ID,
   saveStickyAgent,
   terminalCliId,
+  threadAgentId,
   useStickyAgent,
 } from '@/lib/unified-agent-store';
 import { useBrain } from '@/lib/use-brain';
@@ -103,6 +109,7 @@ import {
   clearComposerDraft,
   getComposerDraft,
   sentComposerDraft,
+  setComposerDraftAgent,
   setComposerDraftDoc,
   subscribeComposerDraft,
   useClearSentDraft,
@@ -161,11 +168,13 @@ export function BottomComposer({
     refresh: refreshInstalledAgents,
   } = useInstalledAgents();
   const overrides = useEnabledOverrides();
+  const settingsRead = useEnabledOverridesSettled();
   const { dispatch } = useHandoffDispatch();
   const terminalLaunch = useTerminalLaunch();
   const clisWithoutTerminal = useClisWithoutTerminal();
   const stickyId = useStickyAgent();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [pickedHere, setPickedHere] = useState(false);
+  const [pickerOpen, setPickerOpen] = useState(false);
   const [isEmpty, setIsEmpty] = useState(true);
   const inputRef = useRef<ComposerMentionInputHandle>(null);
   const { isSeedIntact, onContentChanged: onPrefillContentChanged } = useConflictComposerPrefill(
@@ -177,7 +186,10 @@ export function BottomComposer({
   const clampRef = useRef<(() => void) | null>(null);
 
   useClearSentDraft(inputRef);
-  const { doc: savedDraftDoc } = useSyncExternalStore(subscribeComposerDraft, getComposerDraft);
+  const { doc: savedDraftDoc, agent: pick } = useSyncExternalStore(
+    subscribeComposerDraft,
+    getComposerDraft,
+  );
 
   const [launchError, setLaunchError] = useLaunchError();
   const threadClient = useAgentThreadClient();
@@ -377,18 +389,30 @@ export function BottomComposer({
   );
   const defaultThreadAgent = pickEffectiveDefaultAgent(enabledThreadAgents, defaultRegisteredAgent);
 
-  const selection = resolveLauncherSelection({
-    sticky: selectedId ?? stickyId,
-    effectiveThreadAgent: defaultThreadAgent,
-    enabledClis:
-      terminalLaunch !== null ? enabledTerminalClis(overrides, terminalLaunch.installedClis) : [],
-    enabledDesktopTargets: enabledDesktopTargets(overrides, states),
-    unresolvedDesktopTargets: unresolvedDesktopTargets(overrides, states),
-    installedClis: terminalLaunch?.installedClis ?? {},
-    terminalAvailable: terminalLaunch !== null,
-    threadsAvailable: true,
-    desktopSelectable: true,
-  });
+  const selection = resolveDraftSelection(
+    pick,
+    { threadAgents: enabledThreadAgents, settingsRead },
+    {
+      sticky: stickyId,
+      effectiveThreadAgent: defaultThreadAgent,
+      enabledClis:
+        terminalLaunch !== null ? enabledTerminalClis(overrides, terminalLaunch.installedClis) : [],
+      enabledDesktopTargets: enabledDesktopTargets(overrides, states),
+      unresolvedDesktopTargets: unresolvedDesktopTargets(overrides, states),
+      installedClis: terminalLaunch?.installedClis ?? {},
+      terminalAvailable: terminalLaunch !== null,
+      threadsAvailable: true,
+      desktopSelectable: true,
+    },
+  );
+  const pickUnavailable = pick !== null && selection.kind === 'none';
+  const pickUnsure =
+    pick !== null &&
+    pickAwaitsAnswer(selection, {
+      settingsRead,
+      pickedHere,
+      clisRead: !clisWithoutTerminal.firstProbePending,
+    });
   const isThreadSelected = selection.kind === 'thread';
   const buildComposerHandoffInput = isThreadSelected
     ? buildComposerThreadInput
@@ -418,6 +442,12 @@ export function BottomComposer({
       : null;
 
   const [pendingRecipient, setPendingRecipient] = useState<LauncherSelection | null>(null);
+  const shownPlace = folderPath ?? activeFilePath;
+  const [owedSend, setOwedSend] = useState<{
+    readonly place: string;
+    readonly quoted: SelectionSnapshot | null;
+  } | null>(null);
+  const showSubmissionPending = pendingRecipient !== null || owedSend !== null;
   const canSend =
     pendingUploads.length === 0 &&
     (!isEmpty || pinnedSelection !== null || pendingAttachments.length > 0) &&
@@ -441,7 +471,9 @@ export function BottomComposer({
       case 'terminal':
         return t`This composer doesn't accept attachments.`;
       case 'none':
-        return noAgentsHint;
+        return pickUnavailable
+          ? t`This agent doesn't accept attachments — remove them or choose an in-app agent.`
+          : noAgentsHint;
       default: {
         const _exhaustive: never = selection;
         throw new Error(`Unhandled launcher selection: ${String(_exhaustive)}`);
@@ -491,25 +523,31 @@ export function BottomComposer({
   ];
   const placeholderPhrases = reducedMotion ? [t`Ask AI`] : suggestions;
 
+  const showPicker = (open: boolean) => {
+    setPickerOpen(open);
+    if (open) void refreshInstalledAgents();
+  };
+
+  const pickAgent = (agentId: string) => {
+    setComposerDraftAgent(agentId);
+    setPickedHere(true);
+  };
+
   const handleSelectAgent = (target: TargetData) => {
-    setSelectedId(target.id);
+    pickAgent(target.id);
     saveStickyAgent(target.id);
   };
 
   const handleSelectCli = (cli: TerminalCli) => {
     const id = terminalCliId(cli);
-    setSelectedId(id);
+    pickAgent(id);
     saveStickyAgent(id);
-  };
-
-  const handleSelectThread = () => {
-    setSelectedId(IN_APP_THREAD_ID);
-    saveStickyAgent(IN_APP_THREAD_ID);
   };
 
   const handleSelectThreadAgent = (agent: RegisteredAgent) => {
     registerAgent(agent);
-    handleSelectThread();
+    pickAgent(threadAgentId(agent));
+    saveStickyAgent(IN_APP_THREAD_ID);
   };
 
   const launchSequence = useRef(0);
@@ -555,9 +593,9 @@ export function BottomComposer({
       const sequence = ++launchSequence.current;
       return new Promise<AgentSendOutcome>((resolve) => {
         startAgentThreadForInput(input, {
-          ...(defaultThreadAgent === null || (selectedId === null && enabledOverridesOnTheirWay())
+          ...(pick === null && enabledOverridesOnTheirWay()
             ? {}
-            : { agent: { source: defaultThreadAgent.source, id: defaultThreadAgent.id } }),
+            : { agent: { source: selection.agent.source, id: selection.agent.id } }),
           clickedAt,
           entryPoint: 'composer',
           sentFrom,
@@ -683,8 +721,10 @@ export function BottomComposer({
     const sentFrom = shownChatPlace();
     const record = (outcome: AgentSendOutcome): void =>
       recordAgentSend({ composer: 'launcher', outcome });
+    if (pickUnavailable) showPicker(true);
     if (!canSend) return record('unavailable');
     if (submissionPending.current) return record('duplicate');
+    if (pickUnsure) return setOwedSend({ place: shownPlace, quoted: pinnedSelection });
     submissionPending.current = true;
     setPendingRecipient(selection);
     const operation = async (): Promise<AgentSendOutcome> => {
@@ -727,6 +767,17 @@ export function BottomComposer({
         setPendingRecipient(null);
       });
   };
+
+  const sendOnceSure = useEffectEvent(() => {
+    setOwedSend(null);
+    void submit();
+  });
+  useEffect(() => {
+    if (owedSend === null) return;
+    if (dismissed || owedSend.place !== shownPlace || owedSend.quoted !== pinnedSelection)
+      setOwedSend(null);
+    else if (!pickUnsure && pendingUploads.length === 0) sendOnceSure();
+  }, [owedSend, dismissed, shownPlace, pinnedSelection, pickUnsure, pendingUploads.length]);
 
   if (dismissed) return null;
 
@@ -858,7 +909,7 @@ export function BottomComposer({
         className="sr-only"
         data-testid="composer-submission-status"
       >
-        {pendingRecipient !== null ? t`Sending` : ''}
+        {showSubmissionPending ? t`Sending` : ''}
       </span>
       <div
         role="status"
@@ -905,6 +956,7 @@ export function BottomComposer({
             attachmentDrop={attachmentDrop}
             onEmptyChange={setIsEmpty}
             onContentChange={(doc) => {
+              setOwedSend(null);
               setComposerDraftDoc(doc);
               onPrefillContentChanged();
             }}
@@ -963,6 +1015,10 @@ export function BottomComposer({
                     <OpenDesktopAppLabel
                       displayName={getDisplayNameDefault(primarySelection.target)}
                     />
+                  ) : pickUnavailable ? (
+                    <span>
+                      <Trans>Choose agent</Trans>
+                    </span>
                   ) : (
                     <span>
                       <Trans>Ask</Trans>
@@ -972,12 +1028,13 @@ export function BottomComposer({
                 {primarySelection.kind === 'desktop' ? (
                   <ArrowUpRight aria-hidden className="size-3" />
                 ) : null}
-                {pendingRecipient !== null ? <Spinner className="size-3.5" aria-hidden /> : null}
+                {showSubmissionPending ? <Spinner className="size-3.5" aria-hidden /> : null}
               </>
             }
             onPrimary={submit}
-            primaryDisabled={!canSend}
-            primaryBusy={pendingRecipient !== null}
+            primaryDisabled={!canSend && !pickUnavailable}
+            primaryBusy={showSubmissionPending}
+            primaryOpensMenu={pendingRecipient === null && pickUnavailable}
             enabledTargets={desktopAgents}
             selectedTargetId={isTerminalSelected ? null : (resolvedTarget?.id ?? null)}
             onSelectTarget={handleSelectAgent}
@@ -988,15 +1045,13 @@ export function BottomComposer({
               ...(agent.iconUrl !== undefined ? { iconUrl: agent.iconUrl } : {}),
               selected:
                 isThreadSelected &&
-                defaultThreadAgent !== null &&
-                defaultThreadAgent.source === agent.source &&
-                defaultThreadAgent.id === agent.id,
+                selection.agent.source === agent.source &&
+                selection.agent.id === agent.id,
               onSelect: () => handleSelectThreadAgent(agent),
             }))}
             onOpenSettings={configureAgents}
-            onMenuOpenChange={(open) => {
-              if (open) void refreshInstalledAgents();
-            }}
+            menuOpen={pickerOpen}
+            onMenuOpenChange={showPicker}
             terminals={cliRows}
             unavailableTerminals={clisWithoutTerminal}
             menuEmptyState={

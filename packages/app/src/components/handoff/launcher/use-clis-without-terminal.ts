@@ -14,7 +14,7 @@ export interface UnavailableTerminals {
 
 export function useClisWithoutTerminal() {
   const terminalLaunch = useTerminalLaunch();
-  const { installedClis, lastKnownClis, confirmed, pending } = useInstalledCliProbe();
+  const { installedClis, lastKnownClis, confirmed, answered, pending } = useInstalledCliProbe();
   const overrides = useEnabledOverrides();
   const reason: TerminalUnavailableReason = terminalRunsOnThisComputer(window.okDesktop ?? null)
     ? 'no-terminal-in-window'
@@ -22,15 +22,13 @@ export function useClisWithoutTerminal() {
   const installed = enabledTerminalClis(overrides, installedClis).filter(
     (cli) => installedClis[cli] === true,
   );
-  const lastConfirmed = enabledTerminalClis(overrides, lastKnownClis).filter(
-    (cli) => lastKnownClis[cli] === true,
-  );
   const onThisComputer = reason === 'no-terminal-in-window';
   return {
     clis: terminalLaunch === null ? installed : [],
     confirmedClis: onThisComputer && confirmed ? installed : [],
-    lastConfirmedClis: onThisComputer ? lastConfirmed : [],
+    notRuledOutClis: onThisComputer ? enabledTerminalClis(overrides, lastKnownClis) : [],
     probePending: pending,
+    firstProbePending: pending && !answered,
     reason,
   };
 }

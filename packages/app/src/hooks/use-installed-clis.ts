@@ -16,6 +16,7 @@ interface CliProbe {
   readonly installedClis: InstalledClis;
   readonly lastKnownClis: InstalledClis;
   readonly confirmed: boolean;
+  readonly answered: boolean;
   readonly pending: boolean;
 }
 
@@ -49,6 +50,7 @@ export function useInstalledCliProbe(): CliProbe {
     installedClis: data?.installed ?? {},
     lastKnownClis: data?.lastKnown ?? {},
     confirmed: isSuccess,
+    answered: data !== undefined,
     pending: isFetching,
   };
 }

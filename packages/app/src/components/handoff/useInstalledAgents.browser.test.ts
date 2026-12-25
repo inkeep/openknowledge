@@ -4,6 +4,7 @@ import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
+import { unresolvedDesktopTargets } from '@/lib/acp/launcher-selection';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
@@ -130,6 +131,29 @@ test('an app found missing earlier is unknown to a send when the next check fail
   expect(checked?.['claude-code'].installed).toBe(true);
   expect(result.current.states.codex.installed).toBe(false);
 });
+
+test.each([
+  { before: 'was found missing', earlier: { installed: false }, unresolved: false },
+  { before: 'was never checked', earlier: null, unresolved: true },
+])(
+  'a chosen app that $before is unresolved after a failed check: $unresolved',
+  async ({ earlier, unresolved }) => {
+    detectProtocol.mockImplementation(async (scheme) => {
+      if (scheme !== 'codex') return { installed: false };
+      if (earlier === null) throw new Error('the check failed');
+      return earlier;
+    });
+    const { result } = renderHook(() => useInstalledAgents());
+    await vi.waitFor(() => expect(result.current.states.cursor.installed).toBe(false));
+
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 11_000 });
+    detectProtocol.mockRejectedValue(new Error('the check failed'));
+    await act(() => result.current.refresh());
+
+    expect(checksOf('codex')).toBe(2);
+    expect(unresolvedDesktopTargets({}, result.current.states).includes('codex')).toBe(unresolved);
+  },
+);
 
 test('an app whose first check fails is not left checking forever', async () => {
   detectProtocol.mockImplementation(async (scheme) => {

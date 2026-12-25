@@ -145,6 +145,7 @@ afterEach(() => {
   switchBrainScope({ brainPath: null });
   setComposerDraftDoc(null);
   localStorage.clear();
+  sessionStorage.clear();
   reloadRegisteredAgentsFromStorage();
 });
 

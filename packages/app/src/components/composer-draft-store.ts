@@ -14,12 +14,16 @@ import { brainStorageScope, pageAccountForStorage, subscribePageBrain } from '@/
 const DRAFT_BASE = 'ask-ai-draft-v2';
 const SIGNED_OUT_DRAFT_NAME = 'ok-ask-ai-draft-v2';
 
-interface ComposerDraftState {
+interface StoredDraft {
   readonly doc: JSONContent | null;
+  readonly agent: string | null;
+}
+
+interface ComposerDraftState extends StoredDraft {
   readonly dismissed: boolean;
 }
 
-const EMPTY: ComposerDraftState = { doc: null, dismissed: false };
+const EMPTY: ComposerDraftState = { doc: null, agent: null, dismissed: false };
 
 interface DraftPlace {
   readonly owner: string;
@@ -60,13 +64,14 @@ let loaded: LoadedDraft | null = null;
 type DraftListener = (sent?: JSONContent) => void;
 const listeners = new Set<DraftListener>();
 
-function storedDoc(item: StoredItem): JSONContent | null {
+function storedDraft(item: StoredItem): StoredDraft | null {
   const raw = item.read();
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    return parsed as JSONContent;
+    const { agent, ...doc }: JSONContent & { agent?: unknown } = parsed;
+    return { doc, agent: typeof agent === 'string' ? agent : null };
   } catch (err) {
     console.warn('failed to parse stored draft — clearing', err);
     return null;
@@ -75,10 +80,10 @@ function storedDoc(item: StoredItem): JSONContent | null {
 
 function load(place: DraftPlace | null): ComposerDraftState {
   if (place === null) return EMPTY;
-  if (place.own.read() !== null) return { ...EMPTY, doc: storedDoc(place.own) };
-  const doc = storedDoc(place.shared);
-  place.own.write(JSON.stringify(doc));
-  return { ...EMPTY, doc };
+  if (place.own.read() !== null) return { ...EMPTY, ...storedDraft(place.own) };
+  const state = { ...EMPTY, ...storedDraft(place.shared) };
+  place.own.write(draftRecord(state));
+  return state;
 }
 
 function ensureLoaded(): LoadedDraft {
@@ -92,10 +97,18 @@ function sameDoc(a: JSONContent | null, b: JSONContent | null): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
 
+function draftRecord({ doc, agent }: StoredDraft): string {
+  return JSON.stringify(doc === null || agent === null ? doc : { ...doc, agent });
+}
+
+function holds(item: StoredItem, doc: JSONContent | null): boolean {
+  return sameDoc(storedDraft(item)?.doc ?? null, doc);
+}
+
 function emptyStored(place: DraftPlace | null, expected: JSONContent | null): void {
   if (place === null) return;
-  if (sameDoc(storedDoc(place.own), expected)) place.own.write(JSON.stringify(null));
-  if (sameDoc(storedDoc(place.shared), expected)) place.shared.remove();
+  if (holds(place.own, expected)) place.own.write(draftRecord(EMPTY));
+  if (holds(place.shared, expected)) place.shared.remove();
 }
 
 function notify(sent?: JSONContent): void {
@@ -109,11 +122,23 @@ export function getComposerDraft(): ComposerDraftState {
 export function setComposerDraftDoc(doc: JSONContent | null): void {
   const next = composerDocHasContent(doc) ? doc : null;
   const { place, state } = ensureLoaded();
-  loaded = { place, state: { ...state, doc: next } };
+  const draft = { doc: next, agent: next === null ? null : state.agent };
+  loaded = { place, state: { ...state, ...draft } };
   if (next === null) emptyStored(place, state.doc);
   else {
-    place?.own.write(JSON.stringify(next));
-    place?.shared.write(JSON.stringify(next));
+    place?.own.write(draftRecord(draft));
+    place?.shared.write(draftRecord(draft));
+  }
+  notify();
+}
+
+export function setComposerDraftAgent(agent: string | null): void {
+  const { place, state } = ensureLoaded();
+  const draft = { doc: state.doc, agent };
+  loaded = { place, state: { ...state, ...draft } };
+  if (place !== null && draft.doc !== null) {
+    place.own.write(draftRecord(draft));
+    if (holds(place.shared, draft.doc)) place.shared.write(draftRecord(draft));
   }
   notify();
 }
@@ -135,16 +160,17 @@ export function sentComposerDraft(sent: JSONContent | null): {
 } {
   const from = draftPlace();
   const before = getComposerDraft().doc;
+  const words = composerDocHasContent(sent) ? sent : null;
   return {
     unedited: () => getComposerDraft().doc === before,
     clear() {
       if (sent === null) return;
       const { place, state } = ensureLoaded();
       if (place?.owner !== from?.owner) {
-        emptyStored(from, sent);
+        emptyStored(from, words);
         return;
       }
-      if (!sameDoc(state.doc, sent)) return;
+      if (!sameDoc(state.doc, words)) return;
       clearComposerDraft();
       notify(sent);
     },

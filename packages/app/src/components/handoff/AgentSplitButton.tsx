@@ -58,6 +58,7 @@ export function AgentSplitButton({
   onPrimary,
   primaryDisabled = false,
   primaryBusy = false,
+  primaryOpensMenu = false,
   enabledTargets,
   selectedTargetId,
   onSelectTarget,
@@ -66,6 +67,7 @@ export function AgentSplitButton({
   terminals,
   unavailableTerminals,
   menuEmptyState,
+  menuOpen,
   onMenuOpenChange,
   menuAttributes,
   className,
@@ -77,6 +79,7 @@ export function AgentSplitButton({
   onPrimary: () => void;
   primaryDisabled?: boolean;
   primaryBusy?: boolean;
+  primaryOpensMenu?: boolean;
   enabledTargets: readonly TargetData[];
   selectedTargetId: HandoffTarget | null;
   onSelectTarget: (target: TargetData) => void;
@@ -85,6 +88,7 @@ export function AgentSplitButton({
   threadAgents?: readonly ThreadAgentRow[];
   onOpenSettings?: () => void;
   menuEmptyState?: ReactNode;
+  menuOpen?: boolean;
   onMenuOpenChange?: (open: boolean) => void;
   menuAttributes?: Readonly<{ 'data-composer-portal'?: string }>;
   className?: string;
@@ -116,12 +120,14 @@ export function AgentSplitButton({
         disabled={primaryDisabled}
         aria-busy={primaryBusy || undefined}
         aria-disabled={primaryBusy || undefined}
+        aria-haspopup={primaryOpensMenu ? 'menu' : undefined}
+        aria-expanded={primaryOpensMenu ? menuOpen === true : undefined}
         onClick={onPrimary}
         data-testid={testIds.primary}
       >
         {primary}
       </Button>
-      <DropdownMenu modal={false} onOpenChange={onMenuOpenChange}>
+      <DropdownMenu modal={false} open={menuOpen} onOpenChange={onMenuOpenChange}>
         <DropdownMenuTrigger
           render={
             <Button
