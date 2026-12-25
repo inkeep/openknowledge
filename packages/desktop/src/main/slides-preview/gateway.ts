@@ -1,6 +1,8 @@
 import { createServer, request as upstreamRequest } from 'node:http';
+import { basename } from 'node:path';
 import { APP_SHELL_ORIGIN } from '@inkeep/openknowledge-core';
 import { WebSocket, WebSocketServer } from 'ws';
+import { COMPILED_DECK_FILE } from '../cloud/local-deck.ts';
 import { getLogger } from '../desktop-logger.ts';
 import type { PreviewManager } from './manager.ts';
 
@@ -22,6 +24,7 @@ function previewRefusal(raw: string): 'path' | 'query' | 'malformed' | undefined
       path.startsWith('/@slidev-monaco-types/') ||
       /(?:^|\/)(?:package\.json|vite\.config\.[^/]+)$/.test(path) ||
       path.endsWith('.map') ||
+      basename(path).toLowerCase() === COMPILED_DECK_FILE ||
       (path.endsWith('.md') &&
         path !== '/@slidev/title-renderer.md' &&
         (!/__slidev_\d+\.md$/.test(path) || /^\/@[^/]*\//.test(path)))

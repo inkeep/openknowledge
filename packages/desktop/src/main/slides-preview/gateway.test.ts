@@ -3,6 +3,7 @@ import { createServer, request } from 'node:http';
 import type { Socket } from 'node:net';
 import { expect, test, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
+import { COMPILED_DECK_FILE } from '../cloud/local-deck.ts';
 import { getLogger } from '../desktop-logger.ts';
 import { createPreviewGateway } from './gateway.ts';
 import { PreviewManager } from './manager.ts';
@@ -195,7 +196,6 @@ test('refuses compiler control, raw source and package metadata before forwardin
       '/assets/image.png?url',
       '/@slidev-monaco-types/load?root=/etc',
       '/deck.md',
-      '/deck.md?raw',
       '/@fs/secret?%72aw',
       '/package.json',
       '/asset.js.map',
@@ -206,9 +206,10 @@ test('refuses compiler control, raw source and package metadata before forwardin
     expect(await status('/', 'POST')).toBe(405);
     for (const path of [
       '/@slidev/title-renderer.md?import',
-      '/deck.md__slidev_1.md',
+      `/${COMPILED_DECK_FILE}__slidev_1.md`,
       '/deck.md__slidev_1.md?import&t=1',
       '/@Roadmap.md__slidev_1.md?import',
+      `/@fs/home/jane/${COMPILED_DECK_FILE}/plugins/slidev/1/node_modules/@slidev/client/main.ts`,
     ])
       expect(await status(path), path).toBe(502);
     for (const path of ADMITTED_PREVIEW_PATHS) expect(await status(path), path).toBe(502);

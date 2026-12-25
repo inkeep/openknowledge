@@ -23,6 +23,7 @@ import {
   OTHER_PNG,
   PNG,
 } from './device-brain.test-helper.ts';
+import { COMPILED_DECK_FILE } from './local-deck.ts';
 import { gatewayResponse, localSlidesFixture } from './local-slides.test-helper.ts';
 import { createLocalSlidevStarter } from './local-slidev-starter.ts';
 import { presentationCopy, presentationWindow } from './presentation-window.test-helper.ts';
@@ -171,7 +172,7 @@ test.each(['main', 'note'] as const)(
       `frame-ancestors ${APP_SHELL_ORIGIN}`,
     );
     const directory = await compilerDirectory(shell.slides.start);
-    expect(await readFile(join(directory, 'deck.md'), 'utf8')).toContain('# Welcome');
+    expect(await readFile(join(directory, COMPILED_DECK_FILE), 'utf8')).toContain('# Welcome');
     expect(shell.slides.fetcher).not.toHaveBeenCalled();
   },
 );
@@ -200,7 +201,7 @@ test('a device deck picks up a text edit and a replaced image on later state rea
     .poll(
       async () => {
         expect(await window.preview({ operation: 'state', leaseId })).toMatchObject({ ok: true });
-        return (await compiled('deck.md')).toString('utf8');
+        return (await compiled(COMPILED_DECK_FILE)).toString('utf8');
       },
       { timeout: settleWithin(deadline), interval: 250 },
     )
@@ -384,7 +385,7 @@ test('a device brain whose server is not running yet keeps its preview retryable
       viewerId: 'a'.repeat(48),
       documentId: await brain.documentId('deck.md'),
     }),
-  ).toEqual({ ok: false, diagnostic: { code: 'runtime' }, retryable: true });
+  ).toEqual({ ok: false, diagnostic: { code: 'runtime' }, retryable: true, unreachable: true });
 });
 
 async function serverWithoutSlideRoutes(): Promise<string> {
@@ -524,7 +525,7 @@ test.each(['main', 'note'] as const)(
     );
     expect(nextSlide).not.toHaveBeenCalled();
     const directory = await compilerDirectory(shell.slides.start);
-    expect(await readFile(join(directory, 'deck.md'), 'utf8')).toContain('# Welcome');
+    expect(await readFile(join(directory, COMPILED_DECK_FILE), 'utf8')).toContain('# Welcome');
     expect(shell.slides.fetcher).not.toHaveBeenCalled();
   },
 );
@@ -642,7 +643,7 @@ test.each([
 const REVISED_DECK = DECK.replace('# Welcome', '# Revised');
 
 async function compiledDeck(start: ReturnType<typeof localSlidesFixture>['start']) {
-  return readFile(join(await compilerDirectory(start), 'deck.md'), 'utf8');
+  return readFile(join(await compilerDirectory(start), COMPILED_DECK_FILE), 'utf8');
 }
 
 test('a device editor preview follows its brain to a new server origin and picks up a later edit under the same lease', async () => {

@@ -247,8 +247,6 @@ export function slideModuleProfile(id, slides) {
   return slide && id === `${slide.source.filepath}__slidev_${match[1]}.md` ? 'slide' : undefined;
 }
 
-const markdownModule = (id) => id.endsWith('.md') || id.split('?', 1)[0].endsWith('.md');
-
 function attributeRefusal(tag, tagType, name, value) {
   if (tagType === TAG.COMPONENT) {
     const admitted = COMPONENT_ATTRIBUTES.get(tag)?.[name];
@@ -442,7 +440,9 @@ export function createSlideCompileGate(options, report) {
       if (!vue) throw new Error('The slide compile gate needs the Vue plugin');
     },
     transform(code, id) {
-      if (!markdownModule(id)) return null;
+      const [file] = id.split('?', 1);
+      if (!id.endsWith('.md') && !file.endsWith('.md') && file !== options.data.entry.filepath)
+        return null;
       const profile = slideModuleProfile(id, options.data.slides);
       if (!profile) throw new SlideCompileRefusal(['module']);
       const { compiler, template } = vue.api.options;

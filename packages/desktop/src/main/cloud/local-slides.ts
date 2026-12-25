@@ -47,7 +47,7 @@ export class SlideAccountRefusal extends SlidePreviewError {
     retryable: boolean,
     accountCause: SlideAccountRefusalCause,
   ) {
-    super(diagnostic, retryable);
+    super(diagnostic, retryable, { unreachable: accountCause === 'account-unknown' });
     this.accountCause = accountCause;
   }
 }
@@ -336,7 +336,7 @@ export class LocalCloudSlides {
         etag: cached?.account === account ? cached.etag : undefined,
         assetTag: reusable?.tag,
       }).catch((cause: unknown) => {
-        const error = new SlidePreviewError({ code: 'runtime' }, true);
+        const error = new SlidePreviewError({ code: 'runtime' }, true, { unreachable: true });
         error.cause = cause;
         throw error;
       });
@@ -373,19 +373,22 @@ export class LocalCloudSlides {
         const diagnostic = SlidePreviewDiagnosticSchema.safeParse(refusal?.diagnostic);
         const outdated =
           spec.host === 'device' && response.status === 404 && refusal?.type === ROUTE_NOT_FOUND;
+        const transient =
+          response.status >= 500 || response.status === 408 || response.status === 429;
         const error = new SlidePreviewError(
           outdated
             ? { code: 'outdated' }
             : diagnostic.success
               ? diagnostic.data
               : { code: 'runtime' },
-          response.status >= 500 || response.status === 408 || response.status === 429,
+          transient,
+          { unreachable: transient },
         );
         error.message = `${label} read failed: HTTP ${response.status}`;
         throw error;
       }
       const body: unknown = await response.json().catch((cause: unknown) => {
-        const error = new SlidePreviewError({ code: 'runtime' }, true);
+        const error = new SlidePreviewError({ code: 'runtime' }, true, { unreachable: true });
         error.cause = cause;
         throw error;
       });
@@ -530,7 +533,7 @@ export class LocalCloudSlides {
       if (previous && brainKey(previous.spec) !== brainKey(spec))
         throw new SlidePreviewError({ code: 'runtime' }, false);
       const documentId = command.operation === 'open' ? command.documentId : previous?.documentId;
-      if (!documentId) throw new SlidePreviewError({ code: 'runtime' }, false);
+      if (!documentId) throw new SlidePreviewError({ code: 'runtime' }, true);
       if (account === null) throw new SlideAccountRefusal({ code: 'access' }, false, 'no-account');
       if (this.cancelled.has(id) || this.stopping)
         throw new SlidePreviewError({ code: 'runtime' }, false);
@@ -559,7 +562,7 @@ export class LocalCloudSlides {
       if (command.operation === 'state') {
         this.checkAccount(spec, documentId, account);
         const state = manager.state(id, brainIdOf(spec), snapshot.subject);
-        if (!state) throw new SlidePreviewError({ code: 'runtime' }, false);
+        if (!state) throw new SlidePreviewError({ code: 'runtime' }, true);
         this.recovered(spec, refusals);
         return { ok: true, kind: 'state', state: { ...state, stale: snapshot.stale ?? false } };
       }
@@ -578,7 +581,7 @@ export class LocalCloudSlides {
         if (fresh.account !== account || fresh.subject !== snapshot.subject)
           throw new SlidePreviewError({ code: 'access' }, false);
         if (!lease || recheck) lease = manager.renew(id, brainIdOf(spec), snapshot.subject);
-        if (!lease) throw new SlidePreviewError({ code: 'runtime' }, recheck);
+        if (!lease) throw new SlidePreviewError({ code: 'runtime' }, true);
         if (
           fresh.source.docId !== lease.docId ||
           fresh.source.epoch !== lease.epoch ||
@@ -611,7 +614,7 @@ export class LocalCloudSlides {
       };
     } catch (error) {
       const failure = slidePreviewFailure(error);
-      if (refusals?.failed(failure.diagnostic) ?? true)
+      if (refusals?.failed(failure) ?? true)
         log.warn(
           {
             event: 'cloud.slides.request.failed',

@@ -1,9 +1,9 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { chmod, lstat, mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, posix, resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { resolveAssetBrainPath } from '@inkeep/openknowledge-core';
+import { OPENKNOWLEDGE_DIR, resolveAssetBrainPath } from '@inkeep/openknowledge-core';
 import { atomicWriteBytes } from '@inkeep/openknowledge-core/server';
 import {
   collectSlideBodyImages,
@@ -178,10 +178,7 @@ function compileRefusal(
 
 const digestOf = (content: string) => createHash('sha256').update(content, 'utf8').digest('hex');
 
-function entryFile(name: string): string {
-  const file = posix.basename(name);
-  return file.toLowerCase().endsWith('.md') ? file : `${file}.md`;
-}
+export const COMPILED_DECK_FILE = OPENKNOWLEDGE_DIR;
 
 function projectionRefusal(start: number) {
   return new SlidePreviewError({ code: 'frontmatter', line: start + 1, column: 1 }, false);
@@ -386,12 +383,12 @@ export class LocalSlidesRuntime implements PreviewRuntime {
         JSON.stringify({ type: 'module', private: true }),
       );
       const projected = projectedSource(validated);
-      await writeOwned(directory, entryFile(validated.name), projected);
+      await writeOwned(directory, COMPILED_DECK_FILE, projected);
       const files = new Map<string, string>();
       await LocalSlidesRuntime.materialize(directory, validated, files);
       const compilerToken = randomBytes(32).toString('hex');
       const started = await starter(
-        contained(directory, entryFile(validated.name)),
+        contained(directory, COMPILED_DECK_FILE),
         directory,
         compilerToken,
         deckPreset(validated.content),
@@ -485,7 +482,7 @@ export class LocalSlidesRuntime implements PreviewRuntime {
     const write = async (entryChanged: boolean) => {
       try {
         await LocalSlidesRuntime.materialize(this.directory, validated, this.files);
-        if (entryChanged) await writeOwned(this.directory, entryFile(validated.name), projected);
+        if (entryChanged) await writeOwned(this.directory, COMPILED_DECK_FILE, projected);
       } catch (error) {
         throw localPreviewFailure(error, 'update');
       }
@@ -507,6 +504,7 @@ export class LocalSlidesRuntime implements PreviewRuntime {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await write();
+      this.process.checkDeck();
       return await new Promise<SlidevDeckCheck>((resolveCheck, reject) => {
         const unavailable = () => reject(new SlidePreviewError({ code: 'runtime' }, true));
         settle = () => {

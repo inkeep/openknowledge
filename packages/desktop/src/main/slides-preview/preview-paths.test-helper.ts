@@ -1,3 +1,5 @@
+import { COMPILED_DECK_FILE } from '../cloud/local-deck.ts';
+
 export const ADMITTED_PREVIEW_PATHS = [
   '/__uno.css',
   '/__uno_preflights.css',
@@ -18,4 +20,15 @@ export const REFUSED_PREVIEW_PATHS = [
   '/deck.md__slidev_1.md?import&q=1',
   '/@fs/tmp/deck.md__slidev_1.md?import',
   '/@slidev/title-renderer.md?import&q=__slidev_2.md',
+  `/${COMPILED_DECK_FILE}`,
+  `/${COMPILED_DECK_FILE}?t=1`,
+  `/${COMPILED_DECK_FILE}?raw`,
+  `/${COMPILED_DECK_FILE}?import`,
+  `/${COMPILED_DECK_FILE}?vue&type=script&import`,
+  `/${COMPILED_DECK_FILE.replace('.', '%2e')}?t=1`,
+  `/${COMPILED_DECK_FILE.toUpperCase()}?t=1`,
+  `/./${COMPILED_DECK_FILE}?t=1`,
+  `/.//${COMPILED_DECK_FILE}?t=1`,
+  `/@fs/tmp/${COMPILED_DECK_FILE}?t=1`,
+  `/@fs/tmp/${COMPILED_DECK_FILE}/`,
 ] as const;

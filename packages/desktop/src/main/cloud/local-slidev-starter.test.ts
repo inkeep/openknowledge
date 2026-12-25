@@ -17,6 +17,7 @@ const listening = (): SlidevProcess => ({
   pid: undefined,
   listenerPort: 54321,
   onDeckCheck: () => () => undefined,
+  checkDeck: () => undefined,
   isAlive: () => true,
   onExit: vi.fn(),
   signal: vi.fn(async () => {}),
@@ -25,6 +26,7 @@ const exited = (spawnError?: NodeJS.ErrnoException): SlidevProcess => ({
   pid: undefined,
   spawnError,
   onDeckCheck: () => () => undefined,
+  checkDeck: () => undefined,
   isAlive: () => false,
   onExit: (report) => report(spawnError ? null : 1),
   signal: vi.fn(async () => {}),
@@ -37,6 +39,7 @@ const refused = (): SlidevProcess => {
     isAlive: () => alive,
     onExit: vi.fn(),
     onDeckCheck: () => () => undefined,
+    checkDeck: () => undefined,
     signal: vi.fn(async () => {
       alive = false;
     }),

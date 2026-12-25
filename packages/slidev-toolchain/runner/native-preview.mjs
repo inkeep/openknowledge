@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { readFile, symlink } from 'node:fs/promises';
 import { createServer as createHttpServer } from 'node:http';
 import { createRequire } from 'node:module';
-import { dirname, isAbsolute, join, resolve } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   createSlideCompileGate,
@@ -29,7 +29,7 @@ if (
   !process.connected
 )
   throw new Error('Invalid private compiler invocation');
-const exitOnDisconnect = () => process.exit(0);
+const exitOnDisconnect = () => process.kill(process.pid, 'SIGKILL');
 process.once('disconnect', exitOnDisconnect);
 delete process.env.OK_SLIDEV_COMPILER_TOKEN;
 const preset = process.env.OK_SLIDEV_PRESET ?? 'default';
@@ -90,6 +90,7 @@ if (startupRefusal) {
         !path.startsWith('/@slidev-monaco-types/') &&
         !/(?:^|\/)(?:package\.json|vite\.config\.[^/]+)$/.test(path) &&
         !path.endsWith('.map') &&
+        basename(path).toLowerCase() !== basename(entry) &&
         (!path.endsWith('.md') ||
           ((path === '/@slidev/title-renderer.md' ||
             (/__slidev_\d+\.md$/.test(path) && !/^\/@[^/]*\//.test(path))) &&
@@ -177,6 +178,7 @@ if (startupRefusal) {
         host: '127.0.0.1',
         middlewareMode: true,
         fs: { allow: [fontRoot] },
+        watch: { ignored: (path) => resolve(path) === entry },
         ws: { server: upgrades, clientPort: 0 },
       },
     },
@@ -200,6 +202,9 @@ if (startupRefusal) {
       },
     },
   );
+  process.on('message', (message) => {
+    if (message.type === 'ok-slidev-check/1') vite.watcher.emit('change', entry);
+  });
   const initial = await gate.check(vite);
   process.send({ type: 'ok-slidev-checked/1', ...initial });
   if (initial.refusal === null) {

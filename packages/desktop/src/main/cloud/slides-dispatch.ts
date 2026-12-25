@@ -153,7 +153,7 @@ export function createCloudSlidesDispatch(deps: {
         refusals: viewing?.request,
       });
       if (viewing !== null && (result.ok || viewing.ends)) viewing.end();
-      if (!result.ok && (viewing?.ipc.failed(result.diagnostic) ?? true))
+      if (!result.ok && (viewing?.ipc.failed(result) ?? true))
         logIpcError({
           event: 'ipc.error',
           channel: 'ok:slides:dispatch',

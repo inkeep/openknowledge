@@ -1,10 +1,11 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
-import { access, mkdir, mkdtempDisposable, symlink } from 'node:fs/promises';
+import { access, mkdir, mkdtempDisposable, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { SlidePreviewSource } from '@inkeep/openknowledge-core/slides-preview';
@@ -16,7 +17,7 @@ import {
   ADMITTED_PREVIEW_PATHS,
   REFUSED_PREVIEW_PATHS,
 } from '../slides-preview/preview-paths.test-helper.ts';
-import { LocalSlidesRuntime } from './local-deck.ts';
+import { COMPILED_DECK_FILE, LocalSlidesRuntime } from './local-deck.ts';
 import { createLocalSlidevStarter } from './local-slidev-starter.ts';
 import { workspaceSlidevToolchain } from './slidev-toolchain.test-helper.ts';
 
@@ -121,12 +122,21 @@ test('the shipped native compiler admits only gateway transport and updates comp
         `n127.0.0.1:${runtime.port}`,
       ]);
     }
-    for (const path of ['/', '/deck.md?raw', '/package.json', '/__slidev/slides/1.json'])
+    for (const path of [
+      '/',
+      `/${COMPILED_DECK_FILE}?raw`,
+      '/package.json',
+      '/__slidev/slides/1.json',
+    ])
       expect(await read(runtime.port, path)).toEqual({ status: 401, body: '' });
     expect((await read(runtime.port, '/__slidev/slides/1.json', undefined, 'POST')).status).toBe(
       401,
     );
-    for (const path of ['/deck.md?raw', '/__slidev/slides/1.json', '/%5f%5fslidev/slides/1.json'])
+    for (const path of [
+      `/${COMPILED_DECK_FILE}?raw`,
+      '/__slidev/slides/1.json',
+      '/%5f%5fslidev/slides/1.json',
+    ])
       expect((await read(port, path, lease.hostname)).status).toBe(404);
     expect(
       await read(runtime.port, '/', undefined, 'GET', {
@@ -149,6 +159,17 @@ test('the shipped native compiler admits only gateway transport and updates comp
         ).status,
         path,
       ).toBe(404);
+    const pluginModule = join(scratch.path, COMPILED_DECK_FILE, 'main.ts');
+    await mkdir(dirname(pluginModule));
+    await writeFile(pluginModule, 'export {};');
+    expect(
+      (
+        await read(runtime.port, `/@fs${pathToFileURL(pluginModule).pathname}`, undefined, 'GET', {
+          'openknowledge-slidev-compiler': runtime.upstreamToken,
+        })
+      ).status,
+      'a file in a folder of the same name reaches Vite, which answers for itself',
+    ).toBe(403);
     const stylesheets: { path: string; status: number; unocss: boolean }[] = [];
     for (const path of ADMITTED_PREVIEW_PATHS) {
       const { status, body } = await read(runtime.port, path, undefined, 'GET', {
@@ -218,7 +239,7 @@ test('the shipped native compiler admits only gateway transport and updates comp
       expect(module.status).toBe(200);
       const path = /export \* from "([^"]+)"/.exec(module.body)?.[1];
       if (!path) throw new Error('Missing compiled slide import');
-      expect(path.split('?')[0]).toBe('/deck.md__slidev_1.md');
+      expect(path.split('?')[0]).toBe(`/${COMPILED_DECK_FILE}__slidev_1.md`);
       const slide = await read(port, path, lease.hostname);
       expect(slide.status).toBe(200);
       return slide.body;

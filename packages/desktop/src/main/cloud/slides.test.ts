@@ -231,6 +231,65 @@ test.each([
   }
 });
 
+test.each([
+  { moment: 'opening', outcome: 'fails' },
+  { moment: 'opening', outcome: 'answers' },
+  { moment: 'renewing', outcome: 'fails' },
+] as const)(
+  'a presentation hidden and shown while $moment keeps its new viewer when the old request $outcome late',
+  async ({ moment, outcome }) => {
+    vi.useFakeTimers();
+    const deckUrl = 'http://cap.preview.localhost:54321/';
+    const f = fixture(deckUrl);
+    const answer = f.preview.getMockImplementation();
+    if (!answer) throw new Error('Expected the preview double');
+    const held = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    let holding = moment === 'opening';
+    f.preview.mockImplementation(async (deck, command) => {
+      if (command.operation !== 'state' || !holding) return answer(deck, command);
+      holding = false;
+      requested.resolve();
+      await held.promise;
+      return outcome === 'answers'
+        ? answer(deck, command)
+        : { ok: false, diagnostic: { code: 'runtime' }, retryable: true };
+    });
+    const viewers = () =>
+      f.preview.mock.calls.flatMap(([, command]) =>
+        command.operation === 'open' ? [command.viewerId] : [],
+      );
+    const released = () =>
+      f.preview.mock.calls.flatMap(([, command]) =>
+        command.operation === 'release' ? [command.leaseId] : [],
+      );
+    try {
+      const opened = f.coordinator.open(spec, 'deck', copy);
+      if (moment === 'renewing') {
+        await opened;
+        holding = true;
+        await vi.advanceTimersByTimeAsync(2_000);
+      }
+      await requested.promise;
+      f.events.emit('hide');
+      f.window.loadURL.mockClear();
+      f.events.emit('show');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(viewers()).toHaveLength(2);
+      expect(f.contents.getURL()).toBe(deckUrl);
+
+      held.resolve();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(released()).toEqual([viewers()[0]]);
+      expect(f.window.loadURL.mock.calls).toEqual([[deckUrl]]);
+    } finally {
+      held.resolve();
+      await f.coordinator.closeAll();
+      vi.useRealTimers();
+    }
+  },
+);
+
 test('authorization refusal does not schedule automatic presentation reopening', async () => {
   vi.useFakeTimers();
   const f = fixture(undefined, 'runtime', false);
@@ -323,6 +382,80 @@ test.each([['runtime', 4]] as const)(
     }
   },
 );
+
+test('a presentation keeps trying to reach its brain without raising its window again, and still gives up after four other failures', async () => {
+  vi.useFakeTimers();
+  const deckUrl = 'http://cap.preview.localhost:54321/';
+  const f = fixture(deckUrl);
+  const answer = f.preview.getMockImplementation();
+  if (!answer) throw new Error('Expected the preview double');
+  let unreachable: true | undefined = true;
+  let failing = false;
+  f.preview.mockImplementation(async (deck, command) =>
+    failing && command.operation !== 'release'
+      ? { ok: false, diagnostic: { code: 'runtime' }, retryable: true, unreachable }
+      : answer(deck, command),
+  );
+  const attempts = () =>
+    f.preview.mock.calls.filter(([, command]) => command.operation === 'open').length;
+  try {
+    await f.coordinator.open(spec, 'deck', copy);
+    failing = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(decodeURIComponent(f.contents.getURL())).toContain(copy.runtime);
+    f.preview.mockClear();
+    f.window.show.mockClear();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(attempts()).toBeGreaterThanOrEqual(30);
+    expect(attempts()).toBeLessThanOrEqual(39);
+    expect(f.window.show).not.toHaveBeenCalled();
+
+    failing = false;
+    await vi.advanceTimersByTimeAsync(20_100);
+    expect(f.contents.getURL()).toBe(deckUrl);
+
+    failing = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    unreachable = undefined;
+    f.preview.mockClear();
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(attempts()).toBe(4);
+  } finally {
+    await f.coordinator.closeAll();
+    vi.useRealTimers();
+  }
+});
+
+test('a presentation whose slides do not render comes forward once, and again only for a different failure', async () => {
+  vi.useFakeTimers();
+  const f = fixture();
+  f.contents.executeJavaScript.mockResolvedValue(false);
+  const failurePages = () =>
+    f.window.loadURL.mock.calls.filter(([url]) => url.startsWith('data:text/html')).length;
+  const untilFailurePages = async (count: number) => {
+    for (let second = 0; second < 120 && failurePages() < count; second++)
+      await vi.advanceTimersByTimeAsync(1_000);
+    expect(failurePages()).toBe(count);
+  };
+  try {
+    void f.coordinator.open(spec, 'deck', copy);
+    await untilFailurePages(1);
+    expect(f.window.show).toHaveBeenCalledTimes(1);
+    await untilFailurePages(2);
+    expect(f.window.show).toHaveBeenCalledTimes(1);
+    f.preview.mockImplementation(async (_deck, command) =>
+      command.operation === 'release'
+        ? { ok: true, kind: 'released' }
+        : { ok: false, diagnostic: { code: 'capacity' }, retryable: true },
+    );
+    await untilFailurePages(3);
+    expect(decodeURIComponent(f.contents.getURL())).toContain(copy.capacity);
+    expect(f.window.show).toHaveBeenCalledTimes(2);
+  } finally {
+    await f.coordinator.closeAll();
+    vi.useRealTimers();
+  }
+});
 
 test('manual retry is confined to the native failure page, not a live deck', async () => {
   const live = fixture();

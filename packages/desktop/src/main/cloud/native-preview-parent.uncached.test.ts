@@ -170,7 +170,9 @@ test('the real compiler exits when its held parent IPC channel disconnects', asy
   ]);
   const disconnectedExit = once(child, 'exit', { signal: AbortSignal.timeout(5_000) });
   child.disconnect();
-  expect(await disconnectedExit).toEqual([0, null]);
+  expect(await disconnectedExit).toEqual(
+    process.platform === 'win32' ? [1, null] : [null, 'SIGKILL'],
+  );
 });
 
 async function expectRefusal(signal: AbortSignal, content: string, sourceIndex: number) {
@@ -246,6 +248,7 @@ test.for<[string, string, number]>([
     const edited = `${taggedDeck}\n${added}`;
     await writeFile(`${entry}.next`, edited);
     await rename(`${entry}.next`, entry);
+    child.send({ type: 'ok-slidev-check/1' });
     expect(await nextCheck()).toEqual({
       type: 'ok-slidev-checked/1',
       digest: createHash('sha256').update(edited).digest('hex'),

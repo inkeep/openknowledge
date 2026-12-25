@@ -220,7 +220,7 @@ test('an unknown account keeps both deck requests retryable', async () => {
     }),
   ).toEqual({
     kind: 'preview',
-    result: { ok: false, diagnostic: { code: 'runtime' }, retryable: true },
+    result: { ok: false, diagnostic: { code: 'runtime' }, retryable: true, unreachable: true },
   });
   expect(
     await f.dispatch(f.main, { kind: 'cloud-open', documentId: 'deck', copy: presentationCopy }),
@@ -458,6 +458,50 @@ test('a presentation logs an image refusal once per showing however often it re-
     await vi.advanceTimersByTimeAsync(4_200);
     expect(counts()).toEqual({
       ...nextShowing,
+      'cloud.slides.request.recovered': 1,
+      'cloud.slides.presentation.recovered': 1,
+    });
+  } finally {
+    f.presentation.window.close();
+    await vi.advanceTimersByTimeAsync(2_000);
+    vi.useRealTimers();
+  }
+});
+
+test('a presentation logs an outage once when its retries begin and once when they end, on both the request and the presentation', async () => {
+  const counts = refusalLogs();
+  const f = shellDeck();
+  let reachable = false;
+  f.slides.fetcher.mockImplementation(async () => {
+    if (!reachable) throw new TypeError('fetch failed');
+    return Response.json(f.slides.snapshot);
+  });
+  vi.useFakeTimers({
+    toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+  });
+  onTestFinished(() => vi.useRealTimers());
+  try {
+    await f.dispatch(f.main, { kind: 'cloud-open', documentId: 'deck', copy: presentationCopy });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(f.slides.fetcher.mock.calls.length).toBeGreaterThan(4);
+    const outage = {
+      'cloud.slides.request.failed': 1,
+      'cloud.slides.request.recovered': 0,
+      'cloud.slides.presentation.failed': 1,
+      'cloud.slides.presentation.recovered': 0,
+      'cloud.slides.task.failed': 0,
+      'ipc.error': 0,
+      console: 0,
+    };
+    expect(counts()).toEqual(outage);
+    reachable = true;
+    await vi.waitFor(
+      () =>
+        expect(f.presentation.contents.getURL()).toMatch(/^http:\/\/[^/]+\.preview\.localhost:/),
+      { timeout: 30_000 },
+    );
+    expect(counts()).toEqual({
+      ...outage,
       'cloud.slides.request.recovered': 1,
       'cloud.slides.presentation.recovered': 1,
     });

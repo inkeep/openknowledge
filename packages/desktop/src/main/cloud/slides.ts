@@ -39,6 +39,7 @@ interface DeckWindow {
   timer?: ReturnType<typeof setTimeout>;
   copy: SlidePreviewCopy;
   failures: number;
+  unreachable?: boolean;
   retrying?: boolean;
   refusal?: string;
   refusals: ViewingRefusals;
@@ -109,7 +110,10 @@ export class CloudSlidesCoordinator implements ShownBrains {
       `presentation:${entry.window.id}`,
       entry.refusals.request,
     );
-    if (!result.ok) throw new SlidePreviewError(result.diagnostic, result.retryable);
+    if (!result.ok)
+      throw new SlidePreviewError(result.diagnostic, result.retryable, {
+        unreachable: result.unreachable,
+      });
     if (result.kind === 'session') return result.session;
     if (result.kind === 'state') return result.state;
     return {};
@@ -147,14 +151,22 @@ export class CloudSlidesCoordinator implements ShownBrains {
     entry.session = undefined;
   }
 
-  private async start(entry: DeckWindow): Promise<void> {
-    entry.viewerId = randomBytes(24).toString('hex');
+  private shows(entry: DeckWindow, id: string): boolean {
+    return !entry.closed && !entry.paused && !entry.window.isDestroyed() && entry.viewerId === id;
+  }
+
+  private start(entry: DeckWindow): Promise<void> {
+    const id = randomBytes(24).toString('hex');
+    entry.viewerId = id;
     entry.paused = false;
-    const id = entry.viewerId;
+    return this.present(entry, id).catch((error: unknown) => this.failure(entry, id, error));
+  }
+
+  private async present(entry: DeckWindow, id: string): Promise<void> {
     const session = SlidePreviewSessionSchema.parse(
       await this.request(entry, { operation: 'open', documentId: entry.documentId, viewerId: id }),
     );
-    if (entry.closed || entry.paused || entry.viewerId !== id) {
+    if (!this.shows(entry, id)) {
       await this.request(entry, { operation: 'release', leaseId: id });
       return;
     }
@@ -172,6 +184,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
     const state = SlidePreviewStateSchema.parse(
       await this.request(entry, { operation: 'state', leaseId: session.leaseId }),
     );
+    if (!this.shows(entry, id)) return;
     entry.runtimeId = state.runtimeId;
     if (state.status !== 'ready') throw slidePreviewStateError(state);
     if (entry.refusals.presentation.succeeded())
@@ -179,16 +192,16 @@ export class CloudSlidesCoordinator implements ShownBrains {
         { event: 'cloud.slides.presentation.recovered', ...slideDeckLogFields(entry.deck) },
         'Presentation preview recovered',
       );
-    entry.refusal = undefined;
     await entry.window.loadURL(url.href);
     const outcome = await waitForSlidevRenderer({
       probe: () => entry.window.webContents.executeJavaScript(SLIDEV_RENDERED_CHECK),
-      isProcessAlive: () => !entry.closed && !entry.paused && !entry.window.isDestroyed(),
+      isProcessAlive: () => this.shows(entry, id),
       now: Date.now,
       sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     });
+    if (!this.shows(entry, id)) return;
     if (outcome.kind !== 'rendered') throw new Error('Slide renderer failed');
-    if (entry.closed || entry.paused) return;
+    entry.refusal = undefined;
     entry.window.show();
     entry.window.setTitle(
       state.stale ? `${entry.copy.title} — ${entry.copy.offline}` : entry.copy.title,
@@ -201,27 +214,28 @@ export class CloudSlidesCoordinator implements ShownBrains {
     clearTimeout(entry.timer);
     if (entry.closed || entry.paused || !entry.session || this.stopping) return;
     entry.timer = setTimeout(() => {
-      const task = this.refresh(entry).catch((error: unknown) => {
+      const id = entry.viewerId;
+      const task = this.refresh(entry, id).catch((error: unknown) => {
         log.warn(
           { event: 'cloud.slides.renewal.failed', err: error, ...slideDeckLogFields(entry.deck) },
           'Slide preview renewal failed',
         );
-        return this.failure(entry, error);
+        return this.failure(entry, id, error);
       });
       this.track(entry, task);
     }, entry.session.heartbeatMs);
   }
 
-  private async refresh(entry: DeckWindow): Promise<void> {
+  private async refresh(entry: DeckWindow, id: string): Promise<void> {
     const session = entry.session;
-    if (!session || entry.closed || entry.paused) return;
+    if (!session || !this.shows(entry, id)) return;
     const renewed = SlidePreviewSessionSchema.parse(
       await this.request(entry, { operation: 'renew', leaseId: session.leaseId }),
     );
     const state = SlidePreviewStateSchema.parse(
       await this.request(entry, { operation: 'state', leaseId: session.leaseId }),
     );
-    if (entry.closed || entry.paused || entry.session !== session) return;
+    if (!this.shows(entry, id)) return;
     if (state.status !== 'ready') throw slidePreviewStateError(state);
     if (
       renewed.previewUrl !== session.previewUrl ||
@@ -233,6 +247,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
         next.pathname = current.pathname;
       if (next.origin !== entry.origin) throw new Error('Deck origin changed');
       await entry.window.loadURL(next.href);
+      if (!this.shows(entry, id)) return;
     }
     entry.runtimeId = state.runtimeId;
     entry.session = renewed;
@@ -242,12 +257,14 @@ export class CloudSlidesCoordinator implements ShownBrains {
     this.arm(entry);
   }
 
-  private async failure(entry: DeckWindow, error: unknown): Promise<void> {
-    if (entry.closed || entry.paused || entry.window.isDestroyed()) return;
-    const { diagnostic, retryable } = slidePreviewFailure(error);
+  private async failure(entry: DeckWindow, id: string, error: unknown): Promise<void> {
+    if (!this.shows(entry, id)) return;
+    const failure = slidePreviewFailure(error);
+    const { diagnostic, retryable, unreachable } = failure;
     const imageChangeCanClear = diagnostic.clearedBy === 'image';
+    if (entry.unreachable !== unreachable) entry.failures = 0;
+    entry.unreachable = unreachable;
     if (!imageChangeCanClear) entry.failures += 1;
-    const id = entry.viewerId;
     entry.session = undefined;
     entry.origin = undefined;
     this.track(entry, this.request(entry, { operation: 'release', leaseId: id }));
@@ -270,10 +287,8 @@ export class CloudSlidesCoordinator implements ShownBrains {
     const nextStep = diagnostic.code === 'outdated' ? entry.copy.outdatedRestart : undefined;
     const page = `<!doctype html><html lang="${escapeHtml(entry.copy.locale)}" dir="${entry.copy.direction}"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'"><title>${escapeHtml(entry.copy.title)}</title><style>:root{color-scheme:${entry.copy.colorScheme}}body{font:16px system-ui;padding:40px;color:CanvasText;background:Canvas}code{font-size:14px;overflow-wrap:anywhere}</style><h1>${escapeHtml(entry.copy.title)}</h1><p>${escapeHtml(entry.copy.unavailable)}</p><p>${escapeHtml(reason)}${diagnostic.field ? ` — <bdi><code>${escapeHtml(diagnostic.field)}</code></bdi>` : ''}</p>${location ? `<code>${escapeHtml(location)}</code>` : ''}${nextStep ? `<p>${escapeHtml(nextStep)}</p>` : ''}<p><a href="https://ok-slidev-retry.invalid/">${escapeHtml(entry.copy.retry)}</a></p></html>`;
     const refusal = `${REFUSAL_PAGE_PREFIX}${encodeURIComponent(page)}`;
-    const unchanged =
-      entry.refusal === refusal &&
-      entry.window.webContents.getURL().startsWith(REFUSAL_PAGE_PREFIX);
-    if (entry.refusals.presentation.failed(diagnostic))
+    const repeated = entry.refusal === refusal;
+    if (entry.refusals.presentation.failed(failure))
       log.warn(
         {
           event: 'cloud.slides.presentation.failed',
@@ -283,38 +298,33 @@ export class CloudSlidesCoordinator implements ShownBrains {
         },
         'Presentation preview failed',
       );
-    if (!unchanged) {
+    if (!repeated || !entry.window.webContents.getURL().startsWith(REFUSAL_PAGE_PREFIX)) {
       entry.refusal = refusal;
       await entry.window.loadURL(refusal);
     }
-    if (entry.closed || entry.paused || entry.window.isDestroyed()) return;
-    if (!unchanged || !imageChangeCanClear) entry.window.show();
+    if (!this.shows(entry, id)) return;
+    if (!repeated) entry.window.show();
     clearTimeout(entry.timer);
     if (imageChangeCanClear) {
       entry.timer = setTimeout(() => {
-        if (entry.closed || entry.paused || this.stopping || entry.retrying) return;
+        if (entry.closed || entry.paused || this.stopping) return;
         entry.retrying = true;
         this.track(
           entry,
-          this.start(entry)
-            .catch((error) => this.failure(entry, error))
-            .finally(() => {
-              entry.retrying = false;
-            }),
+          this.start(entry).finally(() => {
+            entry.retrying = false;
+          }),
         );
       }, IMAGE_RECHECK_MS);
       return;
     }
-    if (!retryable || entry.failures > 3) return;
+    if (!retryable || (entry.failures > 3 && !unreachable)) return;
     entry.timer = setTimeout(
       () => {
         if (entry.closed || entry.paused || this.stopping) return;
-        this.track(
-          entry,
-          this.start(entry).catch((error) => this.failure(entry, error)),
-        );
+        this.track(entry, this.start(entry));
       },
-      5_000 * 2 ** (entry.failures - 1) * (0.8 + Math.random() * 0.2),
+      5_000 * 2 ** Math.min(entry.failures - 1, 2) * (0.8 + Math.random() * 0.2),
     );
   }
 
@@ -363,11 +373,9 @@ export class CloudSlidesCoordinator implements ShownBrains {
       entry.retrying = true;
       this.track(
         entry,
-        this.start(entry)
-          .catch((error) => this.failure(entry, error))
-          .finally(() => {
-            entry.retrying = false;
-          }),
+        this.start(entry).finally(() => {
+          entry.retrying = false;
+        }),
       );
     });
     containToDeckOrigin(window, () => entry.origin);
@@ -376,8 +384,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
     window.on('minimize', pause);
     const resume = () => {
       if (!entry.paused || entry.closed || this.stopping) return;
-      const task = this.start(entry).catch((error) => this.failure(entry, error));
-      this.track(entry, task);
+      this.track(entry, this.start(entry));
     };
     window.on('show', resume);
     window.on('restore', resume);
@@ -387,7 +394,7 @@ export class CloudSlidesCoordinator implements ShownBrains {
       this.windows.delete(entry);
       this.announce(entry.deck, false);
     });
-    const task = this.start(entry).catch((error: unknown) => this.failure(entry, error));
+    const task = this.start(entry);
     this.track(entry, task);
     await task;
     return entry.closed || entry.paused

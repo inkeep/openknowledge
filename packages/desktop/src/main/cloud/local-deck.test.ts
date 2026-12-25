@@ -5,7 +5,6 @@ import {
   mkdtempDisposable,
   readdir,
   readFile,
-  rename,
   stat,
   utimes,
   writeFile,
@@ -13,6 +12,7 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isReservedCatalogPath } from '@inkeep/openknowledge-core/constants/cc1';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
   SlidePreviewError,
@@ -24,12 +24,7 @@ import { parseSync } from '@slidev/parser/core';
 import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import { admitDeck, type DeckAdmission } from '../slides-preview/admission.ts';
 import { PreviewManager, PreviewRuntimeStartError } from '../slides-preview/manager.ts';
-import {
-  type SlidevDeckCheck,
-  type SlidevProcess,
-  type SlidevRefusal,
-  slidevDeckCheck,
-} from '../slidev-server.ts';
+import { type SlidevProcess, type SlidevRefusal, slidevDeckCheck } from '../slidev-server.ts';
 import { LocalSlidesRuntime, type LocalSlidevStarter, startLocalSlidev } from './local-deck.ts';
 import {
   compilingSlidevProcess,
@@ -37,7 +32,6 @@ import {
   silentDeckChecks,
 } from './slidev-process.test-helper.ts';
 
-const readPaths = vi.hoisted(() => [] as string[]);
 const renameFile = vi.hoisted(() => vi.fn<typeof import('node:fs/promises').rename>());
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -46,10 +40,6 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   return {
     ...actual,
     rename: renameFile,
-    readFile: ((...args: Parameters<typeof actual.readFile>) => {
-      readPaths.push(String(args[0]));
-      return actual.readFile(...args);
-    }) as typeof actual.readFile,
   };
 });
 
@@ -64,57 +54,6 @@ function source(assets: SlidePreviewSource['assets'] = []): SlidePreviewSource {
     assets,
   };
 }
-
-async function watchedDeck(signal: AbortSignal) {
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
-  const scratch = await mkdtempDisposable(join(tmpdir(), 'ok-deck-checks-'));
-  onTestFinished(() => scratch.remove());
-  const entry = join(scratch.path, 'deck.md');
-  await writeFile(entry, 'earlier deck');
-  if (signal.aborted) throw new Error('Test aborted before timer setup');
-  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-  const compiler = compilingSlidevProcess(() => entry);
-  const { promise: exited, resolve: exit } = Promise.withResolvers<number | null>();
-  compiler.onExit(exit);
-  return { entry, compiler, exited };
-}
-
-test('the simulated compiler checks only the deck published after it subscribes', async ({
-  signal,
-}) => {
-  const { entry, compiler, exited } = await watchedDeck(signal);
-  const { promise: reported, resolve: report } = Promise.withResolvers<SlidevDeckCheck>();
-  const unsubscribe = compiler.onDeckCheck(report);
-  onTestFinished(unsubscribe);
-  await writeFile(`${entry}.published`, 'published deck');
-  expect(vi.getTimerCount()).toBe(1);
-  vi.advanceTimersToNextTimer();
-  expect(readPaths).not.toContain(entry);
-  await rename(`${entry}.published`, entry);
-  vi.setTimerTickMode('nextTimerAsync');
-  expect(await Promise.race([reported, exited])).toEqual({
-    digest: createHash('sha256').update('published deck', 'utf8').digest('hex'),
-    admitted: true,
-  });
-  expect(readPaths.filter((path) => path === entry)).toEqual([entry]);
-});
-
-test('the simulated compiler stops and reports a missing deck without acknowledging it', async ({
-  signal,
-}) => {
-  const { entry, compiler, exited } = await watchedDeck(signal);
-  const report = vi.fn();
-  const unsubscribe = compiler.onDeckCheck(report);
-  onTestFinished(unsubscribe);
-  await rename(entry, `${entry}.moved`);
-  vi.setTimerTickMode('nextTimerAsync');
-  expect(await exited).toBe(1);
-  expect(vi.getTimerCount()).toBe(0);
-  expect(unsubscribe).toThrow(expect.objectContaining({ code: 'ENOENT', path: entry }));
-  expect(report).not.toHaveBeenCalled();
-});
 
 test('materializes only a private projection, updates assets and removes the owned workspace', async () => {
   let directory = '',
@@ -931,6 +870,7 @@ test('projects bare and reference-style image URLs without rewriting stored sour
       process: {
         pid: undefined,
         onDeckCheck: () => () => undefined,
+        checkDeck: () => undefined,
         isAlive: () => alive,
         onExit: (cb) => {
           exited = () => cb(0);
@@ -968,6 +908,7 @@ test('copies an AVIF image into the private workspace and starts the compiler', 
       process: {
         pid: undefined,
         onDeckCheck: () => () => undefined,
+        checkDeck: () => undefined,
         isAlive: () => alive,
         onExit: (callback) => {
           exited = () => callback(0);
@@ -1055,6 +996,7 @@ test('a failed cleanup can be retried on the same owned compiler', async () => {
       process: {
         pid: undefined,
         onDeckCheck: () => () => undefined,
+        checkDeck: () => undefined,
         isAlive: () => alive,
         onExit: (callback) => {
           exit = () => callback(0);
@@ -1217,6 +1159,7 @@ test('keeps the startup workspace until the failed owned compiler has exited', a
   const process: SlidevProcess = {
     pid: undefined,
     onDeckCheck: () => () => undefined,
+    checkDeck: () => undefined,
     isAlive: () => alive,
     onExit: (cb) => {
       exits.push(cb);
@@ -1255,6 +1198,7 @@ test('a startup cleanup deadline retains the actual adapter owner and quota unti
   const child: SlidevProcess = {
     pid: undefined,
     onDeckCheck: () => () => undefined,
+    checkDeck: () => undefined,
     isAlive: () => alive,
     onExit: (callback) => {
       exits.push(callback);
@@ -1316,6 +1260,7 @@ test.runIf(process.platform !== 'win32' && process.getuid?.() !== 0)(
         process: {
           pid: undefined,
           onDeckCheck: () => () => undefined,
+          checkDeck: () => undefined,
           isAlive: () => alive,
           onExit: (callback) => {
             exited = () => callback(0);
@@ -1401,7 +1346,7 @@ test.each(CONFIG_FILES)(
       return { port: 12345, process: liveProcess(silentDeckChecks) };
     });
     try {
-      expect(entryName).toBe(`${basename(name)}.md`);
+      expect(isReservedCatalogPath(entryName)).toBe(true);
       expect(files.sort()).toEqual(
         ['package.json', entryName, ...files.filter((file) => /\.(png|webp)$/.test(file))].sort(),
       );

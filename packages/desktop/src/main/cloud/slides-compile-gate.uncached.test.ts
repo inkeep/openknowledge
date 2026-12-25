@@ -279,25 +279,42 @@ describe('compiled slide admission', () => {
     60_000,
   );
 
-  test('serves every slide of a deck whose name starts with an at sign', async () => {
+  test.each(['@Roadmap.md', '__roadmap.md', '100%.md', 'Review#3.md'])(
+    'serves every slide of a deck named %s',
+    async (name) => {
+      const rig = await previewRig();
+      const source = deck(
+        '---\nslides: true\n---\n\n# Native one\n\n---\n\n# Native two\n',
+        [],
+        name,
+      );
+      const preview = await rig.open(source);
+      for (const no of [1, 2]) {
+        const slide = await compiledSlide(preview.viaGateway, no);
+        expect(slide.status, `slide ${no}`).toBe(200);
+      }
+      expect((await compiledSlide(preview.viaGateway, 2)).body).toContain('Native two');
+      await rig.manager.publish({
+        ...source,
+        seq: 1,
+        content: `${source.content}\n---\n\n# Added\n`,
+      });
+      expect((await compiledSlide(preview.viaGateway, 3)).body).toContain('Added');
+    },
+    60_000,
+  );
+
+  test('compiles every edit that directly follows the one before', async () => {
+    const source = deck('---\nslides: true\n---\n\n# Edit 0\n');
     const rig = await previewRig();
-    const source = deck(
-      '---\nslides: true\n---\n\n# Native one\n\n---\n\n# Native two\n',
-      [],
-      '@Roadmap.md',
-    );
     const preview = await rig.open(source);
-    for (const no of [1, 2]) {
-      const slide = await compiledSlide(preview.viaGateway, no);
-      expect(slide.status, `slide ${no}`).toBe(200);
-    }
-    expect((await compiledSlide(preview.viaGateway, 2)).body).toContain('Native two');
-    await rig.manager.publish({
-      ...source,
-      seq: 1,
-      content: `${source.content}\n---\n\n# Added\n`,
-    });
-    expect((await compiledSlide(preview.viaGateway, 3)).body).toContain('Added');
+    for (let seq = 1; seq <= 8; seq++)
+      await preview.runtime.update({
+        ...source,
+        seq,
+        content: source.content.replace('Edit 0', `Edit ${seq}`),
+      });
+    expect((await compiledSlide(preview.direct, 1)).body).toContain('Edit 8');
   }, 60_000);
 
   test('serves only the slide modules the deck itself imports', async () => {

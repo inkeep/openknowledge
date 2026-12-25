@@ -96,17 +96,24 @@ export type SlidePreviewDiagnostic = z.infer<typeof SlidePreviewDiagnosticSchema
 export class SlidePreviewError extends Error {
   readonly diagnostic: SlidePreviewDiagnostic;
   readonly retryable: boolean;
-  constructor(diagnostic: SlidePreviewDiagnostic, retryable: boolean) {
+  readonly unreachable: boolean;
+  constructor(
+    diagnostic: SlidePreviewDiagnostic,
+    retryable: boolean,
+    options: { unreachable?: boolean } = {},
+  ) {
     super(
       diagnostic.code === 'capacity' ? 'Slide preview capacity exhausted' : 'Slide preview refused',
     );
     this.diagnostic = diagnostic;
     this.retryable = retryable;
+    this.unreachable = options.unreachable === true;
   }
 }
 export function slidePreviewFailure(error: unknown): {
   diagnostic: SlidePreviewDiagnostic;
   retryable: boolean;
+  unreachable?: boolean;
 } {
   const diagnostic: SlidePreviewDiagnostic =
     error instanceof SlidePreviewError ? error.diagnostic : { code: 'runtime' };
@@ -115,6 +122,7 @@ export function slidePreviewFailure(error: unknown): {
     retryable:
       (diagnostic.code === 'runtime' || diagnostic.code === 'capacity') &&
       (!(error instanceof SlidePreviewError) || error.retryable),
+    ...(error instanceof SlidePreviewError && error.unreachable && { unreachable: true }),
   };
 }
 export type SlidePreviewSource = z.infer<typeof SlidePreviewSourceSchema>;
@@ -134,7 +142,7 @@ export type LocalSlidePreviewResult =
   | { ok: true; kind: 'session'; session: SlidePreviewSession }
   | { ok: true; kind: 'state'; state: SlidePreviewState }
   | { ok: true; kind: 'released' }
-  | { ok: false; diagnostic: SlidePreviewDiagnostic; retryable: boolean };
+  | ({ ok: false } & ReturnType<typeof slidePreviewFailure>);
 const copyText = z.string().min(1).max(500);
 export const SlidePreviewCopySchema = z.strictObject({
   title: copyText,

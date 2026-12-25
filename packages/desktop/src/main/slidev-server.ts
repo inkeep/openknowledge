@@ -27,6 +27,7 @@ export type SlidevDeckCheck =
 export interface SlidevProcess {
   onExit(cb: (code: number | null) => void): void;
   onDeckCheck(cb: (check: SlidevDeckCheck) => void): () => void;
+  checkDeck(): void;
   signal(signal: 'SIGTERM' | 'SIGKILL'): Promise<void>;
   isAlive(): boolean;
   readonly pid: number | undefined;
@@ -395,6 +396,11 @@ export function adaptSlidevChild(
     onDeckCheck: (cb) => {
       deckCheckListeners.add(cb);
       return () => deckCheckListeners.delete(cb);
+    },
+    checkDeck: () => {
+      child.send({ type: 'ok-slidev-check/1' }, (err) => {
+        if (err) logSlidevFailure('slides-check-request-error', err);
+      });
     },
     get deckCheck() {
       return deckCheck;

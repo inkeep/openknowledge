@@ -11,6 +11,7 @@ const PLATFORM_TAG =
   /(?:^|[/._-])(aix|android|darwin|freebsd|linux|netbsd|openbsd|sunos|win32)-(arm|arm64|ia32|loong64|mips64el|ppc|ppc64|riscv64|s390x|x64)(?=$|[/._-])/g;
 const LIBC_TAG = /(?:^|[/._-])(musl|gnu|glibc)(?=$|[/._-])/;
 const ESBUILD_PLATFORM_PACKAGE = /^@esbuild\/[a-z0-9]+-[a-z0-9]+$/;
+const DEVTOOLS_TERMINAL_PACKAGE = 'zigpty';
 
 const exitWith = (status, message) => {
   process.stderr.write(`${message}\n`);
@@ -264,7 +265,11 @@ function hostClosure(root, forHost) {
     visited.add(dir);
     const pkg = readJson(join(dir, 'package.json'));
     if (!forHost(pkg)) continue;
-    host.push({ dir, esbuild: ESBUILD_PLATFORM_PACKAGE.test(requested) && requested === pkg.name });
+    host.push({
+      dir,
+      name: pkg.name,
+      esbuild: ESBUILD_PLATFORM_PACKAGE.test(requested) && requested === pkg.name,
+    });
     const optional = new Set([
       ...Object.keys(pkg.optionalDependencies ?? {}),
       ...Object.keys(pkg.peerDependencies ?? {}),
@@ -320,7 +325,9 @@ function verifyNatives(root) {
     .map(({ dir }) =>
       nativeFile(join(dir, process.platform === 'win32' ? 'esbuild.exe' : 'bin/esbuild')),
     );
-  const addons = closure.flatMap(({ dir }) => nativeFiles(dir, loadable));
+  const addons = closure
+    .filter(({ name }) => name !== DEVTOOLS_TERMINAL_PACKAGE)
+    .flatMap(({ dir }) => nativeFiles(dir, loadable));
   const load = createRequire(import.meta.url);
   for (const addon of addons) {
     const path = nativeFile(addon);

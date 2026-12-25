@@ -1,25 +1,26 @@
-import type { SlidePreviewDiagnostic } from '@inkeep/openknowledge-core/slides-preview';
+import type { slidePreviewFailure } from '@inkeep/openknowledge-core/slides-preview';
 
 export interface SlideRefusalEpisode {
-  failed(diagnostic: SlidePreviewDiagnostic): boolean;
+  failed(failure: ReturnType<typeof slidePreviewFailure>): boolean;
   succeeded(): boolean;
 }
 
 export function slideRefusalEpisode(): SlideRefusalEpisode {
   let failing = false;
-  let imageRefusal: string | undefined;
+  let rechecked: string | undefined;
   return {
-    failed(diagnostic) {
-      const refusal = diagnostic.clearedBy === 'image' ? JSON.stringify(diagnostic) : undefined;
-      const recheck = refusal !== undefined && refusal === imageRefusal;
+    failed({ diagnostic, unreachable }) {
+      const refusal =
+        unreachable || diagnostic.clearedBy === 'image' ? JSON.stringify(diagnostic) : undefined;
+      const recheck = refusal !== undefined && refusal === rechecked;
       failing = true;
-      imageRefusal = refusal;
+      rechecked = refusal;
       return !recheck;
     },
     succeeded() {
       const recovered = failing;
       failing = false;
-      imageRefusal = undefined;
+      rechecked = undefined;
       return recovered;
     },
   };

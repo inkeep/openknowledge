@@ -368,6 +368,20 @@ describe('the --natives check', { timeout: 120_000 }, () => {
     expect(passed.status, passed.stderr).toBe(0);
   });
 
+  test('accepts a DevTools terminal addon that cannot load, because no slide uses it', () => {
+    const root = payloadRoot();
+    write(
+      join(
+        addDependency(root, 'zigpty'),
+        'prebuilds',
+        `zigpty.${process.platform}-${process.arch}.node`,
+      ),
+      'not a native module',
+    );
+    const passed = verify(root, '--natives');
+    expect(passed.status, passed.stderr).toBe(0);
+  });
+
   test('refuses a payload whose .node does not load', () => {
     const root = payloadRoot();
     write(join(addDependency(root, 'ok-damaged-native'), 'addon.node'), 'not a native module');

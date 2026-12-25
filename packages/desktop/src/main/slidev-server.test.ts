@@ -77,6 +77,7 @@ function fakeProcess(opts: { exitImmediately?: boolean } = {}) {
       return Promise.resolve();
     },
     onDeckCheck: () => () => undefined,
+    checkDeck: () => undefined,
     isAlive: () => alive,
     pid: 4242,
   };

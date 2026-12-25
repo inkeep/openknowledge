@@ -191,6 +191,7 @@ test('a failed deck cleanup is retried by the runtime without another preview re
     process: {
       pid: undefined,
       onDeckCheck: () => () => undefined,
+      checkDeck: () => undefined,
       isAlive: () => alive,
       onExit: (callback) => {
         exits.push(callback);
@@ -664,6 +665,7 @@ test('an unknown account admits no source and a retry recovers after the endpoin
     ok: false,
     diagnostic: { code: 'runtime' },
     retryable: true,
+    unreachable: true,
   });
   expect(f.fetcher.mock.calls.length).toBe(0);
   answering.answer(async () => SIGNED_IN);
@@ -770,7 +772,7 @@ test.each([
   [429, '{}', 'runtime', true],
   [503, '{}', 'runtime', true],
 ] as const)(
-  'source HTTP %s answering %s keeps its authorization/retry disposition',
+  'source HTTP %s answering %s keeps its authorization/retry disposition, and counts as unreachable when it can be retried',
   async (status, body, code, retryable) => {
     const f = fixture();
     f.fetcher.mockResolvedValue(new Response(body, { status }));
@@ -781,7 +783,12 @@ test.each([
           { operation: 'open', documentId: 'deck', viewerId: 'c'.repeat(48) },
           'renderer:1',
         ),
-      ).toMatchObject({ ok: false, diagnostic: { code }, retryable });
+      ).toEqual({
+        ok: false,
+        diagnostic: { code },
+        retryable,
+        unreachable: retryable || undefined,
+      });
       expect(f.start).not.toHaveBeenCalled();
     } finally {
       await f.service.close();
@@ -890,7 +897,12 @@ test.each(['network', 'server', 'body-reset', 'body-abort', 'json'] as const)(
           { operation: 'open', documentId: 'deck', viewerId: id },
           'renderer:1',
         ),
-      ).toMatchObject({ ok: false, diagnostic: { code: 'runtime' }, retryable: true });
+      ).toEqual({
+        ok: false,
+        diagnostic: { code: 'runtime' },
+        retryable: true,
+        unreachable: true,
+      });
       clock += 1001;
       outcome = 'ready';
       const opened = await f.service.request(
@@ -939,6 +951,41 @@ test.each(['network', 'server', 'body-reset', 'body-abort', 'json'] as const)(
       await new Promise<void>((resolve) => server.close(() => resolve()));
       now.mockRestore();
     }
+  },
+);
+
+test.each([
+  { operation: 'renew', forgotten: true },
+  { operation: 'state', forgotten: true },
+  { operation: 'renew', forgotten: false },
+  { operation: 'state', forgotten: false },
+] as const)(
+  'a viewer whose time ran out can be opened again: $operation, already forgotten: $forgotten',
+  async ({ operation, forgotten }) => {
+    const f = fixture();
+    let clock = Date.now();
+    const now = vi.spyOn(Date, 'now').mockImplementation(() => clock);
+    onTestFinished(async () => {
+      await f.service.close();
+      now.mockRestore();
+    });
+    const id = '6'.repeat(48);
+    const open = (viewerId: string) =>
+      f.service.request(f.spec, { operation: 'open', documentId: 'deck', viewerId }, 'renderer:1');
+    expect(await open(id)).toMatchObject({ ok: true, kind: 'session' });
+    clock += 30_001;
+    if (forgotten)
+      await f.service.request(
+        f.spec,
+        { operation: 'release', leaseId: '5'.repeat(48) },
+        'renderer:1',
+      );
+    expect(await f.service.request(f.spec, { operation, leaseId: id }, 'renderer:1')).toEqual({
+      ok: false,
+      diagnostic: { code: 'runtime' },
+      retryable: true,
+    });
+    expect(await open('7'.repeat(48))).toMatchObject({ ok: true, kind: 'session' });
   },
 );
 
@@ -1102,6 +1149,7 @@ test('credential loss closes the existing capability, socket and owned compiler 
     process: {
       pid: undefined,
       onDeckCheck: () => () => undefined,
+      checkDeck: () => undefined,
       isAlive: () => alive,
       onExit: (callback) => {
         exits.push(callback);

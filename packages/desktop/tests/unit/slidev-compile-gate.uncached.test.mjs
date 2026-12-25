@@ -15,7 +15,7 @@ const cli = createRequire(toolchain.resolve('@slidev/cli/package.json'));
 const compiler = cli('vue/compiler-sfc');
 const mathTags = new Set(['math', 'mi', 'mn', 'mo', 'mrow', 'msup', 'semantics', 'annotation']);
 const templateParseOptions = { isCustomElement: (tag) => mathTags.has(tag) };
-const ENTRY = '/deck/deck.md';
+const ENTRY = '/deck/.openknowledge';
 const SLIDE_ID = `${ENTRY}__slidev_1.md`;
 
 const slide = (body) => `<template><div>${body}</div></template>\n<script setup>\n</script>`;
@@ -218,6 +218,7 @@ describe('slide module identity', () => {
     `${SLIDE_ID}?vue&type=style&index=0&lang.css`,
     `${ENTRY}__slidev_3.md`,
     ENTRY,
+    `${ENTRY}?vue&type=script`,
   ])('refuses to compile %s', (id) => {
     expect(() => plugin().transform(slide('a'), id)).toThrow(SlideCompileRefusal);
   });

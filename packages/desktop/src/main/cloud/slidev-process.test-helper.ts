@@ -1,11 +1,9 @@
 import { createHash } from 'node:crypto';
-import { statSync, watch } from 'node:fs';
-import { readFile } from 'node:fs/promises';
-import { basename, dirname } from 'node:path';
+import { readFileSync } from 'node:fs';
 import type { SlidevDeckCheck, SlidevProcess } from '../slidev-server.ts';
 
 export function liveProcess(
-  checks: Pick<SlidevProcess, 'onDeckCheck'>,
+  checks: Pick<SlidevProcess, 'onDeckCheck' | 'checkDeck'>,
 ): SlidevProcess & { exit(code: number | null): void } {
   let alive = true;
   const exits: ((code: number | null) => void)[] = [];
@@ -29,67 +27,28 @@ export function compilingSlidevProcess(
   entry: () => string,
   refusedSourceIndex: (content: string) => number | undefined = () => undefined,
 ): SlidevProcess {
-  const compiler = liveProcess({
+  const listeners = new Set<(check: SlidevDeckCheck) => void>();
+  return liveProcess({
     onDeckCheck(notify) {
-      const deck = entry();
-      const previous = statSync(deck, { bigint: true });
-      let subscribed = true;
-      let failure: unknown;
-      let inspect = process.platform !== 'win32';
-      const watcher = inspect
-        ? undefined
-        : watch(dirname(deck), (_event, name) => {
-            if (name === null || name === basename(deck)) inspect = true;
-          });
-      const stop = () => {
-        clearInterval(published);
-        watcher?.close();
-      };
-      const fail = (error: unknown) => {
-        if (!subscribed) return;
-        failure = error;
-        stop();
-        compiler.exit(1);
-      };
-      watcher?.on('error', fail);
-      const report = (content: string) => {
-        if (!subscribed) return;
-        const digest = createHash('sha256').update(content, 'utf8').digest('hex');
-        const sourceIndex = refusedSourceIndex(content);
-        const check: SlidevDeckCheck =
-          sourceIndex === undefined
-            ? { digest, admitted: true }
-            : { digest, admitted: false, sourceIndex };
-        notify(check);
-      };
-      const published = setInterval(() => {
-        if (!inspect) return;
-        try {
-          const current = statSync(deck, { bigint: true });
-          if (
-            current.ino === previous.ino &&
-            current.mtimeMs === previous.mtimeMs &&
-            current.size === previous.size
-          )
-            return;
-        } catch (error) {
-          fail(error);
-          return;
-        }
-        stop();
-        void readFile(deck, 'utf8').then(report, fail);
-      }, 10);
-      return () => {
-        if (!subscribed) return;
-        subscribed = false;
-        stop();
-        if (failure !== undefined) throw failure;
-      };
+      listeners.add(notify);
+      return () => listeners.delete(notify);
+    },
+    checkDeck() {
+      const content = readFileSync(entry(), 'utf8');
+      const digest = createHash('sha256').update(content, 'utf8').digest('hex');
+      const sourceIndex = refusedSourceIndex(content);
+      const check: SlidevDeckCheck =
+        sourceIndex === undefined
+          ? { digest, admitted: true }
+          : { digest, admitted: false, sourceIndex };
+      queueMicrotask(() => {
+        for (const notify of listeners) notify(check);
+      });
     },
   });
-  return compiler;
 }
 
-export const silentDeckChecks: Pick<SlidevProcess, 'onDeckCheck'> = {
+export const silentDeckChecks: Pick<SlidevProcess, 'onDeckCheck' | 'checkDeck'> = {
   onDeckCheck: () => () => undefined,
+  checkDeck: () => undefined,
 };

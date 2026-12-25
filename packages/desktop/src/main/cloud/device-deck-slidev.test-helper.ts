@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { APP_SHELL_ORIGIN } from '@inkeep/openknowledge-core';
+import { APP_SHELL_ORIGIN, DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import type {
@@ -59,7 +59,9 @@ interface RegistryInstall {
 }
 
 export async function managedSlidevShell(brain: DeviceBrain, registry?: RegistryInstall) {
-  const home = await realpath(await mkdtemp(join(tmpdir(), 'ok-device-slidev-')));
+  const sandbox = await realpath(await mkdtemp(join(tmpdir(), 'ok-device-slidev-')));
+  const home = join(sandbox, DESKTOP_PRODUCTS.stable.userHomeDirName);
+  await mkdir(home);
   const runtimeBin = registry?.runtimeBinDir ?? join(home, 'managed-runtime', 'bin');
   const registryInstalls: (readonly string[])[] = [];
   const run: RunCommand = async (file, args, options) => {
@@ -146,7 +148,7 @@ export async function managedSlidevShell(brain: DeviceBrain, registry?: Registry
         { timeout: 10_000, interval: 100 },
       );
     } finally {
-      await rm(home, { recursive: true, force: true });
+      await rm(sandbox, { recursive: true, force: true });
     }
   });
 
