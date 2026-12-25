@@ -1,4 +1,4 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { encodeSkillCompanion } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterEach, expect, test } from 'vitest';
@@ -149,6 +149,47 @@ test('a page added after install goes to the trash when the skill is reverted', 
 
   expect(livePages(host)).toEqual(['.agents/skills/tidy/SKILL.md', 'kept.md']);
   expect(await trashedPaths(host)).toEqual(['.agents/skills/tidy/mine.md']);
+}, 60_000);
+
+test('reverting a skill restores an edited picture and an edited script with no file ending under their own names, and the trash keeps the edits', async () => {
+  const rig = await bootFolderHostRig();
+  sandboxes.push(rig);
+  const { host } = rig;
+  await host.opening;
+  const picture = '<svg xmlns="http://www.w3.org/2000/svg"/>\n';
+  const script = '#!/bin/sh\necho ready\n';
+  const imported = await call(host, 'POST', 'skills/import', {
+    source: 'global:tidy',
+    skill: 'tidy',
+    files: [
+      { path: 'SKILL.md', text: SKILL_MD },
+      { path: 'pic.svg', text: picture },
+      { path: 'scripts/setup', text: script },
+    ],
+  });
+  expect(imported.status, JSON.stringify(imported.body)).toBe(201);
+  const skillDir = join(rig.folder, '.agents/skills/tidy');
+  await writeFile(join(skillDir, 'pic.svg'), '<svg>edited</svg>\n');
+  await writeFile(join(skillDir, 'scripts/setup'), 'echo edited\n');
+  await host.localBrain.files.reconcile();
+
+  const reverted = await call(host, 'POST', 'skills/tidy/revert', {});
+  expect(reverted.status, JSON.stringify(reverted.body)).toBe(200);
+
+  expect((await readdir(skillDir)).sort()).toEqual(['SKILL.md', 'pic.svg', 'scripts']);
+  expect(await readdir(join(skillDir, 'scripts'))).toEqual(['setup']);
+  expect(await readFile(join(skillDir, 'pic.svg'), 'utf8')).toBe(picture);
+  expect(await readFile(join(skillDir, 'scripts/setup'), 'utf8')).toBe(script);
+  expect(await trashedPaths(host)).toEqual([
+    '.agents/skills/tidy/pic.svg',
+    '.agents/skills/tidy/scripts/setup',
+  ]);
+  const kept: string[] = [];
+  for (const { id } of (await call(host, 'GET', 'trash')).body.items) {
+    const { body } = await call(host, 'POST', `trash/${encodeURIComponent(id)}/restore`, {});
+    kept.push(await readFile(join(rig.folder, body.restoredPath), 'utf8'));
+  }
+  expect(kept.sort()).toEqual(['<svg>edited</svg>\n', 'echo edited\n']);
 }, 60_000);
 
 test('an import over files that are not a skill needs replace, which sends them to the trash, and an empty folder never blocks one', async () => {

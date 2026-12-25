@@ -233,6 +233,38 @@ describe('asset-serve middleware (narrow integration)', () => {
 
       expect(servedNames.sort()).toEqual([...ASSET_EXTENSIONS].map((ext) => `file.${ext}`).sort());
     });
+
+    test('every file in a skill folder downloads when opened, and an SVG says what it is, so that a page can draw it', async () => {
+      mkdirSync(join(contentDir, 'skill'));
+      writeFileSync(
+        join(contentDir, 'skill', 'SKILL.md'),
+        '---\nname: skill\ndescription: A skill.\n---\n',
+      );
+      for (const name of NAMES)
+        writeFileSync(join(contentDir, 'skill', name), `${ZIP_LEAD} ${name}`);
+
+      for (const name of NAMES) {
+        const res = await fetch(`${harness.baseURL}/skill/${name}`);
+        await res.body?.cancel();
+        const drawn = name.endsWith('.svg');
+        expect(
+          {
+            status: res.status,
+            type: res.headers.get('content-type'),
+            disposition: res.headers.get('content-disposition'),
+            csp: res.headers.get('content-security-policy'),
+            sniffing: res.headers.get('x-content-type-options'),
+          },
+          name,
+        ).toEqual({
+          status: 200,
+          type: drawn ? 'image/svg+xml' : 'application/octet-stream',
+          disposition: 'attachment',
+          csp: drawn ? SVG_CSP : "sandbox; default-src 'none'",
+          sniffing: 'nosniff',
+        });
+      }
+    });
   });
 
   describe('Content-Type correctness (sirv + mrmime map)', () => {

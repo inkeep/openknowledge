@@ -955,6 +955,7 @@ type SkillVersionWrite = {
 interface SkillVersionWording {
   readonly binaryRefused: (paths: string) => string;
   readonly tooLarge: string;
+  readonly stopped: (paths: string) => string;
 }
 
 async function writeSkillVersion(
@@ -981,24 +982,46 @@ async function writeSkillVersion(
     { path: 'SKILL.md', bytes: new TextEncoder().encode(request.skillMd) },
     ...companions,
   ];
-  const binary = companions.filter((file) => isBinary(file.bytes));
+  const inFolder = store.settleProjection !== undefined;
+  const stored = companions.filter(
+    inFolder ? isSkillCompanionFile : (file) => isBinary(file.bytes),
+  );
+  const storedText = new Set(
+    stored.filter((file) => !isBinary(file.bytes)).map((file) => `${skill.path}/${file.path}`),
+  );
   const writeSkillAsset = store.writeSkillAsset;
-  if (binary.length > 0 && writeSkillAsset === undefined)
+  if (stored.length > 0 && writeSkillAsset === undefined)
     throw operationProblem(
       501,
       'not-implemented',
-      wording.binaryRefused(binary.map((file) => file.path).join(', ')),
+      wording.binaryRefused(stored.map((file) => file.path).join(', ')),
     );
   const command = importCommand(
     skill.path,
     { name: request.name, files },
     store.paths(),
-    new Set(binary.map((file) => file.path)),
-    new Set(skill.files.filter((file) => file.kind === 'asset').map((file) => file.path)),
+    new Set(stored.map((file) => file.path)),
+    new Set(
+      skill.files
+        .filter((file) => file.kind === 'asset' && !storedText.has(file.path))
+        .map((file) => file.path),
+    ),
   );
   if (command.length > IMPORT_SCRIPT_MAX_CHARS) throw payloadTooLarge(wording.tooLarge);
   await commit(store, command, request.summary);
-  for (const file of binary) await writeSkillAsset?.(`${skill.path}/${file.path}`, file.bytes);
+  for (const [index, file] of stored.entries()) {
+    try {
+      await writeSkillAsset?.(`${skill.path}/${file.path}`, file.bytes);
+    } catch (error) {
+      if (!inFolder) throw error;
+      const unfinished = stored.slice(index).map((left) => left.path);
+      throw stoppedImport(
+        wording.stopped(unfinished.join(', ')),
+        { path: `${skill.path}/SKILL.md` },
+        error,
+      );
+    }
+  }
   return { restoredFiles: files.map((file) => file.path).sort() };
 }
 
@@ -1014,6 +1037,8 @@ export async function revertStudioSkill(
       binaryRefused: (paths) =>
         `${request.name} was not reverted, because its install version holds binary files this brain cannot store: ${paths}. Nothing was changed. Restore one of its earlier versions instead, or edit the skill's files directly.`,
       tooLarge: `${request.name} is too large to revert.`,
+      stopped: (paths) =>
+        `${request.name} was changed, but its revert did not finish. These files may be missing or still hold their edits: ${paths}. The copies that the revert removed are in the trash. Revert it again to finish.`,
     },
   );
   return {

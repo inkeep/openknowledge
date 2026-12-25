@@ -195,13 +195,14 @@ export function createAssetServeMiddleware(
       !sirvLooksUpRel || exactServable || isDocExt ? null : servableTrackedFile(rel, requestUrl);
     const ext = tracked?.ext ?? requestedExt;
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    const classified = skillFile
+    const untyped = skillFile && ext !== 'svg';
+    const classified = untyped
       ? ATTACHMENT_ONLY_DISPOSITION
-      : classifyAssetDisposition(ext, inlineExtensions);
+      : classifyAssetDisposition(ext, skillFile ? new Set() : inlineExtensions);
     if (!isDocExt) {
       res.setHeader('Content-Disposition', assetDispositionHeader(classified.disposition, rel));
     }
-    if (skillFile) {
+    if (untyped) {
       res.setHeader('Content-Type', ATTACHMENT_ONLY_CONTENT_TYPE);
     }
     if (classified.csp !== null) {

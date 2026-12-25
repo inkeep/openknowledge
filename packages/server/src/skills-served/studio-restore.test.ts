@@ -1,7 +1,11 @@
 import { Bash, InMemoryFs } from 'just-bash/browser';
 import { describe, expect, test } from 'vitest';
 import type { ExecCallOutcome } from '../bash/exec-call.ts';
-import type { BrainOperationError } from '../brain-operation-error.ts';
+import {
+  type BrainOperationError,
+  CommittedChangeError,
+  operationProblem,
+} from '../brain-operation-error.ts';
 import type { ServedSkill, SkillCatalog } from './catalog.ts';
 import { revertStudioSkill, type StudioSkillStore } from './studio-writes.ts';
 
@@ -12,7 +16,7 @@ const encode = (text: string) => new TextEncoder().encode(text);
 
 async function storeOver(
   files: Readonly<Record<string, string>>,
-  options: { readonly writeSkillAsset?: StudioSkillStore['writeSkillAsset'] } = {},
+  options: Pick<StudioSkillStore, 'writeSkillAsset' | 'settleProjection'> = {},
 ): Promise<{ store: StudioSkillStore; fs: InMemoryFs; summaries: string[] }> {
   const fs = new InMemoryFs();
   for (const [path, content] of Object.entries(files)) {
@@ -27,7 +31,12 @@ async function storeOver(
     servable: true,
     description: 'Use when logging.',
     frontmatter: { name: 'trip-log', description: 'Use when logging.' },
-    files: Object.keys(files).map((path) => ({ path, size: 1, digest: path })),
+    files: Object.keys(files).map((path) => ({
+      path,
+      size: 1,
+      digest: path,
+      ...(path.endsWith('.md') ? {} : { kind: 'asset' as const }),
+    })),
   };
   const catalog: SkillCatalog = {
     listServedSkills: async () => [skill],
@@ -63,7 +72,7 @@ async function storeOver(
       replaceMarkdown: async () => undefined,
     },
     exclusive: (write) => write(),
-    ...(options.writeSkillAsset === undefined ? {} : { writeSkillAsset: options.writeSkillAsset }),
+    ...options,
   };
   return { store, fs, summaries };
 }
@@ -156,5 +165,63 @@ describe('reverting a brain skill to its install version', () => {
     });
     expect(await fs.readFile(`/${FOLDER}/SKILL.md`)).toBe(TWO);
     expect(summaries).toEqual([]);
+  });
+
+  const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg"/>\n';
+  const SETUP = '#!/bin/sh\necho ready\n';
+  const edited = {
+    [`${FOLDER}/SKILL.md`]: TWO,
+    [`${FOLDER}/pic.svg`]: '<svg>edited</svg>\n',
+    [`${FOLDER}/scripts/setup`]: 'echo edited\n',
+  };
+  type SkillFiles = Parameters<typeof revertStudioSkill>[1]['files'];
+  const revertStoredText = (store: StudioSkillStore, more: SkillFiles = []) =>
+    revertStudioSkill(store, {
+      name: 'trip-log',
+      skillMd: installed('trip-log'),
+      files: [
+        { path: 'pic.svg', bytes: encode(PICTURE) },
+        { path: 'scripts/setup', bytes: encode(SETUP) },
+        ...more,
+      ],
+      summary: 'skill-revert: trip-log @ a.1',
+    });
+
+  test('in Cloud, an edited picture and an edited script with no file ending come back in the one commit of the revert, and only a binary file is uploaded', async () => {
+    const uploads: string[] = [];
+    const { store, fs, summaries } = await storeOver(edited, {
+      writeSkillAsset: async (path) => {
+        uploads.push(path);
+      },
+    });
+
+    await revertStoredText(store, [{ path: 'logo.png', bytes: new Uint8Array([0, 255, 1]) }]);
+
+    expect(uploads).toEqual([`${FOLDER}/logo.png`]);
+    expect(summaries).toEqual(['skill-revert: trip-log @ a.1']);
+    expect(await fs.readFile(`/${FOLDER}/pic.svg`)).toBe(PICTURE);
+    expect(await fs.readFile(`/${FOLDER}/scripts/setup`)).toBe(SETUP);
+  });
+
+  test('on the computer, a revert that cannot store a file after its commit says that the skill changed, which files to check and where the removed copies are', async () => {
+    const { store } = await storeOver(edited, {
+      settleProjection: async () => true,
+      writeSkillAsset: async (path) => {
+        if (path.endsWith('/pic.svg')) throw operationProblem(503, 'brain-busy', 'Not in sync.');
+      },
+    });
+
+    const failure = await revertStoredText(store).catch((error: unknown) => error);
+
+    expect(failure).toBeInstanceOf(CommittedChangeError);
+    expect(failure).toMatchObject({
+      extensions: { committed: true },
+      cause: {
+        problem: {
+          title:
+            'trip-log was changed, but its revert did not finish. These files may be missing or still hold their edits: pic.svg, scripts/setup. The copies that the revert removed are in the trash. Revert it again to finish.',
+        },
+      },
+    });
   });
 });
