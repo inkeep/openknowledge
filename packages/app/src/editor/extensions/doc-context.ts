@@ -37,6 +37,10 @@ export function setEditorDocument(
   editorDocument.set(editor, { document, provider });
 }
 
+export function editorHoldsDocument(editor: Editor): boolean {
+  return editorDocument.has(editor);
+}
+
 export function editorSupportsCodeBlockComments(editor: Editor): boolean {
   const provider = editorDocument.get(editor)?.provider;
   return (

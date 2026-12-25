@@ -3,6 +3,8 @@ import { isExternalHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { encodeHrefPath } from '@inkeep/openknowledge-core/utils/resolve-internal-href';
 import { wikiLinkTargetForPage } from '@inkeep/openknowledge-core/utils/wiki-link-resolve';
 import type { JSONContent } from '@tiptap/core';
+import { isUndrawableSkillFile } from '@/lib/asset-view';
+import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import { getPageListCache } from '../page-list-cache.ts';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import {
@@ -30,7 +32,13 @@ export function existingPathInsertContent(
       ? wikiLinkTargetForPage(reference.documentPath, getPageListCache()?.pages ?? [])
       : reference.path;
   const resolvedSrc = `/${path}`;
-  const shape = pickInsertShape(path).kind;
+  const named = pickInsertShape(path).kind;
+  const shape =
+    named === 'jsx-img' &&
+    isCloudBrain() &&
+    isUndrawableSkillFile(path, getPageListCache()?.assetClasses?.get(path))
+      ? 'markdown-link'
+      : named;
   const kind = insertKindFor(
     slideDeck && (shape === 'jsx-video' || shape === 'jsx-audio') ? 'wikiembed' : shape,
     wikiTarget,

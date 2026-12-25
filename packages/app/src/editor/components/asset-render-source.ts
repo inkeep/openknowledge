@@ -1,8 +1,10 @@
 import type { CloudLocalRenderFile } from '@inkeep/openknowledge-core/desktop-bridge';
 import { toDesktopAssetHref } from '@inkeep/openknowledge-core/utils/asset-href';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import type { MemberAssetLinkSource } from '@/lib/asset-link';
+import { getBrainScopeSignal } from '@/lib/brain-scope';
 import { isLocalRenderSchemeUrl, useLocalRenderFile } from '@/lib/local-render';
+import { readOfflineMediaSource } from '@/lib/offline-assets';
 import {
   type AssetUploadView,
   type AssetVersion,
@@ -12,6 +14,7 @@ import {
   useAssetRenderPath,
   useAssetUploadView,
   useFileMedia,
+  useSavedAssetHref,
 } from './asset-upload-view';
 
 export type AssetRenderSource =
@@ -141,4 +144,48 @@ export function useHeldAssetLinkFor(
     retry: () => NOTHING_TO_READ_AGAIN,
     local: { url: local, fail: localCopy.fail },
   };
+}
+
+interface SavedCopy {
+  readonly src: string | null | undefined;
+  readonly fail: () => void;
+}
+
+export function useSavedCopy(
+  href: string | undefined,
+  whileShown: AbortSignal,
+  attempt = 0,
+): SavedCopy {
+  const [read, setRead] = useState<{
+    readonly href: string;
+    readonly attempt: number;
+    readonly src: string | null;
+  }>();
+  useLayoutEffect(() => {
+    if (href === undefined) return;
+    const reading = new AbortController();
+    const signal = AbortSignal.any([reading.signal, whileShown]);
+    void readOfflineMediaSource(href, signal).then((src) => {
+      if (!signal.aborted) setRead({ href, attempt, src });
+    });
+    return () => reading.abort();
+  }, [href, whileShown, attempt]);
+  return {
+    src: read?.href === href && read?.attempt === attempt ? read?.src : undefined,
+    fail: () => {
+      if (href !== undefined) setRead({ href, attempt, src: null });
+    },
+  };
+}
+
+export function useHeldImageLinkFor(
+  path: string | null,
+  version: AssetVersion,
+): HeldAssetLink | null {
+  const link = useHeldAssetLinkFor(path, version);
+  const savedHref = useSavedAssetHref(path, version);
+  const unansweredHref = link?.unreachable ? savedHref : undefined;
+  const saved = useSavedCopy(unansweredHref, getBrainScopeSignal(), link?.attempt);
+  if (link === null || unansweredHref === undefined || saved.src === null) return link;
+  return { ...link, src: saved.src, failed: false, loadFailed: saved.fail };
 }

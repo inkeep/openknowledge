@@ -1,8 +1,9 @@
 import { resolveAssetBrainPath } from '@inkeep/openknowledge-core/utils/link-targets';
 import type { JSONContent } from '@tiptap/core';
-import { afterEach, describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { brainDirectoryScope } from '@/lib/brain-directory-scope';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import { __resetPageListCacheForTests } from '../page-list-cache';
+import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import { type SavedReference, savedReferences } from '../sidebar-drop-saved-references.test-helper';
 import { sidebarDropSourceText } from '../sidebar-drop-source';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
@@ -10,6 +11,7 @@ import { effectiveWikiEmbedSrc, type TrackedFileListing } from '../wiki-embed-ta
 import { type ExistingPathReference, existingPathInsertContent } from './existing-path-content';
 
 const FROM_DOC = 'notes/today.md';
+const LOGO_LINK = '[logo.svg](../brand/logo.svg)';
 
 interface Drop {
   label: string;
@@ -154,6 +156,63 @@ describe('a root-level media file dropped onto a page inside a folder', () => {
         }),
       }),
     );
+  });
+});
+
+describe('a picture stored with a skill, dropped onto a page', () => {
+  afterEach(() => {
+    __resetPageListCacheForTests();
+    vi.unstubAllGlobals();
+  });
+
+  const CLOUD_PAGE = {
+    location: { pathname: '/projects/12345678-1234-4234-8234-123456789012', hash: '' },
+  };
+
+  test.each([
+    {
+      label: 'an SVG of a Cloud brain, which serves it untyped, as a link',
+      cloud: true,
+      path: 'brand/logo.svg',
+      source: LOGO_LINK,
+    },
+    {
+      label: 'an SVG of a Cloud brain dropped onto a slide deck as a link',
+      cloud: true,
+      path: 'brand/logo.svg',
+      slideDeck: true,
+      source: LOGO_LINK,
+    },
+    {
+      label: 'a PNG of a Cloud brain as a picture',
+      cloud: true,
+      path: 'brand/badge.png',
+      source: '<img src="/brand/badge.png" />',
+    },
+    {
+      label: 'an SVG on this computer, which may have left the skill, as a picture',
+      cloud: false,
+      path: 'brand/logo.svg',
+      source: '<img src="/brand/logo.svg" />',
+    },
+    {
+      label: 'an SVG of a Cloud brain that no skill holds as a picture',
+      cloud: true,
+      path: 'brand/logo.svg',
+      assetClass: 'svg',
+      source: '<img src="/brand/logo.svg" />',
+    },
+  ])('saves $label', ({ cloud, path, slideDeck, assetClass = 'skillfile', source }) => {
+    if (cloud) vi.stubGlobal('window', CLOUD_PAGE);
+    setPageListCache({
+      pages: new Set(),
+      folderPaths: new Set(),
+      pagesBySlug: new Map(),
+      assetPaths: new Set([path]),
+      assetClasses: new Map([[path, assetClass]]),
+      scope: brainDirectoryScope(),
+    });
+    expect(sidebarDropSourceText({ kind: 'file', path }, FROM_DOC, { slideDeck })).toBe(source);
   });
 });
 

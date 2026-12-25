@@ -1,9 +1,10 @@
+import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 
-const live = vi.hoisted(() => ({ provider: null as unknown }));
+const live = vi.hoisted(() => ({ provider: null as unknown, cloud: false }));
 
 vi.mock('next-themes', () => ({
   useTheme: () => ({ resolvedTheme: 'light' }),
@@ -16,7 +17,12 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
   }),
 }));
 
-import { __resetSyncPromiseCache } from '@/editor/sync-promise';
+vi.mock('@/lib/cloud-connection-copy', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/cloud-connection-copy')>()),
+  isCloudBrain: () => live.cloud,
+}));
+
+import { __resetSyncPromiseCache, retireSyncPromise } from '@/editor/sync-promise';
 import { switchBrainScope } from '@/lib/brain-scope';
 import {
   closeTimelineDiff,
@@ -108,10 +114,24 @@ function serveVersion(content: string, parent = '', release?: Promise<void>) {
   return requests;
 }
 
+let rerenderPane: () => void = () => {};
+
 function renderPane() {
   openTimelineDiff(view);
-  renderWithI18n(<TimelineDiffPane view={view} />);
+  const { rerender } = renderWithI18n(<TimelineDiffPane view={view} />);
+  rerenderPane = () => rerender(<TimelineDiffPane view={view} />);
   return screen.getByTestId('timeline-diff-pane');
+}
+
+function dropConnection(provider: PageProvider) {
+  retireSyncPromise('notes.md', provider as unknown as HocuspocusProvider);
+  live.provider = null;
+  rerenderPane();
+}
+
+function reconnectPageWith(current: string) {
+  openPageWith(current);
+  rerenderPane();
 }
 
 async function renderComparedToCurrent() {
@@ -131,6 +151,7 @@ afterEach(() => {
   __resetSyncPromiseCache();
   (live.provider as PageProvider | null)?.document.destroy();
   live.provider = null;
+  live.cloud = false;
   vi.unstubAllGlobals();
 });
 
@@ -184,6 +205,82 @@ describe('a Timeline version is compared with the current page', () => {
       expect(within(pane).getByText('This version matches the current page')).toBeTruthy(),
     );
     expect(within(pane).queryByText(/Stale local copy/)).toBeNull();
+  });
+
+  test('a page whose connection is replaced before it first syncs is compared with what the new connection holds', async () => {
+    const synced = `## #Hello\n\n${INVITES}`;
+    const dropped = openPageWith('## Stale local copy\n', { synced: false });
+    serveVersion(synced);
+    const pane = await renderComparedToCurrent();
+    await waitFor(() => expect(dropped.awaitingSync()).toBe(true));
+
+    dropConnection(dropped);
+    expect(dropped.awaitingSync()).toBe(false);
+    expect(within(pane).getByRole('status').textContent).toContain('Loading diff');
+    reconnectPageWith(synced);
+
+    await waitFor(() =>
+      expect(within(pane).getByText('This version matches the current page')).toBeTruthy(),
+    );
+  });
+
+  test('a page between two connections is compared once it has one again, not with nothing', async () => {
+    const synced = `## #Hello\n\n${INVITES}`;
+    const dropped = openPageWith(synced);
+    serveVersion(synced, synced);
+    const pane = renderPane();
+    await within(pane).findByText('No content changes in this version');
+
+    dropConnection(dropped);
+    await userEvent.click(within(pane).getByTestId('timeline-diff-compare-current'));
+    await waitFor(() =>
+      expect(within(pane).queryByText('No content changes in this version')).toBeNull(),
+    );
+    reconnectPageWith(synced);
+
+    await waitFor(() =>
+      expect(within(pane).getByText('This version matches the current page')).toBeTruthy(),
+    );
+    expect(pane.querySelector('.ok-diff-ins, .ok-diff-ins-block')).toBeNull();
+  });
+
+  test('a comparison tried again after an outage survives a replaced connection too', async () => {
+    live.cloud = true;
+    const synced = `## #Hello\n\n${INVITES}`;
+    const dropped = openPageWith('## Stale local copy\n', { synced: false });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }),
+    );
+    const pane = await renderComparedToCurrent();
+    await within(pane).findByText('Not available offline. This will load when you reconnect.');
+
+    serveVersion(synced);
+    window.dispatchEvent(new Event('online'));
+    await waitFor(() => expect(dropped.awaitingSync()).toBe(true));
+    dropConnection(dropped);
+    reconnectPageWith(synced);
+
+    await waitFor(() =>
+      expect(within(pane).getByText('This version matches the current page')).toBeTruthy(),
+    );
+  });
+
+  test('a finished comparison stays as it is when the connection is replaced', async () => {
+    const synced = `## #Hello\n\n${INVITES}`;
+    const first = openPageWith(synced);
+    serveVersion(synced);
+    const pane = await renderComparedToCurrent();
+    const matches = await within(pane).findByText('This version matches the current page');
+
+    dropConnection(first);
+    reconnectPageWith('## Typed since\n');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+    expect(matches).toBeVisible();
+    expect(within(pane).queryByText(/Typed since/)).toBeNull();
   });
 });
 

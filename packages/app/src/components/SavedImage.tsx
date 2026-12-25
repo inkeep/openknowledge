@@ -1,6 +1,6 @@
-import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react';
+import type { ComponentProps, ReactNode } from 'react';
 import { LoadingImage } from '@/components/ui/loading-image';
-import { readOfflineMediaSource } from '@/lib/offline-assets';
+import { useSavedCopy } from '@/editor/components/asset-render-source';
 
 export function SavedImage({
   href,
@@ -13,22 +13,14 @@ export function SavedImage({
   unavailable: ReactNode;
   imageProps: ComponentProps<typeof LoadingImage>;
 }) {
-  const [src, setSrc] = useState<string | null>();
-  useLayoutEffect(() => {
-    const read = new AbortController();
-    const signal = AbortSignal.any([read.signal, whileShown]);
-    void readOfflineMediaSource(href, signal).then((url) => {
-      if (!signal.aborted) setSrc(url);
-    });
-    return () => read.abort();
-  }, [href, whileShown]);
+  const { src, fail } = useSavedCopy(href, whileShown);
   if (src === null) return unavailable;
   return (
     <LoadingImage
       {...imageProps}
       src={src}
       awaitingSource={src === undefined}
-      onUndisplayable={() => setSrc(null)}
+      onUndisplayable={fail}
     />
   );
 }

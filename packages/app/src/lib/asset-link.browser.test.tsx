@@ -21,6 +21,7 @@ import { fileEntryToTreePath } from '@/components/file-tree-adapter';
 import { offlineUnavailableTreePaths } from '@/components/file-tree-offline';
 import type { FileEntry } from '@/components/file-tree-utils';
 import { PageHeader } from '@/components/PageHeader';
+import { PageCoverWidget, PageIconWidget } from '@/components/PageHeaderWidgets';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
 import { Audio } from '@/editor/components/Audio';
@@ -101,18 +102,20 @@ afterEach(() => {
   for (const provider of providers.splice(0)) provider.destroy();
 });
 
-function pageWithCoverAndIcon(): HocuspocusProvider {
+function pageWithProperties(properties: string): HocuspocusProvider {
   const provider = new HocuspocusProvider({
     url: 'ws://127.0.0.1:1/collab',
     name: `cloud-media-header-${providers.length}`,
   });
   providers.push(provider);
   provider.document.transact(() => {
-    provider.document
-      .getText('source')
-      .insert(0, '---\ncover: /media/cover.png\nicon: /media/icon.png\n---\n\nBody\n');
+    provider.document.getText('source').insert(0, `---\n${properties}\n---\n\nBody\n`);
   });
   return provider;
+}
+
+function pageWithCoverAndIcon(): HocuspocusProvider {
+  return pageWithProperties('cover: /media/cover.png\nicon: /media/icon.png');
 }
 
 function element<T extends Element>(container: HTMLElement, selector: string): T {
@@ -590,6 +593,41 @@ describe.each(VERSIONED_HELD_KINDS)('$name of a held file whose listed version c
     relist(listedAt(kind.path, 'v-2'));
 
     await imageShownFrom(view.container, kind.selector, linkAt(2));
+  });
+});
+
+describe("a skill's SVG in a desktop window on a Cloud brain, which the Cloud serves as an untyped file", () => {
+  test('links to the file until this computer has a copy, which the page draws', async () => {
+    const desktop = showCloudBrainInDesktopWindow();
+    const path = 'brand/logo.svg';
+    const untyped = objectLink(
+      new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"></svg>'),
+      'application/octet-stream',
+    );
+    desktop.answerLinks(() => untyped);
+    listFiles(
+      pageListDouble({
+        assetPaths: new Set([path]),
+        assetClasses: new Map([[path, 'skillfile']]),
+      }),
+    );
+    const view = renderWithI18n(<BareImg src={`/${path}`} alt="Company logo" />);
+
+    await waitFor(() =>
+      expect(element(view.container, 'a.ok-file-attachment').textContent).toBe('Company logo'),
+    );
+    expect(view.container.querySelector('img')).toBeNull();
+
+    const copy = `${PIXEL_PNG}#copy-on-this-computer`;
+    desktop.local.renderLocally({
+      prefix: 'ok-local-asset://0123456789abcdef0123456789abcdef/',
+      files: [{ path, root: 'folder', url: copy }],
+    });
+    act(() => desktop.local.mainCanAnswerAgain());
+
+    const image = await imageShown(view.container, 'img[alt="Company logo"]');
+    expect(image.getAttribute('src')).toBe(copy);
+    expect(view.container.querySelector('a.ok-file-attachment')).toBeNull();
   });
 });
 
@@ -1427,6 +1465,103 @@ describe('a member view in a Cloud desktop window whose link read goes unanswere
     expect(transportKind(linkRead().state.fetchFailureReason)).toBe('network');
     await savedCopyShown(view.container, saved);
   });
+
+  test.for([
+    {
+      place: "a page's cover",
+      render: (src: string) => (
+        <PageHeader provider={pageWithProperties(`cover: ${src}\ncover_y: 0.2`)} />
+      ),
+      selector: '[data-testid="page-header-cover"] img',
+      position: '50% 20%',
+    },
+    {
+      place: "a page's icon",
+      render: (src: string) => <PageHeader provider={pageWithProperties(`icon: ${src}`)} />,
+      selector: '[data-testid="page-header-icon"] img',
+      position: '50% 50%',
+    },
+    {
+      place: "the cover's thumbnail in the properties",
+      render: (src: string) => <PageCoverWidget keyName="cover" value={src} onCommit={() => {}} />,
+      selector: '[data-testid="page-cover-preview"] img',
+      position: '50% 50%',
+    },
+    {
+      place: "the icon's thumbnail in the properties",
+      render: (src: string) => <PageIconWidget keyName="icon" value={src} onCommit={() => {}} />,
+      selector: '[data-testid="page-icon-preview"] img',
+      position: '50% 50%',
+    },
+  ])(
+    '$place whose first read of its link waits offline after the Cloud could not be reached shows its saved copy where the page positions it',
+    async ({ render, selector, position }) => {
+      const desktop = showCloudBrainInDesktopWindow();
+      const path = 'media/header-unanswered.png';
+      const version = '"media/header-unanswered.png@v-1"';
+      const saved = pixelBytes();
+      answerMemberReadsInTurn(desktop, [
+        linkAnswer(objectLink(saved, 'image/png'), {
+          etag: version,
+          type: 'image/png',
+          expiresInMs: LINK_LIFETIME_MS,
+        }),
+        cloudUnreachable,
+      ]);
+      await savedOnThisComputer(path, version);
+      listFiles(listedAt(path, version));
+      retryReadsAtOnce();
+      offlineOnceALinkReadSchedulesItsRetry();
+
+      const view = renderWithI18n(render(`/${path}`));
+
+      await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
+      expect(transportKind(linkRead().state.fetchFailureReason)).toBe('network');
+      await savedCopyShown(view.container, saved, selector);
+      expect(getComputedStyle(element(view.container, selector)).objectPosition).toBe(position);
+    },
+  );
+
+  test.for([
+    { copy: 'has no saved copy', stored: null, afterRetry: ', and Retry shows one saved since' },
+    {
+      copy: 'has a saved copy that is no picture',
+      stored: new Uint8Array([1, 2, 3]),
+      afterRetry: '',
+    },
+  ])(
+    "a page's cover that $copy offers Retry when the first read of its link waits offline after the Cloud could not be reached$afterRetry",
+    async ({ stored }) => {
+      const desktop = showCloudBrainInDesktopWindow();
+      const path = `media/header-${stored === null ? 'unsaved' : 'undisplayable'}.png`;
+      const version = `"${path}@v-1"`;
+      if (stored !== null) {
+        const link = objectLink(stored, 'image/png');
+        const answer = { etag: version, type: 'image/png', expiresInMs: LINK_LIFETIME_MS };
+        answerMemberReadsInTurn(desktop, [linkAnswer(link, answer)]);
+        await savedOnThisComputer(path, version);
+      }
+      answerMemberReadsInTurn(desktop, [cloudUnreachable]);
+      listFiles(listedAt(path, version));
+      retryReadsAtOnce();
+      offlineOnceALinkReadSchedulesItsRetry();
+
+      const view = renderWithI18n(<PageHeader provider={pageWithProperties(`cover: /${path}`)} />);
+
+      await waitFor(() => expect(linkRead().state.fetchStatus).toBe('paused'));
+      await mediaUnavailable(view.container);
+      expect(retryButton(view.container)).toBeVisible();
+      expect(view.container.querySelector('img')).toBeNull();
+
+      if (stored !== null) return;
+      const saved = pixelBytes();
+      const answer = { etag: version, type: 'image/png', expiresInMs: LINK_LIFETIME_MS };
+      answerMemberReadsInTurn(desktop, [linkAnswer(objectLink(saved, 'image/png'), answer)]);
+      await savedOnThisComputer(path, version);
+      await userEvent.click(retryButton(view.container));
+      await savedCopyShown(view.container, saved, '[data-testid="page-header-cover"] img');
+    },
+  );
 
   test('a page image showing its saved copy while the first read of its link waits offline opens in the image viewer without offering Download', async () => {
     const desktop = showCloudBrainInDesktopWindow();

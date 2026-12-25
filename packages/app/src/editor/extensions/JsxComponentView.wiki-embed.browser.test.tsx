@@ -1,6 +1,7 @@
 import { cleanup, waitFor } from '@testing-library/react';
 import type { NodeViewProps } from '@tiptap/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { commands } from 'vitest/browser';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
@@ -32,6 +33,8 @@ beforeEach(() => {
       { kind: 'asset', path: 'docs/archive.zip' },
       { kind: 'asset', path: 'a/b/twin.png' },
       { kind: 'asset', path: 'zz/twin.png' },
+      { kind: 'asset', path: 'brand/logo.svg', assetClass: 'skillfile' },
+      { kind: 'asset', path: 'brand/badge.png', assetClass: 'skillfile' },
       {
         kind: 'document',
         documentPath: 'data/report.csv',
@@ -188,5 +191,72 @@ describe('a block wiki embed of a bare file name renders the file the server rul
 
   test('an NFC file name loads the NFD-named file', async () => {
     expect(await imageSrc(embedProps('WikiEmbedImage', 'Caf\u00e9.png'))).toBe(`/${CAFE_NFD}`);
+  });
+});
+
+describe('a block wiki embed of a picture stored with a skill', () => {
+  const LOGO = '/brand/logo.svg';
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="6" height="4"></svg>';
+
+  afterEach(() => commands.stopServingPathBytes());
+
+  function serveLogoAs(contentType: string): Promise<void> {
+    return commands.servePathBytes({ pathname: LOGO, contentType, body: SVG });
+  }
+
+  function fileLink(container: HTMLElement): HTMLAnchorElement | null {
+    return container.querySelector('a.ok-file-attachment');
+  }
+
+  test.each(['WikiEmbedImage', 'img'])(
+    'an SVG served as an untyped file turns into a link to it in %s once the file list names it a skill file',
+    async (componentName) => {
+      await serveLogoAs('application/octet-stream');
+      const answer = await listBrainEntries({} as BrainListingQuery);
+      const listed = Promise.withResolvers<BrainListing>();
+      listBrainEntries.mockReturnValue(listed.promise);
+      const { container } = renderEmbed(embedProps(componentName, 'brand/logo.svg', LOGO));
+      await waitFor(() =>
+        expect(container.querySelector('[data-testid="image-slot"]')).not.toBeNull(),
+      );
+      expect(fileLink(container)).toBeNull();
+
+      listed.resolve(answer);
+
+      await waitFor(() => expect(fileLink(container)?.textContent).toBe('logo.svg'));
+      expect(fileLink(container)?.getAttribute('href')).toBe(LOGO);
+      expect(container.querySelector('[data-testid="image-slot"]')).toBeNull();
+    },
+  );
+
+  test("the link carries the author's own name for the file", async () => {
+    await serveLogoAs('application/octet-stream');
+    const props = embedProps('WikiEmbedImage', 'brand/logo.svg');
+    Object.assign(props.node.attrs.props, { alias: 'Company logo' });
+    const { container } = renderEmbed(props);
+
+    await waitFor(() => expect(fileLink(container)?.textContent).toBe('Company logo'));
+  });
+
+  test('an SVG that has left its skill and draws keeps its picture, though the file list still names it a skill file', async () => {
+    await serveLogoAs('image/svg+xml');
+    const { container } = renderEmbed(embedProps('WikiEmbedImage', 'brand/logo.svg'));
+
+    await waitFor(() => expect(container.querySelector('img')?.naturalWidth).toBe(6));
+    expect(fileLink(container)).toBeNull();
+  });
+
+  test('a PNG stored with a skill whose bytes are damaged says so instead of turning into a link', async () => {
+    await commands.servePathBytes({
+      pathname: '/brand/badge.png',
+      contentType: 'application/octet-stream',
+      body: 'damaged',
+    });
+    const { container } = renderEmbed(embedProps('WikiEmbedImage', 'brand/badge.png'));
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-image-error-kind="undisplayable"]')).not.toBeNull(),
+    );
+    expect(fileLink(container)).toBeNull();
   });
 });

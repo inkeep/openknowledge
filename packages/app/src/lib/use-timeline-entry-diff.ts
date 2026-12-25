@@ -104,11 +104,19 @@ export function useTimelineEntryDiff(
   useEffect(() => {
     providerRef.current = activeProvider;
   });
+  const comparedProviderRef = useRef(activeProvider);
+  const loadingCurrentPage = base === 'current' && (result.status === 'loading' || retryInFlight);
+  useEffect(() => {
+    if (!loadingCurrentPage || activeProvider === null) return;
+    if (activeProvider !== comparedProviderRef.current)
+      setRetryGeneration((generation) => generation + 1);
+  }, [loadingCurrentPage, activeProvider]);
 
   useEffect(() => {
     const request = diffRequestKey(documentPath, version, base, parentVersion);
     const backgroundRetry = loadedRequestRef.current === request;
     loadedRequestRef.current = request;
+    comparedProviderRef.current = providerRef.current;
     const generation = retryGeneration;
     function settle(next: UseTimelineEntryDiffResult): void {
       setResult(next);
@@ -195,9 +203,11 @@ export function useTimelineEntryDiff(
           beforeRaw = parentContent.content;
         } else {
           const provider = providerRef.current;
-          if (provider !== null) await syncPromise(documentPath, provider);
+          comparedProviderRef.current = provider;
+          if (provider === null) return;
+          await syncPromise(documentPath, provider);
           if (signal.aborted) return;
-          beforeRaw = provider?.document.getText('source').toString() ?? '';
+          beforeRaw = provider.document.getText('source').toString();
         }
 
         const afterRaw = versionContent.content;

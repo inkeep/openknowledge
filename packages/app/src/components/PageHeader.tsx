@@ -31,7 +31,7 @@ import {
   resolvePageIcon,
 } from '@/components/page-header-utils';
 import { type PendingCoverPreview, usePendingCoverPreview } from '@/components/pending-page-covers';
-import { useHeldAssetLinkFor } from '@/editor/components/asset-render-source';
+import { useHeldImageLinkFor } from '@/editor/components/asset-render-source';
 import {
   type AssetVersion,
   useAssetUploadViewForPath,
@@ -194,7 +194,7 @@ function CoverImage({
   const { t } = useLingui();
   const showsCover = preview?.kind !== 'picked';
   const positionLocked = readOnly || !showsCover;
-  const link = useHeldAssetLinkFor(showsCover && cover.kind === 'path' ? assetPath : null, version);
+  const link = useHeldImageLinkFor(showsCover && cover.kind === 'path' ? assetPath : null, version);
   const [dragY, setDragY] = useState<number | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
   const dragStartRef = useRef<{ clientY: number; focal: number } | null>(null);
@@ -331,7 +331,7 @@ function PageIconBlock({
   assetPath: string | null;
   version: AssetVersion;
 }) {
-  const link = useHeldAssetLinkFor(icon.kind === 'path' ? assetPath : null, version);
+  const link = useHeldImageLinkFor(icon.kind === 'path' ? assetPath : null, version);
   const overlay = hasCover ? 'page-header-icon page-header-icon--with-cover' : 'page-header-icon';
   if (link?.failed)
     return (

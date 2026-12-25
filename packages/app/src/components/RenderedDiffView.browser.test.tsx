@@ -1,7 +1,12 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
+import {
+  __resetScrollRestoreCoordination,
+  registerLandingScrollOwner,
+  scrollSuppressionHolder,
+} from '@/editor/scroll-restore-coordination';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { RENDERED_DIFF_CHANGE_SELECTOR } from '@/lib/rendered-diff/diff-decorations';
 import { computeRenderedDiff } from '@/test-utils/rendered-diff.test-helper';
@@ -370,6 +375,76 @@ describe('RenderedDiffView', () => {
     const pane = await mountDiff('one **two three** four', 'one two three four');
     expect(pane.querySelector('.ProseMirror')).toBeTruthy();
     expect(pane.querySelector('.ok-diff-ins-block')).toBeNull();
+  });
+});
+
+describe('a footnote in a comparison over the open page', () => {
+  const PAGE_TEXT = Array.from({ length: 40 }, (_, line) => `Paragraph ${line}.`).join('\n\n');
+  const FOOTNOTED = `Claim[^1].\n\n${PAGE_TEXT}\n\n[^1]: The note.`;
+
+  afterEach(() => __resetScrollRestoreCoordination());
+
+  function scrollArea(element: HTMLElement): HTMLElement {
+    Object.assign(element.style, { height: '200px', overflow: 'auto' });
+    return element;
+  }
+
+  function openPageAtItsEnd(): HTMLElement {
+    const openPage = scrollArea(document.createElement('div'));
+    const reference = document.createElement('sup');
+    reference.id = 'fnref-1';
+    const text = document.createElement('div');
+    text.style.height = '2000px';
+    openPage.append(reference, text);
+    document.body.prepend(openPage);
+    onTestFinished(() => openPage.remove());
+    openPage.scrollTop = openPage.scrollHeight;
+    return openPage;
+  }
+
+  async function mountComparison() {
+    const pane = await mountDiff(FOOTNOTED, FOOTNOTED);
+    const scroller = scrollArea(pane.parentElement ?? expect.unreachable('the pane is mounted'));
+    const inView = (selector: string) => {
+      const target = pane.querySelector(selector)?.getBoundingClientRect();
+      const area = scroller.getBoundingClientRect();
+      return target !== undefined && target.top >= area.top && target.bottom <= area.bottom;
+    };
+    return { pane, inView };
+  }
+
+  function link(pane: HTMLElement, href: string): HTMLElement {
+    return (
+      pane.querySelector<HTMLElement>(`.ProseMirror a[href="${href}"]`) ??
+      expect.unreachable(`the comparison links to ${href}`)
+    );
+  }
+
+  test('scrolls to its note without taking hold of the open page, whose own scroll is still settling', async () => {
+    const superseded = vi.fn();
+    registerLandingScrollOwner('notes', { yieldsToNavigation: true, supersede: superseded });
+    const { pane, inView } = await mountComparison();
+    expect(inView('#fn-1')).toBe(false);
+
+    await userEvent.click(link(pane, '#fn-1'));
+
+    expect(scrollSuppressionHolder('notes')).toBeNull();
+    expect(superseded).not.toHaveBeenCalled();
+    await expect.poll(() => inView('#fn-1')).toBe(true);
+  });
+
+  test('goes back to its number in the comparison and leaves the open page where it was', async () => {
+    const openPage = openPageAtItsEnd();
+    const place = openPage.scrollTop;
+    expect(place).toBeGreaterThan(0);
+    const { pane, inView } = await mountComparison();
+    link(pane, '#fnref-1').scrollIntoView();
+    expect(inView('#fnref-1')).toBe(false);
+
+    await userEvent.click(link(pane, '#fnref-1'));
+
+    await expect.poll(() => inView('#fnref-1')).toBe(true);
+    expect(openPage.scrollTop).toBe(place);
   });
 });
 

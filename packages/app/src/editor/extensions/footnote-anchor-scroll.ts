@@ -7,7 +7,7 @@ import {
 } from '@/editor/scroll-restore-coordination';
 import { smoothScrollBehavior } from '@/hooks/use-reduced-motion';
 import { currentRoute, subscribeRoute } from '@/lib/app-route';
-import { getEditorPath } from './doc-context';
+import { editorHoldsDocument, getEditorPath } from './doc-context';
 
 const FOOTNOTE_HREF_RE = /^#fn(?:ref)?-/;
 
@@ -55,8 +55,8 @@ export const FootnoteAnchorScroll = Extension.create({
               if (!definition) return true;
               const pane = forward ? view.dom.closest(DOCUMENT_SCROLL_HOST_SELECTOR) : null;
               const documentPath = pane ? getEditorPath(editor) : null;
-              if (documentPath && !claimScrollerForNavigation(documentPath, 'footnote'))
-                return true;
+              const claimedPath = editorHoldsDocument(editor) ? documentPath : null;
+              if (claimedPath && !claimScrollerForNavigation(claimedPath, 'footnote')) return true;
               const result: unknown = definition.scrollIntoView({
                 behavior: smoothScrollBehavior(),
                 block: 'start',
@@ -114,8 +114,8 @@ export const FootnoteAnchorScroll = Extension.create({
               const diagramObserver = new MutationObserver(settle);
               cancelPending = cancel;
               const unsubscribeRoute = subscribeRoute(cancel);
-              const owner = documentPath
-                ? registerLandingScrollOwner(documentPath, {
+              const owner = claimedPath
+                ? registerLandingScrollOwner(claimedPath, {
                     yieldsToNavigation: true,
                     yieldsToNewLanding: true,
                     supersede: cancel,

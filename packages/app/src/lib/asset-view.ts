@@ -1,4 +1,8 @@
-import { isTextualAssetClass, storedAssetMediaKind } from '@inkeep/openknowledge-core/asset-type';
+import {
+  isTextualAssetClass,
+  SKILL_FILE_ASSET_EXT,
+  storedAssetMediaKind,
+} from '@inkeep/openknowledge-core/asset-type';
 import {
   type InlineAssetMediaKind,
   mediaKindForSidebarAssetExtension,
@@ -59,6 +63,12 @@ export function assetViewOf(facts: AssetViewFacts): AssetView {
     case null:
       return readsAsText ? { kind: 'card-offering-text' } : { kind: 'card' };
   }
+}
+
+export function isUndrawableSkillFile(name: string, assetClass: string | undefined): boolean {
+  return (
+    assetClass === SKILL_FILE_ASSET_EXT && storedAssetMediaKind({ assetClass, name }) !== 'image'
+  );
 }
 
 export function assetVersionViewOf(read: AssetVersion, forceText: boolean): AssetView {

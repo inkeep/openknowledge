@@ -28,7 +28,7 @@ import { Button } from '@/components/ui/base-button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-popover';
 import { Input } from '@/components/ui/input';
 import { PLAIN_FIELD_CLASS } from '@/components/ui/plain-field';
-import { useHeldAssetLinkFor } from '@/editor/components/asset-render-source';
+import { useHeldImageLinkFor } from '@/editor/components/asset-render-source';
 import { type AssetVersion, useAssetVersion } from '@/editor/components/asset-upload-view';
 import { uploadsWhileSettingUpMessage } from '@/editor/image-upload/upload-admission';
 import { useUploadAction } from '@/editor/image-upload/use-upload-action';
@@ -345,7 +345,7 @@ function PageIconPreviewContent({
   assetPath,
   version,
 }: PreviewSource & { resolved: ReturnType<typeof resolvePageIcon> }) {
-  const link = useHeldAssetLinkFor(resolved.kind === 'path' ? assetPath : null, version);
+  const link = useHeldImageLinkFor(resolved.kind === 'path' ? assetPath : null, version);
   if (resolved.kind === 'emoji') {
     return <span>{resolved.value}</span>;
   }
@@ -372,7 +372,7 @@ function PageCoverPreviewContent({
   version,
   onSettled,
 }: PreviewSource & { resolved: ReturnType<typeof resolvePageCover>; onSettled?: () => void }) {
-  const link = useHeldAssetLinkFor(resolved.kind === 'path' ? assetPath : null, version);
+  const link = useHeldImageLinkFor(resolved.kind === 'path' ? assetPath : null, version);
   const coverFailed = link?.failed === true;
 
   useEffect(() => {

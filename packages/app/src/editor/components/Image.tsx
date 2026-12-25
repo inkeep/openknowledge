@@ -10,6 +10,7 @@ import { AssetUploadPlaceholder, PendingLocalAsset } from '@/components/AssetUpl
 import { MediaNotShared, MediaUnavailable } from '@/components/MediaUnavailable';
 import { SavedImage } from '@/components/SavedImage';
 import { LoadingImage } from '@/components/ui/loading-image';
+import { isUndrawableSkillFile } from '@/lib/asset-view';
 import { getBrainScopeGeneration, getBrainScopeSignal, useShownBrain } from '@/lib/brain-scope';
 import { useLocalSingleFileHost } from '@/lib/local-single-file-host';
 import { WIKI_EMBED_IMAGE_RENDER_SOURCE } from '../extensions/media-render-props';
@@ -22,9 +23,10 @@ import {
   useAssetRequest,
   useAssetRequestSrcset,
   useAssetVersion,
+  useListedAssetClass,
   useSavedAssetHref,
 } from './asset-upload-view';
-import { basenameFromUrl } from './File';
+import { basenameFromUrl, File } from './File';
 import { loneFileImageSelection, useImageTargetExistence } from './image-target-existence';
 
 export interface ImageProps {
@@ -113,6 +115,7 @@ function ReadyImg(
     scope: requestScope,
     urls: NO_FAILED_FALLBACKS,
   }));
+  const [undisplayableSrc, setUndisplayableSrc] = useState<string>();
   const failedFallbacks =
     fallbackFailures.scope === requestScope ? fallbackFailures.urls : NO_FAILED_FALLBACKS;
   const targetExistence = useImageTargetExistence(props.src);
@@ -120,6 +123,7 @@ function ReadyImg(
   const request = useAssetRequest(props.src);
   const fileAccess = useFileAccess();
   const { expandable } = props;
+  const listedClass = useListedAssetClass(expandable.assetPath);
   const version = useAssetVersion(expandable.assetPath);
   const savedHref = useSavedAssetHref(expandable.assetPath, version);
   const srcset = useAssetRequestSrcset(props.srcset, version);
@@ -140,6 +144,23 @@ function ReadyImg(
   const mainFailed = request.failed && local === undefined;
   const fallbackSrcSet = mainFailed ? withoutCandidates(srcset.srcSet, failedFallbacks) : undefined;
   const noSource = mainFailed && srcset.settled && fallbackSrcSet === undefined;
+  if (
+    expandable.assetPath !== null &&
+    local === undefined &&
+    (noSource || undisplayableSrc === props.src) &&
+    isUndrawableSkillFile(expandable.assetPath, listedClass)
+  ) {
+    const alt = props.alt ?? '';
+    return (
+      <span className="inline-block max-w-full align-bottom in-data-link:pointer-events-none">
+        <File
+          src={props.src}
+          name={expandable.assetPath.endsWith(alt) ? undefined : alt}
+          title={props.title}
+        />
+      </span>
+    );
+  }
   const imageProps = {
     ...viewerImageAttributes({
       name: expandable.fileName || basenameFromUrl(props.src),
@@ -219,6 +240,7 @@ function ReadyImg(
             }));
         }
       }}
+      onUndisplayable={() => setUndisplayableSrc(props.src)}
       awaitingSource={
         local === undefined &&
         (mainFailed ? !srcset.settled : link !== null && linkedSrc === undefined)
