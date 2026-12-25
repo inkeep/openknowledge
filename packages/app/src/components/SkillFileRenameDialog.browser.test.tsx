@@ -18,7 +18,7 @@ afterEach(() => {
   renameSkillFile.mockReset();
 });
 
-test('a path the skill cannot hold is explained on the field, and any other folder is accepted', async () => {
+test('a path the skill cannot hold is explained on the field, and any other folder is accepted without a final dot', async () => {
   renameSkillFile.mockResolvedValue({
     ok: true,
     from: 'references/notes.md',
@@ -58,7 +58,11 @@ test('a path the skill cannot hold is explained on the field, and any other fold
   expect(path).toBeInvalid();
   expect(path).toHaveAccessibleDescription(/Use a relative path inside the skill/);
 
-  await userEvent.fill(path, 'guides/notes.md');
+  await userEvent.fill(path, 'guides/...');
+  expect(path).toBeInvalid();
+  expect(screen.getByRole('button', { name: 'Rename' })).toBeDisabled();
+
+  await userEvent.fill(path, 'guides/notes.md.');
   expect(path).toBeValid();
   expect(path).not.toHaveAccessibleDescription();
   await userEvent.click(screen.getByRole('button', { name: 'Rename' }));

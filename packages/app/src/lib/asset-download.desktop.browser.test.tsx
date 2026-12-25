@@ -1,12 +1,12 @@
 import type { SaveFileRequest, SaveFileResult } from '@inkeep/openknowledge-core/desktop-bridge';
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { loneFileDigest, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { BRAIN_ID_QUERY_PARAM } from '@inkeep/openknowledge-core/public-api';
 import { screen } from '@testing-library/react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { fileDownloadHref, triggerDownload } from './asset-download';
-import { enterBrain, switchBrainScope } from './brain-scope';
+import { enterBrain, enterLoneFile, switchBrainScope } from './brain-scope';
 import {
   DESKTOP_CLOUD_PATH_DOWNLOAD,
   installDesktopCloudHost,
@@ -25,7 +25,7 @@ function showCloudBrain() {
   return host;
 }
 
-function showLocalBrain(answer: SaveFileResult) {
+function recordSaves(answer: SaveFileResult) {
   const saves: SaveFileRequest[] = [];
   const opened: string[] = [];
   Object.defineProperty(window, 'okDesktop', {
@@ -42,6 +42,16 @@ function showLocalBrain(answer: SaveFileResult) {
       },
     },
   });
+  onTestFinished(() => {
+    Reflect.deleteProperty(window, 'okDesktop');
+    switchBrainScope({ brainPath: null });
+  });
+  showToasts();
+  return { saves, opened };
+}
+
+function showLocalBrain(answer: SaveFileResult) {
+  const recorded = recordSaves(answer);
   enterBrain({
     brain: {
       host: 'device',
@@ -51,12 +61,7 @@ function showLocalBrain(answer: SaveFileResult) {
     },
     server: LOCAL_SERVER,
   });
-  onTestFinished(() => {
-    Reflect.deleteProperty(window, 'okDesktop');
-    switchBrainScope({ brainPath: null });
-  });
-  showToasts();
-  return { saves, opened };
+  return recorded;
 }
 
 describe('Download file in a desktop window showing a Cloud brain', () => {
@@ -163,4 +168,23 @@ describe('Download file in a desktop window showing a brain on this computer', (
     ).toBeTruthy();
     expect(local).toEqual({ saves: [], opened: [] });
   });
+});
+
+test("Download in a desktop window showing a single file asks main to save the picture at its address on that file's server", async () => {
+  const lone = recordSaves({ status: 'saved' });
+  const path = '/notes/note.md';
+  enterLoneFile(
+    { origin: LOCAL_SERVER, documentName: 'note', fileName: 'note.md', path },
+    await loneFileDigest(path),
+  );
+
+  triggerDownload(fileDownloadHref('/docs/city%20map.png'), 'city map.png', 'docs/city map.png');
+
+  expect(await screen.findByRole('heading', { name: 'Downloaded city map.png' })).toBeTruthy();
+  expect(lone.saves).toEqual([
+    {
+      name: 'city map.png',
+      source: { host: 'device', address: `${LOCAL_SERVER}/docs/city%20map.png` },
+    },
+  ]);
 });

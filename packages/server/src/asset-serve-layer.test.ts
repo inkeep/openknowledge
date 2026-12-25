@@ -9,13 +9,14 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   type AssetByteSource,
   createStoreServeMiddleware,
   serveAssetBytes,
 } from './asset-serve-layer.ts';
 import { sourceReturning, withTimeout } from './asset-serve-rig.test-helper.ts';
+import { getLogger } from './logger.ts';
 import { listenOnLoopback } from './loopback-rig-test-helpers.ts';
 import { LocalAssetStore } from './storage/local-asset-store.ts';
 
@@ -341,6 +342,29 @@ describe('asset serve layer transfer failures', () => {
     await expect(reader?.read() ?? Promise.resolve()).rejects.toThrow();
   });
 
+  test('a read that fails before the response starts is not recorded as a transfer cut in the middle', async () => {
+    const logged = vi.spyOn(getLogger('asset-serve'), 'error');
+    onTestFinished(() => logged.mockRestore());
+    source = sourceReturning(
+      8,
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => controller.error(new Error('EACCES')),
+      }),
+    );
+
+    const response = fetch(`${baseUrl}/movie.bin`);
+    await withTimeout(handled, 5_000, 'the serve layer never settled');
+    server.closeAllConnections();
+    await expect(response).rejects.toThrow();
+
+    expect(logged).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ event: 'api.asset.read-failed' }),
+      '[asset] reading failed before the response started',
+    );
+    const span = exporter.getFinishedSpans().find(({ name }) => name === 'asset.serve');
+    expect(span?.status.message).toBe('Asset could not be read');
+  });
+
   test('a client that aborts mid-stream classifies as connection_closed', async () => {
     const chunk = new Uint8Array(64 * 1024);
     let sent = 0;
@@ -372,6 +396,37 @@ describe('asset serve layer transfer failures', () => {
 
     expect(serveSpanAttribute('error.type')).toBe('connection_closed');
     expect(exporter.getFinishedSpans().map((span) => span.name)).not.toContain('asset.transfer');
+  });
+
+  test('a client that is gone before the first bytes are sent leaves no source open', async () => {
+    const { promise: asked, resolve: markAsked } = Promise.withResolvers<void>();
+    const { promise: gone, resolve: markGone } = Promise.withResolvers<void>();
+    const { promise: released, resolve: markReleased } = Promise.withResolvers<void>();
+    const opened = sourceReturning(
+      64 * 1024,
+      new ReadableStream<Uint8Array>({
+        pull: (controller) => controller.enqueue(new Uint8Array(1024)),
+        cancel: () => markReleased(),
+      }),
+    );
+    source = {
+      ...opened,
+      get: async (path) => {
+        markAsked();
+        await gone;
+        return opened.get(path);
+      },
+    };
+    server.prependListener('request', (_req, res) => res.once('close', () => markGone()));
+
+    const aborter = new AbortController();
+    const response = fetch(`${baseUrl}/movie.bin`, { signal: aborter.signal });
+    await asked;
+    aborter.abort();
+    await expect(response).rejects.toThrow();
+    await withTimeout(handled, 5_000, 'the serve layer never settled after the client left');
+
+    await withTimeout(released, 5_000, 'the source was left open');
   });
 
   test('HEAD does not pull any bytes out of the source', async () => {
@@ -548,6 +603,15 @@ describe('a storage fault is not an absent asset', () => {
       async () => {
         throw new Error('backend unreachable');
       },
+    ],
+    [
+      'a file that is found but whose bytes cannot be read',
+      sourceReturning(
+        8,
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => controller.error(new Error('EACCES')),
+        }),
+      ).get,
     ],
   ])('%s answers 500 instead of falling through to the miss path', async (_, answer) => {
     get = answer;

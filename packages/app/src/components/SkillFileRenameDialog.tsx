@@ -19,7 +19,7 @@ import {
 } from '@/components/ui/base-dialog';
 import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
-import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
+import { isValidBundleFilePath, withoutFinalDots } from '@/lib/skill-bundle-paths';
 import { isSkillCopyOf, skillFileCopyHost } from '@/lib/skill-scope';
 import { renameSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
@@ -54,13 +54,14 @@ export function SkillFileRenameDialog({
   if (!target) return null;
 
   const trimmed = path.trim();
-  const unchanged = trimmed === target.filePath;
-  const invalid = trimmed === '' || !isValidBundleFilePath(trimmed);
+  const named = withoutFinalDots(trimmed);
+  const unchanged = named === target.filePath;
+  const invalid = !isValidBundleFilePath(named);
   const canSave = !invalid && !unchanged && !saving;
 
   async function submit() {
     if (!target || !canSave) return;
-    const fileAttempt = target.skill.scope === 'project' ? write.begin(target, trimmed) : undefined;
+    const fileAttempt = target.skill.scope === 'project' ? write.begin(target, named) : undefined;
     if (fileAttempt === null) {
       onOpenChange(false);
       return;
@@ -72,7 +73,7 @@ export function SkillFileRenameDialog({
       name: target.skill.name,
       host: skillFileCopyHost(target.skill, target.host),
       from: target.filePath,
-      to: trimmed,
+      to: named,
     });
     setSaving(false);
     if (fileAttempt !== undefined) write.settleSkillWrite(fileAttempt, result);

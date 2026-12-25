@@ -205,6 +205,10 @@ export interface LocalPageServer {
 }
 
 export function localPageServer(subject: ShownBrain | null = shown): LocalPageServer | undefined {
+  return subject === shown && shownServerHold !== null ? undefined : localPageAddress(subject);
+}
+
+function localPageAddress(subject: ShownBrain | null): LocalPageServer | undefined {
   if (typeof window === 'undefined' || subject?.kind === 'cloud') return undefined;
   if (window.okDesktop === undefined) {
     if (
@@ -215,7 +219,7 @@ export function localPageServer(subject: ShownBrain | null = shown): LocalPageSe
       return undefined;
     return { origin: window.location.origin, brainId: pinnedBrowserLocalBrainId };
   }
-  if (subject === null || (subject === shown && shownServerHold !== null)) return undefined;
+  if (subject === null) return undefined;
   return {
     origin: subject.server,
     brainId: subject.kind === 'local' ? subject.brain.brainId : undefined,
@@ -226,7 +230,7 @@ function pageAssetOrigin() {
   const subject = shown;
   if (typeof window !== 'undefined' && window.okDesktop !== undefined && subject?.kind === 'cloud')
     return cloudBrainBaseUrl(subject.brain.account.server, subject.brain.brainId);
-  const local = localPageServer(subject);
+  const local = localPageAddress(subject);
   if (local === undefined) return null;
   const origin = window.okDesktop === undefined ? null : local.origin;
   return local.brainId === undefined ? origin : { origin, brainId: local.brainId };

@@ -20,7 +20,6 @@ import { getControlPlane } from '@/lib/brain-capabilities';
 import { openExternalUrl } from '@/lib/external-link';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
-import { localPageServer } from './brain-scope';
 
 export function attachmentHref(assetRequestHref: string): string {
   if (getControlPlane().kind !== 'cloud') return assetRequestHref;
@@ -30,7 +29,6 @@ export function attachmentHref(assetRequestHref: string): string {
 export function fileDownloadHref(src: string): string {
   if (!src.startsWith('/')) return src;
   if (/^\/[\t\r\n]*[\\/]/.test(src)) return src;
-  if (getControlPlane().kind !== 'cloud' && localPageServer()?.brainId === undefined) return src;
   return attachmentHref(toDesktopAssetHref(src));
 }
 

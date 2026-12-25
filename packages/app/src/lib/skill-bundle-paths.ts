@@ -1,3 +1,7 @@
+export function withoutFinalDots(path: string): string {
+  return path.replace(/\.+$/, '');
+}
+
 export function isValidBundleFilePath(path: string): boolean {
   const segments = path.split('/');
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return false;

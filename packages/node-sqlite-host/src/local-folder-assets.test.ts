@@ -25,7 +25,7 @@ import {
   uploadOverV1,
   v1UploadAnswer,
 } from '@inkeep/openknowledge-server/testing';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { composeNodeBrain } from './boot.ts';
 import { fetchBrainListing, listedNameOf } from './files-listing.test-helper.ts';
 import { holdFirstOpenCheck, nextAdmission } from './first-open-window.test-helper.ts';
@@ -193,6 +193,39 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       await chmod(images, 0o755);
     }
     expect(await status(stored)).toBe(200);
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'an image file that may not be read answers an error, and its fingerprint finds the next copy that can be read',
+  async () => {
+    const { folder, host } = await bootFolderWith({ 'copies/logo.png': PNG });
+    expect(await host.settleProjection(5_000)).toBe(true);
+    const get = async (path: string, headers: Record<string, string> = {}) => {
+      const response = await fetch(`${host.url}${path}`, {
+        headers: { 'openknowledge-connection-type': 'cli', ...headers },
+      });
+      return { status: response.status, body: Buffer.from(await response.arrayBuffer()) };
+    };
+    const byFingerprint = `/assets/sha256-${await sha256Hex(PNG)}.png`;
+
+    await chmod(join(folder, 'copies', 'logo.png'), 0o000);
+    expect((await get('/copies/logo.png')).status).toBe(500);
+    expect((await get('/copies/logo.png', { range: 'bytes=0-9' })).status).toBe(500);
+    expect((await get(download('copies/logo.png'))).status).toBe(500);
+    const warned = vi.spyOn(getLogger('local-asset-store'), 'warn');
+    onTestFinished(() => warned.mockRestore());
+    expect(await get(byFingerprint)).toEqual({ status: 200, body: PNG });
+    expect(warned).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        path: 'copies/logo.png',
+        err: expect.objectContaining({ code: 'EACCES' }),
+      }),
+      expect.any(String),
+    );
+
+    await chmod(join(folder, 'images', 'logo.png'), 0o000);
+    expect((await get(byFingerprint)).status).toBe(500);
   },
 );
 

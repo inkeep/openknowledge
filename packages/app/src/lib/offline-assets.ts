@@ -20,6 +20,7 @@ import {
   getBrainScopeGeneration,
   getBrainScopeSignal,
   getShownBrain,
+  localPageServer,
   registerBrainScopeReset,
 } from './brain-scope';
 import {
@@ -114,11 +115,22 @@ function isShownBrain(brainId: string): boolean {
   return named === scope.brain.brainId;
 }
 
+function shownLocalServer(): string | undefined {
+  const shown = getShownBrain();
+  return shown === null || shown.kind === 'cloud'
+    ? localPageServer(shown)?.origin
+    : new URL(shown.server).origin;
+}
+
 function servesShownBrain(origin: string): boolean {
   if (origin === new URL(pageHref()).origin) return true;
   const shown = getShownBrain();
-  if (shown?.kind === 'cloud') return origin === shown.brain.account.server;
-  return shown?.kind === 'local' && origin === new URL(shown.server).origin;
+  return origin === (shown?.kind === 'cloud' ? shown.brain.account.server : shownLocalServer());
+}
+
+function isLocalPageAddress(source: string): boolean {
+  const server = shownLocalServer();
+  return server !== undefined && source.startsWith(`${server}/`);
 }
 
 function namesShownBrain(asset: AssetRequest): boolean {
@@ -506,6 +518,41 @@ function mediaSource(element: Element): string | null {
   return null;
 }
 
+function sourceHolds(element: HTMLElement, source: string): () => boolean {
+  const src = element.getAttribute('src');
+  const srcset = element.getAttribute('srcset');
+  return () =>
+    element.isConnected &&
+    element.getAttribute('src') === src &&
+    element.getAttribute('srcset') === srcset &&
+    mediaSource(element) === source;
+}
+
+async function recoverPagePicture(
+  image: HTMLImageElement,
+  source: string,
+  probe: typeof fetch,
+  generation: number,
+): Promise<void> {
+  const src = image.getAttribute('src');
+  if (src === null) return;
+  const isCurrent = sourceHolds(image, source);
+  const ask = async () => {
+    const probing = new AbortController();
+    const answer = await probeAsset(probe, new URL(source), probing.signal, undefined);
+    const picture = await readPictureAnswer(answer);
+    probing.abort();
+    return picture;
+  };
+  await recoverPicture(
+    image,
+    src,
+    await ask(),
+    ask,
+    () => isCurrent() && generation === getBrainScopeGeneration() && isLocalPageAddress(source),
+  );
+}
+
 async function restoreMedia(
   element: HTMLElement,
   source: string,
@@ -515,12 +562,7 @@ async function restoreMedia(
   generation: number,
 ): Promise<void> {
   const src = element.getAttribute('src');
-  const srcset = element.getAttribute('srcset');
-  const isCurrent = () =>
-    element.isConnected &&
-    element.getAttribute('src') === src &&
-    element.getAttribute('srcset') === srcset &&
-    mediaSource(element) === source;
+  const isCurrent = sourceHolds(element, source);
   const unavailable = () => {
     element.dispatchEvent(
       new Event(event.type, {
@@ -613,7 +655,13 @@ export function installOfflineAssetFallback(): () => void {
     const source = mediaSource(target);
     if (source === null || target.dataset[FALLBACK_MARK] === source) return;
     const asset = assetUrl(source);
-    if (asset === null || !namesShownBrain(asset)) return;
+    if (asset === null) {
+      if (!(target instanceof HTMLImageElement) || !isLocalPageAddress(source)) return;
+      target.dataset[FALLBACK_MARK] = source;
+      void recoverPagePicture(target, source, underlying, getBrainScopeGeneration());
+      return;
+    }
+    if (!namesShownBrain(asset)) return;
     event.stopImmediatePropagation();
     target.dataset[FALLBACK_MARK] = source;
     void restoreMedia(target, source, asset, event, underlying, getBrainScopeGeneration());
