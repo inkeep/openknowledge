@@ -3,13 +3,21 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
+import {
+  createSettingsService,
+  DEVICE_SETTINGS,
+  settingsAnswerFromStore,
+} from '@inkeep/openknowledge-core/settings';
 import { I18nProvider } from '@lingui/react';
 import { act, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { type BrainEntry, enterBrain } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
+import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
+import { failedDeviceSettingsReadResponse } from '@/settings/root/device-settings-response.test-helper';
+import { memorySettingsStore } from '../../../../server/src/public-api/settings-store-contract.test-helper';
 import { AgentConfigFilesSection } from './AgentConfigFilesSection';
 
 const CLOUD_ID = 'b1058f9d-ef68-4ce4-88f1-02eab6d09ae4';
@@ -84,6 +92,101 @@ test('picking Ask first forgets the answer so the next chat asks again', async (
   const device = await mount(cloudBrain(), { other: 'trusted', [CLOUD_ID]: 'declined' });
   await pick('Ask first');
   await waitFor(async () => expect(await saved(device)).toEqual({ other: 'trusted' }));
+});
+
+test.each([
+  { option: 'Not allowed', kept: { [CLOUD_ID]: 'declined' } },
+  { option: 'Ask first', kept: {} },
+])(
+  'picking $option keeps an answer another window saved after this one last read them',
+  async ({ option, kept }) => {
+    const device = await mount(cloudBrain(), { [CLOUD_ID]: 'trusted' });
+    await screen.findByRole('combobox', { name: 'Agent config files' });
+    await device.settings.update({
+      set: { 'agents.trustedBrains': { [CLOUD_ID]: 'trusted', other: 'declined' } },
+    });
+    await pick(option);
+    await waitFor(async () => expect(await saved(device)).toEqual({ other: 'declined', ...kept }));
+  },
+);
+
+const unreadableAnswer = () =>
+  settingsAnswerFromStore(DEVICE_SETTINGS, {
+    kind: 'unreadable',
+    unreadable: { file: 'settings.yml', message: 'Invalid YAML', line: 2, column: 3 },
+  });
+
+async function pickWithReadBeforeSaveHeld(nowStored: Record<string, 'trusted' | 'declined'>) {
+  const device = await mount(cloudBrain(), { other: 'trusted' });
+  await screen.findByRole('combobox', { name: 'Agent config files' });
+  await waitFor(() =>
+    expect(device.endpoint.connections.some(({ state }) => state === 'open')).toBe(true),
+  );
+  const stored = createSettingsService({
+    settings: DEVICE_SETTINGS,
+    store: memorySettingsStore({ 'agents.trustedBrains': nowStored }),
+  });
+  const started = Promise.withResolvers<void>();
+  const held = Promise.withResolvers<Response>();
+  device.endpoint.answerLocal('device.settings.get', () => {
+    started.resolve();
+    return held.promise;
+  });
+  device.endpoint.answerLocal('device.settings.update', async (request) => {
+    await stored.change(await request.json());
+    return stored.read();
+  });
+  await pick('Not allowed');
+  await started.promise;
+  return {
+    device,
+    answerRead: held.resolve,
+    hear: async (answer: object) => {
+      device.endpoint.answerLocal('device.settings.get', () => Response.json(answer));
+      device.endpoint.sendEvent('settings');
+      await waitFor(() =>
+        expect(device.client.getQueryData(DEVICE_SETTINGS_KEY)).toMatchObject(answer),
+      );
+    },
+    stored,
+    kept: async () => (await stored.read()).settings['agents.trustedBrains']?.value,
+  };
+}
+
+test.each([
+  { ending: 'fails', answer: () => failedDeviceSettingsReadResponse() },
+  {
+    ending: 'finds the settings file unreadable',
+    answer: () => Response.json(unreadableAnswer()),
+  },
+  { ending: 'is cut short by the page closing', answer: undefined },
+])(
+  'a pick whose read before the save $ending is saved beside the refusal this window heard of meanwhile',
+  async ({ answer }) => {
+    const save = await pickWithReadBeforeSaveHeld({ other: 'declined' });
+    await save.hear(await save.stored.read());
+
+    if (answer === undefined) window.dispatchEvent(new PageTransitionEvent('pagehide'));
+    else save.answerRead(answer());
+
+    await waitFor(async () =>
+      expect(await save.kept()).toEqual({ other: 'declined', [CLOUD_ID]: 'declined' }),
+    );
+    expect(
+      save.device.endpoint.requests.findLast(({ method }) => method === 'PATCH')?.keepalive,
+    ).toBe(true);
+  },
+);
+
+test('a pick keeps the last answers this window could read when it has since heard that the file is unreadable', async () => {
+  const save = await pickWithReadBeforeSaveHeld({ other: 'trusted' });
+  await save.hear(unreadableAnswer());
+
+  save.answerRead(failedDeviceSettingsReadResponse());
+
+  await waitFor(async () =>
+    expect(await save.kept()).toEqual({ other: 'trusted', [CLOUD_ID]: 'declined' }),
+  );
 });
 
 test('only a Team brain says teammates can change the files', async () => {

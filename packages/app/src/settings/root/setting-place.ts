@@ -18,6 +18,7 @@ import { readAgain } from '@/lib/data/read-again';
 import { decodeBrainSettingsResponse } from '@/lib/data/settings-reads';
 import {
   classifySettingsChangeFailure,
+  type SettingLeaf,
   type SettingsCommit,
   SettingsWriteError,
   type SettingsWriteTrack,
@@ -34,6 +35,7 @@ import {
   type NamedSettingsChange,
   type NamedSettingsReading,
   type SettingName,
+  type SettingsCommitIntent,
   settingPer,
 } from './setting-names';
 import {
@@ -139,13 +141,42 @@ async function connectBrain(place: BrainSettingsPlace, closingPage: boolean) {
   };
 }
 
+function changeLeaves(change: NamedSettingsChange): SettingLeaf[] {
+  return [
+    ...Object.entries(change.set ?? {}).map(([path, value]) => ({
+      path,
+      value: answeredSettingValue(path, value),
+    })),
+    ...(change.reset ?? []).map((path) => ({ path, value: undefined })),
+  ];
+}
+
+function isReadable(reading: SettingsSnapshot | undefined): reading is SettingsSnapshot {
+  return reading !== undefined && reading.unreadable === undefined;
+}
+
+async function readUntilPageCloses(
+  read: () => Promise<SettingsSnapshot>,
+): Promise<SettingsSnapshot | undefined> {
+  const ended = new AbortController();
+  const closing = new Promise<undefined>((resolve) => {
+    window.addEventListener('pagehide', () => resolve(undefined), { signal: ended.signal });
+  });
+  const answer = await Promise.race([read().catch(() => undefined), closing]);
+  ended.abort();
+  return answer?.cloudUnreachable === undefined && isReadable(answer) ? answer : undefined;
+}
+
 async function changeSettings(
   queries: QueryClient,
   track: SettingsWriteTrack<SettingsSnapshot>,
   operation: string,
   place: SettingsPlace,
-  commit: SettingsCommit<NamedSettingsChange>,
+  commit: SettingsCommit<SettingsCommitIntent>,
 ): Promise<SettingsSnapshot> {
+  let intent: NamedSettingsChange = commit.intent;
+  let leaves = commit.leaves;
+  let closingPage = commit.closingPage;
   const filter = { queryKey: track.resource, exact: true };
   const cache = queries.getQueryCache();
   const read = cache.find<SettingsSnapshot>(filter);
@@ -161,29 +192,28 @@ async function changeSettings(
   };
   try {
     requireCurrent();
-    const intent = commit.intent;
-    const request = {
+    const request = () => ({
       set: intent.set,
       reset: intent.reset === undefined ? undefined : [...intent.reset],
-    };
+    });
     let reread: () => Promise<SettingsSnapshot>;
     let send: () => Promise<SettingsSnapshot>;
     if ('person' in place) {
       reread = () => place.client.read();
       send = () =>
-        place.client.change(request as SettingsChange<AccountSettingsList>, commit.closingPage);
+        place.client.change(request() as SettingsChange<AccountSettingsList>, closingPage);
     } else if ('deviceBrain' in place) {
       reread = () => place.client.read();
       send = () =>
-        place.client.change(request as SettingsChange<DeviceBrainSettingsList>, commit.closingPage);
+        place.client.change(request() as SettingsChange<DeviceBrainSettingsList>, closingPage);
     } else if ('computer' in place) {
       reread = () => place.client.read();
       send = () =>
-        place.client.change(request as SettingsChange<DeviceSettingsList>, commit.closingPage);
+        place.client.change(request() as SettingsChange<DeviceSettingsList>, closingPage);
     } else {
       let connection: Awaited<ReturnType<typeof connectBrain>>;
       try {
-        connection = await connectBrain(place, commit.closingPage);
+        connection = await connectBrain(place, closingPage);
       } catch (error) {
         throw new SettingsWriteError(
           operation,
@@ -192,7 +222,14 @@ async function changeSettings(
         );
       }
       reread = connection.read;
-      send = () => connection.change(request as SettingsChange<BrainSettingsList>);
+      send = () => connection.change(request() as SettingsChange<BrainSettingsList>);
+    }
+    if (commit.intent.basedOn !== undefined) {
+      const fresh = closingPage ? undefined : await readUntilPageCloses(reread);
+      closingPage = fresh === undefined;
+      const newest = fresh ?? requireCurrent().data;
+      if (isReadable(newest)) intent = commit.intent.basedOn(newest) ?? intent;
+      leaves = changeLeaves(intent);
     }
     let atSend = requireCurrent();
     const publish = async (answer: SettingsSnapshot) => {
@@ -267,7 +304,7 @@ async function changeSettings(
         throw new SettingsWriteError(operation, failure, error);
       }
       await publish(answer);
-      if (settingsCommitVerdict(track, commit.leaves, answer) !== 'saved')
+      if (settingsCommitVerdict(track, leaves, answer) !== 'saved')
         throw new SettingsWriteError(operation, failure, error);
       return answer;
     }
@@ -275,7 +312,7 @@ async function changeSettings(
   } catch (error) {
     if (!(error instanceof SettingsWriteError)) throw error;
     throw new SettingsWriteError(error.operation, error.failure, error.cause, {
-      leaves: commit.leaves,
+      leaves,
       readVersion: queries.getQueryState(track.resource)?.dataUpdateCount,
     });
   }
@@ -294,7 +331,7 @@ const SETTING_WRITES = {
 export function settingWriteRun(
   places: SettingsPlaces,
   name: SettingName,
-): SettingsWriteRun<NamedSettingsChange, SettingsSnapshot> {
+): SettingsWriteRun<SettingsCommitIntent, SettingsSnapshot> {
   const per = settingPer(name);
   const place = places[per] ?? null;
   const key = place === null ? [] : settingsPlaceKey(place);
@@ -311,13 +348,7 @@ export function settingWriteRun(
     identity: [operation, ...key],
     noticeIdentity: [name],
     track,
-    leaves: (change) => [
-      ...Object.entries(change.set ?? {}).map(([path, value]) => ({
-        path,
-        value: answeredSettingValue(path, value),
-      })),
-      ...(change.reset ?? []).map((path) => ({ path, value: undefined })),
-    ],
+    leaves: changeLeaves,
     options: (report) => ({
       mutationKey: track.mutationKey,
       scope: { id: hashKey(track.resource) },

@@ -116,7 +116,9 @@ function SpellcheckLanguagesRow({
   const reset = () => write.commit({ kind: 'reset' });
   const note = useSettingNote('spelling.languages', handle.entry, label, reset);
   const languages = data?.ok ? data.state : null;
-  const selected = handle.value.length > 0 ? handle.value : (languages?.defaults ?? []);
+  const inEffect = (saved: readonly string[]) =>
+    saved.length > 0 ? saved : (languages?.defaults ?? []);
+  const selected = inEffect(handle.value);
   const labels = languageLabels(
     languages === null ? [] : [...languages.available, ...selected],
     i18n.locale,
@@ -161,7 +163,21 @@ function SpellcheckLanguagesRow({
                       details.cancel();
                       return;
                     }
-                    write.commit({ kind: 'set', value: selection });
+                    write.commit({
+                      kind: 'set',
+                      value: (saved) => {
+                        const current = inEffect(saved);
+                        const next = [
+                          ...current.filter(
+                            (code) => selection.includes(code) || !selected.includes(code),
+                          ),
+                          ...selection.filter(
+                            (code) => !selected.includes(code) && !current.includes(code),
+                          ),
+                        ];
+                        return next.length > 0 ? next : selection;
+                      },
+                    });
                   }}
                 >
                   <ComboboxChips

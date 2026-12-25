@@ -5628,7 +5628,7 @@ function ProjectTrustPrompt({
   if (saved !== undefined || (!trust.placeAnswered && !trust.readFailed)) return null;
 
   const answer = (choice: BrainTrustAnswer) => {
-    trust.set({ ...trust.value, [item.brainId]: choice });
+    trust.set((answers) => ({ ...answers, [item.brainId]: choice }));
     respond(choice);
   };
   const groups = groupAgentConfig(item.found, item.agentId);

@@ -348,7 +348,7 @@ function MenuSwitch({ row }: { readonly row: MenuRow }) {
   const write = useSavedCheck<boolean, void>({
     status: setting.status,
     saving: setting.saving,
-    commit: (shown, handlers) => setting.set({ ...setting.value, [row.key]: shown }, handlers),
+    commit: (shown, handlers) => setting.set((saved) => ({ ...saved, [row.key]: shown }), handlers),
   });
   return (
     <SettingsSwitchRowBody<MenuValues, boolean, void>

@@ -169,19 +169,27 @@ test('a malformed wire entry is unserved, with no reset for a stored value', asy
   expect(view.result.current.value).toBe(false);
 });
 
-test('a closing-page change reaches the endpoint once with keepalive', async () => {
-  const { view, endpoint } = setup(() => {});
-  await vi.waitFor(() => expect(view.result.current.handle.canChange).toBe(true));
-  act(() => {
-    view.result.current.handle.set(true, { closingPage: true });
-  });
-  await vi.waitFor(() => expect(view.result.current.handle.answeredEntry?.value).toBe(true));
-  expect(
-    endpoint.requests
-      .filter((request) => request.method === 'PATCH')
-      .map((request) => request.keepalive),
-  ).toEqual([true]);
-});
+test.each([
+  { form: 'a value', next: true as const },
+  { form: 'an edit of the stored value', next: () => true as const },
+])(
+  'a closing-page change given as $form reaches the endpoint once, first and with keepalive',
+  async ({ next }) => {
+    const { view, endpoint } = setup(() => {});
+    await vi.waitFor(() => expect(view.result.current.handle.canChange).toBe(true));
+    const earlier = endpoint.requests.length;
+    act(() => {
+      view.result.current.handle.set(next, { closingPage: true });
+    });
+    await vi.waitFor(() => expect(view.result.current.handle.answeredEntry?.value).toBe(true));
+    const [first, ...later] = endpoint.requests.slice(earlier);
+    expect({ method: first?.method, keepalive: first?.keepalive }).toEqual({
+      method: 'PATCH',
+      keepalive: true,
+    });
+    expect(later.map(({ method }) => method)).not.toContain('PATCH');
+  },
+);
 
 test('a feature without a mounted device place reads Off and its handle is unserved', () => {
   const queries = createQueryClient();

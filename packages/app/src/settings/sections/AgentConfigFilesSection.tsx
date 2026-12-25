@@ -33,14 +33,17 @@ export function AgentConfigFilesSection({
       <SettingsActionGroup>
         <AgentConfigFilesRow
           shared={shown.kind === 'cloud'}
-          intent={(picked) => {
-            const others = Object.fromEntries(
-              Object.entries(trust.value).filter(([id]) => id !== brainId),
-            );
-            return picked === 'trusted' || picked === 'declined'
-              ? { kind: 'set', value: { ...others, [brainId]: picked } }
-              : { kind: 'set', value: others };
-          }}
+          intent={(picked) => ({
+            kind: 'set',
+            value: (answers) => {
+              const others = Object.fromEntries(
+                Object.entries(answers).filter(([id]) => id !== brainId),
+              );
+              return picked === 'trusted' || picked === 'declined'
+                ? { ...others, [brainId]: picked }
+                : others;
+            },
+          })}
         />
       </SettingsActionGroup>
     </SettingsSectionForm>

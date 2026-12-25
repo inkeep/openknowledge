@@ -33,13 +33,9 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
   const saved = useSetting('agents.newChats', { setting, completionNotice: 'feature' });
   const blockedNoteId = useId();
   const latest = useRef(saved);
-  const latestValue = useRef<NewChatSettingsDocument>(saved.value);
   useEffect(() => {
     latest.current = saved;
   });
-  useEffect(() => {
-    latestValue.current = saved.value;
-  }, [saved.value]);
   const agentId = info.agent.id;
   const agentName = info.agent.name;
   const archived = info.archived === true;
@@ -73,10 +69,8 @@ export function useNewChatSettings(info: Pick<ThreadInfo, 'agent' | 'archived'>)
     change: (document: NewChatSettingsDocument) => NewChatSettingsDocument,
     onSaved?: () => void,
   ): void => {
-    const next = change(latestValue.current);
-    latestValue.current = next;
     latest.current.set(
-      next,
+      change,
       onSaved === undefined ? { onFailed: notSaved } : { onSaved, onFailed: notSaved },
     );
   };

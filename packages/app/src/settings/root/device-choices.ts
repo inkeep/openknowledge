@@ -4,7 +4,7 @@ import {
   type DeviceSettingsList,
   type SettingsChange,
 } from '@inkeep/openknowledge-core/settings';
-import { useState } from 'react';
+import { useEffect, useEffectEvent, useState } from 'react';
 import { localItem } from '@/lib/browser-storage/web-storage';
 import type { DeviceSettingsClient } from '@/lib/data/clients/device-settings-client';
 import { failureTitle, type SettingsWritePlace } from '@/lib/data/settings-write-notice';
@@ -96,27 +96,37 @@ export function useDeviceChoice<N extends DeviceChoiceName>(
   const [browserValue, setBrowserValue] = useState(
     () => storedBrowserChoice(name) ?? settingDefault(name),
   );
-  if (!setting.placeAnswered || setting.state === 'not-served')
+  const [chosenBeforeAnswer, setChosenBeforeAnswer] = useState(false);
+  const served = setting.placeAnswered && setting.state !== 'not-served';
+  const save = (next: SettingValue<N>) => {
+    setting.set(next as WritableSettingValue<N>, {
+      onFailed: ({ failure }) => {
+        if (failure.kind === 'superseded') return;
+        toast.show({
+          title: failureTitle(failure),
+          tone: 'error',
+          id: toastId(`ok-device-choice-${name}`),
+          description: notice.setting,
+        });
+      },
+    });
+  };
+  const saveChoiceMadeBeforeAnswer = useEffectEvent(() => {
+    setChosenBeforeAnswer(false);
+    if (setting.canChange) browserItem(name).remove();
+    save(browserValue);
+  });
+  useEffect(() => {
+    if (served && chosenBeforeAnswer) saveChoiceMadeBeforeAnswer();
+  }, [served, chosenBeforeAnswer]);
+  if (!served)
     return [
       browserValue,
       (value) => {
         setBrowserValue(value);
+        setChosenBeforeAnswer(!setting.placeAnswered);
         saveBrowserChoice(name, value);
       },
     ];
-  return [
-    setting.value,
-    (next) =>
-      setting.set(next as WritableSettingValue<N>, {
-        onFailed: ({ failure }) => {
-          if (failure.kind === 'superseded') return;
-          toast.show({
-            title: failureTitle(failure),
-            tone: 'error',
-            id: toastId(`ok-device-choice-${name}`),
-            description: notice.setting,
-          });
-        },
-      }),
-  ];
+  return [chosenBeforeAnswer ? browserValue : setting.value, save];
 }

@@ -1,3 +1,4 @@
+import { createSettingsService, DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -7,6 +8,7 @@ import {
   failedDeviceSettingsReadResponse,
   unreadableDeviceSettingsResponse,
 } from '@/settings/root/device-settings-response.test-helper';
+import { memorySettingsStore } from '../../../server/src/public-api/settings-store-contract.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import {
@@ -264,6 +266,62 @@ test('removing one chosen language keeps the other as the explicit device choice
   await userEvent.keyboard('{Backspace}');
   expect(opened.endpoint.requests.filter((request) => request.method === 'PATCH')).toHaveLength(1);
 });
+
+test.each([
+  {
+    click: 'adding French',
+    control: { role: 'option', name: /French/ },
+    before: ['en-US'],
+    savedElsewhere: ['en-US', 'vi'],
+    kept: ['en-US', 'vi', 'fr'],
+  },
+  {
+    click: 'removing Vietnamese',
+    control: { role: 'button', name: 'Remove Vietnamese' },
+    before: ['en-US', 'vi'],
+    savedElsewhere: ['en-US', 'vi', 'fr'],
+    kept: ['en-US', 'fr'],
+  },
+  {
+    click: 'removing the only language that window left',
+    control: { role: 'button', name: 'Remove Vietnamese' },
+    before: ['en-US', 'vi'],
+    savedElsewhere: ['vi'],
+    kept: ['en-US'],
+  },
+])(
+  '$click keeps $kept when another window saved $savedElsewhere after this one last read them',
+  async ({ control, before, savedElsewhere, kept }) => {
+    const stored = createSettingsService({
+      settings: DEVICE_SETTINGS,
+      store: memorySettingsStore({ 'spelling.languages': before }),
+    });
+    await openLanguagePicker(
+      {
+        kind: 'spelling-languages-query',
+        ok: true,
+        state: { available: ['en-US', 'fr', 'vi'], defaults: ['en-US'] },
+      },
+      (endpoint) => {
+        endpoint.answerLocal('device.settings.get', () => stored.read());
+        endpoint.answerLocal('device.settings.update', async (request) => {
+          await stored.change(await request.json());
+          return stored.read();
+        });
+      },
+    );
+    const input = await screen.findByRole('combobox', { name: 'Spelling languages' });
+    if (control.role === 'option') await userEvent.click(input);
+    const clicked = await screen.findByRole(control.role, { name: control.name });
+    await stored.change({ set: { 'spelling.languages': savedElsewhere } });
+
+    await userEvent.click(clicked);
+
+    await expect
+      .poll(async () => (await stored.read()).settings['spelling.languages']?.value)
+      .toEqual(kept);
+  },
+);
 
 test('a malformed spelling group explains the unused language value and reports a refused reset', async () => {
   const { endpoint } = await openLanguagePicker(

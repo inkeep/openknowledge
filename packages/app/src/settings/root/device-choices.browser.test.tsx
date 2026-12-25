@@ -1,4 +1,9 @@
 import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
+import {
+  createSettingsService,
+  DEVICE_SETTINGS,
+  type StoredValues,
+} from '@inkeep/openknowledge-core/settings';
 import { I18nProvider } from '@lingui/react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook, screen } from '@testing-library/react';
@@ -11,6 +16,7 @@ import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-st
 import { createQueryClient } from '@/lib/data/query-client';
 import { i18n } from '@/lib/i18n';
 import { toast } from '@/lib/toast';
+import { memorySettingsStore } from '../../../../server/src/public-api/settings-store-contract.test-helper';
 import { BrowserDeviceSettingsHost, DeviceSettingsHost } from './DeviceSettingsHost';
 import {
   BROWSER_CHOICE_KEYS,
@@ -370,6 +376,124 @@ test('a desktop window whose move onto this Mac fails after a fresh settings rea
     { set: { 'graph.urlNodesDocked': true } },
   ]);
   expect(warn).toHaveBeenCalledTimes(1);
+});
+
+function heldMac(kept: StoredValues) {
+  const { endpoint } = thisMac();
+  const store = createSettingsService({
+    settings: DEVICE_SETTINGS,
+    store: memorySettingsStore(kept),
+  });
+  let reads = Promise.resolve();
+  let changes = Promise.resolve();
+  endpoint.answerLocal('device.settings.get', async () => {
+    await reads;
+    return store.read();
+  });
+  endpoint.answerLocal('device.settings.update', async (request) => {
+    await changes;
+    const outcome = await store.change(await request.json());
+    if (outcome.kind !== 'stored' && outcome.kind !== 'unchanged')
+      throw new Error(`the stored settings refused the change: ${outcome.kind}`);
+    return outcome.answer;
+  });
+  return {
+    endpoint,
+    holdReads: () => {
+      const held = Promise.withResolvers<void>();
+      reads = held.promise;
+      return held.resolve;
+    },
+    holdChanges: () => {
+      const held = Promise.withResolvers<void>();
+      changes = held.promise;
+      return held.resolve;
+    },
+    kept: async (name: DeviceChoiceName) => (await store.read()).settings[name]?.value,
+  };
+}
+
+test('choices made before the first settings read answers stay, and replace the earlier ones kept on this Mac', async () => {
+  const mac = heldMac({ 'graph.urlNodesDocked': false, 'skills.dockHeight': 200 });
+  const answerReads = mac.holdReads();
+  const desktop = openWindow();
+
+  act(() => {
+    desktop.view.result.current.docked[1](true);
+    desktop.view.result.current.height[1](300);
+  });
+  expect(desktop.values()).toMatchObject({ docked: true, height: 300 });
+  answerReads();
+  await desktop.answered();
+
+  await vi.waitFor(async () => expect(await mac.kept('skills.dockHeight')).toBe(300));
+  expect(await mac.kept('graph.urlNodesDocked')).toBe(true);
+  expect(desktop.values()).toMatchObject({ docked: true, height: 300 });
+});
+
+test('a choice made before the first settings read answers is written onto this Mac once', async () => {
+  const mac = heldMac({});
+  const answerReads = mac.holdReads();
+  const desktop = openWindow();
+  act(() => desktop.view.result.current.height[1](300));
+  answerReads();
+  await desktop.answered();
+  await vi.waitFor(async () => expect(await mac.kept('skills.dockHeight')).toBe(300));
+
+  act(() => desktop.view.result.current.docked[1](true));
+  await vi.waitFor(async () => expect(await mac.kept('graph.urlNodesDocked')).toBe(true));
+
+  expect(
+    deviceSettingsRequestMethods(mac.endpoint).filter((method) => method === 'PATCH'),
+  ).toHaveLength(2);
+  expect(desktop.values()).toMatchObject({ docked: true, height: 300 });
+  expect(localStorage.getItem(BROWSER_CHOICE_KEYS['skills.dockHeight'])).toBeNull();
+});
+
+test('a choice made before the first settings read answers stays in the browser while this Mac cannot take it', async () => {
+  const { endpoint } = thisMac();
+  const answer = Promise.withResolvers<Response>();
+  endpoint.answerLocal('device.settings.get', () => answer.promise);
+  const desktop = openWindow();
+  act(() => desktop.view.result.current.height[1](300));
+
+  answer.resolve(
+    Response.json({
+      settings: {
+        'skills.dockHeight': {
+          value: null,
+          source: 'default',
+          capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
+          problem: { file: 'settings.yml', message: 'Write out skills', line: 2, column: 1 },
+        },
+      },
+    }),
+  );
+
+  await seeNotice('Not saved', 'Skills Studio panel');
+  expect(localStorage.getItem(BROWSER_CHOICE_KEYS['skills.dockHeight'])).toBe('300');
+});
+
+test('a choice made in a window still waiting for its first settings read outlasts an older one another window is moving onto this Mac', async () => {
+  const mac = heldMac({});
+  localStorage.setItem(BROWSER_CHOICE_KEYS['skills.dockHeight'], '240');
+  const finishMove = mac.holdChanges();
+  openWindow();
+  await vi.waitFor(() => expect(deviceSettingsRequestMethods(mac.endpoint)).toContain('PATCH'));
+  const answerReads = mac.holdReads();
+  const second = openWindow();
+  act(() => second.view.result.current.height[1](300));
+
+  finishMove();
+  await vi.waitFor(() =>
+    expect(localStorage.getItem(BROWSER_CHOICE_KEYS['skills.dockHeight'])).toBeNull(),
+  );
+  expect(await mac.kept('skills.dockHeight')).toBe(240);
+  answerReads();
+  await second.answered();
+
+  await vi.waitFor(async () => expect(await mac.kept('skills.dockHeight')).toBe(300));
+  expect(second.values().height).toBe(300);
 });
 
 async function seeNotice(title: string, setting: string) {

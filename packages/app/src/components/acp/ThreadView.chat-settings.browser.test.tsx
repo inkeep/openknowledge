@@ -869,3 +869,46 @@ test('a pick whose save lost its answer is confirmed by the padded, reordered an
 
   await vi.waitFor(() => expect(notices()).toEqual([confirmed, confirmed]));
 });
+
+test.each([
+  { answer: 'arrives', lost: false },
+  { answer: 'is lost', lost: true },
+])(
+  "a pick keeps what another window saved for another agent after this one last read it, when the save's answer $answer",
+  async ({ lost }) => {
+    const info = codexChat();
+    let account: LocalEndpointStandIn['personalSettings'] | undefined;
+    const view = mountThread(info, [], {
+      prepare: (endpoint) => {
+        account = endpoint.personalSettings;
+        void account.set(SAVED_FOR_CODEX);
+        if (!lost) return;
+        endpoint.answerLocal('me.settings.update', async (request) => {
+          await endpoint.personalSettings.change(request);
+          throw new TypeError('The answer was lost');
+        });
+      },
+    });
+    assert(account, 'the window is served by the account settings');
+    const notices = recordNoticeAttachments();
+    await expectNewChatsLine('New Codex chats start with 5.6 Sol.');
+    const savedForClaude = { configOptions: { model: 'opus' } };
+    await account.set({
+      'agents.newChats': { ...SAVED_FOR_CODEX['agents.newChats'], 'claude-acp': savedForClaude },
+    });
+
+    await pick(await openSettings(), 'Model', '5.5');
+    view.agentReports(withValue(info, 'model', 'gpt-5.5'));
+    view.agentAnswers('model', true);
+
+    await vi.waitFor(() =>
+      expect(notices()).toEqual(['New Codex chats will start with this too.']),
+    );
+    expect(
+      LocalMySettingsSchema.parse(await account.read()).settings['agents.newChats']?.value,
+    ).toMatchObject({
+      'codex-acp': { configOptions: { model: 'gpt-5.5' } },
+      'claude-acp': savedForClaude,
+    });
+  },
+);

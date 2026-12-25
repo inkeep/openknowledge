@@ -21,8 +21,18 @@ export type WritableSettingValue<N extends SettingName> = {
   ? Value
   : never;
 
+type SettingEdit<N extends SettingName> = (saved: SettingValue<N>) => WritableSettingValue<N>;
+
+export type SettingInput<N extends SettingName> = WritableSettingValue<N> | SettingEdit<N>;
+
+export function isSettingEdit<N extends SettingName>(
+  input: SettingInput<N>,
+): input is SettingEdit<N> {
+  return typeof input === 'function';
+}
+
 export type SettingChange<N extends SettingName> =
-  | { readonly kind: 'set'; readonly value: WritableSettingValue<N> }
+  | { readonly kind: 'set'; readonly value: SettingInput<N> }
   | { readonly kind: 'reset' };
 
 type NamesAt<P extends SettingPer> = Extract<
@@ -44,6 +54,10 @@ export type SettingsChangeFor<N extends SettingName> = {
 export type NamedSettingsChange = {
   [P in SettingPer]: [NamesAt<P>] extends [never] ? never : ChangeOf<NamesAt<P>>;
 }[SettingPer];
+
+export type SettingsCommitIntent = NamedSettingsChange & {
+  readonly basedOn?: (reading: NamedSettingsReading) => NamedSettingsChange | undefined;
+};
 
 const definitions = Object.fromEntries<{ readonly per: SettingKeptPer; readonly default: unknown }>(
   SETTINGS.map((entry) => [entry.name, entry]),

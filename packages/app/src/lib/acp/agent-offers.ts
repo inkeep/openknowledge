@@ -90,6 +90,8 @@ function decodeAll(raw: string | null): Offers {
 
 // precedent #project-scope-as-one-unit app-wide: offers storage refused to keep, which describe this computer's agents, not the open brain
 let unsaved: Offers = {};
+// precedent #project-scope-as-one-unit app-wide: the offers this window saved, which describe this computer's agents, not the open brain
+let reported: Offers = {};
 // precedent #project-scope-as-one-unit app-wide: the last decoded read of the app-wide offers item
 let view: { raw: string | null; unsaved: Offers; offers: Offers } | null = null;
 const listeners = new Set<() => void>();
@@ -104,18 +106,35 @@ function snapshot(): Offers {
 
 function subscribe(listener: () => void): () => void {
   listeners.add(listener);
-  const unwatch = stored.watch(listener);
   return () => {
     listeners.delete(listener);
-    unwatch();
   };
 }
+
+function putBackDroppedOffers(): void {
+  const saved = storedRecord(stored.read());
+  reported = Object.fromEntries(
+    Object.entries(reported).filter(
+      ([agentId, offer]) =>
+        !Object.hasOwn(saved, agentId) || JSON.stringify(saved[agentId]) === JSON.stringify(offer),
+    ),
+  );
+  if (Object.keys(reported).some((agentId) => !Object.hasOwn(saved, agentId)))
+    stored.write(JSON.stringify({ ...saved, ...reported }));
+}
+
+if (typeof globalThis.addEventListener === 'function')
+  stored.watch(() => {
+    putBackDroppedOffers();
+    for (const listener of listeners) listener();
+  });
 
 export function rememberAgentOffer(info: ThreadInfo): void {
   const offer = decodeOffer({ configOptions: info.configOptions, modes: info.modes });
   if (offer === null) return;
   const agentId = info.agent.id;
   if (JSON.stringify(snapshot()[agentId]) === JSON.stringify(offer)) return;
+  reported = { ...reported, [agentId]: offer };
   const { [agentId]: _replaced, ...otherUnsaved } = unsaved;
   const saved = stored.write(JSON.stringify({ ...storedRecord(stored.read()), [agentId]: offer }));
   unsaved = saved ? otherUnsaved : { ...otherUnsaved, [agentId]: offer };
@@ -133,5 +152,6 @@ export function useAgentOffer(agentId: string): AgentOffer | null {
 
 export function forgetAgentOffersForTests(): void {
   unsaved = {};
+  reported = {};
   view = null;
 }

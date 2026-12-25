@@ -262,6 +262,22 @@ test('turning a terminal CLI off on the page removes it from the composer agent 
   expect(await openWithAiItems()).not.toContain('Codex CLI');
 });
 
+test('turning an agent off keeps what another window saved for another agent after this one last read them', async () => {
+  const device = renderMenusBesideTheirReaders();
+  const codex = page.getByRole('switch', { name: 'Codex Terminal' });
+  await expect.element(codex).toBeChecked();
+  await device.settings.update({ set: { 'agents.inMenus': { 'in-app:registry:cline': true } } });
+
+  await codex.click();
+
+  await vi.waitFor(async () =>
+    expect((await device.settings.get(undefined)).settings['agents.inMenus']?.value).toEqual({
+      'in-app:registry:cline': true,
+      'terminal:codex': false,
+    }),
+  );
+});
+
 test('only agents found on this device get a switch until Show more, in-app ones read from main with no brain shown', async () => {
   switchBrainScope({ brainPath: null });
   renderMenusBesideTheirReaders();
@@ -612,6 +628,7 @@ test('a switch flipped while another is still saving never carries that refused 
 
   await claude.click();
   await vi.waitFor(() => expect(writes.held()).toBe(1));
+  await expect.element(codex).toHaveAttribute('aria-readonly', 'true');
   await codex.click();
   writes.answerNext('refuse');
   await vi.waitFor(() => {
@@ -626,11 +643,11 @@ test('a switch flipped while another is still saving never carries that refused 
     String(menus['terminal:codex'] !== false),
   );
   expect(getDefaultRegisteredAgent()?.id).toBe('claude-acp');
-  expect(
-    deviceSettingsRequestMethods(device.endpoint)
-      .slice(beforeWrite)
-      .filter((method) => method === 'GET'),
-  ).toEqual(['GET']);
+  expect(deviceSettingsRequestMethods(device.endpoint).slice(beforeWrite)).toEqual([
+    'GET',
+    'PATCH',
+    'GET',
+  ]);
 });
 
 test('the launch default moves off a turned-off agent even when the page closed before the save answered', async () => {

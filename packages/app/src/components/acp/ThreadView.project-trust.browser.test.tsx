@@ -95,6 +95,17 @@ test('the first chat asks, then saves the answer for this brain on this computer
   await waitFor(async () => expect(await savedAnswers(device)).toEqual({ [BRAIN_ID]: 'declined' }));
 });
 
+test('an answer keeps the one another window saved for its brain after this one last read them', async () => {
+  const { device, show } = mountThread([request]);
+  show();
+  const allow = await screen.findByTestId('agent-thread-project-trust-allow');
+  await device.settings.update({ set: { 'agents.trustedBrains': { 'brain-2': 'declined' } } });
+  await userEvent.click(allow);
+  await waitFor(async () =>
+    expect(await savedAnswers(device)).toEqual({ 'brain-2': 'declined', [BRAIN_ID]: 'trusted' }),
+  );
+});
+
 test('the file list groups files by the tools that read them, this chat first', async () => {
   const { show } = mountThread([
     {
