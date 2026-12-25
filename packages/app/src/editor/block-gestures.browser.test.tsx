@@ -184,6 +184,15 @@ async function handleOver(at: Point, name: string | RegExp): Promise<Point> {
   return middle(handle.element().getBoundingClientRect());
 }
 
+async function keysReachTheEditor() {
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+}
+
+async function selectWithHandle(at: Point, name: string | RegExp) {
+  await click(await handleOver(at, name));
+  await keysReachTheEditor();
+}
+
 const toolbar = page.getByTestId('bubble-menu-bar');
 
 test('the handle of a paragraph, a component and an image selects that block', async () => {
@@ -199,15 +208,16 @@ test('the handle of a paragraph, a component and an image selects that block', a
     { to: { x: paragraph.x + 2, y: paragraph.y + 2 } },
     'up',
   ]);
+  await keysReachTheEditor();
   await userEvent.keyboard('{Delete}');
   expect(saved()).toMatch(/^<Callout/);
 
-  await click(await handleOver(middle(boxOf('Inside')), 'Select Callout'));
+  await selectWithHandle(middle(boxOf('Inside')), 'Select Callout');
   await expect.element(status).toHaveTextContent('Selected: Callout');
   await userEvent.keyboard('{Delete}');
   expect(saved()).toMatch(/^<img/);
 
-  await click(await handleOver(middle(component('img').getBoundingClientRect()), 'Select Image'));
+  await selectWithHandle(middle(component('img').getBoundingClientRect()), 'Select Image');
   await expect.element(status).toHaveTextContent('Selected: Image');
   await userEvent.keyboard('{Delete}');
   expect(saved()).toBe('Last\n');
@@ -237,12 +247,12 @@ test('Backspace and Delete remove a selected component from anywhere in it, and 
     .poll(() => blocks().at(-1), { message: 'an emptied box is an empty line once left' })
     .toBe('paragraph');
 
-  await click(await handleOver(middle(boxOf('Details')), 'Select Accordion'));
+  await selectWithHandle(middle(boxOf('Details')), 'Select Accordion');
   component('Accordion').querySelector('summary')?.focus();
   await userEvent.keyboard('{Backspace}');
   expect(blocks()[0]).toBe('rawMdxFallback');
 
-  await click(await handleOver(middle(boxOf('HI')), /^Select /));
+  await selectWithHandle(middle(boxOf('HI')), /^Select /);
   expect(editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 0 });
   await userEvent.keyboard('{Backspace}');
   expect(blocks()[0]).toBe('Callout');
@@ -252,11 +262,11 @@ test('Backspace and Delete remove a selected component from anywhere in it, and 
   expect(blocks()[0]).toBe('Callout');
   expect(editor.state.doc.firstChild?.textContent).toBe('Insid');
 
-  await click(await handleOver(middle(boxOf('Insid')), 'Select Callout'));
+  await selectWithHandle(middle(boxOf('Insid')), 'Select Callout');
   component('Callout').querySelector<HTMLElement>('[data-jsx-gear]')?.focus();
   await userEvent.keyboard('{Delete}');
   expect(blocks()).not.toContain('Callout');
-  expect(editor.view.hasFocus()).toBe(true);
+  await keysReachTheEditor();
 });
 
 test('the first key after a click into a component goes in where the caret is', async () => {
@@ -310,6 +320,7 @@ test('the properties of a component take the keys typed in them, and closing the
     await userEvent.hover(page.getByText('Inside'));
     await gear.click();
     await expect.element(panel).toBeVisible();
+    await expect.poll(() => panel.element().contains(document.activeElement)).toBe(true);
   };
   const panel = page.getByRole('dialog', { name: 'Callout Properties' });
   const hint = () => {
@@ -327,12 +338,12 @@ test('the properties of a component take the keys typed in them, and closing the
   await userEvent.keyboard('{Escape}');
   await expect.element(panel).not.toBeInTheDocument();
   expect(hint()).toContain("Type '/' for commands");
-  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await keysReachTheEditor();
   await new Promise(requestAnimationFrame);
   await userEvent.keyboard('More');
   expect(saved()).toMatch(/Last\n\nMore\n$/);
 
-  await click(await handleOver(middle(boxOf('Inside')), 'Select Callout'));
+  await selectWithHandle(middle(boxOf('Inside')), 'Select Callout');
   await openProperties();
   const title = panel.element().querySelector<HTMLInputElement>('input[type="text"]');
   assert(title);
@@ -345,7 +356,7 @@ test('the properties of a component take the keys typed in them, and closing the
   caretAfter('More');
   await userEvent.keyboard('{Escape}');
   await expect.element(panel).not.toBeInTheDocument();
-  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await keysReachTheEditor();
   await new Promise(requestAnimationFrame);
   await userEvent.keyboard('!');
   expect(saved()).toMatch(/<Callout[\s\S]+Last\n\nMore!\n$/);
@@ -525,7 +536,7 @@ test('the handle of a list item goes with an edit by someone else and is back fo
   await expect.element(page.getByText('Target!')).toBeVisible();
   await expect.element(page.getByRole('button', { name: /^Select / })).not.toBeInTheDocument();
 
-  await click(await handleOver(middle(boxOf('Target!')), 'Select list item'));
+  await selectWithHandle(middle(boxOf('Target!')), 'Select list item');
   await userEvent.keyboard('{Tab}');
   expect(saved()).toBe('- First\n  - Target!\n    - Child\n- Following\n');
 
