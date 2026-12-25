@@ -1,9 +1,17 @@
 import { act } from '@testing-library/react';
-import { onTestFinished, vi } from 'vitest';
+import { expect, onTestFinished, vi } from 'vitest';
 import { commands, type Locator, page } from 'vitest/browser';
 
 export const workspaceSidebar = page.getByRole('navigation', { name: 'Workspace', exact: true });
 export const sidebarToggle = page.getByRole('button', { name: 'Workspace sidebar' });
+
+export async function openWorkspaceSidebar(): Promise<void> {
+  await sidebarToggle.click();
+  await expect.element(sidebarToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect.element(workspaceSidebar).toBeVisible();
+  const opening = workspaceSidebar.element().getAnimations();
+  await Promise.all(opening.map((animation) => animation.finished));
+}
 
 export function holdSidebarTimers(): void {
   onTestFinished(async () => {

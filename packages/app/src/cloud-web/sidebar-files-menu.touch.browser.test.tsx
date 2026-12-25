@@ -5,18 +5,14 @@ import { deepActiveElement } from '@/lib/focus-return';
 import { browserPoint } from '@/test-utils/chromium-touch.test-helper';
 import { folderItem } from '@/test-utils/file-items.test-helper';
 import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
-import {
-  filesSidebar,
-  openCloudBrainWindow,
-  openWorkspaceSidebar,
-} from './cloud-brain-window.test-helper';
+import { filesSidebar, openCloudBrainWindow } from './cloud-brain-window.test-helper';
 import {
   sidebarBrainMenuButton,
   sidebarBrainNames,
   sidebarBrainRow,
   sidebarBrainRowLocator,
 } from './shell-brain-tree.test-helper';
-import { workspaceSidebar } from './shell-rail.test-helper';
+import { openWorkspaceSidebar, workspaceSidebar } from './shell-rail.test-helper';
 
 const LONG_PRESS_MS = 600;
 

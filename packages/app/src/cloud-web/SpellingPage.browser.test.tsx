@@ -158,6 +158,7 @@ test('reset removes the named language choice and leaves the system chip in the 
   await userEvent.click(await screen.findByRole('option', { name: /Vietnamese/ }));
   await userEvent.keyboard('{Escape}');
   const reset = await screen.findByRole('button', { name: 'Reset Spelling languages to default' });
+  await expect.element(reset).not.toHaveAttribute('aria-disabled', 'true');
   reset.focus();
   await userEvent.keyboard('{Enter}');
   const region = await screen.findByRole('region', { name: 'Spelling' });

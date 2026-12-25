@@ -7,10 +7,10 @@ import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { documentItem } from '@/test-utils/file-items.test-helper';
 import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
-import { openWorkspaceSidebar } from './cloud-brain-window.test-helper';
 import { browserHistoryAt, cleanupCloudWeb, renderCloudWebAt } from './cloud-web-shell.test-helper';
 import { brainDocumentSocket } from './desktop-window/brain-document-socket.test-helper';
 import { sidebarBrainRowLocator } from './shell-brain-tree.test-helper';
+import { openWorkspaceSidebar } from './shell-rail.test-helper';
 
 withAppStylesheet();
 beforeEach(startPageSessionAfresh);

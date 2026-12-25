@@ -15,6 +15,7 @@ import { RESTORE_SETTLE_TIMEOUT_MS } from '@/lib/restore-settle-timeout';
 import { isFollowingAgent } from '@/presence/follow-target-store';
 import { recordEveryFrame } from '../../../tests/foundation/frame-recorder.test-helper';
 import { sidebarBrainRow, sidebarBrainRowLocator } from '../shell-brain-tree.test-helper';
+import { openWorkspaceSidebar } from '../shell-rail.test-helper';
 import type { BrainThreadServer } from './brain-thread-server.test-helper';
 import {
   CHAT_AGENT,
@@ -301,7 +302,7 @@ test("going back to brain P with a click on its sidebar row keeps focus on that 
   await expect.element(chatTab('q')).toBeVisible();
   await expect.element(chatTab('p')).toHaveAttribute('aria-selected', 'true');
 
-  await userEvent.click(page.getByRole('button', { name: 'Workspace sidebar' }));
+  await openWorkspaceSidebar();
   await userEvent.click(sidebarBrainRowLocator('P'));
   await expect.poll(deepActiveElement).toBe(sidebarBrainRow('P'));
   await window.desktop.shownAt(window.paths.p);

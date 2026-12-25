@@ -46,9 +46,3 @@ export async function openCloudBrainWindow(
   await expect.element(filesSidebar.getByRole('treeitem').first()).toBeVisible();
   return opened;
 }
-
-export async function openWorkspaceSidebar(): Promise<void> {
-  const toggle = page.getByRole('button', { name: 'Workspace sidebar', exact: true });
-  await toggle.click();
-  await expect.element(toggle).toHaveAttribute('aria-expanded', 'true');
-}
