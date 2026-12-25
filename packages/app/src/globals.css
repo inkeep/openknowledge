@@ -2867,7 +2867,7 @@ body[data-editor-tab-dragging] * {
   --ok-diff-del: var(--color-red-500);
   --ok-diff-del-foreground: var(--color-red-600);
   --ok-agent-thread-text: var(--color-gray-800);
-  --ok-tree-muted: var(--color-gray-400);
+  --ok-tree-muted: var(--color-gray-500);
 
   --ansi-black: #000000;
   --ansi-red: #cd3131;

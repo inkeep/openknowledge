@@ -522,7 +522,7 @@ describe('rendered theme text contrast', () => {
       }
     });
 
-    test(`${theme.id} file tree hover text is readable and the arrow of a folder can be seen`, async () => {
+    test(`${theme.id} file tree hover text is readable, and the arrow of a folder and the icon of a page can be seen`, async () => {
       const { container } = mount(theme, <div data-contrast="tree" style={{ height: 200 }} />);
       const wrapper = container.querySelector('[data-contrast="tree"]') as HTMLElement;
       const tree = new FileTree({
@@ -545,13 +545,16 @@ describe('rendered theme text contrast', () => {
         if (!element) throw new Error('Tree label did not render');
         return element;
       });
-      const arrow = root.querySelector(
-        '[role="treeitem"][aria-expanded] [data-item-section="icon"] svg',
-      );
-      if (!arrow) throw new Error('The folder has no arrow');
-      expect(textMeasurement(arrow).ratio, 'arrow of a folder').toBeGreaterThan(2);
+      const glyphs = ['[aria-expanded]', ':not([aria-expanded])'].map((row) => {
+        const glyph = root.querySelector(`[role="treeitem"]${row} [data-item-section="icon"] svg`);
+        if (!glyph) throw new Error(`The row ${row} has no icon`);
+        return glyph;
+      });
+      const seen = () => glyphs.map((glyph) => textMeasurement(glyph).ratio);
+      expect(Math.min(...seen()), 'at rest').toBeGreaterThanOrEqual(3);
       await page.elementLocator(label).hover();
       checkText(theme, 'tree-hover', textLeaves(root));
+      expect(Math.min(...seen()), 'under the pointer').toBeGreaterThanOrEqual(3);
       await page.elementLocator(label).click();
       await waitFor(() => expect(root.querySelector('[aria-selected="true"]')).toBeTruthy());
       for (const element of textLeaves(root))

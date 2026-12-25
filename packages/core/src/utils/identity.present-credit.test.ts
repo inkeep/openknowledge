@@ -198,4 +198,22 @@ describe('writeGroupKey', () => {
 
     expect(keyOf('claude-code')).not.toBe(keyOf('Anthropic/ClaudeAI'));
   });
+
+  test.for([
+    { how: 'their synced folder', type: 'folder_sync', together: true },
+    { how: 'the desktop app', type: 'desktop', together: true },
+    { how: 'a chat with an agent', type: 'local_mcp', together: false },
+    { how: 'a connection that names nobody', type: null, together: false },
+  ])('typing in the browser and a write through $how are one writer: $together', (other) => {
+    const keyOf = (actorConnectionType: string | null, actorSessionId: string | null) =>
+      writeGroupKey({
+        principalId: 'usr_alex',
+        actorClientId: null,
+        actorConnectionType,
+        actorSessionId,
+        actorSessionName: null,
+      });
+
+    expect(keyOf('browser', null) === keyOf(other.type, 'session-1')).toBe(other.together);
+  });
 });

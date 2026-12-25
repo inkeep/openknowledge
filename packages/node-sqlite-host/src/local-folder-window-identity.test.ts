@@ -1,14 +1,12 @@
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { type HocuspocusAuthToken, loadPrincipal } from '@inkeep/openknowledge-server';
 import { expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
-import {
-  bootFolderHostRig,
-  type DocumentHistory,
-  documentHistory,
-} from './folder-host-rig.test-helper.ts';
+import { bootFolderHostRig, documentHistory } from './folder-host-rig.test-helper.ts';
 import type { LocalFolderHost } from './local-folder.ts';
 
 function openPage(host: LocalFolderHost, name: string, token: HocuspocusAuthToken) {
@@ -33,25 +31,6 @@ function openPage(host: LocalFolderHost, name: string, token: HocuspocusAuthToke
   });
 }
 
-function editors(history: DocumentHistory): (string | null)[] {
-  return history.versions.flatMap((version) =>
-    version.contributors.map((contributor) => contributor.userId),
-  );
-}
-
-function addedSince(
-  before: readonly (string | null)[],
-  after: readonly (string | null)[],
-): (string | null)[] {
-  const unmatched = [...before];
-  return after.filter((id) => {
-    const index = unmatched.indexOf(id);
-    if (index === -1) return true;
-    unmatched.splice(index, 1);
-    return false;
-  });
-}
-
 test.each([
   { page: 'notes.md', described: 'a page that exists', exists: true },
   { page: 'fresh.md', described: 'a page that has no document yet', exists: false },
@@ -67,7 +46,8 @@ test.each([
       tabSessionId,
       collaborationRoleHint: 'page',
     });
-    const importedBy = editors(await documentHistory(rig.host, page));
+    const newestVersion = async () => (await documentHistory(rig.host, page)).versions[0];
+    const before = await newestVersion();
     expect(
       rig.host.localBrain.storage.docRegistry.idForPath(storedDocumentPath(page)) !== undefined,
     ).toBe(exists);
@@ -77,13 +57,11 @@ test.each([
     document.getXmlFragment('default').push([paragraph]);
 
     await expect
-      .poll(async () => editors(await documentHistory(rig.host, page)).length, {
-        timeout: 10_000,
-        interval: 100,
-      })
-      .toBeGreaterThan(importedBy.length);
-    expect(addedSince(importedBy, editors(await documentHistory(rig.host, page)))).toEqual([
+      .poll(async () => (await newestVersion())?.version, { timeout: 10_000, interval: 100 })
+      .not.toBe(before?.version);
+    expect((await newestVersion())?.contributors.map(({ userId }) => userId)).toEqual([
       principal.id,
     ]);
+    expect(await readFile(join(rig.folder, page), 'utf8')).toContain('Typed in a window.');
   },
 );

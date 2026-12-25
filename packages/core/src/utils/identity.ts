@@ -101,9 +101,13 @@ function presentAttributedWrite(write: AttributedWrite, lookups: CreditLookups):
   return { createdBy: userOf(write.principalId, lookups), actor: actorOf(write, lookups) };
 }
 
+function wroteDirectly({ actorConnectionType: type }: AttributedWrite): boolean {
+  return type !== null && DIRECT_CONNECTION_TYPES.has(type);
+}
+
 function actorOf(write: AttributedWrite, { clientNameOf }: CreditLookups): Actor | null {
+  if (wroteDirectly(write)) return null;
   const type = write.actorConnectionType;
-  if (type !== null && DIRECT_CONNECTION_TYPES.has(type)) return null;
   if (type !== null && AGENT_CONNECTION_TYPES.has(type)) {
     const clientName =
       write.actorClientId === null ? undefined : clientNameOf?.(write.actorClientId);
@@ -125,7 +129,7 @@ const NO_PEOPLE: CreditLookups = { personOf: () => undefined };
 export function writeGroupKey(write: GroupedWrite): string {
   const { createdBy, actor } = recordedCredit({ kind: 'attributed', write }, NO_PEOPLE);
   const person = createdBy?.id ?? null;
-  return write.actorSessionId === null
+  return write.actorSessionId === null || wroteDirectly(write)
     ? JSON.stringify([person, 'actor', actor?.name ?? null])
     : JSON.stringify([person, 'session', write.actorSessionId]);
 }
