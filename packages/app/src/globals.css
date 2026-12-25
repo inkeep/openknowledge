@@ -2820,7 +2820,7 @@ body[data-editor-tab-dragging] * {
   --ok-viewer-find-match: var(--color-azure-blue);
   --ok-unresolved-link: var(--color-red-600, #dc2626);
   --ok-table-cell-selected: var(--color-azure-100);
-  --ok-table-resize-handle: var(--color-azure-400);
+  --ok-table-resize-handle: var(--color-azure-500);
   --ok-diff-ins: var(--color-emerald-500);
   --ok-diff-del: var(--color-red-500);
   --ok-diff-del-foreground: var(--color-red-600);
@@ -3390,11 +3390,11 @@ html [data-slot="shell-sidebar"] > [data-slot="sidebar-inner"] {
 .ProseMirror .ok-codeblock[data-cursor-inside="true"] .ok-codeblock-preview .ok-resize-handle {
   opacity: 1;
   pointer-events: auto;
-  color: var(--ring, oklch(0.55 0.18 250));
+  color: var(--ok-table-resize-handle);
 }
 
 .ok-resize-handle:hover {
-  color: var(--ring, oklch(0.55 0.18 250));
+  color: var(--ok-table-resize-handle);
 }
 
 .ProseMirror .jsx-component-wrapper[data-component-type="callout"],
