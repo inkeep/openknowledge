@@ -304,9 +304,10 @@ describe('what a person sees and what is recorded after an app was asked to open
     },
   );
 
-  test('a request that a long path and passage pushed out is not taken for sent because the passage uses its words', async () => {
+  test('a request that a long path pushed out is not taken for sent because the path uses its words', async () => {
     const { deps, payloads, warned } = recordingDeps();
     const request = '用户调研';
+    const markdown = `${request}的结果。`.repeat(40);
 
     await runHandoffDispatch(
       'cursor',
@@ -314,18 +315,93 @@ describe('what a person sees and what is recorded after an app was asked to open
         ...BRAIN_SCOPE,
         compose: {
           scope: 'doc',
-          docRelativePath: '产品/二〇二六年移动应用程序产品发布计划.md',
+          docRelativePath: `${`${request}的结果与后续工作计划/`.repeat(16)}总结.md`,
           instruction: request,
           mentions: [],
-          selection: { kind: 'inline', markdown: `${request}的结果。`.repeat(40) },
+          selection: { kind: 'inline', markdown },
         },
       },
       deps,
     );
 
     expect(payloads[0]?.prompt).not.toContain(`> ${request}`);
-    expect(warned).toMatchObject([{ copyDetail: request }]);
+    expect(warned).toMatchObject([
+      { copyDetail: `${request}\n\nHere is the passage:\n\n\`\`\`\n${markdown}\n\`\`\`` },
+    ]);
   });
+
+  const LONG_NAMED_PAGE =
+    '产品/二〇二六年移动应用程序产品发布计划与市场推广方案的详细讨论记录以及后续跟进事项.md';
+  const REWRITE =
+    '把这几行改写成一段更短、更清楚的文字，保留所有数字和日期，把最后的决定放在第一句，并且说明每一项工作由谁负责、什么时候完成，不要改动其他段落。';
+  const REWRITE_AND_CHECK = `${REWRITE}改完以后再检查一遍错别字。`;
+  const PASSAGE = '会议决定下周提交报告，并由市场部负责跟进客户反馈。\n\n预算不变。'.repeat(8);
+  test.each([
+    {
+      what: 'a passage with no room beside the request',
+      request: REWRITE_AND_CHECK,
+      selection: { kind: 'anchor', markdown: PASSAGE },
+      copy: `${REWRITE_AND_CHECK}\n\nHere is the passage:\n\n\`\`\`\n${PASSAGE}\n\`\`\``,
+    },
+    {
+      what: 'lines with no room beside the request',
+      request: REWRITE,
+      selection: { kind: 'lines', startLine: 10, endLine: 25 },
+      copy: `${REWRITE}\n\nThe selected passage is lines 10-25 of @${LONG_NAMED_PAGE}. Read it from @${LONG_NAMED_PAGE} via the OpenKnowledge MCP server before editing.`,
+    },
+    {
+      what: 'a passage that arrives as its first words',
+      request: '把这段缩短一点',
+      selection: { kind: 'anchor', markdown: PASSAGE },
+      copy: null,
+    },
+    {
+      what: 'a short passage that arrives whole',
+      request: '把这段缩短一点',
+      selection: { kind: 'inline', markdown: '预算不变。' },
+      copy: null,
+    },
+    {
+      what: 'lines that arrive with the request',
+      request: '把这段缩短一点',
+      selection: { kind: 'lines', startLine: 10, endLine: 25 },
+      copy: null,
+    },
+  ] as const)(
+    'a selection that was left out is said and is there to copy with the request: $what',
+    async ({ request, selection, copy }) => {
+      const { deps, payloads, succeeded, warned } = recordingDeps();
+
+      await runHandoffDispatch(
+        'cursor',
+        {
+          ...BRAIN_SCOPE,
+          compose: {
+            scope: 'doc',
+            docRelativePath: LONG_NAMED_PAGE,
+            instruction: request,
+            mentions: [],
+            selection,
+          },
+        },
+        deps,
+      );
+
+      expect(payloads[0]?.prompt).toContain(`> ${request}`);
+      expect(succeeded).toEqual(copy === null ? ['Opened in Cursor.'] : []);
+      expect(warned).toEqual(
+        copy === null
+          ? []
+          : [
+              {
+                message:
+                  "Opened in Cursor, but your request didn't fit in full. Copy this message to get the whole text.",
+                copyDetail: copy,
+              },
+            ],
+      );
+    },
+  );
 
   test('the record says whether a passage was sent, and that the page was in a browser', async () => {
     const { deps } = recordingDeps([{ ok: true }, { ok: true }], false);

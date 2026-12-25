@@ -239,7 +239,7 @@ function directivePromptBudget(target: HandoffTarget): number {
   return INLINE_PROMPT_ENCODED_BUDGET - encodedPromptLength(`${OK_BRAIN_SKILL_POINTER} `, target);
 }
 
-export type PromptTransport = 'url' | 'terminal' | { readonly linkFolder: string };
+export type PromptTransport = 'url' | 'terminal' | 'chat' | { readonly linkFolder: string };
 
 const MAX_TERMINAL_PROMPT_ARG_BYTES = 100 * 1024;
 
@@ -255,6 +255,7 @@ function promptTransportLength(
   target: HandoffTarget,
   transport: PromptTransport,
 ): number {
+  if (transport === 'chat') return prompt.length;
   if (transport === 'terminal') {
     const text = toTerminalPromptText(prompt);
     return Math.max(
@@ -270,6 +271,7 @@ function transportBudget(
   target: HandoffTarget,
   urlBudget: number,
 ): number {
+  if (transport === 'chat') return Number.POSITIVE_INFINITY;
   if (transport === 'terminal') return TERMINAL_INLINE_PROMPT_BUDGET;
   if (transport === 'url') return urlBudget;
   const { linkFolder } = transport;
@@ -279,6 +281,8 @@ function transportBudget(
 }
 
 const LOCUS_ANCHOR_MAX_CHARS = 160;
+
+const LOCUS_ANCHOR_MIN_CHARS = 20;
 
 const MIN_FENCE_LENGTH = 3;
 
@@ -532,14 +536,35 @@ export function promptCarriesRequest(prompt: string, request: string): boolean {
   const whole = request.trim();
   return (
     whole === '' ||
+    `${prompt}\n`.startsWith(`${whole}\n`) ||
     prompt.includes(withSkillPointer(whole)) ||
     `\n${prompt}\n`.includes(`\n${blockquote(whole)}\n`)
   );
 }
 
+const INLINE_SELECTION_LEAD = 'Here is the passage:';
+const LOCUS_SELECTION_LEAD = 'The passage begins:';
+const LINES_SELECTION_LEAD = 'The selected passage is';
+
+export function promptCarriesSelection(prompt: string): boolean {
+  return [INLINE_SELECTION_LEAD, LOCUS_SELECTION_LEAD, LINES_SELECTION_LEAD].some((lead) =>
+    prompt.includes(`\n\n${lead}`),
+  );
+}
+
+export function composeSelectionToCopy(
+  selection: ComposeSelection,
+  docRelativePath: string,
+): string {
+  if (selection.kind !== 'lines') return inlineSelectionSegment(selection.markdown);
+  const { startLine, endLine } = selection;
+  const safeDocPath = sanitizePathForAtMention(docRelativePath);
+  return linesSelectionSegment(startLine, endLine, safeDocPath, MCP_ROUTE);
+}
+
 function inlineSelectionSegment(selectionMarkdown: string): string {
   const fence = fenceFor(selectionMarkdown);
-  return ['Here is the passage:', '', fence, selectionMarkdown, fence].join('\n');
+  return [INLINE_SELECTION_LEAD, '', fence, selectionMarkdown, fence].join('\n');
 }
 
 function locusSelectionSegment(
@@ -550,7 +575,7 @@ function locusSelectionSegment(
   const anchor = buildLocusAnchor(selectionMarkdown);
   const fence = fenceFor(anchor);
   return [
-    'The passage begins:',
+    LOCUS_SELECTION_LEAD,
     '',
     fence,
     anchor,
@@ -567,7 +592,7 @@ function linesSelectionSegment(
   route: BrainReadRoute,
 ): string {
   const range = startLine === endLine ? `line ${startLine}` : `lines ${startLine}-${endLine}`;
-  return `The selected passage is ${range} of @${safeDocPath}. Read it from @${safeDocPath} ${readRouteFor(route)} before editing.`;
+  return `${LINES_SELECTION_LEAD} ${range} of @${safeDocPath}. Read it from @${safeDocPath} ${readRouteFor(route)} before editing.`;
 }
 
 export function composeThreadCreatePrompt(
@@ -611,27 +636,18 @@ function composeAssembledBlocks(
   return blocks.join('\n\n');
 }
 
-function selectionSegmentFor(
+function selectionSegments(
   selection: ComposeSelection,
-  lead: string,
   safeDocPath: string,
-  mentionBlock: string,
-  target: HandoffTarget,
-  transport: PromptTransport,
   route: BrainReadRoute,
-): string {
+): readonly string[] {
   if (selection.kind === 'lines') {
-    return linesSelectionSegment(selection.startLine, selection.endLine, safeDocPath, route);
+    return [linesSelectionSegment(selection.startLine, selection.endLine, safeDocPath, route)];
   }
-  if (selection.kind === 'anchor') {
-    return locusSelectionSegment(selection.markdown, safeDocPath, route);
-  }
-  const inlineSegment = inlineSelectionSegment(selection.markdown);
-  const inlineWithoutInstruction = composeAssembledBlocks(lead, '', inlineSegment, mentionBlock);
-  return promptTransportLength(inlineWithoutInstruction, target, transport) <=
-    transportBudget(transport, target, INLINE_PROMPT_ENCODED_BUDGET)
-    ? inlineSegment
-    : locusSelectionSegment(selection.markdown, safeDocPath, route);
+  const locus = locusSelectionSegment(selection.markdown, safeDocPath, route);
+  return selection.kind === 'anchor'
+    ? [locus]
+    : [inlineSelectionSegment(selection.markdown), locus];
 }
 
 function assembleDocSelectionPrompt(
@@ -639,26 +655,42 @@ function assembleDocSelectionPrompt(
   selection: ComposeSelection,
   mentionBlock: string,
 ): string {
-  const { target } = input;
+  const { target, instruction } = input;
   const transport = input.transport ?? 'url';
+  const route = input.route ?? MCP_ROUTE;
   const safeDocPath = sanitizePathForAtMention(input.docRelativePath);
   const lead = `Let's work on @${safeDocPath} using OpenKnowledge.`;
-  const selectionSegment = selectionSegmentFor(
-    selection,
-    lead,
-    safeDocPath,
-    mentionBlock,
+  const compose = (instr: string, segment: string): string =>
+    composeAssembledBlocks(lead, instr, segment, mentionBlock);
+  const budget = transportBudget(transport, target, INLINE_PROMPT_ENCODED_BUDGET);
+  const length = (instr: string, segment: string): number =>
+    promptTransportLength(compose(instr, segment), target, transport);
+  const segments = selectionSegments(selection, safeDocPath, route);
+
+  const besideRequest = segments.find((segment) => length(instruction, segment) <= budget);
+  if (besideRequest !== undefined) return compose(instruction, besideRequest);
+
+  if (length(instruction, '') > budget) {
+    const roomLeftToPassage = budget / 2;
+    const segment = segments.find((form) => length('', form) <= roomLeftToPassage) ?? '';
+    return compose(
+      fitInstruction((instr) => compose(instr, segment), instruction, target, transport),
+      segment,
+    );
+  }
+
+  if (selection.kind === 'lines') return compose(instruction, '');
+  const withFirstWords = (words: string): string =>
+    compose(instruction, locusSelectionSegment(words, safeDocPath, route));
+  const firstWords = fitInstruction(
+    withFirstWords,
+    buildLocusAnchor(selection.markdown),
     target,
     transport,
-    input.route ?? MCP_ROUTE,
   );
-  const fittedInstruction = fitInstructionToBudget(
-    input.instruction,
-    target,
-    (instr) => composeAssembledBlocks(lead, instr, selectionSegment, mentionBlock),
-    transport,
-  );
-  return composeAssembledBlocks(lead, fittedInstruction, selectionSegment, mentionBlock);
+  return firstWords.length < LOCUS_ANCHOR_MIN_CHARS
+    ? compose(instruction, '')
+    : withFirstWords(firstWords);
 }
 
 export function assembleHandoffPrompt(input: AssembleHandoffPromptInput): string {

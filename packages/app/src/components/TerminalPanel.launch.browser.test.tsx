@@ -36,6 +36,7 @@ const SHELL = 'live-terminal-1';
 const STAGED = 'work on @notes.md\u0003\n\n';
 const LABELED =
   'work on @notes.md<control-0003>\n\nControl characters in the text above are shown as <control-NNNN> labels; the source document holds the raw characters.\n\n';
+const PROMPT = 'Read the plan';
 const NOTE = { note: 'The brain is "Wine". Read it with a command.' };
 const promisesSettled = () => new Promise((resolve) => setTimeout(resolve));
 const readiness = page.getByTestId('terminal-readiness-banner');
@@ -299,9 +300,18 @@ describe('a shell kept from before a reload, still carrying the launch it was op
   });
 });
 
-test.for(['claude', 'codex'] as const)(
-  'connecting the tools of a running %s and restarting it ends its shell first, then launches the same agent',
-  async (cli) => {
+test.for([
+  { cli: 'claude', what: 'its prompt', given: { prompt: PROMPT }, typed: [] },
+  {
+    cli: 'codex',
+    what: 'the passage staged for it',
+    given: { prompt: null, stagePaste: STAGED },
+    typed: [LABELED],
+  },
+] as const)(
+  'connecting the tools of a running $cli and restarting it ends its shell first, then launches the same agent with $what',
+  async ({ cli, given, typed }) => {
+    useFakeStartupClock();
     const mcp = AGENT_REGISTRY[cli].satisfiers.find((satisfier) => satisfier.piece === 'mcp');
     if (mcp === undefined) throw new Error(`${cli} has no MCP entry to install`);
     answerConnections([]);
@@ -316,8 +326,11 @@ test.for(['claude', 'codex'] as const)(
       order.push(`kill ${ptyId}`);
       await kill(ptyId);
     };
-    const terminal = openTerminal({ host, launch: { prompt: null, cli, nonce: 1 } });
+    const terminal = openTerminal({ host, launch: { ...given, cli, nonce: 1 } });
     await terminal.running();
+    terminal.print(SHELL, 'ready');
+    await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+    expect(terminal.typed()).toEqual(typed);
     await readiness.getByRole('button', { name: 'Connect tools' }).click();
     applyConnections.mockResolvedValue({
       ok: true,
@@ -346,12 +359,100 @@ test.for(['claude', 'codex'] as const)(
     expect(order).toEqual([`create ${cli}`, `kill ${SHELL}`, `create ${cli}`]);
     expect(host.requests.create[1]?.launchCommand).toMatchObject({ executable: cli });
     await expect.element(page.getByTestId('terminal-restart-banner')).not.toBeInTheDocument();
+    await terminal.running();
+    terminal.print('live-terminal-2', 'ready');
+    await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+    const carries = given.prompt !== null;
+    expect(carried(host)).toEqual([carries, carries]);
+    expect(terminal.typed()).toEqual([...typed, ...typed]);
   },
 );
 
-describe('a prompt sent from a box that waits to hear whether an agent CLI got it', () => {
-  const PROMPT = 'Read the plan';
+const carried = (host: ReturnType<typeof terminalHost>) =>
+  host.requests.create.map((request) => JSON.stringify(request.launchCommand).includes(PROMPT));
 
+describe('Restart terminal after the shell of an agent CLI has ended', () => {
+  test.for([
+    { how: 'given a prompt', launch: { prompt: PROMPT, cli: 'claude', nonce: 1 }, first: PROMPT },
+    {
+      how: 'given a passage to send later',
+      launch: { prompt: null, stagePaste: STAGED, cli: 'claude', nonce: 1 },
+      first: null,
+    },
+  ] as const)('starts the same agent again without what it was $how', async ({ launch, first }) => {
+    useFakeStartupClock();
+    const terminal = openTerminal({ launch });
+    const restart = page.getByRole('button', { name: 'Restart terminal' });
+    for (const shell of [SHELL, 'live-terminal-2']) {
+      await terminal.running();
+      terminal.print(shell, 'Claude Code');
+      await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+      terminal.exit({ ptyId: shell, exitCode: 0, signal: null });
+      await restart.click();
+    }
+    await expect.poll(() => terminal.requests.create).toHaveLength(3);
+    expect(terminal.requests.create.map((request) => request.launchCli)).toEqual(
+      Array(3).fill('claude'),
+    );
+    expect(carried(terminal.host)).toEqual([first !== null, false, false]);
+    expect(terminal.typed()).toEqual(first === null ? [LABELED] : []);
+  });
+
+  test.for([
+    {
+      what: 'a passage that waited at the folder question',
+      launch: { prompt: null, stagePaste: STAGED, cli: 'claude', nonce: 1 },
+      firstPrints: CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER.trustPrompt,
+      thenPrints: CLAUDE_CODE_STARTUP_IN_TRUSTED_FOLDER,
+      sent: `\x1b[200~${LABELED}\x1b[201~`,
+    },
+    {
+      what: 'a prompt that was still to be typed',
+      launch: { prompt: PROMPT, cli: 'hermes', nonce: 1 },
+      firstPrints: ['Hermes is starting'],
+      thenPrints: ['\x1b[?2004h'],
+      sent: `\x1b[200~${PROMPT}\x1b[201~\r`,
+    },
+  ] as const)(
+    'gives the agent $what when its shell ended',
+    async ({ launch, firstPrints, thenPrints, sent }) => {
+      useFakeStartupClock();
+      const terminal = openTerminal({ launch });
+      const given = () => terminal.typed().filter((data) => /notes\.md|Read/.test(data));
+      await terminal.running();
+      for (const chunk of firstPrints) terminal.print(SHELL, chunk);
+      terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
+      await page.getByRole('button', { name: 'Restart terminal' }).click();
+      await expect.poll(() => terminal.requests.start).toEqual([SHELL, 'live-terminal-2']);
+      await terminal.running();
+      expect(given()).toEqual([]);
+      for (const chunk of thenPrints) terminal.print('live-terminal-2', chunk);
+      await vi.advanceTimersByTimeAsync(
+        startupInjectionFor(launch.cli, 'darwin')?.capMs ?? STAGE_PASTE_CAP_MS,
+      );
+      expect(given()).toEqual([sent]);
+    },
+  );
+
+  test('still gives the prompt to an agent that was not installed the first time', async () => {
+    const claudePreflight = vi
+      .fn(async () => ({ claude: 'present' }) as const)
+      .mockResolvedValueOnce({ claude: 'not-found' } as never);
+    const terminal = openTerminal({
+      host: terminalHost({ claudePreflight }),
+      launch: { prompt: PROMPT, cli: 'claude', nonce: 1 },
+    });
+    await terminal.running();
+    await expect.element(missing).toBeVisible();
+    terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
+    await page.getByRole('button', { name: 'Restart terminal' }).click();
+    await expect.poll(() => terminal.requests.create).toHaveLength(2);
+    expect(terminal.requests.create[0]?.launchCommand).toBeUndefined();
+    expect(JSON.stringify(terminal.requests.create[1]?.launchCommand)).toContain(PROMPT);
+  });
+});
+
+describe('a prompt sent from a box that waits to hear whether an agent CLI got it', () => {
   function sentFromBox(cli: TerminalCli = 'claude') {
     const answers: boolean[] = [];
     const sent: TerminalLaunchIntent[] = [];
@@ -364,9 +465,6 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
     if (launch === undefined) throw new Error('nothing was asked of the terminal');
     return { launch, answers };
   }
-
-  const carried = (host: ReturnType<typeof terminalHost>) =>
-    host.requests.create.map((request) => JSON.stringify(request.launchCommand).includes(PROMPT));
 
   function refusingOnce(host: ReturnType<typeof terminalHost>) {
     vi.spyOn(console, 'error').mockImplementation(() => {});

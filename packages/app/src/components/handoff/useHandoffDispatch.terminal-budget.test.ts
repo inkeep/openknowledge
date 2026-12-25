@@ -1,11 +1,24 @@
 import {
   buildPosixCliLaunch,
+  type ComposeSelection,
   shellSingleQuote,
   TERMINAL_CLI_IDS,
   TERMINAL_INLINE_PROMPT_BUDGET,
 } from '@inkeep/openknowledge-core';
-import { describe, expect, test } from 'vitest';
-import type { HandoffDispatchInput } from './useHandoffDispatch';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import { toast } from '@/lib/toast';
+import { desktopTerminalLaunch } from './DesktopTerminalLaunchProvider';
+import { subscribeToTerminalLaunchRequests } from './terminal-launch-events';
+import {
+  type AgentThreadLaunchDetail,
+  subscribeToAgentThreadLaunchRequests,
+} from './thread-launch-events';
+import {
+  buildComposerHandoffInput,
+  type HandoffDispatchInput,
+  startAgentThreadForInput,
+} from './useHandoffDispatch';
 
 const TRUNCATION_MARKER = ' …';
 
@@ -88,6 +101,110 @@ describe('composeTerminalLaunchPrompt — terminal transport carries long instru
     expect(prompt).not.toContain(instruction);
     expect(prompt).toContain(TRUNCATION_MARKER);
     expect(prompt.length).toBeGreaterThan(TERMINAL_INLINE_PROMPT_BUDGET - 2_000);
+  });
+});
+
+describe('a request longer than a command line can carry', () => {
+  const TASK = 'List every request that failed.';
+  const log = terminalProse(150_000);
+  const longRequest = `${log}\n${TASK}`;
+
+  function askAiAbout(instruction: string, selection?: ComposeSelection): HandoffDispatchInput {
+    const input = buildComposerHandoffInput({
+      documentPath: 'plans/migration',
+      workspace,
+      instruction,
+      mentions: [],
+      selection,
+    });
+    if (input === null) throw new Error('Ask AI built nothing to send');
+    return input;
+  }
+
+  test('reaches a chat in the app whole', () => {
+    const launched: AgentThreadLaunchDetail[] = [];
+    onTestFinished(
+      subscribeToAgentThreadLaunchRequests((detail) => {
+        launched.push(detail);
+      }),
+    );
+
+    startAgentThreadForInput(askAiAbout(longRequest));
+
+    expect(launched.map(({ prompt }) => prompt?.endsWith(`> ${log}\n> ${TASK}`))).toEqual([true]);
+  });
+
+  const said = (copyDetail: string) => ({
+    title:
+      "Opened in Claude, but your request didn't fit in full. Copy this message to get the whole text.",
+    copyDetail,
+    lifetime: { kind: 'until-closed' },
+  });
+  const justFits = terminalProse(TERMINAL_INLINE_PROMPT_BUDGET - 100);
+  const passage = { kind: 'anchor', markdown: terminalProse(400) } as const;
+  const lines = { kind: 'lines', startLine: 10, endLine: 25 } as const;
+  const fromHome: HandoffDispatchInput = {
+    docContext: null,
+    createDescription: longRequest,
+    createScenario: 'home',
+    projectDir: '',
+    docPath: '',
+  };
+  test.each([
+    {
+      what: 'one that was cut',
+      input: askAiAbout(longRequest),
+      taken: true,
+      says: [said(longRequest)],
+    },
+    { what: 'one that fits', input: askAiAbout(TASK), taken: true, says: [] },
+    {
+      what: 'one that left no room for the passage',
+      input: askAiAbout(justFits, passage),
+      taken: true,
+      says: [said(`${justFits}\n\nHere is the passage:\n\n\`\`\`\n${passage.markdown}\n\`\`\``)],
+    },
+    {
+      what: 'one that left no room for the selected lines',
+      input: askAiAbout(justFits, lines),
+      taken: true,
+      says: [
+        said(
+          `${justFits}\n\nThe selected passage is lines 10-25 of @plans/migration. Read it from @plans/migration via the OpenKnowledge MCP server before editing.`,
+        ),
+      ],
+    },
+    {
+      what: 'one whose passage arrives as its first words',
+      input: askAiAbout(TASK, passage),
+      taken: true,
+      says: [],
+    },
+    { what: 'one from Home, sent as typed', input: fromHome, taken: true, says: [] },
+    {
+      what: 'one that no terminal took, which stays in the box',
+      input: askAiAbout(longRequest),
+      taken: false,
+      says: [],
+    },
+  ])('sent to a terminal agent, the box says what did not fit: $what', ({ input, taken, says }) => {
+    const shown = vi.spyOn(toast, 'show');
+    onTestFinished(() => shown.mockRestore());
+    onTestFinished(
+      subscribeToTerminalLaunchRequests((request) => {
+        if (request.kind === 'cli') request.receipt?.settle(taken);
+      }),
+    );
+    const heard: boolean[] = [];
+
+    desktopTerminalLaunch({ cliCommandName: null } as OkDesktopBridge, {}).launchInTerminal(
+      input,
+      'claude',
+      (started) => heard.push(started),
+    );
+
+    expect(heard).toEqual([taken]);
+    expect(shown.mock.calls).toMatchObject(says.map((notice) => [notice]));
   });
 });
 

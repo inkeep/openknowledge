@@ -1099,6 +1099,135 @@ test('assembleHandoffPrompt keeps a small passage inline but trims the instructi
   expect(prompt).toContain('…');
 });
 
+const HINDI_PAGE = 'परियोजना/वार्षिक-बैठक-की-टिप्पणियाँ.md';
+const CHINESE_PAGE =
+  '产品/二〇二六年移动应用程序产品发布计划与市场推广方案的详细讨论记录以及后续跟进事项.md';
+const HINDI_PASSAGE = 'बैठक में तय हुआ कि रिपोर्ट अगले सप्ताह भेजी जाएगी। '.repeat(8).trimEnd();
+const CHINESE_PASSAGE = '会议决定下周提交报告，并由市场部负责跟进客户反馈。'.repeat(16);
+const ENGLISH_PASSAGE = 'The report goes out next week, after the budget is settled. '
+  .repeat(36)
+  .slice(0, 2080);
+const anchored = (markdown: string) => ({ kind: 'anchor', markdown }) as const;
+const inlined = (markdown: string) => ({ kind: 'inline', markdown }) as const;
+
+test.each([
+  {
+    what: 'a passage on a page with a Hindi name',
+    page: HINDI_PAGE,
+    request: 'इसे छोटा कर दो',
+    selection: anchored(HINDI_PASSAGE),
+    keeps: { 'claude-code': 'first words', codex: 'first words', cursor: 'fewer first words' },
+  },
+  {
+    what: 'a passage on a page with a Chinese name',
+    page: CHINESE_PAGE,
+    request: '把这段缩短一点',
+    selection: anchored(CHINESE_PASSAGE),
+    keeps: { 'claude-code': 'first words', codex: 'first words', cursor: 'fewer first words' },
+  },
+  {
+    what: 'lines of a page with a Chinese name',
+    page: CHINESE_PAGE,
+    request:
+      '把这几行改写成一段更短、更清楚的文字，保留所有数字和日期，把最后的决定放在第一句，并且说明每一项工作由谁负责、什么时候完成，不要改动其他段落。',
+    selection: { kind: 'lines', startLine: 10, endLine: 25 } as const,
+    keeps: { 'claude-code': 'lines', codex: 'lines', cursor: 'nothing' },
+  },
+  {
+    what: 'an English passage that leaves too little room when quoted whole',
+    page: 'docs/plan.md',
+    request:
+      'Make this shorter, keep every date and number, and move the decision into the first sentence.',
+    selection: inlined(ENGLISH_PASSAGE),
+    keeps: { 'claude-code': 'first words', codex: 'first words', cursor: 'first words' },
+  },
+  {
+    what: 'an English passage that fits whole',
+    page: 'docs/plan.md',
+    request: 'Make this shorter.',
+    selection: inlined(ENGLISH_PASSAGE.slice(0, 900)),
+    keeps: { 'claude-code': 'whole', codex: 'whole', cursor: 'whole' },
+  },
+] as const)('the request goes before the passage: $what', ({ page, request, selection, keeps }) => {
+  const kept = ALL_TARGETS.map((target) => {
+    const prompt = assembleHandoffPrompt({
+      scope: 'doc',
+      docRelativePath: page,
+      selection,
+      instruction: request,
+      mentions: [],
+      target,
+    });
+    expect(prompt).toContain(`Let's work on @${page} using OpenKnowledge.\n\n> ${request}`);
+    expect(urlForTarget(target, prompt).length).toBeLessThanOrEqual(4096);
+    const passage = prompt.split(`> ${request}`)[1] ?? '';
+    if (passage === '') return [target, 'nothing'];
+    if (selection.kind === 'lines')
+      return [target, passage.includes('lines 10-25') ? 'lines' : passage];
+    if (passage.includes(selection.markdown)) return [target, 'whole'];
+    const words = /```\n(.+?)( …)?\n```/u.exec(passage);
+    expect(selection.markdown.startsWith(words?.[1] ?? 'no first words')).toBe(true);
+    expect(passage).toContain(`Read the full passage from @${page}`);
+    return [target, words?.[2] === undefined ? 'first words' : 'fewer first words'];
+  });
+  expect(Object.fromEntries(kept)).toEqual(keeps);
+});
+
+test.each([
+  { target: 'claude-code', request: 'Keep every date. '.repeat(125).trimEnd() },
+  { target: 'codex', request: 'Keep every date. '.repeat(125).trimEnd() },
+  { target: 'cursor', request: 'हर तारीख बनाए रखें। '.repeat(11).trimEnd() },
+] as const)(
+  'a request to $target that only just fits is sent whole, without the passage',
+  ({ target, request }) => {
+    const prompt = assembleHandoffPrompt({
+      scope: 'doc',
+      docRelativePath: 'docs/plan.md',
+      selection: anchored(ENGLISH_PASSAGE),
+      instruction: request,
+      mentions: ['AGENTS.md'],
+      target,
+    });
+    expect(prompt).toBe(
+      `Let's work on @docs/plan.md using OpenKnowledge.\n\n> ${request}\n\nAlso reference:\n\n@AGENTS.md`,
+    );
+  },
+);
+
+test('a passage that has to shrink keeps a few words or is left out', () => {
+  const kept = Array.from({ length: 320 }, (_, extra) => {
+    const prompt = assembleHandoffPrompt({
+      scope: 'doc',
+      docRelativePath: 'docs/plan.md',
+      selection: anchored(ENGLISH_PASSAGE),
+      instruction: 'k'.repeat(2580 + extra),
+      mentions: [],
+      target: 'codex',
+    });
+    return /The passage begins:\n\n```\n(.+?)(?: …)?\n```/u.exec(prompt)?.[1] ?? '';
+  });
+  const shortest = kept.filter((words) => words !== '').at(-1) ?? '';
+  expect(kept[0]).toBe(ENGLISH_PASSAGE.slice(0, 160).trimEnd());
+  expect(kept.at(-1)).toBe('');
+  expect(shortest.length).toBeLessThan(30);
+  expect(shortest).toMatch(/^The report goes/);
+});
+
+test('a request too long for the link even alone is not pushed out by a passage that would take most of it', () => {
+  const page = {
+    scope: 'doc',
+    docRelativePath: HINDI_PAGE,
+    mentions: [],
+    target: 'cursor',
+  } as const;
+  const instruction = 'हर तारीख बनाए रखें और निर्णय को पहले वाक्य में लिखें। '.repeat(8);
+  const alone = assembleHandoffPrompt({ ...page, instruction });
+  expect(alone).toMatch(/> हर तारीख.+ …$/u);
+  expect(assembleHandoffPrompt({ ...page, instruction, selection: anchored(HINDI_PASSAGE) })).toBe(
+    alone,
+  );
+});
+
 test('assembleHandoffPrompt renders a line-range selection as a read-via-MCP reference, no inline passage', () => {
   const prompt = assembleHandoffPrompt({
     scope: 'doc',

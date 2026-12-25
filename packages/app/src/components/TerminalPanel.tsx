@@ -116,6 +116,7 @@ export function TerminalPanel({
   const { resolvedTheme } = useTheme();
   const xtermTheme = useLiveXtermTheme(resolvedTheme);
   const [restartKey, setRestartKey] = useState(0);
+  const [deliveredLaunch, setDeliveredLaunch] = useState<TerminalLaunchIntent | null>(null);
   const newestRunRef = useRef(0);
   const adoptForThisMount = restartKey === 0 ? adoptPtyId : null;
   return (
@@ -131,9 +132,13 @@ export function TerminalPanel({
           onClose={onClose}
           onExit={onExit}
           onTitleChange={onTitleChange}
-          onRestart={() => setRestartKey((k) => k + 1)}
+          onRestart={(textDelivered) => {
+            if (textDelivered) setDeliveredLaunch(launch);
+            setRestartKey((k) => k + 1);
+          }}
           newestRunRef={newestRunRef}
           launch={launch}
+          withoutPrompt={launch !== null && launch === deliveredLaunch}
           commandId={commandId}
           adoptPtyId={adoptForThisMount}
           adoptFolder={adoptFolder}
@@ -153,9 +158,10 @@ interface TerminalSessionProps {
   readonly onClose?: () => void;
   readonly onExit?: (info: { readonly exitCode: number; readonly signal: number | null }) => void;
   readonly onTitleChange?: (title: string) => void;
-  readonly onRestart: () => void;
+  readonly onRestart: (textDelivered: boolean) => void;
   readonly newestRunRef: RefObject<number>;
   readonly launch?: TerminalLaunchIntent | null;
+  readonly withoutPrompt: boolean;
   readonly commandId?: TerminalCommandId | null;
   readonly adoptPtyId?: string | null;
   readonly adoptFolder?: string | null;
@@ -233,6 +239,7 @@ function TerminalSession({
   onRestart,
   newestRunRef,
   launch = null,
+  withoutPrompt,
   commandId = null,
   adoptPtyId = null,
   adoptFolder = null,
@@ -294,6 +301,7 @@ function TerminalSession({
     { notice: 'chosen-shell-unavailable' }
   > | null>(null);
   const ptyIdRef = useRef<string | null>(null);
+  const textDeliveredRef = useRef(false);
   const editorHidden = use(EditorHiddenContext);
   const terminalHostLeaving = use(TerminalHostLeavingContext);
   const keptSessionRef = useRef<KeptSession | null>(null);
@@ -361,6 +369,7 @@ function TerminalSession({
     let stopWatchingStart: () => void = () => undefined;
     const answerSender = (sent: boolean): void => {
       stopWatchingStart();
+      if (sent) textDeliveredRef.current = true;
       launch?.receipt?.settle(sent);
     };
     const answerOnceShellRuns = (startedPtyId: string): void => {
@@ -924,7 +933,8 @@ function TerminalSession({
         } else {
           launchCli = launch.cli;
           const { cli, nonce } = launch;
-          const asked = launch.receipt?.returned() ? { cli, nonce, prompt: null } : launch;
+          const asked =
+            withoutPrompt || launch.receipt?.returned() ? { cli, nonce, prompt: null } : launch;
           const resolved = await resolveCliLaunch(asked, {
             terminal: bridge.terminal,
             platform: bridge.platform,
@@ -1110,6 +1120,7 @@ function TerminalSession({
     adoptPtyId,
     adoptFolder,
     launch,
+    withoutPrompt,
     commandId,
     cwd,
     editorHidden,
@@ -1195,7 +1206,7 @@ function TerminalSession({
           <TerminalAgentConnectionBanner
             key={connectionCli}
             cli={connectionCli}
-            onRestart={onRestart}
+            onRestart={() => onRestart(false)}
           />
         ) : null}
         {status === 'running' && cliNotice ? (
@@ -1257,7 +1268,7 @@ function TerminalSession({
       {status === 'exited' && exitInfo ? (
         <TerminalExitNotice
           info={exitInfo}
-          onRestart={onRestart}
+          onRestart={() => onRestart(textDeliveredRef.current)}
           actionRef={exitInfo.phase === 'start' ? focusIfUnclaimed : undefined}
         />
       ) : null}
