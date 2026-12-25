@@ -6584,6 +6584,8 @@ function bootPrimaryInstance(): void {
     },
     outlived: () => {
       sessionEnding = false;
+      if (updatePreparation.preparedQuit() === null)
+        shutdownLatches.release('update-install-cancelled');
       getLogger('lifecycle').info(
         { event: 'lifecycle.announced-shutdown-outlived' },
         'the app outlived an announced logout or shutdown, so the session goes on',

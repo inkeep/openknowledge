@@ -73,6 +73,8 @@ export interface NativeAccountAuthDeps {
   readonly clientKind?: 'desktop' | 'cli';
   readonly app?: LoopbackListenerOptions['app'];
   readonly openExternal: (url: string) => Promise<void>;
+  readonly followSignIn?: (signIn: () => Promise<boolean>) => Promise<boolean>;
+  readonly onBrowserReturn?: () => void;
   readonly publishPointer: (pointer: FederatedMcpPointer) => void;
   readonly forgetPointer: (resource: string) => void;
   readonly onAccountEndSaved?: (origin: string) => void;
@@ -719,6 +721,7 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
       const opened = deps.openExternal(authorizeUrl);
       const callback = loopback.waitForCode();
       const code = await Promise.race([callback, opened.then(() => callback)]);
+      deps.onBrowserReturn?.();
       assertCurrent(entry, attempt);
       await redeem(
         entry,
@@ -1330,6 +1333,11 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
     return promise;
   }
 
+  function requestEntry(entry: AccountEntry, options: AccountAuthOptions): Promise<boolean> {
+    const ensure = () => ensureEntry(entry, options);
+    return options.interactive && deps.followSignIn ? deps.followSignIn(ensure) : ensure();
+  }
+
   async function apiToken(
     origin: string,
     options: AccountAuthOptions,
@@ -1346,7 +1354,7 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
     const token = fresh();
     if (token) return { kind: 'token', token };
     try {
-      const ready = await ensureEntry(entry, options);
+      const ready = await requestEntry(entry, options);
       if (closed || options.signal?.aborted || entry.generation !== generation) throw cancelled();
       if (!ready) return { kind: 'signed-out' };
       const token = fresh();
@@ -1445,7 +1453,7 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
         );
     },
     ensure(origin, options) {
-      return ensureEntry(entryFor(origin), options);
+      return requestEntry(entryFor(origin), options);
     },
     signedInAccount(origin) {
       return signedInAccountOf(entryFor(origin));

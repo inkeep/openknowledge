@@ -277,16 +277,47 @@ export function createHostSignIn(options: {
   readonly ensure: () => Promise<boolean>;
   readonly log: (message: string) => void;
 }) {
+  let current: { readonly startedAt: number; requests: number } | undefined;
   let browser: ((opened: boolean) => void) | undefined;
   let pending: Promise<boolean> | undefined;
+  const logStep = (step: string, { startedAt }: { readonly startedAt: number }) =>
+    options.log(`cloud sign-in ${step} after ${Math.round(performance.now() - startedAt)} ms`);
+  const follow = async (request: () => Promise<boolean>): Promise<boolean> => {
+    if (current) logStep('joined by another request', current);
+    else options.log('cloud sign-in started');
+    current ??= { startedAt: performance.now(), requests: 0 };
+    const attempt = current;
+    attempt.requests += 1;
+    let end = 'ended not signed in';
+    try {
+      const signedIn = await request();
+      if (signedIn) end = 'ended signed in';
+      return signedIn;
+    } catch (error) {
+      end = `failed (${describeCloudError(error).code})`;
+      throw error;
+    } finally {
+      attempt.requests -= 1;
+      if (attempt.requests === 0) {
+        current = undefined;
+        logStep(end, attempt);
+      }
+    }
+  };
   return {
+    follow,
     launching() {
-      const attempt = browser;
+      const attempt = current;
+      const answer = browser;
+      if (attempt) logStep('asked for the browser', attempt);
       return (error: Error | null) => {
-        if (browser !== attempt) return;
-        if (error) options.log(`cloud sign-in browser did not open (${error.message})`);
-        attempt?.(error === null);
+        if (!attempt || current !== attempt) return;
+        logStep(error ? `browser did not open (${error.message})` : 'browser opened', attempt);
+        answer?.(error === null);
       };
+    },
+    browserReturned() {
+      if (current) logStep('came back from the browser', current);
     },
     open(): Promise<boolean> {
       if (pending) return pending;
@@ -294,10 +325,7 @@ export function createHostSignIn(options: {
         browser = resolve;
         options
           .ensure()
-          .then(resolve, (error: unknown) => {
-            options.log(`cloud sign-in failed (${describeCloudError(error).code})`);
-            resolve(false);
-          })
+          .then(resolve, () => resolve(false))
           .finally(() => {
             if (pending === started) {
               pending = undefined;
@@ -1014,6 +1042,8 @@ export async function runBackgroundHost(
                 resolve();
               });
             }),
+          followSignIn: signIn.follow,
+          onBrowserReturn: signIn.browserReturned,
           appConnection: () =>
             control?.connections().find((connection) => connection.client === 'app'),
           admitCall: () => holds.admitCall('token'),

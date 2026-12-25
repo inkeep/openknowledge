@@ -34,17 +34,26 @@ export const HOST_LOG_LINE = {
 function openLogAppender(path: string) {
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   const fd = openSync(path, 'a', 0o600);
+  let closed = false;
   const logger = pino(
     { name: 'background-host', ...HOST_LOG_LINE },
     {
       write: (line: string) => {
+        if (closed) return;
         try {
           writeSync(fd, line);
         } catch {}
       },
     },
   );
-  return { fd, logger, close: () => closeSync(fd) };
+  return {
+    fd,
+    logger,
+    close: () => {
+      closed = true;
+      closeSync(fd);
+    },
+  };
 }
 
 export function openHostLog(

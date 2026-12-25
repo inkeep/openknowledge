@@ -182,6 +182,8 @@ export interface HostCloudAuthOptions {
   readonly store?: CloudCredentialStore;
   readonly onAccountEndSaved?: NativeAccountAuthDeps['onAccountEndSaved'];
   readonly openExternal?: (url: string) => Promise<void>;
+  readonly followSignIn?: NativeAccountAuthDeps['followSignIn'];
+  readonly onBrowserReturn?: NativeAccountAuthDeps['onBrowserReturn'];
   readonly updateInstalling?: () => Promise<boolean>;
   readonly admitCall?: () => CallAdmission | 'ending';
 }
@@ -273,6 +275,8 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
     env,
     readPointer,
     onAccountEndSaved: options.onAccountEndSaved,
+    followSignIn: options.followSignIn,
+    onBrowserReturn: options.onBrowserReturn,
     acceptsOrigin: (origin) => origin === trustedOrigin,
     openExternal:
       options.openExternal ??
@@ -412,7 +416,9 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
   const signIn: AccountSignInStep = async (origin, signInOptions) => {
     const before = publications;
     const signedIn = await frontDoor.ensure(origin, signInOptions);
-    const ended = publications === before ? 'none' : await terminalEnd;
+    if (publications === before) return { signedIn, replacedOtherTerminalAccount: false };
+    options.log("cloud sign-in checks the terminal's own sign-in");
+    const ended = await terminalEnd;
     return { signedIn, replacedOtherTerminalAccount: signedIn && ended === 'other-account' };
   };
   const relayedAuth = serveRelayedAccountAuth(frontDoor, signIn);

@@ -2,9 +2,11 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import {
+  closeSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -52,6 +54,19 @@ test('a later rotation removes staging left by an interrupted rotation', () => {
   const log = openHostLog(path);
   log.close();
   expect(existsSync(staging)).toBe(false);
+});
+
+test('a line that comes after the log was closed does not end up in a file opened since', () => {
+  const { root, path } = fixture();
+  const log = openHostLog(path);
+  log.logger.info('in time');
+  log.close();
+  const openedSince = join(root, 'opened since');
+  const reusedNumber = openSync(openedSince, 'w');
+  log.logger.info('too late');
+  closeSync(reusedNumber);
+  expect(readFileSync(openedSince, 'utf8')).toBe('');
+  expect(readFileSync(path, 'utf8')).toMatch(/"msg":"in time"\}\n$/);
 });
 
 test('an unavailable timing destination leaves launch timing callable', () => {

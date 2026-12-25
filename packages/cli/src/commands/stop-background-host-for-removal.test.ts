@@ -21,6 +21,7 @@ import {
   type HostHome,
   type HostProcess,
   helloWithoutProof,
+  ON_MACOS_14,
   STOP_HOST_AND_SERVERS_HOOK_MS,
   serveStandInHost,
   startHostProcess,
@@ -419,6 +420,7 @@ test.skipIf(process.platform === 'win32')(
         },
       },
       ['--host-kind', 'app', '--port', '0'],
+      { before: ON_MACOS_14 },
     );
     hosts.push(host);
     const { control } = await host.confirmed();

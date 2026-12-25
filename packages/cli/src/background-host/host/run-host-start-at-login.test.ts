@@ -34,6 +34,7 @@ import {
   type HostHome,
   type HostProcess,
   holdStopBeforeExit,
+  ON_MACOS_14,
   STOP_HOST_AND_SERVERS_HOOK_MS,
   startHostProcess,
   stopHostAndServers,
@@ -269,7 +270,7 @@ async function startAppHost(
       },
     },
     ['--port', String(await freePort()), '--host-kind', 'app'],
-    { before },
+    { before: [...ON_MACOS_14, ...before] },
   );
   hosts.push(host);
   const { control } = await host.confirmed();

@@ -571,6 +571,7 @@ describe('first-run startup capability', () => {
           ? {}
           : {
               showIconAndStartAtLogin: {
+                offersStartAtLogin: true,
                 ...background,
                 iconPlace: async () => 'menu-bar' as const,
                 showIcon: async () => {},

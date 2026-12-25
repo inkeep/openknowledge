@@ -10,6 +10,7 @@ import { DESKTOP_PRODUCTS, OK_CHANNEL_ENV } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
   connectControlSocket,
+  LOCAL_ENDPOINT_REQUEST,
   LOCAL_HOST_SANDBOX_MARKER,
   OK_TEST_STATE_ROOT_ENV,
   readGatewayDiscovery,
@@ -36,6 +37,17 @@ import { launchBackgroundHost } from './launch.ts';
 import { runBackgroundHost } from './run-host.ts';
 import { TEST_LOGIN_ITEM_TOOL_ENV } from './start-at-login.ts';
 import * as retries from './start-retries.ts';
+
+const mac = vi.hoisted(() => ({ darwinRelease: '23.0.0' }));
+
+vi.mock(import('@inkeep/openknowledge-core/constants/product'), async (load) => {
+  const product = await load();
+  return {
+    ...product,
+    startAtLoginNeedsNewerMacOS: () =>
+      product.startAtLoginNeedsNewerMacOS('darwin', mac.darwinRelease),
+  };
+});
 
 vi.mock(import('./launch.ts'), async (load) => ({
   ...(await load()),
@@ -240,7 +252,7 @@ async function importUnnamed(home: string, stateRoot: string) {
   return brain.projectId;
 }
 
-async function startPackagedApp(home: string) {
+async function startPackagedApp(home: string, env: NodeJS.ProcessEnv = {}) {
   const host = await runBackgroundHost({
     kind: 'app',
     trigger: 'cli',
@@ -253,6 +265,7 @@ async function startPackagedApp(home: string) {
       SystemRoot: process.env.SystemRoot,
       [OK_CHANNEL_ENV]: 'cloud',
       NODE_OPTIONS: '--conditions=development',
+      ...env,
     },
     port: 0,
     brainCheckHelper: BUILT_HELPER,
@@ -271,6 +284,41 @@ async function connectTray(host: Awaited<ReturnType<typeof startPackagedApp>>) {
   onTestFinished(() => tray.close());
   return tray;
 }
+
+test.each([
+  { macOS: 13, darwinRelease: '22.6.0', offered: false },
+  { macOS: 14, darwinRelease: '23.0.0', offered: true },
+])(
+  'on macOS $macOS the background process offers Start at login: $offered',
+  async ({ darwinRelease, offered }) => {
+    const previous = mac.darwinRelease;
+    mac.darwinRelease = darwinRelease;
+    onTestFinished(() => {
+      mac.darwinRelease = previous;
+    });
+    const { home } = cloudHome();
+    writeFileSync(join(home, LOCAL_HOST_SANDBOX_MARKER), '');
+    const tool = join(home, 'login-item.mjs');
+    writeFileSync(
+      tool,
+      `process.stdout.write(${JSON.stringify(JSON.stringify({ system: 'not_registered' }))});`,
+    );
+    const host = await startPackagedApp(home, {
+      [OK_TEST_STATE_ROOT_ENV]: join(home, 'test-state'),
+      [TEST_LOGIN_ITEM_TOOL_ENV]: tool,
+    });
+    onTestFinished(() => host.stop('stop'));
+    const app = await connectControlSocket(host.paths.controlSocketPath, {
+      unprovenForTest: true,
+      client: 'app',
+      version: 'test',
+    });
+    onTestFinished(() => app.close());
+    expect(await app.request(LOCAL_ENDPOINT_REQUEST, {})).toMatchObject({
+      offersStartAtLogin: offered,
+    });
+  },
+);
 
 test('a packaged app with an unnamed import names it before it starts serving', async () => {
   const { home, stateRoot } = cloudHome();

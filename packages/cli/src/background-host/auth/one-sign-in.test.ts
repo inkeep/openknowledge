@@ -17,6 +17,7 @@ const keychain = vi.hoisted(() => ({
 
 const browser = vi.hoisted(() => ({
   visit: undefined as ((authorizeUrl: string) => Promise<void>) | undefined,
+  answers: true,
 }));
 
 vi.mock('@napi-rs/keyring', () => ({
@@ -52,6 +53,7 @@ vi.mock('../../native/native-config-static.ts', () => ({
 
 vi.mock('../../commands/browser.ts', () => ({
   launchCloudLoginUrl: (url: string, done: (error: Error | null) => void) => {
+    if (!browser.answers) return () => undefined;
     done(null);
     void browser.visit?.(url);
     return () => undefined;
@@ -98,6 +100,7 @@ afterEach(async () => {
   await stopHost();
   await cloud.close();
   browser.visit = undefined;
+  browser.answers = true;
   vi.unstubAllEnvs();
   hostHome.remove();
 });
@@ -198,6 +201,58 @@ test('the browser is left on a page that leads back to whichever asked, the app 
   expect(pages[1]).toContain('Continue in OpenKnowledge Cloud');
   expect(pages[1]).toContain('href="openknowledge-cloud://reveal"');
 });
+
+const LOG_ARRIVES = { timeout: 10_000 };
+
+test.each([
+  ['signs in', 'signIn'],
+  ['needs a token for what they do', 'apiToken'],
+] as const)(
+  'when somebody in the app %s, the log tells how far it came, also when the browser never answers',
+  async (_does, request) => {
+    const frontDoor = await startHost();
+    const steps = () =>
+      readFileSync(hostHome.paths.logPath, 'utf8')
+        .split('\n')
+        .filter((line) => line.includes('"cloud sign-in '))
+        .map((line) => (JSON.parse(line) as { msg: string }).msg.replace(/\d+ ms$/, 'N ms'));
+
+    browser.answers = false;
+    const abandon = new AbortController();
+    const hanging = frontDoor[request](cloud.origin, { interactive: true, signal: abandon.signal });
+    hanging.catch(() => undefined);
+    await vi.waitFor(
+      () =>
+        expect(steps()).toEqual([
+          'cloud sign-in started',
+          'cloud sign-in asked for the browser after N ms',
+        ]),
+      LOG_ARRIVES,
+    );
+
+    abandon.abort();
+    await vi.waitFor(
+      () =>
+        expect(steps().slice(2)).toEqual(['cloud sign-in failed (sign-in-cancelled) after N ms']),
+      LOG_ARRIVES,
+    );
+
+    browser.answers = true;
+    await frontDoor[request](cloud.origin, { interactive: true });
+    await vi.waitFor(
+      () =>
+        expect(steps().slice(3)).toEqual([
+          'cloud sign-in started',
+          'cloud sign-in asked for the browser after N ms',
+          'cloud sign-in browser opened after N ms',
+          'cloud sign-in came back from the browser after N ms',
+          'cloud sign-in ended signed in after N ms',
+          ...(request === 'signIn' ? ["cloud sign-in checks the terminal's own sign-in"] : []),
+        ]),
+      LOG_ARRIVES,
+    );
+  },
+);
 
 test("when the app signs in where the terminal is signed in as another account, the app's sign-in replaces it, revoked as logout does, and the answer says the account differed", async () => {
   const terminalRefresh = await terminalSignsIn(TERMINAL_ACCOUNT);

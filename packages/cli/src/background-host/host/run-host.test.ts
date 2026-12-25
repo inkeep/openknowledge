@@ -52,59 +52,98 @@ function pendingEnsure() {
   };
 }
 
-test('sign-in reports true once the browser opens, without waiting for the user to finish', async () => {
+function followedSignIn() {
   const ensure = pendingEnsure();
   const logged: string[] = [];
-  const signIn = createHostSignIn({ ensure: ensure.ensure, log: (line) => logged.push(line) });
+  const signIn = createHostSignIn({
+    ensure: () => signIn.follow(ensure.ensure),
+    log: (line) => logged.push(line),
+  });
+  return {
+    ...ensure,
+    signIn,
+    steps: () => logged.map((line) => line.replace(/\d+ ms$/, 'N ms')),
+  };
+}
+
+const settled = () => new Promise((resolve) => setImmediate(resolve));
+
+test('sign-in reports true once the browser opens, without waiting for the user to finish, and the log follows it to its end', async () => {
+  const { signIn, calls, settle, steps } = followedSignIn();
   const opened = signIn.open();
   signIn.launching()(null);
   expect(await opened).toBe(true);
   expect(await signIn.open()).toBe(true);
-  expect(ensure.calls()).toBe(1);
-  expect(logged).toEqual([]);
-  ensure.settle()?.resolve(true);
+  expect(calls()).toBe(1);
+  settle()?.resolve(true);
+  await settled();
+  expect(steps()).toEqual([
+    'cloud sign-in started',
+    'cloud sign-in asked for the browser after N ms',
+    'cloud sign-in browser opened after N ms',
+    'cloud sign-in ended signed in after N ms',
+  ]);
 });
 
 test('a browser that cannot open reports false and is logged', async () => {
-  const ensure = pendingEnsure();
-  const logged: string[] = [];
-  const signIn = createHostSignIn({ ensure: ensure.ensure, log: (line) => logged.push(line) });
+  const { signIn, settle, steps } = followedSignIn();
   const opened = signIn.open();
   signIn.launching()(new Error('no browser'));
   expect(await opened).toBe(false);
-  expect(logged).toEqual(['cloud sign-in browser did not open (no browser)']);
-  ensure.settle()?.resolve(false);
+  settle()?.resolve(false);
+  await settled();
+  expect(steps().slice(2)).toEqual([
+    'cloud sign-in browser did not open (no browser) after N ms',
+    'cloud sign-in ended not signed in after N ms',
+  ]);
 });
 
 test('a browser opener that outlives its sign-in does not answer the next one', async () => {
-  const ensure = pendingEnsure();
-  const logged: string[] = [];
-  const signIn = createHostSignIn({ ensure: ensure.ensure, log: (line) => logged.push(line) });
+  const { signIn, settle, steps } = followedSignIn();
   const first = signIn.open();
   const firstOpened = signIn.launching();
-  ensure.settle()?.resolve(true);
+  settle()?.resolve(true);
   expect(await first).toBe(true);
-  await new Promise((resolve) => setImmediate(resolve));
+  await settled();
   const second = signIn.open();
   const secondOpened = signIn.launching();
+  const before = steps();
   firstOpened(new Error('xdg-open exited with code 4'));
+  expect(steps()).toEqual(before);
   secondOpened(null);
   expect(await second).toBe(true);
-  expect(logged).toEqual([]);
-  ensure.settle()?.resolve(true);
+  settle()?.resolve(true);
+});
+
+test('a sign-in that another request joins starts once and ends when the last of them does', async () => {
+  const { signIn, steps } = followedSignIn();
+  const app = pendingEnsure();
+  const agent = pendingEnsure();
+  const fromApp = signIn.follow(app.ensure);
+  const fromAgent = signIn.follow(agent.ensure);
+  app.settle()?.reject(new CloudAuthError('sign-in-cancelled', 'closed'));
+  await expect(fromApp).rejects.toMatchObject({ code: 'sign-in-cancelled' });
+  expect(steps()).toEqual([
+    'cloud sign-in started',
+    'cloud sign-in joined by another request after N ms',
+  ]);
+  agent.settle()?.resolve(true);
+  expect(await fromAgent).toBe(true);
+  expect(steps().slice(2)).toEqual(['cloud sign-in ended signed in after N ms']);
 });
 
 test('a sign-in that fails before any browser opens reports false, logs its code, and can be retried', async () => {
-  const ensure = pendingEnsure();
-  const logged: string[] = [];
-  const signIn = createHostSignIn({ ensure: ensure.ensure, log: (line) => logged.push(line) });
+  const { signIn, calls, settle, steps } = followedSignIn();
   const opened = signIn.open();
-  ensure.settle()?.reject(new CloudAuthError('cloud-unreachable', 'offline'));
+  settle()?.reject(new CloudAuthError('cloud-unreachable', 'offline'));
   expect(await opened).toBe(false);
-  expect(logged).toEqual(['cloud sign-in failed (cloud-unreachable)']);
-  await new Promise((resolve) => setImmediate(resolve));
+  expect(steps()).toEqual([
+    'cloud sign-in started',
+    'cloud sign-in failed (cloud-unreachable) after N ms',
+  ]);
+  await settled();
   void signIn.open();
-  expect(ensure.calls()).toBe(2);
+  expect(calls()).toBe(2);
 });
 
 function hostLogDir() {

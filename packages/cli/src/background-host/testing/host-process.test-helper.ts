@@ -211,6 +211,11 @@ export interface HostProcess {
   sigkill(): void;
 }
 
+export const ON_MACOS_14 = [
+  '--import',
+  new URL('./on-macos-14.test-helper.mjs', import.meta.url).href,
+];
+
 export function startHostProcess(
   hostHome: HostHome,
   args: readonly string[] = [],
