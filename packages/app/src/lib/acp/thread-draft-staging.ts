@@ -18,6 +18,7 @@ export interface ThreadDraftSnapshot {
   readonly text: string;
   readonly doc: JSONContent | null;
   readonly attachments: readonly AttachmentPart[];
+  readonly removedOpenFilePath: string | null;
   readonly uploadsPending: boolean;
 }
 

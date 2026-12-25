@@ -17,6 +17,7 @@ import { localItem, type StoredItem } from '@/lib/browser-storage/web-storage';
 import { placeStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
 import { isPassageAttachment, type PassageAttachment } from './passage-attachment';
+import { removedOpenFile, saveRemovedOpenFile } from './removed-open-files';
 import type { AgentThreadClient } from './thread-client';
 import { threadHasUserMessage } from './thread-event-model';
 
@@ -299,8 +300,13 @@ export function saveStoredThreadDraft(
 
 export function keepHandedOverThreadDraft(
   place: ThreadDraftPlace,
-  content: { readonly doc?: JSONContent; readonly attachments: readonly AttachmentPart[] },
+  content: {
+    readonly doc?: JSONContent;
+    readonly attachments: readonly AttachmentPart[];
+    readonly removedOpenFilePath?: string | null;
+  },
 ): boolean {
+  saveRemovedOpenFile(place, content.removedOpenFilePath ?? null);
   return saveStoredThreadDraft(place, content.doc ?? EMPTY_DOC, {
     leftInUnsentChat: true,
     passages: content.attachments.filter(isPassageAttachment),
@@ -336,11 +342,11 @@ export function loadStoredThreadDraft(
 export function adoptDraftLeftInUnsentChat(
   place: ThreadDraftPlace | null,
   client: Pick<AgentThreadClient, 'getThread'>,
-): StoredThreadDraftContent | null {
+): (StoredThreadDraftContent & { readonly removedOpenFilePath?: string }) | null {
   if (place === null) return null;
   const { threadId } = place;
   const now = Date.now();
-  let newest: { item: StoredItem; draft: StoredThreadDraft } | null = null;
+  let newest: { item: StoredItem; draft: StoredThreadDraft; threadId: string } | null = null;
   for (const { item, tail } of localItemsWithBase(THREAD_DRAFTS_BASE, place.scope)) {
     const draft = readStored(item);
     const leftThreadId = tail[0];
@@ -351,18 +357,24 @@ export function adoptDraftLeftInUnsentChat(
       client.getThread(leftThreadId) !== null
     )
       continue;
-    if (newest === null || draft.savedAt > newest.draft.savedAt) newest = { item, draft };
+    if (newest === null || draft.savedAt > newest.draft.savedAt)
+      newest = { item, draft, threadId: leftThreadId };
   }
   if (newest === null) return null;
   newest.item.remove();
   const adopted = contentOf(newest.draft);
   saveStoredThreadDraft(place, adopted.doc, { now, passages: adopted.passages });
-  return adopted;
+  const leftPlace = { scope: place.scope, threadId: newest.threadId };
+  const removedOpenFilePath = removedOpenFile(place) ?? removedOpenFile(leftPlace);
+  saveRemovedOpenFile(leftPlace, null);
+  saveRemovedOpenFile(place, removedOpenFilePath);
+  return removedOpenFilePath === null ? adopted : { ...adopted, removedOpenFilePath };
 }
 
 export function forgetStoredThreadDraft(place: ThreadDraftPlace): void {
   itemAt(place)?.remove();
   clearEvictedRevision(place.scope, place.threadId);
+  saveRemovedOpenFile(place, null);
 }
 
 interface ComposerDraftSeen {

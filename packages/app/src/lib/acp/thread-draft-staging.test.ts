@@ -114,6 +114,7 @@ describe('thread draft readers', () => {
     text,
     doc: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] },
     attachments: [],
+    removedOpenFilePath: null,
     uploadsPending: false,
   });
 

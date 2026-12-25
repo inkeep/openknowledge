@@ -124,6 +124,7 @@ function handOverDraftLeftInUnsentChat(
       storedAsDraft: true,
       doc: left.doc,
       attachments: left.passages,
+      removedOpenFilePath: left.removedOpenFilePath ?? null,
     });
 }
 

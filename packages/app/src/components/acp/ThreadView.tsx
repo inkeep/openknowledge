@@ -158,6 +158,7 @@ import {
 } from '@/lib/acp/open-file-attachment';
 import { isPassageAttachment } from '@/lib/acp/passage-attachment';
 import { shownPrintedOutput } from '@/lib/acp/printed-output';
+import { removedOpenFile, saveRemovedOpenFile } from '@/lib/acp/removed-open-files';
 import {
   type RestagedAttachments,
   type RestagedAttachmentsFailure,
@@ -891,8 +892,13 @@ export function ThreadView({
       archived: info.archived === true,
     });
   });
-  const [removedOpenFilePath, setRemovedOpenFilePath] = useState<string | null>(null);
+  const [removedOpenFilePath, setRemovedOpenFilePath] = useState(() =>
+    removedOpenFile(threadDraftPlace(info.threadId, draftBrain)),
+  );
   const readRemovedOpenFile = useEffectEvent(() => removedOpenFilePath);
+  useEffect(() => {
+    saveRemovedOpenFile(handedOverPlace(), removedOpenFilePath);
+  }, [removedOpenFilePath]);
 
   const [restore, setRestore] = useState<DraftRecoveryProblem | 'retrying' | null>(null);
   const restoreButton = useRef<HTMLButtonElement>(null);
@@ -925,6 +931,7 @@ export function ThreadView({
       text: composerInstruction(composerRef.current),
       doc: composerRef.current?.getDoc() ?? null,
       attachments: readPendingAttachments(),
+      removedOpenFilePath: readRemovedOpenFile(),
       uploadsPending,
     }));
   }, [info.threadId, uploadsPending]);
@@ -1088,12 +1095,18 @@ export function ThreadView({
       if (added.length === 0) {
         const doc = composerRef.current?.getDoc() ?? undefined;
         const place = threadDraftPlace(created.threadId, draftBrain);
+        const removedPath = readRemovedOpenFile();
         const kept =
-          place !== null && keepHandedOverThreadDraft(place, { doc, attachments: current });
+          place !== null &&
+          keepHandedOverThreadDraft(place, {
+            doc,
+            attachments: current,
+            removedOpenFilePath: removedPath,
+          });
         stageThreadDraftContent(created.threadId, {
           ...(kept ? { storedAsDraft: true } : {}),
           doc,
-          removedOpenFilePath: readRemovedOpenFile(),
+          removedOpenFilePath: removedPath,
           focusOnRestore: paneOwnsFocus(),
           images: attachments.draftImages(),
           attachments: current.map((part) => copies.get(part) ?? part),
@@ -1270,11 +1283,11 @@ export function ThreadView({
   const activePathForContext = openFilePath(activeTarget);
   const openDocExt = useListedDocExt(activePathForContext);
   const currentOpenFile = openFileAttachment(activeTarget, openDocExt);
-  if (
-    removedOpenFilePath !== null &&
-    (currentOpenFile?.path ?? activePathForContext) !== removedOpenFilePath
-  ) {
-    setRemovedOpenFilePath(null);
+  const openPath = currentOpenFile?.path ?? activePathForContext;
+  const [besidePath, setBesidePath] = useState(openPath);
+  if (openPath !== null && openPath !== besidePath && !composerSend.heldUntilReady) {
+    setBesidePath(openPath);
+    if (besidePath === removedOpenFilePath) setRemovedOpenFilePath(null);
   }
   const hostDeliversOpenFile = useAgentThreadDeliversOpenFile();
   const openFile =
@@ -1621,11 +1634,19 @@ export function ThreadView({
       if (refocus) focusAfterFirstMessage();
     });
 
+  const keepRemovedPageOutOf = ({ threadId }: ThreadInfo): void =>
+    saveRemovedOpenFile(threadDraftPlace(threadId, draftBrain), removedOpenFilePath);
+
   const sendFirstMessageInNewChat = (): void =>
     sendHeldFirstMessageInNewChat(
       info,
       client,
-      (request) => launchChat({ ...request, owner: { brain: draftBrain, client } }),
+      (request) =>
+        launchChat({
+          ...request,
+          owner: { brain: draftBrain, client },
+          onCreated: keepRemovedPageOutOf,
+        }),
       state?.events.length ?? 0,
     );
 
@@ -1861,6 +1882,7 @@ export function ThreadView({
       ...(undeliveredPrompt === null && draftText !== ''
         ? { stageDraft: draftText }
         : { prompt: undeliveredPrompt }),
+      onCreated: keepRemovedPageOutOf,
     }).then((launched) => {
       sendRecovery({ kind: 'new-chat-settled', started: launched.kind === 'started' });
     });

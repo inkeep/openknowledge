@@ -7,9 +7,11 @@ import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { type PinnedPlace, PinnedPlaceContext } from '@/lib/pinned-place';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { removedOpenFile, saveRemovedOpenFile } from './removed-open-files';
 import { getAgentThreadClient } from './thread-client';
 import {
   adoptDraftLeftInUnsentChat,
+  forgetStoredThreadDraft,
   KEPT_THREAD_DRAFTS,
   loadStoredThreadDraft,
   saveStoredThreadDraft,
@@ -59,6 +61,22 @@ test('a brain keeps only its most recently saved chat drafts', () => {
     loadStoredThreadDraft(threadDraftPlace(`chat-${KEPT_THREAD_DRAFTS}`, getShownBrain()), 2_000)
       ?.doc,
   ).toEqual(draft(`draft ${KEPT_THREAD_DRAFTS}`));
+});
+
+test('deleting a chat forgets the page taken out of it and keeps the ones taken out of other chats', () => {
+  showBrain();
+  const deleted =
+    threadDraftPlace('chat-deleted', getShownBrain()) ?? expect.unreachable('a brain is shown');
+  const kept =
+    threadDraftPlace('chat-kept', getShownBrain()) ?? expect.unreachable('a brain is shown');
+  saveRemovedOpenFile(kept, 'notes/kept.md');
+  saveRemovedOpenFile(deleted, 'notes/deleted.md');
+  expect(removedOpenFile(deleted)).toBe('notes/deleted.md');
+
+  forgetStoredThreadDraft(deleted);
+
+  expect(removedOpenFile(deleted)).toBeNull();
+  expect(removedOpenFile(kept)).toBe('notes/kept.md');
 });
 
 test('a chat draft is restored within the keep period and not after it', () => {

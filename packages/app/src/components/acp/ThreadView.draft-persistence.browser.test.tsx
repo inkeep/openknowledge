@@ -7,9 +7,11 @@ import { undoDepth } from '@tiptap/pm/history';
 import { type ReactNode, StrictMode, useSyncExternalStore } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { makeImageFile } from '@/editor/composer-drop.test-helper';
+import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import { launchAgentThread } from '@/lib/acp/launch-agent-thread';
 import { type PassageAttachment, passageAttachment } from '@/lib/acp/passage-attachment';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
@@ -27,6 +29,7 @@ import {
   saveStoredThreadDraft,
   threadDraftPlace,
 } from '@/lib/acp/thread-draft-storage';
+import { holdFirstMessage } from '@/lib/acp/unsent-first-message';
 import { enterBrain, getShownBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -50,12 +53,21 @@ import {
   threadRoot,
 } from './thread-view-socket.test-helper';
 
-vi.mock('@/editor/DocumentContext', () => ({
-  useDocumentContext: () => ({ systemProvider: null, activePath: null }),
-  useOptionalDocumentContext: () => ({ systemProvider: null, activePath: null }),
+const editor = vi.hoisted((): { activeTarget: ResolvedNavigationTarget | null } => ({
+  activeTarget: null,
 }));
 
+vi.mock('@/editor/DocumentContext', () => {
+  const context = () => ({
+    systemProvider: null,
+    activePath: null,
+    activeTarget: editor.activeTarget,
+  });
+  return { useDocumentContext: context, useOptionalDocumentContext: context };
+});
+
 afterEach(() => {
+  editor.activeTarget = null;
   toast.clearAll();
   resetThreadView();
   resetStagedThreadDrafts();
@@ -4591,4 +4603,223 @@ test('a draft in a new chat closed on purpose does not come back in the next new
   await relaunchIntoNewChat();
 
   expect(composer().textContent).not.toContain('never mind');
+});
+
+const openPageChip = page.getByTestId('agent-thread-open-file');
+
+async function openPageBeside(info: ThreadInfo, path: string): Promise<void> {
+  setPageListCache({
+    pages: new Set([path]),
+    folderPaths: new Set(),
+    pagesBySlug: new Map(),
+    pageExtensions: new Map([[path, '.md']]),
+  });
+  onTestFinished(() => __resetPageListCacheForTests());
+  await showBeside(info, { kind: 'doc', target: path, documentPath: path });
+}
+
+async function showBeside(
+  info: ThreadInfo,
+  target: ResolvedNavigationTarget | null,
+): Promise<void> {
+  editor.activeTarget = target;
+  await receive({
+    op: 'threads',
+    threads: [{ ...info, title: `Beside ${target?.target ?? 'no page'}` }],
+    attachmentCapabilities: { pathOnly: true, sendAcknowledgements: true, projectFiles: true },
+  });
+}
+
+function reloadApp(info: ThreadInfo): ThreadInfo {
+  resetThreadView();
+  resetStagedThreadDrafts();
+  editor.activeTarget = null;
+  mountThread(info);
+  return info;
+}
+
+async function takeOverInNewChat(): Promise<ThreadInfo> {
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  editor.activeTarget = null;
+  return echoThread({ threadId: await relaunchIntoNewChat() });
+}
+
+async function takeOverInNewChatOnScreen(): Promise<ThreadInfo> {
+  window.dispatchEvent(new PageTransitionEvent('pagehide'));
+  editor.activeTarget = null;
+  const shown = Promise.withResolvers<string>();
+  await launchIntoNewChatShownBeforeLaunchEnds(shown.resolve);
+  await waitFor(() => expect(composer().textContent).toContain('Without the plan'));
+  return echoThread({ threadId: await shown.promise });
+}
+
+async function showNewChatOnceCreated(): Promise<ThreadInfo> {
+  const fresh = echoThread({});
+  await receive({ op: 'created', reqId: await nextFrame('create', 1), info: fresh });
+  cleanup();
+  renderThread(fresh.threadId);
+  return fresh;
+}
+
+async function sendFirstMessageInNewChat(info: ThreadInfo): Promise<ThreadInfo> {
+  await act(async () => holdFirstMessage(info.threadId, { content: 'Summarize the notes' }));
+  await receive({
+    op: 'event',
+    threadId: info.threadId,
+    seq: 0,
+    event: { kind: 'status', status: 'exited', detail: 'agent exited (1)', ts: 2 },
+  });
+  await page.getByRole('button', { name: 'Send in new chat' }).click();
+  return showNewChatOnceCreated();
+}
+
+async function startNewChatAfterResumeFails(info: ThreadInfo): Promise<ThreadInfo> {
+  await receive({
+    op: 'info',
+    info: { ...info, status: 'exited', archived: true, resumable: true },
+  });
+  await page.getByTestId('agent-thread-send').click();
+  await receive({
+    op: 'error',
+    code: 'capacity',
+    message: 'maximum of 8 concurrent agent threads',
+    reqId: await nextFrame('resume', 1),
+    threadId: info.threadId,
+  });
+  await page.getByTestId('agent-thread-resume-fallback-new').click();
+  return showNewChatOnceCreated();
+}
+
+test.for([
+  {
+    when: 'after the app reloads',
+    typed: 'Without the plan',
+    comeBack: async (info: ThreadInfo) => reloadApp(info),
+  },
+  {
+    when: 'after the app reloads with nothing typed',
+    typed: '',
+    comeBack: async (info: ThreadInfo) => reloadApp(info),
+  },
+  {
+    when: 'in the new chat that takes over the draft',
+    typed: 'Without the plan',
+    comeBack: takeOverInNewChat,
+  },
+  {
+    when: 'in the new chat already on screen when it takes over the draft',
+    typed: 'Without the plan',
+    comeBack: takeOverInNewChatOnScreen,
+  },
+  {
+    when: 'in the new chat started when this one cannot resume',
+    typed: 'Without the plan',
+    comeBack: startNewChatAfterResumeFails,
+  },
+  {
+    when: 'in the new chat its unsent first message goes to',
+    typed: '',
+    comeBack: sendFirstMessageInNewChat,
+  },
+])(
+  'a page taken out of a chat stays out $when, until another page opens',
+  async ({ typed, comeBack }) => {
+    showBrain('Atlas');
+    const info = echoThread({});
+    mountThread(info);
+    await openPageBeside(info, 'notes/plan.md');
+    if (typed !== '') await typeInComposer(typed);
+    await page.getByRole('button', { name: "Don't send plan" }).click();
+    await expect.element(openPageChip).not.toBeInTheDocument();
+
+    const shown = await comeBack(info);
+    await openPageBeside(shown, 'notes/plan.md');
+    await expect.element(composer()).toBeVisible();
+    expect(openPageChip.elements()).toHaveLength(0);
+
+    await openPageBeside(shown, 'notes/other.md');
+    await expect.element(openPageChip).toMatchTextContent('other');
+
+    cleanup();
+    editor.activeTarget = null;
+    renderThread(shown.threadId);
+    await openPageBeside(shown, 'notes/plan.md');
+    await expect.element(openPageChip).toMatchTextContent('plan');
+  },
+);
+
+test('a page taken out of a chat that ended stays out when its new chat takes over the draft of another chat', async () => {
+  showBrain('Atlas');
+  const left = await leaveHeldMessageInStartingChat('first prompt');
+  await openPageBeside(left, 'notes/other.md');
+  await page.getByRole('button', { name: "Don't send other" }).click();
+  await expect.element(openPageChip).not.toBeInTheDocument();
+  resetThreadView();
+  resetStagedThreadDrafts();
+  const ended = echoThread({ status: 'exited' });
+  mountThread(ended);
+  await openPageBeside(ended, 'notes/plan.md');
+  await page.getByRole('button', { name: "Don't send plan" }).click();
+  await expect.element(openPageChip).not.toBeInTheDocument();
+
+  await page.getByRole('button', { name: 'New chat with Echo' }).click();
+  const fresh = await showNewChatOnceCreated();
+  await openPageBeside(fresh, 'notes/plan.md');
+
+  await waitFor(() => expect(composer().textContent).toContain('first prompt'));
+  expect(openPageChip.elements()).toHaveLength(0);
+});
+
+test('a page taken out of a chat stays out when the chat sees no page for a while, as when the window goes to another brain and back', async () => {
+  showBrain('Atlas');
+  const info = echoThread({});
+  mountThread(info);
+  await openPageBeside(info, 'notes/plan.md');
+  await page.getByRole('button', { name: "Don't send plan" }).click();
+  await expect.element(openPageChip).not.toBeInTheDocument();
+
+  await showBeside(info, null);
+  await openPageBeside(info, 'notes/plan.md');
+  await expect.element(composer()).toBeVisible();
+  expect(openPageChip.elements()).toHaveLength(0);
+
+  await openPageBeside(info, 'notes/other.md');
+  await expect.element(openPageChip).toMatchTextContent('other');
+});
+
+test('a page taken out of a chat stays out after a reload when another tab showed the chat beside another page', async () => {
+  showBrain('Atlas');
+  const info = echoThread({});
+  mountThread(info);
+  await openPageBeside(info, 'notes/plan.md');
+  await page.getByRole('button', { name: "Don't send plan" }).click();
+  await expect.element(openPageChip).not.toBeInTheDocument();
+
+  const otherTab = reloadApp(info);
+  await openPageBeside(otherTab, 'notes/other.md');
+  await expect.element(openPageChip).toMatchTextContent('other');
+
+  const reloaded = reloadApp(info);
+  await openPageBeside(reloaded, 'notes/plan.md');
+  await expect.element(composer()).toBeVisible();
+  expect(openPageChip.elements()).toHaveLength(0);
+});
+
+test('a message waiting for its agent leaves without the page taken out before Send, whatever opens meanwhile', async () => {
+  showBrain('Atlas');
+  const info = echoThread({ status: 'spawning' });
+  mountThread(info);
+  await openPageBeside(info, 'notes/plan.md');
+  await typeInComposer('Without the plan');
+  await page.getByRole('button', { name: "Don't send plan" }).click();
+  await page.getByTestId('agent-thread-send').click();
+  await expect.element(page.getByTestId('agent-thread-send-held')).toBeVisible();
+
+  await openPageBeside(info, 'notes/other.md');
+  await expect.element(openPageChip).toMatchTextContent('other');
+  await openPageBeside(info, 'notes/plan.md');
+  await receive({ op: 'info', info: { ...info, status: 'ready' } });
+
+  await nextFrame('prompt', 1);
+  expect(framesOf('prompt')[0]?.attachments ?? []).toEqual([]);
 });

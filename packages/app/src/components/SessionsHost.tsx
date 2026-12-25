@@ -1431,8 +1431,16 @@ export function SessionsHost({
       onClosedWhileStarting: () => {
         destinationClosed = true;
       },
-      ...(draft !== null && !isEmptyThreadDraft(draft) && draft.doc !== null
-        ? { stageDraft: { doc: draft.doc, attachments: draft.attachments } }
+      ...(draft !== null &&
+      draft.doc !== null &&
+      (!isEmptyThreadDraft(draft) || draft.removedOpenFilePath !== null)
+        ? {
+            stageDraft: {
+              doc: draft.doc,
+              attachments: draft.attachments,
+              removedOpenFilePath: draft.removedOpenFilePath,
+            },
+          }
         : {}),
     };
     const switchingClient = threadClient;
