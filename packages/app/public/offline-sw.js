@@ -457,7 +457,11 @@ async function warm(shell, urls) {
   const allSaved = await warmAll(urls);
   if (key !== null && (allSaved || !(await shells.match(key)))) {
     try {
-      const page = await fetch(key, { credentials: 'same-origin', redirect: 'manual' });
+      const page = await fetch(key, {
+        cache: 'no-store',
+        credentials: 'same-origin',
+        redirect: 'manual',
+      });
       if (await startsFromLoadedScripts(page, urls)) await promoteShell(shells, key, page);
     } catch (error) {
       console.warn('[offline] could not save project page', error);
