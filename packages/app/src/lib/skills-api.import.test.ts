@@ -1,9 +1,11 @@
-import { mkdtempSync, openAsBlob, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, openAsBlob, rmSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { brainSkill, refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
+import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import { withTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 import { serveDeviceSkillsFrom } from './device-skills-home.test-helper';
 import { importSkill, uploadSkill } from './skills-api';
@@ -11,6 +13,59 @@ import { importSkill, uploadSkill } from './skills-api';
 vi.mock('@/lib/documents-events', () => ({ emitSkillsChanged: () => {} }));
 
 describe('importSkill', () => {
+  test('names the skills a git address holds, imports the chosen one, and names none for an address it cannot reach', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ok-git-import-test-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    onTestFinished(() => void vi.unstubAllEnvs());
+    for (const key of Object.keys(process.env))
+      if (key.startsWith('GIT_')) vi.stubEnv(key, undefined);
+    vi.stubEnv('GIT_CONFIG_GLOBAL', '/dev/null');
+    vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+    vi.stubEnv('GIT_CONFIG_COUNT', '1');
+    vi.stubEnv('GIT_CONFIG_KEY_0', `url.${root}/.insteadOf`);
+    vi.stubEnv('GIT_CONFIG_VALUE_0', 'https://github.com/acme/');
+    const kit = join(root, 'kit');
+    for (const folder of ['.claude/skills/writer', 'skills/editor', 'skills/writer']) {
+      mkdirSync(join(kit, folder), { recursive: true });
+      const name = folder.split('/').at(-1);
+      writeFileSync(
+        join(kit, folder, 'SKILL.md'),
+        `---\nname: ${name}\ndescription: The ${name}.\n---\n# Use\n`,
+      );
+    }
+    const git = (...args: string[]) =>
+      execFileSync('git', ['-C', kit, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]);
+    execFileSync('git', ['init', '-q', kit]);
+    configureTestGitRepository(kit);
+    git('add', '-A');
+    git('commit', '-q', '-m', 'skills');
+    const home = join(root, 'home');
+    mkdirSync(home);
+    serveDeviceSkillsFrom(home);
+    const source = 'https://github.com/acme/kit';
+
+    expect(await importSkill({ source, scope: 'global' })).toMatchObject({
+      ok: false,
+      status: 400,
+      choices: ['editor', 'writer', 'writer'],
+    });
+    expect(await importSkill({ source, skill: 'gone', scope: 'global' })).toMatchObject({
+      ok: false,
+      status: 404,
+    });
+    expect(existsSync(join(home, '.agents/skills'))).toBe(false);
+    expect(await importSkill({ source, skill: 'writer', scope: 'global' })).toMatchObject({
+      ok: true,
+      name: 'writer',
+    });
+    const unreachable = await importSkill({
+      source: 'https://github.com/acme/missing',
+      scope: 'global',
+    });
+    expect(unreachable).toMatchObject({ ok: false, status: 400 });
+    expect(unreachable).not.toHaveProperty('choices');
+  });
+
   test('shows the violated metadata rule when a machine skill bundle is rejected', async () => {
     const home = mkdtempSync(join(tmpdir(), 'ok-global-import-test-'));
     onTestFinished(() => rmSync(home, { recursive: true, force: true }));

@@ -461,7 +461,7 @@ describe('loadInvitation', () => {
     }
   });
 
-  test('names the account it loaded on your answer', async () => {
+  test('names the account it loaded on the name you save', async () => {
     const answers: Record<string, unknown> = {
       'GET /v1/me': ME,
       [`GET /v1/invitations/${ID}`]: preview(),

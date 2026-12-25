@@ -35,7 +35,7 @@ describe('NewSkillDialog (PRD-7602)', () => {
     });
   });
 
-  test('rejects an invalid name and a duplicate, without calling onCreate', async () => {
+  test('rejects an invalid name, a duplicate and one over 64 characters, without calling onCreate', async () => {
     const onCreate = renderDialog(new Set(['taken']));
     const alert = page.getByRole('alert');
 
@@ -49,5 +49,14 @@ describe('NewSkillDialog (PRD-7602)', () => {
     await create.click();
     await expect.element(alert).toMatchTextContent(/already exists/i);
     expect(onCreate).not.toHaveBeenCalled();
+
+    await name.fill('a'.repeat(65));
+    await create.click();
+    await expect.element(alert).toHaveTextContent('Keep the name to 64 characters or fewer.');
+    expect(onCreate).not.toHaveBeenCalled();
+
+    await name.fill('a'.repeat(64));
+    await create.click();
+    expect(onCreate).toHaveBeenCalledOnce();
   });
 });

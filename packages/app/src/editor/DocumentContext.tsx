@@ -18,7 +18,6 @@ import {
   closeWithoutAskingAgain,
   guardCommentDraftNavigation,
   guardCommentDraftNavigationResult,
-  hasCommentDraftFlushers,
   installCommentDraftUnloadHandler,
 } from '@/comments/comment-draft-lifecycle';
 import type { PrincipalState } from '@/comments/machines/principal-machine';
@@ -186,7 +185,7 @@ import {
 import { takePagesCreatedHere } from './pages-created-here';
 import { subscribePreviewTabPromotion } from './preview-tab-promotion';
 import { usePrincipalReadiness } from './principal-reader';
-import { ProviderPool, type ServerRestartRecoveryState, type SyncState } from './provider-pool';
+import { ProviderPool, type ServerRestartRecoveryState } from './provider-pool';
 import type { ReadOnlyDocument } from './read-only-document';
 import {
   beginDomOwnedRenameFocus,
@@ -255,10 +254,8 @@ export interface DocumentContextValue {
   tabMountKeys?: ReadonlyMap<string, string>;
   pinnedTabIds: ReadonlyArray<string>;
   visibleTabIdsByPane: ReadonlyMap<EditorPaneId, ReadonlyArray<string>>;
-  previewTabIdsByPane: ReadonlyMap<EditorPaneId, string | null>;
   visibleTabIds: ReadonlyArray<string>;
   tabSessionLoaded: boolean;
-  syncState: SyncState;
   serverRestartRecovery: ServerRestartRecoveryState;
   poolEntries: ReadonlyArray<PoolEntrySnapshot>;
   openDocument: (documentPath: string, options?: Pick<OpenTargetOptions, 'disposition'>) => void;
@@ -277,12 +274,10 @@ export interface DocumentContextValue {
   promoteAllPreviewTabs: () => void;
   clearTarget: (sidebarActivation?: SidebarActivationKind) => void;
   closeDocument: (documentPath: string) => void;
-  closeActiveTabOrWindow: () => boolean;
   closeTab: (tabId: string) => void;
   pinTab: (tabId: string) => void;
   unpinTab: (tabId: string) => void;
   activateTab: (tabId: string) => void;
-  reorderTabs: (newOrder: readonly string[], draggedTabId: string) => void;
   newTabIds: ReadonlyArray<string>;
   activeNewTabId: string | null;
   isNewTabActive: boolean;
@@ -390,7 +385,6 @@ const DocumentContext = createContext<DocumentContextValue | null>(null);
 interface Snapshot {
   activePath: string | null;
   activeProvider: HocuspocusProvider | null;
-  syncState: SyncState;
   serverRestartRecovery: ServerRestartRecoveryState;
   poolEntries: ReadonlyArray<PoolEntrySnapshot>;
 }
@@ -398,7 +392,6 @@ interface Snapshot {
 const EMPTY_SNAPSHOT: Snapshot = {
   activePath: null,
   activeProvider: null,
-  syncState: 'connecting',
   serverRestartRecovery: { kind: 'idle' },
   poolEntries: [],
 };
@@ -704,7 +697,6 @@ function sameSnapshot(a: Snapshot, b: Snapshot): boolean {
   if (
     a.activePath !== b.activePath ||
     a.activeProvider !== b.activeProvider ||
-    a.syncState !== b.syncState ||
     a.serverRestartRecovery !== b.serverRestartRecovery ||
     a.poolEntries.length !== b.poolEntries.length
   ) {
@@ -737,7 +729,6 @@ function takeSnapshot(p: ProviderPool): Snapshot {
   return {
     activePath: p.getActivePath(),
     activeProvider: active?.provider ?? null,
-    syncState: active?.syncState ?? 'connecting',
     serverRestartRecovery: p.getServerRestartRecoveryState(),
     poolEntries,
   };
@@ -828,9 +819,6 @@ export function DocumentProvider({
   const currentPane = focusedPane(workspace);
   const openTabs = flattenWorkspaceTabs(workspace);
   const pinnedTabIds = flattenWorkspacePinnedTabs(workspace);
-  const previewTabIdsByPane = new Map(
-    workspace.panes.map((pane) => [pane.id, pane.previewTabId] as const),
-  );
   const visibleTabIds = reconcileVisibleTabOrder(
     visibleTabIdsByPane.get(currentPane.id) ?? [],
     currentPane.openTabs,
@@ -2542,10 +2530,8 @@ export function DocumentProvider({
     tabMountKeys: keyed.mountKeys,
     pinnedTabIds,
     visibleTabIdsByPane,
-    previewTabIdsByPane,
     visibleTabIds,
     tabSessionLoaded,
-    syncState: snapshot.syncState,
     serverRestartRecovery: snapshot.serverRestartRecovery,
     poolEntries: snapshot.poolEntries,
     openDocument,
@@ -2572,13 +2558,10 @@ export function DocumentProvider({
       if (collabUrl !== null) currentPool().closeTab(documentPath);
       commitWorkspace(nextWorkspace, focusedWasClosed);
     },
-    closeActiveTabOrWindow,
     closeTab: closeTabById,
     pinTab: (tabId: string) => pinTabInPaneById(workspaceRef.current.focusedPaneId, tabId),
     unpinTab: (tabId: string) => unpinTabInPaneById(workspaceRef.current.focusedPaneId, tabId),
     activateTab: activateTabById,
-    reorderTabs: (newOrder: readonly string[], draggedTabId: string) =>
-      reorderTabsInPaneById(workspaceRef.current.focusedPaneId, newOrder, draggedTabId),
     newTabIds: surfacePane.newTabIds,
     activeNewTabId: surfacePane.activeNewTabId,
     isNewTabActive: surfacePane.activeNewTabId !== null,
@@ -2953,13 +2936,6 @@ export function DocumentProvider({
   value.reopenClosedTab = (...args) =>
     guardCommentDraftNavigation(navigation.reopenClosedTab)(...args);
   value.closeTabs = (...args) => guardCommentDraftNavigation(navigation.closeTabs)(...args);
-  value.closeActiveTabOrWindow = () => {
-    if (!hasCommentDraftFlushers()) return closeActiveTabOrWindow();
-    guardCommentDraftNavigation(() => {
-      if (!closeActiveTabOrWindow()) closeWithoutAskingAgain(closeDesktopWindow);
-    })();
-    return true;
-  };
 
   if (
     collabUrl !== null &&

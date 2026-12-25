@@ -54,6 +54,7 @@ export function NewSkillDialog({
   function validationError(candidate: string): string | null {
     const trimmed = candidate.trim();
     if (!trimmed) return t`Name cannot be empty`;
+    if (trimmed.length > 64) return t`Keep the name to 64 characters or fewer.`;
     if (!SKILL_NAME_REGEX.test(trimmed)) return t`Use lowercase letters, numbers, and hyphens only`;
     if (existingNames.has(trimmed)) return t`A skill named "${trimmed}" already exists here`;
     return null;

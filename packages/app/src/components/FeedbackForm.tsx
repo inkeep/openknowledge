@@ -201,6 +201,7 @@ export const FeedbackForm = ({
     <form
       onSubmit={form.handleSubmit(onSubmit)}
       onPaste={attachmentIntake.onPaste}
+      noValidate
       className={compact ? 'flex flex-col gap-5' : 'space-y-5'}
     >
       {compact ? <div className="flex flex-col gap-2">{ratingSection}</div> : ratingSection}

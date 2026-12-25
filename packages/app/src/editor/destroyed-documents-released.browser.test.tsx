@@ -228,11 +228,11 @@ async function dropAndRecoverTheConnection(documentPath: string): Promise<void> 
     provider.onClose();
     emitSocketEvent(provider.configuration.websocketProvider, 'status', { status: 'disconnected' });
   });
-  await waitFor(() => expect(current().syncState).toBe('disconnected'));
+  await waitFor(() => expect(current().providerPool?.getActive()?.syncState).toBe('disconnected'));
   act(() => {
     provider.synced = true;
   });
-  await waitFor(() => expect(current().syncState).toBe('synced'));
+  await waitFor(() => expect(current().providerPool?.getActive()?.syncState).toBe('synced'));
   act(() => listing.refresh());
 }
 

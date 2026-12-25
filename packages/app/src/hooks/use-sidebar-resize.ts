@@ -8,9 +8,6 @@ interface UseSidebarResizeProps {
   isCollapsed?: boolean;
   minResizeWidth?: string;
   maxResizeWidth?: string;
-  enableAutoCollapse?: boolean;
-  autoCollapseThreshold?: number;
-  expandThreshold?: number;
   enableDrag?: boolean;
   setIsDraggingRail?: (isDragging: boolean) => void;
   onCollapseProgress?: (progress: number) => void;
@@ -47,6 +44,8 @@ function collapseProgress(dragWidthPx: number, minWidthPx: number, collapseWidth
 }
 
 const WIDTH_COOKIE_MAX_AGE = 60 * 60 * 24 * 7;
+const COLLAPSE_BELOW = 0.5;
+const EXPAND_AFTER = 0.2;
 
 export function useSidebarResize({
   direction = 'right',
@@ -57,9 +56,6 @@ export function useSidebarResize({
   minResizeWidth = '14rem',
   maxResizeWidth = '24rem',
   enableToggle = true,
-  enableAutoCollapse = true,
-  autoCollapseThreshold = 1.5,
-  expandThreshold = 0.2,
   enableDrag = true,
   setIsDraggingRail = () => {},
   onCollapseProgress,
@@ -90,8 +86,7 @@ export function useSidebarResize({
 
   const minWidthPx = toPx(minResizeWidth);
   const maxWidthPx = toPx(maxResizeWidth);
-  const collapseWidthPx =
-    minWidthPx * (autoCollapseThreshold <= 1 ? autoCollapseThreshold : 2 - autoCollapseThreshold);
+  const collapseWidthPx = minWidthPx * COLLAPSE_BELOW;
 
   function handleMouseDown(e: ReactMouseEvent) {
     if (!enableDrag) {
@@ -180,7 +175,7 @@ export function useSidebarResize({
         }
 
         const dragWidthPx = calculateWidth(e, startX.current, startWidth.current, currentRailRect);
-        const canAutoCollapse = enableAutoCollapse && onToggle && !isCollapsedRef.current;
+        const canAutoCollapse = onToggle && !isCollapsedRef.current;
         reportCollapseProgress(
           canAutoCollapse ? collapseProgress(dragWidthPx, minWidthPx, collapseWidthPx) : 0,
         );
@@ -203,7 +198,7 @@ export function useSidebarResize({
             onToggle &&
             isCollapsedRef.current &&
             currentDragDirection === 'expand' &&
-            dragDistanceFromToggle.current > minWidthPx * expandThreshold
+            dragDistanceFromToggle.current > minWidthPx * EXPAND_AFTER
           ) {
             onToggle();
 
@@ -272,8 +267,6 @@ export function useSidebarResize({
     collapseWidthPx,
     maxWidthPx,
     isNested,
-    enableAutoCollapse,
-    expandThreshold,
     enableToggle,
     widthCookieName,
     widthCookieMaxAge,

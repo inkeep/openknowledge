@@ -112,7 +112,8 @@ function TargetHarness({
 }) {
   const ctx = useDocumentContext();
   const { openTargetTransition } = useDocumentTransition();
-  const focusedPreviewTabId = ctx.previewTabIdsByPane.get(ctx.focusedPaneId) ?? null;
+  const focusedPreviewTabId =
+    ctx.workspace.panes.find((pane) => pane.id === ctx.focusedPaneId)?.previewTabId ?? null;
   useEffect(() => {
     if (replayCapture.current !== null) return;
     replayCapture.current = (deliberate = false) =>

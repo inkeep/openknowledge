@@ -13957,6 +13957,9 @@ msgstr "Étapes de la configuration"
 msgid "Setup stopped"
 msgstr "Configuration arrêtée"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "Plusieurs compétences portent ici ce nom, et Importer n'en prend qu'une seule. Pour être sûr de celle que vous obtenez, téléchargez son dossier et importez-le."
+
 msgid "Several tools"
 msgstr "Plusieurs outils"
 

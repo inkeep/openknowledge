@@ -13957,6 +13957,9 @@ msgstr "সেটআপের ধাপ"
 msgid "Setup stopped"
 msgstr "সেটআপ থামানো হয়েছে"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "এখানে কয়েকটি স্কিলের এই একই নাম আছে, আর \"আমদানি করুন\" সেগুলোর মধ্যে শুধু একটি নেয়। কোনটি পাচ্ছেন তা নিশ্চিত করতে, সেটির ফোল্ডার ডাউনলোড করে সেই ফোল্ডারটি আমদানি করুন।"
+
 msgid "Several tools"
 msgstr "একাধিক টুল"
 

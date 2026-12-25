@@ -13957,6 +13957,9 @@ msgstr "خطوات الإعداد"
 msgid "Setup stopped"
 msgstr "توقف الإعداد"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "تحمل عدة مهارات هنا هذا الاسم، ولا يأخذ «استيراد» سوى واحدة منها. للتأكد من المهارة التي ستحصل عليها، نزّل مجلدها ثم استورده."
+
 msgid "Several tools"
 msgstr "عدة أدوات"
 

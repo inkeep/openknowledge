@@ -13957,6 +13957,9 @@ msgstr "سیٹ اپ کے مراحل"
 msgid "Setup stopped"
 msgstr "سیٹ اپ روک دیا گیا"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "یہاں کئی مہارتوں کا یہی نام ہے، اور \"درآمد کریں\" ان میں سے صرف ایک لیتا ہے۔ یہ یقینی بنانے کے لیے کہ آپ کو کون سی ملے، اس کا فولڈر ڈاؤن لوڈ کریں اور اسے درآمد کریں۔"
+
 msgid "Several tools"
 msgstr "کئی ٹولز"
 

@@ -611,8 +611,7 @@ export async function joinSetupWorkspace(
     const { membershipState } = await api.workspaces.join({ workspaceId });
     return { ok: true, membershipApplied: membershipState === 'applied' };
   } catch (error) {
-    const { publicApi, failure, signedOut } = await classifyFailure(error, offlineBeforeCall);
-    if (signedOut) return { ok: false, reason: 'signed-out' };
+    const { publicApi, failure } = await classifyFailure(error, offlineBeforeCall);
     return {
       ok: false,
       ...joinFailure(classifyInvitationAnswerFailure(publicApi, failure, offlineBeforeCall)),

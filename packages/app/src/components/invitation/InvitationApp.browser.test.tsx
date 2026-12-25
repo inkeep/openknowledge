@@ -18,6 +18,7 @@ import {
 } from '@/comments/stored-comment-draft.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { installSettingsApi } from '@/lib/data/settings-api.test-helper';
+import { resetPageAccountForTests } from '@/lib/page-account';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { translateTextLikeChrome } from '@/test-utils/browser-translation.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -222,6 +223,7 @@ afterEach(() => {
   assign.mockReset();
   signOutBrowser.mockReset();
   endAccountSession.mockReset();
+  resetPageAccountForTests();
 });
 
 test('joining a workspace summarizes existing guest brains only in that workspace', async () => {

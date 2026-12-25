@@ -38,6 +38,7 @@ const refusal = (status: number, code: string, data?: Record<string, unknown>) =
 
 const ANSWERS = {
   'signed out': refusal(401, 'UNAUTHORIZED'),
+  'made for another account': refusal(409, 'PRINCIPAL_MISMATCH'),
   'forbidden without a reason': refusal(403, 'FORBIDDEN'),
   'refused while read-only': refusal(409, 'WORKSPACE_READ_ONLY', {
     reasons: ['workspace_read_only'],
@@ -112,6 +113,7 @@ const SURFACES = Object.keys(CALLERS) as Caller[];
 
 const EXPECTED: Record<Answer, readonly [page: string, inbox: string, setup: string]> = {
   'signed out': ['signed-out', 'signed-out', 'signed-out'],
+  'made for another account': ['signed-out', 'signed-out', 'signed-out'],
   'forbidden without a reason': ['refused', 'unusable', 'invitation-blocked'],
   'refused while read-only': ['workspace-read-only', 'workspace-read-only', 'failed'],
   'refused for the role while also read-only': ['refused', 'unusable', 'invitation-blocked'],

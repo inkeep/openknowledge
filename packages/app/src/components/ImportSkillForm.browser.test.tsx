@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent as browserUserEvent } from 'vitest/browser';
 import { discoverSkillsInSource, importSkill } from '@/lib/skills-api';
 import type { Notice } from '@/lib/toast';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -151,9 +152,164 @@ test('the source stays as submitted while its import runs', async () => {
 
   await userEvent.type(input, '-two');
   expect(input).toHaveValue('owner/repo');
+  await userEvent.click(screen.getByText('Zip file'));
+  expect(screen.getByRole('radio', { name: /^Remote/ })).toBeChecked();
 
   running.resolve({ ok: false, status: 500, error: 'stopped' });
   await expect.poll(() => toastError.mock.calls.length).toBe(1);
   await userEvent.type(input, '-two');
   expect(input).toHaveValue('owner/repo-two');
+  await userEvent.click(screen.getByText('Zip file'));
+  expect(screen.getByRole('radio', { name: /^Zip file/ })).toBeChecked();
+});
+
+const several = (...choices: string[]) =>
+  ({
+    ok: false,
+    status: 400,
+    error: `Source has multiple skills; pass \`skill\` to choose one. ${choices.join(', ')}`,
+    choices,
+  }) as const;
+
+const sourceField = () => screen.getByRole('textbox', { name: 'Remote skill source' });
+
+test.each(['https://github.com/owner/repo', 'git@github.com:owner/repo'])(
+  'importing %s, which holds several skills, moves to the choice of skill and imports the chosen one',
+  async (address) => {
+    const onImported = vi.fn();
+    vi.mocked(importSkill)
+      .mockResolvedValueOnce(several('editor', 'writer'))
+      .mockResolvedValue({ ok: true, name: 'writer', alreadyImported: false, warnings: [] });
+    render(<ImportSkillForm onOpenChange={() => {}} onImported={onImported} />);
+    await browserUserEvent.fill(sourceField(), address);
+    await browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    const choice = await screen.findByRole('combobox', { name: 'Which skill' });
+    expect(choice).toHaveFocus();
+    expect(choice).toHaveTextContent('editor');
+    expect(choice).toHaveAccessibleDescription(
+      'This source bundles several skills — choose the one to import.',
+    );
+    expect(toastError).not.toHaveBeenCalled();
+    expect(onImported).not.toHaveBeenCalled();
+
+    await browserUserEvent.click(choice);
+    await browserUserEvent.click(await screen.findByRole('option', { name: 'writer' }));
+    await browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+    await expect.poll(() => onImported.mock.calls).toEqual([[{ scope: 'global', name: 'writer' }]]);
+    expect(vi.mocked(importSkill).mock.calls).toEqual([
+      [{ source: address, scope: 'global' }],
+      [{ source: address, skill: 'writer', scope: 'global' }],
+    ]);
+    expect(discoverSkillsInSource).not.toHaveBeenCalled();
+  },
+);
+
+test('a name that several skills share is offered once, and says that Import takes only one of them', async () => {
+  vi.mocked(importSkill).mockResolvedValue(several('access', 'configure', 'configure'));
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  await browserUserEvent.fill(sourceField(), 'https://github.com/owner/repo');
+  await browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+
+  const choice = await screen.findByRole('combobox', { name: 'Which skill' });
+  expect(choice).toHaveAccessibleDescription(/choose the one to import/);
+  await browserUserEvent.click(choice);
+  await browserUserEvent.click(await screen.findByRole('option', { name: 'configure' }));
+
+  await expect
+    .element(choice)
+    .toHaveAccessibleDescription(
+      'Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that.',
+    );
+});
+
+test('the skills offered belong to the address that was refused, and are read again once the chosen one is gone', async () => {
+  vi.mocked(importSkill)
+    .mockResolvedValueOnce(several('editor', 'writer'))
+    .mockResolvedValueOnce({ ok: false, status: 404, error: 'Named skill not in source.' })
+    .mockResolvedValueOnce(several('author', 'reviewer'))
+    .mockResolvedValue({ ok: false, status: 500, error: 'stopped' });
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  const send = () => browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+  const choice = () => screen.queryByRole('combobox', { name: 'Which skill' });
+  const address = 'https://github.com/owner/repo';
+  await browserUserEvent.fill(sourceField(), address);
+  await send();
+  await expect.poll(() => choice()?.textContent).toBe('editor');
+
+  await send();
+  await expect.poll(() => toastError.mock.calls.length).toBe(1);
+  await expect.poll(choice).toBeNull();
+  await send();
+  await expect.poll(() => choice()?.textContent).toBe('author');
+
+  await browserUserEvent.fill(sourceField(), `${address}-two`);
+  await expect.poll(choice).toBeNull();
+  await send();
+  await expect.poll(() => toastError.mock.calls.length).toBe(2);
+  expect(vi.mocked(importSkill).mock.calls).toEqual([
+    [{ source: address, scope: 'global' }],
+    [{ source: address, skill: 'editor', scope: 'global' }],
+    [{ source: address, scope: 'global' }],
+    [{ source: `${address}-two`, scope: 'global' }],
+  ]);
+});
+
+test('a skill that was listed for owner/repo and is gone from it is not asked for again', async () => {
+  vi.mocked(discoverSkillsInSource).mockResolvedValue({
+    ok: true,
+    skills: [
+      { name: 'editor', description: null },
+      { name: 'writer', description: null },
+    ],
+  } as never);
+  vi.mocked(importSkill)
+    .mockResolvedValueOnce({ ok: false, status: 404, error: 'Named skill not in source.' })
+    .mockResolvedValue(several('author', 'reviewer'));
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  const send = () => browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+  const choice = () => screen.queryByRole('combobox', { name: 'Which skill' });
+  await browserUserEvent.fill(sourceField(), 'owner/repo');
+  await expect.poll(() => choice()?.textContent).toBe('editor');
+
+  await send();
+  await expect.poll(choice).toBeNull();
+  await send();
+
+  await expect.poll(() => choice()?.textContent).toBe('author');
+  expect(vi.mocked(importSkill).mock.calls).toEqual([
+    [{ source: 'owner/repo', skill: 'editor', scope: 'global' }],
+    [{ source: 'owner/repo', scope: 'global' }],
+  ]);
+});
+
+test('an import sent before the source is checked offers the skills it found, and the late check leaves the choice alone', async () => {
+  const checked = Promise.withResolvers<Awaited<ReturnType<typeof discoverSkillsInSource>>>();
+  vi.mocked(discoverSkillsInSource).mockReturnValue(checked.promise);
+  const answered = Promise.withResolvers<Awaited<ReturnType<typeof importSkill>>>();
+  vi.mocked(importSkill)
+    .mockReturnValueOnce(answered.promise)
+    .mockResolvedValue({ ok: false, status: 500, error: 'stopped' });
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+  await browserUserEvent.fill(sourceField(), 'owner/repo');
+  await expect.poll(() => vi.mocked(discoverSkillsInSource).mock.calls.length).toBe(1);
+  await browserUserEvent.click(sourceField());
+  await browserUserEvent.keyboard('{Enter}');
+  answered.resolve(several('editor', 'writer'));
+
+  const choice = await screen.findByRole('combobox', { name: 'Which skill' });
+  expect(screen.queryByText('Checking source')).toBeNull();
+  await browserUserEvent.click(choice);
+  await browserUserEvent.click(await screen.findByRole('option', { name: 'writer' }));
+  await act(async () => {
+    checked.resolve({ ok: true, skills: [{ name: 'listed-only', description: null }] });
+  });
+
+  expect(choice).toHaveTextContent('writer');
+  expect(screen.queryByText(/Found one skill/)).toBeNull();
+  await browserUserEvent.click(screen.getByRole('button', { name: 'Import' }));
+  expect(vi.mocked(importSkill).mock.lastCall).toEqual([
+    { source: 'owner/repo', skill: 'writer', scope: 'global' },
+  ]);
 });

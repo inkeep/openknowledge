@@ -162,19 +162,27 @@ test('renaming a skill no other skill shares a name with from its name field sen
   });
 });
 
-function renderFoo(onRename = vi.fn<(next: string) => void>()) {
+function renderFoo(nameError?: string) {
+  const onRename = vi.fn<(next: string) => void>();
   const { provider, source } = openSkill('__skill__/project/foo', 'foo');
   renderWithI18n(
     <PropertyProvider>
-      <SkillProperties provider={provider} scope="project" name="foo" onRename={onRename} />
+      <SkillProperties
+        provider={provider}
+        scope="project"
+        name="foo"
+        onRename={onRename}
+        nameError={nameError}
+      />
     </PropertyProvider>,
   );
   return { onRename, source };
 }
 
 describe('SkillProperties (CRDT)', () => {
-  test('leaving the name unchanged renames nothing, and a changed name asks for a rename without editing the page', () => {
+  test('leaving the name unchanged renames nothing, and a changed name of up to 64 characters asks for a rename without editing the page', () => {
     const { onRename, source } = renderFoo();
+    const longest = 'a'.repeat(64);
     expect(screen.getByDisplayValue('initial desc')).toBeVisible();
     const name = screen.getByRole('textbox', { name: 'name' });
     expect(screen.getByTestId('property-panel')).toBeVisible();
@@ -182,25 +190,49 @@ describe('SkillProperties (CRDT)', () => {
     fireEvent.blur(name);
     expect(onRename).not.toHaveBeenCalled();
 
-    fireEvent.change(name, { target: { value: 'bar' } });
+    fireEvent.change(name, { target: { value: longest } });
     fireEvent.blur(name);
-    expect(onRename).toHaveBeenCalledExactlyOnceWith('bar');
+    expect(onRename).toHaveBeenCalledExactlyOnceWith(longest);
     expect(source.toString()).toContain('name: foo');
   });
 
-  test('a name a skill cannot have is explained on the field and renames nothing', async () => {
-    const { onRename } = renderFoo();
-    const name = screen.getByRole('textbox', { name: 'name' });
-    const field = name.closest<HTMLElement>('[data-slot="field"]') ?? document.body;
-    const status = within(field).getByRole('status');
-    expect(status).toBeEmptyDOMElement();
-    await userEvent.fill(name, 'Bar');
-    await userEvent.keyboard('{Enter}');
+  test.each([
+    ['Bar', 'Use lowercase letters, digits, and - only.'],
+    ['a'.repeat(65), 'Keep the name to 64 characters or fewer.'],
+  ])(
+    'a name a skill cannot have (%s) is explained on the field and renames nothing',
+    async (typed, problem) => {
+      const { onRename } = renderFoo();
+      const name = screen.getByRole('textbox', { name: 'name' });
+      const field = name.closest<HTMLElement>('[data-slot="field"]') ?? document.body;
+      const status = within(field).getByRole('status');
+      expect(status).toBeEmptyDOMElement();
+      await userEvent.fill(name, typed);
+      await userEvent.keyboard('{Enter}');
 
-    await expect.element(status).toHaveTextContent('Use lowercase letters, digits, and - only.');
-    expect(name).toHaveAccessibleDescription('Use lowercase letters, digits, and - only.');
-    expect(name).toBeInvalid();
-    expect(onRename).not.toHaveBeenCalled();
+      await expect.element(status).toHaveTextContent(problem);
+      expect(name).toHaveAccessibleDescription(problem);
+      expect(name).toBeInvalid();
+      expect(onRename).not.toHaveBeenCalled();
+    },
+  );
+
+  test('what is wrong with the typed name is explained ahead of an earlier refused rename', async () => {
+    renderFoo('That name is taken.');
+    const name = screen.getByRole('textbox', { name: 'name' });
+    expect(name).toHaveAccessibleDescription('That name is taken.');
+
+    await userEvent.fill(name, 'a'.repeat(65));
+
+    await expect
+      .element(name)
+      .toHaveAccessibleDescription('Keep the name to 64 characters or fewer.');
+
+    await userEvent.fill(name, 'Bar');
+
+    await expect
+      .element(name)
+      .toHaveAccessibleDescription('Use lowercase letters, digits, and - only.');
   });
 });
 
