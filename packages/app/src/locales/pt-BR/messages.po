@@ -14654,6 +14654,9 @@ msgstr "Iniciar ao fazer login"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Iniciar ao fazer login precisa de aprovação. Permita em Configurações > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Iniciar ao fazer login funcionará quando você encerrar o {productName} e abri-lo pela pasta Aplicativos."
+
 msgid "Start source completion"
 msgstr "Iniciar o autocompletar do código"
 
@@ -15954,6 +15957,12 @@ msgstr "O serviço em segundo plano do terminal parou antes que o shell pudesse 
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "O terminal não pode executar este comando no shell configurado."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "O comando do terminal e Iniciar ao fazer login funcionarão quando você encerrar o {productName} e abri-lo pela pasta Aplicativos."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "O comando do terminal funcionará quando você encerrar o {productName} e abri-lo pela pasta Aplicativos."
 
 msgid "The terminal couldn't start."
 msgstr "O terminal não pôde iniciar."

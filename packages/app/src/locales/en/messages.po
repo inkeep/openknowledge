@@ -14654,6 +14654,9 @@ msgstr "Start at login"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Start at login will work once you quit {productName} and open it from your Applications folder."
+
 msgid "Start source completion"
 msgstr "Start source completion"
 
@@ -15954,6 +15957,12 @@ msgstr "The terminal background service stopped before the shell could start."
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "The terminal can't run this command in the configured shell."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "The terminal command will work once you quit {productName} and open it from your Applications folder."
 
 msgid "The terminal couldn't start."
 msgstr "The terminal couldn't start."

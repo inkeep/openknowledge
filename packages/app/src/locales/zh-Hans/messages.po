@@ -14654,6 +14654,9 @@ msgstr "登录时启动"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "「登录时启动」需要批准。请在「设置 > {backgroundSection}」中允许。"
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "退出 {productName} 并从「应用程序」文件夹重新打开后，「登录时启动」才会生效。"
+
 msgid "Start source completion"
 msgstr "启动源码补全"
 
@@ -15954,6 +15957,12 @@ msgstr "终端后台服务在 shell 启动前就已停止。"
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "终端无法在配置的 shell 中运行此命令。"
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "退出 {productName} 并从「应用程序」文件夹重新打开后，终端命令和「登录时启动」才会生效。"
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "退出 {productName} 并从「应用程序」文件夹重新打开后，终端命令即可使用。"
 
 msgid "The terminal couldn't start."
 msgstr "终端无法启动。"

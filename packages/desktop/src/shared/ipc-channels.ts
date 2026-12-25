@@ -487,6 +487,7 @@ export type IntegrationsPathStatus = {
   readonly rcFilesToTouch: readonly string[];
   readonly commandName?: string;
   readonly needsFix?: true;
+  readonly waitsForInstalledApp?: true;
 } & (
   | { readonly state: 'installed' | 'not-installed' }
   | { readonly state: 'pending'; readonly pendingRcFiles: readonly string[] }

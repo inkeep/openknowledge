@@ -14654,6 +14654,9 @@ msgstr "التشغيل عند تسجيل الدخول"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "يحتاج التشغيل عند تسجيل الدخول إلى موافقة. اسمح به من الإعدادات > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "سيعمل التشغيل عند تسجيل الدخول بعد أن تُنهي {productName} وتفتحه من مجلد التطبيقات."
+
 msgid "Start source completion"
 msgstr "بدء إكمال المصدر"
 
@@ -15954,6 +15957,12 @@ msgstr "توقفت خدمة الطرفية الخلفية قبل أن تتمكن
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "تعذّر على الطرفية تشغيل هذا الأمر في الصدفة المُهيّأة."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "سيعمل أمر الطرفية والتشغيل عند تسجيل الدخول بعد أن تُنهي {productName} وتفتحه من مجلد التطبيقات."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "سيعمل أمر الطرفية بعد أن تُنهي {productName} وتفتحه من مجلد التطبيقات."
 
 msgid "The terminal couldn't start."
 msgstr "تعذّر بدء الطرفية."

@@ -169,3 +169,41 @@ test.each([
     expect(registration !== null).toBe(offered);
   },
 );
+
+test.skipIf(process.platform === 'win32')(
+  'an app that runs from its disk image keeps the choice and registers no login item for that place',
+  async () => {
+    const root = mkdtempSync(join(tmpdir(), 'ok-start-at-login-image-'));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const contents = join(root, 'AppTranslocation', '6F1B', 'd', 'OpenKnowledge.app', 'Contents');
+    for (const dir of ['MacOS', 'Resources/cli/dist'])
+      mkdirSync(join(contents, dir), { recursive: true });
+    writeFileSync(join(contents, 'Resources', 'app.asar'), '');
+    const asked = join(root, 'asked');
+    const tool = join(contents, 'MacOS', 'login-item');
+    writeFileSync(
+      tool,
+      `#!/bin/sh\necho "$1" >> '${asked}'\n[ "$1" = register ] && echo '{"system":"registered"}' || echo '{"system":"not_registered"}'\n`,
+    );
+    chmodSync(tool, 0o755);
+    const registration = offeredLoginRegistration({
+      cliEntry: join(contents, 'Resources', 'cli', 'dist', 'cli.mjs'),
+      env: {},
+      platform: 'darwin',
+      osRelease: '25.0.0',
+    });
+    if (registration === null) throw new Error('The app offered no Start at login.');
+    const operation = createStartAtLoginOperation({
+      paths: { dataDir: join(root, 'background') },
+      registration,
+      iconOn: async () => true,
+      changed: () => {},
+      record: () => {},
+    });
+
+    const kept = { chosen: 'background', system: 'not_registered' };
+    expect(await operation.change('background')).toEqual({ kind: 'changed', answer: kept });
+    expect(await operation.read()).toEqual(kept);
+    expect(readFileSync(asked, 'utf8')).not.toContain('register\n');
+  },
+);

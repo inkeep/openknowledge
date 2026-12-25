@@ -32,6 +32,7 @@ import {
 import { okProductName } from '@/lib/channel-cli-copy';
 import type { ThisComputerClients } from '@/lib/data/clients/clients';
 import { createSettingsWriteNotice } from '@/lib/data/settings-write-notice';
+import { runsFromTemporaryPlace, startAtLoginWaitsText } from '@/lib/temporary-place';
 import { SettingSwitchRow } from '@/settings/kit/setting-rows';
 import {
   SettingsActionGroup,
@@ -72,7 +73,7 @@ function shownChoice(
   const choice = StartAtLoginChoiceSchema.safeParse(answer.chosen);
   if (!choice.success) return null;
   if (answer.system === 'needs_approval') return 'off';
-  if (answer.system === 'not_registered') return 'off';
+  if (answer.system === 'not_registered' && !runsFromTemporaryPlace()) return 'off';
   if (answer.chosen === 'background' && !choices.includes('background'))
     return place === 'none' ? 'app' : 'off';
   return choice.data;
@@ -157,8 +158,9 @@ function StartAtLoginRow({
   const choices = offeredChoices(place, iconOn);
   const shown = answer === null ? null : shownChoice(answer, place, choices);
   const held = answer?.system === 'needs_approval';
-  const turnedOff =
+  const notRegistered =
     shown !== null && answer?.system === 'not_registered' && answer.chosen !== 'off';
+  const waits = notRegistered && runsFromTemporaryPlace();
   const productName = okProductName();
   const trigger = useRef<HTMLButtonElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -241,7 +243,9 @@ function StartAtLoginRow({
                 <Trans>Open System Settings</Trans>
               </Button>
             </>
-          ) : turnedOff ? (
+          ) : waits ? (
+            <SettingsFieldNote>{startAtLoginWaitsText()}</SettingsFieldNote>
+          ) : notRegistered ? (
             <SettingsFieldNote>
               {t`This device turned off Start at login for ${productName}. Choose an option to turn it back on.`}
             </SettingsFieldNote>

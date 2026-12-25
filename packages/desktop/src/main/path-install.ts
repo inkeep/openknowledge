@@ -173,6 +173,7 @@ interface EnsureCliOnPathOpts {
   logger?: PathInstallLogger;
   now?: () => Date;
   consentDecision?: PathInstallConsent;
+  temporaryPlace?: boolean;
 }
 
 function readMarker(
@@ -483,13 +484,44 @@ function linkPointsTo(
   }
 }
 
+const LINK_WAITS_FOR_INSTALLED_APP = '';
+
+function isSymbolicLink(path: string, fs: PathInstallFsOps): boolean {
+  try {
+    return fs.lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+function commandLink(home: string): string {
+  return join(managedBinDir(home), COMMAND);
+}
+
+export function commandLinkIsDead(home: string, fs: PathInstallFsOps = defaultFsOps): boolean {
+  const link = commandLink(home);
+  return isSymbolicLink(link, fs) && !fs.existsSync(link);
+}
+
+function commandWaitsForInstalledApp(
+  marker: PathInstallMarker | null,
+  home: string,
+  fs: PathInstallFsOps,
+): boolean {
+  return (
+    marker?.consent?.status === 'granted' &&
+    marker.bundleWrapperPath === LINK_WAITS_FOR_INSTALLED_APP &&
+    !fs.existsSync(commandLink(home))
+  );
+}
+
 function canonicalHealthy(
   home: string,
   wrapper: string,
   fs: PathInstallFsOps,
   logger?: PathInstallLogger,
 ): boolean {
-  return linkPointsTo(join(managedBinDir(home), COMMAND), wrapper, fs, logger);
+  return linkPointsTo(commandLink(home), wrapper, fs, logger);
 }
 
 function replaceSymlinkAtomic(link: string, wrapper: string, fs: PathInstallFsOps): void {
@@ -513,7 +545,7 @@ function replaceSymlinkAtomic(link: string, wrapper: string, fs: PathInstallFsOp
 function installCanonical(home: string, wrapper: string, fs: PathInstallFsOps): void {
   const bin = managedBinDir(home);
   fs.mkdirSync(bin, { recursive: true, mode: cloudStateDirectoryMode(bin, { home: home }) });
-  replaceSymlinkAtomic(join(bin, COMMAND), wrapper, fs);
+  replaceSymlinkAtomic(commandLink(home), wrapper, fs);
 }
 
 export async function defaultSpawn(
@@ -657,13 +689,17 @@ function commandNeedsFix(
   platform: string,
   executablePath: string,
   env: Record<string, string | undefined>,
+  linkIsSettled: boolean,
   fs: PathInstallFsOps,
   logger: PathInstallLogger,
 ): boolean {
   const shape = classifyInstallShape(platform, executablePath, env);
   if (shape.kind === 'appimage' || shape.kind === 'unsupported') return false;
   const wrapper = commandWrapperFor(platform, executablePath);
-  return !canonicalHealthy(home, wrapper, fs, logger) || !envShimCurrent(home, fs, logger);
+  return (
+    (!linkIsSettled && !canonicalHealthy(home, wrapper, fs, logger)) ||
+    !envShimCurrent(home, fs, logger)
+  );
 }
 
 function ourWrapperTargets(
@@ -756,7 +792,14 @@ export async function ensureCliOnPath(opts: EnsureCliOnPathOpts): Promise<Ensure
     fs = defaultFsOps,
     logger = DEFAULT_LOGGER,
     consentDecision: consent,
+    temporaryPlace = false,
   } = opts;
+  const heldByCommand = () =>
+    isTerminalCommandOn(opts) || (readMarker(opts, fs, logger)?.rcFiles.length ?? 0) > 0;
+  if (consent?.status === 'declined' && platform === 'darwin' && heldByCommand()) {
+    const removed = removePathShimFromRcFiles(opts);
+    if (removed.status === 'failed') return { status: 'failed-all', error: removed.error };
+  }
   if (consent?.status !== 'granted')
     return {
       status: 'skipped',
@@ -793,14 +836,24 @@ export async function ensureCliOnPath(opts: EnsureCliOnPathOpts): Promise<Ensure
     logger.event({ event: 'path-install-check-started' });
     const nowIso = (opts.now?.() ?? new Date()).toISOString();
     const recordedExtraSymlinks = prior?.extraSymlinks ?? [];
-    const retiredLinks = retiredCommandLinks(
-      home,
-      ourWrapperTargets(wrapper, shape.wrapperPath, prior),
-      fs,
-      logger,
-      nowIso,
-    ).filter((link) => !recordedExtraSymlinks.some((entry) => entry.path === link.path));
-    installCanonical(home, wrapper, fs);
+    const retiredLinks = temporaryPlace
+      ? []
+      : retiredCommandLinks(
+          home,
+          ourWrapperTargets(wrapper, shape.wrapperPath, prior),
+          fs,
+          logger,
+          nowIso,
+        ).filter((link) => !recordedExtraSymlinks.some((entry) => entry.path === link.path));
+    let linked = wrapper;
+    if (!temporaryPlace) installCanonical(home, wrapper, fs);
+    else
+      linked =
+        prior !== null &&
+        fs.existsSync(commandLink(home)) &&
+        canonicalHealthy(home, prior.bundleWrapperPath, fs)
+          ? prior.bundleWrapperPath
+          : LINK_WAITS_FOR_INSTALLED_APP;
     phase = 'writeEnvShim';
     const shim = envShim(home);
     fs.mkdirSync(dirname(shim), {
@@ -874,7 +927,7 @@ export async function ensureCliOnPath(opts: EnsureCliOnPathOpts): Promise<Ensure
       version: 1,
       installedAt: nowIso,
       bundleVersion,
-      bundleWrapperPath: wrapper,
+      bundleWrapperPath: linked,
       binDir: managedBinDir(home),
       envShimPath: shim,
       rcFiles,
@@ -893,7 +946,13 @@ export async function ensureCliOnPath(opts: EnsureCliOnPathOpts): Promise<Ensure
         rcTargetCount: targets.length,
       });
     }
-    logger.event({ event: 'path-install-symlink-success', binDir: marker.binDir });
+    logger.event({
+      event:
+        linked === LINK_WAITS_FOR_INSTALLED_APP
+          ? 'path-install-symlink-waits'
+          : 'path-install-symlink-success',
+      binDir: marker.binDir,
+    });
     if (changedRcFiles.length > 0)
       logger.event({ event: 'path-install-rc-append-success', rcFiles: changedRcFiles });
     if (rcFailures.length > 0) {
@@ -943,11 +1002,47 @@ export async function ensureCliOnPath(opts: EnsureCliOnPathOpts): Promise<Ensure
   }
 }
 
+export function commandLinkRepair(opts: {
+  home: string;
+  env?: Record<string, string | undefined>;
+  platform: string;
+  executablePath: string;
+  fs?: PathInstallFsOps;
+  logger?: PathInstallLogger;
+}): { appOfSetupIsGone: boolean; link: () => void } {
+  const { home, platform, executablePath, fs = defaultFsOps, logger = DEFAULT_LOGGER } = opts;
+  const markerToRepair = () => {
+    if (platform !== 'darwin') return null;
+    const marker = readMarker(opts, fs, logger);
+    if (marker?.consent?.status !== 'granted' || !isTerminalCommandOn(opts)) return null;
+    return commandLinkIsDead(home, fs) || commandWaitsForInstalledApp(marker, home, fs)
+      ? marker
+      : null;
+  };
+  const link = () => {
+    const marker = markerToRepair();
+    if (marker === null) return;
+    const wrapper = commandWrapperFor(platform, executablePath);
+    try {
+      installCanonical(home, wrapper, fs);
+      writeMarker(opts, { ...marker, bundleWrapperPath: wrapper }, fs);
+      logger.event({ event: 'path-install-dead-link-repaired', binDir: managedBinDir(home) });
+    } catch (err) {
+      logger.event({
+        event: 'path-install-dead-link-repair-failed',
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  };
+  return { appOfSetupIsGone: markerToRepair() !== null && commandLinkIsDead(home, fs), link };
+}
+
 export function computePathInstallStatus(opts: {
   home: string;
   env?: Record<string, string | undefined>;
   platform?: string;
   executablePath: string | undefined;
+  temporaryPlace?: boolean;
   fs?: PathInstallFsOps;
   logger?: PathInstallLogger;
 }): IntegrationsPathStatus {
@@ -992,6 +1087,10 @@ export function computePathInstallStatus(opts: {
         !marker.rcFiles.includes(target.path) &&
         probeRcBlock(target.path, fs, logger) === 'not-held',
     );
+  const waitsForInstalledApp =
+    installed && opts.temporaryPlace === true && commandWaitsForInstalledApp(marker, home, fs);
+  const linkIsSettled =
+    waitsForInstalledApp || (opts.temporaryPlace === true && fs.existsSync(commandLink(home)));
   const needsFix =
     installed &&
     marker?.consent?.status !== 'declined' &&
@@ -1002,6 +1101,7 @@ export function computePathInstallStatus(opts: {
           opts.platform ?? process.platform,
           opts.executablePath,
           opts.env ?? process.env,
+          linkIsSettled,
           fs,
           logger,
         )));
@@ -1011,6 +1111,7 @@ export function computePathInstallStatus(opts: {
     rcFilesToTouch,
     state: installed ? 'installed' : 'not-installed',
     ...(needsFix ? { needsFix: true as const } : {}),
+    ...(waitsForInstalledApp ? { waitsForInstalledApp: true as const } : {}),
   };
 }
 
@@ -1031,16 +1132,20 @@ export function computePathInstallDescriptor(opts: {
   env?: Record<string, string | undefined>;
   platform?: string;
   executablePath: string | undefined;
+  temporaryPlace?: boolean;
   fs?: PathInstallFsOps;
   logger?: PathInstallLogger;
 }): McpWiringPathInstallDescriptor {
-  const { shellDetected, rcFilesToTouch, state, needsFix } = computePathInstallStatus(opts);
+  const { shellDetected, rcFilesToTouch, state, needsFix, waitsForInstalledApp } =
+    computePathInstallStatus(opts);
   const installerOwnsPath = (opts.platform ?? process.platform) === 'win32';
   return {
     commandName: COMMAND,
     shellDetected: shellDetected && !installerOwnsPath,
     rcFilesToTouch,
-    alreadyInstalled: installerOwnsPath || (state === 'installed' && needsFix !== true),
+    alreadyInstalled:
+      installerOwnsPath ||
+      (state === 'installed' && needsFix !== true && waitsForInstalledApp !== true),
   };
 }
 
@@ -1158,7 +1263,6 @@ export function removePathShimFromRcFiles(opts: {
   }
   logger.event({
     event: 'path-install-consent-declined',
-    source: 'settings',
     rcTargetCount: strippedFiles.length,
   });
   if (unwritable.length > 0) {

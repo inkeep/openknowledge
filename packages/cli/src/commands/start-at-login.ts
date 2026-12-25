@@ -1,3 +1,4 @@
+import { runsFromTemporaryPlace } from '@inkeep/openknowledge-core/helper-bundle';
 import type { StartAtLogin, StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import { Command } from 'commander';
 import { EXIT, exitWith } from '../brain/generator/exit-codes.ts';
@@ -30,6 +31,7 @@ export function startAtLoginLabel(
 export function startAtLoginText(
   answer: StartAtLogin,
   platform: NodeJS.Platform = process.platform,
+  execPath: string = process.execPath,
 ): string {
   const { cliCommandName, productName } = brainCliProduct();
   const command = `${cliCommandName} ${START_AT_LOGIN_COMMAND}`;
@@ -47,6 +49,8 @@ export function startAtLoginText(
       return `Start at login: ${label ?? 'Unknown'}, but macOS is waiting for your approval. Allow ${productName} in System Settings > General > Login Items & Extensions.`;
     case 'not_registered':
       if (answer.chosen === 'off') return 'Start at login: Off.';
+      if (runsFromTemporaryPlace(execPath))
+        return `Start at login: ${label}. It will work once you quit ${productName} and open it from your Applications folder.`;
       return `Start at login: ${label}, but the system does not list ${productName} to start at login, so nothing starts. Run \`${command} ${answer.chosen}\` to register it again.`;
     default:
       return `Start at login: ${label}. What the system has registered could not be read.`;

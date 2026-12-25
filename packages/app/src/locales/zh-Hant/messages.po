@@ -14654,6 +14654,9 @@ msgstr "登入時啟動"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "「登入時啟動」需要核准。請在「設定 > {backgroundSection}」中允許。"
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "結束 {productName} 並從「應用程式」資料夾重新開啟後，「登入時啟動」才會生效。"
+
 msgid "Start source completion"
 msgstr "啟動原始碼自動完成"
 
@@ -15954,6 +15957,12 @@ msgstr "終端機背景服務在 shell 啟動前就已停止。"
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "終端機無法在設定的 shell 中執行此命令。"
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "結束 {productName} 並從「應用程式」資料夾重新開啟後，終端機指令和「登入時啟動」才會生效。"
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "結束 {productName} 並從「應用程式」資料夾重新開啟後，終端機指令即可使用。"
 
 msgid "The terminal couldn't start."
 msgstr "終端機無法啟動。"

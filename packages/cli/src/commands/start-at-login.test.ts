@@ -16,6 +16,17 @@ test('a future login choice never becomes a suggested command', () => {
   );
 });
 
+test('run from the disk image, a choice that waits for the installed app is not advised to be made again', () => {
+  const tool = '/T/AppTranslocation/6F1B/d/OpenKnowledge.app/Contents/MacOS/OpenKnowledge';
+  const answer = { chosen: 'background', system: 'not_registered' } as const;
+  expect(startAtLoginText(answer, 'darwin', tool)).toMatch(
+    /^Start at login: Menu bar only\. It will work once you quit \S.* and open it from your Applications folder\.$/,
+  );
+  expect(
+    startAtLoginText(answer, 'darwin', tool.replace('/T/AppTranslocation/6F1B/d', '')),
+  ).toMatch(/to register it again\.$/);
+});
+
 const UNANSWERED = 'Control socket did not answer.';
 
 async function runUnanswered(argv: readonly string[]) {

@@ -14654,6 +14654,9 @@ msgstr "Mulai saat masuk"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Mulai saat masuk perlu persetujuan. Izinkan di Pengaturan > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Mulai saat masuk akan berfungsi setelah Anda keluar dari {productName} dan membukanya dari folder Aplikasi."
+
 msgid "Start source completion"
 msgstr "Mulai pelengkapan sumber"
 
@@ -15954,6 +15957,12 @@ msgstr "Layanan latar belakang terminal berhenti sebelum shell sempat dimulai."
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "Terminal tidak dapat menjalankan perintah ini di shell yang dikonfigurasi."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Perintah terminal dan Mulai saat masuk akan berfungsi setelah Anda keluar dari {productName} dan membukanya dari folder Aplikasi."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "Perintah terminal akan berfungsi setelah Anda keluar dari {productName} dan membukanya dari folder Aplikasi."
 
 msgid "The terminal couldn't start."
 msgstr "Terminal tidak dapat dimulai."

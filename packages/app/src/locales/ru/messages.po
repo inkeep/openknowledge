@@ -14656,6 +14656,9 @@ msgstr "Запускать при входе в систему"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Для запуска при входе в систему требуется подтверждение. Разрешите его в разделе «Настройки > {backgroundSection}»."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Запуск при входе в систему заработает, когда вы завершите {productName} и откроете его из папки «Программы»."
+
 msgid "Start source completion"
 msgstr "Запустить автодополнение в исходном коде"
 
@@ -15956,6 +15959,12 @@ msgstr "Фоновая служба терминала остановилась 
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "Терминалу не удаётся выполнить эту команду в настроенной оболочке."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Команда терминала и запуск при входе в систему заработают, когда вы завершите {productName} и откроете его из папки «Программы»."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "Команда терминала заработает, когда вы завершите {productName} и откроете его из папки «Программы»."
 
 msgid "The terminal couldn't start."
 msgstr "Не удалось запустить терминал."

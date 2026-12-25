@@ -107,6 +107,27 @@ test('an added command stays removable when no shell is detected', async () => {
   ).toBeVisible();
 });
 
+test('while the app runs from its disk image, an added command says when it will work and offers no Update', async () => {
+  vi.stubGlobal('okDesktop', {
+    config: { mcpLauncher: 'cloud' },
+    cliCommandName: 'openknowledge',
+  });
+  mountSettingsSection(() => (
+    <TerminalCommandSection
+      readStatus={async () =>
+        status({ ...BASE_PATH, state: 'installed', waitsForInstalledApp: true })
+      }
+    />
+  ));
+  expect(
+    await screen.findByText(
+      'The terminal command will work once you quit OpenKnowledge and open it from your Applications folder.',
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText('Outdated')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Update/ })).toBeNull();
+});
+
 const OUTDATED = [
   {
     name: 'pending',

@@ -8,6 +8,7 @@ import {
   HELPER_BUNDLE_NAME,
   HELPER_EXECUTABLE_NAME,
   resolveHelperBundleBinary,
+  runsFromTemporaryPlace,
 } from './helper-bundle.ts';
 
 const PARENT_APP = '/Applications/OpenKnowledge.app';
@@ -51,3 +52,21 @@ describe('resolveHelperBundleBinary', () => {
     );
   });
 });
+
+test.each([
+  ['/private/var/folders/zz/abc/T/AppTranslocation/6F1B-22/d/OpenKnowledge.app', false, true],
+  ['/Volumes/OpenKnowledge 1.3.2/OpenKnowledge.app', true, true],
+  ['/Volumes/Work SSD/Applications/OpenKnowledge.app', false, false],
+  ['/Applications/OpenKnowledge.app', false, false],
+  ['/Users/ada/Applications/OpenKnowledge.app', false, false],
+])(
+  'an app at %s on a read-only volume: %s runs from a temporary place: %s',
+  (app, readOnly, temporary) => {
+    for (const program of [
+      'MacOS/OpenKnowledge',
+      'MacOS/login-item',
+      `Frameworks/${HELPER_BUNDLE_NAME}/Contents/MacOS/${HELPER_EXECUTABLE_NAME}`,
+    ])
+      expect(runsFromTemporaryPlace(`${app}/Contents/${program}`, () => readOnly)).toBe(temporary);
+  },
+);

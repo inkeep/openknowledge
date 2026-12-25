@@ -4,6 +4,7 @@ import { release } from 'node:os';
 import { dirname, join } from 'node:path';
 import { DESKTOP_PRODUCTS, resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import { startAtLoginNeedsNewerMacOS } from '@inkeep/openknowledge-core/constants/product';
+import { runsFromTemporaryPlace } from '@inkeep/openknowledge-core/helper-bundle';
 import {
   START_AT_LOGIN_SYSTEM_STATES,
   type StartAtLoginChoice,
@@ -172,7 +173,7 @@ function systemRead(change: SystemChange): StartAtLoginSystem {
   return change.outcome === 'unanswered' ? 'unknown' : change.system;
 }
 
-function macLoginItemTool(run: LoginProgram): LoginRegistration {
+function macLoginItemTool(run: LoginProgram, temporaryPlace = false): LoginRegistration {
   const read = async (cut: AbortSignal) => systemRead(await run(['status'], cut));
   return {
     read,
@@ -180,6 +181,7 @@ function macLoginItemTool(run: LoginProgram): LoginRegistration {
     change: async (chosen, cut) => {
       if (chosen === 'off') return run(['unregister'], cut);
       const current = await run(['status'], cut);
+      if (temporaryPlace) return current;
       if (current.outcome === 'answered' && meets(chosen, current.system)) return current;
       return run(['register'], cut);
     },
@@ -260,7 +262,10 @@ export function loginRegistrationFor(options: {
   if (platform === 'darwin') {
     const tool = join(dirname(root), 'MacOS', 'login-item');
     return existsSync(tool)
-      ? macLoginItemTool((args, cut) => runLoginProgram({ file: tool, args, env }, cut))
+      ? macLoginItemTool(
+          (args, cut) => runLoginProgram({ file: tool, args, env }, cut),
+          runsFromTemporaryPlace(tool),
+        )
       : null;
   }
   if (process.versions.electron === undefined) return null;

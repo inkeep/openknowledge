@@ -14654,6 +14654,9 @@ msgstr "লগইন করলে চালু করুন"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "“লগইন করলে চালু করুন”-এর জন্য অনুমোদন প্রয়োজন। সেটিং > {backgroundSection}-এ এটির অনুমতি দিন।"
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName} বন্ধ করে আপনার Applications ফোল্ডার থেকে খুললে “লগইন করলে চালু করুন” কাজ করবে।"
+
 msgid "Start source completion"
 msgstr "সোর্স সম্পূর্ণকরণ শুরু করুন"
 
@@ -15954,6 +15957,12 @@ msgstr "শেল চালু হওয়ার আগেই টার্ম�
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "টার্মিনাল কনফিগার করা শেলে এই কমান্ড চালাতে পারে না।"
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName} বন্ধ করে আপনার Applications ফোল্ডার থেকে খুললে টার্মিনাল কমান্ড এবং “লগইন করলে চালু করুন” কাজ করবে।"
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName} বন্ধ করে আপনার Applications ফোল্ডার থেকে খুললে টার্মিনাল কমান্ডটি কাজ করবে।"
 
 msgid "The terminal couldn't start."
 msgstr "টার্মিনাল চালু করা যায়নি।"

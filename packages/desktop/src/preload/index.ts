@@ -110,6 +110,7 @@ import {
   CLI_COMMAND_NAME_ARG_NAME,
   LANGUAGE_PREFERENCE_ARG_NAME,
   MCP_SERVER_NAME_ARG_NAME,
+  RUNS_FROM_TEMPORARY_PLACE_ARG,
   START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG,
 } from '../shared/ok-desktop-argv.ts';
 import { isUninstallPreload } from '../shared/uninstall-preload-arg.ts';
@@ -1817,6 +1818,7 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
   },
 
   platform: process.platform as HandoffHostPlatform,
+  runsFromTemporaryPlace: process.argv.includes(RUNS_FROM_TEMPORARY_PLACE_ARG),
   appVersion: parseArg('app-version') ?? '0.0.0',
   instanceLabel: parseArg('instance-label') ?? null,
   mcpServerName: parseArg(MCP_SERVER_NAME_ARG_NAME) ?? null,

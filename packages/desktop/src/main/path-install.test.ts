@@ -3,6 +3,7 @@ import { okManagedBinDirs } from '../shared/ok-child-env.ts';
 import { macAppBundle } from './mac-app-bundle.test-helper.ts';
 import {
   chmodSync,
+  commandLinkRepair,
   computePathInstallDescriptor,
   computePathInstallStatus,
   createTempDirFactory,
@@ -26,6 +27,7 @@ import {
 } from './path-install.test-helper.ts';
 
 const makeTempDir = createTempDirFactory(afterAll);
+const describeUnlessWindows = describe.skipIf(process.platform === 'win32');
 
 function stableApp(launchers: readonly string[] = ['ok.sh', 'openknowledge.sh']) {
   return macAppBundle(makeTempDir('ok-path-install-app-'), 'OpenKnowledge', launchers);
@@ -2072,14 +2074,11 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     },
   );
 
-  test('a withdrawal after a dialog decline clears the recorded files, so the next launch records no opt-out', async () => {
+  test('unticking the command in the dialog clears the recorded files, so the next launch records no opt-out', async () => {
     const h = home();
     await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
     await ensureCliOnPath(baseOpts(h, { consentDecision: DECLINED }));
 
-    expect(
-      removePathShimFromRcFiles({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } }).status,
-    ).toBe('removed');
     expect(readMarkerFile(h).rcFiles).toEqual([]);
 
     await ensureCliOnPath(baseOpts(h));
@@ -2139,4 +2138,270 @@ describe('Stable installer and runtime agree on the bin dir', () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+describeUnlessWindows('setup finished while the app runs from its disk image', () => {
+  const TRANSLOCATED = '/private/var/folders/zz/T/AppTranslocation/6F1B/d/OpenKnowledge.app';
+  const IMAGE_EXE = `${TRANSLOCATED}/Contents/MacOS/OpenKnowledge`;
+  const ENV = { SHELL: '/bin/zsh' };
+
+  const commandLink = (h: string) => join(h, '.openknowledge', 'bin', 'openknowledge');
+  const setUpFromImage = (h: string) =>
+    ensureCliOnPath(
+      baseOpts(h, { executablePath: IMAGE_EXE, consentDecision: GRANTED, temporaryPlace: true }),
+    );
+  const startInstalledApp = (h: string, executablePath = EXE) => {
+    const { appOfSetupIsGone, link } = commandLinkRepair({
+      home: h,
+      env: ENV,
+      platform: 'darwin',
+      executablePath,
+    });
+    link();
+    return { appOfSetupIsGone };
+  };
+  const status = (h: string, executablePath: string, temporaryPlace = false) =>
+    computePathInstallStatus({
+      home: h,
+      env: ENV,
+      platform: 'darwin',
+      executablePath,
+      temporaryPlace,
+    });
+
+  test('no file keeps the temporary path, and the first start of the installed app makes the command work', async () => {
+    const h = home();
+    expect((await setUpFromImage(h)).status).toBe('installed');
+    const kept = readdirSync(h, { recursive: true, withFileTypes: true }).map((entry) => {
+      const path = join(entry.parentPath, entry.name);
+      if (entry.isSymbolicLink()) return readlinkSync(path);
+      return entry.isFile() ? readFileSync(path, 'utf8') : '';
+    });
+    expect(kept.join('\n')).toContain('# >>> openknowledge cli >>>');
+    expect(kept.join('\n')).not.toContain('AppTranslocation');
+    expect(status(h, IMAGE_EXE, true)).toMatchObject({
+      state: 'installed',
+      waitsForInstalledApp: true,
+    });
+    expect(status(h, IMAGE_EXE, true).needsFix).toBeUndefined();
+    expect(
+      computePathInstallDescriptor({
+        home: h,
+        env: ENV,
+        platform: 'darwin',
+        executablePath: IMAGE_EXE,
+        temporaryPlace: true,
+      }).alreadyInstalled,
+    ).toBe(false);
+
+    expect(startInstalledApp(h)).toEqual({ appOfSetupIsGone: false });
+
+    expect(readlinkSync(commandLink(h))).toBe(WRAPPER);
+    expect(status(h, EXE).needsFix).toBeUndefined();
+    expect(readMarkerFile(h)).toMatchObject({ bundleWrapperPath: WRAPPER, consent: GRANTED });
+  });
+
+  test('a link an earlier version left on a disk image that is gone is pointed at the installed app', async () => {
+    const h = home();
+    await ensureCliOnPath(baseOpts(h, { executablePath: IMAGE_EXE, consentDecision: GRANTED }));
+    expect(readlinkSync(commandLink(h))).toContain('AppTranslocation');
+
+    expect(startInstalledApp(h)).toEqual({ appOfSetupIsGone: true });
+    expect(readlinkSync(commandLink(h))).toBe(WRAPPER);
+
+    expect(startInstalledApp(h)).toEqual({ appOfSetupIsGone: false });
+  });
+
+  test('two installed copies do not take turns: a link that works stays, whichever copy starts', async () => {
+    const h = home();
+    await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+
+    startInstalledApp(h, MOVED_APP.executablePath);
+    expect(readlinkSync(commandLink(h))).toBe(WRAPPER);
+
+    await setUpFromImage(h);
+    expect(readlinkSync(commandLink(h))).toBe(WRAPPER);
+    expect(status(h, IMAGE_EXE, true)).not.toHaveProperty('needsFix');
+    expect(status(h, IMAGE_EXE, true)).not.toHaveProperty('waitsForInstalledApp');
+
+    unlinkSync(commandLink(h));
+    startInstalledApp(h);
+    expect(existsSync(commandLink(h))).toBe(false);
+  });
+
+  test('unticking the command in a second setup removes it as Remove in Settings does, and no screen calls it waiting or added', async () => {
+    const h = home();
+    const events: Array<Record<string, unknown>> = [];
+    await setUpFromImage(h);
+    const unticked = await ensureCliOnPath(
+      baseOpts(h, {
+        executablePath: IMAGE_EXE,
+        consentDecision: DECLINED,
+        temporaryPlace: true,
+        logger: { event: (e) => events.push(e) },
+      }),
+    );
+
+    expect(unticked).toEqual({ status: 'skipped', reason: 'consent-declined' });
+    for (const file of ['.zshrc', '.zprofile'])
+      expect(readFileSync(join(h, file), 'utf8')).not.toContain('openknowledge cli');
+    expect(readMarkerFile(h)).toMatchObject({ consent: { status: 'declined' } });
+    expect(events.map((e) => e.event)).toContain('path-install-consent-declined');
+    startInstalledApp(h);
+    expect(existsSync(commandLink(h))).toBe(false);
+    for (const seen of [status(h, IMAGE_EXE, true), status(h, EXE)]) {
+      expect(seen.state).toBe('not-installed');
+      expect(seen).not.toHaveProperty('waitsForInstalledApp');
+    }
+  });
+
+  test('a shell file that cannot be read fails unticking an added command, but not a first setup without the command', async () => {
+    const h = home();
+    const untick = () =>
+      ensureCliOnPath(
+        baseOpts(h, {
+          executablePath: IMAGE_EXE,
+          consentDecision: DECLINED,
+          temporaryPlace: true,
+        }),
+      );
+    mkdirSync(join(h, '.bash_profile'));
+    expect(await untick()).toEqual({ status: 'skipped', reason: 'consent-declined' });
+
+    await setUpFromImage(h);
+    expect(await untick()).toEqual({
+      status: 'failed-all',
+      error: "Couldn't read ~/.bash_profile. Check its permissions, then try again.",
+    });
+  });
+
+  test.skipIf(process.getuid?.() === 0)(
+    'unticking the command again finishes what a read-only shell file held up',
+    async () => {
+      const h = home();
+      const bashProfile = join(h, '.bash_profile');
+      writeFileSync(bashProfile, 'export BAR=1\n');
+      await setUpFromImage(h);
+      const untick = () =>
+        ensureCliOnPath(
+          baseOpts(h, {
+            executablePath: IMAGE_EXE,
+            consentDecision: DECLINED,
+            temporaryPlace: true,
+          }),
+        );
+      chmodSync(bashProfile, 0o444);
+      const heldUp = {
+        status: 'failed-all',
+        error:
+          "Couldn't remove the managed block from ~/.bash_profile. Check its permissions, then try again.",
+      };
+      expect(await untick()).toEqual(heldUp);
+      expect(await untick()).toEqual(heldUp);
+
+      chmodSync(bashProfile, 0o644);
+      expect(await untick()).toEqual({ status: 'skipped', reason: 'consent-declined' });
+      expect(readFileSync(bashProfile, 'utf8')).not.toContain('openknowledge cli');
+    },
+  );
+
+  test('a command removed while macOS is asked about the login item stays removed', async () => {
+    const h = home();
+    await setUpFromImage(h);
+    const { link } = commandLinkRepair({
+      home: h,
+      env: ENV,
+      platform: 'darwin',
+      executablePath: EXE,
+    });
+    removePathShimFromRcFiles({ home: h, platform: 'darwin', env: ENV });
+
+    link();
+
+    expect(existsSync(commandLink(h))).toBe(false);
+    expect(readMarkerFile(h)).toMatchObject({ consent: { status: 'declined' }, rcFiles: [] });
+  });
+
+  test.each([
+    ['a file of their own', (path: string) => writeFileSync(path, '#!/bin/sh\n')],
+    ['a link to their own program', (path: string) => symlinkSync(process.execPath, path)],
+  ])("setup keeps %s in the command's place and does not take it for ours", async (_name, put) => {
+    const h = home();
+    mkdirSync(dirname(commandLink(h)), { recursive: true });
+    put(commandLink(h));
+    const theirs = lstatSync(commandLink(h)).ino;
+
+    expect((await setUpFromImage(h)).status).toBe('installed');
+    expect(readMarkerFile(h)).toMatchObject({ bundleWrapperPath: '' });
+
+    startInstalledApp(h);
+    expect(lstatSync(commandLink(h)).ino).toBe(theirs);
+  });
+
+  test('a link deleted by hand is outdated while the app runs from the image, and waits only once Update is pressed', async () => {
+    const h = home();
+    await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+    unlinkSync(commandLink(h));
+    expect(status(h, IMAGE_EXE, true)).toMatchObject({ state: 'installed', needsFix: true });
+    expect(status(h, IMAGE_EXE, true)).not.toHaveProperty('waitsForInstalledApp');
+
+    await setUpFromImage(h);
+    expect(status(h, IMAGE_EXE, true)).not.toHaveProperty('needsFix');
+    expect(status(h, IMAGE_EXE, true)).toMatchObject({ waitsForInstalledApp: true });
+  });
+
+  test.each([
+    ['was never agreed to', async () => {}],
+    [
+      'was declined',
+      async (h: string) => {
+        await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+        removePathShimFromRcFiles({ home: h, platform: 'darwin', env: ENV });
+        unlinkSync(commandLink(h));
+      },
+    ],
+    [
+      'the person deleted by hand',
+      async (h: string) => {
+        await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+        unlinkSync(commandLink(h));
+      },
+    ],
+    [
+      'was opted out of by deleting the managed blocks',
+      async (h: string) => {
+        await setUpFromImage(h);
+        for (const file of ['.zshrc', '.zprofile']) writeFileSync(join(h, file), '');
+      },
+    ],
+  ])('a start adds no command that %s', async (_name, prepare) => {
+    const h = home();
+    await prepare(h);
+    startInstalledApp(h);
+    expect(existsSync(commandLink(h))).toBe(false);
+  });
+});
+
+test('on Linux a start leaves a dead command link alone', async () => {
+  const h = home();
+  const env = { SHELL: '/bin/bash' };
+  const app = {
+    home: h,
+    env,
+    platform: 'linux',
+    executablePath: join(h, 'opt', 'OpenKnowledge', 'openknowledge'),
+  };
+  await ensureCliOnPath(baseOpts(h, { ...app, consentDecision: GRANTED }));
+  const link = join(h, '.openknowledge', 'bin', 'openknowledge');
+  const target = readlinkSync(link);
+  expect(existsSync(link)).toBe(false);
+
+  const repair = commandLinkRepair({
+    ...app,
+    executablePath: join(h, 'usr', 'lib', 'OpenKnowledge', 'openknowledge'),
+  });
+  repair.link();
+
+  expect(repair.appOfSetupIsGone).toBe(false);
+  expect(readlinkSync(link)).toBe(target);
 });

@@ -14654,6 +14654,9 @@ msgstr "لاگ ان پر شروع کریں"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "لاگ ان پر شروع کرنے کے لیے منظوری درکار ہے۔ اسے ترتیبات > {backgroundSection} میں اجازت دیں۔"
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "جب آپ {productName} کو بند کر کے اپنے Applications فولڈر سے کھولیں گے تو لاگ ان پر شروع کریں کام کرے گا۔"
+
 msgid "Start source completion"
 msgstr "سورس کی تکمیل شروع کریں"
 
@@ -15954,6 +15957,12 @@ msgstr "شیل شروع ہونے سے پہلے ہی ٹرمینل کی بیک گ�
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "ٹرمینل ترتیب دیے گئے شیل میں یہ کمانڈ نہیں چلا سکتا۔"
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "جب آپ {productName} کو بند کر کے اپنے Applications فولڈر سے کھولیں گے تو ٹرمینل کمانڈ اور لاگ ان پر شروع کریں کام کریں گے۔"
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "جب آپ {productName} کو بند کر کے اپنے Applications فولڈر سے کھولیں گے تو ٹرمینل کمانڈ کام کرے گی۔"
 
 msgid "The terminal couldn't start."
 msgstr "ٹرمینل شروع نہیں ہو سکا۔"

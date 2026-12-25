@@ -15,6 +15,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { okCliCommandName } from '@/lib/channel-cli-copy';
+import { terminalCommandWaitsText } from '@/lib/temporary-place';
 import {
   SettingsActionGroup,
   SettingsActionRow,
@@ -211,6 +212,8 @@ export function TerminalCommandSection({
               </>
             )}
           </>
+        ) : path.waitsForInstalledApp === true ? (
+          <span>{terminalCommandWaitsText()}</span>
         ) : added ? (
           <>
             <Check aria-hidden className="size-3.5" />

@@ -70,6 +70,7 @@ import {
   type SlidevPluginStatus,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { type DocumentPath, DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
+import { runsFromTemporaryPlace } from '@inkeep/openknowledge-core/helper-bundle';
 import type { StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import {
   type BrainIdentity,
@@ -89,6 +90,7 @@ import {
   openSpawnErrorLog,
   otherInstallSyncing,
   readFederatedMcpPointer,
+  readStartAtLoginChoice,
 } from '@inkeep/openknowledge-core/server';
 import type {
   LoneFileSessionResult,
@@ -179,7 +181,10 @@ import type {
 import type { EventChannels } from '../shared/ipc-events.ts';
 import { createHandler } from '../shared/ipc-handler.ts';
 import { deliverMenuAction, sendToRenderer } from '../shared/ipc-send.ts';
-import { START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG } from '../shared/ok-desktop-argv.ts';
+import {
+  RUNS_FROM_TEMPORARY_PLACE_ARG,
+  START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG,
+} from '../shared/ok-desktop-argv.ts';
 import { createPtyPhaseTrace } from '../shared/pty-phase-trace.ts';
 import { manualDownloadUrl } from '../shared/release-links.ts';
 import { UNINSTALL_PRELOAD_ARG } from '../shared/uninstall-preload-arg.ts';
@@ -290,6 +295,7 @@ import {
   appHostLaunchFor,
   type CloudBackgroundHost,
   hostEnvWithCloudOrigin,
+  loginItemTool,
   reopenBackgroundUiOnAppFocus,
   startCloudBackgroundHost,
 } from './background/client/app-host.ts';
@@ -303,6 +309,7 @@ import {
 } from './background/client/icon-quit.ts';
 import { spawnLoggedProcess } from './background/client/logged-spawn.ts';
 import { BackgroundHostDrainError } from './background/client/update-drain.ts';
+import { linkCommandAndRepairLoginItem } from './background/login/repair-login-item.ts';
 import { startAtLoginArgument } from './background/login/start-at-login.ts';
 import { resolveTrayIconDir } from './background/tray/icons/select.ts';
 import { sessionTrayProbe, trayHostPresent } from './background/tray/tray-host-probe.ts';
@@ -626,6 +633,8 @@ import type { NoteWindowEntryPoint } from './note-window-registry.ts';
 import { recordCreateNewBannerShown, recordOnboardingFlow } from './onboarding-telemetry.ts';
 import { logOpenExternalFailure } from './open-external-log.ts';
 import {
+  commandLinkIsDead,
+  commandLinkRepair,
   computePathInstallDescriptor,
   computePathInstallStatus,
   ensureCliOnPath,
@@ -1645,6 +1654,10 @@ function runDriverBootSmokeInProduction(): void {
   });
 }
 
+const RUNS_FROM_TEMPORARY_PLACE = app.isPackaged && runsFromTemporaryPlace(process.execPath);
+const RUNS_FROM_LASTING_PLACE_ON_MAC =
+  process.platform === 'darwin' && app.isPackaged && !RUNS_FROM_TEMPORARY_PLACE;
+
 const START_AT_LOGIN_NEEDS_NEWER_MACOS = startAtLoginNeedsNewerMacOS(process.platform, osRelease());
 
 function withWindowRuntimeArgs(args: readonly string[]): string[] {
@@ -1654,6 +1667,7 @@ function withWindowRuntimeArgs(args: readonly string[]): string[] {
   const withAppFacts = [
     ...withLauncher,
     homeDirectoryArg(osHomedir()),
+    ...(RUNS_FROM_TEMPORARY_PLACE ? [RUNS_FROM_TEMPORARY_PLACE_ARG] : []),
     ...(START_AT_LOGIN_NEEDS_NEWER_MACOS ? [START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG] : []),
   ];
   if (cloudServer === undefined && activeService?.kind !== 'device')
@@ -3645,24 +3659,64 @@ function pathInstallProbeOpts() {
     env: process.env,
     logger: pathInstallLogger,
     executablePath: app.isPackaged ? app.getPath('exe') : undefined,
+    temporaryPlace: RUNS_FROM_TEMPORARY_PLACE,
     ...(app.isPackaged ? { platform: process.platform } : {}),
   };
 }
 
 async function applyPathInstallConsent(status: PathInstallConsent['status']) {
-  const result = await ensureCliOnPath({
-    executablePath: app.getPath('exe'),
-    isPackaged: app.isPackaged,
-    platform: process.platform,
-    forceEnv: process.env.OK_M6B_FORCE ?? null,
-    reclaimDisableEnv: process.env.OPENKNOWLEDGE_RECLAIM_DISABLE ?? null,
-    home: osHomedir(),
-    bundleVersion: app.getVersion(),
-    logger: pathInstallLogger,
-    consentDecision: { status, at: new Date().toISOString() },
-  });
+  const apply = () =>
+    ensureCliOnPath({
+      executablePath: app.getPath('exe'),
+      isPackaged: app.isPackaged,
+      platform: process.platform,
+      forceEnv: process.env.OK_M6B_FORCE ?? null,
+      reclaimDisableEnv: process.env.OPENKNOWLEDGE_RECLAIM_DISABLE ?? null,
+      home: osHomedir(),
+      bundleVersion: app.getVersion(),
+      logger: pathInstallLogger,
+      consentDecision: { status, at: new Date().toISOString() },
+      temporaryPlace: RUNS_FROM_TEMPORARY_PLACE,
+    });
+  const result =
+    status === 'granted' && commandLinkIsDead(osHomedir())
+      ? await linkCommandWithLoginItem(true, apply)
+      : await apply();
   terminalCommandReachability.invalidate();
   return result;
+}
+
+async function linkCommandWithLoginItem<Linked>(appOfSetupIsGone: boolean, link: () => Linked) {
+  if (
+    !RUNS_FROM_LASTING_PLACE_ON_MAC ||
+    !DESKTOP_HAS_BACKGROUND_HOST ||
+    START_AT_LOGIN_NEEDS_NEWER_MACOS
+  )
+    return await link();
+  const channel = desktopChannel(app.isPackaged, DESKTOP_VARIANT.name, process.env);
+  const paths = backgroundHostPaths(DESKTOP_PRODUCTS[channel], osHomedir());
+  return await linkCommandAndRepairLoginItem({
+    chosen: () => readStartAtLoginChoice(paths),
+    appOfSetupIsGone,
+    link,
+    tool: loginItemTool({ execPath: process.execPath }),
+    info: (fields, message) => getLogger('start-at-login').info(fields, message),
+    warn: (fields, message) => getLogger('start-at-login').warn(fields, message),
+  });
+}
+
+function repairWhatSetupAgreedTo(): void {
+  if (!RUNS_FROM_LASTING_PLACE_ON_MAC || process.env.OPENKNOWLEDGE_RECLAIM_DISABLE === '1') return;
+  const { appOfSetupIsGone, link } = commandLinkRepair({
+    home: osHomedir(),
+    env: process.env,
+    platform: process.platform,
+    executablePath: app.getPath('exe'),
+    logger: pathInstallLogger,
+  });
+  void linkCommandWithLoginItem(appOfSetupIsGone, link).then(() =>
+    terminalCommandReachability.invalidate(),
+  );
 }
 
 function createMcpWiringOpts(opts: ArmMcpWiringOpts = {}) {
@@ -6800,6 +6854,7 @@ function bootPrimaryInstance(): void {
         dispatchToastWhenReady({ kind: 'retired-env-vars', renames: retiredEnvVars });
       }
 
+      repairWhatSetupAgreedTo();
       mcpWiringHandle = armMcpWiring();
 
       applyHarvestedAuthSock(process.env, await authSockHarvest, shellEnvLogger);

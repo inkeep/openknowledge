@@ -14654,6 +14654,9 @@ msgstr "Lancer à l’ouverture de session"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Lancer à l’ouverture de session nécessite une approbation. Autorisez-le dans Paramètres > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Lancer à l’ouverture de session fonctionnera une fois que vous aurez quitté {productName} et l’aurez ouvert depuis votre dossier Applications."
+
 msgid "Start source completion"
 msgstr "Démarrer la complétion dans la source"
 
@@ -15954,6 +15957,12 @@ msgstr "Le service d'arrière-plan du terminal s'est arrêté avant que le shell
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "Le terminal ne peut pas exécuter cette commande dans le shell configuré."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "La commande de terminal et Lancer à l’ouverture de session fonctionneront une fois que vous aurez quitté {productName} et l’aurez ouvert depuis votre dossier Applications."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "La commande de terminal fonctionnera une fois que vous aurez quitté {productName} et l’aurez ouvert depuis votre dossier Applications."
 
 msgid "The terminal couldn't start."
 msgstr "Le terminal n'a pas pu démarrer."

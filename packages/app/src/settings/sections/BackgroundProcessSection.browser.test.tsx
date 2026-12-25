@@ -144,10 +144,12 @@ function installBridge(
     status?: BackgroundHostStatus | null;
     iconPlace?: () => Promise<BackgroundHostIconPlace | null>;
     startAtLoginNeedsNewerMacOS?: boolean;
+    runsFromTemporaryPlace?: boolean;
   } = {},
 ) {
   (window as unknown as { okDesktop: unknown }).okDesktop = {
     platform,
+    runsFromTemporaryPlace: options.runsFromTemporaryPlace,
     cliCommandName: options.cliCommandName ?? 'openknowledge-cloud',
     cloud: {
       backgroundHost: {
@@ -1245,6 +1247,20 @@ test('a build that offers no Start at login and has no icon row shows neither ro
   expect(screen.queryByText('Keep running in the background')).toBeNull();
   expect(screen.queryByText(readNote)).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test('while the app runs from its disk image, Start at login keeps showing the choice and says when it will work', async () => {
+  installBridge('darwin', { iconPlace: async () => 'menu-bar', runsFromTemporaryPlace: true });
+  const device = startupDevice({ chosen: 'background', system: 'not_registered' });
+  await device.settings.update({ set: { 'background.showIcon': true } });
+  renderDevicePage(device);
+  await expect.element(loginControl()).toHaveTextContent('Menu bar only');
+  expect(
+    screen.getByText(
+      'Start at login will work once you quit OpenKnowledge Cloud and open it from your Applications folder.',
+    ),
+  ).toBeVisible();
+  expect(screen.queryByText(/turned off Start at login/)).toBeNull();
 });
 
 test('on a macOS version that cannot start the app at login, the row says so and offers nothing to choose, and the icon switch stays', async () => {

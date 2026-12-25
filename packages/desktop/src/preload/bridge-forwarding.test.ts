@@ -45,7 +45,10 @@ import { withMcpServerNameArg } from '../main/mcp-server-name-arg.ts';
 import { CLOUD_ASSET_WRITE_BYTES_MAX } from '../shared/asset-write-bytes-max.ts';
 import { cloudServerArg } from '../shared/cloud-server-arg.ts';
 import { homeDirectoryArg } from '../shared/home-directory-arg.ts';
-import { START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG } from '../shared/ok-desktop-argv.ts';
+import {
+  RUNS_FROM_TEMPORARY_PLACE_ARG,
+  START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG,
+} from '../shared/ok-desktop-argv.ts';
 import { windowKindArg } from '../shared/window-kind-arg.ts';
 
 const invokeMock = vi.fn(() => Promise.resolve({ ok: true }));
@@ -115,6 +118,7 @@ type ShellWindowMembers = Required<
 >;
 
 type BridgeProbe = ShellWindowMembers & {
+  readonly runsFromTemporaryPlace?: boolean;
   screenLock: NonNullable<OkDesktopBridge['screenLock']>;
   agents: Required<NonNullable<OkDesktopBridge['agents']>>;
   spellcheck: OkDesktopBridge['spellcheck'];
@@ -496,17 +500,17 @@ describe('preload argv config', () => {
     expect(bridge.config.homeDirectory).toBe('/Users/someone');
   });
 
-  it.each([
-    [[START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG], true],
-    [[], false],
-  ])(
-    'given %j by main, says whether Start at login needs a newer macOS: %s',
-    async (args, needs) => {
+  it.each([[[START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG]], [[RUNS_FROM_TEMPORARY_PLACE_ARG]], [[]]])(
+    'given %j by main, exposes only that about this Mac and the place the app runs from',
+    async (args) => {
       process.argv = [...originalArgv, ...args];
 
       const bridge = await loadBridge();
 
-      expect(bridge.cloud.backgroundHost.startAtLoginNeedsNewerMacOS).toBe(needs);
+      expect(bridge.cloud.backgroundHost.startAtLoginNeedsNewerMacOS).toBe(
+        args.includes(START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG),
+      );
+      expect(bridge.runsFromTemporaryPlace).toBe(args.includes(RUNS_FROM_TEMPORARY_PLACE_ARG));
     },
   );
 

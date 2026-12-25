@@ -52,6 +52,7 @@ import {
   SKILL_KEPT_IN_PLACE,
   SKILL_NAME_TAKEN,
 } from '@/lib/skill-install-messages';
+import { setupWaitsText } from '@/lib/temporary-place';
 import { toast } from '@/lib/toast';
 import { formatToolList } from '@/lib/tool-list-format';
 import { cn } from '@/lib/utils';
@@ -288,6 +289,15 @@ function McpConsentDialogForm({ payload, store, toast }: McpConsentDialogFormPro
       sendSubmission({ kind: 'save-refused' });
       return;
     }
+    const waits = setupWaitsText({
+      terminalCommand: pathActionable && pathChecked,
+      startAtLogin:
+        keepRunningShown &&
+        keepRunningChecked &&
+        !iconOnly &&
+        result.showIconAndStartAtLoginNotApplied === undefined,
+    });
+    if (waits !== null) toast.warning(waits);
     if (result.skillCopiesKept?.length)
       toast.warning(t(SKILL_KEPT_IN_PLACE), {
         description: (

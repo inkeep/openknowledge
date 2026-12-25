@@ -14654,6 +14654,9 @@ msgstr "로그인 시 시작"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "로그인 시 시작에 승인이 필요합니다. 설정 > {backgroundSection}에서 허용하세요."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName}을(를) 종료하고 응용 프로그램 폴더에서 열면 로그인 시 시작이 작동합니다."
+
 msgid "Start source completion"
 msgstr "소스 자동 완성 시작"
 
@@ -15954,6 +15957,12 @@ msgstr "셸이 시작되기 전에 터미널 백그라운드 서비스가 중지
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "터미널이 구성된 셸에서 이 명령을 실행할 수 없습니다."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName}을(를) 종료하고 응용 프로그램 폴더에서 열면 터미널 명령과 로그인 시 시작이 작동합니다."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "{productName}을(를) 종료하고 응용 프로그램 폴더에서 열면 터미널 명령을 사용할 수 있습니다."
 
 msgid "The terminal couldn't start."
 msgstr "터미널을 시작하지 못했습니다."

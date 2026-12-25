@@ -226,3 +226,7 @@ export function removePathShimFromRcFiles(
 ) {
   return installer.removePathShimFromRcFiles(fixtureOptions(options));
 }
+
+export function commandLinkRepair(options: Parameters<typeof installer.commandLinkRepair>[0]) {
+  return installer.commandLinkRepair(fixtureOptions(options));
+}

@@ -1,3 +1,4 @@
+import { accessSync, constants } from 'node:fs';
 import { posix as pathPosix } from 'node:path';
 import type { HostTrigger } from './background-host/state/host-state.ts';
 import { type DesktopProductName, OK_CHANNEL_ENV, PRODUCT_NAME } from './constants/product.ts';
@@ -39,6 +40,25 @@ export function helperBundleInApp(appContents: string, productName: string): str
 
 export function enclosingAppBundle(execPath: string): string | null {
   return /^(.+?\.app)\/Contents\/(?:MacOS|Frameworks)\//.exec(execPath)?.[1] ?? null;
+}
+
+function isOnReadOnlyVolume(path: string): boolean {
+  try {
+    accessSync(path, constants.W_OK);
+    return false;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === 'EROFS';
+  }
+}
+
+export function runsFromTemporaryPlace(
+  execPath: string,
+  onReadOnlyVolume: (path: string) => boolean = isOnReadOnlyVolume,
+): boolean {
+  const app = enclosingAppBundle(execPath);
+  if (app === null) return false;
+  if (/\/AppTranslocation\/[^/]+\/d\//.test(app)) return true;
+  return app.startsWith('/Volumes/') && onReadOnlyVolume(app);
 }
 
 export interface HelperBundleStart {

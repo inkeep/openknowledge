@@ -31,6 +31,8 @@ const PAYLOAD: OkMcpWiringShowPayload = {
 function install({
   offered = true,
   startAtLoginNeedsNewerMacOS = false,
+  runsFromTemporaryPlace = false,
+  shellDetected = false,
   iconPlace = 'menu-bar',
   iconPlaceRead = async () => iconPlace,
   confirmResult = async () => ({ ok: true }),
@@ -38,6 +40,8 @@ function install({
 }: {
   offered?: boolean;
   startAtLoginNeedsNewerMacOS?: boolean;
+  runsFromTemporaryPlace?: boolean;
+  shellDetected?: boolean;
   iconPlace?: BackgroundHostIconPlace;
   iconPlaceRead?: () => Promise<BackgroundHostIconPlace>;
   confirmResult?: () => Promise<OkMcpWiringResult>;
@@ -49,6 +53,7 @@ function install({
     configurable: true,
     value: {
       platform: 'darwin',
+      runsFromTemporaryPlace,
       config: { mcpLauncher: 'cloud' },
       cloud: {
         backgroundHost: { iconPlace: iconPlaceRead, startAtLoginNeedsNewerMacOS },
@@ -60,7 +65,11 @@ function install({
           return confirmResult();
         },
         onShow: (listener: (payload: OkMcpWiringShowPayload) => void) => {
-          listener({ ...PAYLOAD, showIconAndStartAtLoginOffered: offered });
+          listener({
+            ...PAYLOAD,
+            showIconAndStartAtLoginOffered: offered,
+            pathInstall: { ...PAYLOAD.pathInstall, shellDetected },
+          });
           return () => {};
         },
         signalReady: () => {},
@@ -153,6 +162,58 @@ test('on a macOS version that cannot start the app at login, setup offers only t
       "Couldn't turn on the icon. Turn it on in Settings > Startup and background.",
     ),
   ).toBeVisible();
+});
+
+test.each([
+  [true, true, 'The terminal command and Start at login'],
+  [true, false, 'The terminal command'],
+  [false, true, 'Start at login'],
+  [false, false, null],
+])(
+  'finishing setup from the disk image with the command ticked=%s and the icon ticked=%s says what waits: %s',
+  async (command, icon, waits) => {
+    const { store } = install({ runsFromTemporaryPlace: true, shellDetected: true });
+    renderWithI18n(
+      <>
+        <McpConsentDialogBody store={store} />
+        <BaseToaster />
+      </>,
+    );
+    const iconBox = await screen.findByRole('checkbox', { name: LABEL });
+    if (!command) await userEvent.click(screen.getByRole('checkbox', { name: /CLI command/ }));
+    if (!icon) await userEvent.click(iconBox);
+    const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
+    const finished = vi.waitFor(() => notices.getByText(/This can be configured in Settings/), {
+      timeout: 10_000,
+    });
+    await Promise.all([
+      finished,
+      userEvent.click(screen.getByRole('button', { name: 'Finish setup' })),
+    ]);
+    const said = notices.queryByText(/will work once you/);
+    if (waits === null) expect(said).toBeNull();
+    else
+      expect(said).toHaveTextContent(
+        `${waits} will work once you quit OpenKnowledge and open it from your Applications folder.`,
+      );
+  },
+);
+
+test('a Start at login that could not be turned on from the disk image is not promised for later', async () => {
+  const { store } = install({
+    runsFromTemporaryPlace: true,
+    confirmResult: async () => ({ ok: true, showIconAndStartAtLoginNotApplied: 'icon' }),
+  });
+  renderWithI18n(
+    <>
+      <McpConsentDialogBody store={store} />
+      <BaseToaster />
+    </>,
+  );
+  await userEvent.click(await screen.findByRole('button', { name: 'Finish setup' }));
+  const notices = within(screen.getByRole('region', { name: 'Notifications', hidden: true }));
+  expect(await notices.findByText(/Couldn't turn on the icon or Start at login/)).toBeVisible();
+  expect(notices.queryByText(/will work once you/)).toBeNull();
 });
 
 test.each(['Skip for now', 'Escape'] as const)(

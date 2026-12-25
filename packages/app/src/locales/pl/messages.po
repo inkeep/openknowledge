@@ -14654,6 +14654,9 @@ msgstr "Uruchamiaj po zalogowaniu"
 msgid "Start at login needs approval. Allow it in Settings > {backgroundSection}."
 msgstr "Uruchamianie po zalogowaniu wymaga zatwierdzenia. Zezwól na nie w Ustawieniach > {backgroundSection}."
 
+msgid "Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Uruchamianie po zalogowaniu zadziała, gdy zamkniesz {productName} i otworzysz go z folderu Aplikacje."
+
 msgid "Start source completion"
 msgstr "Uruchom uzupełnianie w źródle"
 
@@ -15954,6 +15957,12 @@ msgstr "Usługa terminala w tle zatrzymała się, zanim powłoka zdążyła się
 
 msgid "The terminal can't run this command in the configured shell."
 msgstr "Terminal nie może wykonać tego polecenia w skonfigurowanej powłoce."
+
+msgid "The terminal command and Start at login will work once you quit {productName} and open it from your Applications folder."
+msgstr "Polecenie terminala i uruchamianie po zalogowaniu zadziałają, gdy zamkniesz {productName} i otworzysz go z folderu Aplikacje."
+
+msgid "The terminal command will work once you quit {productName} and open it from your Applications folder."
+msgstr "Polecenie terminala zadziała, gdy zamkniesz {productName} i otworzysz go z folderu Aplikacje."
 
 msgid "The terminal couldn't start."
 msgstr "Nie udało się uruchomić terminala."
