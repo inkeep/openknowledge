@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, unlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -214,10 +214,26 @@ async function main() {
     if (KEEP_ALIVE) {
       clearTimeout(timeoutHandle);
       const channelLine = CHANNEL === 'latest' ? '' : `channel: ${CHANNEL}\n`;
-      writeFileSync(
-        DEV_APP_UPDATE_YML,
-        `provider: generic\nurl: http://127.0.0.1:${port}\n${channelLine}updaterCacheDirName: openknowledge-updater-dev\n`,
-      );
+      const devConfig = `provider: generic\nurl: http://127.0.0.1:${port}\n${channelLine}updaterCacheDirName: openknowledge-updater-dev\n`;
+      const handleSignal = (sig) => {
+        console.log(`[mock-updater] event=shutdown reason=signal-${sig} port=${port}`);
+        if (existsSync(DEV_APP_UPDATE_YML)) {
+          try {
+            if (readFileSync(DEV_APP_UPDATE_YML, 'utf8') === devConfig) {
+              unlinkSync(DEV_APP_UPDATE_YML);
+              console.log(`[mock-updater] event=dev-config-removed path=${DEV_APP_UPDATE_YML}`);
+            }
+          } catch (err) {
+            console.warn(
+              `[mock-updater] event=dev-config-cleanup-failed message=${err?.message ?? err}`,
+            );
+          }
+        }
+        process.exit(0);
+      };
+      process.on('SIGINT', () => handleSignal('sigint'));
+      process.on('SIGTERM', () => handleSignal('sigterm'));
+      writeFileSync(DEV_APP_UPDATE_YML, devConfig);
       console.log(
         `[mock-updater] event=dev-config-written path=${DEV_APP_UPDATE_YML} channel=${CHANNEL}`,
       );
@@ -237,25 +253,6 @@ async function main() {
     clearTimeout(timeoutHandle);
     server.close(() => process.exit(2));
   }
-
-  const handleSignal = (sig) => {
-    shutdownReason = `signal-${sig}`;
-    console.log(`[mock-updater] event=shutdown reason=${shutdownReason} port=${port}`);
-    clearTimeout(timeoutHandle);
-    if (KEEP_ALIVE && existsSync(DEV_APP_UPDATE_YML)) {
-      try {
-        unlinkSync(DEV_APP_UPDATE_YML);
-        console.log(`[mock-updater] event=dev-config-removed path=${DEV_APP_UPDATE_YML}`);
-      } catch (err) {
-        console.warn(
-          `[mock-updater] event=dev-config-cleanup-failed message=${err?.message ?? err}`,
-        );
-      }
-    }
-    server.close(() => process.exit(0));
-  };
-  process.on('SIGINT', () => handleSignal('sigint'));
-  process.on('SIGTERM', () => handleSignal('sigterm'));
 }
 
 main().catch((err) => {

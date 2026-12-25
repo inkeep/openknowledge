@@ -1,7 +1,10 @@
 import { spawn } from 'node:child_process';
+import { once } from 'node:events';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
+import { withTempDir } from '../../../../test-support/temp-dir.test-helper.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const SCRIPT_PATH = join(dirname(__filename), '..', '..', 'scripts', 'smoke-mock-update.mjs');
@@ -84,4 +87,52 @@ describe('smoke-mock-update.mjs — self-test round-trip', () => {
     expect(result.stderr).toContain('unsupported OK_UPDATER_MOCK_CHANNEL=rc');
     expect(result.stdout).not.toContain('event=start');
   }, 15000);
+
+  test.skipIf(process.platform === 'win32').for([
+    { act: 'removes the dev-app-update.yml it wrote', laterConfig: undefined },
+    {
+      act: 'keeps the dev-app-update.yml of a server started later',
+      laterConfig: 'provider: generic\nurl: http://127.0.0.1:1\n',
+    },
+  ])(
+    'Ctrl+C on a kept-alive server $act',
+    { timeout: 15_000 },
+    async ({ laterConfig }, { onTestFinished }) => {
+      await withTempDir('ok-smoke-mock-update-', async (desktopRoot) => {
+        const script = join(desktopRoot, 'scripts', 'smoke-mock-update.mjs');
+        const devConfig = join(desktopRoot, 'dev-app-update.yml');
+        mkdirSync(dirname(script));
+        copyFileSync(SCRIPT_PATH, script);
+        const endWithTheTest =
+          "data:text/javascript,process.stdin.on('end',()=>process.exit(3)).resume()";
+        const child = spawn(
+          process.execPath,
+          ['--import', endWithTheTest, script, '--keep-alive'],
+          {
+            env: {
+              ...process.env,
+              OK_UPDATER_MOCK_CHANNEL: 'latest',
+              MOCK_UPDATE_TIMEOUT_MS: '10000',
+            },
+            stdio: ['pipe', 'pipe', 'inherit'],
+          },
+        );
+        const exited = once(child, 'exit');
+        onTestFinished(async () => {
+          child.stdin.end();
+          await exited;
+        });
+        let stdout = '';
+        child.stdout.setEncoding('utf8').on('data', (text: string) => {
+          stdout += text;
+        });
+        await expect.poll(() => stdout, { timeout: 10_000 }).toContain('event=keep-alive');
+        expect(existsSync(devConfig)).toBe(true);
+        if (laterConfig !== undefined) writeFileSync(devConfig, laterConfig);
+        child.kill('SIGINT');
+        expect(await exited).toEqual([0, null]);
+        expect(existsSync(devConfig)).toBe(laterConfig !== undefined);
+      });
+    },
+  );
 });

@@ -57,7 +57,7 @@ export function assertBundleHealth(opts: AssertBundleHealthOpts = {}): BundleHea
   let telemetryChunkGzippedKb: number | undefined;
   if (!telemetryChunk) {
     failures.push(
-      `Expected dist/assets/telemetry-impl-*.js to exist (Vite emits the lazy chunk for every build).`,
+      `Expected dist/assets/telemetry-impl-*.js to exist. Only a build with VITE_OTEL_ENABLED=true emits it.`,
     );
   } else {
     const { gzipped } = readChunk(distAssetsDir, telemetryChunk);
