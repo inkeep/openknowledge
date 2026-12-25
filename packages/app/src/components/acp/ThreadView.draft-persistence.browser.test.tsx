@@ -2254,10 +2254,10 @@ test('undoing a chip removal after unsaved typing before an oversized append res
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    await userEvent.click(composer());
+    await clickWithPointer(composer());
     await userEvent.keyboard('{End} soon');
     await act(() =>
-      userEvent.click(page.getByRole('button', { name: 'Remove Plan from context' })),
+      clickWithPointer(screen.getByRole('button', { name: 'Remove Plan from context' })),
     );
     expect(screen.queryByRole('button', { name: 'Remove Plan from context' })).toBeNull();
     await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
@@ -3490,10 +3490,10 @@ test('removing a middle mention and its trailing space before the first autosave
 
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   try {
-    await userEvent.click(composer());
+    await clickWithPointer(composer());
     await userEvent.keyboard('{ArrowDown}{ArrowDown}{End} oversized before save');
     await act(() =>
-      userEvent.click(page.getByRole('button', { name: 'Remove Plan from context' })),
+      clickWithPointer(screen.getByRole('button', { name: 'Remove Plan from context' })),
     );
     const middleText = composer().querySelectorAll('p')[1]?.firstChild;
     act(() => window.getSelection()?.collapse(middleText ?? expect.unreachable('middle space'), 1));
@@ -3840,9 +3840,10 @@ test('selecting a middle mention and its trailing space together in one Backspac
   expect(savedText(info.threadId)).not.toContain('notes/plan.md');
 });
 
-test('deleting the trailing space first and then removing the middle mention before autosave keeps the surrounding paragraphs', async () => {
-  showBrain('Atlas');
-  const info = mountSentChat();
+async function deleteSpaceAfterMiddleMention(
+  threadId: string,
+  oversizedText: string,
+): Promise<() => number> {
   const doc: JSONContent = {
     type: 'doc',
     content: [
@@ -3857,14 +3858,9 @@ test('deleting the trailing space first and then removing the middle mention bef
       { type: 'paragraph', content: [{ type: 'text', text: 'Third' }] },
     ],
   };
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    await act(async () => stageThreadDraftContent(info.threadId, { doc, attachments: [] }));
-    await act(() => vi.runOnlyPendingTimersAsync());
-  } finally {
-    vi.useRealTimers();
-  }
-  expect(savedText(info.threadId)).toContain('notes/plan.md');
+  await act(async () => stageThreadDraftContent(threadId, { doc, attachments: [] }));
+  await act(() => vi.runOnlyPendingTimersAsync());
+  expect(savedText(threadId)).toContain('notes/plan.md');
 
   const setItem = Storage.prototype.setItem;
   let refusals = 0;
@@ -3873,7 +3869,7 @@ test('deleting the trailing space first and then removing the middle mention bef
     key: string,
     value: string,
   ) {
-    if (value.includes('oversized space first')) {
+    if (value.includes(oversizedText)) {
       refusals += 1;
       throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
     }
@@ -3881,32 +3877,58 @@ test('deleting the trailing space first and then removing the middle mention bef
   });
   onTestFinished(() => refuse.mockRestore());
 
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  try {
-    await userEvent.click(composer());
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{End} oversized space first');
-    const middleParagraph = composer().querySelectorAll('p')[1] ?? expect.unreachable('middle p');
-    const spaceNode = middleParagraph.lastChild ?? expect.unreachable('space node');
-    act(() => window.getSelection()?.collapse(spaceNode, 1));
-    await userEvent.keyboard('{Backspace}');
-    await act(() =>
-      userEvent.click(page.getByRole('button', { name: 'Remove Plan from context' })),
-    );
-    expect(composer().querySelectorAll('p')[1]?.textContent).toBe('');
-    await act(() => vi.runOnlyPendingTimersAsync());
-  } finally {
-    vi.useRealTimers();
-  }
+  await clickWithPointer(composer());
+  await userEvent.keyboard(`{ArrowDown}{ArrowDown}{End} ${oversizedText}`);
+  const middleParagraph = composer().querySelectorAll('p')[1] ?? expect.unreachable('middle p');
+  const spaceNode = middleParagraph.lastChild ?? expect.unreachable('space node');
+  act(() => window.getSelection()?.collapse(spaceNode, 1));
+  await userEvent.keyboard('{Backspace}');
+  expect(refusals).toBe(0);
+  return () => refusals;
+}
 
-  expect(refusals).toBeGreaterThan(0);
-  expect(loadStoredThreadDraft(threadDraftPlace(info.threadId, getShownBrain()))?.doc).toEqual({
+async function removeMiddleMention(): Promise<void> {
+  await act(() =>
+    clickWithPointer(screen.getByRole('button', { name: 'Remove Plan from context' })),
+  );
+  expect(composer().querySelectorAll('p')[1]?.textContent).toBe('');
+}
+
+test('deleting the trailing space first and then removing the middle mention before autosave keeps the surrounding paragraphs', async () => {
+  showBrain('Atlas');
+  const { threadId } = mountSentChat();
+  useControlledTime();
+  const refusals = await deleteSpaceAfterMiddleMention(threadId, 'oversized space first');
+  await removeMiddleMention();
+  expect(refusals()).toBe(0);
+
+  await act(() => vi.runOnlyPendingTimersAsync());
+
+  expect(refusals()).toBeGreaterThan(0);
+  expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))?.doc).toEqual({
     type: 'doc',
     content: [
       { type: 'paragraph', content: [{ type: 'text', text: 'First' }] },
       { type: 'paragraph', content: [{ type: 'text', text: 'Third' }] },
     ],
   });
-  expect(savedText(info.threadId)).not.toContain('notes/plan.md');
+});
+
+test('an autosave refused after only the trailing space of a middle mention was deleted withdraws the saved draft', async () => {
+  showBrain('Atlas');
+  const { threadId } = mountSentChat();
+  useControlledTime();
+  const refusals = await deleteSpaceAfterMiddleMention(threadId, 'oversized space saved');
+
+  await act(() => vi.runOnlyPendingTimersAsync());
+
+  expect(refusals()).toBeGreaterThan(0);
+  expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))).toBeNull();
+
+  await removeMiddleMention();
+  await act(() => vi.runOnlyPendingTimersAsync());
+
+  expect(loadStoredThreadDraft(threadDraftPlace(threadId, getShownBrain()))).toBeNull();
 });
 
 test('two queued older peer storage events arriving after a capacity eviction still allow text recovery', async () => {
