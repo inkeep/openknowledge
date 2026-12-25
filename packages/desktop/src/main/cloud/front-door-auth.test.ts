@@ -1165,7 +1165,10 @@ it('closes the active browser listener before waiting for a held recovery scan',
   expect(await login).toMatchObject({ code: 'sign-in-cancelled' });
 });
 
-it('the production quit drain waits for the rotated account credential to reach storage', async () => {
+it.each([
+  { last: 'the rotated account credential to reach storage', slidesFirst: true },
+  { last: 'the open presentations to close', slidesFirst: false },
+])('the production quit drain waits for $last', async ({ slidesFirst }) => {
   const h = harness();
   await h.auth.ensure(ORIGIN, { interactive: true });
   const write = holdWrite(h.store);
@@ -1184,6 +1187,10 @@ it('the production quit drain waits for the rotated account credential to reach 
   const deferred: (() => void)[] = [];
   const slidesDrained = Promise.withResolvers<void>();
   const closeSlides = vi.fn(() => slidesDrained.promise);
+  const failedParts: unknown[] = [];
+  const [first, last] = slidesFirst
+    ? [slidesDrained, write.release]
+    : [write.release, slidesDrained];
   const context: { run?: ReturnType<typeof createTerminalQuitDrain> } = {};
   Object.assign(context, {
     createTerminalQuitDrain,
@@ -1204,7 +1211,7 @@ it('the production quit drain waits for the rotated account credential to reach 
     flushDesktopLogger: () => undefined,
     cloudBackgroundHost: undefined,
     app: { quit },
-    getLogger: () => silent,
+    getLogger: () => ({ ...silent, warn: (part: unknown) => failedParts.push(part) }),
   });
   try {
     runInNewContext(`run = ${initializer.getText()}`, context);
@@ -1217,11 +1224,12 @@ it('the production quit drain waits for the rotated account credential to reach 
     expect(deferred).toHaveLength(0);
     expect(h.store.entries.get(`${ISSUER}|${RESOURCE}`)?.refreshToken).toBe('rt-1');
     expect(closeSlides).toHaveBeenCalledTimes(1);
-    write.release.resolve();
+    first.resolve();
     await drain();
     expect(deferred).toHaveLength(0);
-    slidesDrained.resolve();
+    last.resolve();
     await vi.waitFor(() => expect(deferred).toHaveLength(1));
+    expect(failedParts).toEqual([]);
     deferred[0]?.();
     expect(quit).toHaveBeenCalledTimes(1);
     expect(h.store.entries.get(`${ISSUER}|${RESOURCE}`)?.refreshToken).toBe('rt-2');
