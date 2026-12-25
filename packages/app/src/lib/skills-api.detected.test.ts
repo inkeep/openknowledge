@@ -1,12 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { serveDeviceSkillsFrom } from './device-skills-home.test-helper';
 import {
+  checkSkillFileText,
+  deleteSkillFile,
   fetchDetectedSkillPreview,
   listDetectedSkills,
+  loadSkillFileText,
+  renameSkillFile,
   resolveGlobalSkillFork,
+  writeSkillFile,
 } from './skills-api';
 
 vi.mock('@/lib/documents-events', () => ({ emitSkillsChanged: () => {} }));
@@ -14,7 +19,7 @@ vi.mock('@/lib/documents-events', () => ({ emitSkillsChanged: () => {} }));
 const skillMd = (name: string, description: string) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`;
 
-function homeWith(files: Readonly<Record<string, string>>): string {
+function homeWith(files: Readonly<Record<string, string | Uint8Array>>): string {
   const home = mkdtempSync(join(tmpdir(), 'ok-detected-preview-test-'));
   onTestFinished(() => rmSync(home, { recursive: true, force: true }));
   for (const [file, text] of Object.entries(files)) {
@@ -206,4 +211,121 @@ test('the other copy of a forked Global skill is previewed with its own text and
   expect(
     await fetchDetectedSkillPreview({ scope: 'global', source: '.codex/skills/shared/SKILL.md' }),
   ).toEqual({ ok: false, error: 'This skill is no longer detected.' });
+});
+
+const SCRIPT = 'scripts/run.sh';
+const change = {
+  create: (file: { scope: 'global'; name: string; host: string }) =>
+    writeSkillFile({ ...file, path: 'scripts/new.sh', content: '', createOnly: true }),
+  save: (file: { scope: 'global'; name: string; host: string }) =>
+    writeSkillFile({ ...file, path: SCRIPT, content: 'echo edited\n', base: 'echo same\n' }),
+  rename: (file: { scope: 'global'; name: string; host: string }) =>
+    renameSkillFile({ ...file, from: SCRIPT, to: 'scripts/renamed.sh' }),
+  delete: (file: { scope: 'global'; name: string; host: string }) =>
+    deleteSkillFile({ ...file, path: SCRIPT }),
+};
+
+const LARGE_FILE = 'references/large.md';
+const LARGE_TEXT = 'A line of a long reference.\n'.repeat(12_000);
+const LATIN_1_FILE = 'scripts/latin-1.sh';
+
+describe('a file of a Global skill that .agents and Cursor hold alike, and Claude and Codex hold with other text', () => {
+  const home = (extra: Readonly<Record<string, string | Uint8Array>> = {}) =>
+    homeWith(
+      Object.fromEntries<string | Uint8Array>(
+        Object.entries({
+          agents: 'Ours',
+          cursor: 'Ours',
+          claude: 'Theirs',
+          codex: 'Theirs',
+        }).flatMap(([tool, description]) => [
+          [`.${tool}/skills/shared/SKILL.md`, skillMd('shared', description)],
+          [`.${tool}/skills/shared/${SCRIPT}`, 'echo same\n'],
+          ...Object.entries(extra).map(([file, held]): [string, string | Uint8Array] => [
+            `.${tool}/skills/shared/${file}`,
+            held,
+          ]),
+        ]),
+      ),
+    );
+  const listedScript = (folder: string) => join(folder, '.agents/skills/shared', SCRIPT);
+
+  test.each(['agents', 'cursor', 'claude', 'codex'])(
+    'is read from the copy %s holds',
+    async (host) => {
+      serveDeviceSkillsFrom(home());
+
+      expect(
+        await loadSkillFileText({ scope: 'global', name: 'shared', host, path: 'SKILL.md' }),
+      ).toMatchObject({
+        ok: true,
+        text: skillMd('shared', ['agents', 'cursor'].includes(host) ? 'Ours' : 'Theirs'),
+      });
+      expect(
+        await loadSkillFileText({ scope: 'global', name: 'shared', host, path: 'scripts/none.sh' }),
+      ).toMatchObject({ ok: false, status: 404 });
+    },
+  );
+
+  test.each(['agents', 'claude', 'codex'])(
+    'is read whole whatever its size from the copy %s holds, and refused when it is not UTF-8',
+    async (host) => {
+      const latin1 = Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x0a]);
+      serveDeviceSkillsFrom(home({ [LARGE_FILE]: LARGE_TEXT, [LATIN_1_FILE]: latin1 }));
+      const read = (path: string) =>
+        loadSkillFileText({ scope: 'global', name: 'shared', host, path });
+
+      expect(await read(LARGE_FILE)).toMatchObject({ ok: true, text: LARGE_TEXT });
+      expect(await read(LATIN_1_FILE)).toEqual({ ok: false, status: 415 });
+    },
+  );
+
+  test('is checked for changes without the text of the rest of its copy', async () => {
+    const { skillRequests } = serveDeviceSkillsFrom(home());
+    const file = { scope: 'global', name: 'shared', host: 'claude', path: SCRIPT } as const;
+    const shown = await loadSkillFileText(file);
+    const revision = shown.ok ? shown.revision : undefined;
+    skillRequests.length = 0;
+
+    expect(await checkSkillFileText(file, revision, new AbortController().signal)).toEqual({
+      kind: 'unchanged',
+    });
+    expect(skillRequests).toEqual([
+      'GET /v1/local/device/skills/shared',
+      'GET /v1/local/device/detected-skills/files',
+    ]);
+  });
+
+  test.each(
+    (['create', 'save', 'rename', 'delete'] as const).flatMap((action) =>
+      ['claude', 'codex', 'opencode'].map((host) => ({ action, host })),
+    ),
+  )('is left alone by a $action that names $host', async ({ action, host }) => {
+    const folder = home();
+    const { skillRequests } = serveDeviceSkillsFrom(folder);
+
+    expect(await change[action]({ scope: 'global', name: 'shared', host })).toMatchObject({
+      ok: false,
+      error: 'Nothing changed.',
+      ...(action === 'create' ? { noticeDescription: 'Nothing changed.' } : {}),
+    });
+    expect(readFileSync(listedScript(folder), 'utf-8')).toBe('echo same\n');
+    expect(skillRequests).toEqual(['GET /v1/local/device/skills/shared']);
+  });
+
+  test.each(
+    (['save', 'rename', 'delete'] as const).flatMap((action) =>
+      ['agents', 'cursor'].map((host) => ({ action, host })),
+    ),
+  )('is changed by a $action that names $host', async ({ action, host }) => {
+    const folder = home();
+    serveDeviceSkillsFrom(folder);
+
+    expect(await change[action]({ scope: 'global', name: 'shared', host })).toMatchObject({
+      ok: true,
+    });
+    expect(existsSync(listedScript(folder)) && readFileSync(listedScript(folder), 'utf-8')).toBe(
+      action === 'save' ? 'echo edited\n' : false,
+    );
+  });
 });

@@ -38,6 +38,7 @@ import { subscribeToSkillsChanged } from '@/lib/documents-events';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { skillEntryFileLivePath, skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import {
+  globalSkillCopy,
   isGlobalSkillFork,
   SKILL_SCOPE_ORDER,
   skillDir,
@@ -234,17 +235,27 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
     activeTarget.name === name &&
     activeTarget.level === scope &&
     activeTarget.path === path;
+  const openCopyHost =
+    activeTarget?.kind === 'skill-file'
+      ? activeTarget.host
+      : activeTarget?.kind === 'skill-preview'
+        ? activeTarget.subtitle || undefined
+        : undefined;
+  const isOpenCopy = (skill: SkillsListEntry): boolean =>
+    skill.scope !== 'global' ||
+    globalSkillCopy(skills, { name: skill.name, host: openCopyHost }) === skill;
   const isFileActive = (skill: SkillsListEntry, filePath: string): boolean => {
     const ext = filePath.slice(filePath.lastIndexOf('.') + 1).toLowerCase();
     if (!skill.managed && !readsOverHttp(skill) && (ext === 'md' || ext === 'mdx')) {
       return activePath === skillEntryFileLivePath(skill, filePath);
     }
     return (
-      (activeTarget?.kind === 'skill-file' &&
+      isOpenCopy(skill) &&
+      ((activeTarget?.kind === 'skill-file' &&
         activeTarget.scope === skill.scope &&
         activeTarget.name === skill.name &&
         activeTarget.path === filePath) ||
-      isPreviewActiveFor(skill.name, skill.scope, filePath)
+        isPreviewActiveFor(skill.name, skill.scope, filePath))
     );
   };
   const isSkillMdActive = (skill: SkillsListEntry): boolean =>
@@ -255,7 +266,7 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
       openTabs,
       documentPath: skillEntryLivePath(skill),
     }) ||
-    isPreviewActiveFor(skill.name, skill.scope);
+    (isOpenCopy(skill) && isPreviewActiveFor(skill.name, skill.scope));
 
   const ensureDetectedFiles = (s: CatalogSkill, source: string) => {
     const id = detectedId(s);

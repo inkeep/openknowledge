@@ -58,6 +58,7 @@ function preview(props: {
   name: string;
   level: 'global' | 'project';
   path?: string;
+  subtitle?: string;
 }) {
   render(<SkillPreviewTab flavor="detected" subtitle="claude" {...props} />);
 }
@@ -147,4 +148,14 @@ test('a skill that is no longer detected shows no text', async () => {
   );
   expect(viewerText()).toBe('');
   expect(reads).toEqual([]);
+});
+
+test('a link that names a tool by a word every object knows shows the preview with that word', async () => {
+  serveDeviceSkills();
+
+  preview({ source: '.x/skills/y', name: 'y', level: 'global', subtitle: '__proto__' });
+
+  await waitFor(() =>
+    expect(document.body.textContent).toContain('detected in __proto__ at the Global level.'),
+  );
 });

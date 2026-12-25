@@ -120,13 +120,16 @@ describe('SkillFileDeleteDialog outcome branches', () => {
   });
 
   test.each([
-    { scope: 'global' as const, hostQualifier: 'codex' },
+    { copy: 'differing', scope: 'global' as const, hostQualifier: 'codex' },
+    { copy: 'listed', scope: 'global' as const, hosts: ['codex', 'cursor'] },
+    { copy: "tab's own", scope: 'global' as const, hosts: ['agents', 'codex'], host: 'codex' },
     {
+      copy: 'differing',
       scope: 'project' as const,
       path: '.codex/skills/demo/SKILL.md',
       conflictHosts: ['agents'],
     },
-  ])('deleting a file in a $scope fork sends its selected host', async (fork) => {
+  ])('deleting from a $copy $scope copy names its tool', async ({ copy: _, host, ...fork }) => {
     deleteSkillFile.mockResolvedValue({ ok: true, existed: true });
     const { SkillFileDeleteDialog } = await import('./SkillFileDeleteDialog');
     render(
@@ -134,6 +137,7 @@ describe('SkillFileDeleteDialog outcome branches', () => {
         target={{
           skill: { ...skill, ...fork },
           filePath: 'scripts/run.sh',
+          host,
         }}
         onOpenChange={onOpenChange}
       />,
@@ -149,26 +153,18 @@ describe('SkillFileDeleteDialog outcome branches', () => {
     });
   });
 
-  test('deleting one machine fork retains the other fork file tab', async () => {
-    const codexTab = skillFileTabId({
-      scope: 'global',
-      name: 'demo',
-      path: 'scripts/run.sh',
-      host: 'codex',
-    });
-    const claudeTab = skillFileTabId({
-      scope: 'global',
-      name: 'demo',
-      path: 'scripts/run.sh',
-      host: 'claude',
-    });
-    openTabs = [codexTab, claudeTab];
+  test('deleting a file of a global copy closes every tab on it and retains the tab of a differing copy', async () => {
+    const tab = (host?: string) =>
+      skillFileTabId({ scope: 'global', name: 'demo', path: 'scripts/run.sh', host });
+    const tabsOfCopy = [tab(), tab('codex'), tab('cursor')];
+    const claudeTab = tab('claude');
+    openTabs = [...tabsOfCopy, claudeTab];
     deleteSkillFile.mockResolvedValue({ ok: true, existed: true });
     const { SkillFileDeleteDialog } = await import('./SkillFileDeleteDialog');
     render(
       <SkillFileDeleteDialog
         target={{
-          skill: { ...skill, scope: 'global', hostQualifier: 'codex' },
+          skill: { ...skill, scope: 'global', hosts: ['codex', 'cursor'] },
           filePath: 'scripts/run.sh',
         }}
         onOpenChange={onOpenChange}
@@ -177,7 +173,6 @@ describe('SkillFileDeleteDialog outcome branches', () => {
 
     await userEvent.click(screen.getByRole('button', { name: /^Delete$/ }));
 
-    expect(closeTabs).toHaveBeenCalledWith([codexTab], { force: true });
-    expect(openTabs).toContain(claudeTab);
+    expect(closeTabs).toHaveBeenCalledExactlyOnceWith(tabsOfCopy, { force: true });
   });
 });

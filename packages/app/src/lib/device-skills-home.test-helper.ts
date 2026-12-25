@@ -25,7 +25,8 @@ export function serveDeviceSkillsFrom(
         if (!/^\/v1\/local\/device\/(detected-)?skills(\/|$)/.test(target.pathname))
           return endpoint.inputs.fetch(url, init);
         const method = (init.method ?? 'GET').toUpperCase();
-        skillRequests.push(`${method} ${target.pathname}`);
+        const content = target.searchParams.has('includeContent') ? '?includeContent' : '';
+        skillRequests.push(`${method} ${target.pathname}${content}`);
         const answered = await api.handle(new Request(target, init));
         return answered ?? new Response(null, { status: 404 });
       },

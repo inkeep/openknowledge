@@ -73,7 +73,12 @@ describe('tabIdsForSkill', () => {
 
 describe('tabIdsForSkillFile', () => {
   test('selects both tab shapes for the deleted file, and only that file', () => {
-    const skill = { scope: 'project', name: 'demo', path: '.agents/skills/demo/SKILL.md' } as const;
+    const skill = {
+      scope: 'project' as const,
+      name: 'demo',
+      path: '.agents/skills/demo/SKILL.md',
+      hosts: ['agents'],
+    };
     const scriptTab = skillFileTabId({
       scope: 'project',
       name: 'demo',
@@ -94,6 +99,27 @@ describe('tabIdsForSkillFile', () => {
       ),
     ).toEqual([refDocTab]);
   });
+
+  test.each([
+    { copies: 'one copy', conflictHosts: [], selected: ['agents', 'codex'] },
+    { copies: 'copies that differ', conflictHosts: ['codex'], selected: ['agents'] },
+  ])(
+    'of a brain skill with $copies, selects the tabs that name $selected',
+    ({ conflictHosts, selected }) => {
+      const tabOf = (host: string) =>
+        skillFileTabId({ scope: 'project', name: 'demo', path: 'scripts/run.sh', host });
+      const skill = {
+        scope: 'project' as const,
+        name: 'demo',
+        path: '.agents/skills/demo/SKILL.md',
+        hosts: ['agents'],
+        conflictHosts,
+      };
+      expect(tabIdsForSkillFile(['agents', 'codex'].map(tabOf), skill, 'scripts/run.sh')).toEqual(
+        selected.map(tabOf),
+      );
+    },
+  );
 });
 
 describe('skillFileForPath', () => {

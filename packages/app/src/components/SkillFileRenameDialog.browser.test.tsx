@@ -32,10 +32,11 @@ test('a path the skill cannot hold is explained on the field, and any other fold
           scope: 'global',
           name: 'demo',
           path: '.agents/skills/demo/SKILL.md',
-          hosts: ['agents'],
+          hosts: ['agents', 'cursor'],
           installed: true,
         },
         filePath: 'references/notes.md',
+        host: 'cursor',
       }}
       onOpenChange={onOpenChange}
     />,
@@ -63,5 +64,8 @@ test('a path the skill cannot hold is explained on the field, and any other fold
   await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
   await expect.poll(() => onOpenChange.mock.calls).toEqual([[false]]);
-  expect(renameSkillFile.mock.lastCall?.[0]).toMatchObject({ to: 'guides/notes.md' });
+  expect(renameSkillFile.mock.lastCall?.[0]).toMatchObject({
+    host: 'cursor',
+    to: 'guides/notes.md',
+  });
 });

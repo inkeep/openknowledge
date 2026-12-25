@@ -66,7 +66,9 @@ export function currentLinkSourcePath(locationHash = currentRoute()): string {
       return route.documentPath ?? '';
     case 'skill-file': {
       const skillFile = skillFileFromHash(locationHash);
-      return skillFile ? skillFileLivePath(skillFile.scope, skillFile.name, skillFile.path) : '';
+      return skillFile
+        ? skillFileLivePath(skillFile.scope, skillFile.name, skillFile.path, skillFile.host)
+        : '';
     }
     default:
       return '';

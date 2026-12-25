@@ -20,7 +20,7 @@ import { Input } from '@/components/ui/input';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { skillEntryFileLivePath } from '@/lib/managed-artifact-doc-name';
 import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
-import { skillCopyHost } from '@/lib/skill-scope';
+import { skillFileCopyHost } from '@/lib/skill-scope';
 import { writeSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
@@ -108,7 +108,7 @@ export function SkillFileCreateDialog({
     }
     setSaving(true);
     const isMd = /\.mdx?$/i.test(effective);
-    const host = skillCopyHost(target.skill);
+    const host = skillFileCopyHost(target.skill);
     const result = await writeSkillFile({
       scope: target.skill.scope,
       ...(fileAttempt === undefined ? {} : { fileAttempt }),
@@ -154,7 +154,7 @@ export function SkillFileCreateDialog({
           name: target.skill.name,
           path: effective,
           initialView: 'source',
-          ...(host !== undefined ? { host } : {}),
+          ...(target.skill.conflictHosts?.length ? { host } : {}),
         }),
       );
     } else if (isMd) {

@@ -20,7 +20,7 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/base-field';
 import { Input } from '@/components/ui/input';
 import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
-import { skillCopyHost } from '@/lib/skill-scope';
+import { isSkillCopyOf, skillFileCopyHost } from '@/lib/skill-scope';
 import { renameSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
@@ -29,6 +29,7 @@ import { useFileWriteKey } from '@/lib/use-file-write-key';
 export interface SkillFileRenameTarget {
   skill: SkillsListEntry;
   filePath: string;
+  host?: string;
 }
 
 export function SkillFileRenameDialog({
@@ -65,12 +66,11 @@ export function SkillFileRenameDialog({
       return;
     }
     setSaving(true);
-    const host = target.skill.scope === 'project' ? skillCopyHost(target.skill) : undefined;
     const result = await renameSkillFile({
       scope: target.skill.scope,
       ...(fileAttempt === undefined ? {} : { fileAttempt }),
       name: target.skill.name,
-      host,
+      host: skillFileCopyHost(target.skill, target.host),
       from: target.filePath,
       to: trimmed,
     });
@@ -92,7 +92,7 @@ export function SkillFileRenameDialog({
         scope: target.skill.scope,
         name: target.skill.name,
         path: target.filePath,
-        ...(host === undefined ? {} : { host }),
+        isOpenIn: (tabHost) => isSkillCopyOf(target.skill, tabHost),
       },
       { name: target.skill.name, path: result.to },
     );

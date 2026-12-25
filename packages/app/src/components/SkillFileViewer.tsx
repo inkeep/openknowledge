@@ -3,6 +3,7 @@ import { skillFileLivePath, skillLivePath } from '@inkeep/openknowledge-core/con
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import { isProtectedSkillName } from '@inkeep/openknowledge-core/skills-catalog/served-skill';
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import { Eye, Pencil } from 'lucide-react';
 import { type RefObject, type SetStateAction, useEffect, useRef, useState } from 'react';
 import { AssetPreviewBody } from '@/components/AssetPreview';
@@ -13,14 +14,23 @@ import { ProseFindBar } from '@/components/ProseFindBar';
 import { SkillMarkdownLoader } from '@/components/SkillMarkdownLoader';
 import { SkillMarkdownViewer } from '@/components/SkillMarkdownViewer';
 import { Button } from '@/components/ui/base-button';
+import { ViewerLoadingPane } from '@/components/ViewerStatusPane';
 import { useListedAssetClass } from '@/editor/components/asset-upload-view';
 import { useFindInViewer } from '@/hooks/use-find-in-viewer';
 import { viewerExtensionOf } from '@/lib/asset-view';
+import { heldReadFailure, queryClient } from '@/lib/data/query-client';
+import { globalSkillsReadOptions } from '@/lib/data/skill-lists';
 import { machineSkillsHidden } from '@/lib/device-skills';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { subscribeToReturn } from '@/lib/return-refresh';
 import { useCanChangeSkillsIn } from '@/lib/skill-change-access';
 import type { StoredSkillFile } from '@/lib/skill-operations';
+import {
+  globalSkillCopy,
+  isGlobalSkillFork,
+  skillHostLabel,
+  useSkillScopeLabels,
+} from '@/lib/skill-scope';
 import {
   checkSkillFileText,
   loadSkillFileText,
@@ -151,6 +161,7 @@ export function SkillFileViewer({
 }) {
   const { t } = useLingui();
   const skillName = <EntityName>{name}</EntityName>;
+  const scopeLabels = useSkillScopeLabels();
   const proseRef = useRef<HTMLDivElement | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const inertRef = useRef<HTMLDivElement | null>(null);
@@ -168,8 +179,20 @@ export function SkillFileViewer({
           assetClass: listedStoredClass ?? SKILL_FILE_ASSET_EXT,
           name: storedFile.assetPath,
         });
+  const namesCopy = machineFile && !machineHidden && host !== undefined;
+  const globalRead = globalSkillsReadOptions();
+  const globalList = useQuery({ ...globalRead, enabled: namesCopy }, queryClient);
+  const listRead = globalList.data !== undefined;
+  const namedCopy = namesCopy
+    ? globalSkillCopy(globalList.data?.skills ?? [], { name, host })
+    : undefined;
+  const differs = namedCopy !== undefined && isGlobalSkillFork(namedCopy);
+  const editsListedCopy = !namesCopy || (namedCopy !== undefined && !differs);
+  const [ownDraft, setOwnDraft] = useState<SkillFileDraft | null>(null);
+  const draft = savedDraft === undefined ? ownDraft : savedDraft;
+  const readsOwnCopy = !editsListedCopy && draft === null;
   const editable = machineFile
-    ? !machineHidden
+    ? !machineHidden && !readsOwnCopy
     : canChangeSkillsIn(scope) && !isProtectedSkillName(name) && storedFile === null;
   const isMarkdown = MARKDOWN_EXTENSIONS.has(extension);
   const [view, setView] = useState<SkillFileView>(initialView);
@@ -177,9 +200,8 @@ export function SkillFileViewer({
   const showSource = editable && (!isMarkdown || editing);
   const { findOpen, setFindOpen } = useFindInViewer(isMarkdown && !showSource ? rootRef : inertRef);
   const [revision, setRevision] = useState(0);
-  const [ownDraft, setOwnDraft] = useState<SkillFileDraft | null>(null);
-  const draft = savedDraft === undefined ? ownDraft : savedDraft;
-  const staleSave = draft?.stale === true;
+  const loadKey = `${revision}:${readsOwnCopy}`;
+  const staleSave = draft !== null && (draft.stale === true || (!editsListedCopy && listRead));
   const setDraft = (value: SetStateAction<SkillFileDraft | null>) => {
     if (onDraftChange) onDraftChange(value, view);
     else setOwnDraft(value);
@@ -190,10 +212,18 @@ export function SkillFileViewer({
   const write = useFileWriteKey();
   const [saving, setSaving] = useState(false);
   const [saveFailed, setSaveFailed] = useState(false);
-  const readFile: SkillFileLoad = (signal) =>
-    loadSkillFileText({ scope, name, path, host }, signal);
+  const shownFileRef = {
+    scope,
+    name,
+    path,
+    host: machineFile && !readsOwnCopy ? undefined : host,
+  };
+  const loadAgain = () => {
+    setRevision((current) => current + 1);
+    if (namesCopy) void globalList.refetch({ cancelRefetch: false });
+  };
   const loadShown: SkillFileLoad = (signal) =>
-    readFile(signal).then((result) => {
+    loadSkillFileText(shownFileRef, signal).then((result) => {
       if (result.ok && !signal.aborted) {
         shownRef.current = shownFile(result.text, result.revision);
         if (result.storedFile !== undefined) setStoredFile(result.storedFile);
@@ -201,10 +231,10 @@ export function SkillFileViewer({
       return result;
     });
   const refreshStopped = useOutsideChangeRefresh(
-    machineFile && editable && draft === null && !saving,
-    (known, signal) => checkSkillFileText({ scope, name, path, host }, known, signal),
+    machineFile && !machineHidden && draft === null && !saving,
+    (known, signal) => checkSkillFileText(shownFileRef, known, signal),
     shownRef,
-    () => setRevision((current) => current + 1),
+    loadAgain,
   );
 
   const save = async () => {
@@ -275,9 +305,17 @@ export function SkillFileViewer({
     proseRef.current?.focus();
     latestDraftRef.current = null;
     setDraft(null);
-    setRevision((current) => current + 1);
+    loadAgain();
   };
 
+  if (readsOwnCopy && !listRead && heldReadFailure(globalList, globalRead.queryKey) === undefined)
+    return <ViewerLoadingPane fileName={fileName} dataAttr="data-skill-file-viewer" />;
+
+  const boldName = skillName;
+  const boldHarness = (
+    <strong className="font-medium text-foreground">{skillHostLabel(host ?? '')}</strong>
+  );
+  const boldLevel = <strong className="font-medium text-foreground">{scopeLabels.global}</strong>;
   const storedView =
     storedFile === null || storedMediaKind === null ? null : (
       <AssetPreviewBody assetPath={storedFile.assetPath} mediaKind={storedMediaKind} />
@@ -286,7 +324,7 @@ export function SkillFileViewer({
     storedView
   ) : showSource ? (
     <LazyTextViewer
-      key={revision}
+      key={loadKey}
       fileName={fileName}
       extension={extension}
       loadText={loadShown}
@@ -308,10 +346,11 @@ export function SkillFileViewer({
   ) : isMarkdown ? (
     draft === null ? (
       <SkillMarkdownLoader
-        key={revision}
+        key={loadKey}
         scope={scope}
         name={name}
         path={path}
+        host={host}
         fileName={fileName}
         loadText={loadShown}
       />
@@ -319,12 +358,12 @@ export function SkillFileViewer({
       <SkillMarkdownViewer
         fileName={fileName}
         text={draft.content}
-        linkBasePath={skillFileLivePath(scope, name, path)}
-        skillPathLinkPath={skillLivePath(scope, name)}
+        linkBasePath={skillFileLivePath(scope, name, path, host)}
+        skillPathLinkPath={skillLivePath(scope, name, host)}
       />
     )
   ) : (
-    <LazyTextViewer key={revision} fileName={fileName} extension={extension} loadText={loadShown} />
+    <LazyTextViewer key={loadKey} fileName={fileName} extension={extension} loadText={loadShown} />
   );
 
   return (
@@ -373,8 +412,14 @@ export function SkillFileViewer({
       ) : (
         <div className="flex shrink-0 items-center gap-1.5 border-border border-b bg-muted/35 px-3 py-2 text-muted-foreground text-sm">
           <Eye className="size-4 shrink-0" aria-hidden />
-          <span className="truncate">
-            <Trans>Read-only file in the {skillName} skill</Trans>
+          <span className="min-w-0 wrap-break-word">
+            {differs ? (
+              <Trans>
+                This is a preview of {boldName}, detected in {boldHarness} at the {boldLevel} level.
+              </Trans>
+            ) : (
+              <Trans>Read-only file in the {skillName} skill</Trans>
+            )}
           </span>
         </div>
       )}

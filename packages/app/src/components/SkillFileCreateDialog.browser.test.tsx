@@ -44,7 +44,12 @@ afterEach(() => {
 test.each([
   {
     label: 'a second copy of a Global skill',
-    skill: { scope: 'global', path: '.codex/skills/demo/SKILL.md', hostQualifier: 'codex' },
+    skill: {
+      scope: 'global',
+      path: '.codex/skills/demo/SKILL.md',
+      hostQualifier: 'codex',
+      conflictHosts: ['agents'],
+    },
     sentHost: 'codex',
     opened: {
       kind: 'skill-file',
@@ -53,6 +58,33 @@ test.each([
       name: 'demo',
       path: 'references/new.mdx',
       host: 'codex',
+      initialView: 'source',
+    },
+  },
+  {
+    label: 'the listed copy of a Global skill that another tool holds with other text',
+    skill: { scope: 'global', path: '.codex/skills/demo/SKILL.md', conflictHosts: ['claude'] },
+    sentHost: 'codex',
+    opened: {
+      kind: 'skill-file',
+      target: 'global/demo:codex/references/new.mdx',
+      scope: 'global',
+      name: 'demo',
+      path: 'references/new.mdx',
+      host: 'codex',
+      initialView: 'source',
+    },
+  },
+  {
+    label: 'a Global skill with one copy, whose tabs name no tool,',
+    skill: { scope: 'global', path: '.codex/skills/demo/SKILL.md' },
+    sentHost: 'codex',
+    opened: {
+      kind: 'skill-file',
+      target: 'global/demo/references/new.mdx',
+      scope: 'global',
+      name: 'demo',
+      path: 'references/new.mdx',
       initialView: 'source',
     },
   },

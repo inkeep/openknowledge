@@ -81,6 +81,7 @@ import { openDocInNoteWindow } from '@/lib/open-note-window';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { revealEditorBeforeActing } from '@/lib/reveal-editor';
 import { sessionTabsHostHasFocus } from '@/lib/session-tabs-host';
+import { globalSkillCopy } from '@/lib/skill-scope';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import { cn } from '@/lib/utils';
 import {
@@ -1394,7 +1395,9 @@ export function EditorTabs({
                   const skillFileOwner =
                     tab.kind === 'skill-file'
                       ? tab.host
-                        ? skillFileCandidates.find((skill) => skill.hosts[0] === tab.host)
+                        ? tab.scope === 'global'
+                          ? globalSkillCopy(skillFileCandidates, { name: tab.name, host: tab.host })
+                          : skillFileCandidates.find((skill) => skill.hosts[0] === tab.host)
                         : skillFileCandidates.length === 1
                           ? skillFileCandidates[0]
                           : undefined
@@ -1440,6 +1443,7 @@ export function EditorTabs({
                           <SkillFileContextMenuItems
                             actions={skillActions}
                             filePath={tab.path}
+                            host={tab.host}
                             menuKind="context"
                             skill={skillFileOwner}
                           />

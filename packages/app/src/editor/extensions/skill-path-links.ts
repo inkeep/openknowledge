@@ -31,16 +31,27 @@ export const BUNDLE_PATH_RE = /^\.?\/?((?:references|scripts)(?:\/[A-Za-z0-9_-][
 
 export { isSkillRefCandidate, SKILL_REF_RE };
 
-export function skillDocTarget(documentPath: string): { scope: SkillScope; name: string } | null {
+interface SkillDocTarget {
+  scope: SkillScope;
+  name: string;
+  host?: string;
+}
+
+export function skillDocTarget(documentPath: string): SkillDocTarget | null {
   const inPlace = parseBrainSkillBundleDoc(documentPath);
   if (inPlace) return { scope: 'project', name: inPlace.name };
   const managed = parseManagedArtifactName(documentPath);
-  if (managed?.kind === 'skill') return { scope: managed.scope, name: managed.name };
+  if (managed?.kind === 'skill')
+    return {
+      scope: managed.scope,
+      name: managed.name,
+      ...(managed.host === null ? {} : { host: managed.host }),
+    };
   return null;
 }
 
 export function skillBundlePathNavHash(
-  target: { scope: SkillScope; name: string },
+  target: SkillDocTarget,
   skillPath: string,
   path: string,
 ): string {
@@ -49,7 +60,7 @@ export function skillBundlePathNavHash(
   if (!editable) return hashFromSkillFile({ ...target, path });
   if (target.scope !== 'project') {
     return artifactLinkHash(
-      skillEntryFileLivePath({ scope: target.scope, name: target.name, path: '' }, path),
+      skillEntryFileLivePath({ ...target, path: '', hostQualifier: target.host }, path),
     );
   }
   const skillDir = skillPath.replace(/(?:^|\/)SKILL\.mdx?$/i, '');

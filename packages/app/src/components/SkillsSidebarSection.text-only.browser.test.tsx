@@ -18,18 +18,21 @@ import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
+import { type ResolvedNavigationTarget, skillFileNavigationTarget } from './navigation-targets';
 
 type Decoration = { text?: string; title?: string } | null;
 interface CapturedTree {
   paths: readonly string[];
   onSelectionChange: (selected: readonly string[]) => void;
   renderRowDecoration: (context: { item: { path: string } }) => Decoration;
+  initialSelectedPaths?: readonly string[];
 }
 
 let tree: CapturedTree | null = null;
 let previewTabsEnabled = true;
 const dispositions: (string | undefined)[] = [];
 let contextMenuPath = 'Brain/';
+let activeTarget: ResolvedNavigationTarget | null = null;
 const opened: {
   kind: string;
   scope?: string;
@@ -80,7 +83,7 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
         dispositions.push(options?.disposition);
       },
       activePath: null,
-      activeTarget: null,
+      activeTarget,
       openTabs: [],
       activateTab: () => {},
     }),
@@ -465,6 +468,65 @@ describe('Skills dock on a store brain beside this machine', () => {
       expect.objectContaining({ kind: 'skill-file', scope: 'global', name: 'shared' }),
     ]);
   });
+
+  const previewOf = (
+    host: string,
+    flavor: 'detected' | 'builtin' = 'detected',
+  ): ResolvedNavigationTarget => {
+    const source = `.${host || 'agents'}/skills/shared/SKILL.md`;
+    return {
+      kind: 'skill-preview',
+      target: `${flavor}/${source}/shared`,
+      flavor,
+      source,
+      name: 'shared',
+      subtitle: host,
+      level: 'global',
+    };
+  };
+  const fileOf = (host?: string) =>
+    skillFileNavigationTarget({ scope: 'global', name: 'shared', path: 'SKILL.md', host });
+
+  test.each([
+    { open: 'an address that names no copy', target: fileOf(), marked: ['.agents'] },
+    { open: 'the listed copy', target: fileOf('agents'), marked: ['.agents'] },
+    { open: 'the address of another copy', target: fileOf('claude'), marked: ['claude'] },
+    { open: 'the preview of another copy', target: previewOf('claude'), marked: ['claude'] },
+    { open: 'a built-in skill', target: previewOf('', 'builtin'), marked: ['.agents'] },
+    { open: 'a copy that no row names', target: fileOf('cursor'), marked: [] },
+  ])(
+    'with $open open, only its own row is marked and another copy opens on a click',
+    async ({ target, marked }) => {
+      const other = 'codex';
+      activeTarget = target;
+      onTestFinished(() => {
+        activeTarget = null;
+      });
+      endpoint.answerLocal('device.skills.list', () => ({
+        items: [
+          deviceSkill('shared', {
+            forks: ['claude', 'codex'].map((host) => ({
+              host,
+              path: `.${host}/skills/shared/SKILL.md`,
+              description: null,
+            })),
+          }),
+        ],
+        etag: null,
+        hostAliases: {},
+        nextCursor: null,
+      }));
+      await renderDock();
+      await waitFor(() => expect(tree?.paths).toContain('Global/shared (codex)/SKILL.md'));
+      expect(tree?.initialSelectedPaths ?? []).toEqual(
+        marked.map((row) => `Global/shared (${row})/SKILL.md`),
+      );
+
+      opened.length = 0;
+      act(() => tree?.onSelectionChange([`Global/shared (${other})/SKILL.md`]));
+      expect(opened).toEqual([expect.objectContaining({ kind: 'skill-preview', subtitle: other })]);
+    },
+  );
 
   test('a detected skill opens for editing on the folder host that serves this machine', async () => {
     await renderDock();

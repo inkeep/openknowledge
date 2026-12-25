@@ -8,7 +8,7 @@ import type { StoredSkillsList } from '@/lib/brain-skill-answers';
 import { brainSkillOperations } from '@/lib/brain-skill-operations';
 import { brainSetupUnavailableCopy } from '@/lib/cloud-connection-copy';
 import { deviceSkillOperations } from '@/lib/device-skill-operations';
-import { deviceSkills } from '@/lib/device-skills';
+import { deviceDetectedSkills, deviceSkills } from '@/lib/device-skills';
 import { presentedPendingBrain } from '@/lib/pending-brain-presentation';
 import type { BrainRequestScope } from '@/lib/public-api-client';
 
@@ -121,9 +121,10 @@ export async function skillsIn(
   const options = signal === undefined ? {} : { signal };
   if (scope === 'global') {
     const skills = deviceSkills();
-    if (skills === null)
+    const detected = deviceDetectedSkills();
+    if (skills === null || detected === null)
       throw new PageRefusal(501, 'feature-disabled', t`This action is unavailable on this server`);
-    return deviceSkillOperations(skills, options);
+    return deviceSkillOperations(skills, detected, options);
   }
   if (presentedPendingBrain() !== null)
     throw new PageRefusal(501, 'feature-disabled', brainSetupUnavailableCopy());

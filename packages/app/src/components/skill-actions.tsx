@@ -77,8 +77,8 @@ export interface SkillActions {
   requestResolveFork: (skill: SkillsListEntry) => void;
   requestRename: (skill: SkillsListEntry, existingNames: ReadonlySet<string>) => void;
   requestScopeMove: (skill: SkillsListEntry, toScope: SkillScope) => void;
-  requestFileRename: (skill: SkillsListEntry, filePath: string) => void;
-  requestFileDelete: (skill: SkillsListEntry, filePath: string) => void;
+  requestFileRename: (skill: SkillsListEntry, filePath: string, host?: string) => void;
+  requestFileDelete: (skill: SkillsListEntry, filePath: string, host?: string) => void;
   requestFileCreate: (skill: SkillsListEntry, prefix?: string) => void;
   dialogs: ReactNode;
 }
@@ -252,8 +252,8 @@ export function useSkillActions(): SkillActions {
     requestRename: (skill, existingNames) => setRenameTarget({ skill, existingNames }),
     requestScopeMove: (skill, toScope) =>
       setScopeMoveTarget({ scope: skill.scope, name: skill.name, toScope }),
-    requestFileRename: (skill, filePath) => setFileRenameTarget({ skill, filePath }),
-    requestFileDelete: (skill, filePath) => setFileDeleteTarget({ skill, filePath }),
+    requestFileRename: (skill, filePath, host) => setFileRenameTarget({ skill, filePath, host }),
+    requestFileDelete: (skill, filePath, host) => setFileDeleteTarget({ skill, filePath, host }),
     requestFileCreate: (skill, prefix) =>
       setFileCreateTarget(prefix !== undefined ? { skill, prefix } : { skill }),
     dialogs,
@@ -320,16 +320,19 @@ function SkillCopyPathSubmenu({
 export function SkillFileContextMenuItems({
   skill,
   filePath,
+  host,
   actions,
   menuKind = 'dropdown',
 }: {
   skill: SkillsListEntry;
   filePath: string;
+  host?: string;
   actions: SkillActions;
   menuKind?: SkillMenuKind;
 }) {
   const machineHidden = machineSkillsHidden();
   const canChange = useCanChangeSkillsIn()(skill.scope);
+  const differs = isGlobalSkillFork(skill);
   const absoluteFile = skill.absolutePath
     ? `${skillDir(skill.absolutePath)}/${filePath}`
     : undefined;
@@ -338,10 +341,15 @@ export function SkillFileContextMenuItems({
   return (
     <>
       <SkillMenuGroup menuKind={menuKind}>
-        {!canChange || (skill.scope === 'global' && machineHidden) ? null : (
+        {!canChange || (skill.scope === 'global' && machineHidden) ? null : differs ? (
+          <SkillMenuItem menuKind={menuKind} onClick={() => actions.requestResolveFork(skill)}>
+            <GitMerge aria-hidden />
+            <Trans>Resolve</Trans>
+          </SkillMenuItem>
+        ) : (
           <SkillMenuItem
             menuKind={menuKind}
-            onClick={() => actions.requestFileRename(skill, filePath)}
+            onClick={() => actions.requestFileRename(skill, filePath, host)}
           >
             <PencilLine aria-hidden />
             <Trans>Rename</Trans>
@@ -354,14 +362,14 @@ export function SkillFileContextMenuItems({
           relativePath={relativeFile}
         />
       </SkillMenuGroup>
-      {canChange ? (
+      {canChange && !differs ? (
         <>
           <SkillMenuSeparator menuKind={menuKind} />
           <SkillMenuGroup menuKind={menuKind}>
             <SkillMenuItem
               menuKind={menuKind}
               variant="destructive"
-              onClick={() => actions.requestFileDelete(skill, filePath)}
+              onClick={() => actions.requestFileDelete(skill, filePath, host)}
             >
               <Trash2 aria-hidden />
               <Trans>Delete</Trans>

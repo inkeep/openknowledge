@@ -1,4 +1,5 @@
 import {
+  EDITOR_LABELS,
   EDITOR_PROJECT_SKILL_ROOT,
   EDITOR_USER_SKILL_ROOT,
 } from '@inkeep/openknowledge-core/constants/editors';
@@ -186,6 +187,20 @@ export function isGlobalSkillFork(
   return skill.scope === 'global' && skill.hostQualifier !== undefined;
 }
 
+export function globalSkillCopy(
+  skills: readonly SkillsListEntry[],
+  { name, host }: { name: string; host: string | undefined },
+): SkillsListEntry | undefined {
+  return skills.find(
+    (skill) => skill.scope === 'global' && skill.name === name && isSkillCopyOf(skill, host),
+  );
+}
+
+export function skillHostLabel(host: string): string {
+  const labels = new Map<string, string>(Object.entries(EDITOR_LABELS));
+  return labels.get(host) ?? host.charAt(0).toUpperCase() + host.slice(1);
+}
+
 export function skillCopyHost(
   skill: Pick<SkillsListEntry, 'scope' | 'path' | 'hostQualifier' | 'conflictHosts'>,
 ): string | undefined {
@@ -195,4 +210,22 @@ export function skillCopyHost(
       ? locateServedSkillPath(skill.path)?.host
       : undefined)
   );
+}
+
+export type SkillCopyEntry = Pick<
+  SkillsListEntry,
+  'scope' | 'path' | 'hosts' | 'hostQualifier' | 'conflictHosts'
+>;
+
+export function skillFileCopyHost(skill: SkillCopyEntry, tabHost?: string): string | undefined {
+  return (
+    skillCopyHost(skill) ?? (skill.scope === 'global' ? (tabHost ?? skill.hosts[0]) : undefined)
+  );
+}
+
+export function isSkillCopyOf(skill: SkillCopyEntry, tabHost: string | undefined): boolean {
+  if (skill.scope === 'global')
+    return tabHost === undefined ? !isGlobalSkillFork(skill) : skill.hosts.includes(tabHost);
+  const host = skillCopyHost(skill);
+  return host === undefined || host === tabHost;
 }

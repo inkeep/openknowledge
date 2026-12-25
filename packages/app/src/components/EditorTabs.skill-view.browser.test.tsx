@@ -57,13 +57,15 @@ vi.mock('@/components/skill-actions', () => ({
   ),
   SkillFileContextMenuItems: ({
     filePath,
+    host,
     skill,
   }: {
     filePath: string;
+    host?: string;
     skill: { path: string };
   }) => (
     <div role="menuitem" tabIndex={-1}>
-      Rename skill file {filePath} of {skill.path}
+      {['Rename skill file', filePath, 'of', skill.path, ...(host ? ['as', host] : [])].join(' ')}
     </div>
   ),
   useSkillActions: () => ({ dialogs: null }),
@@ -180,11 +182,11 @@ describe("a skill's reference file tab", () => {
   });
 
   test('of a global skill acts on the copy its host owns, and offers no file action while two copies fit', async () => {
-    const copy = (host: string) => ({
+    const copy = (host: string, ...alike: string[]) => ({
       scope: 'global',
       name: 'release',
       path: `.${host}/skills/release/SKILL.md`,
-      hosts: [host],
+      hosts: [host, ...alike],
       managed: false,
     });
     const file = { scope: 'global', name: 'release', path: 'agents/openai.yml' } as const;
@@ -193,7 +195,16 @@ describe("a skill's reference file tab", () => {
     const owned = await openTabMenu([skillFileTabId({ ...file, host: 'agents' })], file.path);
     expect(
       within(owned).getByRole('menuitem', {
-        name: 'Rename skill file agents/openai.yml of .agents/skills/release/SKILL.md',
+        name: 'Rename skill file agents/openai.yml of .agents/skills/release/SKILL.md as agents',
+      }),
+    ).toBeTruthy();
+    cleanup();
+
+    rig.globalSkills = [copy('claude', 'cursor'), copy('agents')];
+    const alike = await openTabMenu([skillFileTabId({ ...file, host: 'cursor' })], file.path);
+    expect(
+      within(alike).getByRole('menuitem', {
+        name: 'Rename skill file agents/openai.yml of .claude/skills/release/SKILL.md as cursor',
       }),
     ).toBeTruthy();
     cleanup();

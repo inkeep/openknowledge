@@ -34,7 +34,7 @@ import { useAddableSkillScopes } from '@/lib/device-skills';
 import { hashFromSkillFile, hashFromSkillPreview, type SkillPreviewFlavor } from '@/lib/doc-hash';
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import { openManagedArtifactTab } from '@/lib/open-managed-artifact-tab';
-import { useSkillScopeLabels } from '@/lib/skill-scope';
+import { skillHostLabel, useSkillScopeLabels } from '@/lib/skill-scope';
 import { discoverSkillsInSource, fetchSkillDetail, type SkillCard } from '@/lib/skills-api';
 import { cn } from '@/lib/utils';
 
@@ -171,14 +171,15 @@ export function SkillPreviewTab({ flavor, source, name, subtitle, level, path }:
             />
           ))
       : [];
-  const harnessLabel = subtitle ? subtitle.charAt(0).toUpperCase() + subtitle.slice(1) : subtitle;
 
   const levelLabel = scopeLabels[targetScope];
   const linkedFile = linkedEntry?.canonicalPath ?? linkedEntry?.path ?? null;
   const boldName = <EntityName>{name}</EntityName>;
   const sourcePath = renderFilePath(linkedFile ?? source);
   const boldLevel = <strong className="font-medium text-foreground">{levelLabel}</strong>;
-  const boldHarness = <strong className="font-medium text-foreground">{harnessLabel}</strong>;
+  const boldHarness = (
+    <strong className="font-medium text-foreground">{skillHostLabel(subtitle)}</strong>
+  );
   const pluginName = pluginInfo ? <EntityName>{pluginInfo.plugin}</EntityName> : null;
   const pluginVersion = pluginInfo?.version ? ` (v${pluginInfo.version})` : '';
   const headerLine =

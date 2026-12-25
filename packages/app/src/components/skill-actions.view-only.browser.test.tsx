@@ -99,6 +99,20 @@ describe('the right-click menu on a global skill tab for each brain role', () =>
   });
 });
 
+test('the right-click menu on a file tab of a differing copy offers only what leaves its file alone', async () => {
+  serveDeviceSkills();
+  const items = await openTabMenuAs('editor', (actions) => (
+    <SkillFileContextMenuItems
+      skill={{ ...brainSkill, scope: 'global', hostQualifier: 'claude' }}
+      filePath="scripts/run.sh"
+      actions={actions}
+      menuKind="context"
+    />
+  ));
+
+  expect(items).toEqual(['Resolve', 'Copy path']);
+});
+
 describe('the right-click menu on the Global openknowledge-write-skill added from Explore', () => {
   const writeSkillTab = (actions: SkillActions) => (
     <SkillContextMenuItems

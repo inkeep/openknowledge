@@ -1,6 +1,12 @@
 import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { describe, expect, test } from 'vitest';
-import { skillClusterHosts, skillDir, skillDisplayName, skillEntryFor } from './skill-scope';
+import {
+  skillClusterHosts,
+  skillDir,
+  skillDisplayName,
+  skillEntryFor,
+  skillHostLabel,
+} from './skill-scope';
 
 function entry(
   scope: SkillScope,
@@ -34,6 +40,14 @@ test.each([
   ['my-open-knowledge-pack-thing', 'my-open-knowledge-pack-thing'],
 ])('the skill named %s is shown as %s', (name, shown) => {
   expect(skillDisplayName(name)).toBe(shown);
+});
+
+test('a tool is called by the name the rest of the app gives it, and any other folder by its own', () => {
+  expect(['opencode', 'copilot', 'agents'].map(skillHostLabel)).toEqual([
+    'OpenCode',
+    'GitHub Copilot',
+    'Agents',
+  ]);
 });
 
 test.each([

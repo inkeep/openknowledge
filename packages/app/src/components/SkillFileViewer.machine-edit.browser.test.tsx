@@ -5,7 +5,8 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { emitSkillsChanged } from '@/lib/documents-events';
 import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
 import { loadSkillFileText } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
@@ -83,6 +84,7 @@ function serveSkill(path: string, text: string) {
     return file(sent);
   });
   return {
+    endpoint,
     saves,
     reads: () => reads,
     changeOutside: (next: string | null) => {
@@ -102,10 +104,10 @@ function serveSkill(path: string, text: string) {
   };
 }
 
-function open(path: string) {
+function open(path: string, host?: string) {
   return renderWithI18n(
     <>
-      <SkillFileViewer scope="global" name="pdf" path={path} />
+      <SkillFileViewer scope="global" name="pdf" path={path} host={host} />
       <BaseToaster />
     </>,
   );
@@ -217,6 +219,113 @@ test('saving over a change made outside in the same place is refused, and both v
   await page.getByRole('button', { name: 'Discard edits and reload' }).click();
   await expect.poll(editorText).toBe(`${SKILL_MD}Changed outside.`);
 });
+
+type Copies = ReturnType<typeof deviceSkill>;
+
+const CLAUDE_LISTED = deviceSkill('pdf', {
+  path: '.claude/skills/pdf/SKILL.md',
+  hosts: ['claude'],
+  forks: [{ host: 'codex', path: '.codex/skills/pdf/SKILL.md', description: null }],
+});
+const AGENTS_LISTED = deviceSkill('pdf', {
+  forks: ['claude', 'codex'].map((host) => ({
+    host,
+    path: `.${host}/skills/pdf/SKILL.md`,
+    description: null,
+  })),
+});
+
+function serveCopies(first: Copies) {
+  const skill = serveSkill('SKILL.md', SKILL_MD);
+  let copies = first;
+  let claude = '# Claude\n';
+  skill.endpoint.answerLocal('device.skills.list', () => ({
+    items: [copies],
+    nextCursor: null,
+    etag: null,
+    hostAliases: {},
+  }));
+  skill.endpoint.answerLocal('device.skills.get', () => copies);
+  skill.endpoint.answerLocal('device.detectedSkills.files.get', (request) =>
+    new URL(request.url).searchParams.get('skillPath') === '.claude/skills/pdf/SKILL.md'
+      ? { path: 'SKILL.md', text: claude, etag: `"sha256-${claude}"` }
+      : refuse('NOT_FOUND', 'Skill file not found.'),
+  );
+  return {
+    ...skill,
+    listNow: (next: Copies) => {
+      copies = next;
+    },
+    changeClaude: (next: string) => {
+      claude = next;
+    },
+  };
+}
+
+test('a save from a tab that names the listed copy goes through beside a differing copy', async () => {
+  const skill = serveCopies(CLAUDE_LISTED);
+  open('SKILL.md', 'claude');
+  await edit(SKILL_MD);
+  await typeAtEnd('Meant for Claude.');
+  await save.click();
+
+  await expect.poll(() => skill.saves).toEqual([`${SKILL_MD}Meant for Claude.`]);
+  await expect.element(save).toBeDisabled();
+});
+
+test('an unedited tab whose copy stops being the listed one shows its own text, read-only, and follows it', async () => {
+  const skill = serveCopies(CLAUDE_LISTED);
+  open('SKILL.md', 'claude');
+  await showsHeading('PDF');
+
+  skill.listNow(AGENTS_LISTED);
+  skill.changeOutside('# Agents\n');
+  returnToWindow();
+  await showsHeading('Claude');
+  expect(save.query()).toBeNull();
+
+  skill.changeClaude('# Claude, outside\n');
+  returnToWindow();
+  await showsHeading('Claude, outside');
+  expect(save.query()).toBeNull();
+});
+
+test('unsaved text of a tab whose own copy was removed is not saved into the copy that is left', async () => {
+  const skill = serveCopies(CLAUDE_LISTED);
+  open('SKILL.md', 'claude');
+  await edit(SKILL_MD);
+  await typeAtEnd('Meant for Claude.');
+
+  skill.listNow(deviceSkill('pdf'));
+  await save.click();
+
+  await expect.element(page.getByRole('alert')).toHaveTextContent(CHANGED_SINCE_OPENED);
+  expect(skill.saves).toEqual([]);
+  expect(editorText()).toBe(`${SKILL_MD}Meant for Claude.`);
+});
+
+test.each(['before', 'after'])(
+  'an edit begun before another copy took over is never saved into it, %s the list says so, and stays until discarded',
+  async (listed) => {
+    const skill = serveCopies(CLAUDE_LISTED);
+    open('SKILL.md', 'claude');
+    await edit(SKILL_MD);
+    await typeAtEnd('Meant for Claude.');
+
+    skill.listNow(AGENTS_LISTED);
+    if (listed === 'after') act(() => emitSkillsChanged());
+    else await save.click();
+
+    await expect.element(page.getByRole('alert')).toHaveTextContent(CHANGED_SINCE_OPENED);
+    await expect.element(save).toBeDisabled();
+    expect(skill.saves).toEqual([]);
+    expect(editorText()).toBe(`${SKILL_MD}Meant for Claude.`);
+
+    await page.getByRole('button', { name: 'Discard edits and reload' }).click();
+    await showsHeading('Claude');
+    expect(save.query()).toBeNull();
+  },
+);
 
 test('a change made outside shows in an unedited file, in Preview and in Edit, and never replaces unsaved text', async () => {
   const skill = serveSkill('SKILL.md', SKILL_MD);

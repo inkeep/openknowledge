@@ -11,12 +11,14 @@ export function SkillMarkdownLoader({
   scope,
   name,
   path,
+  host,
   fileName,
   loadText,
 }: {
   scope: SkillScope;
   name: string;
   path: string;
+  host?: string;
   fileName: string;
   loadText: (signal: AbortSignal) => ReturnType<typeof loadSkillFileText>;
 }) {
@@ -34,8 +36,8 @@ export function SkillMarkdownLoader({
     <SkillMarkdownViewer
       fileName={fileName}
       text={fetchState.content}
-      linkBasePath={skillFileLivePath(scope, name, path)}
-      skillPathLinkPath={skillLivePath(scope, name)}
+      linkBasePath={skillFileLivePath(scope, name, path, host)}
+      skillPathLinkPath={skillLivePath(scope, name, host)}
     />
   );
 }

@@ -1,5 +1,4 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { I18nProvider } from '@lingui/react';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
@@ -553,12 +552,15 @@ describe('skill file tabs after a rename', () => {
     ]);
   });
 
-  test('renaming a skill file from its dialog moves only the tab open on that file', async () => {
+  test('renaming a skill file from its dialog moves only the tabs open on that file of that copy', async () => {
     resetSpies();
-    const renamed = skillFileTabId({ scope: 'global', name: 'pdf', path: 'references/a.md' });
-    const sibling = skillFileTabId({ scope: 'global', name: 'pdf', path: 'references/c.md' });
+    const file = { scope: 'global', name: 'pdf' } as const;
+    const renamed = skillFileTabId({ ...file, path: 'references/a.md' });
+    const alike = skillFileTabId({ ...file, path: 'references/a.md', host: 'cursor' });
+    const differing = skillFileTabId({ ...file, path: 'references/a.md', host: 'claude' });
+    const sibling = skillFileTabId({ ...file, path: 'references/c.md' });
     workspace = workspaceWith({
-      openTabs: [renamed, sibling],
+      openTabs: [renamed, alike, differing, sibling],
       activeTabId: renamed,
       previewTabId: null,
       pinnedTabIds: [],
@@ -567,7 +569,13 @@ describe('skill file tabs after a rename', () => {
     render(
       <SkillFileRenameDialog
         target={{
-          skill: { scope: 'global', name: 'pdf' } as SkillsListEntry,
+          skill: {
+            ...file,
+            path: '.agents/skills/pdf/SKILL.md',
+            hosts: ['agents', 'cursor'],
+            conflictHosts: ['claude'],
+            installed: true,
+          },
           filePath: 'references/a.md',
         }}
         onOpenChange={() => {}}
@@ -577,9 +585,12 @@ describe('skill file tabs after a rename', () => {
     fireEvent.change(screen.getByLabelText('Path'), { target: { value: 'references/b.md' } });
     fireEvent.click(screen.getByRole('button', { name: 'Rename' }));
 
-    const moved = skillFileTabId({ scope: 'global', name: 'pdf', path: 'references/b.md' });
+    const moved = skillFileTabId({ ...file, path: 'references/b.md' });
+    const movedAlike = skillFileTabId({ ...file, path: 'references/b.md', host: 'cursor' });
     await waitFor(() => {
-      expect(workspace.panes).toMatchObject([{ openTabs: [moved, sibling], activeTabId: moved }]);
+      expect(workspace.panes).toMatchObject([
+        { openTabs: [moved, movedAlike, differing, sibling], activeTabId: moved },
+      ]);
     });
   });
 });

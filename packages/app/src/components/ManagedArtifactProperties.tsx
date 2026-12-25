@@ -84,7 +84,12 @@ export function useManagedArtifactRetarget(): (
 }
 
 export function useSkillFileTabRetarget(): (
-  from: { scope: SkillScope; name: string; path?: string; host?: string },
+  from: {
+    scope: SkillScope;
+    name: string;
+    path?: string;
+    isOpenIn: (tabHost: string | undefined) => boolean;
+  },
   to: { name: string; path?: string },
 ) => void {
   const { remapTabIds } = useDocumentContext();
@@ -94,7 +99,7 @@ export function useSkillFileTabRetarget(): (
       if (tab.kind !== 'skill-file' || tab.scope !== from.scope || tab.name !== from.name)
         return tabId;
       if (from.path !== undefined && tab.path !== from.path) return tabId;
-      if (from.host !== undefined && tab.host !== from.host) return tabId;
+      if (!from.isOpenIn(tab.host)) return tabId;
       return skillFileTabId({
         scope: tab.scope,
         name: to.name,
@@ -188,7 +193,7 @@ export function useRenameSkill(): (
         {
           scope: skill.scope,
           name: skill.name,
-          ...(skill.host === undefined ? {} : { host: skill.host }),
+          isOpenIn: (tabHost) => skill.host === undefined || tabHost === skill.host,
         },
         { name: next },
       );

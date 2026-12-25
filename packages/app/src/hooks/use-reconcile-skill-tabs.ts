@@ -19,6 +19,7 @@ import {
   pendingSkillWritesKey,
 } from '@/lib/documents-events';
 import { skillEntryFileLivePath, skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
+import { isSkillCopyOf, type SkillCopyEntry } from '@/lib/skill-scope';
 import { isSkillsListCurrent, useSkills } from './use-skills';
 
 const NO_PAGES: ReadonlySet<string> = new Set();
@@ -66,9 +67,8 @@ export function tabIdsForSkill(
 
 export function tabIdsForSkillFile(
   openTabIds: ReadonlyArray<string>,
-  skill: Pick<SkillsListEntry, 'scope' | 'name' | 'path' | 'canonicalPath'>,
+  skill: SkillCopyEntry & Pick<SkillsListEntry, 'name' | 'canonicalPath'>,
   filePath: string,
-  host?: string,
 ): string[] {
   const livePath = skillEntryFileLivePath(skill, filePath);
   return openTabIds.filter((tabId) => {
@@ -78,7 +78,7 @@ export function tabIdsForSkillFile(
         tab.scope === skill.scope &&
         tab.name === skill.name &&
         tab.path === filePath &&
-        tab.host === host
+        isSkillCopyOf(skill, tab.host)
       );
     return tab.kind === 'doc' && tab.documentPath === livePath;
   });

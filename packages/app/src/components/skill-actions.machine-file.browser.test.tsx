@@ -1,14 +1,29 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
+import { useQuery } from '@tanstack/react-query';
 import { cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
-import { hideDeviceSkills, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import { page, userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { queryClient } from '@/lib/data/query-client';
+import { globalSkillsReadOptions } from '@/lib/data/skill-lists';
+import { deviceSkill, hideDeviceSkills, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { setBrainRuntime } from '@/lib/runtime-profile';
+import { globalSkillCopy } from '@/lib/skill-scope';
+import { toast } from '@/lib/toast';
+import { serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
-import { type SkillActions, SkillFileContextMenuItems } from './skill-actions';
+import { type SkillActions, SkillFileContextMenuItems, useSkillActions } from './skill-actions';
 import { Button } from './ui/base-button';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './ui/base-dropdown-menu';
 
+vi.mock('@/editor/DocumentContext', () => ({
+  useDocumentContext: () => ({ openTabs: [], closeTabs: () => {}, remapTabIds: () => {} }),
+}));
+vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => () => {} }));
+
 afterEach(() => {
+  toast.clearAll();
   cleanup();
   setBrainRuntime(false);
 });
@@ -20,6 +35,30 @@ const skill = {
   installed: true,
   hosts: ['claude'],
 } as SkillsListEntry;
+
+function FileTabMenu() {
+  const actions = useSkillActions();
+  const { data } = useQuery(globalSkillsReadOptions(), queryClient);
+  const listed = globalSkillCopy(data?.skills ?? [], { name: 'pdf', host: 'cursor' });
+  if (listed === undefined) return null;
+  return (
+    <>
+      <DropdownMenu>
+        <DropdownMenuTrigger render={<Button />}>Actions</DropdownMenuTrigger>
+        <DropdownMenuContent>
+          <SkillFileContextMenuItems
+            skill={listed}
+            filePath="references/guide.md"
+            host="cursor"
+            actions={actions}
+          />
+        </DropdownMenuContent>
+      </DropdownMenu>
+      {actions.dialogs}
+      <BaseToaster />
+    </>
+  );
+}
 
 async function menu() {
   const actions = {
@@ -45,6 +84,57 @@ test('a machine skill file menu offers Rename beside the other file actions', as
   expect(screen.getByRole('menuitem', { name: 'Copy path' })).toBeTruthy();
   expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeTruthy();
 });
+
+test.each([
+  {
+    item: 'Rename',
+    confirm: async () => {
+      await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/new.md');
+      await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
+    },
+    notice: 'Rename failed: Nothing changed.',
+  },
+  {
+    item: 'Delete',
+    confirm: () => userEvent.click(screen.getByRole('button', { name: 'Delete' })),
+    notice: "Couldn't delete file: Nothing changed.",
+  },
+])(
+  '$item from the tab of a tool whose copy is no longer the listed one is refused without advice, sends no change and leaves Resolve in the menu',
+  async ({ item, confirm, notice }) => {
+    serveBrain();
+    let held = deviceSkill('pdf', { path: skill.path, hosts: ['claude', 'cursor'] });
+    const endpoint = serveDeviceSkills();
+    endpoint.answerLocal('device.skills.list', () => ({
+      items: [held],
+      nextCursor: null,
+      etag: null,
+      hostAliases: {},
+    }));
+    endpoint.answerLocal('device.skills.get', () => held);
+    renderWithI18n(<FileTabMenu />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions' }));
+    held = {
+      ...held,
+      hosts: ['claude'],
+      forks: ['cursor', 'codex'].map((host) => ({
+        host,
+        path: `.${host}/skills/pdf/SKILL.md`,
+        description: null,
+      })),
+    };
+    await userEvent.click(await screen.findByRole('menuitem', { name: item }));
+    await confirm();
+
+    await expect.poll(shownNotices).toEqual([{ type: 'error', title: notice, description: null }]);
+    expect(endpoint.requests.filter(({ method }) => method !== 'GET')).toEqual([]);
+
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions' }));
+    await expect.element(page.getByRole('menuitem', { name: 'Resolve' })).toBeVisible();
+    expect(screen.queryByRole('menuitem', { name: item })).toBeNull();
+  },
+);
 
 test('a global skill file menu hides Rename where this machine’s skills cannot be reached', async () => {
   setBrainRuntime(true);

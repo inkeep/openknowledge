@@ -9,7 +9,7 @@ import { EntityName } from '@/components/entity-name';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { tabIdsForSkillFile } from '@/hooks/use-reconcile-skill-tabs';
 import { useDeleteUndo } from '@/lib/content-trash';
-import { skillCopyHost, skillDir } from '@/lib/skill-scope';
+import { skillDir, skillFileCopyHost } from '@/lib/skill-scope';
 import { deleteSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
@@ -17,6 +17,7 @@ import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 export interface SkillFileDeleteTarget {
   skill: SkillsListEntry;
   filePath: string;
+  host?: string;
 }
 
 export function SkillFileDeleteDialog({
@@ -31,13 +32,12 @@ export function SkillFileDeleteDialog({
   const { closeTabs, openTabs } = useDocumentContext();
   const [deleting, setDeleting] = useState(false);
 
-  async function handleDelete({ skill, filePath }: SkillFileDeleteTarget) {
+  async function handleDelete({ skill, filePath, host }: SkillFileDeleteTarget) {
     setDeleting(true);
-    const host = skillCopyHost(skill);
     const result = await deleteSkillFile({
       scope: skill.scope,
       name: skill.name,
-      host,
+      host: skillFileCopyHost(skill, host),
       path: filePath,
     });
     setDeleting(false);
@@ -61,7 +61,7 @@ export function SkillFileDeleteDialog({
       return;
     }
     toast.show({ title: <Trans>Deleted {path}</Trans>, tone: 'success' });
-    closeTabs(tabIdsForSkillFile(openTabs, skill, filePath, host), { force: true });
+    closeTabs(tabIdsForSkillFile(openTabs, skill, filePath), { force: true });
     onOpenChange(false);
   }
 

@@ -43,6 +43,7 @@ import {
 } from '@/lib/brain-api-support';
 import {
   orReconnect,
+  PageRefusal,
   type Refusal,
   readFailureText,
   refusalOf,
@@ -900,6 +901,7 @@ function isNameTaken(error: unknown): boolean {
 function writeRefusalDescription(error: unknown, refusal: Refusal): string | undefined {
   const { status, type, message, data } = refusal;
   if (type === 'client-outdated') return clientOutdatedGuidance();
+  if (type === 'concurrent-operation' && error instanceof PageRefusal) return message;
   if (status === 403 && type === 'forbidden')
     return t`You don't have permission to change skills here.`;
   if (refusedAfterFailedOpen(error) || refusedWhileOpening(error)) return message;

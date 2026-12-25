@@ -5,6 +5,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-n
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { windowAt } from '@/test-utils/window-address.test-helper';
 import { deriveKnownFolderPaths } from '../components/navigation-targets';
+import { hashFromSkillFile } from '../lib/doc-hash';
 import { REPEAT_ANCHOR_NAV_EVENT } from './anchor-navigation-event';
 import { documentIndexOf } from './document-index';
 import {
@@ -288,6 +289,10 @@ test.each([
   ['#/beta.md.md', 'beta.md.md'],
   ['#/notes/index', ''],
   ['#/__skill__/global/demo', '__skill__/global/demo'],
+  [
+    hashFromSkillFile({ scope: 'global', name: 'demo', host: 'codex', path: 'SKILL.md' }),
+    '__skill__/global/demo@codex/SKILL.md',
+  ],
   ['#/a%ZZ/page', ''],
 ])('a link at %s is written on "%s"', (address, page) => {
   listDocuments('notes/index.md', 'beta.md.md');

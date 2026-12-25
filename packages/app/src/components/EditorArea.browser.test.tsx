@@ -492,7 +492,9 @@ vi.doMock('@/components/LargeFileEditorState', () => ({
 
 const { serveDeviceSkills, deviceSkill } = await import('@/lib/device-skills.test-helper');
 function serveSkillFile() {
-  const endpoint = serveDeviceSkills();
+  const endpoint = serveDeviceSkills([
+    deviceSkill('demo', { path: '.codex/skills/demo/SKILL.md', hosts: ['codex'] }),
+  ]);
   endpoint.answerLocal('device.skills.files.get', (request) => ({
     path: new URL(request.url).searchParams.get('path') ?? 'SKILL.md',
     text: skillFileText,

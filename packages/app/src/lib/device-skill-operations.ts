@@ -3,9 +3,15 @@ import { type SkillHostIdArg, SkillHostIdArgSchema } from '@inkeep/openknowledge
 import { t } from '@lingui/core/macro';
 import { lookupNotSent, notFound, PageRefusal, refusalOf } from '@/lib/brain-call-failure';
 import { skillFolder, storedSkillsList } from '@/lib/brain-skill-answers';
+import { emitSkillsChanged } from '@/lib/documents-events';
 import { nextPageQuery } from '@/lib/list-pages';
 import { readEverySkill, skillFileChanged, skillFileExists } from '@/lib/skill-operation-shared';
-import type { SayingWhichCopy, SkillFileSave, SkillOperations } from '@/lib/skill-operations';
+import type {
+  SayingWhichCopy,
+  SkillCopy,
+  SkillFileSave,
+  SkillOperations,
+} from '@/lib/skill-operations';
 import { globalSkillPathHost } from '@/lib/skill-scope';
 
 type DeviceSkills = LocalEndpointClient['device']['skills'];
@@ -13,6 +19,7 @@ type DeviceSkillCalls = Omit<DeviceSkills, 'rename' | 'duplicate'> & {
   readonly rename: SayingWhichCopy<DeviceSkills['rename'], 'host'>;
   readonly duplicate: SayingWhichCopy<DeviceSkills['duplicate'], 'host'>;
 };
+type DetectedSkillCalls = LocalEndpointClient['device']['detectedSkills'];
 type CallOptions = { readonly signal?: AbortSignal };
 
 function deviceHost(host: string | undefined): SkillHostIdArg | undefined {
@@ -22,11 +29,24 @@ function deviceHost(host: string | undefined): SkillHostIdArg | undefined {
   throw new PageRefusal(400, 'invalid-request', t`This action is unavailable on this server`);
 }
 
+async function refuseUnlessListedCopy(
+  skills: DeviceSkillCalls,
+  { name, host }: SkillCopy,
+  options: CallOptions,
+): Promise<void> {
+  if (host === undefined) return;
+  const { hosts } = await lookupNotSent(skills.get({ name }, options));
+  if (hosts.includes(host)) return;
+  emitSkillsChanged();
+  throw new PageRefusal(409, 'concurrent-operation', t`Nothing changed.`);
+}
+
 async function saveDeviceSkillFile(
   skills: DeviceSkillCalls,
-  { name, path, content, base, createOnly }: SkillFileSave,
+  { name, host, path, content, base, createOnly }: SkillFileSave,
   options: CallOptions,
 ) {
+  await refuseUnlessListedCopy(skills, { name, host }, options);
   let ifMatch: string | undefined;
   if (createOnly !== true && base !== undefined) {
     const current = await lookupNotSent(skills.files.get({ name, path }, options));
@@ -53,8 +73,25 @@ async function saveDeviceSkillFile(
   }
 }
 
+async function differingCopyPath(
+  skills: DeviceSkillCalls,
+  { name, host }: SkillCopy,
+  options: CallOptions,
+): Promise<string | undefined> {
+  if (host === undefined) return undefined;
+  const { hosts, forks } = await skills.get({ name }, options);
+  if (hosts.includes(host)) return undefined;
+  const named = forks.find((fork) => fork.host === host);
+  if (named !== undefined) return named.path;
+  const alike = await skills.get({ name, host: deviceHost(host) }, options);
+  const copy = forks.find((fork) => alike.hosts.includes(fork.host));
+  if (copy === undefined) throw new PageRefusal(404, 'not-found', 'HTTP 404');
+  return copy.path;
+}
+
 export function deviceSkillOperations(
   skills: DeviceSkillCalls,
+  detected: DetectedSkillCalls,
   options: CallOptions,
 ): SkillOperations {
   return {
@@ -101,17 +138,23 @@ export function deviceSkillOperations(
     moveToAgents: (name) => skills.moveToAgents({ name }, options),
     import: (input) => skills.import(input, options),
     reimport: (name) => skills.reimport({ name }, options),
-    readFile: async ({ name, path }) => {
-      const { text, etag } = await skills.files.get({ name, path }, options);
+    readFile: async ({ name, host, path }) => {
+      const skillPath = await differingCopyPath(skills, { name, host }, options);
+      const { text, etag } =
+        skillPath === undefined
+          ? await skills.files.get({ name, path }, options)
+          : await detected.files.get({ skillPath, path }, options);
       if (text === null) throw new PageRefusal(415, 'invalid-request', 'HTTP 415');
       return { text, revision: etag };
     },
     saveFile: (save) => saveDeviceSkillFile(skills, save, options),
-    deleteFile: ({ name, path }) =>
-      skills.files.delete({ params: { name }, query: { path } }, options),
-    moveFile: async ({ name, from, to }) => ({
-      from,
-      to: (await skills.files.move({ name, from, to }, options)).path,
-    }),
+    deleteFile: async ({ name, host, path }) => {
+      await refuseUnlessListedCopy(skills, { name, host }, options);
+      return skills.files.delete({ params: { name }, query: { path } }, options);
+    },
+    moveFile: async ({ name, host, from, to }) => {
+      await refuseUnlessListedCopy(skills, { name, host }, options);
+      return { from, to: (await skills.files.move({ name, from, to }, options)).path };
+    },
   };
 }
