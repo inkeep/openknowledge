@@ -51,7 +51,7 @@ type MdastToMarkdownHandlers = {
   mdxJsxFlowElement: (node: Nodes, parent: Parents | undefined, state: State, info: Info) => string;
 };
 
-const inlineMathHandler = Object.assign(serializeInlineMath, { peek: () => '$' });
+export const inlineMathHandler = Object.assign(serializeInlineMath, { peek: () => '$' });
 
 const deleteHandler = Object.assign(serializeDelete, { peek: () => '~' });
 
@@ -1382,8 +1382,13 @@ function serializeInlineMath(
   let value = node.value ?? '';
   const captured = node.data?.sourceDelimiter;
   let size = typeof captured === 'string' && /^\$+$/.test(captured) ? captured.length : 2;
-  if (size === 1 && !singleDollarMathReparses(value, info)) {
+  const isInCell = state.stack.includes('tableCell');
+  const hasBarAndBrace = isInCell && value.includes('|') && value.includes('{');
+  if (size === 1 && (hasBarAndBrace || !singleDollarMathReparses(value, info))) {
     size = 2;
+  }
+  if (isInCell) {
+    value = value.replace(/(?<!\\)((?:\\\\)*)\|/g, size === 1 ? '$1\\|' : '$1\\vert ');
   }
   const sequence = '$'.repeat(shortestAbsentRunLength(value, '$', size));
   if (

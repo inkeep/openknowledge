@@ -223,6 +223,9 @@ const codeFromVsCode = (lines: readonly string[]) =>
     .map((line) => (line ? `<div><span style="color: #cccccc;">${line}</span></div>` : '<br>'))
     .join('')}</div>`;
 
+const formulaHtml = (tex: string, display = '') =>
+  `<span><math${display}><semantics><mi>x</mi><annotation encoding="application/x-tex">${tex}</annotation></semantics></math></span>`;
+
 describe('text that reads as Markdown beside HTML', () => {
   test.each<[string, Clipboard, string]>([
     [
@@ -302,6 +305,43 @@ describe('text that reads as Markdown beside HTML', () => {
       },
       '[![Two beds](https://example.com/beds.png)](https://example.com/beds)\n\n\\- Ada took this',
     ],
+    [
+      'a chat answer whose text has the TeX without any sign around it',
+      {
+        'text/plain': 'Let \\{w\\} be a week.\n\nA = \\frac{r}{2}',
+        'text/html': `<p>Let ${formulaHtml('\\{w\\}')} be a week.</p>${formulaHtml('A = \\frac{r}{2}', ' display="block"')}`,
+      },
+      'Let $$\\{w\\}$$ be a week.\n\n$$\nA = \\frac{r}{2}\n$$',
+    ],
+    [
+      'plain paragraphs from Notion whose text lacks their links',
+      {
+        'text/plain': 'Read Seed list\n\n'.repeat(10),
+        'text/html': `${'<p>Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n'.repeat(10)}<!-- notionvc: 1 -->`,
+      },
+      'Read [Seed list](https://app.notion.com/p/1)\n\n'.repeat(10).trimEnd(),
+    ],
+    [
+      'a long page from Notion with a bold word whose text lacks its links',
+      {
+        'text/plain': `**Seeds**\n\n${'Read Seed list\n\n'.repeat(10)}`,
+        'text/html': `<p><strong>Seeds</strong></p>\n${'<p>Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n'.repeat(10)}<!-- notionvc: 1 -->`,
+      },
+      `**Seeds**\n\n${'Read [Seed list](https://app.notion.com/p/1)\n\n'.repeat(10)}`.trimEnd(),
+    ],
+    [
+      'a long to-do list from Notion whose text lacks one of its links',
+      {
+        'text/plain': `- [ ]  Read Seed list\n${'- [ ]  Water [beds](https://example.com/beds)\n'.repeat(20)}`,
+        'text/html': `<ul>\n<li>\n<p>[ ]  Read <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n${'<li>\n<p>[ ]  Water <a href="https://example.com/beds">beds</a></p>\n</li>\n'.repeat(20)}</ul>\n<!-- notionvc: 1 -->`,
+      },
+      `- \\[ ] Read [Seed list](https://app.notion.com/p/1)\n${'- \\[ ] Water [beds](https://example.com/beds)\n'.repeat(20)}`.trimEnd(),
+    ],
+    [
+      'a formula alone',
+      { 'text/plain': '\\{w\\}', 'text/html': `<p>${formulaHtml('\\{w\\}')}</p>` },
+      '$$\\{w\\}$$',
+    ],
   ])('%s keeps the formatting of the HTML', (_name, clipboard, markdown) => {
     const editor = editorWith('');
 
@@ -375,9 +415,24 @@ describe('text that reads as Markdown beside HTML', () => {
       '<h1>Garden</h1><p><img src="beds.png" alt="beds"></p>',
     ],
     [
+      'formula in a sentence and one in a block',
+      '- Beds: $r_1$\n\n$$\nx\n$$',
+      `<ul><li>Beds: ${formulaHtml('r_{1}')}</li></ul>${formulaHtml('x', ' display="block"')}`,
+    ],
+    [
       'page link that Notion writes as plain words',
       '- [ ]  Buy beans\n- **Read** Seed list\n\n| Crop | Month |\n| --- | --- |\n| Beans | April |',
       '<ul>\n<li>\n<p>[ ]  Buy beans</p>\n</li>\n<li>\n<p><strong>Read</strong> <a href="https://app.notion.com/p/1">Seed list</a></p>\n</li>\n</ul>\n<table>\n<thead>\n<tr>\n<th>Crop</th>\n<th>Month</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>Beans</td>\n<td>April</td>\n</tr>\n</tbody>\n</table>\n<!-- notionvc: 1 -->',
+    ],
+    [
+      'long list of nothing but to-dos from Notion',
+      '- [ ]  Water\n'.repeat(20),
+      `<ul>\n${'<li>\n<p>[ ]  Water</p>\n</li>\n'.repeat(20)}</ul>\n<!-- notionvc: 1 -->`,
+    ],
+    [
+      'long to-do list from Notion that has every link',
+      '- [x]  Water [beds](https://example.com/beds)\n'.repeat(20),
+      `<ul>\n${'<li>\n<p>[x]  Water <a href="https://example.com/beds">beds</a></p>\n</li>\n'.repeat(20)}</ul>\n<!-- notionvc: 1 -->`,
     ],
   ])('Markdown with a %s beside its rendered form is read as Markdown', (_name, plain, html) => {
     const editor = editorWith('');

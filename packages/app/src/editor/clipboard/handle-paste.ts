@@ -125,7 +125,7 @@ function handleDropOrPaste(
     }
   }
 
-  const plainIsMarkdown = isMarkdown(plain);
+  const plainIsMarkdown = isMarkdown(plain, source);
   const markdown =
     isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
       ? plain.trim().replace(/\d+/, '$&\\')

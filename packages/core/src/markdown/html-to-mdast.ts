@@ -16,8 +16,11 @@ import remarkStringify from 'remark-stringify';
 import { type Plugin, unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fragment.ts';
+import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-from-html.ts';
 import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
 import { projectMarkdownBytes } from './project-markdown-bytes.ts';
+import { rehypeHeadFirstRow } from './rehype-plugins/head-first-row.ts';
+import { rehypeLiftFormulas } from './rehype-plugins/lift-formulas.ts';
 import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
 import { rehypeNestMsoLists } from './rehype-plugins/nest-mso-lists.ts';
 import { rehypeSkipNotionWhitespace } from './rehype-plugins/skip-notion-whitespace.ts';
@@ -55,6 +58,7 @@ export class HtmlPayloadTooLargeError extends Error {
 }
 
 export const cleanupPlugins: Plugin[] = [
+  rehypeLiftFormulas as Plugin,
   rehypeStripGdocsWrapper as Plugin,
   rehypeNestMsoLists as Plugin,
   rehypeStripMsoStyles as Plugin,
@@ -372,7 +376,8 @@ function rehypeNestListsInItems() {
   };
 }
 
-const underlineElementHandlers: RehypeRemarkHandlers = {
+const elementHandlers: RehypeRemarkHandlers = {
+  math: formulaFromHtml,
   u: underlineWrapperHandler('u'),
   ins: underlineWrapperHandler('ins'),
   span: spanHandler,
@@ -428,11 +433,12 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
     processor.use(plugin);
   }
 
+  processor.use(rehypeHeadFirstRow);
   processor.use(rehypeMarkStyledSpans);
   processor.use(rehypeNestListsInItems);
   processor.use(rehypeWrapInlineUserMentions);
   processor.use(rehypeRemark, {
-    handlers: underlineElementHandlers,
+    handlers: elementHandlers,
     nodeHandlers: options?.dropComments ? { comment: () => undefined } : {},
   });
 
@@ -440,6 +446,7 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;
   normalizeListSpread(mdast);
   moveEdgesOutOfMarks(mdast);
+  settleFormulas(mdast);
   expandUnderlineWrappers(mdast);
   applyCanonicalSourceFormDefaults(mdast);
   return mdast;
@@ -470,7 +477,7 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): strin
         rule: '-',
         fences: true,
         join: [blankLineBeforeRunOnBlockJoin],
-        handlers: { emphasis: starred('*'), strong: starred('**') },
+        handlers: { ...formulaHandlers(tree), emphasis: starred('*'), strong: starred('**') },
       })
       .stringify(tree),
   );

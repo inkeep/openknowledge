@@ -256,7 +256,7 @@ function checkExpansion(root: Root) {
         });
       }
       if (tagName === 'u' || tagName === 'ins' || tagName === 'q') nodes += 2;
-      if (tagName === 'li' || tagName === 'dt' || tagName === 'dd') nodes++;
+      if (tagName === 'li' || tagName === 'dt' || tagName === 'dd' || tagName === 'math') nodes++;
       if (tagName === 'p' && styleValue(node, 'mso-list')) nodes += 2;
       if (tagName === 'span' && ('dataUserId' in properties || 'dataCommentPerson' in properties))
         nodes++;

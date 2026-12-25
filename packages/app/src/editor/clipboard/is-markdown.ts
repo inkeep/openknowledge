@@ -1,6 +1,9 @@
+import type { ClipboardSource } from './detect-source.ts';
+
 const FENCE_RE = /^```/m;
 const HEADING_RE = /^#{1,6} /m;
 const BULLET_RE = /^[-*+] /m;
+const TODO_RE = /^[ \t]*- \[[ x]\] /m;
 const NUMBERED_RE = /^\d+[.)] /m;
 const INLINE_LINK_RE = /\[[^\]\n]+\]\([^)\n]+\)/;
 const TABLE_ROW_RE = /^\|.*\|$/m;
@@ -29,9 +32,10 @@ function sampleForHeuristic(text: string): string {
   return `${text.slice(0, HEURISTIC_SAMPLE_HALF)}\n${text.slice(-HEURISTIC_SAMPLE_HALF)}`;
 }
 
-export function isMarkdown(text: string): boolean {
+export function isMarkdown(text: string, source?: ClipboardSource): boolean {
   if (!text) return false;
   const sample = sampleForHeuristic(text);
+  if (source === 'notion' && TODO_RE.test(sample)) return true;
   let signals = 0;
   if (FENCE_RE.test(sample)) signals++;
   if (HEADING_RE.test(sample)) signals++;

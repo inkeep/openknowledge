@@ -139,7 +139,7 @@ export function handlePaste(
     return false;
   }
 
-  if (plain && html && isMarkdown(plain) && !isPageText(plain, html, 'source', source)) {
+  if (plain && html && isMarkdown(plain, source) && !isPageText(plain, html, 'source', source)) {
     logSourceDetected({ view: 'source', branch: 'B', source });
     logIfSlow(start, { op: 'paste', view: 'source', branch: 'B', source });
     return false;

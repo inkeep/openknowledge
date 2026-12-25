@@ -34,16 +34,20 @@ export function isPageText(
   view: ClipboardView,
   source: ClipboardSource,
 ): boolean {
-  if (source === 'notion' || /data-pm-slice/i.test(html)) return false;
+  const isNotion = source === 'notion';
+  if ((isNotion && isMarkdown(plain)) || /data-pm-slice/i.test(html)) return false;
   let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
   try {
     const page = htmlToMdast(html);
     const inPage = countFormatting(page);
     if (inPage.size === 0 || isOnlyCode(page)) return false;
     stage = 'mdManagerParse';
-    const inText = countFormatting(
-      getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page)),
-    );
+    const text = getSharedMarkdownManager().parseToMdast(withoutLiteralLines(plain, page));
+    if (isNotion) {
+      const inText = linksOf(text);
+      return [...linksOf(page)].some((url) => !inText.has(url));
+    }
+    const inText = countFormatting(text);
     return countMissing(inPage, inText) > countMissing(inText, inPage);
   } catch (err) {
     logConversionFail({
@@ -62,7 +66,7 @@ export function isPageText(
 function isOnlyCode(page: MdastRoot): boolean {
   let onlyCode = true;
   walk(page, (node) => {
-    if (node.type === 'text' && node.value.trim()) onlyCode = false;
+    if (isFormula(node) || (node.type === 'text' && node.value.trim())) onlyCode = false;
   });
   return onlyCode;
 }
@@ -87,6 +91,7 @@ function countFormatting(tree: MdastRoot): Map<string, number> {
   const counts = new Map<string, number>();
   const add = (kind: string) => counts.set(kind, (counts.get(kind) ?? 0) + 1);
   walk(tree, (node) => {
+    if (isFormula(node)) return add('formula');
     if (!FORMATTING_TYPES.has(node.type) || isLineNumberTable(node) || isMadeByApp(node)) return;
     add(node.type);
     if (node.type === 'listItem' && node.children.some((child) => child.type === 'list')) {
@@ -96,10 +101,23 @@ function countFormatting(tree: MdastRoot): Map<string, number> {
   return counts;
 }
 
+function linksOf(tree: MdastRoot): Set<string> {
+  const links = new Set<string>();
+  walk(tree, (node) => {
+    if (node.type === 'link') links.add(node.url);
+  });
+  return links;
+}
+
 function countMissing(from: Map<string, number>, other: Map<string, number>): number {
   let missing = 0;
   for (const [type, count] of from) missing += Math.max(0, count - (other.get(type) ?? 0));
   return missing;
+}
+
+function isFormula(node: MdastNode): boolean {
+  if (node.type === 'mdxJsxFlowElement') return node.name === 'DollarMath';
+  return node.type === 'math' || node.type === 'inlineMath';
 }
 
 function isMadeByApp(node: MdastNode): boolean {

@@ -48,6 +48,12 @@ function project(node: Nodes, indent: number): number {
     if (node.title) bytes += escapedBytes(node.title, indent);
     if (node.type === 'image' && node.alt) bytes += escapedBytes(node.alt, indent);
   }
+  if (node.type === 'math' || node.type === 'inlineMath') {
+    for (const char of node.value) {
+      if (char === '$') bytes += 2;
+      if (char === '|') bytes += 4;
+    }
+  }
   if (node.type === 'code' || node.type === 'inlineCode') {
     for (const char of node.value) {
       if (char === '`') bytes += 2;

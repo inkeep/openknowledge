@@ -2,6 +2,7 @@ import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
 import { type Numbering, numberingsOf, numberOf } from './list-label.ts';
 import { styleValue } from './style-value.ts';
+import { textOf } from './text-of.ts';
 
 interface ListStyle {
   id: string;
@@ -120,9 +121,4 @@ function indentOf(el: Element): number {
   const indent = styleValue(el, 'margin-left') ?? '';
   const points = Number.parseFloat(indent) * (POINTS_PER_UNIT.get(indent.slice(-2)) ?? 1);
   return Math.round(points) || 0;
-}
-
-function textOf(node: ElementContent): string {
-  if (node.type === 'element') return node.children.map(textOf).join('');
-  return node.type === 'text' ? node.value : '';
 }

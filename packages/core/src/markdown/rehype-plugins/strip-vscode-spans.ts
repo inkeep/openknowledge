@@ -1,5 +1,6 @@
 import type { Element, ElementContent, Root } from 'hast';
 import type { Plugin } from 'unified';
+import { textOf } from './text-of.ts';
 
 const CODE_FONT = /(?:^|;)\s*font-family\s*:[^;]*\bmonospace\b/i;
 const UNWRAPPED_LINES = /(?:^|;)\s*white-space\s*:\s*pre\s*(?:;|$)/i;
@@ -40,11 +41,6 @@ function isLine(node: ElementContent): boolean {
 function isColoredText(node: ElementContent): boolean {
   if (node.type !== 'element') return node.type === 'text';
   return node.tagName === 'span' && node.children.every(isColoredText);
-}
-
-function textOf(node: ElementContent): string {
-  if (node.type === 'element') return node.children.map(textOf).join('');
-  return node.type === 'text' ? node.value : '';
 }
 
 function codeBlock(lines: string[]): Element {

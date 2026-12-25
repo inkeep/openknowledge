@@ -11,6 +11,7 @@ const CELL_PHRASING_TYPES: ReadonlySet<string> = new Set([
   'image',
   'imageReference',
   'inlineCode',
+  'inlineMath',
   'link',
   'linkReference',
   'strong',
@@ -109,6 +110,9 @@ export function flattenCellBlocks(children: readonly Nodes[]): PhrasingContent[]
       case 'code':
       case 'html':
         pushLines(node.value);
+        return;
+      case 'inlineMath':
+        emit(node);
         return;
       case 'thematicBreak':
         emit({ type: 'text', value: node.data?.sourceRaw ?? '---' });
