@@ -7893,6 +7893,9 @@ msgstr "어이!"
 msgid "HI"
 msgstr "안녕"
 
+msgid "Hidden comments are left out in other apps."
+msgstr "숨겨진 주석은 다른 앱에서 제외됩니다."
+
 msgid "Hidden content goes here."
 msgstr "숨겨진 콘텐츠가 여기에 표시됩니다."
 
@@ -17538,7 +17541,7 @@ msgid "Toggle a fenced code block."
 msgstr "펜스 코드 블록을 전환합니다."
 
 msgid "Toggle a source comment through CodeMirror."
-msgstr "CodeMirror를 통해 소스 댓글을 전환합니다."
+msgstr "CodeMirror를 통해 소스 주석을 전환합니다."
 
 msgid "Toggle a task list."
 msgstr "작업 목록을 전환합니다."
@@ -17577,7 +17580,7 @@ msgid "Toggle Sidebar"
 msgstr "사이드바 전환"
 
 msgid "Toggle source comment"
-msgstr "소스 댓글 전환"
+msgstr "소스 주석 전환"
 
 msgid "Toggle source tab focus mode"
 msgstr "소스 탭 포커스 모드 전환"

@@ -7893,6 +7893,9 @@ msgstr "Hé !"
 msgid "HI"
 msgstr "MAX"
 
+msgid "Hidden comments are left out in other apps."
+msgstr "Les commentaires masqués sont omis dans les autres applications."
+
 msgid "Hidden content goes here."
 msgstr "Le contenu masqué se place ici."
 

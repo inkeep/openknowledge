@@ -10,6 +10,11 @@ import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
+import {
+  dispatchClipboardEvent,
+  markdown,
+  mountClipboardEditor,
+} from '@/editor/clipboard/clipboard-editor.test-helper';
 import { EditorContent } from '@/editor/EditorContent';
 import { sharedExtensions } from '@/editor/extensions/shared';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -47,12 +52,12 @@ function providerWith(markdown: string): HocuspocusProvider {
   return { document, on() {}, off() {} } as unknown as HocuspocusProvider;
 }
 
-function mountExport(documentPath = 'launch-plan', { printable = true } = {}) {
+function mountExport(documentPath = 'launch-plan', { printable = true, source = MARKDOWN } = {}) {
   render(
     <I18nProvider i18n={i18n}>
       <DocumentExport
         documentPath={documentPath}
-        provider={providerWith(MARKDOWN)}
+        provider={providerWith(source)}
         printable={printable}
       />
       <BaseToaster />
@@ -141,6 +146,58 @@ describe('Copy as Markdown in the page export menu', () => {
         { type: 'error', title: "Couldn't copy the Markdown", description: null },
       ]),
     );
+  });
+});
+
+describe('Copy as Markdown on a page with hidden comments', () => {
+  const CODE = '```md\n%%shown in code%%\n<!-- shown in code -->\n```\n';
+  const SOURCE = `---\ntitle: Launch plan\n---\n\n# Launch plan\n\nShip on Monday%%, ask Kim first%%.\n\n<!-- Budget is not approved -->\n\n${CODE}`;
+  const SHARED = `---\ntitle: Launch plan\n---\n\n# Launch plan\n\nShip on Monday.\n\n\n${CODE}`;
+  const NOTICE = {
+    type: 'success',
+    title: 'Markdown copied',
+    description: 'Hidden comments are left out in other apps.',
+  };
+
+  function recordCopiedFormats(): DataTransfer {
+    const copied = new DataTransfer();
+    const { setData } = DataTransfer.prototype;
+    vi.spyOn(DataTransfer.prototype, 'setData').mockImplementation(function (
+      this: DataTransfer,
+      format,
+      data,
+    ) {
+      setData.call(this, format, data);
+      if (this !== copied) setData.call(copied, format, data);
+    });
+    return copied;
+  }
+
+  test('leaves them out for other apps, says so, and brings them back in an OpenKnowledge page', async () => {
+    const copied = recordCopiedFormats();
+    mountExport('launch-plan', { source: SOURCE });
+
+    await copyAsMarkdown();
+
+    await vi.waitFor(() => expect(copied.getData('text/plain')).toBe(SHARED));
+    await vi.waitFor(() => expect(shownNotices()).toEqual([NOTICE]));
+    const editor = await mountClipboardEditor('replace me');
+    editor.commands.selectAll();
+    dispatchClipboardEvent(editor, 'paste', copied);
+    const pasted = markdown.serialize(editor.getJSON());
+    expect(pasted).toContain('Ship on Monday%%, ask Kim first%%.');
+    expect(pasted).toContain('<!-- Budget is not approved -->');
+  });
+
+  test('leaves them out when the browser accepts only plain text', async () => {
+    vi.spyOn(document, 'execCommand').mockReturnValue(false);
+    const written = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    mountExport('launch-plan', { source: SOURCE });
+
+    await copyAsMarkdown();
+
+    await vi.waitFor(() => expect(written.mock.calls).toEqual([[SHARED]]));
+    await vi.waitFor(() => expect(shownNotices()).toEqual([NOTICE]));
   });
 });
 

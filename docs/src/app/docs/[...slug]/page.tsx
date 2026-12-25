@@ -8,11 +8,11 @@ import { PreviousNextLinks } from '@/components/previous-next-links';
 import { ProductUpdatesForm } from '@/components/product-updates-form';
 import {
   absoluteSiteUrl,
+  docsShareTags,
   ISOLATED,
   metaDescription,
   SITE_NAME,
   SITE_URL,
-  TWITTER_HANDLE,
 } from '@/lib/site';
 import { source } from '@/lib/source';
 import { getMDXComponents } from '@/mdx-components';
@@ -75,8 +75,8 @@ export async function generateMetadata(props: PageProps<'/docs/[...slug]'>): Pro
     .map((k) => k.trim())
     .filter(Boolean);
 
-  const ogImageUrl = `/og/docs/${params.slug.join('/')}`;
   const description = metaDescription(page.data.description);
+  const share = docsShareTags({ title: page.data.title, description }, page.url);
 
   return {
     title: page.data.title,
@@ -86,21 +86,7 @@ export async function generateMetadata(props: PageProps<'/docs/[...slug]'>): Pro
       canonical: page.url,
       types: { 'text/markdown': absoluteSiteUrl(`${page.url}.md`) },
     },
-    openGraph: {
-      type: 'article',
-      siteName: SITE_NAME,
-      title: page.data.title,
-      description,
-      url: page.url,
-      images: [ogImageUrl],
-    },
-    twitter: {
-      card: 'summary_large_image',
-      site: TWITTER_HANDLE,
-      creator: TWITTER_HANDLE,
-      title: page.data.title,
-      description,
-      images: [ogImageUrl],
-    },
+    openGraph: { ...share.openGraph, type: 'article', siteName: SITE_NAME, url: page.url },
+    twitter: share.twitter,
   };
 }

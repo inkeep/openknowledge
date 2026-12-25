@@ -3,8 +3,13 @@ import { ArrowLeft } from 'lucide-react';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { formatReleaseDate, getChangelogSource, getReleasePages } from '@/lib/changelog-source';
-import { CHANGELOG_ROUTE, metaDescription, SITE_NAME, SITE_URL } from '@/lib/site';
+import {
+  formatReleaseDate,
+  getChangelogSource,
+  getReleasePages,
+  releaseCard,
+} from '@/lib/changelog-source';
+import { CHANGELOG_ROUTE, docsShareTags, SITE_NAME, SITE_URL } from '@/lib/site';
 
 export const dynamic = 'force-static';
 export const dynamicParams = false;
@@ -23,26 +28,23 @@ export async function generateMetadata(
   if (!release) notFound();
 
   const url = `${CHANGELOG_ROUTE}/${tag}`;
-  const description = metaDescription(
-    `Release notes for ${SITE_NAME} ${release.tag}${
-      release.publishedAt ? `, published ${formatReleaseDate(release.publishedAt)}` : ''
-    }.`,
-  );
+  const card = releaseCard(release);
+  const share = docsShareTags(card, url);
 
   return {
     title: `${release.title} · Changelog`,
-    description,
+    description: card.description,
     alternates: {
       canonical: `${SITE_URL}${url}`,
       types: { 'text/markdown': `${SITE_URL}${url}.md` },
     },
     openGraph: {
+      ...share.openGraph,
       type: 'article',
       siteName: SITE_NAME,
-      title: `${release.title} · ${SITE_NAME} Changelog`,
-      description,
       url: `${SITE_URL}${url}`,
     },
+    twitter: share.twitter,
   };
 }
 

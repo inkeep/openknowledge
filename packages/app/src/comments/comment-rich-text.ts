@@ -136,6 +136,8 @@ const markdown = getSharedMarkdownManager();
 
 const OPENING_BACKTICK_OF_A_FENCE = /^`(?=``)/;
 
+const CONTROLS_OF_LITERAL_SOURCE = /[\r\n\t]|(?<=^ {0,3})`(?=``)/g;
+
 export function commentMentionKey(mention: CommentMention): string {
   return 'userId' in mention
     ? `person:${mention.userId}`
@@ -369,6 +371,26 @@ export function contentFromCommentDraft({ body, mentions }: CommentRichDraft): J
   return decorate(parsed)[0];
 }
 
+const FENCE_LINE = /^ {0,3}(`{3,})[^`\n]*$/;
+
+function linkedTo(node: JSONContent | undefined): unknown {
+  return node?.marks?.find(({ type }) => type === 'link')?.attrs?.href;
+}
+
+function asTyped(node: JSONContent, at: number, line: readonly JSONContent[]): JSONContent {
+  const href = linkedTo(node);
+  let from = at;
+  let to = at + 1;
+  while (from > 0 && linkedTo(line[from - 1]) === href) from -= 1;
+  while (to < line.length && linkedTo(line[to]) === href) to += 1;
+  const linked = line.slice(from, to).map(commentTextContent).join('');
+  const isOwnAddress = ['', 'http://', 'mailto:'].some((scheme) => href === scheme + linked);
+  const marks = (node.marks ?? []).filter(
+    ({ type }) => !type.startsWith('comment') && !(type === 'link' && isOwnAddress),
+  );
+  return { ...node, marks: [...marks, { type: 'sourceLiteral', attrs: { sourceRaw: node.text } }] };
+}
+
 function literalTokenContent(node: JSONContent): JSONContent[] {
   const text = node.text ?? '';
   const content: JSONContent[] = [];
@@ -405,6 +427,42 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
       return token;
     });
   }
+  function written(content: JSONContent): string {
+    let source = markdown.serialize(content);
+    for (const [token, character] of sourceReplacements)
+      source = source.replaceAll(token, () => character);
+    return source;
+  }
+  let fence = '';
+  function isCodeLine(text: string): boolean {
+    const run = FENCE_LINE.exec(text)?.[1] ?? '';
+    if (fence === '') fence = run;
+    else if (run.startsWith(fence) && text.trim() === run) fence = '';
+    else return true;
+    return run !== '';
+  }
+  function withFencedCodeAsTyped(content: readonly JSONContent[]): JSONContent[] {
+    const lines: { lineBreak?: JSONContent; nodes: JSONContent[] }[] = [{ nodes: [] }];
+    for (const node of content) {
+      if (node.type === 'hardBreak') lines.push({ lineBreak: node, nodes: [] });
+      else lines[lines.length - 1].nodes.push(node);
+    }
+    const texts = lines.map(({ nodes }) => nodes.map(commentTextContent).join(''));
+    const isCode = texts.map(isCodeLine);
+    const besideCode = (at: number, step: 1 | -1): boolean => {
+      let next = at;
+      while (texts[next]?.trim() === '' && !isCode[next]) next += step;
+      return isCode[next] ?? false;
+    };
+    return lines.flatMap(({ lineBreak, nodes }, at) => {
+      if (lineBreak === undefined) return isCode[at] ? nodes.map(asTyped) : nodes;
+      const plain = besideCode(at, 1) || besideCode(at - 1, -1);
+      const written = plain
+        ? { ...lineBreak, attrs: { ...lineBreak.attrs, sourceRaw: '\n' } }
+        : lineBreak;
+      return [written, ...(isCode[at] ? nodes.map(asTyped) : nodes)];
+    });
+  }
   const labels = new Map<string, string[]>();
   function remember(key: string, label: string) {
     const values = labels.get(key) ?? [];
@@ -412,10 +470,12 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
     labels.set(key, values);
   }
 
-  function encode(node: JSONContent, literal = false): JSONContent[] {
+  function encode(node: JSONContent, literal = false, quoted = false): JSONContent[] {
     if (node.content) {
+      const isParagraph = node.type === 'paragraph';
       const content: JSONContent[] = [];
-      for (const child of node.content) {
+      const children = isParagraph ? withFencedCodeAsTyped(node.content) : node.content;
+      for (const child of children) {
         const previous = content.at(-1);
         const mark = child.marks?.find((item) => item.type.startsWith('comment'));
         const previousMark = previous?.marks?.find((item) => item.type.startsWith('comment'));
@@ -432,12 +492,20 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
           );
         } else content.push({ ...child });
       }
-      return [
-        {
-          ...node,
-          content: content.flatMap((child) => encode(child, literal || node.type === 'codeBlock')),
-        },
-      ];
+      const fenceAround = fence;
+      const encodedContent = content.flatMap((child) =>
+        encode(child, literal || node.type === 'codeBlock', quoted || node.type === 'blockquote'),
+      );
+      const encodedNode = { ...node, content: encodedContent };
+      if (!isParagraph) {
+        fence = fenceAround;
+        if (fence !== '' && !quoted) {
+          written({ type: 'doc', content: [encodedNode] })
+            .split('\n')
+            .forEach(isCodeLine);
+        }
+      }
+      return [encodedNode];
     }
     if (node.type !== 'text' || !node.text) return [node];
     const literalText = literal || node.marks?.some((mark) => mark.type === 'code');
@@ -462,12 +530,18 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
       return [
         {
           ...node,
-          text: protectLiteralControls(node.text),
+          text: protectLiteralControls(node.text, CONTROLS_OF_LITERAL_SOURCE),
           marks: marks.map((item) =>
             item.type === 'sourceLiteral' && typeof item.attrs?.sourceRaw === 'string'
               ? {
                   ...item,
-                  attrs: { ...item.attrs, sourceRaw: protectLiteralControls(item.attrs.sourceRaw) },
+                  attrs: {
+                    ...item.attrs,
+                    sourceRaw: protectLiteralControls(
+                      item.attrs.sourceRaw,
+                      CONTROLS_OF_LITERAL_SOURCE,
+                    ),
+                  },
                 }
               : item,
           ),
@@ -493,9 +567,7 @@ export function commentDraftFromEditor(editor: Editor): CommentRichDraft {
   if (!editor.getText().trim()) return { body: '', mentions: [] };
 
   const encoded = encode(editorContent)[0];
-  let source = markdown.serialize(withoutTrailingHardBreak(encoded)).replace(/\n$/, '');
-  for (const [token, character] of sourceReplacements)
-    source = source.replaceAll(token, () => character);
+  const source = written(withoutTrailingHardBreak(encoded)).replace(/\n$/, '');
   const parts = parseCommentTokens(source);
   if (parts === null) throw new Error('Invalid comment mention tokens');
   let body = '';

@@ -1,4 +1,5 @@
 import type { HocuspocusProvider } from '@hocuspocus/provider';
+import { withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { Copy, FileText, Link, Printer } from 'lucide-react';
 import { use, useId, useRef } from 'react';
@@ -17,6 +18,7 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/base-tooltip';
 import { useDocumentEditorKind } from '@/components/use-document-editor-kind';
 import { getEditorForDoc } from '@/editor/active-editor';
+import { OK_INTERNAL_CLIPBOARD_MIME } from '@/editor/clipboard/comment-scrub';
 import { showsSkillChrome } from '@/editor/editor-tabs';
 import { getEditorView } from '@/editor/utils/get-editor-view';
 import { useMentionName } from '@/hooks/use-mention-name';
@@ -24,12 +26,13 @@ import { useControlPlane } from '@/lib/brain-capabilities';
 import { chunkLoadCopy } from '@/lib/chunk-load-copy';
 import { isChunkLoadError } from '@/lib/chunk-load-error';
 import { BRAIN_SETUP_UNAVAILABLE_MESSAGE } from '@/lib/cloud-connection-copy';
-import { copyRelativePathWithToast, copyTextWithToast } from '@/lib/copy-text-with-toast';
+import { copyRelativePathWithToast } from '@/lib/copy-text-with-toast';
 import { hashFromDocOrArtifactName } from '@/lib/doc-hash';
 import { copyLinkForHash } from '@/lib/document-link';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import type { printPageContent } from '@/lib/print-page';
 import { summaryOnDemand } from '@/lib/publish/page-summary-loader';
+import { scheduleClipboardWrite, tryExecCommandCopy } from '@/lib/share/clipboard-adapter';
 import { showStaleChunkToast } from '@/lib/stale-chunk-toast';
 import { useStudioPaths } from '@/lib/studio-doc-views';
 import { toast } from '@/lib/toast';
@@ -38,6 +41,16 @@ import { cn } from '@/lib/utils';
 async function printOnDemand(...args: Parameters<typeof printPageContent>): Promise<void> {
   const printing = await import('@/lib/print-page');
   await printing.printPageContent(...args);
+}
+
+async function copyWithoutComments(source: string): Promise<boolean> {
+  const shared = withoutMarkdownComments(source);
+  const leavesCommentsOut = shared !== source;
+  const copied =
+    leavesCommentsOut &&
+    tryExecCommandCopy({ 'text/plain': shared, [OK_INTERNAL_CLIPBOARD_MIME]: source });
+  if (!copied) await scheduleClipboardWrite(shared);
+  return leavesCommentsOut;
 }
 
 function usePageExport(documentPath: string, provider: HocuspocusProvider) {
@@ -62,12 +75,15 @@ function usePageExport(documentPath: string, provider: HocuspocusProvider) {
   };
 
   const copyMarkdown = () => {
-    copyTextWithToast(
-      provider.document.getText('source').toString(),
-      t`Markdown copied`,
-      t`Couldn't copy the Markdown`,
-      { showText: false },
-    );
+    copyWithoutComments(provider.document.getText('source').toString())
+      .then((leftCommentsOut) =>
+        toast.show({
+          title: t`Markdown copied`,
+          tone: 'success',
+          description: leftCommentsOut ? t`Hidden comments are left out in other apps.` : undefined,
+        }),
+      )
+      .catch((error: unknown) => reportFailure('the copy', error, t`Couldn't copy the Markdown`));
   };
 
   const printPage = (

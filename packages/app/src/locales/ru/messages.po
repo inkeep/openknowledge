@@ -7895,6 +7895,9 @@ msgstr "Эй!"
 msgid "HI"
 msgstr "РЕК"
 
+msgid "Hidden comments are left out in other apps."
+msgstr "Скрытые комментарии не попадают в другие приложения."
+
 msgid "Hidden content goes here."
 msgstr "Здесь находится скрытое содержимое."
 

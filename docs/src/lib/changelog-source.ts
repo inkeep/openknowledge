@@ -5,7 +5,7 @@ import { setTimeout } from 'node:timers/promises';
 import { loader, type MetaData, type StaticSource } from 'fumadocs-core/source';
 import { PHASE_PRODUCTION_BUILD } from 'next/constants';
 import { loadStableReleases, type Release, releaseSchema } from '@/lib/releases';
-import { CHANGELOG_TIMELINE_LIMIT, ISOLATED } from '@/lib/site';
+import { CHANGELOG_TIMELINE_LIMIT, ISOLATED, metaDescription, SITE_NAME } from '@/lib/site';
 
 export interface ChangelogPageData {
   title: string;
@@ -118,4 +118,19 @@ export function formatReleaseDate(iso: string | null): string | null {
     day: 'numeric',
     timeZone: 'UTC',
   }).format(ms);
+}
+
+export const CHANGELOG_CARD = {
+  title: `Changelog · ${SITE_NAME}`,
+  description: metaDescription(`Release notes for ${SITE_NAME} v1 and later.`),
+};
+
+export function releaseCard({ title, tag, publishedAt }: Release) {
+  const date = formatReleaseDate(publishedAt);
+  return {
+    title: `${title} · ${SITE_NAME} Changelog`,
+    description: metaDescription(
+      `Release notes for ${SITE_NAME} ${tag}${date ? `, published ${date}` : ''}.`,
+    ),
+  };
 }

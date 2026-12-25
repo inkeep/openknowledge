@@ -2,18 +2,13 @@ import { t } from '@lingui/core/macro';
 import { scheduleClipboardWrite } from '@/lib/share/clipboard-adapter';
 import { toast } from '@/lib/toast';
 
-export function copyTextWithToast(
-  text: string,
-  copied: string,
-  failed: string,
-  { showText = true }: { readonly showText?: boolean } = {},
-): void {
+export function copyTextWithToast(text: string, copied: string, failed: string): void {
   void scheduleClipboardWrite(text).then(
     () => {
       toast.show({
         title: copied,
         tone: 'success',
-        description: showText ? text : undefined,
+        description: text,
       });
     },
     (error: unknown) => {

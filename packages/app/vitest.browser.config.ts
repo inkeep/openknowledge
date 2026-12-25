@@ -69,6 +69,7 @@ const FILES_THAT_CHECK_THE_CLIPBOARD = [
   'src/cloud-web/ThisMacBrainCard.browser.test.tsx',
   'src/cloud-web/ThisMacBrainList.browser.test.tsx',
   'src/lib/share/clipboard-adapter.browser.test.tsx',
+  'src/components/publish/PageExportActions.browser.test.tsx',
 ];
 const INPUT_PROFILE_BROWSER_FILE =
   'src/components/acp/ThreadView.message-actions-input.browser.test.tsx';

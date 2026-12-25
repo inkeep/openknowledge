@@ -5,6 +5,7 @@ import {
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
 import { Editor, type JSONContent } from '@tiptap/core';
+import { EditorState } from '@tiptap/pm/state';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
@@ -162,10 +163,253 @@ test('a code block that was never closed is still posted as code', () => {
 
   const { body, mentions } = commentDraftFromEditor(editor);
 
-  expect(body).toBe('```ts\\\nx = 1');
+  expect(body).toBe('```ts\nx = 1');
   expect(contentFromCommentDraft({ body, mentions }).content).toMatchObject([
     { type: 'codeBlock', content: [{ type: 'text', text: 'x = 1' }] },
   ]);
+});
+
+const typedLines = (...lines: JSONContent[][]): JSONContent => ({
+  type: 'paragraph',
+  content: lines.flatMap((line, index) => (index === 0 ? line : [{ type: 'hardBreak' }, ...line])),
+});
+const typed = (text: string, ...marks: JSONContent['marks'] & object): JSONContent => ({
+  type: 'text',
+  text,
+  marks,
+});
+
+test('code typed line by line between fences is posted as it was typed, with the text around it', () => {
+  const editor = edit({
+    type: 'doc',
+    content: [
+      typedLines(
+        [typed('Try *this*:')],
+        [typed('```py')],
+        [
+          typed('def '),
+          typed('init', { type: 'strong', attrs: { sourceDelimiter: '__' } }),
+          typed('(*a): # <@usr_7km2xp9qa4ls>'),
+        ],
+        [typed('  return a_b')],
+        [],
+        [typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } })],
+        [typed('```')],
+        [typed('Then')],
+        [typed('reply')],
+      ),
+      {
+        type: 'blockquote',
+        content: [typedLines([typed('```')], [typed('  ls *.md')], [typed('```')])],
+      },
+    ],
+  });
+
+  const { body, mentions } = commentDraftFromEditor(editor);
+
+  expect(body).toBe(
+    'Try \\*this\\*:\n```py\ndef __init__(*a): # <@usr_7km2xp9qa4ls>\n  return a_b\n\nAlex\n```\nThen\\\nreply\n\n> ```\n>   ls *.md\n> ```',
+  );
+  expect(mentions).toEqual([]);
+  expect(blocks(create(body), 'codeBlock')).toEqual([
+    'def __init__(*a): # <@usr_7km2xp9qa4ls>\n  return a_b\n\nAlex',
+    '  ls *.md',
+  ]);
+});
+
+test('code typed as separate paragraphs of a quote ends at its closing fence', () => {
+  const editor = edit({
+    type: 'doc',
+    content: [
+      {
+        type: 'blockquote',
+        content: [
+          typedLines([typed('```')]),
+          typedLines([typed('a * b')], [typed('   ```')], [typed('*after* <@usr_7km2xp9qa4ls>')]),
+        ],
+      },
+    ],
+  });
+
+  const { body, mentions } = commentDraftFromEditor(editor);
+
+  expect(mentions).toEqual([]);
+  expect(blocks(create(body), 'codeBlock')).toEqual(['\na * b']);
+  expect(create(body).getText()).toContain('*after* <@usr_7km2xp9qa4ls>');
+});
+
+function typedInTheBox(...lines: string[]): Editor {
+  const editor = edit({ type: 'doc', content: [{ type: 'paragraph' }] });
+  const { hardBreak } = editor.schema.nodes;
+  let state = EditorState.create({
+    doc: editor.state.doc,
+    plugins: editor.extensionManager.plugins,
+  });
+  for (const [index, line] of lines.entries()) {
+    if (index > 0) state = state.apply(state.tr.replaceSelectionWith(hardBreak.create()));
+    for (const letter of line) state = state.apply(state.tr.insertText(letter));
+  }
+  return edit(state.doc.toJSON());
+}
+
+test('names the box turns into links while you type stay plain in code and links in text', () => {
+  const code = 'python main.py www.example.com a@example.com https://example.com/a main.py ';
+  const editor = typedInTheBox('See main.py now', '```', code, '```');
+
+  expect(marked(editor, 'link')).toHaveLength(6);
+  expect(commentDraftFromEditor(editor).body).toBe(
+    ['See [main.py](http://main.py) now', '```', code, '```'].join('\n'),
+  );
+});
+
+test('in code, an address with bold inside it stays plain and a named link keeps its address', () => {
+  const link = (href: string) => ({ type: 'link', attrs: { href } });
+  const own = link('https://example.com/init.py');
+  const bold = { type: 'strong', attrs: { sourceDelimiter: '__' } };
+  const editor = edit({
+    type: 'doc',
+    content: [
+      typedLines(
+        [typed('```')],
+        [typed('https://example.com/', own), typed('init', bold, own), typed('.py', own)],
+        [typed('main', link('http://main.py'))],
+        [typed('```')],
+      ),
+    ],
+  });
+
+  expect(commentDraftFromEditor(editor).body).toBe(
+    '```\nhttps://example.com/__init__.py\n[main](http://main.py)\n```',
+  );
+});
+
+test('empty lines around typed code are posted empty', () => {
+  const editor = typedInTheBox('Run this:', '', '', '```', 'x', '```', '', 'Then', 'that');
+
+  expect(commentDraftFromEditor(editor).body).toBe('Run this:\n\n\n```\nx\n```\n\nThen\\\nthat');
+});
+
+test('a shorter run of backticks does not end typed code', () => {
+  const editor = typedInTheBox('````', '```', '*a*', '```', '   ````', '*c*');
+
+  expect(commentDraftFromEditor(editor).body).toBe('````\n```\n*a*\n```\n   ````\n\\*c\\*');
+});
+
+test('a fence with four spaces neither starts nor ends code, for the box and for mentions alike', () => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const inCode = edit({
+    type: 'doc',
+    content: [typedLines([typed('```')], [typed('    ```')], [alex, typed(' *')], [typed('```')])],
+  });
+  const belowText = edit({
+    type: 'doc',
+    content: [typedLines([typed('Look')], [typed('    ```')], [typed('[[notes/a.md]] <@ '), alex])],
+  });
+
+  expect(commentDraftFromEditor(inCode)).toEqual({
+    body: '```\n    ```\nAlex *\n```',
+    mentions: [],
+  });
+  expect(commentDraftFromEditor(belowText).mentions).toMatchObject([
+    { userId: 'usr_7km2xp9qa4ls' },
+  ]);
+});
+
+test.each(['blockquote', 'list'])('a fence left open in a %s ends with it', (type) => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const open = typedLines([typed('```')], [typed('a * b')]);
+  const content = type === 'list' ? [{ type: 'listItem', content: [open] }] : [open];
+  const editor = edit({ type: 'doc', content: [{ type, content }, typedLines([alex])] });
+
+  const { body, mentions } = commentDraftFromEditor(editor);
+
+  expect(blocks(create(body), 'codeBlock')).toEqual(['a * b']);
+  expect(mentions).toHaveLength(1);
+});
+
+test('a fence left open above a quote takes in the quote and what follows it', () => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const line = typedLines([alex, typed(' *a*')]);
+  const editor = edit({
+    type: 'doc',
+    content: [typedLines([typed('```')]), { type: 'blockquote', content: [line] }, line],
+  });
+
+  expect(commentDraftFromEditor(editor)).toEqual({
+    body: '```\n\n> Alex *a*\n\nAlex *a*',
+    mentions: [],
+  });
+});
+
+test.each([
+  {
+    block: 'list',
+    content: [{ type: 'listItem', content: [typedLines([typed('a')], [typed('```')])] }],
+  },
+  { block: 'codeBlock', attrs: { language: 'ts' }, content: [typed('a')] },
+])('a fence left open above a $block that closes it leaves the text below alone', (closing) => {
+  const { block: type, ...rest } = closing;
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const draftOf = (...line: JSONContent[]) =>
+    commentDraftFromEditor(
+      edit({
+        type: 'doc',
+        content: [typedLines([typed('```')]), { type, ...rest }, typedLines(line)],
+      }),
+    );
+
+  expect(draftOf(alex, typed(' *a*'))).toMatchObject({
+    body: expect.stringMatching(/\n\nAlex \\\*a\\\*$/),
+    mentions: [{ userId: 'usr_7km2xp9qa4ls' }],
+  });
+  expect(draftOf(typed('see <@ a')).body).toMatch(/\n\nsee <@ a$/);
+});
+
+test('a code block in a quote does not close a fence left open above the quote', () => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const code = { type: 'codeBlock', attrs: { language: 'ts' }, content: [typed('a')] };
+  const editor = edit({
+    type: 'doc',
+    content: [
+      typedLines([typed('```')]),
+      { type: 'blockquote', content: [code, typedLines([alex, typed(' *a*')])] },
+    ],
+  });
+
+  expect(commentDraftFromEditor(editor)).toEqual({
+    body: '```\n\n> ```ts\n> a\n> ```\n>\n> Alex *a*',
+    mentions: [],
+  });
+});
+
+test('a code block without a language opens a new fence below an open one', () => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const editor = edit({
+    type: 'doc',
+    content: [
+      typedLines([typed('```')]),
+      { type: 'codeBlock', content: [typed('a')] },
+      typedLines([alex]),
+    ],
+  });
+
+  expect(commentDraftFromEditor(editor)).toEqual({
+    body: '```\n\n```\na\n```\n\nAlex',
+    mentions: [],
+  });
+});
+
+test('a line of tildes stays text and leaves the mention below it alone', () => {
+  const alex = typed('Alex', { type: 'commentPerson', attrs: { userId: 'usr_7km2xp9qa4ls' } });
+  const editor = edit({
+    type: 'doc',
+    content: [typedLines([typed('One')], [typed('~~~~')], [alex])],
+  });
+
+  const { body, mentions } = commentDraftFromEditor(editor);
+
+  expect(mentions).toHaveLength(1);
+  expect(create(body, mentions).getText()).toBe('One\n~~~~\nAlex');
 });
 
 test('preserves file aliases, extension and anchor when formatting surrounds a file mention', () => {

@@ -137,6 +137,21 @@ const CODE_TOKENS: ReadonlySet<string> = new Set([
   'wikiLink',
   'wikiLinkEmbed',
 ]);
+const TEXT_BLOCK_TOKENS: ReadonlySet<string> = new Set([
+  'atxHeadingText',
+  'setextHeadingText',
+  'tableContent',
+]);
+const LABEL_TOKENS: ReadonlySet<string> = new Set([
+  'definitionTitle',
+  'mdxJsxFlowTagAttribute',
+  'mdxJsxTextTagAttribute',
+  'resourceTitle',
+  'wikiLinkAlias',
+]);
+const CODE_ATTRIBUTE = /TagAttribute(?:(?:chart|formula|href|poster|src)\b|[^="']*=\s*\{)/;
+export const ROOT_EDGE = '\u2029';
+export const EDGE = '\u2028';
 const TEXT_BREAK_TOKENS: ReadonlySet<string> = new Set([
   LINK,
   'literalAutolink',
@@ -157,7 +172,7 @@ interface TokenSpan {
   readonly end: { readonly offset: number };
 }
 
-interface TextRange {
+export interface TextRange {
   readonly start: number;
   readonly end: number;
 }
@@ -249,17 +264,41 @@ function singleDollarMathIn(source: string, tokens: readonly TypedRange[]): Code
   return ranges;
 }
 
-function codeRangesIn(source: string): CodeRange[] {
+export function readMarkdownProse(source: string): { text: string; labels: TextRange[] } {
+  const edges: (TextRange & { readonly edge: string })[] = [];
+  const labels: TextRange[] = [];
+  const imageStarts = new Map<number, number>();
+  const code = codeRangesIn(source, ({ type, start, end }) => {
+    const before = { start: start - 1, end: start };
+    if (type === 'paragraph') {
+      const edge = start === 0 || source[start - 1] === '\n' ? ROOT_EDGE : EDGE;
+      edges.push({ ...before, edge }, { start: end, end: end + 1, edge });
+    } else if (TEXT_BLOCK_TOKENS.has(type)) edges.push({ ...before, edge: EDGE });
+    else if (type === 'image') imageStarts.set(end, start);
+    else if (type === 'resource' || type === 'reference') {
+      const image = imageStarts.get(end);
+      if (image !== undefined) labels.push({ start: image, end: start });
+    } else if (LABEL_TOKENS.has(type)) {
+      const isCode = CODE_ATTRIBUTE.test(type + source.slice(start, end));
+      if (!isCode) labels.push({ start, end });
+    }
+  });
+  const prose = replaceRanges(source, code, hidden);
+  return { text: replaceRanges(prose, edges, (_, { edge }) => edge), labels };
+}
+
+function codeRangesIn(source: string, onToken?: (token: TypedRange) => void): CodeRange[] {
   const tokens: TypedRange[] = [];
   let lastFence = -1;
   fromMarkdown(protectParserSource(source.replaceAll(HTML_COMMENT_OPENER, OPENER_READ_AS_TEXT)), {
     extensions: singlePassSyntax([...PAGE_SYNTAX.flat(), mdx()]).map(forgivingSyntax),
     mdastExtensions: [
       {
-        beforeEnter(token: TokenSpan) {
-          if (FENCE_TOKENS.has(token.type)) lastFence = token.start.offset;
-          if (CODE_TOKENS.has(token.type) || TEXT_BREAK_TOKENS.has(token.type))
-            tokens.push({ type: token.type, start: token.start.offset, end: token.end.offset });
+        beforeEnter({ type, start, end }: TokenSpan) {
+          if (FENCE_TOKENS.has(type)) lastFence = start.offset;
+          const token = { type, start: start.offset, end: end.offset };
+          if (CODE_TOKENS.has(type) || TEXT_BREAK_TOKENS.has(type)) tokens.push(token);
+          onToken?.(token);
         },
         enter: LINK_PARTS_READ_WITHOUT_A_LINK,
         exit: LINK_PARTS_READ_WITHOUT_A_LINK,

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { internalCommand, isolatedBuild } from './isolated-build';
 
 export const ISOLATED = isolatedBuild();
@@ -42,6 +43,19 @@ export function metaDescription(
   const lastSpace = slice.lastIndexOf(' ');
   const cut = lastSpace > DESCRIPTION_MAX * 0.6 ? slice.slice(0, lastSpace) : slice;
   return `${cut.trimEnd()}…`;
+}
+
+export function docsShareTags(card: { title: string; description: string }, path: string) {
+  const shown = { ...card, images: [`/og${path}`] };
+  return {
+    openGraph: shown,
+    twitter: {
+      card: 'summary_large_image',
+      site: TWITTER_HANDLE,
+      creator: TWITTER_HANDLE,
+      ...shown,
+    },
+  } satisfies Metadata;
 }
 
 const DOWNLOAD_ROUTE = '/download/stable';

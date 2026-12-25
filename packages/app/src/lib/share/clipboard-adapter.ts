@@ -42,25 +42,27 @@ function fieldSelectionRestorer(): () => void {
   return () => field.setSelectionRange(start, end, direction ?? undefined);
 }
 
-function tryExecCommandCopy(text: string): boolean {
+type ClipboardFormats = Readonly<Record<string, string> & { 'text/plain': string }>;
+
+export function tryExecCommandCopy(formats: ClipboardFormats): boolean {
   if (typeof document === 'undefined') return false;
   const selection = document.getSelection();
   if (selection === null) return false;
   const restorePageSelection = pageSelectionRestorer(selection);
   const restoreFieldSelection = fieldSelectionRestorer();
   const scratch = document.createElement('span');
-  scratch.textContent = text;
+  scratch.textContent = formats['text/plain'];
   scratch.setAttribute('aria-hidden', 'true');
   scratch.style.cssText = SCRATCH_STYLE;
   let written = false;
-  const writeText = (event: ClipboardEvent) => {
+  const writeFormats = (event: ClipboardEvent) => {
     if (event.clipboardData === null) return;
-    event.clipboardData.setData('text/plain', text);
+    for (const [format, data] of Object.entries(formats)) event.clipboardData.setData(format, data);
     event.preventDefault();
     event.stopImmediatePropagation();
     written = true;
   };
-  document.addEventListener('copy', writeText, true);
+  document.addEventListener('copy', writeFormats, true);
   document.body.append(scratch);
   try {
     const range = document.createRange();
@@ -76,7 +78,7 @@ function tryExecCommandCopy(text: string): boolean {
     console.warn('[clipboard] the execCommand fallback threw:', error);
     return false;
   } finally {
-    document.removeEventListener('copy', writeText, true);
+    document.removeEventListener('copy', writeFormats, true);
     scratch.remove();
     restorePageSelection();
     restoreFieldSelection();
@@ -96,11 +98,11 @@ export async function scheduleClipboardWrite(text: string): Promise<void> {
       await navClipboard.writeText(text);
       return;
     } catch (error) {
-      if (tryExecCommandCopy(text)) return;
+      if (tryExecCommandCopy({ 'text/plain': text })) return;
       throw error;
     }
   }
 
-  if (tryExecCommandCopy(text)) return;
+  if (tryExecCommandCopy({ 'text/plain': text })) return;
   throw new Error('clipboard API unavailable');
 }

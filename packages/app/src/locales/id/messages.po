@@ -7893,6 +7893,9 @@ msgstr "Hei!"
 msgid "HI"
 msgstr "MAKS"
 
+msgid "Hidden comments are left out in other apps."
+msgstr "Komentar tersembunyi tidak disertakan di aplikasi lain."
+
 msgid "Hidden content goes here."
 msgstr "Konten tersembunyi ada di sini."
 

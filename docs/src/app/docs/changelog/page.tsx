@@ -1,18 +1,19 @@
 import { DocsPage, DocsTitle } from 'fumadocs-ui/layouts/docs/page';
 import type { Metadata } from 'next';
 import { ChangelogTimeline } from '@/components/changelog-timeline';
-import { EMPTY_TIMELINE, getChangelogSource } from '@/lib/changelog-source';
-import { CHANGELOG_ROUTE, ISOLATED, metaDescription, SITE_NAME, SITE_URL } from '@/lib/site';
+import { CHANGELOG_CARD, EMPTY_TIMELINE, getChangelogSource } from '@/lib/changelog-source';
+import { CHANGELOG_ROUTE, docsShareTags, ISOLATED, SITE_URL } from '@/lib/site';
 
 export const dynamic = 'force-static';
 
 const PAGE_TITLE = 'Changelog';
-const PAGE_DESCRIPTION = `Release notes for ${SITE_NAME} v1 and later.`;
 const RSS_ROUTE = `${CHANGELOG_ROUTE}/rss.xml`;
+
+const share = docsShareTags(CHANGELOG_CARD, CHANGELOG_ROUTE);
 
 export const metadata: Metadata = {
   title: PAGE_TITLE,
-  description: metaDescription(PAGE_DESCRIPTION),
+  description: CHANGELOG_CARD.description,
   alternates: {
     canonical: `${SITE_URL}${CHANGELOG_ROUTE}`,
     types: {
@@ -20,11 +21,8 @@ export const metadata: Metadata = {
       'text/markdown': `${SITE_URL}${CHANGELOG_ROUTE}.md`,
     },
   },
-  openGraph: {
-    title: `${PAGE_TITLE} · ${SITE_NAME}`,
-    description: metaDescription(PAGE_DESCRIPTION),
-    url: `${SITE_URL}${CHANGELOG_ROUTE}`,
-  },
+  openGraph: { ...share.openGraph, url: `${SITE_URL}${CHANGELOG_ROUTE}` },
+  twitter: share.twitter,
 };
 
 export default async function ChangelogPage() {
