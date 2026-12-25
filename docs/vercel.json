@@ -5,6 +5,6 @@
     }
   },
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "installCommand": "npx --yes corepack@0.35.0 pnpm install --frozen-lockfile",
+  "installCommand": "npx --yes corepack@0.35.0 pnpm install --frozen-lockfile --no-runtime",
   "buildCommand": "bash scripts/build-vercel.sh"
 }

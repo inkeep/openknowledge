@@ -40,8 +40,6 @@ if (!strict && process.env.CI && process.env.ELECTRON_SKIP_REBUILD !== '0') {
 const desktopRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const STAGED_FOR_ELECTRON_BY_PREPARE_SQLITE = ['better-sqlite3'];
 const UNUSED_ARCHIVE_CODECS = ['node-liblzma', '@mongodb-js/zstd'];
-const skippedOnThisPlatform =
-  process.platform === 'linux' || process.platform === 'win32' ? UNUSED_ARCHIVE_CODECS : [];
 
 function packageRoot(fromRoot, name) {
   return dirname(createRequire(join(fromRoot, 'package.json')).resolve(`${name}/package.json`));
@@ -57,17 +55,15 @@ async function rebuildNativeModulesForElectron() {
   console.log(
     `[desktop postinstall] rebuilding native modules for Electron ${electronVersion}, leaving ${STAGED_FOR_ELECTRON_BY_PREPARE_SQLITE.join(', ')} to scripts/prepare-sqlite.mjs`,
   );
-  if (skippedOnThisPlatform.length > 0) {
-    console.log(
-      `[desktop postinstall] not rebuilding ${skippedOnThisPlatform.join(', ')}, which the app does not use on ${process.platform}`,
-    );
-  }
+  console.log(
+    `[desktop postinstall] not rebuilding ${UNUSED_ARCHIVE_CODECS.join(', ')}, which the app does not use`,
+  );
   const rebuilder = rebuild({
     buildPath: desktopRoot,
     projectRootPath: resolve(desktopRoot, '../..'),
     electronVersion,
     disablePreGypCopy: true,
-    ignoreModules: [...STAGED_FOR_ELECTRON_BY_PREPARE_SQLITE, ...skippedOnThisPlatform],
+    ignoreModules: [...STAGED_FOR_ELECTRON_BY_PREPARE_SQLITE, ...UNUSED_ARCHIVE_CODECS],
   });
   rebuilder.lifecycle.on('module-found', (name) => {
     console.log(`[desktop postinstall] preparing ${name}`);

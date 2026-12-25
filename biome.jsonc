@@ -183,12 +183,14 @@
       "!evidence",
       "!meta",
       "!docs/bun.lock",
+      "!docs/static-script-policy.generated.json",
       "!worktrees",
       "!**/rehype-plugins/fixtures",
       "!**/tests/perf/results",
       "!**/tests/perf/playwright-results",
       "!packages/desktop/out",
       "!packages/desktop/dist-desktop",
+      "!packages/desktop/.variant-build",
       "!packages/desktop/electron.vite.config.*.mjs",
       // Mechanically generated artifacts: byte format is owned by their
       // generators, not biome (biome would collapse arrays the generators

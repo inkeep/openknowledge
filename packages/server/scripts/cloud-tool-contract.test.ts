@@ -1821,6 +1821,20 @@ ${clock}
     expect(run.stderr).not.toContain('::error::');
   });
 
+  test('gh prints plain output for a caller whose terminal forces color', async (context) => {
+    const version = '0.89.7-cloud.14310';
+    const run = await printFloorWithGh(
+      context,
+      [
+        'case "$GH_FORCE_TTY$CLICOLOR_FORCE" in ""|0) ;; *) echo "gh colored its output" >&2; exit 1 ;; esac',
+        answeredBy([[version, '2001-01-01T00:00:00Z']]),
+      ].join('\n'),
+      { ...isolatedEnv, CLICOLOR_FORCE: '1', GH_FORCE_TTY: '100%' },
+    );
+    expect(run.status, run.stderr).toBe(0);
+    expect(run.stdout).toBe(version);
+  });
+
   test.for(['{owner}/{repo}', 'inkeep/openknowledge'])(
     'the floor uses releases on both sides of an empty page and retries only the failed page on %s',
     async (repository, context) => {

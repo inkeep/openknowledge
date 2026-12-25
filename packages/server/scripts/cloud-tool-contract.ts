@@ -1600,7 +1600,7 @@ function runCheckerRead(
     cwd: PACKAGE_DIR,
     encoding: 'utf8',
     ...(maxBuffer === undefined ? {} : { maxBuffer }),
-    env: { ...process.env, GIT_TERMINAL_PROMPT: '0' },
+    env: { ...process.env, GIT_TERMINAL_PROMPT: '0', CLICOLOR_FORCE: '0', GH_FORCE_TTY: '' },
   } as const;
   timeoutMs = Math.min(timeoutMs, timeLeftFor(command, args));
   const result = stopsProcessGroup

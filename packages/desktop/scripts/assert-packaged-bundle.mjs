@@ -52,6 +52,9 @@ export const FORBIDDEN_BUNDLE_PATHS = [
 const BUILD_REMEDY =
   'Run `pnpm run build:desktop` before packaging: it builds out/renderer with an absolute base, and electron-builder.yml ships that folder as Resources/app.';
 
+const WATCHER_REMEDY =
+  'Run `node scripts/stage-parcel-watcher.mjs` in packages/desktop before packaging. Without this addon the server watches folders with chokidar, which misses some outside edits.';
+
 export const REQUIRED_BUNDLE_PATHS = [
   { pattern: /^cli\/dist\/cli\.mjs$/, reason: 'cli/dist/cli.mjs' },
   { pattern: /^cli\/project\/openknowledge\.mjs$/, reason: 'cli/project/openknowledge.mjs' },
@@ -103,6 +106,11 @@ export const REQUIRED_BUNDLE_PATHS = [
   {
     pattern: /^cli\/dist\/native\/index\.js$/,
     reason: "the bundled CLI's native-config loader",
+  },
+  {
+    pattern: /^cli\/node_modules\/@parcel\/watcher\/index\.js$/,
+    reason: "the bundled CLI's file watcher",
+    remedy: WATCHER_REMEDY,
   },
   {
     pattern: /^cli\/dist\/imported-folder-check-worker\.mjs$/,
@@ -222,19 +230,28 @@ const NATIVE_CONFIG_LOCATIONS = [
   ],
 ];
 
-function nativeConfigBinaries({ electronPlatformName: platform, arch }) {
+const ADDON_SUFFIXES = {
+  darwin: { nativeConfig: '', watcher: '' },
+  linux: { nativeConfig: '-gnu', watcher: '-glibc' },
+  win32: { nativeConfig: '-msvc', watcher: '' },
+};
+
+function targetAddons({ electronPlatformName: platform, arch }) {
   const cpu = BUILDER_ARCH_NAMES[arch];
-  const suffix = { darwin: '', linux: '-gnu', win32: '-msvc' };
   const cpus = platform === 'darwin' && cpu === 'universal' ? ['x64', 'arm64'] : [cpu];
   if (
-    !Object.hasOwn(suffix, platform) ||
+    !Object.hasOwn(ADDON_SUFFIXES, platform) ||
     !cpus.every((name) => name === 'arm64' || name === 'x64')
   ) {
     throw new Error(
-      `[afterPack] unsupported native-config target platform=${platform} arch=${arch}`,
+      `[afterPack] unsupported native addon target platform=${platform} arch=${arch}`,
     );
   }
-  return cpus.map((name) => `native-config.${platform}-${name}${suffix[platform]}.node`);
+  const suffix = ADDON_SUFFIXES[platform];
+  return cpus.map((name) => ({
+    nativeConfig: `native-config.${platform}-${name}${suffix.nativeConfig}.node`,
+    watcher: `cli/node_modules/@parcel/watcher-${platform}-${name}${suffix.watcher}/watcher.node`,
+  }));
 }
 
 function missingRequiredPaths(paths, context) {
@@ -244,11 +261,16 @@ function missingRequiredPaths(paths, context) {
   const unpacked = `app.asar.unpacked/${spacesAddon}`;
   if (context.electronPlatformName === 'darwin' && !paths.includes(unpacked))
     missing.push({ reason: unpacked });
-  for (const binary of nativeConfigBinaries(context)) {
+  for (const { nativeConfig, watcher } of targetAddons(context)) {
     for (const [dir, reason] of NATIVE_CONFIG_LOCATIONS) {
-      const path = `${dir}/${binary}`;
+      const path = `${dir}/${nativeConfig}`;
       if (!paths.includes(path)) missing.push({ reason: `${reason} at Resources/${path}` });
     }
+    if (!paths.includes(watcher))
+      missing.push({
+        reason: `the bundled CLI's file watcher addon at Resources/${watcher}`,
+        remedy: WATCHER_REMEDY,
+      });
   }
   return missing;
 }

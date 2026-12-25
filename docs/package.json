@@ -5,6 +5,9 @@
   "license": "GPL-3.0-or-later",
   "private": true,
   "packageManager": "pnpm@12.30.1",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "pnpm run generate:code-pages && next dev --port 3010",
     "ds:validate": "openstylus ds validate ./openstylus.config.ts",

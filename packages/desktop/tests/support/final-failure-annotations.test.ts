@@ -142,6 +142,22 @@ describe('a Playwright run under the final-failure reporter', () => {
   );
 
   test(
+    'does not count a try the run stopped among the failed ones',
+    () => {
+      const run = runFixture(['stopped-during-retry'], {
+        args: ['--max-failures=1', '--workers=2'],
+      });
+      expect(run.signal, run.stderr).toBeNull();
+      expect(run.status, run.stdout).toBe(1);
+      const stopped = run.commands.find(({ message }) => message.includes('try 1 failed'));
+      expect(stopped?.message.split('\n')[1], run.stdout).toBe(
+        'Failed 2 of 3 allowed tries; the run stopped before the rest.',
+      );
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     'cuts a title longer than GitHub keeps to the limit, the same way every run, and keeps it whole in the message',
     () => {
       const run = runFixture(['long-title']);

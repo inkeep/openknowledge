@@ -102,11 +102,11 @@ describe('desktop postinstall Electron rebuild', () => {
   });
 
   test.each([
-    ['linux', true, []],
-    ['darwin', false, []],
-    ['win32', true, []],
-    ['win32', true, ['--strict']],
-  ])('on %s, skips archive codecs: %s (args: %j)', (platform, skipped, args) => {
+    ['linux', []],
+    ['darwin', []],
+    ['win32', []],
+    ['win32', ['--strict']],
+  ])('on %s, skips the archive codecs the app does not use (args: %j)', (platform, args) => {
     const fixture = desktopFixture();
     const result = runPostinstall(fixture, {}, args, asPlatform(platform));
     expect(result.status, result.stderr).toBe(0);
@@ -115,7 +115,7 @@ describe('desktop postinstall Electron rebuild', () => {
     expect(ignored).not.toContain('node-pty');
     expect(ignored).not.toContain('@parcel/watcher');
     for (const name of ['node-liblzma', '@mongodb-js/zstd']) {
-      expect(ignored.includes(name), name).toBe(skipped);
+      expect(ignored).toContain(name);
     }
   });
 

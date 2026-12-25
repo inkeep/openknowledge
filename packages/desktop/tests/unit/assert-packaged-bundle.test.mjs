@@ -181,6 +181,11 @@ describe('findMissingBundlePaths', () => {
       'cli/node_modules/@inkeep/openknowledge-native-config/native-config.linux-x64-gnu.node',
       "bundled CLI's native-config package addon",
     ],
+    ['cli/node_modules/@parcel/watcher/index.js', "bundled CLI's file watcher"],
+    [
+      'cli/node_modules/@parcel/watcher-linux-x64-glibc/watcher.node',
+      "bundled CLI's file watcher addon",
+    ],
     ['cli/dist/imported-folder-check-worker.mjs', "bundled CLI's imported folder check worker"],
     ['cli/dist/brain-check-helper.mjs', "bundled CLI's brain-check helper"],
     [
@@ -315,6 +320,25 @@ describe('assertPackagedBundle', () => {
       }),
     ).rejects.toThrow('cli/dist/native/native-config.win32-arm64-msvc.node');
   });
+
+  test.each([
+    ['darwin', 'darwin-arm64', 'watcher-darwin-arm64'],
+    ['win32', 'win32-arm64-msvc', 'watcher-win32-arm64'],
+    ['linux', 'linux-arm64-gnu', 'watcher-linux-arm64-glibc'],
+  ])(
+    'fails a %s package whose file watcher was not staged',
+    (electronPlatformName, target, addon) => {
+      const resources = packResources({
+        asarFiles: SOUND_ASAR,
+        diskFiles: soundDisk(target).filter((p) => !p.startsWith('cli/node_modules/@parcel/')),
+      });
+      const message = failureMessage(() =>
+        assertPackagedBundle(resources, { electronPlatformName, arch: 3 }),
+      );
+      expect(message).toContain(`Resources/cli/node_modules/@parcel/${addon}/watcher.node`);
+      expect(message.split('\n').at(-1)).toContain('stage-parcel-watcher.mjs');
+    },
+  );
 
   test('rejects a Linux ARM addon built for the wrong C library', () => {
     const resources = packResources({

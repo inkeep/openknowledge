@@ -177,13 +177,13 @@ export default class FinalFailureAnnotations {
   }
 
   private verdict(test: Case): string {
-    const tries = test.results.length;
+    const verdicts = this.metExpectationByTry(test);
     const allowed = test.retries + 1;
-    if (tries === allowed)
-      return tries === 1
+    if (verdicts.length === allowed)
+      return allowed === 1
         ? 'Failed its only try.'
-        : `Failed all ${tries} tries; the error below is from the last.`;
-    const failed = this.metExpectationByTry(test).filter((met) => !met).length;
+        : `Failed all ${allowed} tries; the error below is from the last.`;
+    const failed = verdicts.filter((met) => !met).length;
     return `Failed ${failed} of ${allowed} allowed tries; the run stopped before the rest.`;
   }
 

@@ -1,5 +1,6 @@
 export const LIBRARY_NATIVE = 'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/native';
 export const PACKAGE_NATIVE = 'app.asar.unpacked/node_modules/@inkeep/openknowledge-native-config';
+const CLI_WATCHER_SCOPE = 'cli/node_modules/@parcel';
 export const NATIVE_DIRS: readonly string[] = [
   PACKAGE_NATIVE,
   LIBRARY_NATIVE,
@@ -31,6 +32,7 @@ const commonFiles = [
   'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/brain-check-helper.mjs',
   'cli/dist/native/index.js',
   'cli/node_modules/@inkeep/openknowledge-native-config/index.js',
+  `${CLI_WATCHER_SCOPE}/watcher/index.js`,
   'app.asar.unpacked/node_modules/@inkeep/openknowledge/dist/index.mjs',
   `${LIBRARY_NATIVE}/index.js`,
   'app.asar.unpacked/node_modules/@napi-rs/keyring/index.js',
@@ -44,6 +46,11 @@ const commonFiles = [
   'slidev-plugin/payload.mjs',
 ];
 
+function watcherAddon(target: string): string {
+  const name = target.replace(/-gnu$/, '-glibc').replace(/-msvc$/, '');
+  return `${CLI_WATCHER_SCOPE}/watcher-${name}/watcher.node`;
+}
+
 export function soundDisk(...targets: string[]): readonly string[] {
   return [
     ...commonFiles,
@@ -51,6 +58,7 @@ export function soundDisk(...targets: string[]): readonly string[] {
       ? ['app.asar.unpacked/out/native/macos-spaces.node']
       : []),
     ...NATIVE_DIRS.flatMap((dir) => targets.map((target) => `${dir}/native-config.${target}.node`)),
+    ...targets.map(watcherAddon),
   ];
 }
 

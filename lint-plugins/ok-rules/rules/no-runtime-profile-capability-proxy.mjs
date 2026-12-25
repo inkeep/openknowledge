@@ -14,7 +14,7 @@ const PROFILE_LITERALS = new Set(['store-backed']);
 const PROFILE_OPERAND_NAME = 'runtimeProfile';
 const EQUALITY = new Set(['==', '===', '!=', '!==']);
 
-const REMEDY = `Read what the server advertises instead, through packages/app/src/lib/brain-capabilities.ts: hasLocalFs for local files, hasLinkGraph for the link graph, serverServesSearch for search, serverServesAgentThreads for the in-app agents and their thread socket, and serverServesFolderConfig and serverServesFolderTemplates before reading a folder's config and the template list. Or read the capability store for the feature. A file that still needs the profile (plumbing, a host-kind decision, or a feature whose advertisement another ticket owns) goes on the allowlist in lint-plugins/ok-rules/runtime-profile-capability-allowlist.mjs with a reason naming the ticket. See ${URL}`;
+const REMEDY = `Read what the server advertises instead, through packages/app/src/lib/brain-capabilities.ts: hasLocalFs for local files, hasLinkGraph for the link graph, serverServesSearch for search, and serverServesAgentThreads for the in-app agents and their thread socket. Or read the capability store for the feature. A file that still needs the profile (plumbing, a host-kind decision, or a feature whose advertisement another ticket owns) goes on the allowlist in lint-plugins/ok-rules/runtime-profile-capability-allowlist.mjs with a reason naming the ticket. See ${URL}`;
 
 const HOST_KIND = `Whether a window has a brain runtime, like the wire's runtimeProfile, names the kind of window and host, not what the host serves, so branching a feature on it hides the feature on a host that serves it.`;
 const READER_MESSAGE = `Runtime profile reader imported outside the allowlist. ${HOST_KIND} ${REMEDY}`;

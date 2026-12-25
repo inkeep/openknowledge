@@ -1,0 +1,8 @@
+# WARN: scripts/check-notices-clean.sh compares the notices byte for byte with text it
+#   generates from the other files, so a checkout that converts line endings must leave
+#   them all on LF.
+/THIRD_PARTY_NOTICES.md text eol=lf
+/LICENSE text eol=lf
+/scripts/license-texts/*.txt text eol=lf
+/pnpm-workspace.yaml text eol=lf
+/scripts/check-notices-clean.sh text eol=lf
