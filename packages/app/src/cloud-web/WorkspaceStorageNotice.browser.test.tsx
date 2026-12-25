@@ -14,10 +14,9 @@ import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiFake,
   type SettingsApiOptions,
-  type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
-import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { CREATOR_PLAN, MAX_PLAN, PLAN_IDS, TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { resetWorkspaceStorageNoticeForTests } from '@/lib/workspace-storage-notice';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { ShellWorkspace } from './shell-lists';
@@ -44,18 +43,6 @@ const MEMBER: ShellWorkspace = {
   canUpdate: false,
   canManageMembers: false,
 };
-
-const CREATOR: SettingsApiWorkspaceSeed['plan'] = {
-  id: PLAN_IDS.creator,
-  name: 'Creator',
-  trial: null,
-};
-const TEAM: SettingsApiWorkspaceSeed['plan'] = {
-  id: PLAN_IDS.teamsPro,
-  name: 'Teams Pro',
-  trial: null,
-};
-const MAX: SettingsApiWorkspaceSeed['plan'] = { id: PLAN_IDS.max, name: 'Max', trial: null };
 
 function storage(
   text: number,
@@ -84,17 +71,16 @@ afterEach(() => {
 function mountNotice(
   workspace: ShellWorkspace,
   answer: Pick<SettingsApiOptions, 'workspaces' | 'privateBrains'>,
-  plan?: SettingsApiWorkspaceSeed['plan'],
-  subscribed = plan?.id !== PLAN_IDS.creator,
+  plan: NonNullable<ShellWorkspace['plan']> = TEAMS_PRO_PLAN,
+  subscribed = plan.id !== PLAN_IDS.creator,
 ) {
-  const listed = plan ?? TEAM;
   const listedWorkspace = {
     ...workspace,
     kind:
-      listed.id === PLAN_IDS.creator || listed.id === PLAN_IDS.max
+      plan.id === PLAN_IDS.creator || plan.id === PLAN_IDS.max
         ? ('personal' as const)
         : ('team' as const),
-    plan: listed,
+    plan,
     billing: subscribed ? { status: 'active', cancelAt: null } : null,
   };
   installed ??= installSettingsApi(answer);
@@ -140,7 +126,7 @@ async function settled(readsBefore: number) {
 
 describe('the over-limit banner on workspace Home', () => {
   test('a subscribed team owner sees which limit is over, can talk to sales, and can dismiss the warning', async () => {
-    mountNotice(OWNER, storage(GB, 12 * GB), TEAM);
+    mountNotice(OWNER, storage(GB, 12 * GB), TEAMS_PRO_PLAN);
 
     const banner = await screen.findByRole('status');
     expect(banner.textContent).toContain('Acme is over its asset storage limit.');
@@ -156,7 +142,7 @@ describe('the over-limit banner on workspace Home', () => {
     const readsBefore = storageReads();
     cleanup();
     client?.clear();
-    mountNotice(OWNER, storage(GB, 12 * GB), TEAM);
+    mountNotice(OWNER, storage(GB, 12 * GB), TEAMS_PRO_PLAN);
     await settled(readsBefore);
     expect(screen.queryByRole('status')).toBeNull();
   });
@@ -177,7 +163,7 @@ describe('the over-limit banner on workspace Home', () => {
   });
 
   test('a workspace within its limits shows no banner', async () => {
-    mountNotice(OWNER, storage(GB, GB), TEAM);
+    mountNotice(OWNER, storage(GB, GB), TEAMS_PRO_PLAN);
 
     await settled(0);
     expect(screen.queryByRole('status')).toBeNull();
@@ -189,7 +175,7 @@ describe('the over-limit banner on the top personal plan', () => {
     mountNotice(
       OWNER,
       storage(GB, 51 * GB, { documentStorage: 10 * GB, assetStorage: 50 * GB }),
-      MAX,
+      MAX_PLAN,
     );
 
     expect((await screen.findByRole('status')).textContent).toContain(
@@ -206,7 +192,7 @@ describe('the over-limit banner on the top personal plan', () => {
 
 describe('the close-to-limit warning on workspace Home', () => {
   test('a subscribed team owner at 92% of the asset limit is warned and can talk to sales', async () => {
-    mountNotice(OWNER, storage(GB, 9.2 * GB), TEAM);
+    mountNotice(OWNER, storage(GB, 9.2 * GB), TEAMS_PRO_PLAN);
 
     const banner = await screen.findByRole('status');
     expect(banner.querySelector('p')?.textContent).toBe(
@@ -232,7 +218,7 @@ describe('the close-to-limit warning on workspace Home', () => {
     ['near', 9.5 * GB, 'Acme is close to its asset storage limit.'],
     ['over', 10.5 * GB, 'Acme is over its asset storage limit.'],
   ])('a cardless Teams Pro owner %s the limit can see storage', async (_, used, message) => {
-    mountNotice(OWNER, storage(GB, used), TEAM, false);
+    mountNotice(OWNER, storage(GB, used), TEAMS_PRO_PLAN, false);
 
     const banner = await screen.findByRole('status');
     expect(banner.textContent).toContain(message);
@@ -243,7 +229,7 @@ describe('the close-to-limit warning on workspace Home', () => {
   });
 
   test('a Creator owner near the limit still has the Upgrade action', async () => {
-    mountNotice(OWNER, storage(GB, 9.5 * GB), CREATOR);
+    mountNotice(OWNER, storage(GB, 9.5 * GB), CREATOR_PLAN);
 
     expect((await screen.findByRole('link', { name: 'Upgrade' })).getAttribute('href')).toBe(
       '/acme/~/settings/billing',
@@ -252,7 +238,7 @@ describe('the close-to-limit warning on workspace Home', () => {
   });
 
   test('a workspace under 90% of both limits shows no warning', async () => {
-    mountNotice(OWNER, storage(1.7 * GB, 8.9 * GB), TEAM);
+    mountNotice(OWNER, storage(1.7 * GB, 8.9 * GB), TEAMS_PRO_PLAN);
 
     await settled(0);
     expect(screen.queryByRole('status')).toBeNull();

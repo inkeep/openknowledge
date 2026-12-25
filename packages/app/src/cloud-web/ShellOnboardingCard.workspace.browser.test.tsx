@@ -11,6 +11,7 @@ import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,
   type SettingsApiFake,
+  type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { invitationCreation, workspaceActionOptions } from '@/lib/data/workspace-actions';
 import { createOnboardingCardStore } from '@/lib/onboarding-card-store';
@@ -72,7 +73,7 @@ const ME = {
   removedAt: null,
 } as const;
 const OWNED_ACME = { ...ACME, role: 'owner' as const, members: [ME] };
-const SENT = {
+const SENT: NonNullable<SettingsApiWorkspaceSeed['invitations']>[number] = {
   kind: 'workspace',
   id: 'inv_sent',
   email: 'jane@example.com',
@@ -81,7 +82,7 @@ const SENT = {
   createdAt: new Date().toISOString(),
   expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
   brains: [],
-} as const;
+};
 
 async function sendInvitation() {
   const scope = {

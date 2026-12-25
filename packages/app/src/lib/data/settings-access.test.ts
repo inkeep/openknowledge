@@ -4,6 +4,7 @@ import {
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, test } from 'vitest';
+import { cloudWorkspaceListAnswer } from './clients/cloud-answers.test-helper';
 import {
   deriveCompanyAccessView,
   deriveMembersScreen,
@@ -16,13 +17,16 @@ function answered(
   granted: readonly WorkspacePermission[],
   workspaceReadOnly = false,
 ) {
-  return workspaceCapabilities(
-    workspaceCapabilityInputs({
-      workspaceKind: kind,
-      workspaceReadOnly,
-      permissions: { membership: 'applied', granted: new Set([...granted, 'can_create_brains']) },
-    }),
-  ).capabilities;
+  return {
+    ...workspaceCapabilities(
+      workspaceCapabilityInputs({
+        workspaceKind: kind,
+        workspaceReadOnly,
+        permissions: { membership: 'applied', granted: new Set([...granted, 'can_create_brains']) },
+      }),
+    ).capabilities,
+    leave: { allowed: true, reasons: [] },
+  };
 }
 
 const MANAGER: readonly WorkspacePermission[] = [
@@ -78,8 +82,13 @@ describe('workspace settings access', () => {
 });
 
 describe('isBrainTransferTarget', () => {
-  const target = (capabilities: ReturnType<typeof answered>) =>
-    ({ id: 'target', capabilities }) as Parameters<typeof isBrainTransferTarget>[0];
+  const target = (capabilities: ReturnType<typeof answered>) => {
+    const [workspace] = cloudWorkspaceListAnswer([
+      { workspaceId: 'target', alias: 'target' },
+    ]).items;
+    if (workspace.kind === 'unknown') throw new Error('Expected a workspace this build knows');
+    return { ...workspace, capabilities };
+  };
 
   test('a workspace you can create brains in, other than the one the brain is in, takes it', () => {
     expect(isBrainTransferTarget(target(answered('team', [])), 'source')).toBe(true);

@@ -10,7 +10,7 @@ import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test } from 'vitest';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
-import { documentVersionsOptions } from '@/lib/document-versions-client';
+import { documentVersionsOptions, type VersionListing } from '@/lib/document-versions-client';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { useBrainReadScope } from './brain-read-scope';
 import { endAccountRoots } from './query-roots';
@@ -25,6 +25,7 @@ const CLOUD_SERVER = parseCloudServer('https://cloud.example') ?? expect.unreach
 const CLOUD_BRAIN =
   parseCloudBrainId('0195ca00-0000-7000-8000-000000000001') ?? expect.unreachable('a brain id');
 const LONE_FILE_PATH = '/Users/test/notes.md';
+const HISTORY: VersionListing = { entries: [], nextCursor: 'older-versions' };
 
 function showLocalBrain(brainId: DeviceBrainId) {
   enterListedBrain({
@@ -79,18 +80,18 @@ describe('a sign-out', () => {
     await show();
     const client = new QueryClient();
     const key = shownHistoryKey();
-    client.setQueryData(key, 'history on this computer');
+    client.setQueryData(key, HISTORY);
 
     endAccountRoots(client);
 
-    expect(client.getQueryData(key)).toBe('history on this computer');
+    expect(client.getQueryData(key)).toBe(HISTORY);
   });
 
   test('removes the page history read of a Cloud brain', () => {
     showCloudBrain();
     const client = new QueryClient();
     const key = shownHistoryKey();
-    client.setQueryData(key, 'history of the Cloud brain');
+    client.setQueryData(key, HISTORY);
 
     endAccountRoots(client);
 
@@ -103,7 +104,7 @@ test('a window that switches between two local brains keeps their page history a
   const { result } = renderHook(() => useBrainReadScope());
   const keyOfA = documentVersionsOptions(result.current, 'notes.md').queryKey;
   const client = new QueryClient();
-  client.setQueryData(keyOfA, 'history of A');
+  client.setQueryData(keyOfA, HISTORY);
 
   act(() => {
     switchBrainScope({ brainPath: null });
@@ -112,6 +113,6 @@ test('a window that switches between two local brains keeps their page history a
   const keyOfB = documentVersionsOptions(result.current, 'notes.md').queryKey;
 
   expect(result.current.brainId).toBe('local');
-  expect(client.getQueryData(keyOfA)).toBe('history of A');
+  expect(client.getQueryData(keyOfA)).toBe(HISTORY);
   expect(client.getQueryData(keyOfB)).toBeUndefined();
 });

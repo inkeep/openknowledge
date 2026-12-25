@@ -1,3 +1,7 @@
+import {
+  LocalMySettingsSchema,
+  UpdatedLocalMySettingsSchema,
+} from '@inkeep/openknowledge-core/local-api';
 import type { StoredValues } from '@inkeep/openknowledge-core/settings';
 import { DEFAULT_CUSTOM_SCHEME } from '@inkeep/openknowledge-core/theme/custom-theme';
 import { SETTINGS_THEME_SCHEMA_VERSION } from '@inkeep/openknowledge-core/user-settings-api';
@@ -69,7 +73,7 @@ async function openSignedOutHome(
       const seeded = seedDevice(endpoint, settings);
       endpoint.answerLocal('me.settings.get', async () => {
         await seeded;
-        return endpoint.personalSettings.read();
+        return LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
       });
       prepare?.(endpoint);
     },
@@ -138,7 +142,8 @@ test('a Settings pick paints the shown slot and keeps the saved palette of the o
     library.hold(endpoint);
     endpoint.answerLocal('me.settings.update', async (request) => {
       await change.promise;
-      return endpoint.personalSettings.change(request);
+      const answer = await endpoint.personalSettings.change(request);
+      return answer instanceof Response ? answer : UpdatedLocalMySettingsSchema.parse(answer);
     });
   });
   await expect.poll(readPair).toEqual({

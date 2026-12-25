@@ -350,7 +350,7 @@ describe('CC1 broadcast — L1 integration', () => {
       contentDir: server.contentDir,
     });
 
-    idx.updateDocument(SYSTEM_DOC_NAME, [{ target: 'some-page', snippet: null }]);
+    idx.updateDocument(SYSTEM_DOC_NAME, [{ target: 'some-page', anchor: null, snippet: null }]);
     idx.updateDocumentFromMarkdown(SYSTEM_DOC_NAME, '# Has [[some-page]] link');
 
     expect(idx.getForwardLinks(SYSTEM_DOC_NAME)).toEqual([]);

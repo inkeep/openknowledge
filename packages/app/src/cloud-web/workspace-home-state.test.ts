@@ -110,7 +110,7 @@ describe('classifyWorkspaceHome', () => {
       view: { kind: 'restoring' },
     },
   ] as const)('shows $view.kind when the list read $read', (row) => {
-    const wait = 'wait' in row ? row.wait : null;
+    const wait = row.wait ?? null;
     expect(classifyWorkspaceHome(row.brains, row.failed, wait)).toEqual(row.view);
   });
 
@@ -140,7 +140,7 @@ describe('classifyWorkspaceHome', () => {
       view: { kind: 'listed', brains: [ready] },
     },
   ] as const)('shows $view.kind when the list read $read before the shared files settle', (row) => {
-    const wait = 'wait' in row ? row.wait : null;
+    const wait = row.wait ?? null;
     expect(classifyWorkspaceHome(row.brains, row.failed, wait, true)).toEqual(row.view);
   });
 });

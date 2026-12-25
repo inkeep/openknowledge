@@ -2,7 +2,7 @@ import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { expect, test } from 'vitest';
 import { companyDomainRemoval } from './workspace-actions';
 
-const SCOPE = { accountId: 'usr_owner', workspaceId: 'acme' };
+const SCOPE = { layer: 'workspace', accountId: 'usr_owner', workspaceId: 'acme' } as const;
 
 function answering(status: number, body: unknown) {
   const api = createPublicApiClient({
@@ -11,9 +11,7 @@ function answering(status: number, body: unknown) {
     origin: 'https://app.test',
     fetch: async () => Response.json(body, { status }),
   });
-  return { accountApi: api, brainApi: () => api } as unknown as Parameters<
-    typeof companyDomainRemoval.send
-  >[0];
+  return { accountApi: api, brainApi: () => api };
 }
 
 test('removing a domain that is no longer approved settles as removed', async () => {

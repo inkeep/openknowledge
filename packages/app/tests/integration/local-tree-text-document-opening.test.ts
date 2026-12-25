@@ -46,7 +46,6 @@ function directoryRequest(path: string, cursor: string | undefined): DirectoryPa
     sort: { order: 'default', lexicographic: 'default', reverse: false },
     limit: DIRECTORY_PAGE_SIZE,
     ...(cursor === undefined ? {} : { cursor }),
-    showOk: false,
     signal: new AbortController().signal,
     messages: { fallbackErrorTitle: 'Could not load files' },
   };

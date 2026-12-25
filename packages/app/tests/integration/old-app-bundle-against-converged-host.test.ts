@@ -11,7 +11,7 @@ import {
 } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { afterAll, afterEach, beforeAll, describe, expect, test } from 'vitest';
 import { testAuthorityRegistryPath } from '../../../../test-support/server-authority-registry.test-helper.ts';
-import type { ProviderPool } from '../../src/editor/provider-pool';
+import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import { __resetStoresWrittenByServerInfoForTests } from '../../src/lib/server-info-refresh.test-helper';
 import { classifyProtocolDrift } from '../../src/lib/server-protocol-store';
 import {
@@ -66,14 +66,6 @@ afterEach(() => {
   __resetStoresWrittenByServerInfoForTests();
 });
 
-function poolStub(): ProviderPool {
-  return {
-    setExpectedServerInstanceId: () => undefined,
-    setRecoveryDocumentCreation: () => undefined,
-    observeDiskAckBatch: () => undefined,
-  } as unknown as ProviderPool;
-}
-
 async function treeSnapshot(
   directory: string,
   excludedDirectory: string,
@@ -105,9 +97,11 @@ describe('an app bundle loaded from an older server, still open against the conv
     const changes: ServerVersionChange[] = [];
     observeServerVersion(OLDER_SERVER);
     const unsubscribe = subscribeServerVersionChange((change) => changes.push(change));
+    const pool = new ProviderPool(1, `${host.url.replace(/^http/, 'ws')}/collab`);
     try {
-      expect(await refreshServerInfoAt(poolStub(), host.url)).toBe('answered');
+      expect(await refreshServerInfoAt(pool, host.url)).toBe('answered');
     } finally {
+      pool.dispose();
       unsubscribe();
     }
 

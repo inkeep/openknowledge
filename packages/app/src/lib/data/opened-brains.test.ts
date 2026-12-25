@@ -13,7 +13,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { CloudBrainRef, DeviceBrainRef } from './clients/clients';
 import { createDesktopClients, type LocalEndpointFetch } from './clients/desktop-clients';
-import { clients, installClients } from './clients/installed-clients';
+import { configuredClients, installClients } from './clients/installed-clients';
 import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
@@ -226,7 +226,7 @@ test("a visit recorded while its workspace's list of brains is still being read 
     return { brainId: ATLAS.brainId, lastOpenedAt: OPENED_AT };
   });
   const northBrains = workspaceBrainsReadOptions(
-    { accountApi: clients().account(ACCOUNT).api },
+    { accountApi: configuredClients().account(ACCOUNT).api },
     { accountId: ACCOUNT.accountId, workspaceId: ATLAS.workspaceId },
   );
   const firstRead = queryClient.query(northBrains);

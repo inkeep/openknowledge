@@ -37,12 +37,7 @@ function mount(host: 'signed-in desktop' | 'signed-out desktop' | 'web', entry =
     component: () => (
       <ShellSidebarProvider>
         <ShellSidebar aria-label="Settings sidebar">
-          <ShellSettingsNav
-            view="account"
-            workspaceAlias={null}
-            brainAlias={null}
-            returnPath={null}
-          />
+          <ShellSettingsNav view="account" workspaceAlias={null} returnPath={null} />
         </ShellSidebar>
         <Outlet />
       </ShellSidebarProvider>

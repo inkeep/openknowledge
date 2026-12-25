@@ -1,7 +1,11 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import type { OkMcpWiringResult, OkMcpWiringShowPayload } from '@/lib/desktop-bridge-types';
+import type {
+  OkDesktopBridge,
+  OkMcpWiringResult,
+  OkMcpWiringShowPayload,
+} from '@/lib/desktop-bridge-types';
 import {
   createMcpConsentStore,
   type McpConsentStore,
@@ -10,6 +14,20 @@ import {
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { McpConsentDialog } from './McpConsentDialog';
 import { McpConsentDialogBody, type ToastImpl } from './McpConsentDialogBody';
+
+function desktopBridge(mcpWiring: Partial<OkDesktopBridge['mcpWiring']>): OkDesktopBridge {
+  const bridge: Partial<OkDesktopBridge> = {
+    mcpWiring: {
+      onShow: () => () => {},
+      signalReady: () => {},
+      confirm: async () => ({ ok: true }),
+      skip: async () => ({ ok: true }),
+      reconfigure: async () => true,
+      ...mcpWiring,
+    },
+  };
+  return bridge as OkDesktopBridge;
+}
 
 const DISCOVERY_SKILL = {
   id: 'discovery',
@@ -166,7 +184,7 @@ describe('McpConsentDialog mount', () => {
   test('a window claims the first-launch dialog only once it mounts the dialog', async () => {
     const signalReady = vi.fn();
     const uninstall = mcpConsentStore.install({
-      bridge: { mcpWiring: { onShow: () => () => {}, signalReady } } as never,
+      bridge: desktopBridge({ signalReady }),
     });
     try {
       expect(signalReady).not.toHaveBeenCalled();
@@ -436,6 +454,7 @@ describe('McpConsentDialog AI-tools decision', () => {
     await renderDialog(
       makeHarness({
         snapshot: {
+          origin: 'first-run',
           detectedEditors: [
             {
               id: 'claude-desktop',
@@ -604,7 +623,7 @@ describe('McpConsentDialog AI-tools decision', () => {
 describe('McpConsentDialog PATH consent row', () => {
   afterEach(() => {
     cleanup();
-    (window as unknown as { okDesktop?: unknown }).okDesktop = undefined;
+    vi.unstubAllGlobals();
   });
 
   test('starts ticked, names the files it touches, and can be unticked', async () => {
@@ -627,10 +646,10 @@ describe('McpConsentDialog PATH consent row', () => {
   });
 
   test('names the Beta command throughout the row in a Beta window', async () => {
-    (window as unknown as { okDesktop?: unknown }).okDesktop = {
+    vi.stubGlobal('okDesktop', {
       config: { ptyAvailable: true },
       cliCommandName: 'openknowledge-beta',
-    };
+    });
     await renderDialog();
 
     const checkbox = screen.getByTestId('mcp-consent-path-checkbox');
@@ -653,10 +672,10 @@ describe('McpConsentDialog PATH consent row', () => {
   });
 
   test('alreadyInstalled names the Beta command in a Beta window', async () => {
-    (window as unknown as { okDesktop?: unknown }).okDesktop = {
+    vi.stubGlobal('okDesktop', {
       config: { ptyAvailable: false },
       cliCommandName: 'openknowledge-beta',
-    };
+    });
     await renderDialog(
       makeHarness({
         snapshot: {
@@ -986,19 +1005,15 @@ describe('McpConsentDialog payload replacement', () => {
   function makeStoreBridge() {
     let handler: ((next: OkMcpWiringShowPayload) => void) | null = null;
     const confirm = vi.fn(() => Promise.resolve({ ok: true as const }));
-    const bridge = {
-      mcpWiring: {
-        onShow: (cb: (next: OkMcpWiringShowPayload) => void) => {
-          handler = cb;
-          return () => {
-            handler = null;
-          };
-        },
-        signalReady: () => {},
-        confirm,
-        skip: () => Promise.resolve({ ok: true as const }),
+    const bridge = desktopBridge({
+      onShow: (cb) => {
+        handler = cb;
+        return () => {
+          handler = null;
+        };
       },
-    };
+      confirm,
+    });
     return {
       bridge,
       confirm,
@@ -1008,7 +1023,7 @@ describe('McpConsentDialog payload replacement', () => {
 
   async function renderAgainstStore(harnessBridge: ReturnType<typeof makeStoreBridge>) {
     const store = createMcpConsentStore();
-    store.install({ bridge: harnessBridge.bridge as never });
+    store.install({ bridge: harnessBridge.bridge });
     const toastMessages: string[] = [];
     renderWithI18n(
       <McpConsentDialogBody

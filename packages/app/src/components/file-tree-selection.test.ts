@@ -626,7 +626,7 @@ describe('previewTabIdForTreePath', () => {
     expect(
       previewTabIdForTreePath(
         'docs/',
-        [{ kind: 'folder', path: 'docs', modified: '' }],
+        [{ kind: 'folder', path: 'docs', size: 0, modified: '' }],
         new Set<string>(),
       ),
     ).toBeNull();

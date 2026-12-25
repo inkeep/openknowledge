@@ -17,6 +17,7 @@ import {
   type LandingBrainsRead,
   type LandingWorkspace,
   landingWorkspaceOf,
+  type SharedLanding,
   settleBareDoorway,
   settleDoorway,
   UNREAD_DOORWAY_FACTS,
@@ -545,7 +546,7 @@ function recordingReads(answers: {
   account: AccountRead;
   workspaces?: WorkspacesRead;
   landingWorkspace?: LandingWorkspace;
-  shared?: DoorwayFacts['shared'];
+  shared?: SharedLanding;
   landingBrains?: LandingBrainsRead;
 }) {
   const calls: string[] = [];

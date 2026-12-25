@@ -141,6 +141,9 @@ describe('T2: Multi-client fast restart', () => {
           resumeSync: () => {
             throw new Error('unused');
           },
+          setDropOutbound: () => {
+            throw new Error('unused');
+          },
           cleanup: async () => {},
         },
         serverPeer.doc,

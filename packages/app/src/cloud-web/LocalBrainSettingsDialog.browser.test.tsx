@@ -121,6 +121,7 @@ async function mountLocalBrainAt(
       kind: 'local',
       id: BRAIN_ID,
       name: 'Notebook',
+      alias: null,
       description: '',
       folder: '/brains/notes',
     },

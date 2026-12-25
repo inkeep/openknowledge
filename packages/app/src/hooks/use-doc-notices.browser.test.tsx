@@ -360,7 +360,7 @@ test('reads the notices on mount and gives each document its own', async () => {
 
 test('dismissing a held save keeps the document’s kept version', async ({ onTestFinished }) => {
   const response = Promise.withResolvers<void>();
-  onTestFinished(response.resolve);
+  onTestFinished(() => response.resolve());
   dismissal = { release: response.promise, status: 200 };
   const kept = notice('n-kept', 'notes');
   serverNotices = [
@@ -393,7 +393,7 @@ test('a dismissal hides only that document’s notice, and one the server refuse
   onTestFinished,
 }) => {
   const response = Promise.withResolvers<void>();
-  onTestFinished(response.resolve);
+  onTestFinished(() => response.resolve());
   dismissal = { release: response.promise, status: 500 };
   const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
   serverNotices = [notice('n-notes', 'notes'), notice('n-plans', 'plans')];

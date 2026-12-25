@@ -127,7 +127,11 @@ describe('the row of a file just dropped on the sidebar', () => {
       dropped: new Set(['assets/shot.png']),
     });
 
-    expect(rows.documents.filter((entry) => entry.path === 'assets/shot.png')).toHaveLength(1);
+    const rowsOfTheFile = rows.documents.filter(
+      (entry) =>
+        (entry.kind === 'document' ? entry.documentPath : entry.path) === 'assets/shot.png',
+    );
+    expect(rowsOfTheFile).toHaveLength(1);
     expect(
       fileStatusesByTreePath(rows, { daemonStatuses: statuses, waitingPaths: new Set() }).get(
         'assets/shot.png',

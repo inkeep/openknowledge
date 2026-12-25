@@ -1,3 +1,4 @@
+import { LocalMySettingsSchema } from '@inkeep/openknowledge-core/local-api';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
@@ -43,7 +44,7 @@ test.each([
         endpoint.answerLocal('me.settings.get', async () => {
           await seeded;
           await settingsRead.promise;
-          return endpoint.personalSettings.read();
+          return LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
         });
       },
     });

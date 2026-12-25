@@ -119,7 +119,9 @@ async function kindTheTreeOpensWith(item: AssetItem): Promise<InlineAssetMediaKi
   });
   if (result.kind !== 'page')
     throw new Error(`Could not list ${item.path} (${result.kind})`, { cause: result });
-  const entry = result.page.entries.find((candidate) => candidate.path === item.path);
+  const entry = result.page.entries.find(
+    (candidate) => candidate.kind !== 'document' && candidate.path === item.path,
+  );
   if (entry?.kind !== 'asset') throw new Error(`the file tree lists no file at ${item.path}`);
   return entry.mediaKind;
 }

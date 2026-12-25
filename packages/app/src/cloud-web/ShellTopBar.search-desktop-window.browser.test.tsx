@@ -115,12 +115,16 @@ test('at the smallest desktop window a long brain name truncates inside the sear
         dispatch: async (request) => {
           if (request.kind !== 'query') return undefined;
           return {
+            canChangeSpellCheck: true,
             spellCheckEnabled: true,
             showDevToolsMenu: false,
             canCheckForUpdates: false,
             canReconfigureMcpWiring: false,
+            canOpenTerminalWindow: true,
             activeTarget: { kind: null },
             viewMenuState: {
+              editorMenuEnabled: true,
+              canChangeShowHiddenFiles: true,
               showHiddenFiles: false,
               canExpandAll: false,
               canCollapseAll: false,

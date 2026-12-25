@@ -164,18 +164,7 @@ describe('ProviderPool reconnects', () => {
     const documentPath = 'page-reload-doc.md';
     writeFileSync(join(server.contentDir, documentPath), SMALL_FIXTURE, 'utf-8');
 
-    const storageMap = new Map<string, string>();
-    const storage = {
-      getItem: (k: string) => storageMap.get(k) ?? null,
-      setItem: (k: string, v: string) => {
-        storageMap.set(k, v);
-      },
-      removeItem: (k: string) => {
-        storageMap.delete(k);
-      },
-    };
-
-    const firstPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`, { storage });
+    const firstPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
     const firstServerId = await seedPoolServerInstanceId(server, firstPool);
     await seedAndSyncSingleClient(server, firstPool, documentPath);
     await wait(300);
@@ -192,7 +181,7 @@ describe('ProviderPool reconnects', () => {
     server = await server.killAndRestartOnSamePort({ downtimeMs: 500 });
     cleanups.unshift(() => server.shutdown());
 
-    const secondPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`, { storage });
+    const secondPool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
     cleanups.push(() => secondPool.dispose());
     const secondServerId = await seedPoolServerInstanceId(server, secondPool);
     expect(secondServerId).not.toBe(firstServerId);

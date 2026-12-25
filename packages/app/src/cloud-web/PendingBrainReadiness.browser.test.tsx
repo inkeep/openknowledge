@@ -5,6 +5,7 @@ import { recheckBrainAccess } from '@/lib/brain-admission';
 import {
   discardPendingBrain,
   markPendingBrainReady,
+  type PendingBrainIdentity,
   recordAcceptedBrain,
 } from '@/lib/pending-brain-record';
 import { enterCloudWebPage } from '@/test-utils/cloud-reporter.test-helper';
@@ -35,7 +36,7 @@ vi.mock('@/components/launcher/pending-brain-follower', () => ({
 }));
 
 const account = { id: 'creator', name: 'Creator', email: 'creator@example.test', image: null };
-const identity = {
+const identity: PendingBrainIdentity = {
   brainId: '11111111-2222-4333-8444-555555555555',
   workspaceId: '33333333-2222-4333-8444-555555555555',
   workspaceAlias: 'team',

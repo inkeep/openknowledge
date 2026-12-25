@@ -18,22 +18,27 @@ function mockCdp(snapshots: Array<Record<string, number>>): {
 } {
   let enableCalls = 0;
   let getMetricsCalls = 0;
+  function send(method: 'Performance.enable'): Promise<unknown>;
+  function send(
+    method: 'Performance.getMetrics',
+  ): Promise<{ metrics: Array<{ name: string; value: number }> }>;
+  function send(method: string, params?: unknown): Promise<unknown>;
+  async function send(method: string): Promise<unknown> {
+    if (method === 'Performance.enable') {
+      enableCalls += 1;
+      return {};
+    }
+    if (method === 'Performance.getMetrics') {
+      const snap = snapshots[getMetricsCalls] ?? {};
+      getMetricsCalls += 1;
+      return {
+        metrics: Object.entries(snap).map(([name, value]) => ({ name, value })),
+      };
+    }
+    throw new Error(`unexpected CDP method ${method}`);
+  }
   const client: MinimalCdpClient = {
-    // biome-ignore lint/suspicious/noExplicitAny: minimal mock
-    async send(method: string, _params?: unknown): Promise<any> {
-      if (method === 'Performance.enable') {
-        enableCalls += 1;
-        return {};
-      }
-      if (method === 'Performance.getMetrics') {
-        const snap = snapshots[getMetricsCalls] ?? {};
-        getMetricsCalls += 1;
-        return {
-          metrics: Object.entries(snap).map(([name, value]) => ({ name, value })),
-        };
-      }
-      throw new Error(`unexpected CDP method ${method}`);
-    },
+    send,
   };
   return {
     client,
@@ -277,11 +282,11 @@ describe('Performance.getMetrics window helpers', () => {
 
   test('capturePerfMetricsWindow rethrows on fn rejection but attaches deltas to err', async () => {
     const m = mockCdp([{ LayoutDuration: 1.0 }, { LayoutDuration: 1.5 }]);
-    const err = await capturePerfMetricsWindow(m.client, async () => {
+    const err: unknown = await capturePerfMetricsWindow(m.client, async () => {
       throw new Error('boom');
-    }).catch((e: Error & { perfMetricsDeltas?: { layoutMs: number } }) => e);
-    expect(err.message).toBe('boom');
-    expect(err.perfMetricsDeltas?.layoutMs).toBe(500);
+    }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Error);
+    expect(err).toMatchObject({ message: 'boom', perfMetricsDeltas: { layoutMs: 500 } });
     expect(m.getMetricsCalls).toBe(2);
   });
 

@@ -1,4 +1,5 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { LocalMySettingsSchema } from '@inkeep/openknowledge-core/local-api';
 import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import { BASE16_SLOTS } from '@inkeep/openknowledge-core/theme/base16';
 import { SETTINGS_THEME_SCHEMA_VERSION } from '@inkeep/openknowledge-core/user-settings-api';
@@ -624,11 +625,11 @@ test('a local signed-out change rereads the account and shows no account value w
       : { kind: 'signed_out', cloudOrigin: ACCOUNT.server };
   });
   endpoint.answerLocal('me.settings.get', async () => {
-    if (signedIn) return endpoint.personalSettings.read();
+    if (signedIn) return LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
     deviceRead.resolve();
     await releaseDevice.promise;
     await endpoint.personalSettings.set({ 'appearance.theme': 'light' });
-    return endpoint.personalSettings.read();
+    return LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
   });
   endpoint.answerCloud('me.get', () => SETTINGS_API_ACCOUNT);
   endpoint.answerCloud('me.settings.themes.list', () => ({

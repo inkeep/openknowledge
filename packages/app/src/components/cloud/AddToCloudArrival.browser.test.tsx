@@ -75,6 +75,7 @@ function moveInto(brainId: typeof MOVED_BRAIN, stage: CloudConvertStatus['stage'
       message: null,
       projectUrl: cloudBrainBaseUrl(ORIGIN, brainId),
       canStop: false,
+      canResume: false,
       waiting: [],
     },
   };

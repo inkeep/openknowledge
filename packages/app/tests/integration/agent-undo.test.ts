@@ -150,6 +150,8 @@ describe('Agent undo — V0-14 per-session', () => {
     await createDocument(server, documentPath, '');
     const sessionManager = server.sessionManager;
     const session = await sessionManager.getSession(documentPath, 'undo-origin-test', {
+      displayName: 'Claude Code',
+      colorSeed: 'undo-origin-test',
       clientName: 'claude-code',
     });
 

@@ -1,5 +1,6 @@
 export type OracleEOp =
   | { kind: 'wysiwyg-type'; marker: string }
+  | { kind: 'type-chars'; marker: string }
   | { kind: 'source-type'; marker: string }
   | { kind: 'agent-write'; position: 'append' | 'prepend' | 'replace'; marker: string }
   | { kind: 'agent-patch'; find: string; replace: string; marker: string }
@@ -34,6 +35,7 @@ export function buildOracleEExpectations(
     if (op === undefined) continue;
     switch (op.kind) {
       case 'wysiwyg-type':
+      case 'type-chars':
       case 'source-type':
         preMarkerLines.set(markerPrefixOf(op.marker), op.marker);
         break;

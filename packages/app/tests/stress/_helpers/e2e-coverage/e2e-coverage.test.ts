@@ -80,8 +80,11 @@ describe('coverage recording errors', () => {
           mkdirSync(join(path, `coverage-${process.pid}.jsonl`), { recursive: true });
         }
         vi.stubEnv('OK_E2E_COVERAGE_DIR', path);
+        const browser: Pick<Browser, 'newContext'> = {
+          newContext: vi.fn<Browser['newContext']>(),
+        };
         const inputs = {
-          browser: { newContext: vi.fn() } as Browser,
+          browser: browser as Browser,
           workerServer: { baseURL: 'unavailable' } as WorkerServer,
         };
         const testInfo = {

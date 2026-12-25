@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, expect, test } from 'vitest';
-import { readBrainListing } from '../brain-listing.test-helper';
+import { readListedDocumentNames } from '../brain-listing.test-helper';
 import {
   agentWriteMd,
   awaitFileWatcherIndexed,
@@ -23,10 +23,6 @@ afterEach(async () => {
   await server?.cleanup();
   server = undefined;
 });
-
-async function pageNames(s: TestServer): Promise<string[]> {
-  return (await readBrainListing(s.port)).items.map((entry) => entry.documentPath);
-}
 
 test('a file re-created outside at the path of a page renamed and deleted before either reached disk stays a page', async () => {
   const s = await createTestServer({ ...publication.options });
@@ -66,7 +62,7 @@ test('a file re-created outside at the path of a page renamed and deleted before
 
   expect(readFileSync(renamedFile, 'utf-8')).toBe(text);
   expect(existsSync(originalFile)).toBe(false);
-  const names = await pageNames(s);
+  const names = await readListedDocumentNames(s.port);
   expect(names).toContain(renamed);
   expect(names).not.toContain(original);
 });

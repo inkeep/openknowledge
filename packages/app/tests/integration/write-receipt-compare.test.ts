@@ -4,7 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import type * as Y from 'yjs';
-import { applyAgentMarkdownWrite } from '../../../server/src/agent-sessions';
+import { sessionWriterId } from '../../../server/src/agent-id';
+import { agentWriteLossDetect, applyAgentMarkdownWrite } from '../../../server/src/agent-sessions';
 import { getMetrics } from '../../../server/src/metrics';
 import {
   agentWriteMdRequest,
@@ -181,6 +182,10 @@ describe('compare before every Markdown write', () => {
         session.dc.document,
         '# Doc\n\nfirst paragraph\n\nsecond paragraph rewritten by the agent\n',
         'replace',
+        undefined,
+        undefined,
+        agentWriteLossDetect(session),
+        sessionWriterId(session),
       );
     }, session.origin);
 

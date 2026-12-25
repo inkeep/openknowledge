@@ -352,7 +352,7 @@ describe('a section that needs a host capability', () => {
   const section = {
     id: 'folder-sync',
     layer: 'project',
-    label: { message: 'Folder sync' },
+    label: { id: 'Folder sync', message: 'Folder sync' },
     icon: FolderSymlinkIcon,
     home: { kind: 'screen' },
     deviceBrain: 'always',

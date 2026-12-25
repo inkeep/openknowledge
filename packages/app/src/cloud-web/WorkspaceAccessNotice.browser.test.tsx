@@ -35,8 +35,14 @@ const OWNER: ShellWorkspace = {
   sharesName: false,
   canManageBilling: true,
   canUpdate: true,
+  canManageMembers: true,
 };
-const MEMBER: ShellWorkspace = { ...OWNER, canManageBilling: false, canUpdate: false };
+const MEMBER: ShellWorkspace = {
+  ...OWNER,
+  canManageBilling: false,
+  canUpdate: false,
+  canManageMembers: false,
+};
 
 afterEach(cleanup);
 

@@ -1,5 +1,4 @@
 import {
-  type PublicApiOutputs,
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -13,6 +12,7 @@ import { switchBrainScope } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
+import type { KnownWorkspace } from '@/lib/data/settings-reads';
 import type { OkAboutInfo, OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
@@ -39,7 +39,19 @@ const WORKSPACE = {
   trial: null,
   billing: null,
   basePlanId: null,
-} satisfies Omit<PublicApiOutputs['workspaces']['list']['items'][number], 'capabilities'>;
+} satisfies Omit<KnownWorkspace, 'capabilities'>;
+
+const READABLE_WORKSPACE: KnownWorkspace = {
+  ...WORKSPACE,
+  capabilities: {
+    ...workspaceCapabilities(
+      workspaceCapabilityInputs({
+        permissions: { membership: 'applied', granted: new Set(['can_create_brains']) },
+      }),
+    ).capabilities,
+    leave: { allowed: false, reasons: ['last_owner'] },
+  },
+};
 
 const LEGACY_CAPABILITIES = {
   canInviteMembers: true,
@@ -82,20 +94,7 @@ function legacyWorkspaceList() {
 }
 
 function readableWorkspaceList() {
-  const { capabilities } = workspaceCapabilities(
-    workspaceCapabilityInputs({
-      permissions: { membership: 'applied', granted: new Set(['can_create_brains']) },
-    }),
-  );
-  return Response.json({
-    items: [
-      {
-        ...WORKSPACE,
-        capabilities: { ...capabilities, leave: { allowed: false, reasons: ['last_owner'] } },
-      },
-    ],
-    nextCursor: null,
-  });
+  return Response.json({ items: [READABLE_WORKSPACE], nextCursor: null });
 }
 
 function refusedWorkspaceList() {
@@ -147,14 +146,7 @@ function openSignedInDesktop(
       answerDesktopAccount(endpoint, () => true);
       endpoint.answerLocal('brains.list', () => ({ items: [LOCAL_BRAIN], nextCursor: null }));
       endpoint.answerCloud('workspaces.list', workspaceList);
-      endpoint.answerCloud('workspaces.get', () => ({
-        ...WORKSPACE,
-        ...workspaceCapabilities(
-          workspaceCapabilityInputs({
-            permissions: { membership: 'applied', granted: new Set(['can_create_brains']) },
-          }),
-        ),
-      }));
+      endpoint.answerCloud('workspaces.get', () => READABLE_WORKSPACE);
       endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.invitations.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));

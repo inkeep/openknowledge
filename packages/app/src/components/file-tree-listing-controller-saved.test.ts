@@ -19,13 +19,13 @@ function folder(path: string): FileEntry {
   return { kind: 'folder', path, size: 0, modified: '', hasChildren: true };
 }
 
+function entryName(entry: FileEntry): string {
+  if (entry.kind === 'folder') return `${entry.path}/`;
+  return entry.kind === 'document' ? entry.documentPath : `${entry.kind} ${entry.path}`;
+}
+
 function shownNames(controller: FileTreeListingController): string[] {
-  return controller
-    .getSnapshot()
-    .entries.map((entry) =>
-      entry.kind === 'folder' ? `${entry.path}/` : (entry.documentPath ?? ''),
-    )
-    .sort();
+  return controller.getSnapshot().entries.map(entryName).sort();
 }
 
 function heldSource() {
@@ -269,7 +269,7 @@ describe('the file tree when the cloud cannot be reached', () => {
     controller.start();
     await settle();
     const snapshot = controller.getSnapshot();
-    expect(snapshot.entries.map((entry) => entry.documentPath)).toEqual(['kept-on-device']);
+    expect(snapshot.entries.map(entryName)).toEqual(['kept-on-device']);
     expect(snapshot.loading).toBe(false);
     expect(snapshot.error).toBe('Could not reach server');
     expect(controller.showingSavedEntries).toBe(true);
@@ -290,19 +290,14 @@ describe('the file tree when the cloud cannot be reached', () => {
     state = [doc('still-here'), doc('created-elsewhere')];
     await controller.recover();
     await settle();
-    expect(
-      controller
-        .getSnapshot()
-        .entries.map((entry) => entry.documentPath)
-        .sort(),
-    ).toEqual(['created-elsewhere', 'still-here']);
+    expect(shownNames(controller)).toEqual(['created-elsewhere', 'still-here']);
     expect(controller.showingSavedEntries).toBe(false);
     expect(controller.getSnapshot().error).toBeNull();
   });
 
   test('a successful listing is saved for the next offline start', async () => {
     vi.useFakeTimers();
-    const write = vi.fn();
+    const write = vi.fn<FileTreeListingSavedEntries['write']>();
     const controller = controllerFor(
       switchableSource(() => [doc('online-doc')]),
       {
@@ -313,9 +308,7 @@ describe('the file tree when the cloud cannot be reached', () => {
     controller.start();
     await vi.advanceTimersByTimeAsync(300);
     expect(write).toHaveBeenCalledTimes(1);
-    expect(write.mock.calls[0]?.[0].map((entry: FileEntry) => entry.documentPath)).toEqual([
-      'online-doc',
-    ]);
+    expect(write.mock.calls[0]?.[0].map(entryName)).toEqual(['online-doc']);
   });
 
   test('a listing saved during an upload keeps the row but not its upload state', async () => {

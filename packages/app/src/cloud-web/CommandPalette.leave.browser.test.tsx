@@ -88,7 +88,7 @@ test('switching to a guest workspace while an upload runs asks first, then opens
     {
       brainId: '2b1e2c34-5d6f-4a8b-9c0d-1e2f3a4b5c64',
       workspaceId: 'ws_review',
-      guestWorkspace: { workspaceId: 'ws_review', alias: 'review-crew', name: 'Review Crew' },
+      guestWorkspace: { alias: 'review-crew', name: 'Review Crew' },
       alias: 'plans',
       name: 'Plans',
       role: 'viewer',

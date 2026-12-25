@@ -34,7 +34,7 @@ async function awaitFolderPathsIndexed(
     `folder paths not indexed within ${timeoutMs}ms: expected=${expectedFolderPaths.join(
       ',',
     )}; last=${lastFolderPaths.join(',')}`,
-  ).toEqual(expect.arrayContaining(expectedFolderPaths));
+  ).toEqual(expect.arrayContaining([...expectedFolderPaths]));
 }
 
 describe('brain listing empty folder — boot-time', () => {

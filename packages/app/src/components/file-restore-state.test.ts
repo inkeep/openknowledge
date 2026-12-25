@@ -25,6 +25,8 @@ const ENTRY: AssetVersion = {
   contentType: 'application/zip',
   assetClass: 'zip',
   source: 'upload',
+  createdBy: null,
+  actor: null,
   createdAt: '2026-11-17T12:00:00.000Z',
   current: false,
   restoredFrom: null,

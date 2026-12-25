@@ -35,12 +35,12 @@ function workspace(
   };
 }
 
-const TRIAL = {
+const TRIAL: NonNullable<ShellWorkspace['trial']> = {
   status: 'active',
   endsAt: '2027-01-01T12:00:00.000Z',
   planId: PLAN_IDS.teamsPro,
 };
-const READ_ONLY = {
+const READ_ONLY: NonNullable<ShellWorkspace['access']> = {
   state: 'read_only',
   readOnlyAt: '2027-01-31T12:00:00.000Z',
 };

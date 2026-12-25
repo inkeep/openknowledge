@@ -99,7 +99,7 @@ function extractReasonExpr(expr: Expression): string {
 function findPrecedingLogCall(returnStmt: ReturnStatement, block: Node): boolean {
   const statements = blockStatements(block);
   if (statements === null) return false;
-  const returnIndex = statements.indexOf(returnStmt as unknown as Node);
+  const returnIndex = statements.indexOf(returnStmt);
   if (returnIndex < 0) return false;
   const start = Math.max(0, returnIndex - IPC_LOG_ADJACENCY_MAX_STATEMENTS);
   for (let i = returnIndex - 1; i >= start; i--) {

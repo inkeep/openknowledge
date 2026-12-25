@@ -62,17 +62,13 @@ describe('srcDoc live-override block', () => {
 
 describe('buildPreviewThemeMessage', () => {
   test('carries the palette tokens so a live iframe re-skins without a reload', () => {
-    const message = buildPreviewThemeMessage('dark', withPalette({ '--primary': '#bd93f9' })) as
-      | Record<string, unknown>
-      | undefined;
-    expect(message?.okPreviewTheme).toBe('dark');
-    expect((message?.okPreviewTokens as Record<string, string> | undefined)?.['--primary']).toBe(
-      '#bd93f9',
-    );
+    const message = buildPreviewThemeMessage('dark', withPalette({ '--primary': '#bd93f9' }));
+    expect(message.okPreviewTheme).toBe('dark');
+    expect(message.okPreviewTokens?.['--primary']).toBe('#bd93f9');
   });
 
   test('carries an empty token map under the default theme', () => {
-    const message = buildPreviewThemeMessage('light', NO_PALETTE) as Record<string, unknown>;
+    const message = buildPreviewThemeMessage('light', NO_PALETTE);
     expect(message.okPreviewTokens).toEqual({});
   });
 });

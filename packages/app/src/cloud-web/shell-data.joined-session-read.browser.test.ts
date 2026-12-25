@@ -37,7 +37,10 @@ async function joinASignalledSessionRead() {
   const shell = await page.load<typeof import('./shell-data')>('/src/cloud-web/shell-data.ts');
   shell.installShellClients();
   installClientFetchWrapper();
-  queryClient.getQueryCache().build(queryClient, shell.signedInSessionQueryOptions());
+  queryClient.getQueryCache().build(queryClient, {
+    ...shell.signedInSessionQueryOptions(),
+    queryKey: SIGNED_IN_SESSION_KEY,
+  });
   queryClient.setQueryData(SIGNED_IN_SESSION_KEY, { status: 'signed-out' });
 
   const signal = () =>

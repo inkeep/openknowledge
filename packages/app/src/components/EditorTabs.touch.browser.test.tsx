@@ -7,7 +7,11 @@ function touchPoint(element: Element) {
   const box = element.getBoundingClientRect();
   let x = box.left + box.width / 2;
   let y = box.top + box.height / 2;
-  for (let frame = window; frame.frameElement instanceof HTMLElement; frame = frame.parent) {
+  for (
+    let frame: Window = window;
+    frame.frameElement instanceof HTMLElement;
+    frame = frame.parent
+  ) {
     const host = frame.frameElement;
     const frameBox = host.getBoundingClientRect();
     const scale = frameBox.width / host.offsetWidth;

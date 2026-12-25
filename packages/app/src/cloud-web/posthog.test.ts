@@ -1,13 +1,10 @@
-import type { CaptureResult, PostHog, PostHogConfig } from 'posthog-js';
+import { type CaptureResult, PostHog, type PostHogConfig } from 'posthog-js';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 
-const posthog = {
-  init: vi.fn(),
-  identify: vi.fn(),
-  opt_in_capturing: vi.fn(),
-  opt_out_capturing: vi.fn(),
-  reset: vi.fn(),
-} as unknown as PostHog;
+const posthog = new PostHog();
+vi.spyOn(posthog, 'init');
+for (const method of ['identify', 'opt_in_capturing', 'opt_out_capturing', 'reset'] as const)
+  vi.spyOn(posthog, method).mockImplementation(() => {});
 const sdkImports = vi.fn();
 
 let configuration: Partial<PostHogConfig> | undefined;
@@ -35,8 +32,15 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+function beforeSend(event: CaptureResult): CaptureResult | null {
+  const send = configuration?.before_send;
+  if (typeof send !== 'function') throw new Error('PostHog was given no single before_send');
+  return send(event);
+}
+
 function pageview(accountId: string): CaptureResult {
   return {
+    uuid: 'pageview-1',
     event: '$pageview',
     properties: { distinct_id: accountId },
     timestamp: new Date('2026-11-11T00:00:00Z'),
@@ -82,8 +86,8 @@ test('enables capture for the verified account with the configured project and h
   expect(posthog.identify).toHaveBeenCalledWith('account-1');
   expect(posthog.opt_in_capturing).toHaveBeenCalledWith({ captureEventName: false });
   const allowed = pageview('account-1');
-  expect(configuration?.before_send?.(allowed)).toEqual(allowed);
-  expect(configuration?.before_send?.(pageview('anonymous'))).toBeNull();
+  expect(beforeSend(allowed)).toEqual(allowed);
+  expect(beforeSend(pageview('anonymous'))).toBeNull();
 });
 
 test('uses the SDK host default when only a project token is configured', async () => {
@@ -109,8 +113,8 @@ test.each([
     const event = pageview('account-1');
     event.properties.$current_url =
       'https://app.example/acme-team/strategy/~/private.md?token=secret';
-    expect(configuration?.before_send?.(pageview('another-account'))).toBeNull();
-    const sent = configuration?.before_send?.(event);
+    expect(beforeSend(pageview('another-account'))).toBeNull();
+    const sent = beforeSend(event);
     expect(sent?.properties.$current_url).toBe('https://app.example/:workspace/:brain/~');
     expect(preview).toHaveBeenCalledTimes(previews);
     if (previews) expect(preview).toHaveBeenCalledWith({ posthog: sent });
@@ -123,8 +127,8 @@ test('blocks captures after the account session ends', async () => {
   await setPostHogAccount(null);
   expect(posthog.opt_out_capturing).toHaveBeenCalled();
   expect(posthog.reset).toHaveBeenCalled();
-  expect(configuration?.before_send?.(pageview('account-1'))).toBeNull();
-  expect(configuration?.before_send?.(pageview('anonymous'))).toBeNull();
+  expect(beforeSend(pageview('account-1'))).toBeNull();
+  expect(beforeSend(pageview('anonymous'))).toBeNull();
 });
 
 test('keeps this tab blocked if another tab opts back in', async () => {
@@ -132,7 +136,7 @@ test('keeps this tab blocked if another tab opts back in', async () => {
   await setPostHogAccount('account-1');
   await setPostHogAccount(null);
   posthog.opt_in_capturing();
-  expect(configuration?.before_send?.(pageview('account-1'))).toBeNull();
+  expect(beforeSend(pageview('account-1'))).toBeNull();
 });
 
 test('accepts only the newly verified account after an account change', async () => {
@@ -140,9 +144,9 @@ test('accepts only the newly verified account after an account change', async ()
   await setPostHogAccount('account-1');
   await setPostHogAccount('account-2');
   expect(posthog.identify).toHaveBeenLastCalledWith('account-2');
-  expect(configuration?.before_send?.(pageview('account-1'))).toBeNull();
+  expect(beforeSend(pageview('account-1'))).toBeNull();
   const allowed = pageview('account-2');
-  expect(configuration?.before_send?.(allowed)).toEqual(allowed);
+  expect(beforeSend(allowed)).toEqual(allowed);
   expect(posthog.init).toHaveBeenCalledTimes(1);
 });
 
@@ -214,12 +218,12 @@ test("pausing drops this window's events without touching shared consent", async
   const { setPostHogAccount, setPostHogCapturePaused } = await import('./posthog');
   await setPostHogAccount('account-1');
   setPostHogCapturePaused(true);
-  expect(configuration?.before_send?.(pageview('account-1'))).toBeNull();
+  expect(beforeSend(pageview('account-1'))).toBeNull();
   expect(posthog.opt_out_capturing).not.toHaveBeenCalled();
   expect(posthog.reset).toHaveBeenCalledTimes(1);
   setPostHogCapturePaused(false);
   const allowed = pageview('account-1');
-  expect(configuration?.before_send?.(allowed)).toEqual(allowed);
+  expect(beforeSend(allowed)).toEqual(allowed);
 });
 
 test.each(['/this-device/3f2504e0-4f89-41d3-9a0c-0305e82c3301/', '/lone_file'])(
@@ -228,7 +232,7 @@ test.each(['/this-device/3f2504e0-4f89-41d3-9a0c-0305e82c3301/', '/lone_file'])(
     const { setPostHogAccount } = await import('./posthog');
     await setPostHogAccount('account-1');
     window.location.pathname = pathname;
-    expect(configuration?.before_send?.(pageview('account-1'))).toBeNull();
+    expect(beforeSend(pageview('account-1'))).toBeNull();
   },
 );
 
@@ -239,7 +243,7 @@ test.each(['/this-device', '/this-device/'])(
     await setPostHogAccount('account-1');
     window.location.pathname = pathname;
     const allowed = pageview('account-1');
-    expect(configuration?.before_send?.(allowed)).toEqual(allowed);
+    expect(beforeSend(allowed)).toEqual(allowed);
   },
 );
 
@@ -330,7 +334,7 @@ test('sends route templates and no file path, page title or element text', async
     },
     timestamp: new Date('2026-11-11T00:00:00Z'),
   };
-  const sent = configuration?.before_send?.(event);
+  const sent = beforeSend(event);
   expect(JSON.stringify(sent)).not.toMatch(/q4-roadmap|Quarterly|docName|documentPath/);
   expect(sent).toEqual({
     uuid: 'event-1',

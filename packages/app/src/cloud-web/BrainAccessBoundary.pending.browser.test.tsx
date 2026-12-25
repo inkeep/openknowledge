@@ -32,7 +32,9 @@ const pending = pendingBrainAccess(
     workspaceAlias: 'team',
     alias: 'roadmap',
     name: 'Roadmap',
+    description: '',
     createdAt: Date.UTC(2026, 10, 14),
+    audience: 'team',
     phase: 'accepted',
     wroteAt: null,
   },
@@ -155,12 +157,10 @@ test('when the Brain is ready, the same surface stays mounted and keeps what is 
 function CommentPermission() {
   const read = useShareBrain({ enabled: true });
   if (read.data === undefined) return <p>Unread</p>;
+  const { capabilities } = read.data;
+  if (capabilities === null) return <p>Unreadable</p>;
   return (
-    <p>
-      {can(readBrainCapabilities(read.data.capabilities), 'comment')
-        ? 'May comment'
-        : 'May not comment'}
-    </p>
+    <p>{can(readBrainCapabilities(capabilities), 'comment') ? 'May comment' : 'May not comment'}</p>
   );
 }
 

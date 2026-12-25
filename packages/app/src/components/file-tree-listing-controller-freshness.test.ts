@@ -283,7 +283,7 @@ describe('FileTreeListingController after a folder write', () => {
 
     await preMoveProbe.reply(
       new Map([
-        ['', 2],
+        ['', '2'],
         ['Meadow', null],
       ]),
     );
@@ -301,7 +301,7 @@ describe('FileTreeListingController after a folder write', () => {
     expect(laterProbe.paths).toEqual(['', 'Meadow']);
     await laterProbe.reply(
       new Map([
-        ['', 5],
+        ['', '5'],
         ['Meadow', null],
       ]),
     );
@@ -394,7 +394,7 @@ describe('FileTreeListingController after a folder write', () => {
     controller.handleFilesChanged(undefined);
     const reconnectProbe = await takeRevisionRead();
     expect(reconnectProbe.paths).toEqual(['']);
-    await reconnectProbe.reply(new Map([['', 3]]));
+    await reconnectProbe.reply(new Map([['', '3']]));
 
     const replyToFreshListing = await takeRequest('');
     await replyToFreshListing(page([peerNote, welcome], 3));

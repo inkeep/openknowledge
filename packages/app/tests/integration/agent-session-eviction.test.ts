@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { AgentSessionManager, applyAgentMarkdownWrite } from '@inkeep/openknowledge-server';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { sessionWriterId } from '../../../server/src/agent-id';
+import { agentWriteLossDetect } from '../../../server/src/agent-sessions';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import type { TestServer } from './test-harness';
 import { createDocument, createTestServer, readTestDoc } from './test-harness';
@@ -28,7 +30,15 @@ describe('agent-session LRU eviction (real Hocuspocus + persistence)', () => {
     await createDocument(server, documentPath);
     const session = await manager.getSession(documentPath, 'agent-evict-int');
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, content, 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        content,
+        'replace',
+        undefined,
+        undefined,
+        agentWriteLossDetect(session),
+        sessionWriterId(session),
+      );
     }, session.origin);
 
     for (const fill of [`evict-fill-a-${randomUUID()}.md`, `evict-fill-b-${randomUUID()}.md`]) {

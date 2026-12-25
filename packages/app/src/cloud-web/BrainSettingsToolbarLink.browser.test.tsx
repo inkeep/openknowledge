@@ -21,6 +21,7 @@ afterEach(() => cleanup());
 
 const SHARED_FILE: FileAccess = {
   kind: 'file',
+  workspaceId: 'wsp_private',
   brainId: 'prj_private',
   documentId: '00000000-0000-4000-8000-0000000000f1',
   path: storedDocumentPath('launch-plan.md'),

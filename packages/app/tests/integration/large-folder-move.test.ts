@@ -162,7 +162,9 @@ describe('a large folder move', () => {
       const contentDir = contentDirWith('storm', 1);
       const barrier = prepareShutdownReadBarrier(contentDir, 'storm/doc-1.md');
       vi.stubEnv('OK_TEST_RESTART_HOST_MODULE', barrier.moduleUrl);
-      cleanups.push(() => vi.unstubAllEnvs());
+      cleanups.push(() => {
+        vi.unstubAllEnvs();
+      });
       const server = await boot(contentDir);
       const importStartDeadline = Date.now() + FIRST_PAGE_WAIT_MS;
       await pollUntil(

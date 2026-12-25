@@ -1,4 +1,6 @@
+import { toWikiLinkSlug } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
+import { buildPagesBySlugIndex } from '@/editor/page-list-cache';
 import { documentEditorKind, listedDocExt } from './document-editor-kind';
 
 describe('documentEditorKind', () => {
@@ -45,8 +47,10 @@ describe('documentEditorKind', () => {
   });
 
   test('a name the listing shows only as a file is not a page; a listed page keeps its extension', () => {
+    const pages = new Set(['README']);
     const listing = {
-      pages: new Set(['README']),
+      pages,
+      pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
       folderPaths: new Set<string>(),
       filePaths: new Set(['Makefile', 'README']),
       assetPaths: new Set(['docker/Dockerfile']),

@@ -50,7 +50,6 @@ function observed(socket: InstanceType<RelayedCollaborationSocketClass>): object
 const drained = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 async function openedRelay(): Promise<{
-  readonly Socket: RelayedCollaborationSocketClass;
   readonly socket: InstanceType<RelayedCollaborationSocketClass>;
   readonly log: object[];
   readonly relay: StandInRelay;
@@ -65,7 +64,7 @@ async function openedRelay(): Promise<{
   await expect.poll(() => relays.length).toBe(1);
   const [relay] = relays;
   if (relay === undefined) throw new Error('the relay answered no socket');
-  return { Socket, socket, log, relay, endpoint };
+  return { socket, log, relay, endpoint };
 }
 
 describe('a desktop window’s relayed collaboration socket', () => {
@@ -88,14 +87,14 @@ describe('a desktop window’s relayed collaboration socket', () => {
   });
 
   test('reports itself open only once the Cloud joins, then passes the Cloud’s frames on', async () => {
-    const { Socket, socket, log, relay } = await openedRelay();
+    const { socket, log, relay } = await openedRelay();
 
     await drained();
     expect(log).toEqual([]);
-    expect(socket.readyState).toBe(Socket.CONNECTING);
+    expect(socket.readyState).toBe(WebSocket.CONNECTING);
 
     relay.join();
-    await expect.poll(() => log).toEqual([{ type: 'open', readyState: Socket.OPEN }]);
+    await expect.poll(() => log).toEqual([{ type: 'open', readyState: WebSocket.OPEN }]);
 
     socket.binaryType = 'arraybuffer';
     relay.send('first from the Cloud');
@@ -120,7 +119,7 @@ describe('a desktop window’s relayed collaboration socket', () => {
   });
 
   test('never reports itself open when the relay fails before the Cloud joins', async () => {
-    const { Socket, socket, log, relay } = await openedRelay();
+    const { socket, log, relay } = await openedRelay();
 
     relay.closeFromEndpoint(LOCAL_ENDPOINT_CLOSE_CODES.upstreamFailed);
 
@@ -132,14 +131,14 @@ describe('a desktop window’s relayed collaboration socket', () => {
           code: LOCAL_ENDPOINT_CLOSE_CODES.upstreamFailed,
           reason: '',
           wasClean: true,
-          readyState: Socket.CLOSED,
+          readyState: WebSocket.CLOSED,
         },
       ]);
-    expect(socket.readyState).toBe(Socket.CLOSED);
+    expect(socket.readyState).toBe(WebSocket.CLOSED);
   });
 
   test('passes a Cloud close after the join to the page with its code and reason', async () => {
-    const { Socket, log, relay } = await openedRelay();
+    const { log, relay } = await openedRelay();
     relay.join();
     await expect.poll(() => log.length).toBe(1);
 
@@ -152,7 +151,7 @@ describe('a desktop window’s relayed collaboration socket', () => {
         code: 4403,
         reason: 'brain access changed',
         wasClean: true,
-        readyState: Socket.CLOSED,
+        readyState: WebSocket.CLOSED,
       });
   });
 

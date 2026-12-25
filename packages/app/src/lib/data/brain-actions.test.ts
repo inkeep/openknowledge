@@ -29,7 +29,6 @@ import { NO_FAILURE_KEPT, PendingActionReadError } from './pending-action-inputs
 import type { BrainAction } from './settings-access';
 import { type SettingsLayerScope, settingsKeys } from './settings-keys';
 import { brainSitePagesReadOptions } from './settings-reads';
-import type { SettingsWriteClients } from './settings-write';
 
 beforeAll(() => {
   installClients(
@@ -190,39 +189,37 @@ test.each(['POST', 'GET'])(
 
 test('unpublishing stays unconfirmed when the original snapshot is still live after timeout', async () => {
   const sent = Promise.withResolvers<never>();
-  const unpublish = vi.fn((_input: unknown) => sent.promise);
-  const brainRead = vi.fn(() => Promise.reject(new Error('the project is not read')));
-  const pageRead = vi.fn(() =>
-    Promise.resolve({ id: 'page_one', status: 'published', liveSnapshotId: 'n1' }),
-  );
-  const host = {
-    accountApi: {
-      brains: { get: brainRead, site: { pages: { get: pageRead, unpublish } } },
+  const pageId = '7f8e2a10-4b2c-4d3e-9f10-1a2b3c4d5e6f';
+  const pagePath = `/v1/brains/${SCOPE.brainId}/site/pages/${pageId}`;
+  const requests: string[] = [];
+  const accountApi = createPublicApiClient({
+    connection: { connectionType: 'cli' },
+    validation: 'except-outputs',
+    origin: 'https://app.test',
+    fetch: async (url, { method = 'GET' }) => {
+      requests.push(`${method} ${new URL(url).pathname}`);
+      if (method === 'POST') return sent.promise;
+      return Response.json({ id: pageId, status: 'published', liveSnapshotId: 'n1' });
     },
-  } as unknown as SettingsWriteClients;
+  });
   const observer = new MutationObserver(
     new QueryClient(),
-    brainActionOptions(host, sitePageUnpublish, SCOPE),
+    brainActionOptions({ accountApi, brainApi: () => accountApi }, sitePageUnpublish, SCOPE),
   );
 
-  const outcome = observer.mutate('page_one').then(
+  const outcome = observer.mutate(pageId).then(
     () => undefined,
     (error: unknown) => error,
   );
-  await vi.waitFor(() => expect(unpublish).toHaveBeenCalled());
+  await vi.waitFor(() => expect(requests).toEqual([`POST ${pagePath}/unpublish`]));
   expect(observer.getCurrentResult().isPending).toBe(true);
-  expect(unpublish.mock.calls).toEqual([
-    [{ brainId: 'brn_01jcx3r7m8e9fq2v5w6yz0abcd', pageId: 'page_one' }],
-  ]);
 
   sent.reject(new DOMException('The request timed out.', 'TimeoutError'));
   const error = await outcome;
 
   expect(error).toBeInstanceOf(BrainActionError);
   expect(error).toMatchObject({ failure: { kind: 'unanswered' } });
-  expect(pageRead).toHaveBeenCalledWith({ brainId: SCOPE.brainId, pageId: 'page_one' });
-  expect(brainRead).not.toHaveBeenCalled();
-  expect(unpublish).toHaveBeenCalledTimes(1);
+  expect(requests).toEqual([`POST ${pagePath}/unpublish`, `GET ${pagePath}`]);
 });
 
 test.each([
@@ -264,6 +261,12 @@ test.each([
 test('an incomplete trash entry cannot confirm permanent deletion after a lost answer', async () => {
   const reads = {
     accountId: SCOPE.accountId,
+    myAccess: async () => {
+      throw new Error('Unexpected access read');
+    },
+    guestInvitations: async () => {
+      throw new Error('Unexpected guest invitations read');
+    },
     brain: async () => null,
     members: async () => null,
     sitePage: async () => {
@@ -288,6 +291,12 @@ test('an incomplete trash entry cannot confirm permanent deletion after a lost a
 test('an unfamiliar trash entry holding the deleted file keeps a lost permanent deletion unconfirmed', async () => {
   const reads = {
     accountId: SCOPE.accountId,
+    myAccess: async () => {
+      throw new Error('Unexpected access read');
+    },
+    guestInvitations: async () => {
+      throw new Error('Unexpected guest invitations read');
+    },
     brain: async () => null,
     members: async () => null,
     sitePage: async () => {

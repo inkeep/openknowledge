@@ -79,6 +79,7 @@ function acceptSaved(): number {
     workspaceAlias: ACME.alias,
     alias: SAVED.alias,
     name: SAVED.name,
+    description: '',
     createdAt,
     audience: 'team',
   });
@@ -344,14 +345,17 @@ async function homeWithPageLoadReadOut() {
 
 function joiningWorkspace(fake: SettingsApiFake): () => void {
   const joined = fake.workspaces;
-  const joining = workspaceCapabilities(
+  const { capabilities: joining } = workspaceCapabilities(
     workspaceCapabilityInputs({
       membershipChangeUnsettled: true,
       billingConfigured: false,
       permissions: { membership: 'pending' },
     }),
   );
-  fake.workspaces = joined.map((entry) => ({ ...entry, ...joining }));
+  fake.workspaces = joined.map((entry) => ({
+    ...entry,
+    capabilities: { ...entry.capabilities, ...joining },
+  }));
   const listed = new Map(fake.brains);
   fake.brains.clear();
   return () => {

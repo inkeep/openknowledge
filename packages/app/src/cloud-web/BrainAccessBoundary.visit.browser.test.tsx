@@ -73,6 +73,7 @@ const settingUp = pendingBrainAccess(
     workspaceAlias: WORKSPACE.alias,
     alias: ROADMAP.alias,
     name: ROADMAP.name,
+    description: '',
     createdAt: Date.UTC(2026, 10, 14),
     audience: 'team',
     phase: 'accepted',

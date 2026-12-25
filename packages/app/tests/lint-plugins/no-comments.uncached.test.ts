@@ -201,10 +201,9 @@ describe('no-comments oxlint plugin', () => {
   });
 
   test('is registered in the repo oxlint config as a JS plugin with a staged severity', async () => {
-    const config = (await import('../../../../oxlint.config')).default as {
-      jsPlugins?: string[];
-      rules?: Record<string, unknown>;
-    };
+    const { default: config } = (await import(
+      /* @vite-ignore */ pathToFileURL(join(REPO_ROOT, 'oxlint.config.ts')).href
+    )) as { default: { jsPlugins?: string[]; rules?: Record<string, unknown> } };
     expect(config.jsPlugins).toContain(PLUGIN_REL);
     expect(Object.keys(config.rules ?? {})).toContain(RULE_ID);
     expect(['off', 'error']).toContain(config.rules?.[RULE_ID]);
@@ -228,8 +227,14 @@ describe('no-comments oxlint plugin', () => {
   });
 
   test('resolves a real repo path into declared scope, so the rule cannot go silently inert', async () => {
-    const { relativePathFor } = await import('../../../../lint-plugins/no-comments/plugin.mjs');
-    const { isInScope } = await import('../../../../lint-plugins/no-comments/scope.mjs');
+    const { relativePathFor } = (await import(
+      /* @vite-ignore */ pathToFileURL(join(REPO_ROOT, 'lint-plugins/no-comments/plugin.mjs')).href
+    )) as {
+      relativePathFor: (context: { physicalFilename?: string; filename?: string }) => string;
+    };
+    const { isInScope } = (await import(
+      /* @vite-ignore */ pathToFileURL(join(REPO_ROOT, 'lint-plugins/no-comments/scope.mjs')).href
+    )) as { isInScope: (relPath: string) => boolean };
 
     const absolute = join(REPO_ROOT, 'packages', 'core', 'src', 'index.ts');
     const relPath = relativePathFor({ physicalFilename: absolute });

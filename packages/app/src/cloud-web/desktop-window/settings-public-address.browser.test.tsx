@@ -93,7 +93,14 @@ function mount(surface: ReactElement) {
   const clipboard = vi.fn<(address: string) => Promise<void>>().mockResolvedValue();
   installDesktopBridgeStandIn({
     windowKind: 'main',
-    otherMembers: { clipboard: { writeText: clipboard } },
+    otherMembers: {
+      clipboard: {
+        writeText: clipboard,
+        copyImage: async () => {
+          throw new Error('no test here copies an image');
+        },
+      },
+    },
   });
   renderWithI18n(
     <QueryClientProvider client={queryClient}>
@@ -131,19 +138,21 @@ test('desktop Members copies the public invitation link without an open brain', 
   const host = createSameOriginSettingsWriteHost();
   const clipboard = mount(
     <ListedWorkspace host={host} accountId={accountId} workspaceId={workspace.workspaceId}>
-      {(entry) => (
-        <WorkspaceMembersSection
-          host={host}
-          scope={{ layer: 'workspace', accountId, workspaceId: workspace.workspaceId }}
-          entry={entry}
-          location={workspace.name}
-          companyDomain={null}
-          open={() => {}}
-          left={() => {}}
-          openProjectPeople={() => {}}
-          unavailable={() => null}
-        />
-      )}
+      {(entry) => {
+        if (entry.kind === 'unknown') throw new Error('the seeded workspace was not recognized');
+        return (
+          <WorkspaceMembersSection
+            host={host}
+            scope={{ layer: 'workspace', accountId, workspaceId: workspace.workspaceId }}
+            entry={entry}
+            location={workspace.name}
+            companyDomain={null}
+            open={() => {}}
+            left={() => {}}
+            unavailable={() => null}
+          />
+        );
+      }}
     </ListedWorkspace>,
   );
 
@@ -164,12 +173,14 @@ test('desktop brain settings show and copy the public addresses and use the publ
         accountId,
         workspaceId: workspace.workspaceId,
         brainId: brain.brainId,
+        brainPath: `/${workspace.alias}/${brain.alias}`,
       }}
       location={brain.name}
       open={() => {}}
       moved={() => {}}
       deleted={() => {}}
       unavailable={() => null}
+      peopleLink={null}
       workspaceName={workspace.name}
       workspaceAlias={workspace.alias}
     />,
@@ -213,6 +224,7 @@ test('desktop account settings show and copy the public MCP address without an o
 test('desktop New brain previews and announces the public address', async () => {
   const api = createPublicApiClient({
     connection: { connectionType: 'cli' },
+    validation: 'full',
     origin: DESKTOP_CLOUD_SERVER,
     fetch: async (url, init) => {
       expect(init.method).toBe('GET');
@@ -232,6 +244,7 @@ test('desktop New brain previews and announces the public address', async () => 
           ...workspace,
           kind: 'team',
           canCreateBrains: true,
+          atBrainLimit: false,
           canInviteMembers: true,
           canManageMembers: true,
           canManageBilling: true,

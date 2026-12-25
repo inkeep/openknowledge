@@ -73,7 +73,7 @@ test('after Import again a page open in the pool shows its re-imported file once
   pool.setActive('notes.md');
   await pollUntil(() => pool.getActive()?.provider.isSynced === true, 15_000, 50);
   const failedEntry = pool.getActive();
-  if (failedEntry === undefined) throw new Error('Expected the pool to open the page');
+  if (failedEntry === null) throw new Error('Expected the pool to open the page');
   const stored = textOf(pool) ?? '';
   expect(stored).toBe(NOTES);
   failedEntry.provider.document.getText('source').insert(stored.length, `\n${REFUSED_EDIT}\n`);

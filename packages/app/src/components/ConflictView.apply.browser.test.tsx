@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ReactElement } from 'react';
 import { describe, expect, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -7,7 +7,7 @@ import { ConflictView } from './ConflictView';
 const BASE = 'intro\n\nBASE\n';
 const OURS = 'intro\n\nOURS\n';
 
-function conflict(theirs: string, onResolve: (content: string) => Promise<void>): ReactNode {
+function conflict(theirs: string, onResolve: (content: string) => Promise<void>): ReactElement {
   return (
     <div style={{ height: 600 }}>
       <ConflictView

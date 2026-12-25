@@ -3,6 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { afterEach, describe, expect, test } from 'vitest';
+import { WebSocket } from 'ws';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import {
   createInspectableServer,
@@ -37,12 +38,11 @@ function dropTransport(server: InspectableServer, documentPath: string): number 
   const document = server.hocuspocus.documents.get(documentPath);
   if (!document) return 0;
   let dropped = 0;
-  document.connections.forEach(
-    (_clients: unknown, connection: { webSocket: { terminate(): void } }) => {
-      connection.webSocket.terminate();
-      dropped += 1;
-    },
-  );
+  document.connections.forEach((_clients, { webSocket }) => {
+    if (!(webSocket instanceof WebSocket)) throw new Error('Expected a Node socket to terminate');
+    webSocket.terminate();
+    dropped += 1;
+  });
   return dropped;
 }
 

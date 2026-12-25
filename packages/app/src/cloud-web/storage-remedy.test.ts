@@ -1,18 +1,24 @@
 import { expect, test } from 'vitest';
-import { PLAN_IDS, PLAN_OFFERS, withoutBilling } from '@/lib/plan-offers.test-helper';
+import {
+  CREATOR_PLAN,
+  PLAN_OFFERS,
+  TEAMS_PRO_PLAN,
+  withoutBilling,
+} from '@/lib/plan-offers.test-helper';
 import { storageRemedy } from './storage-remedy';
 
-const onPlan = (kind: string, id: string) => ({
-  kind,
-  plan: { id, name: id, trial: null },
-});
+type WorkspaceOnPlan = NonNullable<Parameters<typeof storageRemedy>[0]>;
+
+const onPersonalCreator: WorkspaceOnPlan = { kind: 'personal', plan: CREATOR_PLAN };
+const onTeamsPro: WorkspaceOnPlan = { kind: 'team', plan: TEAMS_PRO_PLAN };
+const kindThisVersionDoesNotKnow: string = 'enterprise';
 
 test('offers no storage remedy for a workspace of a kind this version does not know', () => {
   expect(
     [
-      onPlan('personal', PLAN_IDS.creator),
-      onPlan('team', PLAN_IDS.teamsPro),
-      onPlan('enterprise', PLAN_IDS.creator),
+      onPersonalCreator,
+      onTeamsPro,
+      { ...onPersonalCreator, kind: kindThisVersionDoesNotKnow as WorkspaceOnPlan['kind'] },
     ].map((workspace) => storageRemedy(workspace, PLAN_OFFERS)),
   ).toEqual(['upgrade', 'talk-to-sales', 'none']);
 });
@@ -22,5 +28,5 @@ test('offers no upgrade while the plan the workspace would upgrade to is not for
     ...PLAN_OFFERS,
     personal: { ...PLAN_OFFERS.personal, paid: withoutBilling(PLAN_OFFERS.personal.paid) },
   };
-  expect(storageRemedy(onPlan('personal', PLAN_IDS.creator), unpriced)).toBe('none');
+  expect(storageRemedy(onPersonalCreator, unpriced)).toBe('none');
 });

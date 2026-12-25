@@ -2,7 +2,7 @@ import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import type { WindowReport } from '@inkeep/openknowledge-core/shell-bridge';
 import { waitFor } from '@testing-library/react';
 import { afterEach, expect, test } from 'vitest';
-import { clients } from '@/lib/data/clients/installed-clients';
+import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
@@ -41,7 +41,12 @@ function openDesktopWindowAt(path: string, prepare?: (fake: SettingsApiFake) => 
     windowKind: 'main',
     otherMembers: {
       signalThemeApplied: () => {},
-      editor: { notifyViewMenuStateChanged: () => {} },
+      editor: {
+        notifyActiveTargetChanged: () => {},
+        notifyViewMenuStateChanged: () => {},
+        notifyServerCapabilitiesChanged: () => {},
+        notifyBackgroundThrottle: () => {},
+      },
     },
   });
   const shell = renderCloudWebAt(
@@ -51,7 +56,10 @@ function openDesktopWindowAt(path: string, prepare?: (fake: SettingsApiFake) => 
     prepare,
     { windowKind: 'main' },
   );
-  const account = { server: clients().cloudServer, accountId: shell.fake.account?.id ?? '' };
+  const account = {
+    server: configuredClients().cloudServer,
+    accountId: shell.fake.account?.id ?? '',
+  };
   const brainShown = (brainId: string, name: string, alias: string): WindowReport => ({
     view: {
       kind: 'brain',
@@ -127,7 +135,12 @@ test.each([
       windowKind: 'main',
       otherMembers: {
         signalThemeApplied: () => {},
-        editor: { notifyViewMenuStateChanged: () => {} },
+        editor: {
+          notifyActiveTargetChanged: () => {},
+          notifyViewMenuStateChanged: () => {},
+          notifyServerCapabilitiesChanged: () => {},
+          notifyBackgroundThrottle: () => {},
+        },
       },
     });
     const { fake, shownAt } = renderCloudWebAt(
@@ -138,7 +151,7 @@ test.each([
       { windowKind: 'main' },
     );
     await shownAt('/acme/wiki/');
-    const account = { server: clients().cloudServer, accountId: fake.account?.id ?? '' };
+    const account = { server: configuredClients().cloudServer, accountId: fake.account?.id ?? '' };
     const shown = (name: string, renamed: { currentPath?: string } = {}): WindowReport => ({
       view: {
         kind: 'brain',
@@ -205,7 +218,7 @@ test('a desktop window that moves from a Cloud brain to one the Cloud refuses re
   });
   await shownAt('/acme/restricted/');
 
-  const account = { server: clients().cloudServer, accountId: fake.account?.id ?? '' };
+  const account = { server: configuredClients().cloudServer, accountId: fake.account?.id ?? '' };
   const acme = { host: 'cloud', account, workspaceId: ACME.workspaceId } as const;
   await waitFor(() =>
     expect(bridge.requests.reports.at(-1)).toEqual({

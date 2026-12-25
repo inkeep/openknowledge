@@ -7,7 +7,11 @@ import { LOCAL_ENDPOINT_CAPABILITY_HEADER } from '@inkeep/openknowledge-core/loc
 import type { CloudAccountRef, CloudServer } from '@inkeep/openknowledge-core/names';
 import { can, createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { createLocalEndpointStandIn } from './local-endpoint-stand-in.test-helper';
+import { AccountSettingsAnswerSchema } from '../../../../../core/src/public-api/families/account-settings';
+import {
+  createLocalEndpointStandIn,
+  type LocalEndpointStandIn,
+} from './local-endpoint-stand-in.test-helper';
 import {
   createDesktopPersonalSettingsClient,
   PersonalSettingsSignedOut,
@@ -26,6 +30,32 @@ const SCHEME: SavedThemeScheme = {
     BASE16_SLOTS.map((slot) => [slot, '#121212']),
   ) as SavedThemeScheme['palette'],
 };
+
+const UNUSABLE = { id: 'saved-broken', reason: 'invalid' } as const;
+const UNUSABLE_IN_THE_CLOUD = {
+  ...UNUSABLE,
+  kind: 'unusable',
+  createdAt: '2026-11-20T08:30:00.000Z',
+} as const;
+const UNUSABLE_ON_THIS_COMPUTER = { ...UNUSABLE, createdAt: null };
+
+function cloudSettings({ personalSettings, personalThemes }: LocalEndpointStandIn) {
+  type StoredAnswer = Awaited<ReturnType<typeof personalSettings.read>>;
+  const asTheCloudAnswers = ({ settings, savedThemesInUse }: StoredAnswer) =>
+    AccountSettingsAnswerSchema.parse({
+      settings,
+      savedThemesInUse: personalThemes.inTheCloud
+        .list()
+        .items.filter(({ id }) => savedThemesInUse.some((theme) => theme.id === id)),
+    });
+  return {
+    read: async () => asTheCloudAnswers(await personalSettings.read()),
+    change: async (request: Request) => {
+      const answer = await personalSettings.change(request);
+      return answer instanceof Response ? answer : asTheCloudAnswers(answer);
+    },
+  };
+}
 
 function clientOn(host: 'web' | 'desktop' = 'web') {
   const endpoint = createLocalEndpointStandIn();
@@ -59,6 +89,7 @@ function clientOn(host: 'web' | 'desktop' = 'web') {
     }),
   };
   const connections: Parameters<typeof personalSettingsClient>[0] = {
+    kind: 'configured',
     cloudServer: ACCOUNT.server,
     account: () => cloud,
     cloudBrain: () => cloud,
@@ -71,8 +102,9 @@ function clientOn(host: 'web' | 'desktop' = 'web') {
       ? createDesktopPersonalSettingsClient(transport.fetch, transport.fetch)
       : personalSettingsClient(connections, ACCOUNT, () => {});
   if (client === null) throw new Error('The signed-in web client must exist.');
-  endpoint.answerCloud('me.settings.get', endpoint.personalSettings.read);
-  endpoint.answerCloud('me.settings.update', endpoint.personalSettings.change);
+  const settings = cloudSettings(endpoint);
+  endpoint.answerCloud('me.settings.get', settings.read);
+  endpoint.answerCloud('me.settings.update', settings.change);
   endpoint.answerCloud('me.settings.themes.list', endpoint.personalThemes.inTheCloud.list);
   endpoint.answerCloud('me.settings.themes.create', endpoint.personalThemes.inTheCloud.create);
   endpoint.answerCloud('me.settings.themes.replace', endpoint.personalThemes.inTheCloud.update);
@@ -191,7 +223,7 @@ test('a web read started before a change and answered after it leaves the change
   const released = Promise.withResolvers<void>();
   onTestFinished(() => released.resolve());
   endpoint.answerCloud('me.settings.get', async () => {
-    const answer = await endpoint.personalSettings.read();
+    const answer = await cloudSettings(endpoint).read();
     arrived.resolve();
     await released.promise;
     return answer;
@@ -288,22 +320,26 @@ test.each(['web', 'desktop'] as const)(
       name: 'Noon',
       scheme: { ...SCHEME, name: 'Noon' },
     });
-    const broken = {
-      ...(host === 'web' ? { kind: 'unusable' as const } : {}),
-      id: 'saved-broken',
-      reason: 'invalid' as const,
-      createdAt: host === 'web' ? '2026-11-20T08:30:00.000Z' : null,
-    };
-    const pages = (request: Request) =>
-      new URL(request.url).searchParams.get('cursor') === null
-        ? { items: [first], unusable: [broken], nextCursor: 'second-page' }
-        : { items: [second], unusable: [], nextCursor: null };
-    if (host === 'web') endpoint.answerCloud('me.settings.themes.list', pages);
-    else endpoint.answerLocal('me.settings.themes.list', pages);
+    const inTwoPages =
+      <Theme, Unusable>(themes: readonly Theme[], unusable: Unusable) =>
+      (request: Request) =>
+        new URL(request.url).searchParams.get('cursor') === null
+          ? { items: themes.slice(0, 1), unusable: [unusable], nextCursor: 'second-page' }
+          : { items: themes.slice(1), unusable: [], nextCursor: null };
+    if (host === 'web')
+      endpoint.answerCloud(
+        'me.settings.themes.list',
+        inTwoPages(endpoint.personalThemes.inTheCloud.list().items, UNUSABLE_IN_THE_CLOUD),
+      );
+    else
+      endpoint.answerLocal(
+        'me.settings.themes.list',
+        inTwoPages(endpoint.personalThemes.list().items, UNUSABLE_ON_THIS_COMPUTER),
+      );
 
     await expect(client.listThemes()).resolves.toEqual({
       items: [first, second],
-      unusable: [broken],
+      unusable: [host === 'web' ? UNUSABLE_IN_THE_CLOUD : UNUSABLE_ON_THIS_COMPUTER],
       nextCursor: null,
     });
     expect(
@@ -339,30 +375,31 @@ test.each(['web', 'desktop'] as const)(
   async (host) => {
     const { client, endpoint } = clientOn(host);
     const theme = await client.createTheme({ schemaVersion: 1, name: 'Midnight', scheme: SCHEME });
-    const broken = {
-      ...(host === 'web' ? { kind: 'unusable' as const } : {}),
-      id: 'saved-broken',
-      reason: 'invalid' as const,
-      createdAt: host === 'web' ? '2026-11-20T08:30:00.000Z' : null,
-    };
-    const page = () =>
+    const page = <Theme extends object, Unusable extends object>(
+      themes: readonly Theme[],
+      unusable: Unusable,
+    ) =>
       withLaterField({
-        items: [withLaterField(theme)],
-        unusable: [withLaterField(broken)],
+        items: themes.map(withLaterField),
+        unusable: [withLaterField(unusable)],
         nextCursor: null,
       });
-    const deleted = () => withLaterField({ kind: 'theme' as const, updatedAt: null, ...theme });
     if (host === 'web') {
-      endpoint.answerCloud('me.settings.themes.list', page);
-      endpoint.answerCloud('me.settings.themes.delete', deleted);
+      const [stored] = endpoint.personalThemes.inTheCloud.list().items;
+      endpoint.answerCloud('me.settings.themes.list', () => page([stored], UNUSABLE_IN_THE_CLOUD));
+      endpoint.answerCloud('me.settings.themes.delete', () => withLaterField(stored));
     } else {
-      endpoint.answerLocal('me.settings.themes.list', page);
-      endpoint.answerLocal('me.settings.themes.delete', deleted);
+      endpoint.answerLocal('me.settings.themes.list', () =>
+        page([theme], UNUSABLE_ON_THIS_COMPUTER),
+      );
+      endpoint.answerLocal('me.settings.themes.delete', () =>
+        withLaterField({ kind: 'theme' as const, updatedAt: null, ...theme }),
+      );
     }
 
     await expect(client.listThemes()).resolves.toMatchObject({
       items: [theme],
-      unusable: [broken],
+      unusable: [host === 'web' ? UNUSABLE_IN_THE_CLOUD : UNUSABLE_ON_THIS_COMPUTER],
       nextCursor: null,
     });
     await expect(
@@ -376,12 +413,22 @@ test.each(['web', 'desktop'] as const)(
   async (host) => {
     const { client, endpoint } = clientOn(host);
     const first = await client.createTheme({ schemaVersion: 1, name: 'Midnight', scheme: SCHEME });
-    const pages = (request: Request) =>
-      new URL(request.url).searchParams.get('cursor') === null
-        ? { items: [first], unusable: [], nextCursor: 'second-page' }
-        : Response.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 });
-    if (host === 'web') endpoint.answerCloud('me.settings.themes.list', pages);
-    else endpoint.answerLocal('me.settings.themes.list', pages);
+    const firstPageThenFailure =
+      <Theme>(items: Theme[]) =>
+      (request: Request) =>
+        new URL(request.url).searchParams.get('cursor') === null
+          ? { items, unusable: [], nextCursor: 'second-page' }
+          : Response.json({ code: 'SERVICE_UNAVAILABLE', message: 'Unavailable' }, { status: 503 });
+    if (host === 'web')
+      endpoint.answerCloud(
+        'me.settings.themes.list',
+        firstPageThenFailure(endpoint.personalThemes.inTheCloud.list().items),
+      );
+    else
+      endpoint.answerLocal(
+        'me.settings.themes.list',
+        firstPageThenFailure(endpoint.personalThemes.list().items),
+      );
 
     const failed = await client.listThemes().then(
       () => undefined,
@@ -577,7 +624,7 @@ test.each(['web', 'desktop'] as const)(
       offline(true);
       expect((await client.read()).savedThemesInUse).toEqual([theme]);
     } else {
-      endpoint.answerLocal('me.settings.get', () => answer);
+      endpoint.answerLocal('me.settings.get', () => Response.json(answer));
       expect((await client.read()).savedThemesInUse).toEqual([]);
     }
   },

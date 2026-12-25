@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { FALLBACK_LOCALE, SUPPORTED_LOCALES } from '@inkeep/openknowledge-core';
-import { build, type Plugin, type RollupOutput } from 'vite';
+import { build, type Plugin, type Rolldown } from 'vite';
 import { beforeAll, describe, expect, test } from 'vitest';
 
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -37,7 +37,9 @@ interface CatalogPlacement {
   readonly catalogsInChunk: number;
 }
 
-function catalogPlacements(output: RollupOutput['output']): Map<string, CatalogPlacement> {
+function catalogPlacements(
+  output: Rolldown.RolldownOutput['output'],
+): Map<string, CatalogPlacement> {
   const placements = new Map<string, CatalogPlacement>();
   for (const item of output) {
     if (item.type !== 'chunk') continue;
@@ -61,7 +63,7 @@ async function buildProbe(
   const previousNodeEnv = process.env.NODE_ENV;
   process.env.NODE_ENV = nodeEnv;
   try {
-    const result = (await build({
+    const result = await build({
       root: APP_ROOT,
       mode: nodeEnv,
       configFile: false,
@@ -69,7 +71,9 @@ async function buildProbe(
       plugins: [probeEntryPlugin],
       resolve: { alias: { '@': SRC_DIR } },
       build: { write: false, rolldownOptions: { input: { probe: PROBE_ENTRY } } },
-    })) as unknown as RollupOutput;
+    });
+    if (!('output' in result))
+      throw new Error('Expected one finished build, not a list or a watcher');
 
     return catalogPlacements(result.output);
   } finally {

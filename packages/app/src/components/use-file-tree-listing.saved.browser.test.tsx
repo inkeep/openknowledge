@@ -1,5 +1,6 @@
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
+import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
@@ -23,7 +24,7 @@ const messages = {
 
 const sort = { order: 'default', lexicographic: 'default', reverse: false } as const;
 
-let respond: () => readonly FileEntry[] | Promise<readonly FileEntry[]>;
+let respond: () => readonly DocumentListEntry[] | Promise<readonly DocumentListEntry[]>;
 let listingsAsked = 0;
 
 function issued<T>(value: T | undefined): T {
@@ -31,11 +32,14 @@ function issued<T>(value: T | undefined): T {
   return value;
 }
 
-function page(documentPath: string): FileEntry {
+function page(documentPath: string): DocumentListEntry {
   return {
     kind: 'document',
     documentPath,
+    path: documentPath,
     docExt: '.md',
+    isSymlink: false,
+    targetPath: null,
     size: 1,
     modified: '2026-11-18T00:00:00.000Z',
   };
@@ -86,7 +90,9 @@ function showCloudBrain(): void {
 }
 
 function shownNames(documents: readonly FileEntry[]): string[] {
-  return documents.map((entry) => entry.documentPath ?? entry.path ?? '').sort();
+  return documents
+    .map((entry) => (entry.kind === 'document' ? entry.documentPath : entry.path))
+    .sort();
 }
 
 function renderTreeListing() {
@@ -95,7 +101,7 @@ function renderTreeListing() {
 
 beforeEach(() => {
   listingsAsked = 0;
-  respond = () => [page('welcome'), page('plan')];
+  respond = () => [page('welcome.md'), page('plan.md')];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   serveCloudListing();
   showCloudBrain();
@@ -111,33 +117,36 @@ afterEach(() => {
 test('a reload shows the file tree saved on this device while the listing is held, then the listing replaces it', async () => {
   const first = renderTreeListing();
   await waitFor(
-    () => expect(shownNames(first.result.current.documents)).toEqual(['plan', 'welcome']),
+    () => expect(shownNames(first.result.current.documents)).toEqual(['plan.md', 'welcome.md']),
     SETTLE,
   );
   await waitFor(async () => expect(await readOfflineListing('file-tree')).not.toBeNull(), SETTLE);
   first.unmount();
 
-  const held = Promise.withResolvers<readonly FileEntry[]>();
+  const held = Promise.withResolvers<readonly DocumentListEntry[]>();
   respond = () => held.promise;
   listingsAsked = 0;
   const reloaded = renderTreeListing();
 
   await waitFor(() => expect(reloaded.result.current.loading).toBe(false), SETTLE);
-  expect(shownNames(reloaded.result.current.documents)).toEqual(['plan', 'welcome']);
+  expect(shownNames(reloaded.result.current.documents)).toEqual(['plan.md', 'welcome.md']);
   expect(reloaded.result.current.error).toBeNull();
   expect(listingsAsked).toBe(1);
 
-  await act(async () => held.resolve([page('welcome'), page('added-elsewhere')]));
+  await act(async () => held.resolve([page('welcome.md'), page('added-elsewhere.md')]));
 
   await waitFor(
     () =>
-      expect(shownNames(reloaded.result.current.documents)).toEqual(['added-elsewhere', 'welcome']),
+      expect(shownNames(reloaded.result.current.documents)).toEqual([
+        'added-elsewhere.md',
+        'welcome.md',
+      ]),
     SETTLE,
   );
 });
 
 test('a first load with nothing saved waits for the listing', async () => {
-  const held = Promise.withResolvers<readonly FileEntry[]>();
+  const held = Promise.withResolvers<readonly DocumentListEntry[]>();
   respond = () => held.promise;
   const { result } = renderTreeListing();
 
@@ -146,8 +155,8 @@ test('a first load with nothing saved waits for the listing', async () => {
   expect(result.current.loading).toBe(true);
   expect(result.current.documents).toEqual([]);
 
-  await act(async () => held.resolve([page('welcome')]));
+  await act(async () => held.resolve([page('welcome.md')]));
 
   await waitFor(() => expect(result.current.loading).toBe(false), SETTLE);
-  expect(shownNames(result.current.documents)).toEqual(['welcome']);
+  expect(shownNames(result.current.documents)).toEqual(['welcome.md']);
 });

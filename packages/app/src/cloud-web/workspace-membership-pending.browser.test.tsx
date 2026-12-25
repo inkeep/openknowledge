@@ -101,7 +101,7 @@ function openPending(
   } = {},
 ) {
   const changed = actor !== 'owner';
-  const pending = workspaceCapabilities(
+  const { capabilities: pending } = workspaceCapabilities(
     workspaceCapabilityInputs({
       membershipChangeUnsettled: true,
       billingConfigured: false,
@@ -120,7 +120,11 @@ function openPending(
     undefined,
     (fake: SettingsApiFake) => {
       const settled = fake.workspaces;
-      fake.workspaces = settled.map((entry) => ({ ...entry, role: actor, ...pending }));
+      fake.workspaces = settled.map((entry) => ({
+        ...entry,
+        role: actor,
+        capabilities: { ...entry.capabilities, ...pending },
+      }));
       if (reopening) reopenBrains(fake);
       const brainsList = new Map(fake.brains);
       if (changed && !reopening && !keepBrains) fake.brains.clear();
@@ -667,7 +671,7 @@ function pendingMemberCapabilities(whoseChange: 'own' | 'another member') {
           ? { membership: 'pending' }
           : { membership: 'applied', granted: new Set(['can_create_brains']) },
     }),
-  );
+  ).capabilities;
 }
 
 function openDuringAnotherMembersChange(path: string) {
@@ -678,7 +682,7 @@ function openDuringAnotherMembersChange(path: string) {
     (fake) => {
       fake.workspaces = fake.workspaces.map((entry) => ({
         ...entry,
-        ...pendingMemberCapabilities('another member'),
+        capabilities: { ...entry.capabilities, ...pendingMemberCapabilities('another member') },
       }));
     },
   );
@@ -734,7 +738,10 @@ test('switching from a pending workspace shows the other workspace’s own empty
     (fake) => {
       fake.workspaces = fake.workspaces.map((entry) =>
         entry.id === WORKSPACE.workspaceId
-          ? { ...entry, ...pendingMemberCapabilities('own') }
+          ? {
+              ...entry,
+              capabilities: { ...entry.capabilities, ...pendingMemberCapabilities('own') },
+            }
           : entry,
       );
     },

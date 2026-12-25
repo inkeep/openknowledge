@@ -18,7 +18,7 @@ afterAll(async () => {
   await server.cleanup();
 });
 
-function buildHumans(provider: HocuspocusProvider): HumanParticipant[] {
+function buildHumans(provider: HocuspocusProvider, documentPath: string): HumanParticipant[] {
   const humans: HumanParticipant[] = [];
   const states = provider.awareness?.getStates() ?? new Map<number, unknown>();
   for (const [clientId, rawState] of states.entries()) {
@@ -31,6 +31,8 @@ function buildHumans(provider: HocuspocusProvider): HumanParticipant[] {
       clientId,
       user,
       tabCount: 1,
+      currentDoc: documentPath,
+      lastActiveAt: typeof s.lastActiveAt === 'number' ? s.lastActiveAt : 0,
     });
   }
   return humans;
@@ -77,7 +79,7 @@ describe('presence dedupe — same principalId', () => {
       await pollUntil(() => clientA.provider.awareness?.getStates().has(clientBId) === true, 5000);
       await pollUntil(() => clientB.provider.awareness?.getStates().has(clientAId) === true, 5000);
 
-      const humansFromA = buildHumans(clientA.provider);
+      const humansFromA = buildHumans(clientA.provider, documentPath);
       const deduped = dedupeHumansByPrincipalId(humansFromA);
       expect(deduped.length).toBe(1);
       expect(deduped[0].tabCount).toBe(2);
@@ -114,7 +116,7 @@ describe('presence dedupe — same principalId', () => {
     try {
       await pollUntil(() => clientA.provider.awareness?.getStates().has(clientBId) === true, 5000);
 
-      const before = dedupeHumansByPrincipalId(buildHumans(clientA.provider));
+      const before = dedupeHumansByPrincipalId(buildHumans(clientA.provider, documentPath));
       expect(before.length).toBe(1);
       expect(before[0].tabCount).toBe(2);
 
@@ -125,7 +127,7 @@ describe('presence dedupe — same principalId', () => {
         10_000,
       );
 
-      const after = dedupeHumansByPrincipalId(buildHumans(clientA.provider));
+      const after = dedupeHumansByPrincipalId(buildHumans(clientA.provider, documentPath));
       const ownEntry = after.find((h) => h.user.principalId === PID);
       expect(ownEntry?.tabCount ?? 1).toBe(1);
     } finally {
@@ -165,13 +167,15 @@ describe('presence dedupe — tab navigates away (clears local awareness without
       const clientAId = clientA.provider.awareness?.clientID ?? 0;
       await pollUntil(() => clientB.provider.awareness?.getStates().has(clientAId) === true, 5000);
 
-      expect(dedupeHumansByPrincipalId(buildHumans(clientB.provider))[0].tabCount).toBe(2);
+      expect(
+        dedupeHumansByPrincipalId(buildHumans(clientB.provider, documentPath))[0].tabCount,
+      ).toBe(2);
 
       clientA.provider.awareness?.setLocalState(null);
 
       await pollUntil(() => clientB.provider.awareness?.getStates().has(clientAId) === false, 2000);
 
-      const afterClear = dedupeHumansByPrincipalId(buildHumans(clientB.provider));
+      const afterClear = dedupeHumansByPrincipalId(buildHumans(clientB.provider, documentPath));
       const ownEntry = afterClear.find((h) => h.user.principalId === PID);
       expect(ownEntry?.tabCount ?? 1).toBe(1);
 
@@ -186,7 +190,9 @@ describe('presence dedupe — tab navigates away (clears local awareness without
         },
       });
       await pollUntil(() => clientB.provider.awareness?.getStates().has(clientAId) === true, 2000);
-      expect(dedupeHumansByPrincipalId(buildHumans(clientB.provider))[0].tabCount).toBe(2);
+      expect(
+        dedupeHumansByPrincipalId(buildHumans(clientB.provider, documentPath))[0].tabCount,
+      ).toBe(2);
     } finally {
       await clientA.cleanup();
       await clientB.cleanup();
@@ -220,7 +226,7 @@ describe('presence dedupe — different principalIds', () => {
       const clientBId = clientB.provider.awareness?.clientID ?? 0;
       await pollUntil(() => clientA.provider.awareness?.getStates().has(clientBId) === true, 5000);
 
-      const deduped = dedupeHumansByPrincipalId(buildHumans(clientA.provider));
+      const deduped = dedupeHumansByPrincipalId(buildHumans(clientA.provider, documentPath));
       expect(deduped.length).toBe(2);
       expect(deduped.every((h) => h.tabCount === 1)).toBe(true);
     } finally {
@@ -335,7 +341,7 @@ describe('synthesized principals never publish principalId — no false dedupe',
       const clientBId = clientB.provider.awareness?.clientID ?? 0;
       await pollUntil(() => clientA.provider.awareness?.getStates().has(clientBId) === true, 5000);
 
-      const deduped = dedupeHumansByPrincipalId(buildHumans(clientA.provider));
+      const deduped = dedupeHumansByPrincipalId(buildHumans(clientA.provider, documentPath));
       expect(deduped.length).toBe(2);
       expect(deduped.every((h) => h.tabCount === 1)).toBe(true);
     } finally {

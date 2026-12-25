@@ -1,5 +1,6 @@
 import type { CloudLocalOnlyListRequest } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -14,11 +15,14 @@ const BRAIN_ID = '99999999-9999-4999-8999-999999999999';
 const CLOUD_SERVER = 'https://cloud.example';
 const LISTING_TIMEOUT_MS = 10_000;
 
-const CLOUD_DOCUMENTS: FileEntry[] = [
+const CLOUD_DOCUMENTS: readonly DocumentListEntry[] = [
   {
     kind: 'document',
-    documentPath: 'welcome',
+    documentPath: 'welcome.md',
+    path: 'welcome.md',
     docExt: '.md',
+    isSymlink: false,
+    targetPath: null,
     size: 1,
     modified: '2026-11-04T00:00:00.000Z',
   },
@@ -89,7 +93,7 @@ function installCloudWindow(): void {
 }
 
 function shownPaths(documents: readonly FileEntry[]): string[] {
-  return documents.map((entry) => entry.documentPath ?? entry.path ?? '');
+  return documents.map((entry) => (entry.kind === 'document' ? entry.documentPath : entry.path));
 }
 
 beforeEach(() => {
@@ -116,7 +120,7 @@ describe('the default Cloud file tree listing and the hidden files toggle', () =
       { initialProps: { showHiddenFiles: false } },
     );
 
-    await waitFor(() => expect(shownPaths(result.current.documents)).toContain('welcome'), {
+    await waitFor(() => expect(shownPaths(result.current.documents)).toContain('welcome.md'), {
       timeout: LISTING_TIMEOUT_MS,
     });
     expect(shownPaths(result.current.documents)).not.toContain('.env');
@@ -130,7 +134,7 @@ describe('the default Cloud file tree listing and the hidden files toggle', () =
         ),
       { timeout: LISTING_TIMEOUT_MS },
     );
-    expect(shownPaths(result.current.documents)).toContain('welcome');
+    expect(shownPaths(result.current.documents)).toContain('welcome.md');
 
     expect(result.current.stats().retainedEntries).toBe(2);
 
@@ -140,6 +144,6 @@ describe('the default Cloud file tree listing and the hidden files toggle', () =
     await waitFor(() => expect(result.current.stats().retainedEntries).toBe(1), {
       timeout: LISTING_TIMEOUT_MS,
     });
-    expect(shownPaths(result.current.documents)).toEqual(['welcome']);
+    expect(shownPaths(result.current.documents)).toEqual(['welcome.md']);
   });
 });

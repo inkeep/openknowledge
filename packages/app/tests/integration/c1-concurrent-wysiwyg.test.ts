@@ -139,12 +139,12 @@ describe('C1: concurrent WYSIWYG edits', () => {
       perClientOptions: { skipInvariantWatcher: true },
     });
     try {
-      const heading = new Y.XmlElement('heading');
+      const heading = new Y.XmlElement<{ level: number }>('heading');
       heading.setAttribute('level', 2);
       const headingText = new Y.XmlText();
       headingText.applyDelta([{ insert: 'C1-HEADING-FROM-A' }]);
       heading.insert(0, [headingText]);
-      clients[0].fragment.push([heading]);
+      clients[0].fragment.push([heading as Y.XmlElement]);
 
       appendParagraph(clients[1], 'C1-PARA-FROM-B');
 

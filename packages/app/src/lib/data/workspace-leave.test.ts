@@ -19,7 +19,12 @@ describe('classifyLeave', () => {
     leave: { allowed: false, reasons: ['last_brain_owner'] },
   };
   test('uses exactly the caller as the sole Owner from the brain list', () => {
-    const owner = (userId: string) => ({ id: userId, name: userId, image: null });
+    const owner = (userId: string) => ({
+      id: userId,
+      name: userId,
+      image: null,
+      email: `${userId}@example.test`,
+    });
     expect(
       classifyLeave(capabilities, 'caller', [
         { id: 'alone', name: 'Alone', owners: [owner('caller')] },
@@ -104,7 +109,12 @@ describe('followLeaveStanding', () => {
 
 describe('outstandingLeave', () => {
   const caller = 'caller';
-  const owner = (userId: string) => ({ id: userId, name: userId, image: null });
+  const owner = (userId: string) => ({
+    id: userId,
+    name: userId,
+    image: null,
+    email: `${userId}@example.test`,
+  });
   const refusing = {
     ...workspaceCapabilities(workspaceCapabilityInputs()).capabilities,
     leave: { allowed: false, reasons: ['last_brain_owner'] },

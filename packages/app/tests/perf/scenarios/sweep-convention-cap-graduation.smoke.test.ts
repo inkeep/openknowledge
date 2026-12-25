@@ -332,6 +332,7 @@ describe('buildPerProfileSummary — direct unit test', () => {
       syncElapsedMs: 10 + i,
       mountElapsedMs: 30,
       rejectedReason: null,
+      retryAfterRejectionMs: null,
       serverSpanTimings: null,
       clientSpanTimings: null,
     }));
@@ -581,6 +582,7 @@ describe('enrichCyclesWithTempo', () => {
       syncElapsedMs: 10,
       mountElapsedMs: 30,
       rejectedReason: null,
+      retryAfterRejectionMs: null,
       serverSpanTimings: null,
       clientSpanTimings: null,
     };
@@ -905,6 +907,7 @@ describe('computeMountMethodology', () => {
           syncElapsedMs: 100,
           mountElapsedMs: 30 + i,
           rejectedReason: null,
+          retryAfterRejectionMs: null,
           serverSpanTimings: null,
           clientSpanTimings: null,
         });
@@ -915,6 +918,7 @@ describe('computeMountMethodology', () => {
           syncElapsedMs: 100,
           mountElapsedMs: 250 + i,
           rejectedReason: null,
+          retryAfterRejectionMs: null,
           serverSpanTimings: null,
           clientSpanTimings: null,
         });
@@ -957,6 +961,7 @@ describe('computeMountMethodology', () => {
       syncElapsedMs: 100,
       mountElapsedMs: i + 1,
       rejectedReason: null,
+      retryAfterRejectionMs: null,
       serverSpanTimings: null,
       clientSpanTimings: null,
     }));
@@ -1000,6 +1005,7 @@ describe('computeMountMethodology', () => {
           syncElapsedMs: 100,
           mountElapsedMs: 50 + i,
           rejectedReason: null,
+          retryAfterRejectionMs: null,
           serverSpanTimings: null,
           clientSpanTimings: null,
         });
@@ -1111,6 +1117,7 @@ describe('computeDifferentials', () => {
       syncElapsedMs: 100,
       mountElapsedMs: 30,
       rejectedReason: null,
+      retryAfterRejectionMs: null,
       serverSpanTimings: syncHandshakeMs !== null ? { syncHandshakeMs } : null,
       clientSpanTimings:
         providerPoolOpenMs !== null

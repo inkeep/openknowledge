@@ -55,6 +55,7 @@ function localBrain(brainId: string, name: string, folder: string | null): Local
   return {
     id: brainId,
     name,
+    description: '',
     lastOpenedAt: null,
     createdAt: null,
     folder,

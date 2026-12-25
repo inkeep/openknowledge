@@ -34,7 +34,7 @@ const skillsRootRelIn = (b: string) =>
   existsSync(join(b, '.agents')) ? '.agents/skills' : '.claude/skills';
 const NAME = 'trip-log';
 
-const putSkill = (scope: 'global' | 'project', name = NAME) =>
+const putSkill = (scope: 'global' | 'brain', name = NAME) =>
   scope === 'global'
     ? globalSkills(server, `/${name}`, {
         method: 'PUT',
@@ -53,7 +53,7 @@ const putSkill = (scope: 'global' | 'project', name = NAME) =>
         }),
       });
 
-const delSkill = (scope: 'global' | 'project', name = NAME) =>
+const delSkill = (scope: 'global' | 'brain', name = NAME) =>
   scope === 'global'
     ? globalSkills(server, `/${name}`, { method: 'DELETE' })
     : deleteBrainSkill(server.port, name);
@@ -63,7 +63,7 @@ async function move(from: 'global' | 'brain', to: 'global' | 'brain') {
   expect((await delSkill(from)).status).toBe(200);
 }
 
-const putSkillFile = (scope: 'global' | 'project', name: string, path: string, content: string) =>
+const putSkillFile = (scope: 'global' | 'brain', name: string, path: string, content: string) =>
   scope === 'global'
     ? globalSkills(server, `/${name}/files?path=${encodeURIComponent(path)}`, {
         method: 'PUT',
@@ -82,7 +82,7 @@ async function bundleFilePaths(name: string): Promise<string[]> {
   return detail?.filePaths ?? [];
 }
 
-async function moveFullBundle(from: 'global', to: 'project', name: string) {
+async function moveFullBundle(from: 'global', to: 'brain', name: string) {
   expect((await putSkill(to, name)).status).toBe(201);
   for (const path of await bundleFilePaths(name)) {
     const read = await globalSkills(server, `/${name}/files?path=${encodeURIComponent(path)}`);
@@ -146,7 +146,7 @@ describe('E1: cross-scope move / global re-create', () => {
     const script = '#!/usr/bin/env bash\necho hi\n';
     expect((await putSkillFile('global', N, 'scripts/run.sh', script)).status).toBe(201);
 
-    await moveFullBundle('global', 'project', N);
+    await moveFullBundle('global', 'brain', N);
 
     const projRef = join(skillsRootIn(server.contentDir), N, 'references', 'notes.md');
     const projScript = join(skillsRootIn(server.contentDir), N, 'scripts', 'run.sh');
@@ -270,7 +270,7 @@ describe('E2: atomic skills.moveScope', () => {
   test('refuses (409) when the destination scope already has that name; source untouched', async () => {
     const N = 'atomic-dup';
     expect((await putSkill('global', N)).status).toBe(201);
-    expect((await putSkill('project', N)).status).toBe(201);
+    expect((await putSkill('brain', N)).status).toBe(201);
     expect((await moveScope(N, 'global', 'brain')).status).toBe(409);
     expect(existsSync(join(skillsRootIn(tmpHome), N, 'SKILL.md'))).toBe(true);
     expect(existsSync(join(skillsRootIn(server.contentDir), N, 'SKILL.md'))).toBe(true);

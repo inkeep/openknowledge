@@ -54,7 +54,7 @@ test('each page shown is recorded by its screen and route kind, without workspac
     await router.load();
     await router.navigate({ to: workspaceHomePath('acme-quarterly') });
     await router.navigate({ to: workspaceSettingsPath('acme-quarterly', 'general') });
-    await router.navigate({ to: '/acme-quarterly/Quarterly-Secret-brain/' });
+    await router.navigate({ href: '/acme-quarterly/Quarterly-Secret-brain/' });
   } finally {
     stop();
   }

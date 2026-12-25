@@ -33,6 +33,7 @@ const LISTING: readonly DocumentListEntry[] = [
   {
     kind: 'document',
     documentPath: 'docs/guide.md',
+    path: 'docs/guide.md',
     docExt: '.md',
     size: 1,
     modified: MODIFIED,

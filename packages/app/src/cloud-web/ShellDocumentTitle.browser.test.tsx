@@ -128,7 +128,12 @@ test('the desktop window keeps the brain title when a page is focused', async ()
     windowKind: 'main',
     otherMembers: {
       signalThemeApplied: () => {},
-      editor: { notifyViewMenuStateChanged: () => {} },
+      editor: {
+        notifyActiveTargetChanged: () => {},
+        notifyViewMenuStateChanged: () => {},
+        notifyServerCapabilitiesChanged: () => {},
+        notifyBackgroundThrottle: () => {},
+      },
     },
   });
   await renderEditor('desktop');

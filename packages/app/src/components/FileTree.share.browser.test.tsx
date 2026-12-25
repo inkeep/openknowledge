@@ -1,3 +1,4 @@
+import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import {
   createElement,
@@ -19,30 +20,41 @@ import {
 } from '@/lib/sidebar-drag';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
-import type { FileEntry } from './file-tree-utils';
 
 let pierreRefusesRowDrag = false;
 let treeSelectionChange: ((selectedPaths: readonly string[]) => void) | undefined;
 const openTargetMock = vi.fn((..._args: unknown[]) => {});
 
-const DOCUMENTS: FileEntry[] = [
-  { kind: 'folder', path: 'notes', size: 0, modified: '2026-05-18T00:00:00.000Z' },
+const UNLINKED = { isSymlink: false, targetPath: null } as const;
+const DOCUMENTS: readonly DocumentListEntry[] = [
+  {
+    kind: 'folder',
+    path: 'notes',
+    docExt: '',
+    size: 0,
+    modified: '2026-05-18T00:00:00.000Z',
+    ...UNLINKED,
+  },
   {
     kind: 'document',
     documentPath: 'notes/source.mdx',
+    path: 'notes/source.mdx',
     docExt: '.mdx',
     size: 1,
     modified: '2026-05-18T00:00:00.000Z',
+    ...UNLINKED,
   },
   {
     kind: 'asset',
     path: 'images/logo.png',
+    docExt: '',
     assetExt: '.png',
     mediaKind: 'image',
     referencedBy: ['notes/source.mdx'],
     size: 1,
     modified: '2026-05-18T00:00:00.000Z',
-  } as FileEntry,
+    ...UNLINKED,
+  },
 ];
 
 class StubItem {
@@ -124,7 +136,7 @@ class StubModel {
 }
 
 let model = new StubModel();
-let listedDocuments: FileEntry[] = DOCUMENTS;
+let listedDocuments: readonly DocumentListEntry[] = DOCUMENTS;
 let listingRevision = 1;
 let menuItem: { kind: 'file' | 'directory'; path: string };
 let closeMenuMock = vi.fn(() => {});
@@ -437,9 +449,11 @@ describe('FileTree sidebar row drag', () => {
       {
         kind: 'document',
         documentPath: 'notes/added.md',
+        path: 'notes/added.md',
         docExt: '.md',
         size: 1,
         modified: '2026-05-18T00:00:00.000Z',
+        ...UNLINKED,
       },
     ];
     act(() => {
@@ -507,9 +521,11 @@ describe('FileTree sidebar row drag', () => {
       {
         kind: 'document',
         documentPath: 'notes/added.md',
+        path: 'notes/added.md',
         docExt: '.md',
         size: 1,
         modified: '2026-05-18T00:00:00.000Z',
+        ...UNLINKED,
       },
     ];
     act(() => {

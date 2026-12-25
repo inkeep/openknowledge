@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { expect, onTestFinished, test } from 'vitest';
 import { page } from 'vitest/browser';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -5,8 +6,8 @@ import { ShareReceiveMissPanel } from './ShareReceiveMissPanel';
 
 test.each([
   {
-    nav: { kind: 'doc', path: 'notes/plan' },
-    description: 'Document notes/plan could not be found.',
+    nav: { kind: 'doc', path: storedDocumentPath('notes/plan.md') },
+    description: 'Document notes/plan.md could not be found.',
   },
   {
     nav: { kind: 'folder', path: 'notes/plan' },

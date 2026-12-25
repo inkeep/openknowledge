@@ -1,11 +1,15 @@
+import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, test } from 'vitest';
 import { pickablePeoplePage, pickableWorkspacePeople } from './workspace-people';
 
-const settled = {
+type PersonCapabilities =
+  PublicApiOutputs['workspaces']['members']['list']['items'][number]['capabilities'];
+
+const settled: PersonCapabilities = {
   changeRole: { allowed: true, reasons: [], assignableRoles: ['admin'] },
   remove: { allowed: true, reasons: [] },
 };
-const anotherChangeApplying = {
+const anotherChangeApplying: PersonCapabilities = {
   changeRole: { allowed: false, reasons: ['membership_pending'], assignableRoles: [] },
   remove: { allowed: false, reasons: ['membership_pending'] },
 };

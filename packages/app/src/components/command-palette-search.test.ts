@@ -21,6 +21,7 @@ import {
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import {
+  type BrainEntry,
   type BrainSearchEntry,
   buildWorkspaceEntries,
   classifyOmnibarSearchHint,
@@ -143,7 +144,7 @@ describe('searchWorkspaceEntries with non-markdown files', () => {
   });
 
   test('a markdown page maps to the page tier and outranks a lexically-tied non-markdown sibling', () => {
-    const tieEntries: WorkspaceEntry[] = [
+    const tieEntries: BrainEntry[] = [
       { kind: 'file', path: 'data/alpha', name: 'alpha', bodyIndexed: false },
       { kind: 'file', path: 'notes/alpha', name: 'alpha' },
     ];
@@ -190,7 +191,7 @@ describe('classifyOmnibarSearchHint', () => {
   test('idle on empty / whitespace query regardless of results', () => {
     expect(classifyOmnibarSearchHint('', [])).toBe('idle');
     expect(classifyOmnibarSearchHint('   ', [])).toBe('idle');
-    const someResults: WorkspaceEntry[] = [{ kind: 'file', path: 'notes/foo', name: 'foo' }];
+    const someResults: BrainEntry[] = [{ kind: 'file', path: 'notes/foo', name: 'foo' }];
     expect(classifyOmnibarSearchHint('', someResults)).toBe('idle');
   });
 
@@ -200,12 +201,12 @@ describe('classifyOmnibarSearchHint', () => {
 
   test('no empty verdict while the search has not answered yet', () => {
     expect(classifyOmnibarSearchHint('check', [], { pending: true })).toBe('idle');
-    const results: WorkspaceEntry[] = [{ kind: 'file', path: 'notes/check', name: 'check' }];
+    const results: BrainEntry[] = [{ kind: 'file', path: 'notes/check', name: 'check' }];
     expect(classifyOmnibarSearchHint('check', results, { pending: true })).toBe('name-only');
   });
 
   test('name-only when results exist but no entry carries a snippet', () => {
-    const results: WorkspaceEntry[] = [
+    const results: BrainEntry[] = [
       { kind: 'file', path: 'notes/foo', name: 'foo' },
       { kind: 'folder', path: 'notes', name: 'notes' },
       { kind: 'file', path: 'data/example.csv', name: 'example.csv', bodyIndexed: false },
@@ -233,7 +234,7 @@ describe('classifyOmnibarSearchHint', () => {
   });
 
   test('mixed name-only + one content hit still classifies as content (hint absent)', () => {
-    const results: Array<WorkspaceEntry | BrainSearchEntry> = [
+    const results: Array<BrainEntry | BrainSearchEntry> = [
       { kind: 'folder', path: 'docs', name: 'docs' },
       { kind: 'file', path: 'notes/x', name: 'x' },
       { kind: 'file', path: 'notes/body-match', name: 'body-match', snippet: '… excerpt …' },

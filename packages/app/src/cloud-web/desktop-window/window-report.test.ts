@@ -104,7 +104,7 @@ describe('the window report', () => {
 
   test("a workspace's Home reports the workspace's name once it is known", () => {
     expect(
-      windowReportOf(facts({ kind: 'home', workspace: 'acme' }, { workspaceName: 'Acme' })).view,
+      windowReportOf(facts({ kind: 'home', workspace: 'acme' }, { workspaceName: 'Acme' }))?.view,
     ).toEqual({ kind: 'home', place: WORKSPACE, name: 'Acme' });
   });
 
@@ -167,7 +167,7 @@ describe('the window report', () => {
           { kind: 'project', workspace: 'partner', brainPath: '/partner/plans' },
           { workspaceId: { kind: 'known', value: null }, brain: { kind: 'known', value: null } },
         ),
-      ).view,
+      )?.view,
     ).toEqual({
       kind: 'other',
       place: null,
@@ -187,7 +187,7 @@ describe('the window report', () => {
             waitsForFile: true,
           },
         ),
-      ).view,
+      )?.view,
     ).toEqual({
       kind: 'other',
       place: null,
@@ -206,7 +206,7 @@ describe('the window report', () => {
             presentsBrain: false,
           },
         ),
-      ).view,
+      )?.view,
     ).toEqual({ kind: 'other', place: null });
   });
 
@@ -247,7 +247,7 @@ describe('the window report', () => {
       expect(
         windowReportOf(
           facts(place, { ...over, brain: { kind: 'known', value: null }, presentsBrain: false }),
-        ).view,
+        )?.view,
       ).toEqual(view);
     },
   );

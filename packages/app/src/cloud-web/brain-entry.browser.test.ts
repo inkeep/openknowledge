@@ -30,7 +30,7 @@ import {
 import { reportPageAccountChanged } from '@/lib/brain-session-ended';
 import { CLOUD_CREATION_SETTLES_WITHIN_MS } from '@/lib/cloud-creation-window';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
-import { clients } from '@/lib/data/clients/installed-clients';
+import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { takeEarlyBrainListing } from '@/lib/early-brain-data';
 import { saveOfflineBootstrap } from '@/lib/offline-bootstrap';
@@ -45,6 +45,7 @@ import {
 import {
   markPendingBrainReady,
   notePendingWriting,
+  type PendingBrainIdentity,
   readPendingBrains,
   recordAcceptedBrain,
 } from '@/lib/pending-brain-record';
@@ -66,7 +67,7 @@ import { installShellClients, showSignedInAccount } from './shell-data';
 const cloudBrainId = '11111111-2222-4333-8444-555555555555';
 const brainFields = {
   id: cloudBrainId,
-  kind: 'cloud',
+  kind: 'cloud' as const,
   workspaceId: '33333333-2222-4333-8444-555555555555',
   workspaceAlias: 'team',
   workspaceName: 'Team',
@@ -191,8 +192,9 @@ test('classifies a member with the account fence and preserves the readable addr
   const result = await entry();
   expect(result.access).toEqual(linkedMember);
   const request = requests.find(({ url }) => isBrainRead(url));
-  expect(request?.url.pathname + request?.url.search).toBe('/v1/workspaces/team/brains/project');
-  expect(request?.headers.get(CLOUD_REQUEST_HEADER.expectedPrincipalId)).toBe(account.id);
+  if (request === undefined) throw new Error('the brain was not read');
+  expect(request.url.pathname + request.url.search).toBe('/v1/workspaces/team/brains/project');
+  expect(request.headers.get(CLOUD_REQUEST_HEADER.expectedPrincipalId)).toBe(account.id);
 });
 test('reusing membership for the same link keeps its pending page lookup', async () => {
   const lookup = Promise.withResolvers<Response>();
@@ -691,7 +693,7 @@ test('a brain refused after it was drawn from saved data is not drawn from it ag
   expect(drawn.access?.kind).toBe('saved');
   await drawn.answered;
   expect((await entry()).access).toEqual({ kind: 'none' });
-  expect(offlineRouteEntry('/team/project', clients().cloudServer)).toBeNull();
+  expect(offlineRouteEntry('/team/project', configuredClients().cloudServer)).toBeNull();
   forgetBrainEntryAnswers();
   expect(await entry()).toEqual({ access: { kind: 'none' }, answered: null });
 });
@@ -708,7 +710,7 @@ test('a brain whose membership is refused but whose page is shared with you is n
   expect(drawn.access?.kind).toBe('saved');
   await drawn.answered;
   expect((await entry()).access?.kind).toBe('file');
-  expect(offlineRouteEntry('/team/project', clients().cloudServer)).toBeNull();
+  expect(offlineRouteEntry('/team/project', configuredClients().cloudServer)).toBeNull();
 });
 
 function stillChecking<T>(check: Promise<T>): Promise<T | 'still checking'> {
@@ -811,7 +813,7 @@ test.each([403, 404])('an account read refused with %s remains no access', async
   expect(requests.map(({ url }) => url.pathname)).toEqual(['/v1/me']);
 });
 
-const pendingIdentity = {
+const pendingIdentity: PendingBrainIdentity = {
   brainId: cloudBrainId,
   workspaceId: editorBrain.workspaceId,
   workspaceAlias: 'team',

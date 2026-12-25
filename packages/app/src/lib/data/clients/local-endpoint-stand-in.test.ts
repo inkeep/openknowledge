@@ -156,7 +156,7 @@ const NEVER_OPENED = [
 describe('the stand-in’s admission', () => {
   test('admits and refuses a request exactly as the endpoint’s own admission does', () => {
     const verdicts = REQUEST_ROWS.map(({ name, host, capability }) => {
-      const sent =
+      const sent: Record<string, string> =
         capability === undefined ? {} : { [LOCAL_ENDPOINT_CAPABILITY_HEADER]: capability };
       const endpoint = admitLocalEndpointRequest(
         { method: 'GET', headers: { host, origin: APP_SHELL_ORIGIN, ...sent } },

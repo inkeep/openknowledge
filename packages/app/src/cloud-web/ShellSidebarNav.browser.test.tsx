@@ -409,10 +409,10 @@ describe('the onboarding checklist', () => {
     await checklist().getByRole('button', { name: 'Dismiss' }).click();
     await expect.element(checklist()).not.toBeInTheDocument();
 
-    await router.navigate({ to: '/globex' });
+    await router.navigate({ href: '/globex' });
     await expect.element(checklist()).toBeVisible();
 
-    await router.navigate({ to: '/acme' });
+    await router.navigate({ href: '/acme' });
     await expect.element(checklist()).not.toBeInTheDocument();
   });
 

@@ -1199,6 +1199,7 @@ test('a brain moving to the cloud shows the dot’s gray moving state while its 
       message: null,
       projectUrl: null,
       canStop: true,
+      canResume: false,
       waiting: [],
     }),
   );
@@ -1228,6 +1229,7 @@ test('a move to the cloud that ends while the brain’s server is still away sho
     message: null,
     projectUrl: null,
     canStop: true,
+    canResume: false,
     waiting: [],
   } as const;
   act(() => reportCloudConvertStatus(move));

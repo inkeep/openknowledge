@@ -288,6 +288,7 @@ test('a brain still being set up when Cloud stops answering opens by itself once
 test('a list read before the brain existed does not keep the page from moving into the brain once it is ready', async () => {
   queryClient.setQueryData(shellQueries(ACCOUNT.id).brains(WORKSPACE.id).queryKey, {
     items: [],
+    reopening: false,
     nextCursor: null,
   });
   openBrainAddress();

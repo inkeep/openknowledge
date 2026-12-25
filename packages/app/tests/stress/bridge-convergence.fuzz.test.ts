@@ -228,7 +228,7 @@ async function applyOp(
   switch (op.kind) {
     case 'wysiwyg-type': {
       const client = clients[op.clientIdx];
-      if (!client) return;
+      if (!client) return false;
       const paragraph = new Y.XmlElement('paragraph');
       const ytext = new Y.XmlText();
       ytext.applyDelta([{ insert: op.text }]);
@@ -238,7 +238,7 @@ async function applyOp(
     }
     case 'type-chars': {
       const client = clients[op.clientIdx];
-      if (!client) return;
+      if (!client) return false;
       const paragraph = new Y.XmlElement('paragraph');
       const ytext = new Y.XmlText();
       ytext.applyDelta([{ insert: op.text.slice(0, 1) }]);
@@ -254,7 +254,7 @@ async function applyOp(
     }
     case 'source-type': {
       const client = clients[op.clientIdx];
-      if (!client) return;
+      if (!client) return false;
       client.doc.transact(() => {
         client.ytext.insert(client.ytext.length, `\n\n${op.text}\n`);
       });
@@ -262,7 +262,7 @@ async function applyOp(
     }
     case 'chunked-source-paste': {
       const client = clients[op.clientIdx];
-      if (!client) return;
+      if (!client) return false;
       const end = client.ytext.length;
       await pasteChunkedIntoSource({
         deps: { ydoc: client.doc, ytext: client.ytext, documentPath },

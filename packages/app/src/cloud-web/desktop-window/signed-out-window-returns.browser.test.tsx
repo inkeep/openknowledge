@@ -1,4 +1,5 @@
 import {
+  type PublicApiOutputs,
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
@@ -25,7 +26,7 @@ const MEMBER_ANSWER = workspaceCapabilities(
     permissions: { membership: 'applied', granted: new Set(['can_create_brains']) },
   }),
 ).capabilities;
-const WORKSPACE = {
+const WORKSPACE: PublicApiOutputs['workspaces']['get'] = {
   id: 'ws_acme',
   name: 'Acme',
   alias: 'acme',
@@ -39,7 +40,7 @@ const WORKSPACE = {
   billing: null,
   basePlanId: null,
   capabilities: { ...MEMBER_ANSWER, leave: { allowed: true, reasons: [] } },
-} as const;
+};
 
 afterEach(() => {
   cleanup();

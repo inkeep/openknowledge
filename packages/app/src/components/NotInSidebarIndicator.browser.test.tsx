@@ -81,7 +81,7 @@ describe('NotInSidebarIndicator', () => {
     const held = Promise.withResolvers<void>();
     endpoint.answerLocal('device.brains.settings.get', async () => {
       await held.promise;
-      return stored;
+      return Response.json(stored);
     });
     onTestFinished(() => held.resolve());
     render(

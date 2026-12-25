@@ -2,6 +2,7 @@ import { createMemoryHistory, createRouter, RouterProvider } from '@tanstack/rea
 import { screen } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { clients } from '@/lib/data/clients/installed-clients';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
@@ -12,7 +13,7 @@ import { recordDocumentNavigations } from '@/test-utils/document-navigations.tes
 const TRIAL_PLAN = {
   id: PLAN_IDS.teamsPro,
   name: 'Teams Pro',
-  trial: { status: 'active', endsAt: '2027-01-01T12:00:00.000Z' },
+  trial: { status: 'active' as const, endsAt: '2027-01-01T12:00:00.000Z' },
 };
 const CHECKOUT_HANDOFF = '/~/workspaces/ws_acme/settings/billing?checkout=start';
 
@@ -30,6 +31,11 @@ function mountShellAt(
 ) {
   const router = createRouter({
     routeTree,
+    context: {
+      get clients() {
+        return clients();
+      },
+    },
     history: createMemoryHistory({ initialEntries: [path] }),
     trailingSlash: 'preserve',
     scrollRestoration: false,

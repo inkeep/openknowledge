@@ -114,6 +114,7 @@ const POPULATED_DOCUMENTS: readonly DocumentListEntry[] = [
   {
     kind: 'document',
     documentPath: 'notes/source.mdx',
+    path: 'notes/source.mdx',
     docExt: '.mdx',
     isSymlink: false,
     targetPath: null,

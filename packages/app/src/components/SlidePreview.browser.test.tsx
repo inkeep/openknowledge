@@ -776,7 +776,7 @@ test('a source edit during a held correction is coalesced into a follow-up witho
       if (attempts < 3) {
         calls.push(body);
         if (attempts === 2) await held;
-        return { ok: false, diagnostic: { code: 'syntax' } };
+        return { ok: false, diagnostic: { code: 'syntax' }, retryable: false };
       }
     }
     if (!original) throw new Error('Preview fixture missing');

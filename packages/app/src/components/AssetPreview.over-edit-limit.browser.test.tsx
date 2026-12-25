@@ -77,7 +77,7 @@ async function openPreview(path: string): Promise<HTMLElement> {
       <AssetPreview assetPath={path} mediaKind={null} />
     </PageListProvider>,
   );
-  await vi.waitFor(() => expect(getPageListCache()?.assetPaths.has(path)).toBe(true));
+  await vi.waitFor(() => expect(getPageListCache()?.assetPaths?.has(path)).toBe(true));
   return view.container;
 }
 

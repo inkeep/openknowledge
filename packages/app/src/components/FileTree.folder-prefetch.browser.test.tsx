@@ -1,6 +1,7 @@
+import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { createElement, useLayoutEffect, useRef } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createElement, type MouseEventHandler, useLayoutEffect, useRef } from 'react';
+import { afterEach, beforeEach, describe, expect, type MockInstance, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
@@ -8,17 +9,41 @@ import { emitDocumentsChanged } from '@/lib/documents-events';
 import { parkPointerInCorner } from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
-import type { FileEntry } from './file-tree-utils';
 
 const MODIFIED = '2026-10-14T00:00:00.000Z';
 const FOLDER_ROW_PATH = 'archive/';
-const DOCUMENTS: FileEntry[] = [
-  { kind: 'folder', path: 'archive', size: 0, modified: MODIFIED, hasChildren: true },
-  { kind: 'document', documentPath: 'archive/old.md', docExt: '.md', size: 1, modified: MODIFIED },
-  { kind: 'document', documentPath: 'readme.md', docExt: '.md', size: 1, modified: MODIFIED },
+const UNLINKED = { isSymlink: false, targetPath: null } as const;
+const DOCUMENTS: readonly DocumentListEntry[] = [
+  {
+    kind: 'folder',
+    path: 'archive',
+    docExt: '',
+    size: 0,
+    modified: MODIFIED,
+    hasChildren: true,
+    ...UNLINKED,
+  },
+  {
+    kind: 'document',
+    documentPath: 'archive/old.md',
+    path: 'archive/old.md',
+    docExt: '.md',
+    size: 1,
+    modified: MODIFIED,
+    ...UNLINKED,
+  },
+  {
+    kind: 'document',
+    documentPath: 'readme.md',
+    path: 'readme.md',
+    docExt: '.md',
+    size: 1,
+    modified: MODIFIED,
+    ...UNLINKED,
+  },
 ];
 
-let listedDocuments: FileEntry[] = [];
+let listedDocuments: readonly DocumentListEntry[] = [];
 let listingRevision = 1;
 
 class StubItem {
@@ -229,13 +254,13 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
     FileTree: ({
       onClickCapture,
     }: {
-      onClickCapture?: (event: unknown) => void;
+      onClickCapture?: MouseEventHandler<HTMLDivElement>;
       [key: string]: unknown;
     }) => (
       <div
         data-testid="fake-pierre-tree"
         role="tree"
-        onClickCapture={onClickCapture as never}
+        onClickCapture={onClickCapture}
         data-file-tree-virtualized-root=""
       >
         <PierreTreeShadowRows />
@@ -246,15 +271,15 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 
 const { FileTree } = await import('./FileTree');
 
-function childrenRequests(fetchSpy: ReturnType<typeof vi.spyOn>, parentPath: string): number {
+function childrenRequests(fetchSpy: MockInstance<typeof fetch>, parentPath: string): number {
   return fetchSpy.mock.calls.filter(([input, init]) => {
-    const request = parseNamespaceRequest(String(input), init as RequestInit | undefined);
+    const request = parseNamespaceRequest(String(input), init);
     return request?.kind === 'children' && request.parentPath === parentPath;
   }).length;
 }
 
 describe('FileTree folder prefetch on hover', () => {
-  let fetchSpy: ReturnType<typeof vi.spyOn>;
+  let fetchSpy: MockInstance<typeof fetch>;
 
   beforeEach(() => {
     model = new StubModel();

@@ -1,5 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type MockInstance, test, vi } from 'vitest';
 import {
   assetBytes,
   installTestCloudUploadQueue,
@@ -18,7 +18,10 @@ import { startCloudSidebarUpload } from './file-tree-cloud-upload';
 
 const BRAIN_PATHNAME = '/projects/12345678-1234-4234-8234-123456789012';
 
-function breadcrumbs(info: ReturnType<typeof vi.spyOn>, event: string): Record<string, unknown>[] {
+function breadcrumbs(
+  info: MockInstance<typeof console.info>,
+  event: string,
+): Record<string, unknown>[] {
   return info.mock.calls
     .map(([line]) => (typeof line === 'string' && line.startsWith('{') ? JSON.parse(line) : null))
     .filter((line): line is Record<string, unknown> => line?.event === event);

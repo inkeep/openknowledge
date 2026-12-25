@@ -614,7 +614,7 @@ describe('Settings > Storage refreshes', () => {
   });
 
   test('a plan change while the page is open updates the next step', async () => {
-    const trial = { ...MAX, trial: { status: 'active', endsAt: LAUNCH_TRIAL_ENDS_AT } };
+    const trial = { ...MAX, trial: { status: 'active' as const, endsAt: LAUNCH_TRIAL_ENDS_AT } };
     mountStorage({ seed: { kind: 'personal', plan: trial, usageLimits: PAID_LIMITS } });
     await screen.findByRole('meter', { name: 'Assets' });
     await settled();
@@ -840,7 +840,7 @@ describe('Settings > Storage remedies on the top plans', () => {
   test.each([
     ['an owner', OWNER, 'owner'],
     ['a member', MEMBER, 'member'],
-  ])(
+  ] as const)(
     '%s on Teams Pro below the warning threshold sees no sales prompt',
     async (_, workspace, role) => {
       mountStorage({ workspace, seed: { role, plan: TEAMS_PRO }, brains: usingAssets(GB) });
@@ -856,7 +856,7 @@ describe('Settings > Storage remedies on the top plans', () => {
   test.each([
     ['an owner', OWNER, 'owner'],
     ['a member', MEMBER, 'member'],
-  ])(
+  ] as const)(
     '%s on Teams Pro near the limit without a card sees no sales prompt',
     async (_, workspace, role) => {
       mountStorage({
@@ -878,7 +878,7 @@ describe('Settings > Storage remedies on the top plans', () => {
     ['an owner', OWNER, 'owner', 'over', 51 * GB],
     ['a member', MEMBER, 'member', 'within', GB],
     ['a member', MEMBER, 'member', 'over', 51 * GB],
-  ])(
+  ] as const)(
     '%s on Max %s the limits gets no plan change or sales remedy',
     async (_, workspace, role, __, files) => {
       mountStorage({

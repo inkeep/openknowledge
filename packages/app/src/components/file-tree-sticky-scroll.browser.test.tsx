@@ -3,7 +3,7 @@ import { useFileTree } from '@pierre/trees/react';
 import { act, fireEvent, render } from '@testing-library/react';
 import { useEffect, useRef, useState } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { type Locator, locators, page, userEvent } from 'vitest/browser';
 import { createFileTreeStyle, FILE_TREE_DENSITY_OPTIONS } from '@/components/file-tree-density';
 import {
   __resetRenameInputAffordanceForTesting,
@@ -12,6 +12,18 @@ import {
 import { buildOkFileTreeOptions } from '@/components/file-tree-shared';
 import { OkFileTree } from '@/components/OkFileTree';
 import { useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
+
+declare module 'vitest/browser' {
+  interface LocatorSelectors {
+    getByStickyFolder(folder: string): Locator;
+  }
+}
+
+locators.extend({
+  getByStickyFolder(folder) {
+    return `css=[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="${folder}"]`;
+  },
+});
 
 const ROW_HEIGHT = FILE_TREE_DENSITY_OPTIONS.itemHeight;
 const OVERSCAN = 6;
@@ -518,10 +530,7 @@ async function clickSettledStickyHeader(handle: StickyTreeHandle, folder: string
   const root = handle.shadow.querySelector<HTMLElement>('[data-file-tree-virtualized-root]');
   if (root === null) throw new Error('the tree root is not rendered');
   await expect.poll(() => root.hasAttribute('data-is-scrolling')).toBe(false);
-  await page
-    .elementLocator(handle.scroller)
-    .locator(`[data-file-tree-sticky-row="true"][data-file-tree-sticky-path="${folder}"]`)
-    .click();
+  await page.elementLocator(handle.scroller).getByStickyFolder(folder).click();
 }
 
 function renameFieldOnScreen(handle: StickyTreeHandle): boolean {

@@ -26,7 +26,7 @@ describe('settingsViewOf', () => {
     ['/$workspace/', null],
     ['/$workspace/~/$', null],
     ['/$workspace/$brain', null],
-    ['/$workspace/$brain/', null],
+    ['/$workspace/$brain/_editor/', null],
     ['/~/workspaces/$workspaceId', null],
     ['/~/workspaces/$workspaceId_/settings/$section', null],
     ['/~/account', 'account'],

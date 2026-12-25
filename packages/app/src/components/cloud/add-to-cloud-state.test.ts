@@ -22,7 +22,14 @@ const PREVIEW: CloudConvertReadyPreview = {
   folder: '/Users/me/Team Notes',
   account: { email: 'me@example.com', origin: 'https://cloud.example' },
   workspaces: [
-    { workspaceId: 'ws-acme', name: 'Acme', alias: 'acme', canCreate: true, readOnly: false },
+    {
+      workspaceId: 'ws-acme',
+      name: 'Acme',
+      alias: 'acme',
+      kind: 'team',
+      canCreate: true,
+      readOnly: false,
+    },
   ],
   moves: [],
   staysLocal: [],

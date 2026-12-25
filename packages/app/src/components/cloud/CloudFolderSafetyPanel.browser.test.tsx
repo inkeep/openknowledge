@@ -744,7 +744,7 @@ describe('independent hold causes', () => {
     expect(holdDetailLines(current)[1]).not.toContain('\n');
   });
   test('both causes and their own ages remain visible under one hold row', () => {
-    const current = {
+    const current: CloudFolderSafetyHold = {
       ...hold('state-repair-needed', { cause: 'git-policy-unreadable' }),
       causes: [
         { since: EARLIER, detail: { cause: 'git-policy-unreadable' } },
@@ -921,7 +921,7 @@ test.each([
   { pending: 2, registration: false },
   { pending: undefined, registration: false },
 ])('registration checking copy is truthful with pending=$pending', ({ pending, registration }) => {
-  const detail =
+  const detail: CloudFolderSafetyHold['detail'] =
     pending === undefined
       ? { cause: 'batch-registration' }
       : { cause: 'batch-registration', pending, registrations: 1 };
