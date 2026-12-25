@@ -37,6 +37,7 @@ const BLOCKS = [
   '<!-- a comment -->',
   '<!--\nopen comment',
   'closing -->',
+  '%%',
   '```html\n<!--\n```\n\nA <Badge /> after the fence.',
   '[shortcut] and [full][ref]',
   '[ref]: https://example.test/ref',

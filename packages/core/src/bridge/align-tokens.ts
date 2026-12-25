@@ -8,6 +8,7 @@ export interface TokenHunk {
 export interface AlignmentBudget {
   histogram: number;
   myers: number;
+  sharedTokens: number;
 }
 
 function depthLimit(size: number): number {
@@ -18,6 +19,7 @@ export function alignmentBudget(size: number): AlignmentBudget {
   return {
     histogram: 64 * size,
     myers: Math.min(4 * size * depthLimit(size), 2 ** 23 + 16 * size),
+    sharedTokens: 2 ** 22,
   };
 }
 
@@ -75,6 +77,37 @@ function patienceAnchor(singles: readonly Range[]): Range | undefined {
   return singles[index];
 }
 
+function sharedTokensBeside({ base, side, budget }: Search, box: Range): (run: Range) => number {
+  const width = box.endX - box.x;
+  const height = box.endY - box.y;
+  const row = height + 1;
+  const cells = (width + 1) * row;
+  if (budget.sharedTokens < cells) return () => 0;
+  budget.sharedTokens -= cells;
+  const above = new Uint16Array(cells);
+  const below = new Uint16Array(cells);
+  for (let i = 0; i < width; i++) {
+    for (let j = 0; j < height; j++) {
+      const cell = (i + 1) * row + j + 1;
+      above[cell] =
+        base[box.x + i] === side[box.y + j]
+          ? above[cell - row - 1] + 1
+          : Math.max(above[cell - row], above[cell - 1]);
+    }
+  }
+  for (let i = width - 1; i >= 0; i--) {
+    for (let j = height - 1; j >= 0; j--) {
+      const cell = i * row + j;
+      below[cell] =
+        base[box.x + i] === side[box.y + j]
+          ? below[cell + row + 1] + 1
+          : Math.max(below[cell + row], below[cell + 1]);
+    }
+  }
+  return ({ x, y, endX, endY }) =>
+    above[(x - box.x) * row + y - box.y] + below[(endX - box.x) * row + endY - box.y];
+}
+
 function histogram(search: Search, box: Range): Range | 'aligned' | undefined {
   const { base, side, head, next, frequency, otherFrequency, budget } = search;
   const cost = 3 * (box.endX - box.x + box.endY - box.y);
@@ -99,23 +132,27 @@ function histogram(search: Search, box: Range): Range | 'aligned' | undefined {
     next[x] = head[id];
     head[id] = x + 1;
   }
-  for (let y = box.y; y < box.endY; y++) otherFrequency[side[y]]++;
+  let shared = 0;
+  for (let y = box.y; y < box.endY; y++) {
+    if (otherFrequency[side[y]]++ < frequency[side[y]]) shared++;
+  }
 
-  if (box.endX - box.x === box.endY - box.y) {
-    let offset = 0;
-    while (box.x + offset < box.endX) {
-      const a = base[box.x + offset];
-      const b = side[box.y + offset];
-      if (a !== b && (otherFrequency[a] || frequency[b])) break;
-      offset++;
+  const surplus = box.endX - box.x - (box.endY - box.y);
+  if (surplus === 0) {
+    let inPlace = 0;
+    for (let x = box.x, y = box.y; x < box.endX; x++, y++) {
+      if (base[x] === side[y]) inPlace++;
     }
-    if (box.x + offset === box.endX) return 'aligned';
+    if (inPlace === shared) return 'aligned';
   }
 
   let best: Range | undefined;
+  let chosen: Range | undefined;
+  let tokensBeside: ((run: Range) => number) | undefined;
   const singles: Range[] = [];
   let rarity = 33;
   let longest = 1;
+  let nearest = 0;
   for (let j = box.y; j < box.endY; ) {
     if (!budget.histogram) return best;
     budget.histogram--;
@@ -148,7 +185,15 @@ function histogram(search: Search, box: Range): Range | 'aligned' | undefined {
         resume = Math.max(resume, endY);
         const length = endY - y;
         if (length === 1 && rarest === 1) singles.push({ x, y, endX, endY });
-        if (length > 1 && (rarest < rarity || (rarest === rarity && length > longest))) {
+        const run = { x, y, endX, endY };
+        const offset = x - box.x - (y - box.y);
+        const distance = Math.abs(offset) + Math.abs(surplus - offset);
+        let order = rarest - rarity || longest - length;
+        if (chosen && order === 0) {
+          tokensBeside ??= sharedTokensBeside(search, box);
+          order = tokensBeside(chosen) - tokensBeside(run) || distance - nearest;
+        }
+        if (length > 1 && order < 0) {
           while (Math.max(frequency[base[x]], otherFrequency[base[x]]) > rarest) {
             if (!budget.histogram) return best;
             budget.histogram--;
@@ -156,8 +201,10 @@ function histogram(search: Search, box: Range): Range | 'aligned' | undefined {
             y++;
           }
           best = { x, y, endX, endY };
+          chosen = run;
           rarity = rarest;
           longest = length;
+          nearest = distance;
         }
       }
     }

@@ -21,7 +21,7 @@ const derivedSources = new WeakMap<Y.Doc, DerivedSource>();
 const MAX_WINDOW_STARTS = 8;
 const MAX_WINDOW_CHARS = 64 * 1024;
 const DOCUMENT_WIDE_SYNTAX = [']:', '[^'];
-const EARLIER_BLOCK_CLOSERS = ['</', '-->'];
+const EARLIER_BLOCK_CLOSERS = ['</', '-->', '%%'];
 const SYNTAX_REACHING_EARLIER_BLOCKS = [...DOCUMENT_WIDE_SYNTAX, ...EARLIER_BLOCK_CLOSERS];
 
 export function rememberDerivedSource(liveDocument: Y.Doc, source: string, strict: boolean): void {
