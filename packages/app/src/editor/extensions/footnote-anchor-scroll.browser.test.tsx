@@ -345,6 +345,11 @@ function tellScrollendOnlyAwayFromFootnote(): void {
   onTestFinished(() => window.removeEventListener('scrollend', holdOnFootnote, true));
 }
 
+function layOutEveryBlock(): void {
+  document.documentElement.toggleAttribute('data-text-read-by-line', true);
+  onTestFinished(() => document.documentElement.removeAttribute('data-text-read-by-line'));
+}
+
 function addAbove(label: string): void {
   shown.commands.insertContentAt(0, manager.parse(paragraphs(label, 20)).content ?? []);
 }
@@ -356,6 +361,7 @@ test.each([
   'told $told, the page rests on a footnote when text is added above it on the way, and again while the page corrects itself',
   async ({ arrange }) => {
     arrange();
+    layOutEveryBlock();
     await openPage(NO_DIAGRAM);
     pane().style.overflowAnchor = 'none';
     pane().addEventListener('click', () => addAbove('Added first'), { once: true });
