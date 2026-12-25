@@ -1,13 +1,14 @@
 import { copyFileSync, cpSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const cliRoot = fileURLToPath(new URL('../../', import.meta.url));
 
 export function stageReleaseCli(root: string, version: string, layout: 'npm' | 'desktop') {
   mkdirSync(root, { recursive: true });
-  const bundleDirs = layout === 'npm' ? ['dist', 'project'] : ['project'];
-  for (const bundleDir of bundleDirs) {
+  // WARN: scripts/tests-by-name learns from these texts which built programs the copies start, so name each program and not only its folder.
+  const programs = ['project/openknowledge.mjs', ...(layout === 'npm' ? ['dist/cli.mjs'] : [])];
+  for (const bundleDir of programs.map((program) => dirname(program))) {
     const source = join(cliRoot, bundleDir);
     cpSync(source, join(root, bundleDir), {
       recursive: true,
