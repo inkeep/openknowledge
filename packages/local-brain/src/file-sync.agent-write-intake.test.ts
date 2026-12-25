@@ -1,12 +1,13 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { link, mkdtemp, readFile, rename, rm, stat, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { CustodyStore } from '@inkeep/openknowledge-daemon';
 import { stageFileContent } from '@inkeep/openknowledge-server';
-import { afterEach, expect, test } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { KEPT_VERSION_NOTICE_REASON, keptVersionNoticeOf } from './document-notices.ts';
 import { changeAfterBirth } from './file-birth.test-helper.ts';
@@ -483,6 +484,77 @@ test('a take-in that committed reports what it took in even when the live docume
     diskBytes: Buffer.byteLength(outside),
   });
   expect(await canonicalText(active)).toBe(outside);
+});
+
+test('an outside edit taken in before the agent write reaches the live document when a Git operation starts right after', async () => {
+  const { active, note, heldIntake } = await open(commitAll);
+  heldIntake.add('note.md');
+  await editLive(active, live);
+  await writeFile(note, outside);
+  const lock = join(note, '..', '.git', 'index.lock');
+  const commit = CustodyStore.prototype.commit;
+  vi.spyOn(CustodyStore.prototype, 'commit').mockImplementation(function (
+    this: CustodyStore,
+    ...args
+  ) {
+    writeFileSync(lock, '');
+    return commit.apply(this, args);
+  });
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  expect(
+    await active.files.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 2000),
+  ).toMatchObject({ kind: 'taken-in' });
+
+  expect(existsSync(lock)).toBe(true);
+  expect(residents.get(storedDocumentPath('note.md'))?.getText('source').toString()).toBe(
+    await canonicalText(active),
+  );
+});
+
+test.each([
+  {
+    outcome: 'is saved when Git stages a file',
+    runGit: (folder: string) => {
+      writeFileSync(join(folder, 'other.txt'), 'Other file.\n');
+      git(folder, 'add', '-A');
+    },
+    answer: { saved: true },
+    file: live,
+  },
+  {
+    outcome: 'names the pause when Git switches branch',
+    runGit: (folder: string) => {
+      git(folder, 'checkout', '-q', '-b', 'other');
+    },
+    answer: { saved: false, reason: 'branch-paused', pause: { checkedOutBranch: 'other' } },
+    file: base,
+  },
+])('an agent write $outcome in the instant its file is compared', async (during) => {
+  const { active, note, heldPublication } = await open(commitAll);
+  heldPublication.add('note.md');
+  await editLive(active, live);
+  const readBase = CustodyStore.prototype.readBase;
+  const compared = vi.spyOn(CustodyStore.prototype, 'readBase').mockImplementation(function (
+    this: CustodyStore,
+    ...args
+  ) {
+    compared.mockRestore();
+    during.runGit(join(note, '..'));
+    heldPublication.delete('note.md');
+    return readBase.apply(this, args);
+  });
+  onTestFinished(() => compared.mockRestore());
+
+  expect(
+    await active.files.settleAfterAgentWrite(storedDocumentPath('note.md'), {
+      intake: true,
+      budgetMs: 5000,
+    }),
+  ).toMatchObject(during.answer);
+  expect(await readFile(note, 'utf8')).toBe(during.file);
 });
 
 test('a settle still queued when its budget runs out answers late, and never takes the file in or saves afterwards', async () => {

@@ -481,7 +481,7 @@ async function pausedOnFeature(): Promise<LocalBrainRuntime> {
 async function checkoutBeforePublication(
   path: PublicationPath,
   when: 'capturing' | 'swapping' | 'page-linked',
-  onReturn: 'held' | 'lands' = 'held',
+  onReturn = DRAFT_NOTE,
 ): Promise<void> {
   race.path = path;
   const active = await open();
@@ -499,9 +499,9 @@ async function checkoutBeforePublication(
 
   git('checkout', '-q', 'main');
   await synced(active);
-  expect(await disk()).toBe(onReturn === 'held' ? MAIN_NOTE : DRAFT_NOTE);
-  expect(await noteStatus(active)).toBe(onReturn === 'held' ? 'conflict' : 'settled');
-  expect(await canonicalText(active)).toBe(DRAFT_NOTE);
+  expect(await disk()).toBe(onReturn);
+  expect(await noteStatus(active)).toBe('settled');
+  expect(await canonicalText(active)).toBe(onReturn);
   expect(errors).toEqual([]);
 }
 
@@ -920,16 +920,20 @@ describe('a local brain locks one branch per repository and pauses on any other'
 });
 
 describe('a checkout in the middle of a publication', () => {
-  test('between final validation and publication never settles the stale publication', () =>
-    checkoutBeforePublication('two-step', 'capturing'));
+  test('between final validation and moving the page aside never settles the stale publication, and the edit lands beside the other branch text when the locked branch returns', () =>
+    checkoutBeforePublication(
+      'two-step',
+      'capturing',
+      DRAFT_NOTE.replace('draft one', 'draft one\n\nfeature one'),
+    ));
 
   test.runIf(swapping)(
     'between final validation and the exchange never settles the stale publication, and the edit lands when the locked branch returns',
-    () => checkoutBeforePublication('exchange', 'swapping', 'lands'),
+    () => checkoutBeforePublication('exchange', 'swapping'),
   );
 
   test('between the link and the rename never settles the stale publication, and the edit lands when the locked branch returns', () =>
-    checkoutBeforePublication('link', 'page-linked', 'lands'));
+    checkoutBeforePublication('link', 'page-linked'));
 });
 
 describe('a checkout of another branch at an outgoing deletion or asset landing', () => {

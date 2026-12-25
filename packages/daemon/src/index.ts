@@ -271,6 +271,8 @@ export {
   equalPublicationBytes,
   equalPublishedFiles,
   type FileObservation,
+  hiddenNameOf,
+  hiddenPublicationNamesIn,
   PUBLICATION_OP_ID,
   PublicationFileError,
   type PublicationRecord,

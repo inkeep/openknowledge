@@ -1,4 +1,4 @@
-import { type BigIntStats, lstatSync } from 'node:fs';
+import { type BigIntStats, lstatSync, readFileSync } from 'node:fs';
 import { lstat, link as nodeLink, unlink as nodeUnlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
@@ -174,18 +174,27 @@ export function createLinkReplace(options: LinkReplaceOptions = {}): Publication
       );
     },
     async replace(from, to, owned, beforeRename) {
-      await sync(from);
+      const restoring = owned.source === 'stage';
+      if (!restoring) await sync(from);
       beforeRename?.();
       const page = lstatSync(to, { bigint: true, throwIfNoEntry: false });
       if (page === undefined || filesystemIdentity(page) !== owned.fileIdentity)
         throw new Error('Publication target changed before its replacement');
+      if (owned.text !== undefined && !readFileSync(to).equals(owned.text)) return false;
       try {
         await rename(from, to);
-        return true;
       } catch (error) {
-        if (owned.source === 'stage' || (await identity(to)) !== owned.fileIdentity) throw error;
+        if (restoring || (await identity(to)) !== owned.fileIdentity) throw error;
         return failedHere('replace-refused', to, error);
       }
+      if (restoring)
+        await sync(to).catch((error: unknown) => {
+          logger.warn(
+            { directory: dirname(to), error: messageOf(error) },
+            'Put a changed file back on its page, but flushing it to the disk failed',
+          );
+        });
+      return true;
     },
   };
 }

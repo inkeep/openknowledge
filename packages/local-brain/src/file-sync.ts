@@ -1,6 +1,6 @@
 import { type BigIntStats, lstatSync } from 'node:fs';
 import { lstat, stat } from 'node:fs/promises';
-import { join, posix, relative, sep } from 'node:path';
+import { dirname, join, posix, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setImmediate, setTimeout as sleep } from 'node:timers/promises';
 import {
@@ -9,6 +9,7 @@ import {
   foldCase,
   isReservedBrainStatePath,
   LINKABLE_ASSET_EXTENSIONS,
+  RECONCILE_MERGE_OUTCOMES,
 } from '@inkeep/openknowledge-core';
 import type { HostNameRules, LocalDiskNameHazard } from '@inkeep/openknowledge-core/asset-naming';
 import { GIT_INDEX_LOCK } from '@inkeep/openknowledge-core/git-repository';
@@ -30,9 +31,12 @@ import {
   createLaneRouter,
   equalPublicationBytes,
   type FolderWatcherHandle,
+  hiddenNameOf,
+  hiddenPublicationNamesIn,
   type ManagedCopyPaths,
   ownsDiskLink,
   PublicationFileError,
+  type PublicationRecord,
   publicationArtifactPath,
   readPublicationFile,
   startFolderWatcher,
@@ -47,6 +51,7 @@ import {
   getLogger,
   isRecognizedResidentRetirement,
   isSupportedAssetFile,
+  type KeptBlockCounts,
   type NativeFolderEvent,
   nextFreshnessDelayMs,
   type ResidentRemoval,
@@ -55,6 +60,7 @@ import {
   secretFileHeadAt,
   subscribeNativeFolderChanges,
   timedPassCoverage,
+  tracedRm,
   type WatcherClock,
   type WatcherTimer,
   watcherClock,
@@ -91,6 +97,7 @@ import {
   type AttributeDiskChange,
   type BaselinePredicate,
   type LocalEmbeds,
+  type LocalFileBinding,
   type LocalFileDecision,
   localFileProposal,
   reconcileLocalFile,
@@ -121,6 +128,7 @@ import {
   SHORT_HOLD_WAIT_MS,
 } from './git-fence.ts';
 import { GitKeepNewer } from './git-keep-newer.ts';
+import { HiddenTextRefused, takeInHiddenText, WAITS } from './hidden-text.ts';
 import {
   assertRootIdentity,
   type BrainFolderGone,
@@ -622,6 +630,62 @@ function readInsideSettleWindow(file: ImportedFile): boolean {
   return youngest <= now && now - youngest <= UNCHANGED_SETTLE_NS;
 }
 
+type AcceptedDecision = Extract<LocalFileDecision, { kind: 'accepted' }>;
+
+interface HeldPage {
+  readonly docId: string;
+  readonly relPath: string;
+  readonly record?: PublicationRecord;
+}
+
+function takeInOf(
+  decisions: readonly AcceptedDecision[],
+  { baseBytes, diskBytes }: Pick<AgentWriteTakeIn, 'baseBytes' | 'diskBytes'>,
+): AgentWriteTakeIn {
+  const outcomes = decisions.map(({ kept }) => kept.mergeOutcome);
+  const counts = decisions.flatMap(({ kept }) => kept.keptBlocks ?? []);
+  const total = (kind: keyof KeptBlockCounts): number =>
+    counts.reduce((sum, count) => sum + count[kind], 0);
+  return {
+    kind: 'taken-in',
+    mergeOutcome:
+      RECONCILE_MERGE_OUTCOMES.findLast((outcome) => outcomes.includes(outcome)) ?? 'clean',
+    ...(counts.length === 0
+      ? {}
+      : {
+          keptBlocks: {
+            duplicated: total('duplicated'),
+            restoredDeletedHere: total('restoredDeletedHere'),
+            restoredDeletedOutside: total('restoredDeletedOutside'),
+          },
+        }),
+    baseBytes,
+    diskBytes,
+  };
+}
+
+const ABANDONED_AFTER_NS = 10_000_000_000n;
+
+function keepToItsPage(error: unknown): void {
+  if (classifyFileFailure(error)?.stops !== 'page') throw error;
+}
+
+async function abandonedNameOf(
+  root: RootIdentity,
+  publications: readonly { readonly record: PublicationRecord }[],
+  relPath: string,
+  entry: BigIntStats,
+  hiddenNamesIn: (folder: string) => Promise<readonly string[]>,
+): Promise<string | undefined> {
+  if (entry.nlink !== 2n) return undefined;
+  const page = join(root.path, relPath);
+  const hidden = hiddenNameOf(page, entry, await hiddenNamesIn(dirname(page)));
+  if (hidden === undefined) return undefined;
+  const isOwn = publications.some(({ record }) => record.id === hidden.publicationId);
+  const isAbandoned = BigInt(Date.now()) * 1_000_000n - entry.ctimeNs > ABANDONED_AFTER_NS;
+  return isOwn || isAbandoned ? hidden.path : undefined;
+}
+
 async function ownedPublicationAliasDocId(
   root: RootIdentity,
   storage: Pick<BrainStorageBundle, 'transactCanonical'>,
@@ -753,6 +817,8 @@ export class LocalFileSync {
   #holds = NO_HOLDS;
   #recheckedHolds = '';
   #scheduled = false;
+  readonly #refusedHiddenTexts = new Map<string, string>();
+  readonly #publicationsToRead = new Map<string, HeldPage>();
   #untrackedNames: ReadonlySet<string> | undefined;
   #schedule: (() => void) | undefined;
   #onError: ((error: unknown) => void) | undefined;
@@ -1903,6 +1969,47 @@ export class LocalFileSync {
     if (!((await this.#options.gitFence?.persisted()) ?? true)) throw new LockNotSaved();
   }
 
+  async #takeInHiddenTexts(
+    binding: Pick<LocalFileBinding, 'bindingId' | 'generation' | 'bindingEpoch'>,
+    pages: readonly HeldPage[],
+    publishResident: LocalFileSyncOptions['publishResident'],
+  ): Promise<readonly { readonly relPath: string; readonly decision: AcceptedDecision }[]> {
+    const { storage, root, embeds, rendersAsBaseline, gitFence } = this.#options;
+    const taken: { relPath: string; decision: AcceptedDecision }[] = [];
+    for (const { docId, relPath, record } of pages) {
+      gitFence?.assertUnchanged();
+      const id = parseDocId(docId);
+      const intake = await storage
+        .transactCanonical((tx) =>
+          takeInHiddenText(
+            tx,
+            root.path,
+            { ...binding, ...this.#writerField(), ...this.#creditField() },
+            id,
+            { lastRecord: record, refusedBefore: this.#refusedHiddenTexts.get(docId) },
+            embeds,
+            rendersAsBaseline,
+          ),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof HiddenTextRefused)
+            this.#refusedHiddenTexts.set(docId, error.attempt);
+          else keepToItsPage(error);
+          return WAITS;
+        });
+      if (intake.kind === 'waits') continue;
+      if (record !== undefined) this.#publicationsToRead.delete(record.id);
+      if (intake.kind === 'none') continue;
+      this.#refusedHiddenTexts.delete(docId);
+      if (intake.decision?.kind === 'accepted') {
+        taken.push({ relPath, decision: intake.decision });
+        await publishResident(docId, intake.decision);
+      }
+      if (intake.leftOver !== undefined) await tracedRm(intake.leftOver).catch(keepToItsPage);
+    }
+    return taken;
+  }
+
   async #takeIn(documentPath: DocumentPath, deadline: number): Promise<AgentWriteIntake> {
     const {
       db,
@@ -2009,33 +2116,46 @@ export class LocalFileSync {
         'agent-write',
       );
     });
+    const publishTakenIn = (docId: string, accepted: AcceptedDecision): Promise<void> =>
+      publishResident(docId, accepted).catch((error: unknown) => {
+        log.warn(
+          { err: error, stage: 'publish-resident', 'doc.name': documentPath },
+          'An agent write took its file in, but publishing the take-in to the live document failed',
+        );
+      });
+    const readHiddenText = async (): Promise<readonly AcceptedDecision[] | 'git-moved'> => {
+      try {
+        const taken = await this.#takeInHiddenTexts(
+          { bindingId, generation: binding.generation, bindingEpoch: binding.binding_epoch },
+          [{ docId: id, relPath: mapping.rel_path }],
+          publishTakenIn,
+        );
+        return taken.map((page) => page.decision);
+      } catch (error) {
+        if (error instanceof GitTransitionDuringPass) return 'git-moved';
+        throw error;
+      }
+    };
+    const sizes = { baseBytes, diskBytes: file.bytes.byteLength };
     switch (decision.kind) {
-      case 'unchanged':
-        return NOTHING_TAKEN_IN;
+      case 'unchanged': {
+        const hidden = await readHiddenText();
+        if (hidden === 'git-moved') return DEFERRED;
+        return hidden.length === 0 ? NOTHING_TAKEN_IN : takeInOf(hidden, sizes);
+      }
       case 'stale':
         return DEFERRED;
       case 'conflict':
         return decision.reason === 'conflict-markers'
           ? { kind: 'deferred', reason: decision.reason }
           : { kind: 'refused', reason: decision.reason };
-      case 'accepted':
+      case 'accepted': {
         if (this.#options.recordWatcherDecision !== undefined)
           this.#ingested.set(file.relPath, file.signature);
-        await publishResident(id, decision).catch((error: unknown) => {
-          log.warn(
-            { err: error, stage: 'publish-resident', 'doc.name': documentPath },
-            'An agent write took its file in, but publishing the take-in to the live document failed',
-          );
-        });
-        return {
-          kind: 'taken-in',
-          mergeOutcome: decision.kept.mergeOutcome,
-          ...(decision.kept.keptBlocks === undefined
-            ? {}
-            : { keptBlocks: decision.kept.keptBlocks }),
-          baseBytes,
-          diskBytes: file.bytes.byteLength,
-        };
+        await publishTakenIn(id, decision);
+        const hidden = await readHiddenText();
+        return takeInOf([decision, ...(hidden === 'git-moved' ? [] : hidden)], sizes);
+      }
     }
   }
 
@@ -2780,6 +2900,16 @@ export class LocalFileSync {
       return undefined;
     };
     const keepNewer = this.#gitKeepNewer.pass(gitFence?.historyMark());
+    const workspaceId = `${bindingId}:${binding.generation}:${binding.binding_epoch}`;
+    const publicationsBefore = await storage.transactCanonical((tx) =>
+      CustodyStore.fromTransaction(tx).listPublications(workspaceId),
+    );
+    for (const { key, record } of publicationsBefore)
+      this.#publicationsToRead.set(record.id, {
+        docId: key.docId,
+        relPath: record.relPath,
+        record,
+      });
     const recovered = await projector.recoverOwnedPublications(tolerate ? { skip: tolerate } : {});
     if (recovered.stopped === true) throw new PassStopped();
     const observed = snapshotObserved(this.#observed);
@@ -2819,7 +2949,6 @@ export class LocalFileSync {
           [bindingId],
         )
       ).rows[0]?.operation_id ?? 0;
-    const workspaceId = `${bindingId}:${binding.generation}:${binding.binding_epoch}`;
     const mappings = (
       await db.query<{
         doc_id: string;
@@ -2967,6 +3096,13 @@ export class LocalFileSync {
     const directories = new Set<string>();
     const directoryIdentities = new Map<string, FolderIdentity>();
     const directoryListings = new Map<string, ReadonlySet<string>>();
+    const hiddenNames = new Map<string, Promise<readonly string[]>>();
+    const abandonedNames = new Set<string>();
+    const hiddenNamesIn = (folder: string): Promise<readonly string[]> => {
+      const names = hiddenNames.get(folder) ?? hiddenPublicationNamesIn(folder);
+      hiddenNames.set(folder, names);
+      return names;
+    };
     const ownedOrDocument = (file: ImportedFile): boolean =>
       byPath.get(file.relPath)?.deleted_at === null ||
       mappings.some(
@@ -2987,7 +3123,17 @@ export class LocalFileSync {
         relPath,
         entry,
       );
-      if (docId === undefined) return false;
+      if (docId === undefined) {
+        const abandoned = await abandonedNameOf(
+          root,
+          publicationsBefore,
+          relPath,
+          entry,
+          hiddenNamesIn,
+        );
+        if (abandoned !== undefined) abandonedNames.add(abandoned);
+        return false;
+      }
       heldAliases.add(docId);
       return true;
     };
@@ -3077,6 +3223,8 @@ export class LocalFileSync {
         directories.clear();
         directoryIdentities.clear();
         directoryListings.clear();
+        hiddenNames.clear();
+        abandonedNames.clear();
         reused.clear();
         heldAliases.clear();
         untrackedNames.clear();
@@ -3171,6 +3319,12 @@ export class LocalFileSync {
     };
     const unconfirmed = new Set<string>();
     await walk();
+    let removedNames = 0;
+    for (const name of abandonedNames)
+      await tracedRm(name).then(() => {
+        removedNames += 1;
+      }, keepToItsPage);
+    if (removedNames > 0) await walk();
     await yieldIfEventLoopStarved();
     let missed = awaitingConfirmation();
     await yieldIfEventLoopStarved();
@@ -3527,6 +3681,18 @@ export class LocalFileSync {
     const publications = await storage.transactCanonical((tx) =>
       CustodyStore.fromTransaction(tx).listPublications(workspaceId),
     );
+    for (const { relPath } of await this.#takeInHiddenTexts(
+      { bindingId, generation: binding.generation, bindingEpoch: binding.binding_epoch },
+      [...this.#publicationsToRead.values()].filter(
+        ({ docId, relPath }) =>
+          this.#options.holdIntake?.(relPath) !== true &&
+          this.#options.holdDocument?.(docId) !== true,
+      ),
+      publishResident,
+    )) {
+      accepted++;
+      writable.add(relPath);
+    }
     const publishing = new Set(publications.map(({ key }) => key.docId));
     const leftLive = new Set<string>();
     const trashedThisPass: {

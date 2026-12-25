@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import {
+  createLinkReplace,
+  daemonFsAdapter,
+  type PublicationFsAdapter,
+} from '@inkeep/openknowledge-daemon';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { stageTextOnlyContent } from '@inkeep/openknowledge-server/text-only-write';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
@@ -29,7 +36,28 @@ type TextOnlyFixtureOptions = {
   readonly initial: string;
   readonly canonical: string;
   readonly outside: string;
+  readonly duringSave?: (page: string) => void;
+  readonly afterSave?: (page: string) => void;
 };
+
+function savingAround({ duringSave, afterSave }: TextOnlyFixtureOptions) {
+  const native = createLinkReplace();
+  let saves = 0;
+  return {
+    ...daemonFsAdapter,
+    linkReplace: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      link: (page, aside, displaced) => native.link(page, aside, displaced),
+      replace: async (from, page, displaced, beforeRename) => {
+        const first = saves++ === 0;
+        if (first) duringSave?.(page);
+        const replaced = await native.replace(from, page, displaced, beforeRename);
+        if (first) afterSave?.(page);
+        return replaced;
+      },
+    },
+  } satisfies PublicationFsAdapter;
+}
 
 const MERMAID_FIXTURE: TextOnlyFixtureOptions = {
   relPath: 'diagram.mmd',
@@ -104,20 +132,24 @@ async function textOnlyFixture(options: TextOnlyFixtureOptions = MERMAID_FIXTURE
   ).rows;
   const document = rows.find((row) => row.name === options.relPath);
   if (!document) throw new Error(`Missing imported text fixture document: ${options.relPath}`);
-  const update = stageTextOnlyContent(document.update_bytes, options.canonical);
-  await storage.transactCanonical((tx) => {
-    appendLogUpdate(tx, {
-      docId: parseDocId(document.doc_id),
-      epoch: document.current_epoch,
-      bytes: update,
-      principal: 'user',
-      session: 'editor',
-      brainId,
-      actorTimestamp: Date.now(),
+  const edit = async (content: string) => {
+    document.update_bytes = stageTextOnlyContent(document.update_bytes, content);
+    await storage.transactCanonical((tx) => {
+      appendLogUpdate(tx, {
+        docId: parseDocId(document.doc_id),
+        epoch: document.current_epoch,
+        bytes: document.update_bytes,
+        principal: 'user',
+        session: 'editor',
+        brainId,
+        actorTimestamp: Date.now(),
+      });
     });
-  });
+  };
+  await edit(options.canonical);
   await writeFile(join(folder, options.relPath), options.outside, { flush: true });
   const projector = new LocalProjector({
+    ...(options.duringSave === undefined ? {} : { fsAdapter: savingAround(options) }),
     db,
     folder,
     bindingId,
@@ -143,6 +175,8 @@ async function textOnlyFixture(options: TextOnlyFixtureOptions = MERMAID_FIXTURE
   return {
     db,
     sync,
+    folder,
+    edit,
     docId: document.doc_id,
     bindingId,
     status: (id: string) => LocalProjectionJournal.status(db, bindingId, id),
@@ -167,7 +201,6 @@ async function textOnlyFixture(options: TextOnlyFixtureOptions = MERMAID_FIXTURE
           [KEPT_VERSION_NOTICE_REASON, document.doc_id],
         )
       ).rows,
-    folder,
     liveDoc: async (name: string) =>
       (
         await db.query<{ doc_id: string }>(
@@ -230,6 +263,79 @@ test.each([
     expect(await f.notices()).toEqual([]);
   },
 );
+
+const CODE = 'const first = 1;\nconst last = 9;\n';
+const BOARD = '{\n  "type": "excalidraw",\n  "elements": [\n  ]\n}\n';
+const withShape = (board: string, id: string) =>
+  board.replace('"elements": [\n', `"elements": [\n    { "id": "${id}" }\n`);
+
+test.each([
+  {
+    relPath: 'plan.ts',
+    initial: CODE,
+    canonical: CODE.replace('1', '100'),
+    duringSave: (page: string) => appendFileSync(page, 'const during = 1;\n'),
+    afterSave: (page: string) => appendFileSync(page, 'const after = 2;\n'),
+    both: `${CODE.replace('1', '100')}const during = 1;\nconst after = 2;\n`,
+  },
+  {
+    relPath: 'board.excalidraw',
+    initial: BOARD,
+    canonical: BOARD.replace('{\n', '{\n  "version": 2,\n'),
+    duringSave: (page: string) =>
+      writeFileSync(page, withShape(readFileSync(page, 'utf8'), 'during')),
+    afterSave: (page: string) =>
+      writeFileSync(page, withShape(readFileSync(page, 'utf8'), 'after')),
+    both: withShape(BOARD.replace('{\n', '{\n  "version": 2,\n'), 'after'),
+  },
+])(
+  'a change to $relPath made during its save and one made right after leave a file that can be read, and the page saves again',
+  async ({ both, ...changes }) => {
+    const f = await textOnlyFixture({ ...changes, outside: changes.initial });
+    for (let pass = 0; pass < 3; pass += 1) await f.sync.reconcile();
+
+    expect(await f.disk()).toBe(both);
+    expect(await f.pageText()).toBe(both);
+    expect((await f.status(f.docId)).state).toBe('settled');
+  },
+);
+
+test('a change with Git conflict markers that a program made during the save of plan.ts stays in its hidden file, and the page stays held', async () => {
+  const conflicted = `${CODE}<<<<<<< ours\nmine();\n=======\ntheirs();\n>>>>>>> other\n`;
+  const f = await textOnlyFixture({
+    relPath: 'plan.ts',
+    initial: CODE,
+    canonical: CODE.replace('1', '100'),
+    outside: CODE,
+    duringSave: (page) => writeFileSync(page, conflicted),
+    afterSave: (page) => appendFileSync(page, 'const after = 2;\n'),
+  });
+  await f.sync.reconcile();
+  await f.edit(CODE.replace('1', '1000'));
+  for (let pass = 0; pass < 3; pass += 1) await f.sync.reconcile();
+
+  const hidden = readdirSync(f.folder).filter((name) => name.includes('.publication-'));
+  expect(hidden.map((name) => readFileSync(join(f.folder, name), 'utf8'))).toEqual([conflicted]);
+  expect((await f.status(f.docId)).state).not.toBe('settled');
+});
+
+test('an agent that writes to plan.ts is told that a hidden change to the line typed here is not on the page, although the change of its file is', async () => {
+  const f = await textOnlyFixture({
+    relPath: 'plan.ts',
+    initial: CODE,
+    canonical: CODE.replace('1', '100'),
+    outside: CODE,
+    duringSave: (page) => writeFileSync(page, CODE.replace('1', '2')),
+    afterSave: (page) => appendFileSync(page, 'const after = 2;\n'),
+  });
+  await f.sync.reconcile();
+
+  expect(await f.sync.takeInBeforeAgentWrite(storedDocumentPath('plan.ts'), 5000)).toMatchObject({
+    kind: 'taken-in',
+    mergeOutcome: 'kept-live',
+  });
+  expect(await f.pageText()).toBe(`${CODE.replace('1', '100')}const after = 2;\n`);
+});
 
 test('an unowned csv that is not UTF-8 stays a file and raises no conflict', async () => {
   const f = await textOnlyFixture();

@@ -153,6 +153,14 @@ function intercepting(
   };
 }
 
+function writingBeforeRenames(writes: string[]): LinkReplaceOptions['rename'] {
+  return async (from, to) => {
+    const write = writes.shift();
+    if (write !== undefined) appendFileSync(to, write);
+    nativeConfig.publishFile(from, to, true);
+  };
+}
+
 function recording(
   adapter: PublicationFsAdapter,
   target: string,
@@ -930,11 +938,7 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       let replacements = 0;
       await materializer({
         ...crash.adapter,
-        linkReplace: intercepting(linking().linkReplace as PublicationLinkReplace, {
-          beforeReplace: (_from, page) => {
-            const write = writes.shift();
-            if (write !== undefined) appendFileSync(page, write);
-          },
+        linkReplace: intercepting(createLinkReplace({ rename: writingBeforeRenames(writes) }), {
           afterReplace: () => {
             replacements++;
             if (replacements === 2) crash.die();
@@ -1200,16 +1204,11 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       expect(present).not.toContain(false);
     });
 
-    test('a write in place on the candidate while an earlier write is put back is kept at the capture name', async () => {
+    test('a write in place on the candidate in the instant an earlier write is put back is kept at the capture name', async () => {
       const writes = [W, C];
       const result = await materializer(
         linking(
-          intercepting(createLinkReplace({ logger: capturingLog() }), {
-            beforeReplace: (_from, page) => {
-              const write = writes.shift();
-              if (write !== undefined) appendFileSync(page, write);
-            },
-          }),
+          createLinkReplace({ logger: capturingLog(), rename: writingBeforeRenames(writes) }),
         ),
       ).materialize(input(B, 2, A));
       expect(writes).toEqual([]);
@@ -1224,6 +1223,69 @@ describe('Materializer replaces a file through a hard link and one rename', () =
       expect(links(target)).toBe(1n);
       expect(artifacts('capture')).toEqual([B + C]);
       expect(artifacts('stage')).toEqual([]);
+    });
+
+    test('a write in place on the candidate before an earlier write is put back stays on the page, the earlier write at the capture name, and the log says why', async () => {
+      const writes = [W, C];
+      const log = capturingLog();
+      const result = await new Materializer({
+        boundFolder: folder,
+        custody,
+        logger: log,
+        fsAdapter: stagingThrough(
+          linking(
+            intercepting(createLinkReplace({ logger: capturingLog() }), {
+              beforeReplace: (_from, page) => {
+                const write = writes.shift();
+                if (write !== undefined) appendFileSync(page, write);
+              },
+            }),
+          ),
+        ),
+      }).materialize(input(B, 2, A));
+      expect(writes).toEqual([]);
+      expect(result).toMatchObject({
+        kind: 'held',
+        reason: 'retained-file-changed',
+        local: encoder.encode(A + W),
+        publishedFile: null,
+        retainedPath: expect.stringContaining('.publication-capture.'),
+      });
+      expect(readFileSync(target, 'utf8')).toBe(B + C);
+      expect(links(target)).toBe(1n);
+      expect(artifacts('capture')).toEqual([A + W]);
+      expect(artifacts('stage')).toEqual([]);
+      expect(log.warnings).toEqual([
+        {
+          data: { relPath: 'note.md' },
+          message: expect.stringContaining('because the page changed while it was put back'),
+        },
+      ]);
+    });
+
+    test('a write that is put back stands on the page although flushing it to the disk fails', async () => {
+      const writes = [W];
+      const log = capturingLog();
+      const result = await materializer(
+        linking(
+          createLinkReplace({
+            logger: log,
+            rename: writingBeforeRenames(writes),
+            sync: async (path) => {
+              if (path === target) throw failure('EIO');
+            },
+          }),
+        ),
+      ).materialize(input(B, 2, A));
+      expect(result).toMatchObject({ kind: 'held', local: encoder.encode(A + W) });
+      expect(readFileSync(target, 'utf8')).toBe(A + W);
+      expect(artifacts('capture')).toEqual([]);
+      expect(log.warnings).toEqual([
+        {
+          data: { directory: folder, error: 'EIO: synthetic link refusal' },
+          message: expect.stringContaining('flushing it to the disk failed'),
+        },
+      ]);
     });
 
     test('a refused put-back leaves the candidate on the page, the write at the capture name, and logs why without counting a fallback', async () => {
@@ -1280,12 +1342,7 @@ describe('Materializer replaces a file through a hard link and one rename', () =
     test('a write on the candidate that cannot be moved to the capture name is kept in recovery history until retirement', async () => {
       const writes = [W, C];
       const adapter = linking(
-        intercepting(createLinkReplace({ logger: capturingLog() }), {
-          beforeReplace: (_from, page) => {
-            const write = writes.shift();
-            if (write !== undefined) appendFileSync(page, write);
-          },
-        }),
+        createLinkReplace({ logger: capturingLog(), rename: writingBeforeRenames(writes) }),
       );
       const result = await materializer({
         ...adapter,

@@ -41,6 +41,7 @@ import {
   type FileObservation,
   isMissingFile,
   type PublicationAccounting,
+  PublicationFileError,
   type PublicationHoldReason,
   type PublicationRecord,
   type PublicationSourceRemoval,
@@ -60,6 +61,8 @@ export type {
 import { HOST_NAME_RULES, type HostNameRules } from './windows-names.ts';
 
 const encoder = new TextEncoder();
+const PAGE_CHANGED_DURING_PUT_BACK =
+  'Left the changed file at its capture name because the page changed while it was put back';
 const NEW_FILE_MODE = 0o644;
 const OWNER_ONLY_MODE = 0o600;
 const CREATE_WRITTEN_THROUGH =
@@ -70,6 +73,7 @@ export interface OwnedPublicationLink {
   readonly source: 'stage' | 'capture';
   readonly destinationPath: string;
   readonly fileIdentity: string;
+  readonly text?: Uint8Array;
 }
 
 type RetirementPolicy =
@@ -905,6 +909,10 @@ export class Materializer {
     let swapped = false;
     try {
       if (admission === 'checked') this.#checkAdmission(record);
+      if (!(await this.#pageHoldsCandidate(paths.target, record))) {
+        this.#log.warn({ relPath: record.relPath }, PAGE_CHANGED_DURING_PUT_BACK);
+        return;
+      }
       swapped = await crossWith(permit, () =>
         exchange.swap(paths.capture, paths.target, 'restore'),
       );
@@ -963,11 +971,15 @@ export class Materializer {
     const identity = record.stagedIdentity;
     if (linkReplace === undefined || identity === null) return;
     const paths = this.#paths(record);
-    const candidate = this.#owned(record, 'stage', identity);
+    const candidate = {
+      ...this.#owned(record, 'stage', identity),
+      text: record.incomingBytes,
+    };
     const admit = () => {
       if (admission === 'checked') this.#checkAdmission(record);
     };
     let replaced = false;
+    let pageChanged = false;
     let failure: unknown;
     try {
       admit();
@@ -976,6 +988,7 @@ export class Materializer {
         replaced = await crossWith(permit, () =>
           linkReplace.replace(paths.capture, paths.target, candidate),
         );
+        pageChanged = !replaced;
       }
     } catch (error) {
       if (error instanceof PublicationAdmissionRefused) throw error;
@@ -988,10 +1001,20 @@ export class Materializer {
         relPath: record.relPath,
         ...(failure === undefined ? {} : { error: messageOf(failure) }),
       },
-      (await this.#identity(paths.target)) === identity
+      !pageChanged && (await this.#identity(paths.target)) === identity
         ? 'Left the candidate on the page because putting the changed file back failed'
-        : 'Left the changed file at its capture name because the page changed while it was put back',
+        : PAGE_CHANGED_DURING_PUT_BACK,
     );
+  }
+
+  async #pageHoldsCandidate(target: string, record: PublicationRecord): Promise<boolean> {
+    try {
+      const page = await untilReadSettles(() => readPublicationFile(target));
+      return page !== null && equalPublicationBytes(page.bytes, record.incomingBytes);
+    } catch (error) {
+      if (error instanceof PublicationFileError) return false;
+      throw error;
+    }
   }
 
   async #keepChangedStage(
@@ -1327,7 +1350,8 @@ export class Materializer {
     const restorable =
       !held.publicationSucceeded &&
       retained !== null &&
-      equalPublicationBytes(retained.bytes, local);
+      equalPublicationBytes(retained.bytes, local) &&
+      !equalPublicationBytes(retained.bytes, held.takenBytes ?? null);
     if (restorable && current === null && !this.#displacedFileHasAnotherName(record)) {
       try {
         await this.#publish(paths.capture, paths.target, held, permit);
