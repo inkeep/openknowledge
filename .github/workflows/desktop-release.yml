@@ -1638,6 +1638,34 @@ jobs:
           done
           echo "app-update.yml present + channel=${CHANNEL} in both arch payloads."
 
+      # Windows peer of "Remove signing keychain": nothing below signs, and the
+      # app the next step opens must not find the signing session.
+      - name: Sign out of Azure before the packaged app runs
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          az account clear
+          if ($LASTEXITCODE -ne 0) {
+            throw "The Azure CLI could not clear the signing session, so the packaged app is not opened beside it. Re-run the job."
+          }
+
+      # Nothing else here starts the app people download: the checks above read
+      # files. A tag cut before the script existed has no copy of it. The arm64
+      # installer cannot run on this x64 runner.
+      - name: Install the x64 app and open it
+        timeout-minutes: 10
+        working-directory: packages/desktop
+        env:
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          INSTALLER: dist-desktop/${{ needs.prepare.outputs.artifact_name }}-Setup-x64.exe
+        run: |
+          if [[ ! -f scripts/smoke-installed-app.mjs ]]; then
+            echo "::warning::This tag predates scripts/smoke-installed-app.mjs, so nothing opens its installed app before it is published."
+            exit 0
+          fi
+          env -u ACTIONS_ID_TOKEN_REQUEST_URL -u ACTIONS_ID_TOKEN_REQUEST_TOKEN \
+            node scripts/smoke-installed-app.mjs "$INSTALLER"
+
       # electron-updater's Windows manifest covers BOTH arches in one file
       # (the updater picks the entry whose filename embeds process.arch).
       # `nsis.differentialPackage: false` means no `.exe.blockmap` exists —
@@ -1917,6 +1945,23 @@ jobs:
             exit 1
           fi
           echo "app-update.yml (channel=${CHANNEL}) + package-type present in ${UNPACKED_DIR}."
+
+      # The Windows job's twin step says why. Each cell opens its own arch on a
+      # virtual screen, which shows that the window opened and its page runs, not
+      # how it looks.
+      - name: Install the ${{ matrix.arch }} app and open it
+        timeout-minutes: 10
+        working-directory: packages/desktop
+        env:
+          BUILD_VERSION: ${{ needs.prepare.outputs.version }}
+          INSTALLER: dist-desktop/${{ needs.prepare.outputs.artifact_name }}-${{ matrix.arch == 'x64' && 'amd64' || 'arm64' }}.deb
+        run: |
+          if [[ ! -f scripts/smoke-installed-app.mjs ]]; then
+            echo "::warning::This tag predates scripts/smoke-installed-app.mjs, so nothing opens its installed app before it is published."
+            exit 0
+          fi
+          command -v xvfb-run || sudo apt-get install -y --no-install-recommends xvfb
+          xvfb-run -a node scripts/smoke-installed-app.mjs "$INSTALLER"
 
       # deb + rpm + the per-arch channel manifest. electron-builder names the
       # Linux manifest by arch: `latest-linux.yml` (x64) /

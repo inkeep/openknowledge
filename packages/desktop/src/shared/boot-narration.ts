@@ -22,6 +22,8 @@ export const BOOT_HEARTBEAT_MAX_BEATS = 24;
 
 export const DESKTOP_BOOT_EVENT = 'desktop.boot';
 
+export const FIRST_RUN_PAGE_READY_MESSAGE = 'dispatched show to renderer';
+
 export const BOOT_HEARTBEAT_EVENTS = {
   boot: 'desktop-boot-progress',
   spawnWait: 'desktop-spawn-wait-progress',

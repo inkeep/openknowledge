@@ -24,6 +24,7 @@ import type { BackgroundHostIconPlace } from '@inkeep/openknowledge-core/desktop
 import type { StartAtLogin, StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import { ControlError, openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
+import { FIRST_RUN_PAGE_READY_MESSAGE } from '../shared/boot-narration.ts';
 import type {
   McpWiringConfirmRequest,
   McpWiringConfirmResult,
@@ -830,7 +831,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
         pathInstall: pathDescriptor,
         globalSkills: offeredSkills?.descriptors ?? [],
       });
-      logger.info('dispatched show to renderer', { senderId: target.id });
+      logger.info(FIRST_RUN_PAGE_READY_MESSAGE, { senderId: target.id });
     } catch (err) {
       logger.error('show dispatch failed — handler remains armed for next renderer', {
         err,

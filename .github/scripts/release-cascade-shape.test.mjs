@@ -4698,6 +4698,76 @@ describe('Windows packaging skips the host Electron-ABI rebuild on install', () 
   });
 });
 
+describe.each(['build-windows', 'build-linux'])('%s opens the app it installed', (job) => {
+  const SCRIPT = 'scripts/smoke-installed-app.mjs';
+  const { steps } = parse(desktopRelease).jobs[job];
+  const opened = steps.findIndex((step) => step.run?.includes(SCRIPT));
+
+  function runStep(script) {
+    const cwd = mkdtempSync(join(tmpdir(), 'ok-open-step-'));
+    try {
+      mkdirSync(join(cwd, 'scripts'));
+      if (script !== undefined) writeFileSync(join(cwd, SCRIPT), script);
+      const stubs = 'xvfb-run() { shift; "$@"; }\n';
+      const output = execFileSync(
+        'bash',
+        ['--norc', '-e', '-o', 'pipefail', '-c', `${stubs}${steps[opened].run}`],
+        {
+          cwd,
+          encoding: 'utf8',
+          env: {
+            PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
+            INSTALLER: 'dist-desktop/the-installer',
+            ...(job === 'build-windows' ? { ACTIONS_ID_TOKEN_REQUEST_TOKEN: 'the-token' } : {}),
+          },
+        },
+      );
+      return { status: 0, output };
+    } catch (error) {
+      if (typeof error.status !== 'number') throw error;
+      return { status: error.status, output: error.stdout };
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  }
+
+  test('after packaging, before staging, in a step nothing skips', () => {
+    const packaged = steps.findIndex((step) => step.env?.PKG_CMD);
+    const staged = steps.findIndex((step) => step.with?.name?.endsWith('-release-assets'));
+    expect(packaged).toBeGreaterThan(-1);
+    expect(opened).toBeGreaterThan(packaged);
+    expect(staged).toBeGreaterThan(opened);
+    expect(steps[opened]).not.toHaveProperty('if');
+    expect(steps[opened]).not.toHaveProperty('continue-on-error');
+    const { 'working-directory': dir } = steps[opened];
+    expect(existsSync(join(WORKFLOWS, '..', '..', dir, SCRIPT))).toBe(true);
+  });
+
+  test('with the installer it built and no way to ask for a signing identity', () => {
+    const { status, output } = runStep(
+      'console.log(JSON.stringify([process.argv[2], process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN || null]));',
+    );
+    expect(output).toContain('["dist-desktop/the-installer",null]');
+    expect(status).toBe(0);
+  });
+
+  test('and fails when the script refuses it, but only warns on a tag without the script', () => {
+    expect(runStep('process.exitCode = 1;').status).toBe(1);
+    const older = runStep(undefined);
+    expect(older.status).toBe(0);
+    expect(older.output).toContain('::warning::');
+  });
+});
+
+test('the Windows job drops its signing session before the packaged app runs', () => {
+  const { steps } = parse(desktopRelease).jobs['build-windows'];
+  const at = (text) => steps.findIndex((step) => step.run?.includes(text));
+  expect(at('az account clear')).toBeGreaterThan(steps.findIndex((step) => step.env?.PKG_CMD));
+  expect(at('az account clear')).toBeLessThan(at('smoke-installed-app.mjs'));
+  expect(steps[at('az account clear')]).not.toHaveProperty('if');
+  expect(steps[at('az account clear')]).not.toHaveProperty('continue-on-error');
+});
+
 describe('the Discord stable announcement and the notes renderer agree on the notes-source marker', () => {
   test('the announcement strips the marker line the renderer writes and keeps the notes', () => {
     const step = workflowStep(
