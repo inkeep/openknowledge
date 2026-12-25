@@ -6,7 +6,7 @@ import {
 } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BannerToaster, closeBannerToasts } from '@/components/header-banner-toast.test-helper';
 import { Textarea } from '@/components/ui/textarea';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -23,6 +23,7 @@ const OTHER_BRAIN = parseCloudBrainId('7a2e4c19-0b3d-4f58-9c6e-1d2f3a4b5c6d');
 const LOCAL_BRAIN = parseDeviceBrainId('9b2d3c4e-5f60-4a7b-8c9d-0e1f2a3b4c5d');
 
 beforeAll(async () => {
+  await page.viewport(1280, 800);
   await LazyAddToCloudDialog.preload();
 });
 

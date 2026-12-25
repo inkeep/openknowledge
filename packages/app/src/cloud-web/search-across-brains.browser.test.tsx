@@ -254,12 +254,19 @@ test('a search of every brain that matches more pages than it lists says so abov
 test('a search of every brain shows the pages of a ready brain while another cannot answer yet, and asks that one again after the wait it names', async () => {
   const opening = brain('Archive', { 'Roadmap.md': {} });
   const { fake } = await openAt('/acme', [WIKI, opening]);
-  const ofOpening = (request: { readonly params: Readonly<Record<string, string>> }) =>
-    request.params.brainId === opening.seed.brainId;
-  const asks = () =>
-    fake.requests.filter((request) => request.operation === 'brains.search' && ofOpening(request));
+  const askedAt: number[] = [];
+  let ready = false;
+  const recordAskAndRefuse = (request: { readonly params: Readonly<Record<string, string>> }) => {
+    if (request.params.brainId !== opening.seed.brainId) return false;
+    askedAt.push(performance.now());
+    return !ready;
+  };
   const refuse = (failure: { readonly code: string; readonly data?: unknown }) =>
-    fake.failEvery('brains.search', { status: 503, retryAfterSeconds: 60, ...failure }, ofOpening);
+    fake.failEvery(
+      'brains.search',
+      { status: 503, retryAfterSeconds: 60, ...failure },
+      recordAskAndRefuse,
+    );
   refuse({ code: 'DERIVED_INDEX_BUILDING', data: { retryAfterSeconds: 60 } });
   const { input, row, note } = await openSearch('Search');
   vi.useFakeTimers({
@@ -268,24 +275,23 @@ test('a search of every brain shows the pages of a ready brain while another can
 
   await input.fill('Roadmap');
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
-  await expect.poll(asks).toHaveLength(1);
+  await expect.poll(() => askedAt).toHaveLength(1);
   await expect.element(note('Searching')).toBeInTheDocument();
 
-  const answerInstead = refuse({ code: 'SERVICE_UNAVAILABLE' });
-  await vi.advanceTimersByTimeAsync(40_000);
-  expect(asks()).toHaveLength(1);
-  await vi.advanceTimersByTimeAsync(40_000);
-  await expect.poll(asks).toHaveLength(2);
+  refuse({ code: 'SERVICE_UNAVAILABLE' });
+  await vi.advanceTimersByTimeAsync(80_000);
+  await expect.poll(() => askedAt).toHaveLength(2);
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
   await expect.element(note('Searching')).toBeInTheDocument();
 
-  answerInstead();
-  await vi.advanceTimersByTimeAsync(40_000);
-  expect(asks()).toHaveLength(2);
-  await vi.advanceTimersByTimeAsync(40_000);
+  ready = true;
+  await vi.advanceTimersByTimeAsync(80_000);
   await expect.element(row('Archive', 'Roadmap.md')).toBeVisible();
   await expect.element(row('Wiki', 'Roadmap.md')).toBeVisible();
   await expect.element(note('Searching')).not.toBeInTheDocument();
+  const waits = askedAt.slice(1).map((at, index) => at - Number(askedAt[index]));
+  expect(waits).toHaveLength(2);
+  expect(Math.min(...waits)).toBeGreaterThanOrEqual(60_000);
 });
 
 test('typing in: over an open brain picks another one, and then pages, tags and people come from that brain only', async () => {
