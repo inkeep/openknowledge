@@ -817,6 +817,15 @@ describe('a failed run records what failed and how it was started, for a second 
         startedFiles: 2,
         args: ['run', '--maxWorkers', '2'],
         env: expect.arrayContaining(['GITHUB_ACTIONS', 'PATH']),
+        files: expect.arrayContaining(
+          ['nested/fails.fixture.test.mjs', 'hook.fixture.test.mjs'].map((file) => ({
+            project: 'unit',
+            file,
+            worker: 'own process',
+            from: expect.any(Number),
+            to: expect.any(Number),
+          })),
+        ),
         failedTests: [
           {
             project: 'unit',

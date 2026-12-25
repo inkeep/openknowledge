@@ -122,20 +122,33 @@ function flagsWithoutFiles(argv: string[]): string[] {
   return argv.filter((arg) => !filter.includes(arg) && !arg.startsWith('--shard='));
 }
 
-function failureRecord(
-  root: string,
-  startedFiles: number,
-  ...[testModules, errors, reason]: RunEnd
-) {
+type FileRuns = Map<string, { from: number; to?: number }>;
+
+const keyOf = ({ project, moduleId }: TestModule) => `${project.name}\n${moduleId}`;
+
+function workerOf(module: TestModule): number | 'own process' {
+  const { project } = module;
+  if (project.config.isolate && !project.isBrowserEnabled()) return 'own process';
+  return module.diagnostic().concurrencyId;
+}
+
+function failureRecord(root: string, fileRuns: FileRuns, ...[testModules, errors, reason]: RunEnd) {
+  const nameOf = (file: string) => relative(root, file).split(sep).join('/');
   const unfinished = testModules.flatMap((module) => [...module.children.allTests('pending')]);
   return {
-    startedFiles,
+    startedFiles: fileRuns.size,
     args: flagsWithoutFiles(process.argv.slice(2)),
     env: Object.keys(process.env),
+    files: testModules.map((module) => ({
+      project: module.project.name,
+      file: nameOf(module.moduleId),
+      worker: workerOf(module),
+      ...fileRuns.get(keyOf(module)),
+    })),
     failedTests: testModules.flatMap((module) =>
       [...module.children.allTests('failed')].map((testCase) => ({
         project: module.project.name,
-        file: relative(root, module.moduleId).split(sep).join('/'),
+        file: nameOf(module.moduleId),
         title: testCase.fullName,
         error: testCase.result().errors?.[0]?.message ?? '',
         pinned: testCase.tags.includes('known-bug'),
@@ -182,7 +195,7 @@ function evidenceReporter(
 ): Reporter {
   const started = new WeakSet<TestCase>();
   let allCasesSelected = false;
-  let startedFiles = 0;
+  const fileRuns: FileRuns = new Map();
   return {
     onTestRunStart(specifications) {
       allCasesSelected =
@@ -197,8 +210,12 @@ function evidenceReporter(
             !spec.testNames,
         );
     },
-    onTestModuleQueued() {
-      startedFiles += 1;
+    onTestModuleQueued(module) {
+      fileRuns.set(keyOf(module), { from: Date.now() });
+    },
+    onTestModuleEnd(module) {
+      const run = fileRuns.get(keyOf(module));
+      if (run) run.to = Date.now();
     },
     onTestCaseReady(testCase) {
       started.add(testCase);
@@ -221,7 +238,7 @@ function evidenceReporter(
       const { root, testNamePattern } = vitest.config;
       const failure =
         process.env.GITHUB_ACTIONS === 'true' && (reason !== 'passed' || errors.length > 0)
-          ? failureRecord(root, startedFiles, testModules, errors, reason)
+          ? failureRecord(root, fileRuns, testModules, errors, reason)
           : null;
       const projects = [...new Set(testModules.map(({ project }) => project.name))];
       const record = (failed: typeof failure) =>

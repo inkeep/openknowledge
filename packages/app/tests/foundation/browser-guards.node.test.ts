@@ -4,11 +4,13 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { beforeAll, expect, test } from 'vitest';
+import { VITEST_RUN_EVIDENCE_OWNER_ENV } from '../../../../test-support/vitest-run-evidence';
 
 const APP_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const VITEST_CLI = fileURLToPath(new URL('vitest.mjs', import.meta.resolve('vitest/package.json')));
 const CONFIG = 'tests/foundation/fixtures/browser-guards/vitest.config.ts';
 const RUN_LIMIT_MS = 60_000;
+const RECORD = join(APP_ROOT, 'test-results', 'vitest-browser-guards');
 
 interface ReportedFile {
   readonly name: string;
@@ -21,11 +23,22 @@ interface ReportedFile {
   }[];
 }
 
+interface FailureRecord {
+  readonly files: readonly { readonly worker: number }[];
+}
+
 let output = '';
 let files: ReadonlyMap<string, ReportedFile>;
+let record: FailureRecord;
 
 function runPlantedFaults(directory: string, report: string): Promise<string> {
-  const { DEBUG: _debug, VITEST_MAX_WORKERS: _maxWorkers, ...inherited } = process.env;
+  const {
+    DEBUG: _debug,
+    VITEST_MAX_WORKERS: _maxWorkers,
+    TURBO_HASH: _outerTask,
+    [VITEST_RUN_EVIDENCE_OWNER_ENV]: _outerRun,
+    ...inherited
+  } = process.env;
   return new Promise((resolve, reject) => {
     execFile(
       process.execPath,
@@ -43,6 +56,8 @@ function runPlantedFaults(directory: string, report: string): Promise<string> {
           ...inherited,
           NO_COLOR: '1',
           FORCE_COLOR: '0',
+          GITHUB_ACTIONS: 'true',
+          npm_lifecycle_event: 'browser-guards',
           OK_BROWSER_GUARDS_CACHE_DIR: join(directory, 'node_modules', '.vite'),
         },
         maxBuffer: 16 * 1024 * 1024,
@@ -69,8 +84,12 @@ beforeAll(async () => {
       testResults: ReportedFile[];
     };
     files = new Map(testResults.map((file) => [basename(file.name, '.fixture.ts'), file]));
+    ({ failure: record } = JSON.parse(readFileSync(`${RECORD}.provenance.json`, 'utf8')) as {
+      failure: FailureRecord;
+    });
   } finally {
     rmSync(directory, { recursive: true, force: true });
+    for (const kept of ['json', 'provenance.json']) rmSync(`${RECORD}.${kept}`, { force: true });
   }
 }, RUN_LIMIT_MS + 10_000);
 
@@ -180,4 +199,9 @@ test('a dependency Vite finds mid-run fails the run, naming the dependency and w
     /Unhandled Errors?[\s\S]*^Error: .*dependencies outside its initial bundle: ok-unlisted-optimizer-fixture\b/m,
   );
   expect(output).toContain('optimizeDeps.include in packages/app/vitest.browser.config.ts');
+});
+
+test('the record of a failed run, from which CI judges whether a second try is due, names the page that ran each file', () => {
+  expect(record.files).toHaveLength(files.size);
+  expect(new Set(record.files.map(({ worker }) => worker))).toEqual(new Set([1]));
 });
