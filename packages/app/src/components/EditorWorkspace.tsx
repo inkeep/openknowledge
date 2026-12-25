@@ -43,6 +43,7 @@ import {
   openSidebarDropPayload,
   SIDEBAR_DROP_INSERT_ATTRIBUTE,
 } from '@/editor/sidebar-drop';
+import { isMovedTo } from '@/lib/arrival-editor-focus';
 import {
   getNoteWindowDeletedDoc,
   subscribeNoteWindowDeleted,
@@ -529,7 +530,7 @@ function WorkspacePane({
           activityMount: activityPath ? (
             <PaneActivityMount
               documentPath={hostedPath}
-              inert={hostsPreviousDocument}
+              inert={hostsPreviousDocument && !isMovedTo(hostedPath, activityPath)}
               onActivityMount={onActivityMount}
               onPaneFocus={focusPane}
               paneId={pane.id}

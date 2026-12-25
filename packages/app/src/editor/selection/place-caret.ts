@@ -22,13 +22,20 @@ export function moveCaretAfterNode(view: EditorView, pos: number, nodeSize: numb
   return true;
 }
 
+function elementOf(node: Node | null): Element | null {
+  return node instanceof Element ? node : (node?.parentElement ?? null);
+}
+
+export function isInHiddenPart(view: EditorView, node: Node | null): boolean {
+  return view.dom.contains(elementOf(node)?.closest('[aria-hidden="true"]') ?? null);
+}
+
 export function isShownSelection(view: EditorView, selection: Selection): boolean {
   const dom =
     selection instanceof NodeSelection
       ? view.nodeDOM(selection.from)
       : view.domAtPos(selection.from).node;
-  const element = dom instanceof Element ? dom : dom?.parentElement;
-  return element?.checkVisibility() ?? false;
+  return !isInHiddenPart(view, dom) && (elementOf(dom)?.checkVisibility() ?? false);
 }
 
 export function moveCaretIntoNode(view: EditorView, pos: number, nodeSize: number): boolean {

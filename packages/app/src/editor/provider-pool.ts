@@ -118,6 +118,7 @@ import {
   dropServerBlankBesideHeldText,
   HELD_PAGE_MOVE_ORIGIN,
   HELD_PAGE_RESTORE_ORIGIN,
+  shareChanges,
 } from './held-page-first-sync';
 import { isSystemDoc } from './is-system-doc';
 import { getMountId } from './mount-id-registry';
@@ -428,6 +429,12 @@ interface AwaitingCreate {
   tabClosed: boolean;
   createKey: { readonly key: string; readonly firstSentAt: number; durable: boolean } | null;
   readonly copies: HeldPageCopies;
+}
+
+interface MovedPage {
+  readonly document: Y.Doc;
+  readonly to: string;
+  readonly stopSharing: () => void;
 }
 
 function heldPageResume(held: AwaitingCreate): HeldPageResume | undefined {
@@ -770,7 +777,7 @@ export class ProviderPool {
   private readonly pendingClears = new Map<string, Promise<void>>();
   private readonly pendingRenames = new Map<string, Promise<void>>();
   private readonly pagesAwaitingCreate = new Map<string, AwaitingCreate>();
-  private readonly pagesMovedAway = new Map<string, () => void>();
+  private readonly pagesMovedAway = new Map<string, MovedPage>();
   private readonly tabsClosedWhileHeld = new Set<string>();
   private readonly pagesCreatedFromHold: HeldNewPage[] = [];
   private readonly copiesOfPagesBeingSaved = new Map<string, HeldPageCopies>();
@@ -3598,9 +3605,9 @@ export class ProviderPool {
       this.notify();
       return;
     }
-    const stopForwarding = this.pagesMovedAway.get(documentPath);
-    if (stopForwarding !== undefined) {
-      stopForwarding();
+    const movedAway = this.pagesMovedAway.get(documentPath);
+    if (movedAway !== undefined) {
+      movedAway.stopSharing();
       this.pagesMovedAway.delete(documentPath);
       forgetMovedArrivalPage(documentPath);
       this.pendingDocumentSync?.forgetDocument(documentPath);
@@ -3610,7 +3617,7 @@ export class ProviderPool {
 
     this.destroyEntry(
       entry,
-      preserve && stopForwarding === undefined,
+      preserve && movedAway === undefined,
       beingSaved === undefined ? undefined : { copies: beingSaved, resume: undefined },
     );
     this._entries.delete(documentPath);
@@ -5011,6 +5018,9 @@ export class ProviderPool {
       const writtenHere = new Set([
         ...clientsThatWrote(provider.document),
         provider.document.clientID,
+        ...[...this.pagesMovedAway.values()].flatMap(({ document, to }) =>
+          to === documentPath ? [document.clientID] : [],
+        ),
       ]);
       const firstServerContent = (_update: Uint8Array, origin: unknown) => {
         if (origin !== provider) return;
@@ -5053,11 +5063,10 @@ export class ProviderPool {
         const source = from.provider.document;
         const target = moved.provider.document;
         Y.applyUpdate(target, Y.encodeStateAsUpdate(source), HELD_PAGE_MOVE_ORIGIN);
-        const forward = (update: Uint8Array) => {
-          Y.applyUpdate(target, update, HELD_PAGE_MOVE_ORIGIN);
-        };
-        source.on('update', forward);
-        this.pagesMovedAway.set(fromDocumentPath, () => source.off('update', forward));
+        this.shareWithMovedPage(fromDocumentPath, source, toDocumentPath, target);
+        for (const [earlier, { document, to }] of this.pagesMovedAway)
+          if (to === fromDocumentPath)
+            this.shareWithMovedPage(earlier, document, toDocumentPath, target);
       }
     }
     const fromShown = this.isShownInEditor(fromDocumentPath);
@@ -5067,6 +5076,11 @@ export class ProviderPool {
     this.emitUnsyncedWork();
     this.notify();
     return true;
+  }
+
+  private shareWithMovedPage(from: string, document: Y.Doc, to: string, target: Y.Doc): void {
+    this.pagesMovedAway.get(from)?.stopSharing();
+    this.pagesMovedAway.set(from, { document, to, stopSharing: shareChanges(document, target) });
   }
 
   private keepHeldPageText(entry: ActivePoolEntry, copies: HeldPageCopies): Promise<void> {
@@ -6221,7 +6235,7 @@ export class ProviderPool {
     const holds = new Map(this.pagesAwaitingCreate);
     this.pagesAwaitingCreate.clear();
     const movedAway = new Set(this.pagesMovedAway.keys());
-    for (const stopForwarding of this.pagesMovedAway.values()) stopForwarding();
+    for (const { stopSharing } of this.pagesMovedAway.values()) stopSharing();
     this.pagesMovedAway.clear();
     this.tabsClosedWhileHeld.clear();
     this.pendingDocumentSync?.dispose();

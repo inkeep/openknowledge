@@ -1,5 +1,5 @@
 import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { getEditorForDoc } from '@/editor/active-editor';
 import { documentItem } from '@/test-utils/file-items.test-helper';
@@ -15,6 +15,7 @@ import {
   refused,
   row,
   shownAddress,
+  tab,
 } from './file-tree-changes.test-helper';
 import { eventually } from './file-tree-window.test-helper';
 
@@ -65,6 +66,20 @@ function linesOf(path: string): (string | null)[] {
 function pageWithTheCursor(): string | null {
   const editor = document.activeElement?.closest('[contenteditable="true"]');
   return editor?.closest('[data-ok-activity-host]')?.getAttribute('data-ok-activity-host') ?? null;
+}
+
+function typeOnceTheTabShows(name: string, letter: string): Promise<string | null> {
+  const typedInto = Promise.withResolvers<string | null>();
+  const typing = new MutationObserver(() => {
+    if (tab(name).elements().length === 0) return;
+    typing.disconnect();
+    typedInto.resolve(pageWithTheCursor());
+    // oxlint-disable-next-line typescript/no-deprecated -- only execCommand types before the next step of the page change
+    document.execCommand('insertText', false, letter);
+  });
+  typing.observe(document.body, { childList: true, subtree: true });
+  onTestFinished(() => typing.disconnect());
+  return typedInto.promise;
 }
 
 function fileSearch() {
@@ -239,6 +254,43 @@ test.each([
     await eventually(() => linesOf(stored)).toEqual(['ab']);
   },
 );
+
+test('what is typed while a new page changes to the name that the server gave it is in it', async () => {
+  const stored = 'Ideas 2.md';
+  const document = documentItem(stored);
+  const answer = held();
+  const { files } = await openFilesWindow({
+    documents: ['source.md'],
+    documentText: () => '',
+    changes: { create: answer.answer },
+  });
+  await nameNewFile('Ideas.md');
+  await userEvent.keyboard('{Enter}a');
+  await eventually(pageWithTheCursor).toBe('Ideas.md');
+  const typedInto = typeOnceTheTabShows(stored, 'b');
+
+  answer.release(() => {
+    files.add(document);
+    return Response.json({ document }, { status: 201 });
+  });
+  await eventually(pageWithTheCursor).toBe(stored);
+  await userEvent.keyboard('c');
+
+  await eventually(() => linesOf(stored)).toEqual(['abc']);
+  expect(await typedInto).toBe('Ideas.md');
+});
+
+test('what is typed while another page opens is not in the page that is left', async () => {
+  await openFilesWindow({ documents: ['source.md', 'other.md'] });
+  await openPage('source.md');
+  await page.getByText(BRAIN_NOTE_TEXT, { exact: true }).click();
+  const typedInto = typeOnceTheTabShows('other.md', 'b');
+
+  location.hash = '#/other.md';
+
+  expect(await typedInto).toBe('source.md');
+  expect(linesOf('source.md')).toEqual([BRAIN_NOTE_TEXT]);
+});
 
 test('what is typed for a text file is in it, also when a new page was started before the server answered', async () => {
   const answer = held();

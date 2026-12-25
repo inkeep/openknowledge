@@ -328,6 +328,66 @@ test('the server’s blank paragraph does not stay beside what was typed into a 
   expect(fragment.toString()).toBe('<paragraph>Typed at once</paragraph>');
 });
 
+describe('a new page whose first view is still on screen when the page has another name', () => {
+  const textOf = (doc: Y.Doc) => doc.getXmlFragment('default').toString();
+
+  function showNewPage(pool: ProviderPool): { name: string; shown: Y.Doc } {
+    const name = `untitled-${randomUUID()}`;
+    pool.holdUntilCreated(name);
+    pool.open(name);
+    pool.setActivityPaths(new Set([name]));
+    return { name, shown: heldDocument(pool, name) };
+  }
+
+  function rename(pool: ProviderPool, from: string): string {
+    const to = `untitled-${randomUUID()}`;
+    expect(pool.moveAwaitingCreate(from, to, () => pool.setActive(to))).toBe(true);
+    return to;
+  }
+
+  function serverSendsBlankPage(pool: ProviderPool, name: string): void {
+    const server = new Y.Doc();
+    server.getXmlFragment('default').push([new Y.XmlElement('paragraph')]);
+    const entry = pool.peek(name);
+    if (entry?.kind !== 'active') throw new Error('Expected an open page');
+    Y.applyUpdate(entry.provider.document, Y.encodeStateAsUpdate(server), entry.provider);
+  }
+
+  test('what is typed there first is the whole page, without the server’s blank paragraph', () => {
+    const pool = openPool();
+    const { name, shown } = showNewPage(pool);
+    const stored = rename(pool, name);
+    pool.releaseCreated(stored);
+
+    typeKeystrokes(shown.getXmlFragment('default'), 'Typed');
+    serverSendsBlankPage(pool, stored);
+
+    expect(textOf(heldDocument(pool, stored))).toBe('<paragraph>Typed</paragraph>');
+    expect(textOf(shown)).toBe('<paragraph>Typed</paragraph>');
+  });
+
+  test('that view gets the paragraph that the server sends, for the letters to go into', () => {
+    const pool = openPool();
+    const { name, shown } = showNewPage(pool);
+    const stored = rename(pool, name);
+    pool.releaseCreated(stored);
+
+    serverSendsBlankPage(pool, stored);
+
+    expect(textOf(shown)).toBe('<paragraph></paragraph>');
+  });
+
+  test('what is typed there is in the page also when its next name was taken too', () => {
+    const pool = openPool();
+    const { name, shown } = showNewPage(pool);
+    const stored = rename(pool, rename(pool, name));
+
+    typeKeystrokes(shown.getXmlFragment('default'), 'Typed');
+
+    expect(textOf(heldDocument(pool, stored))).toBe('<paragraph>Typed</paragraph>');
+  });
+});
+
 describe('the recovery copy of a new page a pool holds until it is created', () => {
   test('a copy that fails to be kept after its page was created leaves no recovery failure', async () => {
     const pool = openPool();

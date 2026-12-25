@@ -1,6 +1,6 @@
 import { NodeSelection, Plugin, PluginKey, type Transaction } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
-import { type Editor, EditorContent, useEditor } from '@tiptap/react';
+import { type Editor, EditorContent, isMacOS, useEditor } from '@tiptap/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
@@ -9,7 +9,9 @@ import { CollaborationSessionContext } from '@/lib/collaboration-session-context
 import { withEmptyFileList } from '../../../tests/browser/editor-files.test-helper';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { publishAskComposerHeight } from '../ask-composer-inset';
 import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
 import { textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from '../extensions/shared';
 import { getSharedMarkdownManager } from '../utils/md-singleton';
@@ -430,7 +432,10 @@ test('Escape right after a paragraph is selected leaves the editor, and the tool
   await expect.poll(toolbarIsVisible).toBe(true);
 });
 
-const paragraph = (text: string) => ({ type: 'paragraph', content: [{ type: 'text', text }] });
+const paragraph = (text: string) => ({
+  type: 'paragraph',
+  content: text === '' ? [] : [{ type: 'text', text }],
+});
 const component = (componentName: string, props: object, ...content: object[]) => ({
   type: 'jsxComponent',
   attrs: { componentName, kind: 'element', props },
@@ -448,6 +453,11 @@ const table = (...cells: string[]) => ({
   ],
 });
 const divider = { type: 'thematicBreak' };
+const htmlPreview = {
+  type: 'codeBlock',
+  attrs: { language: 'html', meta: 'preview' },
+  content: [{ type: 'text', text: 'hidden' }],
+};
 
 const BLOCKS_WITH_TEXT: Array<[string, object]> = [
   ['paragraph', paragraph('beta')],
@@ -491,6 +501,7 @@ test('Escape after Select all puts the caret after the last text, and a second o
 test.each([
   ['a closed accordion', closedAccordion],
   ['a formula block with text inside', component('Math', { formula: 'x' }, paragraph('hidden'))],
+  ['an HTML block shown as a preview', htmlPreview],
 ])(
   'Escape after Select all on a page that ends in %s puts the caret after the text above it',
   async (_, block) => {
@@ -599,4 +610,155 @@ test('an arrow from a selected paragraph still selects an empty callout next to 
       nodeType: 'jsxComponent',
     });
   }
+});
+
+describe('the key to the end of a page longer than two screens', () => {
+  const LINES = Array.from({ length: 60 }, (_, index) => paragraph(`Line ${index + 1}.`));
+  const TO_END = isMacOS() ? '{Meta>}{ArrowDown}{/Meta}' : '{Control>}{End}{/Control}';
+  const EXTEND_TO_END = isMacOS()
+    ? '{Shift>}{End}{/Shift}'
+    : '{Control>}{Shift>}{End}{/Shift}{/Control}';
+  const list = (...items: string[]) => ({
+    type: 'list',
+    content: items.map((item) => ({ type: 'listItem', content: [paragraph(item)] })),
+  });
+  const picture = component('img', { src: PIXEL, alt: 'pixel' });
+
+  const textsFrom = (editor: Editor, index: number) =>
+    editor.state.doc.children.slice(index).map((node) => node.textContent);
+
+  async function copiedText(): Promise<string | undefined> {
+    const copied = Promise.withResolvers<string | undefined>();
+    document.addEventListener(
+      'copy',
+      ({ clipboardData }) => copied.resolve(clipboardData?.getData('text/plain')),
+      { once: true },
+    );
+    await userEvent.keyboard('{ControlOrMeta>}c{/ControlOrMeta}');
+    return copied.promise;
+  }
+
+  test.each<[string, object, string[]]>([
+    ['paragraph', paragraph('beta'), ['beta!']],
+    ['list', list('alpha', 'beta'), ['alphabeta!']],
+    ['table', table('alpha', 'beta'), ['alphabeta!']],
+    [
+      'code block',
+      { type: 'codeBlock', content: [{ type: 'text', text: 'alpha\nbeta' }] },
+      ['alpha\nbeta!'],
+    ],
+    ['picture', picture, ['', '!']],
+    ['closed accordion', closedAccordion, ['hidden', '!']],
+  ])('puts the next letter at the end when the last block is a %s', async (_, block, end) => {
+    const editor = await openBlocks(...LINES, block);
+    await putCaretIn(editor, 'Line 1.', 'end');
+
+    await userEvent.keyboard(`${TO_END}!`);
+
+    expect(textsFrom(editor, LINES.length)).toEqual(end);
+    expect(textsFrom(editor, 0).slice(0, LINES.length)).toEqual(
+      LINES.map((_line, index) => `Line ${index + 1}.`),
+    );
+  });
+
+  test.each<[string, object, string[]]>([
+    ['paragraph', paragraph('beta'), ['beta']],
+    ['list', list('alpha', 'beta'), ['alpha', 'beta']],
+    ['table', table('alpha', 'beta'), ['alpha', 'beta']],
+    ['table with an empty last cell', table('alpha', ''), ['alpha', '']],
+    ['picture', picture, []],
+    ['closed accordion', closedAccordion, ['hidden']],
+    ['HTML preview', htmlPreview, ['hidden']],
+  ])('with Shift, copy and Delete take a last %s too', async (_, block, end) => {
+    const editor = await openBlocks(...LINES, block);
+    await putCaretIn(editor, 'Line 59.', 'start');
+
+    await userEvent.keyboard(EXTEND_TO_END);
+
+    expect((await copiedText())?.split('\n\n')).toEqual(['Line 59.', 'Line 60.', ...end]);
+    await userEvent.keyboard('{Delete}');
+    expect(textsFrom(editor, 57)).toEqual(['Line 58.', '']);
+  });
+
+  test('has the keys of a Mac there: Cmd+Down goes to the end, Shift+End selects to it, and Cmd+Shift+Down where no block is left to pass', async () => {
+    const platform = vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    onTestFinished(() => platform.mockRestore());
+    const editor = await openBlocks(...LINES, table('alpha', 'beta'));
+    await putCaretIn(editor, 'Line 1.', 'end');
+
+    await userEvent.keyboard('{ControlOrMeta>}{ArrowDown}{/ControlOrMeta}!');
+    expect(textsFrom(editor, LINES.length)).toEqual(['alphabeta!']);
+
+    for (const [from, keys] of [
+      ['Line 60.', '{Shift>}{End}{/Shift}'],
+      ['alpha', '{ControlOrMeta>}{Shift>}{ArrowDown}{/Shift}{/ControlOrMeta}'],
+    ] as const) {
+      await putCaretIn(editor, from, 'start');
+      await userEvent.keyboard(keys);
+      const { selection, doc } = editor.state;
+      expect(doc.textBetween(selection.from, selection.to)).toBe(
+        from === 'alpha' ? 'alphabeta!' : 'Line 60.alphabeta!',
+      );
+    }
+  });
+
+  test('puts the next letter above a last HTML preview, not into its hidden code', async () => {
+    const editor = await openBlocks(...LINES, htmlPreview);
+    await putCaretIn(editor, 'Line 1.', 'end');
+
+    await userEvent.keyboard(`${TO_END}!`);
+
+    expect(textsFrom(editor, 59)).toEqual(['Line 60.!', 'hidden']);
+  });
+
+  test.each([
+    ['behind a last table', [paragraph('alpha'), table('beta')], 'beta', '{ArrowDown}'],
+    ['in an empty last paragraph', [paragraph('alpha'), paragraph('')], 'alpha', '{ArrowDown}'],
+  ])('leaves a cursor that stands %s where it is', async (_, content, text, toLastPlace) => {
+    const editor = await openBlocks(...content);
+    await putCaretIn(editor, text, 'end');
+    await userEvent.keyboard(toLastPlace);
+    const { selection } = editor.state;
+    expect(selection.from).toBeGreaterThan(textPosition(editor, text) + text.length);
+
+    await userEvent.keyboard(TO_END);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+    await userEvent.keyboard(EXTEND_TO_END);
+    expect(editor.state.selection.toJSON()).toEqual(selection.toJSON());
+  });
+
+  const longList = LINES.map((_line, index) => paragraph(`${index}`));
+  const listOf = (...items: object[]) => ({
+    type: 'list',
+    content: items.map((item) => ({ type: 'listItem', content: [paragraph(''), item] })),
+  });
+
+  test.each([
+    ['the last text', longList, TO_END],
+    ['the last text with Shift', longList, EXTEND_TO_END],
+    ['a picture that ends the last block', [...longList, picture], TO_END],
+  ])('scrolls %s clear of the composer', async (_, items, key) => {
+    const composerHeight = 100;
+    publishAskComposerHeight(composerHeight);
+    onTestFinished(() => publishAskComposerHeight(null));
+    const editor = await openBlocks(...LINES, listOf(...items));
+    const pane = editor.view.dom.closest<HTMLElement>('.p-12');
+    pane?.classList.add(DOCUMENT_SCROLL_HOST_CLASS);
+    pane?.style.setProperty('height', '100vh');
+    pane?.style.setProperty('overflow-y', 'auto');
+    const insideLastBlock = editor.view.dom.lastElementChild?.firstElementChild;
+    const isLastBlockDrawn = () =>
+      insideLastBlock?.checkVisibility({ contentVisibilityAuto: true });
+    await putCaretIn(editor, 'Line 1.', 'end');
+    expect(isLastBlockDrawn()).toBe(false);
+
+    await userEvent.keyboard(key);
+    await expect.poll(isLastBlockDrawn).toBe(true);
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+
+    const { bottom } = editor.view.coordsAtPos(editor.state.selection.head);
+    const paneBottom = pane?.getBoundingClientRect().bottom ?? 0;
+    expect(bottom).toBeGreaterThan(0);
+    expect(bottom).toBeLessThan(paneBottom - composerHeight + 1);
+  });
 });

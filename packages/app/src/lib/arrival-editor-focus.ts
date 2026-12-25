@@ -82,6 +82,8 @@ export function moveArrivalEditorFocus(
   toDocumentPath: string,
   fromEditorShown: boolean,
 ): void {
+  for (const [earlier, name] of movedPages)
+    if (name === fromDocumentPath) movedPages.set(earlier, toDocumentPath);
   if (fromEditorShown) movedPages.set(fromDocumentPath, toDocumentPath);
   else movedPages.delete(fromDocumentPath);
   if (requested?.brainPath === brainPath && requested.documentPath === fromDocumentPath) {
@@ -92,6 +94,10 @@ export function moveArrivalEditorFocus(
 
 export function isMovingArrivalPage(documentPath: string): boolean {
   return movedPages.has(documentPath);
+}
+
+export function isMovedTo(documentPath: string, toDocumentPath: string): boolean {
+  return movedPages.get(documentPath) === toDocumentPath;
 }
 
 export function handFocusToMovedPage(
