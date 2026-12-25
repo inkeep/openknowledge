@@ -10,6 +10,7 @@ import {
   FRONTMATTER_TAG_VALUE_RE,
   isValidFrontmatterTagValue,
 } from '@inkeep/openknowledge-core/frontmatter/tags';
+import { SUPPORTED_LOCALES, type SupportedLocale } from '@inkeep/openknowledge-core/i18n/locales';
 import { localIsoDate } from '@inkeep/openknowledge-core/utils/local-iso-date';
 import type { MessageDescriptor } from '@lingui/core';
 import { msg } from '@lingui/core/macro';
@@ -370,7 +371,13 @@ export function DateWidget({
                     ]
                       .filter(Boolean)
                       .join(', '),
+                  labelNav: () => t`Month`,
+                  labelPrevious: () => t`Previous month`,
+                  labelNext: () => t`Next month`,
+                  labelMonthDropdown: () => t`Month`,
+                  labelYearDropdown: () => t`Year`,
                 }}
+                weekStartsOn={firstWeekday(i18n.locale)}
                 {...calendarRange(month)}
                 selected={date}
                 month={month}
@@ -393,6 +400,28 @@ function monthAndYear(shown: Date, locale: string): string {
 function weekdayHeading(day: Date, locale: string): string {
   if (locale === 'en') return format(day, 'EEEEEE');
   return day.toLocaleDateString(locale, { weekday: locale === 'ur' ? 'short' : 'narrow' });
+}
+
+const FIRST_WEEKDAY: Readonly<Record<SupportedLocale, 0 | 1 | 6>> = {
+  ar: 6,
+  bn: 0,
+  en: 0,
+  es: 1,
+  fr: 1,
+  hi: 0,
+  id: 0,
+  ko: 0,
+  pl: 1,
+  'pt-BR': 0,
+  ru: 1,
+  ur: 0,
+  'zh-Hans': 1,
+  'zh-Hant': 0,
+};
+
+function firstWeekday(locale: string): 0 | 1 | 6 | undefined {
+  const supported = SUPPORTED_LOCALES.find((known) => known === locale);
+  return supported && FIRST_WEEKDAY[supported];
 }
 
 const CALENDAR_YEARS_EACH_WAY = 100;

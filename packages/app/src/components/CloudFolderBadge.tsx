@@ -310,6 +310,7 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     link === undefined || link.folder === null ? null : link.status,
   );
   const [watched, setWatched] = useState(false);
+  const [buttonHasFocus, setButtonHasFocus] = useState(false);
   const liveFace =
     link === undefined ? undefined : liveFolderHeader(link, noticeWaiting, firstSync);
   const live =
@@ -332,7 +333,8 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
     setOpen(false);
     opener.clear();
   }
-  if (open && firstSync !== null && !watched) setWatched(true);
+  if (buttonHasFocus && shown === null) setButtonHasFocus(false);
+  if ((open || buttonHasFocus) && firstSync !== null && !watched) setWatched(true);
   if (watched && link !== undefined && link.folder === null) setWatched(false);
 
   useEffect(() => {
@@ -396,7 +398,9 @@ function CloudFolderIndicator({ projectUrl: brainUrl }: { readonly projectUrl: s
           unseen={noticeWaiting}
           open={open}
           onOpenChange={onOpenChange}
+          onTriggerFocus={() => setButtonHasFocus(true)}
           onTriggerBlur={() => {
+            setButtonHasFocus(false);
             if (!open) setWatched(false);
           }}
           describedBy={

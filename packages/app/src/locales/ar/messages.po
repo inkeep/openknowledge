@@ -9527,6 +9527,9 @@ msgstr "معدَّل"
 msgid "Modify the link target, anchor, and display label."
 msgstr "عدّل وجهة الرابط والمرساة وتسمية العرض."
 
+msgid "Month"
+msgstr "الشهر"
+
 msgid "Monthly"
 msgstr "شهري"
 
@@ -10097,6 +10100,9 @@ msgstr "الصورة التالية"
 
 msgid "Next match"
 msgstr "التطابق التالي"
+
+msgid "Next month"
+msgstr "الشهر التالي"
 
 msgid "Next page"
 msgstr "الصفحة التالية"
@@ -12199,6 +12205,9 @@ msgstr "الصورة السابقة"
 
 msgid "Previous match"
 msgstr "التطابق السابق"
+
+msgid "Previous month"
+msgstr "الشهر السابق"
 
 msgid "Previous page"
 msgstr "الصفحة السابقة"
@@ -18953,6 +18962,9 @@ msgstr "تعذّرت الكتابة في سجل الدردشة."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "تمت كتابة إضافة OpenKnowledge، لكن تعذّر تعليم المجلد كموثوق، لذا لن تُحمَّل. لا تتوفر أدوات OpenKnowledge في هذه السلسلة."
+
+msgid "Year"
+msgstr "السنة"
 
 msgid "Yearly"
 msgstr "سنوي"

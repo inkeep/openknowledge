@@ -9527,6 +9527,9 @@ msgstr "수정됨"
 msgid "Modify the link target, anchor, and display label."
 msgstr "링크 대상, 앵커, 표시 레이블을 수정합니다."
 
+msgid "Month"
+msgstr "월"
+
 msgid "Monthly"
 msgstr "월간"
 
@@ -10097,6 +10100,9 @@ msgstr "다음 이미지"
 
 msgid "Next match"
 msgstr "다음 일치 항목"
+
+msgid "Next month"
+msgstr "다음 달"
 
 msgid "Next page"
 msgstr "다음 페이지"
@@ -12199,6 +12205,9 @@ msgstr "이전 이미지"
 
 msgid "Previous match"
 msgstr "이전 일치 항목"
+
+msgid "Previous month"
+msgstr "이전 달"
 
 msgid "Previous page"
 msgstr "이전 페이지"
@@ -18953,6 +18962,9 @@ msgstr "채팅 기록에 쓰지 못했습니다."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge 확장을 기록했지만 폴더를 신뢰할 수 있는 폴더로 표시하지 못해 로드되지 않습니다. 이 스레드에는 OpenKnowledge 도구가 없습니다."
+
+msgid "Year"
+msgstr "연도"
 
 msgid "Yearly"
 msgstr "연간"

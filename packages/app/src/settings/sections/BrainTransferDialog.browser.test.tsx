@@ -850,10 +850,42 @@ describe('Transfer to another workspace: the link and the card while things chan
   });
 });
 
-describe('Transfer to another workspace: on a phone', () => {
+describe('Transfer to another workspace: as the app draws it', () => {
   withAppStylesheet();
 
-  test('the picker shows the whole name of the chosen workspace', async () => {
+  test('two workspaces with one long name can be told apart in the table', async () => {
+    const { innerWidth, innerHeight } = window;
+    onTestFinished(() => page.viewport(innerWidth, innerHeight));
+    await page.viewport(1280, 800);
+    const name = 'Northwind Research Partners';
+    const h = mountTransfer({
+      workspaces: [
+        { ...ACME_WORKSPACE, name, alias: 'northwind-research-partners' },
+        { ...GLOBEX_OWNED, name, alias: 'northwind-research-partners-2' },
+      ],
+    });
+    const dialog = await openTransfer(h);
+    await ready(dialog);
+
+    const picker = within(dialog).getByRole('combobox', { name: 'Workspace after the transfer' });
+    expect(picker).toHaveTextContent(`${name} (northwind-research-partners-2)`);
+    const urlName = within(picker).getByText('(northwind-research-partners-2)');
+    const words = urlName.firstChild as Text;
+    const lastLetters = document.createRange();
+    lastLetters.setStart(words, words.length - 3);
+    lastLetters.setEnd(words, words.length);
+    const { left, top, width, height } = lastLetters.getBoundingClientRect();
+    expect(document.elementFromPoint(left + width / 2, top + height / 2)).toBe(urlName);
+    for (const today of [
+      `${name} (northwind-research-partners)`,
+      `Everyone in ${name} (northwind-research-partners)`,
+    ]) {
+      const cell = within(dialog).getByRole('cell', { name: today });
+      expect(cell.scrollWidth, today).toBeLessThanOrEqual(cell.clientWidth);
+    }
+  });
+
+  test('on a phone the picker shows the whole name of the chosen workspace', async () => {
     const { innerWidth, innerHeight } = window;
     onTestFinished(() => page.viewport(innerWidth, innerHeight));
     await page.viewport(375, 812);

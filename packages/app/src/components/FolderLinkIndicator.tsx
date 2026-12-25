@@ -114,6 +114,7 @@ export interface FolderLinkIndicatorProps {
   readonly unseen: boolean;
   readonly open: boolean;
   readonly onOpenChange: (open: boolean, focusReturnsToTrigger: boolean) => void;
+  readonly onTriggerFocus?: () => void;
   readonly onTriggerBlur?: () => void;
   readonly describedBy?: string;
   readonly attributes?: Readonly<Record<`data-${string}`, string>>;
@@ -126,6 +127,7 @@ export function FolderLinkIndicator({
   unseen,
   open,
   onOpenChange,
+  onTriggerFocus,
   onTriggerBlur,
   describedBy,
   attributes,
@@ -154,7 +156,10 @@ export function FolderLinkIndicator({
                   className={cn('relative shrink-0', labelled && 'font-sans normal-case')}
                   aria-label={name}
                   aria-describedby={describedBy}
-                  onBlur={onTriggerBlur}
+                  onFocus={onTriggerFocus}
+                  onBlur={(event) => {
+                    if (document.activeElement !== event.currentTarget) onTriggerBlur?.();
+                  }}
                   {...attributes}
                 />
               }

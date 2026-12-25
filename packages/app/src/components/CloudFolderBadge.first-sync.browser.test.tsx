@@ -2,9 +2,13 @@ import type {
   CloudFolderState,
   CloudFolderTransfer,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import {
+  dismissCloudFolderIncident,
+  restoreCloudFolderIncident,
+} from '@/lib/cloud-folder-dismissals';
 import { cloudFolderStateIsRead, getCloudFolderState } from '@/lib/cloud-folder-state';
 import { FIRST_SYNC_SETTLE_MS } from '@/lib/first-folder-sync';
 import {
@@ -78,6 +82,12 @@ function transfer(
     assets: { done: assets, total: 2412 },
   };
 }
+
+const NOTHING: CloudFolderTransfer = {
+  direction: 'both',
+  documents: { done: 0, total: 0 },
+  assets: { done: 0, total: 0 },
+};
 
 function uploading(documents: number, assets: number): CloudFolderState {
   return firstSync({ phase: 'downloading', transfer: transfer('upload', documents, assets) });
@@ -230,6 +240,85 @@ describe('the header during the first sync of a folder', () => {
     await badgeGone();
   });
 
+  test.each([
+    { when: 'the upload', state: uploading(2830, 1028) },
+    { when: 'a pause', state: firstSync({ phase: 'paused', pauseReason: 'signed-out' }) },
+  ])(
+    'keeps the button that got the keyboard during $when until focus leaves it, also while another window is in front',
+    async ({ state }) => {
+      const bridge = installDesktop(state);
+      renderBadge();
+      const trigger = await screen.findByTestId('cloud-folder-badge');
+      act(() => trigger.focus());
+      push(bridge, uploading(2830, 1028));
+      await screen.findByRole('button', { name: 'Folder sync: Uploading' });
+      fireEvent.focusOut(trigger);
+
+      push(bridge, finished());
+      await screen.findByRole('button', { name: 'Folder sync: In sync' });
+      expect(document.activeElement).toBe(trigger);
+      await userEvent.tab();
+      await badgeGone();
+    },
+  );
+
+  test('tells a screen reader when it goes on to checking and when it is done, and nothing about a later sync', async () => {
+    useHeaderClock();
+    const bridge = installDesktop(uploading(2830, 1028));
+    renderBadge();
+    await readUnderHeaderClock();
+    const said = () => screen.getByTestId('first-sync-announcement').textContent;
+    expect(said()).toBe('');
+
+    push(bridge, uploading(2830, 2412));
+    expect(said()).toBe('Folder sync: Checking files');
+    push(bridge, finished());
+    expect(said()).toBe('');
+    settle();
+    expect(said()).toBe('Folder sync: In sync');
+
+    push(bridge, folderState({ phase: 'syncing', pending: 1 }));
+    expect(said()).toBe('');
+    push(bridge, folderState());
+    expect(said()).toBe('');
+  });
+
+  test('tells a screen reader about the step on screen also beside a file that the person dismissed', async () => {
+    useHeaderClock();
+    const file = stuckDoc();
+    const bridge = installDesktop({ ...uploading(2830, 1028), stuck: [file] });
+    renderBadge();
+    await readUnderHeaderClock();
+    onTestFinished(() => restoreCloudFolderIncident(BRAIN_URL, file.incidentId));
+    act(() => dismissCloudFolderIncident(BRAIN_URL, file.incidentId));
+    push(bridge, {
+      ...uploading(2830, 2412),
+      phase: 'needs-attention',
+      pending: 1,
+      stuck: [file],
+    });
+    expect(header()).toBe('Folder sync: Checking files');
+    expect(screen.getByTestId('first-sync-announcement').textContent).toBe(
+      'Folder sync: Checking files',
+    );
+  });
+
+  test('says once that a first sync without files is done, also when a page changes right after it', async () => {
+    useHeaderClock();
+    const bridge = installDesktop(firstSync({ phase: 'downloading', transfer: NOTHING }));
+    renderBadge();
+    await readUnderHeaderClock();
+    const said = () => screen.getByTestId('first-sync-announcement').textContent;
+
+    push(bridge, finished({ transfer: NOTHING }));
+    expect(said()).toBe('');
+    push(bridge, folderState({ phase: 'syncing', pending: 1 }));
+    push(bridge, finished({ transfer: NOTHING }));
+    expect(said()).toBe('');
+    settle();
+    expect(said()).toBe('Folder sync: In sync');
+  });
+
   test('a popover opened while the first sync is paused stays open once it resumes and finishes', async () => {
     const bridge = installDesktop(firstSync({ phase: 'paused', pauseReason: 'signed-out' }));
     renderBadge();
@@ -259,15 +348,10 @@ describe('the header during the first sync of a folder', () => {
   });
 
   test('a finished first sync that had no files says In sync in the open popover', async () => {
-    const nothing = {
-      direction: 'both',
-      documents: { done: 0, total: 0 },
-      assets: { done: 0, total: 0 },
-    } as const;
-    const bridge = installDesktop(firstSync({ phase: 'downloading', transfer: nothing }));
+    const bridge = installDesktop(firstSync({ phase: 'downloading', transfer: NOTHING }));
     renderBadge();
     await openBadge();
-    push(bridge, finished({ transfer: nothing }));
+    push(bridge, finished({ transfer: NOTHING }));
     expect((await screen.findByTestId('cloud-folder-phase')).textContent).toContain('In sync');
   });
 

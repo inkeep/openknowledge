@@ -17,11 +17,11 @@ interface GraphLegendLayout {
 const GRAPH_LEGEND_LAYOUTS: Record<GraphLegendVariant, GraphLegendLayout> = {
   fullscreen: {
     maxEntries: 10,
-    containerClassName: 'bottom-3 left-3 gap-1 rounded-lg px-3 py-2 text-xs',
+    containerClassName: 'bottom-3 left-3 max-w-1/2 gap-1 rounded-lg px-3 py-2 text-xs',
     titleClassName: 'mb-1.5',
     rowClassName: 'gap-2',
     swatchClassName: 'size-2.5',
-    labelClassName: 'max-w-[140px] truncate',
+    labelClassName: 'line-clamp-2 max-w-80 wrap-anywhere',
     overflowClassName: 'pl-[18px]',
   },
   docked: {

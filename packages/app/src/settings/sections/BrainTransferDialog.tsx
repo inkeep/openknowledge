@@ -383,6 +383,7 @@ export function BrainTransferDialog({
   const workspace = view.workspace;
   const held = view.kind === 'held';
   const targetName = nameOf(workspace);
+  const targetUrlName = targetName.slice(workspace.name.length);
   const previewTerminal = preview.isError
     ? transferFailure.previewProblem(preview.error, targetName)
     : null;
@@ -493,7 +494,7 @@ export function BrainTransferDialog({
                     >
                       <Trans>Workspace</Trans>
                     </th>
-                    <td className="px-4 py-3 text-muted-foreground max-sm:pe-2 max-sm:wrap-anywhere sm:truncate">
+                    <td className="px-4 py-3 wrap-anywhere text-muted-foreground max-sm:pe-2">
                       {sourceName}
                     </td>
                     <td className="px-4 py-2.5 max-sm:ps-0">
@@ -509,7 +510,16 @@ export function BrainTransferDialog({
                         disabled={pending}
                       >
                         <SelectTrigger aria-label={t`Workspace after the transfer`}>
-                          <SelectValue>{targetName}</SelectValue>
+                          <SelectValue>
+                            <span className="flex min-w-0 gap-1">
+                              <span className="truncate">{workspace.name}</span>
+                              {targetUrlName === '' ? null : (
+                                <span dir="rtl" className="max-w-2/3 shrink-0 truncate">
+                                  <bdi dir="ltr">{targetUrlName}</bdi>
+                                </span>
+                              )}
+                            </span>
+                          </SelectValue>
                         </SelectTrigger>
                         <SelectContent>
                           {targets.map((entry) => (
@@ -533,7 +543,7 @@ export function BrainTransferDialog({
                     >
                       <Trans>Workspace access</Trans>
                     </th>
-                    <td className="px-4 py-3 text-muted-foreground max-sm:pe-2 max-sm:wrap-anywhere sm:truncate">
+                    <td className="px-4 py-3 wrap-anywhere text-muted-foreground max-sm:pe-2">
                       {todayAudienceLabel}
                     </td>
                     <td className="px-4 py-2.5 max-sm:ps-0">

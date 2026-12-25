@@ -9527,6 +9527,9 @@ msgstr "পরিবর্তিত"
 msgid "Modify the link target, anchor, and display label."
 msgstr "লিংকের লক্ষ্য, অ্যাংকর ও প্রদর্শিত লেবেল বদলান।"
 
+msgid "Month"
+msgstr "মাস"
+
 msgid "Monthly"
 msgstr "মাসিক"
 
@@ -10097,6 +10100,9 @@ msgstr "পরের ছবি"
 
 msgid "Next match"
 msgstr "পরবর্তী মিল"
+
+msgid "Next month"
+msgstr "পরের মাস"
 
 msgid "Next page"
 msgstr "পরবর্তী পাতা"
@@ -12199,6 +12205,9 @@ msgstr "আগের ছবি"
 
 msgid "Previous match"
 msgstr "আগের মিল"
+
+msgid "Previous month"
+msgstr "আগের মাস"
 
 msgid "Previous page"
 msgstr "আগের পাতা"
@@ -18953,6 +18962,9 @@ msgstr "চ্যাটের ইতিহাসে লেখা যায়ন
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge এক্সটেনশন লেখা হয়েছে, কিন্তু ফোল্ডারটিকে বিশ্বস্ত হিসেবে চিহ্নিত করা যায়নি, তাই সেটি লোড হবে না। এই থ্রেডে OpenKnowledge টুল নেই।"
+
+msgid "Year"
+msgstr "বছর"
 
 msgid "Yearly"
 msgstr "বার্ষিক"

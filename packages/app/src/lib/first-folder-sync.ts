@@ -125,7 +125,10 @@ export function folderArrival(
     : 'settled';
 }
 
-function firstSyncOver(record: FirstFolderSyncRecord | null, state: CloudFolderState): boolean {
+export function firstSyncOver(
+  record: FirstFolderSyncRecord | null,
+  state: CloudFolderState,
+): boolean {
   if (record?.stage !== 'settled') return false;
   const match = bindingMatch(record, state);
   return match === 'same' || (match === 'undecided' && record.folder === state.folder);

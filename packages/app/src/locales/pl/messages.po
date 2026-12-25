@@ -9527,6 +9527,9 @@ msgstr "Zmodyfikowane"
 msgid "Modify the link target, anchor, and display label."
 msgstr "Zmień cel linku, kotwicę i etykietę wyświetlaną."
 
+msgid "Month"
+msgstr "Miesiąc"
+
 msgid "Monthly"
 msgstr "Miesięcznie"
 
@@ -10097,6 +10100,9 @@ msgstr "Następny obraz"
 
 msgid "Next match"
 msgstr "Następne dopasowanie"
+
+msgid "Next month"
+msgstr "Następny miesiąc"
 
 msgid "Next page"
 msgstr "Następna strona"
@@ -12199,6 +12205,9 @@ msgstr "Poprzedni obraz"
 
 msgid "Previous match"
 msgstr "Poprzednie dopasowanie"
+
+msgid "Previous month"
+msgstr "Poprzedni miesiąc"
 
 msgid "Previous page"
 msgstr "Poprzednia strona"
@@ -18953,6 +18962,9 @@ msgstr "Nie udało się zapisać w historii czatu."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "Zapisano rozszerzenie OpenKnowledge, ale nie udało się oznaczyć folderu jako zaufanego, więc nie zostanie ono wczytane. Ten wątek nie ma narzędzi OpenKnowledge."
+
+msgid "Year"
+msgstr "Rok"
 
 msgid "Yearly"
 msgstr "Rocznie"

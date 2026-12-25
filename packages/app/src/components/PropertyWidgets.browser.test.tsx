@@ -5,7 +5,9 @@ import { page, userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   DateWidget,
   ListWidget,
@@ -460,22 +462,22 @@ describe('a property field that you change', () => {
   });
 });
 
-describe('the calendar of a date field', () => {
-  async function openCalendar(value: string) {
-    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    const commits: string[] = [];
-    renderWithI18n(
-      <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />,
-    );
-    await page.getByTestId('date-widget').getByRole('textbox').click();
-    await userEvent.keyboard('{ArrowDown}');
-    await expect.element(page.getByRole('grid')).toBeVisible();
-    return commits;
-  }
+async function openCalendar(value: string) {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 23) });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const commits: string[] = [];
+  renderWithI18n(
+    <DateWidget keyName="due" value={value} onCommit={(next) => commits.push(next)} />,
+  );
+  await page.getByTestId('date-widget').getByRole('textbox').click();
+  await userEvent.keyboard('{ArrowDown}');
+  await expect.element(page.getByRole('grid')).toBeVisible();
+  return commits;
+}
 
+describe('the calendar of a date field', () => {
   test('in December, the next month opens and its dates can be picked', async () => {
     const commits = await openCalendar('2026-12-23');
     await expect
@@ -486,7 +488,7 @@ describe('the calendar of a date field', () => {
         }),
       )
       .toBeVisible();
-    await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+    await page.getByRole('button', { name: 'Next month' }).click();
     await page.getByRole('button', { name: /January 7, 2027/ }).click();
     expect(commits).toEqual(['2027-01-07']);
   });
@@ -501,20 +503,20 @@ describe('the calendar of a date field', () => {
       const commits = await openCalendar(value);
       const grid = (name: string) => page.getByRole('grid', { name, exact: true });
       await expect.element(grid(shown)).toBeVisible();
-      await page.getByRole('button', { name: 'Go to the Previous Month' }).click();
+      await page.getByRole('button', { name: 'Previous month' }).click();
       await expect.element(grid(before)).toBeVisible();
-      await page.getByRole('button', { name: 'Go to the Next Month' }).click();
-      await page.getByRole('button', { name: 'Go to the Next Month' }).click();
+      await page.getByRole('button', { name: 'Next month' }).click();
+      await page.getByRole('button', { name: 'Next month' }).click();
       await expect.element(grid(after)).toBeVisible();
-      await page.getByRole('combobox', { name: 'Choose the Year' }).selectOptions('2026');
+      await page.getByRole('combobox', { name: 'Year' }).selectOptions('2026');
       await expect.element(grid('July 2026')).toBeVisible();
       expect(commits).toEqual([]);
     },
   );
 
   test.each([
-    { value: '0001-01-15', button: 'Go to the Previous Month' },
-    { value: '9999-12-15', button: 'Go to the Next Month' },
+    { value: '0001-01-15', button: 'Previous month' },
+    { value: '9999-12-15', button: 'Next month' },
   ])('it stops at $value, past which a date cannot be stored', async ({ value, button }) => {
     await openCalendar(value);
     await expect
@@ -522,7 +524,7 @@ describe('the calendar of a date field', () => {
       .toHaveAttribute('aria-disabled', 'true');
   });
 
-  test('its month and weekday names are in the app language', async () => {
+  test('its words and the first day of its weeks follow the app language', async () => {
     onTestFinished(() => act(() => dynamicActivate('en')));
     await act(() => dynamicActivate('fr'));
     await openCalendar('2027-01-07');
@@ -532,7 +534,44 @@ describe('the calendar of a date field', () => {
     await expect.element(grid.getByText('J', { exact: true })).toBeVisible();
     await expect.element(grid.getByRole('button', { name: /^jeudi 7 janvier 2027/ })).toBeVisible();
     await expect
-      .element(page.getByRole('option', { name: 'janv.', exact: true }))
+      .element(
+        page
+          .getByRole('combobox', { name: 'Mois', exact: true })
+          .getByRole('option', { name: 'janv.', exact: true }),
+      )
       .toBeInTheDocument();
+    await expect.element(page.getByRole('combobox', { name: 'Année', exact: true })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Mois précédent' })).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Mois suivant' })).toBeVisible();
+    const weekStarts = grid.getByRole('row').first().getByRole('button').first();
+    await expect.element(weekStarts).toHaveAccessibleName('lundi 28 décembre 2026');
   });
+});
+
+describe('the calendar of a date field, as the app draws it', () => {
+  withAppStylesheet();
+
+  test.each([
+    { name: 'Month', colors: 'usual' },
+    { name: 'Year', colors: 'usual' },
+    { name: 'Month', colors: 'forced' },
+  ])(
+    'the $name list shows when the keyboard is on it, in $colors colors',
+    async ({ name, colors }) => {
+      if (colors === 'forced') await emulateForcedColors('light');
+      await openCalendar('2026-12-23');
+      const list = page.getByRole('combobox', { name, exact: true });
+      const drawn = () => {
+        const { boxShadow, outlineStyle, outlineWidth } = getComputedStyle(
+          list.element().parentElement as HTMLElement,
+        );
+        return `${boxShadow} ${outlineStyle} ${outlineWidth}`;
+      };
+      const without = drawn();
+      for (let step = 0; step < 6 && document.activeElement !== list.element(); step += 1)
+        await userEvent.tab();
+      await expect.element(list).toHaveFocus();
+      expect(drawn()).not.toBe(without);
+    },
+  );
 });

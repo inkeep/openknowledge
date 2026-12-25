@@ -9527,6 +9527,9 @@ msgstr "Modificado"
 msgid "Modify the link target, anchor, and display label."
 msgstr "Altere o destino do link, a âncora e o texto exibido."
 
+msgid "Month"
+msgstr "Mês"
+
 msgid "Monthly"
 msgstr "Mensal"
 
@@ -10097,6 +10100,9 @@ msgstr "Próxima imagem"
 
 msgid "Next match"
 msgstr "Próxima ocorrência"
+
+msgid "Next month"
+msgstr "Próximo mês"
 
 msgid "Next page"
 msgstr "Próxima página"
@@ -12199,6 +12205,9 @@ msgstr "Imagem anterior"
 
 msgid "Previous match"
 msgstr "Ocorrência anterior"
+
+msgid "Previous month"
+msgstr "Mês anterior"
 
 msgid "Previous page"
 msgstr "Página anterior"
@@ -18953,6 +18962,9 @@ msgstr "Não foi possível gravar no histórico de chats."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "A extensão do OpenKnowledge foi gravada, mas não deu para marcar a pasta como confiável, então ela não vai carregar. Esta conversa não tem as ferramentas do OpenKnowledge."
+
+msgid "Year"
+msgstr "Ano"
 
 msgid "Yearly"
 msgstr "Anual"

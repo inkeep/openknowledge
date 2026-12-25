@@ -9527,6 +9527,9 @@ msgstr "ترمیم شدہ"
 msgid "Modify the link target, anchor, and display label."
 msgstr "لنک کا ہدف، اینکر اور ظاہری لیبل تبدیل کریں۔"
 
+msgid "Month"
+msgstr "مہینہ"
+
 msgid "Monthly"
 msgstr "ماہانہ"
 
@@ -10097,6 +10100,9 @@ msgstr "اگلی تصویر"
 
 msgid "Next match"
 msgstr "اگلی مماثلت"
+
+msgid "Next month"
+msgstr "اگلا مہینہ"
 
 msgid "Next page"
 msgstr "اگلا صفحہ"
@@ -12199,6 +12205,9 @@ msgstr "پچھلی تصویر"
 
 msgid "Previous match"
 msgstr "پچھلی مماثلت"
+
+msgid "Previous month"
+msgstr "پچھلا مہینہ"
 
 msgid "Previous page"
 msgstr "پچھلا صفحہ"
@@ -18953,6 +18962,9 @@ msgstr "چیٹ کی سرگزشت میں لکھنا ناکام رہا۔"
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge ایکسٹینشن لکھ دی گئی، لیکن فولڈر کو قابلِ اعتماد نشان زد نہیں کیا جا سکا، اس لیے یہ لوڈ نہیں ہوگی۔ اس تھریڈ میں OpenKnowledge ٹولز نہیں ہیں۔"
+
+msgid "Year"
+msgstr "سال"
 
 msgid "Yearly"
 msgstr "سالانہ"

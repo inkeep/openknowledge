@@ -9529,6 +9529,9 @@ msgstr "Изменено"
 msgid "Modify the link target, anchor, and display label."
 msgstr "Измените назначение, якорь и отображаемую подпись ссылки."
 
+msgid "Month"
+msgstr "Месяц"
+
 msgid "Monthly"
 msgstr "Ежемесячно"
 
@@ -10099,6 +10102,9 @@ msgstr "Следующее изображение"
 
 msgid "Next match"
 msgstr "Следующее совпадение"
+
+msgid "Next month"
+msgstr "Следующий месяц"
 
 msgid "Next page"
 msgstr "Следующая страница"
@@ -12201,6 +12207,9 @@ msgstr "Предыдущее изображение"
 
 msgid "Previous match"
 msgstr "Предыдущее совпадение"
+
+msgid "Previous month"
+msgstr "Предыдущий месяц"
 
 msgid "Previous page"
 msgstr "Предыдущая страница"
@@ -18955,6 +18964,9 @@ msgstr "Не удалось выполнить запись в историю ч
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "Расширение OpenKnowledge записано, но папку не удалось отметить как доверенную, поэтому оно не загрузится. В этом диалоге нет инструментов OpenKnowledge."
+
+msgid "Year"
+msgstr "Год"
 
 msgid "Yearly"
 msgstr "Ежегодно"

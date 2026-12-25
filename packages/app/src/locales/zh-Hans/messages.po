@@ -9527,6 +9527,9 @@ msgstr "已修改"
 msgid "Modify the link target, anchor, and display label."
 msgstr "修改链接目标、锚点和显示标签。"
 
+msgid "Month"
+msgstr "月份"
+
 msgid "Monthly"
 msgstr "按月"
 
@@ -10097,6 +10100,9 @@ msgstr "下一张图片"
 
 msgid "Next match"
 msgstr "下一处匹配"
+
+msgid "Next month"
+msgstr "下个月"
 
 msgid "Next page"
 msgstr "下一页"
@@ -12199,6 +12205,9 @@ msgstr "上一张图片"
 
 msgid "Previous match"
 msgstr "上一处匹配"
+
+msgid "Previous month"
+msgstr "上个月"
 
 msgid "Previous page"
 msgstr "上一页"
@@ -18953,6 +18962,9 @@ msgstr "写入聊天记录失败。"
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "已写入 OpenKnowledge 扩展，但无法将该文件夹标记为受信任，因此它不会被加载。此线程没有 OpenKnowledge 工具。"
+
+msgid "Year"
+msgstr "年份"
 
 msgid "Yearly"
 msgstr "按年"

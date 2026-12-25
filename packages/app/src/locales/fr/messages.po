@@ -9527,6 +9527,9 @@ msgstr "Modifié"
 msgid "Modify the link target, anchor, and display label."
 msgstr "Modifiez la cible du lien, l'ancre et le libellé affiché."
 
+msgid "Month"
+msgstr "Mois"
+
 msgid "Monthly"
 msgstr "Mensuel"
 
@@ -10097,6 +10100,9 @@ msgstr "Image suivante"
 
 msgid "Next match"
 msgstr "Occurrence suivante"
+
+msgid "Next month"
+msgstr "Mois suivant"
 
 msgid "Next page"
 msgstr "Page suivante"
@@ -12199,6 +12205,9 @@ msgstr "Image précédente"
 
 msgid "Previous match"
 msgstr "Occurrence précédente"
+
+msgid "Previous month"
+msgstr "Mois précédent"
 
 msgid "Previous page"
 msgstr "Page précédente"
@@ -18953,6 +18962,9 @@ msgstr "L'écriture dans l'historique des discussions a échoué."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "L'extension OpenKnowledge a été écrite, mais le dossier n'a pas pu être marqué comme approuvé, donc elle ne se chargera pas. Ce fil n'a pas les outils OpenKnowledge."
+
+msgid "Year"
+msgstr "Année"
 
 msgid "Yearly"
 msgstr "Annuel"

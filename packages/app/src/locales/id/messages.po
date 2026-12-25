@@ -9527,6 +9527,9 @@ msgstr "Diubah"
 msgid "Modify the link target, anchor, and display label."
 msgstr "Ubah tujuan tautan, jangkar, dan label tampilannya."
 
+msgid "Month"
+msgstr "Bulan"
+
 msgid "Monthly"
 msgstr "Bulanan"
 
@@ -10097,6 +10100,9 @@ msgstr "Gambar berikutnya"
 
 msgid "Next match"
 msgstr "Kecocokan berikutnya"
+
+msgid "Next month"
+msgstr "Bulan berikutnya"
 
 msgid "Next page"
 msgstr "Halaman berikutnya"
@@ -12199,6 +12205,9 @@ msgstr "Gambar sebelumnya"
 
 msgid "Previous match"
 msgstr "Kecocokan sebelumnya"
+
+msgid "Previous month"
+msgstr "Bulan sebelumnya"
 
 msgid "Previous page"
 msgstr "Halaman sebelumnya"
@@ -18953,6 +18962,9 @@ msgstr "Gagal menulis ke riwayat chat."
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "Ekstensi OpenKnowledge sudah ditulis, tetapi folder tidak bisa ditandai tepercaya, jadi ekstensi itu tidak akan dimuat. Utas ini tidak memiliki alat OpenKnowledge."
+
+msgid "Year"
+msgstr "Tahun"
 
 msgid "Yearly"
 msgstr "Tahunan"

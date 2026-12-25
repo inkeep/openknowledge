@@ -9527,6 +9527,9 @@ msgstr "संशोधित"
 msgid "Modify the link target, anchor, and display label."
 msgstr "लिंक लक्ष्य, एंकर और प्रदर्शित लेबल बदलें।"
 
+msgid "Month"
+msgstr "महीना"
+
 msgid "Monthly"
 msgstr "मासिक"
 
@@ -10097,6 +10100,9 @@ msgstr "अगली छवि"
 
 msgid "Next match"
 msgstr "अगला मेल"
+
+msgid "Next month"
+msgstr "अगला महीना"
 
 msgid "Next page"
 msgstr "अगला पेज"
@@ -12199,6 +12205,9 @@ msgstr "पिछली छवि"
 
 msgid "Previous match"
 msgstr "पिछला मेल"
+
+msgid "Previous month"
+msgstr "पिछला महीना"
 
 msgid "Previous page"
 msgstr "पिछला पेज"
@@ -18953,6 +18962,9 @@ msgstr "चैट इतिहास में लिखना विफल र�
 
 msgid "Wrote the OpenKnowledge extension, but couldn't mark the folder trusted, so it won't load. This thread has no OpenKnowledge tools."
 msgstr "OpenKnowledge एक्सटेंशन लिख दिया गया, लेकिन फ़ोल्डर को विश्वसनीय चिह्नित नहीं किया जा सका, इसलिए वह लोड नहीं होगा। इस थ्रेड में OpenKnowledge टूल नहीं हैं।"
+
+msgid "Year"
+msgstr "वर्ष"
 
 msgid "Yearly"
 msgstr "वार्षिक"

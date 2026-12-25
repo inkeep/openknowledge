@@ -7,11 +7,12 @@ import {
   type FolderArrival,
   firstFolderSyncSettlesAt,
   firstFolderSyncShown,
+  firstSyncOver,
   folderArrival,
   nextFirstFolderSync,
   parseFirstFolderSyncRecord,
 } from '@/lib/first-folder-sync';
-import type { FirstFolderSync, FolderLinkStatus } from '@/lib/folder-link';
+import { type FirstFolderSync, type FolderLinkStatus, folderStatusLabel } from '@/lib/folder-link';
 import { pageBrain, shownBrainStorageScope, subscribePageBrain } from '@/lib/storage-scope';
 
 export const FIRST_SYNC_BASE = 'cloud-folder-first-sync-v1';
@@ -78,6 +79,25 @@ export function useFirstFolderSync(
   const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
   if (state == null || status === null) return null;
   return firstFolderSyncShown(parseFirstFolderSyncRecord(raw), state, status);
+}
+
+export function useFirstFolderSyncNews(
+  state: CloudFolderState | null | undefined,
+  status: FolderLinkStatus | null,
+): string | null {
+  const raw = useSyncExternalStore(subscribe, storedRecord, () => null);
+  const [stage, setStage] = useState<'none' | 'running' | 'finished'>('none');
+  const linked = state == null || status === null ? null : { state, status };
+  const record = parseFirstFolderSyncRecord(raw);
+  const sync = linked && firstFolderSyncShown(record, linked.state, linked.status);
+  let next = stage;
+  if (linked === null) next = 'none';
+  else if (sync !== null) next = 'running';
+  else if (stage === 'running' && firstSyncOver(record, linked.state)) next = 'finished';
+  else if (stage === 'finished' && linked.status.kind !== 'in-sync') next = 'none';
+  if (next !== stage) setStage(next);
+  if (sync?.kind === 'checking') return sync.label;
+  return next === 'finished' && linked !== null ? folderStatusLabel(linked.status) : null;
 }
 
 export function useFolderArrival(): FolderArrival {
