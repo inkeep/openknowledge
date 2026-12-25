@@ -9,7 +9,7 @@ import { decodeHrefAnchor } from '@inkeep/openknowledge-core/utils/resolve-inter
 import { resolveLinkTargetIntent } from '@/components/link-target-intent';
 import { hrefOfRoute, routeHref } from '@/lib/app-route';
 import { hashFromAssetPath, hashFromDocPath, pathOfPageToCreate } from '@/lib/doc-hash';
-import { openExternalUrl } from '@/lib/external-link';
+import { claimUnopenableLinkClick, openExternalUrl } from '@/lib/external-link';
 import { resolveAssetHrefPath, resolveDocumentForFileHref } from './extensions/link-resolution';
 import {
   activateAssetLink,
@@ -182,7 +182,8 @@ export function openMarkdownLink(
       activateAssetLink({ ...destination.file, newTab });
       return true;
     case 'external':
-      if (!isSafeNavigationUrl(destination.url)) return false;
+      if (!isSafeNavigationUrl(destination.url))
+        return claimUnopenableLinkClick(destination.url, newTab);
       openExternalUrl(destination.url, { newWindow });
       return true;
     case 'unlisted-page':

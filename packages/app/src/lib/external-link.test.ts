@@ -166,6 +166,16 @@ describe('a click that asks for a new window', () => {
     expect(openExternal.mock.calls).toEqual([['https://example.com', ...options]]);
   });
 
+  test.each([
+    ['a right-click', 2],
+    ["a press of the mouse's Back button", 3],
+  ])('%s opens nothing and stays with the page', (_name, button) => {
+    const preventDefault = vi.fn();
+    dispatchExternalLinkClick({ button, preventDefault }, 'https://example.com');
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+  });
+
   test('a link opened with a new window asked for hands that to the bridge', () => {
     openExternalUrl('https://example.com', { newWindow: true });
     expect(openExternal.mock.calls).toEqual([['https://example.com', { newWindow: true }]]);

@@ -22,6 +22,14 @@ export function sayLinkDidNotOpen(): void {
   toast.show({ title: t`Couldn't open the link.`, tone: 'error' });
 }
 
+export function claimUnopenableLinkClick(url: string, newTab: boolean): boolean {
+  if (newTab) {
+    warnBlockedScheme(url);
+    sayLinkDidNotOpen();
+  }
+  return newTab;
+}
+
 function sayUnlessOpened(handedOver: Promise<boolean>): void {
   void handedOver.then((opened) => {
     if (!opened) sayLinkDidNotOpen();
@@ -33,6 +41,7 @@ export function dispatchExternalLinkClick(
   url: string,
   newWindow?: boolean,
 ): void {
+  if ((e.button ?? 0) > 1) return;
   const handedOver = handOverExternalLinkClick(e, url, newWindow);
   if (handedOver) sayUnlessOpened(handedOver);
 }

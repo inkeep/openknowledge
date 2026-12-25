@@ -3,7 +3,7 @@ import { resolveWikiLinkTarget } from '@inkeep/openknowledge-core/utils/wiki-lin
 import { NodeSelection } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { pushRoute } from '@/lib/app-route';
-import { openExternalUrl } from '@/lib/external-link';
+import { claimUnopenableLinkClick, openExternalUrl } from '@/lib/external-link';
 import { resolveLinkTargetIntent } from '../../components/link-target-intent';
 import { hashFromAssetPath } from '../../lib/doc-hash';
 import { getInteractionLayer } from '../interaction-layer-host';
@@ -256,7 +256,8 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
           }
           return true;
         }
-        if (!isSafeNavigationUrl(classified.url)) return false;
+        if (!isSafeNavigationUrl(classified.url))
+          return claimUnopenableLinkClick(classified.url, activation.newTab);
         openExternalUrl(classified.url, { newWindow: activation.newWindow });
         return true;
       };

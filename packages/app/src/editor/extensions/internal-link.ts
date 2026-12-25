@@ -6,6 +6,7 @@ import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-cha
 import { classifyMarkdownHref } from '@inkeep/openknowledge-core/utils/link-targets';
 import { type Editor, getMarkRange, mergeAttributes } from '@tiptap/core';
 import { createElement } from 'react';
+import { claimUnopenableLinkClick } from '@/lib/external-link';
 import { claimFileUrlLinkClick, isFileUrlHref } from '../file-url-link-click';
 import { openMarkdownLink, resolveMarkdownLink } from '../markdown-link-destination';
 import { getPageListCache } from '../page-list-cache';
@@ -108,9 +109,11 @@ export const InternalLink = LinkFidelity.extend<InternalLinkOptions>({
       const info = getCurrentMarkInfo(editor.state, nodeId);
       const storedHref = info?.attrs?.href;
       if (typeof storedHref !== 'string' || !storedHref) return false;
-      if (!opensFileUrlLinks && isFileUrlHref(storedHref)) return false;
+      if (!opensFileUrlLinks && isFileUrlHref(storedHref))
+        return claimUnopenableLinkClick(storedHref, newTab);
       const fileUrlClick = claimFileUrlLinkClick(storedHref, { repeat });
-      if (fileUrlClick !== null) return fileUrlClick;
+      if (fileUrlClick !== null)
+        return fileUrlClick || claimUnopenableLinkClick(storedHref, newTab);
       const singleFileClick = claimSingleFileLinkClick(
         linkAsWritten(info?.attrs ?? {}, storedHref),
         documentPath,

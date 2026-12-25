@@ -826,7 +826,7 @@ describe('a file: link', () => {
   });
 
   test.each(['a desktop window showing a Cloud brain', 'the browser'])(
-    'in %s opens nothing and shows the link toolbar instead',
+    'in %s opens nothing: a Cmd/Ctrl-click says so, and a click shows the link toolbar instead',
     async (place) => {
       const open = refuseTabs();
       const desktop = place === 'the browser' ? null : desktopWindow('main');
@@ -846,6 +846,9 @@ describe('a file: link', () => {
       }
       const { element, nodeId, activeNode } = mountLink(markdownLink(REPORT));
 
+      await userEvent.click(element, cmdClick);
+      await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't open the link."]));
+      expect(activeNode()).toBeNull();
       await userEvent.click(element);
 
       await waitFor(() => expect(activeNode()).toBe(nodeId));
@@ -932,6 +935,24 @@ describe('a link inside a brain', () => {
     }
     expect(window.location.hash).toBe(NOTE_HASH);
   });
+
+  test.each([markdownLink('sms:+15555550100'), wikiLink('sms:+15555550100')])(
+    'to an address the app does not open, %s, opens its toolbar on a click, and says so and logs its scheme on a Cmd/Ctrl-click',
+    async (link) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      const open = refuseTabs();
+      const { element, nodeId, activeNode } = mountLink(link);
+
+      await userEvent.click(element);
+      expect(activeNode()).toBe(nodeId);
+      expect(warn).not.toHaveBeenCalled();
+
+      await userEvent.click(element, cmdClick);
+      await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't open the link."]));
+      expect(warn.mock.calls).toEqual([['[external-link] blocked non-safe scheme (sms:)']]);
+      expect(open).not.toHaveBeenCalled();
+    },
+  );
 
   test('embeds the file nearest its own page when two have the name', async () => {
     listBrain();

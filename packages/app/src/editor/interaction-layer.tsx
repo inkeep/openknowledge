@@ -398,7 +398,7 @@ export function createInteractionLayer(
 
   const onMouseActivate = (ev: Event): void => {
     const me = ev as MouseEvent;
-    if (me.button === 2) return;
+    if (me.button > 1) return;
     if (me.type === 'click' && me.button === 1) return;
     const id = resolveClickTargetNodeId(ev.target, store);
     if (id === null) return;

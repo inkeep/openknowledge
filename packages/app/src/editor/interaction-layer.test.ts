@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   createInteractionLayer,
   type InteractionControls,
@@ -386,26 +386,50 @@ describe('RegisterParams.handlePrimary (review Critical #3 / Major #4)', () => {
   });
 });
 
+function createLayerWithEditorEvents() {
+  const listeners = new Map<string, (ev: Event) => void>();
+  const dom = {
+    addEventListener: (type: string, handler: (ev: Event) => void) => {
+      listeners.set(type, handler);
+    },
+    removeEventListener: () => {},
+  } as unknown as HTMLElement;
+  const layer = createInteractionLayer({ editor: { editorView: { dom } } });
+  const fire = (type: string, ev: object): void => {
+    const handler = listeners.get(type);
+    if (!handler) throw new Error(`no ${type} listener on the editor DOM`);
+    handler(ev as Event);
+  };
+  return { layer, fire };
+}
+
+describe('a press on a link in the editor', () => {
+  test.each([
+    { press: 'the middle button', button: 1, follows: true },
+    { press: 'the right button', button: 2, follows: false },
+    { press: "the mouse's Back button", button: 3, follows: false },
+  ])('of $press follows it: $follows', ({ button, follows }) => {
+    const { layer, fire } = createLayerWithEditorEvents();
+    const handlePrimary = vi.fn(() => true);
+    layer.register({ ...makeReg('w1', 'wikiLink'), handlePrimary });
+    fire('auxclick', {
+      type: 'auxclick',
+      button,
+      detail: 1,
+      metaKey: false,
+      ctrlKey: false,
+      target: makeElement({ 'data-node-id': 'w1' }),
+      preventDefault: () => {},
+    });
+    expect(handlePrimary).toHaveBeenCalledTimes(follows ? 1 : 0);
+    expect(layer.getActiveNode()).toBeNull();
+    layer.destroy();
+  });
+});
+
 describe('RegisterParams.onDismiss across the ways a live registration stops being active', () => {
   function trackedReg(nodeId: string, dismissed: string[], extra: Partial<RegisterParams> = {}) {
     return { ...makeReg(nodeId, 'wikiLink'), ...extra, onDismiss: () => dismissed.push(nodeId) };
-  }
-
-  function createLayerWithEditorEvents() {
-    const listeners = new Map<string, (ev: Event) => void>();
-    const dom = {
-      addEventListener: (type: string, handler: (ev: Event) => void) => {
-        listeners.set(type, handler);
-      },
-      removeEventListener: () => {},
-    } as unknown as HTMLElement;
-    const layer = createInteractionLayer({ editor: { editorView: { dom } } });
-    const fire = (type: string, ev: object): void => {
-      const handler = listeners.get(type);
-      if (!handler) throw new Error(`no ${type} listener on the editor DOM`);
-      handler(ev as Event);
-    };
-    return { layer, fire };
   }
 
   test('setActiveNode(null) dismisses the active registration', () => {
