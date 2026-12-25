@@ -1819,6 +1819,7 @@ function installAppSessionAtReady(): void {
       ),
   });
   windowPlacement = createWindowPlacement({
+    platform: process.platform,
     screen,
     focused: () => BrowserWindow.getFocusedWindow(),
     cursorDisplay,

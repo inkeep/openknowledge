@@ -1,5 +1,5 @@
 import type { BrowserWindow, Display, Screen } from 'electron';
-import { cascadeBounds } from './cascade-position.ts';
+import { cascadeBounds, fitIntoWorkArea } from './cascade-position.ts';
 import type { WindowPlacementRequest } from './landing/landing.ts';
 import type { MacosSpacesBridge } from './macos-spaces.ts';
 import { newMainWindowBounds } from './main-window-size.ts';
@@ -22,6 +22,12 @@ export const MIN_VISIBLE_WIDTH_PX = 100;
 export const TITLE_BAR_REACH_PX = 40;
 
 const SIZE_ROUNDING_PX = 8;
+
+const EDGE_ROUNDING_PX = 3;
+
+const LIES_ON_SCREEN_PX = 12;
+
+const SCREENS_SETTLED_MS = 1000;
 
 export interface RestoredPlacement {
   bounds: PlacementRect;
@@ -53,6 +59,32 @@ export function resolveRestoredPlacement(input: {
   };
 }
 
+type Size = Pick<PlacementRect, 'width' | 'height'>;
+
+function sameSize(a: Size, b: Size): boolean {
+  return (
+    Math.abs(a.width - b.width) <= SIZE_ROUNDING_PX &&
+    Math.abs(a.height - b.height) <= SIZE_ROUNDING_PX
+  );
+}
+
+interface PlaceOnDisplay extends PlacementRect {
+  readonly displayId: number;
+  readonly displaySize: Size;
+}
+
+function samePlace(a: PlacementRect, b: PlacementRect): boolean {
+  return (['x', 'y', 'width', 'height'] as const).every(
+    (side) => Math.abs(a[side] - b[side]) <= EDGE_ROUNDING_PX,
+  );
+}
+
+function liesOn(rect: PlacementRect, area: PlacementRect): boolean {
+  const width = Math.min(rect.x + rect.width, area.x + area.width) - Math.max(rect.x, area.x);
+  const height = Math.min(rect.y + rect.height, area.y + area.height) - Math.max(rect.y, area.y);
+  return width >= LIES_ON_SCREEN_PX && height >= LIES_ON_SCREEN_PX;
+}
+
 export function sortWindowsByFocusSequence(
   windows: readonly RestoredWindow[],
   focusSeq: ReadonlyMap<string, number>,
@@ -65,15 +97,17 @@ export function sortWindowsByFocusSequence(
 // UPSTREAM(electron/electron#10862): on Windows, setBounds onto a display with another scale resizes the window by the ratio of the two; a second call starts from that display and keeps the size, but would shrink a window that already has it.
 function setBoundsOnItsDisplay(win: BrowserWindow, bounds: PlacementRect): void {
   win.setBounds(bounds);
-  const { width, height } = win.getBounds();
-  const resized =
-    Math.abs(width - bounds.width) > SIZE_ROUNDING_PX ||
-    Math.abs(height - bounds.height) > SIZE_ROUNDING_PX;
-  if (resized) win.setBounds(bounds);
+  if (!sameSize(win.getBounds(), bounds)) win.setBounds(bounds);
 }
 
 export function createWindowPlacement(deps: {
-  screen: Pick<Screen, 'getAllDisplays' | 'getPrimaryDisplay' | 'getDisplayMatching'>;
+  platform: NodeJS.Platform;
+  screen: Pick<Screen, 'getAllDisplays' | 'getPrimaryDisplay' | 'getDisplayMatching'> & {
+    on(
+      event: 'display-added' | 'display-removed' | 'display-metrics-changed',
+      listener: () => void,
+    ): void;
+  };
   focused(): BrowserWindow | null;
   cursorDisplay(): Display;
   spaces: MacosSpacesBridge;
@@ -84,6 +118,103 @@ export function createWindowPlacement(deps: {
 }) {
   const { screen, restoreSpaces } = deps;
   const cascadeOrder: BrowserWindow[] = [];
+  const askedSize = new WeakMap<BrowserWindow, Size>();
+  const inHand = new WeakSet<BrowserWindow>();
+  const hungOverTheEdge = new WeakMap<BrowserWindow | PersistedWindowBounds, PlaceOnDisplay>();
+  let settling: ReturnType<typeof setTimeout> | undefined;
+
+  function place(win: BrowserWindow, bounds: PlacementRect): void {
+    setBoundsOnItsDisplay(win, bounds);
+    if (deps.platform === 'win32')
+      askedSize.set(win, { width: bounds.width, height: bounds.height });
+  }
+
+  function withAskedSize(win: BrowserWindow, bounds: PlacementRect): PlacementRect {
+    const asked = askedSize.get(win);
+    return asked !== undefined && sameSize(asked, bounds) ? { ...bounds, ...asked } : bounds;
+  }
+
+  function insideItsScreen(bounds: PlacementRect): PlacementRect {
+    const screensUnder = screen
+      .getAllDisplays()
+      .filter((display) => liesOn(bounds, display.bounds));
+    if (screensUnder.length > 1) return bounds;
+    const inside = fitIntoWorkArea(bounds, screen.getDisplayMatching(bounds).workArea);
+    return samePlace(inside, bounds) ? bounds : inside;
+  }
+
+  function measurePlaceOnDisplay(bounds: PlacementRect): PlaceOnDisplay {
+    const { id: displayId, bounds: area } = screen.getDisplayMatching(bounds);
+    return {
+      ...bounds,
+      displayId,
+      displaySize: area,
+      x: bounds.x - area.x,
+      y: bounds.y - area.y,
+    };
+  }
+
+  function hangsWhereHandsLeftIt(win: BrowserWindow, bounds: PlacementRect): boolean {
+    const hung = hungOverTheEdge.get(win);
+    if (hung === undefined) return false;
+    const now = measurePlaceOnDisplay(bounds);
+    return (
+      hung.displayId === now.displayId &&
+      sameSize(hung.displaySize, now.displaySize) &&
+      samePlace(hung, now)
+    );
+  }
+
+  function passOnWhereHandsLeftIt(
+    from: BrowserWindow | PersistedWindowBounds,
+    to: BrowserWindow | PersistedWindowBounds,
+  ): void {
+    const hung = hungOverTheEdge.get(from);
+    if (hung !== undefined) hungOverTheEdge.set(to, hung);
+  }
+
+  function rememberWhereHandsLeave(win: BrowserWindow): void {
+    const taken = () => {
+      inHand.add(win);
+    };
+    const letGo = () => {
+      inHand.delete(win);
+      const bounds = withAskedSize(win, win.getBounds());
+      if (insideItsScreen(bounds) === bounds) hungOverTheEdge.delete(win);
+      else hungOverTheEdge.set(win, measurePlaceOnDisplay(bounds));
+    };
+    win.on('will-move', taken);
+    win.on('will-resize', taken);
+    win.on('moved', letGo);
+    win.on('resized', () => {
+      askedSize.delete(win);
+      letGo();
+    });
+  }
+
+  function bringWindowsBackInside(): void {
+    for (const win of cascadeOrder) {
+      if (win.isDestroyed()) continue;
+      if (win.isMinimized()) win.off('restore', screensChanged).once('restore', screensChanged);
+      if (win.isMinimized() || win.isMaximized() || win.isFullScreen()) continue;
+      if (inHand.has(win)) continue;
+      const bounds = withAskedSize(win, win.getBounds());
+      if (hangsWhereHandsLeftIt(win, bounds)) continue;
+      const inside = insideItsScreen(bounds);
+      if (inside !== bounds) place(win, inside);
+    }
+  }
+
+  function screensChanged(): void {
+    clearTimeout(settling);
+    settling = setTimeout(bringWindowsBackInside, SCREENS_SETTLED_MS);
+  }
+
+  if (deps.platform === 'win32') {
+    screen.on('display-added', screensChanged);
+    screen.on('display-removed', screensChanged);
+    screen.on('display-metrics-changed', screensChanged);
+  }
 
   function pickCascadeAnchor(display?: Display): BrowserWindow | undefined {
     const eligible = (win: BrowserWindow) =>
@@ -101,6 +232,7 @@ export function createWindowPlacement(deps: {
 
   function registerCascadeAnchor(win: BrowserWindow): void {
     cascadeOrder.push(win);
+    if (deps.platform === 'win32') rememberWhereHandsLeave(win);
     win.on('closed', () => {
       const idx = cascadeOrder.indexOf(win);
       if (idx !== -1) cascadeOrder.splice(idx, 1);
@@ -117,7 +249,7 @@ export function createWindowPlacement(deps: {
         size: { width, height },
         workArea: screen.getDisplayMatching(anchorBounds).workArea,
       });
-      if (bounds) setBoundsOnItsDisplay(win, bounds);
+      if (bounds) place(win, bounds);
     }
     registerCascadeAnchor(win);
   }
@@ -134,10 +266,7 @@ export function createWindowPlacement(deps: {
       (anchorBounds === null
         ? screen.getPrimaryDisplay()
         : screen.getDisplayMatching(anchorBounds));
-    setBoundsOnItsDisplay(
-      win,
-      newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }),
-    );
+    place(win, newMainWindowBounds({ anchor: anchorBounds, workArea: display.workArea }));
     registerCascadeAnchor(win);
   }
 
@@ -173,7 +302,9 @@ export function createWindowPlacement(deps: {
       else applyCascadePosition(win);
       return;
     }
-    setBoundsOnItsDisplay(win, placement.bounds);
+    if (bounds !== null) passOnWhereHandsLeftIt(bounds, win);
+    const stays = deps.platform !== 'win32' || hangsWhereHandsLeftIt(win, placement.bounds);
+    place(win, stays ? placement.bounds : insideItsScreen(placement.bounds));
     if (placement.fullscreen ? !options.restore : placement.maximize) {
       win.once('show', () => {
         if (win.isDestroyed()) return;
@@ -185,11 +316,13 @@ export function createWindowPlacement(deps: {
   }
 
   function boundsOf(win: BrowserWindow): PersistedWindowBounds {
-    return {
-      ...win.getNormalBounds(),
+    const bounds = {
+      ...withAskedSize(win, win.getNormalBounds()),
       isMaximized: win.isMaximized(),
       isFullScreen: win.isFullScreen() || restoreSpaces.isFullScreenPending(win),
     };
+    passOnWhereHandsLeftIt(win, bounds);
+    return bounds;
   }
 
   return { placeAppWindow, applyCascadePosition, boundsOf };
