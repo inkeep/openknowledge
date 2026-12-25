@@ -54,6 +54,24 @@ function rig(options: {
   return { deps, requests, removed };
 }
 
+async function listening(
+  handle: (path: string, headers: IncomingHttpHeaders, res: ServerResponse) => void,
+): Promise<number> {
+  const listener = createServer((req, res) => {
+    req.resume();
+    handle(req.url ?? '', req.headers, res);
+  });
+  await new Promise<void>((resolveListen) => listener.listen(0, '127.0.0.1', resolveListen));
+  onTestFinished(
+    () =>
+      new Promise<void>((resolveClose) => {
+        listener.closeAllConnections();
+        listener.close(() => resolveClose());
+      }),
+  );
+  return (listener.address() as AddressInfo).port;
+}
+
 describe('retireLocalServer', () => {
   test.each([
     {
@@ -188,6 +206,21 @@ describe('retireLocalServer', () => {
         },
       }),
     ).toMatchObject({ kind: 'refused', reason: 'no-answer' });
+    expect(
+      await retireLocalServer(LOCK_DIR, {
+        ...rig({}).deps,
+        fetch: async () => {
+          const cause = Object.assign(new Error('connect EPERM 127.0.0.1'), { code: 'EPERM' });
+          throw new TypeError('fetch failed', { cause });
+        },
+      }),
+    ).toMatchObject({
+      kind: 'refused',
+      reason: 'not-asked',
+      blocked: true,
+      message:
+        'The stop request could not be sent from here, for example because an agent sandbox blocks it.',
+    });
     expect(await retireLocalServer(LOCK_DIR, rig({ status: 403 }).deps)).toMatchObject({
       kind: 'refused',
       reason: 'rejected',
@@ -195,24 +228,41 @@ describe('retireLocalServer', () => {
     });
   });
 
-  test('a lock port that redirects is refused, and the secret never leaves it', async () => {
-    async function listening(
-      handle: (path: string, headers: IncomingHttpHeaders, res: ServerResponse) => void,
-    ): Promise<number> {
-      const listener = createServer((req, res) => {
-        req.resume();
-        handle(req.url ?? '', req.headers, res);
+  test.each([
+    {
+      status: 200,
+      outcome: { kind: 'retired', clean: true, phaseErrors: [] },
+    },
+    {
+      status: 403,
+      outcome: {
+        kind: 'refused',
+        reason: 'rejected',
+        message: 'The brain server refused to stop (HTTP 403).',
+      },
+    },
+  ])(
+    'a status $status whose body breaks off is still the answer of the server',
+    async ({ status, outcome }) => {
+      const port = await listening((_path, _headers, res) => {
+        res.writeHead(status, { 'content-type': 'application/json', 'content-length': '100' });
+        res.write('{', () => res.destroy());
       });
-      await new Promise<void>((resolveListen) => listener.listen(0, '127.0.0.1', resolveListen));
-      onTestFinished(
-        () =>
-          new Promise<void>((resolveClose) => {
-            listener.closeAllConnections();
-            listener.close(() => resolveClose());
-          }),
-      );
-      return (listener.address() as AddressInfo).port;
-    }
+      const { deps, requests } = rig({});
+      expect(
+        await retireLocalServer(LOCK_DIR, {
+          ...deps,
+          fetch: async (url, init) => {
+            await deps.fetch(url, init);
+            return fetch(`http://127.0.0.1:${port}/`, init);
+          },
+        }),
+      ).toEqual(outcome);
+      expect(requests).toHaveLength(1);
+    },
+  );
+
+  test('a lock port that redirects is refused, and the secret never leaves it', async () => {
     const reachedOffPort: { path: string; secret: string | string[] | undefined }[] = [];
     const offPort = await listening((path, headers, res) => {
       reachedOffPort.push({ path, secret: headers[INSTANCE_SECRET_HEADER] });

@@ -34,6 +34,7 @@ import {
   forwardedToolFailure,
   namesLocalBrain,
   nothingRan as provenNothingRan,
+  sentOnce,
   withoutSelectors,
 } from '@inkeep/openknowledge-server/brain-forwarding';
 import type {
@@ -268,7 +269,9 @@ export async function probeBrainHost(
           [CONNECTION_TYPE_HEADER]: agentConnectionType(process.env, 'mcp'),
           ...(options.nameBrain && { [BRAIN_ID_HEADER]: brainId }),
         },
-        body: JSON.stringify({ jsonrpc: '2.0', id: 'probe', method: 'tools/list', params: {} }),
+        ...sentOnce(
+          JSON.stringify({ jsonrpc: '2.0', id: 'probe', method: 'tools/list', params: {} }),
+        ),
         signal: options.signal
           ? AbortSignal.any([options.signal, AbortSignal.timeout(5000)])
           : AbortSignal.timeout(5000),

@@ -23,6 +23,8 @@ import { readRegisteredProcessStart, START_QUERY_FAILED } from './host-registry.
 const UNVERIFIED_REASON = `${START_QUERY_FAILED}, so it was not signalled`;
 const FOLDER_UNRECORDED_REASON = 'its brain folder was not recorded, so it was not signalled';
 const GIT_OPERATION_REASON = 'a git operation is in progress in its folder';
+const BLOCKED_REASON =
+  'the stop request could not be sent from here, for example because an agent sandbox blocks it, so it was not signalled';
 const SURVIVOR_REASON = 'it was still running after it was signalled';
 const SIGNALLED_UNVERIFIED_REASON = `it was signalled, but ${START_QUERY_FAILED}, so whether it ended is unknown`;
 const supervisedReason = (hostPid: number) =>
@@ -54,6 +56,7 @@ export interface RegisteredHold {
   readonly reason: string;
   readonly endManually: boolean;
   readonly wait?: HoldWait;
+  readonly blocked?: true;
 }
 
 interface LeftRegistered extends RegisteredHold {
@@ -69,7 +72,7 @@ export interface EndedRegistered {
 
 type Paths = Pick<BackgroundHostPaths, 'home' | 'runDir'>;
 type Identity = 'same' | 'gone' | 'unknown';
-type Delivery = Identity | { readonly undelivered: string };
+type Delivery = Identity | RegisteredHold;
 
 const SELF: ReadonlySet<number> = new Set([process.pid]);
 
@@ -123,10 +126,12 @@ function retirePlan(entry: RegisteredProcess, deps: RegisteredProcessDeps): Reti
 function retireHold(outcome: RetireOutcome, waitMs: number, lock: string): RegisteredHold {
   switch (outcome.kind) {
     case 'refused':
-      return {
-        reason: `it refused the retire request (${outcome.message}), so it was not signalled`,
-        endManually: true,
-      };
+      return outcome.blocked
+        ? { reason: BLOCKED_REASON, endManually: false, blocked: true }
+        : {
+            reason: `it refused the retire request (${outcome.message}), so it was not signalled`,
+            endManually: true,
+          };
     case 'not-running':
       return {
         reason: `${lock} when it was to be asked to retire, but it was still running, so it was not signalled`,
@@ -211,8 +216,19 @@ export async function endRegisteredProcesses(
   const killWaitMs = deps.killWaitMs ?? REGISTERED_KILL_WAIT_MS;
   const retire =
     deps.retire ??
-    ((lockDir: string, timeoutMs: number, pid: number) =>
-      retireBrainServer(lockDir, { deadlineAt: Date.now() + timeoutMs }, fetch, Date.now, { pid }));
+    (async (lockDir: string, timeoutMs: number, pid: number) => {
+      const deadlineAt = Date.now() + timeoutMs;
+      const leftMs = () => Math.max(0, deadlineAt - Date.now());
+      while (readServerLock(lockDir)?.port === 0 && hasEntry(pid) && leftMs() > 0)
+        await sleep(pollMs);
+      return retireBrainServer(
+        lockDir,
+        { deadlineAt },
+        (url, init) => fetch(url, { ...init, signal: AbortSignal.timeout(leftMs()) }),
+        Date.now,
+        { pid },
+      );
+    });
   const lockPid = lockPidReader(deps);
   const identity = identityCheck(deps);
   const found = liveRegisteredProcesses(paths, deps, except);
@@ -221,7 +237,7 @@ export async function endRegisteredProcesses(
     unverified: found.unverified.filter(select),
   };
   const ended: RegisteredProcess[] = [];
-  const signalled: RegisteredProcess[] = [];
+  const signalled = new Set<RegisteredProcess>();
   const left: LeftRegistered[] = [];
   const end = (entry: RegisteredProcess) => {
     forget(paths, entry.pid, deps.warn);
@@ -250,24 +266,17 @@ export async function endRegisteredProcesses(
       signalling.push(entry);
     }
   }
-  const waitGone = async (
-    entries: readonly VerifiedRegistered[],
-    deadlineOf: (entry: VerifiedRegistered) => number,
-  ) => {
-    let alive = entries.filter((entry) => hasEntry(entry.pid));
-    for (;;) {
-      const waiting = alive.filter((entry) => Date.now() < deadlineOf(entry));
-      if (waiting.length === 0) return alive.filter((entry) => isAlive(entry.pid));
-      const next = Math.min(...waiting.map(deadlineOf));
-      await sleep(Math.min(pollMs, Math.max(0, next - Date.now())));
-      alive = alive.filter((entry) => hasEntry(entry.pid));
-    }
+  const goneBy = async ({ pid }: VerifiedRegistered, deadline: number): Promise<boolean> => {
+    while (hasEntry(pid) && Date.now() < deadline)
+      await sleep(Math.min(pollMs, Math.max(0, deadline - Date.now())));
+    return !hasEntry(pid) || !isAlive(pid);
   };
   const retireOne = async ({ entry, lockDir }: (typeof retiring)[number]) => {
     const now = identity(entry);
     if (now === 'gone') return end(entry);
     if (now === 'unknown') return leave(entry, UNVERIFIED_REASON);
     const deadline = Date.now() + retireWaitMs;
+    const wasDraining = readServerLock(lockDir)?.draining === true;
     const outcome = await retire(lockDir, retireWaitMs, entry.pid).catch(
       (error: unknown): RetireOutcome =>
         lockPid(lockDir) === entry.pid
@@ -278,20 +287,34 @@ export async function endRegisteredProcesses(
             }
           : { kind: 'not-running' },
     );
+    if (outcome.kind === 'refused' && outcome.reason === 'no-answer')
+      return killAt(entry, deadline, () => {
+        const holder = lockPid(lockDir);
+        if (holder !== entry.pid)
+          return { reason: lockFound(entry.pid, lockDir, holder), endManually: true };
+        if (readServerLock(lockDir)?.draining !== true) return brainHold(entry);
+        return wasDraining
+          ? (brainHold(entry) ?? {
+              reason: 'it was shutting down already and has not finished',
+              endManually: true,
+            })
+          : { reason: 'it is still shutting down', endManually: false, wait: 'retire' };
+      });
     const lock = lockFound(entry.pid, lockDir, lockPid(lockDir));
-    const stillAlive = await waitGone(
-      outcome.kind === 'retired' || outcome.kind === 'not-running' ? [entry] : [],
-      () => deadline,
-    );
-    if ((outcome.kind === 'retired' || outcome.kind === 'not-running') && stillAlive.length === 0)
-      return end(entry);
+    if (outcome.kind === 'retired' || outcome.kind === 'not-running') await goneBy(entry, deadline);
     if (!isAlive(entry.pid)) return end(entry);
     const kept = retireHold(outcome, retireWaitMs, lock);
     leave(entry, kept.reason, kept);
   };
-  const deliver = (entry: VerifiedRegistered, sig: NodeJS.Signals): Delivery => {
+  const deliver = (
+    entry: VerifiedRegistered,
+    sig: NodeJS.Signals,
+    holdNow: () => RegisteredHold | null,
+  ): Delivery => {
+    const kept = holdNow();
     const now = identity(entry);
     if (now !== 'same') return now;
+    if (kept !== null) return kept;
     try {
       signal(entry.pid, sig);
       return 'same';
@@ -299,38 +322,45 @@ export async function endRegisteredProcesses(
       const code = (error as NodeJS.ErrnoException).code ?? String(error);
       return code === 'ESRCH'
         ? 'gone'
-        : { undelivered: `the ${sig} signal could not be delivered (${code})` };
+        : { reason: `the ${sig} signal could not be delivered (${code})`, endManually: true };
     }
   };
   const settle = (entry: VerifiedRegistered, result: Delivery, unknownReason: string) => {
     if (result === 'gone') end(entry);
     else if (result === 'unknown') leave(entry, unknownReason);
-    else if (typeof result === 'object') leave(entry, result.undelivered);
+    else if (typeof result === 'object') leave(entry, result.reason, result);
     return result === 'same';
   };
-  const signalAll = async () => {
-    const termedAt = new Map<VerifiedRegistered, number>();
-    for (const entry of signalling)
-      if (settle(entry, deliver(entry, 'SIGTERM'), UNVERIFIED_REASON))
-        termedAt.set(entry, Date.now());
-    const termed = [...termedAt.keys()];
-    signalled.push(...termed);
-    const stubborn = await waitGone(termed, (entry) => (termedAt.get(entry) ?? 0) + termGraceMs);
-    for (const entry of termed) if (!stubborn.includes(entry)) end(entry);
-    const killedAt = new Map<VerifiedRegistered, number>();
-    for (const entry of stubborn)
-      if (settle(entry, deliver(entry, 'SIGKILL'), SIGNALLED_UNVERIFIED_REASON))
-        killedAt.set(entry, Date.now());
-    const killed = [...killedAt.keys()];
-    const survivors = await waitGone(killed, (entry) => (killedAt.get(entry) ?? 0) + killWaitMs);
-    for (const entry of killed)
-      if (survivors.includes(entry)) leave(entry, SURVIVOR_REASON);
-      else end(entry);
+  const send = (
+    entry: VerifiedRegistered,
+    sig: NodeJS.Signals,
+    holdNow: () => RegisteredHold | null = () => null,
+  ): boolean => {
+    const sent = settle(
+      entry,
+      deliver(entry, sig, holdNow),
+      signalled.has(entry) ? SIGNALLED_UNVERIFIED_REASON : UNVERIFIED_REASON,
+    );
+    if (sent) signalled.add(entry);
+    return sent;
   };
-  await Promise.all([...retiring.map(retireOne), signalAll()]);
+  const killAt = async (
+    entry: VerifiedRegistered,
+    deadline: number,
+    holdNow?: () => RegisteredHold | null,
+  ) => {
+    if (await goneBy(entry, deadline)) return end(entry);
+    if (!send(entry, 'SIGKILL', holdNow)) return;
+    if (await goneBy(entry, Date.now() + killWaitMs)) end(entry);
+    else leave(entry, SURVIVOR_REASON);
+  };
+  const signalOne = async (entry: VerifiedRegistered) => {
+    if (send(entry, 'SIGTERM')) await killAt(entry, Date.now() + termGraceMs);
+  };
+  await Promise.all([...retiring.map(retireOne), ...signalling.map(signalOne)]);
   return {
     ended,
-    signalled: signalled.filter((entry) => ended.includes(entry)),
+    signalled: [...signalled].filter((entry) => ended.includes(entry)),
     left,
     ...(found.readIssues && { readIssues: found.readIssues }),
   };

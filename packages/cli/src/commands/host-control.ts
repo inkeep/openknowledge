@@ -45,8 +45,10 @@ import { folderSyncRecordsProblem } from '../background-host/sync/folder-sync-re
 import {
   FOLDER_SYNC_RUNNING_REQUEST,
   FolderSyncRunningReplySchema,
+  READING_FOLDER_METHODS,
 } from '../background-host/sync/folder-sync-running.ts';
 import { ossBuildFor, ossHostOrigin } from '../brain/cli-install-kind.ts';
+import { LEAVE_SANDBOX_REMEDY } from '../brain/connection-errors.ts';
 import { brainCliProduct, earlierBackgroundProcessAdvice } from '../brain/running-product.ts';
 import type {
   FolderSyncBinding,
@@ -419,15 +421,23 @@ async function controlOwner(
 
 type HostUnavailable = FolderSyncUnavailable;
 
+interface OwnerRequestOptions<T> {
+  readonly reads: boolean;
+  readonly brain?: string;
+  readonly timeoutMs?: number;
+  readonly whenNone?: T;
+}
+
 type OwnerRequests = <T>(
   use: (request: (kind: string, params: Record<string, unknown>) => Promise<unknown>) => Promise<T>,
-  options?: { readonly timeoutMs?: number; readonly whenNone?: T },
+  options: OwnerRequestOptions<T>,
 ) => Promise<T | HostUnavailable>;
 
 function startingOwner(
   target: ReturnType<typeof controlTarget>,
   startHost: () => Promise<GatewayStart>,
   notRunningMessage: string,
+  statusCommand: string,
 ): OwnerRequests {
   const nextLockReading = gatewayLockReadings();
   const notRunning = (): FolderSyncUnavailable => ({
@@ -438,8 +448,8 @@ function startingOwner(
     use: (
       request: (kind: string, params: Record<string, unknown>) => Promise<unknown>,
     ) => Promise<T>,
-    options: { readonly timeoutMs?: number; readonly whenNone?: T } = {},
-    ending = false,
+    options: OwnerRequestOptions<T>,
+    askedBefore = false,
   ): Promise<T | FolderSyncUnavailable> => {
     const owner = await controlOwner(
       target,
@@ -454,11 +464,22 @@ function startingOwner(
     try {
       return await use((kind, params) => control.request(kind, params, { timeoutMs }));
     } catch (error) {
-      if (!(error instanceof server.ControlError) || error.code !== 'ending') throw error;
+      const connectionLost =
+        error instanceof server.LostControlCall &&
+        !(error instanceof server.ControlUnansweredError);
+      if (connectionLost && error.delivery === 'possibly-applied' && !options.reads) {
+        const brain = options.brain === undefined ? '' : ` --brain ${options.brain}`;
+        throw new server.ControlError(
+          'failed',
+          `it stopped first, so the change may have been made. Run \`${brainCliProduct().cliCommandName} ${statusCommand}${brain}\` to check.`,
+        );
+      }
+      const ending = error instanceof server.ControlError && error.code === 'ending';
+      if (!ending && (!connectionLost || askedBefore)) throw error;
     } finally {
       control.close();
     }
-    return ending
+    return askedBefore
       ? { unavailable: 'stopping', message: stopping(owner.pid).stopping }
       : withOwner(use, options, true);
   };
@@ -475,6 +496,7 @@ export async function loadFolderSyncControl(
     controlTarget(home, version, env),
     startHost,
     `The ${brainCliProduct().productName} background process is not running, so no folder syncs right now.`,
+    'folder-sync status',
   );
   return {
     running: () =>
@@ -482,10 +504,12 @@ export async function loadFolderSyncControl(
         async (request) =>
           FolderSyncRunningReplySchema.parse(await request(FOLDER_SYNC_RUNNING_REQUEST, {}))
             .running,
-        { whenNone: false },
+        { reads: true, whenNone: false },
       ),
     folders: () =>
-      withOwner(async (request) => readFolderListing(await request('folder-states', {}))),
+      withOwner(async (request) => readFolderListing(await request('folder-states', {})), {
+        reads: true,
+      }),
     call: (method, args, options) =>
       withOwner(
         async (request) => {
@@ -494,7 +518,11 @@ export async function loadFolderSyncControl(
           } | null;
           return { value: answer?.value ?? null };
         },
-        options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs },
+        {
+          reads: READING_FOLDER_METHODS.has(method),
+          ...(typeof args[0] === 'string' ? { brain: args[0] } : {}),
+          ...(options?.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
+        },
       ),
   };
 }
@@ -514,6 +542,7 @@ export async function loadStartAtLoginControl(
     controlTarget(home, version, env),
     startHost,
     `${brainCliProduct().productName} is not running, so Start at login could not be read or changed.`,
+    'start-at-login status',
   );
   const server = await import('@inkeep/openknowledge-core/server');
   return (chosen) =>
@@ -534,7 +563,7 @@ export async function loadStartAtLoginControl(
           throw error;
         }
       },
-      { timeoutMs: START_AT_LOGIN_CALL_TIMEOUT_MS },
+      { reads: chosen === undefined, timeoutMs: START_AT_LOGIN_CALL_TIMEOUT_MS },
     );
 }
 
@@ -567,6 +596,11 @@ type RegisteredSweep = Awaited<
   >
 >;
 
+interface StopRequest {
+  readonly name: string;
+  readonly pid?: number;
+}
+
 type RunningBrain = ReportedHostProcess & { readonly project: string };
 
 function runningBrain(entry: ReportedHostProcess): RunningBrain[] {
@@ -586,12 +620,13 @@ function brainOutcomes(swept: RegisteredSweep): {
       brain: entry.project ?? `pid ${entry.pid}`,
       forced: swept.signalled.includes(entry),
     })),
-    left: swept.left.map(({ entry, reason, endManually, wait }) => ({
+    left: swept.left.map(({ entry, reason, endManually, wait, blocked }) => ({
       brain: entry.project ?? null,
       pid: entry.pid,
       reason,
       endManually,
       ...(wait === undefined ? {} : { wait }),
+      ...(blocked === undefined ? {} : { blocked }),
     })),
   };
 }
@@ -805,7 +840,11 @@ export async function loadHostControl(
       ? { projectId: id, unavailable: entry.message }
       : { projectId: id };
   };
-  const requestStop = (control: ControlClient, name: string, saved?: SavedStopTarget) => {
+  const requestStop = (
+    control: ControlClient,
+    { name, pid }: StopRequest,
+    saved?: SavedStopTarget,
+  ) => {
     const limits = { timeoutMs: server.BRAIN_STOP_WAIT_MS };
     if (saved)
       return control.request(
@@ -816,21 +855,21 @@ export async function loadHostControl(
         },
         limits,
       );
-    return control.request('stop-project', { name }, limits);
+    return control.request('stop-project', { name, ...(pid === undefined ? {} : { pid }) }, limits);
   };
-  const stopThroughHost = async (
-    names: readonly string[],
+  const stopThroughHost = async <Request extends StopRequest>(
+    requested: readonly Request[],
     saved?: SavedStopTarget,
-  ): Promise<{ readonly name: string; readonly outcome: BrainStop }[]> => {
-    const answered: { readonly name: string; readonly outcome: BrainStop }[] = [];
+  ): Promise<(Request & { readonly outcome: BrainStop })[]> => {
+    const answered: (Request & { readonly outcome: BrainStop })[] = [];
     let cause: string | undefined;
     const sent = await withOwner(async (control, discovery) => {
-      for (const name of names) {
+      for (const request of requested) {
         try {
           const operation = saved ? 'stop-brain-by-id' : 'stop-project';
-          const reply = stopBrainReplySchema.safeParse(await requestStop(control, name, saved));
+          const reply = stopBrainReplySchema.safeParse(await requestStop(control, request, saved));
           answered.push({
-            name,
+            ...request,
             outcome: reply.success
               ? reply.data
               : { kind: 'failed', message: unreadable(operation, reply.error).unreadable },
@@ -839,17 +878,18 @@ export async function loadHostControl(
           if (!(error instanceof server.ControlError)) cause = errorText(error);
           else if (error.code === 'ending') cause = stopping(discovery.pid).stopping;
           else cause = errorText(error);
-          answered.push({ name, outcome: { kind: 'failed', message: cause } });
+          answered.push({ ...request, outcome: { kind: 'failed', message: cause } });
           break;
         }
       }
       return 'sent' as const;
     });
-    if (sent !== 'sent') return names.map((name) => ({ name, outcome: notAnswered(sent) }));
+    if (sent !== 'sent')
+      return requested.map((request) => ({ ...request, outcome: notAnswered(sent) }));
     return [
       ...answered,
-      ...names.slice(answered.length).map((name) => ({
-        name,
+      ...requested.slice(answered.length).map((request) => ({
+        ...request,
         outcome: { kind: 'failed', message: `it was not asked to stop: ${cause}` } as const,
       })),
     ];
@@ -871,16 +911,13 @@ export async function loadHostControl(
     const stopped: BrainStopped[] = [];
     const left: BrainLeft[] = [];
     if (brains.length === 0) return { stopped, left };
-    const names = brains.map((entry) => entry.project);
-    let through: Awaited<ReturnType<typeof stopThroughHost>>;
-    try {
-      through = await stopThroughHost(names);
-    } catch (error) {
-      through = names.map((name) => ({
-        name,
-        outcome: { kind: 'failed', message: errorText(error) },
-      }));
-    }
+    const requested = brains.map(({ project, pid }) => ({ name: project, pid }));
+    const through = await stopThroughHost(requested).catch((error: unknown) =>
+      requested.map((request) => ({
+        ...request,
+        outcome: { kind: 'failed', message: errorText(error) } as const,
+      })),
+    );
     const unlisted = (cause: string) => {
       readIssues.push(
         `Could not ask the background process again which servers still run: ${cause}`,
@@ -894,32 +931,19 @@ export async function loadHostControl(
         )
       : [];
     const running = new Set(listed.map((entry) => entry.pid));
+    const asked = new Set(requested.map((request) => request.pid));
     const { isRunning } = await import('../background-host/registry/end-registered.ts');
-    for (const name of new Set(names)) {
-      const outcomes = through.flatMap((entry) => (entry.name === name ? [entry.outcome] : []));
-      const ended = outcomes.flatMap((outcome) =>
-        outcome.kind === 'stopped' ? [{ brain: name, forced: outcome.forced }] : [],
-      );
-      stopped.push(...ended);
-      const held = outcomes.findIndex((outcome) => outcome.kind !== 'stopped');
-      const outcome = outcomes[held];
-      if (outcome === undefined || outcome.kind === 'stopped') continue;
-      const asked = brains.filter((entry) => entry.project === name);
-      const remaining = asked.filter(({ pid }) => running.has(pid) || isRunning(pid));
-      for (let gone = asked.length - remaining.length; gone > ended.length; gone--)
-        stopped.push({ brain: name, forced: false });
-      const hold = stopHold(outcome);
-      const isTheOneLeft = remaining.length === 1 && held === asked.length - 1;
-      left.push(
-        ...remaining.map(({ pid }) => ({
-          brain: name,
-          pid,
-          endManually: false,
-          ...(isTheOneLeft
-            ? hold
-            : { reason: `one server of that name was not confirmed stopped: ${hold.reason}` }),
-        })),
-      );
+    for (const { name: brain, pid, outcome } of through) {
+      if (outcome.kind === 'stopped') {
+        stopped.push({ brain, forced: outcome.forced });
+        continue;
+      }
+      const serving =
+        running.has(pid) || isRunning(pid)
+          ? pid
+          : listed.find((entry) => entry.project === brain && !asked.has(entry.pid))?.pid;
+      if (serving === undefined) stopped.push({ brain, forced: false });
+      else left.push({ brain, pid: serving, endManually: false, ...stopHold(outcome) });
     }
     return { stopped, left };
   };
@@ -948,7 +972,7 @@ export async function loadHostControl(
       if (Array.isArray(reported) && (saved || named.length === 1)) {
         let through: Awaited<ReturnType<typeof stopThroughHost>>;
         try {
-          through = await stopThroughHost([name], saved);
+          through = await stopThroughHost([{ name }], saved);
         } catch (error) {
           return { kind: 'failed', message: errorText(error) };
         }
@@ -993,7 +1017,9 @@ export async function loadHostControl(
               ? againAfterGit
               : held.wait === 'retire'
                 ? ` ${stopAfterRetire(name)}`
-                : '';
+                : held.blocked
+                  ? ` ${LEAVE_SANDBOX_REMEDY}`
+                  : '';
         return {
           kind: 'refused',
           message: `${held.reason.charAt(0).toUpperCase()}${held.reason.slice(1)}.${next}`,

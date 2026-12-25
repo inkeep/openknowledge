@@ -38,6 +38,7 @@ import {
 } from '../shared/tool-result.ts';
 import { federatedFailureOf } from './failure.ts';
 import { agentIdentityHeaders } from './identity-headers.ts';
+import { sentOnce } from './sent-once.ts';
 import type { ForwardedToolCall } from './types.ts';
 
 const TRY_AGAIN = 'Try again shortly.';
@@ -359,7 +360,9 @@ export async function forwardToolCall(
       'mcp-name': call.tool,
       ...releaseVersionHeader(),
     },
-    body: serializeToolCall(call),
+    ...(options.brainServer
+      ? sentOnce(serializeToolCall(call))
+      : { body: serializeToolCall(call) }),
   });
   const response = await send(request);
   if (response.status === 404) return nothingRan(call.tool, unreachable());

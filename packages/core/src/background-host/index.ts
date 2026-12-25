@@ -66,6 +66,7 @@ export {
   type ControlProgress,
   type ControlServer,
   type ControlTopic,
+  ControlUnansweredError,
   confirmGatewayOwner,
   confirmLiveGateway,
   connectControlSocket,

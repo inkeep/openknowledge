@@ -2,6 +2,7 @@ import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
 import type { StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import type { HoldWait, HostProcessKind } from '@inkeep/openknowledge-core/server';
 import { Command, CommanderError, Option } from 'commander';
+import { LEAVE_SANDBOX_REMEDY } from '../brain/connection-errors.ts';
 import { backgroundProcessRestartAdvice, brainCliProduct } from '../brain/running-product.ts';
 import {
   addOutputFormatOptions,
@@ -57,6 +58,7 @@ export interface BrainLeft {
   readonly reason: string;
   readonly endManually: boolean;
   readonly wait?: HoldWait;
+  readonly blocked?: true;
 }
 
 export const stopAfterGit = (target = 'all') =>
@@ -71,6 +73,7 @@ export function stopAgainText(
     readonly kind?: HostProcessKind;
     readonly endManually?: boolean;
     readonly wait?: HoldWait;
+    readonly blocked?: true;
   }[],
   target = 'all',
 ): string | null {
@@ -81,7 +84,8 @@ export function stopAgainText(
   const sentences = [
     ...(waiting.some((entry) => entry.wait === 'git') ? [stopAfterGit(target)] : []),
     ...(waiting.some((entry) => entry.wait === 'retire') ? [stopAfterRetire(target)] : []),
-    ...(waiting.some((entry) => entry.wait !== 'git' && entry.wait !== 'retire')
+    ...(waiting.some((entry) => entry.blocked) ? [LEAVE_SANDBOX_REMEDY] : []),
+    ...(waiting.some((entry) => entry.wait !== 'git' && entry.wait !== 'retire' && !entry.blocked)
       ? [stopAgainLater(target)]
       : []),
   ];

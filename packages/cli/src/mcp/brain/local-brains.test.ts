@@ -1,7 +1,12 @@
 import { existsSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, realpath, rm } from 'node:fs/promises';
+import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
+import {
+  BRAIN_MISMATCH_PROBLEM_TYPE,
+  BRAIN_MISMATCH_STATUS,
+} from '@inkeep/openknowledge-core/public-api';
 import {
   acquireServerLock,
   markServerLockDraining,
@@ -892,6 +897,68 @@ describe('local brain errors', () => {
     },
   );
 
+  test.each([
+    { refusedFrom: 'the probe on', admits: 0, calls: 0 },
+    { refusedFrom: 'the tool call on', admits: 1, calls: 1 },
+  ])(
+    'a server that starts serving a different brain is named as that when its refusal body arrives late, from $refusedFrom, and no request is repeated',
+    async ({ admits, calls }) => {
+      const received: (string | undefined)[] = [];
+      const server = createServer((request, response) => {
+        request.resume();
+        received.push(request.headers['mcp-method']?.toString());
+        if (received.length <= admits) {
+          response.writeHead(200, brainHeaders('notes-id')).end('{}');
+          return;
+        }
+        response.writeHead(BRAIN_MISMATCH_STATUS, { 'content-type': 'application/problem+json' });
+        response.flushHeaders();
+        setTimeout(() => response.end(JSON.stringify({ type: BRAIN_MISMATCH_PROBLEM_TYPE })), 20);
+      });
+      await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+      onTestFinished(() => {
+        server.closeAllConnections();
+        server.close();
+      });
+      const address = server.address();
+      if (address === null || typeof address === 'string') throw new Error('no port');
+      const brains = createLocalBrains({
+        keepalive: false,
+        log: () => undefined,
+        discover: () => [
+          {
+            kind: 'imported',
+            scope: 'this-device',
+            alias: 'notes',
+            projectId: 'notes-id',
+            directory: '/state/notes',
+            databasePath: '/state/notes/project.sqlite',
+            contentRoot: '/work/notes',
+            projectRoot: '/work/notes',
+            lockDir: '/work/notes/.openknowledge/local',
+          },
+        ],
+        startFolder: async () => `http://127.0.0.1:${address.port}`,
+      });
+      onTestFinished(() => brains.close());
+      const [target] = await brains.list();
+      const refused = await brains.call(target, {
+        tool: 'exec',
+        readOnly: false,
+        arguments: { command: 'touch notes.md' },
+        client: undefined,
+        identity: {},
+        signal: new AbortController().signal,
+      });
+      expect(refused).toMatchObject({
+        isError: true,
+        structuredContent: { error: { code: 'host-mismatch', retryable: false } },
+      });
+      expect(received.filter((method) => method === 'tools/call')).toHaveLength(calls);
+      expect(received).toHaveLength(admits + calls + 1);
+    },
+  );
+
   test('a write whose /brain-mcp answer names the brain is not sent again, even when the answer breaks off', async () => {
     const folder = await mkdtemp(resolve(tmpdir(), 'ok-named-answer-'));
     const lockDir = resolveLockDir(folder);
@@ -984,8 +1051,7 @@ describe('local brain errors', () => {
           return host;
         },
         fetch: async (request, init) => {
-          const body = init?.body ?? (request instanceof Request ? await request.text() : '{}');
-          methods.push(JSON.parse(String(body)).method);
+          methods.push(JSON.parse(await new Request(request, init).text()).method);
           return new Response('{}', {
             headers: brainHeaders('notes-id'),
           });
@@ -1040,8 +1106,7 @@ describe('local brain errors', () => {
           return host;
         },
         fetch: async (request, init) => {
-          const body = init?.body ?? (request instanceof Request ? await request.text() : '{}');
-          methods.push(JSON.parse(String(body)).method);
+          methods.push(JSON.parse(await new Request(request, init).text()).method);
           return new Response('{}', {
             headers: brainHeaders('notes-id'),
           });

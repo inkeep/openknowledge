@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { isSandboxBlockedError } from '@inkeep/openknowledge-core/cloud-token-client';
 import { createLocalApiClient, INSTANCE_SECRET_HEADER } from '@inkeep/openknowledge-core/local-api';
 import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import { RETIRE_SECRET_FILE, SHUTDOWN_RECEIPT_FILE } from './local-retire.ts';
@@ -19,7 +20,10 @@ export type RetireRefusal = 'not-asked' | 'no-answer' | 'rejected';
 export type RetireOutcome = (
   | { readonly kind: 'not-running' }
   | { readonly kind: 'retired'; readonly clean: boolean; readonly phaseErrors: readonly string[] }
-  | { readonly kind: 'refused'; readonly reason: RetireRefusal; readonly message: string }
+  | ({ readonly kind: 'refused'; readonly message: string } & (
+      | { readonly reason: 'not-asked'; readonly blocked?: true }
+      | { readonly reason: Exclude<RetireRefusal, 'not-asked'>; readonly blocked?: never }
+    ))
   | { readonly kind: 'timeout' }
 ) & { readonly targetPid?: number };
 
@@ -72,34 +76,51 @@ export async function retireLocalServer(
     };
   const receiptPath = join(lockDir, SHUTDOWN_RECEIPT_FILE);
   deps.removeFile(receiptPath);
+  let answered: number | undefined;
   const client = createLocalApiClient({
     origin: loopbackOrigin(lock),
     validation: 'full',
     headers: { [INSTANCE_SECRET_HEADER]: secret },
-    fetch: (url, init) => deps.fetch(String(url), { ...init, redirect: 'manual' }),
+    fetch: async (url, init) => {
+      const response = await deps.fetch(String(url), { ...init, redirect: 'manual' });
+      answered = response.status;
+      return response;
+    },
   });
   try {
     await client.server.retire();
   } catch (error) {
     const failure = classifyPublicApiError(error);
-    if (failure.source === 'transport')
-      return deps.readLock(lockDir) === null
-        ? { kind: 'not-running', ...target }
+    if (failure.source === 'transport' && answered === undefined) {
+      if (deps.readLock(lockDir) === null) return { kind: 'not-running', ...target };
+      return isSandboxBlockedError(error)
+        ? {
+            kind: 'refused',
+            reason: 'not-asked',
+            blocked: true,
+            message:
+              'The stop request could not be sent from here, for example because an agent sandbox blocks it.',
+            ...target,
+          }
         : {
             kind: 'refused',
             reason: 'no-answer',
             message: 'The brain server did not answer the stop request.',
             ...target,
           };
-    return {
-      kind: 'refused',
-      reason: 'rejected',
-      message:
-        failure.status === undefined
-          ? 'The brain server refused to stop.'
-          : `The brain server refused to stop (HTTP ${failure.status}).`,
-      ...target,
-    };
+    }
+    const accepted = failure.source === 'transport' && answered === 200;
+    const status = failure.status ?? answered;
+    if (!accepted)
+      return {
+        kind: 'refused',
+        reason: 'rejected',
+        message:
+          status === undefined
+            ? 'The brain server refused to stop.'
+            : `The brain server refused to stop (HTTP ${status}).`,
+        ...target,
+      };
   }
   const deadline = options.deadlineAt ?? deps.now() + (options.timeoutMs ?? 60_000);
   for (;;) {

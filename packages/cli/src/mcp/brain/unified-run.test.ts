@@ -5,12 +5,19 @@ import { join } from 'node:path';
 import { CONNECTION_TYPE_HEADER } from '@inkeep/openknowledge-core/client-version';
 import {
   BRAIN_ID_HEADER,
+  BRAIN_MISMATCH_PROBLEM_TYPE,
+  BRAIN_MISMATCH_STATUS,
   SESSION_ID_HEADER,
   SESSION_NAME_HEADER,
 } from '@inkeep/openknowledge-core/public-api';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { startLocalFolderHost } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
-import { loadFederatedMcpFetch } from '@inkeep/openknowledge-server/brain-mcp';
+import {
+  BRAIN_MCP_CONTRACT,
+  BRAIN_MCP_CONTRACT_HEADER,
+  BRAIN_MCP_ID_HEADER,
+  loadFederatedMcpFetch,
+} from '@inkeep/openknowledge-server/brain-mcp';
 import { connectFetchMcpClient } from '@inkeep/openknowledge-server/testing';
 import { afterEach, expect, test } from 'vitest';
 import { agentServeOptions } from './run.ts';
@@ -284,6 +291,48 @@ test('fixed-port tool calls name the starting brain and refuse another brain wit
   }
   expect(positiveHeaders).toEqual([target.id]);
 }, 120_000);
+
+test('a fixed-port call that reaches a different brain is named as that when the refusal body arrives late, and is sent once', async () => {
+  const calls: string[] = [];
+  const server = createServer((request, response) => {
+    request.resume();
+    if (request.headers['mcp-method'] !== 'tools/call') {
+      response
+        .writeHead(200, {
+          [BRAIN_MCP_CONTRACT_HEADER]: BRAIN_MCP_CONTRACT,
+          [BRAIN_MCP_ID_HEADER]: 'notes-id',
+        })
+        .end('{}');
+      return;
+    }
+    calls.push(String(request.headers[BRAIN_ID_HEADER]));
+    response.writeHead(BRAIN_MISMATCH_STATUS, { 'content-type': 'application/problem+json' });
+    response.flushHeaders();
+    setTimeout(() => response.end(JSON.stringify({ type: BRAIN_MISMATCH_PROBLEM_TYPE })), 20);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  cleanups.push(async () => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('no port');
+  const brains = await fixedPortBrains(address.port);
+  cleanups.push(() => brains.close());
+  const [target] = await brains.list();
+  if (target === undefined) throw new Error('no brain');
+  expect(
+    await brains.call(target, {
+      tool: 'exec',
+      arguments: { command: 'touch notes.md' },
+      signal: new AbortController().signal,
+    }),
+  ).toMatchObject({
+    isError: true,
+    structuredContent: { error: { code: 'host-mismatch', retryable: false } },
+  });
+  expect(calls).toEqual(['notes-id']);
+});
 
 test('conflicting launch arguments and bad ports are refused', async () => {
   await expect(runUnifiedMcp({ startupCwd: '/', port: '4000', pinned: 'notes' })).rejects.toThrow(

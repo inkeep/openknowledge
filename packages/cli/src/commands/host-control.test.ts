@@ -6,11 +6,13 @@ import type { CloudFolderState } from '@inkeep/openknowledge-core/desktop-bridge
 import {
   backgroundHostPaths,
   ControlError,
+  ControlUnansweredError,
   ensurePrivateRunDir,
   GATEWAY_DISCOVERY_VERSION,
+  LostControlCall,
   registerHostProcess,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createGatewayClient } from '../background-host/host/gateway-client.ts';
 import { readRegisteredProcessStart } from '../background-host/registry/host-registry.ts';
 import {
@@ -22,7 +24,12 @@ import {
 import { brainCliProduct } from '../brain/running-product.ts';
 import { requireNativeConfigModule } from '../native/load-native-config.ts';
 import { stopAgainLater } from './host.ts';
-import { loadFolderSyncControl, loadHostControl, readFolderListing } from './host-control.ts';
+import {
+  loadFolderSyncControl,
+  loadHostControl,
+  loadStartAtLoginControl,
+  readFolderListing,
+} from './host-control.ts';
 
 const owner = vi.hoisted(() => ({
   answers: [] as unknown[],
@@ -412,6 +419,166 @@ test('a folder sync command that meets an earlier background process is refused 
   }
 });
 
+const CONNECTION_LOST = new LostControlCall('possibly-applied', 'Control socket closed.');
+const NEVER_STARTS = async () => {
+  throw new Error('nothing starts while a background process answers');
+};
+
+function homeForControl(): string {
+  const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
+  onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+  return home;
+}
+
+function ownerAnswering(pid: number, answer: unknown) {
+  return {
+    kind: 'owner',
+    discovery: { pid, startedAt: '2026-01-01T00:00:00.000Z' },
+    control: { request: () => Promise.resolve(answer), close: () => undefined },
+  };
+}
+
+const START_AT_LOGIN_OFF = { kind: 'answer', chosen: 'off', system: 'not_registered' } as const;
+
+describe('a background process that ends before it answers', () => {
+  const asks = {
+    folders: async () =>
+      (await loadFolderSyncControl(homeForControl(), 'test', NEVER_STARTS)).folders(),
+    running: async () =>
+      (await loadFolderSyncControl(homeForControl(), 'test', NEVER_STARTS)).running(),
+    call: async (method: string) =>
+      (await loadFolderSyncControl(homeForControl(), 'test', NEVER_STARTS)).call(method, [
+        'https://cloud.test/acme/notes',
+      ]),
+    startAtLogin: async (chosen: 'off' | undefined) =>
+      (await loadStartAtLoginControl(homeForControl(), 'test', NEVER_STARTS))(chosen),
+  };
+
+  test.each([
+    { what: 'folders', ask: asks.folders, answer: [], expected: [] },
+    { what: 'running', ask: asks.running, answer: { running: true }, expected: true },
+    ...[
+      'safetyStatus',
+      'retiredFolders',
+      'gitCoverage',
+      'reviewStatus',
+      'reviewPage',
+      'reviewItemContent',
+      'conflictContent',
+    ].map((method) => ({
+      what: method,
+      ask: () => asks.call(method),
+      answer: { value: 'read' },
+      expected: { value: 'read' },
+    })),
+    {
+      what: 'start at login',
+      ask: () => asks.startAtLogin(undefined),
+      answer: START_AT_LOGIN_OFF,
+      expected: START_AT_LOGIN_OFF,
+    },
+  ])(
+    'is followed by one ask of the next one when it was only read: $what',
+    async ({ ask, answer, expected }) => {
+      owner.answers = [ownerFailingRequests(4242, CONNECTION_LOST), ownerAnswering(4343, answer)];
+      expect(await ask()).toEqual(expected);
+
+      owner.answers = [
+        ownerFailingRequests(4242, CONNECTION_LOST),
+        ownerFailingRequests(4343, CONNECTION_LOST),
+        ownerAnswering(4444, answer),
+      ];
+      await expect(ask()).rejects.toBe(CONNECTION_LOST);
+      expect(owner.answers).toHaveLength(1);
+    },
+  );
+
+  test.each([
+    {
+      what: 'unbind',
+      ask: () => asks.call('unbind'),
+      command: 'folder-sync status --brain https://cloud.test/acme/notes',
+    },
+    {
+      what: 'start at login',
+      ask: () => asks.startAtLogin('off'),
+      command: 'start-at-login status',
+    },
+  ])(
+    'is not asked again for a change, which may have been made: $what',
+    async ({ ask, command }) => {
+      owner.answers = [
+        ownerFailingRequests(4242, CONNECTION_LOST),
+        ownerAnswering(4343, { value: null }),
+      ];
+      await expect(ask()).rejects.toMatchObject({
+        code: 'failed',
+        message: `it stopped first, so the change may have been made. Run \`openknowledge ${command}\` to check.`,
+      });
+      expect(owner.answers).toHaveLength(1);
+    },
+  );
+
+  test.each(['safetyStatus', 'unbind'])(
+    'is not taken for one when a request only got no reply in time: %s',
+    async (method) => {
+      const noReply = new ControlUnansweredError(
+        'possibly-applied',
+        'No reply to folder within 60 seconds.',
+      );
+      owner.answers = [
+        ownerFailingRequests(4242, noReply),
+        ownerAnswering(4343, { value: 'read' }),
+      ];
+      await expect(asks.call(method)).rejects.toBe(noReply);
+      expect(owner.answers).toHaveLength(1);
+    },
+  );
+
+  test('is asked again for a change that never left', async () => {
+    owner.answers = [
+      ownerFailingRequests(4242, new LostControlCall('unsent', 'Control socket closed.')),
+      ownerAnswering(4343, { value: 'made' }),
+    ];
+    expect(await asks.call('unbind')).toEqual({ value: 'made' });
+  });
+});
+
+test('a stop of every server asks for each by its own pid, also past two of one name that accept and do not finish', async () => {
+  const startedAt = '2026-01-01T00:00:00.000Z';
+  const listed = [
+    { pid: 4343, project: 'notes' },
+    { pid: 4344, project: 'notes' },
+    { pid: 4345, project: 'wiki' },
+  ];
+  const asked: Record<string, unknown>[] = [];
+  const host = {
+    kind: 'owner',
+    discovery: { pid: 4242, startedAt },
+    control: {
+      request: async (kind: string, params: Record<string, unknown>) => {
+        if (kind === 'processes')
+          return listed
+            .filter(({ pid }) => asked.length === 0 || pid !== 4345)
+            .map((entry) => ({ ...entry, kind: 'project-server', startedAt }));
+        asked.push(params);
+        return params.pid === 4345 ? { kind: 'stopped', forced: false } : { kind: 'timeout' };
+      },
+      close: () => undefined,
+    },
+  };
+  owner.answers = [host, host, host];
+  const control = await loadHostControl(homeForControl(), 'test', NEVER_STARTS);
+  expect(await control.stopAll()).toMatchObject({
+    stopped: [{ brain: 'wiki', forced: false }],
+    left: [
+      { brain: 'notes', pid: 4343 },
+      { brain: 'notes', pid: 4344 },
+    ],
+  });
+  expect(asked).toEqual(listed.map(({ project, pid }) => ({ name: project, pid })));
+});
+
 test('an ending process whose control socket closes during the inventory reads is reported as stopping', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
   try {
@@ -731,8 +898,7 @@ const GIT_REFUSAL = {
   wait: 'git',
 };
 const STOPPED = { kind: 'stopped', forced: false };
-const UNATTRIBUTED =
-  'one server of that name was not confirmed stopped: A git operation is in progress in its folder.';
+const HELD_FOR_GIT = { reason: GIT_REFUSAL.message, wait: 'git' };
 
 const RUNNING = [process.pid, process.ppid] as const;
 const GONE = [2_000_000_001, 2_000_000_002] as const;
@@ -744,7 +910,7 @@ test.for([
     answers: [STOPPED, GIT_REFUSAL],
     after: [RUNNING[1]],
     stopped: 1,
-    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+    left: [{ pid: RUNNING[1], ...HELD_FOR_GIT }],
   },
   {
     when: 'the second is held and the stop names the brain',
@@ -753,15 +919,26 @@ test.for([
     answers: [STOPPED, GIT_REFUSAL],
     after: [RUNNING[1]],
     stopped: 1,
-    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+    left: [{ pid: RUNNING[1], ...HELD_FOR_GIT }],
   },
   {
-    when: 'the first is held',
+    when: 'the first is held and the second stops',
+    pids: [RUNNING[0], GONE[1]],
+    answers: [GIT_REFUSAL, STOPPED],
+    after: [RUNNING[0]],
+    stopped: 1,
+    left: [{ pid: RUNNING[0], ...HELD_FOR_GIT }],
+  },
+  {
+    when: 'the first does not finish and the second is held',
     pids: RUNNING,
-    answers: [GIT_REFUSAL, GIT_REFUSAL],
+    answers: [{ kind: 'timeout' }, GIT_REFUSAL],
     after: RUNNING,
     stopped: 0,
-    left: RUNNING.map((pid) => ({ pid, reason: UNATTRIBUTED })),
+    left: [
+      { pid: RUNNING[0], reason: 'it did not stop in time' },
+      { pid: RUNNING[1], ...HELD_FOR_GIT },
+    ],
   },
   {
     when: 'the first ended by itself and the second is held',
@@ -769,7 +946,7 @@ test.for([
     answers: [GIT_REFUSAL, GIT_REFUSAL],
     after: [RUNNING[1]],
     stopped: 1,
-    left: [{ pid: RUNNING[1], reason: UNATTRIBUTED }],
+    left: [{ pid: RUNNING[1], ...HELD_FOR_GIT }],
   },
   {
     when: 'both still run and the background process no longer lists them',
@@ -777,7 +954,7 @@ test.for([
     answers: [GIT_REFUSAL, GIT_REFUSAL],
     after: [],
     stopped: 0,
-    left: RUNNING.map((pid) => ({ pid, reason: UNATTRIBUTED })),
+    left: RUNNING.map((pid) => ({ pid, ...HELD_FOR_GIT })),
   },
   {
     when: 'the processes cannot be listed again',
@@ -785,7 +962,7 @@ test.for([
     answers: [STOPPED, GIT_REFUSAL],
     after: undefined,
     stopped: 1,
-    left: [{ pid: RUNNING[1], reason: GIT_REFUSAL.message, wait: 'git' }],
+    left: [{ pid: RUNNING[1], ...HELD_FOR_GIT }],
     readIssues: [
       'Could not ask the background process again which servers still run: Control socket closed.',
     ],
@@ -798,8 +975,16 @@ test.for([
     stopped: 2,
     left: [],
   },
+  {
+    when: 'another server took the place of the first before it was asked',
+    pids: GONE,
+    answers: [{ kind: 'unknown', running: ['notes'] }, STOPPED],
+    after: [RUNNING[0]],
+    stopped: 1,
+    left: [{ pid: RUNNING[0], reason: 'it was not found running when asked to stop' }],
+  },
 ])(
-  'a stop of two servers of one name names those still listed or running afterwards, and a reason only for the one it belongs to: $when',
+  'a stop of two servers of one name names those still listed or running afterwards, each with its own reason: $when',
   async ({ name, pids, answers, after, stopped, left, readIssues = [] }) => {
     const home = mkdtempSync(join(tmpdir(), 'ok-host-control-'));
     onTestFinished(() => rmSync(home, { recursive: true, force: true }));

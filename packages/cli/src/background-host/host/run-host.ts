@@ -2337,8 +2337,10 @@ export async function runBackgroundHost(
         token = rotateGatewayToken(paths);
         return null;
       },
-      'stop-project': (params) =>
-        stopChild((running) => running.find((child) => child.alias === params.name)),
+      'stop-project': ({ name, pid }) =>
+        stopChild((running) =>
+          running.find((child) => child.alias === name && (pid === undefined || child.pid === pid)),
+        ),
       'stop-brain-by-id': (params) => {
         const brainId = params.brainId;
         if (typeof brainId !== 'string')

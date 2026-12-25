@@ -77,6 +77,7 @@ export {
   type ControlProgress,
   type ControlServer,
   type ControlTopic,
+  ControlUnansweredError,
   CREATE_BRAIN_FROM_FOLDER_REQUEST,
   type CreateBrainFromFolderReply,
   CreateBrainFromFolderReplySchema,

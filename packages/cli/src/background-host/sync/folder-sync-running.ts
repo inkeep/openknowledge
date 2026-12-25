@@ -24,6 +24,16 @@ export const SAVED_STATE_FOLDER_METHODS: ReadonlySet<unknown> = new Set([
   'retiredFolders',
 ] satisfies (typeof RELAYED_FOLDER_METHODS)[number][]);
 
+export const READING_FOLDER_METHODS: ReadonlySet<string> = new Set([
+  'conflictContent',
+  'gitCoverage',
+  'retiredFolders',
+  'reviewItemContent',
+  'reviewPage',
+  'reviewStatus',
+  'safetyStatus',
+] satisfies (typeof RELAYED_FOLDER_METHODS)[number][]);
+
 export const FOLDER_SYNC_NOT_RUNNING =
   'Folder sync is not running now: the app is closed and its icon is not running. It runs while the app or its icon is open. The Show icon setting keeps the icon on after you close the app. Without the app open, `brains sync_folder` in the CLI runs it for about two minutes after it answers, and `brains sync_folder --watch` until Ctrl-C.';
 

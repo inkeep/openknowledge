@@ -53,9 +53,8 @@ function brainRoute(place: BrainPlace, sendsFilePath: boolean, signedIn: SavedSi
     case 'local':
       return place.callerOpens ? DIRECT : START;
     case 'cloud':
-      return sendsFilePath || signedIn.app ? START : DIRECT;
     case 'unsettled':
-      return signedIn.app ? START : DIRECT;
+      return sendsFilePath || signedIn.app ? START : DIRECT;
   }
 }
 

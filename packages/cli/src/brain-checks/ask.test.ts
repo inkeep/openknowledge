@@ -21,9 +21,10 @@ import {
   openLocalBrain,
   recordImportedBrain,
 } from '@inkeep/openknowledge-local-brain';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, type MockInstance, onTestFinished, test, vi } from 'vitest';
 import { answerBrainQuestion } from './answer.ts';
 import {
+  BRAIN_ANSWER_LIMIT_MS,
   BRAIN_CHECK_NAMING_HELPERS,
   type BrainChecksEvent,
   BrainListUnreadError,
@@ -605,6 +606,111 @@ test('naming asked again while the helper asked for its candidates has not answe
   bounds.fire();
   expect(await second).toEqual({ kind: 'unanswered' });
   expect(children).toHaveLength(1);
+});
+
+function limitedOnceBy(limit: AbortController): MockInstance<typeof AbortSignal.timeout> {
+  const timeout = vi
+    .spyOn(AbortSignal, 'timeout')
+    .mockReturnValue(new AbortController().signal)
+    .mockReturnValueOnce(limit.signal);
+  onTestFinished(() => timeout.mockRestore());
+  return timeout;
+}
+
+async function startingPlaceUnansweredAtTheLimit(
+  extra: Pick<Parameters<typeof checksWith>[1] & object, 'exitWait' | 'onFork'>,
+) {
+  const brain = await folderBrain('kept');
+  const read = await heldRead(home);
+  reads.push(read);
+  const events: BrainChecksEvent[] = [];
+  const { checks, children } = checksWith(
+    {
+      [STAND_IN_ENV.name]: '',
+      [STAND_IN_ENV.kind]: 'starting-place',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    { bound: heldBounds().bound, event: (fields) => events.push(fields), ...extra },
+  );
+  const asks = () => checks.startingPlace(brain.folder, new AbortController().signal);
+  const limit = new AbortController();
+  const timeout = limitedOnceBy(limit);
+
+  const asked = asks();
+  await read.engaged();
+  limit.abort();
+
+  expect(await asked).toBeUndefined();
+  expect(timeout).toHaveBeenCalledWith(BRAIN_ANSWER_LIMIT_MS);
+  expect(events).toContainEqual({
+    event: 'brain-checks.unanswered',
+    question: 'starting-place',
+  });
+  read.answerEveryRead();
+  return { asks, children };
+}
+
+test('which brain a folder belongs to goes unanswered at the limit, and a new helper answers it when it is asked again right away', async () => {
+  const { asks, children } = await startingPlaceUnansweredAtTheLimit({ exitWait: neverEnds });
+  expect(await asks()).toBeDefined();
+  expect(children).toHaveLength(2);
+});
+
+test('while the helper that never said which brain a folder belongs to has not exited, the folder goes unanswered at once and no other helper is started', async () => {
+  const { asks, children } = await startingPlaceUnansweredAtTheLimit({
+    exitWait: () => Promise.resolve(),
+    onFork: (child) => {
+      vi.spyOn(child, 'kill').mockReturnValueOnce(true);
+    },
+  });
+  expect(await asks()).toBeUndefined();
+  expect(children).toHaveLength(1);
+
+  const [stuck] = children;
+  if (stuck === undefined) throw new Error('No helper was started.');
+  const exited = once(stuck, 'exit');
+  stuck.kill('SIGKILL');
+  await exited;
+  expect(await asks()).toBeDefined();
+  expect(children).toHaveLength(2);
+});
+
+test('sessions that ask at the same time which brain a folder belongs to share one helper, and the first limit ends the question for all of them', async () => {
+  const brain = await folderBrain('kept');
+  const read = await heldRead(home);
+  reads.push(read);
+  const { checks, children } = checksWith(
+    {
+      [STAND_IN_ENV.name]: '',
+      [STAND_IN_ENV.kind]: 'starting-place',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    { bound: heldBounds().bound, exitWait: () => Promise.resolve() },
+  );
+  const limit = new AbortController();
+  limitedOnceBy(limit);
+  const asks = () => checks.startingPlace(brain.folder, new AbortController().signal);
+
+  const both = [asks(), asks()];
+  await read.engaged();
+  expect(children).toHaveLength(1);
+  limit.abort();
+
+  expect(await Promise.all(both)).toEqual([undefined, undefined]);
+  expect(children[0]?.killed).toBe(true);
+});
+
+test('the limit on which brain a folder belongs to also covers the wait for a brain deletion', async () => {
+  const brain = await folderBrain('kept');
+  const { checks, children } = checksWith({}, { bound: heldBounds().bound });
+  const limit = new AbortController();
+  limitedOnceBy(limit);
+  await checks.holdChecksDuring(async () => {
+    const asked = checks.startingPlace(brain.folder, new AbortController().signal);
+    limit.abort();
+    expect(await asked).toBeUndefined();
+  });
+  expect(children).toHaveLength(0);
 });
 
 test('an open that stops waiting leaves another open of the same brain waiting for its answer', async () => {

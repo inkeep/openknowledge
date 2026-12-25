@@ -6,6 +6,7 @@ import {
   readdirSync,
   readFileSync,
   renameSync,
+  rmSync,
   writeFileSync,
 } from 'node:fs';
 import { request as httpRequest } from 'node:http';
@@ -473,6 +474,61 @@ describe('headless background host', () => {
     },
     120_000,
   );
+
+  test('a stop-brain request that names a pid stops that server and leaves the other brain of the same name alone', async () => {
+    const host = start();
+    const { control } = await host.confirmed();
+    const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
+      unprovenForTest: true,
+      client: 'app',
+      version: 'test',
+    });
+    const lockDirOf = async (parent: string) => {
+      const folder = join(hostHome.home, parent, 'notes');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'hello.md'), '# Hello\n');
+      const started = readStartBrainServerReply(
+        await app.request(START_BRAIN_SERVER_REQUEST, {
+          mode: 'start-or-reuse',
+          waiterId: parent,
+          target: { kind: 'folder', folder },
+          serverOptions: { terminalAuthAvailable: false },
+        }),
+      );
+      assert(started?.kind === 'ready');
+      brainLockDirs.push(started.lockDir);
+      return started.lockDir;
+    };
+    const held = await lockDirOf('first');
+    const free = await lockDirOf('second');
+    const rebase = join(hostHome.home, 'first', 'notes', '.git', 'rebase-merge');
+    mkdirSync(rebase, { recursive: true });
+    writeFileSync(join(rebase, '..', 'HEAD'), 'ref: refs/heads/main\n');
+    const running = async () =>
+      ((await control.request('processes')) as { project?: string; pid: number }[])
+        .filter(({ project }) => project === 'notes')
+        .map(({ pid }) => pid);
+    const heldPid = readServerLock(held)?.pid;
+    const freePid = readServerLock(free)?.pid;
+    expect(await running()).toEqual([heldPid, freePid]);
+
+    const stop = (pid: number | undefined) =>
+      control.request('stop-project', { name: 'notes', pid }, { timeoutMs: BRAIN_STOP_WAIT_MS });
+    try {
+      expect(await stop(heldPid)).toEqual({
+        kind: 'refused',
+        message: 'A git operation is in progress in its folder.',
+        wait: 'git',
+      });
+      expect(await running()).toEqual([heldPid, freePid]);
+      expect(await stop(freePid)).toEqual({ kind: 'stopped', forced: false });
+      expect(await running()).toEqual([heldPid]);
+    } finally {
+      rmSync(rebase, { recursive: true });
+    }
+    app.close();
+    control.close();
+  }, 120_000);
 
   test('stop drains the host, releases the discovery file and leaves its brain servers running', async () => {
     const notes = await folderBrain('notes', { stateRoot: hostHome.paths.stateRoot });

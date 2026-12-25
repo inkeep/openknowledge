@@ -242,6 +242,25 @@ test('with no gateway, a call the table sends to the process starts the host onc
   expect(created.mode()).toBe('gateway');
 }, 120_000);
 
+test('with no gateway and only the command line signed in, a call whose brain could not be looked up starts the host only when it uploads by path', async () => {
+  let launches = 0;
+  const { pipe: created } = pipe({
+    appSignedIn: () => false,
+    launch: () => {
+      launches++;
+    },
+  });
+  const brain = 'acme/notes';
+  expect(await created.relay.call(call('exec', { brain, command: 'ls' }))).toBeUndefined();
+  expect(
+    await created.relay.call(call('upload', { brain, content: 'aGk=' }, false)),
+  ).toBeUndefined();
+  expect(launches).toBe(0);
+  const upload = await created.relay.call(call('upload', { brain, path: '/notes/a.png' }, false));
+  expect(text(upload)).toContain('gateway-unavailable');
+  expect(launches).toBe(1);
+});
+
 test('a call cancelled before the background process starts launches nothing and says nothing ran', async () => {
   let launches = 0;
   const { pipe: created } = pipe({

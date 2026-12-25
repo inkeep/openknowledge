@@ -41,8 +41,10 @@ function hostSandboxRemedy(agentName: string | undefined): string | undefined {
   }
 }
 
-const BLOCKED_CLOUD_CONNECTION_MESSAGE =
-  "The connection to OpenKnowledge Cloud was blocked, so nothing ran. An agent sandbox that does not allow the Cloud server is the usual cause. Allow this command to run outside the agent's sandbox, then retry.";
+export const LEAVE_SANDBOX_REMEDY =
+  "Allow this command to run outside the agent's sandbox, then retry.";
+
+const BLOCKED_CLOUD_CONNECTION_MESSAGE = `The connection to OpenKnowledge Cloud was blocked, so nothing ran. An agent sandbox that does not allow the Cloud server is the usual cause. ${LEAVE_SANDBOX_REMEDY}`;
 
 export const BLOCKED_STATUS_MESSAGE =
   "The connection to the OpenKnowledge app was denied, so status could not read the app's sign-in. An agent sandbox that blocks local connections is the usual cause; the app may still be signed in. Allow this command to run outside the agent's sandbox, then check again.";

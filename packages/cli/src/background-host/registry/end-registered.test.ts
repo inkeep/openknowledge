@@ -7,12 +7,13 @@ import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
   ensurePrivateRunDir,
+  RETIRE_ANSWER_WAIT_MS,
   readRegisteredProcesses,
   registeredStartMs,
   registerHostProcess,
 } from '@inkeep/openknowledge-core/server';
 import { isProcessAlive } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { endRegisteredProcesses, liveRegisteredProcesses } from './end-registered.ts';
 import {
   createHostProcessRegistry,
@@ -1079,6 +1080,245 @@ test('the default retire runs against the real server lock and holds a server th
       endManually: true,
     }),
   ]);
+});
+
+const NO_ANSWER = {
+  kind: 'refused',
+  reason: 'no-answer',
+  message: 'The brain server did not answer the stop request.',
+} as const;
+
+test.skipIf(process.platform === 'win32')(
+  'ends a suspended brain server that never answers the retire request',
+  async () => {
+    const child = await startIdle();
+    const pid = child.pid ?? -1;
+    const silent = createServer(() => undefined);
+    await new Promise<void>((resolve) => silent.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => {
+      silent.closeAllConnections();
+      silent.close();
+    });
+    const address = silent.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const lockDir = join(home, 'notes');
+    mkdirSync(lockDir);
+    writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+    writeFileSync(
+      join(lockDir, 'server.lock'),
+      JSON.stringify({ pid, hostname: hostname(), port: address.port }),
+    );
+    registerServer(pid, { projectRoot: null, lockDir });
+    child.kill('SIGSTOP');
+    const result = await endRegisteredProcesses(paths(), { retireWaitMs: 500 }, new Set());
+    await exited(child);
+    expect(child.signalCode).toBe('SIGKILL');
+    expect(result.ended.map((entry) => entry.pid)).toEqual([pid]);
+    expect(result.signalled.map((entry) => entry.pid)).toEqual([pid]);
+    expect(result.left).toEqual([]);
+  },
+);
+
+test.each([
+  {
+    when: 'answers later than the usual answer wait',
+    answersAfterMs: RETIRE_ANSWER_WAIT_MS + 500,
+    startsForMs: 0,
+    retireWaitMs: undefined,
+  },
+  {
+    when: 'has no port yet when it is to be asked',
+    answersAfterMs: 0,
+    startsForMs: 200,
+    retireWaitMs: 5_000,
+  },
+])(
+  'a brain server that $when and then refuses to retire is left running',
+  async ({ answersAfterMs, startsForMs, retireWaitMs }) => {
+    const pid = (await startIdle()).pid ?? -1;
+    const lockDir = join(home, 'notes');
+    mkdirSync(lockDir);
+    const refusing = createServer((request, response) => {
+      request.resume();
+      setTimeout(() => response.writeHead(403).end(), answersAfterMs);
+    });
+    await new Promise<void>((resolve) => refusing.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => {
+      refusing.closeAllConnections();
+      refusing.close();
+    });
+    const address = refusing.address();
+    if (address === null || typeof address === 'string') throw new Error('no port');
+    const holdLock = (port: number) =>
+      writeFileSync(
+        join(lockDir, 'server.lock'),
+        JSON.stringify({ pid, hostname: hostname(), port }),
+      );
+    writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+    holdLock(startsForMs === 0 ? address.port : 0);
+    const listening = setTimeout(() => holdLock(address.port), startsForMs);
+    onTestFinished(() => clearTimeout(listening));
+    registerServer(pid, { projectRoot: null, lockDir });
+    const sent: NodeJS.Signals[] = [];
+    const result = await endRegisteredProcesses(
+      paths(),
+      { retireWaitMs, signal: (_target, signal) => sent.push(signal) },
+      new Set(),
+    );
+    expect(sent).toEqual([]);
+    expect(result.ended).toEqual([]);
+    expect(result.left.map((entry) => entry.reason)).toEqual([
+      'it refused the retire request (The brain server refused to stop (HTTP 403).), so it was not signalled',
+    ]);
+  },
+  30_000,
+);
+
+test('a brain server whose retire request a sandbox blocked is left alone, with no advice to end it', async () => {
+  registerRetirable(900_013);
+  const sent: NodeJS.Signals[] = [];
+  const result = await endRegisteredProcesses(
+    paths(),
+    {
+      ...retirableDeps(new Set(), sent),
+      retireWaitMs: 200,
+      retire: async () => ({
+        kind: 'refused',
+        reason: 'not-asked',
+        blocked: true,
+        message: 'The stop request could not be sent from here.',
+      }),
+    },
+    new Set(),
+  );
+  expect(sent).toEqual([]);
+  expect(result.left).toEqual([
+    {
+      entry: expect.objectContaining({ pid: 900_013 }),
+      reason:
+        'the stop request could not be sent from here, for example because an agent sandbox blocks it, so it was not signalled',
+      endManually: false,
+      blocked: true,
+    },
+  ]);
+});
+
+describe('a leftover that gives the retire request no answer', () => {
+  const pid = 900_012;
+  const sweep = async (
+    deps: Parameters<typeof endRegisteredProcesses>[1],
+    duringTheWait?: () => void,
+  ) => {
+    const dead = new Set<number>();
+    let waiting = false;
+    const sent: { signal: NodeJS.Signals; at: number }[] = [];
+    const startedAt = Date.now();
+    const result = await endRegisteredProcesses(
+      paths(),
+      {
+        ...retirableDeps(dead, []),
+        retireWaitMs: 400,
+        retire: async () => {
+          waiting = true;
+          return NO_ANSWER;
+        },
+        isAlive: (target) => {
+          if (waiting) duringTheWait?.();
+          return !dead.has(target);
+        },
+        signal: (target, signal) => {
+          sent.push({ signal, at: Date.now() - startedAt });
+          dead.add(target);
+        },
+        ...deps,
+      },
+      new Set(),
+    );
+    return { result, sent, signals: sent.map(({ signal }) => signal) };
+  };
+
+  test('is signalled once, and only after the whole retire window', async () => {
+    registerRetirable(pid);
+    const { result, sent, signals } = await sweep({});
+    expect(signals).toEqual(['SIGKILL']);
+    expect(sent[0]?.at).toBeGreaterThanOrEqual(400);
+    expect(result.ended.map((entry) => entry.pid)).toEqual([pid]);
+    expect(result.signalled.map((entry) => entry.pid)).toEqual([pid]);
+  });
+
+  test('is not signalled when it ends by itself within the window', async () => {
+    registerRetirable(pid);
+    let checks = 0;
+    const { result, signals } = await sweep({ isAlive: () => ++checks < 6 });
+    expect(signals).toEqual([]);
+    expect(result.ended.map((entry) => entry.pid)).toEqual([pid]);
+    expect(result.signalled).toEqual([]);
+  });
+
+  test('is not signalled when its pid passes to another process while its lock is read for the last time', async () => {
+    registerRetirable(pid);
+    let start = 42;
+    let lockReads = 0;
+    const { signals } = await sweep({
+      readStart: () => start,
+      lockPid: () => {
+        lockReads += 1;
+        if (lockReads === 2) start = 43;
+        return pid;
+      },
+    });
+    expect(lockReads).toBe(2);
+    expect(signals).toEqual([]);
+  });
+
+  test.each([
+    {
+      begins: 'is left to finish when it begins to shut down during the wait',
+      before: false,
+      left: { reason: 'it is still shutting down', endManually: false, wait: 'retire' },
+    },
+    {
+      begins: 'can be ended by hand when it was shutting down before the wait',
+      before: true,
+      left: { reason: 'it was shutting down already and has not finished', endManually: true },
+    },
+  ])('$begins', async ({ before, left }) => {
+    const server = (await startIdle()).pid ?? -1;
+    const lockDir = join(home, 'notes');
+    mkdirSync(lockDir);
+    const holdLock = (draining: boolean) =>
+      writeFileSync(
+        join(lockDir, 'server.lock'),
+        JSON.stringify({ pid: server, hostname: hostname(), port: 9, draining }),
+      );
+    holdLock(before);
+    registerServer(server, { projectRoot: null, lockDir, osStartedAt: 42 });
+    const { result, signals } = await sweep({ lockPid: () => server }, () => holdLock(true));
+    expect(signals).toEqual([]);
+    expect(result.ended).toEqual([]);
+    expect(result.left).toEqual([{ entry: expect.objectContaining({ pid: server }), ...left }]);
+  });
+
+  test('is not signalled when its lock stops naming it during the wait', async () => {
+    registerRetirable(pid);
+    let holder: number | null = pid;
+    const { result, signals } = await sweep({ lockPid: () => holder }, () => {
+      holder = null;
+    });
+    expect(signals).toEqual([]);
+    expect(result.left.map((entry) => entry.reason)).toEqual(['its server lock was gone']);
+  });
+
+  test('is left alone when a git operation starts in its folder during the wait', async () => {
+    registerServer(pid, {
+      projectRoot: join(home, 'notes'),
+      lockDir: servingLock,
+      osStartedAt: 42,
+    });
+    const { result, signals } = await sweep({ lockPid: () => pid }, brainMidRebase);
+    expect(signals).toEqual([]);
+    expect(result.left.map((entry) => entry.wait)).toEqual(['git']);
+  });
 });
 
 test('a held entry whose wait kind this build does not know keeps the entry and reads the kind as absent', () => {

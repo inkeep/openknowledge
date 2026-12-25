@@ -253,6 +253,7 @@ interface BrainChildStatus {
   readonly kind: 'folder';
   readonly serving: ServingState;
   readonly owner: 'spawned' | 'adopted' | null;
+  readonly pid?: number;
   readonly url?: string;
   readonly reason?: string;
   readonly startFailure?: LocalStartFailure;
@@ -2124,6 +2125,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       [...records.values()].map((entry) => {
         if (settled(entry) && adoptedHolderGone(entry)) recordAdoptedHolderGone(entry);
         const serving = entry.lifecycle.serving;
+        const pid = holderPid(serving);
         const url = childUrl(serving);
         const reason = childReason(serving);
         return {
@@ -2133,6 +2135,7 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
           kind: entry.kind,
           serving: serving.kind,
           owner: childOwner(serving),
+          ...(pid === undefined ? {} : { pid }),
           ...(url ? { url } : {}),
           ...(reason ? { reason } : {}),
           ...(entry.startFailure ? { startFailure: entry.startFailure } : {}),

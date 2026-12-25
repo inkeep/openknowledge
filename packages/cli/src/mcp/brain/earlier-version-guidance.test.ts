@@ -170,6 +170,36 @@ test('an unavailable local brain is not an empty library', async () => {
   expect(view.notices?.()).toEqual(['Missing folder']);
 });
 
+test('a folder that did not answer which brain it belongs to is not looked at for v0 state, and the AI tool is told', async () => {
+  const { home, stateRoot } = fixture();
+  const startupCwd = join(home, 'work');
+  mkdirSync(join(startupCwd, '.ok'), { recursive: true });
+  let answers = false;
+  let generation = 0;
+  const view = createFederatedLocalBrains({
+    stateRoot,
+    startupCwd,
+    env: {},
+    discover: () => [],
+    startingPlace: {
+      ask: async (cwd) => (answers ? { cwd } : undefined),
+      generation: () => String(generation),
+    },
+  });
+  onTestFinished(() => view.close());
+  const noticesNow = async () => {
+    expect(await view.list({ fresh: true })).toEqual([]);
+    expect(await view.current()).toBeUndefined();
+    return view.notices?.();
+  };
+  expect(await noticesNow()).toEqual([
+    'This folder could not be checked for a brain, so no brain is the default; pass `brain` on each call.',
+  ]);
+  answers = true;
+  generation = 1;
+  expect(await noticesNow()).toEqual([expect.stringContaining(guide)]);
+});
+
 test.each(['local creation', 'Cloud call'])(
   'a %s clears v0 guidance before the next catalog refresh',
   async (action) => {

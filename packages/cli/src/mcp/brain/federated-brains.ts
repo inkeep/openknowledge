@@ -435,7 +435,9 @@ export function createFederatedLocalBrains(
     pinUnresolved =
       found && localMayHide()
         ? 'This folder is synced with a cloud brain, but local brains could not be checked for a nearer one, so no brain is the default; pass `brain` on each call.'
-        : undefined;
+        : place === undefined && options.startupCwd !== undefined
+          ? 'This folder could not be checked for a brain, so no brain is the default; pass `brain` on each call.'
+          : undefined;
     const depth = found ? found.folder.length : -1;
     return {
       nearest: nearest && nearest.depth > depth ? nearest : undefined,
@@ -740,7 +742,7 @@ export function createFederatedLocalBrains(
     if (hasLocalBrainRecords(stateRoot)) return undefined;
     const signal = detectEarlierVersionSignal({
       ...(homeForCheck !== undefined ? { home: homeForCheck } : {}),
-      ...(callerCwd !== undefined ? { startupCwd: callerCwd } : {}),
+      ...(callerCwd !== undefined && lastPlace !== undefined ? { startupCwd: lastPlace.cwd } : {}),
       ...(options.env !== undefined ? { env: options.env } : {}),
     });
     return signal === undefined ? undefined : earlierVersionMigrationNotice(signal);

@@ -14,7 +14,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { createConnection, createServer } from 'node:net';
-import { tmpdir } from 'node:os';
+import { hostname, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { DatabaseSync } from 'node:sqlite';
@@ -620,7 +620,7 @@ test.skipIf(process.platform === 'win32')(
       );
       chmodSync(hostHome.paths.discoveryPath, 0o600);
       const json = await cli(['stop', 'all', '--format', 'json']);
-      expect(stopRequests).toEqual([{ name: 'notes' }]);
+      expect(stopRequests).toEqual([{ name: 'notes', pid: listedPid }]);
       expect(json.code, json.out).toBe(69);
       expect(JSON.parse(json.out)).toMatchObject({
         error: {
@@ -1351,6 +1351,43 @@ test('stop BRAIN with two leftover servers of that name names the one it left ru
   } finally {
     await endLeftover(held);
     await endLeftover(free);
+  }
+}, 60_000);
+
+test('stop all and stop BRAIN say to leave the sandbox when it blocks the stop request to a leftover brain server, not to try later', async () => {
+  const leftover = await startLeftover();
+  try {
+    const lockDir = join(hostHome.home, 'notes');
+    mkdirSync(lockDir);
+    writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+    writeFileSync(
+      join(lockDir, 'server.lock'),
+      JSON.stringify({ pid: leftover.pid, hostname: hostname(), port: 9 }),
+    );
+    registerLeftover(leftover.pid, {
+      kind: 'project-server',
+      project: 'notes',
+      projectRoot: null,
+      lockDir,
+    });
+    const blocked = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      const cause = Object.assign(new Error('connect EPERM 127.0.0.1:9'), { code: 'EPERM' });
+      throw new TypeError('fetch failed', { cause });
+    });
+    onTestFinished(() => blocked.mockRestore());
+    for (const target of ['all', 'notes']) {
+      const stopped = await cli(['stop', target]);
+      expect(stopped.code).toBe(69);
+      expect(stopped.err).toContain('because an agent sandbox blocks it, so it was not signalled');
+      expect(stopped.err).toContain(
+        "Allow this command to run outside the agent's sandbox, then retry.",
+      );
+      expect(stopped.err).not.toContain('again later');
+    }
+    expect(blocked).toHaveBeenCalledTimes(2);
+    expect(isProcessAlive(leftover.pid)).toBe(true);
+  } finally {
+    await endLeftover(leftover);
   }
 }, 60_000);
 

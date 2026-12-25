@@ -32,6 +32,7 @@ import {
 export const BRAIN_CHECK_BOUND_MS = 2_000;
 export const BRAIN_INTEGRITY_CHECK_BOUND_MS =
   SPAWN_STARTUP_DEADLINE_MS * SPAWN_WAIT_EXTENSION_FACTOR;
+export const BRAIN_ANSWER_LIMIT_MS = SPAWN_STARTUP_DEADLINE_MS;
 export const BRAIN_CHECK_LISTING_HELPERS = 4;
 export const BRAIN_CHECK_NAMING_HELPERS = 2;
 
@@ -269,6 +270,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
   let nextId = 0;
   let closed = false;
   const namingRoots = new Set<string>();
+  const stuckAt = new Set<string>();
 
   const ended = (helper: Helper, code: number | null, signal: string | null) => {
     if (helper.ended) return;
@@ -394,6 +396,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
   const ask = <Kind extends BrainQuestionKind>(
     question: Extract<BrainQuestion, { readonly kind: Kind }>,
     how: {
+      readonly sentTo?: (helper: Helper) => void;
       readonly key?: string;
       readonly signal?: AbortSignal;
       readonly underHold?: boolean;
@@ -424,6 +427,7 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       }
     }
     const outcome = asked.outcome as Promise<BrainCheckOutcome<BrainAnswer<Kind>>>;
+    how.sentTo?.(asked.helper);
     if (signal === undefined) {
       asked.held = true;
       return outcome;
@@ -790,10 +794,31 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       }
     },
     async startingPlace(cwd, signal) {
+      if (stuckAt.has(cwd)) return undefined;
+      let helper: Helper | undefined;
       const outcome = await ask(
         { kind: 'starting-place', cwd, stateRoot: discovery.stateRoot },
-        { signal },
+        {
+          key: `starting-place:${cwd}`,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(BRAIN_ANSWER_LIMIT_MS)]),
+          sentTo: (asked) => {
+            helper = asked;
+          },
+        },
       );
+      if (outcome.kind === 'aborted' && !signal.aborted) {
+        event(
+          { event: 'brain-checks.unanswered', question: 'starting-place' },
+          'the brain of the folder was not found within the wait',
+        );
+        if (helper !== undefined) {
+          end(helper);
+          stuckAt.add(cwd);
+          const wait = startTimer(BRAIN_CHECK_EXIT_WAIT_MS, options.exitWait);
+          await Promise.race([helper.exited.then(() => stuckAt.delete(cwd)), wait.fired]);
+          wait.cancel();
+        }
+      }
       return outcome.kind === 'answered' ? outcome.value : undefined;
     },
     async holdChecksDuring(work) {

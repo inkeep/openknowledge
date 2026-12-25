@@ -35,6 +35,7 @@ export {
   relayedApiWait,
 } from './mcp/brain/federated/relay.ts';
 export { resolveFederated } from './mcp/brain/federated/resolve.ts';
+export { sentOnce } from './mcp/brain/federated/sent-once.ts';
 export type {
   FederatedBrain,
   FederatedBrains,

@@ -113,7 +113,7 @@ export class LostControlCall extends ControlError {
     this.delivery = delivery;
   }
 }
-class ControlUnansweredError extends LostControlCall {}
+export class ControlUnansweredError extends LostControlCall {}
 class UnprovenControlOwnerError extends ControlError {
   constructor() {
     super('failed', 'The control socket did not prove that this user runs it.');

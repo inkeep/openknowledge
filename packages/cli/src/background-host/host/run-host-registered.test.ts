@@ -41,9 +41,12 @@ vi.mock('../children/supervisor.ts', async (importOriginal) => {
           ),
           ...owned.serving.map(
             (alias) =>
-              ({ alias, lockDir: alias, serving: 'running' }) as ReturnType<
-                typeof created.status
-              >[number],
+              ({
+                alias,
+                lockDir: alias,
+                serving: 'running',
+                pid: owned.reported.find(({ project }) => project === alias)?.pid,
+              }) as ReturnType<typeof created.status>[number],
           ),
         ],
         stop: async (lockDir: string) => {
