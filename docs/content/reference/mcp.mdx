@@ -99,6 +99,8 @@ For `create_from_folder`, include the latest `error.data.approvalId` as `op.appr
 
 A call waits 50 seconds by default. Set `waitSeconds` between 0 and 240. Check `result` before starting another operation.
 
+If macOS asks the user for access to the folder, `create_from_folder` and `bind_folder` wait for that answer on top of `waitSeconds` and return nothing until then, so tell the user beforehand to look for the question.
+
 - `synced` means the pass finished. `syncing` means the wait ended first.
 - `blocked` includes a `blocked.code` and instructions to resume.
 - If the approved brain is gone or sync stopped, `cloud-brain-required` can block a late approval. Check for an existing brain before retrying. To make a different brain, choose a different name or alias, omit `uploadConsent` and `approvalId`, and ask again before uploading. An empty folder skips upload confirmation but can still be refused.

@@ -69,6 +69,7 @@ export interface ShellWindowMainDeps {
   readonly registry: ShellWindowRegistry;
   readonly host: ShellWindowHost;
   readonly serverOptions: () => BrainServerOptions;
+  readonly folderAnswered: (folder: string) => Promise<void>;
   readonly lookupFolderOwner: (folder: string) => Promise<FolderOwnerLookup>;
   readonly dialogs: BrainDialogs;
   readonly signedIn: (server: CloudServer) => Promise<AccountStatus>;
@@ -164,6 +165,7 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
     signedIn: deps.signedIn,
     prepareFolder: (request) => deps.newBrainFolders.prepareFolder(request),
     furnishNewBrain: (folder, request) => deps.newBrainFolders.furnishNewBrain(folder, request),
+    folderAnswered: deps.folderAnswered,
     createBrainFromFolder: (request) => deps.host.ask(CREATE_BRAIN_FROM_FOLDER_REQUEST, request),
     revealFolder: deps.revealFolder,
     forgetBrain: deps.forgetBrain,

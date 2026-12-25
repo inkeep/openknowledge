@@ -6,11 +6,11 @@ import {
   type ControlClientKind,
   type ControlConnection,
   ControlError,
-  type FolderBindingManager,
   type FolderSyncReply,
   type FolderSyncRequest,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
+import type { LocalFolderBindingManager } from '@inkeep/openknowledge-daemon/bindings';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { terminalSignInAdvice } from '../../brain/sign-in-advice.ts';
 import { createBrainFromFolderHandler, hostFolderSync } from './host-folder-sync.ts';
@@ -36,7 +36,7 @@ const managerNotReached = new Proxy(
       throw new Error(`a sign-in refusal read the folder manager (${String(key)})`);
     },
   },
-) as FolderBindingManager;
+) as LocalFolderBindingManager;
 
 test('a Beta npm host refuses folder sync with the npm CLI login and the edition to select', async () => {
   const service = hostFolderSync({
@@ -84,9 +84,10 @@ test("a chat on another account than the app's makes no Cloud brain from a folde
   mkdirSync(folder);
   const fetched = vi.spyOn(globalThis, 'fetch');
   const manager = {
+    folderAnswered: async () => true,
     preflightFolder: async () => ({ ok: true, folder, populated: false }),
     branchProposal: async () => null,
-  } as Partial<FolderBindingManager> as FolderBindingManager;
+  } as Partial<LocalFolderBindingManager> as LocalFolderBindingManager;
   const service = hostFolderSync({
     home,
     kind: 'app',

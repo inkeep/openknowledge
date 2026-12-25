@@ -58,7 +58,10 @@ const NOT_READY_REPLY: FolderSyncReply = {
   },
 };
 
-function openerAsking(ask: (request: CreateBrainFromFolderRequest) => Promise<HostAnswer>) {
+function openerAsking(
+  ask: (request: CreateBrainFromFolderRequest) => Promise<HostAnswer>,
+  folderAnswered: (folder: string) => Promise<void> = async () => undefined,
+) {
   const asked: CreateBrainFromFolderRequest[] = [];
   const logged: object[] = [];
   const unused = async (): Promise<never> => {
@@ -66,7 +69,7 @@ function openerAsking(ask: (request: CreateBrainFromFolderRequest) => Promise<Ho
   };
   const brainServers: Pick<BrainServerClient, 'start' | 'leave' | 'cancel' | 'locate'> = {
     start: unused,
-    leave: unused,
+    leave: async () => undefined,
     cancel: unused,
     locate: unused,
   };
@@ -92,6 +95,7 @@ function openerAsking(ask: (request: CreateBrainFromFolderRequest) => Promise<Ho
     signedIn: async () => 'signed-in',
     prepareFolder: unused,
     furnishNewBrain: async () => undefined,
+    folderAnswered,
     createBrainFromFolder: (request) => {
       asked.push(request);
       return ask(request);
@@ -226,6 +230,33 @@ describe('making a Cloud brain from the folder a window browsed to', () => {
       );
     }
   });
+  test.each([
+    { when: 'the window stays open', closed: false, answer: { kind: 'created' }, sent: 1 },
+    { when: 'the window closed', closed: true, answer: { kind: 'stopped-waiting' }, sent: 0 },
+  ])(
+    'a brain is asked for only once the folder has answered and only if $when',
+    async ({ closed, answer, sent }) => {
+      const looking = Promise.withResolvers<string>();
+      const answered = Promise.withResolvers<void>();
+      const { opener, asked } = openerAsking(
+        async () => ({ answered: true, reply: CREATED_REPLY }),
+        (folder) => {
+          looking.resolve(folder);
+          return answered.promise;
+        },
+      );
+      const making = opener.createFromFolder(WINDOW, request(await browse(opener), true));
+      expect(await looking.promise).toBe(PICKED);
+      expect(asked).toEqual([]);
+
+      if (closed) opener.windowClosed(WINDOW);
+      answered.resolve();
+
+      expect(await making).toMatchObject(answer);
+      expect(asked).toHaveLength(sent);
+    },
+  );
+
   test('each answer is logged with the folder, the workspace and what the background process said', async () => {
     const { opener, logged } = openerAsking(async () => ({ answered: true, reply: CREATED_REPLY }));
     const id = await browse(opener);

@@ -4,7 +4,12 @@ import type {
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, test, vi } from 'vitest';
 import { UnsupportedBrainFilesystemError } from '../folder-publication.ts';
-import { makeHarness, PRINCIPAL_A, URL_A } from './folder-bindings-harness.test-helper.ts';
+import {
+  type Harness,
+  makeHarness,
+  PRINCIPAL_A,
+  URL_A,
+} from './folder-bindings-harness.test-helper.ts';
 import type { FolderBranchDiscovery } from './folder-git-coverage.ts';
 
 const NOTES = '/Users/me/Documents/Notes';
@@ -226,6 +231,68 @@ describe('checking a folder before any Cloud brain exists for it', () => {
       expect(await h.manager.preflightFolder(NOTES)).toMatchObject({ ok: false, reason });
     },
   );
+});
+
+describe('a folder the system has not let this app into yet', () => {
+  const FIRST_LOOKS = [
+    ['checking it', (h: Harness) => h.manager.preflightFolder(NOTES)],
+    ['syncing a brain with it', (h: Harness) => h.manager.bind(URL_A, 'Notes', NOTES)],
+    ['syncing a brain with the one picked', (h: Harness) => h.manager.bind(URL_A, 'Notes')],
+    ['moving a brain to it', (h: Harness) => h.manager.change(URL_A, 'Notes')],
+    [
+      'syncing a converted brain with it',
+      (h: Harness) => h.manager.bindPrepared(URL_A, 'Notes', NOTES, { attemptId: 'attempt-1' }),
+    ],
+  ] as const;
+
+  function unansweredFolder() {
+    const asked: string[] = [];
+    const looked: string[] = [];
+    const answer = Promise.withResolvers<boolean>();
+    const looking = Promise.withResolvers<void>();
+    const h = makeHarness({
+      promptFolder: async () => NOTES,
+      folderAnswered: (folder) => {
+        asked.push(folder);
+        looking.resolve();
+        return answer.promise;
+      },
+      statKind: (folder) => {
+        looked.push(folder);
+        return 'directory';
+      },
+      folderState: (folder) => {
+        looked.push(folder);
+        return 'exists-empty';
+      },
+      custodyState: async () => 'present',
+      readImportStamp: async () => ({ attemptId: 'attempt-1', workspaceId: 'ws-1', folder: NOTES }),
+    });
+    return { h, asked, looked, answer: answer.resolve, looking: looking.promise };
+  }
+
+  test.each(FIRST_LOOKS)('%s waits for the answer before it looks inside', async (_, ask) => {
+    const { h, asked, looked, answer, looking } = unansweredFolder();
+    const waiting = ask(h);
+    await looking;
+    expect(asked).toEqual([NOTES]);
+    expect(looked).toEqual([]);
+    expect(h.bindings).toEqual([]);
+
+    answer(true);
+
+    expect(await waiting).toMatchObject({ ok: true, folder: NOTES });
+    expect(looked).toContain(NOTES);
+  });
+
+  test.each(FIRST_LOOKS)('%s is refused when no answer can be had', async (_, ask) => {
+    const { h, looked, answer } = unansweredFolder();
+    answer(false);
+
+    expect(await ask(h)).toMatchObject({ ok: false, message: 'That folder could not be read.' });
+    expect(looked).toEqual([]);
+    expect(h.bindings).toEqual([]);
+  });
 });
 
 describe('answering a bind for the caller instead of asking the app', () => {

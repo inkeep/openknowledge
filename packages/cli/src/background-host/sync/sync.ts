@@ -60,6 +60,7 @@ import {
   createFolderBindingManager,
   createStagingRoots,
   credentialHeaders,
+  type FolderBindingManagerDeps,
   type FolderBrainDiscovery,
   type FolderRelayEvent,
   FolderShutdownHeldError,
@@ -150,6 +151,7 @@ export interface HostSyncOptions {
   readonly holdSyncFor?: (connection: ControlConnection, ended: () => void) => void;
   readonly releaseSyncFor?: (connection: ControlConnection) => void;
   readonly appOwnsSync?: () => boolean;
+  readonly folderAnswered?: FolderBindingManagerDeps['folderAnswered'];
 }
 
 export interface HostSync {
@@ -884,6 +886,7 @@ export function startHostSync(options: HostSyncOptions): HostSync {
       (await import('@inkeep/openknowledge-daemon/bindings')).discoverFolderBranches(folder),
     chooseBranches: (input) =>
       ask<unknown>('choose-branches', { ...input }, null).then(parseBranchSelections),
+    ...(options.folderAnswered === undefined ? {} : { folderAnswered: options.folderAnswered }),
     folderState,
     discoverBrainRoot: async (folder) =>
       folderBrainDiscovery(await discoverBrain(folder, { dirSizeProbe: null })),

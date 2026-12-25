@@ -26,6 +26,7 @@ import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import type {
   FolderBindingManager,
+  FolderPreflight,
   SyncedEntry,
   SyncedItem,
   SyncedLocation,
@@ -518,6 +519,38 @@ describe('ok:cloud:dispatch folder kinds', () => {
         registration.resolve();
       }
       await expect(result).resolves.toMatchObject({ kind: request.kind, result: { ok: true } });
+    },
+  );
+
+  test.each([
+    { window: 'is still open', closed: false, result: { ok: true }, bound: 1 },
+    { window: 'closed meanwhile', closed: true, result: { reason: 'cancelled' }, bound: 0 },
+  ])(
+    'once a named folder has answered, if only that it is missing, and its window $window, it is synced $bound times',
+    async ({ closed, result, bound }) => {
+      const rig = makeRig();
+      const looking = Promise.withResolvers<string>();
+      const answered = Promise.withResolvers<FolderPreflight>();
+      Object.assign(rig.folderBindings, {
+        preflightFolder: (folder: string) => {
+          looking.resolve(folder);
+          return answered.promise;
+        },
+      });
+      const binds = () => rig.calls.filter((call) => call.startsWith('bind:'));
+      const binding = rig.dispatch({ kind: 'bind-folder', brainUrl: BRAIN, folder: '/chosen' });
+      expect(await looking.promise).toBe('/chosen');
+      expect(binds()).toEqual([]);
+
+      if (closed) vi.spyOn(rig.runtime, 'cloudWindowSpec').mockReturnValue(null);
+      answered.resolve({
+        ok: false,
+        reason: 'folder-missing',
+        message: 'That folder does not exist.',
+      });
+
+      expect(await binding).toMatchObject({ kind: 'bind-folder', result });
+      expect(binds()).toHaveLength(bound);
     },
   );
 

@@ -1,4 +1,4 @@
-import { lstatSync, realpathSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import { boundedCauseCode } from '@inkeep/openknowledge-core/util/cause-code';
@@ -18,6 +18,7 @@ import {
   readBrainConversion,
   UnreadableCloudMoveError,
 } from '@inkeep/openknowledge-local-brain';
+import { nearestExistingFolder } from '../commands/brain-folder-location.ts';
 import { startingPlaceAt } from '../mcp/brain/starting-place.ts';
 import { prepareBrainFolder, undoBrainFolder } from './brain-folder-preparation.ts';
 import { firstImportStatus } from './first-import.ts';
@@ -46,6 +47,16 @@ function folderPlace(folder: string): FolderPlace {
       missing: typeof code === 'string' && MISSING_FOLDER_CODES.has(code),
       detail: errorDetail(error),
     };
+  }
+}
+
+function folderAnswer(folder: string): BrainAnswer<'folder-answer'> {
+  try {
+    readdirSync(nearestExistingFolder(folder));
+    return { listed: true };
+  } catch (error) {
+    if ((error as { code?: unknown } | null)?.code === undefined) throw error;
+    return { listed: false };
   }
 }
 
@@ -153,6 +164,7 @@ const ANSWERING: Answering = {
       throw error;
     }
   },
+  'folder-answer': ({ folder }) => folderAnswer(folder),
   'name-candidates': ({ discovery }) =>
     withRefusal((reported) =>
       localBrainNameCandidates({ ...discovery, onNativeBindingError: reported }),

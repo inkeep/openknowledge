@@ -93,6 +93,11 @@ export type BrainChecksEvent =
       readonly question: BrainQuestionKind;
     } & NoAnswerCause)
   | { readonly event: 'brain-checks.late-answer'; readonly question: BrainQuestionKind }
+  | { readonly event: 'brain-checks.folder-waiting' }
+  | {
+      readonly event: 'brain-checks.folder-waited';
+      readonly outcome: BrainCheckOutcome<unknown>['kind'];
+    }
   | {
       readonly event: 'brain-checks.naming-failed';
       readonly brainId: string;
@@ -138,6 +143,7 @@ export interface BrainChecks {
     signal: AbortSignal,
   ): Promise<BrainCheckOutcome<{ readonly undone: boolean }>>;
   realPath(path: string): Promise<string | undefined>;
+  folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
   nameBrains(): Promise<BrainCheckOutcome<BrainNaming>>;
   startingPlace(cwd: string, signal: AbortSignal): Promise<StartingPlace | undefined>;
   holdChecksDuring<T>(work: (held: ChecksUnderHold) => Promise<T>): Promise<T>;
@@ -709,6 +715,21 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     async realPath(path) {
       const outcome = await ask({ kind: 'real-path', path }, { key: `real-path:${path}` });
       return outcome.kind === 'answered' ? (outcome.value.path ?? undefined) : undefined;
+    },
+    async folderAnswered(folder, signal) {
+      const look = () =>
+        ask(
+          { kind: 'folder-answer', folder },
+          { key: `folder-answer:${folder}`, ...(signal === undefined ? {} : { signal }) },
+        );
+      event({ event: 'brain-checks.folder-waiting' }, 'a request is waiting for a folder');
+      let outcome = await look();
+      while (outcome.kind === 'unanswered' && detachesEnded !== undefined) outcome = await look();
+      event(
+        { event: 'brain-checks.folder-waited', outcome: outcome.kind },
+        'a request stopped waiting for a folder',
+      );
+      return outcome.kind === 'answered';
     },
     async nameBrains() {
       const timer = startBound();

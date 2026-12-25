@@ -25,13 +25,14 @@ export function createCloudFolderDialogs(deps: {
   readonly dialog: Pick<Dialog, 'showOpenDialog' | 'showMessageBox'>;
   readonly showWindowFor: (brainUrl: string) => BrowserWindow | null;
   readonly translate: () => MenuTranslator;
+  readonly folderAnswered: (folder: string) => Promise<void>;
   readonly lastPickedFrom: LastPickedFrom;
 }) {
   return {
     promptFolder: async (input: { readonly projectUrl: string; readonly defaultPath?: string }) => {
       const parent = deps.showWindowFor(input.projectUrl);
       if (parent === null || parent.isDestroyed()) return null;
-      return promptForExistingFolder(
+      const picked = await promptForExistingFolder(
         deps.dialog,
         {
           ...(input.defaultPath === undefined ? {} : { defaultPath: input.defaultPath }),
@@ -41,6 +42,8 @@ export function createCloudFolderDialogs(deps: {
         },
         parent,
       );
+      if (picked !== null) await deps.folderAnswered(picked);
+      return parent.isDestroyed() ? null : picked;
     },
     confirmSeedFolder: confirmCloudSeedFolder,
   };

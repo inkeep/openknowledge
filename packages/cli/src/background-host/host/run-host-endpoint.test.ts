@@ -1717,6 +1717,44 @@ test('an open by id waits for its folder to answer, and the window’s cancel en
   });
 }, 60_000);
 
+test('while a folder to sync has not answered, another folder is checked and every other request is answered; the folder is checked once it has', async () => {
+  const [held, other] = ['held', 'other'].map((name) => {
+    const folder = join(hostHome.home, name);
+    mkdirSync(folder);
+    return folder;
+  });
+  const read = await heldRead(hostHome.home);
+  heldReads.push(read);
+  const started = await startAppHost({
+    brainCheckHelper: STAND_IN_HELPER,
+    env: {
+      ...serverEnv(),
+      [STAND_IN_ENV.name]: held,
+      [STAND_IN_ENV.kind]: 'folder-answer',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+  });
+  const app = await connect(started);
+  const check = (folder: string) =>
+    app.request('folder', { method: 'preflightFolder', args: [folder] });
+  let checked = false;
+  const checking = check(held).finally(() => {
+    checked = true;
+  });
+  const { release } = await read.engaged();
+  releases.push(release);
+
+  expect(await check(other)).toMatchObject({ value: { ok: true, folder: other } });
+  expect(await app.request('processes')).toContainEqual(
+    expect.objectContaining({ kind: 'gateway-host' }),
+  );
+  expect(checked).toBe(false);
+
+  release();
+
+  expect(await checking).toMatchObject({ value: { ok: true, folder: held } });
+}, 90_000);
+
 test('a real background process stops with a clean exit while its brain check helper is stuck in a read, and nothing reads the held path once that read is released', async () => {
   const wiki = await folderBrain('wiki');
   const read = await heldRead(hostHome.home);

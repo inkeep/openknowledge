@@ -321,6 +321,7 @@ export function installWithStandIns(
     registry,
     host,
     serverOptions: () => ({ terminalAuthAvailable: false }),
+    folderAnswered: async () => undefined,
     lookupFolderOwner: async (folder) => ({ kind: 'untied', asked: folder }),
     dialogs: { pickFolder: async () => null, confirmReimport: async () => false },
     signedIn: async () => 'signed-in',

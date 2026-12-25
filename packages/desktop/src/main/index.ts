@@ -393,6 +393,7 @@ import { createDesktopConvertCoordinator } from './cloud/convert/desktop-convert
 import { forkConvertHost } from './cloud/convert/fork-convert-host.ts';
 import { createMoveWindows, type MoveWindows } from './cloud/convert/move-windows.ts';
 import { federatedEntryInstalled } from './cloud/federated-entry.ts';
+import { folderAnswered } from './cloud/folder-answered.ts';
 import { createCloudFolderDialogs, dialogParentFor } from './cloud/folder-dialogs.ts';
 import type { FrontDoorAuth } from './cloud/front-door-auth.ts';
 import {
@@ -1070,10 +1071,13 @@ const iconQuitGuard = Promise.withResolvers<IconQuitGuard>();
 let cloudFrontDoor: FrontDoorAuth | undefined;
 let cloudBackgroundHost: CloudBackgroundHost | undefined;
 let cloudConvertCoordinator: CloudConvertCoordinator | null = null;
+const pickedFolderAnswered = (folder: string) =>
+  folderAnswered(folder, { folderBindings: cloudFolderBindings, logger: getLogger('cloud') });
 const cloudFolderDialogs = createCloudFolderDialogs({
   dialog,
   lastPickedFrom,
   translate: () => currentMenuTranslator(),
+  folderAnswered: pickedFolderAnswered,
   showWindowFor: dialogParentFor({
     showing: (brainUrl) => shownCloudWindows.showing(brainUrl),
     bringToFront: bringAppWindowToFront,
@@ -2161,6 +2165,7 @@ function installShellWindows(
         ? { reactShellDistDir: rendererRoot() }
         : { devPageOrigin: new URL(rendererDevUrl).origin }),
     }),
+    folderAnswered: pickedFolderAnswered,
     lookupFolderOwner,
     dialogs: createBrainDialogs({
       dialog,

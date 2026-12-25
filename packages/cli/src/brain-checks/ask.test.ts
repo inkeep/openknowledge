@@ -1011,6 +1011,51 @@ test('a brain check with no answer when the bound passes is ended, and the store
   expect(await asking).toEqual({ kind: 'unanswered' });
 });
 
+test('a folder that has not answered when a store is detached is asked again after the detach, and its answer reaches the first caller', async () => {
+  const folder = join(home, 'Documents');
+  mkdirSync(folder);
+  const read = await heldRead(home);
+  reads.push(read);
+  const events: BrainChecksEvent[] = [];
+  const waits = () => events.filter(({ event }) => event.startsWith('brain-checks.folder-'));
+  const { checks, children } = checksWith(
+    {
+      [STAND_IN_ENV.name]: folder,
+      [STAND_IN_ENV.kind]: 'folder-answer',
+      [STAND_IN_ENV.hold]: read.path,
+    },
+    {
+      bound: async () => undefined,
+      exitWait: neverEnds,
+      event: (fields) => events.push(fields),
+    },
+  );
+
+  const asking = checks.folderAnswered(folder);
+  releases.push((await read.engaged()).release);
+  expect(waits()).toEqual([{ event: 'brain-checks.folder-waiting' }]);
+  const helperHadExited = await checks.holdChecksDuring(async () => {
+    read.answerEveryRead();
+    return hasExited(children[0]);
+  });
+  expect(helperHadExited).toBe(true);
+
+  expect(await asking).toBe(true);
+  expect(children).toHaveLength(2);
+  expect(waits()).toEqual([
+    { event: 'brain-checks.folder-waiting' },
+    { event: 'brain-checks.folder-waited', outcome: 'answered' },
+  ]);
+}, 90_000);
+
+test('a folder that cannot be listed has answered too', async () => {
+  const file = join(home, 'notes.md');
+  writeFileSync(file, '# Notes\n');
+  const { checks } = checksWith({}, { bound: neverEnds }, STAND_IN_HELPER);
+
+  expect(await checks.folderAnswered(file)).toBe(true);
+});
+
 function hasExited(child: ChildProcess | undefined): boolean {
   return child !== undefined && (child.exitCode !== null || child.signalCode !== null);
 }

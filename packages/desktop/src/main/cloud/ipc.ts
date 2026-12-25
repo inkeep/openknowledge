@@ -54,6 +54,7 @@ import type { AssetWriter } from './asset-write.ts';
 import { recordAssetWriteRefusal } from './asset-write-telemetry.ts';
 import type { FolderBranchRequests } from './branch-requests.ts';
 import type { CloudCloseGuard } from './close-guard.ts';
+import { folderAnswered } from './folder-answered.ts';
 import { type FolderStateFollowerDeps, followFolderState } from './folder-state-follower.ts';
 import type { LocalOnlyFiles } from './local-only-files.ts';
 import {
@@ -773,6 +774,18 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
             kind: 'bind-folder' as const,
             result: { ok: false as const, reason: 'error' as const, message: '' },
           };
+        if (request.folder !== undefined) {
+          await folderAnswered(request.folder, deps);
+          if (!cloudWindowOwnsBrain(runtime, event.sender.id, request.brainUrl))
+            return {
+              kind: 'bind-folder' as const,
+              result: {
+                ok: false as const,
+                reason: 'cancelled' as const,
+                message: 'The window closed before the folder could be read.',
+              },
+            };
+        }
         const result = await deps.folderBindings.bind(
           request.brainUrl,
           shownBrainName(runtime, event, request.brainUrl),

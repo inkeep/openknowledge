@@ -28,7 +28,7 @@ const waitSeconds = z
   .max(FOLDER_SYNC_WAIT_SECONDS.max)
   .optional()
   .meta({
-    description: `How long to wait for the sync to finish, in seconds (default ${FOLDER_SYNC_WAIT_SECONDS.default}). Sync keeps running after the answer; while the OpenKnowledge app is closed and its icon is off, it stops about two minutes after each call. Call \`sync_folder\` again to wait for it.`,
+    description: `How long to wait for the sync to finish, in seconds (default ${FOLDER_SYNC_WAIT_SECONDS.default}). Sync keeps running after the answer; while the OpenKnowledge app is closed and its icon is off, it stops about two minutes after each call. Call \`sync_folder\` again to wait for it. If macOS asks the user for access to the folder, \`create_from_folder\` and \`bind_folder\` wait for that answer on top of this time and return nothing until then, so tell the user beforehand to look for the question.`,
   });
 
 export const createFromFolderBranch = z

@@ -76,6 +76,7 @@ export interface BrainOpenerDeps {
   readonly signedIn: (server: CloudServer) => Promise<AccountStatus>;
   readonly prepareFolder: (request: BrainCreateRequest) => Promise<PreparedFolder>;
   readonly furnishNewBrain: (folder: string, request: BrainCreateRequest) => Promise<void>;
+  readonly folderAnswered: (folder: string) => Promise<void>;
   readonly createBrainFromFolder: (request: CreateBrainFromFolderRequest) => Promise<HostAnswer>;
   readonly revealFolder: (folder: string) => boolean;
   readonly forgetBrain: (brain: DeviceBrainIdentity) => void;
@@ -422,6 +423,8 @@ export function createBrainOpener(deps: BrainOpenerDeps): BrainOpener {
         const selected = selections.get(window);
         if (selected === undefined || selected.id !== request.selection.id)
           return { kind: 'failed', failure: CANNOT_OPEN_UNEXPLAINED };
+        await deps.folderAnswered(selected.folder);
+        if (wait.signal.aborted) return STOPPED_WAITING;
         const attempt = { folder: selected.folder, workspaceId: request.workspaceId };
         let asked: HostAnswer;
         try {

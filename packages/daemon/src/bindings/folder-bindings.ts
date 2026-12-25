@@ -736,6 +736,7 @@ export interface FolderBindingManagerDeps {
     projectUrl: string;
     defaultPath: string;
   }) => Promise<string | null>;
+  readonly folderAnswered?: (folder: string, signal?: AbortSignal) => Promise<boolean>;
   readonly folderState: (path: string) => OkFolderState;
   readonly discoverBrainRoot: (folder: string) => Promise<FolderBrainDiscovery>;
   readonly realpath: (folder: string) => string;
@@ -1520,6 +1521,7 @@ export interface LocalFolderBindingManager extends FolderBindingManager {
   forBrainDeletion(brainUrl: string, principal: string): BrainDeletionFolder;
   retireDeletedBrain(brainUrl: string): Promise<void>;
   syncPassState(brainUrl: string): CloudFolderState | null;
+  folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean>;
 }
 
 export function createFolderBindingManager(
@@ -3863,8 +3865,12 @@ export function createFolderBindingManager(
     return { ok: false, reason: 'folder-missing', message: 'That folder does not exist.' };
   }
 
+  async function folderAnswered(folder: string, signal?: AbortSignal): Promise<boolean> {
+    return (await deps.folderAnswered?.(folder, signal)) ?? true;
+  }
+
   async function preflightFolder(picked: string): Promise<FolderPreflight> {
-    if (!isFolderPath(picked)) return UNREADABLE_FOLDER_REFUSAL;
+    if (!isFolderPath(picked) || !(await folderAnswered(picked))) return UNREADABLE_FOLDER_REFUSAL;
     if (deps.statKind(picked) === 'missing') return missingOrUnreadable(picked);
     const real = realFolder(picked);
     if (!real.ok) return real;
@@ -3931,6 +3937,7 @@ export function createFolderBindingManager(
     }
 
     attempt.picked = picked;
+    if (!(await folderAnswered(picked))) return UNREADABLE_FOLDER_REFUSAL;
     const pickedState = deps.folderState(picked);
     const memoryWorkspace =
       requestedFolder === undefined &&
@@ -5101,6 +5108,7 @@ export function createFolderBindingManager(
     if (credentialHeaders(deps.currentCredential(brainUrl)) === null || principal === null) {
       return SIGN_IN_REFUSAL;
     }
+    if (!(await folderAnswered(requestedFolder))) return UNREADABLE_FOLDER_REFUSAL;
     const linked = persistedFolder(brainUrl);
     if (deps.folderState(requestedFolder) === 'free') {
       return {
@@ -5816,6 +5824,7 @@ export function createFolderBindingManager(
     syncPassState(brainUrl: string): CloudFolderState | null {
       return stateFor(brainUrl, 'sync-pass');
     },
+    folderAnswered,
     onState(listener: (event: FolderStateChange) => void): () => void {
       listeners.add(listener);
       return () => {

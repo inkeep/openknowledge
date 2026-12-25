@@ -67,7 +67,13 @@ import type {
 
 export type FolderSyncManager = Pick<
   LocalFolderBindingManager,
-  'preflightFolder' | 'bind' | 'branchProposal' | 'syncPassState' | 'onState' | 'rescan'
+  | 'folderAnswered'
+  | 'preflightFolder'
+  | 'bind'
+  | 'branchProposal'
+  | 'syncPassState'
+  | 'onState'
+  | 'rescan'
 >;
 
 export type FolderSyncCallEvent = Readonly<{
@@ -704,12 +710,30 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
       `The folder ${folder} is not an absolute path. Pass the full path to the folder.`,
     );
 
+  const canceledBeforeAnswer = async (
+    folder: string,
+    signal: AbortSignal,
+  ): Promise<FolderSyncRefusal | null> => {
+    await manager.folderAnswered(folder, signal);
+    return signal.aborted
+      ? refused(
+          'cloud-unavailable',
+          'The call was canceled before the folder could be read, so nothing was made or synced. Call again to retry.',
+          { folder },
+          true,
+        )
+      : null;
+  };
+
   const checkedFolder = async (
     folder: string,
     cwd: string | undefined,
+    signal: AbortSignal,
   ): Promise<Extract<FolderPreflight, { ok: true }> | FolderSyncRefusal> => {
     const path = resolveFolder(folder, cwd);
     if (typeof path !== 'string') return path;
+    const canceled = await canceledBeforeAnswer(path, signal);
+    if (canceled !== null) return canceled;
     const checked = await manager.preflightFolder(path);
     if (checked.ok) return checked;
     const { message, ...unreadable } = readRefusal(checked, path);
@@ -1410,11 +1434,11 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
 
   const createFromFolder = async (
     input: CreateFolderRequest,
-    deadline: number,
     signal: AbortSignal,
   ): Promise<FolderSyncReply> => {
-    const checked = await checkedFolder(input.folder, input.cwd);
+    const checked = await checkedFolder(input.folder, input.cwd, signal);
     if ('kind' in checked) return checked;
+    const deadline = now() + input.waitMs;
     const { folder } = checked;
     const branches = unattendedBranches(await manager.branchProposal(folder));
     if (branches.kind === 'blocked')
@@ -1655,15 +1679,19 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
 
   const bindFolder = async (
     request: Extract<FolderSyncRequest, { kind: 'bind_folder' }>,
-    deadline: number,
     signal: AbortSignal,
   ): Promise<FolderSyncReply> => {
     const folder = resolveFolder(request.folder, request.cwd);
     if (typeof folder !== 'string') return folder;
+    const calledAt = now();
     const cloud = await deps.cloud();
     if ('kind' in cloud) return cloud;
     const brain = await brainById(cloud, request.brainId, folder);
     if ('kind' in brain) return brain;
+    const cloudMs = now() - calledAt;
+    const canceled = await canceledBeforeAnswer(folder, signal);
+    if (canceled !== null) return canceled;
+    const deadline = now() + request.waitMs - cloudMs;
     return bindAndSettle(brain, folder, () => request.uploadConsent, null, deadline, signal);
   };
 
@@ -1675,9 +1703,9 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
 
   const syncFolder = async (
     request: Extract<FolderSyncRequest, { kind: 'sync_folder' }>,
-    deadline: number,
     signal: AbortSignal,
   ): Promise<FolderSyncReply> => {
+    const deadline = now() + request.waitMs;
     let binding: CloudFolderBinding | undefined;
     if ('folder' in request.target) {
       const path = resolveFolder(request.target.folder, request.cwd);
@@ -1714,14 +1742,13 @@ export function createFolderSyncService(deps: FolderSyncServiceDeps): FolderSync
           `The ${deps.productName} app is signed in on this computer, so its folders sync with its account, while the app is open or its icon is on. Ask the user to open the app, then try again.`,
         ),
       );
-    const deadline = now() + request.waitMs;
     switch (request.kind) {
       case 'create_from_folder':
-        return createFromFolder(request, deadline, signal);
+        return createFromFolder(request, signal);
       case 'bind_folder':
-        return bindFolder(request, deadline, signal);
+        return bindFolder(request, signal);
       case 'sync_folder':
-        return syncFolder(request, deadline, signal);
+        return syncFolder(request, signal);
     }
   };
 

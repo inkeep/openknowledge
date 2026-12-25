@@ -45,6 +45,7 @@ function registerWindows({ keptChatHost }: { readonly keptChatHost?: string } = 
     return { ok: true, folder: '/chosen' } as const;
   };
   const bindings: Partial<CloudIpcDeps['folderBindings']> = {
+    preflightFolder: async (folder) => ({ ok: true, folder, populated: false }),
     bind: changeFolder,
     change: changeFolder,
     turnOff: changeFolder,

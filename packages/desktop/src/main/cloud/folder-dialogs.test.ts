@@ -30,6 +30,7 @@ describe('Cloud folder dialog ownership', () => {
       dialog: { showOpenDialog, showMessageBox },
       showWindowFor: (brain) => windows.get(brain) ?? null,
       translate: () => translateEnglish,
+      folderAnswered: async () => undefined,
       lastPickedFrom: { read: () => null, write: () => {} },
     });
 
@@ -61,6 +62,39 @@ describe('Cloud folder dialog ownership', () => {
     expect(showOpenDialog).toHaveBeenLastCalledWith(older, expect.any(Object));
   });
 
+  test.each([
+    { window: 'is still open', closed: false, picked: '/synthetic' },
+    { window: 'closed meanwhile', closed: true, picked: null },
+  ])(
+    'once a picked folder has answered and its window $window, the picker answers $picked',
+    async ({ closed, picked }) => {
+      vi.stubEnv('OK_DESKTOP_E2E_SMOKE', '');
+      let destroyed = false;
+      const looking = Promise.withResolvers<string>();
+      const answered = Promise.withResolvers<void>();
+      const dialogs = createCloudFolderDialogs({
+        dialog: {
+          showOpenDialog: async () => ({ canceled: false, filePaths: ['/synthetic'] }),
+          showMessageBox: async () => ({ response: 0, checkboxChecked: false }),
+        },
+        showWindowFor: () => ({ isDestroyed: () => destroyed }) as BrowserWindow,
+        translate: () => translateEnglish,
+        folderAnswered: (folder) => {
+          looking.resolve(folder);
+          return answered.promise;
+        },
+        lastPickedFrom: { read: () => null, write: () => {} },
+      });
+      const prompting = dialogs.promptFolder({ projectUrl: 'invoking' });
+      expect(await looking.promise).toBe('/synthetic');
+
+      destroyed = closed;
+      answered.resolve();
+
+      expect(await prompting).toBe(picked);
+    },
+  );
+
   test.each(['missing', 'destroyed'])(
     'a %s brain window cancels without using another window',
     async (state) => {
@@ -71,6 +105,7 @@ describe('Cloud folder dialog ownership', () => {
         dialog: { showOpenDialog, showMessageBox },
         showWindowFor: () => (state === 'missing' ? null : destroyed),
         translate: () => translateEnglish,
+        folderAnswered: async () => undefined,
         lastPickedFrom: { read: () => null, write: () => {} },
       });
       expect(await dialogs.promptFolder({ projectUrl: 'invoking' })).toBeNull();
@@ -127,6 +162,7 @@ function shellRig() {
   const dialogs = createCloudFolderDialogs({
     dialog: { showOpenDialog, showMessageBox },
     translate: () => translateEnglish,
+    folderAnswered: async () => undefined,
     lastPickedFrom: { read: () => null, write: () => {} },
     showWindowFor: dialogParentFor({
       showing: (brainUrl) => seam.showing(brainUrl),

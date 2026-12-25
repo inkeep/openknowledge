@@ -20,11 +20,13 @@ function asksAbout(question: BrainQuestion): boolean {
       ? [question.name]
       : 'brainId' in question
         ? [question.brainId]
-        : 'path' in question
-          ? [question.path]
-          : 'checked' in question
-            ? question.checked.map(({ binding }) => binding.projectId)
-            : [''];
+        : question.kind === 'folder-answer'
+          ? [question.folder]
+          : 'path' in question
+            ? [question.path]
+            : 'checked' in question
+              ? question.checked.map(({ binding }) => binding.projectId)
+              : [''];
   return about.some((named) => named === env[STAND_IN_ENV.name]);
 }
 

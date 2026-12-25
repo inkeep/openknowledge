@@ -1,8 +1,17 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { serveBrainQuestions } from './answer.ts';
+import type { BrainQuestion } from './questions.ts';
 
 let base: string;
 
@@ -16,7 +25,9 @@ afterEach(() => {
   rmSync(base, { recursive: true, force: true });
 });
 
-function askRealPath(path: string): Promise<unknown> {
+const askRealPath = (path: string) => ask({ kind: 'real-path', path });
+
+function ask(question: BrainQuestion): Promise<unknown> {
   return new Promise((resolve) => {
     let deliver: (message: unknown) => void = () => {};
     serveBrainQuestions(
@@ -29,7 +40,7 @@ function askRealPath(path: string): Promise<unknown> {
       undefined,
       () => {},
     );
-    deliver({ id: 1, question: { kind: 'real-path', path } });
+    deliver({ id: 1, question });
   });
 }
 
@@ -49,5 +60,25 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
       failed: true,
       code: 'EACCES',
     });
+  },
+);
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a folder is answered for by listing it, or the nearest folder there is; one that refuses to be listed, and a file, are answers too',
+  async () => {
+    const locked = join(base, 'locked');
+    mkdirSync(locked, { mode: 0o000 });
+    writeFileSync(join(base, 'a.md'), '# A\n');
+
+    for (const [folder, listed] of [
+      [base, true],
+      [join(base, 'not', 'made', 'yet'), true],
+      [locked, false],
+      [join(base, 'a.md'), false],
+    ] as const)
+      expect(await ask({ kind: 'folder-answer', folder }), folder).toEqual({
+        id: 1,
+        answer: { listed },
+      });
   },
 );

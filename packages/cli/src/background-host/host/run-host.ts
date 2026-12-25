@@ -1076,6 +1076,7 @@ export async function runBackgroundHost(
         holdSyncFor: (connection, ended) => holds.holdSyncFor(connection, ended),
         releaseSyncFor: (connection) => holds.connectionClosed(connection),
         appOwnsSync: () => options.kind === 'cli' && appAccountOwnsSync(paths.home),
+        folderAnswered: (folder, signal) => brainChecks.folderAnswered(folder, signal),
       })
     : undefined;
   const cloudOrigin = () =>

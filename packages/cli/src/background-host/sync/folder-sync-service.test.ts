@@ -104,6 +104,7 @@ interface Rig {
   bindAnswers: CloudFolderBindResult[];
   afterPass: CloudFolderState;
   preflight: FolderPreflight;
+  folderAnswered: (signal: AbortSignal | undefined) => Promise<boolean>;
   branches: FolderBranchDiscovery | null;
   readonly branchesChosen: (readonly CloudFolderBranchSelection[])[];
   brainHoldsFiles: boolean;
@@ -167,6 +168,7 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
     bindAnswers: [],
     afterPass: state({}),
     preflight: { ok: true, folder, populated: true },
+    folderAnswered: async () => true,
     branches: null,
     branchesChosen: [],
     brainHoldsFiles: false,
@@ -193,6 +195,7 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
     credentialGate: null,
   };
   const manager: FolderSyncManager = {
+    folderAnswered: (_folder, asked) => r.folderAnswered(asked),
     preflightFolder: async () => r.preflight,
     branchProposal: async () => r.branches?.proposal ?? null,
     bind: async (brainUrl, _name, bound, answers) => {
@@ -357,6 +360,94 @@ test('a folder with files and no upload consent is refused with its size and who
   expect(r.created).toEqual([]);
   expect(pending.get(folder)).toBeNull();
 });
+
+test('the time a person takes to let the app into a folder does not come off the time for making a brain from it', async () => {
+  let clock = 0;
+  const { r, service } = rig(() => clock);
+  r.folderAnswered = async () => {
+    clock += 60_000;
+    return true;
+  };
+  r.creationAnswers = [answered({ status: 'pending' })];
+
+  expect(reportOf(await service(create(true), signal))).toMatchObject({ result: 'synced' });
+  expect(clock).toBe(60_000);
+  expect(r.uploads).toEqual([folder]);
+});
+
+test('the time a person takes to let the app into a folder does not come off the time for syncing a brain with it', async () => {
+  let clock = 0;
+  const { r, service } = rig(() => clock);
+  r.brain = { ...BRAIN, status: 'pending' };
+  r.folderAnswered = async () => {
+    clock += 60_000;
+    return true;
+  };
+  const opening = Promise.withResolvers<BrainSetupOutcome>();
+  r.opening = opening.promise;
+
+  const answer = service(bind(true), signal);
+  await vi.waitFor(() => expect(r.binds).toHaveLength(1));
+  opening.resolve('ready');
+
+  expect(reportOf(await answer)).toMatchObject({ result: 'synced' });
+});
+
+test('the time Cloud takes to find the brain comes off the time for syncing it with a folder', async () => {
+  let clock = 0;
+  const { r, service } = rig(() => clock);
+  r.brain = { ...BRAIN, status: 'pending' };
+  r.duringBrainRead = async () => {
+    clock += 60_000;
+  };
+  r.opening = new Promise(() => undefined);
+
+  expect(reportOf(await service({ ...bind(true), waitMs: 60_000 }, signal))).toMatchObject({
+    result: 'syncing',
+  });
+});
+
+test.each([
+  ['making a brain from it', () => create(true)],
+  [
+    'syncing a brain with it',
+    () =>
+      ({
+        kind: 'bind_folder',
+        folder,
+        brainId: BRAIN_ID,
+        uploadConsent: true,
+        waitMs: 5_000,
+      }) as const,
+  ],
+])(
+  'a call canceled while a folder waits for an answer makes and syncs nothing: %s',
+  async (_, request) => {
+    const { r, service } = rig();
+    const caller = new AbortController();
+    const asked = Promise.withResolvers<AbortSignal | undefined>();
+    const folderAnswer = Promise.withResolvers<boolean>();
+    r.folderAnswered = (waiting) => {
+      asked.resolve(waiting);
+      return folderAnswer.promise;
+    };
+
+    const answer = service(request(), caller.signal);
+    const waiting = await asked.promise;
+    caller.abort();
+    expect(waiting?.aborted).toBe(true);
+    folderAnswer.resolve(false);
+
+    expect(await answer).toMatchObject({
+      kind: 'refused',
+      code: 'cloud-unavailable',
+      retryable: true,
+      folder,
+    });
+    expect(r.created).toEqual([]);
+    expect(r.binds).toEqual([]);
+  },
+);
 
 async function askForUpload(service: ReturnType<typeof rig>['service'], name?: string) {
   const answer = await service({ ...create(false), name }, signal);
