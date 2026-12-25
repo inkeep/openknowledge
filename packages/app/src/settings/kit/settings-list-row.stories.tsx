@@ -41,7 +41,7 @@ function BrainResults({ onOpen }: { readonly onOpen: (name: string) => void }) {
             key={brain.alias}
             value={brain.role}
             render={
-              <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the row's children into this anchor.
+              <a
                 href={`/wine-notes/${brain.alias}/~/settings/general`}
                 onClick={(event) => {
                   event.preventDefault();

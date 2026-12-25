@@ -129,10 +129,8 @@ export function formatPreviewBlock(result: PreviewResult, cwd: string): string {
     lines.push(`  Sample: ${sampleStr}${suffix}`);
   }
 
-  if (result.warnings.length > 0) {
-    for (const w of result.warnings) {
-      lines.push(`  Warning: ${w}`);
-    }
+  for (const w of result.warnings) {
+    lines.push(`  Warning: ${w}`);
   }
 
   lines.push('');

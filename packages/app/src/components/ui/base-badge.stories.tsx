@@ -108,15 +108,7 @@ export const WorkspacePlans: Story = {
 
 export const RenderedAsLink: Story = {
   render: (args) => (
-    <Badge
-      {...args}
-      variant="outline"
-      render={
-        <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the badge's children into this anchor.
-          href="#badge-link"
-        />
-      }
-    >
+    <Badge {...args} variant="outline" render={<a href="#badge-link" />}>
       Open in Timeline
     </Badge>
   ),

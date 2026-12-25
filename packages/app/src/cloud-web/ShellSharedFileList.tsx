@@ -125,7 +125,7 @@ function SharedFileRow({ file }: { file: SharedFile }) {
       <ShellSidebarMenuButton
         isActive={current}
         render={
-          <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the menu button's children into this anchor.
+          <a
             href={href}
             aria-current={current ? 'page' : undefined}
             onClick={(event) => {

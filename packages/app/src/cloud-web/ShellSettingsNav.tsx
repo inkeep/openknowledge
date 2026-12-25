@@ -99,7 +99,7 @@ function BackLink({
   return (
     <ShellSidebarMenuButton
       render={
-        <a // oxlint-disable-line jsx-a11y/anchor-has-content -- Base UI's render merges the menu button's children into this anchor.
+        <a
           href={href}
           onClick={(event) => {
             if (!isPlainActivation(event)) return;

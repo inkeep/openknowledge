@@ -473,7 +473,7 @@ const putLocalDeviceSkillFile = procedure(
           }),
         })
         .refine((body) => body.ifMatch === undefined || body.ifNoneMatch === undefined, {
-          message: 'Send ifMatch or ifNoneMatch, not both.',
+          error: 'Send ifMatch or ifNoneMatch, not both.',
           path: ['ifNoneMatch'],
         }),
     }),
@@ -596,7 +596,7 @@ const moveLocalDeviceSkillScope = procedure(
         }),
       })
       .refine((input) => input.fromScope !== input.toScope, {
-        message: 'Source and destination scope must differ.',
+        error: 'Source and destination scope must differ.',
         path: ['toScope'],
       }),
   )

@@ -133,6 +133,7 @@ export function SkillsSidebarDock({ filesOpen = true }: { filesOpen?: boolean } 
           aria-valuemax={
             typeof window === 'undefined' ? undefined : skillsDockMaxHeight(window.innerHeight)
           }
+          // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a separator that can be focused and moved is a control: the arrow keys resize it.
           tabIndex={0}
           data-testid="skills-dock-resize"
           data-dragging={dragging ? '' : undefined}
