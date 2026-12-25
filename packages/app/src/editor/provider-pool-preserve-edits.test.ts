@@ -3417,6 +3417,39 @@ test.each([true, false])(
   },
 );
 
+test('trying a page again while its refused edits are being kept leaves its connection closed', async () => {
+  const pool = makePool(null, scope.accountId, undefined, true);
+  const name = randomUUID();
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active') throw new Error('Expected a page');
+  entry.observerCleanup = () => {};
+  pool.setActive(name);
+  await openWire(entry.provider);
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getText('source').insert(0, 'Page');
+  receiveServerUpdate(entry.provider, name, Y.encodeStateAsUpdate(server));
+  entry.provider.document.getText('source').insert(4, ' refused');
+  const save = recoveredEdits.saveRecoveredEdit;
+  const saving = Promise.withResolvers<void>();
+  homeCleanup.push(() => saving.resolve());
+  const kept = vi
+    .spyOn(recoveredEdits, 'saveRecoveredEdit')
+    .mockImplementationOnce(async (...args) => {
+      await saving.promise;
+      return save(...args);
+    });
+  entry.provider.permissionDeniedHandler('document-not-text');
+  await vi.waitFor(() => expect(kept).toHaveBeenCalled());
+  expect(entry.provider.isAttached).toBe(false);
+
+  pool.recycle(name);
+  expect(pool.peek(name)).toBe(entry);
+  expect(entry.provider.isAttached).toBe(false);
+  saving.resolve();
+  await expectSaved('Page refused');
+});
+
 test.each([true, false])(
   'eviction retains a memory-only document while it has pending edits, unsent=%s',
   async (unsent) => {
@@ -7399,6 +7432,435 @@ test('restart keeps edits made while it saves a page in that page’s copy, and 
   } finally {
     lateReplica.destroy();
   }
+});
+
+describe('an edit another window queued under a page name for an earlier page', () => {
+  async function pageWithoutItsOwnCopy(name: string) {
+    const pool = new ProviderPool(3, 'ws://localhost:1/collab', {
+      storageNamespace: scope.namespace,
+      peekStoredLineageEpoch: () => Promise.reject(new Error('storage did not open')),
+    });
+    pools.push(pool);
+    pool.setExpectedServerInstanceId('server-old');
+    const entry = open(pool, name, 'older page', 'older-epoch');
+    await entry.persistenceAttachTask;
+    await waitForPageReplay(pool);
+    expect(entry.persistence).toBeNull();
+    return { pool, entry };
+  }
+
+  type Edit = (doc: Y.Doc) => void;
+  const typed: Edit = (doc) => doc.getText('source').insert(0, 'unsent ');
+
+  async function openWithAnEdit(
+    name: string,
+    epoch: string,
+    edit: Edit,
+    visualText = 'moved page',
+  ) {
+    const pool = makePool('server-old', null);
+    const entry = open(pool, name, 'moved page', epoch);
+    const doc = entry.provider.document;
+    const paragraph = new Y.XmlElement('paragraph');
+    paragraph.insert(0, [new Y.XmlText(visualText)]);
+    doc.getXmlFragment('default').insert(0, [paragraph]);
+    await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
+    await entry.persistence?.whenSynced;
+    edit(doc);
+    return { pool, doc };
+  }
+
+  async function queueByMovingAPage(name: string, edit = typed) {
+    const from = randomUUID();
+    const { pool, doc } = await openWithAnEdit(from, 'moved-epoch', edit);
+    const edited = surfacesOf(doc);
+    await pool.renameAndClearPersistence(from, name);
+    expect(await queuedForms(name)).toEqual(edited);
+    return edited;
+  }
+
+  async function queuedForms(documentPath: string) {
+    const row = await readReplayOutboxEntry({
+      ...localScope,
+      branch: UNKNOWN_BRANCH_SENTINEL,
+      documentPath,
+    });
+    if (row === null) return null;
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, row.fullState);
+      return surfacesOf(doc);
+    } finally {
+      doc.destroy();
+    }
+  }
+
+  async function recoveredText() {
+    return (await readRecoveredEdits(localScope)).map(({ documentPath, markdown }) => ({
+      documentPath,
+      markdown,
+    }));
+  }
+
+  test('is kept as a recovery copy when a restart queues the edit of the page open here', async () => {
+    const name = randomUUID();
+    const { pool, entry } = await pageWithoutItsOwnCopy(name);
+    await queueByMovingAPage(name);
+
+    entry.provider.document.getText('source').insert(0, 'late ');
+    entry.provider.permissionDeniedHandler('server-instance-mismatch');
+    await pool.awaitMismatchSettled();
+
+    expect((await queuedForms(name))?.source).toBe('late older page');
+    expect(await recoveredText()).toContainEqual({
+      documentPath: name,
+      markdown: 'unsent moved page',
+    });
+  });
+
+  test('makes room as a recovery copy when it was typed in one editor and the other is still blank', async () => {
+    const name = randomUUID();
+    const from = randomUUID();
+    const { pool } = await openWithAnEdit(from, 'blank-epoch', typed, '');
+    await pool.renameAndClearPersistence(from, name);
+
+    await queueByMovingAPage(name);
+    expect(await recoveredText()).toEqual([{ documentPath: name, markdown: 'unsent moved page' }]);
+  });
+
+  test('is kept with what its window queued while a restart was saving the copy', async () => {
+    const name = randomUUID();
+    const { pool, entry } = await pageWithoutItsOwnCopy(name);
+    await queueByMovingAPage(name);
+    const key = { ...localScope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: name };
+    const save = recoveredEdits.saveRecoveredEdit;
+    vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementationOnce(async (...args) => {
+      const queued = await readReplayOutboxEntry(key);
+      if (queued === null) throw new Error('Expected the queued edit');
+      const other = new Y.Doc();
+      Y.applyUpdate(other, queued.fullState);
+      other.getText('source').insert(0, 'later ');
+      const later = Y.encodeStateAsUpdate(other);
+      other.destroy();
+      expect(await writeReplayOutboxEntry(key, { ...queued, delta: later, fullState: later })).toBe(
+        true,
+      );
+      return save(...args);
+    });
+
+    entry.provider.document.getText('source').insert(0, 'late ');
+    entry.provider.permissionDeniedHandler('server-instance-mismatch');
+    await pool.awaitMismatchSettled();
+
+    expect((await queuedForms(name))?.source).toBe('late older page');
+    expect(await recoveredText()).toContainEqual({
+      documentPath: name,
+      markdown: 'later unsent moved page',
+    });
+  });
+
+  test('stays queued when a restart finds the edit of the page open here too large to queue', async () => {
+    const name = randomUUID();
+    const { pool, entry } = await pageWithoutItsOwnCopy(name);
+    const queued = await queueByMovingAPage(name);
+
+    const large = 'x'.repeat(1024 * 1024 + 1);
+    entry.provider.document.getText('source').insert(0, large);
+    entry.provider.permissionDeniedHandler('server-instance-mismatch');
+    await pool.awaitMismatchSettled();
+
+    expect(await queuedForms(name)).toEqual(queued);
+    expect(await recoveredText()).toContainEqual({
+      documentPath: name,
+      markdown: `${large}older page`,
+    });
+  });
+
+  const emptyingEdits = [
+    {
+      emptied: 'the whole page',
+      edit: (doc: Y.Doc) => {
+        const source = doc.getText('source');
+        source.delete(0, source.length);
+        emptyParagraph(doc);
+      },
+    },
+    { emptied: 'only its visual text', edit: emptyParagraph },
+  ];
+
+  test.for(emptyingEdits)(
+    'stays queued when it emptied $emptied, which no copy can hold, and a restart keeps the edit of the page open here as a copy',
+    async ({ edit }) => {
+      const name = randomUUID();
+      const { pool, entry } = await pageWithoutItsOwnCopy(name);
+      const queued = await queueByMovingAPage(name, edit);
+
+      entry.provider.document.getText('source').insert(0, 'late ');
+      entry.provider.permissionDeniedHandler('server-instance-mismatch');
+      await pool.awaitMismatchSettled();
+
+      expect(await queuedForms(name)).toEqual(queued);
+      expect(await recoveredText()).toEqual([{ documentPath: name, markdown: 'late older page' }]);
+    },
+  );
+
+  test.for(emptyingEdits)(
+    'stays queued when it emptied $emptied, which no copy can hold, and a page with an edit that moves there stays where it is',
+    async ({ edit }) => {
+      const name = randomUUID();
+      const queued = await queueByMovingAPage(name, edit);
+      const from = randomUUID();
+      const { pool, doc } = await openWithAnEdit(from, 'later-epoch', typed);
+
+      await expect(pool.renameAndClearPersistence(from, name)).rejects.toThrow(
+        'Cannot durably preserve renamed edits',
+      );
+
+      expect(await queuedForms(name)).toEqual(queued);
+      expect(pool.peek(from)).toMatchObject({ kind: 'active', provider: { document: doc } });
+      expect(doc.getText('source').toString()).toBe('unsent moved page');
+      expect(await recoveredText()).toEqual([]);
+    },
+  );
+});
+
+describe('a page deleted elsewhere while somebody types in it', () => {
+  type Surface = 'source' | 'visual';
+
+  async function openPage() {
+    const pool = makePool('server-one', null);
+    const name = randomUUID();
+    const entry = open(pool, name, 'Page');
+    await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
+    await entry.persistence?.whenSynced;
+    const doc = entry.provider.document;
+    const visual = new Y.XmlText('Page');
+    const paragraph = new Y.XmlElement('paragraph');
+    doc.getXmlFragment('default').insert(0, [paragraph]);
+    paragraph.insert(0, [visual]);
+    await entry.persistence?.flushFullState();
+    pool.observeDiskAck(name, Y.encodeStateVector(doc));
+    const texts = { source: doc.getText('source'), visual };
+    const type = (surface: Surface, letter: string) =>
+      texts[surface].insert(texts[surface].length, letter);
+    return { pool, name, entry, texts, type };
+  }
+
+  function duringSavesAndReads(name: string, keystrokes: (() => void)[]) {
+    const press = (documentPath: string) => {
+      if (documentPath === name) keystrokes.shift()?.();
+    };
+    const save = recoveredEdits.saveRecoveredEdit;
+    vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementation(async (...args) => {
+      press(args[1].documentPath);
+      return save(...args);
+    });
+    const read = recoveredEdits.readStoredDocument;
+    vi.spyOn(recoveredEdits, 'readStoredDocument').mockImplementation(async (key) => {
+      const stored = await read(key);
+      press(key.documentPath);
+      return stored;
+    });
+  }
+
+  async function deleteElsewhere(pool: ProviderPool, name: string) {
+    await pool.closeAndClearPersistence(name, true, 'document-deleted');
+    const kept = (await readRecoveredEdits(localScope)).filter(
+      (edit) => edit.documentPath === name,
+    );
+    const offered = new Map(
+      vi
+        .mocked(showRecoveredEdit)
+        .mock.calls.filter(([, edit]) => edit.documentPath === name)
+        .map(([, edit]) => [edit.id, edit.markdown]),
+    );
+    expect(offered).toEqual(new Map(kept.map((edit) => [edit.id, edit.markdown])));
+    return kept.map((edit) => edit.markdown).sort();
+  }
+
+  test.for([
+    ['source', 'Page!abcdefgh'],
+    ['visual', 'Page!abcdefgh\n'],
+  ] as const)(
+    'leaves one recovery copy of the words typed in its %s, with all of them',
+    async ([surface, text]) => {
+      const { pool, name, type } = await openPage();
+      type(surface, '!');
+      const keystrokes = [...'abcdefgh'].map((letter) => () => type(surface, letter));
+      duringSavesAndReads(name, keystrokes);
+
+      expect(await deleteElsewhere(pool, name)).toEqual([text]);
+      expect(keystrokes).toEqual([]);
+    },
+  );
+
+  test('offers no copy that is gone again when an edit queued for the page has the text it started with', async () => {
+    const { pool, name, entry, type } = await openPage();
+    type('source', '!');
+    const queued = Y.encodeStateAsUpdate(entry.provider.document);
+    await writeReplayOutboxEntry(
+      { ...localScope, branch: UNKNOWN_BRANCH_SENTINEL, documentPath: name },
+      { delta: queued, fullState: queued },
+    );
+    const keystrokes = [
+      () => {},
+      () => {},
+      ...[...'abcd'].map((letter) => () => type('source', letter)),
+    ];
+    duringSavesAndReads(name, keystrokes);
+
+    expect(await deleteElsewhere(pool, name)).toEqual(['Page\n', 'Page!abcd']);
+    expect(keystrokes).toEqual([]);
+  });
+
+  test('keeps an earlier copy that has words the last one lacks', async () => {
+    const { pool, name, texts, type } = await openPage();
+    type('source', ' of words!');
+    const keystrokes = [
+      () => {},
+      () => texts.source.delete('Page'.length, ' of words'.length),
+      () => type('source', '?'),
+    ];
+    duringSavesAndReads(name, keystrokes);
+
+    expect(await deleteElsewhere(pool, name)).toEqual(['Page of words!', 'Page!?']);
+    expect(keystrokes).toEqual([]);
+  });
+
+  test('keeps the text without the words deleted here, when only another window could store the page', async () => {
+    const name = randomUUID();
+    const pool = new ProviderPool(3, 'ws://localhost:1/collab', {
+      storageNamespace: scope.namespace,
+      peekStoredLineageEpoch: () => Promise.reject(new Error('storage did not open')),
+    });
+    pools.push(pool);
+    pool.setExpectedServerInstanceId('server-one');
+    const mine = open(pool, name, 'Page of words');
+    await mine.persistenceAttachTask;
+    expect(mine.persistence).toBeNull();
+    const theirs = makePool('server-one', null).open(name);
+    if (theirs?.kind !== 'active') throw new Error('Expected a page');
+    theirs.observerCleanup = () => {};
+    Y.applyUpdate(theirs.provider.document, Y.encodeStateAsUpdate(mine.provider.document));
+    theirs.provider.synced = true;
+    await vi.waitFor(() => expect(theirs.persistence).not.toBeNull());
+    await theirs.persistence?.whenSynced;
+
+    mine.provider.document.getText('source').delete('Page'.length, ' of words'.length);
+    theirs.provider.document.getText('source').insert('Page of words'.length, '!');
+    await theirs.persistence?.flushFullState();
+
+    expect(await deleteElsewhere(pool, name)).toEqual(['Page', 'Page of words!']);
+  });
+
+  test('leaves one recovery copy also when another window stored words of its own in the page', async () => {
+    const { pool, name, entry, type } = await openPage();
+    type('source', '!');
+    const other = new Y.Doc();
+    onTestFinished(() => other.destroy());
+    Y.applyUpdate(other, Y.encodeStateAsUpdate(entry.provider.document));
+    other.getText('source').insert(0, 'Their ');
+    await entry.persistence?.storeUpdate(Y.encodeStateAsUpdate(other));
+    const keystrokes = [...'abcd'].map((letter) => () => type('source', letter));
+    duringSavesAndReads(name, keystrokes);
+
+    expect(await deleteElsewhere(pool, name)).toEqual(['Their Page!abcd']);
+    expect(keystrokes).toEqual([]);
+  });
+
+  test('keeps the source text and the visual text apart, also where one holds the other', async () => {
+    const { pool, name, type } = await openPage();
+    type('source', '!');
+    type('visual', '!a');
+    const keystrokes = [
+      ['a', 'b'],
+      ['b', 'c'],
+    ].map(([source = '', visual = '']) => () => {
+      type('source', source);
+      type('visual', visual);
+    });
+    duringSavesAndReads(name, keystrokes);
+
+    expect(await deleteElsewhere(pool, name)).toEqual(['Page!ab', 'Page!abc\n']);
+    expect(keystrokes).toEqual([]);
+  });
+});
+
+test('a local page that reopens as another version offers the last copy of its words, and only that one', async () => {
+  const name = randomUUID();
+  const earlier = makePool('server-one', null);
+  const seeded = open(earlier, name, 'Page', 'page-epoch');
+  await vi.waitFor(() => expect(seeded.persistence).not.toBeNull());
+  await seeded.persistence?.whenSynced;
+  await seeded.persistence?.flushFullState();
+  earlier.close(name);
+
+  const pool = makePool('server-one', null);
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active') throw new Error('Expected a page');
+  entry.observerCleanup = () => {};
+  pool.setActive(name);
+  const words = entry.provider.document.getText('source');
+  await vi.waitFor(() => expect(words.toString()).toBe('Page'));
+  words.insert(4, ' abc');
+  await entry.persistence?.flushFullState();
+  const save = recoveredEdits.saveRecoveredEdit;
+  let saves = 0;
+  vi.spyOn(recoveredEdits, 'saveRecoveredEdit').mockImplementation(async (...args) => {
+    const saved = await save(...args);
+    if (++saves === 2) words.insert(words.length, 'x');
+    return saved;
+  });
+  entry.provider.permissionDeniedHandler('doc-lineage-mismatch');
+  const reopened = await vi.waitFor(() => {
+    const shown = pool.peek(name);
+    if (shown?.kind !== 'active' || shown === entry) throw new Error('Expected the reopened page');
+    return shown;
+  });
+  reopened.observerCleanup = () => {};
+  reopened.provider.document.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'new-epoch');
+  reopened.provider.document.getText('source').insert(0, 'New page');
+  reopened.provider.unsyncedChanges = 0;
+  reopened.provider.synced = true;
+
+  const kept = (await readRecoveredEdits(localScope)).filter((edit) => edit.documentPath === name);
+  expect(kept.map((edit) => edit.markdown)).toEqual(['Page abcx']);
+  expect(
+    new Set(
+      vi
+        .mocked(showRecoveredEdit)
+        .mock.calls.filter(([, edit]) => edit.documentPath === name)
+        .map(([, edit]) => edit.id),
+    ),
+  ).toEqual(new Set(kept.map((edit) => edit.id)));
+});
+
+test('deleting a local page keeps words the server has but no file does yet, while a sync request is open', async () => {
+  const pool = makePool('server-one', null, undefined, true);
+  const name = randomUUID();
+  const entry = pool.open(name);
+  if (entry?.kind !== 'active') throw new Error('Expected a page');
+  entry.observerCleanup = () => {};
+  pool.setActive(name);
+  await openWire(entry.provider);
+  const server = new Y.Doc();
+  onTestFinished(() => server.destroy());
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'page-epoch');
+  server.getText('source').insert(0, 'Page');
+  receiveServerUpdate(entry.provider, name, Y.encodeStateAsUpdate(server));
+  receiveAcknowledgement(entry.provider, name);
+  entry.provider.document.getText('source').insert(4, ' typed');
+  entry.provider.flushPendingUpdates();
+  receiveAcknowledgement(entry.provider, name);
+  entry.provider.forceSync();
+  expect(pool.documentPathsUncommitted()).toEqual([]);
+
+  await pool.closeAndClearPersistence(name, true, 'document-deleted');
+  expect(
+    (await readRecoveredEdits(localScope))
+      .filter((edit) => edit.documentPath === name)
+      .map((edit) => edit.markdown),
+  ).toEqual(['Page typed']);
 });
 
 test('counter reset must not discard a later unacknowledged edit', async () => {

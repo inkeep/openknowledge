@@ -47,20 +47,4 @@ describe('reconnecting a page once its conflict is resolved', () => {
     expect(prewarmed).toEqual([]);
     expect(pool.entries.has('people/Untitled')).toBe(false);
   });
-
-  test('reports a recycle the pool declined so the stale tab is visible in logs', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const { pool, prewarmed } = fakePool(['people/Untitled'], null);
-
-    reconnectHeldDocument(pool, 'people/Untitled', () => {});
-
-    expect(prewarmed).toEqual([]);
-    expect(warn).toHaveBeenCalledWith(
-      JSON.stringify({
-        event: 'removal.reconnect-skipped',
-        kind: 'deleted',
-        fromDocumentPath: 'people/Untitled',
-      }),
-    );
-  });
 });

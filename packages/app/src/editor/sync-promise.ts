@@ -924,6 +924,12 @@ export function invalidateSyncPromise(documentPath: string): void {
   for (const cleared of watchers ?? []) cleared(opened);
 }
 
+export function forgetSyncFailure(documentPath: string, provider: HocuspocusProvider): void {
+  earlyFailures.delete(provider);
+  failedPages.delete(provider);
+  if (cache.get(documentPath)?.provider === provider) invalidateSyncPromise(documentPath);
+}
+
 export function retireSyncPromise(documentPath: string, provider: HocuspocusProvider): void {
   retiredSyncPromises.set(provider, Promise.withResolvers<never>().promise);
   if (cache.get(documentPath)?.provider === provider) invalidateSyncPromise(documentPath);

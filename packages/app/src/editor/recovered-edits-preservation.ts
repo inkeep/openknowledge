@@ -26,7 +26,6 @@ import {
   type ReplayOutboxKey,
   readReplayOutboxEntry,
   replayLineageEpoch,
-  writeReplayOutboxEntry,
 } from './replay-outbox';
 import { carriesOtherLineageEpoch } from './server-sync-update';
 
@@ -372,16 +371,12 @@ export function everyEditedFormHasText(doc: Y.Doc, selection?: RecoveryCopySelec
   return true;
 }
 
-function recoverableDocumentMarkdown(doc: Y.Doc, selection?: RecoveryCopySelection): string[] {
-  return recoverableDocumentForms(doc, selection).map((form) => form.markdown);
-}
-
 export function documentMarkdownForms(doc: Y.Doc): readonly DocumentMarkdownForm[] {
   return recoverableDocumentForms(doc);
 }
 
 export function markdownForms(doc: Y.Doc): ReadonlySet<string> {
-  return new Set(recoverableDocumentMarkdown(doc));
+  return new Set(recoverableDocumentForms(doc).map((form) => form.markdown));
 }
 
 function isCopyWithOneInsertion(text: string, copy: string): boolean {
@@ -407,6 +402,33 @@ export function pageHasAllOf(page: Y.Doc, { edit, deletesHeldText }: CopyAwaitin
   );
 }
 
+export interface KeptForm {
+  readonly edit: RecoveredEdit;
+  readonly view: DocumentMarkdownForm['view'];
+  readonly state: Uint8Array;
+}
+
+export interface ClearedPageEdits {
+  readonly id: string;
+  readonly earlierStates: Set<KeptForm>;
+  readonly supersededIds: Set<string>;
+}
+
+function supersededBy(
+  { view, markdown }: DocumentMarkdownForm,
+  snapshot: Y.Snapshot,
+  earlierStates: ReadonlySet<KeptForm>,
+): KeptForm[] {
+  const kept = [...earlierStates];
+  const holds = (earlier: KeptForm) =>
+    earlier.view === view &&
+    isCopyWithOneInsertion(markdown, earlier.edit.markdown) &&
+    Y.snapshotContainsUpdate(snapshot, earlier.state);
+  return kept.filter(({ edit }) =>
+    kept.every((other) => other.edit.id !== edit.id || holds(other)),
+  );
+}
+
 export async function preserveDocument(
   scope: RecoveryScope,
   documentPath: string,
@@ -419,23 +441,45 @@ export async function preserveDocument(
   selection?: RecoveryCopySelection,
   serverHeld?: ReadonlySet<string>,
   held?: { readonly by: string; readonly resume: HeldPageResume | undefined },
+  cleared?: ClearedPageEdits,
 ): Promise<RecoveredEdit[]> {
   const edits: RecoveredEdit[] = [];
-  const candidates = recoverableDocumentMarkdown(doc, selection);
+  const candidates = recoverableDocumentForms(doc, selection);
   const heldState = held === undefined ? undefined : Y.encodeStateAsUpdate(doc);
-  for (const markdown of candidates) {
+  const clearing = cleared && {
+    ...cleared,
+    state: Y.encodeStateAsUpdate(doc),
+    snapshot: Y.snapshot(doc),
+  };
+  for (const form of candidates) {
+    const { markdown, view } = form;
     if (markdown === liveText || serverHeld?.has(markdown) === true) continue;
-    const edit = await saveRecoveredEdit(scope, {
-      documentPath,
-      branch,
-      markdown,
-      reason,
-      editorKind,
-      ...(held === undefined ? {} : { heldBy: held.by, heldState }),
-      ...(held?.resume === undefined ? {} : { resume: held.resume }),
-    });
+    const superseded =
+      clearing === undefined ? [] : supersededBy(form, clearing.snapshot, clearing.earlierStates);
+    const edit = await saveRecoveredEdit(
+      scope,
+      {
+        documentPath,
+        branch,
+        markdown,
+        reason,
+        editorKind,
+        replaceableBy: clearing?.id,
+        ...(held === undefined ? {} : { heldBy: held.by, heldState }),
+        ...(held?.resume === undefined ? {} : { resume: held.resume }),
+      },
+      superseded.map((earlier) => earlier.edit.id),
+    );
     edits.push(edit);
-    if (notify) showRecoveredEdit(scope, edit);
+    for (const earlier of superseded) {
+      if (earlier.edit.id === edit.id) continue;
+      clearing?.earlierStates.delete(earlier);
+      clearing?.supersededIds.add(earlier.edit.id);
+    }
+    if (!notify) continue;
+    if (clearing !== undefined && edit.replaceableBy === clearing.id)
+      clearing.earlierStates.add({ edit, view, state: clearing.state });
+    else showRecoveredEdit(scope, edit);
   }
   return edits;
 }
@@ -473,6 +517,7 @@ export async function preserveReplacedLineage(
   liveDoc: Y.Doc,
   replaced: ReplacedLineage,
   reason: RecoveredEditReason,
+  cleared?: ClearedPageEdits,
 ): Promise<RecoveredEdit[]> {
   if (replaced.unsentState === null) return [];
   const doc = new Y.Doc();
@@ -491,6 +536,9 @@ export async function preserveReplacedLineage(
       true,
       reason,
       replaced.selection,
+      undefined,
+      undefined,
+      cleared,
     );
   } finally {
     doc.destroy();
@@ -511,52 +559,6 @@ export interface RenameRecoveryInput {
   bufferedAtDestination: Uint8Array | null | undefined;
   queuedBefore: ReplayOutboxEntry | undefined;
   onServerHeldStoredSource: (forms: ReadonlySet<string>) => void;
-}
-
-export async function captureRestartEdits(
-  scope: RecoveryScope,
-  documentPath: string,
-  branch: string,
-  editorKind: DocumentEditorKind | undefined,
-  doc: Y.Doc,
-  baseline: Uint8Array | null,
-  maxBytes: number,
-  requireSameLineage = false,
-) {
-  while (true) {
-    const fullState = Y.encodeStateAsUpdate(doc);
-    const delta = computeUnsyncedUpdate(doc, baseline);
-    const edits = { fullState, delta, ...(requireSameLineage ? { requireSameLineage } : {}) };
-    let durable = false;
-    if (baseline !== null && fullState.length <= maxBytes && delta.length <= maxBytes) {
-      try {
-        durable = await writeReplayOutboxEntry({ ...scope, branch, documentPath }, edits);
-      } catch {}
-    }
-    if (!durable) {
-      await preserveDocument(
-        scope,
-        documentPath,
-        branch,
-        editorKind,
-        doc,
-        undefined,
-        true,
-        undefined,
-        {
-          baseline,
-          unsentDeletions: 'unknown',
-        },
-      );
-      await consumeReplayOutboxEntry({ ...scope, branch, documentPath });
-    }
-    const current = Y.encodeStateAsUpdate(doc);
-    if (
-      current.length === fullState.length &&
-      current.every((byte, index) => byte === fullState[index])
-    )
-      return durable ? { ...edits, branch, durable } : null;
-  }
 }
 
 function holdsAll(doc: Y.Doc, edits: Uint8Array): boolean {
@@ -586,18 +588,83 @@ async function preserveOtherPagesQueuedEdits(
   }
 }
 
-async function queueRenamedEdits(
+export function copyCanHoldAllOf(fullState: Uint8Array): boolean {
+  const page = new Y.Doc();
+  try {
+    Y.applyUpdate(page, fullState);
+    return everyEditedFormHasText(page, {
+      baseline: Y.encodeStateVector(page),
+      unsentDeletions: 'unknown',
+    });
+  } finally {
+    page.destroy();
+  }
+}
+
+export async function queueUnsentEdits(
   scope: RecoveryScope,
   key: ReplayOutboxKey,
+  doc: Y.Doc,
   edits: ReplayOutboxEntry,
-  queuedBefore: ReplayOutboxEntry | undefined,
-): Promise<void> {
+  queuedBefore?: ReplayOutboxEntry,
+): Promise<boolean> {
+  let replaces = queuedBefore;
   while (true) {
-    const queued = await queueReplayOutboxEntry(key, edits, queuedBefore);
-    if (queued === 'queued') return;
-    if (queued === 'unavailable') throw new Error('Cannot durably preserve renamed edits');
-    await preserveOtherPagesQueuedEdits(scope, key, queued.inTheWay.fullState);
-    await consumeReplayOutboxEntry(key, undefined, queued.inTheWay);
+    const queued = await queueReplayOutboxEntry(key, edits, replaces);
+    if (typeof queued === 'string') return queued === 'queued';
+    replaces = queued.inTheWay;
+    if (holdsAll(doc, replaces.fullState)) continue;
+    if (!copyCanHoldAllOf(replaces.fullState)) return false;
+    await preserveOtherPagesQueuedEdits(scope, key, replaces.fullState);
+  }
+}
+
+export async function captureRestartEdits(
+  scope: RecoveryScope,
+  documentPath: string,
+  branch: string,
+  editorKind: DocumentEditorKind | undefined,
+  doc: Y.Doc,
+  baseline: Uint8Array | null,
+  maxBytes: number,
+  requireSameLineage = false,
+) {
+  const key = { ...scope, branch, documentPath };
+  while (true) {
+    const fullState = Y.encodeStateAsUpdate(doc);
+    const delta = computeUnsyncedUpdate(doc, baseline);
+    const edits = { fullState, delta, ...(requireSameLineage ? { requireSameLineage } : {}) };
+    let durable = false;
+    if (baseline !== null && fullState.length <= maxBytes && delta.length <= maxBytes) {
+      try {
+        durable = await queueUnsentEdits(scope, key, doc, edits);
+      } catch {}
+    }
+    if (!durable) {
+      await preserveDocument(
+        scope,
+        documentPath,
+        branch,
+        editorKind,
+        doc,
+        undefined,
+        true,
+        undefined,
+        {
+          baseline,
+          unsentDeletions: 'unknown',
+        },
+      );
+      const queued = await readReplayOutboxEntry(key);
+      if (queued !== null && holdsAll(doc, queued.fullState))
+        await consumeReplayOutboxEntry(key, undefined, queued);
+    }
+    const current = Y.encodeStateAsUpdate(doc);
+    if (
+      current.length === fullState.length &&
+      current.every((byte, index) => byte === fullState[index])
+    )
+      return durable ? { ...edits, branch, durable } : null;
   }
 }
 
@@ -706,7 +773,8 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
         durable: true,
         requireSameLineage: true,
       } as const;
-      await queueRenamedEdits(scope, destination, buffered, queuedBefore);
+      if (!(await queueUnsentEdits(scope, destination, scratch, buffered, queuedBefore)))
+        throw new Error('Cannot durably preserve renamed edits');
       queuedBefore = buffered;
       const isCurrent = () => {
         if (liveDoc === null || liveState === null) return true;

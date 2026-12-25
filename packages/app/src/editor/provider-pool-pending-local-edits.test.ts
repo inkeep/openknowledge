@@ -1120,6 +1120,8 @@ test('another tab’s unsaved page that this tab also waits to sync is not repor
 
   unansweredPaths.add(documentPath);
   editing.provider.forceSync();
+  expect(a.documentPathsOnlyUnreadable()).toEqual([documentPath]);
+  editing.provider.document.getMap('agent-flash').set('agent-a', { timestamp: Date.now() });
 
   expect(a.unsavedWorkReport()).toEqual({
     sources: ['unacknowledged', 'unreadable-record'],

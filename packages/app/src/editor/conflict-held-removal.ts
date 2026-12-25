@@ -148,21 +148,7 @@ export function reconnectHeldDocument(
   documentPath: string,
   recycle: (documentPath: string) => void,
 ): void {
-  const before = pool.entries.get(documentPath);
-  if (before === undefined) return;
+  if (!pool.entries.has(documentPath)) return;
   recycle(documentPath);
-  const after = pool.entries.get(documentPath);
-  if (after === undefined) {
-    pool.prewarm(documentPath);
-    return;
-  }
-  if (after === before) {
-    console.warn(
-      JSON.stringify({
-        event: 'removal.reconnect-skipped',
-        kind: 'deleted',
-        fromDocumentPath: documentPath,
-      }),
-    );
-  }
+  if (!pool.entries.has(documentPath)) pool.prewarm(documentPath);
 }

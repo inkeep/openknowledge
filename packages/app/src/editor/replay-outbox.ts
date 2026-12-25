@@ -155,53 +155,12 @@ function mergedInto(stored: ReplayOutboxEntry, entry: ReplayOutboxEntry): Replay
   };
 }
 
-function mergedWithStored(
-  stored: ReplayOutboxEntry | null,
-  entry: ReplayOutboxEntry,
-): ReplayOutboxEntry {
-  return stored === null ? entry : (mergedInto(stored, entry) ?? entry);
-}
-
 function storedRecord(entry: ReplayOutboxEntry) {
   return {
     delta: entry.delta,
     fullState: entry.fullState,
     requireSameLineage: entry.requireSameLineage,
   };
-}
-
-export async function writeReplayOutboxEntry(
-  key: ReplayOutboxKey,
-  entry: ReplayOutboxEntry,
-): Promise<boolean> {
-  const dbName = outboxDbName(key);
-  if (dbName === undefined) return false;
-  const { documentPath } = key;
-  return withOutboxTimeout(
-    'write',
-    documentPath,
-    (async () => {
-      const db = await openOutboxDb(dbName);
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const tx = db.transaction(ENTRY_STORE_NAME, 'readwrite');
-          const store = tx.objectStore(ENTRY_STORE_NAME);
-          const stored = store.get(ENTRY_KEY);
-          stored.onsuccess = () => {
-            const written = mergedWithStored(storedEntry(stored.result), entry);
-            store.put(storedRecord(written), ENTRY_KEY);
-            if (typeof tx.commit === 'function') tx.commit();
-          };
-          tx.oncomplete = () => resolve();
-          tx.onerror = () => reject(tx.error);
-          tx.onabort = () => reject(tx.error ?? new Error('replay-outbox write aborted'));
-        });
-        return true;
-      } finally {
-        db.close();
-      }
-    })(),
-  );
 }
 
 export type QueuedReplay = 'queued' | 'unavailable' | { readonly inTheWay: ReplayOutboxEntry };
@@ -245,7 +204,7 @@ export async function queueReplayOutboxEntry(
   );
 }
 
-export async function returnReplayOutboxEntry(
+export async function writeReplayOutboxEntry(
   key: ReplayOutboxKey,
   entry: ReplayOutboxEntry,
 ): Promise<boolean> {

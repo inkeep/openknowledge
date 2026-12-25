@@ -60,7 +60,24 @@ test('a page with nothing unsent is not uncommitted', () => {
   expect(pool.documentPathsUncommitted()).toEqual([]);
 });
 
-test('the server confirming an edit reports the page as committed, and a folder write acknowledgement does not', async () => {
+test('a page nobody typed in is neither uncommitted nor unsaved work while its first sync request waits for an answer', () => {
+  const documentPath = `waiting-${randomUUID()}`;
+  pool = new ProviderPool(3, DUMMY_WS);
+  const entry = pool.open(documentPath);
+  if (entry?.kind !== 'active') throw new Error('expected an active entry');
+  entry.provider.forceSync();
+  expect(entry.provider.unsyncedChanges).toBe(1);
+  expect(pool.documentPathsUncommitted()).toEqual([]);
+  expect(pool.hasUnsavedWork()).toBe(false);
+  expect(pool.unsavedWorkReport()).toEqual({ sources: [], documentPaths: [] });
+
+  entry.provider.document.getText('source').insert(0, 'draft');
+  expect(pool.documentPathsUncommitted()).toEqual([documentPath]);
+  expect(pool.hasUnsavedWork()).toBe(true);
+  expect(pool.unsavedWorkReport()).toMatchObject({ documentPaths: [documentPath] });
+});
+
+test('the server confirming an edit reports the page as committed, and a folder write acknowledgement or a later sync request does not change that', async () => {
   const server = await createTestServer();
   try {
     const live = new ProviderPool(3, `${server.wsUrl}/collab`);
@@ -82,6 +99,19 @@ test('the server confirming an edit reports the page as committed, and a folder 
     await pollUntil(() => committed.includes(documentPath), 10_000, 50);
     await pollUntil(() => provider.unsyncedChanges === 0, 10_000, 50);
     expect(live.documentPathsUncommitted()).toEqual([]);
+
+    provider.forceSync();
+    expect(provider.unsyncedChanges).toBe(1);
+    expect(live.documentPathsUncommitted()).toEqual([]);
+
+    const metadata = provider.document.getMap('metadata');
+    for (const edit of [() => metadata.set('owner', 'me'), () => metadata.delete('owner')]) {
+      await pollUntil(() => provider.unsyncedChanges === 0, 10_000, 50);
+      edit();
+      expect(live.documentPathsUncommitted()).toEqual([documentPath]);
+      provider.forceSync();
+      expect(live.documentPathsUncommitted()).toEqual([documentPath]);
+    }
   } finally {
     pool?.dispose();
     pool = undefined;

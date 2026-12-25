@@ -175,11 +175,13 @@ import {
 } from './recovered-edits';
 import { showRecoveredEdit, showRecoveryFailure } from './recovered-edits-notice';
 import {
+  type ClearedPageEdits,
   type CopyAwaitingPage,
   captureRenamedEdits,
   captureReplacedLineage,
   captureRestartEdits,
   clientsWithContentBeyond,
+  copyCanHoldAllOf,
   DocumentDeletionReceipts,
   everyEditedFormHasText,
   hasUnsentDocumentContent,
@@ -188,6 +190,7 @@ import {
   pageHasAllOf,
   preserveDocument,
   preserveReplacedLineage,
+  queueUnsentEdits,
   type RecoveryCopySelection,
   type RenameRecoveryInput,
   type ReplacedLineage,
@@ -208,7 +211,6 @@ import {
   ReplayOutboxTimeoutError,
   readReplayOutboxEntry,
   replayLineageEpoch,
-  returnReplayOutboxEntry,
   sameReplayLineage,
   writeReplayOutboxEntry,
 } from './replay-outbox';
@@ -222,6 +224,7 @@ import {
   BridgeSetupError,
   type CollaborationError,
   forgetLocalCopy,
+  forgetSyncFailure,
   invalidateSyncPromise,
   markAwaitingCreate,
   registerLocalCopy,
@@ -623,6 +626,18 @@ function holdsNoDocumentState(doc: Y.Doc): boolean {
     doc.store.pendingStructs === null &&
     doc.store.pendingDs === null
   );
+}
+
+function holdsNothingUnconfirmed(entry: PoolEntry, doc: Y.Doc): boolean {
+  if (!entry.hasSynced) return holdsNoDocumentState(doc);
+  const { serverHeldClocks, deletionReceipts } = entry;
+  if (serverHeldClocks === undefined) return false;
+  if (doc.store.pendingStructs !== null || doc.store.pendingDs !== null) return false;
+  for (const client of doc.store.clients.keys())
+    if (Y.getState(doc.store, client) > (serverHeldClocks.get(client) ?? 0)) return false;
+  const confirmed = deletionReceipts?.confirmedDeletions ?? Y.createDeleteSet();
+  const deletedHere = Y.createDeleteSetFromStructStore(doc.store);
+  return Y.equalDeleteSets(Y.mergeDeleteSets([confirmed, deletedHere]), confirmed);
 }
 
 export function hasMaterializedLocalContent(doc: Y.Doc): boolean {
@@ -1440,7 +1455,7 @@ export class ProviderPool {
     claimed: ReplayOutboxEntry,
   ): Promise<'outbox' | 'nothing'> {
     try {
-      return (await returnReplayOutboxEntry(key, claimed)) ? 'outbox' : 'nothing';
+      return (await writeReplayOutboxEntry(key, claimed)) ? 'outbox' : 'nothing';
     } catch (err: unknown) {
       this.emitStructuredClientRecoveryEvent({
         event: 'ok-buffer-replay-outbox-return-failed',
@@ -3179,12 +3194,10 @@ export class ProviderPool {
         this.bufferedUpdates.set(documentPath, buffered);
         if (fullStateForBuffer !== null && this.storage !== undefined) {
           outboxWrites.push(
-            writeReplayOutboxEntry(
-              {
-                branch: recoveryBranch,
-                documentPath,
-                storageScope: this.storage.scope,
-              },
+            queueUnsentEdits(
+              this.recoveryScope(),
+              { branch: recoveryBranch, documentPath, storageScope: this.storage.scope },
+              poolEntry.provider.document,
               { delta: unsynced, fullState: fullStateForBuffer, ...lineageRule },
             )
               .then((persisted) => {
@@ -3193,7 +3206,6 @@ export class ProviderPool {
                   this.emitStructuredClientRecoveryEvent({
                     event: 'ok-buffer-replay-outbox-unavailable',
                     ...this.recoveryTelemetryBase(documentPath),
-                    reason: 'indexeddb-databases-unsupported',
                   });
                 }
               })
@@ -3756,6 +3768,7 @@ export class ProviderPool {
     if (!entry.hasSynced && entry.localLoadedSnapshot) {
       return this.hasLocalEditsBeforeFirstSync(entry, doc);
     }
+    if (this.accountId === undefined && entry.provider.unsyncedChanges > 0) return true;
     if (this.hasUncommittedEdits(entry, doc)) return true;
     return (
       entry.lastDiskAckedSV !== null &&
@@ -3776,7 +3789,8 @@ export class ProviderPool {
       return this.hasLocalEditsBeforeFirstSync(entry, doc);
     }
     return (
-      entry.provider.unsyncedChanges > 0 || (!entry.hasSynced && hasMaterializedLocalContent(doc))
+      (entry.provider.unsyncedChanges > 0 && !holdsNothingUnconfirmed(entry, doc)) ||
+      (!entry.hasSynced && hasMaterializedLocalContent(doc))
     );
   }
 
@@ -3902,6 +3916,7 @@ export class ProviderPool {
     replacedLineage?: ReplacedLineage,
     clearedEntry?: PoolEntry,
     movedLineage: string | null = null,
+    cleared?: ClearedPageEdits,
   ): Promise<PlaceBeforeClear> {
     const entry = this.entries.get(documentPath);
     const serverHeld = this.serverHeldMarkdown(documentPath, reason);
@@ -3939,10 +3954,10 @@ export class ProviderPool {
     const leavesStoredCopy =
       movedLineage !== null &&
       (stored === null || lineageEpochOf(stored.document) === movedLineage);
-    const ofMovedPage = (edits: { readonly fullState: Uint8Array | null } | null | undefined) =>
+    const staysQueued = (edits: { readonly fullState: Uint8Array | null } | null | undefined) =>
       movedLineage !== null &&
       edits?.fullState != null &&
-      replayLineageEpoch(edits.fullState) === movedLineage;
+      (replayLineageEpoch(edits.fullState) === movedLineage || !copyCanHoldAllOf(edits.fullState));
     let toTake: QueuedEdits = { buffered: undefined, row: null };
     let leavesQueuedEdits = false;
     const preservePage = async () => {
@@ -3956,6 +3971,7 @@ export class ProviderPool {
           page.doc,
           replacedLineage,
           reason,
+          cleared,
         );
       } else if (
         this.hasPendingEdits(page.entry, page.doc) &&
@@ -3976,6 +3992,8 @@ export class ProviderPool {
           reason,
           recoveryCopySelection(page.entry),
           serverHeld,
+          undefined,
+          cleared,
         );
       }
     };
@@ -4008,6 +4026,8 @@ export class ProviderPool {
           reason,
           pageSpeaksForCopy ? copySelection : unheld,
           serverHeld,
+          undefined,
+          cleared,
         );
         if (awaitsPage) {
           const deletesHeldText = unheld === undefined || unheld.unsentDeletions.size > 0;
@@ -4021,10 +4041,10 @@ export class ProviderPool {
         documentPath,
         ...this.recoveryScope(),
       });
-      leavesQueuedEdits = ofMovedPage(buffered) || ofMovedPage(row);
+      leavesQueuedEdits = staysQueued(buffered) || staysQueued(row);
       toTake = {
-        buffered: ofMovedPage(buffered) ? undefined : buffered,
-        row: ofMovedPage(row) ? null : row,
+        buffered: staysQueued(buffered) ? undefined : buffered,
+        row: staysQueued(row) ? null : row,
       };
       for (const fullState of queuedStates(toTake)) {
         const scratch = new Y.Doc();
@@ -4045,6 +4065,8 @@ export class ProviderPool {
             reason,
             undefined,
             renamedHeld.length === 0 ? serverHeld : new Set([...serverHeld, ...renamedHeld]),
+            undefined,
+            cleared,
           );
         } finally {
           scratch.destroy();
@@ -4066,6 +4088,7 @@ export class ProviderPool {
             replacedLineage,
             clearedEntry,
             movedLineage,
+            cleared,
           );
         preservedState = current;
         await preservePage();
@@ -4626,6 +4649,7 @@ export class ProviderPool {
     replacedLineage: ReplacedLineage | undefined,
     clearedEntry: PoolEntry | undefined,
     movedLineage: string | null,
+    cleared: ClearedPageEdits | undefined,
     whileShown = getBrainScopeSignal(),
   ): Promise<PlaceBeforeClear> {
     let place: PlaceBeforeClear;
@@ -4636,6 +4660,7 @@ export class ProviderPool {
         replacedLineage,
         clearedEntry,
         movedLineage,
+        cleared,
       );
     } catch (error) {
       showRecoveryFailure(documentPath, whileShown, () =>
@@ -4645,6 +4670,7 @@ export class ProviderPool {
           replacedLineage,
           clearedEntry,
           movedLineage,
+          undefined,
           whileShown,
         ).then(
           () => {},
@@ -4672,23 +4698,41 @@ export class ProviderPool {
     const branch = entry?.persistenceBranch ?? UNKNOWN_BRANCH_SENTINEL;
     let rowsRead = request.alreadyKept?.rowsRead;
     if (request.alreadyKept === undefined) {
+      const cleared: ClearedPageEdits = {
+        id: randomUUID(),
+        earlierStates: new Set(),
+        supersededIds: new Set(),
+      };
       const keepWhatIsThere = () =>
-        this.preserveBeforeClear(documentPath, reason, replacedLineage, entry, movedLineage);
-      let place = await keepWhatIsThere();
-      while (
-        place.storedCopy !== 'unreadable' &&
-        (place.toTake.buffered !== undefined || place.toTake.row !== null)
-      ) {
-        const { buffered, row } = place.toTake;
-        if (this.bufferedUpdates.get(documentPath) === buffered)
-          this.bufferedUpdates.delete(documentPath);
-        if (row !== null)
-          await consumeReplayOutboxEntry(
-            { ...this.recoveryScope(), branch, documentPath },
-            undefined,
-            row,
-          );
+        this.preserveBeforeClear(
+          documentPath,
+          reason,
+          replacedLineage,
+          entry,
+          movedLineage,
+          cleared,
+        );
+      let place: PlaceBeforeClear;
+      try {
         place = await keepWhatIsThere();
+        while (
+          place.storedCopy !== 'unreadable' &&
+          (place.toTake.buffered !== undefined || place.toTake.row !== null)
+        ) {
+          const { buffered, row } = place.toTake;
+          if (this.bufferedUpdates.get(documentPath) === buffered)
+            this.bufferedUpdates.delete(documentPath);
+          if (row !== null)
+            await consumeReplayOutboxEntry(
+              { ...this.recoveryScope(), branch, documentPath },
+              undefined,
+              row,
+            );
+          place = await keepWhatIsThere();
+        }
+      } finally {
+        for (const id of cleared.supersededIds) this.copiesAwaitingPage.delete(id);
+        for (const { edit } of cleared.earlierStates) showRecoveredEdit(this.recoveryScope(), edit);
       }
       if (place.storedCopy !== 'delete') {
         if (place.storedCopy === 'leave') this.clearFailures.delete(documentPath);
@@ -5802,15 +5846,13 @@ export class ProviderPool {
   }
 
   private documentPathsAwaitingAcknowledgement(): string[] {
-    const documentPaths: string[] = [];
+    const documentPaths = new Set(this.pagesAwaitingCreate.keys());
     for (const entry of this._entries.values()) {
-      if (entry.kind !== 'active' || entry.provider.unsyncedChanges === 0) continue;
+      if (entry.kind !== 'active') continue;
       if (!this.hiddenPagesStayConnected && !entry.provider.isAttached) continue;
-      documentPaths.push(entry.documentPath);
+      if (this.hasUncommittedEdits(entry)) documentPaths.add(entry.documentPath);
     }
-    for (const documentPath of this.pagesAwaitingCreate.keys())
-      if (!documentPaths.includes(documentPath)) documentPaths.push(documentPath);
-    return documentPaths;
+    return [...documentPaths];
   }
 
   unsavedWorkReport(): UnsavedWorkReport {
@@ -5988,14 +6030,7 @@ export class ProviderPool {
   }
 
   private documentPathsUncommittedHere(): string[] {
-    const names: string[] = [];
-    for (const entry of this._entries.values()) {
-      if (entry.kind !== 'active') continue;
-      if (!this.hiddenPagesStayConnected && !entry.provider.isAttached) continue;
-      if (this.hasUncommittedEdits(entry)) names.push(entry.documentPath);
-    }
-    names.push(...this.bufferedUpdates.keys());
-    return names;
+    return [...this.documentPathsAwaitingAcknowledgement(), ...this.bufferedUpdates.keys()];
   }
 
   uncommittedDiagnostics(documentPaths: readonly string[]): UncommittedDocDiagnostic[] {
@@ -6093,7 +6128,18 @@ export class ProviderPool {
   }
 
   recycle(documentPath: string): void {
+    const entry = this.entries.get(documentPath);
     this.recycleDisconnectedEntry(documentPath);
+    if (entry?.kind === 'active' && !entry.provider.synced && !this.pendingClears.has(documentPath))
+      this.reconnectKeptEntry(entry);
+  }
+
+  private reconnectKeptEntry(entry: ActivePoolEntry): void {
+    delete entry.collaborationError;
+    this.session.detach(entry.provider);
+    forgetSyncFailure(entry.documentPath, entry.provider);
+    this.session.attach(entry.provider);
+    this.notify();
   }
 
   dispose(): void {
@@ -6174,13 +6220,11 @@ export class ProviderPool {
       if (
         entry?.kind === 'active' &&
         (this.pagesAwaitingCreate.has(documentPath) ||
+          this.offlineCachePath === documentPath ||
           isPageHeld(documentPath) ||
           (entry.persistence === null && this.hasPendingEdits(entry)) ||
           (this.pendingDocumentSync !== null &&
-            ((entry.localLoadedSnapshot && !entry.hasSynced
-              ? this.hasPendingEdits(entry)
-              : entry.provider.unsyncedChanges > 0) ||
-              this.pendingDocumentSync.isDraining(documentPath))))
+            (this.hasUncommittedEdits(entry) || this.pendingDocumentSync.isDraining(documentPath))))
       )
         continue;
       if (!this.isProtected(documentPath)) {

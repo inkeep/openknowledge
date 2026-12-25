@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   consumeReplayOutboxEntry,
+  queueReplayOutboxEntry,
   REPLAY_OUTBOX_TIMEOUT_MS,
   ReplayOutboxTimeoutError,
   readReplayOutboxEntry,
-  returnReplayOutboxEntry,
   writeReplayOutboxEntry,
 } from './replay-outbox';
 import { localBrainScope, TEST_LOCAL_BRAIN_ID } from './stored-names.test-helper';
@@ -168,14 +168,16 @@ describe('replay-outbox', () => {
     ).toBeNull();
   });
 
-  it('a later write overwrites an existing entry', async () => {
+  it('a later write overwrites the entry it names', async () => {
+    const earlier = { delta: bytes(1), fullState: bytes(1) };
     await writeReplayOutboxEntry(
       { branch: 'main', documentPath: 'doc-c', storageScope: SCOPE },
-      { delta: bytes(1), fullState: bytes(1) },
+      earlier,
     );
-    await writeReplayOutboxEntry(
+    await queueReplayOutboxEntry(
       { branch: 'main', documentPath: 'doc-c', storageScope: SCOPE },
       { delta: bytes(5, 5), fullState: bytes(6, 6) },
+      earlier,
     );
     const read = await readReplayOutboxEntry({
       branch: 'main',
@@ -505,22 +507,33 @@ describe('replay-outbox merging', () => {
     return text;
   }
 
-  it("replaces, and does not merge, an entry of another document's lineage under the same name", async () => {
+  it("hands back, then replaces and does not merge, an entry of another document's lineage under the same name", async () => {
     const key = { branch: 'main', documentPath: 'renamed-over', storageScope: SCOPE };
     const earlier = documentState('lineage-earlier', 'EARLIER-DOCUMENT');
     const later = documentState('lineage-later', 'LATER-DOCUMENT');
-    await writeReplayOutboxEntry(key, { delta: earlier, fullState: earlier });
-    await writeReplayOutboxEntry(key, { delta: later, fullState: later });
+    const queued = { delta: earlier, fullState: earlier };
+    await writeReplayOutboxEntry(key, queued);
+    expect(await queueReplayOutboxEntry(key, { delta: later, fullState: later })).toEqual({
+      inTheWay: queued,
+    });
+    expect(await storedText('renamed-over')).toBe('EARLIER-DOCUMENT');
 
+    expect(await queueReplayOutboxEntry(key, { delta: later, fullState: later }, queued)).toBe(
+      'queued',
+    );
     expect(await storedText('renamed-over')).toBe('LATER-DOCUMENT');
   });
 
-  it('replaces, and does not merge, an entry kept to its lineage with one that is not', async () => {
+  it('hands back, then replaces and does not merge, an entry kept to its lineage with one that is not', async () => {
     const key = { branch: 'main', documentPath: 'kept-to-lineage', storageScope: SCOPE };
     const kept = documentState('lineage-shared', 'KEPT-TO-LINEAGE');
     const unkept = documentState('lineage-shared', 'NOT-KEPT');
-    await writeReplayOutboxEntry(key, { delta: kept, fullState: kept, requireSameLineage: true });
-    await writeReplayOutboxEntry(key, { delta: unkept, fullState: unkept });
+    const queued = { delta: kept, fullState: kept, requireSameLineage: true };
+    await writeReplayOutboxEntry(key, queued);
+    expect(await queueReplayOutboxEntry(key, { delta: unkept, fullState: unkept })).toEqual({
+      inTheWay: queued,
+    });
+    await queueReplayOutboxEntry(key, { delta: unkept, fullState: unkept }, queued);
 
     expect(await storedText('kept-to-lineage')).toBe('NOT-KEPT');
     expect((await readReplayOutboxEntry(key))?.requireSameLineage).toBeUndefined();
@@ -532,7 +545,7 @@ describe('replay-outbox merging', () => {
     await writeReplayOutboxEntry(key, { delta: claimed, fullState: claimed });
     expect(await consumeReplayOutboxEntry(key)).toBe(true);
 
-    expect(await returnReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(true);
+    expect(await writeReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(true);
     expect(await storedText('returned-alone')).toBe('CLAIMED');
   });
 
@@ -542,7 +555,7 @@ describe('replay-outbox merging', () => {
     const later = documentState('lineage-shared', 'LATER');
     await writeReplayOutboxEntry(key, { delta: later, fullState: later });
 
-    expect(await returnReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(true);
+    expect(await writeReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(true);
     const text = await storedText('returned-merged');
     expect(text).toContain('CLAIMED');
     expect(text).toContain('LATER');
@@ -582,7 +595,7 @@ describe('replay-outbox merging', () => {
     await writeReplayOutboxEntry(key, { delta: read, fullState: read });
     const seen = await readReplayOutboxEntry(key);
     if (seen === null) throw new Error('no entry stored');
-    await writeReplayOutboxEntry(key, { delta: other, fullState: other });
+    await queueReplayOutboxEntry(key, { delta: other, fullState: other }, seen);
 
     expect(await consumeReplayOutboxEntry(key, undefined, seen)).toEqual({
       delta: other,
@@ -609,7 +622,7 @@ describe('replay-outbox merging', () => {
     const other = documentState('lineage-later', 'OTHER-WINDOW');
     await writeReplayOutboxEntry(key, { delta: other, fullState: other });
 
-    expect(await returnReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(false);
+    expect(await writeReplayOutboxEntry(key, { delta: claimed, fullState: claimed })).toBe(false);
     expect(await storedText('returned-over-other')).toBe('OTHER-WINDOW');
   });
 });

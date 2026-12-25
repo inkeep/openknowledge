@@ -10,11 +10,13 @@ import { readRecoveredEdits } from './recovered-edits';
 import {
   captureReplacedLineage,
   captureRestartEdits,
+  type KeptForm,
   preserveDocument,
   preserveReplacedLineage,
   selectionFromConfirmedState,
   selectionFromDelta,
 } from './recovered-edits-preservation';
+import { readReplayOutboxEntry } from './replay-outbox';
 import { localBrainScope } from './stored-names.test-helper';
 
 vi.mock('./recovered-edits-notice', () => ({ showRecoveredEdit: vi.fn() }));
@@ -69,6 +71,50 @@ test('an offline edit made in the visual editor is saved once, with the edit', a
   expect(saved[0]?.markdown).toContain('Offline paragraph.');
   expect(await readRecoveredEdits(scope)).toHaveLength(1);
 });
+
+test.for([
+  { when: 'was offered before the clear began', first: ['offer', 'keep'] },
+  { when: 'was offered by another save while the clear went on', first: ['keep', 'offer'] },
+  { when: 'was read by a window that opened while the clear went on', first: ['keep', 'read'] },
+] as const)(
+  'a copy that $when is not replaced by the fuller copy the clear saves',
+  async ({ first }) => {
+    const scope = freshScope();
+    const doc = new Y.Doc();
+    onTestFinished(() => doc.destroy());
+    doc.getText('source').insert(0, 'Words');
+    const cleared = {
+      id: randomUUID(),
+      earlierStates: new Set<KeptForm>(),
+      supersededIds: new Set<string>(),
+    };
+    const save = (during?: typeof cleared) =>
+      preserveDocument(
+        scope,
+        'notes',
+        'main',
+        undefined,
+        doc,
+        undefined,
+        true,
+        'document-deleted',
+        undefined,
+        undefined,
+        undefined,
+        during,
+      );
+    const keep = () => save(cleared);
+    const steps = { keep, offer: () => save(), read: () => readRecoveredEdits(scope) };
+    for (const step of first) await steps[step]();
+    doc.getText('source').insert(5, ' and more');
+    await keep();
+    doc.getText('source').insert(14, '!');
+    await keep();
+
+    const kept = await readRecoveredEdits(scope);
+    expect(kept.map((edit) => edit.markdown).sort()).toEqual(['Words', 'Words and more!']);
+  },
+);
 
 test('an offline edit made in source mode is saved once, with the edit', async () => {
   const scope = freshScope();
@@ -138,6 +184,30 @@ test.each(['source', 'visual'])(
     expect(copies).toEqual(['Synced line.\n', 'Synced line.\n\nOffline line.\n']);
   },
 );
+
+test('a page without a lineage that is captured again replaces the edit it queued before, and needs no copy of it', async () => {
+  const scope = freshScope();
+  const key = { ...scope, branch: 'main', documentPath: 'notes' };
+  const doc = syncedDoc();
+  onTestFinished(() => doc.destroy());
+  const baseline = Y.encodeStateVector(doc);
+  const text = doc.getText('source');
+  const type = async (line: string, maxBytes: number) => {
+    text.insert(text.length, line);
+    await captureRestartEdits(scope, 'notes', 'main', undefined, doc, baseline, maxBytes);
+  };
+
+  await type('First line.\n', 10_000);
+  await type('Second line.\n', 10_000);
+  expect((await readReplayOutboxEntry(key))?.fullState).toEqual(Y.encodeStateAsUpdate(doc));
+  expect(await readRecoveredEdits(scope)).toEqual([]);
+
+  await type('Third line.\n', 0);
+  expect(await readReplayOutboxEntry(key)).toBeNull();
+  expect((await readRecoveredEdits(scope)).map(({ markdown }) => markdown)).toEqual([
+    'Synced line.\nFirst line.\nSecond line.\nThird line.\n',
+  ]);
+});
 
 test('the unsent delta identifies the edited version when no synced state vector is known', async () => {
   const scope = freshScope();

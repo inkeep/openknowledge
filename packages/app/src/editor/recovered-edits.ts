@@ -67,6 +67,7 @@ export interface RecoveredEdit {
   heldBy?: string;
   heldState?: Uint8Array;
   resume?: HeldPageResume;
+  replaceableBy?: string;
 }
 
 const STORED_PATH = 'docName';
@@ -141,9 +142,21 @@ export async function readRecoveredEdits(scope: RecoveryScope): Promise<Recovere
   const db = await openRecoveryDb(scope);
   try {
     return await new Promise((resolve, reject) => {
-      const request = db.transaction('edits').objectStore('edits').getAll();
-      request.onsuccess = () => resolve((request.result as StoredEdit[]).map(readEdit));
+      const tx = db.transaction('edits', 'readwrite');
+      const store = tx.objectStore('edits');
+      const request = store.getAll();
+      let edits: RecoveredEdit[] = [];
+      request.onsuccess = () => {
+        edits = (request.result as StoredEdit[]).map(readEdit);
+        for (const edit of edits) {
+          if (edit.replaceableBy === undefined) continue;
+          delete edit.replaceableBy;
+          store.put(storedEdit(edit));
+        }
+      };
       request.onerror = () => reject(request.error);
+      tx.oncomplete = () => resolve(edits);
+      tx.onabort = () => resolve(edits);
     });
   } finally {
     db.close();
@@ -154,10 +167,18 @@ export async function saveRecoveredEdit(
   scope: RecoveryScope,
   input: Pick<
     RecoveredEdit,
-    'documentPath' | 'branch' | 'markdown' | 'reason' | 'heldBy' | 'heldState' | 'resume'
+    | 'documentPath'
+    | 'branch'
+    | 'markdown'
+    | 'reason'
+    | 'heldBy'
+    | 'heldState'
+    | 'resume'
+    | 'replaceableBy'
   > & {
     editorKind: DocumentEditorKind | undefined;
   },
+  superseded: readonly string[] = [],
 ): Promise<RecoveredEdit> {
   const db = await openRecoveryDb(scope);
   try {
@@ -167,7 +188,8 @@ export async function saveRecoveredEdit(
       const request = store.getAll();
       let edit: RecoveredEdit;
       request.onsuccess = () => {
-        const existing = (request.result as StoredEdit[]).find(
+        const rows = request.result as StoredEdit[];
+        const existing = rows.find(
           (row) =>
             row[STORED_PATH] === input.documentPath &&
             row.branch === input.branch &&
@@ -189,7 +211,11 @@ export async function saveRecoveredEdit(
         }
         if (input.resume === undefined) delete edit.resume;
         else edit.resume = input.resume;
+        if (edit.replaceableBy !== input.replaceableBy) delete edit.replaceableBy;
         store.put(storedEdit(edit));
+        for (const { id, replaceableBy } of rows)
+          if (id !== edit.id && replaceableBy !== undefined && superseded.includes(id))
+            store.delete(id);
       };
       tx.oncomplete = () => resolve(edit);
       tx.onerror = () => reject(tx.error);

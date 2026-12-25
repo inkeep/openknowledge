@@ -1,10 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { LINEAGE_EPOCH_KEY } from '@inkeep/openknowledge-core';
 import { afterEach, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { emitProviderEvent } from '@/test-utils/hocuspocus-provider.test-helper';
 import { PendingDocumentSync } from './pending-document-sync';
 import { ProviderPool } from './provider-pool.test-helper';
+import { encodeSyncStep2Frame } from './server-sync-update';
 import { __resetSyncPromiseCache } from './sync-promise';
 
 vi.mock('./recovered-edits-notice', () => ({
@@ -38,6 +40,22 @@ function syncFromServer(pool: ProviderPool, documentPath: string, text: string) 
   entry.provider.document.getText('source').insert(0, text);
   entry.provider.unsyncedChanges = 0;
   emitProviderEvent(entry.provider, 'synced', { state: true });
+}
+
+function answerSyncRequest(pool: ProviderPool, documentPath: string, text: string) {
+  const entry = pool.entries.get(documentPath);
+  if (entry?.kind !== 'active') throw new Error('expected active entry');
+  const { provider } = entry;
+  provider.forceSync();
+  const server = new Y.Doc();
+  server.getMap('lifecycle').set(LINEAGE_EPOCH_KEY, 'lineage-one');
+  server.getText('source').insert(0, text);
+  const { buffer } = encodeSyncStep2Frame(provider.effectiveName, Y.encodeStateAsUpdate(server));
+  server.destroy();
+  provider.onMessage(new MessageEvent('message', { data: buffer }));
+  expect(entry.hasSynced).toBe(true);
+  expect(provider.unsyncedChanges).toBe(1);
+  return entry;
 }
 
 afterEach(() => {
@@ -143,24 +161,94 @@ test('a promoted Cloud download releases its subscription after navigation witho
   );
 });
 
-test('a Cloud download retries a retained entry after an incomplete handshake times out', async () => {
+test('a Cloud download whose first sync times out lets the page go and can be tried again', async () => {
   const pool = createPool('account-a', 'server-one', { backgroundSync: true });
   const documentPath = `retry-${randomUUID()}`;
-  const first = pool.cacheDocumentForOffline(documentPath, 100);
-  const entry = pool.entries.get(documentPath);
-  if (entry?.kind !== 'active') throw new Error('expected downloading entry');
-  entry.provider.unsyncedChanges = 1;
-  await expect(first).resolves.toBe('failed');
-  expect(pool.entries.get(documentPath)).toBe(entry);
+  const entry = pool.prewarm(documentPath, true);
+  if (entry?.kind !== 'active') throw new Error('expected a background entry');
   expect(entry.provider.isAttached).toBe(false);
+  const first = pool.cacheDocumentForOffline(documentPath, 100);
+  expect(entry.provider.isAttached).toBe(true);
+  entry.provider.forceSync();
+  await expect(first).resolves.toBe('failed');
+  expect(pool.entries.has(documentPath)).toBe(false);
 
   const retry = pool.cacheDocumentForOffline(documentPath, 300);
-  const reattached = entry.provider.isAttached;
-  syncFromServer(pool, documentPath, 'downloaded after reconnect');
-  const result = await retry;
-  expect(reattached).toBe(true);
-  expect(result).toBe('cached');
+  answerSyncRequest(pool, documentPath, 'downloaded after reconnect');
+  await expect(retry).resolves.toBe('cached');
   expect(pool.entries.has(documentPath)).toBe(false);
+});
+
+test('pages downloaded before the server confirms their handshake make room for the next ones', async () => {
+  const pool = createPool('account-a', 'server-one', { backgroundSync: true });
+  for (let page = 0; page < 5; page += 1) {
+    const documentPath = `slow-${page}-${randomUUID()}`;
+    const downloading = pool.cacheDocumentForOffline(documentPath);
+    const entry = answerSyncRequest(pool, documentPath, `page ${page}`);
+    await expect(downloading).resolves.toBe('cached');
+    expect(entry.provider.unsyncedChanges).toBe(1);
+    expect(pool.entries.has(documentPath)).toBe(false);
+    expect(await pool.listLocalCopies()).toContain(documentPath);
+  }
+});
+
+test('a page edited during its download stays open until the server has the edit', async () => {
+  const pool = createPool('account-a', 'server-one', { backgroundSync: true });
+  const documentPath = `edited-${randomUUID()}`;
+  const downloading = pool.cacheDocumentForOffline(documentPath);
+  const entry = answerSyncRequest(pool, documentPath, 'downloaded');
+  entry.provider.document.getText('source').insert(0, 'unsent ');
+  await expect(downloading).resolves.toBe('cached');
+  expect(pool.entries.get(documentPath)).toBe(entry);
+});
+
+async function fillWithPagesLeftDuringASyncRequest(pool: ProviderPool, unsent = '') {
+  const names = [0, 1, 2].map((page) => `left-${page}-${randomUUID()}`);
+  pool.setActivityPaths(new Set(names));
+  for (const documentPath of names) {
+    pool.open(documentPath);
+    const entry = answerSyncRequest(pool, documentPath, 'opened');
+    await vi.waitFor(() => expect(entry.persistence).not.toBeNull());
+    await entry.persistence?.whenSynced;
+    if (unsent !== '') entry.provider.document.getText('source').insert(0, unsent);
+  }
+  pool.setActivityPaths(new Set());
+  return names;
+}
+
+test('a download takes the place of a page left unchanged while a sync request was open', async () => {
+  const pool = createPool('account-a', 'server-one', { backgroundSync: true });
+  const [, ...others] = await fillWithPagesLeftDuringASyncRequest(pool);
+
+  const documentPath = `next-${randomUUID()}`;
+  const downloading = pool.cacheDocumentForOffline(documentPath);
+  answerSyncRequest(pool, documentPath, 'next page');
+  await expect(downloading).resolves.toBe('cached');
+  expect([...pool.entries.keys()]).toEqual(others);
+});
+
+test('a page opened during a download takes the place of another page, not of the one still waiting for its first answer', async () => {
+  const pool = createPool('account-a', 'server-one', { backgroundSync: true });
+  const [, , latest] = await fillWithPagesLeftDuringASyncRequest(pool);
+  const documentPath = `slow-${randomUUID()}`;
+  const downloading = pool.cacheDocumentForOffline(documentPath);
+  pool.entries.get(documentPath)?.provider.forceSync();
+
+  const opened = `opened-${randomUUID()}`;
+  pool.open(opened);
+  expect([...pool.entries.keys()]).toEqual([latest, documentPath, opened]);
+  answerSyncRequest(pool, documentPath, 'downloaded slowly');
+  await expect(downloading).resolves.toBe('cached');
+  expect(pool.entries.has(documentPath)).toBe(false);
+  expect(await pool.listLocalCopies()).toContain(documentPath);
+});
+
+test('a page left with an edit the server has yet to confirm is not dropped to make room', async () => {
+  const pool = createPool('account-a', 'server-one', { backgroundSync: true });
+  const left = await fillWithPagesLeftDuringASyncRequest(pool, 'unsent ');
+
+  pool.open(`next-${randomUUID()}`);
+  expect([...pool.entries.keys()]).toEqual(expect.arrayContaining(left));
 });
 
 test('a document opened in the editor while it downloads stays open after the download', async () => {

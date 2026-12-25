@@ -103,6 +103,10 @@ async function openTwoMounted(pool: ProviderPool) {
   return { parked, visible, parkedName, visibleName };
 }
 
+function clearAgentHighlight(entry: OpenedPage) {
+  entry.provider.document.getMap('agent-flash').set('agent-a', { timestamp: Date.now() });
+}
+
 function withholdAnswers() {
   withheldAnswers = [];
 }
@@ -158,13 +162,16 @@ test('a document parked while the resync on returning to the tab is unacknowledg
   await expect(waitForSavedWork(pool, 2_000)).resolves.toBe('saved');
 });
 
-test('a document parked while its resync is unacknowledged is reported as no longer waiting', async () => {
+test('a document parked while a change to it is unacknowledged is reported as no longer waiting, and a resync alone is never reported', async () => {
   const pool = await createPool();
-  const { parkedName, visibleName } = await openTwoMounted(pool);
+  const { parked, parkedName, visibleName } = await openTwoMounted(pool);
   const reported: string[][] = [];
   pool.addUnsyncedWorkListener(() => reported.push(pool.documentPathsUncommitted()));
 
   pool.resyncOnVisible();
+  expect(parked.provider.unsyncedChanges).toBeGreaterThan(0);
+  expect(reported.at(-1)).toEqual([]);
+  clearAgentHighlight(parked);
   expect(reported.at(-1)).toContain(parkedName);
   parkAllBut(pool, visibleName);
 
@@ -172,12 +179,12 @@ test('a document parked while its resync is unacknowledged is reported as no lon
 });
 
 test.each(RETRIES)(
-  'a page $retried holds the reload until its retry reaches the server',
+  'an edited page $retried holds the reload until its retry reaches the server',
   async ({ retry }) => {
     const pool = await createPool();
     const { visible } = await openTwoMounted(pool);
     withholdAnswers();
-    visible.provider.forceSync();
+    visible.provider.document.getText('source').insert(0, 'typed ');
     const results: string[] = [];
     const saved = waitForSavedWork(pool, 10_000).then((result) => results.push(result));
     const address = visible.provider.effectiveName;
@@ -201,7 +208,7 @@ test('a page parked while it waits to reopen is reported as no longer waiting', 
   const reported: string[][] = [];
   pool.addUnsyncedWorkListener(() => reported.push(pool.documentPathsUncommitted()));
   withholdAnswers();
-  parked.provider.forceSync();
+  clearAgentHighlight(parked);
   await closeUntilReopenIsDeferred(parked);
   expect(reported.at(-1)).toContain(parkedName);
 
@@ -216,7 +223,7 @@ test('an agent highlight cleared on a parked document leaves no unsaved work', a
   parkAllBut(pool, visibleName);
   await expect.poll(() => parked.provider.isAttached).toBe(false);
 
-  parked.provider.document.getMap('agent-flash').set('agent-a', { timestamp: Date.now() });
+  clearAgentHighlight(parked);
 
   expect(parked.provider.unsyncedChanges).toBeGreaterThan(0);
   expect(pool.documentPathsWithPendingEdits()).toEqual([]);
