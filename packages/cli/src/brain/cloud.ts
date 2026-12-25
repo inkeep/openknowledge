@@ -7,7 +7,7 @@ import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
 } from '@inkeep/openknowledge-core/client-version';
-import { describeCloudError } from '@inkeep/openknowledge-core/cloud-auth';
+import { describeCloudError, isCloudUnreachableError } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import {
   allowsCloudContentScheme,
@@ -124,7 +124,7 @@ export function cliSignInUnavailable(home: string, error: unknown): FederatedBra
     );
   const cause = printableCause(error);
   const cloudCode = describeCloudError(error).code;
-  if (cloudCode === 'cloud-unreachable')
+  if (cloudCode === 'cloud-unreachable' || isCloudUnreachableError(error))
     return unavailable(
       `The CLI could not reach ${DESKTOP_PRODUCTS.cloud.productName} to read its saved sign-in, so nothing ran. Retry once Cloud can be reached. Cause: ${cause}`,
       true,
@@ -176,7 +176,7 @@ function appTokenFailure(
     case 'unavailable':
     case 'invalid-response':
       return {
-        message: `${app} did not provide sign-in (${kind}), so nothing ran. Retry shortly; if it keeps failing, \`${brainCliProduct().cliCommandName} ps\` shows whether its background process is running.${kind === 'unavailable' ? ` ${UNLOCK_KEYCHAIN}` : ''}`,
+        message: `${app} did not provide sign-in (${kind}), so nothing ran. ${kind === 'timeout' ? "Check this computer's internet connection and retry" : 'Retry shortly'}; if it keeps failing, \`${brainCliProduct().cliCommandName} ps\` shows whether its background process is running.${kind === 'unavailable' ? ` ${UNLOCK_KEYCHAIN}` : ''}`,
         retryable: true,
       };
   }

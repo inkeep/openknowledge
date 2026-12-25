@@ -944,8 +944,8 @@ export function createSqlitePersistence(
         commit.catalog?.complete === undefined && linkRewrite === undefined
           ? undefined
           : (conn) => {
-              commit.catalog?.complete?.(conn);
               if (linkRewrite !== undefined) writeRewrittenPageLinks(conn, linkRewrite, db.now());
+              commit.catalog?.complete?.(conn);
             },
       );
     } catch (err) {

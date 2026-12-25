@@ -44,6 +44,11 @@ function readSkillsLockForMutation(lockPath: string): LockRead {
     : { ok: true, lock: parsed };
 }
 
+export function skillsLockProblem(lockPath: string): string | undefined {
+  const read = readSkillsLockForMutation(lockPath);
+  return read.ok ? undefined : read.reason;
+}
+
 const serializeLockWrite = createKeyedSerializer();
 
 export function mutateSkillsLock(

@@ -129,7 +129,7 @@ test('the host socket preserves interactive auth error codes', async () => {
     h.broker.fetchImpl.mockRejectedValue(new TypeError('Synthetic connection interruption'));
     await expect(h.remote.apiToken(ORIGIN, { interactive: true })).rejects.toMatchObject({
       code: 'token-refresh-failed',
-      unreachable: false,
+      unreachable: true,
     });
   } finally {
     await h.close();

@@ -70,6 +70,7 @@ import {
   StagedTargetChangedError,
   StaleStagedWriteError,
   unloadResidents,
+  wasRolledBack,
 } from '../storage/providers.ts';
 import {
   type DiskLinkFinder,
@@ -1044,6 +1045,7 @@ async function commitStoredChanges(
       }
       if (mutating) request.onAuthorizedWrite?.();
       saveBegan = mutating;
+      let reachedCommit = false;
       let outcome: Awaited<ReturnType<typeof persistence.commitStagedWrites>>;
       try {
         outcome = await persistence.commitStagedWrites({
@@ -1071,7 +1073,13 @@ async function commitStoredChanges(
           duplicateSince: request.duplicateSince,
           expectedHeads,
           catalog: mutating
-            ? { sql: (conn) => plan.sql(conn as never), lineage: plan.docIds }
+            ? {
+                sql: (conn) => plan.sql(conn as never),
+                complete: () => {
+                  reachedCommit = true;
+                },
+                lineage: plan.docIds,
+              }
             : undefined,
           ...(catalog.renamedAssets.length === 0
             ? {}
@@ -1094,7 +1102,10 @@ async function commitStoredChanges(
           error instanceof StagedTargetChangedError
             ? preparedWrites.find((write) => storedPath(write.documentName) === error.documentName)
             : undefined;
-        if (changed === undefined) throw error;
+        if (changed === undefined)
+          throw reachedCommit && !wasRolledBack(error)
+            ? new UnconfirmedSaveError({ cause: error })
+            : error;
         return {
           kind: 'refused' as const,
           refusal: refusalOf('brain-changed', 'commit', changed.document.path),

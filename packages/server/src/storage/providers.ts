@@ -898,6 +898,26 @@ export class StagedTargetChangedError extends Error {
   }
 }
 
+const rolledBackErrors = new WeakSet<Error>();
+
+export function markRolledBack(error: unknown): void {
+  if (error instanceof Error) rolledBackErrors.add(error);
+}
+
+export function wasRolledBack(error: unknown): boolean {
+  return error instanceof Error && rolledBackErrors.has(error);
+}
+
+export class ExecNamesUnreadableError extends AggregateError {
+  readonly save: 'landed' | 'unknown';
+
+  constructor(errors: readonly unknown[], message: string, save: 'landed' | 'unknown') {
+    super(errors, message);
+    this.name = 'ExecNamesUnreadableError';
+    this.save = save;
+  }
+}
+
 export type ResidentRemoval =
   | { readonly status: 'deleted-upstream' }
   | { readonly status: 'renamed'; readonly newPath: string };

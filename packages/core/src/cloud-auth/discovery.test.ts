@@ -540,6 +540,41 @@ describe('telling an unreachable network apart from a bad answer', () => {
   });
 });
 
+describe.each([
+  { ends: 'times out', failure: new DOMException('timed out', 'TimeoutError') },
+  { ends: 'is cut off', failure: new TypeError('terminated') },
+])('a discovery answer that starts and then $ends', ({ failure }) => {
+  const halfAnswer = async () =>
+    new Response(
+      new ReadableStream({
+        start(body) {
+          body.enqueue(new TextEncoder().encode('{"issuer":'));
+          body.error(failure);
+        },
+      }),
+    );
+
+  it('is reported as a connection failure, not as a document that could not be read', async () => {
+    const error = await fetchIssuerMetadata('https://issuer.example/auth', {
+      fetchImpl: halfAnswer,
+    }).catch((err: unknown) => err);
+    expect(error).toMatchObject({ code: 'cloud-unreachable' });
+    expect(isCloudUnreachableError(error)).toBe(true);
+  });
+
+  it('still falls back to the built-in issuer', async () => {
+    await expect(resolveIssuer(LEGACY_MCP, { fetchImpl: halfAnswer })).resolves.toBe(LEGACY_ISSUER);
+  });
+});
+
+it('reports an issuer document that is not JSON as unreadable, not as a connection failure', async () => {
+  await expect(
+    fetchIssuerMetadata('https://issuer.example/auth', {
+      fetchImpl: async () => new Response('<!doctype html>'),
+    }),
+  ).rejects.toMatchObject({ code: 'discovery-failed' });
+});
+
 it('reports unreachable protected-resource discovery as a connection failure', async () => {
   await expect(
     resolveIssuer('https://cloud.example/mcp', {

@@ -37,6 +37,7 @@ function harness(
   let signInRefused = false;
   const requests: string[] = [];
   let discoveryAvailable = true;
+  let connectionFailure: Error | undefined;
   const timers = new Map<unknown, () => void>();
   const timerDelays: number[] = [];
   const refreshesSent: string[] = [];
@@ -100,6 +101,7 @@ function harness(
     }),
     fetchImpl: async (url, init) => {
       requests.push(url);
+      if (connectionFailure) throw connectionFailure;
       if (!discoveryAvailable && url.includes('.well-known')) throw new Error('discovery down');
       if (url === `${ORIGIN}/.well-known/oauth-protected-resource/mcp`)
         return json({ resource: `${ORIGIN}/mcp`, authorization_servers: [ISSUER] });
@@ -196,6 +198,9 @@ function harness(
     discovery: (available: boolean) => {
       discoveryAvailable = available;
     },
+    failConnections: (failure: Error) => {
+      connectionFailure = failure;
+    },
     records,
     revoked,
     grants,
@@ -235,6 +240,26 @@ it('renews once with the new refresh token after a refresh answers with an alrea
   expect(h.warn).not.toHaveBeenCalledWith(expect.anything(), 'cloud.front-door.signed-out');
   await h.auth.close();
 });
+
+it.each([
+  { gone: 'fails', failure: new TypeError('fetch failed') },
+  { gone: 'times out', failure: new DOMException('timed out', 'TimeoutError') },
+])(
+  'reports the Cloud as unreachable, not the renewal as refused, when the connection $gone after the token has run out',
+  async ({ failure }) => {
+    const h = harness();
+    await h.auth.ensure(ORIGIN, { interactive: true });
+    h.auth.rejectToken(ORIGIN, 'at-1');
+    h.failConnections(failure);
+    const renewed = await h.auth.apiToken(ORIGIN, { interactive: false });
+    expect(h.requests.at(-1)).toBe(`${ISSUER}/token`);
+    expect(renewed).toEqual({ kind: 'timeout' });
+    expect(() => accountTokenOrThrow(renewed)).toThrow(
+      expect.objectContaining({ code: 'cloud-unreachable' }),
+    );
+    await h.auth.close();
+  },
+);
 
 describe('browser opener lifetime', () => {
   it('signs in from the received callback while the browser opener is still running', async () => {

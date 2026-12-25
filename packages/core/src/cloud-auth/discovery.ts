@@ -121,15 +121,17 @@ async function readJson(
   url: string,
   optional = false,
 ): Promise<Record<string, unknown> | null> {
-  let response: Response;
   try {
-    response = await fetchImpl(url, {
+    const response = await fetchImpl(url, {
       headers: { accept: 'application/json' },
       ...(ISOLATED_PROFILE ? { redirect: 'error' } : {}),
       signal: AbortSignal.timeout(DISCOVERY_TIMEOUT_MS),
     });
+    if (!response.ok) return null;
+    const body: unknown = await response.json();
+    return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null;
   } catch (cause) {
-    if (optional) return null;
+    if (optional || cause instanceof SyntaxError) return null;
     const { origin } = new URL(url);
     throw new CloudAuthError(
       'cloud-unreachable',
@@ -138,13 +140,6 @@ async function readJson(
         : `Could not reach ${origin}. Check your internet connection and try again.`,
       { unreachable: true, cause },
     );
-  }
-  if (!response.ok) return null;
-  try {
-    const body: unknown = await response.json();
-    return typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : null;
-  } catch {
-    return null;
   }
 }
 

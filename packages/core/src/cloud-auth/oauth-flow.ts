@@ -163,13 +163,16 @@ interface TokenAnswer {
   readonly idToken: string | null;
 }
 
-async function readTokenResponse(response: Response, now: number): Promise<TokenAnswer> {
-  let body: unknown;
+async function tokenResponseBody(response: Response): Promise<unknown> {
   try {
-    body = await response.json();
-  } catch {
-    body = null;
+    return await response.json();
+  } catch (error) {
+    if (response.ok && !(error instanceof SyntaxError)) throw error;
+    return null;
   }
+}
+
+function readTokenResponse(response: Response, body: unknown, now: number): TokenAnswer {
   const record = typeof body === 'object' && body !== null ? (body as Record<string, unknown>) : {};
 
   if (!response.ok) {
@@ -210,6 +213,7 @@ async function postTokenRequest(
   failureCode: 'sign-in-failed' | 'token-refresh-failed',
 ): Promise<TokenAnswer> {
   let response: Response;
+  let body: unknown;
   try {
     response = await fetchImpl(tokenEndpoint, {
       method: 'POST',
@@ -220,15 +224,19 @@ async function postTokenRequest(
       body: form.toString(),
       signal: AbortSignal.timeout(TOKEN_ENDPOINT_TIMEOUT_MS),
     });
+    body = await tokenResponseBody(response);
   } catch (err) {
     if (isTimeout(err))
       throw new CloudAuthError(
         'cloud-unreachable',
         `Token endpoint did not answer within ${TOKEN_ENDPOINT_TIMEOUT_MS}ms.`,
+        { unreachable: true },
       );
-    throw new CloudAuthError(failureCode, `Token endpoint unreachable: ${(err as Error).message}`);
+    throw new CloudAuthError(failureCode, `Token endpoint unreachable: ${(err as Error).message}`, {
+      unreachable: true,
+    });
   }
-  return readTokenResponse(response, now);
+  return readTokenResponse(response, body, now);
 }
 
 export interface ExchangeCodeInput {

@@ -26,7 +26,7 @@ import {
 import type { extractActorIdentity } from '../extract-actor-identity.ts';
 import { resolveSkillPlacementPath } from '../skill-placements-store.ts';
 import { skillsLockPath } from '../skill-provenance.ts';
-import { mutateSkillsLock, readSkillsLockFile } from '../skills-lock-store.ts';
+import { mutateSkillsLock, readSkillsLockFile, skillsLockProblem } from '../skills-lock-store.ts';
 import { sanitizeFilename } from '../storage/asset-naming-policy.ts';
 
 type ActorIdentity = ReturnType<typeof extractActorIdentity>;
@@ -146,6 +146,15 @@ export function createSkillImportService(deps: SkillImportDeps): SkillImportServ
 
       const lockPath = skillsLockPath(lockBase, scope);
       const lock = readSkillsLockFile(lockPath);
+      const lockProblem = skillsLockProblem(lockPath);
+      if (lockProblem !== undefined) {
+        return {
+          ok: false,
+          status: 400,
+          urn: 'urn:openknowledge:error:invalid-request',
+          title: `The skill could not be recorded in ${lockPath}: ${lockProblem}. Repair or move that file, then import again. Nothing was written.`,
+        };
+      }
       const importBase = scope === 'project' ? deps.contentDir : deps.skillsHome;
       const importRoot = resolve(importBase, AGENTS_SKILLS_ROOT);
       const dupName = findByContentHash(lock, acquired.contentHash);

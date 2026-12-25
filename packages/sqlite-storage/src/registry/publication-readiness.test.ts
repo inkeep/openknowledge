@@ -7,8 +7,11 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type {
   ExecCatalogPlan,
   ExecCatalogRequest,
+  StagedCatalogCommit,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { noPageReplay } from '../../../server/src/bash/commit-staged.test-helper.ts';
+import { registeredExec } from '../../../server/src/mcp/brain/exec-tool.test-helper.ts';
 import type { BrainDb, BrainTransaction, Synchronous } from '../db/contract.ts';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
@@ -119,6 +122,27 @@ async function openRegistry(readiness = true): Promise<SqliteDocRegistry> {
     brainId,
     ...(readiness ? { publicationReadiness: true } : {}),
   });
+}
+
+function touchNewPage(
+  registry: SqliteDocRegistry,
+  save: (catalog: StagedCatalogCommit | undefined) => Promise<void>,
+) {
+  return registeredExec(
+    undefined,
+    (commit, request) => registry.runExecCommit(commit, request),
+    undefined,
+    undefined,
+    {
+      persistence: {
+        commitStagedWrites: async ({ catalog }) => {
+          await save(catalog);
+          return { kind: 'committed', committed: [], unsettled: [] };
+        },
+        replayStoredState: noPageReplay,
+      },
+    },
+  ).handler({ command: 'mkdir made && touch made/new.md' });
 }
 
 function execRequest(overrides: Partial<ExecCatalogRequest> = {}): ExecCatalogRequest {
@@ -479,6 +503,107 @@ test('an exec whose canonical commit succeeded without settling its replica repo
   expect(registry.published(storedDocumentPath('fresh.md'))).toBe(true);
   expect(registry.idForPath(storedDocumentPath('fresh.md'))).toEqual(expect.any(String));
 });
+
+test.each([
+  {
+    outcome: 'was saved but its names cannot be read again',
+    fail: () => {
+      const addDoc = vi.spyOn(NamespaceReplica.prototype, 'addDoc').mockImplementationOnce(() => {
+        throw new Error('the replica apply failed');
+      });
+      onTestFinished(() => addDoc.mockRestore());
+      seam.failReplicaReads();
+    },
+    error: { code: 'exec-failed', data: { committed: true } },
+    says: ['The change was saved', 'proves nothing, so do not repeat the command.'],
+  },
+  {
+    outcome: 'may have been saved and its names cannot be read again',
+    fail: () => {
+      seam.failNextTransactionAfterCommit(new Error('disk I/O error'));
+      seam.failReplicaReads();
+    },
+    error: { code: 'write-outcome-unknown' },
+    says: [
+      'The change may have been saved',
+      'proves nothing, so look again before you run the command again.',
+    ],
+  },
+  {
+    outcome: 'may have been saved and its names can be read again',
+    fail: () => seam.failNextTransactionAfterCommit(new Error('disk I/O error')),
+    error: { code: 'write-outcome-unknown' },
+    says: ['the changes may have landed'],
+  },
+])(
+  'the exec tool says that a change $outcome, never that nothing was applied',
+  async ({ fail, error, says }) => {
+    const registry = await openRegistry();
+    const { structuredContent } = await touchNewPage(registry, async (catalog) => {
+      fail();
+      await seam.db.transaction((transaction) => {
+        catalog?.sql(transaction);
+        catalog?.complete?.(transaction);
+      });
+    });
+
+    seam.resumeReplicaReads();
+    await registry.enumerate();
+    expect(registry.idForPath(storedDocumentPath('made/new.md'))).toEqual(expect.any(String));
+    expect(structuredContent).toMatchObject({ error });
+    for (const words of says) expect(JSON.stringify(structuredContent)).toContain(words);
+    expect(JSON.stringify(structuredContent)).not.toContain('Nothing was applied');
+  },
+);
+
+test.each([
+  {
+    failure: 'before its last write',
+    end: () => {
+      throw new Error('disk I/O error');
+    },
+    reason: 'disk I/O error',
+  },
+  {
+    failure: 'after its last write',
+    end: (_transaction: BrainTransaction, complete: () => void) => {
+      complete();
+      throw new Error('disk I/O error');
+    },
+    reason: 'disk I/O error',
+  },
+  {
+    failure: 'at its commit',
+    end: (transaction: BrainTransaction, complete: () => void) => {
+      complete();
+      transaction.query('PRAGMA defer_foreign_keys = ON');
+      transaction.query(
+        "INSERT INTO docs (doc_id, brain_id, name, current_epoch) VALUES ('orphan', 'no-such-brain', 'orphan.md', 'epoch')",
+      );
+    },
+    reason: 'FOREIGN KEY constraint failed',
+  },
+])(
+  'the exec tool says why and that nothing was applied when a save that failed $failure was rolled back',
+  async ({ end, reason }) => {
+    const registry = await openRegistry();
+    const { structuredContent } = await touchNewPage(registry, async (catalog) => {
+      await seam.db.transaction((transaction) => {
+        catalog?.sql(transaction);
+        end(transaction, () => catalog?.complete?.(transaction));
+      });
+    });
+
+    await registry.enumerate();
+    expect(registry.idForPath(storedDocumentPath('made/new.md'))).toBeUndefined();
+    expect(structuredContent).toMatchObject({
+      error: {
+        code: 'exec-failed',
+        message: `The command could not be applied: ${reason} Nothing was applied.`,
+      },
+    });
+  },
+);
 
 test('an applied create notifies listeners after its publication token is gone', async () => {
   const registry = await openRegistry();

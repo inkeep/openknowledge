@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { MACHINE_ID_FILENAME, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core/brain-discovery';
 import { SKILLS_LOCK_REL } from '@inkeep/openknowledge-core/skills-catalog';
 import { afterEach, expect, test } from 'vitest';
@@ -62,6 +62,31 @@ test('explicit global imports land only in ~/.agents/skills, dedupe, and refuse 
   );
   expect(await readFile(join(home, 'foreign.txt'), 'utf8')).toBe('keep');
 });
+
+test.each([
+  { before: 'nothing installed', installed: undefined },
+  { before: 'the skill an earlier failed import left', installed: '# Left behind\n' },
+])(
+  'a global import over a damaged skills-lock.json names that file and changes nothing, with $before',
+  async ({ installed }) => {
+    const { home, source } = await fixture();
+    const lockPath = join(home, ...SKILLS_LOCK_REL);
+    const damaged = '{"schema":1,"skills":{"beta":{"source":"/sources/be';
+    await writeFile(lockPath, damaged);
+    const skill = join(home, '.agents/skills/writer/SKILL.md');
+    if (installed !== undefined) {
+      await mkdir(dirname(skill), { recursive: true });
+      await writeFile(skill, installed);
+    }
+    const refused = await run(home, ['skills', 'import', source, '--scope', 'global', '--json']);
+    expect(refused.code).toBe(1);
+    expect(JSON.parse(refused.out)).toMatchObject({
+      error: { code: 'import-failed', message: expect.stringContaining(lockPath) },
+    });
+    expect(existsSync(skill) ? await readFile(skill, 'utf8') : undefined).toBe(installed);
+    expect(await readFile(lockPath, 'utf8')).toBe(damaged);
+  },
+);
 
 test('explicit global preserves larger binary bundles and foreign projection directories without a host', async () => {
   const { home, source } = await fixture();

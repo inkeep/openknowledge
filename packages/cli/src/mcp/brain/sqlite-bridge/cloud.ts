@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { agentSignInUrl, CLOUD_DESKTOP, type DesktopProduct } from '@inkeep/openknowledge-core';
 import { chatScopeAccount } from '@inkeep/openknowledge-core/chat-gateway-token';
 import { agentConnectionType } from '@inkeep/openknowledge-core/client-version';
+import { isCloudUnreachableError } from '@inkeep/openknowledge-core/cloud-auth';
 import { cloudBrainBaseUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { cloudBrainMcpUrl, cloudMcpUrl } from '@inkeep/openknowledge-core/cloud-constants';
 import {
@@ -52,7 +53,11 @@ import { z } from 'zod';
 import { callCloudApiTool } from '../../../brain/api-call.ts';
 import { openCloudAppSignIn } from '../../../brain/app-sign-in.ts';
 import { cloudAppVersionHeaders } from '../../../brain/app-version.ts';
-import { cliSignInUnavailable, standaloneCliSignIn } from '../../../brain/cloud.ts';
+import {
+  appTokenRefusal,
+  cliSignInUnavailable,
+  standaloneCliSignIn,
+} from '../../../brain/cloud.ts';
 import {
   BLOCKED_SIGN_IN_MESSAGE,
   UNSAFE_SIGN_IN_SOCKET_MESSAGE,
@@ -187,7 +192,7 @@ interface HeldList {
 
 type CredentialFailure =
   | { readonly kind: 'cli'; readonly code: string; readonly refusal: ToolError }
-  | { readonly kind: 'offline'; readonly code: string }
+  | { readonly kind: 'offline'; readonly code: string; readonly message?: string }
   | {
       readonly kind: 'local';
       readonly code: 'local-connection-blocked' | 'cloud-token-permission-denied';
@@ -200,6 +205,7 @@ type CredentialFailure =
   | { readonly kind: 'unavailable'; readonly code: string };
 
 const APP_AWAY = 'app-not-running';
+const APP_TIMED_OUT = 'cloud-token-timeout';
 const NOT_IN_CHAT = 'cloud-token-no-chat-sign-in';
 const CHAT_SWITCHED = 'cloud-token-chat-on-other-account';
 
@@ -258,7 +264,10 @@ function credentialFailure(error: unknown): CredentialFailure {
     error instanceof Error && 'code' in error && typeof error.code === 'string'
       ? error.code
       : 'unknown';
-  if (code === 'cloud-unreachable') return { kind: 'offline', code };
+  if (code === 'cloud-unreachable' || isCloudUnreachableError(error))
+    return { kind: 'offline', code };
+  if (code === APP_TIMED_OUT && error instanceof Error)
+    return { kind: 'offline', code, message: error.message };
   if (code === 'local-connection-blocked')
     return { kind: 'local', code: 'local-connection-blocked', message: BLOCKED_SIGN_IN_MESSAGE };
   if (code === 'cloud-token-permission-denied')
@@ -357,6 +366,8 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
               ? 'local-connection-blocked'
               : 'cloud-token-permission-denied',
         });
+      if (result.kind === 'timeout')
+        throw Object.assign(new Error(appTokenRefusal('timeout').message), { code: APP_TIMED_OUT });
       if (result.kind !== 'token') throw new Error(`Desktop account broker is ${result.kind}.`);
       if (result.expiresAt <= now() + TOKEN_SKEW_MS)
         throw new Error('Desktop account broker returned an expired token.');
@@ -376,7 +387,9 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     };
   const failed = (error: unknown, attempt: { key?: string | undefined }) => {
     const failure: CredentialFailure =
-      attempt.key === undefined && !isChatRefusalCode(errorClass(error))
+      attempt.key === undefined &&
+      !isCloudUnreachableError(error) &&
+      !isChatRefusalCode(errorClass(error))
         ? {
             kind: 'cli',
             code: errorClass(error),
@@ -581,6 +594,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     | {
         readonly key: string;
         readonly app: string | undefined;
+        readonly signIn: string;
         readonly selectionIdentity?: string;
       }
     | undefined;
@@ -652,7 +666,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         if (brain.projectId !== undefined) byBrainId.set(brain.projectId, brain);
       lastListed = saved;
       listedAt = null;
-      listedUnder = { key: key ?? '', app: key };
+      listedUnder = { key: key ?? '', app: key, signIn: signInKey() };
     }
     settle({
       settled: { reach: 'unavailable', appAway: true, retryable: true },
@@ -800,7 +814,13 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         signedIn = await credential(attempt);
       } catch (error) {
         const failure = failed(error, attempt);
-        if (failure.kind === 'offline') return 'offline';
+        if (failure.kind === 'offline')
+          return failure.message === undefined
+            ? 'offline'
+            : {
+                ok: false,
+                error: { code: 'cloud-offline', message: failure.message, retryable: true },
+              };
         if (failure.kind === 'app-away') {
           if (claimCredentialFailure(read)) settleAppAway(attempt.key);
           return 'app-away';
@@ -913,7 +933,15 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
           return interactive ? unconfirmed([...current().names]) : [];
         }
         if (failure.kind === 'offline') {
-          settle(OFFLINE);
+          forgetUnless((under) => under.key === under.app || under.signIn === read.signIn);
+          settle(
+            failure.message === undefined
+              ? OFFLINE
+              : {
+                  ...OFFLINE,
+                  notice: `Cloud brains are unavailable (cloud-offline): ${failure.message} Local brains still work.`,
+                },
+          );
           return unconfirmed(committedNames());
         }
         const refusal = brokerError(failure);
@@ -1037,6 +1065,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       listedAt = Date.now();
       listedUnder = {
         ...source,
+        signIn: read.signIn,
         ...(signedIn.selectionIdentity === undefined
           ? {}
           : { selectionIdentity: signedIn.selectionIdentity }),
@@ -1054,12 +1083,9 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
     },
     async callAccount(call) {
       const { toolError, wasNotSent } = await loadFederatedTools();
-      const offline = () =>
-        toolError(
-          'cloud-offline',
-          `${CLOUD} cannot be reached from this computer, so nothing ran. Retrying is safe once the connection is back.`,
-          true,
-        );
+      const offline = (
+        message = `${CLOUD} cannot be reached from this computer, so nothing ran. Retrying is safe once the connection is back.`,
+      ) => toolError('cloud-offline', message, true);
       const read = beginRead();
       const attempt: { key?: string | undefined } = {};
       let signedIn: Credential;
@@ -1068,7 +1094,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       } catch (error) {
         const failure = failed(error, attempt);
         return failure.kind === 'offline'
-          ? offline()
+          ? offline(failure.message)
           : toolResult({ error: brokerError(failure, 'before-sending') });
       }
       if (!observeCredential(read, signedIn))
@@ -1093,13 +1119,13 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
       const qualified = brain.id.slice(CLOUD_ID_PREFIX.length);
       const brainId = brain.projectId;
       const unknownBrain = () => nothingRan(call.tool, unknownProject(qualified));
-      const offline = () =>
+      const offline = (reason?: string) =>
         nothingRan(
           call.tool,
-          cloudOffline(
-            qualified,
-            (brainId === undefined ? undefined : options.folderFor?.(brainId)) ?? {},
-          ),
+          cloudOffline(qualified, {
+            ...(brainId === undefined ? undefined : options.folderFor?.(brainId)),
+            reason,
+          }),
         );
       const refused = (
         error: unknown,
@@ -1107,7 +1133,7 @@ export function createCloudBrains(options: CloudBrainsOptions = {}): CloudBrains
         stage?: 'before-sending',
       ) => {
         const failure = failed(error, attempt);
-        if (failure.kind === 'offline') return offline();
+        if (failure.kind === 'offline') return offline(failure.message);
         return nothingRan(call.tool, toolResult({ error: brokerError(failure, stage) }));
       };
       const signInRequired = () =>

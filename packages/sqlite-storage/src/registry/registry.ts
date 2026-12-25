@@ -70,6 +70,7 @@ import {
   type DocumentFacts,
   type ExecCatalogPlan,
   type ExecCatalogRequest,
+  ExecNamesUnreadableError,
   type FolderNode,
   foldAssetName,
   foldCatalogName,
@@ -4851,9 +4852,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         const repairFailure = await this.closePublication(publication, canonicalWriteStarted);
         closed = true;
         if (repairFailure !== undefined)
-          throw new AggregateError(
+          throw new ExecNamesUnreadableError(
             [repairFailure],
             'The catalog commit succeeded, but the namespace replica could not be rebuilt, so the affected names stay unavailable until it is.',
+            'landed',
           );
         return result;
       } catch (error) {
@@ -4862,9 +4864,10 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
           this.markReplicaStale(new Error(EXEC_ENDED_BEFORE_REPLICA));
         const repairFailure = await this.closePublication(publication, canonicalWriteStarted);
         if (repairFailure === undefined) throw error;
-        throw new AggregateError(
+        throw new ExecNamesUnreadableError(
           [error, repairFailure],
           'The catalog commit outcome is unknown and the namespace replica could not be rebuilt, so the affected names stay unavailable until it is.',
+          'unknown',
         );
       }
     };

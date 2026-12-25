@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -1985,6 +1985,65 @@ test('a saved sign-in that cannot be read names the keychain instead of blaming 
   expect(cloud.settled()).toMatchObject({ reach: 'unavailable', retryable: true });
 });
 
+test.each([
+  {
+    signIn: 'the app',
+    pointed: true,
+    says: "The OpenKnowledge app did not provide sign-in (timeout), so nothing ran. Check this computer's internet connection and retry; if it keeps failing, `openknowledge ps` shows whether its background process is running.",
+    runOut: () => {
+      tokenOverride.kind = 'timeout';
+      onTestFinished(() => {
+        tokenOverride.kind = undefined;
+      });
+    },
+  },
+  {
+    signIn: '`openknowledge login`',
+    pointed: false,
+    says: 'OpenKnowledge Cloud cannot be reached from this computer',
+    runOut: () => {
+      cliStore.error = new CloudAuthError('token-refresh-failed', 'fetch failed', {
+        unreachable: true,
+      });
+    },
+  },
+])(
+  'a sign-in from $signIn that runs out while Cloud cannot be reached answers cloud-offline and keeps the listed brains',
+  async ({ pointed, says, runOut }) => {
+    const door = await frontDoor();
+    const home = await pointedHome('ok-cloud-ran-out-', pointed);
+    await cliLogin(home, RESOURCE);
+    const token = cloudTestToken('user');
+    cliStore.token = token;
+    if (pointed) {
+      const app = await serveCloudTokens(home, async () => ({
+        token,
+        expiresAt: Date.now() + 600_000,
+      }));
+      onTestFinished(() => new Promise<void>((resolve) => app.close(() => resolve())));
+    }
+    const cloud = createCloudBrains({ home, fetch: door.fetchStub });
+    expect(await cloud.list()).toEqual([wine]);
+
+    runOut();
+    expect(await cloud.list({ fresh: true })).toEqual([wine]);
+    expect(cloud.notice()).toContain(`(cloud-offline): ${says}`);
+    const answers = [
+      await cloud.call(wine, exec()),
+      await cloud.callAccount?.({ ...exec(), tool: 'brains', arguments: {} }),
+    ];
+    for (const answer of answers)
+      expect(answer?.structuredContent).toMatchObject({
+        error: { code: 'cloud-offline', retryable: true, message: expect.stringContaining(says) },
+      });
+    expect(await cloud.findById?.('cloud-wine')).toEqual(
+      pointed
+        ? { ok: false, error: { code: 'cloud-offline', retryable: true, message: says } }
+        : 'offline',
+    );
+  },
+);
+
 test('an app below the Cloud floor gets update advice that retrying will not fix', async () => {
   const logged: string[] = [];
   const advice = 'OpenKnowledge Cloud needs version 9.0.0 or newer of this app. Update the app.';
@@ -2654,6 +2713,27 @@ test('an offline list under a different Cloud sign-in than the one that listed r
   expect(await cloud.list()).toEqual([]);
   expect(cloud.snapshot?.()).toMatchObject({ brains: [] });
 }, 30_000);
+
+test('after another account signs in with `openknowledge login`, a list whose sign-in cannot be read offline returns none of the earlier account’s brains', async () => {
+  const door = await frontDoor();
+  const home = await pointedHome('ok-cloud-cli-other-account-', false);
+  await cliLogin(home, RESOURCE);
+  cliStore.token = cloudTestToken('first-account');
+  const cloud = createCloudBrains({ home, fetch: door.fetchStub, openSignIn: async () => false });
+  expect(await cloud.list()).toEqual([wine]);
+
+  await cliLogout(home);
+  await cliLogin(home, RESOURCE);
+  const later = new Date(Date.now() + 1000);
+  await utimes(cliCloudPointerPath(home), later, later);
+  cliStore.error = new CloudAuthError('token-refresh-failed', 'fetch failed', {
+    unreachable: true,
+  });
+  expect(await cloud.list({ fresh: true })).toEqual([]);
+  expect(cloud.notice()).toContain('(cloud-offline)');
+  expect(cloud.snapshot?.()).toMatchObject({ listedAt: null, brains: [] });
+  expect(cloud.committed()).toEqual([]);
+});
 
 test('a sign-in read that cannot reach the Cloud under a different sign-in than the one that listed returns none of the earlier brains', async () => {
   const door = await frontDoor();

@@ -33,6 +33,7 @@ import {
   CloudCredentialPersistenceCorruptError,
   CloudCredentialPersistencePendingError,
   describeCloudError,
+  isCloudUnreachableError,
 } from './errors.ts';
 import {
   type LoopbackCallback,
@@ -1373,6 +1374,7 @@ export function createNativeAccountAuth(deps: NativeAccountAuthDeps): NativeAcco
         'cloud.front-door.token-unavailable',
       );
       if (code === 'sign-in-required') return { kind: 'sign-in-required' };
+      if (isCloudUnreachableError(error)) return { kind: 'timeout' };
       if (error instanceof CloudAuthError) return { kind: 'renewal-failed' };
       if (
         error instanceof CloudKeyringUnavailableError &&

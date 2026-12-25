@@ -67,6 +67,7 @@ import {
   StorageLimitReachedError,
 } from '../../../storage/brain-capacity.ts';
 import {
+  ExecNamesUnreadableError,
   QUARANTINED_PAGE_DETAIL,
   RENAME_CANDIDATE_BYTE_BUDGET,
   type StoredHeadVersion,
@@ -765,10 +766,17 @@ async function execute(
         cwd,
         error instanceof UnconfirmedSaveError
           ? { code: 'write-outcome-unknown', message: reason }
-          : {
-              code: 'exec-failed',
-              message: `The command could not be applied: ${reason} ${applied}`,
-            },
+          : error instanceof ExecNamesUnreadableError
+            ? {
+                ...(error.save === 'landed'
+                  ? { code: 'exec-failed', data: { committed: true } }
+                  : { code: 'write-outcome-unknown' }),
+                message: `The change ${error.save === 'landed' ? 'was saved' : 'may have been saved'}, but the brain could not read its list of names again, so the changed names may be missing for now. A look that misses them proves nothing, so ${error.save === 'landed' ? 'do not repeat the command' : 'look again before you run the command again'}.`,
+              }
+            : {
+                code: 'exec-failed',
+                message: `The command could not be applied: ${reason} ${applied}`,
+              },
       ),
       images: [],
     };

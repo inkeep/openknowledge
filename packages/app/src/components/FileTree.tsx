@@ -303,7 +303,12 @@ import {
   useLocalFilesConfirmed,
 } from '@/lib/brain-capabilities';
 import { joinBrainPath } from '@/lib/brain-paths';
-import { getBrainScope, getShownBrain } from '@/lib/brain-scope';
+import {
+  brainScopeLeaving,
+  getBrainScope,
+  getBrainScopeLeaveCount,
+  getShownBrain,
+} from '@/lib/brain-scope';
 import { formatLocalizedFileSize } from '@/lib/byte-size';
 import { isCloudBrain } from '@/lib/cloud-connection-copy';
 import {
@@ -373,11 +378,7 @@ import { pathInputError, pathInputHint } from '@/lib/path-input-message';
 import { presentedPendingBrain, usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { deletePendingDraftPath, renamePendingDraftPath } from '@/lib/pending-draft-file-ops';
 import { revealInFileManagerLabel } from '@/lib/platform-labels';
-import {
-  type BrainRequestScope,
-  cutInFlight,
-  takeBrainRequestScope,
-} from '@/lib/public-api-client';
+import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { thrownWriteMayHaveApplied, writeOutcomeUnknown } from '@/lib/public-api-failure';
 import { unconfirmedFileChangeGuidance } from '@/lib/public-api-guidance';
 import { recordRenameLinkRepair } from '@/lib/rename-link-repair';
@@ -778,6 +779,18 @@ function treeInputDestination(source: string, raw: string, placeholder: string |
   if (!result.ok) return result;
   return validateDestinationPath(
     namedPlaceholderDestination(source, source.slice(0, source.lastIndexOf('/') + 1) + result.path),
+  );
+}
+
+function hasLeftBrain(signal: AbortSignal): boolean {
+  return signal.aborted || brainScopeLeaving();
+}
+
+function answerMayHaveApplied(res: Response, body: unknown): boolean {
+  return (
+    writeOutcomeUnknown(res) ||
+    appliedBeforeFailing(body) ||
+    (res.status >= 500 && !refusedBeforeApplying(body))
   );
 }
 
@@ -1231,6 +1244,9 @@ function pathsCoveredByTreeMoves(paths: readonly string[], moves: readonly TreeM
 
 export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   const { t, i18n } = useLingui();
+  const [leavesAtMount] = useState(getBrainScopeLeaveCount);
+  const connectionsLeft = (signal: AbortSignal) =>
+    signal.aborted || getBrainScopeLeaveCount() !== leavesAtMount;
   const renameFailureMessage = (failure: { title: string; body: unknown }) => {
     const uploading = assetUploadingRefusalMessage(failure.body);
     if (uploading !== undefined) return uploading;
@@ -2290,7 +2306,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         scope: requestScope,
       });
       const parsed = await parseServerResponse(res, t`Failed to duplicate path`);
-      if (signal.aborted) {
+      if (signal.aborted || (!parsed.ok && brainScopeLeaving())) {
         placeholder.release();
         return;
       }
@@ -2347,6 +2363,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         label: treePathDisplayName(copyTreePath),
         place: { in: 'tree', items: [{ kind: success.kind, path: success.path }] },
       });
+      if (connectionsLeft(signal)) return;
 
       if (success.path !== target.path) {
         if (success.kind === 'folder') {
@@ -2367,7 +2384,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         description: renderFilePath(success.path),
       });
     } catch (err) {
-      if (signal.aborted) {
+      if (hasLeftBrain(signal)) {
         placeholder.release();
         return;
       }
@@ -2967,7 +2984,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const renamedFolders: RenamedFolderMapping[] = [];
     let failure: RenameTreePathsOutcome['failure'] = null;
     let draftsOnThisDevice = false;
-    let renameUnconfirmed = false;
+    let unconfirmed = false;
     const requestScope = takeBrainRequestScope();
     const { signal } = requestScope;
     const pendingBrain = presentedPendingBrain();
@@ -3008,6 +3025,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           });
           const parsed = await parseServerResponse(res, t`Failed to rename path`);
           if (!parsed.ok) {
+            unconfirmed = answerMayHaveApplied(res, parsed.body);
             failure = {
               message: renameFailureMessage(parsed),
               offline: false,
@@ -3036,10 +3054,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           moved.push(move);
         }
       } catch (err) {
-        if (signal.aborted) renameUnconfirmed = cutInFlight(err);
-        else {
+        unconfirmed = thrownWriteMayHaveApplied(err);
+        if (!signal.aborted) {
           console.warn('[FileTree] rename failed:', err);
-          failure = thrownWriteMayHaveApplied(err)
+          failure = unconfirmed
             ? { message: unconfirmedFileChangeGuidance(), offline: false, unconfirmed: true }
             : { message: t`Network error — please try again`, offline: true, unconfirmed: false };
         }
@@ -3052,9 +3070,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
         signal.aborted,
       );
-      if (signal.aborted) {
-        return { moved, failure: null, brainLeft: true, unconfirmed: renameUnconfirmed };
-      }
+      if (hasLeftBrain(signal))
+        return { moved, failure: signal.aborted ? null : failure, brainLeft: true, unconfirmed };
       if (failure !== null) {
         cancelRenameFocusIntent(renameFocusGeneration);
         resetModelToDocuments();
@@ -3082,12 +3099,18 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           renamedCount: renamed.length,
           renamedAssetCount: renamedAssets.length,
         });
-        toast.show({
-          title: t`Rename succeeded but the sidebar may be out of date — refresh to resync`,
-          tone: 'error',
-        });
+        if (!connectionsLeft(signal))
+          toast.show({
+            title: t`Rename succeeded but the sidebar may be out of date — refresh to resync`,
+            tone: 'error',
+          });
       }
-      return { moved, failure, brainLeft: signal.aborted };
+      return {
+        moved,
+        failure: signal.aborted ? null : failure,
+        brainLeft: hasLeftBrain(signal),
+        unconfirmed,
+      };
     })().finally(() => clearPendingTreeMoves(pendingMoves));
   }
 
@@ -3362,14 +3385,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     const claim = busyPlaces.claim([move.from, move.to], {
       alsoShown: projectedDestination === undefined ? [] : [projectedDestination],
     });
+    const { signal } = takeBrainRequestScope();
     const { failure, brainLeft } = await releaseWhenSettled(
       claim,
       renameTreePaths([move], { claim, shownAt: projectedDestination }),
     );
-    if (brainLeft) return;
+    if (signal.aborted) return;
 
     if (failure !== null) {
-      reportNamingFailure(failure);
+      if (!brainLeft) reportNamingFailure(failure);
       return;
     }
 
@@ -3432,7 +3456,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       let failureMessage: string | null = null;
       let failureUnconfirmed = false;
       let failureCause: 'refused' | 'unknown' = 'refused';
-      let cutUnconfirmed = false;
+      let unconfirmed = false;
       const earlier = earlierWritesTouching(
         operations
           .flatMap((operation) => [operation.sourcePath, operation.destinationTreePath])
@@ -3465,6 +3489,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             scope: requestScope,
           });
           const parsed = await parseServerResponse(res, t`Failed to move`);
+          unconfirmed = !parsed.ok && answerMayHaveApplied(res, parsed.body);
           if (signal.aborted) {
             if (parsed.ok)
               moved.push({ from: operation.sourcePath, to: operation.destinationTreePath });
@@ -3474,7 +3499,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           if (!parsed.ok) {
             failureMessage = renameFailureMessage(parsed);
             failureUnconfirmed = writeOutcomeUnknown(res) || appliedBeforeFailing(parsed.body);
-            if (res.status >= 500 && !refusedBeforeApplying(parsed.body)) failureCause = 'unknown';
+            if (unconfirmed) failureCause = 'unknown';
             break;
           }
           const success = parseSuccessOrWarn(
@@ -3506,11 +3531,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           progress?.advance(moved.length);
         }
       } catch (err) {
-        if (signal.aborted) cutUnconfirmed = cutInFlight(err);
-        else {
+        unconfirmed = thrownWriteMayHaveApplied(err);
+        if (!signal.aborted) {
           console.warn('[FileTree] move failed:', err);
           failureCause = 'unknown';
-          failureUnconfirmed = thrownWriteMayHaveApplied(err);
+          failureUnconfirmed = unconfirmed;
           failureMessage = failureUnconfirmed
             ? unconfirmedFileChangeGuidance()
             : progress
@@ -3530,10 +3555,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         treeMovesToConfirmedPaths(moved, renamed, renamedAssets),
         signal.aborted,
       );
-      if (signal.aborted) {
+      if (hasLeftBrain(signal)) {
         const brain = brainNameOf(requestScope.brain);
         if (brain === null) progress?.dismiss();
-        else progress?.cutShort(moved.length, brain, cutUnconfirmed);
+        else progress?.cutShort(moved.length, brain, unconfirmed);
         return;
       }
       if (failureMessage !== null) {
@@ -3570,10 +3595,11 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
             renamedAssetCount: renamedAssets.length,
           });
           if (failureMessage === null) progress?.dismiss();
-          toast.show({
-            title: t`Move succeeded but the sidebar may be out of date — refresh to resync`,
-            tone: 'error',
-          });
+          if (!connectionsLeft(signal))
+            toast.show({
+              title: t`Move succeeded but the sidebar may be out of date — refresh to resync`,
+              tone: 'error',
+            });
         }
       }
     })().finally(() => clearPendingTreeMoves(pendingMoves));
@@ -4588,6 +4614,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   }
 
   function deleteTargetsOnServer(
+    requestScope: BrainRequestScope,
     targets: readonly FileTreeDeleteTarget[],
     { permanent }: DeleteOptions,
     { inBackground = false }: { readonly inBackground?: boolean } = {},
@@ -4610,7 +4637,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       }
       successfulTargets.push(target);
     }
-    const requestScope = takeBrainRequestScope();
+    let unconfirmed = false;
     const { signal } = requestScope;
     const pendingBrain = presentedPendingBrain();
     const itemKeys = new Map<string, string>();
@@ -4653,6 +4680,7 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       if (!parsed.ok) {
         const standing = standingDeleteOf(parsed.body);
         if (standing !== undefined) recordDeleted(target, standing);
+        else unconfirmed = answerMayHaveApplied(res, parsed.body);
         return {
           kind: 'refused',
           target,
@@ -4672,8 +4700,9 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     }
     async function deleteSequentially(): Promise<DeleteFailure | null> {
       for (const target of targets) {
+        if (signal.aborted) return null;
         const failure = await deleteTarget(target).catch((error: unknown): DeleteFailure => {
-          const unconfirmed = thrownWriteMayHaveApplied(error);
+          unconfirmed = thrownWriteMayHaveApplied(error);
           console.warn(
             unconfirmed ? '[FileTree] delete got no answer:' : '[FileTree] delete failed:',
             error,
@@ -4696,29 +4725,20 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
           discardedDraftPaths,
         );
       } catch (aftermathError) {
-        if (!deletionFailed && !inBackground) throw aftermathError;
+        if (!deletionFailed && !inBackground && !connectionsLeft(signal)) throw aftermathError;
         console.warn('[FileTree] delete aftermath failed:', aftermathError);
       }
     }
     const brain = brainNameOf(requestScope.brain);
-    const left = (unconfirmed: boolean): ServerDeletion => ({
-      brainLeft: true,
-      unconfirmed,
-      deleted: successfulTargets,
-      brain,
-      trashed,
-      failure: null,
-    });
     return deleteSequentially().then(async (failure): Promise<ServerDeletion> => {
-      if (signal.aborted) return left(failure?.kind === 'thrown' && cutInFlight(failure.error));
-      await applyCompletedDeletions(failure !== null);
+      if (!hasLeftBrain(signal)) await applyCompletedDeletions(failure !== null);
       return {
-        brainLeft: signal.aborted,
-        unconfirmed: false,
+        brainLeft: hasLeftBrain(signal),
+        unconfirmed,
         deleted: successfulTargets,
         brain,
         trashed,
-        failure,
+        failure: signal.aborted ? null : failure,
       };
     });
   }
@@ -4735,8 +4755,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
     targets: readonly FileTreeDeleteTarget[],
     options: DeleteOptions,
   ): Promise<void> {
+    const requestScope = takeBrainRequestScope();
     const { brainLeft, unconfirmed, deleted, brain, trashed, failure } =
-      await deleteTargetsOnServer(targets, options);
+      await deleteTargetsOnServer(requestScope, targets, options);
+    if (!requestScope.signal.aborted) offerDeleteUndo(trashed);
     if (brainLeft) {
       if (brain !== null)
         toastCutShort(
@@ -4748,7 +4770,6 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         );
       return;
     }
-    offerDeleteUndo(trashed);
     if (failure?.kind === 'refused') toastFileChangeFailure(failure.message, failure.unconfirmed);
     if (failure?.kind !== 'thrown') return;
     if (failure.unconfirmed) {
@@ -4768,11 +4789,10 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
 
   function reportTrashOutcome(
     targets: readonly FileTreeTarget[],
-    { trashed, failure, deleted }: ServerDeletion,
+    { failure, deleted }: ServerDeletion,
     settling: readonly FileTreeTarget[],
     unknown: boolean,
   ): void {
-    offerDeleteUndo(trashed);
     if (failure === null) return;
     const cameBack = targets.filter((target) => !settling.includes(target));
     const named =
@@ -4802,12 +4822,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
   async function trashHeldTargets(
     targets: readonly FileTreeTarget[],
   ): Promise<readonly FileTreeTarget[]> {
+    const requestScope = takeBrainRequestScope();
     const deletion = await deleteTargetsOnServer(
+      requestScope,
       targets,
       { permanent: false },
       { inBackground: true },
     );
-    const { brainLeft, unconfirmed, brain, failure, deleted } = deletion;
+    const { brainLeft, unconfirmed, brain, trashed, failure, deleted } = deletion;
+    if (!requestScope.signal.aborted) offerDeleteUndo(trashed);
     if (brainLeft) {
       if (brain !== null)
         toastCutShort('trashed', deleted.length, targets.length, brain, unconfirmed);
@@ -4878,7 +4901,8 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
       claim,
       renameTreePaths(moves, { claim, resyncModel: true }),
     );
-    if (brainLeft) return { moved, failure: null, unconfirmed: unconfirmed === true };
+    if (brainLeft && failure === null)
+      return { moved, failure: null, unconfirmed: unconfirmed === true };
     return { moved, failure: failure === null ? null : messageText(failure.message) };
   });
 
@@ -4890,14 +4914,15 @@ export function FileTree({ ref }: { ref?: Ref<FileTreeHandle | null> }) {
         name: item.path.slice(item.path.lastIndexOf('/') + 1),
       }),
     );
+    const requestScope = takeBrainRequestScope();
     const claim = busyPlaces.claim(targets.map(targetTreePath));
     const { brainLeft, unconfirmed, trashed, failure } = await releaseWhenSettled(
       claim,
       (claim.waitsFor ?? Promise.resolve()).then(() =>
-        deleteTargetsOnServer(targets, { permanent: false }),
+        deleteTargetsOnServer(requestScope, targets, { permanent: false }),
       ),
     );
-    if (brainLeft) return { trashed, failure: null, unconfirmed };
+    if (brainLeft && failure === null) return { trashed, failure: null, unconfirmed };
     if (failure === null) return { trashed, failure: null };
     if (failure.unconfirmed) {
       refreshAfterUnconfirmedChange();

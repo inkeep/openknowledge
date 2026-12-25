@@ -22,7 +22,7 @@ import {
   readFederatedMcpPointer,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { LaunchctlPrint } from '../ship-it.ts';
 import {
   accountPointerPublisher,
@@ -209,6 +209,22 @@ test.each([
     }
   },
 );
+
+test('a sign-in lookup whose answer is cut off halfway reads as unreachable and names the host', async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'application/json', 'content-length': '100' });
+    response.write('{"issuer":', () => response.destroy());
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = server.address() as AddressInfo;
+  onTestFinished(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  auth = await start();
+  expect(await auth.cloudReachable(`http://127.0.0.1:${port}`)).toEqual({
+    reachable: false,
+    host: `127.0.0.1:${port}`,
+    failure: 'UND_ERR_SOCKET',
+  });
+});
 
 test('a reach check that breaks for a reason other than the network rejects instead of reading as reachable', async () => {
   auth = await start();

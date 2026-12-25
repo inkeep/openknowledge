@@ -244,6 +244,32 @@ describe('token requests', () => {
     ).rejects.toMatchObject({ code: 'token-refresh-failed' });
   });
 
+  it.each([
+    { status: 200, unreachable: true },
+    { status: 503, unreachable: false },
+  ])(
+    'counts an answer of status $status that is cut off halfway as unreachable: $unreachable',
+    async ({ status, unreachable }) => {
+      const cutOff = new ReadableStream({
+        start(body) {
+          body.enqueue(new TextEncoder().encode('{"access_token":'));
+          body.error(new TypeError('terminated'));
+        },
+      });
+      await expect(
+        refreshTokens({
+          tokenEndpoint,
+          issuer: ISSUER,
+          clientId: 'ok-desktop',
+          accountId: 'usr_signedin0001',
+          refreshToken: 'rt',
+          resource: 'https://cp.example.com/v1',
+          fetchImpl: () => Promise.resolve(new Response(cutOff, { status })),
+        }),
+      ).rejects.toMatchObject({ name: 'CloudAuthError', unreachable });
+    },
+  );
+
   it('keeps the rotated refresh token from a refresh response', async () => {
     const tokens = await refreshTokens({
       tokenEndpoint,

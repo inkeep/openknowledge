@@ -1377,7 +1377,7 @@ test.each([
     read: async () => REFRESHABLE,
     unreachable: 'token',
     retryable: true,
-    advises: 'Retry',
+    advises: 'Retry once Cloud can be reached',
     cause: 'Cause: Token endpoint unreachable: fetch failed',
     withholds: 'Sign in in the OpenKnowledge app',
   },
@@ -1488,6 +1488,7 @@ test.each(['timeout', 'unavailable', 'invalid-response'] as const)(
     ).error;
     expect(error).toMatchObject({ code: `cloud-token-${kind}`, retryable: true });
     expect(error?.message).toContain('openknowledge ps');
+    expect(error?.message.includes('internet connection')).toBe(kind === 'timeout');
     expect(error?.message).not.toContain('sign in, then retry');
     expect(
       error?.message?.includes('keychain is locked, unlock it first. An agent should ask'),

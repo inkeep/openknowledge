@@ -1,6 +1,10 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { chmodSync } from 'node:fs';
-import { getLogger, incrementDbBusyRetry } from '@inkeep/openknowledge-server/storage-runtime';
+import {
+  getLogger,
+  incrementDbBusyRetry,
+  markRolledBack,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import Database from 'better-sqlite3';
 import {
   type BrainDbCapacity,
@@ -387,12 +391,15 @@ export function openNodeSqliteDb(file: string, options: OpenNodeSqliteDbOptions 
     try {
       await target.query('ROLLBACK');
     } catch (rollbackErr) {
-      if (!handleInTransaction()) return;
-      log.error(
-        { err: rollbackErr, cause, file },
-        'cloud storage could not roll back a failed transaction and the shared handle is still inside it',
-      );
+      if (handleInTransaction()) {
+        log.error(
+          { err: rollbackErr, cause, file },
+          'cloud storage could not roll back a failed transaction and the shared handle is still inside it',
+        );
+        return;
+      }
     }
+    markRolledBack(cause);
   };
 
   const restoreForeignKeys = async (target: BrainHeldQueryable): Promise<void> => {

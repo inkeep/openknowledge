@@ -1,5 +1,7 @@
 import { parseCloudServer, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import type { FileTreeDropResult } from '@pierre/trees';
+import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
+import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
+import type { FileTreeDropResult, FileTreeRenameEvent } from '@pierre/trees';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
@@ -10,7 +12,13 @@ import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { listingOf } from '@/lib/brain-listing.test-helper';
-import { getBrainScopeSignal, switchBrainScope } from '@/lib/brain-scope';
+import {
+  brainScopeLeaving,
+  clearBrainScopeLeaving,
+  getBrainScopeSignal,
+  markBrainScopeLeaving,
+  switchBrainScope,
+} from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -18,7 +26,9 @@ import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
+  type FileActionFixtureRequest,
   fileDeletedAnswer,
+  fileDuplicatedAnswer,
   fileMovedAnswer,
   fixtureId,
   fixtureLookupAnswer,
@@ -96,9 +106,25 @@ const DOCUMENTS: FileEntry[] = [
 
 const SKILL_FOLDERS = new Set(['alpha', 'beta', 'gamma'].map((name) => `.claude/skills/${name}`));
 
+let listed = DOCUMENTS;
+
+function moveListed(from: string | undefined, to: string): void {
+  const moved = (path: string) =>
+    path === from || path.startsWith(`${from}/`) ? `${to}${path.slice(from?.length)}` : path;
+  listed = listed.map((entry) =>
+    entry.kind === 'document'
+      ? { ...entry, documentPath: moved(entry.documentPath) }
+      : { ...entry, path: moved(entry.path) },
+  );
+}
+
+function unlistPage(path: string | undefined): void {
+  listed = listed.filter((entry) => entry.kind !== 'document' || entry.documentPath !== path);
+}
+
 function listedAt(kind: 'document' | 'folder', path: string): boolean {
   if (kind === 'folder' && SKILL_FOLDERS.has(path)) return true;
-  return DOCUMENTS.some((entry) =>
+  return listed.some((entry) =>
     kind === 'folder'
       ? entry.kind === 'folder' && entry.path === path
       : entry.kind === 'document' && entry.documentPath === path,
@@ -236,12 +262,16 @@ interface SentWrite {
 
 const model = new StubModel();
 const menuItem = { kind: 'file' as const, path: 'notes/source.md' };
-const tree: { drop: ((event: FileTreeDropResult) => void) | null } = { drop: null };
+const tree: {
+  drop: ((event: FileTreeDropResult) => void) | null;
+  rename: ((event: FileTreeRenameEvent) => void) | null;
+} = { drop: null, rename: null };
 let deleteConfirmation: {
   customConfirmLabel?: string;
   onDelete?: (input?: unknown) => void | Promise<void>;
 } | null = null;
 let writes: SentWrite[] = [];
+let changes: Promise<unknown>[] = [];
 let held: { readonly action: FileAction; readonly count: number } | null = null;
 
 function sentWrites(path: string): SentWrite[] {
@@ -250,6 +280,11 @@ function sentWrites(path: string): SentWrite[] {
 
 function sentActions(action: FileAction): SentWrite[] {
   return writes.filter((write) => write.action === action);
+}
+
+function refusal(...refused: Parameters<typeof publicApiErrorEnvelope>): Response {
+  const envelope = publicApiErrorEnvelope(...refused);
+  return new Response(envelope.body, envelope);
 }
 
 function heldUntilAborted(signal: AbortSignal | null | undefined): Promise<Response> {
@@ -281,7 +316,7 @@ function installLocalWindow(
           return endpoint.inputs.fetch(url, init);
         const body = typeof init.body === 'string' ? init.body : undefined;
         const listing = parseNamespaceRequest(url, { body });
-        if (listing) return namespaceListingResponse(listing, listingOf(DOCUMENTS).entries);
+        if (listing) return namespaceListingResponse(listing, listingOf(listed).entries);
         const lookup = fixtureLookupAnswer(url, init, listedAt);
         if (lookup) return lookup;
         const brainRead = /^\/v1\/brains\/([^/]+)$/.exec(target.pathname);
@@ -323,6 +358,15 @@ function installLocalWindow(
   showLocalBrain(ATLAS, ATLAS_SERVER, 'Atlas');
 }
 
+let leaveOnFollowUp = false;
+let connectionsGone = false;
+
+function reachPageConnections() {
+  if (leaveOnFollowUp) markBrainScopeLeaving();
+  if (brainScopeLeaving() || connectionsGone)
+    throw new Error('Brain collaboration session is not ready');
+}
+
 vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
   const actual = await importOriginal<object>();
   return {
@@ -334,13 +378,24 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
       closeDocument: () => {},
       isNewTabActive: false,
       openTabs: [],
-      openTarget: () => {},
+      providerPool: null,
+      openTarget: reachPageConnections,
       prewarm: () => {},
-      reconcileLocalRemoval: async () => {},
-      reconcileLocalRename: async () => {},
+      reconcileLocalRemoval: async () => reachPageConnections(),
+      reconcileLocalRename: async () => reachPageConnections(),
       setSkillsSidebar: () => {},
       poolEntries: [],
     }),
+  };
+});
+vi.doMock('@/lib/content-trash', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/content-trash')>();
+  return {
+    ...actual,
+    finishBeforeUndo<T>(change: Promise<T>): Promise<T> {
+      changes.push(change);
+      return actual.finishBeforeUndo(change);
+    },
   };
 });
 vi.doMock('@/components/PageListContext', async (importOriginal) => {
@@ -442,8 +497,10 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
     ...actual,
     useFileTree: (options: {
       dragAndDrop?: { onDropComplete?: (event: FileTreeDropResult) => void };
+      renaming?: { onRename?: (event: FileTreeRenameEvent) => void };
     }) => {
       tree.drop = options.dragAndDrop?.onDropComplete ?? null;
+      tree.rename = options.renaming?.onRename ?? null;
       return { model };
     },
     FileTree: ({
@@ -462,7 +519,12 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
 const { FileTree } = await import('./FileTree');
 const { SkillBulkDeleteDialog } = await import('./SkillBulkDeleteDialog');
 const { ConflictsProvider } = await import('@/hooks/use-conflicts');
-const { __resetContentTrashForTests, setDeleteUndo } = await import('@/lib/content-trash');
+const {
+  __resetContentTrashForTests,
+  setContentTrashRetentionDays,
+  setDeleteUndo,
+  undoOrRedoFileOp,
+} = await import('@/lib/content-trash');
 
 async function renderTree() {
   const view = renderWithI18n(
@@ -488,12 +550,12 @@ async function deleteBothSelectedPages() {
   void deleteConfirmation?.onDelete?.();
 }
 
-function dropBothPagesIntoArchive() {
+function dropIntoArchive(draggedPaths: string[]) {
   const drop = tree.drop ?? expect.unreachable('the tree takes drops');
   act(() => {
     void drop({
       operation: 'move',
-      draggedPaths: ['notes/source.md', 'notes/other.md'],
+      draggedPaths,
       target: {
         kind: 'directory',
         directoryPath: 'archive/',
@@ -506,9 +568,14 @@ function dropBothPagesIntoArchive() {
 
 beforeEach(() => {
   deleteConfirmation = null;
+  listed = DOCUMENTS;
   writes = [];
+  changes = [];
   held = null;
   tree.drop = null;
+  tree.rename = null;
+  leaveOnFollowUp = false;
+  connectionsGone = false;
   model.selectedPaths = [];
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
@@ -654,7 +721,7 @@ describe('a change to several items in the tree that a brain change cuts short',
   test('a two-page move cut while its second request is out says one moved in that brain, and one could not be confirmed', async () => {
     held = { action: 'move', count: 2 };
     await renderTree();
-    dropBothPagesIntoArchive();
+    dropIntoArchive(['notes/source.md', 'notes/other.md']);
     await waitFor(() => expect(sentActions('move')).toHaveLength(2));
 
     act(() => {
@@ -672,6 +739,362 @@ describe('a change to several items in the tree that a brain change cuts short',
       ]),
     );
     expect(writes.every((write) => write.origin === ATLAS_SERVER)).toBe(true);
+  });
+});
+
+const ANSWERED_CHANGES = [
+  {
+    change: 'duplicated page',
+    start: () => userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' })),
+    answer: () => fileDuplicatedAnswer('document', 'notes/source copy.md'),
+    shown: [],
+    list: () => {
+      listed = listed.flatMap((entry) =>
+        entry.kind === 'document' && entry.documentPath === 'notes/source.md'
+          ? [entry, { ...entry, documentPath: 'notes/source copy.md' }]
+          : [entry],
+      );
+    },
+    undone: 'Undid creation of source copy.md',
+  },
+  {
+    change: 'renamed folder',
+    start: async () => {
+      const rename = tree.rename ?? expect.unreachable('the tree takes renames');
+      act(() => {
+        void rename({ sourcePath: 'notes', destinationPath: 'journal', isFolder: true });
+      });
+    },
+    answer: () => fileMovedAnswer({ kind: 'folder', id: fixtureId('folder', 'notes') }, 'journal'),
+    shown: [],
+    list: () => moveListed('notes', 'journal'),
+    undone: 'Undid rename of notes/',
+  },
+  {
+    change: 'moved page',
+    start: async () => dropIntoArchive(['notes/source.md']),
+    answer: () =>
+      fileMovedAnswer(
+        { kind: 'document', id: fixtureId('document', 'notes/source.md') },
+        'archive/source.md',
+      ),
+    shown: [],
+    list: () => moveListed('notes/source.md', 'archive/source.md'),
+    undone: 'Undid move of source.md',
+  },
+  {
+    change: 'deleted page',
+    start: async () => {
+      await userEvent.click(screen.getByRole('menuitem', { name: /^(Delete|Move to Trash)$/ }));
+      const confirm = await waitFor(() => issued(deleteConfirmation?.onDelete));
+      changes.push(Promise.resolve(confirm()));
+    },
+    answer: () =>
+      fileDeletedAnswer(
+        {
+          kind: 'document',
+          id: fixtureId('document', 'notes/source.md'),
+          path: 'notes/source.md',
+        },
+        fixtureTrashEntry('document', 'notes/source.md', 'trash-1'),
+      ),
+    shown: [{ type: null, title: 'Moved source.md to the Trash', description: null }],
+    list: () => unlistPage('notes/source.md'),
+    undone: 'Restored source.md',
+  },
+];
+
+describe.each([
+  { left: 'before its answer arrives', onFollowUp: false, comesBack: false },
+  { left: 'while its answer is followed up', onFollowUp: true, comesBack: false },
+  { left: 'and comes back before its answer arrives', onFollowUp: false, comesBack: true },
+])('a change in a brain that leaves the screen $left', ({ onFollowUp, comesBack }) => {
+  test.each(ANSWERED_CHANGES)(
+    'the $change is not told as failed before or after the brain switches',
+    async ({ start, answer, shown }) => {
+      const answered = Promise.withResolvers<void>();
+      onTestFinished(() => answered.resolve());
+      installLocalWindow(() => answered.promise.then(answer));
+      const view = await renderTree();
+      await start();
+      await waitFor(() => expect(writes).toHaveLength(1));
+
+      if (onFollowUp) leaveOnFollowUp = true;
+      else {
+        view.rerender(<BaseToaster />);
+        markBrainScopeLeaving();
+        connectionsGone = true;
+        if (comesBack) clearBrainScopeLeaving();
+      }
+      await act(async () => {
+        answered.resolve();
+        await Promise.allSettled(changes);
+      });
+      expect(changes).not.toHaveLength(0);
+      expect(brainScopeLeaving()).toBe(!comesBack);
+      expect(shownNotices()).toEqual(shown);
+
+      view.rerender(<BaseToaster />);
+      act(() => {
+        switchBrainScope({ brainPath: null });
+        showLocalBrain(BINDER, BINDER_SERVER, 'Binder');
+      });
+      expect(shownNotices()).toEqual([]);
+    },
+  );
+});
+
+test.each(ANSWERED_CHANGES)(
+  'the $change answered during a brain switch that is then taken back can still be undone',
+  async ({ start, answer, list, undone }) => {
+    setContentTrashRetentionDays(30);
+    onTestFinished(() => __resetContentTrashForTests());
+    installLocalWindow(() => {
+      markBrainScopeLeaving();
+      list();
+      return answer();
+    });
+    await renderTree();
+    await start();
+    await waitFor(() => expect(changes).not.toHaveLength(0));
+    await act(async () => {
+      await Promise.allSettled(changes);
+    });
+    expect(brainScopeLeaving()).toBe(true);
+    expect(listed).not.toEqual(DOCUMENTS);
+
+    clearBrainScopeLeaving();
+    toast.clearAll();
+    installLocalWindow((target, init) => {
+      const request = parseFileActionRequest(target.href, init);
+      if (request === undefined) {
+        expect(target.pathname).toBe(`/v1/brains/${ATLAS}/trash/trash-1/restore`);
+        listed = DOCUMENTS;
+        return Response.json({
+          entry: fixtureTrashEntry('document', 'notes/source.md', 'trash-1'),
+          restoredPath: 'notes/source.md',
+          filesMissing: false,
+        });
+      }
+      if (request.action === 'delete') {
+        unlistPage(request.path);
+        return fileDeletedAnswer(
+          request,
+          fixtureTrashEntry('document', 'notes/source copy.md', 'trash-2'),
+        );
+      }
+      const to = String(request.body.path);
+      moveListed(request.path, to);
+      return fileMovedAnswer(request, to);
+    });
+    await act(async () => {
+      await undoOrRedoFileOp('undo');
+    });
+    expect(listed).toEqual(DOCUMENTS);
+    expect(shownNotices()).toEqual([{ type: 'success', title: undone, description: null }]);
+  },
+);
+
+describe('a change to two pages whose second page gets no good answer while the brain leaves the screen', () => {
+  const CHANGES = [
+    {
+      change: 'move',
+      action: 'move' as const,
+      start: async () => {
+        await renderTree();
+        dropIntoArchive(['notes/source.md', 'notes/other.md']);
+      },
+      counted: 'Moved 1 of 2 items in Atlas',
+    },
+    {
+      change: 'delete',
+      action: 'delete' as const,
+      start: async () => {
+        await deleteBothSelectedPages();
+      },
+      counted: 'Moved 1 of 2 items in Atlas to the Trash',
+    },
+  ];
+  const internalError = () => refusal('INTERNAL_SERVER_ERROR', 'The change stopped.');
+  const leaveAndSwitch = () => {
+    markBrainScopeLeaving();
+    switchBrainScope({ brainPath: null });
+    showLocalBrain(BINDER, BINDER_SERVER, 'Binder');
+  };
+  const SECOND_ANSWERS = [
+    {
+      second: 'the server failed in an unknown way',
+      answer: () => {
+        markBrainScopeLeaving();
+        return internalError();
+      },
+      description: 'One more could not be confirmed.',
+    },
+    {
+      second: 'the server failed in an unknown way and the brain was gone when its answer was read',
+      answer: () => {
+        const failed = internalError();
+        const read = failed.text.bind(failed);
+        failed.text = async () => {
+          const body = await read();
+          leaveAndSwitch();
+          return body;
+        };
+        return failed;
+      },
+      description: 'One more could not be confirmed.',
+    },
+    {
+      second: 'it was never sent',
+      answer: () => {
+        markBrainScopeLeaving();
+        throw publicApiCallNotSent(new Error('The background process is not available.'));
+      },
+      description: 'The other one was not moved.',
+    },
+  ];
+
+  test.each(
+    CHANGES.flatMap((change) => SECOND_ANSWERS.map((answer) => ({ ...change, ...answer }))),
+  )(
+    'a $change says so in the closing notice when $second',
+    async ({ action, start, counted, answer, description }) => {
+      installLocalWindow((target, init) => {
+        const request = issued(parseFileActionRequest(target.href, init));
+        if (request.path === 'notes/other.md') return answer();
+        return action === 'move'
+          ? fileMovedAnswer(request, String(request.body.path))
+          : fileDeletedAnswer(request, null);
+      });
+      await start();
+      await waitFor(() =>
+        expect(shownNotices()).toEqual([{ type: null, title: counted, description }]),
+      );
+    },
+  );
+});
+
+const changesSettled = () =>
+  act(async () => {
+    await Promise.allSettled(changes);
+  });
+
+test('an undo that fails for one of two pages after the brain left the screen still says so', async () => {
+  setContentTrashRetentionDays(30);
+  onTestFinished(() => __resetContentTrashForTests());
+  let undone = 0;
+  let undoing = false;
+  installLocalWindow((target, init) => {
+    const request = issued(parseFileActionRequest(target.href, init));
+    if (undoing) {
+      markBrainScopeLeaving();
+      undone += 1;
+      if (undone === 2) return refusal('CONFLICT', 'The name is taken.');
+    }
+    const to = String(request.body.path);
+    moveListed(request.path, to);
+    return fileMovedAnswer(request, to);
+  });
+  await renderTree();
+  dropIntoArchive(['notes/source.md', 'notes/other.md']);
+  await waitFor(() => expect(changes).not.toHaveLength(0));
+  await changesSettled();
+  toast.clearAll();
+
+  undoing = true;
+  await act(async () => {
+    await undoOrRedoFileOp('undo');
+  });
+  expect(brainScopeLeaving()).toBe(true);
+  expect(undone).toBe(2);
+  expect(shownNotices()).toContainEqual({
+    type: 'error',
+    title: "Couldn't undo the change to 2 items: The name is taken.",
+    description: null,
+  });
+});
+
+describe('a delete that was undone and is done again', () => {
+  async function deleteAndRestoreSource(
+    answer: (
+      request: FileActionFixtureRequest,
+      signal: AbortSignal | null | undefined,
+    ) => Response | Promise<Response>,
+  ) {
+    setContentTrashRetentionDays(30);
+    onTestFinished(() => __resetContentTrashForTests());
+    const entry = fixtureTrashEntry('document', 'notes/source.md', 'trash-1');
+    let restored = false;
+    installLocalWindow((target, init) => {
+      const request = parseFileActionRequest(target.href, init);
+      if (request === undefined) {
+        restored = true;
+        return Response.json({ entry, restoredPath: 'notes/source.md', filesMissing: false });
+      }
+      return restored ? answer(request, init.signal) : fileDeletedAnswer(request, entry);
+    });
+    await renderTree();
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Move to Trash' }));
+    const confirm = await waitFor(() => issued(deleteConfirmation?.onDelete));
+    await act(async () => {
+      await confirm();
+    });
+    await act(async () => {
+      await undoOrRedoFileOp('undo');
+    });
+    expect(restored).toBe(true);
+    toast.clearAll();
+  }
+
+  test('says that it was refused while the brain leaves the screen', async () => {
+    await deleteAndRestoreSource(() => {
+      markBrainScopeLeaving();
+      return refusal('FORBIDDEN', 'You cannot delete this page.');
+    });
+
+    await act(async () => {
+      await undoOrRedoFileOp('redo');
+    });
+    expect(brainScopeLeaving()).toBe(true);
+    expect(shownNotices()).toEqual([
+      {
+        type: 'error',
+        title: "Couldn't redo the change to source.md: You cannot delete this page.",
+        description: null,
+      },
+    ]);
+  });
+
+  test('sends nothing to the next brain when it still waits for another change', async () => {
+    const earlierMove = Promise.withResolvers<void>();
+    onTestFinished(() => earlierMove.resolve());
+    await deleteAndRestoreSource(async (request, signal) => {
+      if (request.action === 'delete') return fileDeletedAnswer(request, null);
+      if (request.path === 'notes/source.md') return heldUntilAborted(signal);
+      await earlierMove.promise;
+      return refusal('CONFLICT', 'The name is taken.');
+    });
+    writes = [];
+
+    dropIntoArchive(['notes/other.md']);
+    await waitFor(() => expect(sentActions('move')).toHaveLength(1));
+    const redone = undoOrRedoFileOp('redo');
+    dropIntoArchive(['notes/source.md']);
+    await waitFor(() => expect(sentActions('move')).toHaveLength(2));
+    await act(async () => {
+      earlierMove.resolve();
+      await changes.at(-2);
+    });
+
+    act(() => {
+      switchBrainScope({ brainPath: null });
+      showLocalBrain(BINDER, BINDER_SERVER, 'Binder');
+    });
+    await act(async () => {
+      await redone;
+    });
+    expect(sentActions('delete')).toEqual([]);
+    expect(writes.filter(({ origin }) => origin === BINDER_SERVER)).toEqual([]);
   });
 });
 

@@ -439,11 +439,16 @@ export async function startHostCloudAuth(options: HostCloudAuthOptions): Promise
     frontDoor,
     cloudReachable: async (origin) => {
       let unreached: Extract<CloudReachCheck, { reachable: false }> | undefined;
-      const fetchImpl = (input: string, init?: RequestInit) =>
-        fetch(input, init).catch((error: unknown) => {
+      const fetchImpl = async (input: string, init?: RequestInit) => {
+        try {
+          const response = await fetch(input, init);
+          if (response.ok) await response.clone().arrayBuffer();
+          return response;
+        } catch (error) {
           unreached = { reachable: false, host: new URL(input).host, failure: fetchFailure(error) };
           throw error;
-        });
+        }
+      };
       try {
         await discoverIssuer(`${origin}/mcp`, { env, fetchImpl });
       } catch (error) {

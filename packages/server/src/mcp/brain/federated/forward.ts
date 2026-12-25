@@ -234,6 +234,7 @@ export function wasNotSent(error: unknown): boolean {
 export interface CloudOfflineContext {
   readonly syncedFolder?: string;
   readonly lastSyncedAt?: number;
+  readonly reason?: string | undefined;
 }
 
 export function cloudOffline(project: string, context: CloudOfflineContext = {}): CallToolResult {
@@ -246,7 +247,10 @@ export function cloudOffline(project: string, context: CloudOfflineContext = {})
   return toolResult({
     error: {
       code: 'cloud-offline',
-      message: `OpenKnowledge Cloud cannot be reached from this computer, so nothing ran on ${project}.${folder} Retrying is safe once the connection is back.`,
+      message:
+        context.reason === undefined
+          ? `OpenKnowledge Cloud cannot be reached from this computer, so nothing ran on ${project}.${folder} Retrying is safe once the connection is back.`
+          : `${context.reason}${folder}`,
       retryable: true,
     },
     data: {
