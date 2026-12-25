@@ -20,12 +20,14 @@ const NO_IN_APP_AGENTS: AgentCatalog = {
   unavailable: true,
 };
 
-function settledBefore<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+function settledBefore<T>(work: () => Promise<T>, signal: AbortSignal): Promise<T> {
   if (signal.aborted) return Promise.reject(signal.reason);
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
     signal.addEventListener('abort', abort, { once: true });
-    work.then(resolve, reject).finally(() => signal.removeEventListener('abort', abort));
+    work()
+      .then(resolve, reject)
+      .finally(() => signal.removeEventListener('abort', abort));
   });
 }
 
@@ -38,13 +40,14 @@ async function loadCatalog(
   let retryAfter: number | undefined;
   try {
     const api = await settledBefore(
-      connect({
-        validation: 'except-outputs',
-        timeoutMs: CATALOG_TIMEOUT_MS,
-        observe: (response) => {
-          retryAfter = retryAfterOf(response);
-        },
-      }),
+      () =>
+        connect({
+          validation: 'except-outputs',
+          timeoutMs: CATALOG_TIMEOUT_MS,
+          observe: (response) => {
+            retryAfter = retryAfterOf(response);
+          },
+        }),
       signal,
     );
     if (api === undefined) return NO_IN_APP_AGENTS;

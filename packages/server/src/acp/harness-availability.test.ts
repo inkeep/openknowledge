@@ -29,8 +29,13 @@ vi.mock('../logger.ts', async (importOriginal) => ({
   getLogger: () => acpLog,
 }));
 
+const hostPlatform = process.platform;
+const runOn = (platform: NodeJS.Platform) =>
+  Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+
 let shims: string[] = [];
 afterEach(() => {
+  runOn(hostPlatform);
   for (const d of shims) rmSync(d, { recursive: true, force: true });
   shims = [];
 });
@@ -89,6 +94,7 @@ describe('ACP harness availability', () => {
   });
 
   test('a harness reachable only via the login shell reports present', async () => {
+    runOn('linux');
     const shimDir = mkdtempSync(join(tmpdir(), 'harness-avail-test-'));
     shims.push(shimDir);
     for (const bin of ['claude', 'codex', 'cursor-agent', 'gemini', 'opencode', 'pi']) {
@@ -189,21 +195,21 @@ describe('unverified verdicts (a probe failure is not absence, and must leave a 
   };
   beforeEach(() => {
     vi.clearAllMocks();
+    runOn('linux');
   });
 
-  test('a Windows host reports unknown when the command is missing from its PATH', async () => {
+  test('a Windows host reports unknown, and warns of no failure, when the command is missing from its PATH', async () => {
+    runOn('win32');
     const probe = createAcpHarnessAvailabilityProbe({
       preflight: firstChanceAlwaysMisses,
-      resolveLoginShellPath: createLoginShellPathProvider({
-        platform: 'win32',
-        log: getLogger('acp-harness'),
-      }),
+      resolveLoginShellPath: createLoginShellPathProvider({ log: getLogger('acp-harness') }),
       credentials: noCredentials,
     });
     expect((await probe()).claude).toEqual({ availability: 'unknown', credentials: 'unknown' });
+    expect(acpLog.warn).not.toHaveBeenCalled();
   });
 
-  test('a failed login-shell PATH capture reports unknown, never not-found', async () => {
+  test('a failed login-shell PATH capture warns and reports unknown, never not-found', async () => {
     const probe = createAcpHarnessAvailabilityProbe({
       preflight: firstChanceAlwaysMisses,
       resolveLoginShellPath: async () => null,
@@ -214,6 +220,7 @@ describe('unverified verdicts (a probe failure is not absence, and must leave a 
       expect({ cli, verdict: signals.availability }).toEqual({ cli, verdict: 'unknown' });
     }
     expect(Object.keys(result)).toHaveLength(6);
+    expect(acpLog.warn).toHaveBeenCalled();
   });
 
   test('a degraded (unverified) verdict leaves an operator-visible log trace naming the cause', async () => {

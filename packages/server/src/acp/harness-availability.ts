@@ -80,6 +80,7 @@ async function detectHarness(
       );
       return 'unknown';
     }
+    if (process.platform === 'win32') return 'unknown';
     let loginShellPath: string | null = null;
     let captureErr: unknown;
     try {
