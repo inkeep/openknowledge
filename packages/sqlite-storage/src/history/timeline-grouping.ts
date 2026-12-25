@@ -291,6 +291,24 @@ export function groupEditingPeriods(
   return { periods: out, horizon: horizon.finish() };
 }
 
+export function finishedPeriodsOfFullWindow(
+  rows: readonly LogEntryMeta[],
+  below: ScanFloorRow,
+  boundaries: PeriodBoundaries,
+  cutEvery: number,
+): readonly EditingPeriod[] {
+  const { periods, horizon } = groupEditingPeriods(rows, { kind: 'row', row: below }, boundaries);
+  if (periods.length > 0) return periods;
+  const orphans = horizon === null ? servicePeriods(rows, boundaries) : [];
+  if (orphans.length > 1) return orphans.slice(0, -1);
+  const cut = Math.floor((rows[0].seq - 1) / cutEvery) * cutEvery;
+  const cutAt = rows.findIndex((row) => row.seq <= cut);
+  const piece = cutAt === -1 ? rows : rows.slice(0, cutAt);
+  const floor: ScanFloor = { kind: 'row', row: cutAt === -1 ? below : rows[cutAt] };
+  const listed = groupEditingPeriods(piece, floor, boundaries).horizon;
+  return listed === null ? servicePeriods(piece, boundaries) : [listed];
+}
+
 export function isServiceOnlyPeriod(period: EditingPeriod): boolean {
   return period.contributors.every((contributor) => isServiceWrite(contributor.written));
 }

@@ -79,13 +79,12 @@ function pagedHistory(): BrainVersionHistory & { requests: HistoryListRequest[] 
     requests,
     async listHistory(request) {
       requests.push(request);
-      if (!held(request.docId))
-        return { entries: [], total: 0, hasMore: false, document: 'absent' };
+      if (!held(request.docId)) return { entries: [], hasMore: false, document: 'absent' };
       const kept = request.docId === UNWRITTEN_ID ? [] : ENTRIES;
       const entries = kept.slice(request.offset, request.offset + request.limit);
       return {
         entries,
-        total: kept.length,
+        ...(request.includeTotal && { total: kept.length }),
         hasMore: request.offset + entries.length < kept.length,
       };
     },

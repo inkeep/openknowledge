@@ -1433,7 +1433,7 @@ export type HistoryPosition = Readonly<z.infer<typeof HistoryPositionSchema>>;
 export interface HistoryListing {
   readonly continuation?: { readonly offset: number; readonly after: HistoryPosition };
   readonly entries: readonly TimelineEntry[];
-  readonly total: number;
+  readonly total?: number;
   readonly hasMore: boolean;
   readonly document?: 'absent';
 }
@@ -1446,6 +1446,7 @@ export type HistoryListRequest = HistoryDocTarget & {
   readonly limit: number;
   readonly offset: number;
   readonly after?: HistoryPosition;
+  readonly includeTotal?: boolean;
 };
 
 export type VersionContentRequest = HistoryDocTarget & {

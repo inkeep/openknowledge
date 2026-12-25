@@ -52,6 +52,7 @@ import {
 import {
   CLOUD_IDLE_THRESHOLD_MS,
   type EditingPeriod,
+  finishedPeriodsOfFullWindow,
   type GroupedWindow,
   groupEditingPeriods,
   isServiceOnlyPeriod,
@@ -106,7 +107,9 @@ export interface SqliteHistoryStoreOptions {
   readonly lineage?: HistoryLineagePolicy;
 }
 
-const DEFAULT_SCAN_CEILING = 2000;
+const DEFAULT_SCAN_CEILING = 10_000;
+const WINDOWS_PER_PAGE = 2;
+const ENTRIES_THAT_END_A_SCAN = 2;
 const REPLAY_BOUND_HEADROOM_ROWS = 1_000;
 const DEFAULT_REPLAY_BOUND = KEYFRAME_BLOCK_SEQS + REPLAY_BOUND_HEADROOM_ROWS;
 const DEFAULT_FOLD_VERDICT_LIMIT = 4096;
@@ -244,10 +247,8 @@ function periodBoundaries(idleMs: number, anchors: PeriodAnchors): PeriodBoundar
   };
 }
 
-interface ScannedTimeline extends GroupedWindow {
-  readonly capped: boolean;
-  readonly rowsBelow: boolean;
-  readonly anchors: PeriodAnchors;
+function knownPeriods({ periods, horizon }: GroupedWindow): readonly EditingPeriod[] {
+  return horizon === null ? periods : [...periods, horizon];
 }
 
 interface AnchoredRow {
@@ -285,9 +286,9 @@ function compareHistoryPositions(a: HistoryPosition, b: HistoryPosition): number
   return 0;
 }
 
-interface ListedTimeline {
+interface TimelineWindow {
   readonly visible: readonly ListedRow[];
-  readonly saturated: boolean;
+  readonly below: { readonly through: number; readonly after: HistoryPosition } | undefined;
 }
 
 function listedWriters(listed: ListedRow): (RecordedWrite | null)[] {
@@ -414,14 +415,13 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     this.archive = options.archive;
     this.archivedReads = options.archivedReads;
     this.idleThresholdMs = options.idleThresholdMs ?? CLOUD_IDLE_THRESHOLD_MS;
-    this.scanCeiling = options.scanCeiling ?? DEFAULT_SCAN_CEILING;
+    this.scanCeiling = Math.max(1, options.scanCeiling ?? DEFAULT_SCAN_CEILING);
     this.replayBound = options.replayBound ?? DEFAULT_REPLAY_BOUND;
     this.foldVerdictLimit = options.foldVerdictLimit ?? DEFAULT_FOLD_VERDICT_LIMIT;
     this.lineage = options.lineage ?? CLOUD_HISTORY_LINEAGE;
   }
 
   private async scanLogRows(docId: DocId, epoch: string, throughSeq?: number) {
-    const scanCap = Math.max(1, this.scanCeiling);
     const rows = await this.db.drizzle
       .select({
         seq: docUpdates.seq,
@@ -443,7 +443,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
         ),
       )
       .orderBy(desc(docUpdates.seq))
-      .limit(scanCap + 1);
+      .limit(this.scanCeiling + 1);
     const [state] = await this.db.drizzle
       .select({
         truncatedThrough: docLogState.truncatedThrough,
@@ -460,30 +460,11 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       .from(docLogState)
       .where(and(eq(docLogState.docId, docId), eq(docLogState.epoch, epoch)))
       .limit(1);
-    const capped = rows.length > scanCap;
+    const capped = rows.length > this.scanCeiling;
     return {
-      scanned: rows.slice(0, scanCap).map(logEntryOf),
-      capFloor: capped ? logEntryOf(rows[scanCap]) : undefined,
+      scanned: rows.slice(0, this.scanCeiling).map(logEntryOf),
+      capFloor: capped ? logEntryOf(rows[this.scanCeiling]) : undefined,
       state,
-    };
-  }
-
-  private async scanTimeline(docId: DocId, epoch: string): Promise<ScannedTimeline> {
-    const { scanned, capFloor, state } = await this.scanLogRows(docId, epoch);
-    const capped = capFloor !== undefined;
-    const reachedTruncation =
-      !capped && state !== undefined && state.truncatedThrough > EMPTY_LOG_HEAD;
-    const floor: ScanFloor = capped
-      ? { kind: 'row', row: capFloor }
-      : reachedTruncation
-        ? truncationFloor(state)
-        : { kind: 'log-start' };
-    const anchors = await this.loadPeriodAnchors(docId, epoch);
-    return {
-      ...groupEditingPeriods(scanned, floor, periodBoundaries(this.idleThresholdMs, anchors)),
-      capped,
-      rowsBelow: capped || reachedTruncation,
-      anchors,
     };
   }
 
@@ -497,9 +478,42 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     return { renames };
   }
 
-  private async listTimeline(docId: DocId, epoch: string): Promise<ListedTimeline> {
-    const { periods, horizon, capped, rowsBelow, anchors } = await this.scanTimeline(docId, epoch);
-    const listed = horizon === null ? periods : [...periods, horizon];
+  private async *timelineWindows(
+    docId: DocId,
+    epoch: string,
+    from?: number,
+  ): AsyncGenerator<TimelineWindow> {
+    const anchors = await this.loadPeriodAnchors(docId, epoch);
+    let through = from;
+    for (;;) {
+      const window = await this.timelineWindow(docId, epoch, anchors, through);
+      yield window;
+      if (window.below === undefined) return;
+      through = window.below.through;
+    }
+  }
+
+  private async timelineWindow(
+    docId: DocId,
+    epoch: string,
+    anchors: PeriodAnchors,
+    through: number | undefined,
+  ): Promise<TimelineWindow> {
+    const { scanned, capFloor, state } = await this.scanLogRows(docId, epoch, through);
+    const capped = capFloor !== undefined;
+    const reachedTruncation =
+      !capped && state !== undefined && state.truncatedThrough > EMPTY_LOG_HEAD;
+    const rowsBelow = capped || reachedTruncation;
+    const boundaries = periodBoundaries(this.idleThresholdMs, anchors);
+    const listed = capped
+      ? finishedPeriodsOfFullWindow(scanned, capFloor, boundaries, this.scanCeiling)
+      : knownPeriods(
+          groupEditingPeriods(
+            scanned,
+            reachedTruncation ? truncationFloor(state) : { kind: 'log-start' },
+            boundaries,
+          ),
+        );
     const merged = listed.map((period): MergedTimelineRow => ({ kind: 'wip', period }));
     const unlistedBaselines = new Set(
       rowsBelow
@@ -509,9 +523,19 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
           })
         : [],
     );
-    const folded = await this.noOpServicePeriods(docId, epoch, merged);
+    const oldest = merged.at(-1);
+    const below: TimelineWindow['below'] =
+      capped && oldest !== undefined
+        ? { through: baselineSeq(oldest), after: [oldest.kind, shownSeq(oldest)] }
+        : undefined;
+    const folded = await this.noOpServicePeriods(
+      docId,
+      epoch,
+      capped ? merged : merged.slice(0, -1),
+    );
     const visible = new Set(merged.filter((row) => !folded.has(row)));
     const anchored: AnchoredRow[] = anchors.renames
+      .filter((rename) => through === undefined || rename.atSeq <= through)
       .map((rename) => ({ kind: 'rename' as const, rename }))
       .sort((a, b) => compareHistoryPositions(historyPosition(a), historyPosition(b)));
     const rows: ListedRow[] = [];
@@ -531,8 +555,8 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
         parentVersion: parentOf(row, merged[i + 1], epoch, unlistedBaselines.has(row)),
       });
     });
-    listAnchoredAbove(Number.NEGATIVE_INFINITY);
-    return { visible: rows, saturated: capped };
+    listAnchoredAbove(below === undefined ? Number.NEGATIVE_INFINITY : below.through + 1);
+    return { visible: rows, below };
   }
 
   private async noOpServicePeriods(
@@ -541,11 +565,8 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     merged: readonly MergedTimelineRow[],
   ): Promise<ReadonlySet<MergedTimelineRow>> {
     const candidates = merged.filter(
-      (row, i): row is Extract<MergedTimelineRow, { readonly kind: 'wip' }> =>
-        row.kind === 'wip' &&
-        i < merged.length - 1 &&
-        isServiceOnlyPeriod(row.period) &&
-        baselineSeq(row) > EMPTY_LOG_HEAD,
+      (row): row is Extract<MergedTimelineRow, { readonly kind: 'wip' }> =>
+        row.kind === 'wip' && isServiceOnlyPeriod(row.period) && baselineSeq(row) > EMPTY_LOG_HEAD,
     );
     const verdictKey = (row: (typeof candidates)[number]) =>
       [docId, epoch, baselineSeq(row), row.period.newestSeq].join('\u0000');
@@ -614,25 +635,29 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     const lookup = await this.historyDoc(request);
     if (!lookup) {
       recordHistoryRead({ durationMs: performance.now() - readStart, saturated: false });
-      return { entries: [], total: 0, hasMore: false, document: 'absent' };
+      return { entries: [], hasMore: false, document: 'absent' };
     }
     const { id: docId, epoch } = lookup;
 
-    const { visible, saturated } = await this.listTimeline(docId, epoch);
-    const { after } = request;
-    let start = request.offset;
-    const hintedBoundary = visible[start - 1];
-    if (
-      after !== undefined &&
-      (!hintedBoundary || compareHistoryPositions(historyPosition(hintedBoundary), after) !== 0)
-    ) {
-      const next = visible.findIndex(
-        (row) => compareHistoryPositions(historyPosition(row), after) > 0,
-      );
-      start = next === -1 ? visible.length : next;
+    const { after, limit } = request;
+    const start = after === undefined ? request.offset : 0;
+    const pageEnd = start + limit;
+    const enough = Math.min(pageEnd, start + ENTRIES_THAT_END_A_SCAN);
+    const found: ListedRow[] = [];
+    let below: TimelineWindow['below'];
+    let windows = 0;
+    let saturated = false;
+    for await (const window of this.timelineWindows(docId, epoch, after?.[1])) {
+      for (const row of window.visible) {
+        if (after === undefined || compareHistoryPositions(historyPosition(row), after) > 0)
+          found.push(row);
+      }
+      below = window.below;
+      saturated ||= below !== undefined;
+      windows += 1;
+      if (found.length >= enough || (found.length > start && windows >= WINDOWS_PER_PAGE)) break;
     }
-    const pageEnd = start + request.limit;
-    const page = visible.slice(start, pageEnd);
+    const page = found.slice(start, pageEnd);
     const last = page.at(-1);
     const directory = await this.loadWriterDirectory(page.flatMap(listedWriters));
     const entries: TimelineEntry[] = page.map((listed) => {
@@ -642,17 +667,26 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       const { row, parentVersion } = listed;
       return toWipEntry(row.period, epoch, parentVersion, directory);
     });
+    const total =
+      request.includeTotal === true ? await this.countVersions(docId, epoch) : undefined;
 
-    const hasMore = saturated || pageEnd < visible.length;
+    const foundBelowPage = found.length > pageEnd;
+    const resumeAfter = foundBelowPage ? last && historyPosition(last) : below?.after;
     recordHistoryRead({ durationMs: performance.now() - readStart, saturated });
     return {
       entries,
-      total: visible.length,
-      ...(hasMore && last !== undefined
-        ? { continuation: { offset: start + page.length, after: historyPosition(last) } }
-        : {}),
-      hasMore,
+      ...(total === undefined ? {} : { total }),
+      ...(resumeAfter === undefined
+        ? {}
+        : { continuation: { offset: request.offset + page.length, after: resumeAfter } }),
+      hasMore: foundBelowPage || below !== undefined,
     };
+  }
+
+  private async countVersions(docId: DocId, epoch: string): Promise<number> {
+    let total = 0;
+    for await (const { visible } of this.timelineWindows(docId, epoch)) total += visible.length;
+    return total;
   }
 
   async readVersionContent(request: VersionContentRequest): Promise<VersionContentResult> {
@@ -719,7 +753,7 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
     const closedWithin = (rows: readonly LogEntryMeta[]) =>
       groupEditingPeriods(rows, { kind: 'unseen' }, boundaries).periods.length > 0;
     const lowest = scanned.at(-1)?.seq ?? seq + 1;
-    const budget = Math.max(1, this.scanCeiling) - scanned.length;
+    const budget = this.scanCeiling - scanned.length;
     const prunedBelow =
       capFloor === undefined &&
       lowest - 1 > EMPTY_LOG_HEAD &&
@@ -763,9 +797,11 @@ export class SqliteHistoryStore implements CheckpointHistoryStore {
       rows = [...scanned, ...archived.rows];
       floor = archived.floor;
     }
-    const { periods, horizon } = groupEditingPeriods(rows, floor, boundaries);
-    const period = periods[0] ?? horizon;
-    if (period === undefined || period === null || period.newestSeq !== seq)
+    const [period] =
+      floor.kind === 'row'
+        ? finishedPeriodsOfFullWindow(rows, floor.row, boundaries, this.scanCeiling)
+        : knownPeriods(groupEditingPeriods(rows, floor, boundaries));
+    if (period === undefined || period.newestSeq !== seq)
       return unknownWriterEntry(epoch, seq, timestamp);
     const directory = await this.loadWriterDirectory(
       period.contributors.map((contributor) => contributor.written),

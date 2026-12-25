@@ -168,6 +168,19 @@ test('Show older follows each continuation to the oldest version, keeping focus 
   );
 });
 
+test('a list that ends above an earlier version does not say there are none', async () => {
+  const oldest = { ...editEntry('b'.repeat(40), 'a 4'), previousVersion: 'c'.repeat(40) };
+  histories.set('notes.md', [...NOTES.slice(0, PAGE_SIZE), oldest]);
+  renderWithI18n(timeline('notes.md'));
+  await screen.findByText('a 3');
+
+  await userEvent.click(showOlder());
+
+  await screen.findByText('a 4');
+  expect(screen.queryByRole('button', { name: 'Show older' })).toBeNull();
+  await waitFor(() => expect(status().textContent).toBe('1 older version loaded'));
+});
+
 test('a last page that adds no versions moves focus to the last version listed', async () => {
   histories.set('notes.md', NOTES.slice(0, 2 * PAGE_SIZE));
   emptyLastPage.add('notes.md');

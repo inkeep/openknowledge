@@ -6,6 +6,10 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { createBrainDocumentsPublicApi } from '@inkeep/openknowledge-server/brain-public-api';
+import type {
+  HistoryListing,
+  HistoryListRequest,
+} from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, assert, beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { NULL_ARCHIVE } from '../archive/archive.ts';
@@ -88,13 +92,14 @@ async function renameFolder(from: string, to: string): Promise<void> {
   });
 }
 
-const history = () =>
+const history = (scanCeiling?: number) =>
   new SqliteHistoryStore({
     archivedReads: new ArchivedReadGate(),
     archive: NULL_ARCHIVE,
     db,
     registry,
     lineage: LOCAL_HISTORY_LINEAGE,
+    ...(scanCeiling === undefined ? {} : { scanCeiling }),
   });
 
 async function listed(name: DocumentPath): Promise<readonly string[]> {
@@ -237,3 +242,51 @@ test('pages tied renames in their history order before the first edit', async ()
   expect(second.items).toMatchObject([{ rename: { from: 'draft.md', to: 'essay.md' } }]);
   expect(second.nextCursor).toBeNull();
 });
+
+test.each([2, 3, 4])(
+  'a history read %i updates at a time lists each rename once, in its place, with the previous version it has in the whole listing',
+  async (scanCeiling) => {
+    const draft = storedDocumentPath('draft.md');
+    const essay = storedDocumentPath('essay.md');
+    await create(draft);
+    await renamePage(draft, essay);
+    await edit(essay, 'one ', T);
+    await edit(essay, 'two ', T + 1_000);
+    await renamePage(essay, draft);
+    await renamePage(draft, essay);
+    await edit(essay, 'three ', T + 2_000);
+    await edit(essay, 'four ', T + 200_000);
+    await renamePage(essay, draft);
+    await edit(draft, 'five ', T + 400_000);
+    await edit(draft, 'six ', T + 401_000);
+    const whole = await history().listHistory({ doc: draft, limit: 50, offset: 0 });
+    expect(whole.entries.map((entry) => entry.rename !== null)).toEqual([
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+    ]);
+
+    for (const limit of [1, 2, 50]) {
+      const windowed = history(scanCeiling);
+      const entries = [];
+      let request: Pick<HistoryListRequest, 'offset' | 'after'> | undefined = { offset: 0 };
+      while (request !== undefined) {
+        const page: HistoryListing = await windowed.listHistory({
+          doc: draft,
+          limit,
+          includeTotal: true,
+          ...request,
+        });
+        expect(page.total, `limit ${limit}`).toBe(whole.entries.length);
+        entries.push(...page.entries);
+        request = page.continuation;
+      }
+      expect(entries, `limit ${limit}`).toEqual(whole.entries);
+    }
+  },
+);

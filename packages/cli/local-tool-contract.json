@@ -92888,7 +92888,7 @@
     "cli update": "3024fdb1f24ea85f",
     "cli upload": "f59159a638f1b3ed",
     "cli version": "77a299d02fab1835",
-    "cli versions": "b0684a6f32d840b0",
+    "cli versions": "f656c9a499f79ee9",
     "cli versions get_asset": "1ee0e79339c87e32",
     "cli versions get_document": "c8b0c6f4ba6f9260",
     "cli versions list_asset": "bd1e2e23c8a46882",
@@ -92927,7 +92927,7 @@
     "mcp skills": "312c7260a853883c",
     "mcp trash": "98c763b0d9028519",
     "mcp upload": "6d480cc2f23c75d9",
-    "mcp versions": "3d83c47c0b74a281",
+    "mcp versions": "bafb9fd21312146e",
     "mcp workspaces": "6523f152f4eb995a"
   },
   "cliSchemas": {

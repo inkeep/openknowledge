@@ -1411,6 +1411,7 @@ export function createBrainDocumentsPublicApi(options: BrainDocumentsPublicApiOp
                 docId,
                 limit: input.limit,
                 ...paging,
+                ...(input.includeTotalCount && { includeTotal: true }),
               });
             } catch (error) {
               throw versionHistoryFailure(errors, error, {

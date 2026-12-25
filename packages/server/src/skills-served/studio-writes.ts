@@ -268,7 +268,6 @@ export interface StudioSkillStore {
   readonly paths: () => readonly string[];
   readonly documentPaths: () => readonly DocumentPath[];
   readonly readStoredHead: (name: DocumentPath) => Promise<StoredHeadResult>;
-  readonly historyEntries: (name: DocumentPath) => Promise<number>;
   readonly run: (
     command: string,
     summary: string,

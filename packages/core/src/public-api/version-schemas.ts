@@ -56,10 +56,11 @@ export const VersionPageSchema = z
   .strictObject({
     items: z.array(DocumentVersionEntrySchema).meta({
       description:
-        'Editing periods, newest first; a minute without edits ends one, and content-changing restores, Git branch switches, conversions and local renames start their own. Service-only periods with unchanged content may be omitted, so `previousVersion` can name an unlisted version.',
+        "Editing periods, newest first; a minute's pause or 10,000 edits end one, and content-changing restores, Git branch switches, conversions and local renames start their own. Service-only periods with unchanged content may be omitted, so `previousVersion` can name an unlisted version.",
     }),
     nextCursor: z.string().nullable().meta({
-      description: 'Pass this value as `cursor` for the next page. The last page returns `null`.',
+      description:
+        'Pass this value as `cursor` for the next page. The last page returns `null`. Older versions may remain when its last entry has a `previousVersion`: get that version, then the `previousVersion` it names.',
     }),
     totalCount: ListTotalCountSchema,
   })

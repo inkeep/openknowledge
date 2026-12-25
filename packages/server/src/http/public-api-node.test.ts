@@ -323,7 +323,6 @@ describe('createPublicApiNodeHandler route labels', () => {
               paths: () => [],
               documentPaths: () => [],
               readStoredHead: ledger.readStoredHead,
-              historyEntries: async () => 0,
               run: unexpectedWrite,
               exclusive: (write) => write(),
               documents: {

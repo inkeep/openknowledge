@@ -6296,7 +6296,6 @@ describe('moving a brain skill to .agents', () => {
               version: { epoch: 'e1', seq: index + 1 },
             };
       },
-      historyEntries: async () => 0,
       run: (command, summary, preconditions) => {
         ran.push({ command, preconditions });
         return run(command, summary, preconditions);

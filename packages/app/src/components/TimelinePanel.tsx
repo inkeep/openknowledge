@@ -708,7 +708,7 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
                 ) : own.added === null ? null : (
                   <span>
                     {t`${plural(own.added, { one: '# older version loaded', other: '# older versions loaded' })}`}
-                    {continuation === null ? (
+                    {continuation === null && !entries.at(-1)?.previousVersion ? (
                       <span>
                         {' '}
                         <Trans>No earlier versions.</Trans>

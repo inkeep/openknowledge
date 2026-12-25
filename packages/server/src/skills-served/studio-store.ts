@@ -126,8 +126,6 @@ export function studioSkillStores(
           }),
       ...(host.settleProjection === undefined ? {} : { settleProjection: host.settleProjection }),
       readStoredHead,
-      historyEntries: async (doc) =>
-        (await application.historyStore.listHistory({ doc, limit: 1, offset: 0 })).total,
       run: (command, summary, preconditions) =>
         runSkillCommand({
           actionAccess,
