@@ -2,9 +2,6 @@ import type { Definition, Image, InlineCode, Link, ListItem, Nodes, Parents, Tex
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
 import { classifyCharacter } from 'micromark-util-classify-character';
-import remarkGfm from 'remark-gfm';
-import remarkParse from 'remark-parse';
-import { unified } from 'unified';
 import {
   formatAngleDestination,
   formatLinkUrl,
@@ -23,7 +20,6 @@ import {
   type UserMentionMdast,
   validateEscapeProvenance,
 } from './mdast-augmentation.ts';
-import { visitMdastNodes } from './mdast-visit.ts';
 import { writeQuote } from './quote-markers.ts';
 import { TO_MARKDOWN_EXT } from './remark-mdx-agnostic.ts';
 import { memoizedRootHandler } from './serialize-block-memo.ts';
@@ -264,11 +260,10 @@ export const toMarkdownHandlers = {
       if (onlyChild?.type === 'text' && typeof onlyChild.value === 'string') {
         const literal = onlyChild.value;
         const form = gfmLiteralForm(literal, node.url);
-        if (form !== undefined) {
-          const neighbors = literalNeighborCodes(literal, node, parent, state, info);
-          if (bareGfmLiteralReadsBack(form, neighbors)) return literal;
-          if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
-        } else if (readsBackAsAddress(literal, node.url, info)) return literal;
+        if (form === undefined) return literal;
+        const neighbors = literalNeighborCodes(literal, node, parent, state, info);
+        if (bareGfmLiteralReadsBack(form, neighbors)) return literal;
+        if (form === 'protocol' && readsBackAsAngleAutolink(literal)) return `<${literal}>`;
       }
     }
     const tracker = state.createTracker(info);
@@ -973,16 +968,6 @@ function gfmLiteralForm(text: string, href: string): GfmLiteralForm | undefined 
   if (href === `http://${text}` && GFM_WWW_LITERAL_RE.test(text)) return 'www';
   if (href === `mailto:${text}`) return 'email';
   return undefined;
-}
-
-const addressReader = unified().use(remarkParse).use(remarkGfm);
-
-function readsBackAsAddress(literal: string, href: string, { before, after }: Info): boolean {
-  let readsBack = false;
-  visitMdastNodes(addressReader.parse(protectFromMdx(before + literal + after)), 'link', (link) => {
-    readsBack ||= link.url === href || gfmLiteralForm(literal, link.url) !== undefined;
-  });
-  return readsBack;
 }
 
 function linkTextIsUrl(node: Link): boolean {
