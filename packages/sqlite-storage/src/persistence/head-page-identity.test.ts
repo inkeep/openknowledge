@@ -3,13 +3,15 @@ import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { getLogger } from '@inkeep/openknowledge-server';
 import { setRuntimeLoggerFactory } from '@inkeep/openknowledge-server/runtime-logger';
+import type { PageReads } from '@inkeep/openknowledge-server/storage-runtime';
 import { afterEach, beforeAll, beforeEach, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
 import { createSqliteDocRegistry, type SqliteDocRegistry } from '../registry/registry.ts';
 import { refreshHeadPageMeta, writeHeadMirrorRow } from './head-mirror.ts';
-import { createStoredHeadStatReader } from './head-mirror-read.ts';
+import { createStoredHeadStatReader, createUnmirroredPageReader } from './head-mirror-read.ts';
+import { REBUILD_WATCH_BYTES } from './rebuild-guard.ts';
 
 const attribution = { actor: 'cloud-user', session: 'seed-session', summary: undefined };
 
@@ -46,9 +48,13 @@ function seedUpdate(text: string): Uint8Array {
   }
 }
 
-async function stored(name: DocumentPath, mdText: string): Promise<void> {
+async function unmirrored(name: DocumentPath, mdText: string): Promise<void> {
   const created = await registry.createSeeded(name, attribution, seedUpdate(mdText));
   if (!created.ok) throw new Error(`${name} was not created: ${created.reason}`);
+}
+
+async function stored(name: DocumentPath, mdText: string): Promise<void> {
+  await unmirrored(name, mdText);
   await mirrored(name, 1, mdText);
 }
 
@@ -130,5 +136,33 @@ test('a page renamed to a text document stops reporting a title, and gains it ba
   if (!toPage.ok) throw new Error(`rename failed: ${toPage.reason}`);
   expect(await identities([storedDocumentPath('guide.md')])).toEqual({
     'guide.md': { title: 'Guide' },
+  });
+});
+
+test('a page is read from its stored text copy when one exists by then, and otherwise from its history until the request reaches its limit', async () => {
+  const half = 'x'.repeat(REBUILD_WATCH_BYTES / 2);
+  const pages = {
+    'mirrored.md': '# Mirrored\n',
+    'plan.md': '# Café plan\n',
+    'run.sh': '# not a heading in a script\n',
+    'huge.md': half + half,
+    'half.md': half,
+    'other-half.md': half,
+    'last.md': 'Last.\n',
+  };
+  for (const [name, mdText] of Object.entries(pages))
+    await (name === 'mirrored.md' ? stored : unmirrored)(storedDocumentPath(name), mdText);
+
+  const read = createUnmirroredPageReader({ db, registry });
+  const request: PageReads = { historyBytes: 0, pages: new Map() };
+  const names = Object.keys(pages).map(storedDocumentPath);
+  await read(names.slice(0, 5), request);
+
+  expect(Object.fromEntries(await read(names, request))).toEqual({
+    'mirrored.md': { title: 'Mirrored', size: Buffer.byteLength(pages['mirrored.md']) },
+    'plan.md': { title: 'Café plan', size: Buffer.byteLength(pages['plan.md']) },
+    'run.sh': { title: 'run.sh', size: Buffer.byteLength(pages['run.sh']) },
+    'half.md': { title: 'half', size: half.length },
+    'last.md': { title: 'last', size: Buffer.byteLength(pages['last.md']) },
   });
 });

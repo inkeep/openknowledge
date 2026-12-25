@@ -4344,13 +4344,14 @@ export class SqliteDocRegistry implements DocRegistry, AssetRecords, UploadRecor
         const before = sqlReadUpload(conn, this.brainId, uploadId);
         if (before === undefined || before.state !== 'uploading' || before.mode !== 'parts')
           return undefined;
-        sqlReclassifyUpload(conn, this.brainId, uploadId, reclassified);
+        sqlReclassifyUpload(conn, this.brainId, before, reclassified);
         sqlDropParts(conn, uploadId);
         const after = sqlReadUpload(conn, this.brainId, uploadId);
         return after === undefined ? undefined : { before, after };
       });
       if (moved === undefined) return undefined;
       this.settleReplicaUpload(moved.before, moved.after);
+      this.bump();
       return moved.before;
     });
   }

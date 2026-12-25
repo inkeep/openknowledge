@@ -12,7 +12,10 @@ import { applyLocalBrainMigrations } from '../db/migrate.ts';
 import { type NodeBrainDb, openNodeSqliteDb } from '../db/open.ts';
 import { UpdateAppender } from '../persistence/append.ts';
 import { HeadMirrorProjector } from '../persistence/head-mirror.ts';
-import { createStoredHeadsReader } from '../persistence/head-mirror-read.ts';
+import {
+  createStoredHeadsReader,
+  createUnmirroredPageReader,
+} from '../persistence/head-mirror-read.ts';
 import { selectStaleHeadMirrorDocs } from '../persistence/head-mirror-sweep.ts';
 import { StoredMarkdownManifestError } from '../persistence/payloads.ts';
 import { createSqlitePersistence } from '../persistence/persistence.ts';
@@ -336,6 +339,13 @@ test('a lagging page whose log cannot be replayed serves its last mirrored head 
       { docId: lost.id, epoch: lost.epoch, seq: 1, outcome: 'omitted' },
     ].sort((a, b) => a.docId.localeCompare(b.docId)),
   );
+
+  warn.mockClear();
+  const listed = createUnmirroredPageReader({ db, registry });
+  expect(await listed([storedDocumentPath('notes/lost.md')])).toEqual(new Map());
+  expect(unreplayableReports(warn)).toEqual([
+    { docId: lost.id, epoch: lost.epoch, seq: 1, outcome: 'listed-empty' },
+  ]);
 });
 
 test('a lagging page whose log cannot be replayed and whose mirrored head is corrupt rejects the read and logs both errors', async () => {

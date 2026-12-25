@@ -67,7 +67,7 @@ type FilePage = ListedFilePage;
 export interface FileItemOptions
   extends Pick<
     DocumentItemReaderOptions,
-    'stats' | 'pageIdentityFallback' | 'resolveLaggingPageIdentity'
+    'stats' | 'pageIdentityFallback' | 'pageReads' | 'resolveLaggingPageIdentity'
   > {
   readonly failedConversionAssetIds?: () => ReadonlySet<string>;
   readonly downloadLinks?: (
@@ -522,7 +522,9 @@ async function buildListing(
   const symlinkRows = symlinks.map((ordinal) => rowAt(index, ordinal));
   const readStats = async () => {
     const rows = documents.map((ordinal) => rowAt(index, ordinal));
-    const items = await documentItemsOf(options, documentFacts(rows));
+    const reads =
+      held === undefined && query.sortBy === 'updatedAt' ? { stats: options.stats } : options;
+    const items = await documentItemsOf(reads, documentFacts(rows));
     for (const [i, { path: _path, ...item }] of items.entries()) {
       const ordinal = documents[i];
       if (values !== undefined)
@@ -608,14 +610,11 @@ async function pageOf(
     for (const [i, item] of items.entries()) {
       const value = values[ordinals[i]];
       if (query.sortBy === 'updatedAt') items[i] = { ...item, updatedAt: epochMillisToIso(value) };
-      else if (item.kind === 'document' || item.kind === 'asset')
-        items[i] = {
-          ...item,
-          size:
-            query.sortBy === 'sizeWithHistory'
-              ? value - historyBytesOf(index.files[ordinals[i]].row)
-              : value,
-        };
+      else if (item.kind === 'document' || item.kind === 'asset') {
+        const { row } = index.files[ordinals[i]];
+        const sorted = query.sortBy === 'sizeWithHistory' ? value - historyBytesOf(row) : value;
+        items[i] = { ...item, size: sorted || item.size };
+      }
     }
   }
   const end = offset + items.length;
@@ -712,7 +711,7 @@ function revisionMemo(options: FileListingOptions, view: ListingRevision) {
     for (const scope of indexes.keys()) if (!used.has(scope)) indexes.delete(scope);
   }
 
-  async function get(key: string, query: FileListingQuery) {
+  async function get(key: string, query: FileListingQuery, reading: FileListingOptions) {
     const hit = completed.get(key);
     if (hit !== undefined) {
       completed.delete(key);
@@ -733,7 +732,7 @@ function revisionMemo(options: FileListingOptions, view: ListingRevision) {
     const index =
       indexes.get(scope) ?? readIndex(options.namespace, { folder, recursive: query.recursive });
     indexes.set(scope, index);
-    const build = index.then((tree) => buildListing(options, tree, query, { view }));
+    const build = index.then((tree) => buildListing(reading, tree, query, { view }));
     pending.set(key, { scope, build });
     try {
       const listing = await build;
@@ -754,7 +753,7 @@ export interface FileListing {
   list(query: FileListingQuery): Promise<FileListingAnswer>;
 }
 
-export function createFileListing(options: FileListingOptions): FileListing {
+export function createFileListing(listingOptions: FileListingOptions): FileListing {
   let memo: ReturnType<typeof revisionMemo> | undefined;
   const snapshots = new Map<
     string,
@@ -763,6 +762,7 @@ export function createFileListing(options: FileListingOptions): FileListing {
 
   return {
     async list(query) {
+      const options = { ...listingOptions, pageReads: { historyBytes: 0, pages: new Map() } };
       const queryKey = queryKeyOf(query);
       const queryDigest = digest(queryKey);
       const view = options.revision?.();
@@ -786,8 +786,12 @@ export function createFileListing(options: FileListingOptions): FileListing {
         const revision = view.value;
         if (cursor !== undefined && (cursor.mode !== 'brain' || cursor.validator !== revision))
           throw new ListingChangedError();
-        if (memo?.revision !== revision) memo = revisionMemo(options, view);
-        const built = await memo.get(queryKeyOf({ ...query, includeDownloadLink: false }), query);
+        if (memo?.revision !== revision) memo = revisionMemo(listingOptions, view);
+        const built = await memo.get(
+          queryKeyOf({ ...query, includeDownloadLink: false }),
+          query,
+          options,
+        );
         return {
           kind: 'page',
           etag,

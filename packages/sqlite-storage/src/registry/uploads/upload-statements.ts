@@ -888,7 +888,7 @@ export function sqlForgetParts(
 export function sqlReclassifyUpload(
   conn: BrainTransaction,
   brainId: string,
-  uploadId: string,
+  upload: UploadRecord,
   reclassified: { readonly ext: string; readonly contentType: string },
 ): void {
   conn.wrote('upload');
@@ -896,8 +896,14 @@ export function sqlReclassifyUpload(
     `UPDATE uploads SET declared_ext = $1, declared_content_type = $2, admitted_ext = NULL,
        admitted_content_type = NULL, r2_upload_id = NULL, stored_key = NULL
      WHERE upload_id = $3 AND brain_id = $4`,
-    [reclassified.ext, reclassified.contentType, uploadId, brainId],
+    [reclassified.ext, reclassified.contentType, upload.uploadId, brainId],
   );
+  if (isHeldEntry(upload))
+    recordNamespaceContentChange(conn, {
+      brainId,
+      parentFolderId: upload.parentFolderId,
+      timestamp: upload.lastProgressAt,
+    });
 }
 
 export function sqlDropParts(conn: BrainTransaction, uploadId: string): void {

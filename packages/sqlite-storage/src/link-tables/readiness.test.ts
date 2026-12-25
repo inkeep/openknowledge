@@ -37,6 +37,7 @@ import {
   settleMirrorWaits,
   sharedWaitingHeadMirror,
 } from './mirror-wait.ts';
+import { diskFull, failingStatements } from './queue.test-helper.ts';
 import { LINK_RESOLVE_MAX_ATTEMPTS, LINK_RESOLVE_PARKED_AT, runLinkResolveQueue } from './queue.ts';
 import {
   closeLinkRenameWindow,
@@ -770,6 +771,69 @@ test('a page that fails every rebuild backs off, is quarantined, lets reads answ
   await runLinkTablesBackfill(db, { budgetMs: 0 });
   expect(await rows('SELECT doc_id FROM lg_backfill_retry')).toEqual([]);
   expect(await readiness()).toEqual({ kind: 'ready' });
+  expect(await resolvedEdges()).toEqual(LINKED_EDGES);
+});
+
+test('a page deleted right after it failed its rebuild leaves the next page without a failed attempt', async () => {
+  await seedLinkedPages();
+  await db.query("UPDATE lg_state SET value = '0' WHERE key = 'built_version'");
+  const [first] = await rows<{ doc_id: string; name: string }>(
+    'SELECT doc_id, name FROM lg_doc ORDER BY id',
+  );
+  if (first === undefined) throw new Error('the link catalog is empty');
+  await db.query("UPDATE lg_doc SET deps = 'not json' WHERE doc_id = ?", [first.doc_id]);
+  const transaction = db.transaction.bind(db);
+  let failures = 0;
+  const racing = vi.spyOn(db, 'transaction').mockImplementation(async (run, options) => {
+    try {
+      return await transaction(run, options);
+    } catch (error) {
+      failures += 1;
+      if (failures === 2) {
+        await db.query("UPDATE lg_doc SET deps = '[]' WHERE doc_id = ?", [first.doc_id]);
+        const deleted = await storage.docRegistry.delete({
+          scope: 'doc',
+          path: storedDocumentPath(first.name),
+          attribution,
+        });
+        expect(deleted.ok).toBe(true);
+      }
+      throw error;
+    }
+  });
+  onTestFinished(() => racing.mockRestore());
+
+  await expect(backfillToEnd()).rejects.toThrow();
+  expect(failures).toBe(2);
+  expect(await rows('SELECT doc_id FROM lg_doc WHERE doc_id = ?', [first.doc_id])).toEqual([]);
+  expect(await rows('SELECT doc_id, attempts FROM lg_backfill_retry')).toEqual([]);
+
+  await backfillToEnd();
+  expect(await readiness()).toEqual({ kind: 'ready' });
+  expect(await rows('SELECT doc_id, attempts FROM lg_backfill_retry')).toEqual([]);
+});
+
+test('a full database fails the backfill without charging any page, waits longer after each failure, and the rebuild goes on once it has room', async () => {
+  const [firstPage] = await seedLinkedPages();
+  clock = Date.now() + 3_600_000;
+  await db.query("UPDATE lg_state SET value = '0' WHERE key = 'built_version'");
+  const full = failingStatements(db, /^\s*(INSERT INTO|UPDATE|DELETE FROM) lg_edge\b/, diskFull);
+
+  const pass = () => runLinkTablesBackfill(full, { budgetMs: Number.POSITIVE_INFINITY });
+  for (const retryAfterMs of [1_000, 2_000, 4_000]) {
+    await expect(pass()).rejects.toThrow('database or disk is full');
+    expect(backfillWarnings.at(-1)).toMatchObject({ docId: firstPage, retryAfterMs });
+    expect(await dueAt(linkTablesBackfillDueQuery())).toBe(clock + retryAfterMs);
+    clock += retryAfterMs - 1;
+    expect(await pass()).toEqual({ steps: [], settled: true });
+    clock += 1;
+  }
+  expect(await rows('SELECT doc_id, attempts FROM lg_backfill_retry')).toEqual([]);
+
+  await backfillToEnd();
+  expect(await readiness()).toEqual({ kind: 'ready' });
+  expect(await dueAt(linkTablesBackfillDueQuery())).toBeNull();
+  expect(await rows('SELECT key FROM lg_state')).toEqual([{ key: 'built_version' }]);
   expect(await resolvedEdges()).toEqual(LINKED_EDGES);
 });
 

@@ -26,6 +26,7 @@ import {
   refreshCatalogKeys,
   syncLinkCatalog,
 } from './catalog.ts';
+import { classifyLinkFailure } from './failures.ts';
 import { writeLinkIndex } from './index-write.ts';
 import { replayStoredHead } from './mirror-wait.ts';
 import { LINK_RESOLVE_PARKED_AT } from './queue.ts';
@@ -48,6 +49,10 @@ export const LINK_TABLES_BACKFILL_PENDING_SQL = `(${LINK_TABLES_NOT_BUILT_SQL} A
 export const LINK_TABLES_BACKFILL_QUARANTINED_EVENT = 'link-tables.backfill.quarantined';
 
 const CURSOR_KEY = 'backfill';
+const PAUSE_KEY = 'backfill-pause';
+
+const PAUSED_UNTIL_SQL = `coalesce(
+  (SELECT value ->> 'until' FROM lg_state WHERE key = '${PAUSE_KEY}'), 0)`;
 
 type BackfillCursor =
   | { readonly version: string; readonly phase: 'catalog'; readonly afterDoc: string }
@@ -92,16 +97,19 @@ export function linkTablesBackfillDueQuery(): {
 } {
   return {
     tables: ['lg_state', 'lg_backfill_retry'],
-    due: `SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS due WHERE ${LINK_TABLES_NOT_BUILT_SQL}
+    due: `SELECT max(due, ${PAUSED_UNTIL_SQL}) AS due FROM (
+      SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER) AS due WHERE ${LINK_TABLES_NOT_BUILT_SQL}
       UNION ALL SELECT MIN(available_at) AS due FROM lg_backfill_retry
-        WHERE available_at < ${LINK_RESOLVE_PARKED_AT}`,
+        WHERE available_at < ${LINK_RESOLVE_PARKED_AT})`,
   };
 }
 
+function backoffMs(attempts: number): number {
+  return Math.min(300_000, 1_000 * 2 ** (attempts - 1));
+}
+
 function retryAfterMs(attempts: number): number | undefined {
-  return attempts >= LINK_TABLES_BACKFILL_MAX_ATTEMPTS
-    ? undefined
-    : Math.min(300_000, 1_000 * 2 ** (attempts - 1));
+  return attempts >= LINK_TABLES_BACKFILL_MAX_ATTEMPTS ? undefined : backoffMs(attempts);
 }
 
 function readCursor(tx: BrainTransaction): BackfillCursor | undefined {
@@ -122,12 +130,27 @@ function openCursor(tx: BrainTransaction): BackfillCursor | undefined {
   return cursor;
 }
 
-function writeCursor(tx: BrainTransaction, cursor: BackfillCursor): void {
+function writeState(tx: BrainTransaction, key: string, value: object): void {
   tx.query(
     `INSERT INTO lg_state (key, value) VALUES (?, ?)
        ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-    [CURSOR_KEY, JSON.stringify(cursor)],
+    [key, JSON.stringify(value)],
   );
+}
+
+function writeCursor(tx: BrainTransaction, cursor: BackfillCursor): void {
+  writeState(tx, CURSOR_KEY, cursor);
+}
+
+function pauseBackfill(tx: BrainTransaction, now: number): number {
+  const failures =
+    (tx.query<{ failures: number }>(
+      "SELECT value ->> 'failures' AS failures FROM lg_state WHERE key = ?",
+      [PAUSE_KEY],
+    ).rows[0]?.failures ?? 0) + 1;
+  const pauseMs = backoffMs(failures);
+  writeState(tx, PAUSE_KEY, { failures, until: now + pauseMs });
+  return pauseMs;
 }
 
 function pagesAfter(tx: BrainTransaction, cursor: BackfillCursor, limit: number): CursorPage[] {
@@ -238,6 +261,7 @@ function backfillStep(
   now: number,
   limits: { readonly catalog: number; readonly index: number },
 ): LinkTablesBackfillStep {
+  tx.query('DELETE FROM lg_state WHERE key = ?', [PAUSE_KEY]);
   const cursor = openCursor(tx);
   if (cursor === undefined) return retryStep(tx, now);
   return cursor.phase === 'catalog'
@@ -245,13 +269,16 @@ function backfillStep(
     : indexStep(tx, cursor, limits.index, now);
 }
 
-function skipFailingPage(tx: BrainTransaction, now: number): string | undefined {
+function nextPage(tx: BrainTransaction, now: number): string | undefined {
+  const cursor = readCursor(tx);
+  return cursor === undefined
+    ? tx.query<{ doc_id: string }>(RETRY_DUE_SQL, [now]).rows[0]?.doc_id
+    : pagesAfter(tx, cursor, 1)[0]?.docId;
+}
+
+function skipPage(tx: BrainTransaction): void {
   const cursor = openCursor(tx);
-  if (cursor === undefined)
-    return tx.query<{ doc_id: string }>(RETRY_DUE_SQL, [now]).rows[0]?.doc_id;
-  const pages = pagesAfter(tx, cursor, 1);
-  advance(tx, cursor, pages, pages.length === 0);
-  return pages[0]?.docId;
+  if (cursor !== undefined) advance(tx, cursor, pagesAfter(tx, cursor, 1), false);
 }
 
 type FailedPage =
@@ -269,9 +296,13 @@ type FailedPage =
       readonly brainId?: string;
     };
 
-function deferFailingPage(tx: BrainTransaction, now: number): FailedPage | undefined {
-  const docId = skipFailingPage(tx, now);
-  if (docId === undefined) return undefined;
+function deferFailingPage(
+  tx: BrainTransaction,
+  docId: string,
+  now: number,
+): FailedPage | undefined {
+  if (nextPage(tx, now) !== docId) return undefined;
+  skipPage(tx);
   const attempts =
     (tx.query<{ attempts: number }>('SELECT attempts FROM lg_backfill_retry WHERE doc_id = ?', [
       docId,
@@ -374,13 +405,30 @@ export async function stepLinkTablesBackfill(db: BrainDb): Promise<LinkTablesBac
       { err: dbErrorFields(batchError) },
       'link tables backfill batch failed; retrying it one page at a time',
     );
+    let page: string | undefined;
     try {
       await mirrorHeadsBeforeIndexing(db, ONE_PAGE.index);
-      return await db.transaction((tx) => backfillStep(tx, db.now(), ONE_PAGE), {
-        mode: 'immediate',
-      });
+      return await db.transaction(
+        (tx) => {
+          page = nextPage(tx, db.now());
+          return backfillStep(tx, db.now(), ONE_PAGE);
+        },
+        { mode: 'immediate' },
+      );
     } catch (error) {
-      const deferred = await db.transaction((tx) => deferFailingPage(tx, db.now()), {
+      const failed = page;
+      if (classifyLinkFailure(error) === 'infrastructure') {
+        const retryAfterMs = await db
+          .transaction((tx) => pauseBackfill(tx, db.now()), { mode: 'immediate' })
+          .catch(() => undefined);
+        log.warn(
+          { docId: failed, retryAfterMs, err: dbErrorFields(error) },
+          'link tables backfill stopped because the database failed; it keeps its place and tries again later, and link reads keep refusing',
+        );
+        throw error;
+      }
+      if (failed === undefined) throw error;
+      const deferred = await db.transaction((tx) => deferFailingPage(tx, failed, db.now()), {
         mode: 'immediate',
       });
       if (deferred === undefined) throw error;
@@ -414,8 +462,9 @@ export async function runLinkTablesBackfill(
   options: LinkTablesBackfillOptions = {},
 ): Promise<LinkTablesBackfillPass> {
   if (
-    (await db.query(`SELECT 1 WHERE ${LINK_TABLES_NOT_BUILT_SQL}`)).rowCount === 0 &&
-    (await db.query(RETRY_DUE_SQL, [db.now()])).rowCount === 0
+    (await db.query(`SELECT 1 WHERE ${PAUSED_UNTIL_SQL} > ?`, [db.now()])).rowCount > 0 ||
+    ((await db.query(`SELECT 1 WHERE ${LINK_TABLES_NOT_BUILT_SQL}`)).rowCount === 0 &&
+      (await db.query(RETRY_DUE_SQL, [db.now()])).rowCount === 0)
   )
     return { steps: [], settled: true };
   const budgetMs = options.budgetMs ?? LINK_TABLES_BACKFILL_PASS_BUDGET_MS;

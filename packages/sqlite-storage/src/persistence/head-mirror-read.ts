@@ -1,14 +1,19 @@
+import { isDocExtension } from '@inkeep/openknowledge-core';
+import { fileNameTitle } from '@inkeep/openknowledge-core/constants/doc-extensions';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type {
   CappedStoredHeads,
   DocId,
+  ListedPageIdentity,
   MirroredHeadResult,
+  PageReads,
   StoredHeadEntry,
   StoredHeadStat,
   StoredHeadsCap,
   StoredHeadsMentionOptions,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import {
+  extractPageTitle,
   getLogger,
   isSystemDoc,
   mentionMatcher,
@@ -21,6 +26,7 @@ import { jsonArrayBatches } from '../db/json-batches.ts';
 import type { BrainDb } from '../db/open.ts';
 import { storedLogHeadSql } from '../doclog/log-state.ts';
 import { readRecentlyWrittenDocIds } from '../doclog/recent-writes.ts';
+import { docFileSuffix } from '../registry/catalog/names.ts';
 import { headAdmitted } from '../search-projection.ts';
 import type { DocLineageResolver } from './capture.ts';
 import { deriveStoredHead } from './head-mirror.ts';
@@ -30,7 +36,7 @@ import {
   StoredMarkdownManifestError,
   StoredPayloadIntegrityError,
 } from './payloads.ts';
-import { RebuildRefusedError } from './rebuild-guard.ts';
+import { REBUILD_WATCH_BYTES, RebuildRefusedError } from './rebuild-guard.ts';
 
 const log = getLogger('sqlite-storage:head-mirror-read');
 
@@ -108,7 +114,7 @@ const LAGGING_HEADS: Record<
   'stale-mirror': staleHeadMirrors,
 };
 
-type UnreplayableOutcome = 'served-mirror' | 'omitted' | 'mirror-read-failed';
+type UnreplayableOutcome = 'served-mirror' | 'omitted' | 'listed-empty' | 'mirror-read-failed';
 
 const UNREPLAYABLE_REPORTS = {
   'served-mirror': {
@@ -120,6 +126,11 @@ const UNREPLAYABLE_REPORTS = {
     once: true,
     message:
       'a stored-heads read could not replay a page whose mirror lags its log and has no mirrored head, so the read leaves the page out',
+  },
+  'listed-empty': {
+    once: true,
+    message:
+      'a page without a stored text copy could not be replayed, so file listings show it with 0 bytes and its file name',
   },
   'mirror-read-failed': {
     once: false,
@@ -164,6 +175,7 @@ export async function readLaggingHead(
   db: BrainDb,
   head: PendingHead,
   reported: UnreplayableReports,
+  unread: 'omitted' | 'listed-empty' = 'omitted',
 ): Promise<LaggingRead> {
   try {
     const { mdText } = await deriveStoredHead(
@@ -191,7 +203,7 @@ export async function readLaggingHead(
       throw redactDbError(fallbackError);
     }
     if (mirror === undefined) {
-      reportUnreplayable(reported, head, error, 'omitted');
+      reportUnreplayable(reported, head, error, unread);
       return { outcome: 'omitted' };
     }
     reportUnreplayable(reported, head, error, 'served-mirror');
@@ -582,6 +594,61 @@ export function createStoredHeadStatReader(options: {
       },
       { mode: 'deferred' },
     );
+}
+
+const UNMIRRORED_SQL = `SELECT w.key AS position, s.head_seq AS seq, s.live_bytes AS bytes,
+    h.total_bytes AS size, h.page_title AS title
+  FROM (SELECT key, value ->> 0 AS doc_id, value ->> 1 AS epoch FROM json_each(?)) w
+  JOIN doc_log_state s ON s.doc_id = w.doc_id AND s.epoch = w.epoch
+  LEFT JOIN doc_md_heads h ON h.doc_id = w.doc_id
+ ORDER BY w.key`;
+
+export function createUnmirroredPageReader(options: {
+  readonly db: BrainDb;
+  readonly registry: DocLineageResolver;
+}): (
+  names: readonly DocumentPath[],
+  reads?: PageReads,
+) => Promise<ReadonlyMap<DocumentPath, ListedPageIdentity>> {
+  const { db, registry } = options;
+  const reported: UnreplayableReports = new Map();
+  return async (names, reads = { historyBytes: 0, pages: new Map() }) => {
+    const { pages } = reads;
+    const targets = names.flatMap((name): StatTarget[] => {
+      if (pages.has(name)) return [];
+      const lineage = registry.lookupForLoad(name);
+      return lineage ? [{ name, id: lineage.id, epoch: lineage.epoch }] : [];
+    });
+    const { rows } = await db.query<{
+      position: number;
+      seq: number;
+      bytes: number;
+      size: number | null;
+      title: string | null;
+    }>(UNMIRRORED_SQL, [JSON.stringify(targets.map((target) => [target.id, target.epoch]))]);
+    for (const { position, seq, bytes, size, title } of rows) {
+      const target = targets[position];
+      if (!target) continue;
+      const { name, id, epoch } = target;
+      if (size !== null) {
+        pages.set(name, { title: title ?? fileNameTitle(name), size });
+        continue;
+      }
+      if (reads.historyBytes + bytes >= REBUILD_WATCH_BYTES) continue;
+      reads.historyBytes += bytes;
+      const head = { docId: id, name, epoch, seq };
+      const read = await readLaggingHead(db, head, reported, 'listed-empty');
+      if (read.outcome === 'omitted') continue;
+      const { content } = read.head;
+      pages.set(name, {
+        title: isDocExtension(docFileSuffix(name))
+          ? extractPageTitle(content, name)
+          : fileNameTitle(name),
+        size: utf8.encode(content).length,
+      });
+    }
+    return pages;
+  };
 }
 
 export function createRecentWritesReader(options: {

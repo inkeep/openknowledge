@@ -37,13 +37,20 @@ function pageIdentity(
   return declared?.icon === undefined ? { title } : { title, icon: declared.icon };
 }
 
+export interface PageReads {
+  historyBytes: number;
+  readonly pages: Map<DocumentPath, ListedPageIdentity>;
+}
+
 export interface DocumentItemReaderOptions {
   readonly registry: Pick<DocRegistry, 'catalogSnapshot' | 'idForPath' | 'recordedTimes'> &
     Partial<Pick<DocRegistry, 'pathForId' | 'documentFacts'>>;
   readonly stats?: Pick<DocumentCorpusReadService, 'statStoredHeads'>;
   readonly pageIdentityFallback?: (
     paths: readonly DocumentPath[],
+    reads?: PageReads,
   ) => Promise<ReadonlyMap<DocumentPath, ListedPageIdentity>>;
+  readonly pageReads?: PageReads;
   readonly resolveLaggingPageIdentity?: (
     facts: DocumentItemFacts,
     version: StoredHeadVersion,
@@ -135,7 +142,7 @@ export function documentItemOf(
 export async function documentItemsOf(
   options: Pick<
     DocumentItemReaderOptions,
-    'stats' | 'pageIdentityFallback' | 'resolveLaggingPageIdentity'
+    'stats' | 'pageIdentityFallback' | 'pageReads' | 'resolveLaggingPageIdentity'
   >,
   facts: readonly DocumentItemFacts[],
 ): Promise<KnownDocumentItem[]> {
@@ -144,7 +151,9 @@ export async function documentItemsOf(
   const stats = await options.stats?.statStoredHeads(paths);
   const lagging = paths.filter((path) => stats?.get(path)?.lagging === true);
   const fallbacks =
-    lagging.length === 0 ? undefined : await options.pageIdentityFallback?.(lagging);
+    lagging.length === 0
+      ? undefined
+      : await options.pageIdentityFallback?.(lagging, options.pageReads);
   const resolve = (
     fact: DocumentItemFacts,
     stat: StoredHeadStat | undefined,

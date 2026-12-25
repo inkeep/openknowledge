@@ -1213,6 +1213,74 @@ test('document sort keys use bounded reads and stay attached to the returned pag
   expect(batchSizes.every((count) => count <= 1000)).toBe(true);
 });
 
+describe('pages whose text copy is not written yet', () => {
+  const unwritten = (count: number, options: Pick<FileListingOptions, 'pageIdentityFallback'>) =>
+    listingOf(
+      Array.from({ length: count }, (_, i) => page(`${i}.md`)),
+      {
+        ...options,
+        revision: createListingRevisionReader(() => '1'),
+        stats: {
+          statStoredHeads: async (paths) =>
+            new Map(
+              paths.map((path) => [
+                path,
+                { size: 0, modifiedAt: CREATED + Number.parseInt(path, 10), lagging: true },
+              ]),
+            ),
+        },
+      },
+    ).listing;
+
+  test('a page the size sort could not read keeps the size its later read finds', async () => {
+    let readable = false;
+    const listing = unwritten(2, {
+      pageIdentityFallback: async (paths) =>
+        new Map(readable ? paths.map((path) => [path, { title: 'Found', size: 600 }]) : []),
+    });
+    const first = await listPage(listing, { sortBy: 'size', limit: 1 });
+    expect(first.items).toMatchObject([{ path: '0.md', title: '0', size: 0 }]);
+    readable = true;
+    const second = await listPage(listing, {
+      sortBy: 'size',
+      limit: 1,
+      cursor: first.nextCursor ?? undefined,
+    });
+    expect(second.items).toMatchObject([{ path: '1.md', title: 'Found', size: 600 }]);
+  });
+
+  test('every batch of one request shares its reads, and the next request starts its own', async () => {
+    const requests: unknown[] = [];
+    const listing = unwritten(600, {
+      pageIdentityFallback: async (_paths, reads) => {
+        requests.push(reads);
+        return new Map();
+      },
+    });
+    await listPage(listing, { sortBy: 'size' });
+    const batches = requests.length;
+    expect(batches).toBeGreaterThan(2);
+    expect(requests[0]).toBeDefined();
+    expect(new Set(requests).size).toBe(1);
+    await listPage(listing, { sortBy: 'size', sortOrder: 'desc' });
+    expect(new Set(requests.slice(batches)).size).toBe(1);
+    expect(new Set(requests).size).toBe(2);
+  });
+
+  test('a sort by time reads only the pages it returns', async () => {
+    const read: string[] = [];
+    const listing = unwritten(3, {
+      pageIdentityFallback: async (paths) => {
+        read.push(...paths);
+        return new Map();
+      },
+    });
+    const { items } = await listPage(listing, { sortBy: 'updatedAt', sortOrder: 'desc', limit: 1 });
+    expect(pathsOf(items)).toEqual(['2.md']);
+    expect(read).toEqual(['2.md']);
+  });
+});
+
 test('a folder chosen by path is listed as the folder its path resolved to, for every selector of it', async () => {
   const contents: Record<string, readonly StoredListedFileRow[]> = {
     A: [asset('a')],
