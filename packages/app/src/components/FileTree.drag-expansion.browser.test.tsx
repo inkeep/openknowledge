@@ -281,16 +281,22 @@ async function releaseAndSettle() {
   }
 }
 
+async function selectExpandedFolders() {
+  for (const path of ['Projects/beta/', 'Projects/beta/notes/', 'Archive/'])
+    await expandFolder(path);
+  await waitFor(() => row('Projects/beta/notes/beta-note.md'), LISTING_TIMEOUT);
+  await waitFor(() => row('Archive/keep.md'), LISTING_TIMEOUT);
+
+  for (const path of ['Projects/alpha/', 'Projects/beta/']) {
+    await userEvent.click(row(path), { modifiers: ['ControlOrMeta'] });
+    await waitFor(() => expect(row(path).getAttribute('aria-selected')).toBe('true'));
+  }
+}
+
 describe('dragging expanded folders onto another folder', () => {
   test('keeps the whole moved subtree when the source refresh arrives before the destination', async () => {
     await mountTree();
-    for (const path of ['Projects/beta/', 'Projects/beta/notes/', 'Archive/'])
-      await expandFolder(path);
-    await waitFor(() => row('Projects/beta/notes/beta-note.md'), LISTING_TIMEOUT);
-
-    await userEvent.click(row('Projects/alpha/'), { modifiers: ['ControlOrMeta'] });
-    await userEvent.click(row('Projects/beta/'), { modifiers: ['ControlOrMeta'] });
-    await waitFor(() => expect(row('Projects/beta/').getAttribute('aria-selected')).toBe('true'));
+    await selectExpandedFolders();
     scenario.holdDestination = 'Archive';
     await userEvent.dragAndDrop(row('Projects/beta/'), row('Archive/'));
     await waitFor(() => expect(scenario.moveRequests).toBe(1));
@@ -321,13 +327,7 @@ describe('dragging expanded folders onto another folder', () => {
 
   test('the folders and their expanded subfolders stay open while the moves run and after', async () => {
     await mountTree();
-    for (const path of ['Projects/beta/', 'Projects/beta/notes/', 'Archive/'])
-      await expandFolder(path);
-    await waitFor(() => row('Projects/beta/notes/beta-note.md'), LISTING_TIMEOUT);
-
-    await userEvent.click(row('Projects/alpha/'), { modifiers: ['ControlOrMeta'] });
-    await userEvent.click(row('Projects/beta/'), { modifiers: ['ControlOrMeta'] });
-    await waitFor(() => expect(row('Projects/beta/').getAttribute('aria-selected')).toBe('true'));
+    await selectExpandedFolders();
     await userEvent.dragAndDrop(row('Projects/beta/'), row('Archive/'));
 
     await waitFor(() => expect(scenario.moveRequests).toBe(1));
@@ -349,13 +349,7 @@ describe('dragging expanded folders onto another folder', () => {
 
   test('a moved folder the user collapses while the batch runs stays collapsed after a refresh', async () => {
     await mountTree();
-    for (const path of ['Projects/beta/', 'Projects/beta/notes/', 'Archive/'])
-      await expandFolder(path);
-    await waitFor(() => row('Projects/beta/notes/beta-note.md'), LISTING_TIMEOUT);
-
-    await userEvent.click(row('Projects/alpha/'), { modifiers: ['ControlOrMeta'] });
-    await userEvent.click(row('Projects/beta/'), { modifiers: ['ControlOrMeta'] });
-    await waitFor(() => expect(row('Projects/beta/').getAttribute('aria-selected')).toBe('true'));
+    await selectExpandedFolders();
     await userEvent.dragAndDrop(row('Projects/beta/'), row('Archive/'));
     await waitFor(() => expect(scenario.moveRequests).toBe(1));
     await afterTheSidebarRefresh();

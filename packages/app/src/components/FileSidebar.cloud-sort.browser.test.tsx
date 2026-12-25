@@ -176,7 +176,7 @@ describe('the hidden files switch for a brain on this computer', () => {
     const treeOption = within(await screen.findByTestId('tree-options-menu')).getByTestId(
       'tree-options-show-hidden-files',
     );
-    expect(treeOption.getAttribute('aria-disabled')).toBeNull();
+    await vi.waitFor(() => expect(treeOption.getAttribute('aria-disabled')).toBeNull());
     expect(treeOption.getAttribute('aria-describedby')).toBeNull();
     await userEvent.click(treeOption);
     await vi.waitFor(async () =>

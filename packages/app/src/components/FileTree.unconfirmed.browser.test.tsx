@@ -305,6 +305,13 @@ function writeRequests(): RecordedRequest[] {
   );
 }
 
+async function waitForLostChangeAttempts(previousWrites = 0) {
+  for (let attempt = 1; attempt <= SENDS_OF_A_LOST_CHANGE; attempt += 1)
+    await waitFor(() =>
+      expect(writeRequests().length).toBeGreaterThanOrEqual(previousWrites + attempt),
+    );
+}
+
 function listingRequests(): number {
   return requestsTo('files').length + requestsTo('folders/revisions').length;
 }
@@ -691,6 +698,7 @@ describe('naming a new file in the tree when Cloud cannot confirm the change', (
     const listingsBefore = listingRequests();
 
     await namePlaceholderAs('notes/plan.py');
+    await waitForLostChangeAttempts();
     await waitFor(() => expect(shownNotices()).toHaveLength(1));
     await waitPastDefaultToastLifetime();
 
@@ -890,6 +898,7 @@ test('a new folder Cloud cannot confirm is sent again with its key, then says it
   await renderTree();
 
   await namePlaceholderAs('notes/plan', /new folder/i);
+  await waitForLostChangeAttempts();
   await waitFor(() => expect(shownNotices()).toHaveLength(1));
   await waitPastDefaultToastLifetime();
 
@@ -1031,6 +1040,7 @@ describe('a file action Cloud cannot confirm', () => {
       await renderTree();
 
       await run();
+      await waitForLostChangeAttempts();
       await waitFor(() => expect(shownNotices()).toHaveLength(1));
       await waitPastDefaultToastLifetime();
 
@@ -1113,6 +1123,7 @@ describe('a file action whose request gets no answer at all', () => {
       await act(async () => {
         run();
       });
+      await waitForLostChangeAttempts();
       await waitFor(() =>
         expect(shownNotices()).toEqual([{ type: 'error', title: CHECK_FILES, description: null }]),
       );
@@ -1163,6 +1174,7 @@ describe('a file action whose request gets no answer at all', () => {
       const listingsBefore = listingRequests();
 
       await run();
+      await waitForLostChangeAttempts();
       await waitFor(() =>
         expect(shownNotices()).toEqual([{ type: 'error', title: CHECK_FILES, description: null }]),
       );
@@ -1284,6 +1296,7 @@ describe('a file action whose request gets no answer at all', () => {
       });
     });
 
+    await waitForLostChangeAttempts();
     await waitFor(() =>
       expect(shownNotices()).toContainEqual({
         type: 'error',
@@ -1331,6 +1344,7 @@ describe('a file action whose request gets no answer at all', () => {
       });
     });
 
+    await waitForLostChangeAttempts(1);
     await waitFor(() =>
       expect(shownNotices()).toContainEqual({
         type: 'error',

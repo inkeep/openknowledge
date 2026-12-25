@@ -100,6 +100,7 @@ test('a new theme starts from the palette in use, takes its slot and opens in it
 
 test('a theme that cannot be created leaves its name in the dialog and says why', async () => {
   const h = await openGallery();
+  await expect.element(page.getByRole('button', { name: 'Edit Ocean' })).toBeVisible();
   await userEvent.click(page.getByRole('button', { name: 'Create new theme' }));
   const dialog = page.getByRole('dialog', { name: 'Name your theme' });
   const name = dialog.getByLabelText('Theme name');

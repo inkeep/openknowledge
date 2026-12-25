@@ -235,6 +235,20 @@ async function mountTree() {
   );
   queries.setQueryData(deviceBrainSettingsKey(brain), answer);
   renderWithPersonalSettings(<Wrapper>{tree()}</Wrapper>);
+  if (scenario.pageSize < scenario.project.length) {
+    const rootContinuations = () =>
+      vi.mocked(fetch).mock.calls.filter(([input, init]) => {
+        const request = parseNamespaceRequest(
+          input instanceof Request ? input.url : String(input),
+          init,
+        );
+        return (
+          request?.kind === 'children' && request.parentPath === '' && request.cursor !== undefined
+        );
+      });
+    await waitFor(() => expect(rootContinuations().length).toBeGreaterThan(0));
+    await waitFor(() => expect(rootContinuations().length).toBeGreaterThan(2));
+  }
   await waitFor(() => row('logo.png'));
   return async (order: DirectorySortOrder) => {
     scenario.sortOrder = order;
@@ -569,13 +583,6 @@ describe('Folders first, nested files', () => {
     await mountTree();
     await waitFor(() => expect(visibleOrder()).toContain('architecture.md'));
 
-    const rootPages = vi
-      .mocked(fetch)
-      .mock.calls.map(([input, init]) =>
-        parseNamespaceRequest(input instanceof Request ? input.url : String(input), init),
-      )
-      .filter((request) => request?.kind === 'children' && request.parentPath === '');
-    expect(rootPages.filter((request) => request?.cursor !== undefined).length).toBeGreaterThan(2);
     expect(visibleOrder()).not.toContain('architecture.png');
     expect(visibleOrder()).not.toContain('budget.csv');
     await userEvent.click(await waitFor(() => toggleOf('architecture.md')));

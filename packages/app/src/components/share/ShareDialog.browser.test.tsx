@@ -1374,7 +1374,9 @@ describe('what the Share button says before and beside other answers', () => {
     const control = screen.getByTestId('share-control');
     expect(control.getAttribute('data-audience')).toBeNull();
     expect(control.getAttribute('aria-label')).toBeNull();
-    expect(within(dialog).queryByRole('region', { name: 'Workspace access' })).toBeNull();
+    await waitFor(() =>
+      expect(within(dialog).queryByRole('region', { name: 'Workspace access' })).toBeNull(),
+    );
     await userEvent.click(retry);
     await waitFor(() =>
       expect(screen.getByTestId('share-control').getAttribute('data-audience')).toBe('people'),

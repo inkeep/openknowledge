@@ -12,7 +12,10 @@ function HideCodex() {
   const overrides = useEnabledOverrides();
   return (
     <>
-      <Button onClick={() => menus.set({ ...menus.value, [terminalEnabledKey('codex')]: false })}>
+      <Button
+        disabled={!menus.canChange}
+        onClick={() => menus.set({ ...menus.value, [terminalEnabledKey('codex')]: false })}
+      >
         Hide Codex
       </Button>
       <output>{JSON.stringify(overrides)}</output>
