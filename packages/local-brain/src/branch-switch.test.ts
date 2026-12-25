@@ -45,11 +45,14 @@ function git(...args: string[]): string {
   );
 }
 
-async function open(): Promise<LocalBrainRuntime> {
+async function open(
+  settle: { readonly gitSettleMs?: number } = { gitSettleMs: 50 },
+): Promise<LocalBrainRuntime> {
   runtime = await openLocalBrainRuntime({
     folder,
     projectDir: folder,
     stateRoot,
+    ...settle,
     resident: async () => undefined,
     invalidateResident: async () => undefined,
     onError: (error) => {
@@ -492,7 +495,7 @@ describe('switching the brain to the checked-out branch', () => {
     expect(isProjectRoot(folder)).toBe(true);
     expect(() => assertOpenKnowledgeBrain(folder)).not.toThrow();
 
-    const reopened = await open();
+    const reopened = await open({});
     await pausedFor(reopened, 'mismatch@.:refs/heads/main:refs/heads/other');
     expect(await canonicalText(reopened, storedDocumentPath('plain.md'))).toBe('plain main\n');
     await switched(reopened);
