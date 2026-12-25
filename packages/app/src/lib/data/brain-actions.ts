@@ -139,7 +139,11 @@ export const brainTransfer: BrainActionDefinition<BrainTransferInput> = {
     host.accountApi.brains.transfer({ ...request, brainId: scope.brainId }),
   landed: async (reads, request) => {
     const read = await reads.brain();
-    return read !== null && read.workspaceId === request.targetWorkspaceId;
+    if (read?.workspaceId !== request.targetWorkspaceId) return false;
+    const asChosen =
+      read.audience === request.audience &&
+      (request.alias === undefined || read.alias === request.alias);
+    return asChosen || 'unknown';
   },
   staleReads: (scope) => {
     const keys = settingsKeys(scope.accountId);
@@ -444,6 +448,7 @@ export type BrainAudienceChange =
       readonly audience: 'restricted';
       readonly audienceEtag: string;
       readonly keep: readonly BrainMemberAssignment[];
+      readonly dropped: readonly string[];
     };
 
 export const brainAudienceChange: BrainActionDefinition<BrainAudienceChange> = {
@@ -460,7 +465,15 @@ export const brainAudienceChange: BrainActionDefinition<BrainAudienceChange> = {
     ...brainPeopleReads(scope),
     settingsKeys(scope.accountId).documentAccess(scope.brainId),
   ],
-  landed: async (reads, { audience }) => (await reads.brain())?.audience === audience,
+  landed: async (reads, change) => {
+    if ((await reads.brain())?.audience !== change.audience) return false;
+    if (change.audience === 'team') return true;
+    const roles = await listedRoles(reads);
+    const asChosen =
+      change.keep.every(({ userId, role }) => roles.get(userId) === role) &&
+      !change.dropped.some((userId) => roles.has(userId));
+    return asChosen || 'unknown';
+  },
 };
 
 function trackPageList(client: QueryClient, queryKey: QueryKey) {
@@ -872,6 +885,7 @@ export function brainRemovalFilters(scope: BrainScope): MutationFilters {
 export interface BrainMakePrivate {
   readonly audienceEtag: string;
   readonly keep: readonly BrainMemberAssignment[];
+  readonly dropped: readonly string[];
 }
 
 export function brainMakePrivateOptions(
@@ -888,12 +902,12 @@ export function brainMakePrivateOptions(
           ? [...settingsAccessReads(scope), ...staleReads]
           : [],
     },
-    mutationFn: ({ audienceEtag, keep }, { client }) =>
+    mutationFn: (choices, { client }) =>
       runBrainAction(
         host,
         brainAudienceChange,
         scope,
-        { audience: 'restricted', audienceEtag, keep },
+        { audience: 'restricted', ...choices },
         client,
       ),
   };

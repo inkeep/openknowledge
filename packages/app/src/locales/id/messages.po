@@ -2799,9 +2799,6 @@ msgstr "Juga ditemukan di komputer ini"
 msgid "Always open files and folders from {host}"
 msgstr "Selalu buka berkas dan folder dari {host}"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "Administrator {workspace} perlu membuat perubahan sebelum Anda dapat bergabung. Undangan Anda masih berlaku, jadi coba lagi setelah mereka melakukannya."
-
 msgid "An agent"
 msgstr "Sebuah agen"
 
@@ -4734,6 +4731,9 @@ msgstr "Tidak dapat menyetujui {domain}. Coba lagi."
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "Tidak dapat membatalkan undangan untuk {email}. Coba lagi."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "Tidak dapat mengubah peran {name}. Hubungi support@openknowledge.com."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "Tidak dapat mengubah peran {name}. Coba lagi."
 
@@ -5012,6 +5012,9 @@ msgstr "Tidak dapat memasang versi {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "Tidak dapat mengundang orang. Coba lagi."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "Tidak dapat bergabung ke {name}. Minta salah satu admin-nya untuk memeriksa anggota dan pengaturan berbaginya, atau menghubungi support@openknowledge.com."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "Tidak dapat bergabung ke {name}. Coba lagi."
@@ -19025,6 +19028,9 @@ msgstr "Anda tidak dapat mengosongkan Tempat Sampah otak ini."
 msgid "You can't invite people to this workspace now."
 msgstr "Anda tidak dapat mengundang orang ke ruang kerja ini sekarang."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "Anda belum dapat bergabung ke {workspace}. Minta salah satu admin-nya untuk memeriksa anggota dan pengaturan berbaginya, atau menghubungi support@openknowledge.com. Undangan Anda masih berlaku."
+
 msgid "You can't leave {brainName} yet"
 msgstr "Anda belum dapat keluar dari {brainName}"
 
@@ -19154,8 +19160,8 @@ msgstr "Anda di ruang kerja ini"
 msgid "You joined {name}."
 msgstr "Anda bergabung ke {name}."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "Anda telah bergabung dengan ruang kerja, tetapi daftar ruang kerja Anda tidak dapat dimuat. Coba lagi."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "Anda telah bergabung dengan ruang kerja, tetapi daftar ruang kerja Anda tidak dapat dimuat."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "Anda telah bergabung dengan ruang kerja. Halaman ini akan terbuka saat akses Anda siap."
@@ -19487,8 +19493,8 @@ msgstr "Akun GitHub Anda tidak memiliki alamat email utama yang terverifikasi. V
 msgid "Your Google Workspace domain"
 msgstr "Domain Google Workspace Anda"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "Undangan Anda telah diterima, tetapi daftar ruang kerja Anda tidak dapat dimuat. Coba lagi."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "Undangan Anda telah diterima, tetapi daftar ruang kerja Anda tidak dapat dimuat."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "Undangan Anda telah diterima. Halaman ini akan terbuka saat akses Anda siap."
@@ -19625,8 +19631,8 @@ msgstr "Ruang kerja Anda telah dibuat, tetapi OpenKnowledge tidak mengonfirmasi 
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "Ruang kerja Anda telah dibuat, tetapi orang di {domain} belum dapat bergabung sendiri."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "Ruang kerja Anda telah dibuat, tetapi daftar ruang kerja Anda tidak dapat dimuat. Coba lagi."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "Ruang kerja Anda telah dibuat, tetapi daftar ruang kerja Anda tidak dapat dimuat."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "Ruang kerja Anda telah dibuat. Halaman ini akan terbuka saat akses Anda siap."

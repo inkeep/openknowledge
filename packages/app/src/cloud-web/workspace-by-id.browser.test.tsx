@@ -394,7 +394,7 @@ describe('a workspace opened by its id', () => {
         screen.queryByRole('heading', { name: 'Your workspace access is being applied' }),
       ).toBeNull();
       expect(shownPage().textContent).toContain(
-        "Your invitation was accepted, but your workspace list couldn't be loaded. Try again.",
+        "Your invitation was accepted, but your workspace list couldn't be loaded.",
       );
       expect(within(shownPage()).getByRole('status')).toBe(region);
       expect(within(shownPage()).getByRole('button', { name: 'Report a bug' })).toBeVisible();
@@ -403,7 +403,7 @@ describe('a workspace opened by its id', () => {
         within(region).getByRole('heading', { name: "Your workspaces couldn't be loaded." }),
       ).toBeTruthy();
       expect(region.textContent).toContain(
-        "Your invitation was accepted, but your workspace list couldn't be loaded. Try again.",
+        "Your invitation was accepted, but your workspace list couldn't be loaded.",
       );
       if (source === 'retry') {
         expect(screen.getByRole('button', { name: 'Try again' })).toBe(retry);

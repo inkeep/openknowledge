@@ -296,7 +296,7 @@ export function ShellPageError({
       icon={<CloudOffIcon aria-hidden="true" />}
       arrivalPath={null}
       title={title}
-      guidance={failure.read === 'workspaces' ? workspaceListGuidance(failure.error) : undefined}
+      guidance={workspaceListGuidance(failure.error)}
       workspaceAlias={workspaceAlias}
       onRetry={onRetry}
       onReconnect={onReconnect}

@@ -28,6 +28,14 @@ export function useJoinFailureText(failure: JoinWorkspacesFailure | null): Prose
           }),
           { name },
         );
+      case 'administrator-required':
+        return namedMessage(
+          msg({
+            message:
+              "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com.",
+          }),
+          { name },
+        );
       case 'brain-access-blocked':
         return invitationHoldUpMessage('brain-access-blocked', name);
       case 'brain-setting-up':

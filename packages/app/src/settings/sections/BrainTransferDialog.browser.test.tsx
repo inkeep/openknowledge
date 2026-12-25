@@ -779,6 +779,39 @@ describe('Transfer to another workspace: refusals and destinations', () => {
     expect(moved).not.toHaveBeenCalled();
   });
 
+  test('a transfer whose answer is lost while another Owner moved the brain there with other access says the outcome is unknown', async () => {
+    const moved = vi.fn();
+    const h = mountTransfer({ moved });
+    const dialog = await openTransfer(h);
+    await ready(dialog);
+    const answer = h.fake.hold('brains.transfer', { phase: 'request' });
+    onTestFinished(() => answer.release());
+    h.fake.failNext('brains.transfer', { answer: 'none', applied: false });
+    await h.user.click(within(dialog).getByRole('button', { name: 'Transfer' }));
+    const { body } = await answer.reached;
+    const { targetWorkspaceId, audience } = body as SentTransfer;
+    const state = h.fake.brains.get(SCOPE.brainId);
+    if (state === undefined) throw new Error('Expected the Docs brain');
+    state.brain = {
+      ...state.brain,
+      workspaceId: targetWorkspaceId,
+      audience: audience === 'team' ? 'restricted' : 'team',
+    };
+    const brainReads = () =>
+      h.fake.requests.filter((request) => request.operation === 'brains.get').length;
+    const readsBefore = brainReads();
+    answer.release();
+
+    const unclear = "It isn't clear whether the brain was transferred. Reload the page to check.";
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(unclear);
+    await vi.waitFor(() => {
+      expect(brainReads()).toBeGreaterThan(readsBefore + 1);
+      expect(h.queries.isFetching()).toBe(0);
+    });
+    expect(within(dialog).getByRole('alert').textContent).toBe(unclear);
+    expect(moved).not.toHaveBeenCalled();
+  });
+
   test('while the transfer is in flight the dialog says so and Escape does not close it', async () => {
     const moved = vi.fn();
     const h = mountTransfer({ moved });

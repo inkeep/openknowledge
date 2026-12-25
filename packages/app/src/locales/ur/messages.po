@@ -2799,9 +2799,6 @@ msgstr "اس کمپیوٹر پر بھی ملے"
 msgid "Always open files and folders from {host}"
 msgstr "{host} سے فائلیں اور فولڈر ہمیشہ کھولیں"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "آپ کے شامل ہونے سے پہلے {workspace} کے کسی منتظم کو ایک تبدیلی کرنی ہوگی۔ آپ کی دعوت اب بھی کارآمد ہے، اس لیے ان کے ایسا کرنے کے بعد دوبارہ کوشش کریں۔"
-
 msgid "An agent"
 msgstr "ایک ایجنٹ"
 
@@ -4734,6 +4731,9 @@ msgstr "{domain} کو منظور نہیں کیا جا سکا۔ دوبارہ کو
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "{email} کی دعوت منسوخ نہیں کی جا سکی۔ دوبارہ کوشش کریں۔"
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "{name} کا کردار تبدیل نہیں کیا جا سکا۔ support@openknowledge.com سے رابطہ کریں۔"
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "{name} کا کردار تبدیل نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
 
@@ -5012,6 +5012,9 @@ msgstr "ورژن {version} نصب نہیں ہو سکا"
 
 msgid "Couldn't invite people. Try again."
 msgstr "لوگوں کو مدعو نہیں کیا جا سکا۔ دوبارہ کوشش کریں۔"
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "{name} میں شامل نہیں ہوا جا سکا۔ اس کے کسی ایڈمن سے کہیں کہ وہ اس کے اراکین اور شیئرنگ دیکھے، یا support@openknowledge.com سے رابطہ کرے۔"
 
 msgid "Couldn't join {name}. Try again."
 msgstr "{name} میں شامل نہیں ہوا جا سکا۔ دوبارہ کوشش کریں۔"
@@ -19025,6 +19028,9 @@ msgstr "آپ اس دماغ کی ردی خالی نہیں کر سکتے۔"
 msgid "You can't invite people to this workspace now."
 msgstr "آپ ابھی اس ورک اسپیس میں لوگوں کو مدعو نہیں کر سکتے۔"
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "آپ ابھی {workspace} میں شامل نہیں ہو سکتے۔ اس کے کسی ایڈمن سے کہیں کہ وہ اس کے اراکین اور شیئرنگ دیکھے، یا support@openknowledge.com سے رابطہ کرے۔ آپ کی دعوت اب بھی کارآمد ہے۔"
+
 msgid "You can't leave {brainName} yet"
 msgstr "آپ ابھی {brainName} نہیں چھوڑ سکتے"
 
@@ -19154,8 +19160,8 @@ msgstr "اس ورک اسپیس میں آپ"
 msgid "You joined {name}."
 msgstr "آپ {name} میں شامل ہو گئے۔"
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "آپ ورک اسپیس میں شامل ہو گئے ہیں، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "آپ ورک اسپیس میں شامل ہو گئے ہیں، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔"
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "آپ ورک اسپیس میں شامل ہو گئے ہیں۔ رسائی تیار ہونے پر یہ صفحہ کھل جائے گا۔"
@@ -19487,8 +19493,8 @@ msgstr "آپ کے GitHub اکاؤنٹ میں کوئی تصدیق شدہ بنیا
 msgid "Your Google Workspace domain"
 msgstr "آپ کا Google Workspace ڈومین"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "آپ کی دعوت قبول کر لی گئی ہے، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "آپ کی دعوت قبول کر لی گئی ہے، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔"
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "آپ کی دعوت قبول ہو گئی ہے۔ رسائی تیار ہونے پر یہ صفحہ کھل جائے گا۔"
@@ -19625,8 +19631,8 @@ msgstr "آپ کی ورک اسپیس بن گئی ہے، لیکن OpenKnowledge ن
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "آپ کی ورک اسپیس بن گئی ہے، لیکن {domain} کے لوگ ابھی خود سے شامل نہیں ہو سکتے۔"
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "آپ کی ورک اسپیس بن گئی ہے، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "آپ کی ورک اسپیس بن گئی ہے، لیکن آپ کی ورک اسپیس کی فہرست لوڈ نہیں ہو سکی۔"
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "آپ کی ورک اسپیس بن گئی ہے۔ رسائی تیار ہونے پر یہ صفحہ کھل جائے گا۔"

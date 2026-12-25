@@ -2799,9 +2799,6 @@ msgstr "Also found on this computer"
 msgid "Always open files and folders from {host}"
 msgstr "Always open files and folders from {host}"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-
 msgid "An agent"
 msgstr "An agent"
 
@@ -4734,6 +4731,9 @@ msgstr "Couldn't approve {domain}. Try again."
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "Couldn't cancel the invitation for {email}. Try again."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "Couldn't change {name}'s role. Contact support@openknowledge.com."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "Couldn't change {name}'s role. Try again."
 
@@ -5012,6 +5012,9 @@ msgstr "Couldn't install version {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "Couldn't invite people. Try again."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "Couldn't join {name}. Try again."
@@ -19025,6 +19028,9 @@ msgstr "You can't empty this brain's trash."
 msgid "You can't invite people to this workspace now."
 msgstr "You can't invite people to this workspace now."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+
 msgid "You can't leave {brainName} yet"
 msgstr "You can't leave {brainName} yet"
 
@@ -19154,8 +19160,8 @@ msgstr "You in this workspace"
 msgid "You joined {name}."
 msgstr "You joined {name}."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "You joined the workspace, but your workspace list couldn't be loaded. Try again."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "You joined the workspace, but your workspace list couldn't be loaded."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "You joined the workspace. This page will open when your access is ready."
@@ -19487,8 +19493,8 @@ msgstr "Your GitHub account has no verified primary email address. Verify your e
 msgid "Your Google Workspace domain"
 msgstr "Your Google Workspace domain"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "Your invitation was accepted, but your workspace list couldn't be loaded."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "Your invitation was accepted. This page will open when your access is ready."
@@ -19625,8 +19631,8 @@ msgstr "Your workspace was created, but OpenKnowledge did not confirm whether pe
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "Your workspace was created, but people at {domain} can't join on their own yet."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "Your workspace was created, but your workspace list couldn't be loaded. Try again."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "Your workspace was created, but your workspace list couldn't be loaded."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "Your workspace was created. This page will open when your access is ready."

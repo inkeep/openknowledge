@@ -2799,9 +2799,6 @@ msgstr "이 컴퓨터에서도 찾음"
 msgid "Always open files and folders from {host}"
 msgstr "{host}의 파일과 폴더를 항상 열기"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "참여하려면 먼저 {workspace}의 관리자가 변경해야 할 사항이 있습니다. 초대는 여전히 유효하니 관리자가 변경한 후 다시 시도하세요."
-
 msgid "An agent"
 msgstr "에이전트"
 
@@ -4734,6 +4731,9 @@ msgstr "{domain}을(를) 승인할 수 없습니다. 다시 시도하세요."
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "{email}에 대한 초대를 취소할 수 없습니다. 다시 시도하세요."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "{name}의 역할을 변경할 수 없습니다. support@openknowledge.com으로 문의하세요."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "{name}의 역할을 변경할 수 없습니다. 다시 시도하세요."
 
@@ -5012,6 +5012,9 @@ msgstr "버전 {version}을(를) 설치할 수 없습니다"
 
 msgid "Couldn't invite people. Try again."
 msgstr "사람을 초대할 수 없습니다. 다시 시도하세요."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "{name}에 참여할 수 없습니다. 관리자에게 멤버와 공유 설정을 확인하거나 support@openknowledge.com으로 문의해 달라고 요청하세요."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "{name}에 참여할 수 없습니다. 다시 시도하세요."
@@ -19025,6 +19028,9 @@ msgstr "이 브레인의 휴지통을 비울 수 없습니다."
 msgid "You can't invite people to this workspace now."
 msgstr "지금은 이 워크스페이스에 사람을 초대할 수 없습니다."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "아직 {workspace}에 참여할 수 없습니다. 관리자에게 멤버와 공유 설정을 확인하거나 support@openknowledge.com으로 문의해 달라고 요청하세요. 초대는 여전히 유효합니다."
+
 msgid "You can't leave {brainName} yet"
 msgstr "아직 {brainName}에서 나갈 수 없습니다"
 
@@ -19154,8 +19160,8 @@ msgstr "이 워크스페이스에서의 나"
 msgid "You joined {name}."
 msgstr "{name}에 참여했습니다."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "워크스페이스에 참여했지만 워크스페이스 목록을 불러오지 못했습니다. 다시 시도하세요."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "워크스페이스에 참여했지만 워크스페이스 목록을 불러오지 못했습니다."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "워크스페이스에 참여했습니다. 접근 권한이 준비되면 이 페이지가 열립니다."
@@ -19487,8 +19493,8 @@ msgstr "GitHub 계정에 인증된 기본 이메일 주소가 없습니다. GitH
 msgid "Your Google Workspace domain"
 msgstr "내 Google Workspace 도메인"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "초대를 수락했지만 워크스페이스 목록을 불러오지 못했습니다. 다시 시도하세요."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "초대를 수락했지만 워크스페이스 목록을 불러오지 못했습니다."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "초대를 수락했습니다. 접근 권한이 준비되면 이 페이지가 열립니다."
@@ -19625,8 +19631,8 @@ msgstr "워크스페이스를 만들었지만 OpenKnowledge에서 {domain} 사�
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "워크스페이스를 만들었지만 {domain} 사용자는 아직 직접 참여할 수 없습니다."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "워크스페이스를 만들었지만 워크스페이스 목록을 불러오지 못했습니다. 다시 시도하세요."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "워크스페이스를 만들었지만 워크스페이스 목록을 불러오지 못했습니다."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "워크스페이스를 만들었습니다. 접근 권한이 준비되면 이 페이지가 열립니다."

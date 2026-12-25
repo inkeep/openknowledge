@@ -97,6 +97,10 @@ function readableWorkspaceList() {
   return Response.json({ items: [READABLE_WORKSPACE], nextCursor: null });
 }
 
+function noWorkspaces() {
+  return Response.json({ items: [], nextCursor: null });
+}
+
 function refusedWorkspaceList() {
   const { body, headers, status } = publicApiErrorEnvelope('FORBIDDEN', 'Workspace list refused');
   return new Response(body, { headers, status });
@@ -116,9 +120,11 @@ function openSignedInDesktop(
   {
     about = () => ABOUT,
     updateEligibility = 'vendor',
+    unreadable,
   }: {
     readonly about?: () => OkAboutInfo;
     readonly updateEligibility?: OkDesktopBridge['config']['updateEligibility'];
+    readonly unreadable?: 'me.get' | 'brains.list';
   } = {},
 ) {
   const brainServer = { WebSocket: brainDocumentSocket('A note in this local brain.') };
@@ -150,6 +156,7 @@ function openSignedInDesktop(
       endpoint.answerCloud('workspaces.brains.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.invitations.list', () => ({ items: [], nextCursor: null }));
       endpoint.answerCloud('me.joinableWorkspaces.list', () => ({ items: [], nextCursor: null }));
+      if (unreadable !== undefined) endpoint.answerCloud(unreadable, () => Response.json({}));
     },
   });
 }
@@ -196,9 +203,9 @@ async function createdWorkspaceArrivalAfterListRead(failedWorkspaceList: () => R
     .filter({ has: page.getByRole('heading', { name: "Your workspaces couldn't be loaded." }) });
   await expect
     .element(
-      arrival.getByText(
-        "Your workspace was created, but your workspace list couldn't be loaded. Try again.",
-      ),
+      arrival.getByText("Your workspace was created, but your workspace list couldn't be loaded.", {
+        exact: true,
+      }),
     )
     .toBeVisible();
   await expect.element(arrival.getByRole('button', { name: 'Try again' })).toBeVisible();
@@ -251,6 +258,22 @@ test('the desktop doorway explains how to recover from an unreadable workspace l
   expect(failure.element().textContent).toMatch(UPDATE_DESKTOP);
   await expect.element(failure.getByText(UPDATE_DESKTOP)).toBeVisible();
 });
+
+test.for([
+  { read: 'account', unreadable: 'me.get', title: "Your account couldn't be loaded." },
+  { read: 'shared brains', unreadable: 'brains.list', title: "Brains couldn't be loaded." },
+] as const)(
+  'the desktop doorway explains how to recover from an unreadable answer about the $read',
+  async ({ unreadable, title }) => {
+    await openSignedInDesktop('/', noWorkspaces, { unreadable });
+    const failure = page
+      .getByRole('main')
+      .filter({ has: page.getByRole('alert').getByRole('heading', { name: title }) });
+
+    await expectUpdateBeforeTryAgain(failure);
+    await expect.element(failure.getByText(UPDATE_DESKTOP)).toBeVisible();
+  },
+);
 
 test('the desktop doorway retries an ordinary workspace list failure', async () => {
   let workspaceList = refusedWorkspaceList;

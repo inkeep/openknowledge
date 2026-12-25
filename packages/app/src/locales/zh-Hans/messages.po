@@ -2799,9 +2799,6 @@ msgstr "也在这台电脑上找到"
 msgid "Always open files and folders from {host}"
 msgstr "始终打开 {host} 上的文件和文件夹"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "在你加入之前，{workspace} 的管理员需要先进行一项更改。你的邀请仍然有效，请在管理员完成后重试。"
-
 msgid "An agent"
 msgstr "一个智能体"
 
@@ -4734,6 +4731,9 @@ msgstr "无法批准 {domain}。请重试。"
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "无法取消发给 {email} 的邀请。请重试。"
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "无法更改 {name} 的角色。请联系 support@openknowledge.com。"
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "无法更改 {name} 的角色。请重试。"
 
@@ -5012,6 +5012,9 @@ msgstr "无法安装版本 {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "无法邀请成员。请重试。"
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "无法加入 {name}。请让其管理员检查成员和共享设置，或联系 support@openknowledge.com。"
 
 msgid "Couldn't join {name}. Try again."
 msgstr "无法加入 {name}。请重试。"
@@ -19025,6 +19028,9 @@ msgstr "你无法清空此大脑的废纸篓。"
 msgid "You can't invite people to this workspace now."
 msgstr "你现在无法邀请他人加入此工作区。"
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "你暂时无法加入 {workspace}。请让其管理员检查成员和共享设置，或联系 support@openknowledge.com。你的邀请仍然有效。"
+
 msgid "You can't leave {brainName} yet"
 msgstr "你暂时无法退出 {brainName}"
 
@@ -19154,8 +19160,8 @@ msgstr "你在此工作区中"
 msgid "You joined {name}."
 msgstr "你已加入 {name}。"
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "你已加入该工作区，但无法加载你的工作区列表。请重试。"
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "你已加入该工作区，但无法加载你的工作区列表。"
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "你已加入该工作区。访问权限就绪后，此页面将自动打开。"
@@ -19487,8 +19493,8 @@ msgstr "你的 GitHub 账户没有经过验证的主电子邮件地址。请在 
 msgid "Your Google Workspace domain"
 msgstr "你的 Google Workspace 域名"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "邀请已接受，但无法加载你的工作区列表。请重试。"
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "邀请已接受，但无法加载你的工作区列表。"
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "你已接受邀请。访问权限就绪后，此页面将自动打开。"
@@ -19625,8 +19631,8 @@ msgstr "工作区已创建，但 OpenKnowledge 未确认 {domain} 的成员能�
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "工作区已创建，但 {domain} 的成员还不能自行加入。"
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "工作区已创建，但无法加载你的工作区列表。请重试。"
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "工作区已创建，但无法加载你的工作区列表。"
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "你的工作区已创建。访问权限就绪后，此页面将自动打开。"

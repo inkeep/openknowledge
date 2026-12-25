@@ -2345,7 +2345,7 @@ describe('SetupWorkspaceApp', () => {
       409,
       'ADMINISTRATOR_REQUIRED',
       undefined,
-      'An administrator of Beta needs to make a change before you can join. Your invitation still works, so try again once they have.',
+      "You can't join Beta yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
     ],
     [
       409,
@@ -3153,6 +3153,12 @@ describe('SetupWorkspaceApp', () => {
       true,
     ],
     [409, 'CONFLICT', "Couldn't join Acme. Try again.", true],
+    [
+      409,
+      'ADMINISTRATOR_REQUIRED',
+      "Couldn't join Acme. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com.",
+      true,
+    ],
     [
       409,
       'WORKSPACE_MEMBERSHIP_LIMIT',

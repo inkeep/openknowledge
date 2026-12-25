@@ -2799,9 +2799,6 @@ msgstr "इस कंप्यूटर पर भी मिले"
 msgid "Always open files and folders from {host}"
 msgstr "{host} की फ़ाइलें और फ़ोल्डर हमेशा खोलें"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "आपके शामिल होने से पहले {workspace} के किसी व्यवस्थापक को एक बदलाव करना होगा। आपका आमंत्रण अभी भी मान्य है, इसलिए उनके ऐसा करने के बाद फिर कोशिश करें।"
-
 msgid "An agent"
 msgstr "एक एजेंट"
 
@@ -4734,6 +4731,9 @@ msgstr "{domain} को स्वीकृत नहीं किया जा �
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "{email} का आमंत्रण रद्द नहीं किया जा सका। फिर से कोशिश करें।"
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "{name} की भूमिका नहीं बदली जा सकी। support@openknowledge.com से संपर्क करें।"
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "{name} की भूमिका नहीं बदली जा सकी। फिर कोशिश करें।"
 
@@ -5012,6 +5012,9 @@ msgstr "संस्करण {version} इंस्टॉल नहीं ह�
 
 msgid "Couldn't invite people. Try again."
 msgstr "लोगों को आमंत्रित नहीं किया जा सका। फिर से कोशिश करें।"
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "{name} से नहीं जुड़ा जा सका। इसके किसी एडमिन से इसके सदस्यों और साझाकरण की जाँच करने या support@openknowledge.com से संपर्क करने के लिए कहें।"
 
 msgid "Couldn't join {name}. Try again."
 msgstr "{name} से नहीं जुड़ा जा सका। फिर से कोशिश करें।"
@@ -19025,6 +19028,9 @@ msgstr "आप इस ब्रेन का ट्रैश खाली नह
 msgid "You can't invite people to this workspace now."
 msgstr "आप अभी इस कार्यक्षेत्र में लोगों को आमंत्रित नहीं कर सकते।"
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "आप अभी {workspace} में शामिल नहीं हो सकते। इसके किसी एडमिन से इसके सदस्यों और साझाकरण की जाँच करने या support@openknowledge.com से संपर्क करने के लिए कहें। आपका आमंत्रण अभी भी मान्य है।"
+
 msgid "You can't leave {brainName} yet"
 msgstr "आप अभी {brainName} नहीं छोड़ सकते"
 
@@ -19154,8 +19160,8 @@ msgstr "इस कार्यक्षेत्र में आप"
 msgid "You joined {name}."
 msgstr "आप {name} से जुड़ गए।"
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "आप कार्यक्षेत्र में शामिल हो गए हैं, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी। फिर से कोशिश करें।"
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "आप कार्यक्षेत्र में शामिल हो गए हैं, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी।"
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "आप कार्यक्षेत्र में शामिल हो गए हैं। पहुँच तैयार होने पर यह पेज खुल जाएगा।"
@@ -19487,8 +19493,8 @@ msgstr "आपके GitHub खाते में कोई सत्याप�
 msgid "Your Google Workspace domain"
 msgstr "आपका Google Workspace डोमेन"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "आपका आमंत्रण स्वीकार कर लिया गया है, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी। फिर से कोशिश करें।"
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "आपका आमंत्रण स्वीकार कर लिया गया है, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी।"
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "आपका निमंत्रण स्वीकार कर लिया गया है। पहुँच तैयार होने पर यह पेज खुल जाएगा।"
@@ -19625,8 +19631,8 @@ msgstr "आपका कार्यक्षेत्र बना दिया
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "आपका कार्यक्षेत्र बना दिया गया है, लेकिन {domain} के लोग अभी खुद से शामिल नहीं हो सकते।"
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "आपका कार्यक्षेत्र बना दिया गया है, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी। फिर से कोशिश करें।"
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "आपका कार्यक्षेत्र बना दिया गया है, लेकिन आपके कार्यक्षेत्रों की सूची लोड नहीं हो सकी।"
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "आपका कार्यक्षेत्र बना दिया गया है। पहुँच तैयार होने पर यह पेज खुल जाएगा।"

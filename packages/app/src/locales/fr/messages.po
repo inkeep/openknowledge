@@ -2799,9 +2799,6 @@ msgstr "Aussi trouvés sur cet ordinateur"
 msgid "Always open files and folders from {host}"
 msgstr "Toujours ouvrir les fichiers et les dossiers de {host}"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "Un administrateur de {workspace} doit effectuer une modification avant que vous puissiez rejoindre cet espace. Votre invitation reste valable : réessayez une fois que c’est fait."
-
 msgid "An agent"
 msgstr "un agent"
 
@@ -4734,6 +4731,9 @@ msgstr "Impossible d’approuver {domain}. Réessayez."
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "Impossible d’annuler l’invitation pour {email}. Réessayez."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "Impossible de modifier le rôle de {name}. Contactez support@openknowledge.com."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "Impossible de modifier le rôle de {name}. Réessayez."
 
@@ -5012,6 +5012,9 @@ msgstr "Impossible d’installer la version {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "Impossible d’inviter ces personnes. Réessayez."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "Impossible de rejoindre {name}. Demandez à l’un de ses administrateurs de vérifier les membres et les partages, ou de contacter support@openknowledge.com."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "Impossible de rejoindre {name}. Réessayez."
@@ -19025,6 +19028,9 @@ msgstr "Vous ne pouvez pas vider la corbeille de ce cerveau."
 msgid "You can't invite people to this workspace now."
 msgstr "Vous ne pouvez pas inviter de personnes dans cet espace de travail pour le moment."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "Vous ne pouvez pas encore rejoindre {workspace}. Demandez à l’un de ses administrateurs de vérifier les membres et les partages, ou de contacter support@openknowledge.com. Votre invitation reste valable."
+
 msgid "You can't leave {brainName} yet"
 msgstr "Vous ne pouvez pas encore quitter {brainName}"
 
@@ -19154,8 +19160,8 @@ msgstr "Vous dans cet espace de travail"
 msgid "You joined {name}."
 msgstr "Vous avez rejoint {name}."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "Vous avez rejoint l’espace de travail, mais votre liste d'espaces de travail n'a pas pu être chargée. Réessayez."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "Vous avez rejoint l’espace de travail, mais votre liste d'espaces de travail n'a pas pu être chargée."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "Vous avez rejoint l’espace de travail. Cette page s’ouvrira lorsque votre accès sera prêt."
@@ -19487,8 +19493,8 @@ msgstr "Votre compte GitHub n’a pas d’adresse e-mail principale vérifiée. 
 msgid "Your Google Workspace domain"
 msgstr "Votre domaine Google Workspace"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "Votre invitation a été acceptée, mais votre liste d'espaces de travail n'a pas pu être chargée. Réessayez."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "Votre invitation a été acceptée, mais votre liste d'espaces de travail n'a pas pu être chargée."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "Votre invitation a été acceptée. Cette page s’ouvrira lorsque votre accès sera prêt."
@@ -19625,8 +19631,8 @@ msgstr "Votre espace de travail a été créé, mais OpenKnowledge n’a pas con
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "Votre espace de travail a été créé, mais les personnes de {domain} ne peuvent pas encore le rejoindre par elles-mêmes."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "Votre espace de travail a été créé, mais votre liste d'espaces de travail n'a pas pu être chargée. Réessayez."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "Votre espace de travail a été créé, mais votre liste d'espaces de travail n'a pas pu être chargée."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "Votre espace de travail a été créé. Cette page s’ouvrira lorsque votre accès sera prêt."

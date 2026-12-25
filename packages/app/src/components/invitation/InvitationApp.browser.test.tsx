@@ -1230,7 +1230,7 @@ describe('a pending invitation for the signed-in recipient', () => {
       'ADMINISTRATOR_REQUIRED',
       {},
       'invitation-administrator-required',
-      'An administrator of Acme needs to make a change before you can join. Your invitation still works, so try again once they have.',
+      "You can't join Acme yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
     ],
     [
       'workspace_read_only',

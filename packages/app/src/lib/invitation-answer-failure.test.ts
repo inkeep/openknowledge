@@ -167,7 +167,7 @@ const EXPECTED: Record<Answer, Record<Caller, string>> = {
   'conflict needing an administrator': {
     'invitation page accept': 'administrator-required',
     'inbox join': 'administrator-required',
-    'setup company join': 'failed',
+    'setup company join': 'administrator-required',
   },
   'conflict on a blocked brain': {
     'invitation page accept': 'brain-access-blocked',

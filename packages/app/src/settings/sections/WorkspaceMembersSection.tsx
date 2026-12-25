@@ -818,6 +818,8 @@ function ManagedMemberRow({
           return t(REASON_COPY.last_owner());
         case 'member_removed':
           return t(REASON_COPY.member_removed(name));
+        case 'administrator_required':
+          return t`Couldn't change ${name}'s role. Contact support@openknowledge.com.`;
         default:
           return undefined;
       }

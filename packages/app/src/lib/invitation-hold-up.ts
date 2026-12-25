@@ -52,7 +52,7 @@ export function invitationHoldUpMessage(holdUp: InvitationHoldUp['reason'], work
       return namedMessage(
         msg({
           message:
-            'An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have.',
+            "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works.",
         }),
         { workspace },
       );

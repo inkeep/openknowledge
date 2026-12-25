@@ -1419,6 +1419,73 @@ describe('Brain People and access', () => {
     await vi.waitFor(async () => expect((await roleButton('Cy')).textContent).toContain('Editor'));
   });
 
+  test.each([
+    {
+      answer: 'is lost',
+      lost: true,
+      message: "It isn't clear whether the change was saved. Check the list before trying again.",
+    },
+    {
+      answer: 'says that access changed',
+      lost: false,
+      message: 'Who has access changed. Check the list and try again.',
+    },
+  ])(
+    'when another Owner made the brain private first and the answer $answer, the choices stay and cannot be sent again',
+    async ({ lost, message }) => {
+      const h = mountPeople(
+        docs({
+          people: [
+            { ...CY, role: null },
+            { ...DEE, role: null },
+          ],
+        }),
+      );
+      const dialog = await openMakePrivate(h);
+      await keep(h, dialog, 'Cy', 'Editor');
+      const state = h.fake.brains.get(BRAIN_ID);
+      if (state === undefined) throw new Error('The Docs brain is not seeded.');
+      state.brain = { ...state.brain, audience: 'restricted' };
+      state.people = state.people.map((person) => ({ ...person, role: person.role ?? 'editor' }));
+      if (lost) h.fake.failNext('brains.audience.switch', { answer: 'none', applied: false });
+      const audienceReads = sent(h.fake, 'brains.audience.get').length;
+      const save = within(dialog).getByRole('button', { name: 'Make private' });
+      await h.user.click(save);
+      expect((await within(dialog).findByRole('alert')).textContent).toBe(message);
+      await vi.waitFor(() => {
+        expect(sent(h.fake, 'brains.audience.get').length).toBeGreaterThan(audienceReads);
+        expect(h.queries.isFetching()).toBe(0);
+      });
+      expect(await keepRoleButton(dialog, 'Cy')).toHaveAccessibleName('Editor, role for Cy');
+      expect(within(dialog).getByText('1 person will lose access')).toBeVisible();
+      await keep(h, dialog, 'Cy', 'Viewer');
+      expect(within(dialog).getByRole('alert').textContent).toBe(message);
+      expect(save).toBeDisabled();
+      expect(sent(h.fake, 'brains.audience.switch')).toHaveLength(1);
+    },
+  );
+
+  test('when a refresh shows that the brain is private already, the choices stay and cannot be sent', async () => {
+    const h = mountPeople(
+      docs({
+        people: [
+          { ...CY, role: null },
+          { ...DEE, role: null },
+        ],
+      }),
+    );
+    const dialog = await openMakePrivate(h);
+    await keep(h, dialog, 'Cy', 'Editor');
+    const save = within(dialog).getByRole('button', { name: 'Make private' });
+    expect(save).toBeEnabled();
+    const state = h.fake.brains.get(BRAIN_ID);
+    if (state === undefined) throw new Error('The Docs brain is not seeded.');
+    state.brain = { ...state.brain, audience: 'restricted' };
+    await h.queries.invalidateQueries();
+    await vi.waitFor(() => expect(save).toBeDisabled());
+    expect(await keepRoleButton(dialog, 'Cy')).toHaveAccessibleName('Editor, role for Cy');
+  });
+
   test('keeping someone who has left the workspace names them and changes nothing', async () => {
     const h = mountPeople(
       docs({

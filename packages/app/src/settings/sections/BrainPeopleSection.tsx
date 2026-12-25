@@ -640,6 +640,8 @@ function MakePrivateDialog({
     workspacePickablePeopleReadOptions(async () => people.host, people.scope),
   );
   const [picked, setPicked] = useState<ReadonlyMap<string, KeptPerson>>(new Map());
+  const [preview, setPreview] = useState(audienceRead);
+  if (audienceRead.audience === 'team' && audienceRead !== preview) setPreview(audienceRead);
   const headingId = useId();
   const makePrivate = useMutation({
     ...brainMakePrivateOptions(people.host, people.scope),
@@ -653,12 +655,13 @@ function MakePrivateDialog({
   });
   const canAddOwner = people.access.allowsAction('brains.members.add', { owner: true });
   const roles = ROLES.filter((role) => role !== 'owner' || canAddOwner);
-  const inherited = audienceRead.inheritedMembers.map(({ userId }) => userId);
+  const inherited = preview.inheritedMembers.map(({ userId }) => userId);
   const kept = inherited.flatMap((userId) => {
     const role = picked.get(userId)?.role;
     return role === undefined ? [] : [{ userId, role }];
   });
-  const losing = inherited.length - kept.length;
+  const dropped = inherited.filter((userId) => !picked.has(userId));
+  const losing = dropped.length;
   const entries = new Map((directory.data?.items ?? []).map((entry) => [entry.id, entry]));
   const rows = inherited
     .flatMap((userId) => entries.get(userId) ?? [])
@@ -666,8 +669,9 @@ function MakePrivateDialog({
   const pickedNames = (userIds: Iterable<string>) =>
     [...userIds].flatMap((userId) => picked.get(userId)?.name ?? []);
   const rejectedPreview =
-    isOutdatedBrainAction(makePrivate.error) &&
-    makePrivate.variables?.audienceEtag === audienceRead.etag;
+    audienceRead.audience !== 'team' ||
+    (isOutdatedBrainAction(makePrivate.error) &&
+      makePrivate.variables?.audienceEtag === preview.etag);
   const pick = (entry: DirectoryEntry, role: BrainRole | null) => {
     if (!rejectedPreview) makePrivate.reset();
     setPicked((current) => {
@@ -743,8 +747,9 @@ function MakePrivateDialog({
       failure={failure}
       onConfirm={() =>
         makePrivate.mutate({
-          audienceEtag: audienceRead.etag,
+          audienceEtag: preview.etag,
           keep: kept,
+          dropped,
         })
       }
     >

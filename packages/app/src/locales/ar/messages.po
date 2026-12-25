@@ -2799,9 +2799,6 @@ msgstr "وُجدت أيضًا على هذا الكمبيوتر"
 msgid "Always open files and folders from {host}"
 msgstr "فتح الملفات والمجلدات من {host} دائمًا"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "يحتاج مسؤول في {workspace} إلى إجراء تغيير قبل أن تتمكن من الانضمام. دعوتك لا تزال صالحة، لذا حاول مرة أخرى بعد أن يفعل ذلك."
-
 msgid "An agent"
 msgstr "وكيل"
 
@@ -4734,6 +4731,9 @@ msgstr "تعذّرت الموافقة على {domain}. حاول مرة أخرى.
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "تعذّر إلغاء الدعوة الموجّهة إلى {email}. حاول مرة أخرى."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "تعذّر تغيير دور {name}. تواصل مع support@openknowledge.com."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "تعذّر تغيير دور {name}. حاول مجددًا."
 
@@ -5012,6 +5012,9 @@ msgstr "تعذّر تثبيت الإصدار {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "تعذّرت دعوة الأشخاص. حاول مرة أخرى."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "تعذّر الانضمام إلى {name}. اطلب من أحد مسؤوليها مراجعة الأعضاء والمشاركة، أو التواصل مع support@openknowledge.com."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "تعذّر الانضمام إلى {name}. حاول مرة أخرى."
@@ -19025,6 +19028,9 @@ msgstr "لا يمكنك إفراغ مهملات هذا الدماغ."
 msgid "You can't invite people to this workspace now."
 msgstr "لا يمكنك دعوة أشخاص إلى مساحة العمل هذه الآن."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "لا يمكنك الانضمام إلى {workspace} بعد. اطلب من أحد مسؤوليها مراجعة الأعضاء والمشاركة، أو التواصل مع support@openknowledge.com. دعوتك لا تزال صالحة."
+
 msgid "You can't leave {brainName} yet"
 msgstr "لا يمكنك مغادرة {brainName} بعد"
 
@@ -19154,8 +19160,8 @@ msgstr "أنت في مساحة العمل هذه"
 msgid "You joined {name}."
 msgstr "انضممت إلى {name}."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "انضممت إلى مساحة العمل، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك. حاول مرة أخرى."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "انضممت إلى مساحة العمل، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "انضممت إلى مساحة العمل. ستُفتح هذه الصفحة عندما يصبح وصولك جاهزًا."
@@ -19487,8 +19493,8 @@ msgstr "لا يحتوي حسابك على GitHub على عنوان بريد إل
 msgid "Your Google Workspace domain"
 msgstr "نطاق Google Workspace الخاص بك"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "تم قبول دعوتك، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك. حاول مرة أخرى."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "تم قبول دعوتك، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "تم قبول دعوتك. ستُفتح هذه الصفحة عندما يصبح وصولك جاهزًا."
@@ -19625,8 +19631,8 @@ msgstr "تم إنشاء مساحة العمل الخاصة بك، لكن لم ي
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "تم إنشاء مساحة العمل الخاصة بك، لكن لا يمكن للأشخاص في {domain} الانضمام بأنفسهم بعد."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "تم إنشاء مساحة العمل الخاصة بك، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك. حاول مرة أخرى."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "تم إنشاء مساحة العمل الخاصة بك، لكن تعذّر تحميل قائمة مساحات العمل الخاصة بك."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "تم إنشاء مساحة العمل الخاصة بك. ستُفتح هذه الصفحة عندما يصبح وصولك جاهزًا."

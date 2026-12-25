@@ -29,9 +29,7 @@ function arrivalDescriptions(): Record<ArrivalReason, Record<ArrivalView['kind']
       ),
       slow: <Trans>Your workspace was created. Try checking again, or return later.</Trans>,
       'read-failed': (
-        <Trans>
-          Your workspace was created, but your workspace list couldn't be loaded. Try again.
-        </Trans>
+        <Trans>Your workspace was created, but your workspace list couldn't be loaded.</Trans>
       ),
     },
     joined: {
@@ -40,9 +38,7 @@ function arrivalDescriptions(): Record<ArrivalReason, Record<ArrivalView['kind']
       ),
       slow: <Trans>You joined the workspace. Try checking again, or return later.</Trans>,
       'read-failed': (
-        <Trans>
-          You joined the workspace, but your workspace list couldn't be loaded. Try again.
-        </Trans>
+        <Trans>You joined the workspace, but your workspace list couldn't be loaded.</Trans>
       ),
     },
     invited: {
@@ -51,9 +47,7 @@ function arrivalDescriptions(): Record<ArrivalReason, Record<ArrivalView['kind']
       ),
       slow: <Trans>Your invitation was accepted. Try checking again, or return later.</Trans>,
       'read-failed': (
-        <Trans>
-          Your invitation was accepted, but your workspace list couldn't be loaded. Try again.
-        </Trans>
+        <Trans>Your invitation was accepted, but your workspace list couldn't be loaded.</Trans>
       ),
     },
   };

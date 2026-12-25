@@ -2799,9 +2799,6 @@ msgstr "এই কম্পিউটারেও পাওয়া গেছে
 msgid "Always open files and folders from {host}"
 msgstr "{host} থেকে ফাইল ও ফোল্ডার সবসময় খুলুন"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "আপনি যোগ দেওয়ার আগে {workspace}-এর একজন প্রশাসককে একটি পরিবর্তন করতে হবে। আপনার আমন্ত্রণ এখনও কার্যকর, তাই তাঁরা তা করার পরে আবার চেষ্টা করুন।"
-
 msgid "An agent"
 msgstr "একটি এজেন্ট"
 
@@ -4734,6 +4731,9 @@ msgstr "{domain} অনুমোদন করা যায়নি। আবা
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "{email}-এর আমন্ত্রণ বাতিল করা যায়নি। আবার চেষ্টা করুন।"
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "{name}-এর ভূমিকা বদলানো যায়নি। support@openknowledge.com-এ যোগাযোগ করুন।"
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "{name}-এর ভূমিকা বদলানো যায়নি। আবার চেষ্টা করুন।"
 
@@ -5012,6 +5012,9 @@ msgstr "সংস্করণ {version} ইনস্টল করা যায�
 
 msgid "Couldn't invite people. Try again."
 msgstr "লোকজনকে আমন্ত্রণ জানানো যায়নি। আবার চেষ্টা করুন।"
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "{name}-এ যোগ দেওয়া যায়নি। এর কোনো অ্যাডমিনকে এর সদস্য ও শেয়ারিং দেখে নিতে অথবা support@openknowledge.com-এ যোগাযোগ করতে বলুন।"
 
 msgid "Couldn't join {name}. Try again."
 msgstr "{name}-এ যোগ দেওয়া যায়নি। আবার চেষ্টা করুন।"
@@ -19025,6 +19028,9 @@ msgstr "আপনি এই ব্রেইনের ট্র্যাশ খ�
 msgid "You can't invite people to this workspace now."
 msgstr "আপনি এখন এই ওয়ার্কস্পেসে লোকজনকে আমন্ত্রণ জানাতে পারবেন না।"
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "আপনি এখনই {workspace}-এ যোগ দিতে পারবেন না। এর কোনো অ্যাডমিনকে এর সদস্য ও শেয়ারিং দেখে নিতে অথবা support@openknowledge.com-এ যোগাযোগ করতে বলুন। আপনার আমন্ত্রণ এখনও কার্যকর।"
+
 msgid "You can't leave {brainName} yet"
 msgstr "আপনি এখনই {brainName} ছাড়তে পারবেন না"
 
@@ -19154,8 +19160,8 @@ msgstr "এই ওয়ার্কস্পেসে আপনি"
 msgid "You joined {name}."
 msgstr "আপনি {name}-এ যোগ দিয়েছেন।"
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "আপনি ওয়ার্কস্পেসে যোগ দিয়েছেন, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি। আবার চেষ্টা করুন।"
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "আপনি ওয়ার্কস্পেসে যোগ দিয়েছেন, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি।"
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "আপনি ওয়ার্কস্পেসে যোগ দিয়েছেন। প্রবেশাধিকার প্রস্তুত হলে এই পৃষ্ঠাটি খুলবে।"
@@ -19487,8 +19493,8 @@ msgstr "আপনার GitHub অ্যাকাউন্টে কোনো �
 msgid "Your Google Workspace domain"
 msgstr "আপনার Google Workspace ডোমেন"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "আপনার আমন্ত্রণ গ্রহণ করা হয়েছে, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি। আবার চেষ্টা করুন।"
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "আপনার আমন্ত্রণ গ্রহণ করা হয়েছে, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি।"
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "আপনার আমন্ত্রণ গ্রহণ করা হয়েছে। প্রবেশাধিকার প্রস্তুত হলে এই পৃষ্ঠাটি খুলবে।"
@@ -19625,8 +19631,8 @@ msgstr "আপনার ওয়ার্কস্পেস তৈরি কর
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "আপনার ওয়ার্কস্পেস তৈরি করা হয়েছে, কিন্তু {domain}-এর লোকেরা এখনও নিজে থেকে যোগ দিতে পারবেন না।"
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "আপনার ওয়ার্কস্পেস তৈরি করা হয়েছে, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি। আবার চেষ্টা করুন।"
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "আপনার ওয়ার্কস্পেস তৈরি করা হয়েছে, কিন্তু আপনার ওয়ার্কস্পেসের তালিকা লোড করা যায়নি।"
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "আপনার ওয়ার্কস্পেস তৈরি করা হয়েছে। প্রবেশাধিকার প্রস্তুত হলে এই পৃষ্ঠাটি খুলবে।"

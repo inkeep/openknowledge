@@ -2799,9 +2799,6 @@ msgstr "Znalezione też na tym komputerze"
 msgid "Always open files and folders from {host}"
 msgstr "Zawsze otwieraj pliki i foldery z komputera {host}"
 
-msgid "An administrator of {workspace} needs to make a change before you can join. Your invitation still works, so try again once they have."
-msgstr "Zanim dołączysz, administrator {workspace} musi wprowadzić zmianę. Twoje zaproszenie nadal jest ważne, więc spróbuj ponownie, gdy to zrobi."
-
 msgid "An agent"
 msgstr "Agent"
 
@@ -4734,6 +4731,9 @@ msgstr "Nie udało się zatwierdzić {domain}. Spróbuj ponownie."
 msgid "Couldn't cancel the invitation for {email}. Try again."
 msgstr "Nie udało się anulować zaproszenia dla {email}. Spróbuj ponownie."
 
+msgid "Couldn't change {name}'s role. Contact support@openknowledge.com."
+msgstr "Nie udało się zmienić roli użytkownika {name}. Napisz na support@openknowledge.com."
+
 msgid "Couldn't change {name}'s role. Try again."
 msgstr "Nie udało się zmienić roli użytkownika {name}. Spróbuj ponownie."
 
@@ -5012,6 +5012,9 @@ msgstr "Nie udało się zainstalować wersji {version}"
 
 msgid "Couldn't invite people. Try again."
 msgstr "Nie udało się zaprosić osób. Spróbuj ponownie."
+
+msgid "Couldn't join {name}. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com."
+msgstr "Nie udało się dołączyć do {name}. Poproś jednego z administratorów o sprawdzenie członków i udostępniania lub o kontakt pod adresem support@openknowledge.com."
 
 msgid "Couldn't join {name}. Try again."
 msgstr "Nie udało się dołączyć do {name}. Spróbuj ponownie."
@@ -19025,6 +19028,9 @@ msgstr "Nie możesz opróżnić Kosza tego mózgu."
 msgid "You can't invite people to this workspace now."
 msgstr "Nie możesz teraz zapraszać osób do tego obszaru roboczego."
 
+msgid "You can't join {workspace} yet. Ask one of its admins to check its members and sharing, or to contact support@openknowledge.com. Your invitation still works."
+msgstr "Nie możesz jeszcze dołączyć do {workspace}. Poproś jednego z administratorów o sprawdzenie członków i udostępniania lub o kontakt pod adresem support@openknowledge.com. Twoje zaproszenie nadal jest ważne."
+
 msgid "You can't leave {brainName} yet"
 msgstr "Nie możesz jeszcze opuścić {brainName}"
 
@@ -19154,8 +19160,8 @@ msgstr "Ty w tym obszarze roboczym"
 msgid "You joined {name}."
 msgstr "Dołączono do {name}."
 
-msgid "You joined the workspace, but your workspace list couldn't be loaded. Try again."
-msgstr "Dołączono do obszaru roboczego, ale nie udało się wczytać listy Twoich obszarów roboczych. Spróbuj ponownie."
+msgid "You joined the workspace, but your workspace list couldn't be loaded."
+msgstr "Dołączono do obszaru roboczego, ale nie udało się wczytać listy Twoich obszarów roboczych."
 
 msgid "You joined the workspace. This page will open when your access is ready."
 msgstr "Dołączono do obszaru roboczego. Ta strona otworzy się, gdy dostęp będzie gotowy."
@@ -19487,8 +19493,8 @@ msgstr "Twoje konto GitHub nie ma zweryfikowanego głównego adresu e-mail. Zwer
 msgid "Your Google Workspace domain"
 msgstr "Twoja domena Google Workspace"
 
-msgid "Your invitation was accepted, but your workspace list couldn't be loaded. Try again."
-msgstr "Twoje zaproszenie zostało przyjęte, ale nie udało się wczytać listy Twoich obszarów roboczych. Spróbuj ponownie."
+msgid "Your invitation was accepted, but your workspace list couldn't be loaded."
+msgstr "Twoje zaproszenie zostało przyjęte, ale nie udało się wczytać listy Twoich obszarów roboczych."
 
 msgid "Your invitation was accepted. This page will open when your access is ready."
 msgstr "Zaproszenie zostało zaakceptowane. Ta strona otworzy się, gdy dostęp będzie gotowy."
@@ -19625,8 +19631,8 @@ msgstr "Twój obszar roboczy został utworzony, ale OpenKnowledge nie potwierdzi
 msgid "Your workspace was created, but people at {domain} can't join on their own yet."
 msgstr "Twój obszar roboczy został utworzony, ale osoby z {domain} nie mogą jeszcze dołączać samodzielnie."
 
-msgid "Your workspace was created, but your workspace list couldn't be loaded. Try again."
-msgstr "Twój obszar roboczy został utworzony, ale nie udało się wczytać listy Twoich obszarów roboczych. Spróbuj ponownie."
+msgid "Your workspace was created, but your workspace list couldn't be loaded."
+msgstr "Twój obszar roboczy został utworzony, ale nie udało się wczytać listy Twoich obszarów roboczych."
 
 msgid "Your workspace was created. This page will open when your access is ready."
 msgstr "Twój obszar roboczy został utworzony. Ta strona otworzy się, gdy dostęp będzie gotowy."

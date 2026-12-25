@@ -3187,26 +3187,40 @@ describe('WorkspaceMembersSection: role menus', () => {
     expect(h.fake.violations).toEqual([]);
   });
 
-  test('a change refused because the person was removed meanwhile names them, from the reason', async () => {
-    const h = mountMembers(ROLES);
-    await screen.findByText('noor@acme.test');
-    h.fake.failNext('workspaces.members.update', {
-      status: 409,
-      data: { reason: 'member_removed', retryable: false, reasons: ['member_removed'] },
-    });
+  test.for([
+    {
+      refusal: 'the person was removed meanwhile',
+      failure: {
+        status: 409,
+        data: { reason: 'member_removed', retryable: false, reasons: ['member_removed'] },
+      },
+      description: 'Noor Diaz is no longer in this workspace.',
+    },
+    {
+      refusal: 'only support can make it',
+      failure: { status: 409, code: 'ADMINISTRATOR_REQUIRED' },
+      description: "Couldn't change Noor Diaz's role. Contact support@openknowledge.com.",
+    },
+  ])(
+    'a role change refused because $refusal names them, from the reason',
+    async ({ failure, description }) => {
+      const h = mountMembers(ROLES);
+      await screen.findByText('noor@acme.test');
+      h.fake.failNext('workspaces.members.update', failure);
 
-    await openRoleMenu(h, 'Noor Diaz');
-    await h.user.click(screen.getByRole('menuitemradio', { name: 'Admin' }));
+      await openRoleMenu(h, 'Noor Diaz');
+      await h.user.click(screen.getByRole('menuitemradio', { name: 'Admin' }));
 
-    await vi.waitFor(() =>
-      expect(shownToasts()).toContainEqual({
-        type: 'error',
-        title: 'Not saved',
-        description: 'Noor Diaz is no longer in this workspace.',
-      }),
-    );
-    expect(roleUpdates(h.fake)).toEqual([{ role: 'admin' }]);
-  });
+      await vi.waitFor(() =>
+        expect(shownToasts()).toContainEqual({
+          type: 'error',
+          title: 'Not saved',
+          description,
+        }),
+      );
+      expect(roleUpdates(h.fake)).toEqual([{ role: 'admin' }]);
+    },
+  );
 
   test.each([
     { held: 'admin,member', choose: 'Admin', shown: 'Admin' },

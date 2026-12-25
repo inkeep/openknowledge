@@ -586,6 +586,7 @@ export type JoinFailure =
   | { readonly reason: 'not-eligible' }
   | { readonly reason: 'membership-limit' }
   | { readonly reason: 'invitation-blocked' }
+  | { readonly reason: 'administrator-required' }
   | { readonly reason: 'brain-access-blocked' }
   | { readonly reason: 'brain-setting-up' };
 
@@ -628,7 +629,8 @@ function joinFailure(failure: ClassifiedAnswerFailure): JoinFailure {
       if (failure.refusal.kind === 'membership-limit') return { reason: 'membership-limit' };
       if (
         failure.refusal.kind === 'held' &&
-        (failure.refusal.holdUp.reason === 'brain-access-blocked' ||
+        (failure.refusal.holdUp.reason === 'administrator-required' ||
+          failure.refusal.holdUp.reason === 'brain-access-blocked' ||
           failure.refusal.holdUp.reason === 'brain-setting-up')
       )
         return { reason: failure.refusal.holdUp.reason };

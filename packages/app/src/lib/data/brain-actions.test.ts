@@ -13,6 +13,7 @@ import {
   type BrainActionDefinition,
   BrainActionError,
   type BrainActionFailure,
+  type BrainMemberAssignment,
   brainActionOptions,
   brainAudienceChange,
   brainDeletion,
@@ -560,33 +561,33 @@ const BRAIN_PATH = `/v1/brains/${SCOPE.brainId}`;
 
 const lostAnswer: Answer = async () => new Response('upstream timed out', { status: 504 });
 
+function memberListAnswer(...members: readonly BrainMemberAssignment[]): Answer {
+  return async () =>
+    Response.json({
+      items: members.map((member) => ({
+        kind: 'member',
+        user: { id: member.userId, name: 'Test', email: 'member@example.com', image: null },
+        role: member.role,
+        accessFrom: 'brain',
+        etag: '"new"',
+        createdAt: null,
+        updatedAt: null,
+        ...brainMemberCapabilities({
+          callerStanding: 'member',
+          callerRole: 'viewer',
+          roster: members,
+          member,
+        }),
+      })),
+      nextCursor: null,
+    });
+}
+
 test('a role visible after a lost leave response may be a new grant, so the outcome stays unknown', async () => {
-  const member = { userId: SCOPE.accountId, role: 'viewer' as const };
   const send = vi
     .fn<typeof fetch>()
     .mockImplementationOnce(lostAnswer)
-    .mockImplementationOnce(async () =>
-      Response.json({
-        items: [
-          {
-            kind: 'member',
-            user: { id: member.userId, name: 'Test', email: 'member@example.com', image: null },
-            role: member.role,
-            accessFrom: 'brain',
-            etag: '"new"',
-            createdAt: null,
-            updatedAt: null,
-            ...brainMemberCapabilities({
-              callerStanding: 'member',
-              callerRole: 'viewer',
-              roster: [member],
-              member,
-            }),
-          },
-        ],
-        nextCursor: null,
-      }),
-    );
+    .mockImplementationOnce(memberListAnswer({ userId: SCOPE.accountId, role: 'viewer' }));
   expect(await leave.run(send)).toEqual({ kind: 'unanswered' });
   const requests = send.mock.calls.map((args) => new Request(...args));
   expect(requests).toMatchObject([
@@ -787,8 +788,31 @@ test.each([
       preview: 'preview_1',
     }),
     write: lostAnswer,
-    brainRead: brainAnswer({ workspaceId: 'ws_target' }),
+    brainRead: brainAnswer({ workspaceId: 'ws_target', audience: 'team' }),
     settlement: { kind: 'landed' },
+  },
+  {
+    action: brainTransfer.action,
+    settle: settlementRun(brainTransfer, {
+      targetWorkspaceId: 'ws_target',
+      audience: 'restricted',
+      preview: 'preview_1',
+    }),
+    write: lostAnswer,
+    brainRead: brainAnswer({ workspaceId: 'ws_target', audience: 'team' }),
+    settlement: { kind: 'unanswered' },
+  },
+  {
+    action: brainTransfer.action,
+    settle: settlementRun(brainTransfer, {
+      targetWorkspaceId: 'ws_target',
+      alias: 'chosen-address',
+      audience: 'team',
+      preview: 'preview_1',
+    }),
+    write: lostAnswer,
+    brainRead: brainAnswer({ workspaceId: 'ws_target', audience: 'team' }),
+    settlement: { kind: 'unanswered' },
   },
   {
     action: brainTransfer.action,
@@ -837,6 +861,54 @@ test.each([
   '$action: ends $settlement.kind once the brain is read back',
   async ({ settle, write, brainRead, settlement }) => {
     expect(await settle(write, brainRead)).toEqual(settlement);
+  },
+);
+
+test.each([
+  {
+    roster: 'holds everyone kept',
+    keep: [{ userId: 'user_kept', role: 'editor' }],
+    members: [{ userId: 'user_kept', role: 'editor' }],
+    ends: 'landed',
+  },
+  {
+    roster: 'lacks someone kept',
+    keep: [{ userId: 'user_kept', role: 'editor' }],
+    members: [],
+    ends: 'unanswered',
+  },
+  {
+    roster: 'gives one of two people kept another role',
+    keep: [
+      { userId: 'user_kept', role: 'editor' },
+      { userId: 'user_also_kept', role: 'editor' },
+    ],
+    members: [
+      { userId: 'user_kept', role: 'editor' },
+      { userId: 'user_also_kept', role: 'viewer' },
+    ],
+    ends: 'unanswered',
+  },
+  {
+    roster: 'still holds someone who was to lose access',
+    keep: [],
+    members: [{ userId: 'user_dropped', role: 'editor' }],
+    ends: 'unanswered',
+  },
+] as const)(
+  'a lost Make private answer ends $ends when the brain is private and its roster $roster',
+  async ({ keep, members, ends }) => {
+    const settle = settlementRun(brainAudienceChange, {
+      audience: 'restricted',
+      audienceEtag: '"audience-1"',
+      keep,
+      dropped: ['user_dropped'],
+    });
+    const answers = vi
+      .fn<Answer>()
+      .mockImplementationOnce(lostAnswer)
+      .mockImplementationOnce(memberListAnswer(...members));
+    expect(await settle(answers, brainAnswer({}))).toEqual({ kind: ends });
   },
 );
 

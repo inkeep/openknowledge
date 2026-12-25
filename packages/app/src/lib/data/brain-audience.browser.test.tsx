@@ -211,6 +211,7 @@ for (const scenario of scenarios) {
               audience: target,
               audienceEtag: '"audience-1"',
               keep: [],
+              dropped: [],
             }
           : { audience: target, audienceEtag: '"audience-1"' },
       );
