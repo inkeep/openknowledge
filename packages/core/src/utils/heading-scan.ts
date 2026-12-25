@@ -1,3 +1,4 @@
+import type { Node as PmNode } from '@tiptap/pm/model';
 import type { Code, Heading, Root } from 'mdast';
 import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
@@ -5,8 +6,9 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import type { Point } from 'unist';
 import { visit } from 'unist-util-visit';
-import { imageWords } from '../comments/leaf-text.ts';
+import { commentLeafText, imageWords } from '../comments/leaf-text.ts';
 import { stripFrontmatter } from '../extensions/frontmatter.ts';
+import { getWikiLinkText, type WikiLinkAttrs } from '../extensions/wiki-link.ts';
 import { dedentBlockJsxClose } from '../markdown/dedent-block-jsx-close.ts';
 import { splitDocumentHeadBom } from '../markdown/doc-edge-blank-runs.ts';
 import { splitPage } from '../markdown/parse-with-fallback.ts';
@@ -142,6 +144,30 @@ export function pageAnchorText(
       },
     );
   return shown(headingMarkdown);
+}
+
+function embedText({ type, attrs }: PmNode): string {
+  return type.name === 'wikiLinkEmbed' ? getWikiLinkText(attrs as WikiLinkAttrs) : '';
+}
+
+function objectText(leaf: PmNode): string {
+  switch (leaf.type.name) {
+    case 'wikiLink':
+      return getWikiLinkText(leaf.attrs as WikiLinkAttrs);
+    case 'userMention':
+      return leaf.attrs.userId;
+    default:
+      return commentLeafText(leaf);
+  }
+}
+
+export function appHeadingName(heading: PmNode, slugCounts: Map<string, number>): string {
+  const textWith = (leafText: (leaf: PmNode) => string) =>
+    heading.textBetween(0, heading.content.size, null, leafText);
+  return (
+    getHeadingSlug(textWith(embedText), slugCounts) ||
+    getHeadingSlug(textWith(objectText), slugCounts)
+  );
 }
 
 function headingEntry(
