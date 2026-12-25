@@ -706,13 +706,18 @@ export function V1ThreadCard({
       return;
     }
     void replyRecovery
-      .enqueue(revision, {
-        kind: 'reply',
-        operationId: crypto.randomUUID(),
-        clientCreatedAt: Date.now(),
-        threadId: thread.id,
-        payload: { body },
-      })
+      .enqueue(
+        revision,
+        {
+          kind: 'reply',
+          operationId: crypto.randomUUID(),
+          clientCreatedAt: Date.now(),
+          threadId: thread.id,
+          payload: { body },
+        },
+        undefined,
+        { takeOutSent: replyFieldRef.current?.followSent() },
+      )
       .then(
         (queued) => (queued ? replyComposer.enqueued() : replyComposer.kept()),
         () => replyComposer.refused('not-saved'),

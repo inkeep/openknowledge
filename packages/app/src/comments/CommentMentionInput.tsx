@@ -57,6 +57,7 @@ import {
   commentMentionKey,
   contentFromCommentDraft,
 } from './comment-rich-text';
+import { followSentPart } from './comment-sent-part';
 import type { MentionableAgent } from './use-mentionable-agents';
 
 const NO_AGENTS: readonly MentionableAgent[] = [];
@@ -70,14 +71,23 @@ export interface CommentMentionInputHandle {
   focus(): void;
   focusEnd(): void;
   insertEmoji(emoji: string): void;
+  followSent(): () => boolean;
 }
 
 function inputHandle(editor: Editor | null): CommentMentionInputHandle {
+  let stopFollowing = () => {};
   return {
     focus: () => editor?.commands.focus(),
     focusEnd: () => editor?.chain().focus('end').run(),
     insertEmoji: (emoji) => {
       if (editor) insertEmojiAtCaret(editor, emoji);
+    },
+    followSent: () => {
+      stopFollowing();
+      if (editor === null) return () => false;
+      const sent = followSentPart(editor);
+      stopFollowing = sent.stop;
+      return sent.takeOut;
     },
   };
 }
@@ -393,6 +403,7 @@ export function CommentMentionInput({
     if (!editor) return;
     const incoming = { body: value, mentions };
     if (JSON.stringify(incoming) === JSON.stringify(latestDraft.current)) return;
+    if (value !== '' && editor.view.composing) return;
     latestDraft.current = incoming;
     editor.commands.setContent(contentFromCommentDraft(incoming), { emitUpdate: false });
   }, [editor, mentions, value]);

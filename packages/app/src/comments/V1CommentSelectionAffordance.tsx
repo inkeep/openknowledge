@@ -237,7 +237,7 @@ function SelectionComposer({
           },
         },
         selection,
-        { writesMark },
+        { writesMark, takeOutSent: inputRef.current?.followSent() },
       );
       if (!queued) unregisterPending?.();
       return queued;

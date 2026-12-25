@@ -7,7 +7,8 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, fireEvent, renderHook, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, userEvent } from 'vitest/browser';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -90,8 +91,64 @@ function replyWith(body: string): CommentOperation {
   };
 }
 
+function threadSaying(body: string): CommentThread {
+  return {
+    brainId: FIXTURE_BRAIN_ID,
+    id: 'thread-1',
+    documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
+    target: { kind: 'text', quote: null, prefix: null, suffix: null },
+    visibility: 'private',
+    createdBy: { id: 'me', name: '', image: null, email: '' },
+    actor: null,
+    status: 'open',
+    createdAt: new Date(1).toISOString(),
+    updatedAt: null,
+    path: null,
+    passage: null,
+    messages: [
+      {
+        brainId: FIXTURE_BRAIN_ID,
+        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
+        id: 'message',
+        threadId: 'thread-1',
+        createdBy: { id: 'me', name: '', image: null, email: '' },
+        actor: null,
+        body,
+        resolvedDocuments: [],
+        resolvedMentions: [],
+        createdAt: new Date(1).toISOString(),
+        updatedAt: null,
+      },
+    ],
+  };
+}
+
+function showCard(thread: CommentThread): void {
+  const applied = async () => ({ kind: 'applied' as const });
+  renderWithI18n(
+    <CommentOutboxProvider>
+      <V1ThreadCard
+        thread={thread}
+        anchorState="attached"
+        anchorText="text"
+        principalId="me"
+        active
+        focused={false}
+        cardRef={() => {}}
+        onDeleteMessage={applied}
+        onStatus={applied}
+        onDeleteThread={applied}
+      />
+    </CommentOutboxProvider>,
+  );
+}
+
+async function compose(text: string, caret: number): Promise<void> {
+  await cdp().send('Input.imeSetComposition', { text, selectionStart: caret, selectionEnd: caret });
+}
+
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   ownBrain = newDeviceBrain();
   setBrowserBrainId(ownBrain);
   fixture.principal = { id: 'me', displayName: 'Me' };
@@ -183,32 +240,342 @@ describe('an unfinished comment', () => {
     expect(await listCommentOutbox(await sessionOf(localBrain(ownBrain)))).toEqual([]);
   });
 
-  test('typed while the one before it is being queued is neither sent with it nor lost', async () => {
+  function holdQueue(answer: 'queued' | 'refused' = 'queued') {
+    const held = Promise.withResolvers<void>();
+    vi.mocked(enqueueCommentOperation).mockImplementationOnce(async (...args) => {
+      const queued = answer === 'queued' && (await enqueueCommentOperation(...args));
+      await held.promise;
+      if (!queued) throw new Error('quota');
+      return queued;
+    });
+    return held.resolve;
+  }
+
+  const outbox = async () =>
+    (await listCommentOutbox(await sessionOf(localBrain(ownBrain)))).map(
+      ({ operation }) => operation.payload.body,
+    );
+
+  const queuedReply = {
+    kind: 'reply' as const,
+    operationId: crypto.randomUUID(),
+    clientCreatedAt: 1,
+    threadId: 'thread-1',
+    payload: { body: '<@usr_ivy000000001> queued' },
+  };
+
+  const ivy = (start: number) => ({ userId: 'usr_ivy000000001', start, end: start + 3 });
+
+  test.each([
+    {
+      what: 'after it is all that stays of the text',
+      operation: queuedReply,
+      typed: [{ body: 'Ivy queued\\\n Ivy too', mentions: [ivy(0), ivy(13)] }],
+      left: { body: 'Ivy too', mentions: [ivy(0)] },
+    },
+    {
+      what: 'in place of it stays whole, even if it begins the same',
+      operation: queuedReply,
+      typed: [written('Ivy'), written('Ivy queued again')],
+      left: written('Ivy queued again'),
+    },
+    {
+      what: 'after an edit stays with the edited text',
+      operation: { ...queuedReply, kind: 'edit' as const, messageId: 'message' },
+      typed: [{ body: 'Ivy queued and more', mentions: [ivy(0)] }],
+      left: { body: 'Ivy queued and more', mentions: [ivy(0)] },
+    },
+  ])(
+    'typed while the one before it is being queued is saved for itself, neither sent with it nor lost: what is typed $what',
+    async ({ operation, typed, left }) => {
+      const { result } = await openedDraft();
+      act(() => result.current.setValue({ body: 'Ivy queued', mentions: [ivy(0)] }));
+      await act(() => result.current.flush());
+      const release = holdQueue();
+
+      const queueing = result.current.enqueue(result.current.revision, operation);
+      await waitFor(async () => expect(await outbox()).toHaveLength(1));
+      for (const value of typed) act(() => result.current.setValue(value));
+      await act(async () => {
+        release();
+        expect(await queueing).toBe(true);
+      });
+
+      await waitFor(() => expect(result.current).toMatchObject({ dirty: false, error: null }));
+      expect(result.current.value).toEqual(left);
+      const drafts = await listCommentDrafts(await sessionOf(localBrain(ownBrain)));
+      expect(drafts.map(({ value }) => value)).toEqual([left]);
+      expect(await outbox()).toEqual(['<@usr_ivy000000001> queued']);
+    },
+  );
+
+  test('typed while the one before it is refused by the queue is saved with it, and both are sent when asked again', async () => {
+    const { result } = await openedDraft();
+    act(() => result.current.setValue(written('refused')));
+    await act(() => result.current.flush());
+    const release = holdQueue('refused');
+
+    const queueing = result.current.enqueue(result.current.revision, replyWith('refused'));
+    await waitFor(() => expect(enqueueCommentOperation).toHaveBeenCalledOnce());
+    act(() => result.current.setValue(written('refused and more')));
+    await act(async () => {
+      release();
+      await expect(queueing).rejects.toThrow('quota');
+    });
+
+    await waitFor(() => expect(result.current).toMatchObject({ dirty: false, error: null }));
+    expect(await savedIn(localBrain(ownBrain))).toEqual(['refused and more']);
+    await act(async () => {
+      const again = result.current.enqueue(result.current.revision, replyWith('refused and more'));
+      expect(await again).toBe(true);
+    });
+    expect(await outbox()).toEqual(['refused and more']);
+  });
+
+  test('typed while the one before it is being queued says so when the device refuses to store it', async () => {
     const { result } = await openedDraft();
     act(() => result.current.setValue(written('queued')));
     await act(() => result.current.flush());
-    const answered = Promise.withResolvers<void>();
-    vi.mocked(enqueueCommentOperation).mockImplementationOnce(async (...args) => {
-      const queued = await enqueueCommentOperation(...args);
-      await answered.promise;
-      return queued;
-    });
-    const outbox = async () => await listCommentOutbox(await sessionOf(localBrain(ownBrain)));
-
+    const release = holdQueue();
     const queueing = result.current.enqueue(result.current.revision, replyWith('queued'));
     await waitFor(async () => expect(await outbox()).toHaveLength(1));
-    act(() => result.current.setValue(written('typed meanwhile')));
+    vi.mocked(saveCommentDraft).mockRejectedValueOnce(new Error('quota'));
+    act(() => result.current.setValue(written('queued and more')));
+
     await act(async () => {
-      answered.resolve();
-      expect(await queueing).toBe(true);
+      release();
+      await queueing;
     });
 
-    expect(result.current.value.body).toBe('typed meanwhile');
-    await waitFor(async () => {
-      await act(() => result.current.flush());
-      expect(await savedIn(localBrain(ownBrain))).toEqual(['typed meanwhile']);
-    });
-    expect((await outbox()).map(({ operation }) => operation.payload.body)).toEqual(['queued']);
+    await waitFor(() => expect(result.current.error?.message).toBe('quota'));
+    expect(result.current.value.body).toBe('and more');
+    expect(hasCommentDraftFlushers()).toBe(true);
+  });
+
+  const mod = (keys: string) => `{ControlOrMeta>}${keys}{/ControlOrMeta}`;
+
+  test.each([
+    {
+      what: 'a space typed last',
+      typed: ' hello ',
+      left: ['hello'],
+      next: 'world',
+      afterwards: ['hello world'],
+    },
+    {
+      what: 'a line break typed last',
+      typed: ' hello{Shift>}{Enter}{/Shift}',
+      left: ['hello'],
+      next: 'world',
+      afterwards: ['hello\\\nworld'],
+    },
+    {
+      what: 'the caret among them',
+      typed: ' wrold{ArrowLeft}{ArrowLeft}{ArrowLeft}',
+      left: ['wrold'],
+      next: '{Delete}',
+      afterwards: ['wrld'],
+    },
+    {
+      what: 'a selection made backwards',
+      typed: ' more{Shift>}{ArrowLeft}{ArrowLeft}{/Shift}',
+      left: ['more'],
+      next: '{Shift>}{ArrowLeft}{/Shift}y',
+      afterwards: ['my'],
+    },
+    {
+      what: 'bold that goes on',
+      sent: `${mod('b')}first`,
+      typed: ' more',
+      left: ['**more**'],
+      next: '!',
+      afterwards: ['**more!**'],
+    },
+    {
+      what: 'a code block that goes on',
+      sent: '``` first',
+      send: mod('{Enter}'),
+      typed: ' more',
+      left: ['```\nmore\n```'],
+      next: '!',
+      afterwards: ['```\nmore!\n```'],
+    },
+    {
+      what: 'the indentation of new lines in a code block',
+      sent: '``` first',
+      send: mod('{Enter}'),
+      typed: '{Enter}  more{Enter}  lines',
+      left: ['```\n  more\n  lines\n```'],
+      next: '!',
+      afterwards: ['```\n  more\n  lines!\n```'],
+    },
+    {
+      what: 'a list that goes on',
+      sent: '- first',
+      send: mod('{Enter}'),
+      typed: '{Enter}more',
+      left: ['- more'],
+      next: '!',
+      afterwards: ['- more!'],
+    },
+    {
+      what: 'the list item it belongs under',
+      sent: '- first',
+      send: mod('{Enter}'),
+      typed: '{Enter}{Tab}more',
+      left: ['- first\n  - more'],
+      next: '!',
+      afterwards: ['- first\n  - more!'],
+    },
+    {
+      what: 'a paragraph after a list',
+      sent: '- first',
+      send: mod('{Enter}'),
+      typed: '{Enter}{Enter}more',
+      left: ['more'],
+      next: '!',
+      afterwards: ['more!'],
+    },
+    {
+      what: 'the caret in the middle of the reply when it was sent',
+      sent: 'first part{ArrowLeft}{ArrowLeft}{ArrowLeft}',
+      typed: 'more',
+      left: ['more'],
+      next: '!',
+      afterwards: ['more!'],
+    },
+    {
+      what: 'nothing left of a word taken back',
+      typed: ' x{Backspace}',
+      left: [],
+      next: 'more',
+      afterwards: ['more'],
+    },
+    {
+      what: 'all of a text typed in place of the sent one',
+      typed: `${mod('a')}first again`,
+      left: ['first again'],
+      next: '!',
+      afterwards: ['first again!'],
+    },
+  ])(
+    'typed on in the reply box leaves only the new words there once the reply is queued, with $what',
+    async ({ sent = 'first', send = '{Enter}', typed, left, next, afterwards }) => {
+      const saved = async () => await savedIn(localBrain(ownBrain));
+      showCard(threadSaying('root'));
+      await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
+      await userEvent.keyboard(sent);
+      await waitFor(async () => expect((await saved())[0]).toContain('first'));
+      const release = holdQueue();
+      await userEvent.keyboard(send);
+      await waitFor(async () => expect(await outbox()).toHaveLength(1));
+
+      await userEvent.keyboard(typed);
+      await act(async () => release());
+      await waitFor(async () => expect(await saved()).toEqual(left));
+
+      await userEvent.keyboard(next);
+      await waitFor(async () => expect(await saved()).toEqual(afterwards));
+    },
+  );
+
+  test('typed on in a reply box that closes before the reply is queued, only the new words are kept', async () => {
+    showCard(threadSaying('root'));
+    await userEvent.click(await screen.findByRole('textbox', { name: 'Reply' }));
+    await userEvent.keyboard('first');
+    const release = holdQueue();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(async () => expect(await outbox()).toEqual(['first']));
+    await userEvent.keyboard(' more');
+
+    cleanup();
+    await act(async () => release());
+
+    await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual(['more']));
+  });
+
+  test('Undo, some time after a reply was queued, takes back what was typed on and never brings the reply back', async () => {
+    showCard(threadSaying('root'));
+    const box = await screen.findByRole('textbox', { name: 'Reply' });
+    await userEvent.click(box);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    onTestFinished(() => void vi.useRealTimers());
+    await userEvent.keyboard('first');
+    const release = holdQueue();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(async () => expect(await outbox()).toEqual(['first']));
+    await userEvent.keyboard(' more');
+    vi.setSystemTime(Date.now() + 60_000);
+    await act(async () => release());
+    await waitFor(() => expect(box.textContent).toBe('more'));
+
+    await userEvent.keyboard(mod('z'));
+
+    await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual([]));
+    expect(box.textContent).toBe('');
+  });
+
+  test('a name typed on after a reply that mentions that person stays a plain name', async () => {
+    const session = await sessionOf(localBrain(ownBrain));
+    await saveCommentDraft(
+      session,
+      { ...REPLY, value: { body: 'Ivy hi', mentions: [ivy(0)] } },
+      null,
+    );
+    showCard(threadSaying('root'));
+    const box = await screen.findByRole('textbox', { name: 'Reply' });
+    await waitFor(() => expect(box.textContent).toBe('Ivy hi'));
+    await userEvent.click(box);
+    const release = holdQueue();
+    await userEvent.keyboard('{End}{Enter}');
+    await waitFor(async () => expect(await outbox()).toEqual(['<@usr_ivy000000001> hi']));
+
+    await userEvent.keyboard(' Ivy');
+    await act(async () => release());
+
+    const drafts = async () => (await listCommentDrafts(session)).map(({ value }) => value);
+    await waitFor(async () => expect(await drafts()).toEqual([{ body: 'Ivy', mentions: [] }]));
+  });
+
+  test('a word being composed as the reply is queued is left alone, and stands there by itself once it is done', async () => {
+    showCard(threadSaying('root'));
+    const box = await screen.findByRole('textbox', { name: 'Reply' });
+    await userEvent.click(box);
+    await userEvent.keyboard('first');
+    const release = holdQueue();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(async () => expect(await outbox()).toEqual(['first']));
+
+    await compose('に', 1);
+    await act(async () => release());
+    await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual(['に']));
+    expect(box.textContent).toBe('firstに');
+
+    await cdp().send('Input.insertText', { text: '日本' });
+    await waitFor(() => expect(box.textContent).toBe('日本'));
+    await waitFor(async () => expect(await savedIn(localBrain(ownBrain))).toEqual(['日本']));
+  });
+
+  test('a text pasted in place of the sent reply stays whole, even if it begins the same and a word is being composed after it', async () => {
+    showCard(threadSaying('root'));
+    const box = await screen.findByRole('textbox', { name: 'Reply' });
+    await userEvent.click(box);
+    await userEvent.keyboard('first');
+    const release = holdQueue();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(async () => expect(await outbox()).toEqual(['first']));
+
+    await userEvent.keyboard(mod('a'));
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'first again');
+    fireEvent(box, new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    await compose('に', 1);
+    await act(async () => release());
+
+    await waitFor(async () =>
+      expect(await savedIn(localBrain(ownBrain))).toEqual(['first againに']),
+    );
+    expect(box.textContent).toBe('first againに');
   });
 
   test('that the device refuses to store stays on screen, and leaving hears of it', async () => {
@@ -370,35 +737,7 @@ describe('whose draft it is', () => {
 });
 
 test('an edit restored after someone changed the message meanwhile shows their text and is saved only when asked again', async () => {
-  const thread: CommentThread = {
-    brainId: FIXTURE_BRAIN_ID,
-    id: 'thread-1',
-    documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-    target: { kind: 'text', quote: null, prefix: null, suffix: null },
-    visibility: 'private',
-    createdBy: { id: 'me', name: '', image: null, email: '' },
-    actor: null,
-    status: 'open',
-    createdAt: new Date(1).toISOString(),
-    updatedAt: null,
-    path: null,
-    passage: null,
-    messages: [
-      {
-        brainId: FIXTURE_BRAIN_ID,
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-        id: 'message',
-        threadId: 'thread-1',
-        createdBy: { id: 'me', name: '', image: null, email: '' },
-        actor: null,
-        body: 'remote edit',
-        resolvedDocuments: [],
-        resolvedMentions: [],
-        createdAt: new Date(1).toISOString(),
-        updatedAt: null,
-      },
-    ],
-  };
+  const thread = threadSaying('remote edit');
   const session = await sessionOf(localBrain(ownBrain));
   await saveCommentDraft(
     session,
@@ -414,23 +753,7 @@ test('an edit restored after someone changed the message meanwhile shows their t
     null,
   );
   vi.mocked(readCommentThread).mockResolvedValue({ ok: true, value: thread });
-  const applied = async () => ({ kind: 'applied' as const });
-  renderWithI18n(
-    <CommentOutboxProvider>
-      <V1ThreadCard
-        thread={thread}
-        anchorState="attached"
-        anchorText="text"
-        principalId="me"
-        active
-        focused={false}
-        cardRef={() => {}}
-        onDeleteMessage={applied}
-        onStatus={applied}
-        onDeleteThread={applied}
-      />
-    </CommentOutboxProvider>,
-  );
+  showCard(thread);
   await act(async () => {
     await vi.waitFor(() =>
       expect(vi.mocked(loadCommentDraftState).mock.settledResults).toEqual([

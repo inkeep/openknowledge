@@ -35,6 +35,7 @@ import {
   registerCommentDraftFlush,
 } from './comment-draft-lifecycle';
 import {
+  enqueueCommentOperation,
   listCommentOutbox,
   openCommentDraftSession,
   saveCommentDraft,
@@ -74,6 +75,7 @@ vi.mock('@/editor/DocumentContext', async () => {
   };
 });
 vi.mock('./use-mentionable-agents', () => ({ useMentionableAgents: () => fixture.agents }));
+vi.mock(import('./comment-draft-repository'), { spy: true });
 vi.mock('../editor/mentions/mention-discovery', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../editor/mentions/mention-discovery')>()),
   loadMentionPeople: async () => [],
@@ -125,6 +127,7 @@ afterEach(async () => {
     });
   } finally {
     cleanup();
+    vi.resetAllMocks();
     vi.restoreAllMocks();
     switchBrainScope({ brainPath: null });
   }
@@ -436,6 +439,31 @@ test('a new comment can ask one of your agents, stored by its id', async () => {
       { operation: { payload: { body: '<@a:codex-acp> tighten', visibility: 'private' } } },
     ]),
   );
+});
+
+test('what is typed on, still in bold, while a comment is being queued is what the composer opens with next', async () => {
+  const { editor } = selectedDocument();
+  await invokeComment();
+  await userEvent.click(await screen.findByRole('textbox', { name: 'Add a comment' }));
+  await userEvent.keyboard('{ControlOrMeta>}b{/ControlOrMeta}first');
+  const queueing = Promise.withResolvers<void>();
+  const settle = Promise.withResolvers<void>();
+  vi.mocked(enqueueCommentOperation).mockImplementationOnce(async (...args) => {
+    queueing.resolve();
+    await settle.promise;
+    return await enqueueCommentOperation(...args);
+  });
+  await userEvent.keyboard('{Enter}');
+  await queueing.promise;
+  await userEvent.keyboard(' more');
+  await act(async () => settle.resolve());
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
+
+  selectPassage(editor);
+  await invokeComment();
+  const again = await screen.findByRole('textbox', { name: 'Add a comment' });
+  await waitFor(() => expect(again.querySelector('strong')?.textContent).toBe('more'));
+  expect(again.textContent).toBe('more');
 });
 
 test('unsent comment warns only until its local recovery write completes', async () => {

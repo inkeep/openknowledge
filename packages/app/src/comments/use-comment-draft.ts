@@ -46,6 +46,23 @@ subscribeCommentDraftChanges((event) => {
   }
 });
 
+function withoutSent(value: Value, sent: Value | null): Value {
+  if (sent === null) return value;
+  const body = value.body.slice(sent.body.length).replace(/^(?:\\\n|\s)+/, '');
+  const cut = value.body.length - body.length;
+  const mentions = value.mentions.filter(({ end }) => end > cut);
+  if (mentions.some(({ start }) => start < cut)) return value;
+  return {
+    ...value,
+    body,
+    mentions: mentions.map((mention) => ({
+      ...mention,
+      start: mention.start - cut,
+      end: mention.end - cut,
+    })),
+  };
+}
+
 export function useCommentDraftScope(): Scope | null {
   const context = useOptionalDocumentContext();
   const branch = useSyncExternalStore(subscribeToBranch, getBranchSnapshot, () => null);
@@ -77,6 +94,7 @@ class DraftController {
   private persistedRevision = 0;
   private started: Promise<void> | null = null;
   private saving: Promise<void> | null = null;
+  private sent: Value | null = null;
   private id: string;
   private unregisterFlush: (() => void) | null = null;
   private invalidated = false;
@@ -250,6 +268,7 @@ class DraftController {
   }
   setValue = (value: Value) => {
     if (this.invalidated) return;
+    if (this.sent !== null && !value.body.startsWith(this.sent.body)) this.sent = null;
     this.update({
       value: this.withAudience(value),
       revision: this.state.revision + 1,
@@ -370,8 +389,13 @@ class DraftController {
     anchor?: { from: number; to: number; text: string },
     {
       onQueued,
+      takeOutSent,
       ...queueOptions
-    }: { readonly writesMark?: boolean; readonly onQueued?: () => void } = {},
+    }: {
+      readonly writesMark?: boolean;
+      readonly onQueued?: () => void;
+      readonly takeOutSent?: () => boolean;
+    } = {},
   ): Promise<boolean> => {
     if (revision !== this.state.revision) return false;
     await this.flush();
@@ -379,33 +403,44 @@ class DraftController {
       return false;
     const session = this.session;
     const diskRevision = this.diskRevision;
-    const { record, replaced } = await enqueueCommentOperation(
-      session,
-      this.id,
-      diskRevision,
-      operation,
-      anchor,
-      queueOptions,
-    );
-    reportOutboxRecordTransition(operation.operationId, 'queued', 'enqueued');
-    for (const operationId of replaced)
-      reportOutboxRecordTransition(operationId, 'discarded', 'replaced');
-    this.diskRevision = diskRevision + 1;
-    this.persistedRevision = revision;
-    flushSync(() => {
-      announceCommentOutboxEnqueued({ scope: session.scope, record, replaced });
-      if (revision === this.state.revision) {
-        this.update({
-          value: { ...this.state.value, body: '', mentions: [] },
-          restored: false,
-          dirty: false,
-          acknowledged: false,
-          error: null,
-        });
-      }
-      onQueued?.();
-    });
-    return true;
+    this.sent = this.state.value;
+    const queueing = Promise.withResolvers<void>();
+    this.saving = queueing.promise;
+    try {
+      const { record, replaced } = await enqueueCommentOperation(
+        session,
+        this.id,
+        diskRevision,
+        operation,
+        anchor,
+        queueOptions,
+      );
+      reportOutboxRecordTransition(operation.operationId, 'queued', 'enqueued');
+      for (const operationId of replaced)
+        reportOutboxRecordTransition(operationId, 'discarded', 'replaced');
+      this.diskRevision = diskRevision + 1;
+      this.persistedRevision = revision;
+      flushSync(() => {
+        announceCommentOutboxEnqueued({ scope: session.scope, record, replaced });
+        if (revision === this.state.revision) {
+          this.update({
+            value: { ...this.state.value, body: '', mentions: [] },
+            restored: false,
+            dirty: false,
+            acknowledged: false,
+            error: null,
+          });
+        } else if (operation.kind !== 'edit' && !(this.active && takeOutSent?.())) {
+          this.update({ value: withoutSent(this.state.value, this.sent) });
+        }
+        onQueued?.();
+      });
+      return true;
+    } finally {
+      this.sent = null;
+      this.saving = null;
+      queueing.resolve();
+    }
   };
 }
 

@@ -77,6 +77,7 @@ function openBox({ editor, span }: Pick<ReturnType<typeof pageWith>, 'editor' | 
             focus: () => field.current?.focus(),
             focusEnd: () => {},
             insertEmoji: () => {},
+            followSent: () => () => false,
           },
         }}
         onEscape={onEscape}
