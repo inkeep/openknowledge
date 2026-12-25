@@ -1,5 +1,14 @@
 import type { ElementContent, Element as HastElement, Root as HastRoot, RootContent } from 'hast';
-import type { List, Nodes as MdastNodes, Parents as MdastParents, Root as MdastRoot } from 'mdast';
+import type {
+  Delete,
+  Emphasis,
+  List,
+  Nodes as MdastNodes,
+  Parents as MdastParents,
+  Root as MdastRoot,
+  Strong,
+} from 'mdast';
+import type { Handle } from 'mdast-util-to-markdown';
 import rehypeParse from 'rehype-parse';
 import rehypeRemark, { type Options as RehypeRemarkOptions } from 'rehype-remark';
 import remarkGfm from 'remark-gfm';
@@ -7,7 +16,10 @@ import remarkStringify from 'remark-stringify';
 import { type Plugin, unified } from 'unified';
 import { visit } from 'unist-util-visit';
 import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fragment.ts';
+import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
 import { projectMarkdownBytes } from './project-markdown-bytes.ts';
+import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
+import { rehypeNestMsoLists } from './rehype-plugins/nest-mso-lists.ts';
 import { rehypeSkipNotionWhitespace } from './rehype-plugins/skip-notion-whitespace.ts';
 import { rehypeStripCocoaMeta } from './rehype-plugins/strip-cocoa-meta.ts';
 import { rehypeStripGdocsWrapper } from './rehype-plugins/strip-gdocs-wrapper.ts';
@@ -44,6 +56,7 @@ export class HtmlPayloadTooLargeError extends Error {
 
 export const cleanupPlugins: Plugin[] = [
   rehypeStripGdocsWrapper as Plugin,
+  rehypeNestMsoLists as Plugin,
   rehypeStripMsoStyles as Plugin,
   rehypeStripCocoaMeta as Plugin,
   rehypeStripGmailClasses as Plugin,
@@ -85,44 +98,144 @@ function normalizeListSpread(tree: MdastRoot): void {
 }
 
 const MARK_TYPES: ReadonlySet<string> = new Set(['strong', 'emphasis', 'delete', 'link']);
+const LETTER = /[^\s\p{P}\p{S}]/u;
+const PUNCTUATION = /[\p{P}\p{S}]/u;
 
-function moveEdgeSpaceOutOfMarks(parent: MdastParents): void {
-  const children = parent.children.flatMap((node): MdastNodes[] => {
+function moveEdgesOutOfMarks(parent: MdastParents, before = '', after = ''): void {
+  const nodes = joinNeighbors(parent.children);
+  const starts = [...nodes.map((node) => edgeOf(node, 'start')), after];
+  const ends = [before, ...nodes.map((node) => edgeOf(node, 'end'))];
+  const children = nodes.flatMap((node, index): MdastNodes[] => {
     if (!('children' in node)) return [node];
-    moveEdgeSpaceOutOfMarks(node);
-    return MARK_TYPES.has(node.type) ? withEdgeSpaceOutside(node) : [node];
+    const [left, right] = showsWhenBlank(node) ? ['', ''] : [ends[index], starts[index + 1]];
+    moveEdgesOutOfMarks(node, left, right);
+    return MARK_TYPES.has(node.type) ? withEdgesOutside(node, left, right) : [node];
   });
   if (parent.type === 'paragraph' || parent.type === 'heading') {
     while (children.at(-1)?.type === 'break') children.pop();
   }
-  parent.children = children as typeof parent.children;
+  parent.children = joinNeighbors(children) as typeof parent.children;
 }
 
-function withEdgeSpaceOutside(node: MdastParents): MdastNodes[] {
-  const pieces = node.children.flatMap(splitEdgeSpace);
-  const start = pieces.findIndex((piece) => !isInlineSpace(piece));
-  if (start < 0) return showsWhenBlank(node) ? [node] : pieces;
-  const end = pieces.findLastIndex((piece) => !isInlineSpace(piece)) + 1;
-  node.children = pieces.slice(start, end) as typeof node.children;
-  return [...pieces.slice(0, start), node, ...pieces.slice(end)];
+function withEdgesOutside(mark: MdastParents, before: string, after: string): MdastNodes[] {
+  const nodes =
+    mark.type === 'delete' ? withBareEdges(mark.children, before, after) : mark.children;
+  const pieces = nodes.flatMap((node, index) => {
+    const [previous, next] = [nodes[index - 1], nodes[index + 1]];
+    return splitEdges(
+      node,
+      previous ? edgeOf(previous, 'end') : before,
+      next ? edgeOf(next, 'start') : after,
+    );
+  });
+  let start = 0;
+  let left = before;
+  while (start < pieces.length && !canTouch(left, pieces[start], 'start')) {
+    left = edgeOf(pieces[start++], 'end');
+  }
+  let end = pieces.length;
+  let right = after;
+  while (end > start && !canTouch(right, pieces[end - 1], 'end')) {
+    right = edgeOf(pieces[--end], 'start');
+  }
+  if (start === end && showsWhenBlank(mark)) return [mark];
+  const outside = (piece: MdastNodes) => withMarkInside(piece, mark);
+  const inside = { ...mark, children: joinNeighbors(pieces.slice(start, end)) } as MdastNodes;
+  return [
+    ...pieces.slice(0, start).map(outside),
+    ...(start < end ? [inside] : []),
+    ...pieces.slice(end).map(outside),
+  ];
 }
 
-function splitEdgeSpace(node: MdastNodes): MdastNodes[] {
+function withBareEdges(nodes: MdastNodes[], before: string, after: string): MdastNodes[] {
+  const [first, last] = [nodes[0], nodes.at(-1)];
+  if (first && isDelimited(first) && LETTER.test(before)) {
+    return withBareEdges([...first.children, ...nodes.slice(1)], before, after);
+  }
+  if (last && isDelimited(last) && LETTER.test(after)) {
+    return withBareEdges([...nodes.slice(0, -1), ...last.children], before, after);
+  }
+  return nodes;
+}
+
+function splitEdges(node: MdastNodes, before: string, after: string): MdastNodes[] {
   if (node.type !== 'text') return [node];
   const { value } = node;
-  const rest = value.trimStart();
-  const words = rest.trimEnd();
-  return [value.slice(0, value.length - rest.length), words, rest.slice(words.length)]
+  const from = skipPunctuation(value, 0, 1, before);
+  const to = skipPunctuation(value, value.length - 1, -1, after) + 1;
+  const start = value.length - value.slice(from).trimStart().length;
+  const end = start + value.slice(start, to).trimEnd().length;
+  return [value.slice(0, start), value.slice(start, end), value.slice(end)]
     .filter((piece) => piece !== '')
     .map((piece) => ({ type: 'text', value: piece }));
 }
 
-function showsWhenBlank(node: MdastParents): boolean {
-  return node.type === 'link' || (node.data !== undefined && UNDERLINE_FORM_KEY in node.data);
+const LONGEST_PUNCTUATION = 1_000;
+
+function skipPunctuation(value: string, from: number, step: 1 | -1, neighbor: string): number {
+  const limit = LETTER.test(neighbor) ? from + step * LONGEST_PUNCTUATION : from;
+  let at = from;
+  while (at !== limit && PUNCTUATION.test(value.charAt(at))) at += step;
+  return at;
 }
 
-function isInlineSpace(node: MdastNodes): boolean {
-  return node.type === 'break' || (node.type === 'text' && node.value.trim() === '');
+function joinNeighbors(nodes: readonly MdastNodes[]): MdastNodes[] {
+  const joined: MdastNodes[] = [];
+  for (const node of nodes) {
+    const last = node.type === 'emphasis' ? withEmphasisOutside(joined) : joined.at(-1);
+    if (last?.type === 'text' && node.type === 'text') last.value += node.value;
+    else if (last?.type === node.type && isDelimited(last) && isDelimited(node)) {
+      last.children.push(...node.children);
+    } else joined.push(node);
+  }
+  return joined;
+}
+
+function withEmphasisOutside(joined: MdastNodes[]): MdastNodes | undefined {
+  const strong = joined.at(-1);
+  if (strong?.type !== 'strong' || strong.children.length !== 1) return strong;
+  const [emphasis] = strong.children;
+  if (emphasis?.type !== 'emphasis' || showsWhenBlank(emphasis)) return strong;
+  const inside: Strong = { ...strong, children: emphasis.children };
+  joined.pop();
+  const previous = joined.at(-1);
+  if (previous?.type === 'emphasis' && !showsWhenBlank(previous)) {
+    previous.children.push(inside);
+    return previous;
+  }
+  const turned: Emphasis = { ...emphasis, children: [inside] };
+  joined.push(turned);
+  return turned;
+}
+
+function isDelimited(node: MdastNodes): node is Delete | Emphasis | Strong {
+  if (node.type === 'emphasis') return !showsWhenBlank(node);
+  return node.type === 'strong' || node.type === 'delete';
+}
+
+function canTouch(neighbor: string, piece: MdastNodes, side: 'start' | 'end'): boolean {
+  const edge = edgeOf(piece, side);
+  return edge.trim() !== '' && (LETTER.test(edge) || !LETTER.test(neighbor));
+}
+
+function edgeOf(node: MdastNodes, side: 'start' | 'end'): string {
+  const at = side === 'start' ? 0 : -1;
+  if (node.type === 'text') return node.value.at(at) ?? '';
+  if (node.type === 'break') return '\n';
+  const isStarred = node.type === 'strong' || node.type === 'emphasis';
+  const child = isStarred && !showsWhenBlank(node) ? node.children.at(at) : undefined;
+  return child ? edgeOf(child, side) : '*';
+}
+
+function withMarkInside(piece: MdastNodes, mark: MdastParents): MdastNodes {
+  if (!('children' in piece) || !showsWhenBlank(piece)) return piece;
+  const children = withEdgesOutside({ ...mark, children: piece.children } as MdastParents, '', '');
+  return { ...piece, children } as MdastNodes;
+}
+
+function showsWhenBlank(node: MdastParents): boolean {
+  return node.type === 'link' || (node.data !== undefined && UNDERLINE_FORM_KEY in node.data);
 }
 
 type RehypeRemarkHandlers = NonNullable<RehypeRemarkOptions['handlers']>;
@@ -315,6 +428,7 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
     processor.use(plugin);
   }
 
+  processor.use(rehypeMarkStyledSpans);
   processor.use(rehypeNestListsInItems);
   processor.use(rehypeWrapInlineUserMentions);
   processor.use(rehypeRemark, {
@@ -325,10 +439,22 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
   const hastTree = options?.bounded ? boundedHtmlFragment(html) : processor.parse(html);
   const mdast = processor.runSync(hastTree) as unknown as MdastRoot;
   normalizeListSpread(mdast);
-  moveEdgeSpaceOutOfMarks(mdast);
+  moveEdgesOutOfMarks(mdast);
   expandUnderlineWrappers(mdast);
   applyCanonicalSourceFormDefaults(mdast);
   return mdast;
+}
+
+function starred(marker: '*' | '**'): Handle {
+  const write: Handle = (node: Emphasis | Strong, _parent, state, info) => {
+    const exit = state.enter(node.type);
+    const tracker = state.createTracker(info);
+    const before = tracker.move(marker);
+    const between = state.containerPhrasing(node, { ...tracker.current(), before, after: marker });
+    exit();
+    return before + between + marker;
+  };
+  return Object.assign(write, { peek: () => '*' });
 }
 
 export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): string {
@@ -339,7 +465,13 @@ export function mdastToMarkdown(tree: MdastRoot, maxOutputBytes?: number): strin
   return String(
     unified()
       .use(remarkGfm)
-      .use(remarkStringify, { bullet: '-', rule: '-', fences: true })
+      .use(remarkStringify, {
+        bullet: '-',
+        rule: '-',
+        fences: true,
+        join: [blankLineBeforeRunOnBlockJoin],
+        handlers: { emphasis: starred('*'), strong: starred('**') },
+      })
       .stringify(tree),
   );
 }

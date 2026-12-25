@@ -3,7 +3,7 @@ import type { Plugin } from 'unified';
 
 const OFFICE_NAMESPACES = ['o:', 'w:', 'm:', 'v:', 'u1:'];
 const MSO_CLASS_RE = /^Mso[A-Z]/;
-const IE_CONDITIONAL_COMMENT_RE = /^\s*\[if\s+[^\]]*\]/;
+const OFFICE_COMMENT_RE = /^\s*(?:\[if\s[^\]]*\]|\[endif\]|(?:Start|End)Fragment\s*$)/;
 
 export const rehypeStripMsoStyles: Plugin<[], Root> = () => {
   return (tree) => {
@@ -19,7 +19,7 @@ function walk(node: Root | Element): void {
   node.children = node.children.flatMap((c): ElementContent[] => {
     if ((c as Comment).type === 'comment') {
       const value = String((c as Comment).value ?? '');
-      if (IE_CONDITIONAL_COMMENT_RE.test(value)) return [];
+      if (OFFICE_COMMENT_RE.test(value)) return [];
       return [c as ElementContent];
     }
     if ((c as Element).type !== 'element') return [c as ElementContent];

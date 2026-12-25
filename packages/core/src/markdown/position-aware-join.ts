@@ -105,7 +105,10 @@ function runsIntoBlockAbove(left: MaybeTyped, right: MaybeTyped): boolean {
   return isWrittenAsDashes(right) || isListThatNeedsBlankLineAbove(right);
 }
 
-export const positionAwareBlankLineJoin: Join = (left, right) => {
+export const blankLineBeforeRunOnBlockJoin: Join = (left, right) =>
+  runsIntoBlockAbove(left as MaybeTyped, right as MaybeTyped) ? 1 : undefined;
+
+export const positionAwareBlankLineJoin: Join = (left, right, parent, state) => {
   if (isBlankLineParagraph(left)) return 0;
   if (isContiguousHeadingWithParagraph(left, right)) return 0;
   const lp = (left as MaybePositioned).position;
@@ -113,5 +116,5 @@ export const positionAwareBlankLineJoin: Join = (left, right) => {
   const gap = lp && rp ? rp.start.line - lp.end.line - 1 : 0;
   if (gap >= 1) return gap;
   if (left.type === 'paragraph' && right.type === 'paragraph') return undefined;
-  return runsIntoBlockAbove(left as MaybeTyped, right as MaybeTyped) ? 1 : undefined;
+  return blankLineBeforeRunOnBlockJoin(left, right, parent, state);
 };

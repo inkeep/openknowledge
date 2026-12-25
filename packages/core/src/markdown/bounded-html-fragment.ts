@@ -8,6 +8,8 @@ import {
   Tokenizer,
   type TreeAdapter,
 } from 'parse5';
+import { marksOfSpan } from './rehype-plugins/mark-styled-spans.ts';
+import { styleValue } from './rehype-plugins/style-value.ts';
 
 export class HtmlConversionLimitError extends Error {
   constructor(limit: string) {
@@ -213,15 +215,19 @@ function checkExpansion(root: Root) {
   const openDatalists: DatalistCopy[] = [];
   const datalists: DatalistCopy[] = [];
 
-  function walk(node: Nodes, table?: TableGrid) {
+  function walk(node: Nodes, styled: ReturnType<typeof marksOfSpan>, table?: TableGrid) {
     nodes++;
     if (node.type === 'comment') {
       if (/notionvc:/i.test(node.value)) notion = true;
       if (table) nodes += splitGrowth(`<!--${node.value}-->`);
     }
     if (node.type === 'text') {
+      const marks = styled.size + (styled.has('u') ? 1 : 0);
+      const breaks = lineBreaks(node.value);
+      nodes += marks;
+      splits += breaks * marks;
       textLength += node.value.length;
-      textBreaks += lineBreaks(node.value);
+      textBreaks += breaks;
       if (table) nodes += splitGrowth(node.value);
       else splits += splitGrowth(node.value);
     }
@@ -251,12 +257,14 @@ function checkExpansion(root: Root) {
       }
       if (tagName === 'u' || tagName === 'ins' || tagName === 'q') nodes += 2;
       if (tagName === 'li' || tagName === 'dt' || tagName === 'dd') nodes++;
+      if (tagName === 'p' && styleValue(node, 'mso-list')) nodes += 2;
       if (tagName === 'span' && ('dataUserId' in properties || 'dataCommentPerson' in properties))
         nodes++;
     }
     if (ownDatalist) openDatalists.push(ownDatalist);
     if ('children' in node) {
-      for (const child of node.children) walk(child, grid);
+      const marks = node.type === 'element' ? marksOfSpan(node, styled) : styled;
+      for (const child of node.children) walk(child, marks, grid);
     }
     if (ownDatalist) datalists.push(openDatalists.pop() ?? ownDatalist);
     if (ownTable) nodes += ownTable.projectedNodes();
@@ -273,7 +281,7 @@ function checkExpansion(root: Root) {
     }
   }
 
-  walk(root);
+  walk(root, new Set());
   let copied = baseLength === undefined ? 0 : resolutions * baseLength;
   for (const { copies, link } of listInputs) {
     let characters = 0;
