@@ -3930,7 +3930,7 @@ export class AcpThreadManager {
               this.applySessionSettings(t, ticket, agent, {
                 configOptions: resumedConfig,
                 mode: resumedModeId,
-                ...(t.projectConfig?.kind === 'safe' ? { defaultMode: 'default' } : {}),
+                defaultModes: t.projectConfig?.kind === 'safe' ? ['default'] : [],
                 stateUnknown: { configOptions: configOptions === null, mode: modes === null },
               }),
               replayRanPastWindow ? RESUME_STALL_AFTER_WINDOW_MS : replyBy - performance.now(),

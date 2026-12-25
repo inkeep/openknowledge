@@ -2943,7 +2943,7 @@ describe('AcpThreadManager persistence + resume', () => {
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
       FAKE_CONFIG: '1',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
     });
     const manager = makeManager(tmp(), localDir);
     await manager.init();
@@ -3012,7 +3012,7 @@ describe('AcpThreadManager persistence + resume', () => {
     const setModeLog = join(tmp(), 'set-mode.log');
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
       FAKE_LOG: setModeLog,
       ...(reportOnResume ? {} : { FAKE_CONFIG_ON_RESUME: '0' }),
     });
@@ -3050,13 +3050,59 @@ describe('AcpThreadManager persistence + resume', () => {
     await resumeWithMode(false);
   }, 45_000);
 
+  test.each([
+    { config: 'without the config of its folder', saved: 'declined', mode: 'default' },
+    { config: 'with the config of its folder', saved: 'trusted', mode: 'edit' },
+  ] as const)(
+    'a chat whose old mode is gone and that reopens $config is in the mode $mode',
+    async ({ saved, mode }) => {
+      const contentDir = tmp();
+      const localDir = tmp();
+      const scratch = tmp();
+      const agentOffers = (modes: string) =>
+        writeResumableAgentEntry(localDir, 'fake-resume', {
+          FAKE_CAPS: 'resume,load',
+          FAKE_MODES: modes,
+        });
+      agentOffers('edit,default,plan');
+      const manager = makeManager(contentDir, localDir, {
+        checkProjectConfig: async () => ({
+          brainId: 'brain-1',
+          brainName: 'Team notes',
+          shared: true,
+          found: ['.mcp.json'],
+          complete: true,
+          saved,
+          safeMode: async () => ({ scratch }),
+        }),
+      });
+      await manager.init();
+      const threadId = await runOneTurn(manager, 'fake-resume', 'first message');
+      await manager.setMode(threadId, 'plan');
+      await manager.closeThread(threadId);
+
+      agentOffers('edit,default');
+      await manager.resumeThread(threadId);
+      await waitUntil(
+        () => manager.getInfo(threadId)?.status === 'ready',
+        15_000,
+        'resumed thread ready',
+      );
+
+      expect(manager.getInfo(threadId)?.modes?.currentModeId).toBe(mode);
+
+      await manager.closeThread(threadId);
+    },
+    45_000,
+  );
+
   test('a mode pick on an archived thread is kept and applied by the resume', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     const setModeLog = join(tmp(), 'set-mode.log');
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
       FAKE_LOG: setModeLog,
     });
     const manager = makeManager(contentDir, localDir);
@@ -3087,7 +3133,7 @@ describe('AcpThreadManager persistence + resume', () => {
     const localDir = tmp();
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
       FAKE_CONFIG: '1',
     });
     const manager = makeManager(contentDir, localDir);
@@ -3124,7 +3170,7 @@ describe('AcpThreadManager persistence + resume', () => {
     const localDir = tmp();
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
     });
     const manager = makeManager(contentDir, localDir);
     await manager.init();
@@ -3154,7 +3200,7 @@ describe('AcpThreadManager persistence + resume', () => {
     const localDir = tmp();
     writeResumableAgentEntry(localDir, 'fake-resume', {
       FAKE_CAPS: 'resume,load',
-      FAKE_MODES: '1',
+      FAKE_MODES: 'ask,plan',
       FAKE_CONFIG: '1',
     });
     const manager = makeManager(contentDir, localDir);

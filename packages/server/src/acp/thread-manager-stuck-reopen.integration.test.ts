@@ -55,7 +55,7 @@ describe('AcpThreadManager persistence + resume', () => {
       writeResumableAgentEntry(localDir, 'stuck-reopen', {
         FAKE_CAPS: opts.caps,
         FAKE_CONFIG: opts.savedModelPick === undefined ? '' : '1',
-        FAKE_MODES: opts.savedModePick === undefined ? '' : '1',
+        FAKE_MODES: opts.savedModePick === undefined ? '' : 'ask,plan',
         FAKE_HANG_METHOD: opts.hangOn,
         FAKE_HANG_FILE: hangFile,
         FAKE_PID_FILE: pidFile,

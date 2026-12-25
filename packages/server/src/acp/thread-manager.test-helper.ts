@@ -80,6 +80,7 @@ export function makeManager(
     log?: PinoLogger;
     projectSkillSourceDir?: string | null;
     agentCli?: AcpThreadManagerOptions['agentCli'];
+    checkProjectConfig?: AcpThreadManagerOptions['checkProjectConfig'];
     resolveCloudMcp?: AcpThreadManagerOptions['resolveCloudMcp'];
     threadIdEnv?: boolean;
     terminalAuthAvailable?: boolean;
@@ -202,14 +203,12 @@ const hangs = (method) =>
   existsSync(process.env.FAKE_HANG_FILE);
 const caps = (process.env.FAKE_CAPS ?? '').split(',').filter(Boolean);
 const withConfig = process.env.FAKE_CONFIG === '1';
-const withModes = process.env.FAKE_MODES === '1';
-let modeValue = 'ask';
+const withModes = Boolean(process.env.FAKE_MODES);
+const modeIds = (process.env.FAKE_MODES || 'ask,plan').split(',');
+let modeValue = modeIds[0];
 const modeState = () => ({
   currentModeId: modeValue,
-  availableModes: [
-    { id: 'ask', name: 'Ask#' + process.pid },
-    { id: 'plan', name: 'Plan#' + process.pid },
-  ],
+  availableModes: modeIds.map((id) => ({ id, name: id + '#' + process.pid })),
 });
 // applyInitialMode records a successful set locally rather than storing an
 // agent-returned object, so unlike configOptions the mode cannot be proven to
