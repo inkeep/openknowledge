@@ -1,6 +1,13 @@
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { type BigIntStats, lstatSync, writeFileSync } from 'node:fs';
+import fs, {
+  appendFileSync,
+  type BigIntStats,
+  lstatSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import {
   chmod,
   link,
@@ -17,6 +24,7 @@ import {
   utimes,
   writeFile,
 } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
@@ -32,6 +40,7 @@ import {
 } from '@inkeep/openknowledge-daemon';
 import { publishFile, syncFileAndParents } from '@inkeep/openknowledge-native-config';
 import { stageFileContent } from '@inkeep/openknowledge-server';
+import { MAX_LCS_CELLS } from '@inkeep/openknowledge-server/merge';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import {
@@ -48,9 +57,11 @@ import {
   publicationArtifactPrefix,
 } from '../../daemon/src/publication-artifact.test-helper.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
+import { KEPT_VERSION_NOTICE_REASON } from './document-notices.ts';
 import { changeAfterBirth, writeBornAfter } from './file-birth.test-helper.ts';
 import { reconcileLocalFile } from './file-intake.ts';
 import { LocalFileSync, type LocalFileSyncOptions } from './file-sync.ts';
+import { GitTransitionDuringPass, type LocalGitFence } from './git-fence.ts';
 import { LocalBrainImport } from './import.ts';
 import { identifyRoot, inventoryImportedDocs } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
@@ -246,6 +257,7 @@ async function fixture(
         isExcluded: () => false,
         isDirExcluded: (path) => path === '.openknowledge',
       },
+      gitFence?: LocalFileSyncOptions['gitFence'],
     ) => {
       const sync = new LocalFileSync({
         db,
@@ -255,6 +267,7 @@ async function fixture(
         filter,
         projector: activeProjector,
         publishResident,
+        ...(gitFence === undefined ? {} : { gitFence }),
       });
       resources.sync = sync;
       return sync;
@@ -2102,13 +2115,786 @@ test.each([
   },
 );
 
+const artifactsIn = async (folder: string) =>
+  (await readdir(folder)).filter((name) => name.includes('.publication-'));
+
+const replaceOutside = (path: string, content: string) => {
+  writeFileSync(`${path}.save`, content);
+  renameSync(`${path}.save`, path);
+};
+
+type OutsideWrite = (page: string) => void;
+
+function writingBeforeReplacements(writes: readonly OutsideWrite[]) {
+  const native = createLinkReplace();
+  let replacements = 0;
+  return {
+    ...daemonFsAdapter,
+    linkReplace: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      link: (target, aside, displaced) => native.link(target, aside, displaced),
+      replace: (from, target, displaced, beforeRename) => {
+        writes[replacements++]?.(target);
+        return native.replace(from, target, displaced, beforeRename);
+      },
+    },
+  } satisfies PublicationFsAdapter;
+}
+
+const writeOutside: OutsideWrite = (page) => writeFileSync(page, `${dividedOutside}First.\n`);
+
+test.each([
+  {
+    second: 'gets another line from a program that read the save',
+    first: writeOutside,
+    write: (page: string) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    both: `${dividedMerged}First.\nSecond.\n`,
+  },
+  {
+    second: 'is written over without the last line of that change',
+    first: writeOutside,
+    write: (page: string) => writeFileSync(page, dividedOutside),
+    both: `${dividedMerged}First.\n`,
+  },
+  {
+    second: 'is replaced without the last line of that change',
+    first: writeOutside,
+    write: (page: string) => replaceOutside(page, dividedOutside),
+    both: `${dividedMerged}First.\n`,
+  },
+  {
+    second: 'is removed and written anew with another line changed',
+    first: (page: string) => writeFileSync(page, `${dividedBase}First.\n`),
+    write: (page: string) => {
+      rmSync(page);
+      writeFileSync(page, dividedOutside);
+    },
+    both: `${dividedMerged}First.\n`,
+  },
+])(
+  'every line of an outside change made during a save stays when the file $second before that change is put back, and the page saves again',
+  async ({ first, write, both }) => {
+    const f = await fixture([], dividedBase);
+    await f.edit(dividedIncoming);
+    const projector = f.projector(writingBeforeReplacements([first, write]));
+    await projector.drain();
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe(both);
+    expect(await f.publication()).toBeNull();
+    expect(await artifactsIn(f.folder)).toEqual([]);
+  },
+);
+
+test('a line that a program removed during a save is gone from the page at once, although the file got another line before that change was put back', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, dividedBase.replace('# Second\n\n', '')),
+      (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedIncoming.replace('# Second\n\n', '')}Second.\n`);
+  expect(await f.publication()).toBeNull();
+});
+
+test('a line that two programs changed during one save stays in both versions, and the page says so', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, dividedOutside),
+      (page) =>
+        writeFileSync(page, dividedIncoming.replace('Second paragraph.', 'Another second.')),
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  const saved = await f.disk();
+  expect(saved.match(/(?:Canonical first|Outside second|Another second)\./g)?.toSorted()).toEqual([
+    'Another second.',
+    'Canonical first.',
+    'Outside second.',
+  ]);
+  expect(await f.publication()).toBeNull();
+  const notices = await f.db.query<{ reason: string }>('SELECT reason FROM notice');
+  expect(notices.rows.map(({ reason }) => reason)).toEqual([KEPT_VERSION_NOTICE_REASON]);
+});
+
+test('a page saves again when its file, changed in place during a save, is replaced by a version that holds that change too', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => {
+        writeOutside(page);
+        replaceOutside(page, `${dividedOutside}First.\nSecond.\n`);
+      },
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\nSecond.\n`);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+const heldWithHiddenChange = async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      writeOutside,
+      (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    ]),
+  );
+  await projector.drain();
+  expect(await f.publication()).toMatchObject({ phase: 'held' });
+  return { f, projector, both: `${dividedMerged}First.\nSecond.\n` };
+};
+
+test('a line that is typed on after a save stands once when another program wrote into the saved file in the instant it was hidden', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const writes: OutsideWrite[] = [
+    writeOutside,
+    (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+  ];
+  const projector = f.projector({
+    ...daemonFsAdapter,
+    linkReplace: createLinkReplace({
+      rename: async (from, to) => {
+        writes.shift()?.(to);
+        publishFile(from, to, true);
+      },
+    }),
+  });
+  await projector.drain();
+  expect(writes).toEqual([]);
+  expect(await f.disk()).toBe(`${dividedOutside}First.\n`);
+  await f.edit(dividedIncoming.replace('Canonical first.', 'Canonical first, typed on.'));
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(
+    `${dividedMerged.replace('Canonical first.', 'Canonical first, typed on.')}First.\nSecond.\n`,
+  );
+  expect(await f.publication()).toBeNull();
+});
+
+test('an outside change in a hidden file reaches the page when its file is deleted before the page has read it', async () => {
+  const { f, projector } = await heldWithHiddenChange();
+  await rm(f.target);
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\n`);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test('a page whose file is deleted right after it has read a hidden change gets its file back with every line once', async () => {
+  const { f, projector, both } = await heldWithHiddenChange();
+  let published = 0;
+  const sync = await f.files(projector, async () => {
+    published += 1;
+    if (published === 2) await rm(f.target);
+  });
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(published).toBe(2);
+  expect(await f.disk()).toBe(both);
+  expect(await f.publication()).toBeNull();
+});
+
+test('a page whose file is renamed in the instant an outside change is put back keeps that change and saves again', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const adapter = writingBeforeReplacements([writeOutside]);
+  let links = 0;
+  const projector = f.projector({
+    ...adapter,
+    linkReplace: {
+      ...adapter.linkReplace,
+      link: async (page, aside, displaced) => {
+        const linked = await adapter.linkReplace.link(page, aside, displaced);
+        links += 1;
+        if (links === 2) renameSync(page, join(f.folder, 'renamed.md'));
+        return linked;
+      },
+    },
+  });
+  await projector.drain();
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\n`);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test('an outside change in a hidden file is taken in once when the app stops right after the page has read it', async () => {
+  const { f, projector, both } = await heldWithHiddenChange();
+  let published = 0;
+  const stopping = await f.files(projector, async () => {
+    published += 1;
+    if (published === 2) throw new Error('Stopped after the hidden change was taken in');
+  });
+  await expect(stopping.reconcile()).rejects.toThrow('Stopped after the hidden change');
+  await stopping.close();
+  const sync = await f.files(f.projector());
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(both);
+  expect(await f.publication()).toBeNull();
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a hidden change that cannot be read holds only its own page, and is taken in once it can be read',
+  async () => {
+    const f = await fixture([{ name: 'other.md', content: base }], dividedBase);
+    await f.edit(dividedIncoming);
+    const projector = f.projector(
+      writingBeforeReplacements([
+        writeOutside,
+        (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+      ]),
+    );
+    await projector.drain();
+    const hidden = join(f.folder, (await artifactsIn(f.folder))[0] ?? '');
+    await chmod(hidden, 0o000);
+    await f.edit(latest, 'other');
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    expect(await readFile(join(f.folder, 'other.md'), 'utf8')).toBe(latest);
+
+    await chmod(hidden, 0o644);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe(`${dividedMerged}First.\nSecond.\n`);
+    expect(await f.publication()).toBeNull();
+  },
+);
+
+test('an agent that writes to a page whose save is held on a hidden outside change is told that its edit is saved', async () => {
+  const { f, projector, both } = await heldWithHiddenChange();
+  const sync = await f.files(projector);
+
+  expect(
+    await sync.settleAfterAgentWrite(storedDocumentPath('note.md'), {
+      intake: true,
+      budgetMs: 5000,
+    }),
+  ).toMatchObject({ saved: true });
+  expect(await f.disk()).toBe(both);
+});
+
+test.each([
+  {
+    brings: 'Git conflict markers',
+    change: Buffer.from(`${dividedBase}<<<<<<< ours\nmine\n=======\ntheirs\n>>>>>>> other\n`),
+  },
+  { brings: 'text that is not UTF-8', change: Buffer.from(`${dividedBase}Caf\u00e9.\n`, 'latin1') },
+])(
+  'a hidden change that brings $brings stays in its hidden file, and the page stays held, until the program has mended it',
+  async ({ change }) => {
+    const f = await fixture([], dividedBase);
+    await f.edit(dividedIncoming);
+    const projector = f.projector(
+      writingBeforeReplacements([
+        (page) => writeFileSync(page, change),
+        (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+      ]),
+    );
+    await projector.drain();
+    await f.edit(dividedIncoming.replace('# First', '# First, typed on'));
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    const hidden = await artifactsIn(f.folder);
+    expect(hidden).toHaveLength(1);
+    expect(await readFile(join(f.folder, hidden[0] ?? ''))).toEqual(change);
+    expect(await f.publication()).toMatchObject({ phase: 'held' });
+
+    writeFileSync(join(f.folder, hidden[0] ?? ''), `${dividedBase}First.\n`);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe(
+      `${dividedIncoming.replace('# First', '# First, typed on')}First.\nSecond.\n`,
+    );
+    expect(await f.publication()).toBeNull();
+  },
+);
+
+test('a hidden change that is too large to merge is tried again only when the page has changed', async () => {
+  const paragraphs = (word: string) =>
+    `${Array.from({ length: Math.ceil(Math.sqrt(MAX_LCS_CELLS)) + 10 }, (_, row) => `${word} ${row}.`).join('\n\n')}\n`;
+  const f = await fixture([], paragraphs('Before'));
+  await f.edit(paragraphs('Typed'));
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, paragraphs('Outside')),
+      (page) => writeFileSync(page, `${paragraphs('Typed')}\nSecond.\n`),
+    ]),
+  );
+  await projector.drain();
+  let published = 0;
+  const sync = await f.files(projector, async () => {
+    published += 1;
+  });
+  await sync.reconcile();
+  const publishedOnce = published;
+  const attempts = vi.spyOn(CustodyStore.prototype, 'commit');
+  onTestFinished(() => attempts.mockRestore());
+  await sync.reconcile();
+  expect(attempts).not.toHaveBeenCalled();
+  expect(published).toBe(publishedOnce);
+
+  await f.edit(`${paragraphs('Typed')}\nSecond, typed on.\n`);
+  await sync.reconcile();
+  expect(attempts).toHaveBeenCalled();
+  expect(await f.publication()).toMatchObject({ phase: 'held' });
+});
+
+const tenSeconds = 10_000;
+
+const laterBy = (ms: number) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: vi.getRealSystemTime() + ms });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+};
+
+const finishedSinceTheLastPass = async () => {
+  laterBy(0);
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, ''),
+      (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  const [stillWritten = ''] = await artifactsIn(f.folder);
+  writeFileSync(join(f.folder, stillWritten), `${dividedOutside}First.\n`);
+  return { f, projector, sync };
+};
+
+test('an agent that writes to a page is told of a hidden outside change that was finished since the last pass', async () => {
+  const { sync } = await finishedSinceTheLastPass();
+
+  expect(await sync.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 5000)).toMatchObject({
+    kind: 'taken-in',
+  });
+});
+
+test('a hidden outside change is left to the save when a Git operation starts before an agent write has read it', async () => {
+  const { f, projector, sync } = await finishedSinceTheLastPass();
+  await sync.close();
+  let gitMoved = false;
+  const fence = {
+    observe: () => undefined,
+    assertUnchanged: () => {
+      if (gitMoved) throw new GitTransitionDuringPass();
+    },
+    persisted: async () => true,
+    historyMark: () => undefined,
+    operationMark: () => '',
+    learnNestedRoot: () => false,
+  } as unknown as LocalGitFence;
+  const fenced = await f.files(projector, undefined, undefined, fence);
+  const transact = f.storage.transactCanonical;
+  const compared = vi.spyOn(f.storage, 'transactCanonical').mockImplementation(async (body) => {
+    const outcome = await transact(body);
+    gitMoved ||= (outcome as { kind?: string } | undefined)?.kind === 'unchanged';
+    return outcome;
+  });
+
+  expect(await fenced.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 5000)).toEqual({
+    kind: 'deferred',
+  });
+  expect(gitMoved).toBe(true);
+  expect(await f.disk()).toBe(`${dividedIncoming}Second.\n`);
+
+  compared.mockRestore();
+  gitMoved = false;
+  await fenced.reconcile();
+  await fenced.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\nSecond.\n`);
+  expect(await f.publication()).toBeNull();
+});
+
+test('an agent is told of every paragraph that stands twice when its page takes in a change of its file and a hidden one', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, dividedBase.replace('Second paragraph.', 'Hidden second.')),
+      (page) => writeFileSync(page, dividedIncoming.replace('# First', '# First, changed')),
+    ]),
+  );
+  await projector.drain();
+  await f.edit(
+    dividedIncoming
+      .replace('# First', '# First, typed on')
+      .replace('Second paragraph.', 'Second, typed on.'),
+  );
+  const sync = await f.files(projector, async () => {
+    throw new Error('The live document takes no change');
+  });
+
+  expect(await sync.takeInBeforeAgentWrite(storedDocumentPath('note.md'), 5000)).toMatchObject({
+    kind: 'taken-in',
+    mergeOutcome: 'both-kept',
+    keptBlocks: { duplicated: 2 },
+  });
+});
+
+test('a page keeps its text while a program that emptied the file during a save is still writing it, and takes the text in when it has', async () => {
+  laterBy(0);
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, ''),
+      (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  expect(await f.disk()).toBe(`${dividedIncoming}Second.\n`);
+  expect(await f.publication()).toMatchObject({ phase: 'held' });
+
+  const [stillWritten = ''] = await artifactsIn(f.folder);
+  writeFileSync(join(f.folder, stillWritten), `${dividedOutside}First.\n`);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\nSecond.\n`);
+  expect(await f.publication()).toBeNull();
+});
+
+test('a new version that a program writes in pieces reaches the page whole when a save falls between the pieces', async () => {
+  laterBy(0);
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const pieces = [
+    '# First, written anew\n',
+    '\nFirst paragraph.\n\n# Second\n\nSecond paragraph.\n',
+  ];
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, pieces[0] ?? ''),
+      (page) => writeFileSync(page, `${dividedIncoming}Second.\n`),
+    ]),
+  );
+  await projector.drain();
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  expect(await f.disk()).toBe(`${dividedIncoming}Second.\n`);
+
+  const [stillWritten = ''] = await artifactsIn(f.folder);
+  appendFileSync(join(f.folder, stillWritten), pieces[1] ?? '');
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(
+    `${dividedIncoming.replace('# First', '# First, written anew')}Second.\n`,
+  );
+  expect(await f.publication()).toBeNull();
+});
+
+test('a program that cut the end off the file during a save is taken at its word after ten seconds', async () => {
+  const f = await fixture([], `${dividedBase}\nLast paragraph.\n`);
+  await f.edit(`${dividedIncoming}\nLast paragraph.\n`);
+  const projector = f.projector(
+    writingBeforeReplacements([
+      (page) => writeFileSync(page, dividedBase),
+      (page) =>
+        writeFileSync(
+          page,
+          `${dividedIncoming.replace('# First', '# First, changed')}\nLast paragraph.\n`,
+        ),
+    ]),
+  );
+  await projector.drain();
+  laterBy(tenSeconds + 1000);
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect((await f.disk()).trimEnd()).toBe(
+    dividedIncoming.replace('# First', '# First, changed').trimEnd(),
+  );
+  expect(await f.publication()).toBeNull();
+});
+
+const pageInFolder = async (
+  writes: readonly OutsideWrite[],
+  renameAt: 'first link' | 'put-back',
+) => {
+  const f = await fixture([{ name: 'docs/page.md', content: dividedBase }]);
+  await f.edit(dividedIncoming, 'page');
+  const adapter = writingBeforeReplacements(writes);
+  let links = 0;
+  const projector = f.projector({
+    ...adapter,
+    linkReplace: {
+      ...adapter.linkReplace,
+      link: async (page, aside, displaced) => {
+        const linked = await adapter.linkReplace.link(page, aside, displaced);
+        links += 1;
+        if (links === (renameAt === 'first link' ? 1 : 2))
+          renameSync(join(f.folder, 'docs'), join(f.folder, 'notes'));
+        return linked;
+      },
+    },
+  });
+  await projector.drain().catch(() => undefined);
+  return { f, projector, page: join(f.folder, 'notes', 'page.md') };
+};
+
+test('a page whose folder is renamed during a save stays one page, and is saved there once the hidden name that travelled along is ten seconds old', async () => {
+  laterBy(0);
+  const { f, projector, page } = await pageInFolder([], 'first link');
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+  expect(lstatSync(page).nlink).toBe(2);
+
+  laterBy(tenSeconds + 1000);
+  for (let pass = 0; pass < 3; pass += 1) await sync.reconcile();
+
+  expect(await readFile(page, 'utf8')).toBe(dividedIncoming);
+  expect(lstatSync(page).nlink).toBe(1);
+  expect(lstatSync(join(f.folder, 'docs'), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+test('an outside change made during a save reaches the page when its folder is renamed before the change is put back', async () => {
+  const { f, projector, page } = await pageInFolder([writeOutside], 'put-back');
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await readFile(page, 'utf8')).toBe(`${dividedMerged}First.\n`);
+  expect(await artifactsIn(dirname(page))).toEqual([]);
+  expect(lstatSync(join(f.folder, 'docs'), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+test('a shorter text that a program wrote during a save reaches the page after its folder was renamed, once ten seconds have passed', async () => {
+  laterBy(0);
+  const shorter = '# First, changed\n\nFirst paragraph.\n';
+  const { f, projector, page } = await pageInFolder(
+    [(path) => writeFileSync(path, shorter)],
+    'put-back',
+  );
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+  expect(await readFile(page, 'utf8')).toBe(dividedIncoming);
+
+  laterBy(tenSeconds + 1000);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await readFile(page, 'utf8')).toBe(
+    shorter.replace('First paragraph.', 'Canonical first.'),
+  );
+  expect(await artifactsIn(dirname(page))).toEqual([]);
+});
+
+test('a second name that a save of another app may still need is removed only after ten seconds', async () => {
+  laterBy(0);
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const hidden = publicationArtifactPath(f.target, { id: randomUUID() }, 'capture');
+  await link(f.target, hidden);
+  const sync = await f.files();
+  await sync.reconcile();
+  expect(lstatSync(hidden).nlink).toBe(2);
+
+  laterBy(tenSeconds + 1000);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(dividedIncoming);
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a left-over second name that cannot be removed holds only its own page, and goes once it can be removed',
+  async () => {
+    const f = await fixture([{ name: 'docs/page.md', content: base }]);
+    const page = join(f.folder, 'docs', 'page.md');
+    await link(page, publicationArtifactPath(page, { id: randomUUID() }, 'capture'));
+    laterBy(tenSeconds + 1000);
+    await chmod(dirname(page), 0o555);
+    onTestFinished(() => chmod(dirname(page), 0o755));
+    await f.edit(latest);
+    const sync = await f.files();
+    await sync.reconcile();
+    expect(await f.disk()).toBe(latest);
+
+    await chmod(dirname(page), 0o755);
+    await sync.reconcile();
+
+    expect(lstatSync(page).nlink).toBe(1);
+  },
+);
+
+test('left-over second names in many folders go in one pass, and the pages take outside changes again', async () => {
+  const names = ['a', 'b', 'c', 'd', 'e'].map((folder) => `${folder}/page.md`);
+  const f = await fixture(names.map((name) => ({ name, content: base })));
+  const pages = names.map((name) => join(f.folder, name));
+  for (const page of pages)
+    await link(page, publicationArtifactPath(page, { id: randomUUID() }, 'capture'));
+  laterBy(tenSeconds + 1000);
+  const sync = await f.files();
+  await sync.reconcile();
+  expect(pages.map((page) => lstatSync(page).nlink)).toEqual(pages.map(() => 1));
+
+  for (const page of pages) writeFileSync(page, latest);
+  const pass = await sync.reconcile();
+  expect(pass.accepted).toBe(pages.length);
+});
+
+const listingsOf = async (folder: string, during: () => Promise<unknown>) => {
+  const spies = [vi.spyOn(fs, 'readdirSync'), vi.spyOn(fs.promises, 'readdir')];
+  syncBuiltinESMExports();
+  try {
+    await during();
+    return spies.flatMap(({ mock }) => mock.calls).filter(([path]) => path === folder).length;
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+    syncBuiltinESMExports();
+  }
+};
+
+test('a folder is listed as often in a pass however many of its pages have a second name elsewhere', async () => {
+  const listingsWithLinked = async (pages: number) => {
+    const names = Array.from({ length: pages }, (_, index) => `linked-${index}.md`);
+    const f = await fixture(names.map((name) => ({ name, content: base })));
+    await mkdir(join(f.root, 'copy'));
+    for (const name of names) await link(join(f.folder, name), join(f.root, 'copy', name));
+    const sync = await f.files();
+    return listingsOf(f.folder, () => sync.reconcile());
+  };
+  const withOne = await listingsWithLinked(1);
+
+  expect(withOne).toBeGreaterThan(0);
+  expect(await listingsWithLinked(5)).toBe(withOne);
+});
+
+test('a page whose folder is renamed after an outside change was put back stays one page with that change', async () => {
+  const f = await fixture([{ name: 'docs/page.md', content: dividedBase }]);
+  await f.edit(dividedIncoming, 'page');
+  const projector = f.projector(writingBeforeReplacements([writeOutside]));
+  await projector.drain();
+  await rename(join(f.folder, 'docs'), join(f.folder, 'notes'));
+  const sync = await f.files(projector);
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await readFile(join(f.folder, 'notes', 'page.md'), 'utf8')).toBe(
+    `${dividedMerged}First.\n`,
+  );
+  expect(lstatSync(join(f.folder, 'docs'), { throwIfNoEntry: false })).toBeUndefined();
+});
+
+const crash = new Error('Synthetic crash');
+
+test('a page saves again when the app stopped while a file that another program had just written had a second name', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const adapter = writingBeforeReplacements([writeOutside]);
+  let links = 0;
+  const interrupted = f.projector({
+    ...adapter,
+    linkReplace: {
+      ...adapter.linkReplace,
+      link: async (page, aside, displaced) => {
+        links += 1;
+        if (links === 1) return adapter.linkReplace.link(page, aside, displaced);
+        replaceOutside(page, `${dividedIncoming}Second.\n`);
+        await link(page, aside);
+        throw crash;
+      },
+    },
+    unlink: async () => {
+      throw crash;
+    },
+  });
+  await interrupted.drain().catch(() => undefined);
+  expect(lstatSync(f.target).nlink).toBe(2);
+
+  laterBy(tenSeconds + 1000);
+  const sync = await f.files(f.projector());
+  for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+
+  expect(await f.disk()).toBe(`${dividedMerged}First.\nSecond.\n`);
+  expect(lstatSync(f.target).nlink).toBe(1);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
+test('a page saves again when the app stopped right after a save and a program then added a line and took it out again', async () => {
+  const f = await fixture([], dividedBase);
+  await f.edit(dividedIncoming);
+  const native = createLinkReplace();
+  const interrupted = f.projector({
+    ...daemonFsAdapter,
+    linkReplace: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      link: (page, aside, displaced) => native.link(page, aside, displaced),
+      replace: async (from, page, displaced, beforeRename) => {
+        await native.replace(from, page, displaced, beforeRename);
+        throw crash;
+      },
+    },
+    unlink: async () => {
+      throw crash;
+    },
+  });
+  await interrupted.drain().catch(() => undefined);
+  replaceOutside(f.target, `${dividedIncoming}Added.\n`);
+  const projector = f.projector();
+  await projector.drain();
+  replaceOutside(f.target, dividedIncoming);
+  const sync = await f.files(projector);
+  await sync.reconcile();
+  await sync.reconcile();
+
+  expect(await f.disk()).toBe(dividedIncoming);
+  expect(await f.publication()).toBeNull();
+  expect(await artifactsIn(f.folder)).toEqual([]);
+});
+
 test.each([
   ['while the new file is flushed', 'elsewhere', ['..', 'backup.md']],
   ['in the instant before the rename', 'elsewhere', ['..', 'backup.md']],
   ['while the new file is flushed', 'beside the page that is no page', ['note.md.bak']],
   ['in the instant before the rename', 'beside the page that is no page', ['note.md.bak']],
 ] as const)(
-  'a save stays held while an outside change made %s stands only in its hidden file and in a backup %s',
+  'an outside change made %s that stands only in its hidden file and in a backup %s reaches the page, and the page saves again',
   async (moment, _, backup) => {
     const f = await fixture([], dividedBase);
     await f.edit(dividedIncoming);
@@ -2134,15 +2920,13 @@ test.each([
     await projector.drain();
     expect(outsideSaves).toBeGreaterThan(0);
     const sync = await f.files(projector);
-    for (let pass = 0; pass < 4; pass += 1) await sync.reconcile();
+    await sync.reconcile();
+    await sync.reconcile();
 
-    const texts = await Promise.all(
-      (await readdir(f.folder, { withFileTypes: true }))
-        .filter((entry) => entry.isFile() && !entry.name.endsWith('.bak'))
-        .map((entry) => readFile(join(f.folder, entry.name), 'utf8')),
-    );
-    expect(texts.some((text) => text.includes('Outside second.'))).toBe(true);
-    expect(await f.publication()).toMatchObject({ phase: 'held' });
+    expect(await f.disk()).toBe(dividedMerged);
+    expect(await f.publication()).toBeNull();
+    expect(await readFile(join(f.folder, ...backup), 'utf8')).toBe(dividedOutside);
+    expect(await artifactsIn(f.folder)).toEqual([]);
   },
 );
 
@@ -2205,32 +2989,6 @@ test('a second outside change stays in the folder when a backup elsewhere has li
       .map((entry) => readFile(join(f.folder, entry.name), 'utf8')),
   );
   expect(texts.some((text) => text.includes('Newest.'))).toBe(true);
-});
-
-test('a save stays held while an outside change that nobody has read stands only in its hidden file', async () => {
-  const f = await fixture([], dividedBase);
-  await f.edit(dividedIncoming);
-  const { publish } = daemonFsAdapter;
-  if (publish === undefined) throw new Error('Missing publication seam');
-  let hidden = '';
-  const projector = f.projector({
-    ...daemonFsAdapter,
-    rename: async (from, to) => {
-      await daemonFsAdapter.rename(from, to);
-      if (from === f.target) hidden = to;
-    },
-    publish: async (from, to) => {
-      await publish(from, to);
-      if (to === f.target) await writeFile(hidden, dividedOutside);
-    },
-  });
-  await projector.drain();
-  const sync = await f.files(projector);
-  await sync.reconcile();
-  await sync.reconcile();
-
-  expect(await readFile(hidden, 'utf8')).toBe(dividedOutside);
-  expect(await f.publication()).toMatchObject({ phase: 'held' });
 });
 
 test.each(['renamed', 'linked'] as const)(

@@ -78,6 +78,7 @@ import {
   replacedFolder,
 } from './folder-projector.ts';
 import { GitTransitionDuringPass } from './git-fence.ts';
+import { unreadHiddenText } from './hidden-text.ts';
 import {
   BrainFolderGoneError,
   fileSignature,
@@ -980,6 +981,13 @@ export class LocalProjector {
       const stage = lstatSync(stagePath, { bigint: true, throwIfNoEntry: false });
       return stage && { paths: [path], fileIdentity: `${stage.dev}:${stage.ino}` };
     }
+    if (
+      removing &&
+      path === stagePath &&
+      publication.stagedIdentity !== null &&
+      standsBesideAsAPage(path, publication.relPath)
+    )
+      return { paths: [path], fileIdentity: publication.stagedIdentity, withAnyLinkCount: true };
     const fileIdentity = publication.displacedIdentity;
     return removing &&
       fileIdentity !== null &&
@@ -1358,9 +1366,11 @@ export class LocalProjector {
       destination !== null &&
       !pageLeft &&
       !backToAccounted &&
-      !(await this.#pageHasRead(key, publication, held, destination)) &&
+      !(await this.#pageHasRead(key, destination)) &&
       !(await this.#pendingRenameAccounts(key.docId, publication.relPath, [destination.bytes]))
     )
+      return undefined;
+    if (!pageLeft && unreadHiddenText(this.#folder, publication, publication.relPath) !== undefined)
       return undefined;
     const outcome = await this.#retireStoppedPublication(
       key,
@@ -1377,23 +1387,9 @@ export class LocalProjector {
     return outcome;
   }
 
-  async #pageHasRead(
-    key: DocKey,
-    publication: PublicationRecord,
-    held: HeldPublication,
-    destination: PublishedFile,
-  ): Promise<boolean> {
+  async #pageHasRead(key: DocKey, destination: PublishedFile): Promise<boolean> {
     const base = await this.#transact((tx) => CustodyStore.fromTransaction(tx).readBase(key));
-    if (base === null || !equalPublicationBytes(base.baseBytes, destination.bytes)) return false;
-    if (held.retainedPath === null) return true;
-    const retained = await readPublicationFile(held.retainedPath);
-    return (
-      retained === null ||
-      standsBesideAsAPage(held.retainedPath, publication.relPath) ||
-      [publication.accountedBytes, publication.incomingBytes, destination.bytes].some((version) =>
-        equalPublicationBytes(retained.bytes, version),
-      )
-    );
+    return base !== null && equalPublicationBytes(base.baseBytes, destination.bytes);
   }
 
   async #retireStoppedPublication(
@@ -2204,6 +2200,11 @@ export class LocalProjector {
         result.incoming,
         ...(base === null ? [] : [base.baseBytes]),
         ...(destination === null ? [] : [destination.bytes]),
+        ...(result.kind === 'held' &&
+        result.reason === 'recovery-required' &&
+        publication.sourceRemoval === null
+          ? [result.local]
+          : []),
       ],
       destination,
     });

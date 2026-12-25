@@ -1,8 +1,12 @@
 import { createHash } from 'node:crypto';
 import { type BigIntStats, constants, lstatSync, readdirSync } from 'node:fs';
-import { type FileHandle, lstat, open } from 'node:fs/promises';
+import { type FileHandle, lstat, open, readdir } from 'node:fs/promises';
 import { dirname, extname, join, sep } from 'node:path';
-import { ATOMIC_TEMP_INFIX, filesystemIdentity } from '@inkeep/openknowledge-core/server';
+import {
+  ATOMIC_TEMP_INFIX,
+  ATOMIC_TEMP_PATH_RE,
+  filesystemIdentity,
+} from '@inkeep/openknowledge-core/server';
 
 export class PublicationFileError extends Error {
   readonly kind: 'not-regular-file' | 'changed-during-read';
@@ -60,6 +64,7 @@ interface PublicationFields {
   readonly incomingBytes: Uint8Array;
   readonly displacedBytes: Uint8Array | null;
   readonly localBytes: Uint8Array | null;
+  readonly takenBytes?: Uint8Array;
   readonly stagedIdentity: string | null;
   readonly publicationSucceeded: boolean;
   readonly acknowledgedDestination: {
@@ -84,7 +89,8 @@ export type PublicationRecord = PublicationFields &
 export const PUBLICATION_OP_ID = 'ok:publication:v1';
 export const ACKNOWLEDGED_FILE_OP_ID = 'ok:acknowledged-file:v1';
 
-export type PublicationArtifactSource = 'draft' | 'stage' | 'capture' | 'aside';
+const PUBLICATION_ARTIFACT_SOURCES = ['draft', 'stage', 'capture', 'aside'] as const;
+export type PublicationArtifactSource = (typeof PUBLICATION_ARTIFACT_SOURCES)[number];
 
 const MAX_NAME_UTF16_UNITS = 255;
 
@@ -112,6 +118,37 @@ export function standsBesideAsAPage(hidden: string, page: string): boolean {
     const entry = lstatSync(join(folder, name), { bigint: true, throwIfNoEntry: false });
     return entry !== undefined && filesystemIdentity(entry) === filesystemIdentity(file);
   });
+}
+
+export interface HiddenPublicationName {
+  readonly path: string;
+  readonly publicationId: string;
+}
+
+export async function hiddenPublicationNamesIn(folder: string): Promise<readonly string[]> {
+  return (await readdir(folder)).filter((name) => ATOMIC_TEMP_PATH_RE.test(name));
+}
+
+export function hiddenNameOf(
+  page: string,
+  file: BigIntStats,
+  hiddenNames: readonly string[],
+): HiddenPublicationName | undefined {
+  for (const name of hiddenNames) {
+    const path = join(dirname(page), name);
+    const publicationId = name.slice(name.search(ATOMIC_TEMP_PATH_RE) + ATOMIC_TEMP_INFIX.length);
+    const belongsToPage = PUBLICATION_ARTIFACT_SOURCES.some((source) =>
+      [false, true].some(
+        (shortArtifactNames) =>
+          publicationArtifactPath(page, { id: publicationId, shortArtifactNames }, source) === path,
+      ),
+    );
+    if (!belongsToPage) continue;
+    const entry = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+    if (entry !== undefined && filesystemIdentity(entry) === filesystemIdentity(file))
+      return { path, publicationId };
+  }
+  return undefined;
 }
 
 export function equalPublicationBytes(left: Uint8Array | null, right: Uint8Array | null): boolean {
@@ -284,6 +321,7 @@ export function encodePublication(record: PublicationRecord): Uint8Array {
       incomingBytes: encodedBytes(record.incomingBytes),
       displacedBytes: encodedBytes(record.displacedBytes),
       localBytes: encodedBytes(record.localBytes),
+      ...(record.takenBytes === undefined ? {} : { takenBytes: encodedBytes(record.takenBytes) }),
       acknowledgedDestination:
         record.acknowledgedDestination === null
           ? null
@@ -346,6 +384,7 @@ export function decodePublication(payload: Uint8Array): PublicationRecord {
     incomingBytes: bytes(value.incomingBytes),
     displacedBytes: nullableBytes(value.displacedBytes),
     localBytes: nullableBytes(value.localBytes),
+    ...(value.takenBytes == null ? {} : { takenBytes: bytes(value.takenBytes) }),
     stagedIdentity,
     publicationSucceeded,
     acknowledgedDestination:

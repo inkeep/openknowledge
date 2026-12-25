@@ -920,6 +920,36 @@ describe('Materializer replaces a file through the exchange', () => {
       expect(result).toMatchObject({ kind: 'held', reason: 'unaccounted-file', local: null });
     });
 
+    test('a page written again before the changed file is swapped back keeps that write, and the log says why', async () => {
+      const log = capturingLog();
+      const native = intercepting(onMacOS(), {
+        beforePublish: (_from, to) => appendFileSync(to, W),
+      });
+      const result = await new Materializer({
+        boundFolder: folder,
+        custody,
+        logger: log,
+        fsAdapter: stagingThrough(
+          exchanging({
+            swap: native.swap,
+            supports: (path, purpose) => {
+              if (purpose === 'restore') appendFileSync(path, C);
+              return native.supports(path, purpose);
+            },
+          }),
+        ),
+      }).materialize(input(B, 2, A));
+      expect(result).toMatchObject({ kind: 'held', local: encoder.encode(A + W) });
+      expect(readFileSync(target, 'utf8')).toBe(B + C);
+      expect(artifacts('capture')).toEqual([A + W]);
+      expect(log.warnings).toEqual([
+        {
+          data: { relPath: 'note.md' },
+          message: expect.stringContaining('because the page changed while it was put back'),
+        },
+      ]);
+    });
+
     test('a refused swap back leaves the candidate published, retains the changed file and logs why', async () => {
       const log = capturingLog();
       const result = await new Materializer({

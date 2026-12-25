@@ -24,7 +24,9 @@ import { type NodeBrainDb, openNodeSqliteDb } from '@inkeep/openknowledge-sqlite
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import { LocalFileSync } from './file-sync.ts';
 import { LocalBrainImport } from './import.ts';
+import { identifyRoot } from './inventory.ts';
 import { LocalProjector } from './projector.ts';
 
 const base = 'Accounted version A.\n';
@@ -45,15 +47,17 @@ function stagingThrough(adapter: PublicationFsAdapter): PublicationFsAdapter {
   };
 }
 
-async function fixture() {
+async function fixture(initial = base) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'ok-projector-exchange-')));
   const resources: {
     db?: NodeBrainDb;
     importer?: LocalBrainImport;
     storage?: BrainStorageBundle;
     lease?: Awaited<ReturnType<BrainStorageBundle['lease']['acquire']>>;
+    sync?: LocalFileSync;
   } = {};
   onTestFinished(async () => {
+    await resources.sync?.close();
     try {
       await resources.storage?.collaborationPersistence.drain?.(5000);
     } finally {
@@ -71,7 +75,7 @@ async function fixture() {
   await mkdir(folder);
   await mkdir(state);
   const target = join(folder, 'note.md');
-  await writeFile(target, base, { flag: 'wx', flush: true });
+  await writeFile(target, initial, { flag: 'wx', flush: true });
   const db = openNodeSqliteDb(join(root, 'project.sqlite'));
   resources.db = db;
   await applyLocalBrainMigrations(db);
@@ -143,6 +147,19 @@ async function fixture() {
     target,
     edit,
     projector,
+    files: async (activeProjector: LocalProjector) => {
+      resources.sync = new LocalFileSync({
+        db,
+        storage,
+        root: await identifyRoot(folder),
+        bindingId,
+        filter: { isExcluded: () => false, isDirExcluded: (path) => path === '.openknowledge' },
+        projector: activeProjector,
+        publishResident: async () => undefined,
+      });
+      return resources.sync;
+    },
+    unsaved: () => LocalProjectionJournal.pending(db, bindingId),
     disk: () => readFile(target, 'utf8'),
     leftovers: () => readdirSync(folder).filter((name) => name.includes('.publication-')),
   };
@@ -297,6 +314,28 @@ describe.runIf(swapping)('LocalProjector replaces a page through the exchange', 
     ).toEqual([earlier]);
   });
 
+  test('a save on the new page before an earlier save is swapped back stays on the page, the earlier save at its hidden name', async () => {
+    const f = await fixture();
+    await f.edit(earlier);
+    const native = onMacOS();
+    const exchange: PublicationExchange = {
+      supports: (path, purpose) => {
+        if (purpose === 'restore') appendFileSync(path, 'Saved again.\n');
+        return native.supports(path, purpose);
+      },
+      swap: (from, to, purpose) => {
+        if (purpose === 'publish') appendFileSync(to, outside);
+        return native.swap(from, to, purpose);
+      },
+    };
+    const pass = await f.projector({ fsAdapter: { ...daemonFsAdapter, exchange } }).drain();
+    expect(pass.conflicts).toHaveLength(1);
+    expect(await f.disk()).toBe(`${earlier}Saved again.\n`);
+    expect(f.leftovers().map((name) => readFileSync(join(f.folder, name), 'utf8'))).toEqual([
+      base + outside,
+    ]);
+  });
+
   test('a Git transition during the swap back still puts the saved page back', async () => {
     const f = await fixture();
     await f.edit(earlier);
@@ -433,12 +472,19 @@ describe('LocalProjector replaces a page through a hard link and one rename', ()
     expect(await recovered(f)).toContain(base + outside);
   });
 
-  test('a save in place on the new page while an earlier save is put back is kept beside it', async () => {
+  test('a save in place on the new page in the instant an earlier save is put back is kept beside it', async () => {
     const f = await fixture();
     await f.edit(earlier);
     const later = 'Saved again by another program.\n';
     const saves = [outside, later];
-    const pass = await f.projector({ fsAdapter: linking(savingBeforeReplacements(saves)) }).drain();
+    const linkReplace = createLinkReplace({
+      rename: async (from, to) => {
+        const save = saves.shift();
+        if (save !== undefined) appendFileSync(to, save);
+        publishFile(from, to, true);
+      },
+    });
+    const pass = await f.projector({ fsAdapter: linking(linkReplace) }).drain();
     expect(saves).toEqual([]);
     expect(pass.settled).toBe(0);
     expect(pass.conflicts).toHaveLength(1);
@@ -507,6 +553,75 @@ describe('LocalProjector replaces a page through a hard link and one rename', ()
     expect(stages(f)).toEqual([earlier]);
   });
 });
+
+type OutsideChange = (page: string) => void;
+
+const changingAroundSwap = (before: OutsideChange, after: OutsideChange): PublicationFsAdapter => {
+  const native = onMacOS();
+  let saves = 0;
+  return {
+    ...daemonFsAdapter,
+    exchange: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      swap: async (from, to, purpose) => {
+        const isFirstSave = purpose === 'publish' && saves++ === 0;
+        if (isFirstSave) before(to);
+        const swapped = await native.swap(from, to, purpose);
+        if (isFirstSave) after(to);
+        return swapped;
+      },
+    },
+  };
+};
+
+const changingAroundRename = (
+  before: OutsideChange,
+  after: OutsideChange,
+): PublicationFsAdapter => {
+  const native = createLinkReplace();
+  let saves = 0;
+  return {
+    ...daemonFsAdapter,
+    linkReplace: {
+      supports: (path, purpose) => native.supports(path, purpose),
+      link: (page, aside, displaced) => native.link(page, aside, displaced),
+      replace: async (from, page, displaced, beforeRename) => {
+        const isFirstSave = displaced.source === 'capture' && saves++ === 0;
+        if (isFirstSave) before(page);
+        const replaced = await native.replace(from, page, displaced, beforeRename);
+        if (isFirstSave) after(page);
+        return replaced;
+      },
+    },
+  };
+};
+
+test.each([
+  ...(swapping ? [{ way: 'a swap', changingAround: changingAroundSwap }] : []),
+  { way: 'a hard link and one rename', changingAround: changingAroundRename },
+])(
+  'a change made while the page is saved by $way and one made right after both reach the page and its file, and the next edit is saved',
+  async ({ changingAround }) => {
+    const page = 'Typed here.\n\nLast line.\n';
+    const typed = page.replace('Typed here.', 'Typed here by a person.');
+    const f = await fixture(page);
+    await f.edit(typed);
+    const projector = f.projector({
+      fsAdapter: changingAround(
+        (path) => appendFileSync(path, 'First outside line.\n'),
+        (path) => appendFileSync(path, 'Second outside line.\n'),
+      ),
+    });
+    await projector.drain();
+    const sync = await f.files(projector);
+    await sync.reconcile();
+    await sync.reconcile();
+
+    expect(await f.disk()).toBe(`${typed}First outside line.\nSecond outside line.\n`);
+    expect(await f.unsaved()).toEqual([]);
+    expect(f.leftovers()).toEqual([]);
+  },
+);
 
 test('the default adapter keeps the page on disk whenever the git fence looks', async () => {
   const f = await fixture();
