@@ -97,3 +97,16 @@ test('document events retain their structured log field without changing the inp
   expect(info.mock.calls[0]?.[1]).toEqual({ docName: 'guides/start.md', retired: 1 });
   expect(event).toEqual({ documentPath: 'guides/start.md', retired: 1 });
 });
+
+test('once console logs go to stderr, every portable level is written there', async () => {
+  const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
+  const { getLogger, sendConsoleLogsToStderr } = await import('./runtime-logger.ts');
+  sendConsoleLogsToStderr();
+  vi.stubEnv('LOG_LEVEL', 'debug');
+  const levels = ['error', 'warn', 'info', 'debug'] as const;
+  for (const level of levels) getLogger('skills')[level]({}, 'Checked the skills');
+  vi.unstubAllEnvs();
+  expect(stderr.mock.calls).toEqual(
+    levels.map((level) => [{ level, name: 'skills', message: 'Checked the skills' }, {}]),
+  );
+});

@@ -454,7 +454,7 @@ test('while the app is signed in, login in the terminal is refused naming its ac
   await stopHost();
   const status = await command(['status'], startHostForCommand);
   expect(status.err).toEqual([
-    "Started OpenKnowledge Cloud in the background to read the app's sign-in.\n",
+    "Asked OpenKnowledge Cloud to run in the background, because reading the app's sign-in needs it.\n",
   ]);
   expect(status.out).toEqual([`Signed in as ${APP_ACCOUNT.email} in the app.\n`]);
 
@@ -485,7 +485,7 @@ test('status names the saved app account without announcing a start when it reus
   expect(status.code).toBe(0);
   expect(status.out).toEqual([`Signed in as ${APP_ACCOUNT.email} in the app.\n`]);
   expect(status.err).not.toContain(
-    "Started OpenKnowledge Cloud in the background to read the app's sign-in.\n",
+    "Asked OpenKnowledge Cloud to run in the background, because reading the app's sign-in needs it.\n",
   );
 }, 60_000);
 

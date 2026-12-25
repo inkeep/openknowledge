@@ -30,9 +30,20 @@ function serializable(data: unknown): unknown {
   );
 }
 
+let consoleDestination: 1 | 2 = 1;
+
+export function sendConsoleLogsToStderr(): void {
+  consoleDestination = 2;
+}
+
+export function defaultConsoleDestination(): 1 | 2 {
+  return consoleDestination;
+}
+
 export const consoleRuntimeLoggerFactory: RuntimeLoggerFactory = (name) => {
   const write = (level: 'error' | 'warn' | 'info' | 'debug', data: unknown, message: string) => {
-    console[level]({ level, name, message }, serializable(data));
+    const print = consoleDestination === 2 ? console.error : console[level];
+    print({ level, name, message }, serializable(data));
   };
   return {
     error: (data, message) => write('error', data, message),

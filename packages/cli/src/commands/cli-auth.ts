@@ -413,7 +413,10 @@ export function createCliCloudAuth(home = homedir(), deps: CliCloudAuthDeps = {}
         if (!pointer) return { status: 'signed-out' };
         const origin = new URL(pointer.resource).origin;
         const status = await auth.accountStatus(origin);
-        if (status === 'signed-out') return { status };
+        if (status === 'signed-out') {
+          await store.read(pointer.issuer, pointer.resource);
+          return { status };
+        }
         const account = await auth.signedInAccount(origin);
         return { status, email: account.status === 'signed-in' ? account.email : null };
       }, 0);

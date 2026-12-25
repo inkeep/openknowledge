@@ -32,7 +32,6 @@ import {
 } from '@inkeep/openknowledge-server/cli-support';
 import checkbox from '@inquirer/checkbox';
 import { Command, Option } from 'commander';
-import { removalAppName } from '../brain/running-product.ts';
 import { PACKAGE_VERSION } from '../constants.ts';
 import { desktopUserDataDir, readDesktopRecentBrains } from '../integrations/desktop-state.ts';
 import { readPathInstallMarker } from '../integrations/path-shim.ts';
@@ -46,7 +45,7 @@ import { accent, dim, error as errorColor, info, success, warning } from '../ui/
 import { confirmDestructive } from '../ui/confirm.ts';
 import { escapeDisplayPath } from '../utils/escape-display-path.ts';
 import { type DiscoverLockDirsOptions, discoverLockDirs } from '../utils/process-scan.ts';
-import { desktopProductsVisibleTo, runningDesktopProduct } from './desktop-dispatch.ts';
+import { runningDesktopProduct } from './desktop-dispatch.ts';
 import { inspectLock } from './lock-state.ts';
 import { addRetiredOption } from './previous-option-names.ts';
 import {
@@ -93,63 +92,52 @@ export function detectInstallMethods(
   const platform = opts.platform ?? process.platform;
   const env = opts.env ?? process.env;
   const channel = runningDesktopProduct(env, opts.execPath ?? process.execPath);
-  const desktopProducts = desktopProductsVisibleTo(channel).map((name) => DESKTOP_PRODUCTS[name]);
+  const product = DESKTOP_PRODUCTS[channel];
 
   if (platform === 'darwin') {
-    for (const product of desktopProducts) {
-      for (const applicationsDir of ['/Applications', join(home, 'Applications')]) {
-        const app = join(applicationsDir, `${product.productName}.app`);
-        if (exists(app)) {
-          methods.push({
-            method: 'app',
-            label: `${product.productName} (${app})`,
-            instruction: `Move ${app} to the Trash (or: rm -rf "${app}")`,
-          });
-        }
+    for (const applicationsDir of ['/Applications', join(home, 'Applications')]) {
+      const app = join(applicationsDir, `${product.productName}.app`);
+      if (exists(app)) {
+        methods.push({
+          method: 'app',
+          label: `${product.productName} (${app})`,
+          instruction: `Move ${app} to the Trash (or: rm -rf "${app}")`,
+        });
       }
     }
   } else if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA;
     if (localAppData) {
-      for (const product of desktopProducts) {
-        for (const dirName of desktopWindowsInstallDirNames(product)) {
-          const exe = join(
-            localAppData,
-            'Programs',
-            dirName,
-            desktopWindowsExecutableName(product),
-          );
-          if (exists(exe)) {
-            methods.push({
-              method: 'app',
-              label: `${product.productName} (${exe})`,
-              instruction: `Uninstall from Windows Settings → Apps → Installed apps → ${product.productName}`,
-            });
-            break;
-          }
+      for (const dirName of desktopWindowsInstallDirNames(product)) {
+        const exe = join(localAppData, 'Programs', dirName, desktopWindowsExecutableName(product));
+        if (exists(exe)) {
+          methods.push({
+            method: 'app',
+            label: `${product.productName} (${exe})`,
+            instruction: `Uninstall from Windows Settings → Apps → Installed apps → ${product.productName}`,
+          });
+          break;
         }
       }
     }
   } else if (platform === 'linux') {
     const query = opts.queryPackageDatabase ?? defaultRunCommand;
-    for (const product of desktopProducts) {
-      const installDir = `/opt/${product.productName}`;
-      const executable = join(installDir, product.linuxExecutableName);
-      if (exists(executable)) {
-        const { deb: debPackageName, rpm: rpmPackageName } = product.linuxPackageNames;
-        const owner = linuxPackageOwner(executable, query);
-        methods.push({
-          method: 'app',
-          label: `${product.productName} (${installDir})`,
-          instruction: `Remove with your package manager: ${
-            owner === null
-              ? `sudo apt remove ${debPackageName} (Debian/Ubuntu), ${rpmRemoveCommands(rpmPackageName)}`
-              : owner.format === 'deb'
-                ? `sudo apt remove ${owner.name}`
-                : rpmRemoveCommands(owner.name)
-          }`,
-        });
-      }
+    const installDir = `/opt/${product.productName}`;
+    const executable = join(installDir, product.linuxExecutableName);
+    if (exists(executable)) {
+      const { deb: debPackageName, rpm: rpmPackageName } = product.linuxPackageNames;
+      const owner = linuxPackageOwner(executable, query);
+      methods.push({
+        method: 'app',
+        label: `${product.productName} (${installDir})`,
+        instruction: `Remove with your package manager: ${
+          owner === null
+            ? `sudo apt remove ${debPackageName} (Debian/Ubuntu), ${rpmRemoveCommands(rpmPackageName)}`
+            : owner.format === 'deb'
+              ? `sudo apt remove ${owner.name}`
+              : rpmRemoveCommands(owner.name)
+        }`,
+      });
     }
   }
 
@@ -227,7 +215,7 @@ function formatInstallInstructions(
   platform: NodeJS.Platform,
   cleanup: CleanupState,
 ): string {
-  const appName = removalAppName(product);
+  const appName = product.productName;
   const heading = {
     finished: `  One more step — remove the ${appName} app itself`,
     failed: `  Cleanup isn't finished. Keep ${appName} installed until \`${product.cliCommandName} uninstall\` succeeds, then remove the app:`,
@@ -250,12 +238,12 @@ function formatInstallInstructions(
   } else if (methods.length === 0) {
     const appFallback =
       platform === 'win32'
-        ? 'uninstall from Settings → Apps → Installed apps → OpenKnowledge'
+        ? `uninstall from Settings → Apps → Installed apps → ${appName}`
         : platform === 'linux'
-          ? 'remove the openknowledge package with your package manager (apt / dnf)'
-          : 'move /Applications/OpenKnowledge.app to the Trash';
+          ? `remove the ${product.linuxPackageNames.deb} package with your package manager (apt / dnf)`
+          : `move /Applications/${appName}.app to the Trash`;
     lines.push(dim('  Install method not detected. If you installed it, remove it via:'));
-    lines.push(`    ${info('OpenKnowledge Desktop')} — ${appFallback}`);
+    lines.push(`    ${info(`${appName} Desktop`)} — ${appFallback}`);
     lines.push(`    ${info('npm global')} — npm uninstall -g ${NPM_PACKAGES.join(' ')}`);
     lines.push(`    ${info('npx')} — nothing to remove (runs from a temporary cache)`);
   } else {
@@ -357,7 +345,7 @@ export async function resolveRecentBrains(input: ResolveRecentBrainsInput): Prom
 async function defaultBrainCheckbox(candidates: BrainCandidate[]): Promise<string[]> {
   return checkbox({
     message:
-      `Also remove ${removalAppName(currentDesktopProduct())} from these brains? (Space to toggle, none selected by default)\n` +
+      `Also remove ${currentDesktopProduct().productName} from these brains? (Space to toggle, none selected by default)\n` +
       '  For each selected folder, cleanup tries to stop this edition’s server before removing its brain ID. Other editions keep their IDs.\n' +
       `  Cleanup removes ${OPENKNOWLEDGE_DIR}/ unless it holds another edition’s ID. It also removes editor MCP entries and pre-upgrade history (.git/ok/).\n` +
       `  Your Markdown notes are kept. To set up a folder again, run \`${currentSetUpCommand()}\` there.\n`,
@@ -434,7 +422,7 @@ export async function runUninstall(opts: UninstallOptions = {}): Promise<Uninsta
   const selfChannel = runningDesktopProduct(env, execPath);
   const selfOwner = desktopOwner(selfChannel);
   const product = DESKTOP_PRODUCTS[selfChannel];
-  const appName = removalAppName(product);
+  const appName = product.productName;
   const cwd = resolve(opts.cwd ?? process.cwd());
   const host = opts.host ?? 'github.com';
   const purgeContent = opts.purgeContent ?? false;
@@ -680,7 +668,7 @@ export function uninstallCommand(product: DesktopProduct = DESKTOP_PRODUCTS.stab
     .description(
       product === DESKTOP_PRODUCTS.oss
         ? `Remove ${product.productName} from your machine. This clears credentials, PATH entries, editor MCP configs, skill bundles and app data. Keeps your Markdown files. By default, keeps SQLite brains in ~/${product.userHomeDirName}/${LOCAL_BRAINS_FOLDER}, backups in ~/${product.userHomeDirName}/${LOCAL_BRAIN_BACKUPS_FOLDER}, authored skills and pending folder sync data. Prints instructions to remove the app or unpacked build.`
-        : `Remove OpenKnowledge from your machine. This clears credentials, PATH entries, editor MCP configs, skill bundles and app data. Clears app state in ~/${DESKTOP_PRODUCTS.stable.userHomeDirName} (~/${DESKTOP_PRODUCTS.beta.userHomeDirName} on Beta, ~/${DESKTOP_PRODUCTS.cloud.userHomeDirName} on Cloud). Keeps your markdown files. By default, keeps SQLite brains in ~/${OPENKNOWLEDGE_DIR}/${LOCAL_BRAINS_FOLDER} (or ~/${OPENKNOWLEDGE_DIR}/${EARLIER_LOCAL_PROJECTS_FOLDER} from earlier versions), backups in ~/${OPENKNOWLEDGE_DIR}/${LOCAL_BRAIN_BACKUPS_FOLDER} and your authored skills in ~/${OPENKNOWLEDGE_DIR}/skills. Beta and Cloud remove their own brain databases but keep ~/${DESKTOP_PRODUCTS.beta.userHomeDirName}/${LOCAL_BRAIN_BACKUPS_FOLDER} or ~/${DESKTOP_PRODUCTS.cloud.userHomeDirName}/${LOCAL_BRAIN_BACKUPS_FOLDER} unless you pass --purge-content. Uninstall always keeps ${sharedHomeEntriesList(true)}, shared by every channel. Prints instructions to remove the app. The CLI stays installed.`,
+        : `Remove ${product.productName} from your machine. This clears credentials, PATH entries, editor MCP configs, skill bundles and app data. Clears app state in ~/${DESKTOP_PRODUCTS.stable.userHomeDirName} (~/${DESKTOP_PRODUCTS.beta.userHomeDirName} on Beta, ~/${DESKTOP_PRODUCTS.cloud.userHomeDirName} on Cloud). Keeps your markdown files. By default, keeps SQLite brains in ~/${OPENKNOWLEDGE_DIR}/${LOCAL_BRAINS_FOLDER} (or ~/${OPENKNOWLEDGE_DIR}/${EARLIER_LOCAL_PROJECTS_FOLDER} from earlier versions), backups in ~/${OPENKNOWLEDGE_DIR}/${LOCAL_BRAIN_BACKUPS_FOLDER} and your authored skills in ~/${OPENKNOWLEDGE_DIR}/skills. Beta and Cloud remove their own brain databases but keep ~/${DESKTOP_PRODUCTS.beta.userHomeDirName}/${LOCAL_BRAIN_BACKUPS_FOLDER} or ~/${DESKTOP_PRODUCTS.cloud.userHomeDirName}/${LOCAL_BRAIN_BACKUPS_FOLDER} unless you pass --purge-content. Uninstall always keeps ${sharedHomeEntriesList(true)}, shared by every channel. Prints instructions to remove the app. The CLI stays installed.`,
     )
     .option(
       '-y, --yes',

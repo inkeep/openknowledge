@@ -23,6 +23,7 @@ import {
 } from '../brain/running-product.ts';
 import { signInAvailable, type terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import { addOutputFormatOptions, type OutputFormat, outputFormat } from '../output-format.ts';
+import { missingCredentialStoreAdvice } from './command-error.ts';
 import { cliCloudStateDirectory, readCliCloudPointer } from './pointer.ts';
 import type { SignInReport } from './sign-in.ts';
 
@@ -205,7 +206,9 @@ export async function reportCloudVersion(
     selectedCloudServer(deps.env) === null
       ? DEVICE_ADVICE
       : origin === null
-        ? `Sign in to OpenKnowledge Cloud to compare versions. ${signInAvailable(deps.signInAdvice)}`
+        ? signIn?.status === 'unreadable'
+          ? missingCredentialStoreAdvice()
+          : `Sign in to OpenKnowledge Cloud to compare versions. ${signInAvailable(deps.signInAdvice)}`
         : adviceFor(verdict, origin, release, releaseVersion, checkedByCloud);
   if (format === 'json') {
     deps.out(
@@ -231,7 +234,7 @@ export async function reportCloudVersion(
         : `App: ${releaseVersion}`;
     const cloud =
       origin === null
-        ? 'Cloud: not signed in'
+        ? `Cloud: ${signIn?.status === 'unreadable' ? 'unknown' : 'not signed in'}`
         : release === null
           ? `Cloud: ${origin} (unreachable)`
           : `Cloud: ${origin}, build ${release.buildSha ?? 'unknown'}, ${release.minAppVersion === null ? 'no minimum app version' : `supports app ${release.minAppVersion} and newer`}`;

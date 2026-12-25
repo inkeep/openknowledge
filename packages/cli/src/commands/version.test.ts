@@ -193,3 +193,31 @@ test('a device-mode self-managed install reports its version without a Cloud lin
     'App: development build (0.0.0-unknown)\nVerdict: unknown\nThis installation works with local brains only. Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen it to connect Cloud.\n',
   );
 });
+
+test.each([
+  {
+    signIn: { status: 'unreadable', where: 'terminal' },
+    cloud: 'Cloud: unknown',
+    advice:
+      'While the OpenKnowledge Cloud app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. An agent should ask the user to do this instead of running it.',
+  },
+  {
+    signIn: { status: 'signed-out' },
+    cloud: 'Cloud: not signed in',
+    advice:
+      'Sign in to OpenKnowledge Cloud to compare versions. The app, or `openknowledge login` in a terminal, signs this computer in. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to cloud first.',
+  },
+] as const)(
+  'with no saved server, a sign-in that is $signIn.status prints $cloud and what helps',
+  async (row) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-cloud-version-'));
+    homes.push(home);
+    const out: string[] = [];
+    await reportCloudVersion(
+      { home, version: '1.4.0', env: {}, out: (text) => out.push(text) },
+      'text',
+      row.signIn,
+    );
+    expect(out.join('')).toContain(`${row.cloud}\nVerdict: unknown\n${row.advice}\n`);
+  },
+);

@@ -84,6 +84,7 @@ The desktop app's account takes precedence over a terminal sign-in. The npm CLI'
 ### Sign-in problems [#check-sign-in-problems]
 
 - Read `status` output even on exit `0`: you can be signed out or offline. `status --json` includes `signIn`, `app`, `cloud`, `verdict` and `message`. An `unchecked` verdict means compatibility wasn't checked.
+- If `status` says this terminal's sign-in couldn't be read, unlock, start or install the computer's credential store, or open the desktop app if you're signed in there. Then run `status` again.
 - If `login` exits `65` because the app is signed in, use that account or sign out there first.
 - Exit `75` from `logout` means local access ended but the server hasn't confirmed it. Run `logout` again.
 - For `cloud-sign-in-required`, sign in to the app. For `cloud-cli-sign-in-required`, run `openknowledge login` yourself. Agents should ask you to sign in.

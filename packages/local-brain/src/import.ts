@@ -157,8 +157,8 @@ export class BrainOpenElsewhereError extends Error {
     const pid = holderPid > 0 ? ` (pid ${holderPid})` : '';
     super(
       holderFolder === null
-        ? `The OpenKnowledge brain in ${folder} is already open in another OpenKnowledge process${pid}, from a folder that could not be determined. Close it there, then open ${folder} again.`
-        : `The OpenKnowledge brain in ${folder} is already open from ${holderFolder}${pid}. Close it there, then open ${folder} again.`,
+        ? `The OpenKnowledge brain in ${folder} is already open in another OpenKnowledge process${pid}, from a folder that could not be determined. Stop its server, then open ${folder} again.`
+        : `The OpenKnowledge brain in ${folder} is already open from ${holderFolder}${pid}. Stop its server, then open ${folder} again.`,
       options,
     );
     this.name = 'BrainOpenElsewhereError';

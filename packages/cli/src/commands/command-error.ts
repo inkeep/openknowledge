@@ -28,6 +28,10 @@ export function isCredentialStoreFailure(error: unknown): boolean {
   );
 }
 
+export function missingCredentialStoreAdvice(): string {
+  return `While the ${brainCliProduct().productName} app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. ${AGENT_ASKS_USER}`;
+}
+
 export interface CloudCommandFailure {
   readonly code: ErrorName;
   readonly message: string;
@@ -65,7 +69,7 @@ export function classifyCloudCommandError(
   if (error instanceof CloudKeyringUnavailableError)
     return {
       code: 'cloud-cli-auth-unavailable',
-      message: `Could not reach or load a system credential store, so this CLI cannot sign in on its own. While the ${brainCliProduct().productName} app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. ${AGENT_ASKS_USER} Cause: ${printable}`,
+      message: `Could not reach or load a system credential store, so this CLI cannot sign in on its own. ${missingCredentialStoreAdvice()} Cause: ${printable}`,
       exitCode: EXIT.service,
     };
   if (isCredentialStoreFailure(error))

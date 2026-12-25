@@ -31,7 +31,6 @@ import {
   brainCliProductName,
   DEVICE_ADVICE,
   earlierBackgroundProcessAdvice,
-  removalAppName,
 } from './brain/running-product.ts';
 import { UsageError } from './brain/schema.ts';
 import { terminalSignInAdvice } from './brain/sign-in-advice.ts';
@@ -509,7 +508,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
   cli.command.addHelpText('after', ({ error }) =>
     installKind === 'cli' && !error ? formatLaunchExamples(product.cliCommandName) : '',
   );
-  cli.command.addHelpText('after', mainCliCommands(removalAppName(product)));
+  cli.command.addHelpText('after', mainCliCommands(product.productName));
   cli.command.addHelpText('beforeAll', ({ command }) => {
     const npmLogin = command.name() === 'login' && installKind === 'cli';
     return cloudCompatibilityHelpWarning(
@@ -603,7 +602,7 @@ export async function buildBrainCli(options: BrainCliOptions = {}) {
     process.env.LOG_LEVEL = level;
     process.env.OK_CONSOLE_LEVEL = level;
     const { loggerFactory } = await import('@inkeep/openknowledge-server');
-    loggerFactory.configure({ pinoConfig: { options: { level }, consoleDestination: 2 } });
+    loggerFactory.configure({ pinoConfig: { options: { level } } });
   });
   return cli;
 }

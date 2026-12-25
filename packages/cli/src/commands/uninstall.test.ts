@@ -19,7 +19,7 @@ import {
   SHARED_HOME_ENTRIES,
 } from '@inkeep/openknowledge-core';
 import { brainLockDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ossInstall } from '../brain/oss-install.test-helper.ts';
 import { closeCliLogger, getCliLogger, initCliLogger } from '../cli-logger.ts';
 import { NPM_PACKAGE, PRE_RENAME_NPM_PACKAGE } from '../npm-package.ts';
@@ -169,26 +169,6 @@ describe('detectInstallMethods', () => {
     expect(methods.map((method) => method.method)).not.toContain('npx');
   });
 
-  test('reports Stable and Beta app bundles separately on macOS', () => {
-    const home = '/Users/jane';
-    const installed = new Set([
-      '/Applications/OpenKnowledge.app',
-      join(home, 'Applications', 'OpenKnowledge Beta.app'),
-    ]);
-    const methods = detectInstallMethods(
-      home,
-      undefined,
-      () => null,
-      (path) => installed.has(path),
-      { platform: 'darwin' },
-    );
-    expect(methods).toHaveLength(2);
-    expect(methods.map((method) => method.label)).toEqual([
-      'OpenKnowledge (/Applications/OpenKnowledge.app)',
-      'OpenKnowledge Beta (/Users/jane/Applications/OpenKnowledge Beta.app)',
-    ]);
-  });
-
   test('a Stable CLI leaves a Cloud app out of the list', () => {
     const home = '/Users/jane';
     const methods = detectInstallMethods(
@@ -201,57 +181,44 @@ describe('detectInstallMethods', () => {
     expect(methods).toEqual([]);
   });
 
-  test('the Cloud CLI lists its own app first on every OS', () => {
-    const localAppData = 'C:\\Users\\Jane\\AppData\\Local';
-    const cloudEnv = { OPENKNOWLEDGE_CHANNEL: 'cloud', LOCALAPPDATA: localAppData };
-    const installed = new Set([
-      '/Applications/OpenKnowledge Cloud.app',
-      '/Applications/OpenKnowledge.app',
-      join(localAppData, 'Programs', 'openknowledge-cloud-desktop', 'OpenKnowledge Cloud.exe'),
-      '/opt/OpenKnowledge Cloud/openknowledge-cloud',
-    ]);
-    const labels = (platform: NodeJS.Platform) =>
-      detectInstallMethods(
-        '/Users/jane',
-        undefined,
-        () => null,
-        (path) => installed.has(path),
-        {
-          platform,
-          env: cloudEnv,
-        },
-      ).map((method) => method.label);
-    expect(labels('darwin')).toEqual([
-      'OpenKnowledge Cloud (/Applications/OpenKnowledge Cloud.app)',
-      'OpenKnowledge (/Applications/OpenKnowledge.app)',
-    ]);
-    expect(labels('win32')).toEqual([expect.stringContaining('OpenKnowledge Cloud (')]);
-    expect(labels('linux')).toEqual(['OpenKnowledge Cloud (/opt/OpenKnowledge Cloud)']);
-  });
-
-  test('a Beta CLI lists the same Stable and Beta apps as a Stable CLI', () => {
-    const home = '/Users/jane';
-    const installed = new Set([
-      '/Applications/OpenKnowledge.app',
-      '/Applications/OpenKnowledge Beta.app',
-    ]);
-    const labels = (execPath: string) =>
-      detectInstallMethods(
-        home,
-        undefined,
-        () => null,
-        (path) => installed.has(path),
-        { platform: 'darwin', env: {}, execPath },
-      ).map((method) => method.label);
-    const expected = [
-      'OpenKnowledge (/Applications/OpenKnowledge.app)',
-      'OpenKnowledge Beta (/Applications/OpenKnowledge Beta.app)',
-    ];
-    expect(labels('/usr/local/bin/node')).toEqual(expected);
-    expect(
-      labels('/Applications/OpenKnowledge Beta.app/Contents/MacOS/OpenKnowledge Beta'),
-    ).toEqual(expected);
-  });
+  test.each([
+    ['stable', 'OpenKnowledge', '@inkeepopen-knowledge-desktop'],
+    ['beta', 'OpenKnowledge Beta', 'openknowledge-beta-desktop'],
+    ['cloud', 'OpenKnowledge Cloud', 'openknowledge-cloud-desktop'],
+  ])(
+    'the %s CLI lists only its own app beside the other editions on every OS',
+    (channel, app, windowsDir) => {
+      const localAppData = 'C:\\Users\\Jane\\AppData\\Local';
+      const windows = (dir: string, exe: string) => join(localAppData, 'Programs', dir, exe);
+      const installed = new Set([
+        '/Applications/OpenKnowledge.app',
+        '/Applications/OpenKnowledge Beta.app',
+        '/Applications/OpenKnowledge Cloud.app',
+        windows('@inkeepopen-knowledge-desktop', 'OpenKnowledge.exe'),
+        windows('openknowledge-beta-desktop', 'OpenKnowledge Beta.exe'),
+        windows('openknowledge-cloud-desktop', 'OpenKnowledge Cloud.exe'),
+        '/opt/OpenKnowledge/openknowledge',
+        '/opt/OpenKnowledge Beta/openknowledge-beta',
+        '/opt/OpenKnowledge Cloud/openknowledge-cloud',
+      ]);
+      const labels = (platform: NodeJS.Platform) =>
+        detectInstallMethods(
+          '/Users/jane',
+          undefined,
+          () => null,
+          (path) => installed.has(path),
+          {
+            platform,
+            env: { OPENKNOWLEDGE_CHANNEL: channel, LOCALAPPDATA: localAppData },
+            execPath: '/usr/local/bin/node',
+            queryPackageDatabase: () => null,
+          },
+        ).map((method) => method.label);
+      expect(labels('darwin')).toEqual([`${app} (/Applications/${app}.app)`]);
+      expect(labels('win32')).toEqual([`${app} (${windows(windowsDir, `${app}.exe`)})`]);
+      expect(labels('linux')).toEqual([`${app} (/opt/${app})`]);
+    },
+  );
 
   test('detects the Windows NSIS install and points at Settings → Apps', () => {
     const localAppData = 'C:\\Users\\Jane\\AppData\\Local';
@@ -275,26 +242,6 @@ describe('detectInstallMethods', () => {
     expect(methods[0]?.instruction).toContain('Settings');
   });
 
-  test('reports Stable and Beta Windows installs separately', () => {
-    const localAppData = 'C:\\Users\\Jane\\AppData\\Local';
-    const installed = new Set([
-      join(localAppData, 'Programs', '@inkeepopen-knowledge-desktop', 'OpenKnowledge.exe'),
-      join(localAppData, 'Programs', 'openknowledge-beta-desktop', 'OpenKnowledge Beta.exe'),
-    ]);
-    const methods = detectInstallMethods(
-      'C:\\Users\\Jane',
-      undefined,
-      () => null,
-      (path) => installed.has(path),
-      { platform: 'win32', env: { LOCALAPPDATA: localAppData } },
-    );
-    expect(methods).toHaveLength(2);
-    expect(methods.map((method) => method.label)).toEqual([
-      expect.stringContaining('OpenKnowledge ('),
-      expect.stringContaining('OpenKnowledge Beta ('),
-    ]);
-  });
-
   test('detects the Linux deb/rpm install and names both package managers', () => {
     const methods = detectInstallMethods(
       '/home/jane',
@@ -315,7 +262,11 @@ describe('detectInstallMethods', () => {
       undefined,
       () => null,
       (path) => path === '/opt/OpenKnowledge Beta/openknowledge-beta',
-      { platform: 'linux', queryPackageDatabase: () => null },
+      {
+        platform: 'linux',
+        env: { OPENKNOWLEDGE_CHANNEL: 'beta' },
+        queryPackageDatabase: () => null,
+      },
     );
     expect(methods).toEqual([
       {
@@ -330,6 +281,7 @@ describe('detectInstallMethods', () => {
   test.each([
     {
       installed: 'a Beta deb from before the rename',
+      channel: 'beta',
       executable: '/opt/OpenKnowledge Beta/openknowledge-beta',
       dpkg: 'openknowledge-beta-desktop: /opt/OpenKnowledge Beta/openknowledge-beta\n',
       rpm: null,
@@ -337,6 +289,7 @@ describe('detectInstallMethods', () => {
     },
     {
       installed: 'a renamed Beta deb',
+      channel: 'beta',
       executable: '/opt/OpenKnowledge Beta/openknowledge-beta',
       dpkg: 'openknowledge-beta: /opt/OpenKnowledge Beta/openknowledge-beta\n',
       rpm: null,
@@ -344,6 +297,7 @@ describe('detectInstallMethods', () => {
     },
     {
       installed: 'a Stable rpm from before the rename',
+      channel: 'stable',
       executable: '/opt/OpenKnowledge/openknowledge',
       dpkg: null,
       rpm: 'OpenKnowledge\n',
@@ -352,35 +306,40 @@ describe('detectInstallMethods', () => {
     },
     {
       installed: 'a renamed Stable rpm',
+      channel: 'stable',
       executable: '/opt/OpenKnowledge/openknowledge',
       dpkg: null,
       rpm: 'openknowledge\n',
       instruction:
         'sudo dnf remove openknowledge (Fedora/RHEL) or sudo zypper remove openknowledge (openSUSE)',
     },
-  ])('names the package that owns $installed', ({ executable, dpkg, rpm, instruction }) => {
-    const queries: string[][] = [];
-    const methods = detectInstallMethods(
-      '/home/jane',
-      undefined,
-      () => null,
-      (p) => p === executable,
-      {
-        platform: 'linux',
-        queryPackageDatabase: (command, args) => {
-          queries.push([command, ...args]);
-          return command === 'dpkg-query' ? dpkg : rpm;
+  ])(
+    'names the package that owns $installed',
+    ({ channel, executable, dpkg, rpm, instruction }) => {
+      const queries: string[][] = [];
+      const methods = detectInstallMethods(
+        '/home/jane',
+        undefined,
+        () => null,
+        (p) => p === executable,
+        {
+          platform: 'linux',
+          env: { OPENKNOWLEDGE_CHANNEL: channel },
+          queryPackageDatabase: (command, args) => {
+            queries.push([command, ...args]);
+            return command === 'dpkg-query' ? dpkg : rpm;
+          },
         },
-      },
-    );
-    expect(methods.map((m) => m.instruction)).toEqual([
-      `Remove with your package manager: ${instruction}`,
-    ]);
-    expect(queries).toEqual([
-      ['dpkg-query', '-S', executable],
-      ...(dpkg === null ? [['rpm', '-qf', '--queryformat', '%{NAME}\n', executable]] : []),
-    ]);
-  });
+      );
+      expect(methods.map((m) => m.instruction)).toEqual([
+        `Remove with your package manager: ${instruction}`,
+      ]);
+      expect(queries).toEqual([
+        ['dpkg-query', '-S', executable],
+        ...(dpkg === null ? [['rpm', '-qf', '--queryformat', '%{NAME}\n', executable]] : []),
+      ]);
+    },
+  );
 
   test('returns nothing when no install is detected', () => {
     const home = mkdtempSync(join(tmpdir(), 'ok-detect-'));
@@ -864,6 +823,71 @@ describe('runUninstall', () => {
       expect(result.message).not.toMatch(
         /OpenKnowledge\.app|remove the openknowledge package|npm uninstall|npm global|\bnpx\b/,
       );
+    },
+  );
+
+  test.each([
+    ['darwin', 'move /Applications/OpenKnowledge Beta.app to the Trash'],
+    ['linux', 'remove the openknowledge-beta package with your package manager (apt / dnf)'],
+    ['win32', 'uninstall from Settings → Apps → Installed apps → OpenKnowledge Beta'],
+  ] as const)('a Beta uninstall on %s names Beta as what it removes', async (platform, app) => {
+    vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'beta');
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-beta-'));
+    onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+    write(join(home, '.zshrc'), '');
+    const { message } = await runUninstall({
+      home,
+      platform,
+      cwd: home,
+      dryRun: true,
+      deps: { discoverLockDirs: async () => [], detectInstallMethods: () => [] },
+    });
+    expect(message).toContain("Remove OpenKnowledge Beta's MCP entry from Claude");
+    expect(message).toContain('Strip the OpenKnowledge Beta PATH blocks from ~/.zshrc');
+    expect(message).toContain("skills/openknowledge (only if it is OpenKnowledge Beta's)");
+    expect(message).toContain("skills/open-knowledge (only if it is OpenKnowledge's)");
+    expect(message).toContain('remove the OpenKnowledge Beta app itself');
+    expect(message).toContain(app);
+    expect(message).not.toMatch(/OpenKnowledge\.app|OpenKnowledge's MCP|the OpenKnowledge PATH/);
+  });
+
+  test.each([
+    ['stable', 'OpenKnowledge', 'OpenKnowledge Beta'],
+    ['beta', 'OpenKnowledge Beta', 'OpenKnowledge'],
+  ])(
+    'a %s uninstall with both apps installed says to remove %s and never names the %s app',
+    async (channel, own, other) => {
+      vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
+      const home = mkdtempSync(join(tmpdir(), 'ok-uninst-both-'));
+      onTestFinished(() => rmSync(home, { recursive: true, force: true }));
+      const app = (name: string) => join(home, 'Applications', `${name}.app`);
+      const steps = async (installed: string[]) => {
+        const { message } = await runUninstall({
+          home,
+          platform: 'darwin',
+          cwd: home,
+          dryRun: true,
+          deps: {
+            discoverLockDirs: async () => [],
+            detectInstallMethods: (dir, entry, _npm, _exists, opts) =>
+              detectInstallMethods(
+                dir,
+                entry,
+                () => null,
+                (path) => installed.includes(path),
+                opts,
+              ),
+          },
+        });
+        return message;
+      };
+      const both = await steps([app(own), app(other)]);
+      expect(both).toContain(`Move ${app(own)} to the Trash`);
+      expect(both).not.toContain(`${other}.app`);
+      const otherOnly = await steps([app(other)]);
+      expect(otherOnly).toContain('Install method not detected.');
+      expect(otherOnly).toContain(`move /Applications/${own}.app to the Trash`);
+      expect(otherOnly).not.toContain(`${other}.app`);
     },
   );
 

@@ -12,7 +12,9 @@ import {
   UnsafeBrainMetadataError,
 } from '@inkeep/openknowledge-local-brain';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import {
+  brainServerStopAdvice,
   createImportProgressPrinter,
   formatBrainDatabaseMissing,
   formatBrainFolderCopy,
@@ -137,29 +139,48 @@ describe('notices on Beta', () => {
     expect(missing).toContain('~/.openknowledge-beta was removed');
     const copy = new BrainFolderCopyError('/work/copy', '/work/original', 'project-1');
     expect(formatBrainFolderCopy(copy).join('\n')).toContain(`and run ${command} start again.`);
-    const elsewhere = new BrainOpenElsewhereError('/work/b', '/work/a', 4242, 'project-1');
-    expect(formatBrainOpenElsewhere(elsewhere).join('\n')).toContain(`run ${command} start in`);
   });
 });
 
 describe('brain open elsewhere notice', () => {
-  test('names the folder the brain is open from and what to do', () => {
+  const npmEntry = '/usr/lib/node_modules/@inkeep/openknowledge/dist/cli.mjs';
+  const npxEntry =
+    '/home/jane/.npm/_npx/0123456789abcdef/node_modules/@inkeep/openknowledge/dist/cli.mjs';
+  const npmBeta =
+    ' In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first.';
+
+  test.each([
+    ['the npm package', terminalSignInAdvice('stable', 'cli', npmEntry), 'openknowledge', ''],
+    [
+      'the npm package on the Beta channel',
+      terminalSignInAdvice('beta', 'cli', npmEntry),
+      'openknowledge',
+      npmBeta,
+    ],
+    [
+      'npx',
+      terminalSignInAdvice('stable', 'cli', npxEntry, '1.2.3'),
+      'npx -y @inkeep/openknowledge@1.2.3',
+      '',
+    ],
+    ["the Beta app's command", terminalSignInAdvice('beta', 'app'), 'openknowledge-beta', ''],
+  ])('names the folder the brain is open from and the commands %s has', (_, cli, command, note) => {
     const err = new BrainOpenElsewhereError('/work/renamed', '/work/notes', 4242, 'project-1');
     expect(isBrainOpenElsewhereError(err)).toBe(true);
     expect(isBrainOpenElsewhereError(new Error('busy'))).toBe(false);
-    expect(formatBrainOpenElsewhere(err)).toEqual([
+    expect(formatBrainOpenElsewhere(err, brainServerStopAdvice(cli), cli.command)).toEqual([
       'This brain is already open from /work/notes (pid 4242).',
-      'Close it there, then run openknowledge start in /work/renamed again.',
+      `Closing its window doesn't stop it. Run \`${command} stop <brain>\`, or press Ctrl+C where you ran \`${command} start\`.${note}`,
+      `Then run ${command} start in /work/renamed again.`,
     ]);
   });
 
   test('says the holding folder is unknown when its lock record cannot be read', () => {
     const err = new BrainOpenElsewhereError('/work/renamed', null, 0, 'project-1');
     expect(err.message).toContain('from a folder that could not be determined');
-    expect(formatBrainOpenElsewhere(err)).toEqual([
+    expect(formatBrainOpenElsewhere(err, 'Stop it.', 'openknowledge')[0]).toBe(
       'This brain is already open in another OpenKnowledge process; its folder could not be determined.',
-      'Close it there, then run openknowledge start in /work/renamed again.',
-    ]);
+    );
   });
 });
 

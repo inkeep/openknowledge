@@ -22,6 +22,7 @@ import { Command } from 'commander';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GatewayClientStart } from '../background-host/host/gateway-client.ts';
 import { appStatusRemedy } from '../brain/cloud.ts';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import type { OutputFormat } from '../output-format.ts';
 import type { CliSignInStatus } from './cli-auth.ts';
 import {
@@ -142,12 +143,15 @@ function startServing(answer?: AppAccountAnswer) {
 
 const SIGN_IN_AVAILABLE =
   'The app, or `openknowledge login` in a terminal, signs this computer in.\n';
-const STARTED = "Started OpenKnowledge in the background to read the app's sign-in.\n";
+const STARTED =
+  "Asked OpenKnowledge to run in the background, because reading the app's sign-in needs it.\n";
 const UNREAD = "The app on this computer has a saved sign-in, which couldn't be read.\n";
+const TERMINAL_UNREAD = "This terminal's sign-in couldn't be read.\n";
 
 function testCommand(
   writeOut: (text: string) => void = () => {},
   start?: () => Promise<GatewayClientStart>,
+  advice?: ReturnType<typeof terminalSignInAdvice>,
 ) {
   const command = new Command('test-ok');
   for (const signIn of cloudSignInCommands(
@@ -161,6 +165,7 @@ function testCommand(
       return 0;
     },
     start,
+    advice,
   ))
     command.addCommand(signIn);
   for (const item of [command, ...command.commands]) {
@@ -405,6 +410,21 @@ it('status with the app sign-in saved and nothing running starts the process to 
   expect(out).toEqual([`Signed in as ${APP_EMAIL} in the app.\n`]);
 });
 
+it('status says that it asked for the app, and that the app is not running, when the app ends before it answers', async () => {
+  appSignedInEarlier();
+  const start = async (): Promise<GatewayClientStart> => ({
+    kind: 'live',
+    gateway: { url: 'http://127.0.0.1:1', token: 't', version: undefined, host: 'app' },
+    launchRequested: true,
+  });
+  expect(await runWith(start, 'status')).toBe(0);
+  expect(err).toEqual([
+    STARTED,
+    "OpenKnowledge is not running, so the app's sign-in on this computer could not be used, and nothing ran.\n",
+  ]);
+  expect(out).toEqual([UNREAD]);
+});
+
 it('status with no app sign-in saved starts nothing', async () => {
   status.mockResolvedValue({ status: 'signed-in', email: TERMINAL_EMAIL });
   const { start, starts } = startServing();
@@ -462,9 +482,7 @@ describe.each([
     expect(readFederatedMcpPointer(home)).toEqual(saved);
     expect(readSavedTerminalSignIn(home)).toBeUndefined();
     expect(out.join('')).toContain('saved sign-in');
-    expect
-      .soft(err.join(''))
-      .not.toMatch(/\b(?:started|launched)\b[^\n]*\bto read the app's sign-in/i);
+    expect.soft(err.join('')).not.toContain('run in the background');
     expect(err.join('')).toMatch(openApp);
   });
 });
@@ -500,7 +518,7 @@ it.each(['EPERM', 'EACCES'])(
   },
 );
 
-it('status names nobody and explains the credential store failure with its cause when the terminal store cannot be reached', async () => {
+it('status says the terminal sign-in could not be read, and why, when the terminal store cannot be reached', async () => {
   status.mockRejectedValue(
     new CloudKeyringUnavailableError(
       new Error(
@@ -514,7 +532,7 @@ it('status names nobody and explains the credential store failure with its cause
       /^Could not reach or load a system credential store, so this CLI cannot sign in on its own\..* Cause: zbus error: Failed to connect to address .*\n$/,
     ),
   ]);
-  expect(out).toEqual(['Not signed in.\n']);
+  expect(out).toEqual([TERMINAL_UNREAD]);
 });
 
 it('status names the app account when the app is signed in though the terminal credential store is unavailable', async () => {
@@ -588,6 +606,27 @@ it.each(['revoked', 'pending', 'terminal'] as const)(
 
 const LOGOUT_UNFINISHED =
   'CLI sign-out is not finished, because the system credential store could not be read. Start or unlock the credential store. An agent should ask the user to do this instead of running it. Then run `openknowledge logout` again.';
+
+it.each([
+  {
+    install: 'npx',
+    advice: { command: 'npx -y @inkeep/openknowledge@1.2.3', selection: '' },
+    retry: 'Then run `npx -y @inkeep/openknowledge@1.2.3 logout` again. Cause: ',
+  },
+  {
+    install: 'the npm package on the Beta channel',
+    advice: terminalSignInAdvice('beta', 'cli', '/usr/lib/node_modules/openknowledge/cli.mjs'),
+    retry:
+      'Then run `openknowledge logout` again. In the terminal where you run the npm CLI, set OPENKNOWLEDGE_CHANNEL to beta first. Cause: ',
+  },
+])('an unfinished logout names the command $install runs', async ({ advice, retry }) => {
+  vi.stubEnv(OK_CHANNEL_ENV, 'beta');
+  logout.mockRejectedValue(new CloudKeyringUnavailableError(new Error('no secret service')));
+  await expect(
+    testCommand(() => {}, undefined, advice).parseAsync(['logout'], { from: 'user' }),
+  ).rejects.toMatchObject({ exitCode: 69 });
+  expect(err.join('')).toContain(retry);
+});
 
 const serverSignInsLogout = async (refusedRefreshTokens: ReadonlySet<string>) => {
   const issuer = 'https://control.inkeep.com/auth';
@@ -741,11 +780,23 @@ it('status keeps its own credential store message in the session where a retried
 
   expect({ code, out, err }).toEqual({
     code: 0,
-    out: ['Not signed in.\n'],
+    out: [TERMINAL_UNREAD],
     err: [
       `Could not reach or load a system credential store, so this CLI cannot sign in on its own. While the OpenKnowledge app is open and signed in, commands use its sign-in. To sign the CLI in without the app, start or install a credential store, such as a Secret Service on Linux. An agent should ask the user to do this instead of running it. Cause: ${listFailure}\n`,
     ],
   });
+});
+
+it('status does not call a saved terminal sign-in signed out when the credential store refuses to read it', async () => {
+  const resource = 'https://cloud.example/v1/mcp';
+  const { signIn, unreadable } = await serverSignInsLogout(new Set());
+  await signIn(resource, 'saved-refresh');
+  unreadable.add(resource);
+  expect(await runCommand('status')).toBe(0);
+  expect(out).toEqual([TERMINAL_UNREAD]);
+  expect(err).toEqual([
+    'Could not access the system credential store. Unlock or start it, or make it available to this process, then try again. An agent should ask the user to do this instead of running it. Cause: zbus error: org.freedesktop.DBus.Error.NoReply: Did not receive a reply\n',
+  ]);
 });
 
 it("a logout that signs out the current server exits pending while another server's revocation is confirmed pending, even when a third saved sign-in cannot be read", async () => {

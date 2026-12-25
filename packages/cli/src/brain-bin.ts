@@ -2,10 +2,12 @@ import { enableCompileCache } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { exportReleaseVersion } from '@inkeep/openknowledge-core/release-version';
 import { excludeWorkingDirectoryFromProgramLookup } from '@inkeep/openknowledge-core/util/windows-program-lookup';
+import { sendConsoleLogsToStderr } from '@inkeep/openknowledge-server/runtime-logger';
 import { admitOssProcess } from './brain/oss-admission.ts';
 import { delegateToMainCli } from './commands/brain-delegate.ts';
 import { settleRetiredHomesAtStart } from './retired-homes-at-start.ts';
 
+sendConsoleLogsToStderr();
 excludeWorkingDirectoryFromProgramLookup();
 enableCompileCache();
 exportReleaseVersion(process.env, fileURLToPath(import.meta.url));

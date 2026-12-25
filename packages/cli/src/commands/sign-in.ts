@@ -1,17 +1,16 @@
 import { homedir } from 'node:os';
 import { AGENT_ASKS_USER } from '@inkeep/openknowledge-core/brain-discovery';
-import { CloudKeyringUnavailableError } from '@inkeep/openknowledge-core/cloud-auth';
+import {
+  CloudKeyringReadError,
+  CloudKeyringUnavailableError,
+} from '@inkeep/openknowledge-core/cloud-auth';
 import { DESKTOP_PRODUCTS, ISOLATED_PROFILE } from '@inkeep/openknowledge-core/constants/product';
 import { Command } from 'commander';
 import { DEFAULT_CLOUD_SERVER_URL } from '../../../core/src/cloud-default.ts';
 import type { GatewayClient } from '../background-host/host/gateway-client.ts';
 import { EXIT } from '../brain/generator/exit-codes.ts';
 import { brainCliProduct } from '../brain/running-product.ts';
-import {
-  appNotRunning,
-  signInAvailable,
-  type terminalSignInAdvice,
-} from '../brain/sign-in-advice.ts';
+import { appNotRunning, signInAvailable, terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import {
   addOutputFormatOptions,
   type OutputFormat,
@@ -35,13 +34,20 @@ const CLOUD = DESKTOP_PRODUCTS.cloud.productName;
 
 const NOT_SIGNED_IN = 'Not signed in.';
 const startedToAnswer = () =>
-  `Started ${brainCliProduct().productName} in the background to read the app's sign-in.`;
+  `Asked ${brainCliProduct().productName} to run in the background, because reading the app's sign-in needs it.`;
 const APP_SIGN_IN_UNREAD = "The app on this computer has a saved sign-in, which couldn't be read.";
+const TERMINAL_SIGN_IN_UNREAD = "This terminal's sign-in couldn't be read.";
 const APP_SIGN_IN_KEPT =
   'The app on this computer has a saved sign-in, so this terminal was not signed in.';
 
-function logoutUnfinished(cause: unknown): string {
-  return `CLI sign-out is not finished, because the system credential store could not be read. Start or unlock the credential store. ${AGENT_ASKS_USER} Then run \`${brainCliProduct().cliCommandName} logout\` again. Cause: ${printableCause(cause)}`;
+function logoutUnfinished(cause: unknown, advice = terminalSignInAdvice()): string {
+  return [
+    `CLI sign-out is not finished, because the system credential store could not be read. Start or unlock the credential store. ${AGENT_ASKS_USER} Then run \`${advice.command} logout\` again.`,
+    advice.selection,
+    `Cause: ${printableCause(cause)}`,
+  ]
+    .filter(Boolean)
+    .join(' ');
 }
 
 export type SignInReport =
@@ -62,9 +68,9 @@ function signedInLine(email: string | null, where: 'the app' | 'this terminal'):
 function signInText(report: SignInReport): string {
   if (report.status === 'signed-in')
     return signedInLine(report.email, report.where === 'app' ? 'the app' : 'this terminal');
-  return report.status === 'unreadable' && report.where === 'app'
-    ? APP_SIGN_IN_UNREAD
-    : NOT_SIGNED_IN;
+  if (report.status === 'unreadable')
+    return report.where === 'app' ? APP_SIGN_IN_UNREAD : TERMINAL_SIGN_IN_UNREAD;
+  return NOT_SIGNED_IN;
 }
 
 function appSignedInRefusal(email: string | null): string {
@@ -177,7 +183,7 @@ export function cloudSignInCommands(
     cloudCommandAction(io, async () => {
       const outcome = await (await auth()).logout().catch((error: unknown) => {
         if (!isCredentialStoreFailure(error)) throw error;
-        return { unfinished: logoutUnfinished(error) };
+        return { unfinished: logoutUnfinished(error, advice) };
       });
       if (typeof outcome !== 'string') {
         io.err(`error: ${outcome.unfinished}\n`);
@@ -208,7 +214,11 @@ export function cloudSignInCommands(
             | { readonly busy: InstanceType<typeof CliAuthBusyError> } => signIn,
           (error: unknown) => {
             if (error instanceof CliAuthBusyError) return { busy: error };
-            if (!(error instanceof CloudKeyringUnavailableError)) throw error;
+            if (
+              !(error instanceof CloudKeyringUnavailableError) &&
+              !(error instanceof CloudKeyringReadError)
+            )
+              throw error;
             return { unreadable: cloudCommandError(error).message };
           },
         );

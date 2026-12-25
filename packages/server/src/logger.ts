@@ -2,7 +2,7 @@ import { context, trace } from '@opentelemetry/api';
 import type { LoggerOptions, Logger as PinoLoggerInstance, TransportSingleOptions } from 'pino';
 import pino from 'pino';
 import pinoPretty from 'pino-pretty';
-import { setRuntimeLoggerFactory } from './runtime-logger.ts';
+import { defaultConsoleDestination, setRuntimeLoggerFactory } from './runtime-logger.ts';
 import { logAppenderOptions, PinoFileSink, type PinoFileSinkOpts } from './telemetry-file-sink.ts';
 import { createOtelLogStream } from './telemetry-logs.ts';
 
@@ -52,7 +52,7 @@ export class PinoLogger {
   private transportConfigs: TransportSingleOptions[] = [];
   private fileSinkOpts: PinoFileSinkOpts | undefined;
   private redactPaths: readonly string[] | undefined;
-  private consoleDestination: 1 | 2 = 1;
+  private consoleDestination = defaultConsoleDestination();
   private recordingEnabled?: () => boolean;
   private activeFileSink: PinoFileSink | undefined;
   private pinoInstance: PinoLoggerInstance;

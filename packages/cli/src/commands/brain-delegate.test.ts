@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { OK_CHANNEL_ENV } from '@inkeep/openknowledge-core/constants/product';
+import { DESKTOP_PRODUCTS, OK_CHANNEL_ENV } from '@inkeep/openknowledge-core/constants/product';
 import { cloudApiToolDefinitions } from '@inkeep/openknowledge-server/brain-cloud-api-tools';
 import { brainToolDefinitions } from '@inkeep/openknowledge-server/brain-tool-definitions';
 import { afterAll, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -188,7 +188,7 @@ describe('command ownership across CLI entry points', () => {
           bugReportCommand(),
           migrateCommand(),
           previewCommand(),
-          uninstallCommand(),
+          uninstallCommand(DESKTOP_PRODUCTS[product]),
         ].map((command) => [command.name(), command.description()]),
       );
       expect([...listed.keys()]).toEqual([...registered.keys()]);

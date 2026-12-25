@@ -254,13 +254,26 @@ export function isBrainOpenElsewhereError(err: unknown): err is Error & BrainOpe
   );
 }
 
-export function formatBrainOpenElsewhere(notice: BrainOpenElsewhereNotice): string[] {
+export function brainServerStopAdvice({
+  command,
+  selection,
+}: ReturnType<typeof terminalSignInAdvice>): string {
+  const advice = `Closing its window doesn't stop it. Run \`${command} stop <brain>\`, or press Ctrl+C where you ran \`${command} start\`.`;
+  return selection ? `${advice} ${selection}` : advice;
+}
+
+export function formatBrainOpenElsewhere(
+  notice: BrainOpenElsewhereNotice,
+  stopAdvice: string,
+  command: string,
+): string[] {
   const pid = notice.holderPid > 0 ? ` (pid ${notice.holderPid})` : '';
   return [
     notice.holderFolder === null
       ? `This brain is already open in another OpenKnowledge process${pid}; its folder could not be determined.`
       : `This brain is already open from ${notice.holderFolder}${pid}.`,
-    `Close it there, then run ${startCommand()} in ${notice.folder} again.`,
+    stopAdvice,
+    `Then run ${command} start in ${notice.folder} again.`,
   ];
 }
 

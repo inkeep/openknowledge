@@ -22,12 +22,6 @@ export function brainCliProduct(execPath: string = process.execPath): DesktopPro
   return DESKTOP_PRODUCTS[brainCliProductName(execPath)];
 }
 
-export function removalAppName(product: DesktopProduct): string {
-  return product === DESKTOP_PRODUCTS.oss
-    ? product.productName
-    : DESKTOP_PRODUCTS.stable.productName;
-}
-
 export const REBUILD_ADVICE = 'Rebuild from newer source and reopen the app';
 export const DEVICE_ADVICE =
   'This installation works with local brains only. Set OK_CLOUD_ORIGIN, then quit OpenKnowledge-OSS completely, including the menu bar or tray icon, and reopen it to connect Cloud.';

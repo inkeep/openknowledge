@@ -58,7 +58,6 @@ import {
   clearHostSignInCredentials,
   clearTokenFromAllBackends,
 } from '../auth/github-credential-cleanup.ts';
-import { removalAppName } from '../brain/running-product.ts';
 import { closeCliLogger } from '../cli-logger.ts';
 import {
   assertSkillTargetContained,
@@ -338,7 +337,7 @@ export function folderCleanupOps(
   const folderRealPath = folder.folderRealPath ?? brainRoot;
   const group = groupName ?? `Brain: ${escapeDisplayPath(brainRoot)}`;
   const channel = resolveDesktopProductName();
-  const appName = removalAppName(DESKTOP_PRODUCTS[channel]);
+  const appName = DESKTOP_PRODUCTS[channel].productName;
   const stateRoot =
     folder.externalStateRoot !== undefined && externalStateMayExist(folder.externalStateRoot)
       ? folder.externalStateRoot
@@ -530,7 +529,7 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
 
   const channel = input.channel ?? resolveDesktopProductName();
   const product = DESKTOP_PRODUCTS[channel];
-  const appName = removalAppName(product);
+  const appName = product.productName;
   const startAtLoginOp: RemovalOp = {
     kind: 'start-at-login',
     group: 'Start at login',
@@ -619,7 +618,7 @@ export function buildUninstallPlan(input: UninstallPlanInput): RemovalPlan {
       label: skillAlsoUsedBy
         ? `Remove ${tildify(target.path, home)} (kept while ${skillAlsoUsedBy} is installed)`
         : requireOurSkill
-          ? `Remove ${tildify(target.path, home)} (only if it is ${appName}'s)`
+          ? `Remove ${tildify(target.path, home)} (only if it is ${isRetiredBuiltinSkillName(basename(target.path)) ? 'OpenKnowledge' : appName}'s)`
           : `Remove ${tildify(target.path, home)}`,
       path: target.path,
       containWithin: target.containWithin,

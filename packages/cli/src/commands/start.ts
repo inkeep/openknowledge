@@ -59,6 +59,7 @@ import {
   type PinoLogger,
   prepareSingleFileOpen,
   REJECTION_REASON_COPY,
+  readServerLock,
   resolveLockDir,
   type ServerExitDetail,
   type ServerExitReason,
@@ -66,6 +67,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { Command, InvalidArgumentError, Option } from 'commander';
 import { localFolderSyncRefusal } from '../brain/local-folder-sync.ts';
+import { terminalSignInAdvice } from '../brain/sign-in-advice.ts';
 import { logCliPhase } from '../cli-logger.ts';
 import {
   PACKAGE_VERSION,
@@ -91,6 +93,7 @@ import {
 import { endProcessAdvice } from './end-process-advice.ts';
 import { LAST_PORT_FILE, serveOnLastPort } from './last-port.ts';
 import {
+  brainServerStopAdvice,
   createImportProgressPrinter,
   type FirstOpenReport,
   formatBrainConvertedMarker,
@@ -935,19 +938,34 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
       process.exit(START_BRAIN_CONVERTED_EXIT_CODE);
     }
 
-    if (isBrainFolderCopyError(err) || isBrainOpenElsewhereError(err)) {
+    if (isBrainFolderCopyError(err)) {
+      if (process.stderr.isTTY !== true) {
+        process.stderr.write(
+          formatStartErrorMarker({ kind: 'project-folder-copy', message: err.message }),
+        );
+      }
+      for (const line of formatBrainFolderCopy(err)) console.error(error(line));
+      process.exit(1);
+    }
+
+    if (isBrainOpenElsewhereError(err)) {
+      const lock =
+        err.holderFolder === null ? null : readServerLock(resolveLockDir(err.holderFolder));
+      const cli = terminalSignInAdvice();
+      const stopAdvice =
+        lock?.kind === 'mcp-spawned' && lock.pid === err.holderPid
+          ? [mcpSpawnedHolderAdvice(lock.pid), cli.selection].filter(Boolean).join(' ')
+          : brainServerStopAdvice(cli);
       if (process.stderr.isTTY !== true) {
         process.stderr.write(
           formatStartErrorMarker({
-            kind: isBrainFolderCopyError(err) ? 'project-folder-copy' : 'project-open-elsewhere',
-            message: err.message,
+            kind: 'project-open-elsewhere',
+            message: `${err.message} ${stopAdvice}`,
           }),
         );
       }
-      const lines = isBrainFolderCopyError(err)
-        ? formatBrainFolderCopy(err)
-        : formatBrainOpenElsewhere(err);
-      for (const line of lines) console.error(error(line));
+      for (const line of formatBrainOpenElsewhere(err, stopAdvice, cli.command))
+        console.error(error(line));
       process.exit(1);
     }
 
@@ -1173,6 +1191,10 @@ export async function runStartCommand(opts: StartCommandOptions): Promise<void> 
 
 const MCP_SERVER_IDLE_STOP = 'it stops on its own 30 minutes after its last client disconnects';
 
+function mcpSpawnedHolderAdvice(pid: number): string {
+  return `An MCP-spawned server (pid ${pid}) holds this lock; ${MCP_SERVER_IDLE_STOP}. To free it now, end it. ${endProcessAdvice(pid)}`;
+}
+
 export function formatServerReuseNotice(info: ServerReuseInfo): string[] {
   const fresh = `for a fresh server, end it first. ${endProcessAdvice(info.pid)}`;
   const leaving =
@@ -1262,8 +1284,7 @@ export function tryDescribeLockCollision(
     const meta = state.status === 'alive' ? state.lock : serverModule.readServerLock(lockDir);
     if (meta === null) return 'OpenKnowledge server is already running on this brain.';
     if (meta.kind === 'mcp-spawned') {
-      const holder = `An MCP-spawned server (pid ${meta.pid}) holds this lock; ${MCP_SERVER_IDLE_STOP}.`;
-      return `${holder} To free it now, end it. ${endProcessAdvice(meta.pid)}`;
+      return mcpSpawnedHolderAdvice(meta.pid);
     }
     const holder = `OpenKnowledge server is already running on this brain (pid ${meta.pid}).`;
     return `${holder} To replace it, end it and start again. ${endProcessAdvice(meta.pid)}`;

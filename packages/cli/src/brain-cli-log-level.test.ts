@@ -278,31 +278,38 @@ test('a brain command on a local brain starts its folder host with the caller lo
   }
 });
 
-test('explicit warnings reach stderr while a brain command returns JSON on stdout', async () => {
-  const home = makeTempDir('ok-skill-log-');
-  const source = join(home, 'source');
-  const existing = join(home, '.agents', 'skills', 'writer');
-  const skill = '---\nname: writer\ndescription: Example skill\n---\n# Writer\n';
-  mkdirSync(source);
-  mkdirSync(existing, { recursive: true });
-  writeFileSync(join(source, 'SKILL.md'), skill);
-  writeFileSync(join(existing, 'SKILL.md'), skill);
-  mkdirSync(join(home, SKILLS_LOCK_REL[0]));
-  writeFileSync(join(home, ...SKILLS_LOCK_REL), '{');
-  const result = await runBrainCliProcess(
-    home,
-    ['--log-level=warn', 'skills', 'import', source, '--scope', 'global', '--json'],
-    testHomeEnvironment({
+test.each([
+  { name: 'an explicit level', flags: ['--log-level=warn'], inherited: 'silent' },
+  { name: 'no log option', flags: [], inherited: undefined },
+])(
+  'with $name, warnings reach stderr while a brain command returns JSON on stdout',
+  async (row) => {
+    const home = makeTempDir('ok-skill-log-');
+    const source = join(home, 'source');
+    const existing = join(home, '.agents', 'skills', 'writer');
+    const skill = '---\nname: writer\ndescription: Example skill\n---\n# Writer\n';
+    mkdirSync(source);
+    mkdirSync(existing, { recursive: true });
+    writeFileSync(join(source, 'SKILL.md'), skill);
+    writeFileSync(join(existing, 'SKILL.md'), skill);
+    mkdirSync(join(home, SKILLS_LOCK_REL[0]));
+    writeFileSync(join(home, ...SKILLS_LOCK_REL), '{');
+    const result = await runBrainCliProcess(
       home,
-      environment: {
-        LOG_LEVEL: 'silent',
-        OK_CONSOLE_LEVEL: 'silent',
-        OPENKNOWLEDGE_RECLAIM_DISABLE: '1',
-        NODE_OPTIONS: '--conditions=@inkeep/source',
-      },
-    }),
-  );
-  expect(result.code, result.err).toBe(1);
-  expect(JSON.parse(result.out)).toMatchObject({ error: { code: 'import-failed' } });
-  expect(result.err).toContain('skills-lock.json is unreadable');
-});
+      [...row.flags, 'skills', 'import', source, '--scope', 'global', '--json'],
+      testHomeEnvironment({
+        home,
+        environment: {
+          NODE_ENV: 'production',
+          LOG_LEVEL: row.inherited,
+          OK_CONSOLE_LEVEL: row.inherited,
+          OPENKNOWLEDGE_RECLAIM_DISABLE: '1',
+          NODE_OPTIONS: '--conditions=@inkeep/source',
+        },
+      }),
+    );
+    expect(result.code, result.err).toBe(1);
+    expect(JSON.parse(result.out)).toMatchObject({ error: { code: 'import-failed' } });
+    expect(result.err).toContain('skills-lock.json is unreadable');
+  },
+);
