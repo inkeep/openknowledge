@@ -67,13 +67,7 @@ function availableWebIds(host: 'cloud' | 'local'): string[] {
   return PALETTE_COMMANDS.filter((cmd) => cmd.available(context)).map((cmd) => cmd.id);
 }
 
-const LOCAL_ONLY_IDS = [
-  'reveal-in-finder',
-  'copy-full-path',
-  'new-skill',
-  'open-skills',
-  'toggle-agent-panel',
-];
+const LOCAL_ONLY_IDS = ['reveal-in-finder', 'copy-full-path', 'new-skill', 'open-skills'];
 
 describe('command palette availability in a cloud desktop window', () => {
   afterEach(() => {
@@ -96,6 +90,7 @@ describe('command palette availability in a cloud desktop window', () => {
     'new-folder',
     'set-up-integrations',
     'toggle-show-hidden-files',
+    'toggle-agent-panel',
   ])('%s stays available in a cloud window', (id) => {
     expect(availableIds('cloud')).toContain(id);
   });

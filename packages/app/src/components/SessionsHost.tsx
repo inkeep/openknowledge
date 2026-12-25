@@ -1313,7 +1313,7 @@ export function SessionsHost({
   }
 
   function dispatchAskAi(
-    { text, newTab, submit, target, passage, scratchText }: ActiveTerminalInputDetail,
+    { text, newTab, submit, target, passage, scratchText, onSettled }: ActiveTerminalInputDetail,
     delivery: 'event' | 'startup' = 'event',
   ): boolean | Promise<unknown> {
     const passageDraft: ThreadDraftContent | undefined =
@@ -1356,13 +1356,14 @@ export function SessionsHost({
       return submit
         ? launchAgentForPane(
             passageDraft === undefined
-              ? { agent, prompt: text }
-              : { agent, attachments: passageDraft.attachments },
+              ? { agent, onSettled, prompt: text }
+              : { agent, onSettled, attachments: passageDraft.attachments },
             'user',
           )
         : launchAgentForPane(
             {
               agent,
+              onSettled,
               stageDraft: passageDraft ?? text,
             },
             'user',
@@ -1386,6 +1387,7 @@ export function SessionsHost({
         requestTerminalLaunch(text, selection.cli, { stage: !submit, ...scratch });
       }
     } else {
+      onSettled?.('failed');
       configureAgents?.();
     }
     return true;

@@ -3,6 +3,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useState, useSyncExternalStore } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { noteAgentHostAnswer } from '@/lib/acp/agent-host';
@@ -118,6 +119,9 @@ const { SessionsHost } = await import('./SessionsHost');
 const { AGENT_CHOICES_WAIT_MS } = await import('@/lib/acp/agent-choices-wait');
 const { createChatLaunches } = await import('@/lib/acp/chat-launch');
 const { createThreadLaunchQueue } = await import('@/lib/acp/thread-launch-queue');
+const { launchAgentThread: launchThroughClient } = await vi.importActual<
+  typeof import('@/lib/acp/launch-agent-thread')
+>('@/lib/acp/launch-agent-thread');
 
 type SavedAgentsOrder = NonNullable<OkTerminalDockState['agents']>;
 type DockWrite = {
@@ -424,12 +428,18 @@ describe('SessionsHost — launch notices', () => {
     launchAgentThread.mockResolvedValue('deduped');
     await mountLaunchPanel({ initialVisible: false });
 
+    const onSettled = vi.fn();
     await act(async () => {
-      requestActiveTerminalInput('fix this lint error', { submit: true, target: 'agents' });
+      requestActiveTerminalInput('fix this lint error', {
+        submit: true,
+        target: 'agents',
+        onSettled,
+      });
     });
 
     await expectLaunchError();
     expect(expectRetryForCollision()).toBeVisible();
+    expect(onSettled.mock.calls).toEqual([['deduped']]);
   });
 
   test('Send from the Ask AI box with no chat open starts one carrying the passage card, and Add to draft stages it instead', async () => {
@@ -473,6 +483,123 @@ describe('SessionsHost — launch notices', () => {
     expect(sent?.stageDraft).toBeUndefined();
     expect(staged).toMatchObject({ stageDraft: { attachments: [card] } });
     expect(staged?.attachments).toBeUndefined();
+  });
+
+  test.each([
+    ['Send', true],
+    ['Add to draft', false],
+  ])(
+    '%s from the Ask AI box with no agent set up opens agent setup and reports the question unsent',
+    async (_, submit) => {
+      registeredAgents = [];
+      const openSettings = vi.fn(async () => {});
+      renderWithI18n(
+        <SettingsPageOpenerContext value={openSettings}>
+          <AgentsPanel bridge={null} />
+        </SettingsPageOpenerContext>,
+      );
+      await act(async () => {});
+      deliverRoster([]);
+      const onSettled = vi.fn();
+      const ask = () =>
+        act(async () => {
+          requestActiveTerminalInput('fallback paste', { submit, target: 'agents', onSettled });
+        });
+
+      await ask();
+      expect(openSettings.mock.calls).toEqual([['agent-connections']]);
+      expect(onSettled.mock.calls).toEqual([['failed']]);
+      expect(launchAgentThread).not.toHaveBeenCalled();
+
+      registeredAgents = [ACME];
+      cleanup();
+      await mountLaunchPanel();
+      await ask();
+      expect(launchAgentThread).toHaveBeenCalledWith(
+        expect.objectContaining(
+          submit ? { prompt: 'fallback paste' } : { stageDraft: 'fallback paste' },
+        ),
+      );
+      expect(onSettled.mock.calls).toEqual([['failed'], ['started']]);
+    },
+  );
+
+  describe('a question sent through the real launcher', () => {
+    const creates = () => sentFrames.filter((frame) => frame.op === 'create');
+
+    async function ask(text: string) {
+      const onSettled = vi.fn();
+      await act(async () => {
+        requestActiveTerminalInput(text, { submit: true, target: 'agents', onSettled });
+      });
+      return onSettled;
+    }
+
+    async function answerCreate(
+      create: Record<string, unknown> | undefined,
+      answer: Record<string, unknown>,
+    ) {
+      await act(async () => {
+        getAgentThreadClient().receiveServerFrame(
+          JSON.stringify({ reqId: create?.reqId, ...answer }),
+        );
+      });
+    }
+
+    const refuseCreate = (create: Record<string, unknown> | undefined) =>
+      answerCreate(create, { op: 'error', code: 'capacity', message: 'at capacity' });
+
+    async function acceptCreate(create: Record<string, unknown> | undefined) {
+      const chat = liveChat('started', 'Started', 1);
+      await answerCreate(create, { op: 'created', info: chat });
+      await waitFor(() => expect(selectedTabTitle()).toBe(chat.title));
+    }
+
+    beforeEach(() => {
+      launchAgentThread.mockImplementation(launchThroughClient);
+    });
+
+    test('is reported unsent while the chat the panel opened by itself is starting', async () => {
+      await mountLaunchPanel();
+      await expect.poll(creates).toHaveLength(1);
+
+      const onSettled = await ask('fix this lint error');
+
+      await expectLaunchError();
+      expect(onSettled.mock.calls).toEqual([['deduped']]);
+      expect(creates().map((create) => create.prompt)).toEqual([undefined]);
+      await acceptCreate(creates()[0]);
+    });
+
+    test('is reported unsent when its chat is refused in an empty panel, and sent once Try again works', async () => {
+      await mountLaunchPanel({ initialVisible: false });
+      const onSettled = await ask('fix this lint error');
+      await expect.poll(creates).toHaveLength(1);
+      await refuseCreate(creates()[0]);
+      await expect.poll(() => onSettled.mock.calls).toEqual([['failed']]);
+
+      await page.getByRole('button', { name: 'Try again' }).click();
+
+      await expect
+        .poll(() => creates().map((create) => create.prompt))
+        .toEqual(['fix this lint error', 'fix this lint error']);
+      await acceptCreate(creates()[1]);
+      await expect.poll(() => onSettled.mock.calls).toEqual([['failed'], ['started']]);
+    });
+
+    test('is reported unsent when its chat is refused beside a chat that opened meanwhile', async () => {
+      await mountLaunchPanel({ initialVisible: false });
+      const onSettled = await ask('fix this lint error');
+      await expect.poll(creates).toHaveLength(1);
+      deliverRoster([liveChat('other', 'Other', 1)]);
+      await waitFor(() => expect(selectedTabTitle()).toBe('Other'));
+      expect(onSettled).not.toHaveBeenCalled();
+
+      await refuseCreate(creates()[0]);
+
+      await expect.poll(() => onSettled.mock.calls).toEqual([['failed']]);
+      expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    });
   });
 
   test('a deduped launch does not hide the tracked launch failure', async () => {

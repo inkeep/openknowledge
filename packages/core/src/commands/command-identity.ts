@@ -666,7 +666,7 @@ export const COMMAND_IDENTITIES: readonly CommandIdentity[] = [
       overrideKey: 'agentPanelAskSelection',
       overrideField: 'hasEditorSelection',
     },
-    availability: { requiresLocalFs: true, requiresAgentChats: true },
+    availability: { requiresAgentChats: true },
     palette: { group: 'view', visibility: 'search-only' },
     menu: [{ section: 'view-panels', order: 4, accelerator: 'CmdOrCtrl+L' }],
   },

@@ -2225,6 +2225,23 @@ describe('project capability gating', () => {
     }
   });
 
+  test('a Cloud window keeps Ask AI About Selection and Show Agents, whose accelerator is Mod+L', () => {
+    const agentsItem = (hasEditorSelection: boolean) =>
+      findByLabel(
+        buildMenuTemplate(
+          localOnlyDeps({
+            localFs: false,
+            viewMenuWindow: 'main',
+            hasEditorSelection,
+            onToggleAgentPanel: vi.fn(() => {}),
+          }),
+        ),
+        hasEditorSelection ? 'Ask AI About Selection' : 'Show Agents',
+      );
+    for (const selected of [true, false])
+      expect(agentsItem(selected)).toMatchObject({ enabled: true, accelerator: 'CmdOrCtrl+L' });
+  });
+
   test('localFs:false drops the Recent Files submenu', () => {
     expect(findByLabel(buildMenuTemplate(localOnlyDeps()), 'Recent files')).toBeDefined();
     expect(

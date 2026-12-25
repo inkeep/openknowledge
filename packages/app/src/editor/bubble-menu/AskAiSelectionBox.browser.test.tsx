@@ -2,11 +2,12 @@ import {
   loneFileDigest,
   parseCloudBrainId,
   parseCloudServer,
+  parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Editor, isMacOS } from '@tiptap/core';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as keyboardUser } from 'vitest/browser';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 
@@ -66,6 +67,16 @@ const SERVER = parseCloudServer('https://cloud.example') ?? expect.unreachable('
 const BRAIN_ID =
   parseCloudBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
   expect.unreachable('the brain id parses');
+
+beforeEach(() => {
+  enterBrain({
+    brain: {
+      host: 'device',
+      brainId: parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('the brain id parses'),
+    },
+    server: window.location.origin,
+  });
+});
 
 function editorWithSelection(): Editor {
   const element = document.createElement('div');
@@ -157,11 +168,13 @@ function highlightedPassage(editor: Editor): string {
 }
 
 function captureAskAiRequests(): {
-  requests: AskAiAboutSelectionRequest[];
+  requests: Omit<AskAiAboutSelectionRequest, 'onSettled'>[];
   stop: () => void;
 } {
-  const requests: AskAiAboutSelectionRequest[] = [];
-  const stop = subscribeToAskAiAboutSelection((request) => requests.push(request));
+  const requests: Omit<AskAiAboutSelectionRequest, 'onSettled'>[] = [];
+  const stop = subscribeToAskAiAboutSelection(({ onSettled: _onSettled, ...request }) =>
+    requests.push(request),
+  );
   return { requests, stop };
 }
 
@@ -525,7 +538,7 @@ describe('the Ask AI box under a selection', () => {
     expect((await openBox()).textContent).toBe('');
   });
 
-  test('showing another document closes the box, and the question is there on the way back, even in a new editor, but not in another brain', async () => {
+  test('showing another document closes the box, and the question is there on the way back, even in a new editor', async () => {
     const editor = editorWithSelection();
     const { rerender, unmount } = renderAskAi(editor);
     await openBox();
@@ -542,10 +555,143 @@ describe('the Ask AI box under a selection', () => {
     otherPage.unmount();
     renderAskAi(editorWithSelection());
     expect((await openBox()).textContent).toBe('half a thought');
+  });
 
-    await keyboardUser.keyboard('{Escape}');
-    act(() => switchBrainScope({ brainPath: '/another-brain' }));
+  test('questions a missing agent kept from being sent are all there after agent setup, for that account in that brain only', async () => {
+    const asker = { server: SERVER, accountId: 'account-setting-up' };
+    const ownBrainId =
+      parseCloudBrainId(crypto.randomUUID()) ?? expect.unreachable('the brain id parses');
+    const cloudBrain = (account: typeof asker, brainId = ownBrainId) => ({
+      brain: { host: 'cloud' as const, account, workspaceId: 'workspace-a', brainId },
+      name: 'Cloud notes',
+    });
+    const otherBrainId =
+      parseCloudBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77') ??
+      expect.unreachable('the brain id parses');
+    const show = (entry: Parameters<typeof enterBrain>[0]) => {
+      switchBrainScope({ brainPath: null });
+      enterBrain(entry);
+      return renderAskAi(editorWithSelection());
+    };
+    const selectFirstWord = () => editors.at(-1)?.commands.setTextSelection({ from: 1, to: 8 });
+    const stopAgentSetup = subscribeToAskAiAboutSelection((request) =>
+      request.onSettled?.('failed'),
+    );
+    onTestFinished(stopAgentSetup);
+
+    const before = show(cloudBrain(asker));
+    await openBox();
+    await keyboardUser.keyboard('half a thought');
+    await pressAway();
+    selectFirstWord();
+    await openBox();
+    await keyboardUser.keyboard('about this one{Enter}');
+    expect(screen.queryByTestId('ask-ai-box')).toBeNull();
+    before.unmount();
+
+    const strangers = [
+      cloudBrain(asker, otherBrainId),
+      cloudBrain({ server: SERVER, accountId: 'account-other' }),
+    ];
+    for (const stranger of strangers) {
+      const elsewhere = show(stranger);
+      expect((await openBox()).textContent).toBe('');
+      elsewhere.unmount();
+    }
+
+    show(cloudBrain(asker));
+    expect((await openBox()).textContent).toBe('half a thought');
+    await pressAway();
+    selectFirstWord();
+    expect((await openBox()).textContent).toBe('about this one');
+
+    stopAgentSetup();
+    await keyboardUser.keyboard('{Enter}');
     expect((await openBox()).textContent).toBe('');
+  });
+
+  test('Enter right after the last keystroke sends and keeps the whole question', async () => {
+    renderAskAi(editorWithSelection());
+    const asked = captureAskAiRequests();
+    onTestFinished(asked.stop);
+    onTestFinished(subscribeToAskAiAboutSelection((request) => request.onSettled?.('failed')));
+    const field = await openBox();
+    await keyboardUser.keyboard('why this ste');
+
+    act(() => {
+      const line = field.querySelector('p')?.firstChild;
+      if (!(line instanceof Text)) throw new Error('The Ask AI box holds no text');
+      line.appendData('p');
+      document.getSelection()?.collapse(line, line.length);
+      fireEvent.keyDown(field, { key: 'Enter' });
+    });
+
+    expect(asked.requests.map(({ note }) => note?.text)).toEqual(['why this step']);
+    expect((await openBox()).textContent).toBe('why this step');
+  });
+
+  async function sendQuestion(text: string) {
+    const sent: AskAiAboutSelectionRequest[] = [];
+    onTestFinished(subscribeToAskAiAboutSelection((request) => sent.push(request)));
+    await openBox();
+    await keyboardUser.keyboard(`${text}{Enter}`);
+    const settle = sent[0]?.onSettled ?? expect.unreachable('the box hears how its question went');
+    return { settle, notes: () => sent.map(({ note }) => note?.text) };
+  }
+
+  test.each(['failed', 'deduped'] as const)(
+    'a question that comes back late as %s waits behind a newer one on the same passage',
+    async (outcome) => {
+      renderAskAi(editorWithSelection());
+      const { settle, notes } = await sendQuestion('first question');
+      await openBox();
+      await keyboardUser.keyboard('second thoughts');
+      await pressAway();
+
+      settle(outcome);
+
+      expect((await openBox()).textContent).toBe('second thoughts');
+      await keyboardUser.keyboard('{Enter}');
+      expect(notes()).toEqual(['first question', 'second thoughts']);
+      expect((await openBox()).textContent).toBe('first question');
+    },
+  );
+
+  test.each([
+    ['nothing', '', undefined],
+    ['a newer question', 'second thoughts', 'second thoughts'],
+  ])(
+    'a box open with %s sends just that when an older question comes back, which is there the next time',
+    async (_, typed, note) => {
+      renderAskAi(editorWithSelection());
+      const { settle, notes } = await sendQuestion('first question');
+      const field = await openBox();
+
+      settle('failed');
+      expect(field.textContent).toBe('');
+      await keyboardUser.keyboard(`${typed}{Enter}`);
+
+      expect(notes()).toEqual(['first question', note]);
+      expect((await openBox()).textContent).toBe('first question');
+    },
+  );
+
+  test('a question that a later try sent leaves the box, and an edited one stays', async () => {
+    renderAskAi(editorWithSelection());
+    const { settle } = await sendQuestion('first question');
+    settle('failed');
+    expect((await openBox()).textContent).toBe('first question');
+    await pressAway();
+    settle('started');
+    expect((await openBox()).textContent).toBe('');
+
+    settle('failed');
+    await pressAway();
+    await openBox();
+    await keyboardUser.keyboard(', reworded');
+    settle('started');
+    await pressAway();
+    expect((await openBox()).textContent).toBe('first question, reworded');
   });
 
   test('a question sent after the passage was restyled under it does not come back', async () => {

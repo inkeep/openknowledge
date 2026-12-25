@@ -1,3 +1,4 @@
+import type { ThreadLaunchOutcome } from '@/lib/acp/launch-agent-thread';
 import type { PassageAttachment } from '@/lib/acp/passage-attachment';
 import { routeNoteWindowActionToMain } from '@/lib/note-window-main-actions';
 import { pageEvent, pageTarget } from '@/lib/page-event';
@@ -9,6 +10,7 @@ export interface ActiveTerminalInputDetail {
   readonly target?: 'agents';
   readonly passage?: PassageAttachment;
   readonly scratchText?: string;
+  readonly onSettled?: (outcome: ThreadLaunchOutcome) => void;
 }
 
 const activeTerminalInput = pageEvent<ActiveTerminalInputDetail>(

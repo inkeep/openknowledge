@@ -1,4 +1,5 @@
 import type { SelectionSnapshot } from '@/editor/selection-context';
+import type { ThreadLaunchOutcome } from '@/lib/acp/launch-agent-thread';
 import type { PassageNote } from '@/lib/acp/passage-attachment';
 import { pageEvent, pageTarget } from '@/lib/page-event';
 
@@ -8,6 +9,7 @@ export interface AskAiAboutSelectionRequest {
   readonly snapshot: SelectionSnapshot;
   readonly note?: PassageNote;
   readonly submit?: boolean;
+  readonly onSettled?: (outcome: ThreadLaunchOutcome) => void;
 }
 
 export const { emit: requestAskAiAboutSelection, subscribe: subscribeToAskAiAboutSelection } =

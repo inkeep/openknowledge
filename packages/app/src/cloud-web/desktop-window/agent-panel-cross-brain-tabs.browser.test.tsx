@@ -1,5 +1,6 @@
 import type { ThreadEvent, ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import type { OkAgentPanelTabs } from '@inkeep/openknowledge-core/desktop-bridge';
+import { act } from '@testing-library/react';
 import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { requestActiveTerminalInput } from '@/components/handoff/terminal-input-events';
@@ -11,6 +12,8 @@ import {
 } from '@/editor/image-upload/cloud-upload-queue';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { accessFromCapabilities, setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
@@ -460,6 +463,66 @@ test("the new-tab button and Ask AI start chats on Q while P's tab is the active
   await expect.poll(() => opsTo(window.servers.q, 'create')).toEqual(['create', 'create']);
   expect(promptsTo(window.servers.p)).toEqual([]);
   expect(opsTo(window.servers.p, 'create')).toEqual([]);
+});
+
+async function selectQPage(window: TwoBrainsAndHome): Promise<void> {
+  await window.goTo('q');
+  await page.getByRole('link', { name: /^Q roadmap/ }).click();
+  await page.getByText('The text of Q roadmap.md').tripleClick();
+}
+
+test("a question about Q's page that can't start a chat while only P's tab is open is back in its box, and gone once sent", async () => {
+  const window = await openTwoBrainsAndHome({ ...EVERY_PLACE, q: { threads: [] } });
+  await paneButton('Agents').click();
+  await expect.element(chatTab('p')).toBeVisible();
+  await selectQPage(window);
+  for (let started = 0; started < window.servers.q.maxThreads; started += 1)
+    window.servers.q.startedElsewhere({
+      ...chatOf('q').threads[0],
+      threadId: `elsewhere-${started}`,
+    });
+  const box = page.getByRole('textbox', { name: 'Ask about this passage' });
+  const askAi = () => window.desktop.sendMenuAction('toggle-agent-panel');
+
+  askAi();
+  await expect.element(box).toHaveFocus();
+  await userEvent.keyboard('why this plan{Enter}');
+  await expect.poll(() => opsTo(window.servers.q, 'create')).toEqual(['create']);
+  await expect.element(page.getByText(/^Couldn't start the agent thread/)).toBeVisible();
+  expect(page.getByRole('button', { name: 'Try again' }).query()).toBeNull();
+  askAi();
+  await expect.element(box).toHaveTextContent('why this plan');
+
+  window.servers.q.endThreads();
+  await box.click();
+  await userEvent.keyboard('{Enter}');
+  await expect
+    .element(page.getByRole('tab', { name: new RegExp(`^${CHAT_AGENT.name}\\b`) }))
+    .toHaveAttribute('aria-selected', 'true');
+  askAi();
+  await expect.element(box).toHaveTextContent('');
+});
+
+test('the Ask AI shortcut of someone who can only view the page adds the passage to the chat, with no box', async () => {
+  const window = await openTwoBrainsAndHome(EVERY_PLACE);
+  await paneButton('Agents').click();
+  await selectQPage(window);
+  await chatTab('q').click();
+  onTestFinished(() => act(() => setBrowserBrainEntryAccess(null)));
+  act(() =>
+    setBrowserBrainEntryAccess(accessFromCapabilities(brainPrincipalFor('viewer').capabilities)),
+  );
+  const passage = page.getByText('The text of Q roadmap.md');
+  await expect
+    .poll(() => passage.element().closest('.ProseMirror')?.getAttribute('contenteditable'))
+    .toBe('false');
+  await passage.tripleClick();
+
+  window.desktop.sendMenuAction('toggle-agent-panel');
+
+  await expect.element(chatPanel('q').getByText('The text of Q roadmap.md')).toBeVisible();
+  expect(page.getByTestId('ask-ai-box').query()).toBeNull();
+  expect(promptsTo(window.servers.q)).toEqual([]);
 });
 
 test("a chat with another agent started from P's tab while Q is shown opens on P and stays the selected tab", async () => {

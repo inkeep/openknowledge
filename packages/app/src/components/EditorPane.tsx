@@ -38,6 +38,7 @@ import { subscribeToViewInSource } from '@/editor/view-in-source-event';
 import { useInstalledClis } from '@/hooks/use-installed-clis';
 import { useNarrowViewport } from '@/hooks/use-narrow-viewport';
 import { isAgentSetupShortcut, useOffersAgentSetup } from '@/lib/acp/agent-setup';
+import type { ThreadLaunchOutcome } from '@/lib/acp/launch-agent-thread';
 import { LAUNCHER_KIND_PANE } from '@/lib/acp/launcher-selection';
 import { type PassageNote, passageAttachment } from '@/lib/acp/passage-attachment';
 import { useAskAiPassageCards } from '@/lib/acp/use-ask-ai-passage-cards';
@@ -339,9 +340,15 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
     () =>
       (
         snapshot: SelectionSnapshot,
-        options: { newTab: boolean; target?: 'agents'; note?: PassageNote; submit?: boolean },
+        options: {
+          newTab: boolean;
+          target?: 'agents';
+          note?: PassageNote;
+          submit?: boolean;
+          onSettled?: (outcome: ThreadLaunchOutcome) => void;
+        },
       ) => {
-        const { newTab, target, note, submit = false } = options;
+        const { newTab, target, note, submit = false, onSettled } = options;
         const { askAiPassageCards, cliCommandName, holdShortcut } = current.current;
         const noteForAgent =
           note === undefined ? '' : passageNoteForAgent(note.text, note.mentions);
@@ -355,7 +362,7 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
             : { scratchText: pasteFor({ kind: 'command', command: cliCommandName }) }),
         };
         if (newTab && target === undefined && holdShortcut({ text, ...selection })) return;
-        requestActiveTerminalInput(text, { newTab, submit, target, ...selection });
+        requestActiveTerminalInput(text, { newTab, submit, target, onSettled, ...selection });
       },
   );
   const [sendSelectionToTerminal] = useState(() => (newTab: boolean, target?: 'agents') => {
@@ -379,11 +386,12 @@ function useSelectionHandoffHandlers(state: SelectionHandoffState) {
   });
   const [askAiAboutSelection] = useState(
     () =>
-      ({ snapshot, note, submit }: AskAiAboutSelectionRequest) =>
+      ({ snapshot, note, submit, onSettled }: AskAiAboutSelectionRequest) =>
         stageSelection(snapshot, {
           newTab: false,
           target: 'agents',
           submit,
+          onSettled,
           ...(note === undefined ? {} : { note }),
         }),
   );

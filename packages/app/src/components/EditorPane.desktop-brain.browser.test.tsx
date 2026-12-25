@@ -828,17 +828,21 @@ describe('EditorPane session-panel wiring', () => {
       lineCount: 1,
     };
     const handed: { submit: boolean; target?: 'agents'; note?: string }[] = [];
-    const stop = subscribeToActiveTerminalInput((detail) =>
-      handed.push({ submit: detail.submit, target: detail.target, note: detail.passage?.note }),
-    );
+    const stop = subscribeToActiveTerminalInput((detail) => {
+      handed.push({ submit: detail.submit, target: detail.target, note: detail.passage?.note });
+      detail.onSettled?.('failed');
+    });
+    const onSettled = vi.fn();
 
     act(() =>
       requestAskAiAboutSelection({
         snapshot,
         note: { text: 'Is this needed?', mentions: [] },
         submit: true,
+        onSettled,
       }),
     );
+    expect(onSettled.mock.calls).toEqual([['failed']]);
     act(() => requestAskAiAboutSelection({ snapshot, submit: false }));
     stop();
 

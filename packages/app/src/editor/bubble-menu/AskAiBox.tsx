@@ -1,3 +1,4 @@
+import { storageName } from '@inkeep/openknowledge-core/names';
 import { Trans, useLingui } from '@lingui/react/macro';
 import type { Editor } from '@tiptap/react';
 import { ChevronDown } from 'lucide-react';
@@ -22,16 +23,29 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/base-dropdown-menu';
 import { passageNoteFromDraft } from '@/lib/acp/passage-attachment';
-import { registerBrainScopeReset } from '@/lib/brain-scope';
 import { formatShortcut } from '@/lib/keyboard-shortcuts';
+import { brainStorageScope } from '@/lib/storage-scope';
 import type { SelectionSnapshot } from '../selection-context';
 import { highlightAskAiPassage } from './ask-ai-passage-highlight';
 
-const unsentQuestions = new Map<string, CommentRichDraft>();
+// precedent #project-scope-as-one-unit app-wide: keyed by brain and account, so a question waits for its brain to come back from agent setup.
+const unsentQuestions = new Map<string, readonly CommentRichDraft[]>();
 
-registerBrainScopeReset(() => {
-  unsentQuestions.clear();
-});
+function questionKey({ documentPath, markdown }: SelectionSnapshot): string {
+  const scope = brainStorageScope();
+  const brain = scope === undefined ? undefined : storageName('ask-ai-question', scope);
+  return JSON.stringify([brain, documentPath, markdown]);
+}
+
+function questionsBeside(question: CommentRichDraft, about: string): readonly CommentRichDraft[] {
+  return (unsentQuestions.get(about) ?? []).filter((other) => other !== question);
+}
+
+function keepQuestions(about: string, questions: readonly CommentRichDraft[]): void {
+  const written = questions.filter(({ body }) => body !== '');
+  if (written.length === 0) unsentQuestions.delete(about);
+  else unsentQuestions.set(about, written);
+}
 
 export interface AskAiPassage {
   readonly span: SelectedSpan;
@@ -52,21 +66,27 @@ export function AskAiBox({
   const boxRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<CommentMentionInputHandle>(null);
   const { ranges, snapshot } = passage;
-  const [about] = useState(() => JSON.stringify([snapshot.documentPath, snapshot.markdown]));
+  const [about] = useState(() => questionKey(snapshot));
   const [draft, setDraft] = useState<CommentRichDraft>(
-    () => unsentQuestions.get(about) ?? { body: '', mentions: [] },
+    () => unsentQuestions.get(about)?.[0] ?? { body: '', mentions: [] },
   );
+  const newest = useRef(draft);
 
   useEffect(() => highlightAskAiPassage(editor, ranges), [editor, ranges]);
 
   function run(submit: boolean): void {
-    const note = passageNoteFromDraft(draft);
+    const question = newest.current;
+    const note = passageNoteFromDraft(question);
+    keepQuestions(about, questionsBeside(question, about));
     requestAskAiAboutSelection({
       snapshot,
       ...(note === undefined ? {} : { note }),
       submit,
+      onSettled: (outcome) => {
+        const others = questionsBeside(question, about);
+        keepQuestions(about, outcome === 'started' ? others : [...others, question]);
+      },
     });
-    unsentQuestions.delete(about);
     onClose();
   }
 
@@ -99,7 +119,8 @@ export function AskAiBox({
           value={draft.body}
           mentions={draft.mentions}
           onChange={(next) => {
-            unsentQuestions.set(about, next);
+            keepQuestions(about, [next, ...questionsBeside(newest.current, about)]);
+            newest.current = next;
             setDraft(next);
           }}
           onSubmit={() => run(true)}

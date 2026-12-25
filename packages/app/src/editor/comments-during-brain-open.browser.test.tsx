@@ -536,6 +536,7 @@ describe('composers opened from the formatting toolbar', () => {
           }),
           note: { text: 'What changed here', mentions: [] },
           submit: true,
+          onSettled: expect.any(Function),
         },
       ]),
     );
