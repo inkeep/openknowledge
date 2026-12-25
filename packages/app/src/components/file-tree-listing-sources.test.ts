@@ -831,6 +831,40 @@ describe('files listing source recovery', () => {
     ).toEqual([[docs]]);
   });
 
+  test('a folder learned from its path reads as gone once its name is free, and its ID is not asked for again when another folder takes the name', async () => {
+    const original = fixtureId('folder', 'docs/deep');
+    let holder: string | null = original;
+    let originalRevision: string | null = 'r1';
+    const { asked, listing } = served((next) => {
+      if (next.route === 'lookup')
+        return holder === null
+          ? apiError(404, 'NOT_FOUND', 'Folder not found', { resource: 'folder' })
+          : Response.json({ ...folderItem('docs/deep'), id: holder });
+      return revisions(
+        next.folderIds.map((folderId) => ({
+          folderId,
+          revision: folderId === original ? originalRevision : 'r1',
+        })),
+      );
+    });
+    const check = () => listing.readRevisions(['docs/deep'], new AbortController().signal);
+    await check();
+
+    holder = null;
+    originalRevision = null;
+    expect(await check()).toEqual({
+      kind: 'revisions',
+      revisions: new Map([['docs/deep', null]]),
+    });
+
+    holder = fixtureId('folder', 'replacement');
+    originalRevision = 'r1';
+    await check();
+    await check();
+
+    expect(asked.at(-1)).toMatchObject({ route: 'revisions', folderIds: [holder] });
+  });
+
   test('a folder ID learned from a path never replaces one the parent listed while the answer was on its way', async () => {
     const lookup = Promise.withResolvers<Response>();
     const replacement = { ...folderItem('docs'), id: fixtureId('folder', 'replacement') };
@@ -2094,6 +2128,166 @@ describe('the tree over the files listing', () => {
       controller.dispose();
     },
   );
+
+  test.for<[string, { readonly firstAnswered: 0 | 1; readonly crossing: boolean }]>([
+    ['both at once, the earlier check first', { firstAnswered: 0, crossing: true }],
+    ['both at once, the later check first', { firstAnswered: 1, crossing: true }],
+    ['one after the other, the earlier check first', { firstAnswered: 0, crossing: false }],
+    ['one after the other, the later check first', { firstAnswered: 1, crossing: false }],
+  ])(
+    'a folder opened by its path stays and shows the folder that replaced it when two checks learn that the old one is gone %s',
+    async ([, { firstAnswered, crossing }]) => {
+      const old = fixtureId('folder', 'old');
+      const replacement = fixtureId('folder', 'replacement');
+      let current = old;
+      const oldGone: PromiseWithResolvers<void>[] = [];
+      const lookup = Promise.withResolvers<void>();
+      const { controller, shown } = tree(async (next) => {
+        if (next.route === 'lookup') {
+          if (current === replacement) await lookup.promise;
+          return Response.json({ ...folderItem('deep'), id: current });
+        }
+        if (next.route === 'revisions') {
+          if (current === replacement && next.folderIds.includes(old)) {
+            const answer = Promise.withResolvers<void>();
+            oldGone.push(answer);
+            await answer.promise;
+          }
+          return revisions(
+            next.folderIds.map((folderId) => ({
+              folderId,
+              revision: folderId === current ? 'r1' : null,
+            })),
+          );
+        }
+        if (next.query.get('folderPath') === 'deep')
+          return page([documentItem(current === old ? 'deep/old.md' : 'deep/new.md')]);
+        return page([folderItem('alpha')], { nextCursor: 'more' });
+      }, 1);
+      onTestFinished(() => controller.dispose());
+      await settle();
+      controller.ensureDirectoriesLoaded(['deep']);
+      await settle();
+      await controller.recover();
+      await settle();
+      expect(shown()).toEqual(['alpha/', 'deep/', 'deep/old.md']);
+
+      current = replacement;
+      const recovery = controller.recover();
+      await vi.waitFor(() => expect(oldGone).toHaveLength(1));
+      controller.handleFilesChanged(['']);
+      await vi.waitFor(() => expect(oldGone).toHaveLength(2));
+      if (!crossing) lookup.resolve();
+      oldGone[firstAnswered]?.resolve();
+      await settle();
+      oldGone[1 - firstAnswered]?.resolve();
+      await settle();
+      lookup.resolve();
+      await recovery;
+      await settle();
+
+      expect(shown()).toEqual(['alpha/', 'deep/', 'deep/new.md']);
+    },
+  );
+
+  test.for<[string, { readonly checksBefore: number }]>([
+    ['before two checks for changes', { checksBefore: 0 }],
+    ['between two checks for changes', { checksBefore: 1 }],
+  ])(
+    'a folder replaced by one of the same name and revision while its first listing is on its way, %s, shows the new files',
+    async ([, { checksBefore }]) => {
+      const listing = Promise.withResolvers<void>();
+      let children = 'old';
+      const { asked, controller, shown } = tree(async (next) => {
+        if (next.route === 'lookup')
+          return Response.json({ ...folderItem('deep'), id: fixtureId('folder', children) });
+        if (next.route === 'revisions')
+          return revisions(
+            next.folderIds.map((folderId) => ({
+              folderId,
+              revision: folderId === fixtureId('folder', children) ? 'r1' : null,
+            })),
+          );
+        if (next.query.get('folderPath') === 'deep') {
+          const answer = page([documentItem(`deep/${children}.md`)]);
+          await listing.promise;
+          return answer;
+        }
+        return page([folderItem('alpha')], { nextCursor: 'more' });
+      }, 1);
+      onTestFinished(() => controller.dispose());
+      await settle();
+      controller.ensureDirectoriesLoaded(['deep']);
+      await vi.waitFor(() => expect(asked.at(-1)?.query.get('folderPath')).toBe('deep'));
+
+      for (let check = 0; check < 2; check += 1) {
+        if (check === checksBefore) children = 'new';
+        await controller.recover();
+      }
+      listing.resolve();
+      await settle();
+
+      expect(shown()).toEqual(['alpha/', 'deep/', 'deep/new.md']);
+      expect(asked.filter(({ query }) => query.get('folderPath') === 'deep')).toHaveLength(2);
+    },
+  );
+
+  test('a folder that two checks for changes find unchanged while its first listing is on its way is listed once', async () => {
+    const listing = Promise.withResolvers<void>();
+    const { asked, controller, shown } = tree(async (next) => {
+      if (requestName(next) === 'docs') await listing.promise;
+      return docsAndNotes(next);
+    });
+    onTestFinished(() => controller.dispose());
+    await settle();
+    controller.observeExpandedFolderPaths(['docs/']);
+    await settle();
+
+    await controller.recover();
+    await controller.recover();
+    listing.resolve();
+    await settle();
+
+    expect(shown()).toEqual(['docs/', 'docs/plan.md', 'notes/']);
+    expect(asked.filter((next) => requestName(next) === 'docs')).toHaveLength(1);
+  });
+
+  test('a first listing refused after two checks for changes is asked for again once the wait it named is over, not before', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const listing = Promise.withResolvers<void>();
+    let refusing = true;
+    const { asked, controller, shown } = tree(async (next) => {
+      if (next.route === 'lookup') return Response.json(folderItem('deep'));
+      if (next.route === 'revisions')
+        return revisions(next.folderIds.map((folderId) => ({ folderId, revision: 'r1' })));
+      if (next.query.get('folderPath') !== 'deep')
+        return page([folderItem('alpha')], { nextCursor: 'more' });
+      await listing.promise;
+      return refusing
+        ? apiError(429, 'TOO_MANY_REQUESTS', 'SERVER-WORDS', undefined, { 'retry-after': '10' })
+        : page([documentItem('deep/plan.md')]);
+    }, 1);
+    onTestFinished(() => {
+      controller.dispose();
+      vi.useRealTimers();
+    });
+    const listed = () => asked.filter(({ query }) => query.get('folderPath') === 'deep');
+    await vi.advanceTimersByTimeAsync(0);
+    controller.ensureDirectoriesLoaded(['deep']);
+    await vi.advanceTimersByTimeAsync(0);
+
+    await controller.recover();
+    await controller.recover();
+    listing.resolve();
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(listed()).toHaveLength(1);
+
+    refusing = false;
+    await vi.advanceTimersByTimeAsync(1);
+    expect(listed()).toHaveLength(2);
+    expect(shown()).toEqual(['alpha/', 'deep/', 'deep/plan.md']);
+  });
 
   test('a folder trimmed back to its first page keeps the rows of the first page the server sent', async () => {
     const pages: Record<string, readonly unknown[][]> = {

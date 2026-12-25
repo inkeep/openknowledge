@@ -605,7 +605,10 @@ export class FileTreeListingController {
       if (meta === undefined) {
         const inflight = this.#inflight.get(path);
         if (inflight !== undefined && inflight.kind !== 'more') {
-          inflight.probedRevision = revision ?? null;
+          const probed = revision ?? null;
+          if (inflight.probedRevision !== undefined && inflight.probedRevision !== probed)
+            inflight.rerun = true;
+          inflight.probedRevision = probed;
           inflight.probedStamp = stamp;
         }
         continue;
@@ -1260,14 +1263,14 @@ export class FileTreeListingController {
     if (wantsNextPage && !this.#directory(path)?.stale) await this.#loadNextPage(path);
   }
 
+  #waitsOutRefusal(path: string): boolean {
+    if (this.#refusalTimer === null) return false;
+    const refused = this.#refused.get(path);
+    return refused === 'window' || (refused !== undefined && this.#directory(path)?.stale === true);
+  }
+
   async #readWindow(path: string, kind: 'first' | 'refresh'): Promise<void> {
-    if (
-      this.#refusalTimer !== null &&
-      (this.#refused.get(path) === 'window' ||
-        (this.#refused.has(path) && this.#directory(path)?.stale)) &&
-      !this.#inflight.has(path)
-    )
-      return;
+    if (this.#waitsOutRefusal(path) && !this.#inflight.has(path)) return;
     for (let pass = kind; ; pass = 'refresh') {
       const existing = this.#inflight.get(path);
       if (existing !== undefined) {
@@ -1317,7 +1320,13 @@ export class FileTreeListingController {
         result.page.revision !== request.probedRevision;
       const sortChanged = requestedSortKey !== directorySortSpecKey(this.#sort);
       if (result.kind === 'missing' && request.confirmedFolders?.has(treeDirectory(path))) continue;
-      if ((request.rerun || probeMismatch || sortChanged) && result.kind !== 'missing') continue;
+      const askedAgainLater = result.kind === 'failed' && this.#waitsOutRefusal(path);
+      if (
+        (request.rerun || probeMismatch || sortChanged) &&
+        result.kind !== 'missing' &&
+        !askedAgainLater
+      )
+        continue;
       if (
         result.kind === 'window' &&
         this.#conflictsWithNewerListing(path, result.entries, result.startedAt)

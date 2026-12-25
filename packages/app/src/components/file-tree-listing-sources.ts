@@ -423,7 +423,7 @@ export function createNamespaceListingSource(
           );
           for (const folder of result.items)
             for (const path of pathsByFolder.get(folder.folderId) ?? [])
-              if (folder.revision === null && folders.lookedUpIds.delete(path)) unseen.push(path);
+              if (folder.revision === null && folders.lookedUpIds.has(path)) unseen.push(path);
               else revisions.set(path, folder.revision);
         }
         procedure = 'brains.folders.lookup';
@@ -433,7 +433,8 @@ export function createNamespaceListingSource(
           ),
         );
         for (const [path, folderId] of learned) {
-          if (folderId !== null) folders.lookedUpIds.set(path, folderId);
+          if (folderId === null) folders.lookedUpIds.delete(path);
+          else folders.lookedUpIds.set(path, folderId);
           revisions.set(path, folderId === null ? null : unlikeAnyRevision());
         }
       } catch (error) {
