@@ -108,6 +108,18 @@ function nameInFolder(folderPath: string, path: string): string | null {
   return name === '' || name.includes('/') ? null : name;
 }
 
+function shownChildren(
+  folderPath: string,
+  paths: Iterable<string>,
+  visibility: { readonly showHiddenFiles: boolean },
+) {
+  const children = [...paths].flatMap((childPath) => {
+    const name = nameInFolder(folderPath, childPath);
+    return name === null ? [] : [{ childPath, path: name }];
+  });
+  return filterVisibleEntries(children, visibility);
+}
+
 function linkFileEntry(
   path: string,
   { target, targetKind, broken }: ListedLink,
@@ -166,31 +178,28 @@ export function buildFolderOverviewData(
     pageMeta: ReadonlyMap<string, PageMeta>;
     folderPaths: ReadonlySet<string>;
     files: readonly FileEntry[];
+    showHiddenFiles: boolean;
   },
 ): FolderOverviewData {
-  const prefix = folderPath === '' ? '' : `${folderPath}/`;
   const pages = asTargetNamespace('document', options.pages);
 
-  const folders: FolderOverviewEntry[] = [...options.folderPaths]
-    .filter((path) => path.startsWith(prefix))
-    .map((path) => ({ path, rel: path.slice(prefix.length) }))
-    .filter((e) => e.rel.length > 0 && !e.rel.includes('/'))
-    .map(({ path, rel }) => {
-      const title = getFolderTitle(path, pages, options.pageTitles);
-      return {
-        kind: 'folder' as const,
-        path,
-        name: rel,
-        title,
-        fileName: fileNameUnlessTitleShowsIt(title, rel),
-      };
-    });
+  const folders: FolderOverviewEntry[] = shownChildren(
+    folderPath,
+    options.folderPaths,
+    options,
+  ).map(({ childPath: path, path: rel }) => {
+    const title = getFolderTitle(path, pages, options.pageTitles);
+    return {
+      kind: 'folder' as const,
+      path,
+      name: rel,
+      title,
+      fileName: fileNameUnlessTitleShowsIt(title, rel),
+    };
+  });
 
-  const files: FolderOverviewEntry[] = [...pages]
-    .filter((path) => path.startsWith(prefix))
-    .map((path) => ({ path, rel: path.slice(prefix.length) }))
-    .filter((e) => e.rel.length > 0 && !e.rel.includes('/'))
-    .map(({ path, rel }) => {
+  const files: FolderOverviewEntry[] = shownChildren(folderPath, pages, options).map(
+    ({ childPath: path, path: rel }) => {
       const meta = options.pageMeta.get(path);
       const shownName = pageTitleOf(rel);
       const title = resolveTitle(path, shownName, options.pageTitles);
@@ -203,7 +212,8 @@ export function buildFolderOverviewData(
         size: meta?.size ?? 0,
         modified: meta?.modified ?? '',
       };
-    });
+    },
+  );
 
   const assetsAndLinks = options.files.flatMap((entry): FolderOverviewEntry[] => {
     const path = isDocumentEntry(entry) ? entry.documentPath : entry.path;

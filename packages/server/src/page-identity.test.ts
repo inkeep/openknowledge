@@ -227,6 +227,33 @@ describe('parseFrontmatterMetadata', () => {
     expect(parseFrontmatterMetadata('"cluster": Coast\ncluster: Ridge').cluster).toBe('Ridge');
   });
 
+  test.each([
+    ['a comment behind a value', 'category: survey # note', { category: 'survey' }],
+    ['a quoted value that holds #', 'category: "survey # 2" # note', { category: 'survey # 2' }],
+    ['a comment behind a list', 'tags: [a, b] # x', { tags: ['a', 'b'] }],
+    ['a comment behind one tag', 'tags: a # x', { tags: ['a'] }],
+    ['only a comment', 'category: # note\ntags: # x', {}],
+    ['comments in a list of lines', 'tags: # x\n  - a # y\n  - b', { tags: ['a', 'b'] }],
+    ['a list over several lines', 'tags: [\n  a, # x\n  b,\n]', { tags: ['a', 'b'] }],
+    [
+      'numbers as they are written',
+      'category: 1.0\ntags: [007, 2.50]',
+      {
+        category: '1.0',
+        tags: ['007', '2.50'],
+      },
+    ],
+    ['a list that is not valid YAML', 'tags: [a, #b]', { tags: ['a', '#b'] }],
+    ['an item that is not one value', 'tags:\n  - a\n  - topic: b', { tags: ['a', 'topic: b'] }],
+  ])('reads category and tags with %s', (_, raw, expected) => {
+    expect(parseFrontmatterMetadata(raw)).toEqual({
+      cluster: undefined,
+      category: undefined,
+      tags: undefined,
+      ...expected,
+    });
+  });
+
   test('keeps a quoted cluster when another entry is not valid YAML', () => {
     const raw = 'title: "Tide survey\n"cluster": Coast\nstatus: a: b';
     expect(parseFrontmatterMetadata(raw).cluster).toBe('Coast');

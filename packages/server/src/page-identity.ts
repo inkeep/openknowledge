@@ -5,7 +5,7 @@ import {
   splitFrontmatterLines,
 } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { extractPageTitle } from '@inkeep/openknowledge-core/page-title';
-import { isScalar, parseDocument } from 'yaml';
+import { isScalar, isSeq, parseDocument, type Scalar } from 'yaml';
 
 export {
   extractDeclaredPageTitle,
@@ -139,29 +139,44 @@ function lastFrontmatterEntry(lines: readonly string[], key: string) {
   const index = lines.findLastIndex((line) => entryKey.test(line));
   if (index === -1) return undefined;
   const line = lines[index];
-  return { index, line, value: line.replace(entryKey, '') };
-}
-
-function extractCluster(lines: readonly string[]): string | undefined {
-  const found = lastFrontmatterEntry(lines, 'cluster');
-  if (!found) return undefined;
-  const { index, line, value } = found;
 
   let end = index + 1;
-  while (end < lines.length && /^(?:[ \t#]|$|-(?:\s|$))/.test(lines[end])) end++;
-  const entry = parseDocument(lines.slice(index, end).join('\n'), { uniqueKeys: false });
-  const scalar = entry.get('cluster', true);
-  if (
-    entry.errors.length === 0 &&
-    isScalar(scalar) &&
-    scalar.range &&
-    scalar.range[1] <= line.length &&
-    (scalar.type === 'PLAIN' || scalar.type === 'QUOTE_SINGLE' || scalar.type === 'QUOTE_DOUBLE')
-  ) {
-    if (scalar.value === null) return undefined;
-    return String(scalar.value).trim() || undefined;
-  }
-  return normalizeFrontmatterScalar(value) || undefined;
+  while (end < lines.length && /^(?:[ \t#\]]|$|-(?:\s|$))/.test(lines[end])) end++;
+  const entry = parseDocument(lines.slice(index, end).join('\n'), {
+    uniqueKeys: false,
+    prettyErrors: false,
+  });
+  const node: unknown = entry.errors.length === 0 ? entry.get(key, true) : undefined;
+  return {
+    index,
+    value: line.replace(entryKey, ''),
+    node,
+    scalar: isScalar(node) && isWrittenOn(line, node) ? node : undefined,
+  };
+}
+
+function isWrittenOn(line: string, { range, type }: Scalar): boolean {
+  return (
+    !!range &&
+    range[1] <= line.length &&
+    (type === 'PLAIN' || type === 'QUOTE_SINGLE' || type === 'QUOTE_DOUBLE')
+  );
+}
+
+function writtenText({ source }: Scalar): string {
+  return source?.trim() ?? '';
+}
+
+function extractScalar(
+  lines: readonly string[],
+  key: string,
+  textOf: (scalar: Scalar) => string,
+): string | undefined {
+  const found = lastFrontmatterEntry(lines, key);
+  if (!found) return undefined;
+  return (
+    (found.scalar ? textOf(found.scalar) : normalizeFrontmatterScalar(found.value)) || undefined
+  );
 }
 
 export function parseFrontmatterMetadata(rawYaml: string): FrontmatterMetadata {
@@ -170,10 +185,9 @@ export function parseFrontmatterMetadata(rawYaml: string): FrontmatterMetadata {
   }
 
   const lines = splitFrontmatterLines(rawYaml);
-  const category = lastFrontmatterEntry(lines, 'category')?.value ?? '';
   return {
-    cluster: extractCluster(lines),
-    category: normalizeFrontmatterScalar(category) || undefined,
+    cluster: extractScalar(lines, 'cluster', ({ value }) => String(value ?? '').trim()),
+    category: extractScalar(lines, 'category', writtenText),
     tags: extractTags(lines),
   };
 }
@@ -181,6 +195,12 @@ export function parseFrontmatterMetadata(rawYaml: string): FrontmatterMetadata {
 function extractTags(lines: readonly string[]): string[] | undefined {
   const found = lastFrontmatterEntry(lines, 'tags');
   if (!found) return undefined;
+
+  const parsed = isSeq(found.node) ? found.node.items : [found.scalar];
+  if (parsed.every((item) => isScalar(item))) {
+    const tags = parsed.map(writtenText).filter((tag) => tag !== '');
+    return tags.length > 0 ? tags : undefined;
+  }
 
   const value = found.value.trim();
   if (value) {

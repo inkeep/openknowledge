@@ -26,6 +26,7 @@ describe('buildFolderOverviewData', () => {
       ]),
       folderPaths: new Set(['reports/q1', 'reports/q2', 'reports/q2/deep']),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.title).toBe('Reports');
@@ -73,6 +74,7 @@ describe('buildFolderOverviewData', () => {
       pageMeta: new Map(),
       folderPaths: new Set(['guides', 'notes']),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.children).toEqual([
@@ -90,6 +92,7 @@ describe('buildFolderOverviewData', () => {
         pageMeta: new Map(),
         folderPaths: new Set(),
         files: [],
+        showHiddenFiles: false,
       });
 
       expect(data.children[0]).toMatchObject({ kind: 'file', title: 'readme' });
@@ -104,6 +107,7 @@ describe('buildFolderOverviewData', () => {
       pageMeta: new Map([['docs/guide.mdx', { size: 1, modified: '', docExt: '.mdx' }]]),
       folderPaths: new Set(),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.children[0]).toMatchObject({
@@ -120,6 +124,7 @@ describe('buildFolderOverviewData', () => {
       pageMeta: new Map(),
       folderPaths: new Set(),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.children[0]).toMatchObject({ title: 'Notes.md' });
@@ -133,6 +138,7 @@ describe('buildFolderOverviewData', () => {
       pageMeta: new Map(),
       folderPaths: new Set(),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.children).toEqual([
@@ -154,6 +160,7 @@ describe('buildFolderOverviewData', () => {
       pageMeta: new Map([['intro.md', { size: 10, modified: '2026-05-01T00:00:00Z' }]]),
       folderPaths: new Set(['docs', 'reports', 'reports/q1']),
       files: [],
+      showHiddenFiles: false,
     });
 
     expect(data.children).toEqual([
@@ -178,6 +185,30 @@ describe('buildFolderOverviewData', () => {
     ]);
   });
 
+  test.each([
+    { folder: 'notes', showHiddenFiles: false, listed: ['drafts', 'today.md'] },
+    {
+      folder: 'notes',
+      showHiddenFiles: true,
+      listed: ['.github', 'drafts', '.notes.md', 'today.md'],
+    },
+    { folder: 'notes/.github', showHiddenFiles: false, listed: ['workflows', 'a.md'] },
+  ])(
+    'the page of $folder lists $listed while Hidden files is $showHiddenFiles',
+    ({ folder, showHiddenFiles, listed }) => {
+      const { children } = buildFolderOverviewData(folder, {
+        pages: new Set(['notes/today.md', 'notes/.notes.md', 'notes/.github/a.md']),
+        pageTitles: new Map(),
+        pageMeta: new Map(),
+        folderPaths: new Set(['notes', 'notes/drafts', 'notes/.github', 'notes/.github/workflows']),
+        files: [],
+        showHiddenFiles,
+      });
+
+      expect(children.map(({ name }) => name)).toEqual(listed);
+    },
+  );
+
   test('a folder whose only children are links lists each with what it leads to, folder links first', () => {
     const listing = pageListDouble({
       links: new Map([
@@ -192,6 +223,7 @@ describe('buildFolderOverviewData', () => {
     const { children } = buildFolderOverviewData('.tool', {
       ...listing,
       files: listedFolderFiles('.tool', listing, { showHiddenFiles: true }),
+      showHiddenFiles: true,
     });
 
     expect(children.map((child) => [child.name, child.kind, entryTarget(child)])).toEqual([
@@ -214,6 +246,7 @@ describe('buildFolderOverviewData', () => {
     const { children } = buildFolderOverviewData('.tool', {
       ...listing,
       files: listedFolderFiles('.tool', listing, { showHiddenFiles: true }),
+      showHiddenFiles: true,
     });
 
     expect(children.map((child) => [child.kind, child.path])).toEqual([['link', '.tool/skills']]);

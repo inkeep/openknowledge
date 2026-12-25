@@ -23,6 +23,23 @@ describe('extractMermaidFences', () => {
     expect(fences.map((f) => f.firstLine)).toEqual(['pie', 'sequenceDiagram']);
   });
 
+  test('finds each diagram the editor draws, also one that opens on a list item line or in a quote', () => {
+    const fences = extractMermaidFences(
+      [
+        '- ```mermaid\n  pie\n    "a": 1\n  ```',
+        '1. Step\n\n   ```mermaid\n   gantt\n     title T\n   ```',
+        '> ```mermaid\n> graph LR\n>   A[x < y] --> B{z@w}\n> ```',
+        '```mermaid\ngitGraph\n  commit\n```',
+      ].join('\n\n'),
+    );
+    expect(fences.map(({ body }) => body)).toEqual([
+      'pie\n  "a": 1',
+      'gantt\n  title T',
+      'graph LR\n  A[x < y] --> B{z@w}',
+      'gitGraph\n  commit',
+    ]);
+  });
+
   test('ignores non-mermaid fences and near-miss language tokens', () => {
     const fences = extractMermaidFences(
       '```ts\nconst x = 1;\n```\n\n```mermai\ngraph LR\n```\n\n```html preview\n<div/>\n```',
@@ -57,7 +74,7 @@ describe('extractMermaidFences', () => {
     const fences = extractMermaidFences('```mermaid\r\ngraph LR\r\n  A-->B\r\n```\r\nafter');
     expect(fences).toHaveLength(1);
     expect(fences[0]?.firstLine).toBe('graph LR');
-    expect(fences[0]?.body).toBe('graph LR\r\n  A-->B\r');
+    expect(fences[0]?.body).toBe('graph LR\r\n  A-->B');
   });
 });
 
@@ -117,9 +134,22 @@ describe('validateMermaidFences — real mermaid (type sweep + globals hygiene)'
     }
   });
 
-  test('a typo in the diagram header is a warning (it will not render)', async () => {
-    const warnings = await validateMermaidFences('```mermaid\nflowchat LR\n  A-->B\n```', 'typo');
-    expect(warnings).toHaveLength(1);
+  test.each([
+    ['a fence', '```mermaid\nflowchat LR\n  A-->B\n```'],
+    ["a fence on a list item's line", '- ```mermaid\n  flowchat LR\n    A-->B\n  ```'],
+    ['a fence in a quote', '> ```mermaid\n> flowchat LR\n>   A-->B\n> ```'],
+    ['a tag', '<MermaidFence chart="flowchat LR; A-->B" />'],
+  ])('a typo in the diagram header is a warning (it will not render): %s', async (_, page) => {
+    const warnings = await validateMermaidFences(page, 'typo');
+    expect(warnings?.map(({ fenceFirstLine }) => fenceFirstLine)).toEqual([
+      expect.stringMatching(/^flowchat LR/),
+    ]);
+  });
+
+  test('a code file that quotes a broken diagram gets no warning', async () => {
+    const source = '"""\n```mermaid\nflowchat LR\n```\n"""\n';
+    expect(await validateMermaidFences(source, 'tools/draw.py')).toBeUndefined();
+    expect(await validateMermaidFences(source, 'tools/draw.md')).toHaveLength(1);
   });
 
   test('an empty mermaid fence is a warning (no diagram type detected)', async () => {

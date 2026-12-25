@@ -247,6 +247,7 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
     pageMeta,
     folderPaths,
     files: fileRows.documents,
+    showHiddenFiles,
   });
   const sorted = sortEntries(data.children, sortKey, sortDir);
   const heading = data.title || (folderPath === '' ? t`All files` : data.title);

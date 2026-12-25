@@ -1,4 +1,7 @@
 import { detectFmRegion, type RenderWarning } from '@inkeep/openknowledge-core';
+import type { JSONContent } from '@tiptap/core';
+import { isTextOnlyDoc } from './cc1-broadcast.ts';
+import { structureMdManager } from './md-manager.ts';
 import { getLogger } from './runtime-logger.ts';
 
 const log = getLogger('mermaid-validator');
@@ -10,6 +13,7 @@ const TOTAL_PARSE_BUDGET_MS = 2_000;
 const MAX_WARNINGS = 10;
 const MAX_MESSAGE_CHARS = 500;
 const MAX_FIRST_LINE_CHARS = 200;
+const OPENS_MERMAID_FENCE = /(?:`{3}|~{3})[ \t]*mermaid|<MermaidFence\b/;
 
 interface MermaidFence {
   firstLine: string;
@@ -32,40 +36,16 @@ export function setMermaidImporterForTests(importer: MermaidImporter | null): vo
 
 export function extractMermaidFences(body: string): MermaidFence[] {
   const fences: MermaidFence[] = [];
-  const lines = body.split('\n');
-  const fenceLine = (line: string) => (line.endsWith('\r') ? line.slice(0, -1) : line);
-  let i = 0;
-  while (i < lines.length) {
-    const line = fenceLine(lines[i] ?? '');
-    const open = line.match(/^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)/);
-    if (!open) {
-      i++;
-      continue;
+  const visit = (node: JSONContent): void => {
+    const chart: unknown =
+      node.attrs?.componentName === 'MermaidFence' ? node.attrs.props?.chart : undefined;
+    if (typeof chart === 'string') {
+      const firstLine = chart.trimStart().split('\n', 1)[0]?.trimEnd() ?? '';
+      fences.push({ firstLine: firstLine.slice(0, MAX_FIRST_LINE_CHARS), body: chart });
     }
-    const marker = open[1] ?? '';
-    const fenceChar = marker[0] ?? '`';
-    if (fenceChar === '`' && line.slice(line.indexOf(marker) + marker.length).includes('`')) {
-      i++;
-      continue;
-    }
-    const lang = open[2] ?? '';
-    const closeRe = new RegExp(`^ {0,3}\\${fenceChar}{${marker.length},}[ \t]*$`);
-    const bodyLines: string[] = [];
-    let j = i + 1;
-    while (j < lines.length && !closeRe.test(fenceLine(lines[j] ?? ''))) {
-      bodyLines.push(lines[j] ?? '');
-      j++;
-    }
-    if (lang === 'mermaid') {
-      const body = bodyLines.join('\n');
-      const firstLine = (bodyLines.find((l) => l.trim().length > 0)?.trim() ?? '').slice(
-        0,
-        MAX_FIRST_LINE_CHARS,
-      );
-      fences.push({ firstLine, body });
-    }
-    i = j + 1;
-  }
+    for (const child of node.content ?? []) visit(child);
+  };
+  visit(structureMdManager.parseWithFallback(body));
   return fences;
 }
 
@@ -121,12 +101,12 @@ async function validateFences(
   getMermaid: (documentPath: string) => Promise<MermaidParseApi | null>,
 ): Promise<RenderWarning[] | undefined | null> {
   try {
-    if (!ytextSnapshot.includes('mermaid')) return undefined;
+    if (isTextOnlyDoc(documentPath) || !OPENS_MERMAID_FENCE.test(ytextSnapshot)) return undefined;
+    const startedAt = performance.now();
     const { body } = detectFmRegion(ytextSnapshot);
     const fences = extractMermaidFences(body);
     if (fences.length === 0) return undefined;
 
-    const initStartedAt = performance.now();
     const mermaid = await getMermaid(documentPath);
     if (mermaid === null) return null;
     const parseStartedAt = performance.now();
@@ -174,7 +154,7 @@ async function validateFences(
         });
       }
     }
-    const durationMs = Math.round(performance.now() - initStartedAt);
+    const durationMs = Math.round(performance.now() - startedAt);
     if (warnings.length === 0) {
       if (durationMs > 250) {
         log.debug(

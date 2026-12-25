@@ -78,6 +78,27 @@ test('a folder with nothing in it still says it is empty', () => {
   expect(screen.getByText('This folder is empty.')).toBeVisible();
 });
 
+test('pages and folders whose names start with a dot are listed once hidden files are shown', async () => {
+  listing.current = {
+    pages: new Set(['.notes.md', 'Today.md']),
+    folderPaths: new Set(['.github', 'Drafts']),
+  };
+  const { brain, queries, reader, Wrapper } = filesSettingsFixture();
+
+  renderWithI18n(
+    <Wrapper>
+      <FolderOverview folderPath="" />
+    </Wrapper>,
+  );
+  const names = () => screen.getAllByRole('link').map((link) => link.textContent);
+  expect(names()).toEqual(['Drafts', 'Today']);
+  await reader.change({ set: { 'files.showHidden': true } }, false);
+  await act(() => queries.invalidateQueries({ queryKey: deviceBrainSettingsKey(brain) }));
+
+  await screen.findByRole('link', { name: '.github' });
+  expect(names()).toEqual(['.github', 'Drafts', '.notes', 'Today']);
+});
+
 test('a tool folder that holds only links lists them once hidden files are shown, and a broken one opens nothing', async () => {
   listing.current = {
     pages: new Set(['AGENTS.md']),
