@@ -40,6 +40,7 @@ interface AssetEntry {
   modified: string;
   referencedBy?: string[];
   uploadState?: UploadListingState;
+  targetPath?: string | null;
   link?: FileTreeLink;
   localOnly?: true;
 }

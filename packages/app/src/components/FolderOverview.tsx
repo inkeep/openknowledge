@@ -4,14 +4,26 @@ import { timeBefore } from '@/lib/time-display';
 
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { ArrowDown, ArrowUp, ArrowUpDown, File, Folder, FolderOpen, Plus } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowUp,
+  ArrowUpDown,
+  File,
+  Folder,
+  FolderOpen,
+  Link2,
+  Link2Off,
+  Plus,
+} from 'lucide-react';
 import { useState } from 'react';
 import { FileEntryIcon } from '@/components/file-entry-icon';
 import { fileStatusCopy, isReportableFileStatus } from '@/components/file-status-copy';
 import { withPendingUploadRows } from '@/components/file-tree-pending-uploads';
 import { type FileRowStatus, fileStatusesByTreePath } from '@/components/file-tree-status';
+import type { FileTreeLink } from '@/components/file-tree-utils';
 import {
   buildFolderOverviewData,
+  entryTarget,
   type FolderOverviewEntry,
   foldersFirst,
   listedFolderFiles,
@@ -59,8 +71,8 @@ function sortEntries(
         cmp = a.title.localeCompare(b.title) || a.name.localeCompare(b.name);
         break;
       case 'modified': {
-        const aM = a.kind === 'folder' ? null : a.modified;
-        const bM = b.kind === 'folder' ? null : b.modified;
+        const aM = 'modified' in a ? a.modified : null;
+        const bM = 'modified' in b ? b.modified : null;
         cmp = compareTimes(aM, bM);
         break;
       }
@@ -69,19 +81,20 @@ function sortEntries(
   });
 }
 
-function entryHash(entry: FolderOverviewEntry): string {
-  switch (entry.kind) {
+function entryHref(entry: FolderOverviewEntry): string | undefined {
+  const target = entryTarget(entry);
+  switch (target?.kind) {
     case 'folder':
-      return hashFromFolderPath(entry.path);
+      return routeHref(hashFromFolderPath(target.path));
     case 'file':
-      return hashFromDocOrArtifactName(entry.path);
+      return routeHref(hashFromDocOrArtifactName(target.path));
     case 'asset':
-      return hashFromAssetPath(entry.path);
+      return routeHref(hashFromAssetPath(target.path));
   }
 }
 
 function EntryIcon({ entry }: { entry: FolderOverviewEntry }) {
-  switch (entry.kind) {
+  switch (entryTarget(entry)?.kind ?? 'file') {
     case 'folder':
       return <Folder className="size-4 shrink-0 text-muted-foreground" />;
     case 'file':
@@ -97,6 +110,22 @@ function EntryIcon({ entry }: { entry: FolderOverviewEntry }) {
         />
       );
   }
+}
+
+function LinkMark({ link }: { link: FileTreeLink }) {
+  const { t } = useLingui();
+  const targetPath = escapeNameForDisplay(link.target);
+  const Icon = link.broken ? Link2Off : Link2;
+  const label = link.unsupported
+    ? t`This version of OpenKnowledge can't open this link.`
+    : link.broken
+      ? t`Broken symlink to ${targetPath}`
+      : t`Symlink to ${targetPath}`;
+  return (
+    <span role="img" aria-label={label} title={label} className="shrink-0 text-muted-foreground">
+      <Icon className="size-3.5" />
+    </span>
+  );
 }
 
 function UploadStatusLine({ status }: { status: FileRowStatus }) {
@@ -298,7 +327,7 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
                       <TableRow key={entry.kind === 'asset' ? entry.treePath : entry.path}>
                         <TableCell>
                           <a
-                            href={routeHref(entryHash(entry))}
+                            href={entryHref(entry)}
                             className="flex items-center gap-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                           >
                             <EntryIcon entry={entry} />
@@ -311,12 +340,13 @@ export function FolderOverview({ folderPath }: { folderPath: string }) {
                               )}
                               {uploadStatus && <UploadStatusLine status={uploadStatus} />}
                             </span>
+                            {entry.kind === 'link' && <LinkMark link={entry.link} />}
                           </a>
                         </TableCell>
                         <TableCell className="text-muted-foreground">
-                          {entry.kind === 'folder'
-                            ? '—'
-                            : formatRelativeDate(entry.modified, i18n.locale, now)}
+                          {'modified' in entry
+                            ? formatRelativeDate(entry.modified, i18n.locale, now)
+                            : '—'}
                         </TableCell>
                       </TableRow>
                     );

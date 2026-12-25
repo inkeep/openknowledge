@@ -36,6 +36,7 @@ const PAGE_LIST_FIELD_KINDS = {
   assetClasses: 'map',
   storedFileReasons: 'map',
   filePaths: 'set',
+  links: 'map',
   loading: 'boolean',
   listed: 'boolean',
   savedListing: 'boolean',

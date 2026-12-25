@@ -1,3 +1,4 @@
+import { resolveLinkPath } from '@inkeep/openknowledge-core/link-resolution';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import {
   asTargetNamespace,
@@ -8,11 +9,18 @@ import { pageLabelOf, pageTitleOf } from '@/lib/listed-entry';
 import { fileEntryToTreePath } from './file-tree-adapter';
 import {
   type FileEntry,
+  type FileTreeLink,
   filterVisibleEntries,
   isAssetEntry,
+  isDocumentEntry,
   synthesizeFileAssetExt,
 } from './file-tree-utils';
-import type { PageListContextValue, PageMeta } from './PageListContext';
+import type { ListedLink, PageListContextValue, PageMeta } from './PageListContext';
+
+interface EntryTarget {
+  kind: 'folder' | 'file' | 'asset';
+  path: string;
+}
 
 export type FolderOverviewEntry =
   | { kind: 'folder'; path: string; name: string; title: string; fileName?: string }
@@ -34,10 +42,23 @@ export type FolderOverviewEntry =
       fileName?: never;
       size: number;
       modified: string;
+    }
+  | {
+      kind: 'link';
+      path: string;
+      name: string;
+      title: string;
+      fileName?: never;
+      link: FileTreeLink;
+      opens: EntryTarget | null;
     };
 
+export function entryTarget(entry: FolderOverviewEntry): EntryTarget | null {
+  return entry.kind === 'link' ? entry.opens : entry;
+}
+
 export function foldersFirst(a: FolderOverviewEntry, b: FolderOverviewEntry): number {
-  return Number(b.kind === 'folder') - Number(a.kind === 'folder');
+  return Number(entryTarget(b)?.kind === 'folder') - Number(entryTarget(a)?.kind === 'folder');
 }
 
 interface FolderOverviewData {
@@ -87,11 +108,33 @@ function nameInFolder(folderPath: string, path: string): string | null {
   return name === '' || name.includes('/') ? null : name;
 }
 
+function linkFileEntry(
+  path: string,
+  { target, targetKind, broken }: ListedLink,
+  links: PageListContextValue['links'],
+): FileEntry {
+  const resolved = resolveLinkPath(
+    { linkTarget: (at) => links.get(at)?.target, exists: () => true },
+    path,
+  );
+  const unsupported = !broken && targetKind === 'unknown';
+  const row = {
+    path,
+    size: 0,
+    modified: '',
+    targetPath: !broken && !unsupported && resolved.kind === 'resolved' ? resolved.path : null,
+    link: { target, broken, unsupported },
+  };
+  if (targetKind === 'folder') return { kind: 'folder', ...row };
+  if (targetKind === 'document') return { kind: 'document', documentPath: path, ...row };
+  return { kind: 'asset', assetExt: synthesizeFileAssetExt(path), mediaKind: null, ...row };
+}
+
 export function listedFolderFiles(
   folderPath: string,
   listing: Pick<
     PageListContextValue,
-    'assetPaths' | 'filePaths' | 'assetSizes' | 'assetModified' | 'uploadStates'
+    'assetPaths' | 'filePaths' | 'assetSizes' | 'assetModified' | 'uploadStates' | 'links'
   >,
   visibility: { readonly showHiddenFiles: boolean },
 ): FileEntry[] {
@@ -109,7 +152,10 @@ export function listedFolderFiles(
         ...(uploadState === undefined ? {} : { uploadState }),
       };
     });
-  return filterVisibleEntries(files, visibility);
+  const links = [...listing.links]
+    .filter(([path]) => nameInFolder(folderPath, path) !== null)
+    .map(([path, link]) => linkFileEntry(path, link, listing.links));
+  return filterVisibleEntries([...files, ...links], visibility);
 }
 
 export function buildFolderOverviewData(
@@ -159,24 +205,35 @@ export function buildFolderOverviewData(
       };
     });
 
-  const assets: FolderOverviewEntry[] = options.files.flatMap((entry) => {
-    if (!isAssetEntry(entry) || pages.has(entry.path)) return [];
-    const name = nameInFolder(folderPath, entry.path);
-    if (name === null) return [];
+  const assetsAndLinks = options.files.flatMap((entry): FolderOverviewEntry[] => {
+    const path = isDocumentEntry(entry) ? entry.documentPath : entry.path;
+    const name = nameInFolder(folderPath, path);
+    if (name === null || pages.has(path)) return [];
+    const row = { path, name, title: escapeNameForDisplay(name) };
+    if (entry.link) {
+      const opens: EntryTarget | null = entry.targetPath
+        ? { kind: isDocumentEntry(entry) ? 'file' : entry.kind, path: entry.targetPath }
+        : null;
+      return [{ kind: 'link', ...row, link: entry.link, opens }];
+    }
+    if (!isAssetEntry(entry)) return [];
     return [
       {
-        kind: 'asset' as const,
-        path: entry.path,
+        kind: 'asset',
+        ...row,
         treePath: fileEntryToTreePath(entry),
-        name,
-        title: escapeNameForDisplay(name),
         size: entry.size,
         modified: entry.modified,
       },
     ];
   });
 
-  const children = [...folders, ...files, ...assets].sort((a, b) => {
+  const linkPaths = new Set(
+    assetsAndLinks.filter(({ kind }) => kind === 'link').map(({ path }) => path),
+  );
+  const unlinkedFolders = folders.filter(({ path }) => !linkPaths.has(path));
+
+  const children = [...unlinkedFolders, ...files, ...assetsAndLinks].sort((a, b) => {
     const byKind = foldersFirst(a, b);
     if (byKind !== 0) return byKind;
     return a.title.localeCompare(b.title) || a.name.localeCompare(b.name);

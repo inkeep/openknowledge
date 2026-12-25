@@ -115,6 +115,12 @@ export function indexPageFilenames(
   return { byFilename, revision };
 }
 
+export interface ListedLink {
+  readonly target: string;
+  readonly targetKind: DocumentListEntry['symlinkTargetKind'];
+  readonly broken: boolean;
+}
+
 export interface PageListContextValue {
   pages: ReadonlySet<string>;
   pagesBySlug: ReadonlyMap<string, string>;
@@ -132,6 +138,7 @@ export interface PageListContextValue {
   assetClasses: ReadonlyMap<string, string>;
   storedFileReasons: ReadonlyMap<string, ListedStoredFileReason>;
   filePaths: ReadonlySet<string>;
+  links: ReadonlyMap<string, ListedLink>;
   loading: boolean;
   listed: boolean;
   error: string | null;
@@ -247,6 +254,7 @@ interface BrainListingSummary {
   storedFileReasons: [string, ListedStoredFileReason][];
   folderPaths: string[];
   filePaths: string[];
+  links: [string, ListedLink][];
   documentPaths: string[];
   tabItems: TabItems;
   listedPaths: ReturnType<typeof listedDocumentPaths>;
@@ -340,6 +348,13 @@ function pathsOfKind(entries: readonly ListingRow[], kind: 'asset' | 'folder' | 
   return paths;
 }
 
+function linksOf(entries: readonly DocumentListEntry[]): [string, ListedLink][] {
+  return entries.flatMap(
+    ({ path, symlinkTarget: target, symlinkTargetKind: targetKind, symlinkBroken }) =>
+      target === undefined ? [] : [[path, { target, targetKind, broken: symlinkBroken === true }]],
+  );
+}
+
 function pageSummariesOf(entries: readonly ListingRow[]): PageSummary[] {
   const pages: PageSummary[] = [];
   for (const entry of entries) {
@@ -380,6 +395,7 @@ function summarizeListing({
     storedFileReasons: storedFileReasonsOf(entries),
     folderPaths: pathsOfKind(entries, 'folder'),
     filePaths: pathsOfKind(entries, 'file'),
+    links: linksOf(entries),
     documentPaths,
     tabItems: listedTabItems(entries),
     listedPaths: listedDocumentPaths(entries),
@@ -412,6 +428,7 @@ const EMPTY_PAGE_LIST: Omit<PageListContextValue, 'documentIndex'> = {
   assetClasses: new Map(),
   storedFileReasons: new Map(),
   filePaths: new Set(),
+  links: new Map(),
   loading: false,
   listed: false,
   error: null,
@@ -466,6 +483,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
   >(new Map());
   const [serverFolderPaths, setServerFolderPaths] = useState(new Set<string>());
   const [serverFilePaths, setServerFilePaths] = useState(new Set<string>());
+  const [links, setLinks] = useState<ReadonlyMap<string, ListedLink>>(new Map());
   const [tabItems, setTabItems] = useState<TabItems>();
   const [serverDocumentPaths, setServerDocumentPaths] = useState<
     BrainListingSummary['listedPaths']
@@ -519,6 +537,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
     setStoredFileReasons(new Map(listing.storedFileReasons));
     setServerFolderPaths(new Set(listing.folderPaths));
     setServerFilePaths(new Set(listing.filePaths));
+    setLinks(new Map(listing.links));
     setServerDocumentPaths(listing.listedPaths);
     setTabItems(listing.tabItems);
     return pageNames;
@@ -669,6 +688,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
       setStoredFileReasons(new Map());
       setServerFolderPaths(new Set());
       setServerFilePaths(new Set());
+      setLinks(new Map());
       setServerDocumentPaths(new Set());
       setTabItems(undefined);
       setOptimisticPages(new Set());
@@ -826,6 +846,7 @@ function BrainPageListProvider({ children }: { children: ReactNode }) {
         assetClasses: unconfirmed ? NO_ASSET_CLASSES : assetClasses,
         storedFileReasons: unconfirmed ? NO_STORED_FILE_REASONS : storedFileReasons,
         filePaths,
+        links,
         loading,
         listed,
         error,

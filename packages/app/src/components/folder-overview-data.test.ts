@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { buildFolderOverviewData } from './folder-overview-data';
+import { buildFolderOverviewData, entryTarget, listedFolderFiles } from './folder-overview-data';
+import { pageListDouble } from './page-list-double.test-helper';
 
 describe('buildFolderOverviewData', () => {
   test('produces a single sorted list with folders first, then files', () => {
@@ -175,5 +176,46 @@ describe('buildFolderOverviewData', () => {
         modified: '',
       },
     ]);
+  });
+
+  test('a folder whose only children are links lists each with what it leads to, folder links first', () => {
+    const listing = pageListDouble({
+      links: new Map([
+        ['.tool/a-page.md', { target: '../notes/today.md', targetKind: 'document', broken: false }],
+        ['.tool/b-photo.png', { target: './skills/photo.png', targetKind: 'asset', broken: false }],
+        ['.tool/c-gone', { target: '../missing', targetKind: 'unknown', broken: true }],
+        ['.tool/d-newer', { target: '../board', targetKind: 'unknown', broken: false }],
+        ['.tool/skills', { target: '../.agents/skills', targetKind: 'folder', broken: false }],
+      ]),
+    });
+
+    const { children } = buildFolderOverviewData('.tool', {
+      ...listing,
+      files: listedFolderFiles('.tool', listing, { showHiddenFiles: true }),
+    });
+
+    expect(children.map((child) => [child.name, child.kind, entryTarget(child)])).toEqual([
+      ['skills', 'link', { kind: 'folder', path: '.agents/skills' }],
+      ['a-page.md', 'link', { kind: 'file', path: 'notes/today.md' }],
+      ['b-photo.png', 'link', { kind: 'asset', path: '.agents/skills/photo.png' }],
+      ['c-gone', 'link', null],
+      ['d-newer', 'link', null],
+    ]);
+  });
+
+  test('a linked folder stays one row, the link, while a file uploading into it makes it a known folder', () => {
+    const listing = pageListDouble({
+      folderPaths: new Set(['.tool/skills']),
+      links: new Map([
+        ['.tool/skills', { target: '../.agents/skills', targetKind: 'folder', broken: false }],
+      ]),
+    });
+
+    const { children } = buildFolderOverviewData('.tool', {
+      ...listing,
+      files: listedFolderFiles('.tool', listing, { showHiddenFiles: true }),
+    });
+
+    expect(children.map((child) => [child.kind, child.path])).toEqual([['link', '.tool/skills']]);
   });
 });

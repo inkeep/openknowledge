@@ -3,7 +3,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
-import { listingOf, listingUnreachable } from '@/lib/brain-listing.test-helper';
+import { listingOf, listingUnreachable, symlinkRow } from '@/lib/brain-listing.test-helper';
 import { loadBrainListing } from '@/lib/brain-listing-loader';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { PageListProvider, usePageList } from './PageListContext';
@@ -40,11 +40,14 @@ afterEach(() => {
   __resetPageListCacheForTests();
 });
 
-test('a brain switch drops the old brain file classes even when the new listing fails', async () => {
+test('a brain switch drops the old brain file classes and links even when the new listing fails', async () => {
   setBrowserBrainId(BRAIN_A_ID);
   listBrainEntries.mockImplementation(async () => {
     if (listBrainEntries.mock.calls.length === 1)
-      return listingOf([{ kind: 'asset', path: 'src/a.ts', size: 64, assetClass: 'text' }]);
+      return listingOf([
+        { kind: 'asset', path: 'src/a.ts', size: 64, assetClass: 'text' },
+        symlinkRow('notes', 'docs'),
+      ]);
     throw listingUnreachable();
   });
   render(
@@ -53,12 +56,14 @@ test('a brain switch drops the old brain file classes even when the new listing 
     </PageListProvider>,
   );
   await waitFor(() => expect(latest?.assetClasses.get('src/a.ts')).toBe('text'));
+  expect(latest?.links.has('notes')).toBe(true);
 
   await act(async () => setBrowserBrainId(BRAIN_B_ID));
 
   await waitFor(() => expect(latest?.error).not.toBeNull());
   expect(listBrainEntries).toHaveBeenCalledTimes(2);
   expect(latest?.assetClasses.size).toBe(0);
+  expect(latest?.links.size).toBe(0);
 });
 
 function page(documentPath: string, extra: Record<string, unknown> = {}) {

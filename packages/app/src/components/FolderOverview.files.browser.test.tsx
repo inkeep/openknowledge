@@ -1,9 +1,12 @@
+import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { routeHref } from '@/lib/app-route';
 import { holdDroppedUploadRow, resetArrivingAssetLinks } from '@/lib/arriving-asset-links';
-import { hashFromAssetPath } from '@/lib/doc-hash';
+import { hashFromAssetPath, hashFromDocOrArtifactName, hashFromFolderPath } from '@/lib/doc-hash';
+import { filesSettingsFixture } from '@/settings/root/files-settings-fixture.test-helper';
+import { deviceBrainSettingsKey } from '@/settings/root/settings-root';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const FOLDER = 'Customer notes.assets';
@@ -73,4 +76,36 @@ test('a folder with nothing in it still says it is empty', () => {
   renderWithI18n(<FolderOverview folderPath={FOLDER} />);
 
   expect(screen.getByText('This folder is empty.')).toBeVisible();
+});
+
+test('a tool folder that holds only links lists them once hidden files are shown, and a broken one opens nothing', async () => {
+  listing.current = {
+    pages: new Set(['AGENTS.md']),
+    folderPaths: new Set(['.claude', '.agents/skills']),
+    links: new Map([
+      ['.claude/CLAUDE.md', { target: '../AGENTS.md', targetKind: 'document', broken: false }],
+      ['.claude/commands', { target: '../fdp.\u202egone', targetKind: 'unknown', broken: true }],
+      ['.claude/skills', { target: '../.agents/skills', targetKind: 'folder', broken: false }],
+    ]),
+  };
+  const { brain, queries, reader, Wrapper } = filesSettingsFixture();
+
+  renderWithI18n(
+    <Wrapper>
+      <FolderOverview folderPath=".claude" />
+    </Wrapper>,
+  );
+  expect(screen.getByText('This folder is empty.')).toBeVisible();
+  await reader.change({ set: { 'files.showHidden': true } }, false);
+  await act(() => queries.invalidateQueries({ queryKey: deviceBrainSettingsKey(brain) }));
+
+  const folder = await screen.findByRole('link', { name: 'skills Symlink to ../.agents/skills' });
+  expect(folder.getAttribute('href')).toBe(routeHref(hashFromFolderPath('.agents/skills')));
+  const page = screen.getByRole('link', { name: 'CLAUDE.md Symlink to ../AGENTS.md' });
+  expect(page.getAttribute('href')).toBe(routeHref(hashFromDocOrArtifactName('AGENTS.md')));
+  const broken = `Broken symlink to ${escapeNameForDisplay('../fdp.\u202egone')}`;
+  expect(broken).not.toContain('\u202e');
+  expect(screen.getByRole('cell', { name: `commands ${broken}` })).toBeVisible();
+  expect(screen.getByTitle(broken)).toBeVisible();
+  expect(screen.getAllByRole('link')).toEqual([folder, page]);
 });

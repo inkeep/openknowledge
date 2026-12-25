@@ -21,6 +21,7 @@ function completePageList() {
     assetClasses: new Map<string, string>(),
     storedFileReasons: new Map<string, string>(),
     filePaths: new Set<string>(),
+    links: new Map(),
     loading: false,
     listed: true,
     savedListing: false,

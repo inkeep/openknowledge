@@ -29,6 +29,7 @@ export function pageListDouble(overrides: Partial<PageList> = {}): PageList {
     assetClasses: new Map(),
     storedFileReasons: new Map(),
     filePaths: new Set(),
+    links: new Map(),
     loading: false,
     listed,
     error: null,
