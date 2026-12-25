@@ -120,6 +120,15 @@ describe('shell commands behave as bash does', () => {
     ['diff <(echo a) <(echo a) && echo same', 'same\n'],
     [`awk '$0=="four"{next} {h=h $0 "\\n"} END{x=1; printf "%s",h}' a.md`, 'one\ntwo\nthree\n'],
     ['awk \'FNR==2{nextfile} {n++} END{print n; print "end"}\' a.md', '1\nend\n'],
+    [
+      `printf 'a b x\\nc d e\\nf x\\n' | awk '{for(i=1;i<=NF;i++){if($i=="x")continue; n++} print}'`,
+      'a b x\nc d e\nf x\n',
+    ],
+    [
+      `awk '{a[NR]=$0} END{for(i=1;i<=NR;i++){if(a[i]=="four")continue; h=h a[i] "\\n"} printf "%s",h}' a.md`,
+      'one\ntwo\nthree\n',
+    ],
+    ["awk 'function f(){n++; return n<3} BEGIN{while(f())continue; print n}'", '3\n'],
   ])('%s', async (command, stdout) => {
     const result = await run(command);
     expect(result.refusal).toBeUndefined();

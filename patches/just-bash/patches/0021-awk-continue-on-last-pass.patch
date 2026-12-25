@@ -1,0 +1,130 @@
+diff --git a/packages/just-bash/src/commands/awk/awk.loop-continue.test.ts b/packages/just-bash/src/commands/awk/awk.loop-continue.test.ts
+new file mode 100644
+index 000000000..bfef3eefc
+--- /dev/null
++++ b/packages/just-bash/src/commands/awk/awk.loop-continue.test.ts
+@@ -0,0 +1,72 @@
++import { describe, expect, it } from "vitest";
++import { Bash } from "../../Bash.js";
++
++async function expectOutput(command: string, stdout: string): Promise<void> {
++  const env = new Bash({ files: { "/in": "a b x\nc d e\nf x\n" } });
++  const result = await env.exec(command);
++  expect(result.stdout).toBe(stdout);
++  expect(result.stderr).toBe("");
++  expect(result.exitCode).toBe(0);
++}
++
++describe("awk continue on the last pass of a loop", () => {
++  it.each([
++    ["for", "for (i = 1; i <= 2; i++) continue"],
++    ["while", "while (i < 2) { i++; continue }"],
++    ["do-while", "do { i++; continue } while (i < 2)"],
++    ["for-in", 'split("p q", a, " "); for (k in a) continue'],
++  ])("should run the statements after a %s loop", async (_form, loop) => {
++    await expectOutput(
++      `awk 'BEGIN { ${loop}; print "one"; print "two" }'`,
++      "one\ntwo\n",
++    );
++  });
++
++  it("should run the rest of the rule for every record", async () => {
++    await expectOutput(
++      `awk '{ for (i = 1; i <= NF; i++) { if ($i == "x") continue; n++ } print }' /in`,
++      "a b x\nc d e\nf x\n",
++    );
++  });
++
++  it("should run the rest of END", async () => {
++    await expectOutput(
++      `awk '{ a[NR] = $0 } END { for (i = 1; i <= NR; i++) { if (a[i] == "f x") continue; h = h a[i] "\\n" } printf "%s", h }' /in`,
++      "a b x\nc d e\n",
++    );
++  });
++
++  it("should run every statement of the next rule", async () => {
++    await expectOutput(
++      `awk 'NR == 1 { for (i = 0; i < 2; i++) continue } { n++; print n }' /in`,
++      "1\n2\n3\n",
++    );
++  });
++
++  it("should run the rest of an outer loop's body", async () => {
++    await expectOutput(
++      `awk 'BEGIN { for (i = 0; i < 2; i++) { for (j = 0; j < 2; j++) continue; printf "%d", i; printf ";" } print "" }'`,
++      "0;1;\n",
++    );
++  });
++
++  it("should run the rest of a function and of its caller", async () => {
++    await expectOutput(
++      `awk 'function f(i) { for (i = 0; i < 2; i++) continue; n++; return n } BEGIN { print f(); print f() }'`,
++      "1\n2\n",
++    );
++  });
++});
++
++describe("awk functions called between the passes of a loop", () => {
++  it.each([
++    ["for update", "for (i = 0; i < 2; step()) continue", "2 2\n"],
++    ["while condition", "while (step() < 3) continue", "3 3\n"],
++    ["do-while condition", "do { continue } while (step() < 2)", "2 2\n"],
++  ])("should run a whole function in a %s after continue", async (_place, loop, stdout) => {
++    await expectOutput(
++      `awk 'function step() { calls++; i++; return i } BEGIN { ${loop}; print calls, i }'`,
++      stdout,
++    );
++  });
++});
+diff --git a/packages/just-bash/src/commands/awk/interpreter/statements.ts b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+index 51183e9ea..aa4bd307e 100644
+--- a/packages/just-bash/src/commands/awk/interpreter/statements.ts
++++ b/packages/just-bash/src/commands/awk/interpreter/statements.ts
+@@ -394,10 +394,10 @@ async function executeWhile(
+       );
+     }
+ 
+-    ctx.loopContinue = false;
+     await withDefenseContext(ctx, "while body execution", () =>
+       executeStmt(ctx, stmt.body),
+     );
++    ctx.loopContinue = false;
+ 
+     if (ctx.loopBreak) {
+       ctx.loopBreak = false;
+@@ -429,10 +429,10 @@ async function executeDoWhile(
+       );
+     }
+ 
+-    ctx.loopContinue = false;
+     await withDefenseContext(ctx, "do-while body execution", () =>
+       executeStmt(ctx, stmt.body),
+     );
++    ctx.loopContinue = false;
+ 
+     if (ctx.loopBreak) {
+       ctx.loopBreak = false;
+@@ -492,10 +492,10 @@ async function executeFor(
+       );
+     }
+ 
+-    ctx.loopContinue = false;
+     await withDefenseContext(ctx, "for body execution", () =>
+       executeStmt(ctx, stmt.body),
+     );
++    ctx.loopContinue = false;
+ 
+     if (ctx.loopBreak) {
+       ctx.loopBreak = false;
+@@ -527,10 +527,10 @@ async function executeForIn(
+   for (const key of Object.keys(array)) {
+     ctx.vars[stmt.variable] = key;
+ 
+-    ctx.loopContinue = false;
+     await withDefenseContext(ctx, "for-in body execution", () =>
+       executeStmt(ctx, stmt.body),
+     );
++    ctx.loopContinue = false;
+ 
+     if (ctx.loopBreak) {
+       ctx.loopBreak = false;

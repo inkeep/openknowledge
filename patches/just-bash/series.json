@@ -122,6 +122,12 @@
       "source": "https://github.com/vercel-labs/just-bash/pull/728",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/728",
       "dropWhen": "#728 is merged into the chosen base"
+    },
+    {
+      "file": "patches/0021-awk-continue-on-last-pass.patch",
+      "source": "this queue; awk ends a continue with the pass of the loop it ran in, so the statements after the loop run, as does a whole function that the loop's condition or update calls",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk runs the statements after a for, while, do or for-in loop whose last pass ran continue, and a whole function called from the condition or update of a loop after continue"
     }
   ]
 }
