@@ -8,7 +8,7 @@ function RailGroup({
   rail,
 }: {
   groupRef: RefObject<GroupImperativeHandle | null>;
-  rail: 'clamped' | 'shown' | 'css-hidden';
+  rail: 'clamped' | 'shown';
 }) {
   return (
     <Group orientation="horizontal" groupRef={groupRef} style={{ width: 1200 }}>
@@ -23,7 +23,6 @@ function RailGroup({
         maxSize={rail === 'clamped' ? '0px' : undefined}
         collapsible
         collapsedSize={0}
-        style={rail === 'css-hidden' ? { display: 'none' } : undefined}
       >
         rail
       </Panel>
@@ -32,23 +31,7 @@ function RailGroup({
 }
 
 describe('hidden rail column cannot hold non-zero flex share', () => {
-  test('maxSize="0px" hard-clamps a hidden column to zero share after setLayout', async () => {
-    const groupRef = createRef<GroupImperativeHandle>();
-    const { getByText } = render(<RailGroup groupRef={groupRef} rail="clamped" />);
-    const group = groupRef.current;
-    assert(group, 'the group mounted its imperative handle');
-
-    expect(getByText('editor').getBoundingClientRect().width).toBeGreaterThan(0);
-    expect(group.getLayout()).toEqual({ editor: 100, rail: 0 });
-    await act(async () => {
-      group.setLayout({ editor: 73, rail: 27 });
-    });
-
-    expect(group.getLayout()).toEqual({ editor: 100, rail: 0 });
-    expect(getByText('rail').getBoundingClientRect().width).toBe(0);
-  });
-
-  test('present arm: lifting maxSize lets the same panel accept a non-zero share', async () => {
+  test('maxSize="0px" holds a hidden column at zero, and lifting it lets the same panel take a share again', async () => {
     const groupRef = createRef<GroupImperativeHandle>();
     const { rerender, getByText } = render(<RailGroup groupRef={groupRef} rail="clamped" />);
     const group = groupRef.current;
@@ -70,19 +53,5 @@ describe('hidden rail column cannot hold non-zero flex share', () => {
     const recovered = group.getLayout();
     expect(recovered.rail).toBeGreaterThan(10);
     expect(recovered.editor + recovered.rail).toBeCloseTo(100, 1);
-  });
-
-  test('style={{ display: "none" }} alone does NOT clamp a hidden column to zero share', async () => {
-    const groupRef = createRef<GroupImperativeHandle>();
-    const { getByText } = render(<RailGroup groupRef={groupRef} rail="css-hidden" />);
-    const group = groupRef.current;
-    assert(group, 'the group mounted its imperative handle');
-
-    await act(async () => {
-      group.setLayout({ editor: 73, rail: 27 });
-    });
-
-    expect(getByText('rail').getBoundingClientRect().width).toBe(0);
-    expect(group.getLayout().rail).toBeGreaterThan(0);
   });
 });

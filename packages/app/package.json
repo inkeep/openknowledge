@@ -164,7 +164,6 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@axe-core/playwright": "^4.11.1",
     "@hocuspocus/server": "4.6.0",
     "@inkeep/openknowledge-local-brain": "workspace:*",
     "@lingui/cli": "^6.13.0",

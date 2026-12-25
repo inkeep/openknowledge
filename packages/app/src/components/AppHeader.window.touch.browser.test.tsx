@@ -1,7 +1,8 @@
-import { beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, beforeAll, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { openBrainSettingsSection } from '@/cloud-web/brain-settings-navigation';
 import { cleanupCloudWeb, renderCloudWebAt } from '@/cloud-web/cloud-web-shell.test-helper';
+import { brainThreadServer } from '@/cloud-web/desktop-window/brain-thread-server.test-helper';
 import { ShellSearchPalette } from '@/cloud-web/ShellSearchPalette';
 import { ACME, handbook } from '@/cloud-web/settings-search.test-helper';
 import { Button } from '@/components/ui/base-button';
@@ -20,7 +21,9 @@ import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { settleAnimations } from '../../tests/foundation/theme-contrast.test-helper';
 import { LazySessionsHost } from './AgentsPanel';
+import { echoThread } from './acp/thread-view-socket.test-helper';
 import { openPaneDocument, openPaneWindow, paneButton, paneUnit } from './pane-window.test-helper';
+import { openWebWindow } from './web-window.test-helper';
 
 const settings = vi.hoisted(() => ({ waiting: null as Promise<void> | null }));
 vi.mock('@/cloud-web/SettingsPages', async (importOriginal) => {
@@ -34,6 +37,8 @@ vi.mock('@/cloud-web/SettingsPages', async (importOriginal) => {
   };
 });
 
+beforeAll(() => LazySessionsHost.preload());
+
 beforeEach(async () => {
   const { innerWidth, innerHeight } = window;
   onTestFinished(() => page.viewport(innerWidth, innerHeight));
@@ -41,7 +46,7 @@ beforeEach(async () => {
 });
 
 beforeEach(() => {
-  expect(matchMedia('(pointer: coarse) and (hover: none)').matches).toBe(true);
+  assert(matchMedia('(pointer: coarse) and (hover: none)').matches, 'a touch screen');
 });
 
 async function darkHeader() {
@@ -65,29 +70,30 @@ async function darkHeader() {
   return { tint, fill, plainButton: getByText('Plain button') };
 }
 
-test('a tap leaves the dark phone Agents button with its pressed tint even while hover sticks', async () => {
-  await openPaneWindow();
+test('on a phone Agents is the one pane button: a tap shows it pressed, a tap or Back returns to the same editor, and closing the last chat puts focus back in the page', async () => {
+  const closeRequests = recordCloseWatchers();
+  const server = brainThreadServer({ threads: [], maxThreads: 4 });
+  await openWebWindow({ documents: { 'note.md': 'A note.' }, threadServer: server });
+  await expect.element(page.getByText('A note.', { exact: true })).toBeVisible();
   await page.viewport(390, 844);
+  const editor = paneUnit('editor');
   const agents = paneButton('Agents');
-  await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
+  const panes = page.getByRole('group', { name: 'Panels', exact: true });
+  await expect.poll(() => panes.getByRole('button').elements()).toEqual([agents.element()]);
   await expect.element(agents).toHaveTextContent('');
+  await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
   const { tint, fill } = await darkHeader();
+
   await tapElementCenter(agents.element());
   await expect.element(agents).toHaveAttribute('aria-pressed', 'true');
   expect(agents.element().matches(':hover')).toBe(true);
   await expect.poll(() => getComputedStyle(agents.element()).backgroundColor).toBe(tint);
   expect(getComputedStyle(agents.element()).backgroundColor).not.toBe(fill);
-});
-
-test('Back from Agents on a phone reveals the same editor and releases Back to the browser', async () => {
-  const closeRequests = recordCloseWatchers();
-  await openPaneWindow();
-  await openPaneDocument();
-  await page.viewport(390, 844);
-  const editor = paneUnit('editor');
-  const agents = paneButton('Agents');
-  await expect.element(agents).toHaveTextContent('');
+  await expect.element(editor).not.toBeVisible();
+  await tapElementCenter(agents.element());
   await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
+  await expect.element(editor).toBeVisible();
+
   await tapElementCenter(agents.element());
   await expect.element(agents).toHaveAttribute('aria-pressed', 'true');
   await expect.poll(closeRequests.liveWatchers).toBe(1);
@@ -96,6 +102,16 @@ test('Back from Agents on a phone reveals the same editor and releases Back to t
   expect(paneUnit('editor')).toBe(editor);
   await expect.element(editor).toBeVisible();
   expect(closeRequests.liveWatchers()).toBe(0);
+
+  await tapElementCenter(page.getByText('A note.', { exact: true }).element());
+  await expect.poll(() => editor.contains(document.activeElement)).toBe(true);
+  server.push({ op: 'threads', threads: [] });
+  server.push({ op: 'threads', threads: [echoThread({ threadId: 'one', title: 'First chat' })] });
+  await expect.element(agents).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => paneUnit('agents').contains(document.activeElement)).toBe(true);
+  await tapElementCenter(page.getByRole('button', { name: 'Close First chat' }).element());
+  await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
+  await expect.poll(() => editor.contains(document.activeElement)).toBe(true);
 });
 
 async function openCloudPhone(path: string) {
@@ -343,7 +359,7 @@ test('focus on Back moves to the heading of the Files list as the phone rotates 
   await expect.element(page.getByRole('button', { name: 'brain', exact: true })).toHaveFocus();
 });
 
-test('focus stays on Agents as the phone rotates to the wide layout and back', async () => {
+test('focus stays on Agents as the phone rotates to the wide layout and back, and opening it by keyboard then moves focus inside', async () => {
   await openPaneWindow();
   await openPaneDocument();
   await page.viewport(390, 844);
@@ -360,23 +376,8 @@ test('focus stays on Agents as the phone rotates to the wide layout and back', a
   await page.viewport(390, 844);
   await expect.element(agents).toHaveTextContent('');
   expect(agents.element()).toHaveFocus();
-});
 
-test('opening Agents by keyboard after rotating back to the page moves focus inside the pane', async () => {
-  await LazySessionsHost.preload();
-  await openPaneWindow();
-  await openPaneDocument();
-  const agents = paneButton('Agents');
-  await page.viewport(390, 844);
-  await expect.element(agents).toHaveTextContent('');
-  await expect.element(paneUnit('editor')).toBeVisible();
-  await page.viewport(900, 844);
-  await expect.element(agents).toHaveTextContent('Agents');
-  await page.viewport(390, 844);
-  await expect.element(agents).toHaveTextContent('');
   await expect.element(agents).toHaveAttribute('aria-pressed', 'false');
-  agents.element().focus();
-  await expect.element(agents).toHaveFocus();
   await userEvent.keyboard('{Enter}');
   await expect.element(page.getByRole('region', { name: 'Agent panel' })).toBeVisible();
   await expect.poll(() => paneUnit('agents').contains(document.activeElement)).toBe(true);

@@ -719,9 +719,6 @@ importers:
         specifier: ^4.6.7
         version: 4.6.7
     devDependencies:
-      '@axe-core/playwright':
-        specifier: ^4.11.1
-        version: 4.12.1(playwright-core@1.66.1)
       '@hocuspocus/server':
         specifier: 4.6.0
         version: 4.6.0(patch_hash=b11ffbe2a0bfee26842b454384b1fc801ef3afcc656a862b0c3b285947c891bb)(srvx@1.0.5)(y-protocols@1.0.7(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360)))(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360))
@@ -1998,11 +1995,6 @@ packages:
 
   '@antfu/utils@9.3.0':
     resolution: {integrity: sha512-9hFT4RauhcUzqOE4f1+frMKLZrgNog5b06I7VmZQV1BkvwvqrbC8EBZf3L1eEL2AKb6rNKjER0sEvJiSP1FXEA==}
-
-  '@axe-core/playwright@4.12.1':
-    resolution: {integrity: sha512-rMd7xriptqKpP+w5265i4Hdkv2X5kbu6uiBi/B2I7uf3hieRBM3qDCfaKPtxfiYb2mKXfF+yLODJwIx+Jv1GDw==}
-    peerDependencies:
-      playwright-core: '>= 1.0.0'
 
   '@babel/code-frame@7.29.7':
     resolution: {integrity: sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==}
@@ -18028,11 +18020,6 @@ snapshots:
       tinyglobby: 0.2.17
 
   '@antfu/utils@9.3.0': {}
-
-  '@axe-core/playwright@4.12.1(playwright-core@1.66.1)':
-    dependencies:
-      axe-core: 4.12.1
-      playwright-core: 1.66.1
 
   '@babel/code-frame@7.29.7':
     dependencies:

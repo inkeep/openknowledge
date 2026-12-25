@@ -55,7 +55,9 @@ test('a desktop file opened on its own exports from its header and reclaims the 
   const markdown = 'This is the page opened on its own.';
   const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
   vi.stubGlobal('__OK_EDITOR_MODE__', 'source');
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   serveBrainToThePage({ documents: ['note.md'], WebSocket: brainDocumentSocket(markdown) });
   await openDesktopWindow({
     windowKind: 'lone-file',
@@ -399,10 +401,7 @@ test('a split Markdown pane keeps one whole tab and only folds the actions that 
   if (!add) throw new Error('Missing New tab');
   const buttonBox = add.getBoundingClientRect();
   const gapCenter = (buttonBox.right + group.element().getBoundingClientRect().left) / 2;
-  await userEvent.pointer({
-    keys: '[MouseRight]',
-    coords: { x: gapCenter, y: buttonBox.y + buttonBox.height / 2 },
-  });
+  await rightClickInTabRow(row, { x: gapCenter, y: buttonBox.y + buttonBox.height / 2 });
   await page.getByRole('menuitem', { name: 'Swap file sidebar and document panel' }).click();
   onTestFinished(() => swapEditorSidebars());
   const files = row.querySelector('[data-file-list-toggle]');
@@ -470,10 +469,9 @@ test('the actions move above the tabs below 48rem and follow the swapped sidebar
   await expect.poll(() => box(share).bottom - box(newTab).top).toBeLessThanOrEqual(0);
   await expect.poll(() => box(share).left - box(files).right).toBeGreaterThanOrEqual(0);
   const tabRect = box(newTab);
-  await userEvent.pointer({
-    keys: '[MouseRight]',
-    coords: { x: tabRect.right + 8, y: tabRect.top + tabRect.height / 2 },
-  });
+  const row = newTab.element().closest('[data-editor-pane-tabs]');
+  if (row === null) throw new Error('The page has no tab row');
+  await rightClickInTabRow(row, { x: tabRect.right + 8, y: tabRect.top + tabRect.height / 2 });
   await page.getByRole('menuitem', { name: 'Swap file sidebar and document panel' }).click();
   onTestFinished(() => swapEditorSidebars());
   await expect.poll(() => box(files).left).toBeGreaterThanOrEqual(box(markdownMode).right);
@@ -483,6 +481,14 @@ test('the actions move above the tabs below 48rem and follow the swapped sidebar
     box(files).left - box(markdownMode).right,
   );
 });
+
+function rightClickInTabRow(row: Element, at: { x: number; y: number }) {
+  const rowBox = row.getBoundingClientRect();
+  return page.elementLocator(row).click({
+    button: 'right',
+    position: { x: at.x - rowBox.left, y: at.y - rowBox.top },
+  });
+}
 
 async function resizeWithActionHeld(row: HTMLElement) {
   const pane = row.parentElement;
@@ -608,6 +614,7 @@ test('dragging off Share releases the held layout without opening the dialog or 
   await expect.element(first).toHaveAttribute('aria-current', 'true');
   const share = group.getByRole('button', { name: /^Share/ });
   await expect.element(share).toHaveTextContent('Share');
+  await share.hover();
   const original = box(share);
   await userEvent.pointer({
     keys: '[MouseLeft>]',

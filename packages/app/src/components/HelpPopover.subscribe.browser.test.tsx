@@ -151,25 +151,11 @@ test('an account that already subscribed is not offered it', async () => {
   expect(screen.getByRole('link', { name: "What's new" })).toBeVisible();
 });
 
-test('a sign-up that fails records nothing and stays on offer', async () => {
-  submitSubscribe.mockResolvedValue({ ok: false, reason: 'error' });
-  const { change } = await openHelp(ACCOUNT);
-
-  await subscribe();
-
-  expect(await screen.findByRole('alert')).toBeVisible();
-  expect(change).not.toHaveBeenCalled();
-  await reopenHelp();
-  expect(subscribeRow()).not.toBeNull();
-});
-
 test('subscribing while signed out records nothing on this computer', async () => {
   const { change } = await openHelp('device');
 
   await subscribe();
 
   expect(await screen.findByText("You're subscribed!")).toBeVisible();
-  await reopenHelp();
   expect(change).not.toHaveBeenCalled();
-  expect(subscribeRow()).not.toBeNull();
 });

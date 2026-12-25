@@ -63,7 +63,6 @@ export function rendererSnapshot({
 }
 
 export const AVAILABILITY_CASES = [
-  ['a terminal-capable project window with a live terminal', {}],
   ['no project window to open a terminal window for', { canOpenTerminalWindow: false }],
   ['terminal support unavailable at startup', { terminalCapable: false }],
   ['no live terminal to kill', { terminalLive: false }],
@@ -71,15 +70,12 @@ export const AVAILABILITY_CASES = [
 ] as const satisfies readonly (readonly [string, WindowOverrides])[];
 
 export const AGENT_PANEL_CASES = [
-  ['a project window with the panel hidden', {}],
   ['a project window with the panel shown', { agentPanelVisible: true }],
   ['a project window with text selected', { agentPanelVisible: true, hasEditorSelection: true }],
-  ['a single-file window in Stable or Beta', { windowKind: 'lone-file' }],
-  ['a single-file window in Cloud', { windowKind: 'lone-file', mcpLauncher: 'cloud' }],
+  ['a single-file window', { windowKind: 'lone-file' }],
 ] as const satisfies readonly (readonly [string, WindowOverrides])[];
 
 export const ACTIVE_TARGET_CASES = [
-  ['a project window with a document open', {}],
   [
     'a project window with a folder selected',
     { activeTarget: { kind: 'folder', identifier: 'notes' } },

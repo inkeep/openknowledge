@@ -2,17 +2,16 @@ import { expect, test } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { openBrainWindow } from './brain-window.test-helper';
+import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 test('one Markdown editor toggle switches both panes and reflects the keyboard shortcut', async () => {
-  await openBrainWindow({
-    viewport: { width: 1440, height: 900 },
-    documents: ['first.md', 'second.md'],
-  });
-  const tree = page.getByRole('tree');
-  await tree.getByRole('treeitem', { name: 'first.md', exact: true }).dblClick();
-  await tree.getByRole('treeitem', { name: 'second.md', exact: true }).dblClick();
-  await page.getByRole('button', { name: 'second.md', exact: true }).click({ button: 'right' });
-  await page.getByRole('menuitem', { name: 'Move to new pane right' }).click();
+  await openBrainWindowWithTabs(
+    { viewport: { width: 1440, height: 900 }, documents: ['first.md', 'second.md'] },
+    ['first.md'],
+    'first.md',
+    [],
+    ['second.md'],
+  );
 
   const first = page.getByRole('region', { name: 'pane 1', exact: true });
   const second = page.getByRole('region', { name: 'pane 2', exact: true });
@@ -25,7 +24,6 @@ test('one Markdown editor toggle switches both panes and reflects the keyboard s
   expect(secondToggle.all()).toHaveLength(1);
   await expect.element(firstToggle).toHaveAttribute('aria-pressed', 'false');
   await expect.element(secondToggle).toHaveAttribute('aria-pressed', 'false');
-  await page.getByRole('button', { name: 'first.md', exact: true }).click();
   const group = page.getByRole('group', { name: 'pane 2 second' });
   const newTab = page.getByRole('button', { name: 'New tab', exact: true }).nth(1);
   newTab.element().focus();

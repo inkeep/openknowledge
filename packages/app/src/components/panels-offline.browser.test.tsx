@@ -16,6 +16,7 @@ import {
   listsDocumentVersions,
 } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/editor/DocumentContext', () => ({
@@ -35,7 +36,7 @@ const { LinksPanel } = await import('./LinksPanel');
 const { GraphView } = await import('./GraphView');
 const { TimelineContent } = await import('./TimelinePanel');
 const OFFLINE = 'Not available offline. This will load when you reconnect.';
-const AFTER_ONE_RETRY = { timeout: 4_000 };
+const READ_RETRY_WAIT_MS = 1_000;
 let failure: Error | null;
 const originalUrl = location.href;
 
@@ -55,6 +56,7 @@ const LINK_ANSWERS = {
 };
 
 beforeEach(() => {
+  makeTimeSkippable();
   setBrowserBrainId('0195ca00-0000-7000-8000-000000000001');
   publishListedDocuments(['notes.md']);
   window.history.replaceState(null, '', '/');
@@ -85,12 +87,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function everyReadFailsAndIsRetried() {
+  await waitFor(() => {
+    expect(fetch).toHaveBeenCalled();
+    const unanswered = queryClient
+      .getQueryCache()
+      .findAll({ fetchStatus: 'fetching' })
+      .filter(({ state }) => state.fetchFailureCount === 0);
+    expect(unanswered).toEqual([]);
+  });
+  await advanceTime(READ_RETRY_WAIT_MS);
+}
+
 test('a read no panel shows as offline is left alone while the connection is gone', async () => {
   window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-  vi.useFakeTimers({ shouldAdvanceTime: true });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
   const settings = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
   onTestFinished(
     new QueryObserver(queryClient, {
@@ -100,11 +110,11 @@ test('a read no panel shows as offline is left alone while the connection is gon
     }).subscribe(() => {}),
   );
   renderWithI18n(<LinksPanel documentPath="notes.md" />);
-  await act(() => vi.advanceTimersByTimeAsync(2_000));
-  await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY);
+  await everyReadFailsAndIsRetried();
+  await screen.findAllByText(OFFLINE);
   const asked = { settings: settings.mock.calls.length, links: vi.mocked(fetch).mock.calls.length };
 
-  await act(() => vi.advanceTimersByTimeAsync(2 * LOST_CONNECTION_POLL_MS));
+  await advanceTime(2 * LOST_CONNECTION_POLL_MS);
 
   expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked.links);
   expect(settings).toHaveBeenCalledTimes(asked.settings);
@@ -134,51 +144,42 @@ const surfaces = [
 ];
 
 describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
-  function mount() {
+  async function mountAndFailTheRetry() {
     renderWithI18n(ui());
+    await everyReadFailsAndIsRetried();
   }
   test('cloud network failure shows plain copy and reloads on reconnect', async () => {
     window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    mount();
-    await act(() => vi.advanceTimersByTimeAsync(2_000));
-    expect((await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY)).length).toBeGreaterThan(0);
+    await mountAndFailTheRetry();
+    expect((await screen.findAllByText(OFFLINE)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     failure = null;
     act(() => notifyConnectionRecovered());
-    await act(() => vi.advanceTimersByTimeAsync(LOST_CONNECTION_POLL_MS));
+    await advanceTime(LOST_CONNECTION_POLL_MS);
     expect(
       await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
     ).toBeTruthy();
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
   });
-  test.each([new Error('Permission denied'), new TypeError('Cannot read properties of undefined')])(
-    'non-network failures retain the existing error: %s',
-    async (error) => {
-      window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
-      failure = error;
-      mount();
-      expect(
-        (
-          await screen.findAllByText(
-            name === 'history'
-              ? 'History unavailable'
-              : name === 'outline'
-                ? 'Failed to load headings'
-                : error.message,
-            {},
-            AFTER_ONE_RETRY,
-          )
-        ).length,
-      ).toBeGreaterThan(0);
-      expect(screen.queryByText(OFFLINE)).toBeNull();
-    },
-  );
+  test('a failure that only looks like a lost network keeps its own error', async () => {
+    window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    failure = new TypeError('Cannot read properties of undefined');
+    await mountAndFailTheRetry();
+    expect(
+      (
+        await screen.findAllByText(
+          name === 'history'
+            ? 'History unavailable'
+            : name === 'outline'
+              ? 'Failed to load headings'
+              : failure.message,
+        )
+      ).length,
+    ).toBeGreaterThan(0);
+    expect(screen.queryByText(OFFLINE)).toBeNull();
+  });
   test('local network failures retain the existing error', async () => {
-    mount();
+    await mountAndFailTheRetry();
     expect(
       (
         await screen.findAllByText(
@@ -187,8 +188,6 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
             : name === 'outline'
               ? 'Failed to load headings'
               : 'Failed to fetch',
-          {},
-          AFTER_ONE_RETRY,
         )
       ).length,
     ).toBeGreaterThan(0);

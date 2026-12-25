@@ -45,9 +45,11 @@ export function brainDocumentSocket(
   onOpen: (socket: FakeCollabSocket) => void = () => {},
   idAt: (documentPath: string) => string | undefined = () => undefined,
   served = servedDocuments(),
+  documentOpened: (documentPath: string, document: Y.Doc) => Promise<void> | void = () => {},
 ): typeof WebSocket {
   const { documents } = served;
   const sockets: FakeCollabSocket[] = [];
+  const heldAnswers = new Map<string, Promise<void>>();
   onTestFinished(() => {
     for (const socket of sockets) socket.close();
     for (const document of documents.values()) document.destroy();
@@ -95,6 +97,8 @@ export function brainDocumentSocket(
           if (served.stampsLineage)
             document.getMap(LIFECYCLE_ROOT).set(LINEAGE_EPOCH_KEY, crypto.randomUUID());
           documents.set(page, document);
+          const held = documentOpened(documentPath, document);
+          if (held !== undefined) heldAnswers.set(page, held);
         }
         const syncKind = readSyncMessage(decoder, encoder, document, this);
         if (syncKind !== messageYjsSyncStep1) {
@@ -109,10 +113,13 @@ export function brainDocumentSocket(
         writeVarString(serverSyncRequest, routingKey);
         writeVarUint(serverSyncRequest, MessageType.Sync);
         writeSyncStep1(serverSyncRequest, document);
-        queueMicrotask(() => {
+        const answer = () => {
           this.receive(toUint8Array(encoder).buffer);
           this.receive(toUint8Array(serverSyncRequest).buffer);
-        });
+        };
+        const held = heldAnswers.get(page);
+        if (held === undefined) queueMicrotask(answer);
+        else void held.then(answer);
         return;
       } else return;
       queueMicrotask(() => this.receive(toUint8Array(encoder).buffer));

@@ -31,7 +31,7 @@ test.each([
   expect(matchMedia('(any-pointer: fine)').matches).toBe(true);
   for (const search of [brain, shell]) {
     await expect.element(search).toBeVisible();
-    expect(search.element().innerText).toMatch(/^Search/);
+    await expect.element(search).toMatchTextContent(/^Search/);
     expect(search.element().getAttribute('aria-keyshortcuts')).toMatch(/^(Control|Meta)\+K$/);
     await expect.element(search.getByText(/^(Ctrl|⌘) K$/)).toBeVisible();
   }

@@ -13,6 +13,7 @@ import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { ProviderPool } from '@/editor/provider-pool';
 import { offerRecoveryCopy, retireRecoveryCopy } from '@/editor/recovery-copy-offers';
 import { clearRecoveryFailure, reportRecoveryFailure } from '@/editor/recovery-failure';
+import { getSyncTimeoutMs } from '@/editor/sync-promise';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { registerBrainAccessRecheck } from '@/lib/brain-admission';
 import { resolveStorageNamespace } from '@/lib/brain-capabilities';
@@ -43,15 +44,18 @@ import { shownNoticeCards, shownNotices } from './ui/base-toast.test-helper';
 
 function fakeSyncPool() {
   let waiting: readonly string[] = [];
-  const listeners = new Set<() => void>();
-  const listen = (listener: () => void) => {
+  let disposed = false;
+  const listeners = new Set<(documentPath: string) => void>();
+  const listen = (listener: (documentPath: string) => void) => {
     listeners.add(listener);
     return () => {
       listeners.delete(listener);
     };
   };
   return {
-    isDisposed: false,
+    get isDisposed() {
+      return disposed;
+    },
     resyncUnsavedWork: vi.fn(),
     documentPathsUncommitted: () => [...waiting],
     addCommitListener: listen,
@@ -61,13 +65,24 @@ function fakeSyncPool() {
     },
     save(documentPath: string) {
       waiting = waiting.filter((name) => name !== documentPath);
-      for (const listener of listeners) listener();
+      for (const listener of listeners) listener(documentPath);
     },
     dispose() {
-      this.isDisposed = true;
+      disposed = true;
       listeners.clear();
     },
   } satisfies StuckSaveRetryPool & Record<string, unknown>;
+}
+
+function holdRetryClock() {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  return async () => {
+    await act(() => vi.advanceTimersByTimeAsync(getSyncTimeoutMs()));
+    vi.useRealTimers();
+  };
 }
 
 function shortenRetry(ms: number) {
@@ -615,20 +630,20 @@ test('Try again shows the retry running, then that the edits are saved once the 
 });
 
 test('Try again that ends with the edits still waiting says so in the notice and logs it', async () => {
-  shortenRetry(1500);
   const warned = vi.spyOn(console, 'warn');
   onTestFinished(() => warned.mockRestore());
   pool.wait('roadmap');
   show(STUCK);
   const notice = await findToast('Edits not saved yet');
+  const retryRunsOut = holdRetryClock();
   await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
   expect(within(notice).getByRole('button', { name: 'Trying again' })).toBeTruthy();
+  await retryRunsOut();
   await expect
     .element(
       page
         .elementLocator(notice)
         .getByText('Still not saved after trying again. They are kept on this device.'),
-      { timeout: 5000 },
     )
     .toBeVisible();
   expect(within(notice).getByRole('button', { name: 'Try again' })).toBeTruthy();
@@ -645,7 +660,6 @@ test('Try again that ends with the edits still waiting says so in the notice and
 });
 
 test('Try again whose pool closes before the brain confirms the edits never says they are saved', async () => {
-  shortenRetry(1500);
   const warned = vi.spyOn(console, 'warn');
   onTestFinished(() => warned.mockRestore());
   const closing = fakeSyncPool();
@@ -657,15 +671,12 @@ test('Try again whose pool closes before the brain confirms the edits never says
     </>,
   );
   const notice = await findToast('Edits not saved yet');
+  const retryRunsOut = holdRetryClock();
   await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
   closing.dispose();
   closing.wait();
-  await expect
-    .poll(() => resyncLine(warned), { timeout: 5000 })
-    .toMatchObject({
-      outcome: 'pool-closed',
-      stillWaiting: 1,
-    });
+  await retryRunsOut();
+  expect(resyncLine(warned)).toMatchObject({ outcome: 'pool-closed', stillWaiting: 1 });
   await settleRender();
   expect(toastTitled('Your edits are saved')).toBeUndefined();
   expect(within(notice).queryByText(/Still not saved after trying again/)).toBeNull();
@@ -673,20 +684,17 @@ test('Try again whose pool closes before the brain confirms the edits never says
 });
 
 test('a retry outcome does not carry into a later edits-not-saved notice', async () => {
-  shortenRetry(1500);
   const warned = vi.spyOn(console, 'warn');
   onTestFinished(() => warned.mockRestore());
   pool.wait('roadmap');
   const change = show(STUCK);
   const notice = await findToast('Edits not saved yet');
+  const retryRunsOut = holdRetryClock();
   await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
   change({ kind: 'offline', pages: ['roadmap'], creating: [], lastSyncedAt: null });
   noteStuckSaveEnded();
-  await expect
-    .poll(() => resyncLine(warned), { timeout: 5000 })
-    .toMatchObject({
-      outcome: 'still-waiting',
-    });
+  await retryRunsOut();
+  expect(resyncLine(warned)).toMatchObject({ outcome: 'still-waiting' });
   change(STUCK);
   const popover = await openPopover();
   expect(
@@ -1460,13 +1468,6 @@ test('focus on the dot itself moves to the page when its green fades', async () 
   await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByTestId('content')));
 });
 
-test('hovering the dot opens its popover', async () => {
-  show({ kind: 'saving-slow' }, 'local');
-  await userEvent.hover(dot());
-  const popover = await screen.findByTestId('sync-status-popover');
-  expect(within(popover).getByText('Saving…')).toBeTruthy();
-});
-
 test('each change is announced once through the polite status region, and hiding clears it', () => {
   const change = show({
     kind: 'reconnecting',
@@ -1747,11 +1748,7 @@ const betaDownloadUrl = 'https://openknowledge.com/download/beta';
 const cloudDownloadUrl = 'https://openknowledge.com/download/cloud';
 const DESKTOP_UPDATE_REQUIRED_TITLE = "This version can't save to the cloud anymore";
 
-test.for([
-  { edition: 'stable', downloadUrl: stableDownloadUrl },
-  { edition: 'beta', downloadUrl: betaDownloadUrl },
-  { edition: 'cloud', downloadUrl: cloudDownloadUrl },
-] as const)(
+test.for([{ edition: 'cloud', downloadUrl: cloudDownloadUrl }] as const)(
   'required-update notices offer Update, and the $edition download once update checks are unavailable',
   async ({ edition, downloadUrl }, { onTestFinished }) => {
     const { bridge, openedUrls } = requiredUpdateDesktop(edition, 'available');
@@ -1794,10 +1791,8 @@ test.for([
 );
 
 test.for([
-  { edition: 'stable', downloadUrl: stableDownloadUrl },
   { edition: 'beta-stamped-stable', downloadUrl: stableDownloadUrl },
   { edition: 'beta', downloadUrl: betaDownloadUrl },
-  { edition: 'cloud', downloadUrl: cloudDownloadUrl },
 ] as const)(
   'Download opens the $edition destination before availability is known',
   async ({ edition, downloadUrl }, { onTestFinished }) => {

@@ -20,6 +20,7 @@ import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import type { OkSlidesOpenResult } from '@/lib/desktop-bridge-types';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { createSlidevSettingFixture } from '@/settings/root/slidev-setting.test-helper';
+import { advanceTime, makeTimeSkippable } from '../../tests/foundation/controlled-time.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('./NotInSidebarIndicator', async (importOriginal) => {
@@ -170,25 +171,22 @@ describe('EditorToolbar — Slidev action gate', () => {
     },
   );
 
-  test.each(DESKTOP_WINDOWS)(
-    'a deck in a Desktop window showing %s waits for the managed Slidev download before offering Open in Slidev',
-    async (_name, showBrain) => {
-      showBrain();
-      const { pluginStatus, plugin } = installSlidesBridge({ state: 'installing' });
-      await renderToolbar(deckProvider(), await createSlidevSettingFixture(true));
+  test('a deck waits for the managed Slidev download before offering Open in Slidev', async () => {
+    const fixture = await createSlidevSettingFixture(true);
+    showDeviceBrain('http://127.0.0.1:5173', '/Users/ada/notes');
+    const { pluginStatus, plugin } = installSlidesBridge({ state: 'installing' });
+    makeTimeSkippable();
+    await renderToolbar(deckProvider(), fixture);
+    await vi.waitFor(() => expect(pluginStatus).toHaveBeenCalledOnce());
+    await advanceTime(1_000);
+    expect(pluginStatus).toHaveBeenCalledTimes(2);
+    expectSourceOnly();
+    expect(screen.queryByTestId('slides-toolbar-action')).toBeNull();
 
-      await vi.waitFor(() => expect(pluginStatus.mock.calls.length).toBeGreaterThanOrEqual(2), {
-        timeout: 5_000,
-      });
-      expectSourceOnly();
-      expect(screen.queryByTestId('slides-toolbar-action')).toBeNull();
-
-      plugin.status = { state: 'ready' };
-      expect(
-        await screen.findByTestId('slides-toolbar-action', undefined, { timeout: 5_000 }),
-      ).toBeVisible();
-    },
-  );
+    plugin.status = { state: 'ready' };
+    await advanceTime(1_000);
+    expect(await screen.findByTestId('slides-toolbar-action')).toBeVisible();
+  });
 
   test('a local brain deck keeps Open in Slidev after the Slidev download failed', async () => {
     showDeviceBrain('http://127.0.0.1:5173', '/Users/ada/notes');

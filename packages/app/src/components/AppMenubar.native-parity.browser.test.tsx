@@ -306,6 +306,7 @@ const COMMAND_ITEMS = {
   openFile: { menu: NATIVE_MENU_LABELS.menuFile, label: `${MENU_LABELS.openFile}…` },
   closeTab: { menu: NATIVE_MENU_LABELS.menuFile, label: MENU_LABELS.closeTab },
   openInNewWindow: { menu: NATIVE_MENU_LABELS.menuWindow, label: MENU_LABELS.openInNewWindow },
+  showAgents: { menu: NATIVE_MENU_LABELS.menuView, label: MENU_LABELS.agentPanelShow },
 } as const;
 
 type CommandItem = keyof typeof COMMAND_ITEMS;
@@ -314,6 +315,7 @@ const COMMAND_ITEM_NAMES = [
   'openFile',
   'closeTab',
   'openInNewWindow',
+  'showAgents',
 ] as const satisfies readonly CommandItem[];
 
 const ACTIVE_DOC = 'notes/today.md';
@@ -326,6 +328,11 @@ const COMMAND_ITEM_REQUESTS: Record<CommandItem, unknown> = {
     noteWindow: [],
   },
   openInNewWindow: { requests: [], openFile: [], noteWindow: [[ACTIVE_DOC, 'window-menu']] },
+  showAgents: {
+    requests: [{ kind: 'menu-action', action: 'toggle-agent-panel' }],
+    openFile: [],
+    noteWindow: [],
+  },
 };
 
 function nativeCommandItem(native: readonly NativeMenu[], name: CommandItem) {
@@ -356,6 +363,7 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
       expect(native.length).toBeGreaterThan(0);
       const { dispatch } = await renderBarWithSnapshotLanded(window);
 
+      expect(triggerLabels()).toEqual(native.map((menu) => menu.label));
       expect(await missingFromBar(platform, native, dispatch)).toEqual([]);
     },
   );
@@ -475,22 +483,7 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
     });
   });
 
-  test('on win32 selecting the Agents item asks to toggle the panel', async () => {
-    const { dispatch } = await renderBarWithSnapshotLanded(brainWindow('win32'));
-    const item = readItems(await openMenu(NATIVE_MENU_LABELS.menuView)).find((candidate) =>
-      AGENT_PANEL_LABELS.includes(candidate.label),
-    );
-    if (item === undefined) throw new Error('no Agents item in the drawn View menu');
-    dispatch.mockClear();
-    await userEvent.click(item.element);
-
-    expect(dispatch.mock.calls.find(([request]) => request.kind !== 'query')?.[0]).toEqual({
-      kind: 'menu-action',
-      action: 'toggle-agent-panel',
-    });
-  });
-
-  describe('on win32 the Open file, Close tab and Open in New Window items follow the native items', () => {
+  describe('on win32 the Open file, Close tab, Open in New Window and Agents items follow the native items', () => {
     test.each(ACTIVE_TARGET_CASES)('%s', async (_name, overrides) => {
       const window = brainWindow('win32', overrides);
       const native = await commands.nativeMenuTemplate(window);
@@ -510,7 +503,7 @@ describe('the drawn menu bar covers the native menu on platforms that draw it', 
     });
   });
 
-  test('on linux selecting Open file, Close tab or Open in New Window asks for its command', async () => {
+  test('on linux selecting Open file, Close tab, Open in New Window or Show Agents asks for its command', async () => {
     const window = brainWindow('linux');
     expect(window.activeTarget).toEqual({ kind: 'doc', identifier: ACTIVE_DOC });
     const bridge = await renderBarWithSnapshotLanded(window);

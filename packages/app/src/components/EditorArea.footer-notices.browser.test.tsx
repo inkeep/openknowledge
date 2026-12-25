@@ -35,6 +35,7 @@ test('a modified skill keeps its source by Ask AI and folds its pane actions at 
       source: sourceName,
       publisher: null,
       skill: null,
+      marketplaceUrl: null,
       autoUpdate: null,
       importedAt: '2026-11-01T00:00:00.000Z',
     },
@@ -82,18 +83,12 @@ test('a modified skill keeps its source by Ask AI and folds its pane actions at 
 
   const skillActions = page.getByRole('group', { name: 'pane 1 review', exact: true });
   const addProperty = skillActions.getByRole('button', { name: 'Add properties' });
-  const markdown = skillActions.getByRole('button', { name: 'Markdown editor' });
   await expect
     .element(skillActions.getByRole('button', { name: 'Update', exact: true }))
     .toBeEnabled();
   await expect
     .element(skillActions.getByRole('button', { name: 'Revert', exact: true }))
     .toBeEnabled();
-  await expect.element(addProperty).toBeVisible();
-  await markdown.click();
-  await expect.element(markdown).toHaveAttribute('aria-pressed', 'true');
-  expect(addProperty.query()).toBeNull();
-  await markdown.click();
   await expect.element(addProperty).toBeVisible();
 
   await skillTab.click({ button: 'right' });

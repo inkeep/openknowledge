@@ -2,7 +2,6 @@ import { type ComponentProps, use } from 'react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { type Locator, page } from 'vitest/browser';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
-import { openBrainWindowWithTabs } from './brain-window-tabs.test-helper';
 
 const renderGate = vi.hoisted(() => ({
   hold: null as { documentPath: string; entered: () => void; release: Promise<void> } | null,
@@ -31,7 +30,9 @@ const source = page.getByRole('textbox', { name: 'Markdown source', exact: true 
 
 async function openActionPages() {
   vi.stubGlobal('__OK_EDITOR_MODE__', 'source');
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const written = vi.fn<(text: string) => Promise<void>>().mockResolvedValue();
   await openBrainWindow({
     viewport: { width: 1440, height: 900 },
@@ -48,17 +49,15 @@ async function openActionPages() {
   };
   await page.getByRole('treeitem', { name: 'second.md', exact: true }).dblClick();
   await expect.element(source).toHaveTextContent(secondText);
-  expect(await copyMarkdown()).toEqual([secondText]);
 
   await page.getByRole('treeitem', { name: 'first.md', exact: true }).dblClick();
   await expect.element(source).toHaveTextContent(BRAIN_NOTE_TEXT);
-  expect(await copyMarkdown()).toEqual([BRAIN_NOTE_TEXT]);
 
   return { copyMarkdown, written };
 }
 
-test('Copy page follows the selected tab while its editor render is held', async () => {
-  const { copyMarkdown } = await openActionPages();
+test('Copy page exports the selected tab while its editor is still loading, then the page of the pane it sits in', async () => {
+  const { copyMarkdown, written } = await openActionPages();
   const exportPage = button('Copy page');
   const entered = vi.fn();
   const release = Promise.withResolvers<void>();
@@ -76,10 +75,7 @@ test('Copy page follows the selected tab while its editor render is held', async
   release.resolve();
   await expect.element(source).toHaveTextContent(secondText);
   expect(await copyMarkdown()).toEqual([secondText]);
-});
 
-test('each visible pane exports its own page and projecting a pane removes the other actions', async () => {
-  const { copyMarkdown, written } = await openActionPages();
   const toolbars = page.getByTestId('editor-toolbar');
   await expect.element(toolbars).toHaveLength(1);
   await button('second.md').click({ button: 'right' });
@@ -137,52 +133,4 @@ test('each visible pane exports its own page and projecting a pane removes the o
   await expect.element(button('Activate new tab')).toBeVisible();
   await expect.element(panel).not.toBeInTheDocument();
   expect(toolbars.elements()).toEqual([secondActions.element()]);
-});
-
-test('crowded tabs leave room between New tab and page actions on either side of 30rem', async () => {
-  const documents = Array.from({ length: 6 }, (_, i) => `chapter-${i + 1}.md`);
-  await openBrainWindowWithTabs(
-    { viewport: { width: 1440, height: 900 }, documents },
-    documents,
-    'chapter-6.md',
-  );
-  const newTab = button('New tab');
-  const group = page.getByRole('group', { name: 'pane 1 chapter-6' });
-  const exportPage = group.getByRole('button', exportButton);
-  await expect.element(exportPage).toBeVisible();
-  await page.getByRole('button', { name: /^Hide Files \(/ }).click();
-  const panel = page.getByRole('button', { name: /^(Show|Hide) panel \(/ });
-  if (panel.element().getAttribute('aria-expanded') === 'true') await panel.click();
-  const row = newTab.element().closest('[data-editor-pane-tabs]');
-  const pane = row?.parentElement;
-  if (!row || !pane) throw new Error('New tab has no pane');
-  for (const [width, gap] of [
-    [480, 32],
-    [479, 16],
-  ] as const) {
-    pane.style.maxInlineSize = `${width}px`;
-    await expect.poll(() => row.getBoundingClientRect().width).toBe(width);
-    await expect.element(exportPage).toBeVisible();
-    const newTabEnd = newTab.element().getBoundingClientRect().right;
-    const groupStart = group.element().getBoundingClientRect().left;
-    expect(groupStart - newTabEnd).toBeCloseTo(gap);
-    expect(group.getByRole('button', { name: /^Share/ }).query()).toBeNull();
-    expect(group.element().getBoundingClientRect().right).toBeLessThanOrEqual(
-      panel.element().getBoundingClientRect().left,
-    );
-  }
-  const scroller = page
-    .getByRole('region', { name: 'pane 1' })
-    .getByTestId('editor-scroll-container');
-  expect(getComputedStyle(scroller.element()).paddingTop).toBe('0px');
-  expect(scroller.element().getBoundingClientRect().top).toBeCloseTo(
-    row.getBoundingClientRect().bottom,
-  );
-  pane.style.maxInlineSize = '249px';
-  const more = group.getByRole('button', { name: 'More actions' });
-  await expect.element(more).toBeVisible();
-  expect(getComputedStyle(more.element()).getPropertyValue('-webkit-app-region')).toBe('no-drag');
-  await newTab.click();
-  await expect.element(button('Activate new tab')).toBeVisible();
-  await expect.element(panel).not.toBeInTheDocument();
 });

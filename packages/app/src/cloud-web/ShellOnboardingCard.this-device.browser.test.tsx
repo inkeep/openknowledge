@@ -101,13 +101,16 @@ test('shows on home while there are no brains', async () => {
   expect(rows()).toEqual(['Create a brain', 'Create a file', 'Use with agents']);
 });
 
-test('shows in the only brain while it is empty, and checks off the first file', async () => {
+test('shows in the only brain while it is empty, and checks off the use of agents and the first file', async () => {
   brainsHere(NOTES);
   openNotes();
   const store = renderCard();
   await expect.element(checklist()).toBeVisible();
   expect(rows()).toEqual(['Completed: Create a brain', 'Create a file', 'Use with agents']);
+  await expect.element(checklist().getByText('1 / 3')).toBeVisible();
   store.markStepComplete('usedAgents');
+  await expect.element(checklist().getByText('2 / 3')).toBeVisible();
+  expect(rows().at(-1)).toBe('Completed: Use with agents');
 
   listFiles('note');
   await expect.element(page.getByRole('status')).toHaveTextContent("You're all set up!");

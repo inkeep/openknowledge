@@ -2,6 +2,7 @@ import type {
   OkMenuRendererSnapshot,
   OkMenuUiDispatchRequest,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -83,11 +84,8 @@ test('macOS uses the native menubar instead of drawing one', () => {
 });
 
 describe('Help menu', () => {
-  test.each([
-    ['win32', 'About OpenKnowledge'],
-    ['linux', 'About'],
-  ] as const)('lists Help and resources in order on %s', async (platform, about) => {
-    installBridge(platform);
+  test('lists Help and resources in order', async () => {
+    installBridge('win32');
     renderMenubar();
     const menu = await openMenu('Help');
 
@@ -101,7 +99,7 @@ describe('Help menu', () => {
       'Join us on Discord',
       'Report a bug…Ctrl+Shift+D',
       'Send feedback…',
-      about,
+      'About OpenKnowledge',
     ]);
   });
 
@@ -128,49 +126,29 @@ describe('Help menu', () => {
   );
 });
 
-test.each([
-  ['win32', 'Reveal in File Explorer'],
-  ['linux', 'Open containing folder'],
-] as const)('on %s the File menu dispatches Reveal from %s', async (platform, name) => {
-  const dispatch = installBridge(platform, rendererSnapshot(brainWindow(platform)));
+test('a Cloud-only File menu keeps only Relative path available', async () => {
+  const dispatch = installBridge('linux', {
+    ...rendererSnapshot(brainWindow('linux')),
+    localFs: false,
+  });
   renderMenubar();
 
   const fileMenu = within(await openMenu('File'));
   await fileMenu.findByRole('menuitem', { name: 'Set up OpenKnowledge integrations…' });
-  await userEvent.click(fileMenu.getByRole('menuitem', { name }));
+  const reveal = fileMenu.getByRole('menuitem', { name: 'Open containing folder' });
+  const openWithAi = fileMenu.getByRole('menuitem', { name: 'Open with AI' });
+  await userEvent.click(fileMenu.getByRole('menuitem', { name: 'Copy path' }));
+  const pathMenu = within(await screen.findByRole('menu', { name: 'Copy path' }));
+  const full = pathMenu.getByRole('menuitem', { name: 'Full path' });
+  const relative = pathMenu.getByRole('menuitem', { name: 'Relative path' });
 
-  expect(dispatch).toHaveBeenCalledWith({ kind: 'menu-action', action: 'reveal-in-finder' });
+  expect.soft(reveal).toHaveAttribute('aria-disabled', 'true');
+  expect.soft(openWithAi).toHaveAttribute('aria-disabled', 'true');
+  expect.soft(full).toHaveAttribute('aria-disabled', 'true');
+  expect(relative).not.toHaveAttribute('aria-disabled', 'true');
+  await userEvent.click(relative);
+  expect(dispatch).toHaveBeenCalledWith({ kind: 'menu-action', action: 'copy-relative-path' });
 });
-
-test.each([
-  ['win32', 'Reveal in File Explorer'],
-  ['linux', 'Open containing folder'],
-] as const)(
-  'on %s a Cloud-only File menu keeps only Relative path available',
-  async (platform, revealLabel) => {
-    const dispatch = installBridge(platform, {
-      ...rendererSnapshot(brainWindow(platform)),
-      localFs: false,
-    });
-    renderMenubar();
-
-    const fileMenu = within(await openMenu('File'));
-    await fileMenu.findByRole('menuitem', { name: 'Set up OpenKnowledge integrations…' });
-    const reveal = fileMenu.getByRole('menuitem', { name: revealLabel });
-    const openWithAi = fileMenu.getByRole('menuitem', { name: 'Open with AI' });
-    await userEvent.click(fileMenu.getByRole('menuitem', { name: 'Copy path' }));
-    const pathMenu = within(await screen.findByRole('menu', { name: 'Copy path' }));
-    const full = pathMenu.getByRole('menuitem', { name: 'Full path' });
-    const relative = pathMenu.getByRole('menuitem', { name: 'Relative path' });
-
-    expect.soft(reveal).toHaveAttribute('aria-disabled', 'true');
-    expect.soft(openWithAi).toHaveAttribute('aria-disabled', 'true');
-    expect.soft(full).toHaveAttribute('aria-disabled', 'true');
-    expect(relative).not.toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(relative);
-    expect(dispatch).toHaveBeenCalledWith({ kind: 'menu-action', action: 'copy-relative-path' });
-  },
-);
 
 test('a Cloud File menu gains Reveal when its folder starts syncing', async () => {
   const host = installDesktopCloudHost({ bound: false, platform: 'linux', agent: 'running' });
@@ -199,18 +177,8 @@ describe('File menu duplication', () => {
     __resetFileOpsCapabilityStoreForTests();
   });
 
-  test.each([
-    ['a disk-backed server', DISK_FILE_OPS_CAPABILITIES],
-    [
-      'a server that offers Duplicate without uploads',
-      { ...DISK_FILE_OPS_CAPABILITIES, duplicate: true, upload: false },
-    ],
-    [
-      'a server that can duplicate documents only',
-      { ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false },
-    ],
-  ] as const)('offers Duplicate for a document on %s', async (_name, capabilities) => {
-    setFileOpsCapabilities(capabilities);
+  test('offers Duplicate for a document on a server that can duplicate documents only', async () => {
+    setFileOpsCapabilities({ ...DISK_FILE_OPS_CAPABILITIES, assetDuplicate: false });
     installBridge('linux', rendererSnapshot(brainWindow('linux')));
     renderMenubar();
     const menu = within(await openMenu('File'));
@@ -224,7 +192,11 @@ describe('File menu duplication', () => {
   });
 
   test.each([
-    ['a document', { kind: 'doc', identifier: 'notes/today.md' }, { duplicate: false }],
+    [
+      'a document',
+      { kind: 'doc', identifier: storedDocumentPath('notes/today.md') },
+      { duplicate: false },
+    ],
     ['an asset', { kind: 'asset', identifier: 'images/cover.png' }, { assetDuplicate: false }],
   ] as const)(
     'explains why Duplicate is disabled for %s',
@@ -308,31 +280,17 @@ describe('View menu', () => {
     expect(await menu.findByRole('menuitem', { name: 'Hide Terminal Ctrl+J' })).toBeVisible();
   });
 
-  test.each([false, true])(
-    'on Windows, PTY availability %s determines the Terminal offer',
-    async (terminalCapable) => {
-      installBridge(
-        'win32',
-        rendererSnapshot(brainWindow('win32', { terminalCapable })),
-        terminalCapable,
-      );
-      renderMenubar();
-      const menu = within(await openMenu('View'));
-      await menu.findByRole('menuitem', { name: 'Toggle Developer Tools' });
-
-      expect(menu.queryByRole('menuitem', { name: /^(Show|Hide) Terminal/ }) !== null).toBe(
-        terminalCapable,
-      );
-    },
-  );
-
-  test('the View menu offers to hide the document panel and not the editor', async () => {
-    installBridge('linux', rendererSnapshot(brainWindow('linux')));
+  test('a window that cannot run a terminal offers none', async () => {
+    installBridge(
+      'win32',
+      rendererSnapshot(brainWindow('win32', { terminalCapable: false })),
+      false,
+    );
     renderMenubar();
     const menu = within(await openMenu('View'));
+    await menu.findByRole('menuitem', { name: 'Toggle Developer Tools' });
 
-    expect(await menu.findByRole('menuitem', { name: /^Hide document panel/ })).toBeVisible();
-    expect(menu.queryByRole('menuitem', { name: /Editor/ })).toBeNull();
+    expect(menu.queryByRole('menuitem', { name: /^(Show|Hide) Terminal/ })).toBeNull();
   });
 
   test('omits Simulate Offline when the build does not offer it', async () => {

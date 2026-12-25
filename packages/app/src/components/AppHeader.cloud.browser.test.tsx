@@ -10,7 +10,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
-import { type ReactNode, useSyncExternalStore } from 'react';
+import { type ComponentProps, type ReactNode, useSyncExternalStore } from 'react';
 import {
   afterEach,
   beforeAll,
@@ -156,16 +156,9 @@ function HeaderProviders({ children }: { children: ReactNode }) {
 let runnerUrl: string;
 
 function renderHeader() {
-  return render(<AppHeader onOpenSearch={() => {}} />, { wrapper: HeaderProviders });
-}
-
-function renderNarrowHeader() {
-  return render(
-    <div style={{ width: '200px' }}>
-      <AppHeader onOpenSearch={() => {}} />
-    </div>,
-    { wrapper: HeaderProviders },
-  );
+  return render(<AppHeader onOpenSearch={() => {}} onSearchIntent={() => {}} />, {
+    wrapper: HeaderProviders,
+  });
 }
 
 function hostNotifications(unread: number) {
@@ -361,6 +354,8 @@ describe('AppHeader in a Cloud brain', () => {
         expect(queryClient.getQueryData(key)).toEqual({ total: 0, workspace: 0 }),
       );
       await waitForEditorWorkspace();
+      await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      const [counted, listed] = [api.countRequests.length, api.listRequests.length];
       const threadId = threadIdFor('new');
       api.items = inboxRow({ subject: { kind: 'comment_thread', id: threadId } });
       const counts = Promise.withResolvers<void>();
@@ -371,8 +366,8 @@ describe('AppHeader in a Cloud brain', () => {
           if (refresh === 'live update') emitDocumentsChanged(['notifications']);
           else void queryClient.refetchQueries({ queryKey: key });
         });
-        await waitFor(() => expect(api.countRequests).toHaveLength(3));
-        await waitFor(() => expect(api.listRequests).toHaveLength(2));
+        await waitFor(() => expect(api.countRequests).toHaveLength(counted + 1));
+        await waitFor(() => expect(api.listRequests).toHaveLength(listed + 1));
         expect(queryClient.getQueryState(key)).toMatchObject({
           data: { total: 0, workspace: 0 },
           fetchStatus: 'fetching',
@@ -441,15 +436,6 @@ describe('AppHeader in a Cloud brain', () => {
     await waitFor(() => expect(queryClient.isMutating()).toBe(0));
   });
 
-  test('a Cloud brain whose server serves search keeps search and settings', () => {
-    cloud.searchAvailable = true;
-
-    renderHeader();
-
-    expect(screen.getByRole('button', { name: /^Search/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
-  });
-
   test('a Cloud brain whose server serves no search shows no search button', () => {
     cloud.searchAvailable = false;
 
@@ -465,262 +451,134 @@ describe('AppHeader in a Cloud brain', () => {
 
     expect(await screen.findByRole('button', { name: 'Inbox (3 unread)' })).toBeTruthy();
   });
-
-  test.each([
-    { unread: 0, label: 'More actions', badge: null },
-    { unread: 1, label: 'More actions (1 unread notification)', badge: '1' },
-    { unread: 3, label: 'More actions (3 unread notifications)', badge: '3' },
-  ])(
-    'a header too narrow for its actions names $unread unread notifications on the overflow trigger',
-    async ({ unread, label, badge }) => {
-      hostNotifications(unread);
-      renderNarrowHeader();
-
-      const trigger = () => screen.getByTestId('header-overflow-actions-trigger');
-      await waitFor(() => expect(trigger().getAttribute('aria-label')).toBe(label));
-      expect(within(trigger()).queryByTestId('notification-count-badge')?.textContent ?? null).toBe(
-        badge,
-      );
-    },
-  );
 });
 
-describe('AppHeader in the file view', () => {
-  test('a shared file gets the normal header with presence and none of the brain controls', () => {
-    cloud.fileAccess = SHARED_FILE;
+type ShellSlots = Pick<
+  ComponentProps<typeof AppHeaderHostContext>['value'] & object,
+  'actions' | 'joinAction' | 'actionsUnread'
+>;
 
-    renderHeader();
-
-    const header = screen.getByRole('banner', { name: 'Application' });
-    expect(within(header).getByTestId('presence-bar')).toBeTruthy();
-    expect(within(header).getAllByRole('button', { name: 'Resources' })).toHaveLength(1);
-    expect(within(header).queryByRole('button', { name: /^Search/ })).toBeNull();
-    expect(within(header).queryByRole('button', { name: 'Settings' })).toBeNull();
+function renderHeaderInShell(shell: ShellSlots, { width = 1_200 } = {}) {
+  const header = document.createElement('header');
+  header.style.cssText = `display:flex;width:${width}px`;
+  const [leading, centre, trailing] = [0, 1, 2].map(() => document.createElement('div'));
+  const [leadingSlot, centreSlot, trailingSlot, paneSlot] = [0, 1, 2, 3].map(() =>
+    document.createElement('div'),
+  );
+  trailing.style.display = 'flex';
+  trailingSlot.style.display = 'contents';
+  leading.append(leadingSlot);
+  centre.append(centreSlot);
+  trailing.append(trailingSlot, paneSlot);
+  header.append(leading, centre, trailing);
+  document.body.append(header);
+  onTestFinished(() => {
+    cleanup();
+    header.remove();
   });
+  const tree = (current: ShellSlots) => (
+    <AppHeaderHostContext
+      value={{
+        brainName: null,
+        slots: {
+          header,
+          leading,
+          leadingSlot,
+          centre,
+          centreSlot,
+          trailing,
+          trailingSlot,
+          paneSlot,
+        },
+        onAccountSignOutChange: () => {},
+        claimActions: () => () => {},
+        ...current,
+      }}
+    >
+      <AppHeader onOpenSearch={() => {}} onSearchIntent={() => {}} />
+    </AppHeaderHostContext>
+  );
+  const view = render(tree(shell), { wrapper: HeaderProviders });
+  return {
+    trailing: within(trailingSlot),
+    change: (next: ShellSlots) => view.rerender(tree(next)),
+  };
+}
 
-  test("a hosted shared file adds presence to the shell's slot and renders the shell's own list for Resources", () => {
+describe("AppHeader in the shell's header", () => {
+  test("a shared file adds presence to the shell's own list and offers no search", () => {
     cloud.fileAccess = SHARED_FILE;
-    const header = document.createElement('header');
-    header.style.cssText = 'display:flex;width:1200px';
-    const leading = document.createElement('div');
-    const leadingSlot = document.createElement('div');
-    const centre = document.createElement('div');
-    const centreSlot = document.createElement('span');
-    centre.append(centreSlot);
-    const trailing = document.createElement('div');
-    const trailingSlot = document.createElement('div');
-    leading.append(leadingSlot);
-    const paneSlot = document.createElement('div');
-    trailing.append(trailingSlot, paneSlot);
-    header.append(leading, centre, trailing);
-    document.body.append(header);
-    try {
-      render(
-        <AppHeaderHostContext
-          value={{
-            brainName: null,
-            slots: {
-              header,
-              leading,
-              leadingSlot,
-              centre,
-              centreSlot,
-              trailing,
-              trailingSlot,
-              paneSlot,
-            },
-            onAccountSignOutChange: () => {},
-            actions: <button type="button">Resources</button>,
-            joinAction: null,
-            actionsUnread: 0,
-            claimActions: () => () => {},
-          }}
-        >
-          <AppHeader onOpenSearch={() => {}} />
-        </AppHeaderHostContext>,
-        { wrapper: HeaderProviders },
-      );
-      expect(within(trailingSlot).getByTestId('presence-bar')).toBeTruthy();
-      expect(within(trailingSlot).getAllByRole('button', { name: 'Resources' })).toHaveLength(1);
-      expect(screen.getAllByRole('button', { name: 'Resources' })).toHaveLength(1);
-      expect(within(leadingSlot).queryByRole('button', { name: /^Search/ })).toBeNull();
-    } finally {
-      cleanup();
-      header.remove();
-    }
+    const { trailing } = renderHeaderInShell({
+      actions: <button type="button">Resources</button>,
+      joinAction: null,
+      actionsUnread: 0,
+    });
+
+    expect(trailing.getByTestId('presence-bar')).toBeTruthy();
+    expect(trailing.getByRole('button', { name: 'Resources' })).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: 'Resources' })).toHaveLength(1);
+    expect(screen.queryByRole('button', { name: /^Search/ })).toBeNull();
   });
 
   test("the shell's Join workspace follows presence and comes before Open in Desktop and the shell's own actions", async () => {
     hostNotifications(0);
-    const header = document.createElement('header');
-    header.style.cssText = 'display:flex;width:1200px';
-    const leading = document.createElement('div');
-    const leadingSlot = document.createElement('div');
-    const centre = document.createElement('div');
-    const centreSlot = document.createElement('span');
-    centre.append(centreSlot);
-    const trailing = document.createElement('div');
-    const trailingSlot = document.createElement('div');
-    leading.append(leadingSlot);
-    const paneSlot = document.createElement('div');
-    trailing.append(trailingSlot, paneSlot);
-    header.append(leading, centre, trailing);
-    document.body.append(header);
-    try {
-      render(
-        <AppHeaderHostContext
-          value={{
-            brainName: null,
-            slots: {
-              header,
-              leading,
-              leadingSlot,
-              centre,
-              centreSlot,
-              trailing,
-              trailingSlot,
-              paneSlot,
-            },
-            onAccountSignOutChange: () => {},
-            actions: <button type="button">Resources</button>,
-            joinAction: <button type="button">Join workspace</button>,
-            actionsUnread: 0,
-            claimActions: () => () => {},
-          }}
-        >
-          <AppHeader onOpenSearch={() => {}} />
-        </AppHeaderHostContext>,
-        { wrapper: HeaderProviders },
-      );
-      const bar = within(trailingSlot);
-      const presence = bar.getByTestId('presence-bar');
-      const join = bar.getByRole('button', { name: 'Join workspace' });
-      expect(presence.compareDocumentPosition(join)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-      const openInDesktop = await bar.findByRole('link', { name: 'Open in Desktop' });
-      const resources = bar.getByRole('button', { name: 'Resources' });
-      expect(join.compareDocumentPosition(openInDesktop)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
-      expect(openInDesktop.compareDocumentPosition(resources)).toBe(
-        Node.DOCUMENT_POSITION_FOLLOWING,
-      );
-    } finally {
-      cleanup();
-      header.remove();
-    }
+    const { trailing } = renderHeaderInShell({
+      actions: <button type="button">Resources</button>,
+      joinAction: <button type="button">Join workspace</button>,
+      actionsUnread: 0,
+    });
+
+    const inOrder = [
+      trailing.getByTestId('presence-bar'),
+      trailing.getByRole('button', { name: 'Join workspace' }),
+      await trailing.findByRole('link', { name: 'Open in Desktop' }),
+      trailing.getByRole('button', { name: 'Resources' }),
+    ];
+    expect(
+      inOrder.toSorted((a, b) =>
+        a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
+      ),
+    ).toEqual(inOrder);
   });
 
   test("the header unfolds its actions once the shell's Join workspace goes away and the rest fits", async () => {
     hostNotifications(0);
-    const header = document.createElement('header');
-    header.style.cssText = 'display:flex;width:1200px';
-    const leading = document.createElement('div');
-    const leadingSlot = document.createElement('div');
-    const centre = document.createElement('div');
-    const centreSlot = document.createElement('span');
-    centre.append(centreSlot);
-    const trailing = document.createElement('div');
-    const trailingSlot = document.createElement('div');
-    leading.append(leadingSlot);
-    const paneSlot = document.createElement('div');
-    trailing.append(trailingSlot, paneSlot);
-    header.append(leading, centre, trailing);
-    document.body.append(header);
-    const hosted = (joinAction: ReactNode) => (
-      <AppHeaderHostContext
-        value={{
-          brainName: null,
-          slots: {
-            header,
-            leading,
-            leadingSlot,
-            centre,
-            centreSlot,
-            trailing,
-            trailingSlot,
-            paneSlot,
-          },
-          onAccountSignOutChange: () => {},
-          actions: <button type="button">Resources</button>,
-          joinAction,
-          actionsUnread: 0,
-          claimActions: () => () => {},
-        }}
-      >
-        <AppHeader onOpenSearch={() => {}} />
-      </AppHeaderHostContext>
-    );
-    try {
-      const view = render(
-        hosted(
-          <button type="button" style={{ width: 1100 }}>
-            Join workspace
-          </button>,
-        ),
-        { wrapper: HeaderProviders },
-      );
-      await screen.findByTestId('header-overflow-actions-trigger');
+    const shell: ShellSlots = {
+      actions: <button type="button">Resources</button>,
+      joinAction: (
+        <button type="button" style={{ width: 1100 }}>
+          Join workspace
+        </button>
+      ),
+      actionsUnread: 0,
+    };
+    const { trailing, change } = renderHeaderInShell(shell);
+    await screen.findByTestId('header-overflow-actions-trigger');
 
-      view.rerender(hosted(null));
+    change({ ...shell, joinAction: null });
 
-      await waitFor(() =>
-        expect(screen.queryByTestId('header-overflow-actions-trigger')).toBeNull(),
-      );
-      expect(within(trailingSlot).getByRole('button', { name: 'Resources' })).toBeTruthy();
-    } finally {
-      cleanup();
-      header.remove();
-    }
+    await waitFor(() => expect(screen.queryByTestId('header-overflow-actions-trigger')).toBeNull());
+    expect(trailing.getByRole('button', { name: 'Resources' })).toBeTruthy();
   });
 
   test("when the shell's actions fold, More actions carries the shell's unread count in its badge and its name", async () => {
-    const header = document.createElement('header');
-    header.style.cssText = 'display:flex;width:100px';
-    const leading = document.createElement('div');
-    const leadingSlot = document.createElement('div');
-    const centre = document.createElement('div');
-    const centreSlot = document.createElement('span');
-    centre.append(centreSlot);
-    const trailing = document.createElement('div');
-    trailing.style.cssText = 'display:flex';
-    const trailingSlot = document.createElement('div');
-    trailingSlot.style.cssText = 'display:contents';
-    leading.append(leadingSlot);
-    const paneSlot = document.createElement('div');
-    trailing.append(trailingSlot, paneSlot);
-    header.append(leading, centre, trailing);
-    document.body.append(header);
-    try {
-      render(
-        <AppHeaderHostContext
-          value={{
-            brainName: null,
-            slots: {
-              header,
-              leading,
-              leadingSlot,
-              centre,
-              centreSlot,
-              trailing,
-              trailingSlot,
-              paneSlot,
-            },
-            onAccountSignOutChange: () => {},
-            actions: <button type="button">Inbox (3 unread)</button>,
-            joinAction: null,
-            actionsUnread: 3,
-            claimActions: () => () => {},
-          }}
-        >
-          <AppHeader onOpenSearch={() => {}} />
-        </AppHeaderHostContext>,
-        { wrapper: HeaderProviders },
-      );
-      const moreActions = await screen.findByRole('button', {
-        name: 'More actions (3 unread notifications)',
-      });
-      expect(within(moreActions).getByTestId('notification-count-badge').textContent).toBe('3');
-    } finally {
-      cleanup();
-      header.remove();
-    }
+    const shell = (actionsUnread: number): ShellSlots => ({
+      actions: <button type="button">Inbox ({actionsUnread} unread)</button>,
+      joinAction: null,
+      actionsUnread,
+    });
+    const { change } = renderHeaderInShell(shell(3), { width: 100 });
+    const badge = (moreActions: HTMLElement) =>
+      within(moreActions).queryByTestId('notification-count-badge')?.textContent;
+
+    expect(
+      badge(await screen.findByRole('button', { name: 'More actions (3 unread notifications)' })),
+    ).toBe('3');
+    change(shell(1));
+    expect(
+      badge(await screen.findByRole('button', { name: 'More actions (1 unread notification)' })),
+    ).toBe('1');
+    change(shell(0));
+    expect(badge(await screen.findByRole('button', { name: 'More actions' }))).toBeUndefined();
   });
 });

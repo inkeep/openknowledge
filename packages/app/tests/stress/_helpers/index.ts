@@ -1,5 +1,5 @@
 export { acpCatalogBody } from './acp-catalog.ts';
-export { settledHeaderFit, settleFrames } from './app-header-host.ts';
+export { settleFrames } from './app-header-host.ts';
 export { assetSrcPattern, uploadStored } from './asset-src.ts';
 export {
   type BrainMutation,
@@ -9,34 +9,11 @@ export {
   routeBrainMutation,
 } from './brain-mutation-requests.ts';
 export { createBrainSkill, deleteBrainSkill, writeBrainSkillFile } from './brain-skills.ts';
-export {
-  BORDER_SIDES,
-  type BorderSide,
-  type BorderSideName,
-  type CardSurface,
-  type ContrastPair,
-  contrastRatioOf,
-  type RgbaBytes,
-  readBorderColors,
-  readCardSurface,
-  readContrastPair,
-  readRootColor,
-  relativeLuminance,
-  rgbaBytesOf,
-} from './card-surface.ts';
 export { simulateCopyAndRead } from './clipboard.ts';
 export { resetContentToFixtureBaseline } from './content-reset.ts';
-export {
-  armDeferredHostingGate,
-  deferredHostingSnapshot,
-  installDeferredHostingGate,
-  releaseDeferredHostingGate,
-} from './deferred-hosting.ts';
 export { serveDeviceSkills } from './device-skills.ts';
 export { readFolderPaths, recordDirectoryReads } from './directory-reads.ts';
-export { expectDocumentOpen } from './document-open.ts';
 export { documentContentUrl, documentLookupUrl } from './document-reads.ts';
-export { afterEditorFocusSync, PROSEMIRROR_FOCUS_SYNC_DELAY_MS } from './editor-focus-sync.ts';
 export { waitForActiveEditor } from './editor-ready.ts';
 export {
   type CaretPlacement,
@@ -61,7 +38,6 @@ export {
   type DiagnosticBody,
   expect,
   isConcurrentOverwriteRefusal,
-  REQUIRED_FIXTURE_ENTRY_NAMES,
   readDiagnosticBody,
   test,
   type WorkerServer,
@@ -72,7 +48,6 @@ export { waitForImageDecoded } from './image.ts';
 export {
   expectReadingPlace,
   landingMarkCount,
-  readEditorCaretLine,
   readingPlace,
   readSourceCaretHead,
   scrollWysiwygBlockToTop,
@@ -81,13 +56,8 @@ export {
 } from './landing.ts';
 export {
   CHAT_PANE_CARD,
-  DOCK_WORKSPACE,
-  type DockSeamDrag,
-  type DockUnitRect,
-  dockSeam,
   dockUnit,
   dockUnitRect,
-  dragDockSeam,
   EDITOR_PANE_CARD,
   expectEditorHidden,
   type HeaderPane,
@@ -105,7 +75,6 @@ export {
   waitForActiveProviderSynced,
 } from './provider.ts';
 export { matchIsWithinReadableScrollport } from './scrollport.ts';
-export { servedModuleRoute } from './served-modules.ts';
 export {
   type BoundViteEndpoint,
   beginViteStartup,
@@ -129,8 +98,6 @@ export {
 } from './sidebar.ts';
 export { blockMarker, generateTallDoc } from './tall-doc-fixture.ts';
 export { removeAllDuringTeardown } from './teardown-fs.ts';
-export { runningRootAnimations, switchColorThemeAndSettleFade } from './theme-fade.ts';
-export { threadRosterDelivered } from './thread-roster.ts';
 export { NAMED_THREAD_SOCKET_URL } from './thread-socket.ts';
 export {
   createMp3Buffer,

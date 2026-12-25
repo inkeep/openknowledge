@@ -145,17 +145,30 @@ async function imageShown(container: HTMLElement, selector: string): Promise<HTM
   return image ?? expect.unreachable('the image was found');
 }
 
+async function untilLoaded(
+  container: HTMLElement,
+  loadEvent: 'load' | 'loadedmetadata',
+  shown: () => boolean,
+): Promise<void> {
+  while (!shown())
+    await new Promise((loaded) =>
+      container.addEventListener(loadEvent, loaded, { capture: true, once: true }),
+    );
+}
+
 async function mediaShown(
   container: HTMLElement,
   tag: 'video' | 'audio',
+  url?: string,
 ): Promise<HTMLMediaElement> {
-  const { readyState = HTMLMediaElement.HAVE_NOTHING } =
-    container.querySelector<HTMLMediaElement>(tag) ?? {};
-  if (readyState < HTMLMediaElement.HAVE_METADATA)
-    await new Promise((loaded) =>
-      container.addEventListener('loadedmetadata', loaded, { capture: true, once: true }),
-    );
-  return element<HTMLMediaElement>(container, tag);
+  await untilLoaded(container, 'loadedmetadata', () => {
+    const media = container.querySelector<HTMLMediaElement>(tag);
+    if (media === null || media.readyState < HTMLMediaElement.HAVE_METADATA) return false;
+    return url === undefined || media.currentSrc === url;
+  });
+  const media = element<HTMLMediaElement>(container, tag);
+  if (url !== undefined) expect(media.currentSrc).toBe(url);
+  return media;
 }
 
 async function pdfShown(container: HTMLElement): Promise<void> {
@@ -374,19 +387,11 @@ interface HeldKind {
 }
 
 async function imageShownFrom(container: HTMLElement, selector: string, url: string) {
-  await waitFor(() => {
-    const image = element<HTMLImageElement>(container, selector);
-    expect(image.currentSrc).toBe(url);
-    expect(image.complete && image.naturalWidth > 0).toBe(true);
+  await untilLoaded(container, 'load', () => {
+    const image = container.querySelector<HTMLImageElement>(selector);
+    return image?.currentSrc === url && image.complete && image.naturalWidth > 0;
   });
-}
-
-async function mediaShownFrom(container: HTMLElement, tag: 'video' | 'audio', url: string) {
-  await waitFor(() => {
-    const media = element<HTMLMediaElement>(container, tag);
-    expect(media.currentSrc).toBe(url);
-    expect(media.readyState).toBeGreaterThanOrEqual(HTMLMediaElement.HAVE_METADATA);
-  });
+  expect(element<HTMLImageElement>(container, selector).currentSrc).toBe(url);
 }
 
 const pixelCopy = () =>
@@ -408,14 +413,14 @@ const HELD_KINDS: readonly HeldKind[] = [
     path: 'media/clip.wav',
     copy: () => objectLink(wavBytes(), 'audio/wav'),
     render: () => <AssetPreview assetPath="media/clip.wav" mediaKind="video" />,
-    shownFrom: (container, url) => mediaShownFrom(container, 'video', url),
+    shownFrom: (container, url) => mediaShown(container, 'video', url),
   },
   {
     name: "a file's audio view",
     path: 'media/sound.wav',
     copy: () => objectLink(wavBytes(), 'audio/wav'),
     render: () => <AssetPreview assetPath="media/sound.wav" mediaKind="audio" />,
-    shownFrom: (container, url) => mediaShownFrom(container, 'audio', url),
+    shownFrom: (container, url) => mediaShown(container, 'audio', url),
   },
   {
     name: "a file's PDF view",

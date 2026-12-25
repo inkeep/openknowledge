@@ -33,7 +33,6 @@ import type { EditorWorkspaceActivityBindings } from './EditorWorkspace';
 const DECK = 'talks/q4-review';
 const DECK_SOURCE = '---\nslides: true\n---\n# Q4 review\n\nFirst slide\n';
 const END_OF_SLIDES_LINE = DECK_SOURCE.indexOf('slides: true') + 'slides: true'.length;
-const KEY_INTERVAL_MS = 400;
 const SETTLE_LIMIT_MS = 3000;
 const EDITOR_MOUNT_LIMIT_MS = 15_000;
 
@@ -289,7 +288,11 @@ const EDITS = [
   },
 ] as const;
 
-const SLOW = { speed: 'slow', speedLabel: `one key every ${KEY_INTERVAL_MS} ms` } as const;
+const LAST_KEY_PAUSE_MS = 400;
+const SLOW = {
+  speed: 'slow',
+  speedLabel: `each key after the page went idle, the last after ${LAST_KEY_PAUSE_MS} ms`,
+} as const;
 const FAST = { speed: 'fast', speedLabel: 'one keyboard burst' } as const;
 
 const [RETYPE, DELETE_LINE] = EDITS;
@@ -486,14 +489,22 @@ function watchForSwap(sourceEditor: HTMLElement) {
   };
 }
 
+function pageIdle(): Promise<void> {
+  return new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => requestIdleCallback(() => resolve()))),
+  );
+}
+
 async function type(keys: readonly string[], speed: 'slow' | 'fast'): Promise<void> {
   if (speed === 'fast') {
     await userEvent.keyboard(keys.join(''));
     return;
   }
-  for (const key of keys) {
+  for (const [index, key] of keys.entries()) {
+    if (index === keys.length - 1)
+      await new Promise<void>((resolve) => setTimeout(resolve, LAST_KEY_PAUSE_MS));
     await userEvent.keyboard(key);
-    await new Promise<void>((resolve) => setTimeout(resolve, KEY_INTERVAL_MS));
+    await pageIdle();
   }
 }
 

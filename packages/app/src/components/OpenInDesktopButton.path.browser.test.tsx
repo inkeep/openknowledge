@@ -111,7 +111,7 @@ test('the link follows the heading the person is at, however they reach the link
   expect(linkedHeading()).toBe('scrolled-further');
 });
 
-test('the link appears once the brain id arrives, under a name shown on hover', async () => {
+test('the link appears once the brain id arrives, under a name shown on focus', async () => {
   onTestFinished(showSoleDocument(storedDocumentPath('notes.md')));
   renderFor('notes.md', null);
   expect(screen.queryByRole('link', { name: 'Open in Desktop' })).toBeNull();
@@ -120,7 +120,8 @@ test('the link appears once the brain id arrives, under a name shown on hover', 
 
   const link = screen.getByRole('link', { name: 'Open in Desktop' });
   expect(screen.queryByRole('tooltip')).toBeNull();
-  await userEvent.hover(link);
+  await userEvent.tab();
+  expect(link).toHaveFocus();
   expect((await screen.findByRole('tooltip')).textContent).toBe('Open in Desktop');
 });
 

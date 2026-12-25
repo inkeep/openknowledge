@@ -1,4 +1,4 @@
-import { expect, test, waitForActiveProviderSynced } from './_helpers';
+import { expect, setHeaderPane, test, waitForActiveProviderSynced } from './_helpers';
 
 const MARKDOWN = '# Sidebar route probe\n\nThe document survives sidebar switching.\n';
 
@@ -73,9 +73,11 @@ test('header, shortcuts and palette switch constrained sidebars without changing
     await page.setViewportSize({ width: 560, height: 800 });
     await expect(files).toHaveAttribute('aria-expanded', 'false');
     await expect(information).toHaveAttribute('aria-expanded', 'false');
+    await setHeaderPane(page, 'agents', true);
     await page.keyboard.press('ControlOrMeta+Alt+KeyS');
     await expect(filesCover).toBeVisible();
     await expect(informationCover).toHaveCount(0);
+    await setHeaderPane(page, 'agents', true);
     await page.keyboard.press('ControlOrMeta+Alt+KeyB');
     await expect(informationCover).toBeVisible();
     await expect(filesCover).toHaveCount(0);

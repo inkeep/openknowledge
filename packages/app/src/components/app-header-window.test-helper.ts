@@ -7,18 +7,16 @@ import { editorWindowMinSize } from '../../../desktop/src/main/window-min-size.t
 import { type BrainWindowOptions, openBrainWindow } from './brain-window.test-helper';
 
 type Platform = OkDesktopBridge['platform'];
-export type HeaderLocale = SupportedLocale | 'pseudo';
 
 export const HEADER_INSTANCE_NAME = 'wt-layout-header-buttons';
 export const CAPTION_WIDTH = { win32: 138, linux: 113 } as const;
 
 export interface HeaderWindowOptions {
   readonly platform: Platform;
-  readonly locale: HeaderLocale;
+  readonly locale: SupportedLocale;
   readonly beta?: boolean;
   readonly viewport?: BrainWindowOptions['viewport'];
   readonly captionReserve?: 'preset' | 'synced';
-  readonly instance?: { readonly label: string; readonly appVersion: string };
 }
 
 export async function openHeaderWindow(options: HeaderWindowOptions) {
@@ -39,29 +37,30 @@ export async function openHeaderWindow(options: HeaderWindowOptions) {
     root.style.removeProperty(reserve);
   });
   const viewport = options.viewport ?? editorWindowMinSize(platform);
-  const language = locale === 'pseudo' ? 'en' : locale;
-  await openBrainWindow({
+  const { endpoint } = await openBrainWindow({
     viewport,
     documents: ['note.md'],
-    reloadSearch: locale === 'pseudo' ? new URLSearchParams({ lang: 'pseudo' }) : undefined,
     threads: [],
     terminal: terminalPaneAnswers(),
     members: {
       platform,
-      instanceLabel: options.instance?.label ?? (beta ? HEADER_INSTANCE_NAME : null),
-      ...(options.instance === undefined ? {} : { appVersion: options.instance.appVersion }),
+      instanceLabel: beta ? HEADER_INSTANCE_NAME : null,
       menu: { dispatch: async () => undefined },
     },
     answers: {
       stateQuery: () => ({ schemaIncompatibility: null }),
     },
     prepare: (endpoint) => {
-      const stored = endpoint.personalSettings.set({ 'appearance.language': language });
+      const stored = endpoint.personalSettings.set({ 'appearance.language': locale });
       endpoint.answerLocal('me.settings.get', async () => {
         await stored;
         return LocalMySettingsSchema.parse(await endpoint.personalSettings.read());
       });
     },
   });
-  return viewport;
+  const changeLanguage = async (next: SupportedLocale) => {
+    await endpoint.personalSettings.set({ 'appearance.language': next });
+    endpoint.sendEvent('settings');
+  };
+  return { viewport, changeLanguage };
 }

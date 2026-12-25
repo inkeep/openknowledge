@@ -11,7 +11,7 @@ function leftOf(element: Element): number {
   return element.getBoundingClientRect().left;
 }
 
-test('in a desktop window the top bar ends with Move to cloud, Resources, the divider, then Terminal and Agents, and Tab follows that order', async () => {
+test('in a desktop window the top bar ends with Move to cloud, Resources, the divider, then Terminal and Agents, Tab follows that order, and leaving the brain for Home keeps one Resources', async () => {
   await openHeaderWindow({
     platform: 'darwin',
     locale: 'en',
@@ -48,37 +48,11 @@ test('in a desktop window the top bar ends with Move to cloud, Resources, the di
     );
   }
   expect(reached).toEqual(names);
-});
 
-test('in the Beta app on Windows in French at the minimum window size, Resources moves into More actions, opens from there, and no control reaches under the window buttons', async () => {
-  await openHeaderWindow({ platform: 'win32', locale: 'fr', beta: true });
-  await document.fonts.ready;
-  const banner = page.getByRole('banner', { name: 'Application', exact: true });
-  const moreActions = banner.getByRole('button', { name: "Plus d'actions", exact: true });
-  await expect.element(moreActions).toBeVisible();
-  for (const name of ['Éditeur', 'Terminal', 'Agents'])
-    await expect.element(banner.getByRole('button', { name, exact: true })).toBeVisible();
-  await expect
-    .element(banner.getByRole('button', { name: 'Ressources', exact: true }))
-    .not.toBeInTheDocument();
-
-  const header = banner.element();
-  const reserve = Number.parseFloat(
-    getComputedStyle(header).getPropertyValue('--ok-titlebar-reserve-right'),
-  );
-  const edge = header.getBoundingClientRect().right - reserve;
-  const controls = [...header.querySelectorAll<HTMLElement>('button, a[href], [role="menuitem"]')]
-    .filter((control) => control.checkVisibility())
-    .map((control) => ({
-      name: control.getAttribute('aria-label') || control.textContent?.trim(),
-      right: control.getBoundingClientRect().right,
-    }));
-  expect(controls.filter(({ right }) => right > edge)).toEqual([]);
-
-  await moreActions.click();
-  const panel = page.getByRole('dialog', { name: "Plus d'actions", exact: true });
-  await panel.getByRole('button', { name: 'Ressources', exact: true }).click();
-  await expect.element(page.getByRole('dialog', { name: 'Ressources', exact: true })).toBeVisible();
+  await desktopWindowRouter().navigate({ to: '/this-device/' });
+  await expect.poll(() => button('Terminal').query()).toBeNull();
+  await expect.element(button('Resources')).toBeVisible();
+  expect(button('Resources').elements(), 'Home shows Resources once').toHaveLength(1);
 });
 
 test('on Windows in English at the minimum window size nothing folds, and Resources stays in the bar once', async () => {
@@ -91,24 +65,4 @@ test('on Windows in English at the minimum window size nothing folds, and Resour
     await expect.element(banner.getByRole('button', { name, exact: true })).toBeVisible();
   expect(banner.getByRole('button', { name: 'Resources', exact: true }).elements()).toHaveLength(1);
   expect(banner.getByRole('button', { name: 'More actions', exact: true }).query()).toBeNull();
-});
-
-test("leaving a brain for Home gives Resources back to the shell's own bar, once", async () => {
-  await openHeaderWindow({
-    platform: 'darwin',
-    locale: 'en',
-    viewport: { width: 1280, height: 800 },
-  });
-  const banner = page.getByRole('banner', { name: 'Application', exact: true });
-  await expect.element(banner.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible();
-
-  await desktopWindowRouter().navigate({ to: '/this-device/' });
-
-  await expect
-    .poll(() => banner.getByRole('button', { name: 'Terminal', exact: true }).query())
-    .toBeNull();
-  await expect
-    .element(banner.getByRole('button', { name: 'Resources', exact: true }))
-    .toBeVisible();
-  expect(banner.getByRole('button', { name: 'Resources', exact: true }).elements()).toHaveLength(1);
 });

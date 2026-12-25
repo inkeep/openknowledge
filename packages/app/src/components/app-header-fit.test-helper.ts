@@ -1,15 +1,10 @@
 import { APP_HEADER_HEIGHT_PX } from '@inkeep/openknowledge-core/constants/chrome';
+import type { SupportedLocale } from '@inkeep/openknowledge-core/i18n/locales';
 import { msg } from '@lingui/core/macro';
-import { fireEvent } from '@testing-library/react';
 import { expect } from 'vitest';
 import { page } from 'vitest/browser';
-import {
-  HEADER_INSTANCE_NAME,
-  type HeaderLocale,
-  type HeaderWindowOptions,
-  openHeaderWindow,
-} from './app-header-window.test-helper';
-import { expectHeaderFont, type HeaderFont, loadHeaderFont } from './header-font.test-helper';
+import { HEADER_INSTANCE_NAME, type HeaderWindowOptions } from './app-header-window.test-helper';
+import { expectHeaderFont, type HeaderFont } from './header-font.test-helper';
 import { titlebarReservePx } from './titlebar-reserve.test-helper';
 
 const brainName = 'brain';
@@ -39,9 +34,8 @@ const catalogs = import.meta.glob<{ messages: Readonly<Record<string, unknown>> 
 );
 
 const CSS_PIXEL_ROUNDING = 1;
-const MIN_TARGET_SIZE_PX = 24;
 
-async function labelsFor(locale: HeaderLocale) {
+async function labelsFor(locale: SupportedLocale) {
   const read = catalogs[`../locales/${locale}/messages.json`];
   if (read === undefined) throw new Error(`Missing header catalog for ${locale}`);
   const { messages: catalog } = await read();
@@ -223,9 +217,7 @@ async function localizedHeader(options: HeaderWindowOptions) {
   };
 }
 
-async function expectHeaderLanguage(locale: HeaderLocale) {
-  if (locale === 'pseudo') return;
-
+async function expectHeaderLanguage(locale: SupportedLocale) {
   await expect
     .poll(() => ({
       lang: document.documentElement.lang,
@@ -235,9 +227,8 @@ async function expectHeaderLanguage(locale: HeaderLocale) {
 }
 
 function expectHeaderActionNames(
-  locale: HeaderLocale,
+  locale: SupportedLocale,
   { label, englishLabel, banner, panel }: Awaited<ReturnType<typeof localizedHeader>>,
-  requireVisible: boolean,
 ) {
   const actionInHeaderOrPanel = (name: string) =>
     banner
@@ -251,38 +242,8 @@ function expectHeaderActionNames(
   ).elements();
   expect(matches, `${locale} has one ${name} button in the header or More actions`).toHaveLength(1);
   const [control] = matches;
-  if (requireVisible) expect(control).toBeVisible();
+  expect(control).toBeVisible();
   expect(control).toHaveAccessibleName(name);
-}
-
-export async function expectHeaderNamesAndLanguage(options: HeaderWindowOptions) {
-  await openHeaderWindow(options);
-  const header = await localizedHeader(options);
-  await expect.element(header.banner).toBeInTheDocument();
-  await expectHeaderLanguage(options.locale);
-  for (const control of [...header.barButtons, ...header.paneButtons, ...header.menuItems]) {
-    await expect.element(control).toBeInTheDocument();
-  }
-  const trigger = header.banner.getByTestId('header-overflow-actions-trigger').query();
-  if (trigger !== null) {
-    expect(trigger).toHaveAccessibleName(header.label('moreActions'));
-    fireEvent.click(trigger);
-    await expect.element(header.panel).toBeInTheDocument();
-  }
-  expectHeaderActionNames(options.locale, header, false);
-}
-
-export async function expectMenuTargetSizes(options: HeaderWindowOptions) {
-  await openHeaderWindow(options);
-  const { windowsMenu, menuItems } = await localizedHeader(options);
-  for (const item of menuItems) await expect.element(item).toBeVisible();
-  const items = windowsMenu.getByRole('menuitem').elements();
-  expect(items.length, 'drawn menu bar items').toBeGreaterThan(0);
-  for (const item of items) {
-    const { width, height } = item.getBoundingClientRect();
-    expect(width, `${item.textContent} menu width`).toBeGreaterThanOrEqual(MIN_TARGET_SIZE_PX);
-    expect(height, `${item.textContent} menu height`).toBeGreaterThanOrEqual(MIN_TARGET_SIZE_PX);
-  }
 }
 
 const SETTLED_FRAMES = 6;
@@ -314,10 +275,7 @@ async function measureSettledHeader(
   return reading;
 }
 
-export async function expectHeaderFits(options: HeaderWindowOptions, font?: HeaderFont) {
-  if (font !== undefined) await loadHeaderFont(font);
-  const viewport = await openHeaderWindow(options);
-  expect({ width: innerWidth, height: innerHeight }).toEqual(viewport);
+export async function expectHeaderFitsNow(options: HeaderWindowOptions, font?: HeaderFont) {
   const localized = await localizedHeader(options);
   const {
     label,
@@ -342,21 +300,16 @@ export async function expectHeaderFits(options: HeaderWindowOptions, font?: Head
   }
 
   const instanceBadge = banner.getByTestId('instance-badge');
-  const instanceName = options.instance?.label ?? (options.beta ? HEADER_INSTANCE_NAME : null);
-  if (instanceName !== null) {
-    await expect
-      .poll(() => instanceBadge.query() !== null || moreActions.query() !== null, {
-        message: 'the instance badge is in the header or behind More actions',
-      })
-      .toBe(true);
-  }
+  await expect
+    .poll(() => instanceBadge.query() !== null || moreActions.query() !== null, {
+      message: 'the instance badge is in the header or behind More actions',
+    })
+    .toBe(true);
   const header = banner.element();
   if (!(header instanceof HTMLElement)) throw new Error('The application header is missing');
   await document.fonts.ready;
-  const fontWidths =
-    font === undefined
-      ? undefined
-      : await expectHeaderFont(font, windowsMenu.getByRole('menuitem').elements());
+  if (font !== undefined)
+    await expectHeaderFont(font, windowsMenu.getByRole('menuitem').elements());
   await expect
     .poll(
       () => {
@@ -391,18 +344,6 @@ export async function expectHeaderFits(options: HeaderWindowOptions, font?: Head
       underReserve: [],
     });
   const fit = await measureSettledHeader(header, options.platform);
-  if (fontWidths !== undefined) {
-    console.info(
-      `[desktop-header-fit ${options.locale}] ${JSON.stringify({
-        viewport: { width: innerWidth, height: innerHeight },
-        rowHeight: fit.row.height,
-        reserve: fit.reserve,
-        clearance: fit.clearance,
-        fontWidths,
-      })}`,
-    );
-  }
-
   expect(Math.abs(fit.row.top), 'header begins at the top of the renderer').toBeLessThanOrEqual(
     CSS_PIXEL_ROUNDING,
   );
@@ -440,25 +381,24 @@ export async function expectHeaderFits(options: HeaderWindowOptions, font?: Head
     await moreActions.click();
     await expect.element(panel).toBeVisible();
   }
-  expectHeaderActionNames(options.locale, localized, true);
+  expectHeaderActionNames(options.locale, localized);
 
   const foldedBadge = panel.getByTestId('instance-badge');
-  if (instanceName === null) {
-    expect(instanceBadge.query()).toBeNull();
-    expect(foldedBadge.query()).toBeNull();
-    return;
-  }
   if (folded && options.platform !== 'darwin') {
     await expect.element(foldedBadge).toBeVisible();
-    expect(badgeName(foldedBadge.element())).toBe(instanceName);
-    expect(badgeAnnouncement(foldedBadge.element())).toContain(instanceName);
+    expect(badgeName(foldedBadge.element())).toBe(HEADER_INSTANCE_NAME);
+    expect(badgeAnnouncement(foldedBadge.element())).toContain(HEADER_INSTANCE_NAME);
     expect(instanceBadge.query()).toBeNull();
     await expect.element(panes).toBeVisible();
     expect(panel.getByRole('group', { name: label('panels'), exact: true }).query()).toBeNull();
   } else {
     await expect.element(instanceBadge).toBeVisible();
-    expect(badgeName(instanceBadge.element())).toBe(instanceName);
-    expect(badgeAnnouncement(instanceBadge.element())).toContain(instanceName);
+    expect(badgeName(instanceBadge.element())).toBe(HEADER_INSTANCE_NAME);
+    expect(badgeAnnouncement(instanceBadge.element())).toContain(HEADER_INSTANCE_NAME);
     expect(foldedBadge.query()).toBeNull();
+  }
+  if (folded) {
+    await moreActions.click();
+    await expect.element(panel).not.toBeInTheDocument();
   }
 }

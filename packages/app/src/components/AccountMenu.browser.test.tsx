@@ -13,7 +13,9 @@ import { setControlPlaneLinks } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import type { PrincipalIdentity } from '@/lib/principal-identity';
 import { accountStorageScope, cloudAccountRef, thisPageCloudServer } from '@/lib/storage-scope';
 import {
   recordDocumentNavigations,
@@ -23,11 +25,11 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { AccountMenu } from './AccountMenu';
 
 const SIGN_OUT_URL = '/auth/sign-out';
-const LOGIN_URL = '/projects/12345678-1234-4234-8234-123456789012/login';
+const LOGIN_URL = '/login';
 const BRAIN_PATH = '/projects/12345678-1234-4234-8234-123456789012/';
 const CLOUD_SERVER = thisPageCloudServer();
 
-type Principal = { id: string; displayName: string; displayEmail: string };
+type Principal = Pick<PrincipalIdentity, 'id' | 'displayName' | 'displayEmail' | 'displayImage'>;
 const ADA: Principal = {
   id: 'account-ada',
   displayName: 'Ada Lovelace',
@@ -48,6 +50,10 @@ vi.mock('@/comments/comment-draft-repository', async (importOriginal) => ({
   purgeCommentDraftsForAccount: purge,
 }));
 vi.mock('@/comments/comment-draft-lifecycle', () => ({ beginCommentDraftSignOut: beginSignOut }));
+vi.mock('@/lib/data/end-account-session', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/data/end-account-session')>();
+  return { ...actual, endAccountSession: vi.fn(actual.endAccountSession) };
+});
 vi.mock('@/lib/brain-session-ended', async (importOriginal) => ({
   beginBrainSessionSignOut: vi.fn(() => true),
   cancelBrainSessionSignOut: vi.fn(),
@@ -114,6 +120,25 @@ async function openMenu(): Promise<void> {
 async function signOutFromMenu(): Promise<void> {
   await openMenu();
   await userEvent.click(await screen.findByRole('menuitem', { name: 'Sign out' }));
+}
+
+async function signOutUpToTheDraftCleanup(draftsCleared: Promise<void>): Promise<void> {
+  const cleanupBegan = Promise.withResolvers<void>();
+  purge.mockImplementationOnce(() => {
+    cleanupBegan.resolve();
+    return draftsCleared;
+  });
+  vi.mocked(endAccountSession).mockClear();
+  await openMenu();
+  const signOut = await screen.findByRole('menuitem', { name: 'Sign out' });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  await userEvent.click(signOut);
+  await cleanupBegan.promise;
+  await vi.mocked(endAccountSession).mock.results[0]?.value;
+  await vi.advanceTimersByTimeAsync(1_000);
 }
 
 function toastMessages(): unknown[] {
@@ -388,12 +413,10 @@ test('a failed draft cleanup does not prevent the sign-out', async () => {
 
 test('pending cleanup does not delay the authentication requests', async () => {
   const { promise, resolve: finish } = Promise.withResolvers<void>();
-  purge.mockReturnValueOnce(promise);
   const navigations = recordDocumentNavigations();
   renderWithI18n(<AccountMenu />);
-  await signOutFromMenu();
+  await signOutUpToTheDraftCleanup(promise);
 
-  await vi.waitFor(() => expect(purge).toHaveBeenCalledOnce());
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(navigations.all).toEqual([]);
   finish();
@@ -401,16 +424,10 @@ test('pending cleanup does not delay the authentication requests', async () => {
 });
 
 test('a draft cleanup that never settles still lets the sign-out land once its wait ends', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true });
-  onTestFinished(() => {
-    vi.useRealTimers();
-  });
-  purge.mockReturnValueOnce(new Promise<void>(() => {}));
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   const navigations = recordDocumentNavigations();
   renderWithI18n(<AccountMenu />);
-  await signOutFromMenu();
-  await vi.waitFor(() => expect(purge).toHaveBeenCalledOnce());
+  await signOutUpToTheDraftCleanup(new Promise<void>(() => {}));
   expect(navigations.all).toEqual([]);
 
   await vi.runOnlyPendingTimersAsync();
@@ -427,9 +444,9 @@ function issued<T>(value: T | undefined): T {
 
 const LINKS = {
   workspaceId: 'ws',
-  signOutUrl: '/projects/12345678-1234-4234-8234-123456789012/auth/sign-out',
-  loginUrl: '/projects/12345678-1234-4234-8234-123456789012/login',
-};
+  signOutUrl: SIGN_OUT_URL,
+  loginUrl: LOGIN_URL,
+} as const;
 
 function installDesktopBillingBridge() {
   const openExternal = vi.fn(async () => {});

@@ -1,4 +1,4 @@
-import type { BrowserContext, WebSocketRoute } from '@playwright/test';
+import type { BrowserContext } from '@playwright/test';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 
@@ -27,24 +27,4 @@ export async function routeDocumentConnectionDrop(
       ws.send(Buffer.from(encoding.toUint8Array(close)));
     });
   });
-}
-
-export async function routeCollabOutage(context: BrowserContext): Promise<{ cut: () => void }> {
-  const live = new Set<WebSocketRoute>();
-  let down = false;
-  await context.routeWebSocket(/\/collab(?:\?|$)/, (ws) => {
-    if (down) {
-      void ws.close();
-      return;
-    }
-    ws.connectToServer();
-    live.add(ws);
-  });
-  return {
-    cut: () => {
-      down = true;
-      for (const ws of live) void ws.close();
-      live.clear();
-    },
-  };
 }

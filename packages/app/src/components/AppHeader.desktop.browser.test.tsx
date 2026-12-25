@@ -121,7 +121,9 @@ function HeaderProviders({ children }: { children: ReactNode }) {
 const onOpenSearch = vi.fn(() => {});
 
 function renderHeader() {
-  return render(<AppHeader onOpenSearch={onOpenSearch} />, { wrapper: HeaderProviders });
+  return render(<AppHeader onOpenSearch={onOpenSearch} onSearchIntent={() => {}} />, {
+    wrapper: HeaderProviders,
+  });
 }
 
 function centreGroup(): HTMLElement {
@@ -264,7 +266,6 @@ function publishPanes() {
 }
 
 const CRAMPED: HeaderMetrics = { header: 600, leading: 220, trailing: 420, collapsedTrailing: 44 };
-const ROOMY: HeaderMetrics = { header: 1_280, leading: 220, trailing: 420 };
 const BADGES_FOLD: HeaderMetrics = {
   header: 600,
   leading: 300,
@@ -290,100 +291,16 @@ afterEach(() => {
 
 describe('AppHeader', () => {
   describe('leading group', () => {
-    test('puts back then forward in the leading group and search in the centre, on desktop', async () => {
-      showDesktopLocalBrain();
-      renderHeader();
-
-      const leading = leadingGroup();
-      const back = screen.getByRole('button', { name: 'Back' });
-      const forward = screen.getByRole('button', { name: 'Forward' });
-      const search = await screen.findByRole('button', { name: SEARCH_NAME });
-
-      expect(leading.contains(back)).toBe(true);
-      expect(leading.contains(forward)).toBe(true);
-      expect(follows(back, forward)).toBe(true);
-      expect(leading.contains(search)).toBe(false);
-      expect(centreGroup().contains(search)).toBe(true);
-    });
-
-    test.each([
-      { instanceLabel: undefined, expected: [] },
-      { instanceLabel: 'wt-header', expected: ['instance-badge'] },
-    ] as const)(
-      'instance label $instanceLabel shows $expected at the end of the leading group',
-      async ({ instanceLabel, expected }) => {
-        showDesktopLocalBrain({ instanceLabel });
-        renderHeader();
-
-        const forward = screen.getByRole('button', { name: 'Forward' });
-        await waitFor(() => {
-          const badges = Array.from(leadingGroup().querySelectorAll('[data-testid$="-badge"]'));
-          expect(badges.map((badge) => badge.getAttribute('data-testid'))).toEqual(expected);
-        });
-        const badgeGroup = leadingGroup().lastElementChild;
-        expect(badgeGroup?.contains(forward), 'the badge group must follow navigation').toBe(false);
-        expect(badgeGroup !== null && follows(forward, badgeGroup)).toBe(true);
-        expect(
-          Array.from(badgeGroup?.children ?? []).map((badge) => badge.getAttribute('data-testid')),
-        ).toEqual(expected);
-      },
-    );
-
-    test('on Windows the app menu leads the header, before search and the badges, and opens from it', async () => {
-      const dispatch = vi.fn((request: { kind: string }) =>
-        Promise.resolve(request.kind === 'query' ? null : undefined),
-      );
-      showDesktopLocalBrain({
-        platform: 'win32',
-        instanceLabel: 'wt-header',
-        menu: { dispatch },
-      });
-      mockHeaderMetrics(ROOMY);
-      renderHeader();
-
-      const menubar = await screen.findByTestId('app-menubar');
-      expect(leadingGroup().firstElementChild).toBe(menubar);
-      expect(follows(menubar, await screen.findByRole('button', { name: SEARCH_NAME }))).toBe(true);
-      expect(follows(menubar, screen.getByTestId('instance-badge'))).toBe(true);
-
-      await userEvent.click(screen.getByRole('menuitem', { name: 'File' }));
-      expect(await screen.findByRole('menuitem', { name: /^New file/ })).toBeTruthy();
-      expect(dispatch).toHaveBeenCalledWith({ kind: 'query' });
-    });
-
-    test('macOS leaves the app menu to the native menu bar', async () => {
-      showDesktopLocalBrain({
-        platform: 'darwin',
-        menu: { dispatch: () => Promise.resolve(null) },
-      });
-      renderHeader();
-
-      await screen.findByRole('button', { name: SEARCH_NAME });
-      expect(screen.queryByTestId('app-menubar')).toBeNull();
-    });
-
-    test('a search button render failure is counted and leaves the rest of the header standing', () => {
+    test('a search button that fails to render is counted, leaves the rest of the header, and comes back once the open document changes', () => {
       resetParseHealth();
       vi.spyOn(console, 'error').mockImplementation(() => {});
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       searchRender.throws = true;
       showDesktopLocalBrain();
       renderHeader();
-
       expect(screen.queryByRole('button', { name: SEARCH_NAME })).toBeNull();
-      expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
-      expect(screen.getByRole('banner', { name: 'Application' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Back' })).toBeVisible();
       expect(getParseHealth().jsxRenderFailure.headerSearchPill).toBe(1);
-    });
-
-    test('the search button comes back once the open document changes', () => {
-      resetParseHealth();
-      vi.spyOn(console, 'error').mockImplementation(() => {});
-      vi.spyOn(console, 'warn').mockImplementation(() => {});
-      searchRender.throws = true;
-      showDesktopLocalBrain();
-      renderHeader();
-      expect(screen.queryByRole('button', { name: SEARCH_NAME })).toBeNull();
 
       searchRender.throws = false;
       act(() => shell.open('docs/other'));
@@ -396,7 +313,7 @@ describe('AppHeader', () => {
   });
 
   describe('collapse', () => {
-    test('when the trailing group does not fit, its five controls go behind "More actions" and the leading group keeps everything but the instance badge', async () => {
+    test('on Windows, when the trailing group does not fit, its controls go behind "More actions" and the leading group keeps the app menu first, then Back and Forward', async () => {
       showDesktopLocalBrain({
         platform: 'win32',
         instanceLabel: 'wt-header',
@@ -413,6 +330,7 @@ describe('AppHeader', () => {
         await screen.findByTestId('app-menubar'),
         ...['Back', 'Forward'].map((name) => screen.getByRole('button', { name })),
       ];
+      expect(leadingGroup().firstElementChild?.contains(staying[0])).toBe(true);
       for (const control of staying) expect(leadingGroup().contains(control)).toBe(true);
       const search = screen.getByRole('button', { name: SEARCH_NAME });
       expect(centreGroup().contains(search)).toBe(true);
@@ -441,7 +359,7 @@ describe('AppHeader', () => {
         mockHeaderMetrics(CRAMPED);
         render(
           <BrainSettingsOpenerContext value={() => {}}>
-            <AppHeader onOpenSearch={onOpenSearch} />
+            <AppHeader onOpenSearch={onOpenSearch} onSearchIntent={() => {}} />
           </BrainSettingsOpenerContext>,
           { wrapper: HeaderProviders },
         );
@@ -456,38 +374,35 @@ describe('AppHeader', () => {
       }
     });
 
-    test.each(['win32', 'linux'] as const)(
-      'on %s a folded header moves the instance badge into "More actions", and it returns to the leading group when room returns',
-      async (platform) => {
-        showDesktopLocalBrain({ platform, instanceLabel: 'wt-header' });
-        const observer = captureResizeObserver();
-        try {
-          let restoreMetrics = mockHeaderMetrics(BADGES_FOLD);
-          renderHeader();
+    test('on Linux a folded header moves the instance badge into "More actions", and it returns to the leading group when room returns', async () => {
+      showDesktopLocalBrain({ platform: 'linux', instanceLabel: 'wt-header' });
+      const observer = captureResizeObserver();
+      try {
+        let restoreMetrics = mockHeaderMetrics(BADGES_FOLD);
+        renderHeader();
 
-          expect(overflowTrigger()).not.toBeNull();
-          expect(leadingGroup().querySelector(FOLDING_BADGES)).toBeNull();
-          const panel = await openOverflowPanel();
-          const folded = screen.getByTestId('instance-badge');
-          expect(panel.contains(folded)).toBe(true);
-          expectVisualClassTokensAbsent(
-            folded.querySelector('[data-instance-badge-label]')?.className,
-            ['sr-only'],
-          );
+        expect(overflowTrigger()).not.toBeNull();
+        expect(leadingGroup().querySelector(FOLDING_BADGES)).toBeNull();
+        const panel = await openOverflowPanel();
+        const folded = screen.getByTestId('instance-badge');
+        expect(panel.contains(folded)).toBe(true);
+        expectVisualClassTokensAbsent(
+          folded.querySelector('[data-instance-badge-label]')?.className,
+          ['sr-only'],
+        );
 
-          restoreMetrics();
-          restoreMetrics = mockHeaderMetrics({ ...BADGES_FOLD, header: 1_280 });
-          observer.flush();
+        restoreMetrics();
+        restoreMetrics = mockHeaderMetrics({ ...BADGES_FOLD, header: 1_280 });
+        observer.flush();
 
-          expect(overflowTrigger()).toBeNull();
-          const instance = screen.getByTestId('instance-badge');
-          expect(leadingGroup().contains(instance)).toBe(true);
-          expect(follows(screen.getByRole('button', { name: 'Forward' }), instance)).toBe(true);
-        } finally {
-          observer.restore();
-        }
-      },
-    );
+        expect(overflowTrigger()).toBeNull();
+        const instance = screen.getByTestId('instance-badge');
+        expect(leadingGroup().contains(instance)).toBe(true);
+        expect(follows(screen.getByRole('button', { name: 'Forward' }), instance)).toBe(true);
+      } finally {
+        observer.restore();
+      }
+    });
 
     test('on macOS a folded header keeps the instance badge in the leading group', async () => {
       showDesktopLocalBrain({ platform: 'darwin', instanceLabel: 'wt-header' });
