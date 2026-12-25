@@ -306,7 +306,7 @@
 .ProseMirror .tableWrapper > table > tbody > tr > td:first-child,
 .ProseMirror .tableWrapper > table > tbody > tr > th:first-child {
   position: sticky;
-  left: 0;
+  left: -0.75px;
   z-index: 1;
 }
 .ProseMirror .tableWrapper > table > tbody > tr > td:first-child {
@@ -315,6 +315,18 @@
 .ProseMirror .tableWrapper > table > tbody > tr > th:first-child {
   background-color: var(--muted);
   z-index: 3;
+}
+@media screen and (forced-colors: none) {
+  .ProseMirror .tableWrapper > table > tbody > tr > :is(td, th):first-child {
+    border-right-style: hidden;
+    background-image: linear-gradient(var(--border) 0 0), linear-gradient(var(--background) 0 0);
+    background-position: right;
+    background-size: 1px 100%;
+    background-repeat: no-repeat;
+  }
+  .ProseMirror .tableWrapper > table > tbody > tr:first-child > :is(td, th):first-child::before {
+    right: 1px;
+  }
 }
 .callout[data-callout-type="note"] {
   --callout-type-color: var(--callout-note-color);

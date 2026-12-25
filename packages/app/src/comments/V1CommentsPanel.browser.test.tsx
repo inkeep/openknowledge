@@ -3,11 +3,14 @@ import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { localApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import { applyTheme, THEMES } from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
+import { textMeasurement } from '../../tests/foundation/theme-contrast.test-helper';
 import type { CommentOutboxRecord } from './comment-draft-repository';
 import type { CommentsFailure, CommentsResult } from './v1-client';
 
@@ -358,4 +361,22 @@ test('folding one page keeps the other pages open and still shows a reply that d
   await userEvent.click(group);
 
   await waitFor(() => expect(cardsIn(document.body).sort()).toEqual(['here', 'other']));
+});
+
+describe('with the app’s colors', () => {
+  withAppStylesheet();
+
+  test.each(THEMES)('the numbers of open comments are readable in the %s theme', async (theme) => {
+    applyTheme(theme);
+    fixture.listThreads.mockResolvedValue(listed([thread('placed')]));
+    const { container } = renderPanel({ view: 'project' });
+    container.className = 'bg-sidebar';
+    await screen.findByTestId('comment-thread-placed');
+    const counts = screen.getAllByText('1');
+    expect(counts).toHaveLength(2);
+
+    for (const count of counts) {
+      expect(textMeasurement(count).ratio).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

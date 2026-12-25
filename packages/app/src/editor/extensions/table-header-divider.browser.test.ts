@@ -130,6 +130,46 @@ test('keeps one visible divider between adjacent table headers as the editor wid
   );
 });
 
+test('keeps the divider beside the first column while the table is scrolled under its pinned header', async ({
+  onTestFinished,
+}) => {
+  const pane = document.createElement('section');
+  pane.dataset.testid = 'editor-scroll-container';
+  pane.style.cssText =
+    'position: fixed; inset: 0 auto auto 0; width: 360px; height: 480px; overflow-y: auto; background: var(--background)';
+  const frame = pane.appendChild(document.createElement('div'));
+  frame.className = 'tiptap-editor';
+  const host = frame.appendChild(document.createElement('div'));
+  document.body.append(pane);
+  onTestFinished(() => pane.remove());
+  const editor = new Editor({
+    element: host,
+    extensions: [...sharedExtensions, FrozenTableHeaders],
+    content: new MarkdownManager({ extensions: coreExtensions }).parse(markdown),
+  });
+  onTestFinished(() => editor.destroy());
+  await expect.element(page.getByText('Region', { exact: true })).toBeVisible();
+  await document.fonts.ready;
+  const wrapper = host.querySelector('.tableWrapper');
+  const header = host.querySelector('th');
+  const pinnedCell = host.querySelector('tr:nth-child(3) > td');
+  assert(wrapper && header && pinnedCell);
+  await expect.poll(() => header.getAnimations().length).toBeGreaterThan(0);
+
+  wrapper.scrollLeft = 150;
+  pane.scrollTop = header.getBoundingClientRect().bottom + 40;
+  await expect
+    .poll(() => Math.abs(header.getBoundingClientRect().top - pane.getBoundingClientRect().top))
+    .toBeLessThan(2);
+
+  const paint = await readPaint(pane);
+  const paneBox = pane.getBoundingClientRect();
+  expect({
+    header: paintedDividerWidth(paint, paneBox, header.getBoundingClientRect()),
+    body: paintedDividerWidth(paint, paneBox, pinnedCell.getBoundingClientRect()),
+  }).toEqual({ header: 1, body: 1 });
+});
+
 test('paints the trailing dividers and right edge of a short body row under its headers', async ({
   onTestFinished,
   signal,

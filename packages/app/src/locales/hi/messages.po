@@ -10327,6 +10327,9 @@ msgstr "कोई मेल नहीं खाता"
 msgid "No one will lose access"
 msgstr "किसी की पहुँच नहीं जाएगी"
 
+msgid "No open comments."
+msgstr "कोई खुली टिप्पणी नहीं है।"
+
 msgid "No other members"
 msgstr "कोई अन्य सदस्य नहीं"
 

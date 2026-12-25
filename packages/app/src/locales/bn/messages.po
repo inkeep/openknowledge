@@ -10327,6 +10327,9 @@ msgstr "কারও সাথে মেলেনি"
 msgid "No one will lose access"
 msgstr "কেউ অ্যাক্সেস হারাবেন না"
 
+msgid "No open comments."
+msgstr "কোনো খোলা মন্তব্য নেই।"
+
 msgid "No other members"
 msgstr "অন্য কোনো সদস্য নেই"
 

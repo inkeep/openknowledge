@@ -15,7 +15,13 @@ import type { HeldWriteHandlers } from '@/editor/provider-pool';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { toast } from '@/lib/toast';
+import {
+  applyTheme,
+  colorContrastOf,
+  THEMES,
+} from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import { PropertyProvider, useProperties } from './PropertyContext';
 import { PropertyPanel } from './PropertyPanel';
 
@@ -501,5 +507,28 @@ describe('adding the first property while the brain has not acknowledged the pag
     });
 
     expect(readFmMap(source(provider))).toEqual({ tags: ['api', 'docs'], status: 'published' });
+  });
+});
+
+describe('the tags row of a page that has no tags', () => {
+  withAppStylesheet();
+
+  test.each(THEMES)('is readable in the %s theme', async (theme) => {
+    applyTheme(theme);
+    const { container } = renderWithI18n(<Panel provider={providerWithTypedBody()} />);
+    container.className = 'bg-background';
+    await userEvent.click(screen.getByRole('button', { name: 'Start property' }));
+    const input = await tagsValue().findElement();
+    const hint = document.createElement('span');
+    hint.textContent = input.getAttribute('placeholder');
+    hint.style.color = getComputedStyle(input, '::placeholder').color;
+    input.after(hint);
+
+    const contrast = await colorContrastOf(screen.getByTestId('property-panel'));
+
+    expect(contrast.failing).toEqual([]);
+    expect(contrast.checked).toEqual(
+      expect.arrayContaining([expect.stringContaining('>tags<'), hint.outerHTML]),
+    );
   });
 });

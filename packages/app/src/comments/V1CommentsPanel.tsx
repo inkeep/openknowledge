@@ -780,6 +780,8 @@ export function V1CommentsPanel({
                 <PanelEmpty>
                   {showResolved ? (
                     <Trans>No resolved comments.</Trans>
+                  ) : resolvedCount > 0 ? (
+                    <Trans>No open comments.</Trans>
                   ) : (
                     <Trans>No comments yet. Select text in the document to add one.</Trans>
                   )}
@@ -844,7 +846,7 @@ export function V1CommentsPanel({
                       className="group flex min-w-0 items-center gap-1.5 rounded text-left text-xs text-muted-foreground hover:text-foreground"
                     >
                       <span className="truncate">{group.documentPath}</span>
-                      <span className="shrink-0 rounded-md bg-muted-foreground/5 px-1.5 font-mono text-[11px] tabular-nums">
+                      <span className="shrink-0 rounded-md bg-muted-foreground/5 px-1.5 font-mono text-[11px] text-[color-mix(in_oklab,currentcolor,var(--foreground)_15%)] tabular-nums">
                         {group.threads.length}
                       </span>
                       <ChevronRight

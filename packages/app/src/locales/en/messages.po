@@ -10327,6 +10327,9 @@ msgstr "No one matches"
 msgid "No one will lose access"
 msgstr "No one will lose access"
 
+msgid "No open comments."
+msgstr "No open comments."
+
 msgid "No other members"
 msgstr "No other members"
 

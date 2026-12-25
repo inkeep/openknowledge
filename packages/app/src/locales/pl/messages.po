@@ -10327,6 +10327,9 @@ msgstr "Brak dopasowań"
 msgid "No one will lose access"
 msgstr "Nikt nie straci dostępu"
 
+msgid "No open comments."
+msgstr "Brak otwartych komentarzy."
+
 msgid "No other members"
 msgstr "Brak innych członków"
 

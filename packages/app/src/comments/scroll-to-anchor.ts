@@ -1,6 +1,7 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import type { EditorView } from '@tiptap/pm/view';
 import type { Editor } from '@tiptap/react';
+import { headerHeightOverBodyRow } from '@/editor/frozen-header-geometry';
 import { startLanding, type TargetMetrics } from '@/editor/landing-controller';
 import {
   claimScrollerForNavigation,
@@ -83,9 +84,11 @@ function measureAnchorViewport(
 ): AnchorViewport | null {
   let start: { top: number; bottom: number };
   let end: { top: number; bottom: number };
+  let headerHeight: number;
   try {
     start = view.coordsAtPos(range.from);
     end = view.coordsAtPos(range.to);
+    headerHeight = headerHeightOverBodyRow(view.domAtPos(range.from).node);
   } catch {
     return null;
   }
@@ -96,7 +99,7 @@ function measureAnchorViewport(
     anchorBottom: Math.max(start.bottom, end.bottom),
     viewTop: box.top,
     viewBottom: Math.min(box.bottom, clip.bottom),
-    insetTop: Math.max(scrollportInsetTop(container), clip.top - box.top),
+    insetTop: Math.max(scrollportInsetTop(container), clip.top - box.top, headerHeight),
   };
 }
 

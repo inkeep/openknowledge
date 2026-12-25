@@ -201,13 +201,6 @@ describe('PropertyPanel tags placeholder row', () => {
     expect(html).toContain('data-widget-type="list"');
     expect(html).toContain('data-key="tags"');
   });
-
-  test('placeholder identity column dims via muted-foreground/60 (visual placeholder cue)', () => {
-    const provider = makeProvider('tags-styling-doc');
-    seedYTextFm(provider, '---\ntitle: Hello\n---\n');
-    const html = renderPanel(provider);
-    expect(html).toContain('text-muted-foreground/60');
-  });
 });
 
 describe('PropertyPanel add-property trigger', () => {

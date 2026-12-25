@@ -10327,6 +10327,9 @@ msgstr "لا يوجد تطابق"
 msgid "No one will lose access"
 msgstr "لن يفقد أحد الوصول"
 
+msgid "No open comments."
+msgstr "لا توجد تعليقات مفتوحة."
+
 msgid "No other members"
 msgstr "لا أعضاء آخرين"
 

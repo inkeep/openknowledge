@@ -9,7 +9,13 @@ import { MIN_DOC_PANEL_WIDTH } from '@/lib/doc-panel-width-store';
 import { i18n } from '@/lib/i18n';
 import spanish from '@/locales/es/messages.json';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
+import {
+  applyTheme,
+  colorContrastOf,
+  THEMES,
+} from '../../tests/foundation/color-contrast.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 import {
   expectScrollingFieldFillsItsBox,
   OVERFLOWING_COMMENT,
@@ -903,4 +909,24 @@ test('resolving and reopening a shared page comment from the keyboard keeps focu
 
   const resolveAgain = await screen.findByRole('button', { name: 'Resolve' });
   expect(document.activeElement).toBe(resolveAgain);
+});
+
+describe('with the app’s colors', () => {
+  withAppStylesheet();
+
+  test.each(THEMES)('a mentioned agent is readable in the %s theme', async (theme) => {
+    applyTheme(theme);
+    const thread = soleMessageThread();
+    const { container } = renderThreadCard(true, {
+      ...thread,
+      messages: [{ ...thread.messages[0], body: 'Ask <@a:codex-acp> to check this.' }],
+    });
+    const mention = container.querySelector('[data-agent-mention]');
+    if (mention === null) throw new Error('The message shows no agent mention');
+
+    const contrast = await colorContrastOf(mention);
+
+    expect(contrast.failing).toEqual([]);
+    expect(contrast.checked).toHaveLength(1);
+  });
 });

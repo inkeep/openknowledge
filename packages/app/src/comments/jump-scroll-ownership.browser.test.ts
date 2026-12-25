@@ -1,8 +1,11 @@
+import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
 import { findQuoteRange } from '@inkeep/openknowledge-core/comments/anchor-search';
-import { Editor } from '@tiptap/core';
+import { type Content, Editor, type Extensions } from '@tiptap/core';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import StarterKit from '@tiptap/starter-kit';
-import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { FrozenTableHeaders } from '@/editor/extensions/frozen-table-headers';
+import { sharedExtensions } from '@/editor/extensions/shared';
 import { startLanding } from '@/editor/landing-controller';
 import {
   __resetScrollRestoreCoordination,
@@ -20,15 +23,20 @@ withAppStylesheet();
 const DOC = 'recipes/stir-fry';
 const ANCHOR = () => ({ from: 1, to: 5 });
 
-function mountScrollingEditor(height: number, content: string) {
+function mountScrollingEditor(
+  height: number,
+  content: Content,
+  extensions: Extensions = [StarterKit],
+) {
   const scroller = document.createElement('div');
+  scroller.dataset.testid = 'editor-scroll-container';
   scroller.style.height = `${height}px`;
   scroller.style.overflowY = 'auto';
   const host = document.createElement('div');
   scroller.append(host);
   document.body.append(scroller);
   onTestFinished(() => scroller.remove());
-  const editor = new Editor({ element: host, content, extensions: [StarterKit] });
+  const editor = new Editor({ element: host, content, extensions });
   onTestFinished(() => editor.destroy());
   return { editor, host, scroller };
 }
@@ -180,5 +188,57 @@ describe('a jump to a passage more than one screen away', () => {
     expect(scroller.scrollTop).toBe(80);
     expect(getDocScrollState(DOC)?.mode).toBe('source');
     expect(scroller.style.overflowAnchor).toBe('');
+  });
+});
+
+describe('a jump inside a long table whose header stays in view', () => {
+  function longTable() {
+    const rows = Array.from({ length: 192 }, (_, index) => `| Station ${index + 1}. | Open |`);
+    const { editor, scroller } = mountScrollingEditor(
+      SCROLLER_HEIGHT,
+      new MarkdownManager({ extensions: coreExtensions }).parse(
+        `| Name | State |\n| --- | --- |\n${rows.join('\n')}\n\n${'After.\n\n'.repeat(40)}`,
+      ),
+      [...sharedExtensions, FrozenTableHeaders],
+    );
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    onTestFinished(() => {
+      __resetScrollRestoreCoordination();
+      vi.useRealTimers();
+    });
+    const header = scroller.querySelector('th');
+    assert(header);
+    const headerIsPinned = () =>
+      expect
+        .poll(() =>
+          Math.abs(header.getBoundingClientRect().top - scroller.getBoundingClientRect().top),
+        )
+        .toBeLessThan(2);
+    return { editor, scroller, headerIsPinned };
+  }
+
+  test('shows the row below the header', async () => {
+    const { editor, scroller, headerIsPinned } = longTable();
+
+    scrollAnchorIntoView(editor, passageNamed('Station 180.'), DOC);
+    await landingEnds();
+
+    expect(scroller.scrollTop).toBeGreaterThan(SCROLLER_HEIGHT);
+    await headerIsPinned();
+    const passage = passageNamed('Station 180.')(editor.state.doc);
+    assert(passage);
+    const { left, top, bottom } = editor.view.coordsAtPos(passage.from);
+    const shown = document.elementFromPoint(left + 2, (top + bottom) / 2);
+    expect(shown?.closest('td, th')?.textContent).toBe('Station 180.');
+  });
+
+  test('stays put for a passage in the header itself', async () => {
+    const { editor, scroller, headerIsPinned } = longTable();
+    scroller.scrollTop = 3_000;
+    await headerIsPinned();
+
+    scrollAnchorIntoView(editor, passageNamed('Name'), DOC, { instant: true });
+
+    expect(scroller.scrollTop).toBe(3_000);
   });
 });

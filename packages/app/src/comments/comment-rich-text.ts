@@ -77,7 +77,7 @@ export const CommentPersonMark = Mark.create({
 });
 
 export const COMMENT_AGENT_CHIP_CLASS =
-  'rounded bg-identity-1/10 px-0.5 font-medium text-identity-1';
+  'rounded bg-identity-1/10 px-0.5 font-medium text-[color-mix(in_oklab,var(--identity-1)_65%,var(--foreground))]';
 
 export const CommentAgentMark = Mark.create({
   name: 'commentAgent',

@@ -10327,6 +10327,9 @@ msgstr "Tidak ada yang cocok"
 msgid "No one will lose access"
 msgstr "Tidak ada yang akan kehilangan akses"
 
+msgid "No open comments."
+msgstr "Tidak ada komentar terbuka."
+
 msgid "No other members"
 msgstr "Tidak ada anggota lain"
 

@@ -10327,6 +10327,9 @@ msgstr "일치하는 사람이 없습니다"
 msgid "No one will lose access"
 msgstr "접근 권한을 잃는 사람이 없습니다"
 
+msgid "No open comments."
+msgstr "열린 댓글이 없습니다."
+
 msgid "No other members"
 msgstr "다른 멤버 없음"
 

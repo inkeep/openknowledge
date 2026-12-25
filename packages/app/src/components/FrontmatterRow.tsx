@@ -557,7 +557,7 @@ function PlaceholderIdentity({ keyName, type }: { keyName: string; type: Frontma
         aria-hidden
         data-testid="property-placeholder-icon"
         data-key={keyName}
-        className="flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground/60"
+        className="flex h-7 w-7 shrink-0 items-center justify-center text-muted-foreground"
       >
         <Icon className="size-3.5" />
       </span>
@@ -565,7 +565,7 @@ function PlaceholderIdentity({ keyName, type }: { keyName: string; type: Frontma
         <span
           data-testid="property-placeholder-name"
           data-key={keyName}
-          className="block h-7 truncate px-2 py-1.5 text-sm leading-tight text-muted-foreground/60"
+          className="block h-7 truncate px-2 py-1.5 text-sm leading-tight text-muted-foreground"
         >
           {keyName}
         </span>

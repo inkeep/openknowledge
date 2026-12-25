@@ -10327,6 +10327,9 @@ msgstr "Aucun résultat"
 msgid "No one will lose access"
 msgstr "Personne ne perdra l’accès"
 
+msgid "No open comments."
+msgstr "Aucun commentaire ouvert."
+
 msgid "No other members"
 msgstr "Aucun autre membre"
 

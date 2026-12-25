@@ -10327,6 +10327,9 @@ msgstr "沒有符合的人員"
 msgid "No one will lose access"
 msgstr "沒有人會失去存取權"
 
+msgid "No open comments."
+msgstr "沒有未解決的註解。"
+
 msgid "No other members"
 msgstr "沒有其他成員"
 

@@ -10329,6 +10329,9 @@ msgstr "Никого не найдено"
 msgid "No one will lose access"
 msgstr "Никто не потеряет доступ"
 
+msgid "No open comments."
+msgstr "Нет открытых комментариев."
+
 msgid "No other members"
 msgstr "Других участников нет"
 

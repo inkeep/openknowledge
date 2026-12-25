@@ -325,7 +325,7 @@ test('a link to a reply that is open for editing focuses that reply under its ow
   await expect.element(edited.getByRole('textbox', { name: 'Edit message' })).toBeVisible();
 });
 
-test('after a reload, cached threads that are all resolved keep the loading cards until the first read', async () => {
+test('after a reload, cached threads that are all resolved keep the loading cards until the first read, which says none are open', async () => {
   const place = newCloudPlace();
   const resolvedThread = {
     ...documentThread(place.docId, 'thread-resolved', 'Resolved comment'),
@@ -342,12 +342,14 @@ test('after a reload, cached threads that are all resolved keep the loading card
   await waitFor(() => expect(panelState()).toBe('cached:threads'));
   expect(screen.getByRole('status', { name: 'Comments' })).toBeTruthy();
   expect(screen.queryByText(NO_COMMENTS)).toBeNull();
+  expect(screen.queryByText('No open comments.')).toBeNull();
 
   await act(async () => read.resolve({ ok: true, value: [resolvedThread] }));
 
   await waitFor(() => expect(panelState()).toBe('ready'));
   expect(screen.queryByRole('status', { name: 'Comments' })).toBeNull();
-  expect(screen.getByText(NO_COMMENTS)).toBeTruthy();
+  expect(screen.getByText('No open comments.')).toBeTruthy();
+  expect(screen.queryByText(NO_COMMENTS)).toBeNull();
 });
 
 test('removing the last queued comment moves focus to Undo, then to the panel once the undo window closes', async () => {

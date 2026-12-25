@@ -62,6 +62,14 @@ export function freezableHeaderCellAt(node: Node): FreezableHeaderCell | null {
   return headerRow?.contains(cell) ? { cell, table, headerRow } : null;
 }
 
+export function headerHeightOverBodyRow(node: Node): number {
+  const element = node instanceof Element ? node : node.parentElement;
+  const table = element?.closest<HTMLTableElement>('.tableWrapper > table');
+  const headerRow = table ? freezableHeaderRow(table) : null;
+  if (!headerRow || headerRow.contains(node)) return 0;
+  return headerRow.getBoundingClientRect().height;
+}
+
 export function freezableTables(editorDom: Element): FreezableTable[] {
   const tables: FreezableTable[] = [];
   if (!editorDom.getElementsByClassName('tableWrapper').item(0)) return tables;
