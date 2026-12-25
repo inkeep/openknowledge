@@ -186,7 +186,11 @@ export function PeopleChipsField<Person>({
           </ComboboxChipsFrame>
           {action}
         </div>
-        <ComboboxContent anchor={anchor} className={cn(query.trim() === '' && 'hidden')}>
+        <ComboboxContent
+          data-bug-report-draft=""
+          anchor={anchor}
+          className={cn(query.trim() === '' && 'hidden')}
+        >
           <ComboboxEmpty>{noMatches}</ComboboxEmpty>
           <ComboboxList>
             {(person: Person) => (

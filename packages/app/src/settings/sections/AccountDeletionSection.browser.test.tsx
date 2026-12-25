@@ -1355,7 +1355,14 @@ describe('handing over what only you own', () => {
 
     await userEvent.clear(search);
     await userEvent.type(search, 'zed');
-    expect(screen.getByText(exactTextContent('No one in Labs matches “zed”'))).toBeTruthy();
+    for (const shown of [
+      search,
+      screen.getByText(exactTextContent('No one in Labs matches “zed”'), { selector: 'span' }),
+    ])
+      expect(
+        shown.closest('[data-bug-report-draft]'),
+        'a report’s screenshot leaves out the words somebody searches for',
+      ).not.toBeNull();
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Delete with my account',
     ]);

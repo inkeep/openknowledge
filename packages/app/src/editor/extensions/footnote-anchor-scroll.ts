@@ -28,6 +28,19 @@ function scrollToDefinition(pane: Element, top: number): unknown {
   return pane.scrollTo({ top, behavior: smoothScrollBehavior() });
 }
 
+function scrollFinished(
+  scroll: unknown,
+  pane: Element,
+  definition: HTMLElement,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (scroll instanceof Promise) return scroll;
+  if (missedDefinitionScrollTop(pane, definition) === undefined) return Promise.resolve();
+  return new Promise((resolve) => {
+    pane.addEventListener('scrollend', resolve, { once: true, signal });
+  });
+}
+
 export const FootnoteAnchorScroll = Extension.create({
   name: 'footnoteAnchorScroll',
 
@@ -61,12 +74,13 @@ export const FootnoteAnchorScroll = Extension.create({
                 behavior: smoothScrollBehavior(),
                 block: 'start',
               });
-              if (!pane || !(result instanceof Promise)) return true;
+              if (!pane) return true;
 
               const route = currentRoute();
               const attempt = new AbortController();
               const pendingDiagramHeights = new Map<Element, number>();
-              let recoveryFinished = false;
+              let correctedTop: number | undefined;
+              let correctedFrom: number | undefined;
               let diagramLayoutChanged = false;
               const cancel = () => {
                 if (cancelPending !== cancel) return;
@@ -87,7 +101,7 @@ export const FootnoteAnchorScroll = Extension.create({
                   diagram.compareDocumentPosition(definition) & Node.DOCUMENT_POSITION_FOLLOWING,
                 );
               const settle = () => {
-                if (attempt.signal.aborted || !recoveryFinished) return;
+                if (attempt.signal.aborted) return;
                 if (!isCurrent()) {
                   cancel();
                   return;
@@ -128,15 +142,22 @@ export const FootnoteAnchorScroll = Extension.create({
               for (const type of ['wheel', 'touchstart', 'pointerdown', 'keydown', 'click']) {
                 doc.addEventListener(type, onInput, options);
               }
-              void result.then(() => {
+              const arrive = () => {
                 if (attempt.signal.aborted) return;
                 if (!isCurrent()) {
                   cancel();
                   return;
                 }
-                const correctionTop = missedDefinitionScrollTop(pane, definition);
-                const recovery =
-                  correctionTop === undefined ? undefined : scrollToDefinition(pane, correctionTop);
+                const missedTop = missedDefinitionScrollTop(pane, definition);
+                if (
+                  missedTop !== undefined &&
+                  (missedTop !== correctedTop || pane.scrollTop !== correctedFrom)
+                ) {
+                  correctedTop = missedTop;
+                  correctedFrom = pane.scrollTop;
+                  follow(scrollToDefinition(pane, missedTop));
+                  return;
+                }
                 for (const diagram of view.dom.querySelectorAll(
                   '.mermaid-rendering[data-component-type="mermaid"]',
                 )) {
@@ -153,11 +174,11 @@ export const FootnoteAnchorScroll = Extension.create({
                   childList: true,
                   attributeFilter: ['class'],
                 });
-                void Promise.resolve(recovery).then(() => {
-                  recoveryFinished = true;
-                  settle();
-                }, cancel);
-              }, cancel);
+              };
+              const follow = (scroll: unknown) => {
+                void scrollFinished(scroll, pane, definition, attempt.signal).then(arrive, cancel);
+              };
+              follow(result);
               return true;
             },
           },

@@ -39,10 +39,12 @@ export function SettingsListFinderBar({ children }: { readonly children: ReactNo
 
 export function SettingsListFinderSearch({
   label,
+  takesAddress = false,
   className,
   ref,
 }: {
   readonly label: string;
+  readonly takesAddress?: boolean;
   readonly className?: string;
   readonly ref?: Ref<HTMLInputElement>;
 }) {
@@ -51,6 +53,7 @@ export function SettingsListFinderSearch({
     <InputGroup className={className}>
       <InputGroupInput
         ref={ref}
+        data-bug-report-draft={takesAddress ? '' : undefined}
         type="search"
         aria-label={label}
         placeholder={label}

@@ -125,7 +125,11 @@ export function InviteSearchField<Item>({
           }}
         />
       </ComboboxChipsFrame>
-      <ComboboxContent anchor={anchor} hidden={!open}>
+      <ComboboxContent
+        data-bug-report-draft={query.trim() === '' ? undefined : ''}
+        anchor={anchor}
+        hidden={!open}
+      >
         <ComboboxStatus className="border-b px-3 py-2 text-1sm text-muted-foreground empty:border-0 empty:p-0">
           {topNote}
         </ComboboxStatus>

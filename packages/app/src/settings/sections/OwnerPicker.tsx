@@ -136,6 +136,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
     >
       {props.inline ? (
         <ComboboxInput
+          data-bug-report-draft=""
           aria-label={label}
           placeholder={placeholder}
           autoFocus={props.autoFocus}
@@ -186,6 +187,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
       >
         {props.inline ? null : (
           <ComboboxPopupSearch
+            data-bug-report-draft=""
             aria-label={t`Search by name or email`}
             placeholder={t`Search by name or email`}
             onKeyDown={rowChoice.onInputKeyDown}
@@ -202,7 +204,7 @@ export function OwnerPicker(props: OwnerPickerProps) {
               <Trans>No one else is in {workspaceName}</Trans>
             </span>
           ) : (
-            <span>
+            <span data-bug-report-draft="">
               <Trans>
                 No one in {workspaceName} matches “{typed}”
               </Trans>

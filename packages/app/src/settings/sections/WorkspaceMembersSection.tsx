@@ -516,7 +516,7 @@ function useRoleLabel(): (role: OpenEnum<WorkspaceRole> | null) => string {
 
 function MemberSearch({ ref }: { readonly ref?: Ref<HTMLInputElement> }) {
   const { t } = useLingui();
-  return <SettingsListFinderSearch ref={ref} label={t`Find a member`} />;
+  return <SettingsListFinderSearch ref={ref} label={t`Find a member`} takesAddress />;
 }
 
 function MemberResults({

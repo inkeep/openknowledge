@@ -314,19 +314,67 @@ function FindOverAPanel() {
   );
 }
 
-async function openReplaceOverAPanel(query: string) {
-  renderWithI18n(<FindOverAPanel />);
-  const panel = page.getByRole('region', { name: 'Panel over the page' });
+async function openReplace(query: string) {
   const bar = page.getByTestId('find-replace-bar');
   const find = bar.getByRole('textbox', { name: 'Find', exact: true });
   await userEvent.keyboard(FIND_SHORTCUT);
   await expect.element(find).toHaveFocus();
-  await expect.element(panel).toContainElement(bar.element() as HTMLElement);
   await userEvent.fill(find, query);
   await userEvent.click(bar.getByRole('button', { name: 'Show replace', exact: true }));
   await userEvent.fill(bar.getByRole('textbox', { name: 'Replace', exact: true }), 'pin');
+  return { bar, find, status: bar.getByRole('status') };
+}
+
+async function openReplaceOverAPanel(query: string) {
+  renderWithI18n(<FindOverAPanel />);
+  const panel = page.getByRole('region', { name: 'Panel over the page' });
+  const { bar, find } = await openReplace(query);
+  await expect.element(panel).toContainElement(bar.element() as HTMLElement);
   return { panel, bar, find };
 }
+
+test.each(['Replace current match', 'Replace all matches'])(
+  '%s on the last match hands focus to the Find box',
+  async (name) => {
+    openPage('<p>One needle here.</p>');
+    renderWithI18n(<FindReplaceController activePath={DOC_NAME} isSourceMode={false} />);
+    const { bar, find, status } = await openReplace('needle');
+    await expect.element(status).toHaveTextContent('1 / 1');
+
+    await userEvent.click(bar.getByRole('button', { name, exact: true }));
+
+    await expect.element(status).toHaveTextContent('No results');
+    await expect.element(find).toHaveFocus();
+  },
+);
+
+test('Enter in the Replace box on the last match leaves focus there', async () => {
+  const editor = openPage('<p>One needle here.</p>');
+  renderWithI18n(<FindReplaceController activePath={DOC_NAME} isSourceMode={false} />);
+  const { bar, status } = await openReplace('needle');
+  await expect.element(status).toHaveTextContent('1 / 1');
+
+  await userEvent.keyboard('{Enter}');
+
+  await expect.element(status).toHaveTextContent('No results');
+  expect(editor.getText()).toBe('One pin here.');
+  await expect.element(bar.getByRole('textbox', { name: 'Replace', exact: true })).toHaveFocus();
+});
+
+test('writing over the last match on the page keeps focus on the page', async () => {
+  const editor = openPage('<p>One needle here.</p>');
+  renderWithI18n(<FindReplaceController activePath={DOC_NAME} isSourceMode={false} />);
+  const { bar, status } = await openReplace('needle');
+  await expect.element(status).toHaveTextContent('1 / 1');
+
+  await userEvent.click(bar.getByRole('button', { name: 'Next match', exact: true }));
+  await userEvent.dblClick(page.getByText('needle', { exact: true }));
+  await userEvent.keyboard('thread');
+
+  await expect.element(status).toHaveTextContent('No results');
+  expect(editor.getText()).toBe('One thread here.');
+  expect(editor.view.dom).toHaveFocus();
+});
 
 test.each(['Enter in the Replace box', 'the Replace current match button'])(
   '%s goes on replacing after the first match uncovers the page and the bar moves with it',

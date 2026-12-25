@@ -308,7 +308,9 @@ export function InvitePeopleFields({
                       {problem === null ? null : (
                         <AlertCircle className="size-3 shrink-0" aria-hidden="true" />
                       )}
-                      <span className="truncate">{chip}</span>
+                      <span data-bug-report-draft="" className="truncate">
+                        {chip}
+                      </span>
                       {problem === null ? null : (
                         <span className="sr-only">{problemMessage(chip, problem)}</span>
                       )}
@@ -318,6 +320,7 @@ export function InvitePeopleFields({
               </ComboboxValue>
               <ComboboxChipsInput
                 ref={fieldRef}
+                data-bug-report-draft=""
                 role="textbox"
                 aria-autocomplete="none"
                 aria-expanded={undefined}
@@ -351,7 +354,9 @@ export function InvitePeopleFields({
               ) : (
                 <ul className="flex flex-col gap-1">
                   {problems.map(({ entry, problem }) => (
-                    <li key={`${problem}:${entry}`}>{problemMessage(entry, problem)}</li>
+                    <li key={`${problem}:${entry}`} data-bug-report-draft="">
+                      {problemMessage(entry, problem)}
+                    </li>
                   ))}
                 </ul>
               )}

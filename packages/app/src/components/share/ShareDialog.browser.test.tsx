@@ -1833,7 +1833,12 @@ describe('sharing from the dialog', () => {
     await within(dialog).findByText('Sarah');
     const field = within(dialog).getByRole('combobox', { name: ADD_PEOPLE });
     await userEvent.type(field, 'dana@example.test');
-    await screen.findByRole('option', { name: /dana@example\.test.*Guest/ });
+    const suggested = await screen.findByRole('option', { name: /dana@example\.test.*Guest/ });
+    for (const shown of [field, suggested])
+      expect(
+        shown.closest('[data-bug-report-draft]'),
+        'a report’s screenshot leaves out the address and the list that repeats it',
+      ).not.toBeNull();
     members.push(DANA);
     fake.refuseNextWrite(publicApiError(409, 'RECIPIENT_IS_MEMBER', 'Member'));
     await userEvent.type(field, '{Enter}');
@@ -2793,7 +2798,10 @@ describe('managing people who were added', () => {
   test('an unfamiliar grant stays visible in See all', async () => {
     const dialog = await withUnfamiliarGrant(withSixPeople());
     await userEvent.click(within(dialog).getByRole('button', { name: /See all/ }));
-    await within(dialog).findByRole('textbox', { name: 'Search people' });
+    expect(
+      await within(dialog).findByRole('textbox', { name: 'Search people' }),
+      'a report’s screenshot leaves these words out',
+    ).toHaveAttribute('data-bug-report-draft');
     expect(within(dialog).getByText('Reload the page to see all sharing details.')).toBeVisible();
   });
 

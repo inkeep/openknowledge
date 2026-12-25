@@ -427,6 +427,9 @@ describe('WorkspaceMembersSection: company access', () => {
     async ({ companyDomains }) => {
       const h = mountMembers({ ...ACME, companyDomains });
       const search = await screen.findByRole('searchbox', { name: 'Find a member' });
+      expect(search, 'a report’s screenshot leaves these words out').toHaveAttribute(
+        'data-bug-report-draft',
+      );
       await h.user.type(search, 'Ana');
       const top = search.getBoundingClientRect().top;
       const loading = h.fake.hold('workspaces.companyDomains.list');

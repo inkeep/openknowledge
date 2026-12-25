@@ -609,7 +609,12 @@ describe('Invite people to a brain', () => {
     });
     const dialog = await openInvite(h);
     await typeEmail(h, dialog, 'kim@example.com');
-    await screen.findByRole('option', { name: /kim@example\.com/ });
+    const suggested = await screen.findByRole('option', { name: /kim@example\.com/ });
+    for (const shown of [field(dialog), suggested])
+      expect(
+        shown.closest('[data-bug-report-draft]'),
+        'a report’s screenshot leaves out the address and the list that repeats it',
+      ).not.toBeNull();
     await h.user.keyboard('{Enter}');
     await vi.waitFor(() => expect(row(dialog, 'kim@example.com')).toBeVisible());
     expect(within(dialog).getByRole('button', { name: 'Invite 1 person' })).toBeEnabled();

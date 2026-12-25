@@ -302,6 +302,12 @@ export function FindReplaceController({
     (control?.matches(':enabled') ? control : findInputRef.current)?.focus();
   }, [coverHost, findState.open]);
 
+  useLayoutEffect(() => {
+    void matchSummary;
+    const control = controlsOf(barRef.current)[focusedControlRef.current];
+    if (control?.matches(':disabled')) findInputRef.current?.focus();
+  }, [matchSummary]);
+
   useEffect(() => {
     if (!findState.open || !findInputRef.current) return;
     const handle = requestAnimationFrame(() => focusAndSelect(findInputRef.current));

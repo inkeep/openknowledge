@@ -3984,12 +3984,21 @@ describe('invite teammates step', () => {
         return invitation();
       },
     });
+    expect(
+      invitationsField(),
+      'a report’s screenshot leaves out an address still being typed',
+    ).toHaveAttribute('data-bug-report-draft');
     await enter('ana@acme.com, bo@acme.com, cy@acme.com');
     await waitFor(() => expect(calls.invite).toHaveBeenCalled());
     expect(invitationsField()).toBeDisabled();
     await userEvent.dblClick(screen.getByText('ana@acme.com'), { force: true });
     expect(invitationsField().value).toBe('');
     expect(chips()).toEqual(emails);
+    for (const email of emails)
+      expect(
+        screen.getByText(email).closest('[data-bug-report-draft]'),
+        'a report’s screenshot leaves out an address the page took when focus left the field',
+      ).not.toBeNull();
     answered.resolve();
     const proceed = await screen.findByTestId('setup-invite-continue');
     expect(calls.invite.mock.calls.map(([input]) => input)).toEqual(
@@ -4079,9 +4088,12 @@ describe('invite teammates step', () => {
 
     await enter('not-an-email');
 
-    expect((await screen.findByTestId('setup-invite-problems')).textContent).toBe(
-      'not-an-email is not a valid email address.',
-    );
+    const problems = await screen.findByTestId('setup-invite-problems');
+    expect(problems.textContent).toBe('not-an-email is not a valid email address.');
+    expect(
+      within(problems).getByRole('listitem'),
+      'a report’s screenshot leaves out a line that repeats an address',
+    ).toHaveAttribute('data-bug-report-draft');
     expect(screen.queryByTestId('setup-invite-offline')).toBeNull();
     expect(chips()).toEqual(['bo@acme.com', 'cy@acme.com', 'not-an-email']);
     expect(screen.queryByTestId('setup-invite-continue')).toBeNull();
