@@ -23,7 +23,11 @@ import { restoreFromMdx } from './autolink-void-html-guard.ts';
 import { restoreBackslashEscapesPlugin } from './backslash-escape-guard.ts';
 import { calloutTransformerPlugin, REMARK_GITHUB_ALERTS_OPTIONS } from './callout-transformer.ts';
 import { commentPromoterPlugin } from './comment-promoter.ts';
-import { dedentBlockJsxClose } from './dedent-block-jsx-close.ts';
+import {
+  dedentBlockJsxClose,
+  type RemovedIndent,
+  restoreIndentedPositions,
+} from './dedent-block-jsx-close.ts';
 import { detailsAccordionPromoterPlugin } from './details-accordion-promoter.ts';
 import { divAlignPromoterPlugin } from './div-align-promoter.ts';
 import {
@@ -254,12 +258,14 @@ export function parseMdToEditorMdast(rawSource: string, processor: Processor): M
 function prepareParserSource(rawSource: string): {
   source: string;
   hadBom: boolean;
+  removed: readonly RemovedIndent[];
   tokens: string;
 } {
   const { source: rawAfterBom, hadBom } = splitDocumentHeadBom(rawSource);
-  const source = dedentBlockJsxClose(rawAfterBom);
+  const removed: RemovedIndent[] = [];
+  const source = dedentBlockJsxClose(rawAfterBom, removed);
   const tokens = protectParserSource(source);
-  return { source, hadBom, tokens };
+  return { source, hadBom, removed, tokens };
 }
 
 export type ParserContextLayers = readonly [protectedTokens: string, nonRenderingMask: string];
@@ -272,14 +278,20 @@ export function parserContextLayers(rawSource: string): ParserContextLayers {
 function parseTransformedMdast(
   rawSource: string,
   processor: Processor,
-): { source: string; hadBom: boolean; transformed: MdastRoot } {
-  const { source, hadBom, tokens } = prepareParserSource(rawSource);
+): {
+  source: string;
+  hadBom: boolean;
+  removed: readonly RemovedIndent[];
+  transformed: MdastRoot;
+} {
+  const { source, hadBom, removed, tokens } = prepareParserSource(rawSource);
   const file = new VFile(tokens);
   const tree = processor.parse(file);
   file.value = source;
   return {
     source,
     hadBom,
+    removed,
     transformed: withSharedPositionLookups(() => processor.runSync(tree, file)) as MdastRoot,
   };
 }
@@ -303,10 +315,11 @@ function parseToMdast(
   processor: Processor,
   materializeBlankRuns: boolean,
 ): MdastRoot {
-  const { source, hadBom, transformed } = parseTransformedMdast(rawSource, processor);
+  const { source, hadBom, removed, transformed } = parseTransformedMdast(rawSource, processor);
   if (materializeBlankRuns) insertInteriorBlankRunParagraphs(transformed, source);
   const captured = captureDocBoundary(transformed, source, hadBom);
   if (materializeBlankRuns && captured) materializeDocEdgeBlankRuns(transformed, captured);
+  restoreIndentedPositions(transformed, removed);
   return transformed;
 }
 

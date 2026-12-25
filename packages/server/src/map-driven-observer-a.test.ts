@@ -10,6 +10,7 @@ import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN } from './agent-sessions.ts';
 import { composeAndWriteRawBody } from './bridge-intake.ts';
 import { FILE_WATCHER_ORIGIN } from './external-change.ts';
+import { xmlTextContaining } from './fragment-text.test-helper.ts';
 import { getLogger } from './logger.ts';
 import type { LossCaptureEventInput } from './loss-capture-model.ts';
 import { computeMapDrivenBodySplice } from './map-driven-splice.ts';
@@ -922,6 +923,8 @@ const TASKS_WITH_TASK_LAST = `| Owner | Status | Task |
 |  |  | Total |
 `;
 const COMPACT = '|a|b|c|\n|-|:-:|-|\n|1|2|\n|3|\n|1|1|1|\n';
+const TABS =
+  '<Tabs>\n  <Tab label="One">\n\n  - one\n\n  </Tab>\n  <Tab label="Two">\n\n  - two\n\n  </Tab>\n</Tabs>';
 const UNUSUAL_SPELLING = '# Tight\nText *star* __under__\n\n* a\n* b\n\n~~~js\nlet a;\n~~~\n';
 
 test.for([
@@ -967,6 +970,18 @@ test.for([
     edited: '[*Guide*](guide.md) stays.\n\nAfter\n',
     saved: '*[Guide](guide.md)* stays.\n\nAfter\n',
   },
+  {
+    edit: 'a word is typed right below tabs with indented closing tags',
+    page: `---\ntitle: Tips\n---\n\n${TABS}\n\nMiddle words.\n\nLast words.\n`,
+    edited: `${TABS}\n\nMiddle new words.\n\nLast words.\n`,
+    saved: `---\ntitle: Tips\n---\n\n${TABS}\n\nMiddle new words.\n\nLast words.\n`,
+  },
+  {
+    edit: 'a word is typed after empty lines below tabs with indented closing tags',
+    page: `${TABS}\n\n\n\nMiddle words.\n\nLast words.\n`,
+    edited: `${TABS}\n\n\n\nMiddle new words.\n\nLast words.\n`,
+    saved: `${TABS}\n\n\n\nMiddle new words.\n\nLast words.\n`,
+  },
 ])(
   'the page and its Markdown keep what one person did when $edit',
   ({ page, edited, saved }, { onTestFinished }) => {
@@ -995,10 +1010,21 @@ test.for([
 test.for([
   {
     name: 'a bold link between letters',
+    typedIn: 'First.',
     block: '请参考[**文档**](https://example.com/doc)了解更多。',
   },
-  { name: 'an escaped quote in a code block title', block: '```js title="a\\\\"\nx\n```' },
-])('typing in the first paragraph leaves $name as written', ({ block }, { onTestFinished }) => {
+  {
+    name: 'an escaped quote in a code block title',
+    typedIn: 'First.',
+    block: '```js title="a\\\\"\nx\n```',
+  },
+  { name: 'tabs with indented closing tags', typedIn: 'Last.', block: TABS },
+  {
+    name: 'words below a callout with an indented closing tag',
+    typedIn: 'Last.',
+    block: '<Callout type="tip">\n\n- one\n- two\n\n  </Callout>\n\n\n\nMiddle words.',
+  },
+])('typing in "$typedIn" leaves $name as written', ({ block, typedIn }, { onTestFinished }) => {
   const seed = `First.\n\nabout ~50 <a href="x" target="_blank">a</a>\n\n${block}\n\nLast.\n`;
   const { doc, xmlFragment, ytext } = createTestDoc();
   onTestFinished(() => doc.destroy());
@@ -1006,14 +1032,11 @@ test.for([
   doc.transact(() => {
     composeAndWriteRawBody(doc, seed, 'agent');
   }, AGENT_WRITE_ORIGIN);
-  const first = xmlFragment.get(0);
-  if (!(first instanceof Y.XmlElement)) throw new Error('missing paragraph');
-  const text = first.get(0);
-  if (!(text instanceof Y.XmlText)) throw new Error('missing text');
+  const text = xmlTextContaining(xmlFragment, typedIn);
 
   for (const typed of ' ok') doc.transact(() => text.insert(text.length, typed), 'alice');
 
-  expect(ytext.toString()).toBe(seed.replace('First.', 'First. ok'));
+  expect(ytext.toString()).toBe(seed.replace(typedIn, `${typedIn} ok`));
 });
 
 test.for([

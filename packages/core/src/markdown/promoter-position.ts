@@ -37,7 +37,7 @@ export function withSharedPositionLookups<T>(run: () => T): T {
   }
 }
 
-function firstIndexNotBefore(count: number, isBefore: (index: number) => boolean): number {
+export function firstIndexNotBefore(count: number, isBefore: (index: number) => boolean): number {
   let low = 0;
   let high = count;
   while (low < high) {
