@@ -45,7 +45,7 @@ export interface LinkProjectionDeps {
   readonly fs?: DiskLinkFs;
 }
 
-const DISPOSABLE_NAMES = new Set(['.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const DISPOSABLE_NAMES = new Set(['.DS_Store', 'Icon\r', 'Thumbs.db', 'desktop.ini']);
 
 export function holdsOnlyDisposable(entries: readonly Pick<Dirent, 'name' | 'isFile'>[]): boolean {
   return entries.every((entry) => entry.isFile() && DISPOSABLE_NAMES.has(entry.name));

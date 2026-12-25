@@ -107,6 +107,7 @@ test('a link row over a folder holding only Finder and Windows junk and emptied 
   put('notes/.DS_Store', 'finder');
   put('notes/old/Thumbs.db', 'thumbs');
   put('notes/old/deeper/desktop.ini', 'ini');
+  if (process.platform !== 'win32') put('notes/old/Icon\r', 'icon');
 
   await projectLinkRows(deps, [{ path: 'notes', target: 'docs' }], true);
 

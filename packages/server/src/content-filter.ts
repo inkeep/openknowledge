@@ -389,6 +389,7 @@ const BUILTIN_SKIP_FILES = new Set<string>([
   'thumbs.db',
   'desktop.ini',
   '.directory',
+  'icon\r',
 ]);
 
 const BUILTIN_SKIP_FILE_PREFIXES = ['~$', '.#'] as const;
