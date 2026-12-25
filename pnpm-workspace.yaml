@@ -302,6 +302,7 @@ patchedDependencies:
   electron-updater@6.8.4: patches/electron-updater@6.8.4.patch
   'force-graph@1.51.4': patches/force-graph@1.51.4.patch
   micromark-core-commonmark@2.0.3: patches/micromark-core-commonmark@2.0.3.patch
+  micromark-extension-gfm-autolink-literal@2.1.0: patches/micromark-extension-gfm-autolink-literal@2.1.0.patch
   micromark-extension-gfm-footnote@2.1.0: patches/micromark-extension-gfm-footnote@2.1.0.patch
   micromark@4.0.2: patches/micromark@4.0.2.patch
   next-validate-link@1.6.6: patches/next-validate-link@1.6.6.patch

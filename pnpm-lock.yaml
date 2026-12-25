@@ -163,6 +163,7 @@ patchedDependencies:
   electron-updater@6.8.4: 7d749ab1443aad770e1f679e2a81544c9a25e5e8ddad8bfcc0e60417088a4289
   force-graph@1.51.4: 34bcd3665678eb2fa97282609722c2fb064d862482345935513a5b5fd5385240
   micromark-core-commonmark@2.0.3: c4c7bdbf5ab24a17101c0faa02538fc259dc7fc34fd9a8e0ef9f02cb5c7fe843
+  micromark-extension-gfm-autolink-literal@2.1.0: 7aa688a9bb22a2c2ff0fe8c39d17b18e984ae65bfff71cf2b3469f13e5f45014
   micromark-extension-gfm-footnote@2.1.0: 9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b
   micromark@4.0.2: 152aa25d3e7ce5f188fe592593e9e8cb202b7d5538861abdb2bf43e72550caf3
   next-validate-link@1.6.6: 74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a
@@ -30959,7 +30960,7 @@ snapshots:
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.2
 
-  micromark-extension-gfm-autolink-literal@2.1.0:
+  micromark-extension-gfm-autolink-literal@2.1.0(patch_hash=7aa688a9bb22a2c2ff0fe8c39d17b18e984ae65bfff71cf2b3469f13e5f45014):
     dependencies:
       micromark-util-character: 2.1.1
       micromark-util-sanitize-uri: 2.0.1
@@ -31008,7 +31009,7 @@ snapshots:
 
   micromark-extension-gfm@3.0.0:
     dependencies:
-      micromark-extension-gfm-autolink-literal: 2.1.0
+      micromark-extension-gfm-autolink-literal: 2.1.0(patch_hash=7aa688a9bb22a2c2ff0fe8c39d17b18e984ae65bfff71cf2b3469f13e5f45014)
       micromark-extension-gfm-footnote: 2.1.0(patch_hash=9eda23ea0ec4f75b0b033c94a0a037b5ba5b901d37b7f7a946a798a0dbe1551b)
       micromark-extension-gfm-strikethrough: 2.1.0
       micromark-extension-gfm-table: 2.1.2

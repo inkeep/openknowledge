@@ -17932,6 +17932,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `just-bash@3.6.5+756abd315d80` | `patches/just-bash/patches/0021-awk-continue-on-last-pass.patch` |
 | `micromark@4.0.2` | `patches/micromark@4.0.2.patch` |
 | `micromark-core-commonmark@2.0.3` | `patches/micromark-core-commonmark@2.0.3.patch` |
+| `micromark-extension-gfm-autolink-literal@2.1.0` | `patches/micromark-extension-gfm-autolink-literal@2.1.0.patch` |
 | `micromark-extension-gfm-footnote@2.1.0` | `patches/micromark-extension-gfm-footnote@2.1.0.patch` |
 | `next-validate-link@1.6.6` | `patches/next-validate-link@1.6.6.patch` |
 | `node-liblzma@2.2.0` | `patches/node-liblzma@2.2.0.patch` |

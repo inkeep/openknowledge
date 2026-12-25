@@ -10,6 +10,7 @@ import { readWithinHangLimit } from '../../../test-support/hang-limit.test-helpe
 import { startWorkProfiler } from '../../../test-support/work-growth.vitest.test-helper.ts';
 
 const BUILDS = ['index.js', 'dev/index.js'] as const;
+type Build = (typeof BUILDS)[number];
 
 const measureWork = await startWorkProfiler(Session, (url) =>
   url.includes('/node_modules/micromark'),
@@ -25,20 +26,32 @@ const CORE_COMMONMARK = manifestOf(
   'micromark-core-commonmark',
   manifestOf('micromark', import.meta.url),
 );
-const GFM_FOOTNOTE = manifestOf(
-  'micromark-extension-gfm-footnote',
-  manifestOf('micromark-extension-gfm', manifestOf('remark-gfm', import.meta.url)),
-);
+const GFM = manifestOf('micromark-extension-gfm', manifestOf('remark-gfm', import.meta.url));
+const GFM_FOOTNOTE = manifestOf('micromark-extension-gfm-footnote', GFM);
+const GFM_AUTOLINK_LITERAL = manifestOf('micromark-extension-gfm-autolink-literal', GFM);
 
-async function loadBuild(build: (typeof BUILDS)[number]): Promise<(source: string) => Event[]> {
-  const load = (manifest: string) => import(pathToFileURL(join(dirname(manifest), build)).href);
+const importBuild = (manifest: string, build: Build) =>
+  import(pathToFileURL(join(dirname(manifest), build)).href);
+
+function eventReader(extensions: Extension[]): (source: string) => Event[] {
+  return (source) =>
+    postprocess(
+      parse({ extensions })
+        .document()
+        .write(preprocess()(source, undefined, true)),
+    );
+}
+
+async function loadLabels(build: Build): Promise<(source: string) => Event[]> {
   const {
     labelEnd,
     labelStartImage,
     labelStartLink,
-  }: Record<'labelEnd' | 'labelStartImage' | 'labelStartLink', Construct> =
-    await load(CORE_COMMONMARK);
-  const { gfmFootnote }: { gfmFootnote: () => Extension } = await load(GFM_FOOTNOTE);
+  }: Record<'labelEnd' | 'labelStartImage' | 'labelStartLink', Construct> = await importBuild(
+    CORE_COMMONMARK,
+    build,
+  );
+  const { gfmFootnote }: { gfmFootnote: () => Extension } = await importBuild(GFM_FOOTNOTE, build);
   const labels: Extension = {
     disable: { null: ['labelEnd', 'labelStartImage', 'labelStartLink'] },
     text: {
@@ -47,12 +60,15 @@ async function loadBuild(build: (typeof BUILDS)[number]): Promise<(source: strin
       [']'.charCodeAt(0)]: { ...labelEnd, name: 'labelEndOfBuild' },
     },
   };
-  return (source) =>
-    postprocess(
-      parse({ extensions: [labels, gfmFootnote()] })
-        .document()
-        .write(preprocess()(source, undefined, true)),
-    );
+  return eventReader([labels, gfmFootnote()]);
+}
+
+async function loadAutolinks(build: Build): Promise<(source: string) => Event[]> {
+  const { gfmAutolinkLiteral }: { gfmAutolinkLiteral: () => Extension } = await importBuild(
+    GFM_AUTOLINK_LITERAL,
+    build,
+  );
+  return eventReader([gfmAutolinkLiteral()]);
 }
 
 function slicesOf(events: readonly Event[], type: string): string[] {
@@ -70,7 +86,7 @@ describe.each(BUILDS)('the patched label tokenizers in %s', (build) => {
     ['a space', '[^a]:![ ^a]'],
     ['a tab', '[^a]:![\t^a]'],
   ])('make no footnote call when %s comes before the caret', async (_between, source) => {
-    const read = await loadBuild(build);
+    const read = await loadLabels(build);
     const events = readWithinHangLimit(() => read(source));
     expect(slicesOf(events, 'gfmFootnoteDefinitionLabelString')).toEqual(['a']);
     expect(slicesOf(events, 'gfmFootnoteCall')).toEqual([]);
@@ -81,7 +97,7 @@ describe.each(BUILDS)('the patched label tokenizers in %s', (build) => {
     ['after an image marker', '[^a]:![^a]', '[^a]', 'a'],
     ['whose label is a replaced null character', '[^\0]:![^\0]', '[^\uFFFD]', '\uFFFD'],
   ])('keep a footnote call %s', async (_shape, source, call, label) => {
-    const read = await loadBuild(build);
+    const read = await loadLabels(build);
     const events = readWithinHangLimit(() => read(source));
     expect(slicesOf(events, 'gfmFootnoteCall')).toEqual([call]);
     expect(slicesOf(events, 'gfmFootnoteCallMarker')).toEqual(['^']);
@@ -89,7 +105,7 @@ describe.each(BUILDS)('the patched label tokenizers in %s', (build) => {
   });
 
   test('closes nested image and link labels in order', async () => {
-    const read = await loadBuild(build);
+    const read = await loadLabels(build);
     const events = readWithinHangLimit(() => read('[![badge](a.png)](/b)'));
     expect(slicesOf(events, 'image')).toEqual(['![badge](a.png)']);
     expect(slicesOf(events, 'resourceDestinationString')).toEqual(['a.png', '/b']);
@@ -109,11 +125,31 @@ describe.each(BUILDS)('the patched label tokenizers in %s', (build) => {
       (count: number) => `[^d]: b\n\n${'![x\n'.repeat(count)}${']'.repeat(count)}`,
     ],
   ])('read closing brackets after %s in linear work', async (_opener, source) => {
-    const read = await loadBuild(build);
+    const read = await loadLabels(build);
     const small = await measureWork(() => read(source(250)));
     const large = await measureWork(() => read(source(1_000)));
     expect(large.ran).toContain('tokenizeLabelEnd');
     expect(large.ran).toContain('tokenizePotentialGfmFootnoteCall');
+    expect(large.work).toBeGreaterThan(small.work);
+    expect(large.work / small.work).toBeLessThanOrEqual((1_000 / 250) ** 1.5);
+  });
+});
+
+describe.each(BUILDS)('the patched autolink tokenizers in %s', (build) => {
+  test('leave out a final period that comes after an ampersand and letters', async () => {
+    const read = await loadAutolinks(build);
+    const events = readWithinHangLimit(() => read('https://a.b/?q=1&flag.'));
+    expect(slicesOf(events, 'literalAutolinkHttp')).toEqual(['https://a.b/?q=1&flag']);
+  });
+
+  test.each([
+    ['path', (count: number) => `https://a.b/${'.'.repeat(count)}c`],
+    ['domain', (count: number) => `www.a${'.'.repeat(count)}b`],
+  ])('read a run of dots inside the %s in linear work', async (_part, source) => {
+    const read = await loadAutolinks(build);
+    const small = await measureWork(() => read(source(250)));
+    const large = await measureWork(() => read(source(1_000)));
+    expect(slicesOf(large.result, 'literalAutolink')).toEqual([source(1_000)]);
     expect(large.work).toBeGreaterThan(small.work);
     expect(large.work / small.work).toBeLessThanOrEqual((1_000 / 250) ** 1.5);
   });
