@@ -5,6 +5,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Project, ts } from 'ts-morph';
 import { afterEach, describe, expect, test } from 'vitest';
+import { parse } from 'yaml';
 import { gitAt, withBumpVerdicts } from '../../scripts/compute-stable-version.mjs';
 import { gitCleanEnv } from '../../scripts/git-clean-env.mjs';
 import { NOTES_SOURCE_MARKER, withNoteLevels } from '../../scripts/render-stable-notes.mjs';
@@ -269,6 +270,30 @@ describe('guardNativeConfigProvenance', () => {
   });
 });
 
+const TEST_COMMAND = /\bvitest\b|\b(?:pnpm|turbo)\b.*\btest\b/;
+
+function releaseTestTargets({ jobs }) {
+  return Object.values(jobs).flatMap((job) =>
+    (job.steps ?? []).flatMap((step) => {
+      let cwd = step['working-directory'] ?? job.defaults?.run?.['working-directory'] ?? '.';
+      return (step.run ?? '')
+        .replace(/\\\n/g, ' ')
+        .split(/\n|&&|\|\||[;|]/)
+        .map((command) => command.replace(/^[\s({]+/, ''))
+        .filter((command) => !command.startsWith('#'))
+        .flatMap((command) => {
+          const cd = /^cd\s+["']?([^\s"']+)/.exec(command);
+          if (cd) cwd = join(cwd, cd[1]);
+          if (!TEST_COMMAND.test(command)) return [];
+          const named = (/\bvitest\s+run\s+(.*)/.exec(command)?.[1] ?? '')
+            .split(/\s+/)
+            .filter((arg) => arg !== '' && !arg.startsWith('-'));
+          return (named.length > 0 ? named : ['.']).map((target) => join(cwd, target));
+        });
+    }),
+  );
+}
+
 const WS_STABLE = `packages:
   - 'packages/*'
 
@@ -339,19 +364,33 @@ describe('parseResolvePaths', () => {
 
 describe('guardResolvePathsAllowlisted', () => {
   test('passes on an empty input and says nothing is authorized', () => {
-    const r = guardResolvePathsAllowlisted({ resolvePaths: [] });
+    const r = guardResolvePathsAllowlisted({ mode: 'cherry-pick', resolvePaths: [] });
     expect(r).toMatchObject({ ok: true, code: null });
     expect(r.message).toMatch(/hard-fail/i);
   });
 
   test('passes on an allowlisted config path', () => {
-    expect(guardResolvePathsAllowlisted({ resolvePaths: ['pnpm-workspace.yaml'] })).toMatchObject({
-      ok: true,
+    for (const mode of ['cherry-pick', 'revert']) {
+      expect(
+        guardResolvePathsAllowlisted({ mode, resolvePaths: ['pnpm-workspace.yaml'] }),
+      ).toMatchObject({ ok: true });
+    }
+  });
+
+  test('refuses a test file in revert mode, saying why a revert cannot leave one out', () => {
+    const path = 'packages/app/src/lib/acp/thread-event-model.test.ts';
+    const r = guardResolvePathsAllowlisted({
+      mode: 'revert',
+      resolvePaths: ['pnpm-workspace.yaml', path],
     });
+    expect(r).toMatchObject({ ok: false, code: 'resolve-path-not-allowlisted' });
+    expect(r.message).toContain(`Not resolvable: ${path}. A revert may resolve only`);
+    expect(r.message).toContain('matches a revert to main only by its exact patch');
   });
 
   test('refuses a source path, naming every offender', () => {
     const r = guardResolvePathsAllowlisted({
+      mode: 'cherry-pick',
       resolvePaths: [
         'pnpm-workspace.yaml',
         'packages/app/src/main.tsx',
@@ -365,12 +404,85 @@ describe('guardResolvePathsAllowlisted', () => {
   });
 
   test('refuses a glob or a parent directory rather than expanding it', () => {
-    expect(guardResolvePathsAllowlisted({ resolvePaths: ['*'] }).code).toBe(
-      'resolve-path-not-allowlisted',
+    for (const path of ['*', '.']) {
+      expect(guardResolvePathsAllowlisted({ mode: 'cherry-pick', resolvePaths: [path] }).code).toBe(
+        'resolve-path-not-allowlisted',
+      );
+    }
+  });
+
+  test.each([
+    'packages/app/src/components/acp/ThreadView.browser.test.tsx',
+    'packages/app/src/lib/acp/thread-event-model.test.ts',
+    'packages/cli/scripts/assert-bundle-version.test.mjs',
+    'packages/desktop/src/main/asset-allowlist.test.ts',
+    'packages/app/src/globals-css.test-helper.test.ts',
+  ])('passes on %s, a test file the release never runs', (path) => {
+    expect(
+      guardResolvePathsAllowlisted({ mode: 'cherry-pick', resolvePaths: [path] }),
+    ).toMatchObject({ ok: true });
+  });
+
+  test.each([
+    ['source', 'packages/app/src/components/acp/ThreadView.tsx'],
+    ['a test helper', 'packages/app/src/lib/acp/thread.test-helper.ts'],
+    ['a snapshot', 'packages/app/src/lib/__snapshots__/thread.test.ts.snap'],
+    ['an end-to-end spec', 'packages/app/tests/stress/phone-find.e2e.ts'],
+    ['a packaged smoke spec', 'packages/desktop/tests/smoke/cold-single-file-launch.e2e.ts'],
+    ['any other desktop test', 'packages/desktop/tests/unit/window-state.test.ts'],
+    ['a script test', '.github/scripts/point-release-plan.test.mjs'],
+    ['a root script test', 'scripts/compute-stable-version.test.mjs'],
+    ['a test outside any package', 'packages/thread.test.ts'],
+    ['a glob', 'packages/app/src/**/*.test.ts'],
+    ['a leading slash', '/packages/app/src/thread.test.ts'],
+    ['a parent segment', 'packages/app/../desktop/tests/unit/window-state.test.ts'],
+    ['a current-folder segment', 'packages/desktop/./tests/unit/window-state.test.ts'],
+  ])('refuses %s', (_what, path) => {
+    const r = guardResolvePathsAllowlisted({
+      mode: 'cherry-pick',
+      resolvePaths: ['packages/app/src/lib/acp/thread-event-model.test.ts', path],
+    });
+    expect(r).toMatchObject({ ok: false, code: 'resolve-path-not-allowlisted' });
+    expect(r.message).toContain(`Not resolvable: ${path}.`);
+  });
+
+  test('refuses every test the release workflows run, all of them under packages/desktop/tests/', () => {
+    const targets = ['desktop-release.yml', 'release.yml'].flatMap((name) =>
+      releaseTestTargets(
+        parse(readFileSync(new URL(`../workflows/${name}`, import.meta.url), 'utf8')),
+      ),
     );
-    expect(guardResolvePathsAllowlisted({ resolvePaths: ['.'] }).code).toBe(
-      'resolve-path-not-allowlisted',
-    );
+    expect(targets).toContain('packages/desktop/tests/unit/windows-package-native-guards.test.ts');
+    expect(targets.filter((path) => !path.startsWith('packages/desktop/tests/'))).toEqual([]);
+    for (const path of targets) {
+      expect(
+        guardResolvePathsAllowlisted({ mode: 'cherry-pick', resolvePaths: [path] }).code,
+        path,
+      ).toBe('resolve-path-not-allowlisted');
+    }
+  });
+
+  test.each([
+    [
+      'a file after an inline cd',
+      { run: 'cd packages/app && pnpm exec vitest run src/thread.test.ts' },
+      ['packages/app/src/thread.test.ts'],
+    ],
+    [
+      'a folder',
+      { 'working-directory': 'packages/desktop', run: 'pnpm exec vitest run tests/unit' },
+      ['packages/desktop/tests/unit'],
+    ],
+    [
+      'a whole package',
+      { 'working-directory': 'packages/app', run: 'pnpm exec vitest run --reporter=dot' },
+      ['packages/app'],
+    ],
+    ['a package script', { run: 'set -e\npnpm --dir packages/app run test:node' }, ['.']],
+    ['a Turborepo task', { run: 'pnpm exec turbo run test --filter=@inkeep/x' }, ['.']],
+    ['no test at all', { run: 'pnpm exec turbo run build\ntest -s dist/index.js' }, []],
+  ])('the release-test scan reads %s', (_what, step, targets) => {
+    expect(releaseTestTargets({ jobs: { build: { steps: [step] } } })).toEqual(targets);
   });
 });
 
@@ -556,7 +668,10 @@ describe('guard codes', () => {
   test('every guard refuses with its own distinct code', () => {
     const refusals = [
       guardRefsOnMain({ fixRefs: ['stray'], isOnMain: membership() }),
-      guardResolvePathsAllowlisted({ resolvePaths: ['packages/app/src/main.tsx'] }),
+      guardResolvePathsAllowlisted({
+        mode: 'cherry-pick',
+        resolvePaths: ['packages/app/src/main.tsx'],
+      }),
       guardTagFree({ tag: 'v0.32.1', tagExists: membership('v0.32.1') }),
       guardDeltaMatchesFix({ mode: 'revert', addedIds: ['x'], fixChangesetIds: [] }),
       guardPatchOnly({ bump: 'major' }),
@@ -585,6 +700,7 @@ function makeIo(overrides = {}) {
     cherryPick,
     revert,
     conflicts = [],
+    stagedChanges = true,
     files = {},
     worktree = {},
     publishedTags = [stableTag],
@@ -673,6 +789,7 @@ function makeIo(overrides = {}) {
         return files[key];
       },
       stage: (path) => staged.push(path),
+      hasStagedChanges: () => stagedChanges,
       continueApply: (mode) => {
         continued.push(mode);
         applied.push([mode, 'continued']);
@@ -1637,6 +1754,229 @@ importers:
   });
 });
 
+describe('runPointRelease with authorized test files', () => {
+  const VIEW_TEST = 'packages/app/src/components/acp/ThreadView.browser.test.tsx';
+  const MODEL_TEST = 'packages/app/src/lib/acp/thread-event-model.test.ts';
+  const sidesOf = (path) => ({
+    [`HEAD:${path}`]: `stable copy of ${path}\n`,
+    [`fix1^:${path}`]: `main copy of ${path}\n`,
+    [`fix1:${path}`]: `fixed copy of ${path}\n`,
+  });
+  const testConflictIo = (overrides = {}) =>
+    conflictIo({
+      cherryPick: () => {
+        throw new Error('CONFLICT (content): Merge conflict in a test file');
+      },
+      conflicts: [VIEW_TEST, MODEL_TEST],
+      files: { ...sidesOf(VIEW_TEST), ...sidesOf(MODEL_TEST) },
+      ...overrides,
+    });
+  const attempt = (io, opts) => {
+    try {
+      runPointRelease({ mode: 'cherry-pick', fixRefs: ['fix1'], dryRun: false, ...opts }, io);
+    } catch (err) {
+      return err;
+    }
+    return undefined;
+  };
+  const expectUntouched = (io) => {
+    expect(io.written).toEqual({});
+    expect(io.staged).toEqual([]);
+    expect(io.continued).toEqual([]);
+    expect(io.calls).toEqual({ tag: 0, pushTag: 0, createRelease: 0, dispatch: 0 });
+  };
+
+  test('keeps the stable copy of each file and finishes the pick in a dry run', () => {
+    const io = testConflictIo();
+    const plan = runPointRelease(
+      {
+        mode: 'cherry-pick',
+        fixRefs: ['fix1'],
+        resolvePaths: [VIEW_TEST, MODEL_TEST],
+        dryRun: true,
+      },
+      io,
+    );
+    expect(io.written).toEqual({
+      [VIEW_TEST]: `stable copy of ${VIEW_TEST}\n`,
+      [MODEL_TEST]: `stable copy of ${MODEL_TEST}\n`,
+    });
+    expect(io.staged).toEqual([VIEW_TEST, MODEL_TEST]);
+    expect(io.continued).toEqual(['cherry-pick']);
+    expect(plan.resolvedPaths).toEqual([
+      { ref: 'fix1', path: VIEW_TEST, strategy: 'kept-base' },
+      { ref: 'fix1', path: MODEL_TEST, strategy: 'kept-base' },
+    ]);
+    expect(plan.keptTests).toEqual([VIEW_TEST, MODEL_TEST]);
+    for (const path of [VIEW_TEST, MODEL_TEST]) {
+      expect(plan.guards.filter((g) => g.ok && g.message.startsWith(`Kept ${path} `))).toHaveLength(
+        1,
+      );
+      expect(plan.warnings.filter((w) => w.includes(path))).toEqual([
+        expect.stringMatching(
+          /fix1 did not apply cleanly.*check out v0\.32\.0, apply the same picks keeping that file at HEAD/,
+        ),
+      ]);
+    }
+    expect(plan.warnings.join(' ')).not.toContain('synthetic-sha');
+    expect(io.calls).toEqual({ tag: 0, pushTag: 0, createRelease: 0, dispatch: 0 });
+  });
+
+  test('resolves a config registry and a test file in the same pick, each its own way', () => {
+    const registry = conflictIo();
+    const io = testConflictIo({
+      conflicts: ['pnpm-workspace.yaml', VIEW_TEST],
+      files: {
+        'HEAD:pnpm-workspace.yaml': WS_STABLE,
+        'fix1^:pnpm-workspace.yaml': WS_FIX_PARENT,
+        'fix1:pnpm-workspace.yaml': WS_FIX,
+        ...sidesOf(VIEW_TEST),
+      },
+    });
+    const opts = { mode: 'cherry-pick', fixRefs: ['fix1'], dryRun: true };
+    runPointRelease({ ...opts, resolvePaths: ['pnpm-workspace.yaml'] }, registry);
+    const plan = runPointRelease({ ...opts, resolvePaths: ['pnpm-workspace.yaml', VIEW_TEST] }, io);
+    expect(io.written).toEqual({
+      'pnpm-workspace.yaml': registry.written['pnpm-workspace.yaml'],
+      [VIEW_TEST]: `stable copy of ${VIEW_TEST}\n`,
+    });
+    expect(plan.resolvedPaths.map((r) => [r.path, r.strategy])).toEqual([
+      ['pnpm-workspace.yaml', 're-derived'],
+      [VIEW_TEST, 'kept-base'],
+    ]);
+    expect(plan.keptTests).toEqual([VIEW_TEST]);
+  });
+
+  test('lists a test two refs conflicted in once', () => {
+    const io = testConflictIo({
+      onMain: ['fix1', 'fix2'],
+      conflicts: [VIEW_TEST],
+      files: {
+        ...sidesOf(VIEW_TEST),
+        [`fix2^:${VIEW_TEST}`]: 'fixed\n',
+        [`fix2:${VIEW_TEST}`]: 'fixed again\n',
+      },
+    });
+    const plan = runPointRelease(
+      { mode: 'cherry-pick', fixRefs: ['fix1', 'fix2'], resolvePaths: [VIEW_TEST], dryRun: true },
+      io,
+    );
+    expect(plan.resolvedPaths.map((r) => r.ref)).toEqual(['fix1', 'fix2']);
+    expect(plan.keptTests).toEqual([VIEW_TEST]);
+  });
+
+  test('a ref left with nothing to ship once its tests are kept refuses, naming the ref to drop', () => {
+    const io = testConflictIo({ stagedChanges: false });
+    const refusal = attempt(io, { resolvePaths: [VIEW_TEST, MODEL_TEST] });
+    expect(refusal?.code).toBe('empty-after-resolve');
+    expect(refusal.message).toContain(`Keeping ${VIEW_TEST}, ${MODEL_TEST} as before the pick`);
+    expect(refusal.message).toContain('Drop fix1 from fix_refs.');
+    expect(io.continued).toEqual([]);
+    expect(io.calls).toEqual({ tag: 0, pushTag: 0, createRelease: 0, dispatch: 0 });
+  });
+
+  test('a revert that conflicts in a test file refuses and offers nothing to authorize', () => {
+    const io = testConflictIo({
+      revert: () => {
+        throw new Error('CONFLICT (content): Merge conflict in a test file');
+      },
+    });
+    const refusal = attempt(io, { mode: 'revert', resolvePaths: [] });
+    expect(refusal?.code).toBe('apply-conflict');
+    expect(refusal.message).toContain(`Unresolved conflicts in: ${VIEW_TEST}, ${MODEL_TEST}.`);
+    expect(refusal.message).not.toContain('resolve_paths=');
+    expectUntouched(io);
+  });
+
+  test('a revert that names a test file refuses before the tree is touched', () => {
+    const io = testConflictIo();
+    const refusal = attempt(io, { mode: 'revert', resolvePaths: [VIEW_TEST] });
+    expect(refusal?.code).toBe('resolve-path-not-allowlisted');
+    expect(io.checkedOut).toEqual([]);
+    expectUntouched(io);
+  });
+
+  test('a config registry and a test file that conflict together are both in the value to re-run with', () => {
+    const io = testConflictIo({ conflicts: ['pnpm-workspace.yaml', VIEW_TEST] });
+    const refusal = attempt(io, { resolvePaths: [] });
+    expect(refusal?.code).toBe('apply-conflict');
+    expect(refusal.message).toContain(`-f resolve_paths=pnpm-workspace.yaml,${VIEW_TEST}\``);
+    expectUntouched(io);
+  });
+
+  test('a blank resolve_paths still refuses, and the refusal names the value that would authorize it', () => {
+    const io = testConflictIo();
+    const refusal = attempt(io, { resolvePaths: [] });
+    expect(refusal?.code).toBe('apply-conflict');
+    expect(refusal.message).toContain(`Unresolved conflicts in: ${VIEW_TEST}, ${MODEL_TEST}.`);
+    expect(refusal.message).toContain(`-f resolve_paths=${VIEW_TEST},${MODEL_TEST}\``);
+    expectUntouched(io);
+  });
+
+  test('a second test file nobody named refuses, and the hint keeps what was already named', () => {
+    const io = testConflictIo();
+    const refusal = attempt(io, { resolvePaths: [VIEW_TEST] });
+    expect(refusal?.code).toBe('apply-conflict');
+    expect(refusal.message).toContain(`Unresolved conflicts in: ${MODEL_TEST}.`);
+    expect(refusal.message).toContain(`-f resolve_paths=${VIEW_TEST},${MODEL_TEST}\``);
+    expectUntouched(io);
+  });
+
+  test('a source conflict beside a test file refuses and offers nothing to authorize', () => {
+    const source = 'packages/app/src/components/acp/ThreadView.tsx';
+    const io = testConflictIo({ conflicts: [source, VIEW_TEST, MODEL_TEST] });
+    const refusal = attempt(io, { resolvePaths: [VIEW_TEST] });
+    expect(refusal?.code).toBe('apply-conflict');
+    expect(refusal.message).toContain(`Unresolved conflicts in: ${source}, ${MODEL_TEST}.`);
+    expect(refusal.message).not.toContain('resolve_paths=');
+    expectUntouched(io);
+  });
+
+  test.each([
+    ['the stable', 'HEAD', 'before this pick, so there is no pre-pick copy to keep.'],
+    ['the parent of the fix', 'fix1^', 'at fix1^, so the fix creates or deletes it'],
+    ['the fix', 'fix1', 'at fix1, so the fix creates or deletes it'],
+  ])('a test file missing from %s refuses, and is never offered', (_where, rev, reason) => {
+    const { [`${rev}:${VIEW_TEST}`]: _missing, ...present } = sidesOf(VIEW_TEST);
+    const files = { ...present, ...sidesOf(MODEL_TEST) };
+
+    const named = testConflictIo({ conflicts: [VIEW_TEST], files });
+    const refusal = attempt(named, { resolvePaths: [VIEW_TEST] });
+    expect(refusal?.code).toBe('resolve-not-derivable');
+    expect(refusal.message).toContain(`${VIEW_TEST} does not exist ${reason}`);
+    expectUntouched(named);
+
+    for (const resolvePaths of [[], [VIEW_TEST]]) {
+      const io = testConflictIo({ files });
+      const conflict = attempt(io, { resolvePaths });
+      expect(conflict?.code).toBe('apply-conflict');
+      expect(conflict.message).not.toContain('resolve_paths=');
+      expectUntouched(io);
+    }
+  });
+
+  test('a git failure while checking what can be offered propagates as undecided', () => {
+    const io = testConflictIo();
+    io.git.fileAt = () => {
+      throw new Error('git show failed (exit null): spawn ENOMEM');
+    };
+    const failure = attempt(io, { resolvePaths: [] });
+    expect(failure?.message).toContain('ENOMEM');
+    expect(failure.code).toBeUndefined();
+    expectUntouched(io);
+  });
+
+  test('a path the release runs refuses before the tree is touched', () => {
+    const io = testConflictIo();
+    const refusal = attempt(io, {
+      resolvePaths: [VIEW_TEST, 'packages/desktop/tests/unit/linux-package-native-guards.test.ts'],
+    });
+    expect(refusal?.code).toBe('resolve-path-not-allowlisted');
+    expect(io.checkedOut).toEqual([]);
+    expectUntouched(io);
+  });
+});
+
 describe('point-release.yml contract with this script', () => {
   const workflow = readFileSync(new URL('../workflows/point-release.yml', import.meta.url), 'utf8');
   const source = readFileSync(new URL('./point-release-plan.mjs', import.meta.url), 'utf8');
@@ -1682,6 +2022,76 @@ describe('point-release.yml contract with this script', () => {
 
     expect(runStep).toMatch(/DRY_RUN: \$\{\{ inputs\.dry_run \}\}/);
     expect(source).toContain("process.env.DRY_RUN !== 'false'");
+  });
+});
+
+describe('the run summary point-release.yml writes', () => {
+  const { jobs } = parse(
+    readFileSync(new URL('../workflows/point-release.yml', import.meta.url), 'utf8'),
+  );
+  const { run } = jobs['point-release'].steps.find((step) => step.name === 'Summarize');
+  const KEPT = ['packages/app/src/a.test.ts', 'packages/app/src/b.test.tsx'];
+  const dirs = [];
+  afterEach(() => {
+    while (dirs.length) rmSync(dirs.pop(), { recursive: true, force: true });
+  });
+  const summarize = (env) => {
+    const dir = mkdtempSync(join(tmpdir(), 'point-release-summary-'));
+    dirs.push(dir);
+    const summary = join(dir, 'summary');
+    const res = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', '-c', run], {
+      encoding: 'utf8',
+      env: {
+        PATH: process.env.PATH,
+        GITHUB_STEP_SUMMARY: summary,
+        DRY_RUN: 'true',
+        POINT_RELEASE_TAG: 'v1.0.1',
+        LATEST_STABLE_TAG: 'v1.0.0',
+        SYNTHETIC_SHA: 'synthetic-sha',
+        ADDED_IDS: '["shiny-fix"]',
+        REDERIVED_PATHS: '[]',
+        KEPT_TEST_PATHS: '[]',
+        MODE: 'cherry-pick',
+        FIX_REFS: 'fix1,fix2',
+        ...env,
+      },
+    });
+    expect(res.status, res.stderr).toBe(0);
+    return readFileSync(summary, 'utf8');
+  };
+
+  test('mentions neither resolution when nothing conflicted', () => {
+    const summary = summarize({});
+    expect(summary).toContain('v1.0.1');
+    expect(summary).not.toMatch(/re-derived|kept tests/i);
+  });
+
+  test('a re-derived registry alone is not described as a kept test', () => {
+    const summary = summarize({ REDERIVED_PATHS: '["pnpm-workspace.yaml"]' });
+    expect(summary).toContain('**Re-derived config paths: `["pnpm-workspace.yaml"]`**');
+    expect(summary).not.toMatch(/kept tests/i);
+  });
+
+  test('kept tests close the summary, one per line, with the steps to rebuild their tree', () => {
+    const summary = summarize({ KEPT_TEST_PATHS: JSON.stringify(KEPT) });
+    expect(summary).not.toMatch(/re-derived/i);
+    const [, closing] = summary.split('to ship this plan.\n');
+    expect(closing.match(/^- .*$/gm)).toEqual(KEPT.map((path) => `- \`${path}\``));
+    expect(closing).not.toContain('synthetic-sha');
+    expect(
+      closing.endsWith(
+        [
+          '```bash',
+          'git checkout --detach v1.0.0',
+          'git cherry-pick fix1 fix2',
+          '# Each time the pick stops, keep the HEAD copy of every listed file in conflict and continue:',
+          'git checkout HEAD -- <paths> && git cherry-pick --continue',
+          '```',
+          '',
+        ].join('\n'),
+      ),
+      closing,
+    ).toBe(true);
   });
 });
 
@@ -2254,6 +2664,108 @@ describe('the production entry points the release workflows run', () => {
       expectNoAutomaticGitMaintenance(root);
     },
   );
+
+  describe('a real pick that conflicts only in a named test', () => {
+    const SOURCE = 'packages/app/src/thread.ts';
+    const TEST = 'packages/app/src/thread.test.ts';
+    const conflictRepo = () => {
+      const root = scratch('point-release-kept-test-');
+      const commit = (message, files) => {
+        for (const [path, content] of Object.entries(files)) {
+          mkdirSync(join(root, path, '..'), { recursive: true });
+          writeFileSync(join(root, path), content);
+        }
+        git(root, 'add', '-A');
+        git(root, 'commit', '-q', '-m', message);
+        return git(root, 'rev-parse', 'HEAD');
+      };
+      git(root, 'init', '-q', '-b', 'main');
+      configureTestGitRepository(root, (args) => git(root, ...args));
+      git(root, 'config', '--local', 'user.name', 't');
+      git(root, 'config', '--local', 'user.email', 't@example.com');
+      const stable = commit('stable', {
+        [SOURCE]: 'old\n',
+        [TEST]: 'stable test\n',
+        'packages/native-config/index.js': 'native\n',
+      });
+      git(root, 'tag', 'v1.0.0');
+      commit('unsoaked', { [TEST]: 'unsoaked test\n' });
+      const fix = commit('the fix', {
+        [SOURCE]: 'fixed\n',
+        [TEST]: 'fixed test\n',
+        '.changeset/shiny-fix.md': '---\n"@inkeep/openknowledge": patch\n---\n\nA change.\n',
+      });
+      const testOnly = commit('a test follow-up', { [TEST]: 'follow-up test\n' });
+      git(root, 'update-ref', 'refs/remotes/origin/main', testOnly);
+      return { root, stable, fix, testOnly };
+    };
+    const planRelease = ({ root, stable, fix }, fixRefs) => {
+      const bin = scratch('point-release-fake-gh-');
+      const release = JSON.stringify({ tag_name: 'v1.0.0', draft: false, body: '' });
+      const runs = JSON.stringify([{ databaseId: 1, headSha: stable }]);
+      writeFileSync(
+        join(bin, 'gh'),
+        `#!/bin/sh\ncase "$1 $2" in\n'api -X') echo '${release}' ;;\n'run list') echo '${runs}' ;;\n*) exit 64 ;;\nesac\n`,
+        { mode: 0o755 },
+      );
+      const verdicts = JSON.stringify({
+        [git(root, 'rev-parse', `${fix}:.changeset/shiny-fix.md`)]: 'patch',
+      });
+      return runScript(root, [], {
+        PATH: `${bin}${delimiter}${cleanEnv.PATH}`,
+        MODE: 'cherry-pick',
+        FIX_REFS: fixRefs.join(','),
+        RESOLVE_PATHS: TEST,
+        BUMP_VERDICTS: verdicts,
+        NOTE_LEVELS: verdicts,
+        DRY_RUN: 'true',
+      });
+    };
+
+    test('ships the source change and the stable test, and ends the run log with how to run that test', () => {
+      const repo = conflictRepo();
+      const { root, fix } = repo;
+      const res = planRelease(repo, [fix]);
+      expect(res.status, res.stderr).toBe(0);
+      const { syntheticSha, resolvedPaths, keptTests } = JSON.parse(res.stdout);
+      expect(resolvedPaths).toEqual([{ ref: fix, path: TEST, strategy: 'kept-base' }]);
+      expect(keptTests).toEqual([TEST]);
+      expect(git(root, 'show', `${syntheticSha}:${SOURCE}`)).toBe('fixed');
+      expect(git(root, 'show', `${syntheticSha}:${TEST}`)).toBe('stable test');
+      expect(git(root, 'rev-parse', `${syntheticSha}^`)).toBe(git(root, 'rev-parse', 'v1.0.0'));
+      expect(git(root, 'status', '--porcelain')).toBe('');
+      expect(res.output).toContain(`\nrederived_paths=[]\nkept_test_paths=["${TEST}"]\n`);
+
+      const closing = res.stderr.split('\n\n').at(-1);
+      expect(closing).toContain(`\n  - ${TEST}\n`);
+      const [checkout, pick, keep, ...rest] = closing.match(/^ {2}git .*$/gm);
+      expect(rest).toEqual([]);
+      expect(closing.trimEnd().endsWith(keep)).toBe(true);
+      const follow = (command) =>
+        spawnSync('bash', ['--noprofile', '--norc', '-c', command.replace('<paths>', TEST)], {
+          cwd: root,
+          encoding: 'utf8',
+          env: { ...cleanEnv, GIT_EDITOR: 'true' },
+        });
+      expect(follow(checkout)).toMatchObject({ status: 0 });
+      expect(follow(pick)).toMatchObject({ status: 1 });
+      expect(follow(keep)).toMatchObject({ status: 0 });
+      expect(git(root, 'rev-parse', 'HEAD^{tree}')).toBe(
+        git(root, 'rev-parse', `${syntheticSha}^{tree}`),
+      );
+      expectNoAutomaticGitMaintenance(root);
+    });
+
+    test('refuses a ref that only changed that test instead of failing on the empty pick', () => {
+      const repo = conflictRepo();
+      const res = planRelease(repo, [repo.fix, repo.testOnly]);
+      expect(res.status, res.stderr).toBe(2);
+      expect(res.stderr).toContain('point-release-plan (empty-after-resolve)');
+      expect(res.stderr).toContain(`Drop ${repo.testOnly} from fix_refs.`);
+      expect(res.output).toBe('');
+      expectNoAutomaticGitMaintenance(repo.root);
+    });
+  });
 
   test('an empty BUMP_VERDICTS stops the release run with an error naming the read-bumps output', () => {
     const res = runScript(scratch('point-release-empty-verdicts-'), [], { BUMP_VERDICTS: '' });
