@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   existsSync,
   lstatSync,
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   readFileSync,
@@ -596,3 +597,41 @@ test("an unmapped document on a deleted document's reused inode carries its own 
   );
   expect(planOf(observation).operations.map((op) => op.kind)).toEqual(['delete', 'create']);
 });
+
+test.each([
+  { tracked: false, reported: [] },
+  { tracked: true, reported: ['notes/a.md'] },
+])(
+  'a change reported through a folder link is an entry only when the page is tracked there ($tracked)',
+  async ({ tracked, reported }) => {
+    const folder = mkdtempSync(join(tmpdir(), 'ok-inventory-alias-'));
+    folders.push(folder);
+    mkdirSync(join(folder, 'archive/notes'), { recursive: true });
+    writeFileSync(join(folder, 'archive/notes/a.md'), '# Moved\n');
+    symlinkSync('archive/notes', join(folder, 'notes'));
+    const page: BaselineEntity = {
+      lane: 'document',
+      key: 'doc:a',
+      itemId: 'doc:a',
+      relPath: 'notes/a.md',
+      digest: digest('# Original\n'),
+      inode: null,
+    };
+    const observation = await observeSettled(
+      {
+        boundFolder: folder,
+        assertAdmitted: () => {},
+        baseline: () => ({ entities: tracked ? [page] : [], excluded: [] }),
+        lane: () => 'document',
+        walk: async () => ({ document: [], asset: [], outOfScope: 0, unlisted: [] }),
+        readDocument: async () => {
+          throw new Error('a path through a link is never read');
+        },
+      },
+      { kind: 'hints', hints: [{ scope: 'path', relPath: 'notes/a.md' }] },
+    );
+    expect(observation.local.map((entry) => [entry.kind, entry.relPath])).toEqual(
+      reported.map((relPath) => ['present', relPath]),
+    );
+  },
+);

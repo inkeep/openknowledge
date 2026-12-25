@@ -11,9 +11,10 @@ import type {
   LocalStep,
   LocalStepInput,
   StagedChoiceRecord,
+  StagedCloudSide,
   StagedStrategy,
 } from '../binding-safety/held-conflict-store.ts';
-import { ensureDirectoryInRoot } from '../binding-safety/root-directory.ts';
+import { assertAdmitted, ensureDirectoryInRoot } from '../binding-safety/root-directory.ts';
 import {
   isSafetyRefusal,
   type SafetyGrant,
@@ -41,6 +42,7 @@ import type {
   StagedConflictChoice,
 } from '../review-snapshot.ts';
 import type { FolderSyncSnapshotEntry } from './api.ts';
+import type { ApprovedWrite } from './approved-write.ts';
 import type { FolderSyncBindingIdentity } from './identity.ts';
 import { hexDigest, parseServerItemKey, serverItemKey } from './review-cloud.ts';
 import type { FolderSyncSession } from './session.ts';
@@ -52,6 +54,11 @@ const REVIEW_COMMAND_RUNNING = 'a review command is running; try again when it f
 
 type ConflictStrategy = StagedStrategy;
 
+export interface MovedPage {
+  readonly itemId: string;
+  readonly path: string;
+}
+
 export interface ConflictSides {
   readonly docId: string;
   readonly documentPath: string;
@@ -61,6 +68,7 @@ export interface ConflictSides {
   readonly oursPresent: boolean;
   readonly theirs: string;
   readonly theirsPresent: boolean;
+  readonly moved?: MovedPage;
 }
 
 export interface HeldConflictHost {
@@ -75,6 +83,7 @@ export interface HeldConflictHost {
   readCloudDoc(documentPath: string, relPath: string): Promise<ServerDocSnapshot | null>;
   freeCopyPath(relPath: string): Promise<string | null>;
   preserveDisplaced(key: DocKey, relPath: string, bytes: Uint8Array): Promise<void>;
+  moveToTrash(relPath: string, absPath: string, assertAdmitted: () => void): Promise<void>;
   retirePublication(
     record: StagedChoiceRecord,
     grant: SafetyGrant,
@@ -88,7 +97,7 @@ export interface HeldConflictHost {
   resolved(docId: string): void;
   cloudMovedSince(documentPath: string, sinceMs: number): boolean;
   remoteApplied(reviewId: string, kind: string, path: string): boolean;
-  remoteWrote(reviewId: string, path: string, digest: string): boolean;
+  remoteWrote(write: ApprovedWrite): boolean;
   readonly haltAfter?: LocalEffectHalt;
 }
 
@@ -382,7 +391,7 @@ export class HeldConflicts {
     let copyGuard: CloudGuard | null = null;
     if (request.strategy === 'both' && local.kind === 'present' && cloud.guard.kind === 'version') {
       try {
-        copyPath = await this.#host.freeCopyPath(sides.relPath);
+        copyPath = await this.#host.freeCopyPath(sides.moved?.path ?? sides.relPath);
       } catch (error) {
         if (!(error instanceof CopyNameUnavailableError)) throw error;
         this.#log.warn(
@@ -505,6 +514,7 @@ export class HeldConflicts {
       choices.push({
         conflictId: record.conflictId,
         path: record.relPath,
+        ...movedCloudPath(record),
         local: record.local,
         cloud: record.cloud,
         strategy: record.strategy,
@@ -537,7 +547,7 @@ export class HeldConflicts {
   ownsBaseline(op: ReviewOperation, snapshot: ReviewSnapshot): boolean {
     if (op.conflictId === null) return false;
     const choice = snapshot.stagedChoices.find((c) => c.conflictId === op.conflictId);
-    return choice !== undefined && op.destinationPath === choice.path;
+    return choice !== undefined && op.destinationPath === (choice.cloudPath ?? choice.path);
   }
 
   async prepare(
@@ -597,6 +607,7 @@ export class HeldConflicts {
     const steps = this.#store.steps(reviewId);
     for (const step of steps) {
       if (step.phase === 'done') continue;
+      const path = step.kind === 'effect' ? step.effect.path : step.completion.relPath;
       let outcome: StepOutcome;
       try {
         outcome =
@@ -614,10 +625,10 @@ export class HeldConflicts {
             reason: error.retryable ? 'local-busy' : 'local-unreadable',
             path: error.relPath,
           };
-        } else if (isSafetyRefusal(error)) outcome = { reason: 'held', path: null };
+        } else if (isSafetyRefusal(error)) outcome = { reason: 'held', path };
         else {
           this.#log.error({ err: error }, 'a reviewed local change could not be applied');
-          outcome = { reason: 'failed', path: null };
+          outcome = { reason: 'failed', path };
         }
       }
       if (outcome === 'done') continue;
@@ -703,16 +714,21 @@ export class HeldConflicts {
   async #cloudSide(
     sides: ConflictSides,
   ): Promise<
-    | { readonly kind: 'ok'; readonly guard: CloudGuard; readonly digest: string | null }
+    | { readonly kind: 'ok'; readonly guard: StagedCloudSide; readonly digest: string | null }
     | { readonly kind: 'changed' }
     | { readonly kind: 'busy'; readonly message: string }
   > {
+    const { moved } = sides;
     let entry: FolderSyncSnapshotEntry | undefined;
     try {
       const identity = await this.#session.ready();
       ({
         entries: [entry],
-      } = await this.#session.api.snapshot(identity, [{ kind: 'path', path: sides.relPath }]));
+      } = await this.#session.api.snapshot(identity, [
+        moved === undefined
+          ? { kind: 'path', path: sides.relPath }
+          : { kind: 'item', item: { kind: 'document', itemId: moved.itemId } },
+      ]));
     } catch (error) {
       this.#log.warn({ err: error }, 'the cloud side of a conflict could not be read');
       return { kind: 'busy', message: 'the cloud copy could not be read; try again shortly' };
@@ -728,8 +744,18 @@ export class HeldConflicts {
     if (entry.kind === 'document') {
       const digest = hexDigest(entry.content.digest);
       if (!sides.theirsPresent || digest !== sha256Hex(sides.theirs)) return { kind: 'changed' };
+      if (moved !== undefined && entry.path !== moved.path) return { kind: 'changed' };
       const itemId = serverItemKey(entry.item);
-      return { kind: 'ok', guard: { kind: 'version', itemId, version: entry.version }, digest };
+      return {
+        kind: 'ok',
+        guard: {
+          kind: 'version',
+          itemId,
+          version: entry.version,
+          ...(moved !== undefined && { cloudPath: moved.path }),
+        },
+        digest,
+      };
     }
     if (entry.kind === 'absent') {
       if (sides.theirsPresent) return { kind: 'changed' };
@@ -796,7 +822,7 @@ export class HeldConflicts {
     const { effect } = step;
     const record = this.#record(step.conflictId);
     if (record === null) return { reason: 'choice-missing', path: effect.path };
-    const documentPath = record.relPath;
+    const documentPath = cloudPathOf(record);
     let bytes: Uint8Array | null = null;
     let replica: Uint8Array | null = null;
     let witnessedAt: number | null = null;
@@ -804,9 +830,13 @@ export class HeldConflicts {
     if (source?.kind === 'version') {
       const witnessed = await this.#witnessItem(source, effect.landDigest, identity);
       if (witnessed !== 'ok') return { reason: witnessed, path: effect.path };
-      const cloud = await this.#host.readCloudDoc(documentPath, record.relPath);
-      if (cloud === null || sha256Hex(cloud.content) !== effect.landDigest)
-        return { reason: 'cloud-changed', path: effect.path };
+      if (effect.kind !== 'delete') {
+        const cloud = await this.#host.readCloudDoc(documentPath, record.relPath);
+        if (cloud === null || sha256Hex(cloud.content) !== effect.landDigest)
+          return { reason: 'cloud-changed', path: effect.path };
+        bytes = encoder.encode(cloud.content);
+        replica = cloud.replicaUpdate;
+      }
       witnessedAt = Date.now();
       this.#store.recordWitness(step.reviewId, step.stepId, {
         version: source.version,
@@ -814,8 +844,6 @@ export class HeldConflicts {
         readAtMs: witnessedAt,
       });
       this.#host.retireOutgoing(this.#key(record.docId));
-      bytes = encoder.encode(cloud.content);
-      replica = cloud.replicaUpdate;
     } else if (source?.kind === 'absent') {
       const witnessed = await this.#witnessAbsence(source, identity);
       if (witnessed.kind !== 'absent')
@@ -829,6 +857,11 @@ export class HeldConflicts {
         digest: null,
         readAtMs: witnessedAt,
       });
+      this.#host.retireOutgoing(this.#key(record.docId));
+    } else if (effect.kind === 'delete') {
+      if (!this.#movedWriteLanded(step.reviewId, record, baselineDigestOf(record)))
+        return { reason: 'remote-not-applied', path: effect.path };
+      this.#store.markPhase(step.reviewId, step.stepId, 'witnessed');
       this.#host.retireOutgoing(this.#key(record.docId));
     } else if (effect.kind === 'restore' || effect.kind === 'replace') {
       if (record.strategy === 'content' && record.manualContent !== null)
@@ -856,13 +889,20 @@ export class HeldConflicts {
     if (witnessedAt !== null && this.#host.cloudMovedSince(documentPath, witnessedAt))
       return { reason: 'cloud-changed', path: effect.path };
     const key = this.#key(record.docId);
-    if (current.kind === 'bytes')
-      await this.#host.preserveDisplaced(key, effect.path, current.bytes);
     const absPath = resolveWriteTargetWithinFolder(effect.path, this.#host.boundFolder);
     if (effect.kind === 'delete') {
-      await permit.cross(() => unlink(absPath));
+      if (current.kind === 'bytes')
+        this.#host.custody.captureFile(key, effect.path, current.bytes, 'conflict-choice');
+      await permit.cross(() =>
+        this.#host.moveToTrash(effect.path, absPath, () => {
+          assertAdmitted(permit);
+          resolveWriteTargetWithinFolder(effect.path, this.#host.boundFolder);
+        }),
+      );
       this.#host.noteOwnRemoval(effect.path);
     } else {
+      if (current.kind === 'bytes')
+        await this.#host.preserveDisplaced(key, effect.path, current.bytes);
       if (bytes === null) return { reason: 'failed', path: effect.path };
       this.#host.noteOwnDirectory(dirname(absPath));
       await ensureDirectoryInRoot(permit, this.#host.boundFolder, dirname(absPath));
@@ -893,10 +933,8 @@ export class HeldConflicts {
     const { effect } = step;
     const key = this.#key(record.docId);
     if (effect.path === record.relPath) {
-      if (effect.kind === 'delete') {
-        this.#host.dropBinding(record.docId);
-        this.#host.custody.purgeDoc(key);
-      } else {
+      if (effect.kind === 'delete') this.#release(key);
+      else {
         if (bytes === null) return { reason: 'failed', path: effect.path };
         let replica = knownReplica;
         if (replica === null) {
@@ -909,6 +947,11 @@ export class HeldConflicts {
     }
     this.#store.markPhase(step.reviewId, step.stepId, 'done');
     return 'done';
+  }
+
+  #release(key: DocKey): void {
+    this.#host.dropBinding(key.docId);
+    this.#host.custody.purgeDoc(key);
   }
 
   #commitBaseline(key: DocKey, relPath: string, bytes: Uint8Array, replica: Uint8Array): void {
@@ -941,25 +984,52 @@ export class HeldConflicts {
     return 'done';
   }
 
+  #movedWriteLanded(
+    reviewId: string,
+    choice: Pick<CompletionDescriptor, 'relPath' | 'cloud'>,
+    digest: string | null,
+  ): boolean {
+    return (
+      digest !== null &&
+      choice.cloud.kind === 'version' &&
+      this.#host.remoteWrote({
+        reviewId,
+        path: cloudPathOf(choice),
+        digest,
+        replaces: choice.cloud.version,
+      })
+    );
+  }
+
   async #finishBaseline(reviewId: string, completion: CompletionDescriptor): Promise<StepOutcome> {
-    if (completion.strategy !== 'mine') return 'done';
     const key = this.#key(completion.docId);
-    const documentPath = completion.relPath;
-    const written =
-      completion.local.kind === 'absent'
-        ? 'document_delete'
-        : completion.cloud.kind === 'version'
-          ? 'document_update'
-          : 'document_create';
-    if (!this.#host.remoteApplied(reviewId, written, completion.relPath))
-      return { reason: 'remote-not-applied', path: completion.relPath };
-    if (completion.local.kind === 'absent') {
+    const documentPath = cloudPathOf(completion);
+    const moved = documentPath !== completion.relPath;
+    const mine = completion.strategy === 'mine';
+    const gone = completion.local.kind === 'absent';
+    if (mine || (moved && completion.strategy === 'content')) {
+      const written =
+        moved && !(mine && gone)
+          ? this.#movedWriteLanded(reviewId, completion, completion.baselineDigest)
+          : this.#host.remoteApplied(
+              reviewId,
+              gone
+                ? 'document_delete'
+                : completion.cloud.kind === 'version'
+                  ? 'document_update'
+                  : 'document_create',
+              documentPath,
+            );
+      if (!written) return { reason: 'remote-not-applied', path: completion.relPath };
+    }
+    if (mine && gone) {
       const cloud = await this.#host.readCloudDoc(documentPath, completion.relPath);
       if (cloud !== null) return { reason: 'cloud-still-present', path: completion.relPath };
-      this.#host.dropBinding(completion.docId);
-      this.#host.custody.purgeDoc(key);
+      this.#release(key);
       return 'done';
     }
+    if (moved && gone) this.#release(key);
+    if (moved || !mine) return 'done';
     const cloud = await this.#host.readCloudDoc(documentPath, completion.relPath);
     if (cloud === null) return { reason: 'cloud-unavailable', path: completion.relPath };
     let bytes: Uint8Array | null = null;
@@ -980,9 +1050,14 @@ export class HeldConflicts {
     const record = this.#consumedRecord(step.reviewId, step.conflictId);
     if (record === null) return { reason: 'choice-missing', path: effect.path };
     const cloudWritten =
+      effect.kind === 'delete' ||
       effect.dependsOn.length === 0 ||
       (effect.landDigest !== null &&
-        this.#host.remoteWrote(step.reviewId, effect.path, effect.landDigest));
+        this.#host.remoteWrote({
+          reviewId: step.reviewId,
+          path: effect.path,
+          digest: effect.landDigest,
+        }));
     if (!cloudWritten) return { reason: 'remote-not-applied', path: effect.path };
     const current = await this.#readBytes(effect.path);
     if (current.kind === 'unavailable') return { reason: 'local-changed', path: effect.path };
@@ -1098,6 +1173,15 @@ export class HeldConflicts {
   }
 }
 
+function cloudPathOf(side: Pick<StagedChoiceRecord, 'relPath' | 'cloud'>): string {
+  return side.cloud.kind === 'version' ? (side.cloud.cloudPath ?? side.relPath) : side.relPath;
+}
+
+function movedCloudPath(record: StagedChoiceRecord): { readonly cloudPath?: string } {
+  const cloudPath = cloudPathOf(record);
+  return cloudPath === record.relPath ? {} : { cloudPath };
+}
+
 function baselineDigestOf(record: StagedChoiceRecord): string | null {
   if (record.strategy === 'mine')
     return record.local.kind === 'present' ? record.local.digest : null;
@@ -1162,6 +1246,7 @@ function conflictOperation(
     derived: false,
     outsideBinding: false,
     conflictId: record.conflictId,
+    ...(fields.kind === 'delete' && movedCloudPath(record)),
     operationId: fields.operationId,
     kind: fields.kind,
     itemId: fields.itemId,
@@ -1185,7 +1270,7 @@ function remoteWrite(
       kind: 'update',
       itemId: record.cloud.itemId,
       sourcePath: null,
-      destinationPath: record.relPath,
+      destinationPath: cloudPathOf(record),
       local,
       intendedDigest: digest,
       expectedCloud: [record.cloud],
@@ -1203,6 +1288,7 @@ function remoteWrite(
 }
 
 function takeCloud(record: StagedChoiceRecord): LocalEffect[] {
+  if (cloudPathOf(record) !== record.relPath) return removeLocal(record, record.cloud);
   if (record.cloud.kind === 'version') {
     if (record.cloudDigest === null) return [];
     return [
@@ -1219,6 +1305,14 @@ function takeCloud(record: StagedChoiceRecord): LocalEffect[] {
       },
     ];
   }
+  return removeLocal(record, record.cloud);
+}
+
+function removeLocal(
+  record: StagedChoiceRecord,
+  cloudSource: CloudGuard | null,
+  dependsOn: readonly string[] = [],
+): LocalEffect[] {
   if (record.local.kind === 'absent') return [];
   return [
     {
@@ -1229,8 +1323,8 @@ function takeCloud(record: StagedChoiceRecord): LocalEffect[] {
       fromPath: null,
       expectedLocal: record.local,
       landDigest: null,
-      cloudSource: record.cloud,
-      dependsOn: [],
+      cloudSource,
+      dependsOn,
     },
   ];
 }
@@ -1242,10 +1336,16 @@ function planChoice(record: StagedChoiceRecord, nextId: () => string): PlannedCh
         ? 'cloud'
         : 'mine'
       : record.strategy;
+  const moved = cloudPathOf(record) !== record.relPath;
   switch (strategy) {
     case 'mine': {
-      if (record.local.kind === 'present')
-        return { operations: [remoteWrite(record, nextId(), record.local.digest)], effects: [] };
+      if (record.local.kind === 'present') {
+        const write = remoteWrite(record, nextId(), record.local.digest);
+        return {
+          operations: [write],
+          effects: moved ? removeLocal(record, null, [write.operationId]) : [],
+        };
+      }
       if (record.cloud.kind !== 'version') return { operations: [], effects: [] };
       return {
         operations: [
@@ -1268,6 +1368,8 @@ function planChoice(record: StagedChoiceRecord, nextId: () => string): PlannedCh
     case 'content': {
       if (record.manualDigest === null) return { operations: [], effects: [] };
       const write = remoteWrite(record, nextId(), record.manualDigest);
+      if (moved)
+        return { operations: [write], effects: removeLocal(record, null, [write.operationId]) };
       return {
         operations: [write],
         effects: [

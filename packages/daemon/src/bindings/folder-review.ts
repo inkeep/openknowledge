@@ -483,13 +483,14 @@ function operationOf(value: unknown): CloudFolderReviewOperation | null {
 
 function stagedChoiceOf(value: unknown): CloudFolderReviewStagedChoice | null {
   if (!isRecord(value)) return null;
-  const { conflictId, path, strategy } = value;
+  const { conflictId, path, cloudPath, strategy } = value;
   const local = presenceOf(value.local);
   const cloud = guardOf(value.cloud);
   const manualDigest = nullableText(value.manualDigest);
   if (
     !boundedText(conflictId) ||
     typeof path !== 'string' ||
+    (cloudPath !== undefined && typeof cloudPath !== 'string') ||
     typeof strategy !== 'string' ||
     !STRATEGIES.has(strategy) ||
     local === null ||
@@ -500,6 +501,7 @@ function stagedChoiceOf(value: unknown): CloudFolderReviewStagedChoice | null {
   return {
     conflictId,
     path,
+    ...(cloudPath === undefined ? {} : { cloudPath }),
     local,
     cloud,
     strategy: strategy as CloudFolderConflictStrategy,
@@ -761,7 +763,11 @@ export function normalizeItemContentResult(value: unknown): CloudFolderReviewIte
   const cloud = itemSideOf(value.cloud, true);
   if (value.ok !== true || local === null || cloud === null)
     return itemContentRefusal('unreadable-answer', UNREADABLE_ANSWER);
-  return { ok: true, ...fitItemContent(local, cloud) };
+  return {
+    ok: true,
+    ...fitItemContent(local, cloud),
+    ...(value.removesLocal === true && { removesLocal: true }),
+  };
 }
 
 export function stageRefusal(

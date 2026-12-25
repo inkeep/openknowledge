@@ -915,6 +915,40 @@ describe('server-bound guards, dependency gaps and conflict choices', () => {
   });
 });
 
+describe('conflict choices for pages that moved in the cloud', () => {
+  const choice: StagedConflictChoice = {
+    conflictId: 'c1',
+    path: 'notes/c.md',
+    cloudPath: 'archive/notes/c.md',
+    local: present('ours'),
+    cloud: { kind: 'version', itemId: 'doc-c', version: 'v-c' },
+    strategy: 'mine',
+    manualDigest: null,
+  };
+  const write: ReviewOperation = {
+    ...backlinkOp('write', 'doc-c', 'archive/notes/c.md', [], false),
+    derived: false,
+    local: { path: 'notes/c.md', presence: present('ours') },
+    conflictId: 'c1',
+  };
+
+  it('a write follows the page to its new location, and that location survives a restore', () => {
+    const snapshot = snapshotOf({ operations: [write], stagedChoices: [choice] });
+
+    expect(snapshot.stagedChoices[0]?.cloudPath).toBe('archive/notes/c.md');
+    expect(restoreReviewSnapshot(JSON.parse(JSON.stringify(snapshot)))).toEqual(snapshot);
+  });
+
+  it.each([
+    ['a destination the choice does not name', { destinationPath: 'elsewhere/c.md' }],
+    ['another local file', { local: { path: 'notes/d.md', presence: present('ours') } }],
+  ])('a write with %s is refused', (_name, changed) => {
+    expect(
+      modelErrorCode({ operations: [{ ...write, ...changed }], stagedChoices: [choice] }),
+    ).toBe('invalid-operation');
+  });
+});
+
 describe('deletions of pages that moved in the cloud', () => {
   const moved = (n: number): ReviewOperation => ({ ...deleteOp(n), cloudPath: `moved/${n}.md` });
 

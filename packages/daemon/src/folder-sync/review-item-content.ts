@@ -104,6 +104,7 @@ export class ReviewItemReader {
 
   async #effect(effect: LocalEffect): Promise<ReviewItemContent> {
     const local = await this.#localSide(effect.fromPath ?? effect.path, 'document');
+    if (effect.kind === 'delete') return { local, cloud: { kind: 'absent' }, removesLocal: true };
     if (effect.cloudSource !== null)
       return { local, cloud: await this.#cloudFor([effect.cloudSource], effect.path) };
     if (effect.conflictId !== null) {

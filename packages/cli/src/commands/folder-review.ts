@@ -173,7 +173,12 @@ const itemSideSchema = z.union([
 type ItemSide = z.infer<typeof itemSideSchema>;
 
 const itemResultSchema = z.union([
-  z.object({ ok: z.literal(true), local: itemSideSchema, cloud: itemSideSchema }),
+  z.object({
+    ok: z.literal(true),
+    local: itemSideSchema,
+    cloud: itemSideSchema,
+    removesLocal: z.literal(true).optional().catch(undefined),
+  }),
   z.object({ ok: z.literal(false), reason: z.string(), message: z.string() }),
 ]);
 
@@ -265,20 +270,21 @@ function entryJson(entry: Entry) {
 function entryLine(entry: Entry): string {
   const key = entryKey(entry);
   const value = entry.value;
+  const cloudPath = text(value.cloudPath);
+  const moved = cloudPath === null ? null : `moved in the cloud to ${cloudPath}`;
   if (entry.kind === 'operation') {
     const from = text(value.sourcePath);
     const to = text(value.destinationPath);
     const path = value.kind === 'rename' ? `${from ?? ''} -> ${to ?? ''}` : (to ?? from ?? '');
-    const cloudPath = text(value.cloudPath);
     const notes = [
       value.derived === true ? 'link update' : null,
       value.outsideBinding === true ? 'outside this folder' : null,
-      cloudPath === null ? null : `moved in the cloud to ${cloudPath}`,
+      moved,
     ].filter((note) => note !== null);
     return `${key}  ${String(value.kind)}  cloud  ${String(value.lane)}  ${path}${notes.length > 0 ? `  (${notes.join(', ')})` : ''}`;
   }
   if (entry.kind === 'staged-choice')
-    return `${key}  conflict-choice:${String(value.strategy)}  choice  ${text(value.path) ?? ''}`;
+    return `${key}  conflict-choice:${String(value.strategy)}  choice  ${text(value.path) ?? ''}${moved === null ? '' : `  (${moved})`}`;
   const from = text(value.fromPath);
   const path = text(value.path) ?? '';
   return `${key}  ${String(value.kind)}  this-computer  ${from === null ? path : `${from} -> ${path}`}`;
@@ -941,9 +947,19 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
         const lines = [
           `Change ${itemKey} in review ${reviewId} (revision ${revision})`,
           sideText('On this computer', result.local),
-          sideText('In the cloud', result.cloud),
+          result.removesLocal
+            ? 'After this change: removed from this computer'
+            : sideText('In the cloud', result.cloud),
         ];
-        if (result.local.kind === 'document' || result.cloud.kind === 'document') {
+        if (result.removesLocal) {
+          const removed = result.local.kind === 'document' ? result.local.text.split('\n') : [];
+          if (removed.length > 0 && removed.length <= MAX_DIFF_LINES)
+            lines.push(
+              '--- on this computer',
+              '+++ after this change',
+              ...removed.map((line) => `- ${line}`),
+            );
+        } else if (result.local.kind === 'document' || result.cloud.kind === 'document') {
           const before = result.cloud.kind === 'document' ? result.cloud.text : '';
           const after = result.local.kind === 'document' ? result.local.text : '';
           const diff =
@@ -962,6 +978,7 @@ export function folderReviewCommands(kit: FolderSyncCommandKit): readonly [Comma
             revision,
             local: result.local,
             cloud: result.cloud,
+            ...(result.removesLocal && { removesLocal: true }),
           },
           lines.join('\n'),
         );

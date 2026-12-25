@@ -63,7 +63,7 @@ export function reviewEntryPaths(entry: CloudFolderReviewEntry): {
 }
 
 export function reviewEntryCloudPath(entry: CloudFolderReviewEntry): string | null {
-  return entry.kind === 'operation' ? (entry.value.cloudPath ?? null) : null;
+  return entry.kind === 'local-effect' ? null : (entry.value.cloudPath ?? null);
 }
 
 export function reviewEntryMatches(entry: CloudFolderReviewEntry, query: string): boolean {

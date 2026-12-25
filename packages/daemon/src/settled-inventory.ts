@@ -102,6 +102,8 @@ async function probe(boundFolder: string, relPath: string): Promise<Probe> {
     if (stats.isDirectory()) return { kind: 'directory' };
     return { kind: 'other' };
   } catch (error) {
+    if (error instanceof WriteEscapeError && error.refusal === 'symlink-alias')
+      return { kind: 'unreadable', code: 'SYMLINK_ALIAS' };
     if (error instanceof WriteEscapeError || error instanceof SymlinkCycleError)
       return { kind: 'unreadable', code: 'PATH_REFUSED' };
     if (isMissingEntry(error) || isErrno(error, 'ENOTDIR')) return { kind: 'absent' };
@@ -339,6 +341,7 @@ export async function observeSettled(
         record({ kind: 'absent', lane, relPath: known?.relPath ?? relPath });
         break;
       case 'unreadable':
+        if (seen.code === 'SYMLINK_ALIAS' && known === undefined) break;
         stats.unreadable += 1;
         record({ kind: 'present', lane, relPath, digest: unreadableDigest(null), inode: null });
         break;

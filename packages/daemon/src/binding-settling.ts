@@ -159,6 +159,7 @@ export type ReviewItemSide =
 export interface ReviewItemContent {
   readonly local: ReviewItemSide;
   readonly cloud: ReviewItemSide;
+  readonly removesLocal?: true;
 }
 
 export interface ReviewItemRequest {

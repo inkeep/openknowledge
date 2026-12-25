@@ -123,6 +123,82 @@ describe('reviewing bulk folder changes', () => {
     expect(found[0]?.textContent).toContain('memes/archive/meme-019.md');
   });
 
+  test('a choice for a page that moved in the cloud names where the page is now', async () => {
+    installBridge({
+      pages: () =>
+        page(
+          [
+            {
+              kind: 'staged-choice',
+              value: {
+                conflictId: 'notes/a.md',
+                path: 'notes/a.md',
+                cloudPath: 'archive/notes/a.md',
+                local: { kind: 'present', digest: 'local' },
+                cloud: { kind: 'version', itemId: 'document:doc_1', version: 'v1' },
+                strategy: 'mine',
+                manualDigest: null,
+              },
+            },
+          ],
+          0,
+          1,
+        ),
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    await openDetails(user);
+    const [row] = await screen.findAllByTestId('cloud-folder-review-entry');
+
+    expect(row?.textContent).toContain('notes/a.md');
+    expect(row?.textContent).toContain('moved in the cloud to archive/notes/a.md');
+    await user.click(row as HTMLElement);
+    expect((await screen.findByTestId('cloud-folder-review-moved')).textContent).toBe(
+      'moved in the cloud to archive/notes/a.md',
+    );
+    expect(screen.queryByTestId('cloud-folder-review-deletes')).toBeNull();
+  });
+
+  test('removing a file on this device does not claim the cloud page is gone', async () => {
+    installBridge({
+      pages: () =>
+        page(
+          [
+            {
+              kind: 'local-effect',
+              value: {
+                effectId: 'take-cloud:notes/a',
+                kind: 'delete',
+                conflictId: 'notes/a',
+                path: 'notes/a.md',
+                fromPath: null,
+                expectedLocal: { kind: 'present', digest: 'local' },
+                landDigest: null,
+                cloudSource: { kind: 'version', itemId: 'document:doc_1', version: 'v1' },
+                dependsOn: [],
+              },
+            },
+          ],
+          0,
+          1,
+        ),
+      item: () => ({
+        ok: true,
+        local: { kind: 'document', text: '# Three' },
+        cloud: { kind: 'absent' },
+      }),
+    });
+    const user = userEvent.setup();
+    renderDialog();
+    await openDetails(user);
+    const [row] = await screen.findAllByTestId('cloud-folder-review-entry');
+    await user.click(row as HTMLElement);
+    const item = await screen.findByTestId('cloud-folder-review-item');
+    await waitFor(() => expect(item.textContent).toContain('Not there after this change.'));
+    expect(item.textContent).toContain('After: On this device');
+    expect(item.textContent).not.toContain('In the cloud');
+  });
+
   test('items load page by page and the list never claims completeness before the last page', async () => {
     const first = Array.from({ length: 50 }, (_, index) =>
       op(`op-${index}`, 'update', `notes/n${index}.md`),

@@ -3,6 +3,10 @@ import type { CloudGuard, LocalEffect, LocalPresence } from '../review-snapshot.
 
 export type StagedStrategy = 'mine' | 'cloud' | 'both' | 'content';
 
+export type StagedCloudSide =
+  | Extract<CloudGuard, { kind: 'absent' }>
+  | (Extract<CloudGuard, { kind: 'version' }> & { readonly cloudPath?: string });
+
 export interface StagedChoiceRecord {
   readonly conflictId: string;
   readonly docId: string;
@@ -10,7 +14,7 @@ export interface StagedChoiceRecord {
   readonly conflictRevision: string;
   readonly strategy: StagedStrategy;
   readonly local: LocalPresence;
-  readonly cloud: CloudGuard;
+  readonly cloud: StagedCloudSide;
   readonly cloudDigest: string | null;
   readonly manualContent: string | null;
   readonly manualDigest: string | null;
@@ -24,7 +28,7 @@ export interface CompletionDescriptor {
   readonly relPath: string;
   readonly strategy: StagedStrategy;
   readonly local: LocalPresence;
-  readonly cloud: CloudGuard;
+  readonly cloud: StagedCloudSide;
   readonly baselineDigest: string | null;
   readonly operationIds: readonly string[];
 }
@@ -195,7 +199,7 @@ export class HeldConflictStore {
         conflictRevision: text(row.conflict_revision, 'conflict_revision'),
         strategy: oneOf(row.strategy, STRATEGIES),
         local: json<LocalPresence>(row.local_presence, 'local_presence'),
-        cloud: json<CloudGuard>(row.cloud_guard, 'cloud_guard'),
+        cloud: json<StagedCloudSide>(row.cloud_guard, 'cloud_guard'),
         cloudDigest: optionalText(row.cloud_digest),
         manualContent: optionalText(row.manual_content),
         manualDigest: optionalText(row.manual_digest),

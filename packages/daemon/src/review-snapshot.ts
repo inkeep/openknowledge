@@ -70,6 +70,7 @@ export interface ReviewOperation {
 export interface StagedConflictChoice {
   readonly conflictId: string;
   readonly path: string;
+  readonly cloudPath?: string;
   readonly local: LocalPresence;
   readonly cloud: CloudGuard;
   readonly strategy: ConflictStrategy;
@@ -346,7 +347,7 @@ function localShapeValid(op: ReviewOperation): boolean {
   const local = op.local;
   if (local === null) return false;
   if (op.conflictId !== null) {
-    if (op.kind === 'create') return true;
+    if (op.kind === 'create' || op.kind === 'update') return true;
     if (local.path !== (op.destinationPath ?? op.sourcePath)) return false;
     return op.kind !== 'delete' || local.presence.kind === 'absent';
   }
@@ -378,12 +379,17 @@ function normalizeChoice(value: unknown): StagedConflictChoice {
   const choice: StagedConflictChoice = Object.freeze({
     conflictId,
     path: text(raw.path, field('path')),
+    ...(raw.cloudPath === undefined ? {} : { cloudPath: text(raw.cloudPath, field('cloudPath')) }),
     local: normalizePresence(raw.local, field('local')),
     cloud: normalizeGuard(raw.cloud, field('cloud')),
     strategy: oneOf(raw.strategy, CONFLICT_STRATEGIES, field('strategy')),
     manualDigest: optionalText(raw.manualDigest, field('manualDigest')),
   });
-  if ((choice.strategy === 'content') !== (choice.manualDigest !== null)) {
+  if (
+    (choice.strategy === 'content') !== (choice.manualDigest !== null) ||
+    (choice.cloudPath !== undefined &&
+      (choice.cloud.kind !== 'version' || choice.cloudPath === choice.path))
+  ) {
     throw new ReviewModelError('invalid-choice', conflictId);
   }
   return choice;
@@ -646,6 +652,15 @@ function buildFromUnknown(input: unknown): ReviewSnapshot {
       throw new ReviewModelError('unknown-conflict', ref.conflictId);
     }
   }
+  for (const op of operations) {
+    if (op.kind !== 'update' || op.conflictId === null) continue;
+    const choice = choicesById.get(op.conflictId);
+    if (
+      op.local?.path !== choice?.path ||
+      op.destinationPath !== (choice?.cloudPath ?? choice?.path)
+    )
+      throw new ReviewModelError('invalid-operation', op.operationId);
+  }
   for (const effect of localEffects) {
     for (const depId of effect.dependsOn) {
       if (!operationsById.has(depId)) throw new ReviewModelError('unknown-dependency', depId);
@@ -810,6 +825,7 @@ function choiceKey(choice: StagedConflictChoice): string {
   return canonicalJson({
     conflictId: choice.conflictId,
     path: choice.path,
+    ...(choice.cloudPath !== undefined && { cloudPath: choice.cloudPath }),
     local: presenceProjection(choice.local),
     cloud: guardProjection(choice.cloud),
     strategy: choice.strategy,

@@ -326,6 +326,30 @@ describe('folder-sync review', () => {
     });
   });
 
+  test('a choice for a page that moved in the cloud names where the page is now', async () => {
+    const choice = {
+      kind: 'staged-choice',
+      value: {
+        conflictId: 'notes/a.md',
+        path: 'notes/a.md',
+        cloudPath: 'archive/notes/a.md',
+        local: { kind: 'present', digest: 'local' },
+        cloud: { kind: 'version', itemId: 'document:doc_1', version: 'v1' },
+        strategy: 'mine',
+        manualDigest: null,
+      },
+    };
+    const host = fakeHost({ reviewPage: () => pageAnswer([choice], 0, 1) });
+    const listed = await run(['review', 'list'], host);
+    expect(listed.out).toContain(
+      'notes/a.md  conflict-choice:mine  choice  notes/a.md  (moved in the cloud to archive/notes/a.md)',
+    );
+    const asJson = await run(['review', 'list', '--format', 'json'], host);
+    expect(json(asJson.out)).toMatchObject({
+      entries: [{ entry: 'staged-choice', path: 'notes/a.md', cloudPath: 'archive/notes/a.md' }],
+    });
+  });
+
   test('show prints a line comparison for a document against the current review', async () => {
     const host = fakeHost({
       reviewPage: () => pageAnswer([DELETE_OP], 0, 1),
@@ -356,6 +380,26 @@ describe('folder-sync review', () => {
       reviewId: 'review-1',
       revision: REVISION,
     });
+  });
+});
+
+describe('folder-sync review show for a removal on this computer', () => {
+  test('it shows the local file going away and says nothing about the cloud', async () => {
+    const host = fakeHost({
+      reviewPage: () => pageAnswer([DELETE_OP], 0, 1),
+      reviewItemContent: () => ({
+        ok: true,
+        local: { kind: 'document', text: 'one\ntwo' },
+        cloud: { kind: 'absent' },
+        removesLocal: true,
+      }),
+    });
+    const result = await run(['review', 'show', 'take-cloud:notes/a'], host);
+    expect(result.code, result.err).toBe(0);
+    expect(result.out).toContain('--- on this computer\n+++ after this change\n- one\n- two');
+    expect(result.out).not.toMatch(/in the cloud/i);
+    const shown = await run(['review', 'show', 'take-cloud:notes/a', '--format', 'json'], host);
+    expect(json(shown.out)).toMatchObject({ removesLocal: true });
   });
 });
 

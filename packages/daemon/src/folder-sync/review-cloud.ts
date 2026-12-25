@@ -55,7 +55,8 @@ export function serverItemKey(item: ItemRef): string {
 }
 
 export function reviewItemCloudPath(op: ReviewOperation, localPath: string): string {
-  if (op.lane !== 'document' || op.derived || op.conflictId !== null) return localPath;
+  if (op.lane !== 'document' || op.derived) return localPath;
+  if (op.conflictId !== null) return op.cloudPath ?? localPath;
   return op.cloudPath ?? composedPageDestination(localPath)?.cloudPath ?? localPath;
 }
 
