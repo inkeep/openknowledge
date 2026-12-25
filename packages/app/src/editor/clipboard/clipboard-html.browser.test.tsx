@@ -108,6 +108,37 @@ describe.each(EVERY_WAY)('line breaks copied with %s', (_way, selectEverything) 
   });
 });
 
+describe('typing goes on behind a whole note copied with Select all', () => {
+  test.each([
+    [
+      'two paragraphs, on an empty line',
+      'red\n\nblue',
+      'one\n\n@\n\ntwo',
+      'one\n\nred\n\nblue!\n\ntwo\n',
+    ],
+    ['one paragraph, on an empty line', 'blue', 'one\n\n@\n\ntwo', 'one\n\nblue!\n\ntwo\n'],
+    [
+      'two paragraphs, in a table cell',
+      'red\n\nblue',
+      '| @ | two |\n| --- | --- |',
+      '| red<br />blue! | two |\n| --- | --- |\n',
+    ],
+  ])('%s', async (_what, note, target, typed) => {
+    const source = await mountClipboardEditor(note);
+    source.commands.selectAll();
+    const clipboard = take(source);
+    const editor = await mountClipboardEditor(target);
+    selectSpan(editor, '@', '@');
+    editor.commands.deleteSelection();
+    editor.view.focus();
+
+    dispatchClipboardEvent(editor, 'paste', clipboard);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+
+    expect(markdown.serialize(editor.getJSON())).toBe(typed);
+  });
+});
+
 test('a copied table keeps the two lines of a cell inside that cell', async () => {
   const editor = await mountClipboardEditor('| a |\n| - |\n| left<br>right |');
   editor.commands.selectAll();

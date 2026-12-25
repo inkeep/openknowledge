@@ -247,6 +247,9 @@ describe('matrix: mixed payload x caret position (Branch B markdown-first)', () 
           expect(headingPlacement(editor.state.doc)).toBe('top-level');
         }
         expect(serialize(editor).trimEnd()).toBe(payload.expected[caret.label]);
+        const { $from } = editor.state.selection;
+        expect($from.parent.textContent).toBe(payload.payloadMd.trim().match(/\w+$/)?.[0]);
+        expect($from.parentOffset).toBe($from.parent.content.size);
       });
     }
   }

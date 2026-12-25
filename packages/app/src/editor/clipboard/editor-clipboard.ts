@@ -89,7 +89,7 @@ export function createEditorClipboard(deps: {
       },
       clipboardTextSerializer: (slice, view) => text(slice, view),
       clipboardSerializer: html.serializer,
-      handlePaste: (view, event) => paste(view, event),
+      handlePaste: paste,
       handleDrop: createHandleDrop({ mdManager }),
       handleDOMEvents: {
         copy: (view, event) => copy(view, event, false),

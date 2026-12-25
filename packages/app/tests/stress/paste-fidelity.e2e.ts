@@ -502,8 +502,8 @@ test.describe('WYSIWYG FR-specific paste behavior', () => {
 
     const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
     await expect
-      .poll(() => editor.textContent())
-      .toContain('Energy $E=mc^2$ and $$a$b$$ here.\n\n$$\na^2+b^2=c^2\n$$');
+      .poll(() => editor.locator('p').allTextContents())
+      .toEqual(['Energy $E=mc^2$ and $$a$b$$ here.', '$$\na^2+b^2=c^2\n$$']);
     await expect(
       editor.locator('[data-component-type="math-inline"], [data-jsx-component]'),
     ).toHaveCount(0);
@@ -524,8 +524,8 @@ test.describe('WYSIWYG FR-specific paste behavior', () => {
 
     const editor = page.locator('.ProseMirror:not(.composer-prosemirror)');
     await expect
-      .poll(() => editor.textContent())
-      .toContain('<div>\nhi there\n</div>\n\n[x]: https://example.com\n\nAfter.');
+      .poll(() => editor.locator('p').allTextContents())
+      .toEqual(['Before.', '<div>\nhi there\n</div>', '[x]: https://example.com', 'After.']);
     await expect(editor.locator('[data-html-block], [data-link-ref-def]')).toHaveCount(0);
   });
 

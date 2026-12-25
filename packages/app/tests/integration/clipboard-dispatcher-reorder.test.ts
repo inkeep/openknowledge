@@ -44,7 +44,7 @@ function fakeView() {
     captured,
     view: {
       state: {
-        selection: { $from, $to: $from },
+        selection: { $from, $to: $from, ranges: [{ $from, $to: $from }] },
         schema,
         tr: {
           replaceSelection(slice: { content: { firstChild?: { toJSON: () => JSONContent } } }) {
@@ -58,6 +58,7 @@ function fakeView() {
             captured.plain = node.textContent;
             return this;
           },
+          changedRange: () => null,
           scrollIntoView() {
             return this;
           },

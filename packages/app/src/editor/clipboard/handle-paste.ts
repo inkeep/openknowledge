@@ -8,14 +8,17 @@ import {
   Fragment,
   type Node as ProseMirrorNode,
   type ResolvedPos,
+  Slice,
 } from '@tiptap/pm/model';
 import { type EditorState, TextSelection, type Transaction } from '@tiptap/pm/state';
+import { handlePaste as pasteIntoTableCells } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { PREVENT_AUTOLINK_META } from '../gfm-autolink-plugin.ts';
-import { placeCaretAfterPastedImage } from '../selection/place-caret.ts';
+import { caretBehindPastedBlocks, placeCaretBehindPastedBlocks } from '../selection/place-caret.ts';
 import { offPageDocument } from '../utils/page-serializer.ts';
 import { OK_INTERNAL_CLIPBOARD_MIME } from './comment-scrub.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
+import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
 import { delimiterOf } from './inline-math-clipboard.ts';
 import {
   type ClipboardBranch,
@@ -44,8 +47,8 @@ type ClipboardMdast = ReturnType<typeof htmlToMdast>;
 type DispatchSurface = 'paste' | 'drop';
 
 export function createHandlePaste(deps: PasteDispatcherDeps) {
-  return (view: EditorView, event: ClipboardEvent): boolean =>
-    handleDropOrPaste(view, event, 'paste', deps);
+  return (view: EditorView, event: ClipboardEvent, slice?: Slice): boolean =>
+    handleDropOrPaste(view, event, 'paste', deps, slice);
 }
 
 export function createHandleDrop(deps: PasteDispatcherDeps) {
@@ -62,6 +65,7 @@ function handleDropOrPaste(
   event: ClipboardEvent | DragEvent,
   surface: DispatchSurface,
   deps: PasteDispatcherDeps,
+  slice?: Slice,
 ): boolean {
   const dt =
     surface === 'paste'
@@ -76,7 +80,13 @@ function handleDropOrPaste(
   const start = performance.now();
   const source = detectSource(dt);
   const plain = dt.getData('text/plain');
-  const html = dt.getData('text/html');
+  const html = htmlSayingMoreThanPlainText(dt);
+
+  if (surface === 'drop' && view.dragging) {
+    logSourceDetected({ view: 'wysiwyg', branch: 'drag', source });
+    logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'drag', source });
+    return false;
+  }
 
   if (isPlainPasteForSurface(event, surface)) {
     if (plain) {
@@ -97,12 +107,6 @@ function handleDropOrPaste(
     return true;
   }
 
-  if (surface === 'drop' && view.dragging) {
-    logSourceDetected({ view: 'wysiwyg', branch: 'drag', source });
-    logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'drag', source });
-    return false;
-  }
-
   if (plain) {
     if (!view.state.selection.empty) {
       const href = detectLoneTrustedUrl(plain);
@@ -113,7 +117,7 @@ function handleDropOrPaste(
       }
     } else {
       const gfmToken = detectLoneGfmUrl(plain);
-      if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source, surface)) {
+      if (gfmToken && tryBranchMarkdown(view, gfmToken, deps, 'url', source)) {
         logSourceDetected({ view: 'wysiwyg', branch: 'url', source });
         logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'url', source });
         return true;
@@ -121,8 +125,14 @@ function handleDropOrPaste(
     }
   }
 
+  const plainIsMarkdown = isMarkdown(plain);
+  const markdown =
+    isNumberedLineOfNoList(plain, html) && isInWrittenTextOutsideLists(view.state)
+      ? plain.trim().replace(/\d+/, '$&\\')
+      : plain;
+
   const internal = dt.getData(OK_INTERNAL_CLIPBOARD_MIME);
-  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source, surface)) {
+  if (internal && tryBranchMarkdown(view, internal, deps, 'internal', source)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'internal', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'internal', source });
     return true;
@@ -136,7 +146,7 @@ function handleDropOrPaste(
   }
 
   const gfm = dt.getData('text/x-gfm');
-  if (gfm && tryBranchMarkdown(view, gfm, deps, 'B', source, surface)) {
+  if (gfm && tryBranchMarkdown(view, gfm, deps, 'B', source)) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
     return true;
@@ -145,9 +155,9 @@ function handleDropOrPaste(
   if (
     plain &&
     html &&
-    isMarkdown(plain) &&
-    !isPageText(plain, html, 'wysiwyg', source) &&
-    tryBranchMarkdown(view, plain, deps, 'B', source, surface)
+    plainIsMarkdown &&
+    !isPageText(markdown, html, 'wysiwyg', source) &&
+    tryBranchMarkdown(view, markdown, deps, 'B', source)
   ) {
     logSourceDetected({ view: 'wysiwyg', branch: 'B', source });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'B', source });
@@ -161,7 +171,7 @@ function handleDropOrPaste(
       source,
     });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
-    return false;
+    return slice !== undefined && pasteWholeBlocks(view, event as ClipboardEvent, slice);
   }
 
   const mdast = html ? parseClipboardHtml(html, source) : null;
@@ -172,7 +182,7 @@ function handleDropOrPaste(
     return true;
   }
 
-  if (mdast && tryBranchHtml(view, mdast, html, deps, source, surface)) {
+  if (mdast && tryBranchHtml(view, mdast, html, deps, source)) {
     logSourceDetected({
       view: 'wysiwyg',
       branch: 'D',
@@ -189,7 +199,7 @@ function handleDropOrPaste(
   }
 
   if (plain) {
-    if (isMarkdown(plain) && tryBranchMarkdown(view, plain, deps, 'E', 'markdown-text', surface)) {
+    if (plainIsMarkdown && tryBranchMarkdown(view, markdown, deps, 'E', 'markdown-text')) {
       logSourceDetected({ view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'E', source: 'markdown-text' });
       return true;
@@ -257,6 +267,10 @@ function isCursorInCodeBlock(view: EditorView): boolean {
     if ($from.node(depth).type.name === 'codeBlock') return true;
   }
   return false;
+}
+
+function isNumberedLineOfNoList(plain: string, html: string): boolean {
+  return /^\d+[.)] .+$/.test(plain.trim()) && !/<li[\s>]/i.test(html);
 }
 
 function linkifySelection(view: EditorView, href: string, source: ClipboardSource): boolean {
@@ -360,15 +374,41 @@ function logVisibleTextFail(
   });
 }
 
-function insertPlainText(view: EditorView, text: string): void {
-  const { schema, tr } = view.state;
-  if (!text) return;
-  view.dispatch(
-    tr
-      .replaceSelectionWith(schema.text(text))
-      .setMeta(PREVENT_AUTOLINK_META, true)
-      .scrollIntoView(),
+function partsBetweenBlankLines(text: string): string[] {
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/^[ \t]+$/gm, '')
+    .split(/\n(?=\n)/)
+    .map((part, index) => (index === 0 ? part : part.slice(1)));
+}
+
+function takesSeveralParagraphs($pos: ResolvedPos): boolean {
+  if ($pos.parent.inlineContent && $pos.parent.type.name !== 'paragraph') return false;
+  for (let depth = $pos.depth; depth > 0; depth--) {
+    if ($pos.node(depth).type.spec.tableRole) return false;
+  }
+  return true;
+}
+
+function paragraphsSlice({ schema, selection, storedMarks }: EditorState, parts: string[]): Slice {
+  const { $from, $to, empty } = selection;
+  const marks = storedMarks ?? (empty ? $from.marks() : $from.marksAcross($to));
+  const paragraphs = parts.map((part) =>
+    schema.nodes.paragraph.create(null, part ? schema.text(part, marks) : null),
   );
+  return new Slice(Fragment.fromArray(paragraphs), 1, 1);
+}
+
+function insertPlainText(view: EditorView, text: string): void {
+  const { schema, selection, tr } = view.state;
+  if (!text) return;
+  const parts = partsBetweenBlankLines(text);
+  if (parts.length > 1 && takesSeveralParagraphs(selection.$from)) {
+    tr.replaceSelection(paragraphsSlice(view.state, parts));
+  } else {
+    tr.replaceSelectionWith(schema.text(text));
+  }
+  view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
 }
 
 const LANG_IDENT = /^[A-Za-z0-9_+-]+$/;
@@ -389,12 +429,9 @@ function tryBranchA(
       { language: lang },
       text ? view.state.schema.text(text) : null,
     );
-    view.dispatch(
-      view.state.tr
-        .replaceSelectionWith(codeNode)
-        .setMeta(PREVENT_AUTOLINK_META, true)
-        .scrollIntoView(),
-    );
+    const tr = view.state.tr.replaceSelectionWith(codeNode);
+    placeCaretBehindPastedBlocks(tr, view.state.selection);
+    view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
   } catch (err) {
     logConversionFail({
@@ -416,7 +453,6 @@ function tryBranchMarkdown(
   deps: PasteDispatcherDeps,
   branchLabel: 'B' | 'E' | 'url' | 'internal',
   source: ClipboardSource,
-  surface: DispatchSurface,
 ): boolean {
   let json: JSONContent;
   try {
@@ -433,7 +469,7 @@ function tryBranchMarkdown(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, branchLabel, surface);
+  return applyJsonSlice(view, json, source, branchLabel);
 }
 
 function parseClipboardHtml(html: string, source: ClipboardSource): ClipboardMdast | null {
@@ -460,7 +496,6 @@ function tryBranchHtml(
   html: string,
   deps: PasteDispatcherDeps,
   source: ClipboardSource,
-  surface: DispatchSurface,
 ): boolean {
   let markdown: string;
   try {
@@ -494,7 +529,7 @@ function tryBranchHtml(
     notifyPasteDegraded('wysiwyg');
     return false;
   }
-  return applyJsonSlice(view, json, source, 'D', surface, html.length);
+  return applyJsonSlice(view, json, source, 'D', html.length);
 }
 
 function isParagraphOrHeading(node: ProseMirrorNode): boolean {
@@ -589,7 +624,7 @@ function buildListSiblingSpliceTr(
   const tr = state.tr.replaceWith(itemStart, itemEnd, Fragment.fromArray(replacement));
   let caretPos = itemStart + (keepBefore ? beforeItem.nodeSize : 0);
   for (const item of pastedItems) caretPos += item.nodeSize;
-  tr.setSelection(TextSelection.near(tr.doc.resolve(caretPos - 1), -1));
+  tr.setSelection(caretBehindPastedBlocks(tr.doc, { from: itemStart, to: caretPos - 1 }));
   return tr;
 }
 
@@ -742,8 +777,36 @@ function buildMixedSiblingSpliceTr(
     const lastPayloadIndex = out.length - 1 - (afterItems.length > 0 ? 1 : 0);
     for (let i = 0; i <= lastPayloadIndex; i++) caretPos += out[i].nodeSize;
   }
-  tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(caretPos, tr.doc.content.size)), -1));
+  tr.setSelection(caretBehindPastedBlocks(tr.doc, { from: listStart, to: caretPos }));
   return tr;
+}
+
+function isInWrittenTextOutsideLists({ selection }: EditorState): boolean {
+  const { $from, $to } = selection;
+  if (!$from.sameParent($to) || !isParagraphOrHeading($from.parent)) return false;
+  if ($from.parent.content.size === 0) return false;
+  for (let depth = $from.depth; depth > 0; depth--) {
+    if ($from.node(depth).type.name === 'listItem') return false;
+  }
+  return true;
+}
+
+function onlyChildOf(node: ProseMirrorNode): ProseMirrorNode | null {
+  return node.childCount === 1 ? node.child(0) : null;
+}
+
+function isOneLineOfText(paragraph: ProseMirrorNode): boolean {
+  let oneLine = paragraph.content.size > 0;
+  paragraph.forEach((child) => {
+    if (child.type.name === 'hardBreak' || child.text?.includes('\n')) oneLine = false;
+  });
+  return oneLine;
+}
+
+function wordsOfLoneItem(block: ProseMirrorNode): ProseMirrorNode | null {
+  const item = block.type.name === 'list' ? onlyChildOf(block) : null;
+  const words = item && onlyChildOf(item);
+  return words && isOneLineOfText(words) ? words : null;
 }
 
 function inlineParagraphPayload(
@@ -751,9 +814,11 @@ function inlineParagraphPayload(
   docNode: ProseMirrorNode,
 ): ProseMirrorNode | null {
   const { $from, $to } = state.selection;
-  if (docNode.childCount !== 1 || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
-  const paragraph = docNode.child(0);
-  return paragraph.type.name === 'paragraph' ? paragraph : null;
+  const block = onlyChildOf(docNode);
+  if (!block || !$from.sameParent($to) || !$from.parent.isTextblock) return null;
+  if (block.type.name === 'paragraph') return block;
+  const words = wordsOfLoneItem(block);
+  return words && isInWrittenTextOutsideLists(state) ? words : null;
 }
 
 function buildSiblingSpliceTr(state: EditorState, docNode: ProseMirrorNode): Transaction | null {
@@ -768,12 +833,32 @@ function replaceSelectionWithContent(state: EditorState, node: ProseMirrorNode):
   return state.tr.replaceSelection(node.slice(0, node.content.size));
 }
 
+function replaceSelectionWithBlocks(state: EditorState, docNode: ProseMirrorNode): Transaction {
+  const tr = replaceSelectionWithContent(state, docNode);
+  placeCaretBehindPastedBlocks(tr, state.selection);
+  return tr;
+}
+
+function pasteWholeBlocks(view: EditorView, event: ClipboardEvent, slice: Slice): boolean {
+  const { state } = view;
+  const { content, openStart, openEnd } = slice;
+  const last = content.lastChild;
+  if (openEnd > 0 || !last?.isBlock) return false;
+  if (pasteIntoTableCells(view, event, slice)) return true;
+  const tr =
+    openStart === 0 && content.childCount === 1
+      ? state.tr.replaceSelectionWith(last, false)
+      : state.tr.replaceSelection(slice);
+  placeCaretBehindPastedBlocks(tr, state.selection);
+  view.dispatch(tr.scrollIntoView().setMeta('paste', true).setMeta('uiEvent', 'paste'));
+  return true;
+}
+
 function applyJsonSlice(
   view: EditorView,
   json: JSONContent,
   source: ClipboardSource,
   branchLabel: ClipboardBranch,
-  surface: DispatchSurface,
   htmlBytes?: number,
 ): boolean {
   try {
@@ -781,8 +866,7 @@ function applyJsonSlice(
     const inlineParagraph = inlineParagraphPayload(view.state, node);
     const tr = inlineParagraph
       ? replaceSelectionWithContent(view.state, inlineParagraph)
-      : (buildSiblingSpliceTr(view.state, node) ?? replaceSelectionWithContent(view.state, node));
-    if (surface === 'paste') placeCaretAfterPastedImage(tr);
+      : (buildSiblingSpliceTr(view.state, node) ?? replaceSelectionWithBlocks(view.state, node));
     view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
     return true;
   } catch (err) {

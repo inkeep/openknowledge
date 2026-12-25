@@ -16,6 +16,7 @@ import * as Y from 'yjs';
 import { toast } from '@/lib/toast';
 import { requestPreviewTabPromotion } from '../preview-tab-promotion.ts';
 import { type ClipboardSource, detectSource } from './detect-source.ts';
+import { htmlSayingMoreThanPlainText } from './html-flavor.ts';
 import {
   classifyError,
   logChunkedInsertFail,
@@ -117,7 +118,7 @@ export function handlePaste(
   const start = performance.now();
   const source = detectSource(dt);
   const plain = dt.getData('text/plain');
-  const html = dt.getData('text/html');
+  const html = htmlSayingMoreThanPlainText(dt);
   const vscodeData = dt.getData('vscode-editor-data');
 
   if (pasteShiftHeld(event)) {

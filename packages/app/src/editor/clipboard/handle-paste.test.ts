@@ -1,6 +1,7 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { HTML_MAX_BYTES } from '@inkeep/openknowledge-core/markdown/html-to-mdast';
 import type { Editor } from '@tiptap/core';
+import { CellSelection } from '@tiptap/pm/tables';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { toast } from '@/lib/toast';
 import { headlessEditor } from '../headless-editor.test-helper';
@@ -544,5 +545,341 @@ describe('the marks Windows puts around a copy from a web page stay out', () => 
     expect(paste(editor, clipboard)).toBe(true);
     editor.view.dispatch(editor.state.tr.insertText('!'));
     expect(mdManager.serialize(editor.getJSON()).trim()).toBe(markdown);
+  });
+});
+
+function placeCaret(editor: Editor, marked: string): void {
+  editor.commands.setContent(mdManager.parse(marked));
+  selectText(editor, '@');
+  editor.commands.deleteSelection();
+}
+
+function typedInto(editor: Editor, text: string): string {
+  editor.view.dispatch(editor.state.tr.insertText(text));
+  return mdManager.serialize(editor.getJSON()).trim();
+}
+
+const fromVsCode: Clipboard = {
+  'vscode-editor-data': '{"mode":"js"}',
+  'text/plain': 'blue',
+};
+const asMarkdown = (markdown: string): Clipboard => ({ 'text/x-gfm': markdown });
+
+describe('plain text under the name of HTML', () => {
+  const fromPdf = 'Water the beds\n and rest.\nTools & seeds';
+
+  test.each([
+    ['as Chrome copies it from a PDF', fromPdf],
+    ['inside the marks Windows adds', copiedOnWindows(fromPdf)],
+    ['behind a character set', `<meta charset="utf-8">${fromPdf}`],
+    ['with a space that does not break', fromPdf.replace('the beds', 'the\u00a0beds')],
+  ])('keeps its lines, %s', (_name, html) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': fromPdf, 'text/html': html })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped(fromPdf));
+  });
+
+  test.each([
+    ['a type', 'std::vector<int> v;\nreturn v;'],
+    ['a comparison', 'if a <b then\nstop'],
+    ['a printed tag', 'one<br>two\nthree'],
+  ])('keeps its lines and its signs around %s', (_what, text) => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': text, 'text/html': copiedOnWindows(text) })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped(text));
+  });
+
+  test('is still pasted when nothing else was copied', () => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/html': 'Tools &amp; seeds' })).toBe(true);
+    expect(blocksOf(editor)).toEqual(asTyped('Tools & seeds'));
+  });
+});
+
+describe('typing goes on behind pasted blocks', () => {
+  test.each<[string, Clipboard, string]>([
+    ['two paragraphs', asMarkdown('red\n\nblue'), 'red\n\nblue!'],
+    [
+      'two paragraphs of a web page',
+      { 'text/plain': 'red\n\nblue', 'text/html': '<p>red</p><p>blue</p>' },
+      'red\n\nblue!',
+    ],
+    ['a list', asMarkdown('- red\n- blue'), '- red\n- blue!'],
+    ['a list with an item under another', asMarkdown('- red\n  - blue'), '- red\n  - blue!'],
+    ['a quote', asMarkdown('> red\n>\n> blue'), '> red\n>\n> blue!'],
+    ['a heading', asMarkdown('## blue'), '## blue!'],
+    ['a code block', asMarkdown('```js\nblue\n```'), '```js\nblue!\n```'],
+    ['code from VS Code', fromVsCode, '```js\nblue!\n```'],
+  ])('%s', (_name, clipboard, typed) => {
+    for (const page of ['one\n\n@\n\ntwo', 'one@two', 'one@\n\ntwo', 'one\n\n@two']) {
+      const editor = editorWith('');
+      placeCaret(editor, page);
+
+      expect(paste(editor, clipboard)).toBe(true);
+      expect(typedInto(editor, '!'), page).toBe(`one\n\n${typed}\n\ntwo`);
+    }
+  });
+
+  test.each([
+    ['a picture', 'red\n\n![beds](https://example.com/beds.png)'],
+    ['a table', '| red |\n| --- |\n| blue |'],
+    ['a divider', 'red\n\n---'],
+    ['a callout', '<Callout type="note">\n\nblue\n\n</Callout>'],
+  ])('%s has no text at its end, so typing goes on below it', (_name, markdown) => {
+    for (const [page, below] of [
+      ['one\n\n@\n\ntwo', 'xtwo'],
+      ['one@two', 'xtwo'],
+      ['one\n\n@', 'x'],
+      ['one@', 'x'],
+    ]) {
+      const editor = editorWith('');
+      placeCaret(editor, page);
+
+      expect(paste(editor, asMarkdown(markdown))).toBe(true);
+      expect(typedInto(editor, 'x'), page).toBe(`one\n\n${markdown}\n\n${below}`);
+    }
+  });
+
+  test('a list that ends in a picture keeps typing under the picture, in its item', () => {
+    const editor = editorWith('');
+    const list = '- red\n- ![beds](https://example.com/beds.png)';
+
+    expect(paste(editor, asMarkdown(list))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe(`${list}\n\n  x`);
+  });
+
+  test('a list pasted into an item with a divider under its text keeps typing in the list', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '- one@\n\n  ---\n- two');
+
+    expect(paste(editor, asMarkdown('- red\n- blue'))).toBe(true);
+    expect(typedInto(editor, '!')).toBe('- one\n- red\n- blue!\n\n  ---\n- two');
+  });
+
+  test.each(['two', ' three'])(
+    'two paragraphs pasted from inside a callout up to "%s" below it keep typing in the callout',
+    (upTo) => {
+      const editor = editorWith('<Callout type="note">\n\none\n\n</Callout>\n\ntwo three');
+      selectText(editor, 'one');
+      const { from } = editor.state.selection;
+      selectText(editor, upTo);
+      editor.commands.setTextSelection({ from, to: editor.state.selection.to });
+
+      expect(paste(editor, asMarkdown('red\n\nblue'))).toBe(true);
+      editor.view.dispatch(editor.state.tr.insertText('!'));
+      const { $from } = editor.state.selection;
+      expect($from.parent.textContent).toBe('blue!');
+      expect($from.node(-1).attrs.componentName).toBe('Callout');
+    },
+  );
+
+  test('code from VS Code pasted before a heading leaves no empty heading above it', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '# @one');
+
+    expect(paste(editor, fromVsCode)).toBe(true);
+    expect(typedInto(editor, '!')).toBe('```js\nblue!\n```\n\n# one');
+  });
+
+  test('two paragraphs pasted over selected table cells leave typing behind them in the first cell', () => {
+    const editor = editorWith('| one | two |\n| --- | --- |');
+    const cells: number[] = [];
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'tableHeader') cells.push(pos);
+    });
+    const { doc, tr } = editor.state;
+    editor.view.dispatch(tr.setSelection(CellSelection.create(doc, cells[1], cells[0])));
+
+    expect(paste(editor, asMarkdown('red\n\nblue'))).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+    expect(editor.state.doc.nodeAt(cells[0])?.textContent).toBe('redblue!');
+    expect(editor.state.doc.textContent).toBe('redblue!');
+  });
+
+  test('a divider pasted between two list items stays, and typing goes on below it', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '- one@\n- two');
+
+    expect(paste(editor, asMarkdown('red\n\n---'))).toBe(true);
+    expect(typedInto(editor, 'x')).toBe('- one\n\nred\n\n---\n\n- xtwo');
+  });
+});
+
+describe('a copied list item pasted into the text of a paragraph or heading', () => {
+  test.each<[string, Clipboard, string, string]>([
+    ['a bullet', { 'text/plain': '- eggs' }, 'This is line @.', 'This is line eggs!.'],
+    ['a task, without its box', { 'text/plain': '- [ ] eggs' }, '## Buy @', '## Buy eggs!'],
+    [
+      'a numbered item',
+      { 'text/plain': '2. eggs\n', 'text/html': '<ol start="2"><li>eggs</li></ol>' },
+      '@ are out.',
+      'eggs! are out.',
+    ],
+    [
+      'an item with formatting, in a quote',
+      { 'text/plain': '- **fresh** eggs' },
+      '> Buy @ today.',
+      '> Buy **fresh** eggs! today.',
+    ],
+  ])('%s goes in as its words', (_name, clipboard, page, typed) => {
+    const editor = editorWith('');
+    editor.commands.setContent(mdManager.parse(page.replace('@', 'old')));
+    selectText(editor, 'old');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(typedInto(editor, '!')).toBe(typed);
+  });
+
+  test.each<[string, Clipboard, string]>([
+    ['as plain text', { 'text/plain': '24. Dezember' }, '24\\. Dezember'],
+    [
+      'from a web page',
+      { 'text/plain': '24. Dezember', 'text/html': '<span>24. Dezember</span>' },
+      '24\\. Dezember',
+    ],
+    [
+      'from a web page, with a link',
+      {
+        'text/plain': '1. See docs',
+        'text/html': '<p>1. See <a href="https://e.com/a">docs</a></p>',
+      },
+      '1\\. See [docs](https://e.com/a)',
+    ],
+    ['as Markdown', { 'text/plain': '24. Dezember **2025**' }, '24\\. Dezember **2025**'],
+    [
+      'as Markdown with a link, behind a parenthesis',
+      { 'text/plain': '2) See [docs](https://e.com/a)' },
+      '2\\) See [docs](https://e.com/a)',
+    ],
+    [
+      'from the Markdown editor',
+      {
+        'text/plain': '2. **fresh** eggs',
+        'text/html': '<pre class="mdx-component"><code>2. **fresh** eggs</code></pre>',
+      },
+      '2\\. **fresh** eggs',
+    ],
+    [
+      'from a code sample',
+      { 'text/plain': '2. eggs', 'text/html': '<pre><code>2. eggs</code></pre>' },
+      '2\\. eggs',
+    ],
+  ])('a numbered line of no list, copied %s, keeps its number', (_source, clipboard, line) => {
+    const editor = editorWith('');
+    placeCaret(editor, 'bis @ offen');
+
+    expect(paste(editor, clipboard)).toBe(true);
+    expect(mdManager.serialize(editor.getJSON()).trim()).toBe(`bis ${line} offen`);
+  });
+
+  test.each([
+    ['one item on an empty line', '- eggs', 'one\n\n@\n\ntwo', 'one\n\n- eggs!\n\ntwo'],
+    ['an item of two lines', '1. eggs\n   milk', 'one@two', 'one\n\n1. eggs\n   milk!\n\ntwo'],
+    ['an item with a line break', '- eggs\\\n  milk', 'one@two', 'one\n\n- eggs\\\n  milk!\n\ntwo'],
+    ['two items', '- eggs\n- milk', 'one@two', 'one\n\n- eggs\n- milk!\n\ntwo'],
+    ['two numbered items', '1. eggs\n2. milk', 'one@two', 'one\n\n1. eggs\n2. milk!\n\ntwo'],
+    ['a numbered line on an empty line', '2. eggs', 'one\n\n@\n\ntwo', 'one\n\n2. eggs!\n\ntwo'],
+    [
+      'an item with an item under it',
+      '- eggs\n  - milk',
+      'one@two',
+      'one\n\n- eggs\n  - milk!\n\ntwo',
+    ],
+  ])('%s stays a list', (_name, markdown, page, typed) => {
+    const editor = editorWith('');
+    placeCaret(editor, page);
+
+    expect(paste(editor, { 'text/plain': markdown })).toBe(true);
+    expect(typedInto(editor, '!')).toBe(typed);
+  });
+});
+
+function textBlocksOf(editor: Editor): string[] {
+  const blocks: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isTextblock) blocks.push(`${node.type.name}: ${node.textContent}`);
+    return !node.isTextblock;
+  });
+  return blocks;
+}
+
+describe('plain text with a blank line in it', () => {
+  const twoParagraphs = 'red fox\n\nblue jay';
+
+  test.each([
+    [
+      'on an empty line',
+      'one\n\n@\n\ntwo',
+      twoParagraphs,
+      ['paragraph: one', 'paragraph: red fox', 'paragraph: blue jay!', 'paragraph: two'],
+    ],
+    [
+      'inside a sentence, joined to the text around it',
+      'a @b',
+      twoParagraphs,
+      ['paragraph: a red fox', 'paragraph: blue jay!b'],
+    ],
+    [
+      'in a list item',
+      '- a @b\n- two',
+      twoParagraphs,
+      ['paragraph: a red fox', 'paragraph: blue jay!b', 'paragraph: two'],
+    ],
+    [
+      'with single line breaks, which stay in their paragraph',
+      '@',
+      'red\nfox\n\nblue\njay',
+      ['paragraph: red\nfox', 'paragraph: blue\njay!'],
+    ],
+    [
+      'with more blank lines, which stay as empty lines',
+      '@',
+      'red fox\n\n \nblue jay',
+      ['paragraph: red fox', 'paragraph: ', 'paragraph: blue jay!'],
+    ],
+    [
+      'with Windows line endings',
+      '@',
+      'red fox\r\n\r\nblue jay',
+      ['paragraph: red fox', 'paragraph: blue jay!'],
+    ],
+  ])('becomes one paragraph for each part %s', (_where, page, text, blocks) => {
+    const editor = editorWith('');
+    placeCaret(editor, page);
+
+    expect(paste(editor, { 'text/plain': text })).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+    expect(textBlocksOf(editor)).toEqual(blocks);
+  });
+
+  test('pasted without formatting becomes paragraphs too, and its Markdown stays text', () => {
+    const editor = editorWith('');
+
+    expect(paste(editor, { 'text/plain': '# red\n\n- blue' }, { shiftKey: true })).toBe(true);
+    expect(textBlocksOf(editor)).toEqual(['paragraph: # red', 'paragraph: - blue']);
+  });
+
+  test('takes on the formatting of the words it is pasted into, in each paragraph', () => {
+    const editor = editorWith('');
+    placeCaret(editor, '**le@ft**');
+
+    expect(paste(editor, { 'text/plain': twoParagraphs })).toBe(true);
+    expect(typedInto(editor, '!')).toBe('**lered fox**\n\n**blue jay!ft**');
+  });
+
+  test.each([
+    ['a heading', '## a @b', 'heading: a red fox\n\nblue jay!b'],
+    ['a code block', '```\na @b\n```', 'codeBlock: a red fox\n\nblue jay!b'],
+    ['a table cell', '| a @b |\n| --- |', 'paragraph: a red fox\n\nblue jay!b'],
+  ])('stays one piece in %s', (_where, page, block) => {
+    const editor = editorWith('');
+    placeCaret(editor, page);
+
+    expect(paste(editor, { 'text/plain': twoParagraphs })).toBe(true);
+    editor.view.dispatch(editor.state.tr.insertText('!'));
+    expect(textBlocksOf(editor)).toEqual([block]);
   });
 });

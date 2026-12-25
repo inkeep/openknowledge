@@ -46,7 +46,7 @@ function fakeMdManager() {
 }
 
 // biome-ignore lint/suspicious/noExplicitAny: narrow fake view for unit test
-function fakeView(opts: { inCodeBlock?: boolean } = {}): any {
+function fakeView(opts: { inCodeBlock?: boolean; isDragSource?: boolean } = {}): any {
   const dispatch = vi.fn(() => {});
   const codeBlockType = {
     create: vi.fn((_attrs: unknown, _content: unknown) => ({
@@ -59,7 +59,7 @@ function fakeView(opts: { inCodeBlock?: boolean } = {}): any {
   };
   return {
     state: {
-      selection: { $from, empty: true },
+      selection: { $from, empty: true, ranges: [{ $from, $to: $from }] },
       schema: {
         nodes: { codeBlock: codeBlockType },
         text: (s: string) => ({ textContent: s }),
@@ -76,6 +76,7 @@ function fakeView(opts: { inCodeBlock?: boolean } = {}): any {
         replaceSelection: vi.fn(function (this: unknown, _slice: unknown) {
           return this;
         }),
+        changedRange: () => null,
         setMeta: vi.fn(function (this: unknown, _key: unknown, _value: unknown) {
           return this;
         }),
@@ -85,6 +86,7 @@ function fakeView(opts: { inCodeBlock?: boolean } = {}): any {
       },
     },
     dispatch,
+    dragging: opts.isDragSource ? { move: true } : null,
   };
 }
 
@@ -137,6 +139,23 @@ describe('WYSIWYG drop dispatcher — file-defer + branch routing parity', () =>
     });
     expect(drop(view, evt)).toBe(true);
     expect(view.state.tr.replaceSelectionWith).toHaveBeenCalled();
+  });
+
+  test.each([
+    ['with Shift held', { shiftKey: true, inCodeBlock: false }],
+    ['out of a code block', { shiftKey: false, inCodeBlock: true }],
+  ])('text dragged within the editor %s is left to ProseMirror to move', (_how, drag) => {
+    const drop = createHandleDrop({
+      // biome-ignore lint/suspicious/noExplicitAny: narrow fake md manager
+      mdManager: fakeMdManager() as any,
+    });
+    const view = fakeView({ inCodeBlock: drag.inCodeBlock, isDragSource: true });
+    const evt = fakeDropEvent({
+      data: { 'text/plain': 'a\\_b', 'text/html': '<p data-pm-slice="1 1 []">a_b</p>' },
+      shiftKey: drag.shiftKey,
+    });
+    expect(drop(view, evt)).toBe(false);
+    expect(view.dispatch).not.toHaveBeenCalled();
   });
 
   test('Branch A: vscode-editor-data produces a codeBlock with language', () => {

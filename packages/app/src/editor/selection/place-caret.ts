@@ -1,4 +1,3 @@
-import { createRegistry } from '@inkeep/openknowledge-core/registry';
 import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as ProseMirrorNode, ResolvedPos } from '@tiptap/pm/model';
 import { NodeSelection, Selection, TextSelection, type Transaction } from '@tiptap/pm/state';
@@ -51,36 +50,6 @@ export function gapCursorAt($pos: ResolvedPos): GapCursor | null {
   return probe instanceof GapCursor ? probe : null;
 }
 
-const registry = createRegistry();
-
-function rendersAsImage(componentName: string): boolean {
-  const meta = registry.get(componentName);
-  if (!meta) return false;
-  return meta.surface === 'compat' ? meta.rendersAs === 'img' : meta.name === 'img';
-}
-
-function holdsOnlyImages(doc: ProseMirrorNode): boolean {
-  let onlyImages = doc.childCount > 0;
-  doc.forEach((block) => {
-    if (
-      block.type.name !== 'jsxComponent' ||
-      block.childCount !== 0 ||
-      !rendersAsImage(String(block.attrs.componentName))
-    ) {
-      onlyImages = false;
-    }
-  });
-  return onlyImages;
-}
-
-export function placeCaretAfterPastedImage(tr: Transaction): void {
-  if (!holdsOnlyImages(tr.doc)) return;
-  const changed = tr.changedRange();
-  if (!changed) return;
-  const caret = caretAfterBlock(tr.doc.resolve(changed.to));
-  if (caret) tr.setSelection(caret);
-}
-
 export function placeGapCursorAfterNode(view: EditorView, pos: number, nodeSize: number): boolean {
   const gap = gapCursorAt(view.state.doc.resolve(pos + nodeSize));
   if (!gap) return false;
@@ -106,4 +75,28 @@ export function caretAfterBlock($afterBlock: ResolvedPos): Selection | null {
       return Selection.findFrom($afterBlock, -1, true);
     }
   }
+}
+
+export function caretBehindPastedBlocks(
+  doc: ProseMirrorNode,
+  pasted: { readonly from: number; readonly to: number },
+): Selection {
+  let $end = doc.resolve(pasted.to);
+  while ($end.depth > 0 && $end.parentOffset === 0) $end = doc.resolve($end.before());
+  let pos = $end.pos;
+  let last = $end.nodeBefore;
+  while (last && !last.isAtom) {
+    const isPastedWhole = pos - last.nodeSize >= pasted.from;
+    if (isPastedWhole && last.type.spec.isolating) break;
+    pos -= 1;
+    if (last.isTextblock) return TextSelection.create(doc, pos);
+    last = last.lastChild;
+  }
+  const $lastBlockEnd = doc.resolve(pos);
+  return caretAfterBlock($lastBlockEnd) ?? Selection.near($lastBlockEnd, -1);
+}
+
+export function placeCaretBehindPastedBlocks(tr: Transaction, replaced: Selection): void {
+  const pasted = replaced.ranges.length === 1 ? tr.changedRange() : null;
+  if (pasted) tr.setSelection(caretBehindPastedBlocks(tr.doc, pasted));
 }

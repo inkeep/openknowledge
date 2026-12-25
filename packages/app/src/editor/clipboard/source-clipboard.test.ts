@@ -327,6 +327,26 @@ describe('handlePaste — source mode paste dispatch', () => {
     expect(view.dispatchCalls[0]).toMatchObject({ userEvent: 'input.paste' });
   });
 
+  test.each([
+    ['as it is', 'if a <b then\n rest.'],
+    ['on Windows', '<html><body>\r\n<!--StartFragment-->if a <b then\n rest.<!--EndFragment-->'],
+  ])('plain text under the name of HTML, %s, is left to the plain text', (_, html) => {
+    const event = makePasteEvent({
+      'text/plain': 'if a <b then\n rest.',
+      'text/html': html,
+    });
+    const view = makeFakeView({ from: 0, to: 0, text: '' });
+
+    const handled = handlePaste(event, view as unknown as never, {
+      documentPath: 'note',
+      ydoc: {} as never,
+      ytext: {} as never,
+    });
+
+    expect(handled).toBe(false);
+    expect(view.dispatchCalls).toHaveLength(0);
+  });
+
   test("Windows' marks around a part of a web page stay out", () => {
     const event = makePasteEvent({
       'text/plain': 'Water the beds',

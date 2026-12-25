@@ -59,9 +59,9 @@ const scenarios = [
     typed: 'AlphaK',
   },
   {
-    edit: 'undoing a paste with the caret in the surviving paragraph',
+    edit: 'undoing a paste of whole paragraphs',
     html: '<p>Cedar</p><p>Birch</p>',
-    before: 29,
+    before: 27,
     after: 13,
     typed: 'AlphaK',
   },
