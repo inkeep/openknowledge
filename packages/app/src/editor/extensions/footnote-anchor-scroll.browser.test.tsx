@@ -81,6 +81,7 @@ const ONE_DIAGRAM = guide([longDiagram('Step')]);
 const HEADING_FAR_FROM_FOOTNOTE = guide([longDiagram('Step')], 30);
 const NO_DIAGRAM = guide([], 30);
 
+let created: PromiseWithResolvers<Editor>;
 let shown: Editor;
 let restedOnFootnote: boolean[];
 
@@ -89,10 +90,10 @@ function Guide({ source, editable }: { source: string; editable: boolean }) {
     editable,
     extensions: sharedExtensions,
     content: manager.parse(source),
-    onCreate: ({ editor: created }) => {
-      setEditorPath(created, DOC);
-      setEditorDocument(created, new Y.Doc());
-      shown = created;
+    onCreate: ({ editor: ready }) => {
+      setEditorPath(ready, DOC);
+      setEditorDocument(ready, new Y.Doc());
+      created.resolve(ready);
     },
   });
   return (
@@ -107,6 +108,7 @@ function Guide({ source, editable }: { source: string; editable: boolean }) {
 }
 
 beforeEach(async () => {
+  created = Promise.withResolvers();
   restedOnFootnote = [];
   await page.viewport(900, 600);
 });
@@ -160,6 +162,7 @@ const references = page.getByRole('link', { name: '[1]', exact: true });
 
 async function openPage(source: string, editable = true): Promise<void> {
   renderWithI18n(<Guide source={source} editable={editable} />);
+  shown = await created.promise;
   await expect.element(references.first()).toBeVisible();
   pane().addEventListener('scrollend', () => restedOnFootnote.push(definitionInView()));
 }
