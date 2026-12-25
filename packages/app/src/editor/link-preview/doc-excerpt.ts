@@ -143,6 +143,7 @@ export function stripLineMarkup(rawLine: string): string {
   line = line.replace(/(^|[^A-Za-z0-9])_([^_]+)_(?![A-Za-z0-9])/g, '$1$2');
   line = line.replace(/~~([^~]+)~~/g, '$1');
   line = line.replace(/<((?:https?|mailto):[^>]+)>/g, '$1');
+  line = line.replace(/<br\b[^>]*>/gi, ' ');
   line = line.replace(/<\/?[A-Za-z][^>]*>/g, '');
   line = line.replace(/\\\|/g, '|');
 

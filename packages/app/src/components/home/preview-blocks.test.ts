@@ -32,6 +32,30 @@ describe('previewBlocks', () => {
     ]);
   });
 
+  test('shows a heading that is underlined as the page does', () => {
+    const markdown = [
+      'Rollout',
+      'plan',
+      '=======',
+      'Ship to a tenth  ',
+      'of the **teams**',
+      '---',
+      'Then to everybody.',
+      '',
+      '---',
+      'Ask Ada.',
+    ].join('\n');
+    expect(previewBlocks(markdown)).toEqual([
+      { kind: 'h1', text: 'Rollout plan' },
+      { kind: 'h2', text: 'Ship to a tenth of the teams' },
+      { kind: 'p', text: 'Then to everybody.' },
+      { kind: 'p', text: 'Ask Ada.' },
+    ]);
+    expect(previewBlocks('Rollout for <@usr_7km2xp9qa4ls>  \nplan\n---', 14, () => 'Ada')).toEqual([
+      { kind: 'h2', text: 'Rollout for Ada plan' },
+    ]);
+  });
+
   test('skips code blocks, tables, rules and images', () => {
     const markdown = [
       '# Notes',
