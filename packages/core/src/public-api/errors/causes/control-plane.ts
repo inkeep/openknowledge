@@ -246,7 +246,7 @@ export const CONTROL_PLANE_CAUSES = {
     status: 409,
     retryable: false,
     summary:
-      'The people in `userIds` are not active workspace members or Guests who accepted a document invitation in this brain. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed.',
+      'The people in `userIds` are not active workspace members or Guests who accepted an invitation to this brain or its documents. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed.',
     data: {
       userIds: z.array(z.string().min(1)).min(1).meta({
         description: 'IDs of users who need an email invitation before you can share with them.',

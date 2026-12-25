@@ -160,12 +160,12 @@ export const DocumentGeneralAccessIfMatchSchema = accessEtagSchema(
 );
 export const GuestUserSchema = UserSchema.extend({
   email: nullableEmailSchema(
-    'The Guest’s current email if they accepted an invitation sent to that address for a document in this brain, otherwise `null`.',
+    'The Guest’s current email if they accepted an invitation to this brain or one of its documents at that address, otherwise `null`.',
   ),
 }).meta({
   id: 'GuestUser',
   description:
-    'A Guest with an account. Their email is shown only once they accept an invitation sent to it for a document in this brain.',
+    'A Guest with an account. Their email is shown only once they accept an invitation to this brain or one of its documents at that address.',
 });
 export type GuestUser = z.infer<typeof GuestUserSchema>;
 const documentAccessEntryFields = {

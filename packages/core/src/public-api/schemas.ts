@@ -1507,7 +1507,7 @@ export type BrainTransferEffect = (typeof BRAIN_TRANSFER_EFFECTS)[number];
 
 export const BrainTransferEffectSchema = responseEnum(BRAIN_TRANSFER_EFFECTS, {
   description:
-    'How access changes: `keeps_role` (a destination member), `keeps_documents` (direct shares kept), `loses_access` (direct role lost; Guests are not members), `loses_workspace_access` (inherited access lost) or `loses_documents` (neither a destination member nor a Guest who accepted an invitation to this brain).',
+    'Access changes: `keeps_role` (destination member), `keeps_documents` (direct shares kept), `loses_access` (role lost; Guests are not members), `loses_workspace_access` (inherited access lost) or `loses_documents` (neither a destination member nor a Guest of the new workspace who accepted an invitation in this brain).',
 });
 
 export const BrainTransferGuestImpactSchema = z
@@ -1549,7 +1549,7 @@ export const BrainTransferPreviewSchema = z
   .meta({
     id: 'BrainTransferPreview',
     description:
-      'You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest and workspace invitations that include this brain are canceled, even with empty `affected`.',
+      'You remain Owner. Only destination members keep roles. They and Guests of the new workspace who accepted invitations to this brain or its documents keep direct shares. Workspace-wide shares close; pending Guest and workspace invitations including this brain are canceled.',
   });
 
 export const BrainLifecycleSchema = PublicBrainMembershipChangeSchema.meta({

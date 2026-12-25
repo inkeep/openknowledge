@@ -669,7 +669,7 @@ export const transferBrain = procedure(
     effect: 'action',
     mcp: {
       summary:
-        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close and pending Guest and workspace invitations that include this brain are canceled, even with empty affected. No invitations sent. No undo: moving back restores none.',
+        'Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests of the new workspace who accepted an invite to this brain or its files keep direct shares. Workspace-wide shares close; pending Guest and workspace invitations including this brain are canceled. No invites sent. No undo: moving back restores none.',
       retired: RETIRED_OPERATION_ID,
     },
   },

@@ -6524,12 +6524,12 @@
                 "type": "null"
               }
             ],
-            "description": "The Guest’s current email if they accepted an invitation sent to that address for a document in this brain, otherwise `null`.",
+            "description": "The Guest’s current email if they accepted an invitation to this brain or one of its documents at that address, otherwise `null`.",
             "examples": ["jordan@acme.com"]
           }
         },
         "required": ["id", "name", "image", "email"],
-        "description": "A Guest with an account. Their email is shown only once they accept an invitation sent to it for a document in this brain."
+        "description": "A Guest with an account. Their email is shown only once they accept an invitation to this brain or one of its documents at that address."
       },
       "WorkspaceMembershipRequired": {
         "title": "WorkspaceMembershipRequired",
@@ -7020,7 +7020,7 @@
             "type": "array",
             "items": {
               "type": "string",
-              "description": "How access changes: `keeps_role` (a destination member), `keeps_documents` (direct shares kept), `loses_access` (direct role lost; Guests are not members), `loses_workspace_access` (inherited access lost) or `loses_documents` (neither a destination member nor a Guest who accepted an invitation to this brain).",
+              "description": "Access changes: `keeps_role` (destination member), `keeps_documents` (direct shares kept), `loses_access` (role lost; Guests are not members), `loses_workspace_access` (inherited access lost) or `loses_documents` (neither a destination member nor a Guest of the new workspace who accepted an invitation in this brain).",
               "x-extensible-enum": [
                 "keeps_role",
                 "keeps_documents",
@@ -7040,7 +7040,7 @@
           }
         },
         "required": ["brainId", "workspaceId", "audience", "preview", "guestImpacts", "affected"],
-        "description": "You remain Owner. Only destination members keep brain roles. They and Guests with accepted document invitations here keep direct shares. Workspace-wide document shares close; pending Guest and workspace invitations that include this brain are canceled, even with empty `affected`."
+        "description": "You remain Owner. Only destination members keep roles. They and Guests of the new workspace who accepted invitations to this brain or its documents keep direct shares. Workspace-wide shares close; pending Guest and workspace invitations including this brain are canceled."
       },
       "BrainTransferGuestImpact": {
         "type": "object",
@@ -8910,7 +8910,7 @@
           }
         },
         "required": ["code", "message", "data"],
-        "description": "The people in `userIds` are not active workspace members or Guests who accepted a document invitation in this brain. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed. Retrying the same request does not help.",
+        "description": "The people in `userIds` are not active workspace members or Guests who accepted an invitation to this brain or its documents. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed. Retrying the same request does not help.",
         "additionalProperties": false
       },
       "DocumentGeneralAccessChange": {
@@ -44927,7 +44927,7 @@
             "text": "Requires `can_delete` on the brain (Owners only), `can_discover` on its workspace and `can_create_brains` on the target workspace.\n\nRefusals name their cause: `PREVIEW_CHANGED`, `ALIAS_TAKEN`, `PLAN_LIMIT`, `WORKSPACE_READ_ONLY` or `SAME_WORKSPACE`. For `BILLING_UNAVAILABLE`, follow `Retry-After`. A pending access change returns `503` (`MEMBERSHIP_PENDING`). Follow `Retry-After`. `BRAIN_ACCESS_BLOCKED` requires resolving an earlier access error first. If access changes during the request, review the latest access before retrying (`412`)."
           },
           "mcp": {
-            "summary": "Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests with accepted document invites keep direct shares. Workspace-wide shares close and pending Guest and workspace invitations that include this brain are canceled, even with empty affected. No invitations sent. No undo: moving back restores none.",
+            "summary": "Move; ID stays, old aliases break. Match preview_transfer destination and audience. You stay Owner; only destination members keep roles; they and Guests of the new workspace who accepted an invite to this brain or its files keep direct shares. Workspace-wide shares close; pending Guest and workspace invitations including this brain are canceled. No invites sent. No undo: moving back restores none.",
             "retired": ["operationId"]
           }
         }
@@ -48243,7 +48243,7 @@
       "post": {
         "operationId": "brains_documents_access_add",
         "summary": "Share a document with existing accounts",
-        "description": "Grants direct Viewer access to active workspace members, existing recipients, or Guests whose current verified email accepted a document invitation in this brain. `INVITATION_REQUIRED` lists ineligible users and nothing changes. New shares may notify recipients. Use `workspaces_invitations_create` with `kind: \"document\"` to invite others.\n\n### Required permissions\n\nRequires `can_share` on the document (capability `share`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Brain Owners and workspace members with Editor access can share. Guests and workspace Admins without a brain role cannot. Unavailable on local servers. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
+        "description": "Grants direct Viewer access to active workspace members, existing recipients, or Guests whose current verified email accepted an invitation to this brain or one of its documents. `INVITATION_REQUIRED` lists ineligible users and nothing changes. New shares may notify recipients. Use `workspaces_invitations_create` with `kind: \"document\"` to invite others.\n\n### Required permissions\n\nRequires `can_share` on the document (capability `share`) through a brain role. A document share alone is insufficient. The workspace must allow writes. Brain Owners and workspace members with Editor access can share. Guests and workspace Admins without a brain role cannot. Unavailable on local servers. A `409` `BRAIN_ACCESS_BLOCKED` means an earlier access update failed. Nothing changed. Resolve that error before retrying.",
         "tags": ["share"],
         "parameters": [
           {
@@ -48494,7 +48494,7 @@
           },
           "idempotent": false,
           "mcp": {
-            "summary": "Grant Viewer access to one document by account ID to active workspace members, Guests whose verified current address accepted a document invitation in this brain, or people it is already shared with; anyone else returns invitation-required and needs a document invitation from the app or Cloud API. New shares may notify recipients in the app and by email. Access can take a moment to apply"
+            "summary": "Grant Viewer access to one document by account ID to active workspace members, Guests whose verified current address accepted an invitation to this brain or its documents, or people it is already shared with; anyone else returns invitation-required and needs a document invitation from the app or Cloud API. New shares may notify recipients in the app and by email. Access can take a moment to apply"
           }
         }
       },

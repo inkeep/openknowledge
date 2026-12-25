@@ -154,7 +154,7 @@ export const addDocumentAccess = procedure(
     operationId: 'brains_documents_access_add',
     summary: 'Share a document with existing accounts',
     description:
-      'Grants direct Viewer access to active workspace members, existing recipients, or Guests whose current verified email accepted a document invitation in this brain. `INVITATION_REQUIRED` lists ineligible users and nothing changes. New shares may notify recipients. Use `workspaces_invitations_create` with `kind: "document"` to invite others.',
+      'Grants direct Viewer access to active workspace members, existing recipients, or Guests whose current verified email accepted an invitation to this brain or one of its documents. `INVITATION_REQUIRED` lists ineligible users and nothing changes. New shares may notify recipients. Use `workspaces_invitations_create` with `kind: "document"` to invite others.',
   },
   {
     credentials: 'api-client',
@@ -164,7 +164,7 @@ export const addDocumentAccess = procedure(
     idempotent: false,
     mcp: {
       summary:
-        'Grant Viewer access to one document by account ID to active workspace members, Guests whose verified current address accepted a document invitation in this brain, or people it is already shared with; anyone else returns invitation-required and needs a document invitation from the app or Cloud API. New shares may notify recipients in the app and by email. Access can take a moment to apply',
+        'Grant Viewer access to one document by account ID to active workspace members, Guests whose verified current address accepted an invitation to this brain or its documents, or people it is already shared with; anyone else returns invitation-required and needs a document invitation from the app or Cloud API. New shares may notify recipients in the app and by email. Access can take a moment to apply',
     },
   },
 )

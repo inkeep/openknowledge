@@ -130,7 +130,8 @@ const BrainServerStatusSchema = z
       description: 'Whether the brain keeps its files in a folder on the computer that serves it.',
     }),
     currentBranch: z.string().min(1).nullable().meta({
-      description: 'Git branch checked out in the brain folder. `null` without one.',
+      description:
+        'Git branch the brain syncs with, or the checked-out branch if none is locked. With neither, a detached checkout gives `detached-` and the first 12 characters of its commit ID; otherwise `null`.',
     }),
     folderSync: FolderSyncSchema.nullable().meta({
       description: 'Whether folder sync runs or is paused by Git. `null` without a brain folder.',

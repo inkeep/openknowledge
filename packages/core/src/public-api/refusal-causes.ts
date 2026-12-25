@@ -278,7 +278,7 @@ export const REFUSAL_CAUSES = {
       id: 'InvitationRequired',
       description: 'Some people need an email invitation first.',
       meaning:
-        'The users in `userIds` are neither active workspace members nor Guests who accepted a document invitation in this brain at their current verified address. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed.',
+        'The users in `userIds` are neither active workspace members nor Guests who accepted an invitation to this brain or one of its documents at their current verified address. Invite each by email with `workspaces_invitations_create` (`kind: document`). No access changed.',
     },
     {
       userIds: z.array(z.string().min(1)).min(1).meta({
