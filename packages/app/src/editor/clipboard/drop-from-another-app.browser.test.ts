@@ -1,7 +1,8 @@
 import type { Editor } from '@tiptap/react';
-import { expect, test } from 'vitest';
+import { beforeEach, expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { textPosition } from '../editor-rig.test-helper';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { markdown, mountClipboardEditor } from './clipboard-editor.test-helper';
 
 interface Point {
@@ -9,6 +10,8 @@ interface Point {
   readonly y: number;
 }
 type Place = (editor: Editor) => Point;
+
+beforeEach(() => layOutEveryBlock());
 
 const before =
   (text: string): Place =>

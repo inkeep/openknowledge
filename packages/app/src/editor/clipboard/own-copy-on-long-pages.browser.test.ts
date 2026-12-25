@@ -10,6 +10,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { textPosition } from '../editor-rig.test-helper';
 import { createTriggerMatcher } from '../extensions/suggestion-ime';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { suggestionTrigger } from '../suggestion-menu/suggestion-trigger';
 import {
   dispatchClipboardEvent,
@@ -335,6 +336,7 @@ test('a later copy from another editor is pasted, not the page copied before it'
 });
 
 test('the copied words dragged in from another window land where they are dropped', async () => {
+  layOutEveryBlock();
   const dragged = await copy('alpha one #trip two beta', from('one', 'two'));
   const page = await mountClipboardEditor('first\n\nlast');
   page.commands.setTextSelection(1);

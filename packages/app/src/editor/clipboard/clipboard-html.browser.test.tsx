@@ -8,6 +8,7 @@ import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { textPosition } from '../editor-rig.test-helper';
+import { layOutEveryBlock } from '../lay-out-every-block.test-helper';
 import { getRegisteredDescriptors } from '../registry';
 import { createChildNode } from '../slash-command/component-items';
 import {
@@ -456,6 +457,7 @@ test('a page dropped in from another app is converted and lands where it is drop
 });
 
 test('words dragged to another place in the page move there with their formatting', async () => {
+  layOutEveryBlock();
   const editor = await mountClipboardEditor('Take **this** away.\n\nLast.');
   const at = (text: string) => {
     const { left, top, bottom } = editor.view.coordsAtPos(textPosition(editor, text));
