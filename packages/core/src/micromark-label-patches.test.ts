@@ -7,7 +7,10 @@ import { parse, postprocess, preprocess } from 'micromark';
 import type { Construct, Event, Extension } from 'micromark-util-types';
 import { assert, describe, expect, test } from 'vitest';
 import { readWithinHangLimit } from '../../../test-support/hang-limit.test-helper.ts';
-import { startWorkProfiler } from '../../../test-support/work-growth.vitest.test-helper.ts';
+import {
+  cpuTimeGrowth,
+  startWorkProfiler,
+} from '../../../test-support/work-growth.vitest.test-helper.ts';
 
 const BUILDS = ['index.js', 'dev/index.js'] as const;
 type Build = (typeof BUILDS)[number];
@@ -27,8 +30,10 @@ const CORE_COMMONMARK = manifestOf(
   manifestOf('micromark', import.meta.url),
 );
 const GFM = manifestOf('micromark-extension-gfm', manifestOf('remark-gfm', import.meta.url));
+const MDAST_GFM = manifestOf('mdast-util-gfm', manifestOf('remark-gfm', import.meta.url));
 const GFM_FOOTNOTE = manifestOf('micromark-extension-gfm-footnote', GFM);
 const GFM_AUTOLINK_LITERAL = manifestOf('micromark-extension-gfm-autolink-literal', GFM);
+const MDAST_GFM_AUTOLINK_LITERAL = manifestOf('mdast-util-gfm-autolink-literal', MDAST_GFM);
 
 const importBuild = (manifest: string, build: Build) =>
   import(pathToFileURL(join(dirname(manifest), build)).href);
@@ -152,5 +157,151 @@ describe.each(BUILDS)('the patched autolink tokenizers in %s', (build) => {
     expect(slicesOf(large.result, 'literalAutolink')).toEqual([source(1_000)]);
     expect(large.work).toBeGreaterThan(small.work);
     expect(large.work / small.work).toBeLessThanOrEqual((1_000 / 250) ** 1.5);
+  });
+
+  test.each([
+    ['trailing www link after underscore domain', 'www._www.a', ['www.a']],
+    ['trailing www link after repeated underscore domains', 'www._www._www.a', ['www.a']],
+    ['trailing www link after rejected protocol domain', 'http://a_www.b', ['www.b']],
+    [
+      'protocol link immediately after rejected underscore domain',
+      'www._http://a.b',
+      ['http://a.b'],
+    ],
+    [
+      'protocol link after a resolved link label',
+      '[(b)](https://e.com)https://example.com/a]> ',
+      ['https://example.com/a]>'],
+    ],
+    ['unclosed link label suppresses autolinks', '[ www.example.com https://example.com a@b.c', []],
+    [
+      'unclosed image label suppresses autolinks',
+      '![ www.example.com https://example.com a@b.c',
+      [],
+    ],
+  ])('preserve autolink boundaries for %s', async (_label, source, expected) => {
+    const read = await loadAutolinks(build);
+    const events = readWithinHangLimit(() => read(source));
+    expect(slicesOf(events, 'literalAutolink')).toEqual(expected);
+  });
+
+  test.each([
+    ['repeated underscore domains', (count: number) => 'www._'.repeat(count), ['www']],
+    [
+      'repeated underscore domains before a valid link',
+      (count: number) => `${'www._'.repeat(count)}www.a`,
+      ['www.a'],
+    ],
+    ['words after an unclosed bracket', (count: number) => `[ ${'ab '.repeat(count)}`, []],
+  ])('read %s in linear work', async (_label, source, expectedLinks) => {
+    const read = await loadAutolinks(build);
+    const small = await measureWork(() => read(source(250)));
+    const large = await measureWork(() => read(source(1_000)));
+    expect(slicesOf(large.result, 'literalAutolink')).toEqual(expectedLinks);
+    expect(large.work).toBeGreaterThan(small.work);
+    expect(large.work / small.work).toBeLessThanOrEqual((1_000 / 250) ** 1.5);
+  });
+});
+
+type MdastNode =
+  | { type: 'text'; value: string }
+  | { type: 'link'; url: string; children: MdastNode[] }
+  | { type: 'paragraph' | 'root'; children: MdastNode[] };
+
+function textWithLinks(node: MdastNode): string {
+  if (node.type === 'text') return node.value;
+  const text = node.children.map(textWithLinks).join('');
+  return node.type === 'link' ? `[${text}](${node.url})` : text;
+}
+
+describe('the patched mdast autolink transform', () => {
+  async function loadTransform(): Promise<(source: string) => string> {
+    const {
+      gfmAutolinkLiteralFromMarkdown,
+    }: {
+      gfmAutolinkLiteralFromMarkdown: () => {
+        transforms: Array<(tree: MdastNode) => void>;
+      };
+    } = await importBuild(MDAST_GFM_AUTOLINK_LITERAL, 'index.js');
+    const transforms = gfmAutolinkLiteralFromMarkdown().transforms;
+    return (source: string) => {
+      const tree: MdastNode = {
+        type: 'root',
+        children: [{ type: 'paragraph', children: [{ type: 'text', value: source }] }],
+      };
+      for (const transform of transforms) {
+        transform(tree);
+      }
+      return textWithLinks(tree);
+    };
+  }
+
+  test.each([
+    ['www link after a rejected domain', 'www._www.a', 'www._[www.a](http://www.a)'],
+    [
+      'https link right after a rejected domain',
+      'www._https://a.b',
+      'www._[https://a.b](https://a.b)',
+    ],
+    [
+      'www link inside a rejected https domain',
+      'https://a_www.b',
+      'https://a_[www.b](http://www.b)',
+    ],
+    ['www link after one that follows a letter', 'éwww._www.a', 'éwww._[www.a](http://www.a)'],
+    ['www link before a final dot', 'www.a_www.', 'www.a_[www](http://www).'],
+    [
+      'email address that starts after a slash and a dot',
+      '/a.b@c.d then',
+      '/a.[b@c.d](mailto:b@c.d) then',
+    ],
+    ['email address after one that ends in a digit', 'a@b.c1@d.e', 'a@[b.c1@d.e](mailto:b.c1@d.e)'],
+    [
+      'email address right after another',
+      'a@b.c+d@e.f',
+      '[a@b.c](mailto:a@b.c)+[d@e.f](mailto:d@e.f)',
+    ],
+  ])('keep the %s', async (_label, source, expected) => {
+    const read = await loadTransform();
+    expect(readWithinHangLimit(() => read(source))).toBe(expected);
+  });
+
+  test.each([
+    [
+      'rejected underscore domains',
+      (count: number) => `${'www._'.repeat(count)}www.a`,
+      (source: string) => source.replace(/www\.a$/, '[www.a](http://www.a)'),
+    ],
+    [
+      'rejected dash domains',
+      (count: number) => 'www.-/'.repeat(count),
+      (source: string) => source,
+    ],
+    [
+      'dots inside a link',
+      (count: number) => `https://a.b/${'.'.repeat(count)}c`,
+      (source: string) => `[${source}](${source})`,
+    ],
+    ['dotted words', (count: number) => 'a.'.repeat(count), (source: string) => source],
+    [
+      'dotted words before a rejected email domain',
+      (count: number) => `${'a.'.repeat(count)}a@b.c1`,
+      (source: string) => source,
+    ],
+    [
+      'letters that cannot start an address',
+      (count: number) => `é${'aaaa'.repeat(count)}@b.co`,
+      (source: string) => source,
+    ],
+  ])('read %s in linear time', async (_label, source, expected) => {
+    const read = await loadTransform();
+    const [small, large] = [source(500), source(4_000)];
+    expect(read(large)).toBe(expected(large));
+    const growth = cpuTimeGrowth(
+      () => read(small),
+      () => read(large),
+      8,
+    );
+    expect(growth).toBeLessThanOrEqual((4_000 / 500) ** 1.5);
   });
 });

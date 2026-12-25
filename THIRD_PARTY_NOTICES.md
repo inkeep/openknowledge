@@ -17927,6 +17927,7 @@ The following packages are patched in this repository, through pnpm's `patchedDe
 | `just-bash@3.6.5+da9829769ae9` | `patches/just-bash/patches/0031-awk-record-separator.patch` |
 | `just-bash@3.6.5+da9829769ae9` | `patches/just-bash/patches/0032-awk-number-text.patch` |
 | `just-bash@3.6.5+da9829769ae9` | `patches/just-bash/patches/0033-awk-length-and-signs.patch` |
+| `mdast-util-gfm-autolink-literal@2.0.1` | `patches/mdast-util-gfm-autolink-literal@2.0.1.patch` |
 | `micromark@4.0.2` | `patches/micromark@4.0.2.patch` |
 | `micromark-core-commonmark@2.0.3` | `patches/micromark-core-commonmark@2.0.3.patch` |
 | `micromark-extension-gfm-autolink-literal@2.1.0` | `patches/micromark-extension-gfm-autolink-literal@2.1.0.patch` |
