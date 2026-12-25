@@ -147,5 +147,14 @@ export {
   updateIsRepresented,
 } from './update-representation.ts';
 export { GRAPH_BATCH_BYTES, GRAPH_BATCH_ROWS } from './whole-graph.ts';
+export {
+  afterTextEvent,
+  type WrittenText,
+  whoDeletedBefore,
+  wholeHands,
+  wholeText,
+  writerOf,
+  writtenByOthers,
+} from './written-text.ts';
 
 export { isYjsUpdateIntegrated } from './yjs-update-integrated.ts';

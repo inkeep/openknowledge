@@ -9,9 +9,14 @@ import {
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { composeAndWriteRawBody, deriveFragmentFromYtext } from './bridge-intake.ts';
+import { withDerivedFragment } from './bash/commit-staged.ts';
+import {
+  composeAndWriteRawBody,
+  deriveFragmentFromYtext,
+  replaceRawBody,
+} from './bridge-intake.ts';
 import { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
 import {
   findXmlTextContaining,
@@ -32,7 +37,14 @@ import {
   reattachBridgeObservers,
   type ServerObserverExtensionOptions,
 } from './server-observer-extension.ts';
-import { OBSERVER_SYNC_ORIGIN, setupServerObservers } from './server-observers.ts';
+import {
+  OBSERVER_SYNC_ORIGIN,
+  settlePendingFragmentForPublication,
+  setupServerObservers,
+} from './server-observers.ts';
+import { StageDocument } from './stage-document.ts';
+import type { TextAuthorship } from './storage/providers.ts';
+import { afterTextEvent, wholeHands, wholeText, writtenByOthers } from './written-text.ts';
 
 const cleanups: Array<() => Promise<unknown>> = [];
 
@@ -685,6 +697,691 @@ test.each([
     expect(rendered(document)).toBe(rendered(direct));
   },
 );
+
+const PAGES_AN_EARLIER_VERSION_WROTE: [string, string, string][] = [
+  [
+    'a link with words of its own',
+    'See our site now.\n',
+    'See [our site](https://example.com/a) now.\n',
+  ],
+  [
+    'a formula with a bar in a table',
+    '| a | b |\n| --- | --- |\n| $$x|y$$ | d |\n',
+    '| a | b |\n| --- | --- |\n| $$x\\|y$$ | d |\n',
+  ],
+  [
+    'a path in a link that the file closes too early',
+    'Open [C:\\dir\\](https://example.com/a) now.\n',
+    'Open [C:\\dir\\\\](https://example.com/a) now.\n',
+  ],
+  [
+    'a bold word the file never got',
+    'Open C:\\\\dir\\\\ please.\n',
+    'Open C:\\\\dir\\\\ **now** please.\n',
+  ],
+];
+
+const BELOW = '\nIt has ~250 lines.\n\n-\tLast words\n';
+
+const shownFor = (source: string): string =>
+  mdManager.serialize(mdManager.parseWithFallback(source));
+
+function savedWith(textInStep: string, ...byServer: string[]): TextAuthorship {
+  let hands = '0'.repeat(textInStep.length + 1);
+  for (const words of byServer) {
+    const at = textInStep.indexOf(words);
+    hands = hands.slice(0, at) + '1'.repeat(words.length) + hands.slice(at + words.length);
+  }
+  return { textInStep, hands, holdsWholePast: true };
+}
+
+function writtenInTurn(...versions: ['server' | 'others', string][]): TextAuthorship {
+  const page = new Y.Doc();
+  const text = page.getText('source');
+  let written = writtenByOthers('');
+  let hand: 'server' | 'others' = 'others';
+  text.observe((event) => {
+    written = afterTextEvent(written, event, hand);
+  });
+  for (const [by, version] of versions) {
+    hand = by;
+    page.transact(() => applyFastDiff(text, text.toString(), version));
+  }
+  return { textInStep: wholeText(written), hands: wholeHands(written), holdsWholePast: true };
+}
+
+const savedBeforeTheLog = (textInStep: string): TextAuthorship => ({
+  ...savedWith(textInStep),
+  holdsWholePast: false,
+});
+
+function loadEarlierPage(
+  earlier: string,
+  now: string,
+  {
+    file = earlier + BELOW,
+    authorship = savedWith(earlier + BELOW, earlier),
+  }: { file?: string; authorship?: TextAuthorship } = {},
+) {
+  return load(file, now + BELOW, 'notes', mdManager, {
+    readTextAuthorship: async () => authorship,
+  });
+}
+
+function typeBelow(document: Y.Doc): void {
+  const words = xmlTextContaining(document.getXmlFragment('default'), 'Last words');
+  document.transact(() => words.insert('Last words'.length, ', typed'), 'a person');
+}
+
+const AGENT_ORIGIN = { context: { origin: 'agent-write', paired: true } };
+
+type Change = (text: string) => string;
+
+function writeWith(document: Y.Doc, change: Change, write: (copy: Y.Doc, written: string) => void) {
+  const copy = new StageDocument('notes', document);
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(document));
+  const before = Y.encodeStateVector(copy);
+  const written = change(copy.getText('source').toString());
+  copy.transact(() => write(copy, written), AGENT_ORIGIN);
+  const update = Y.encodeStateAsUpdate(copy, before);
+  Y.applyUpdate(document, update, AGENT_ORIGIN);
+  return { written, update };
+}
+
+const writeAsAgent = (document: Y.Doc, change: Change) =>
+  writeWith(document, change, (copy, written) => composeAndWriteRawBody(copy, written, 'agent'));
+
+const writeWholePage = (document: Y.Doc, change: Change) =>
+  writeWith(document, change, (copy, written) => replaceRawBody(copy, written));
+
+function writeByCommand(document: Y.Doc, change: Change) {
+  const copy = new Y.Doc();
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(document));
+  const before = Y.encodeStateVector(copy);
+  const text = copy.getText('source');
+  const written = change(text.toString());
+  applyFastDiff(text, text.toString(), written);
+  const update = withDerivedFragment(document, Y.encodeStateAsUpdate(copy, before), undefined);
+  Y.applyUpdate(document, update, AGENT_ORIGIN);
+  return { written, update };
+}
+
+describe.each(PAGES_AN_EARLIER_VERSION_WROTE)(
+  'a page with %s that an earlier version saved in another form',
+  (_what, earlier, now) => {
+    test('opens as it was, and opening it does not touch the file', async () => {
+      const { document, updates } = await loadEarlierPage(earlier, now);
+
+      expect(rendered(document)).toBe(shownFor(now + BELOW));
+      expect(document.getText('source').toString()).toBe(earlier + BELOW);
+      expect(readBridgeAttachCheck(document)).toBe('earlier-spelling');
+      expect(updates).toEqual([]);
+    });
+
+    test('is written in the new form with the first change on the page, and nothing else is', async () => {
+      const { document } = await loadEarlierPage(earlier, now);
+
+      typeBelow(document);
+
+      expect(document.getText('source').toString()).toBe(
+        now + BELOW.replace('Last words', 'Last words, typed'),
+      );
+    });
+
+    test.each([
+      ['an agent', writeAsAgent],
+      ['a command', writeByCommand],
+      ['a whole new page or a restored version', writeWholePage],
+    ])(
+      'keeps what %s writes elsewhere to the letter, and shows its own place whole all along',
+      async (_who, write) => {
+        const { document } = await loadEarlierPage(earlier, now);
+        const viewer = new Y.Doc();
+        Y.applyUpdate(viewer, Y.encodeStateAsUpdate(document));
+
+        const { written, update } = write(document, (text) => text.replace('250', '300'));
+        Y.applyUpdate(viewer, update);
+
+        expect(document.getText('source').toString()).toBe(written);
+        expect(rendered(viewer)).toBe(shownFor(now + BELOW.replace('250', '300')));
+        expect(rendered(document)).toBe(shownFor(now + BELOW.replace('250', '300')));
+        typeBelow(document);
+        expect(document.getText('source').toString()).toBe(
+          now + BELOW.replace('250', '300').replace('Last words', 'Last words, typed'),
+        );
+      },
+    );
+
+    test('shows a change somebody made elsewhere in the file while it was closed', async () => {
+      const file = earlier + BELOW.replace('250', '300');
+      const { document } = await loadEarlierPage(earlier, now, { file });
+
+      expect(rendered(document)).toBe(shownFor(now + BELOW.replace('250', '300')));
+      expect(document.getText('source').toString()).toBe(file);
+    });
+
+    test('follows the file where somebody rewrote that very place', async () => {
+      const { document } = await loadEarlierPage(earlier, now);
+
+      const { written } = writeAsAgent(document, (text) => text.replace(earlier, 'By hand\n'));
+
+      expect(document.getText('source').toString()).toBe(written);
+      expect(rendered(document)).toBe(shownFor(written));
+    });
+
+    test('is ready for a write by an agent as it is', async () => {
+      const { document } = await loadEarlierPage(earlier, now);
+
+      expect(settlePendingFragmentForPublication(document)).toBe(true);
+      expect(document.getText('source').toString()).toBe(earlier + BELOW);
+    });
+
+    test('keeps its file when only a comment is added', async () => {
+      const { document } = await loadEarlierPage(earlier, now);
+
+      const page = yXmlFragmentToProseMirrorRootNode(document.getXmlFragment('default'), schema);
+      writeFragment(document, withThread(page, 'Last', 'a-comment'));
+
+      expect(threadPassages(document)).toEqual({ 'a-comment': ['Last'] });
+      expect(document.getText('source').toString()).toBe(earlier + BELOW);
+    });
+
+    test('is read from its file when it was not the server that wrote that place', async () => {
+      const { document } = await loadEarlierPage(earlier, now, {
+        authorship: savedWith(earlier + BELOW, 'Last words'),
+      });
+
+      expect(rendered(document)).toBe(shownFor(earlier + BELOW));
+      expect(readBridgeAttachCheck(document)).toBe('rebuilt');
+    });
+  },
+);
+
+describe('two links side by side that wait for the next change on their page', () => {
+  const two = (first: string, second: string) =>
+    `Top\n\n- see ${first}\n- see ${second}\n\nLast words\n`;
+  const [a, b] = ['[one](https://example.com/1)', '[two](https://example.com/2)'];
+  const textInStep = two('one', 'two');
+
+  test.each([
+    [
+      'one of them is written over',
+      (text: string) => text.replace('see one', 'look'),
+      `Top\n\n- look\n- see ${b}`,
+    ],
+    [
+      'a line is added above them',
+      (text: string) => text.replace('Top\n', 'Top\n\nMore\n'),
+      `Top\n\nMore\n\n- see ${a}\n- see ${b}`,
+    ],
+    [
+      'the line above them is taken out',
+      (text: string) => text.replace('Top\n\n', ''),
+      `- see ${a}\n- see ${b}`,
+    ],
+  ])('the others stay when %s', async (_what, change, expected) => {
+    const { document } = await load(textInStep, two(a, b), 'notes', mdManager, {
+      readTextAuthorship: async () => savedWith(textInStep, 'see one', 'see two'),
+    });
+
+    writeAsAgent(document, change);
+    expect(rendered(document)).toBe(shownFor(`${expected}\n\nLast words\n`));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(`${expected}\n\nLast words, typed\n`);
+  });
+});
+
+describe('a waiting line that somebody copies', () => {
+  const link = (word: string) => `[${word}](https://example.com/${word})`;
+  const PAGES: Record<string, (word: (name: string) => string) => string> = {
+    list: (word) => `- ${word('one')}\n- ${word('two')}\n- plain three\n\nLast words\n`,
+    table: (word) =>
+      `| a | b |\n| - | - |\n| ${word('one')} | c |\n| ${word('two')} | c |\n\nLast words\n`,
+  };
+  const withoutLinks = (text: string) => text.replace(/\[(\w+)\]\(\S+?\)/g, '$1');
+  const lineOf = (text: string) => text.match(/.*\bone\b.*\n/)?.[0] ?? '';
+
+  const inMarkdownView = (document: Y.Doc, change: Change): void => {
+    const text = document.getText('source');
+    document.transact(
+      () => applyFastDiff(text, text.toString(), change(text.toString())),
+      'a person',
+    );
+  };
+  const byAgent = (document: Y.Doc, change: Change): void => {
+    writeAsAgent(document, change);
+  };
+  const copyBelow = (text: string) => text.replace(lineOf(text), (line) => line + line);
+  const editCopy = (text: string) => {
+    const line = lineOf(text);
+    return text.replace(line + line, line + line.replace('one', 'also one'));
+  };
+  const takeCopyBack = (text: string) => text.replace(lineOf(text), '');
+
+  test.each([
+    ['in the Markdown view and edits', 'list', inMarkdownView, [copyBelow, editCopy]],
+    ['in the Markdown view and takes back', 'list', inMarkdownView, [copyBelow, takeCopyBack]],
+    ['as a table row and edits', 'table', inMarkdownView, [copyBelow, editCopy]],
+    ['as an agent and edits', 'list', byAgent, [copyBelow, editCopy]],
+  ])('%s is there as often as in the file', async (_what, kind, by, changes) => {
+    const textInStep = PAGES[kind]((name) => name);
+    const { document } = await load(textInStep, PAGES[kind](link), 'notes', mdManager, {
+      readTextAuthorship: async () => savedWith(textInStep, 'one', 'two'),
+    });
+
+    for (const change of changes) by(document, change);
+    const file = document.getText('source').toString();
+    expect(file).toBe(changes.reduce((text, change) => change(text), textInStep));
+    typeBelow(document);
+
+    const written = document.getText('source').toString();
+    expect(written).toContain(link('one'));
+    expect(withoutLinks(written)).toBe(file.replace('Last words', 'Last words, typed'));
+  });
+
+  test('stands in its new form again once somebody took back what they changed in it', async () => {
+    const textInStep = PAGES.list((name) => name);
+    const { document } = await load(textInStep, PAGES.list(link), 'notes', mdManager, {
+      readTextAuthorship: async () => savedWith(textInStep, 'one', 'two'),
+    });
+
+    inMarkdownView(document, (text) => text.replace('one', 'once'));
+    inMarkdownView(document, (text) => text.replace('once', 'one'));
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toBe(
+      PAGES.list(link).replace('Last words', 'Last words, typed'),
+    );
+  });
+
+  test('is there as often as in the file when the page is opened again', async () => {
+    const [earlier, copied] = [PAGES.list((name) => name), copyBelow(PAGES.list((name) => name))];
+    const page = copied.replace('- one', `- ${link('one')}`).replace('two', link('two'));
+    const { document } = await load(copied, page, 'notes', mdManager, {
+      readTextAuthorship: async () =>
+        writtenInTurn(['others', ''], ['server', earlier], ['others', copied]),
+    });
+
+    typeBelow(document);
+
+    const written = document.getText('source').toString();
+    expect(written).toContain(link('two'));
+    expect(withoutLinks(written)).toBe(copied.replace('Last words', 'Last words, typed'));
+  });
+});
+
+test.each([
+  ['three backticks', '```', '\\`\\`\\`'],
+  ['three tildes', '~~~', '\\~\\~\\~'],
+  ['two dollar signs', '$$', '\\$\\$'],
+])(
+  'words between %s that somebody typed read as the file has them',
+  async (_what, frame, words) => {
+    const around = (sign: string) => `${sign}\n\nask Ana\n\nand Ben\n\n${sign}\n${BELOW}`;
+    const file = around(frame);
+
+    for (const byServer of [`${frame}\n`, file]) {
+      const { document } = await load(file, around(words), 'notes', mdManager, {
+        readTextAuthorship: async () => savedWith(file, byServer),
+      });
+      expect(rendered(document)).toBe(shownFor(file));
+    }
+  },
+);
+
+test('a link stands beside a paragraph that only the page has, which follows the file', async () => {
+  const file = 'First words\n\nSee our plan now\n\nLast words\n';
+  const link = file.replace('our plan', '[our plan](https://example.com/a)');
+  const { document } = await load(
+    file,
+    link.replace('See', 'A line more\n\nSee'),
+    'notes',
+    mdManager,
+    {
+      readTextAuthorship: async () => savedWith(file, file),
+    },
+  );
+
+  expect(rendered(document)).toBe(shownFor(link));
+});
+
+test('a link stands below an empty line of an agent that the page does not have', async () => {
+  const file = `- one\n\n- see two\n${BELOW}`;
+  const link = '- see [two](https://example.com/2)';
+  const { document } = await load(file, `- one\n${link}\n${BELOW}`, 'notes', mdManager, {
+    readTextAuthorship: async () => savedWith(file, 'two'),
+  });
+
+  expect(rendered(document)).toBe(shownFor(`- one\n\n${link}\n${BELOW}`));
+});
+
+test('a link stands in a list that begins right below its heading', async () => {
+  const file = `## Plan\n- see our plan\n- two\n${BELOW}`;
+  const link = file.replace('our plan', '[our plan](https://example.com/a)');
+  const { document } = await load(file, link, 'notes', mdManager, {
+    readTextAuthorship: async () => savedWith(file, 'see our plan'),
+  });
+
+  expect(rendered(document)).toBe(shownFor(link));
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    link.replace('Last words', 'Last words, typed'),
+  );
+});
+
+test('two like lines that the page shows with different words follow the file, so that no section gets the words of the other', async () => {
+  const sections = [
+    ['## Ana', 'Open the folder', '**C:\\\\ana**'],
+    ['## Ben', 'Open the folder', '**C:\\\\ben**'],
+  ];
+  const withPath = ([heading, words, path]: string[]) => `${heading}\n\n${words} ${path}\n\n`;
+  const withoutPath = ([heading, words]: string[]) => `${heading}\n\n${words}\n\n`;
+  const file = `${sections.map(withoutPath).join('')}Last words\n`;
+  const { document } = await load(
+    file,
+    `${sections.map(withPath).join('')}Last words\n`,
+    'notes',
+    mdManager,
+    { readTextAuthorship: async () => savedWith(file, file) },
+  );
+
+  const swapped = `${sections.toReversed().map(withoutPath).join('')}Last words\n`;
+  writeAsAgent(document, () => swapped);
+  typeBelow(document);
+
+  expect(document.getText('source').toString()).toBe(
+    swapped.replace('Last words', 'Last words, typed'),
+  );
+});
+
+describe('a page whose log no longer tells who wrote its text', () => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+
+  test('stands where page and text show the same', async () => {
+    const authorship = savedBeforeTheLog(earlier + BELOW);
+    const { document } = await loadEarlierPage(earlier, now, { authorship });
+
+    expect(rendered(document)).toBe(shownFor(now + BELOW));
+  });
+
+  test.each([
+    ['other words', '- a\n- b\n', '- a, done today\n'],
+    ['another address', 'Read [this](https://example.com/old).\n', 'Read [this](new.md).\n'],
+    [
+      'another address at a picture',
+      '[![cat](./cat.png)](./old.md)\n',
+      '[![cat](./cat.png)](./new.md)\n',
+    ],
+    ['a sign more', 'Pay $$12, more 18$$ now.\n', 'Pay $12, more 18$ now.\n'],
+    ['bold', 'Say it now.\n', 'Say **it** now.\n'],
+    ['a ticked box', '- [ ] one\n', '- [x] one\n'],
+    ['a heading', '## Part\n', '# Part\n'],
+    ['a tag as words', '| a |\n| - |\n| <A /> |\n', '| a |\n| - |\n| \\<A /> |\n'],
+  ])('follows its text where that has %s', async (_what, onPage, inFile) => {
+    const file = `${earlier}\n${inFile}${BELOW}`;
+    const { document } = await load(file, `${now}\n${onPage}${BELOW}`, 'notes', mdManager, {
+      readTextAuthorship: async () => savedBeforeTheLog(file),
+    });
+
+    expect(rendered(document)).toBe(shownFor(`${now}\n${inFile}${BELOW}`));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      `${now}\n${inFile}${BELOW}`.replace('Last words', 'Last words, typed'),
+    );
+  });
+});
+
+test.each([
+  ['the bold of a command', 'Run **`cmd`**.\n', 'Run `cmd`.\n'],
+  ['the first number of a list', '5. five\n', '7. five\n'],
+  ['stars from words to italics', 'A \\*star\\*.\n', 'A *star*.\n'],
+  ['nothing but blank lines', 'One\n\nTwo\n', 'One\n\n\n\nTwo\n'],
+])('a page shows a write to its closed file that changed %s', async (_what, before, after) => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const page = (first: string, second: string) => `${first}\n${second}\nLast words\n`;
+  const { document } = await load(page(earlier, after), page(now, before), 'notes', mdManager, {
+    readTextAuthorship: async () => savedWith(page(earlier, before), earlier),
+  });
+
+  expect(rendered(document)).toBe(shownFor(page(now, after)));
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    page(now, after).replace('Last words', 'Last words, typed'),
+  );
+});
+
+const MISREAD_BESIDE_WHAT_WAS_TYPED: [string, string, string, string][] = [
+  [
+    'another item of its list',
+    '- [x] done\n- Pay $12, more 18$ now\n',
+    '- [x] done\n- Pay $$12, more 18$$ now\n',
+    'x',
+  ],
+  ['the same line', 'Pay $12, much more 18$ now.\n', 'Pay $$12, much more 18$$ now.\n', 'much '],
+  [
+    'another cell of its table',
+    '| typed | b |\n| - | - |\n| c | Pay $12, more 18$ |\n',
+    '| typed | b |\n| - | - |\n| c | Pay $$12, more 18$$ |\n',
+    'typed',
+  ],
+  ['the words before it', 'Look: $12, more 18$ now.\n', 'Look: $$12, more 18$$ now.\n', 'Look: '],
+  ['a comma behind it', 'Pay $12, more 18$, now.\n', 'Pay $$12, more 18$$, now.\n', ', now'],
+  [
+    'the next row of its table',
+    '| a | b |\n| - | - |\n| typed | d |\n| Pay $12, more 18$ | e |\n',
+    '| a | b |\n| - | - |\n| typed | d |\n| Pay $$12, more 18$$ | e |\n',
+    'typed',
+  ],
+];
+
+test.each(MISREAD_BESIDE_WHAT_WAS_TYPED)(
+  'what an earlier version misread in %s stays out of the file',
+  async (_where, text, misread, typed) => {
+    const file = `See our site now.\n\n${text}${BELOW}`;
+    const shownBefore = `See [our site](https://example.com/a) now.\n\n${misread}${BELOW}`;
+    const { document } = await load(file, shownBefore, 'notes', mdManager, {
+      readTextAuthorship: async () => savedWith(file, 'our site', typed),
+    });
+
+    const now = `See [our site](https://example.com/a) now.\n\n${text}${BELOW}`;
+    expect(rendered(document)).toBe(shownFor(now));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      now.replace('Last words', 'Last words, typed'),
+    );
+  },
+);
+
+test.each([
+  ['ends without a line break', (text: string) => text.slice(0, -1)],
+  ['has Windows line ends', (text: string) => text.replaceAll('\n', '\r\n')],
+])('a file that %s still does once its page mended it', async (_what, spelled) => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const file = spelled(`${BELOW.trim()}\n\nEnd\n\n${earlier}`);
+  const page = spelled(`${BELOW.trim()}\n\nEnd\n\n${now}`);
+  const { document } = await load(file, page, 'notes', mdManager, {
+    readTextAuthorship: async () => savedWith(file, 'our site'),
+  });
+
+  typeBelow(document);
+  expect(document.getText('source').toString()).toBe(
+    page.replace('Last words', 'Last words, typed'),
+  );
+});
+
+test.each([
+  [
+    'words before a last backslash',
+    'Open the folder C:\\dir\\\n',
+    'Open the folder \\\\\n',
+    'Open the folder **C:\\dir**\\\n',
+  ],
+  [
+    'the words up to a last backslash',
+    'Open the folder C:\\dir\\\n',
+    '**Open the folder C:\\dir\\**\n',
+    '**Open the folder C:\\dir\\\\**\n',
+  ],
+  [
+    'words behind an ampersand',
+    'Tom &lt;tom@x.org&gt; wrote\n',
+    'Tom &**tom@x.org&gt;** wrote\n',
+    'Tom \\&**lt;tom\\@x.org\\&gt;** wrote\n',
+  ],
+])(
+  'a page keeps %s that an earlier version formatted and wrote badly beside the words of others',
+  async (_what, byOthers, byServer, now) => {
+    const [[, earlier, link]] = PAGES_AN_EARLIER_VERSION_WROTE;
+    const page = (first: string, second: string) => `${first}\n${second}\nEnd\n`;
+    const file = page(earlier, byServer);
+    const { document } = await load(file, page(link, now), 'notes', mdManager, {
+      readTextAuthorship: async () =>
+        writtenInTurn(
+          ['others', page('', byOthers)],
+          ['server', page(earlier, byOthers)],
+          ['server', file],
+        ),
+    });
+
+    expect(rendered(document)).toBe(shownFor(page(link, now)));
+  },
+);
+
+test('a link beside a picture and an embed stands', async () => {
+  const pictures = '<img src="x.png" /> and ![[cat.png]] end';
+  const file = `See our plan${pictures}\n${BELOW}`;
+  const page = `See [our plan](https://example.com/a)${pictures}\n${BELOW}`;
+  const { document } = await load(file, page, 'notes', mdManager, {
+    resolveEmbed: (name) => `files/${name}`,
+    readTextAuthorship: async () => savedWith(file, 'our plan'),
+  });
+
+  expect(rendered(document)).toBe(shownFor(page));
+});
+
+test.each([
+  ['doubled words', 'Use Use here.'],
+  ['lost signs', 'Use args here.'],
+])(
+  'a callout in which an earlier version %s shows them as its text has them',
+  async (_what, misread) => {
+    const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+    const callout = '> [!NOTE]\n> Use \\*args\\* here.\n';
+    const file = `${earlier}\n${callout}${BELOW}`;
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file, file) },
+      (stored) => {
+        const page = mdManager.parse(`${now}\n${callout}${BELOW}`);
+        const [note] = page.content?.filter(({ type }) => type === 'jsxComponent') ?? [];
+        note.content = [{ type: 'paragraph', content: [{ type: 'text', text: misread }] }];
+        writeFragment(stored, schema.nodeFromJSON(page));
+      },
+    );
+
+    const tree = document.getXmlFragment('default');
+    expect(tree.toString()).toContain('href="https://example.com/a"');
+    expect(yXmlFragmentToProseMirrorRootNode(tree, schema).textContent).toContain(
+      'Use *args* here.',
+    );
+  },
+);
+
+test('a page with very many places to mend keeps them all through a write elsewhere', async () => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const many = (line: string) => `${line}\n`.repeat(1_200);
+  const file = many(earlier) + BELOW;
+  const { document } = await load(file, many(now) + BELOW, 'notes', mdManager, {
+    readTextAuthorship: async () => savedWith(file, many(earlier)),
+  });
+
+  writeAsAgent(document, (text) => text.replace('250', '300'));
+  typeBelow(document);
+
+  expect(document.getText('source').toString()).toBe(
+    many(now) + BELOW.replace('250', '300').replace('Last words', 'Last words, typed'),
+  );
+});
+
+test('a page whose text is only mended in part shows the same at every opening', async () => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const file = `Say it.\n\n${earlier}${BELOW}`;
+  const store = verdictStore();
+  for (let opening = 0; opening < 2; opening += 1) {
+    const { document } = await load(file, `Say **it**.\n\n${now}${BELOW}`, 'notes', mdManager, {
+      parseEquivalenceMemo: createParseEquivalenceMemo(store, 'build-1', 'rebuild-1'),
+      readTextAuthorship: async () => savedWith(file, earlier),
+    });
+    expect(rendered(document)).toBe(shownFor(`Say it.\n\n${now}${BELOW}`));
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      `Say it.\n\n${now}${BELOW}`.replace('Last words', 'Last words, typed'),
+    );
+  }
+});
+
+describe('a page whose log could not be read', () => {
+  const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
+  const errors = () => {
+    const { serverObserverErrorsA, serverObserverErrorsB } = getMetrics();
+    return [serverObserverErrorsA, serverObserverErrorsB];
+  };
+  let errorsBefore: number[];
+  beforeEach(() => {
+    errorsBefore = errors();
+  });
+
+  test('stands once it is read again', async () => {
+    const { document } = await load(earlier + BELOW, now + BELOW, 'notes', mdManager, {
+      readTextAuthorship: vi
+        .fn<() => Promise<TextAuthorship>>()
+        .mockRejectedValueOnce(new Error('the storage is busy'))
+        .mockResolvedValue(savedWith(earlier + BELOW, earlier)),
+    });
+
+    expect(readBridgeAttachCheck(document)).toBe('earlier-spelling');
+    expect(rendered(document)).toBe(shownFor(now + BELOW));
+    expect(errors()).toEqual(errorsBefore);
+  });
+
+  test('follows its text when reading it fails again', async () => {
+    const { document } = await load(earlier + BELOW, now + BELOW, 'notes', mdManager, {
+      readTextAuthorship: () => Promise.reject(new Error('the storage is busy')),
+    });
+
+    expect(readBridgeAttachment(document)).toBe('attached');
+    expect(rendered(document)).toBe(shownFor(earlier + BELOW));
+    expect(errors()).toEqual(errorsBefore.map((count) => count + 1));
+  });
+
+  test('follows its text when the store has no answer', async () => {
+    const { document } = await load(earlier + BELOW, now + BELOW, 'notes', mdManager, {
+      readTextAuthorship: async () => undefined,
+    });
+
+    expect(readBridgeAttachCheck(document)).toBe('rebuilt');
+    expect(rendered(document)).toBe(shownFor(earlier + BELOW));
+  });
+
+  test('follows its text when the two cannot be weighed', async () => {
+    const authorship = savedWith(earlier + BELOW, earlier);
+    const { document } = await load(earlier + BELOW, now + BELOW, 'notes', mdManager, {
+      readTextAuthorship: async () => ({
+        ...authorship,
+        get hands(): string {
+          throw new Error('damaged');
+        },
+      }),
+    });
+
+    expect(readBridgeAttachment(document)).toBe('attached');
+    expect(rendered(document)).toBe(shownFor(earlier + BELOW));
+    expect(errors()).toEqual(errorsBefore.map((count) => count + 1));
+  });
+});
 
 function verdictStore(): ParseEquivalenceVerdictStore {
   const entries = new Map<string, unknown>();

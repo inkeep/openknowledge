@@ -783,6 +783,7 @@ export {
 export {
   type BridgeAttachment,
   createServerObserverExtension,
+  keepStoredPage,
   readBridgeAttachment,
   type ServerObserverExtensionOptions,
 } from './server-observer-extension.ts';

@@ -16,6 +16,7 @@ import type { AllFileEntries } from '../file-watcher.ts';
 import type { BoundFolderIdentity } from '../folder-sync/admission.ts';
 import type { WriterActor } from '../identity/resolve-actor.ts';
 import type { PairedWriteOrigin } from '../server-observers.ts';
+import type { Hands } from '../written-text.ts';
 import type { BrainCapacityReader } from './brain-capacity.ts';
 import type { DocId } from './doc-id.ts';
 import type { FolderSyncStore } from './folder-sync-store.ts';
@@ -1316,6 +1317,8 @@ export interface CollaborationPersistence {
     at?: StoredHeadVersion,
   ) => Promise<StoredStateReplay>;
 
+  readonly readTextAuthorship?: (name: DocumentPath) => Promise<TextAuthorship | undefined>;
+
   readonly recentlyWrittenDocs?: (
     session: string,
     since: number,
@@ -1484,6 +1487,12 @@ export type VersionContentResult =
     }
   | { readonly ok: false; readonly reason: 'not-found'; readonly document?: 'absent' }
   | HistoryReadRefusal;
+
+export interface TextAuthorship {
+  readonly textInStep: string;
+  readonly hands: Hands;
+  readonly holdsWholePast: boolean;
+}
 
 export type StoredStateReplay =
   | { readonly ok: true; readonly version: StoredHeadVersion }

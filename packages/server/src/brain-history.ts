@@ -98,8 +98,8 @@ export async function rollbackBrainDocument(
       ? undefined
       : await input.prepareParse?.(content.content, input.embedResolver || undefined);
     const authorization: AgentWriteAuthorization = authority
-      ? { authority, createStage: () => new StageDocument(path) }
-      : { authority: undefined, createStage: () => new StageDocument(path) };
+      ? { authority, createStage: () => new StageDocument(path, document) }
+      : { authority: undefined, createStage: () => new StageDocument(path, document) };
     const committed: { version: string | null } = { version: null };
     const append = capture({
       onCommitted: (receipt) => {

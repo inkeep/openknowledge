@@ -20,7 +20,9 @@ import {
   storedLogHeads,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/log-heads.test-helper';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import * as Y from 'yjs';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
 import {
   KEPT_VERSION_NOTICE_REASON,
@@ -235,6 +237,48 @@ test('a fenced sync pass ingests offline edits before publishing and updates sha
     await storage.collaborationPersistence.drain?.(5000);
     await lease.release();
   }
+});
+
+test('a closed page keeps a link its file never got when the file is changed elsewhere', async () => {
+  const page = new Y.Doc();
+  Y.applyUpdate(page, original);
+  const before = Y.encodeStateVector(page);
+  const words = page.getXmlFragment('default').get(1);
+  const text = words instanceof Y.XmlElement ? words.get(0) : undefined;
+  if (!(text instanceof Y.XmlText)) throw new Error('The first paragraph holds no text');
+  const save = (seq: number, session: string, bytes: Uint8Array) =>
+    db.transaction((tx) =>
+      insertUpdateFixture(tx, {
+        docId: proposal.docId,
+        epoch: proposal.expectedHead.epoch,
+        seq,
+        bytes,
+        principal: 'user',
+        session,
+        brainId,
+        actorTimestamp: Date.now(),
+      }),
+    );
+  text.insert(0, 'Site', { link: { href: 'https://example.com/a' } });
+  await save(2, 'editor', Y.encodeStateAsUpdate(page, before));
+  const typed = Y.encodeStateVector(page);
+  page.getText('source').insert(base.indexOf('First paragraph'), 'Site');
+  await save(3, 'residual-derive', Y.encodeStateAsUpdate(page, typed));
+  proposal = { ...proposal, expectedHead: { ...proposal.expectedHead, seq: 3 } };
+
+  const changed = page
+    .getText('source')
+    .toString()
+    .replace('Second paragraph.', 'Changed outside.');
+  expect(await ingest(changed)).toMatchObject({ kind: 'accepted' });
+
+  const stored = new Y.Doc();
+  await replayDocState(db, stored, proposal.docId, proposal.expectedHead.epoch);
+  expect(stored.getText('source').toString()).toBe(changed);
+  expect(stored.getXmlFragment('default').toString()).toContain('Changed outside.');
+  expect(stored.getXmlFragment('default').toString()).toMatch(
+    /<link [^>]*href="https:\/\/example\.com\/a"[^>]*>Site<\/link>/,
+  );
 });
 
 test('local import, file intake, file sync and namespace intake each keep the stored head at the highest seq', async () => {

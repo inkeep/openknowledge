@@ -5,6 +5,7 @@ import {
   mergeKeepingBoth,
 } from '@inkeep/openknowledge-daemon';
 import {
+  keepStoredPage,
   type MarkdownParseEmbedResolver,
   seedEmptyFragment,
   stageFileContentInto,
@@ -12,6 +13,7 @@ import {
 import {
   type DocId,
   folderChangeSession,
+  type TextAuthorship,
   type WriterActor,
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { stageTextOnlyContentInto } from '@inkeep/openknowledge-server/text-only-write';
@@ -20,6 +22,7 @@ import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/app
 import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
+import { readTextAuthorshipInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/text-authorship';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
 import * as Y from 'yjs';
 import { heldOnlyByFileAt } from './destination-holds.ts';
@@ -128,8 +131,10 @@ function stageMarkdownInto(
   lineage: { readonly docId: DocId; readonly epoch: string },
   content: string,
   embedResolver: MarkdownParseEmbedResolver | undefined,
+  readAuthorship: () => TextAuthorship | undefined,
 ): Uint8Array {
   const seed = seedEmptyFragment(canonical, lineage);
+  keepStoredPage(canonical, embedResolver, readAuthorship);
   const staged = stageFileContentInto(canonical, content, undefined, embedResolver);
   return seed === undefined ? staged : Y.mergeUpdates([seed, staged]);
 }
@@ -243,6 +248,7 @@ export function reconcileLocalFile(
                     { docId: proposal.docId, epoch: doc.current_epoch },
                     result.newContent,
                     embedResolverFor(embeds, proposal.relPath),
+                    () => readTextAuthorshipInTransaction(tx, proposal.docId, doc.current_epoch),
                   )
                 : stageTextOnlyContentInto(canonical, result.newContent),
             ...(proposal.attributeChange?.(proposal.relPath) ?? {

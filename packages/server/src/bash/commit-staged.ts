@@ -86,6 +86,7 @@ import {
   stageTextOnlyContentInto,
 } from '../text-only-write.ts';
 import { captureTransactionUpdate } from '../transaction-update.ts';
+import { shareWaitingSpelling } from '../waiting-spelling.ts';
 import type { BrainConnection } from './connection-views.ts';
 import type {
   StagedCatalog,
@@ -280,6 +281,7 @@ export function withDerivedFragment(
   try {
     Y.applyUpdate(fork, Y.encodeStateAsUpdate(live));
     if (holdsPendingFragmentContent(fork, witness)) return update;
+    shareWaitingSpelling(live, fork);
     Y.applyUpdate(fork, update);
     const derived: Uint8Array[] = [];
     fork.on('update', (bytes: Uint8Array) => derived.push(bytes));
