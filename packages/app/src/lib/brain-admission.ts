@@ -26,7 +26,7 @@ import {
 } from './collaboration-refusal-probe';
 import { createFreshness, maxAge, stampFetch } from './return-refresh';
 
-export type BrainUnavailableReason = 'refused' | 'could-not-connect';
+export type BrainUnavailableReason = 'refused' | 'could-not-connect' | 'being-applied';
 
 const freshness = createFreshness(maxAge(10_000));
 // precedent #project-scope-as-one-unit app-wide: the project the latest entry check confirmed survives the scope switch into that project, which only admits collaboration again.

@@ -27,13 +27,15 @@ import {
 export function WorkspaceNotAvailablePage({
   arrivalPath,
   workspaceAlias,
+  workspaceId,
 }: {
   arrivalPath: string;
   workspaceAlias: string | null;
+  workspaceId?: string;
 }) {
   const { t } = useLingui();
   return (
-    <InvitationInPlaceOfUnavailable workspaceAlias={workspaceAlias} brainAlias={null}>
+    <InvitationInPlaceOfUnavailable workspaceAlias={workspaceAlias} workspaceId={workspaceId}>
       <ShellUnavailablePage
         icon={<FileQuestionMarkIcon aria-hidden="true" />}
         arrivalPath={arrivalPath}

@@ -915,6 +915,44 @@ describe('the leave dialog follows the workspace while it is open', () => {
     await waitFor(() => expect(leaveRequests(h.fake)).toHaveLength(1));
   });
 
+  test('while a brain you created is being set up you are told to wait, and once it is ready it asks for a new Owner', async () => {
+    const h = mountMembers(HANDING_OVER, [{ ...HANDBOOK, status: 'pending' }]);
+    await chooseLeave(h.user);
+    const refusal = await screen.findByRole('dialog', {
+      name: "You can't leave Acme yet",
+      description: "A brain you created is still being set up. Try again once it's ready.",
+    });
+    expect(within(refusal).queryByRole('combobox')).toBeNull();
+
+    seededBrain(h.fake, HANDBOOK).brain.status = 'ready';
+    await h.queries.invalidateQueries({
+      queryKey: settingsKeys(SETTINGS_API_ACCOUNT.id).brains(ACME.workspaceId),
+    });
+    await expect
+      .element(page.getByRole('combobox', { name: 'Choose an Owner for Handbook' }))
+      .toBeVisible();
+    expect(leaveRequests(h.fake)).toHaveLength(0);
+  });
+
+  test('a leave refused for a brain you started elsewhere says that it is still being set up', async () => {
+    const h = mountMembers(HANDING_OVER, [{ ...HANDBOOK, role: 'viewer' }]);
+    await chooseLeave(h.user);
+    const confirmation = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
+    const brain = seededBrain(h.fake, HANDBOOK);
+    brain.brain.status = 'pending';
+    brain.role = 'owner';
+
+    await h.user.click(within(confirmation).getByRole('button', { name: 'Leave' }));
+
+    expect(
+      await screen.findByRole('dialog', {
+        name: "You can't leave Acme yet",
+        description: "A brain you created is still being set up. Try again once it's ready.",
+      }),
+    ).toBeVisible();
+    expect(leaveRequests(h.fake)).toHaveLength(1);
+  });
+
   test('once the other Owner is gone, the confirmation turns into the refusal at once, with no Leave left', async () => {
     const h = mountMembers(CO_OWNER);
     await chooseLeave(h.user);

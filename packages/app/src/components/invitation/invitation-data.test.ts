@@ -29,6 +29,7 @@ const STATUS = {
   UNAUTHORIZED: 401,
   NOT_FOUND: 404,
   SERVICE_UNAVAILABLE: 503,
+  MEMBERSHIP_PENDING: 503,
 } as const;
 
 type Code = keyof typeof STATUS;
@@ -161,6 +162,7 @@ function client(reads: {
   me: Read<AccountAnswer>;
   get: Read<DetailAnswer>;
   workspaces?: Read<{ items: readonly { id: string }[] }>;
+  brain?: Code;
 }): PublicApiClient {
   const answer =
     <T>(read: Read<T>) =>
@@ -170,6 +172,7 @@ function client(reads: {
     invitations: { get: answer(reads.preview) },
     me: { get: answer(reads.me), invitations: { get: answer(reads.get) } },
     workspaces: { list: answer(reads.workspaces ?? { items: [] }) },
+    brains: { get: answer(reads.brain) },
   } as unknown as PublicApiClient;
 }
 
@@ -416,6 +419,32 @@ describe('loadInvitation', () => {
       kind: 'pending',
       person: asks ? { name: ME.name } : null,
     });
+  });
+
+  test('an accepted brain invitation whose access is still being applied is not read as removed', async () => {
+    const { viewer: _viewer, ...offer } = acceptedBrainPreview('recipient');
+    const get: DetailAnswer = {
+      ...offer,
+      role: 'editor',
+      workspaceId: 'w1',
+      workspaceAlias: 'acme',
+      workspaceName: 'Acme',
+      brainAlias: null,
+      invitedBy: INVITER,
+      createdAt: PAST,
+      acceptedByYou: true,
+    };
+    const view = await loadInvitation(
+      client({
+        preview: acceptedBrainPreview('recipient'),
+        me: ME,
+        get,
+        brain: 'MEMBERSHIP_PENDING',
+      }),
+      ID,
+      { signal: new AbortController().signal, now: () => NOW },
+    );
+    expect(shape(view)).toEqual({ kind: 'brain-already-joined' });
   });
 
   test('ends the account session only when the account read asks to sign in', async () => {

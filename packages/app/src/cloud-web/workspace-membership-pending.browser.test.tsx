@@ -6,6 +6,7 @@ import { focusManager, notifyManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { afterEach, assert, expect, type FakeTimersConfig, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { getShownBrain } from '@/lib/brain-scope';
 import { queryClient } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
@@ -762,4 +763,27 @@ test('switching from a pending workspace shows the other workspace’s own empty
     .toBe(true);
   await expect.element(page.getByRole('main')).toMatchTextContent(/Welcome to OpenKnowledge/i);
   expect(screen.getByRole('main').innerText).not.toMatch(PENDING);
+});
+
+test('a brain whose access is still being applied says so, and Try again opens it once it is', async () => {
+  let settle = () => {};
+  renderCloudWebAt(
+    '/acme/handbook/',
+    { workspaces: [{ ...WORKSPACE, role: 'member' }], brains: [BRAIN] },
+    undefined,
+    (fake) => {
+      settle = fake.failEvery('brains.get', {
+        status: 503,
+        code: 'MEMBERSHIP_PENDING',
+      });
+    },
+  );
+  await screen.findByRole('heading', { name: "Couldn't open this brain" });
+  expect(screen.getByRole('alert').textContent).toMatch(PENDING);
+  expect(screen.queryByText('Check your connection and try again.')).toBeNull();
+
+  settle();
+  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+
+  await expect.poll(() => getShownBrain()?.kind).toBe('cloud');
 });

@@ -214,6 +214,8 @@ export type BrainEntryView =
 export function brainEntryView(access: BrainAccessClassification): BrainEntryView {
   if (access.kind === 'file') return { kind: 'file', access };
   if (access.kind === 'setting-up') return { kind: 'setting-up', access };
+  if (access.kind === 'unavailable' && access.beingApplied)
+    return { kind: 'unavailable', reason: 'being-applied' };
   const { view } = BRAIN_ACCESS_PRESENTATION[access.kind];
   switch (view) {
     case 'brain':

@@ -55,10 +55,12 @@ export type BrainAccessClassification =
     }
   | SavedBrainAccess
   | FileAccess
-  | {
-      readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline';
-      readonly retry?: AccessRetry;
-    };
+  | ({ readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline' } & Partial<AccessUnread>);
+
+export interface AccessUnread {
+  readonly retry: AccessRetry;
+  readonly beingApplied?: true;
+}
 
 export interface SavedBrainAccess {
   readonly kind: 'saved';
@@ -109,7 +111,7 @@ export function describeAccessFailure(error: unknown, read: AccessRead) {
   };
 }
 
-export function accessRetryOf(error: unknown): AccessRetry {
+function accessRetryOf(error: unknown): AccessRetry {
   const after = publicApiRefusalRetryAfterMs(error, Date.now());
   if (after !== undefined) return { kind: 'after', ms: after };
   const { kind, status } = classifyPublicApiError(error);
@@ -118,15 +120,19 @@ export function accessRetryOf(error: unknown): AccessRetry {
     : NO_AUTOMATIC_RETRY;
 }
 
+export function accessUnread(error: unknown): AccessUnread {
+  return {
+    retry: accessRetryOf(error),
+    ...(classifyPublicApiError(error).cause === 'MEMBERSHIP_PENDING' && { beingApplied: true }),
+  };
+}
+
 export function accessFailure(
   error: unknown,
   read: AccessRead,
-): {
-  readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline';
-  readonly retry?: AccessRetry;
-} {
+): { readonly kind: 'none' | 'signed-out' | 'unavailable' | 'offline' } & Partial<AccessUnread> {
   const kind = brainAccessFailure(error, read);
-  return kind === 'unavailable' ? { kind, retry: accessRetryOf(error) } : { kind };
+  return kind === 'unavailable' ? { kind, ...accessUnread(error) } : { kind };
 }
 
 const ACCESS_READ_PROCEDURE: Readonly<Record<AccessRead, string>> = {

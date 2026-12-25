@@ -92,3 +92,10 @@ test.each([
   expect(answered).toEqual({ ...plain, code: named });
   expect(data).toEqual({ type: `urn:openknowledge:error:${named}` });
 });
+
+test('an answer that access is still being applied keeps its own sentence instead of an outage', () => {
+  const message = 'A permission change is still being applied. Try again in a moment.';
+  expect(
+    apiCallFailed(new ORPCError('MEMBERSHIP_PENDING', { message }), true).structuredContent.error,
+  ).toEqual({ code: 'membership-pending', message, retryable: true });
+});

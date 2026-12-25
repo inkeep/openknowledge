@@ -27,12 +27,35 @@ describe('classifyLeave', () => {
     });
     expect(
       classifyLeave(capabilities, 'caller', [
-        { id: 'alone', name: 'Alone', owners: [owner('caller')] },
-        { id: 'shared', name: 'Shared', owners: [owner('caller'), owner('other')] },
-        { id: 'other', name: 'Other', owners: [owner('other')] },
-        { id: 'empty', name: 'Empty', owners: [] },
+        { id: 'alone', name: 'Alone', owners: [owner('caller')], status: 'ready' },
+        {
+          id: 'shared',
+          name: 'Shared',
+          owners: [owner('caller'), owner('other')],
+          status: 'ready',
+        },
+        { id: 'other', name: 'Other', owners: [owner('other')], status: 'ready' },
+        { id: 'empty', name: 'Empty', owners: [], status: 'ready' },
       ]),
     ).toMatchObject({ kind: 'last-brain-owner', brains: [{ brainId: 'alone', name: 'Alone' }] });
+  });
+  test('a brain being set up holds up only the person who created it, before a new Owner is chosen for a brain and after one is for the workspace', () => {
+    const allowing = { ...capabilities, leave: { allowed: true, reasons: [] } };
+    const settingUp = (userId: string) => [
+      {
+        id: 'new',
+        name: 'New',
+        owners: [{ id: userId, name: userId, image: null, email: `${userId}@example.test` }],
+        status: 'pending' as const,
+      },
+    ];
+    const lastOwner = { ...capabilities, leave: { allowed: false, reasons: ['last_owner'] } };
+    expect(classifyLeave(lastOwner, 'caller', settingUp('caller'))).toEqual({ kind: 'last-owner' });
+    for (const listed of [allowing, capabilities])
+      expect(classifyLeave(listed, 'caller', settingUp('caller'))).toEqual({
+        kind: 'brain-setting-up',
+      });
+    expect(classifyLeave(allowing, 'caller', settingUp('other'))).toEqual({ kind: 'allowed' });
   });
   test('reads allowed, last owner and unknown leave reasons', () => {
     expect(
@@ -122,7 +145,7 @@ describe('outstandingLeave', () => {
   const allowing = { ...refusing, leave: { allowed: true, reasons: [] } };
   const handbook = { brainId: 'handbook', name: 'Handbook' };
   const listing = (name: string, owners: readonly string[]) => [
-    { id: 'handbook', name, owners: owners.map(owner) },
+    { id: 'handbook', name, owners: owners.map(owner), status: 'ready' as const },
   ];
   const order = (landed: number) => landed as ServerReadOrder;
   const handedOver = (at: number) =>
@@ -175,7 +198,7 @@ describe('outstandingLeave', () => {
     const roadmap = { brainId: 'roadmap', name: 'Roadmap' };
     const listed = [
       ...listing('Handbook', [caller]),
-      { id: 'roadmap', name: 'Roadmap', owners: [owner(caller)] },
+      { id: 'roadmap', name: 'Roadmap', owners: [owner(caller)], status: 'ready' as const },
     ];
     expect(
       outstanding(listed, 3, [
@@ -190,6 +213,24 @@ describe('outstandingLeave', () => {
       ]),
     ).toMatchObject({ kind: 'last-brain-owner', brains: [handbook] });
   });
+
+  test.each([
+    { brainsReadAt: 2, standing: { kind: 'last-brain-owner', brains: [handbook] } },
+    { brainsReadAt: 1, standing: { kind: 'allowed' } },
+  ])(
+    'a workspace read as free to leave gives way to a brain list read after it: $standing.kind',
+    ({ brainsReadAt, standing }) => {
+      expect(
+        outstandingLeave({
+          capabilities: allowing,
+          accountId: caller,
+          listed: listing('Handbook', [caller]),
+          reads: { workspace: order(1), brains: order(brainsReadAt) },
+          events: [],
+        }),
+      ).toEqual(standing);
+    },
+  );
 
   test('a refusal that names a brain outlasts a list that was read before it', () => {
     expect(outstanding(listing('Handbook', [caller, 'olu']), 1, [refusedFor(2)])).toEqual({

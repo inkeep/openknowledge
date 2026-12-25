@@ -1590,7 +1590,7 @@ describe('SetupWorkspaceApp', () => {
     expect(shared.textContent).toContain('Ada Park (inviter@example.test) · Northwind');
     expect(within(shared).getByRole('link', { name: 'Review' })).toHaveAttribute(
       'href',
-      '/invitations/inv-handbook',
+      `${location.origin}/invitations/inv-handbook`,
     );
     expect(screen.queryByTestId('setup-open-projects')).toBeNull();
   });

@@ -24,7 +24,9 @@ export type LeaveRefusalReason =
   | { readonly kind: 'brain-access-blocked' }
   | { readonly kind: 'unspecified' };
 
-export type LeaveStanding = { readonly kind: 'allowed' } | LeaveRefusalReason;
+export type LeaveObstacle = LeaveRefusalReason | { readonly kind: 'brain-setting-up' };
+
+export type LeaveStanding = { readonly kind: 'allowed' } | LeaveObstacle;
 
 export function classifyLeaveRefusal(refusal: unknown): LeaveRefusalReason {
   const decoded = decodeRefusal(refusal);
@@ -40,7 +42,7 @@ export function classifyLeaveRefusal(refusal: unknown): LeaveRefusalReason {
   }
 }
 
-type LeaveListedBrain = Pick<ListedBrain, 'id' | 'name' | 'owners'>;
+type LeaveListedBrain = Pick<ListedBrain, 'id' | 'name' | 'owners' | 'status'>;
 
 function soleOwnedBrains(
   accountId: string,
@@ -57,9 +59,15 @@ export function classifyLeave(
   brains: readonly LeaveListedBrain[],
 ): LeaveStanding {
   const read = readWorkspaceLeaveCapabilities(capabilities);
-  if (can(read, 'leave')) return { kind: 'allowed' };
   const reasons = whyNot(read, 'leave');
   if (reasons.includes(REASON.last_owner)) return { kind: 'last-owner' };
+  if (
+    brains.some(
+      (brain) => brain.status === 'pending' && brain.owners.some((owner) => owner.id === accountId),
+    )
+  )
+    return { kind: 'brain-setting-up' };
+  if (can(read, 'leave')) return { kind: 'allowed' };
   if (reasons.includes(REASON.last_brain_owner))
     return { kind: 'last-brain-owner', brains: soleOwnedBrains(accountId, brains) };
   return { kind: 'unspecified' };
@@ -101,7 +109,15 @@ export function outstandingLeave({
   const refusedAt = events.findLastIndex((event) => event.kind === 'refused');
   const last = events[refusedAt];
   const refused = last?.kind === 'refused' ? last : undefined;
-  const fromList = classifyLeave(capabilities, accountId, listed ?? []);
+  const classified = classifyLeave(capabilities, accountId, listed ?? []);
+  const ownedSinceWorkspaceRead =
+    reads.workspace !== undefined && readLandedSince(reads.brains, reads.workspace)
+      ? soleOwnedBrains(accountId, listed ?? [])
+      : [];
+  const fromList: LeaveStanding =
+    classified.kind === 'allowed' && ownedSinceWorkspaceRead.length > 0
+      ? { kind: 'last-brain-owner', brains: ownedSinceWorkspaceRead }
+      : classified;
   const standing =
     refused !== undefined && !readLandedSince(reads.workspace, refused.at)
       ? refused.refusal
@@ -158,9 +174,9 @@ export function savedHandovers(events: readonly LeaveEvent[]): readonly SoleOwne
 
 export type LeaveDialog =
   | { readonly kind: 'confirm' }
-  | { readonly kind: 'refusal'; readonly refusal: LeaveRefusalReason };
+  | { readonly kind: 'refusal'; readonly refusal: LeaveObstacle };
 
-function sameRefusal(a: LeaveRefusalReason, b: LeaveRefusalReason): boolean {
+function sameRefusal(a: LeaveObstacle, b: LeaveObstacle): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind !== 'last-brain-owner' || b.kind !== 'last-brain-owner') return true;
   return (

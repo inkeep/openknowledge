@@ -327,7 +327,10 @@ function relayedFacts(
   if (facts.source === 'unknown')
     return relayedOutcome('failed', step, read, mayHaveApplied, { voice: guidance.voice });
   const outcome = facts.source === 'api' ? API_OUTCOMES[facts.kind] : undefined;
-  const said = guidance.voice.routeMessages === true ? facts.message : undefined;
+  const said =
+    guidance.voice.routeMessages === true || facts.cause === 'MEMBERSHIP_PENDING'
+      ? facts.message
+      : undefined;
   if (outcome)
     return relayedOutcome(outcome, step, read, mayHaveApplied, {
       ...guidance,

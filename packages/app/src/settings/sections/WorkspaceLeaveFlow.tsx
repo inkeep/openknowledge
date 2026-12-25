@@ -27,6 +27,7 @@ import {
   type HandedOver,
   type LeaveDialog,
   type LeaveEvent,
+  type LeaveObstacle,
   type LeaveRefusalReason,
   outstandingLeave,
   type SoleOwnedBrain,
@@ -180,7 +181,7 @@ function LeaveRefusal({
 }: {
   readonly request: ConfirmationRequest<unknown>;
   readonly workspaceName: string;
-  readonly refusal: Exclude<LeaveRefusalReason, { readonly kind: 'last-brain-owner' }>;
+  readonly refusal: Exclude<LeaveObstacle, { readonly kind: 'last-brain-owner' }>;
   readonly canLeaveNow: boolean;
   readonly saved: readonly SoleOwnedBrain[];
   readonly continueToLeave: () => void;
@@ -197,6 +198,8 @@ function LeaveRefusal({
             first, then leave.
           </Trans>
         );
+      case 'brain-setting-up':
+        return t`A brain you created is still being set up. Try again once it's ready.`;
       case 'brain-access-blocked':
       case 'unspecified':
         return t`You can't leave this workspace.`;
