@@ -24,6 +24,7 @@ export interface VariantBootObservation {
   readonly personalSettingsHasDeviceAuthority: boolean | null;
   readonly backgroundHostChannel: DesktopProductName | null;
   readonly receiveIconQuitsCalled: boolean;
+  readonly quitBeforeCloseGuard: { readonly windows: string; readonly appQuits: number };
   readonly protocolScheme: string | null;
   readonly protocolCloudProjects: boolean | null;
   readonly shellWindowMainInstalled: boolean;
@@ -68,6 +69,8 @@ export async function runDesktopVariantBoot(
   let personalSettingsHasDeviceAuthority: boolean | null = null;
   let backgroundHostChannel: DesktopProductName | null = null;
   let receiveIconQuitsCalled = false;
+  let appQuits = 0;
+  let windowsBeforeCloseGuard = Promise.resolve('not asked');
   let protocolScheme: string | null = null;
   let protocolCloudBrains: boolean | null = null;
   let shellWindowMainInstalled = false;
@@ -98,7 +101,9 @@ export async function runDesktopVariantBoot(
         },
       }),
     setName() {},
-    quit() {},
+    quit() {
+      appQuits += 1;
+    },
     setAboutPanelOptions() {},
     setPath() {},
     setAppLogsPath() {},
@@ -176,6 +181,7 @@ export async function runDesktopVariantBoot(
     ['./app-windows/renderer-dev-url.ts', await import('./app-windows/renderer-dev-url.ts')],
     ['./menu-dispatch-role.ts', await import('./menu-dispatch-role.ts')],
     ['./single-instance.ts', await import('./single-instance.ts')],
+    ['./update-preparation.ts', await import('./update-preparation.ts')],
     ['./window-chrome.ts', await import('./window-chrome.ts')],
     ['./window-zoom.ts', await import('./window-zoom.ts')],
   ]);
@@ -221,8 +227,12 @@ export async function runDesktopVariantBoot(
         reopenBackgroundUiOnAppFocus() {},
         startCloudBackgroundHost: (deps: {
           readonly launch: { readonly channel: DesktopProductName };
+          readonly onQuit: () => void;
+          readonly answers: { readonly quitWindows: () => Promise<string> };
         }) => {
           backgroundHostChannel = deps.launch.channel;
+          windowsBeforeCloseGuard = deps.answers.quitWindows();
+          deps.onQuit();
           return {
             attached: Promise.resolve({
               kind: 'service',
@@ -383,6 +393,7 @@ export async function runDesktopVariantBoot(
       personalSettingsHasDeviceAuthority,
       backgroundHostChannel,
       receiveIconQuitsCalled,
+      quitBeforeCloseGuard: { windows: await windowsBeforeCloseGuard, appQuits },
       protocolScheme,
       protocolCloudProjects: protocolCloudBrains,
       shellWindowMainInstalled,

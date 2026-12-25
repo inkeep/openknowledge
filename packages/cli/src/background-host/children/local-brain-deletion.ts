@@ -282,7 +282,7 @@ function createRemoval(options: RemovalOptions) {
       projectId: brainId,
       stateRoot,
       realFolder: async (folder): Promise<FolderRealPath> => {
-        const answer = await held.realPath(folder, bound());
+        const answer = await held.realPath(folder, bound);
         if (answer.kind !== 'answered') return { kind: 'unanswered' };
         return answer.value.path === null
           ? { kind: 'unresolved' }
@@ -330,9 +330,7 @@ function createDeletionCheck({
   return async ({ brainId, hintCause }) => {
     if (inUse(brainId)) return { kind: 'in-use' };
     const fresh = hintCause === 'damaged' ? 'integrity' : 'quick';
-    const result = await inspect(
-      brainId,
-      fresh,
+    const result = await inspect(brainId, fresh, () =>
       AbortSignal.timeout(
         fresh === 'integrity' ? BRAIN_INTEGRITY_CHECK_BOUND_MS : BRAIN_CHECK_BOUND_MS,
       ),
@@ -468,7 +466,7 @@ export function createLocalBrainDeletion({
   const serverOf = async (
     brainId: DeviceBrainId,
   ): Promise<BrainServerTargetSpec | 'absent' | undefined> => {
-    const found = await lookup(brainId, bound());
+    const found = await lookup(brainId, bound);
     if (found.kind !== 'answered') return undefined;
     const recorded = found.value;
     switch (recorded.kind) {
@@ -480,7 +478,7 @@ export function createLocalBrainDeletion({
       case 'unreadable':
         return undefined;
       case 'imported': {
-        const placed = await place(recorded.contentRoot, bound());
+        const placed = await place(recorded.contentRoot, bound);
         if (
           placed.kind !== 'answered' ||
           placed.value.kind !== 'found' ||
@@ -542,7 +540,7 @@ export function createLocalBrainDeletion({
     mode: FolderMode,
     log: FolderCheckLog,
   ): Promise<FolderStep> => {
-    const checked = await checkFolder(brainId, bound());
+    const checked = await checkFolder(brainId, bound);
     if (checked.kind !== 'answered')
       return folderNotConfirmed('unanswered', 'The check of the brain’s folder did not answer.');
     const folder = checked.value;

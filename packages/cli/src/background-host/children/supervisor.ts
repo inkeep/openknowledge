@@ -1108,6 +1108,22 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     agentError: new Error(message),
   });
 
+  const holderAfterRetire = async (
+    entry: ChildRecord,
+    lock: ServerLockMetadata,
+    outcome: RetireOutcome,
+  ): Promise<'gone' | Extract<RetireOutcome, { kind: 'refused' }> | AttemptResult> => {
+    if (outcome.kind === 'retired' || outcome.kind === 'not-running') return 'gone';
+    if (outcome.kind === 'refused') {
+      const mayBeStopping = outcome.reason === 'no-answer';
+      if (mayBeStopping && (await waitForHolderExit(entry.lockDir, lock.pid, now))) return 'gone';
+      if (!mayBeStopping || readServerLock(entry.lockDir)?.draining !== true) return outcome;
+    }
+    if (holderGone(entry.lockDir, lock.pid)) return 'gone';
+    log(`older server for ${entry.alias} (pid ${lock.pid}) is still shutting down`);
+    return olderServerStopping(entry, lock.pid);
+  };
+
   const retireForReplacement = async (
     entry: ChildRecord,
     lock: ServerLockMetadata,
@@ -1116,14 +1132,10 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
     log(`retiring older server for ${entry.alias} (pid ${lock.pid})`);
     clearKeepalive(entry);
     const outcome = await retire(entry, STOP_RETIRE_WAIT_MS, stops);
-    if (outcome.kind === 'retired' || outcome.kind === 'not-running') return 'gone';
-    if (outcome.kind === 'refused') {
-      log(`could not retire older server for ${entry.alias}: refused; attaching`);
-      return 'refused';
-    }
-    if (holderGone(entry.lockDir, lock.pid)) return 'gone';
-    log(`older server for ${entry.alias} (pid ${lock.pid}) is still shutting down`);
-    return olderServerStopping(entry, lock.pid);
+    const holder = await holderAfterRetire(entry, lock, outcome);
+    if (holder === 'gone' || holder.kind !== 'refused') return holder;
+    log(`could not retire older server for ${entry.alias}: ${holder.reason}; attaching`);
+    return 'refused';
   };
 
   const reuse = (entry: ChildRecord, live: LiveLock): AttemptResult => {
@@ -1234,11 +1246,11 @@ export function createBrainSupervisor(options: SupervisorOptions): BrainSupervis
       await endChild(entry, held, `it was restarting and ${stopRequestEnded(outcome)}`, stops);
       return undefined;
     }
-    if (outcome.kind === 'retired' || outcome.kind === 'not-running') return undefined;
-    if (outcome.kind === 'refused')
-      return holderStopRefused(live.lock, outcome.reason, outcome.message);
-    if (holderGone(entry.lockDir, live.lock.pid)) return undefined;
-    return olderServerStopping(entry, live.lock.pid);
+    const holder = await holderAfterRetire(entry, live.lock, outcome);
+    if (holder === 'gone') return undefined;
+    return holder.kind === 'refused'
+      ? holderStopRefused(live.lock, holder.reason, holder.message)
+      : holder;
   };
 
   const noteImport = (attempt: Attempt, progress: StartBrainServerProgress | undefined) => {

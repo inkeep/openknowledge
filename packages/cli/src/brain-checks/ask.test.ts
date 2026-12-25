@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import { SPAWN_STARTUP_DEADLINE_MS } from '@inkeep/openknowledge-core/server';
 import {
   brainConversionRecordPath,
   type LocalBrainEntry,
@@ -64,6 +65,10 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllEnvs());
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 afterEach(async () => {
   for (const release of releases) release();
@@ -457,6 +462,28 @@ test("an open waiting on a listing's check of its folder ends as aborted when it
   expect(children).toHaveLength(1);
 });
 
+test("a delete's folder check that first waits for a listing's check of the folder has one limit for both", async () => {
+  const brain = await folderBrain('deleted');
+  const hold = await holdFor(brain);
+  const { checks } = checksWith(hold.env, { bound: neverEnds });
+  const over = new AbortController();
+  const limit = vi.fn(() => over.signal);
+
+  const listing = checks.list();
+  const held = await hold.read.engaged();
+  releases.push(held.release);
+  const asked = checks.folder(brain.brainId, limit);
+  await vi.waitFor(() => expect(limit).toHaveBeenCalledTimes(1), {
+    timeout: HELPER_START_LIMIT_MS,
+  });
+  held.release();
+  await listing;
+  over.abort();
+
+  expect(await asked).toEqual({ kind: 'aborted' });
+  expect(limit).toHaveBeenCalledTimes(1);
+});
+
 test("one folder that never answers does not stop another folder's check", async () => {
   const [stuck, healthy] = await twoBrains();
   const hold = await holdFor(stuck);
@@ -789,18 +816,21 @@ test('closing waits for a helper whose only caller canceled', async () => {
   expect(helper).not.toMatchObject({ exitCode: null, signalCode: null });
 });
 
-test('closing stops waiting for a helper that was answering and never exits once its exit wait ends', async () => {
-  const stuck = Object.assign(new EventEmitter(), {
+function helperThatNeverExits(): ChildProcess {
+  return Object.assign(new EventEmitter(), {
     pid: 4242,
     exitCode: null,
     signalCode: null,
     kill: () => true,
     send: () => true,
   }) as unknown as ChildProcess;
+}
+
+test('closing stops waiting for a helper that was answering and never exits once its exit wait ends', async () => {
   const { promise: waited, resolve: endWait } = Promise.withResolvers<void>();
   const events: BrainChecksEvent[] = [];
   const checks = createBrainChecks({
-    fork: () => stuck,
+    fork: helperThatNeverExits,
     discovery: { stateRoot },
     exitWait: () => waited,
     event: (fields) => events.push(fields),
@@ -1305,11 +1335,59 @@ test('a second hold that begins during the first detaches only once the helper t
   expect(helper).toMatchObject({ exitCode: null, signalCode: null });
   const first = checks.holdChecksDuring(async () => hasExited(helper));
   const second = checks.holdChecksDuring(async () => hasExited(helper));
-  bounds.fire();
+  await vi.waitFor(bounds.fire);
 
   expect(await first, 'the helper had exited when the first detach began').toBe(true);
   expect(await second, 'the helper had exited when the second detach began').toBe(true);
   expect(await asking).toEqual({ kind: 'unanswered' });
+});
+
+test('a limit starts once the helper can answer, and then ends a check of a folder that does not', async () => {
+  const brain = await folderBrain('wiki');
+  const start = await heldRead(home);
+  const folder = await heldRead(home);
+  reads.push(start, folder);
+  const { checks, children } = checksWith(
+    {
+      [STAND_IN_ENV.start]: start.path,
+      [STAND_IN_ENV.name]: brain.brainId,
+      [STAND_IN_ENV.kind]: 'folder',
+      [STAND_IN_ENV.hold]: folder.path,
+    },
+    { bound: neverEnds },
+  );
+  const over = new AbortController();
+  const limit = vi.fn(() => over.signal);
+
+  const asked = checks.folder(brain.brainId, limit);
+  const starting = await start.engaged();
+  expect(limit).not.toHaveBeenCalled();
+  starting.release();
+  await folder.engaged();
+  await vi.waitFor(() => expect(limit).toHaveBeenCalledTimes(1), {
+    timeout: HELPER_START_LIMIT_MS,
+  });
+  over.abort();
+
+  expect(await asked).toEqual({ kind: 'aborted' });
+  expect(children[0]?.killed).toBe(true);
+});
+
+test('a check hold does not count the start of a helper against the check it is to answer', async () => {
+  const brain = await folderBrain('wiki');
+  const start = await heldRead(home);
+  reads.push(start);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const { checks } = checksWith({ [STAND_IN_ENV.start]: start.path });
+  const asked = checks.folder(brain.brainId, new AbortController().signal);
+  const starting = await start.engaged();
+
+  const holding = checks.holdChecksDuring(async () => 'held');
+  await vi.advanceTimersByTimeAsync(SPAWN_STARTUP_DEADLINE_MS - 1);
+  starting.release();
+
+  expect(await asked).toMatchObject({ kind: 'answered', value: { kind: 'present' } });
+  expect(await holding).toBe('held');
 });
 
 test('closing during a hold lets the detach begin only once the helper closing ended has exited', async () => {
@@ -1332,14 +1410,30 @@ test('closing during a hold lets the detach begin only once the helper closing e
   expect(await asking).toEqual({ kind: 'unanswered' });
 });
 
+test('a helper that never comes up is logged, and the limit of the check it was to answer starts all the same', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const events: BrainChecksEvent[] = [];
+  const checks = createBrainChecks({
+    fork: helperThatNeverExits,
+    discovery: { stateRoot },
+    exitWait: () => Promise.resolve(),
+    event: (fields) => events.push(fields),
+  });
+  const over = new AbortController();
+  const limit = vi.fn(() => over.signal);
+
+  const asked = checks.place(home, limit);
+  await vi.advanceTimersByTimeAsync(SPAWN_STARTUP_DEADLINE_MS);
+  expect(limit).toHaveBeenCalledTimes(1);
+  expect(events).toContainEqual({ event: 'brain-checks.helper-not-up' });
+  over.abort();
+
+  expect(await asked).toEqual({ kind: 'aborted' });
+  await checks.close();
+});
+
 test('a store is detached once the exit wait ends when a helper that was answering never exits', async () => {
-  const stuck = Object.assign(new EventEmitter(), {
-    pid: 4343,
-    exitCode: null,
-    signalCode: null,
-    kill: () => true,
-    send: () => true,
-  }) as unknown as ChildProcess;
+  const stuck = helperThatNeverExits();
   const bound = Promise.withResolvers<void>();
   const exitWait = Promise.withResolvers<void>();
   const checks = createBrainChecks({
@@ -1350,6 +1444,7 @@ test('a store is detached once the exit wait ends when a helper that was answeri
   });
 
   const asking = checks.place(home, new AbortController().signal);
+  stuck.emit('message', { up: true });
   let waitEnded = false;
   const detaching = checks.holdChecksDuring(async () => ({
     waitEnded,

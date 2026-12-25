@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { cloudMoveMessage } from '@inkeep/openknowledge-core';
 import { brainLockDir } from '@inkeep/openknowledge-core/brain-discovery';
 import {
@@ -105,6 +106,9 @@ function issues(error: z.ZodError): string {
 }
 
 const CHECK_UNFINISHED = 'its check did not finish';
+
+const RECORD_READS = 10;
+const RECORD_READ_PAUSE_MS = 200;
 
 function checkUnfinished(folder: string): ResolvedTarget {
   return failedWith({
@@ -253,6 +257,36 @@ export function createBrainServerOperation(
   const now = options.now ?? Date.now;
   const waits = new Set<StartWait>();
 
+  const readRecord = async <Answer>(
+    read: (brainId: string, signal: AbortSignal) => Promise<BrainCheckOutcome<Answer>>,
+    errorOf: (answer: Answer) => string | undefined,
+    brainId: string,
+    signal: AbortSignal,
+  ): Promise<BrainCheckOutcome<Answer>> => {
+    let error: string | undefined;
+    for (let reads = 1; ; reads += 1) {
+      const asked = await read(brainId, signal);
+      const failed = asked.kind === 'answered' ? errorOf(asked.value) : undefined;
+      error = failed ?? error;
+      if (failed !== undefined && reads < RECORD_READS) {
+        await sleep(RECORD_READ_PAUSE_MS, undefined, { signal }).catch(() => undefined);
+        continue;
+      }
+      if (error !== undefined)
+        options.event?.(
+          {
+            event: 'brain-server.record-read-again',
+            projectId: brainId,
+            reads,
+            error,
+            outcome: failed === undefined ? asked.kind : 'failed',
+          },
+          `a brain's record was read ${reads} times because it could not be read (${error})`,
+        );
+      return asked;
+    }
+  };
+
   const placed = (folder: string, place: FolderPlace, recorded?: RecordedBrain): ResolvedTarget => {
     if (place.kind === 'failed') {
       const message = `The folder ${folder} could not be opened (${place.detail}).`;
@@ -297,7 +331,12 @@ export function createBrainServerOperation(
     recorded: RecordedBrain,
     signal: AbortSignal,
   ): Promise<ResolvedTarget> => {
-    const asked = await options.checkFolder(brainId, signal);
+    const asked = await readRecord(
+      options.checkFolder,
+      (folder) => (folder.kind === 'no-folder' ? folder.kind : undefined),
+      brainId,
+      signal,
+    );
     if (asked.kind === 'aborted') return OPENING_CANCELED;
     if (asked.kind === 'unanswered') return checkUnfinished(recorded.contentRoot);
     const folder: FolderCheckAnswer = asked.value;
@@ -338,7 +377,13 @@ export function createBrainServerOperation(
     brainId: string,
     signal: AbortSignal,
   ): Promise<LocalBrainLookup | 'aborted' | 'unfinished'> => {
-    const asked = await options.lookup(brainId, signal);
+    const asked = await readRecord(
+      options.lookup,
+      (found) =>
+        found.kind === 'unreadable' && found.reason === 'unreadable' ? found.detail : undefined,
+      brainId,
+      signal,
+    );
     switch (asked.kind) {
       case 'aborted':
         return 'aborted';

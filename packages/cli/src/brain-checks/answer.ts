@@ -229,4 +229,5 @@ export function runBrainCheckHelper(
     },
     answer,
   );
+  send({ up: true });
 }

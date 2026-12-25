@@ -1781,7 +1781,7 @@ test('a real background process stops with a clean exit while its brain check he
   await held.readerGone();
 }, 90_000);
 
-test('the brain check helper forked from the built tool answers its first question', async () => {
+test('the brain check helper forked from the built tool says that it is up and answers its first question', async () => {
   const started = performance.now();
   const helper = fork(CLI_ENTRY, [BRAIN_CHECK_HELPER_COMMAND], {
     execPath: process.execPath,
@@ -1791,13 +1791,19 @@ test('the brain check helper forked from the built tool answers its first questi
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
   });
   servers.push(helper);
-  const answered = new Promise((resolve) => helper.once('message', resolve));
+  const messages: unknown[] = [];
+  const answered = new Promise<void>((resolve) =>
+    helper.on('message', (message) => {
+      if (messages.push(message) === 2) resolve();
+    }),
+  );
   helper.send({
     id: 0,
     question: { kind: 'records', discovery: { stateRoot: hostHome.paths.stateRoot } },
   });
 
-  expect(await answered).toEqual({ id: 0, answer: { records: [] } });
+  await answered;
+  expect(messages).toEqual([{ up: true }, { id: 0, answer: { records: [] } }]);
 
   const firstAnswerMs = Math.round(performance.now() - started);
   const pid = helper.pid;

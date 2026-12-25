@@ -1175,6 +1175,46 @@ describe('main’s read of the background process’s endpoint', () => {
     });
   });
 
+  test.each([
+    { during: 'takes over from it', answer: 'agreed', quits: 1, starts: [] },
+    { during: 'takes over from it', answer: 'stayed', quits: 0, starts: ['app'] },
+    { during: 'drains it for an update', answer: 'agreed', quits: 1, starts: [] },
+  ] as const)(
+    'a Quit that an older process passes on while the app $during is put to the windows, which answer $answer, and the app quits only with it',
+    async ({ during, answer, quits, starts }) => {
+      const exited = servedProcessExit();
+      const draining = Promise.withResolvers<void>();
+      const old = await serveBackgroundProcess({ drain: () => draining.resolve() ?? null }, 'old');
+      const started: AppLaunchTrigger[] = [];
+      const quit = vi.fn();
+      const { host } = openingClient(
+        (trigger) => {
+          started.push(trigger);
+          void serveBackgroundProcess({});
+        },
+        { quitWindows: async () => answer },
+        { replaceOtherVersion: true, onQuit: quit },
+      );
+      const done = during === 'takes over from it' ? host.attach() : host.drainForUpdate();
+      await draining.promise;
+      const [connection] = old.connections();
+      assert.isDefined(connection);
+
+      expect(await connection.ask(QUIT_WINDOWS_ASK, {})).toEqual({ answer });
+      expect(await connection.ask('update-from-cli', {})).toBeNull();
+      old.publish('menu', {
+        kind: 'stopping',
+        reason: answer === 'agreed' ? 'quit' : 'replaced',
+      });
+      await endBackgroundProcess(old);
+      if (answer === 'agreed') exited();
+      await done;
+
+      expect(quit).toHaveBeenCalledTimes(quits);
+      expect(started).toEqual(starts);
+    },
+  );
+
   test('Try again asks the held build once per start until it can hand over, then keeps the matching build', async ({
     task,
   }) => {

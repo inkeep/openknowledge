@@ -51,7 +51,7 @@ describe('packaged desktop variant main-process bootstrap', () => {
   });
 
   test.for(INSTALLED_DESKTOP_PRODUCT_NAMES)(
-    '%s starts its background host, installs shell windows and landing, tells a loaded page that a program already reads its text by line, and keeps the Mac window buttons centered after a page load, a zoom and full screen',
+    '%s starts its background host, quits with an older one that is quit while the app is still starting, installs shell windows and landing, tells a loaded page that a program already reads its text by line, and keeps the Mac window buttons centered after a page load, a zoom and full screen',
     { timeout: 30_000 },
     async (variant: InstalledDesktopProductName, { signal, onTestFailed, onTestFinished }) => {
       const home = mkdtempSync(join(tmpdir(), `ok-variant-boot-${variant}-`));
@@ -134,6 +134,7 @@ describe('packaged desktop variant main-process bootstrap', () => {
         personalSettingsHasDeviceAuthority: true,
         backgroundHostChannel: variant,
         receiveIconQuitsCalled: true,
+        quitBeforeCloseGuard: { windows: 'agreed', appQuits: 1 },
         protocolScheme: DESKTOP_PRODUCTS[variant].protocolScheme,
         protocolCloudProjects: true,
         shellWindowMainInstalled: true,

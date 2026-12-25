@@ -950,6 +950,100 @@ describe('brain child supervisor', () => {
   }, 60_000);
 
   test.each([
+    {
+      restart: false,
+      afterwards: 'ends',
+      reply: { kind: 'ready', outcome: 'replaced' },
+      starts: 1,
+    },
+    {
+      restart: false,
+      afterwards: 'goes on serving',
+      reply: { kind: 'ready', outcome: 'reused' },
+      starts: 0,
+    },
+    {
+      restart: false,
+      afterwards: 'is still shutting down after the wait',
+      reply: { kind: 'failed', failure: { kind: 'older-server-stopping' } },
+      starts: 0,
+    },
+    {
+      restart: true,
+      afterwards: 'ends',
+      reply: { kind: 'ready', outcome: 'started' },
+      starts: 1,
+    },
+    {
+      restart: true,
+      afterwards: 'is still shutting down after the wait',
+      reply: { kind: 'failed', failure: { kind: 'older-server-stopping' } },
+      starts: 0,
+    },
+    {
+      restart: true,
+      afterwards: 'goes on serving',
+      reply: { kind: 'failed', failure: { kind: 'holder-stop-refused', failure: 'no-answer' } },
+      starts: 0,
+    },
+  ])(
+    'an older server that gives the retire request no answer and $afterwards is not taken for one that refused (restart $restart)',
+    async ({ restart, afterwards, reply, starts }) => {
+      const brain = await folderBrain('notes');
+      const older = await startExternalHost(brain, { onRetireRequested: () => undefined });
+      let asked = false;
+      let skew = 0;
+      const { supervisor: host, spawned } = supervisor({
+        runtimeVersion: '999.0.0',
+        now: () => {
+          if (asked && afterwards !== 'ends') skew += STOP_RETIRE_WAIT_MS;
+          return Date.now() + skew;
+        },
+        fetch: (input, init) => {
+          if (!String(input).endsWith('/v1/local/server/retire')) return fetch(input, init);
+          asked = true;
+          if (afterwards === 'ends') setTimeout(() => void older.close(), 300);
+          if (afterwards.startsWith('is still')) markServerLockDraining(brain.lockDir);
+          return Promise.reject(new TypeError('fetch failed'));
+        },
+      });
+      try {
+        expect(await host.startBrain({ target: folderTarget(brain), restart })).toMatchObject(
+          reply,
+        );
+        expect(asked).toBe(true);
+        expect(spawned).toHaveLength(starts);
+      } finally {
+        host.close();
+      }
+    },
+    60_000,
+  );
+
+  test('an older server that refuses to retire is used without any wait for its end, which on a clock that stands still would never be over', async () => {
+    const brain = await folderBrain('notes');
+    await startExternalHost(brain, { onRetireRequested: () => undefined });
+    const startedAt = Date.now();
+    const refuse = vi.fn(async () => new Response(null, { status: 403 }));
+    const { supervisor: host, spawned } = supervisor({
+      runtimeVersion: '999.0.0',
+      now: () => startedAt,
+      fetch: (input, init) =>
+        String(input).endsWith('/v1/local/server/retire') ? refuse() : fetch(input, init),
+    });
+    try {
+      expect(await host.startBrain({ target: folderTarget(brain) })).toMatchObject({
+        kind: 'ready',
+        outcome: 'reused',
+      });
+      expect(refuse).toHaveBeenCalledTimes(1);
+      expect(spawned).toEqual([]);
+    } finally {
+      host.close();
+    }
+  });
+
+  test.each([
     ['refuses the connection', 'refuse', 'error'],
     ['accepts the connection and never upgrades it', 'silent', 'timeout'],
   ] as const)(

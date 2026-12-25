@@ -56,10 +56,11 @@ import {
   resolveLockDir,
   stopProcessCommand,
 } from '@inkeep/openknowledge-server';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { BRAIN_CHECK_BOUND_MS } from '../../brain-checks/ask.ts';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { type AnswerWait, BRAIN_CHECK_BOUND_MS, type BrainChecks } from '../../brain-checks/ask.ts';
 import {
   BUILT_HELPER_WITH_FAULTS,
+  ended,
   heldBrainChecks,
   heldRead,
 } from '../../brain-checks/brain-checks.test-helper.ts';
@@ -75,7 +76,11 @@ import {
   createLocalFolderBrain,
   startFolderBrainHost,
 } from '../testing/local-folder-brain.test-helper.ts';
-import { createBrainServerOperation, createHolderStop } from './brain-server-operation.ts';
+import {
+  type BrainServerStartEvent,
+  createBrainServerOperation,
+  createHolderStop,
+} from './brain-server-operation.ts';
 import { createLocalBrainDeletion } from './local-brain-deletion.ts';
 import {
   type BrainServerTargetSpec,
@@ -272,7 +277,17 @@ function fakeEveryClock(): (ms: number) => void {
   };
 }
 
+const DISK_ERROR = {
+  kind: 'answered',
+  value: { kind: 'unreadable', reason: 'unreadable', detail: 'disk I/O error' },
+} as const;
+
 const CHECK_CLOCK_RATE = 20;
+
+function startedLimit(wait: AnswerWait): AbortSignal {
+  assert(typeof wait === 'function', 'a delete lets its limit start when the helper can answer');
+  return wait();
+}
 
 function runNextCheckBoundFast() {
   const realTimeout = AbortSignal.timeout.bind(AbortSignal);
@@ -320,7 +335,15 @@ function writeLock(lockDir: string, pid: number, fields: Record<string, unknown>
 
 function harness(
   overrides: Partial<SupervisorOptions> = {},
-  observe: { readonly reachedSupervisor?: () => void } = {},
+  observe: {
+    readonly reachedSupervisor?: () => void;
+    readonly lookUp?: (
+      read: () => ReturnType<BrainChecks['lookup']>,
+    ) => ReturnType<BrainChecks['lookup']>;
+    readonly checkFolder?: (
+      read: () => ReturnType<BrainChecks['folder']>,
+    ) => ReturnType<BrainChecks['folder']>;
+  } = {},
 ) {
   const spawned: ChildProcess[] = [];
   const supervisor = createBrainSupervisor({
@@ -357,8 +380,14 @@ function harness(
       },
       heldOff: (brainId) => supervisor.heldOff(brainId),
     },
-    lookup: (brainId, signal) => checks.lookup(brainId, signal),
-    checkFolder: (brainId, signal) => checks.folder(brainId, signal),
+    lookup: (brainId, signal) => {
+      const read = () => checks.lookup(brainId, signal);
+      return observe.lookUp?.(read) ?? read();
+    },
+    checkFolder: (brainId, signal) => {
+      const read = () => checks.folder(brainId, signal);
+      return observe.checkFolder?.(read) ?? read();
+    },
     place: (folder, signal) => checks.place(folder, signal),
   });
   let waits = 0;
@@ -633,10 +662,11 @@ describe('the start-brain-server operation', () => {
         checks.holdChecksDuring((held) =>
           work({
             ...held,
-            inspect: (_brainId, _fresh, signal) => {
+            inspect: (_brainId, _fresh, wait) => {
               heldChecks += 1;
+              const limit = startedLimit(wait);
               return new Promise((resolve) =>
-                signal.addEventListener('abort', () => resolve({ kind: 'aborted' }), {
+                limit.addEventListener('abort', () => resolve({ kind: 'aborted' }), {
                   once: true,
                 }),
               );
@@ -685,9 +715,10 @@ describe('the start-brain-server operation', () => {
       lookup: checks.lookup,
       place: checks.place,
       checkFolder: checks.folder,
-      inspect: async (_brainId, fresh, signal) => {
+      inspect: async (_brainId, fresh, wait) => {
+        const limit = startedLimit(wait);
         await sleep((2 * BRAIN_CHECK_BOUND_MS) / CHECK_CLOCK_RATE);
-        return signal.aborted || fresh !== 'integrity' ? { kind: 'aborted' } : damaged;
+        return limit.aborted || fresh !== 'integrity' ? { kind: 'aborted' } : damaged;
       },
       deleted: () => {},
       holdChecksDuring: checks.holdChecksDuring,
@@ -811,6 +842,66 @@ describe('the start-brain-server operation', () => {
     });
     expect(existsSync(brain.directory)).toBe(false);
   });
+
+  test('the time a delete gives its look-up and its folder check does not run while the helper that answers is still starting', async () => {
+    const brain = await folderBrain('notes');
+    const start = await heldRead(home);
+    closers.push(() => start.close());
+    const { checks, children, close } = heldBrainChecks({
+      env: { ...childEnv(), [STAND_IN_ENV.start]: start.path },
+      cwd: home,
+      helper: BUILT_HELPER_WITH_FAULTS,
+      discovery: { stateRoot: stateRoot() },
+    });
+    closers.push(close);
+    const { supervisor } = harness();
+    const lookUpHelperUp = Promise.withResolvers<void>();
+    const deletion = createLocalBrainDeletion({
+      stateRoot: stateRoot(),
+      holdOff: supervisor.holdOff,
+      inUse: supervisor.inUse,
+      stopAndHold: supervisor.stopAndHold,
+      lookup: checks.lookup,
+      place: checks.place,
+      checkFolder: async (...asked) => {
+        await lookUpHelperUp.promise;
+        await Promise.all(children.map(ended));
+        return checks.folder(...asked);
+      },
+      inspect: checks.inspect,
+      deleted: () => {},
+      holdChecksDuring: checks.holdChecksDuring,
+      forgetSettings: async () => ({ kind: 'unchanged' }),
+      listChanged: () => {},
+      logger: { info: () => {}, warn: () => {} },
+    });
+    const limits: AbortController[] = [];
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockImplementation(() => {
+      const limit = new AbortController();
+      limits.push(limit);
+      return limit.signal;
+    });
+    onTestFinished(() => timeout.mockRestore());
+    const endEveryLimit = () => {
+      for (const limit of limits) limit.abort();
+    };
+
+    const deleting = deletion.deleteOpenBrain(LocalBrainRecordIdSchema.parse(brain.projectId), {
+      kind: 'keep',
+    });
+    const starting = await start.engaged();
+    endEveryLimit();
+    starting.release();
+    await starting.readerGone();
+    lookUpHelperUp.resolve();
+    await start.engaged();
+    endEveryLimit();
+    start.answerEveryRead();
+
+    expect(await deleting).toMatchObject({ kind: 'deleted' });
+    expect(children).toHaveLength(2);
+    expect(timeout).toHaveBeenCalledWith(BRAIN_CHECK_BOUND_MS);
+  }, 60_000);
 
   test('a folder never served before opens through a linked path while an agent starts it, as one server', async () => {
     const id = await importedFolder('notes');
@@ -1362,6 +1453,93 @@ describe('the start-brain-server operation', () => {
       200,
     );
   }, 60_000);
+
+  test('a brain whose record cannot be read for a moment, as while the system still takes down its dead server, opens by its id and is located, unless its window cancels', async () => {
+    const brain = await folderBrain('notes');
+    let failing = 1;
+    let folderFailing = 1;
+    let failed = Promise.withResolvers<void>();
+    const { operation, start } = harness(
+      {},
+      {
+        checkFolder: async (read) =>
+          folderFailing-- > 0 ? { kind: 'answered', value: { kind: 'no-folder' } } : read(),
+        lookUp: async (read) => {
+          if (failing === 0) return read();
+          failing -= 1;
+          failed.resolve();
+          return DISK_ERROR;
+        },
+      },
+    );
+    const target = { kind: 'id', projectId: brain.projectId } as const;
+
+    expect(await start(target)).toMatchObject({ kind: 'ready', folder: brain.contentRoot });
+    failing = 1;
+    expect(await operation.locate({ projectId: brain.projectId }, APP)).toEqual({
+      kind: 'folder',
+      folder: brain.contentRoot,
+    });
+
+    failing = Number.POSITIVE_INFINITY;
+    failed = Promise.withResolvers<void>();
+    const canceled = operation.start(startRequest('leaving', target), APP);
+    await failed.promise;
+    expect(await operation.cancel({ waiterId: 'leaving' }, APP)).toEqual({ kind: 'canceling' });
+    failing = 0;
+    expect(await canceled).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+  }, 60_000);
+
+  test('an unreadable record is read again for up to two seconds, then refused with the reason, and the log says how often it was read and with what error', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'], fakeNodeBuiltins: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const projectId = LocalBrainRecordIdSchema.parse(randomUUID());
+    const target = { kind: 'id', projectId } as const;
+    const logged: BrainServerStartEvent[] = [];
+    let readableAt = Date.now() + 1_700;
+    const lookup = vi.fn(async () =>
+      Date.now() < readableAt
+        ? DISK_ERROR
+        : ({
+            kind: 'answered',
+            value: { kind: 'imported', projectId, contentRoot: home },
+          } as const),
+    );
+    const operation = createBrainServerOperation({
+      supervisor: { heldOff: () => false, startBrain: () => Promise.reject(new Error('started')) },
+      lookup,
+      checkFolder: () => Promise.reject(new Error('checked')),
+      place: () => Promise.reject(new Error('placed')),
+      event: (fields) => logged.push(fields),
+    });
+    const readAgain = (outcome: string) => ({
+      event: 'brain-server.record-read-again',
+      projectId,
+      reads: lookup.mock.calls.length,
+      error: 'disk I/O error',
+      outcome,
+    });
+
+    const located = operation.locate({ projectId }, APP);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await located).toEqual({ kind: 'folder', folder: home });
+    expect(logged).toEqual([readAgain('answered')]);
+
+    lookup.mockClear();
+    readableAt = Number.POSITIVE_INFINITY;
+    const refused = operation.start(startRequest('window', target), APP);
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(await refused).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'project-open-refused',
+        message: expect.stringContaining('disk I/O error'),
+      },
+    });
+    expect(logged).toContainEqual(readAgain('failed'));
+  });
 
   test("a folder brain opened by its id reuses the folder's running server and answers with the folder", async () => {
     const folder = await newFolder('docs');

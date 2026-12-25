@@ -3891,7 +3891,7 @@ function dispatchToastWhenReady(payload: EventChannels['ok:onboarding:toast']['p
   });
 }
 
-function createCloudFrontDoorAuth(closeGuard: () => CloudCloseGuard): FrontDoorAuth | undefined {
+function createCloudFrontDoorAuth(): FrontDoorAuth | undefined {
   if (!DESKTOP_HAS_BACKGROUND_HOST) return undefined;
   cloudBackgroundHost = startCloudBackgroundHost({
     home: osHomedir(),
@@ -3913,14 +3913,17 @@ function createCloudFrontDoorAuth(closeGuard: () => CloudCloseGuard): FrontDoorA
     showItemInFolder: (path) => shell.showItemInFolder(path),
     iconSetting: personalSettings.iconSetting,
     installsOnQuit: () => autoUpdaterHandle?.installsOnQuit() ?? false,
-    onQuit: () => closeGuard().quitAsAgreed(),
+    onQuit: () => {
+      if (cloudCloseGuard) cloudCloseGuard.quitAsAgreed();
+      else updatePreparation.requestQuit('icon');
+    },
     appEnding: () => shutdownLatches.latched() || sessionEnding,
     onAccountChange: (origin, signedIn) => {
       landing?.accountChanged(origin, signedIn);
       if (origin === configuredCloudOrigin()) accountRead?.accountChanged();
     },
     answers: {
-      quitWindows: () => closeGuard().askForQuit(),
+      quitWindows: async () => cloudCloseGuard?.askForQuit() ?? 'agreed',
       promptFolder: (opts) =>
         cloudFolderDialogs.promptFolder({
           projectUrl: String(opts.projectUrl ?? ''),
@@ -4224,7 +4227,7 @@ async function registerIpcHandlers() {
     },
   });
 
-  const hostAuth = createCloudFrontDoorAuth(() => closeGuard);
+  const hostAuth = createCloudFrontDoorAuth();
   if (DESKTOP_VARIANT.name === 'oss') {
     const started = await cloudBackgroundHost?.attached;
     activeService = started?.kind === 'service' ? started.service : undefined;

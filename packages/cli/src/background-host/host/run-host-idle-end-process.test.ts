@@ -608,6 +608,68 @@ test('a call that arrives once the end has begun is refused on every way in befo
   expect(read.structuredContent?.stdout).toBe('x\n');
 }, 120_000);
 
+const REQUESTED_STOPS = [
+  { by: 'a signal', stop: (host: HostProcess) => host.child.kill('SIGTERM') },
+  {
+    by: 'Quit',
+    stop: (_host: HostProcess, control: ControlClient) =>
+      control.request(QUIT_REQUEST, { by: 'menu' }),
+  },
+].filter(({ by }) => by !== 'a signal' || process.platform !== 'win32');
+
+test.each(REQUESTED_STOPS)(
+  'a call whose request is still arriving when $by ends the process is refused before any effect, and the next start answers it once',
+  async ({ stop }) => {
+    const host = start(['--port', String(await freePort())]);
+    const { control } = await host.confirmed();
+    clients.push(control);
+    const stopping = Promise.withResolvers<void>();
+    await control.subscribe(['menu'], (_topic, event) => {
+      if (event.kind === 'stopping') stopping.resolve();
+    });
+    let launches = 0;
+    const port = await freePort();
+    const late = heldFetch();
+    const dispatch = dispatcher(() => {
+      launches++;
+      start(['--port', String(port)]);
+    }, late.send);
+    const resent = joined(dispatch(exec('echo x >> once.md')));
+    await late.headersArrived;
+
+    void stop(host, control);
+    await stopping.promise;
+    late.finish();
+    const refused = await late.firstAnswer;
+    expect(refused.status).toBe(503);
+    expect(refused.text).toContain('"code":"host-ending"');
+    expect(await exited(host)).toBe(0);
+
+    expect(JSON.stringify(await resent)).not.toContain('"isError":true');
+    expect(launches).toBe(1);
+    const read = (await joined(dispatch(exec('cat once.md')))) as {
+      structuredContent?: { stdout?: string };
+    };
+    expect(read.structuredContent?.stdout).toBe('x\n');
+  },
+  120_000,
+);
+
+test('a request whose body never finishes does not hold Quit open: it is cut unanswered and the process exits cleanly', async () => {
+  const host = start(['--port', String(await freePort())]);
+  const { control, discovery } = await host.confirmed();
+  clients.push(control);
+  const token = host.token();
+  if (token === null) throw new Error('the host wrote no gateway token');
+  const stalled = heldExec(discovery.url, token, 'echo stalled >> once.md');
+  expect(await stalled.headersArrived).toBe(true);
+
+  await control.request(QUIT_REQUEST, { by: 'menu' });
+
+  expect(await exited(host)).toBe(0);
+  expect(await stalled.answer).toBe('');
+}, 60_000);
+
 test('a request whose body never finishes does not hold the idle end open: the process exits cleanly and a call sent meanwhile is answered once by the next start', async () => {
   const host = start(
     ['--port', String(await freePort()), '--host-kind', 'app', '--trigger', 'pipe'],

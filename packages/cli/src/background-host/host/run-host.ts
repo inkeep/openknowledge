@@ -10,7 +10,7 @@ import {
   rmSync,
   statSync,
 } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type ServerResponse } from 'node:http';
 import { flushCompileCache } from 'node:module';
 import { createServer as createNetServer, type Server } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
@@ -275,6 +275,7 @@ import {
 import { createStartRetries, type StartStep } from './start-retries.ts';
 
 export const IDLE_END_UNFINISHED_REQUEST_WAIT_MS = ENDING_WAIT_MS / 2;
+const STOP_UNFINISHED_REQUEST_WAIT_MS = 2_000;
 
 const endedByItself = (reason: HostStopReason): reason is OwnEndReason =>
   reason === 'idle' || reason === 'bundle-replaced';
@@ -1299,6 +1300,8 @@ export async function runBackgroundHost(
     onConnectionRemoved: (connectionId) => brains.release(connectionId),
   });
   const appChats = createAppChats();
+  let closingGateway = false;
+  const unanswered = new Set<ServerResponse>();
   const requestCalls = new AsyncLocalStorage<{
     called: boolean;
     closed: boolean;
@@ -1330,7 +1333,7 @@ export async function runBackgroundHost(
     admitCall: () => {
       const request = requestCalls.getStore();
       if (request === undefined || request.closed || request.letGo !== undefined) return undefined;
-      const admission = holds.admitCall('gateway');
+      const admission = closingGateway ? 'ending' : holds.admitCall('gateway');
       if (admission === 'ending') return { ending: endingRefusal };
       request.letGo = admission;
       return undefined;
@@ -1442,7 +1445,9 @@ export async function runBackgroundHost(
       closed: false,
       letGo: undefined as CallAdmission | undefined,
     };
+    unanswered.add(response);
     response.once('close', () => {
+      unanswered.delete(response);
       calls.closed = true;
       calls.letGo?.('lost');
     });
@@ -1978,11 +1983,19 @@ export async function runBackgroundHost(
               ),
           ),
         );
-        const unfinishedRequestsCut =
-          stoppingReason() === 'idle'
-            ? setTimeout(() => http.closeAllConnections(), IDLE_END_UNFINISHED_REQUEST_WAIT_MS)
-            : undefined;
-        if (unfinishedRequestsCut === undefined) http.closeAllConnections();
+        closingGateway = true;
+        const cutConnections = () => http.closeAllConnections();
+        const idleEnd = stoppingReason() === 'idle';
+        const unfinishedRequestsCut = setTimeout(
+          cutConnections,
+          idleEnd ? IDLE_END_UNFINISHED_REQUEST_WAIT_MS : STOP_UNFINISHED_REQUEST_WAIT_MS,
+        );
+        if (!idleEnd) {
+          const stillArriving = [...unanswered].filter(({ req }) => !req.complete);
+          void Promise.all(
+            stillArriving.map((response) => new Promise((done) => response.once('close', done))),
+          ).then(cutConnections);
+        }
         await step('http', () => httpClosed);
         clearTimeout(unfinishedRequestsCut);
         await step('notifications', () => notifications?.close());

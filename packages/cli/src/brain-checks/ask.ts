@@ -61,6 +61,8 @@ const NAMEABLE_WHEN_IT_CLEARS = {
 const nameableWhenItClears = ({ entry }: CheckedBrain): boolean =>
   entry.kind === 'unavailable' && NAMEABLE_WHEN_IT_CLEARS[entry.reason];
 
+export type AnswerWait = AbortSignal | (() => AbortSignal);
+
 export type BrainCheckOutcome<Answer> =
   | { readonly kind: 'answered'; readonly value: Answer }
   | { readonly kind: 'unanswered' }
@@ -80,6 +82,7 @@ export type BrainChecksEvent =
       readonly answering: boolean;
     }
   | { readonly event: 'brain-checks.helper-unstarted'; readonly code: string }
+  | { readonly event: 'brain-checks.helper-not-up' }
   | {
       readonly event: 'brain-checks.unanswered';
       readonly question: Exclude<BrainQuestionKind, 'name-brains'>;
@@ -130,11 +133,11 @@ export interface BrainChecks {
   inspect(
     brainId: string,
     fresh: 'quick' | 'integrity',
-    signal: AbortSignal,
+    wait: AnswerWait,
   ): Promise<BrainCheckOutcome<BrainAnswer<'entry'>>>;
-  lookup(brainId: string, signal: AbortSignal): Promise<BrainCheckOutcome<LocalBrainLookup>>;
-  folder(brainId: string, signal: AbortSignal): Promise<BrainCheckOutcome<FolderCheckAnswer>>;
-  place(folder: string, signal: AbortSignal): Promise<BrainCheckOutcome<FolderPlace>>;
+  lookup(brainId: string, wait: AnswerWait): Promise<BrainCheckOutcome<LocalBrainLookup>>;
+  folder(brainId: string, wait: AnswerWait): Promise<BrainCheckOutcome<FolderCheckAnswer>>;
+  place(folder: string, wait: AnswerWait): Promise<BrainCheckOutcome<FolderPlace>>;
   prepareFolder(
     request: FolderPreparationRequest,
     signal: AbortSignal,
@@ -153,7 +156,7 @@ export interface BrainChecks {
 }
 
 export interface ChecksUnderHold extends Pick<BrainChecks, 'inspect'> {
-  realPath(path: string, signal: AbortSignal): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
+  realPath(path: string, wait: AnswerWait): Promise<BrainCheckOutcome<BrainAnswer<'real-path'>>>;
 }
 
 export class BrainListUnreadError extends Error {
@@ -171,6 +174,7 @@ interface Pending {
 
 interface Helper {
   readonly child: ChildProcess;
+  readonly up: Promise<void>;
   readonly exited: Promise<void>;
   question: Pending | undefined;
   ended: boolean;
@@ -345,19 +349,23 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     }
     const { promise: exited, resolve: resolveExit } = Promise.withResolvers<void>();
     pendingExits.set(exited, { child, startedAt: new Date().toISOString() });
+    const { promise: up, resolve: cameUp } = Promise.withResolvers<void>();
     const exit = () => {
+      cameUp();
       pendingExits.delete(exited);
       endedWhileAnswering.delete(exited);
       resolveExit();
     };
     const helper: Helper = {
       child,
+      up,
       exited,
       question: undefined,
       ended: false,
       endedByAsker: false,
     };
     helpers.add(helper);
+    child.once('message', () => cameUp());
     child.on('message', (message) => answered(helper, message));
     child.on('exit', (code, signal) => {
       exit();
@@ -454,11 +462,35 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
     });
   };
 
+  const upInTime = async ({ up }: Pick<Helper, 'up'>) => {
+    const start = startTimer(SPAWN_STARTUP_DEADLINE_MS, undefined);
+    void start.fired.then(() =>
+      event(
+        { event: 'brain-checks.helper-not-up' },
+        'a brain check helper had not come up within the wait',
+      ),
+    );
+    await Promise.race([up, start.fired]);
+    start.cancel();
+  };
+
+  const waiting = (wait: AnswerWait) => {
+    if (typeof wait !== 'function') return { signal: wait };
+    const over = new AbortController();
+    const sentTo = (helper: Pick<Helper, 'up'>) =>
+      void upInTime(helper).then(() =>
+        wait().addEventListener('abort', () => over.abort(), { once: true }),
+      );
+    return { signal: over.signal, sentTo };
+  };
+
   const answersSettled = async () => {
     if (answering.size > 0) {
+      const settled = Promise.all(answering);
+      await Promise.race([settled, Promise.all([...helpers].map(upInTime))]);
       const timer = startBound();
       try {
-        await Promise.race([Promise.all(answering), timer.fired]);
+        await Promise.race([settled, timer.fired]);
       } finally {
         timer.cancel();
       }
@@ -731,21 +763,27 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
         child.pid === undefined ? [] : [{ pid: child.pid, startedAt }],
       ),
     list: runListing,
-    inspect: (brainId, fresh, signal) => ask(entryQuestion(brainId, fresh), { signal }),
-    lookup: (brainId, signal) =>
-      ask({ kind: 'lookup', discovery, brainId }, { key: `lookup:${brainId}`, signal }),
-    async folder(brainId, signal) {
+    inspect: (brainId, fresh, wait) => ask(entryQuestion(brainId, fresh), waiting(wait)),
+    lookup: (brainId, wait) =>
+      ask({ kind: 'lookup', discovery, brainId }, { key: `lookup:${brainId}`, ...waiting(wait) }),
+    async folder(brainId, wait) {
+      const limit = waiting(wait);
+      const { signal } = limit;
       const listing = checks.get(brainId);
       if (listing !== undefined) {
         const { promise: left, resolve: leave } = Promise.withResolvers<void>();
         signal.addEventListener('abort', () => leave(), { once: true });
+        limit.sentTo?.(shared.get(entryKey(brainId))?.helper ?? { up: Promise.resolve() });
         await Promise.race([listing.settled, left]);
         if (signal.aborted) return ABORTED;
       }
-      return ask({ kind: 'folder', discovery, brainId }, { key: `folder:${brainId}`, signal });
+      return ask(
+        { kind: 'folder', discovery, brainId },
+        { key: `folder:${brainId}`, ...(listing === undefined ? limit : { signal }) },
+      );
     },
-    place: (folder, signal) =>
-      ask({ kind: 'place', folder, discovery }, { key: `place:${folder}`, signal }),
+    place: (folder, wait) =>
+      ask({ kind: 'place', folder, discovery }, { key: `place:${folder}`, ...waiting(wait) }),
     prepareFolder: ({ folder, source }, signal) =>
       ask({ kind: 'prepare-folder', folder, source, discovery }, { signal }),
     undoFolder: (folder, made, signal) => ask({ kind: 'undo-folder', folder, made }, { signal }),
@@ -828,9 +866,10 @@ export function createBrainChecks(options: BrainChecksOptions): BrainChecks {
       try {
         await answersSettled();
         return await work({
-          inspect: (brainId, fresh, signal) =>
-            ask(entryQuestion(brainId, fresh), { signal, underHold: true }),
-          realPath: (path, signal) => ask({ kind: 'real-path', path }, { signal, underHold: true }),
+          inspect: (brainId, fresh, wait) =>
+            ask(entryQuestion(brainId, fresh), { ...waiting(wait), underHold: true }),
+          realPath: (path, wait) =>
+            ask({ kind: 'real-path', path }, { ...waiting(wait), underHold: true }),
         });
       } finally {
         detaches -= 1;

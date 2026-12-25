@@ -610,6 +610,28 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
     return null;
   };
 
+  const quitWithHost = (client: ControlClient, event: { readonly [field: string]: unknown }) => {
+    if (event.kind !== 'stopping' || event.reason !== 'quit') return;
+    if (!deps.onQuit || quittingHosts.has(client)) return;
+    quittingHosts.add(client);
+    deps.onQuit();
+  };
+
+  const followOnlyQuit = (client: ControlClient) => {
+    client.answer(async (kind): Promise<QuitWindowsReply | null> => {
+      if (kind !== QUIT_WINDOWS_ASK || !deps.answers.quitWindows) return null;
+      return { answer: await deps.answers.quitWindows() };
+    });
+    client
+      .subscribe(['menu'], (_topic, event) => quitWithHost(client, event))
+      .catch((error: unknown) =>
+        deps.logger.warn(
+          { pid: client.hello.pid, cause: hostShutdownCause(error) },
+          'the background host that is ending will not say whether it was quit',
+        ),
+      );
+  };
+
   const hostOfAnotherBuild = (client: ControlDrainClient) =>
     client.hello.version !== deps.version ||
     (deps.expectation !== undefined && client.hello.buildId !== deps.expectation.buildId);
@@ -808,10 +830,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
         if (topic === 'menu') {
           if (event.kind === 'stopping')
             announced = typeof event.reason === 'string' ? event.reason : undefined;
-          if (event.kind === 'stopping' && event.reason === 'quit' && deps.onQuit) {
-            quittingHosts.add(client);
-            deps.onQuit();
-          }
+          quitWithHost(client, event);
           return;
         }
         if (topic !== 'folders') return;
@@ -1028,7 +1047,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
             : 'background host runs another version; restarting it on this version',
         );
         replacement = 'pending';
-        if (owner.kind === 'owner' && !attached) owner.control.answer(() => null);
+        if (owner.kind === 'owner' && !attached) followOnlyQuit(owner.control);
         try {
           await drain(replacementControl, 20_000, { replacing: true });
         } catch (error) {
@@ -1082,6 +1101,13 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
             setStatus('shutdown-unconfirmed');
             armReconnect();
           }
+          return null;
+        }
+        if (quittingHosts.has(replacementControl)) {
+          replacement = 'idle';
+          owedStart = null;
+          setStatus('could-not-start');
+          armReconnect();
           return null;
         }
         confirmed = null;
@@ -1414,7 +1440,7 @@ export function createBackgroundHostClient(deps: BackgroundHostClientDeps): Back
           if (owner.kind !== 'owner')
             throw new BackgroundHostDrainError('incomplete', `owner-${owner.kind}`);
           client = owner.control;
-          owner.control.answer(() => null);
+          followOnlyQuit(owner.control);
           temporary = true;
         }
         try {

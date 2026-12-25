@@ -2,6 +2,7 @@ import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs
 import type { BrainQuestion } from './questions.ts';
 
 export const STAND_IN_ENV = {
+  start: 'BRAIN_CHECK_STAND_IN_START',
   name: 'BRAIN_CHECK_STAND_IN_NAME',
   kind: 'BRAIN_CHECK_STAND_IN_KIND',
   hold: 'BRAIN_CHECK_STAND_IN_HOLD',
@@ -44,6 +45,8 @@ function meetStandInFaults(question: BrainQuestion): void {
 }
 
 if (import.meta.main) {
+  const start = env[STAND_IN_ENV.start];
+  if (start !== undefined) readFileSync(start);
   process.emit = new Proxy(process.emit, {
     apply(emit, self, args: [string, { readonly question: BrainQuestion }]) {
       const [event, message] = args;
