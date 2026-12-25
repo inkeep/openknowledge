@@ -8,40 +8,9 @@ Ask an agent to organize sources into linked Markdown pages. Keep the originals 
 
 This guide uses [Andrej Karpathy's LLM wiki pattern](https://gist.github.com/karpathy/442a6bf555914893e9891c11519de94f).
 
-```html preview
-<div style="padding:18px">
-  <div id="row" style="display:flex;flex-wrap:wrap;gap:8px;align-items:stretch"></div>
-  <div class="cap">Each file is a live CRDT (Yjs) document, so you and the agent can edit the same one and it converges.</div>
-</div>
-<style>
-#row .node{flex:1;min-width:120px;border:1px solid var(--border);border-radius:12px;padding:11px 13px;background:var(--card);transition:box-shadow .3s,border-color .3s;cursor:pointer}
-#row .node .t{font-weight:600;font-size:13px}
-#row .node .s{color:var(--muted-foreground);font-size:11.5px;margin-top:2px}
-#row .node.on{border-color:var(--primary);box-shadow:0 0 0 3px var(--accent-soft)}
-#row .node.on .t{color:var(--accent-ink)}
-#row .arrow{align-self:center;color:var(--muted-foreground)}
-.cap{margin-top:12px;color:var(--muted-foreground);font-size:12.5px}
-.cap::before{content:"\21BB  ";color:var(--primary);font-weight:700}
-@media (prefers-reduced-motion:reduce){#row .node{transition:none}}
-</style>
-<script>
-var steps=[["You","drop a source"],["Agent","files &middot; links &middot; cites"],["Your wiki","markdown + backlinks"],["You ask","agent reads it back"]];
-var row=document.getElementById("row"),nodes=[];
-steps.forEach(function(s,i){
-  if(i){var a=document.createElement("div");a.className="arrow";a.textContent="→";row.appendChild(a);}
-  var d=document.createElement("div");d.className="node";
-  var t=document.createElement("div");t.className="t";t.textContent=s[0];
-  var sub=document.createElement("div");sub.className="s";sub.innerHTML=s[1];
-  d.appendChild(t);d.appendChild(sub);
-  d.onclick=function(){pinned=true;set(i);};
-  row.appendChild(d);nodes.push(d);
-});
-var cur=0,pinned=false;
-function set(i){cur=i;nodes.forEach(function(n,j){n.classList.toggle("on",j===i);});}
-set(0);
-if(!matchMedia("(prefers-reduced-motion:reduce)").matches){setInterval(function(){if(!pinned)set((cur+1)%nodes.length);},1500);}
-</script>
-```
+<WikiLoop>
+  Each file is a live CRDT (Yjs) document, so you and the agent can edit the same one and it converges.
+</WikiLoop>
 
 ## Before you begin
 
@@ -105,7 +74,7 @@ Save useful answers as wiki pages with their source links.
 
 ## Cadence
 
-When you add a source, check whether it changes an earlier answer. Periodically ask the agent to [find broken links and pages with no incoming links](../reference/core-concepts.md#the-link-graph-tools).
+When you add a source, check whether it changes an earlier answer. Periodically ask the agent to [find broken links and pages with no incoming links](../reference/core-concepts.mdx#the-link-graph-tools).
 
 ## Looking for entity tracking instead?
 

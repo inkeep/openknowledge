@@ -5,7 +5,7 @@ import { applyPublicHtmlPolicy, hasMarkdownTwin } from './lib/static-script-poli
 
 const CANONICAL_HOST = 'openknowledge.com';
 const CANONICAL_ORIGIN = `https://${CANONICAL_HOST}`;
-const DIRECT_PATH = /^\/(?:api|html-preview|ingest|llms\.mdx|og|updates|_next|_vercel)(?:\/|$)/;
+const DIRECT_PATH = /^\/(?:api|ingest|llms\.mdx|og|updates|_next|_vercel)(?:\/|$)/;
 const DIRECT_DOWNLOAD = /^\/download\/(?:stable|beta|cloud)\/?$/;
 const STATIC_FILE =
   /\.(?:xml|txt|json|svg|png|jpe?g|gif|webp|avif|ico|pdf|woff2?|css|m?js|map|mp4|webm)\/?$/i;

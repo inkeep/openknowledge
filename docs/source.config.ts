@@ -5,39 +5,6 @@ import type { Root } from 'mdast';
 import type { MdxJsxFlowElement } from 'mdast-util-mdx';
 import type { Plugin } from 'unified';
 import { visit } from 'unist-util-visit';
-import {
-  isHtmlPreview,
-  type PreviewNode,
-  reviewedHtmlPreviewProps,
-} from './src/lib/html-preview-catalogue';
-
-function remarkHtmlPreview() {
-  return (tree: unknown, file: { path?: string }) => {
-    const visit = (node: PreviewNode | null) => {
-      if (!node || !Array.isArray(node.children)) return;
-      for (let i = 0; i < node.children.length; i++) {
-        const child = node.children[i] as PreviewNode;
-        if (isHtmlPreview(child)) {
-          const source = file.path ? path.relative(process.cwd(), file.path) : undefined;
-          const props = reviewedHtmlPreviewProps(child.value ?? '', source);
-          node.children[i] = {
-            type: 'mdxJsxFlowElement',
-            name: 'HtmlPreview',
-            attributes: Object.entries(props).map(([name, value]) => ({
-              type: 'mdxJsxAttribute',
-              name,
-              value,
-            })),
-            children: [],
-          } as unknown;
-        } else {
-          visit(child);
-        }
-      }
-    };
-    visit(tree as PreviewNode);
-  };
-}
 
 const remarkSnippets: Plugin<[], Root> = function () {
   const include = remarkInclude.call(this);
@@ -59,7 +26,7 @@ const remarkSnippets: Plugin<[], Root> = function () {
 
 export default defineConfig({
   mdxOptions: {
-    remarkPlugins: [remarkHtmlPreview, remarkMdxMermaid, remarkSnippets],
+    remarkPlugins: [remarkMdxMermaid, remarkSnippets],
     rehypeCodeOptions: {
       inline: 'tailing-curly-colon',
       themes: {

@@ -114,6 +114,35 @@ article#nd-page {
   }
 }
 
+[role="tabpanel"][data-ending-style] {
+  display: none;
+}
+
+[role="tabpanel"]:focus-visible {
+  isolation: isolate;
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: -2px;
+}
+
+[role="tabpanel"]:focus-visible > figure:only-child {
+  z-index: -1;
+}
+
+@media (forced-colors: active) {
+  [role="tab"][aria-selected="true"] {
+    text-decoration: underline 3px;
+    text-underline-offset: 5px;
+  }
+
+  [role="tabpanel"] {
+    outline: none;
+  }
+
+  [role="tabpanel"]:focus-visible {
+    outline: 2px solid Highlight;
+  }
+}
+
 [data-theme-toggle] svg {
   fill: none;
 }

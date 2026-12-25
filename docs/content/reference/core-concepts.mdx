@@ -1,0 +1,95 @@
+---
+title: Core concepts
+icon: LuLightbulb
+description: Where pages live, how links work and how to see who changed a page.
+---
+
+A brain is a collection of Markdown and MDX pages. You and your AI tools can edit the same pages. [Create your first brain](../get-started/quickstart.mdx) to try it.
+
+## Three layers
+
+Write in the editor or ask an agent to edit a page through MCP. If you've linked a folder, you can also open the file in a text editor.
+
+<EditingSurfaces>
+  Edit the same pages in OpenKnowledge or through an agent.
+</EditingSurfaces>
+
+<Cards>
+  <Card title="Editor" href="/docs/features/editor">
+    Write, format and link pages.
+  </Card>
+  <Card title="MCP tools" href="/docs/reference/mcp">
+    Let an agent search, read and edit pages.
+  </Card>
+  <Card title="Storage" href="#the-file-system-is-the-database">
+    Choose where to keep your files.
+  </Card>
+</Cards>
+
+## Where a brain stores its pages [#the-file-system-is-the-database]
+
+- **Local brain.** Edit Markdown files in a folder you can track with Git. The database stores history separately, under `~/.openknowledge/brains/<brainId>/` by default.
+- **Cloud brain.** Pages and history live online. [Sync a folder](../app/folder-sync.mdx) to work with a local copy.
+
+See [Configuration](./configuration.mdx) for shared and device settings.
+
+## Links and backlinks
+
+If `plan.md` links to `budget.md`, OpenKnowledge adds a backlink on the budget page. Open that backlink to return to the plan.
+
+Use relative Markdown links when sharing files with other apps.
+
+| Target | Link |
+| --- | --- |
+| Same folder | `[Budget](./budget.md)` |
+| Another folder one level up | `[Budget](../finance/budget.md)` |
+| Path starting at the brain's root | `[Budget](/finance/budget.md)` |
+
+In a [single-file session](/docs/features/editor#open-a-single-file), the file's folder is the root.
+
+### How links resolve [#review-links-after-upgrading]
+
+For a predictable result, use the full path with the exact spelling and extension. If a wiki link opens the wrong page, check these cases.
+
+- `[[plan]]` prefers an exact match named `plan` before trying a Markdown extension.
+- `[[plan.md]]` won't open `plan.mdx`. Include the folder if several files have the same name.
+- `[[Reports]]` can open `reports/index.md` before `archive/reports.md`. OpenKnowledge checks a folder's index and same-named page before trying a filename elsewhere.
+- In `![Cat](./Images/cat.png)`, the folder's case must match. A wiki embed such as `![[Images/cat.png]]` ignores case across the whole path.
+
+Open the link or ask an agent to check its destination with `links` and `list_forward`. A link to the wrong page won't appear in the broken link list.
+
+<LinkPair>
+  Write the link once; OpenKnowledge records the backlink on the target for you.
+</LinkPair>
+
+## The well-connected knowledge base
+
+Link related pages so readers and [agents searching the brain](./agentic-search.mdx) can follow a decision back to its sources.
+
+### Backlinks
+
+Check the backlinks on a page before changing it. They show which other pages refer to it.
+
+### The link-graph tools
+
+Use the [`links` tool](./mcp.mdx#link-reads) with one of these operations.
+
+| Operation | What it finds |
+| --- | --- |
+| `list_dead` | Links to missing pages. |
+| `list_orphans` | Pages with no incoming links. |
+| `list_hubs` | The most frequent link targets, including folders and missing pages. |
+
+<LinkGraphViews />
+
+### Cite sources [#closed-loop-grounding]
+
+For example, save meeting notes in the brain and link to them from the decision page.
+
+## Attribution and collaboration
+
+The [timeline](../app/version-history.mdx) shows which person or agent changed a page. Edits without an author appear as **Unknown**. Compare versions there or restore an earlier one.
+
+<EditLog>
+  The timeline shows who changed a page.
+</EditLog>

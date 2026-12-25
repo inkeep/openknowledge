@@ -1,13 +1,24 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import remarkGfm from 'remark-gfm';
 import remarkMdx from 'remark-mdx';
 import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { visit } from 'unist-util-visit';
-import { beforeAll, describe, expect, test, vi } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
 import { AGENTS } from '../components/agent-icons.tsx';
+import {
+  EditingSurfaces,
+  EditLog,
+  EntityDossier,
+  LinkGraphViews,
+  LinkPair,
+  RetrievalLoop,
+  WikiLoop,
+} from '../components/concept-figures.tsx';
 import { LAYERS, PATHS } from '../components/overview-blocks.tsx';
 import { type CorpusPage, readCorpus } from './docs-corpus.test-helper.ts';
 import { DOWNLOAD_TARGETS } from './download-targets.ts';
@@ -15,17 +26,33 @@ import { serializeMdx } from './mdx-serializer.ts';
 import { DOCS_SERIALIZER_REGISTRY } from './mdx-serializer-registry.ts';
 
 const PAGE_URL = 'https://openknowledge.com/docs/get-started/quickstart';
-
-vi.mock('./html-preview-catalogue', () => ({
-  reviewedHtmlPreviews: () =>
-    new Map([
-      ['a'.repeat(64), { markup: '<p>hi &amp; bye</p>' }],
-      ['b'.repeat(64), { markup: '<code>```</code>' }],
-    ]),
-}));
+const FRONTMATTER = /^---\n[\s\S]*?\n---\n/;
+const withMdx = unified().use(remarkParse).use(remarkMdx).use(remarkGfm);
+const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 
 function serialize(source: string, pageUrl = PAGE_URL): string {
   return serializeMdx(source, { registry: DOCS_SERIALIZER_REGISTRY, pageUrl }).body;
+}
+
+function localMedia(source: string): string[] {
+  const found: string[] = [];
+  visit(withMdx.parse(source.replace(FRONTMATTER, '')), (node) => {
+    if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') return;
+    if (node.name !== 'Image' && node.name !== 'video') return;
+    for (const attribute of node.attributes) {
+      if (attribute.type !== 'mdxJsxAttribute' || !['src', 'poster'].includes(attribute.name)) {
+        continue;
+      }
+      if (typeof attribute.value === 'string' && !URL.canParse(attribute.value)) {
+        found.push(attribute.value);
+      }
+    }
+  });
+  return found;
+}
+
+function isMissing(src: string): boolean {
+  return !src.startsWith('/') || !existsSync(path.join(PUBLIC_DIR, src));
 }
 
 describe('components that carry their content in attributes', () => {
@@ -84,10 +111,8 @@ describe('components that carry their content in attributes', () => {
     );
   });
 
-  test('an HtmlPreview id resolves to its original reviewed preview fence', () => {
-    expect(serialize(`<HtmlPreview id="${'a'.repeat(64)}" />`)).toBe(
-      '```html preview\n<p>hi &amp; bye</p>\n```',
-    );
+  test('a Mermaid chart carrying a backtick run gets a longer fence', () => {
+    expect(serialize('<Mermaid chart="A[```]" />')).toBe('````mermaid\nA[```]\n````');
   });
 
   test('an icon carrying an accessible name contributes that name to the sentence', () => {
@@ -169,10 +194,6 @@ describe('inputs the registry refuses rather than serializes wrong', () => {
     );
   });
 
-  test('an HtmlPreview id with the wrong shape is refused', () => {
-    expect(() => serialize('<HtmlPreview id="preview" />')).toThrow('needs a valid preview id');
-  });
-
   test.each([
     ['a`b', 'a`b'],
     ['``', '``'],
@@ -189,33 +210,17 @@ describe('inputs the registry refuses rather than serializes wrong', () => {
     expect(spans).toEqual([expected]);
   });
 
-  test('a well-formed but unreviewed HtmlPreview id is refused', () => {
-    expect(() => serialize(`<HtmlPreview id="${'0'.repeat(64)}" />`)).toThrow(
-      'id is not in the reviewed catalogue',
-    );
-  });
-
-  test('a preview body carrying backtick runs gets a fence longer than the runs', () => {
-    expect(serialize(`<HtmlPreview id="${'b'.repeat(64)}" />`)).toBe(
-      '````html preview\n<code>```</code>\n````',
-    );
-  });
-
   test('a Mermaid without a chart is refused', () => {
     expect(() => serialize('<Mermaid />')).toThrow('<Mermaid> needs a `chart` string.');
-  });
-
-  test('an HtmlPreview without an id is refused', () => {
-    expect(() => serialize('<HtmlPreview />')).toThrow('needs a valid preview id');
   });
 });
 
 describe('tab groups', () => {
-  test('each panel becomes a heading taken from the items list', () => {
+  test('panels without headings get a bold label, so text after the tabs keeps its own section', () => {
     const md = serialize(
       "<Tabs items={['Desktop app', 'Web app']}>\n\n<Tab>\n\nAlpha\n\n</Tab>\n\n<Tab>\n\nBeta\n\n</Tab>\n\n</Tabs>",
     );
-    expect(md).toBe('### Desktop app\n\nAlpha\n\n### Web app\n\nBeta');
+    expect(md).toBe('**Desktop app**\n\nAlpha\n\n**Web app**\n\nBeta');
   });
 
   test('panel headings sit above the headings inside the panels', () => {
@@ -256,6 +261,45 @@ describe('components whose content lives in their own module', () => {
       expect(md).toContain(layer.title);
       expect(md).toContain(layer.desc);
     }
+  });
+
+  test.each(
+    Object.entries({
+      EditingSurfaces,
+      EditLog,
+      EntityDossier,
+      LinkGraphViews,
+      LinkPair,
+      RetrievalLoop,
+      WikiLoop,
+    }),
+  )('%s says in Markdown everything it draws', (name, Figure) => {
+    const plain = (text: string) => text.replaceAll('&#x27;', "'").replace(/[`*\\]/g, '');
+    const drawn = plain(renderToStaticMarkup(createElement(Figure)))
+      .split(/<[^>]+>/)
+      .map((text) => text.trim())
+      .filter(Boolean)
+      .sort((a, b) => b.length - a.length);
+    let unmatched = plain(serialize(`<${name} />`));
+    const missing = drawn.filter((text) => {
+      if (!unmatched.includes(text)) return true;
+      unmatched = unmatched.replace(text, '\n');
+      return false;
+    });
+    expect(drawn.length).toBeGreaterThan(3);
+    expect(missing).toEqual([]);
+  });
+
+  test('a figure keeps its caption after the diagram', () => {
+    expect(serialize('<WikiLoop>\n  Read [more](/docs/x).\n</WikiLoop>')).toMatch(
+      /^1\. \*\*You\*\*: drop a source\n[\s\S]+\n\nRead \[more\]\(https:\/\/openknowledge\.com\/docs\/x\)\.$/,
+    );
+  });
+
+  test('a video becomes a link that says what it shows', () => {
+    expect(serialize('<video src="/images/a.mp4" aria-label="Restoring a page" controls />')).toBe(
+      '[Video: Restoring a page](https://openknowledge.com/images/a.mp4)',
+    );
   });
 
   test('the start paths render as absolute links', () => {
@@ -342,7 +386,6 @@ describe('containers and visual-only demos', () => {
 });
 
 describe('the docs corpus through the real registry', () => {
-  const withMdx = unified().use(remarkParse).use(remarkMdx).use(remarkGfm);
   const asMarkdown = unified().use(remarkParse).use(remarkGfm);
 
   let pages: CorpusPage[];
@@ -366,19 +409,36 @@ describe('the docs corpus through the real registry', () => {
     expect(output.size).toBe(pages.length);
   });
 
-  test('every <Image src> in the corpus resolves to a file under public/', () => {
-    const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
-    const missing: string[] = [];
-    let seen = 0;
-    for (const page of pages) {
-      for (const match of page.source.matchAll(/<Image\b[^>]*\bsrc="([^"]+)"/g)) {
-        const src = match[1];
-        seen += 1;
-        if (!existsSync(path.join(PUBLIC_DIR, src))) missing.push(`${page.slug}: ${src}`);
-      }
-    }
-    expect(seen).toBeGreaterThan(0);
-    expect(missing).toEqual([]);
+  test('every image, video and poster in the corpus resolves to a file under public/', () => {
+    const media = pages.flatMap(({ slug, source }) =>
+      localMedia(source).map((src) => ({ slug, src })),
+    );
+    expect(media).not.toEqual([]);
+    expect(media.filter(({ src }) => isMissing(src))).toEqual([]);
+  });
+
+  test.each([
+    ['one line', '<video src="/images/gone.mp4" poster="/images/gone.webp" controls />'],
+    [
+      'several lines',
+      '<video\n  src="/images/gone.mp4"\n  poster="/images/gone.webp"\n  controls\n/>',
+    ],
+    [
+      'a sentence',
+      'See <Image src="/images/gone.mp4" alt="A" /> and <Image alt="B" src="/images/gone.webp" />.',
+    ],
+  ])('missing media is found when its tag sits in %s', (_, source) => {
+    expect(localMedia(source).filter(isMissing)).toEqual(['/images/gone.mp4', '/images/gone.webp']);
+  });
+
+  test('media without a leading slash is reported, and media on another site is not', () => {
+    const source =
+      '<video src="images/timeline-restore.mp4" poster="https://example.com/a.webp" controls />';
+    expect(localMedia(source).filter(isMissing)).toEqual(['images/timeline-restore.mp4']);
+  });
+
+  test('media in a fenced example is not checked', () => {
+    expect(localMedia('```mdx\n<video src="/images/gone.mp4" />\n```')).toEqual([]);
   });
 
   test('no page leaks a JSX element into the Markdown it serves', () => {
@@ -404,12 +464,6 @@ describe('the docs corpus through the real registry', () => {
       });
     }
     expect(indented).toEqual([]);
-  });
-
-  test('no page carries a base64 component attribute', () => {
-    for (const [slug, md] of output) {
-      expect(md, slug).not.toContain('<HtmlPreview');
-    }
   });
 
   test('the quickstart serves the download builds its CTA stands for', () => {
@@ -441,14 +495,6 @@ describe('the docs corpus through the real registry', () => {
     for (const layer of LAYERS) expect(md).toContain(layer.desc);
     for (const path of PATHS) expect(md).toContain(path.desc);
     expect(md).toContain(AGENTS[0].name);
-  });
-
-  test('every authored preview fence survives as a fence, not as a base64 attribute', () => {
-    const authored = pages.filter((page) => page.source.includes('```html preview'));
-    expect(authored.length).toBeGreaterThan(4);
-    for (const page of authored) {
-      expect(output.get(page.slug), page.slug).toContain('```html preview');
-    }
   });
 
   test('the mermaid page serves its diagram as a mermaid fence', () => {

@@ -93,7 +93,7 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: '/:path((?!(?:d|html-preview)(?:/|$)).*)',
+        source: '/:path((?!d(?:/|$)).*)',
         headers: [{ key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' }],
       },
       {

@@ -7,6 +7,7 @@ import { parse } from 'yaml';
 const CONTENT_ROOT = fileURLToPath(new URL('../../content/', import.meta.url));
 
 export interface CorpusPage {
+  readonly file: string;
   readonly slug: string;
   readonly source: string;
   readonly pageUrl: string;
@@ -28,6 +29,7 @@ export async function readCorpus(): Promise<CorpusPage[]> {
         .replace(/\.mdx?$/, '')
         .replace(/(^|\/)index$/, '');
       return {
+        file,
         slug,
         source: await readFile(file, 'utf8'),
         pageUrl: `https://openknowledge.ai/docs/${slug}`.replace(/\/$/, ''),
