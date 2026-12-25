@@ -105,8 +105,7 @@ const SOURCE_EXTERNALS_SQL = `SELECT d.name AS source, x.url FROM lg_ext x
   JOIN lg_doc d ON d.id = x.source_id WHERE d.name IN (SELECT value FROM json_each(?))`;
 
 const URL_EXTERNALS_SQL = `SELECT d.name AS source, x.url, x.label FROM lg_ext x
-  JOIN lg_doc d ON d.id = x.source_id WHERE x.url IN (SELECT value FROM json_each(?))
-  ORDER BY x.source_id`;
+  JOIN lg_doc d ON d.id = x.source_id WHERE x.url IN (SELECT value FROM json_each(?))`;
 
 const LIVE_FOLDER_PATHS_SQL = `WITH RECURSIVE down(folder_id, path, display, depth) AS (
     SELECT folder_id, name_fold, name, 0 FROM folders

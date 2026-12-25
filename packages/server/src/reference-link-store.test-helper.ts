@@ -399,6 +399,18 @@ export class ReferenceLinkStore {
     return sources.find(([, edge]) => edge.anchor)?.[1].anchor ?? null;
   }
 
+  private representativeLabel(url: string): string | null {
+    const labels = [...this.externals]
+      .sort(([a], [b]) => a.localeCompare(b) || (a < b ? -1 : 1))
+      .map(([, links]) => links.find((link) => link.url === url)?.label);
+    const spellings = [url, url.replace(/^https?:\/\//, ''), url.replace(/^mailto:/, '')];
+    return labels.find((label) => label && !spellings.includes(label)) ?? null;
+  }
+
+  private externalNode(url: string): GraphNode {
+    return { kind: 'external', id: `external:${url}`, url, label: this.representativeLabel(url) };
+  }
+
   private docNode(name: string): GraphNode {
     return { kind: 'doc', id: name, documentPath: name, anchor: this.representativeAnchor(name) };
   }
@@ -430,9 +442,9 @@ export class ReferenceLinkStore {
     }
     for (const source of sources.keys()) {
       for (const link of this.externals.get(source) ?? []) {
-        const id = `external:${link.url}`;
-        nodes.set(id, { kind: 'external', id, url: link.url, label: link.label });
-        links.push({ source, target: id });
+        const node = this.externalNode(link.url);
+        nodes.set(node.id, node);
+        links.push({ source, target: node.id });
       }
     }
     for (const link of this.bundleLinks(sources.keys(), () => true)) {
@@ -449,13 +461,10 @@ export class ReferenceLinkStore {
 
   private neighborhood(center: string, maxDegrees: number): LinkGraph {
     const sources = this.indexedSources();
-    const firstLabel = new Map<string, string | null>();
     const externalSources = new Map<string, Set<string>>();
     for (const source of sources.keys()) {
-      for (const link of this.externals.get(source) ?? []) {
-        if (!firstLabel.has(link.url)) firstLabel.set(link.url, link.label);
+      for (const link of this.externals.get(source) ?? [])
         addToBucket(externalSources, link.url, source);
-      }
     }
     const visited = new Set([center]);
     const queue = [{ id: center, degree: 0 }];
@@ -488,8 +497,7 @@ export class ReferenceLinkStore {
     links.push(...this.bundleLinks(visited, (target) => visited.has(target)));
     const nodes = [...visited].sort().map((id): GraphNode => {
       if (!id.startsWith('external:')) return this.docNode(id);
-      const url = id.slice('external:'.length);
-      return { kind: 'external', id, url, label: firstLabel.get(url) ?? null };
+      return this.externalNode(id.slice('external:'.length));
     });
     return { nodes, links, truncated: false };
   }

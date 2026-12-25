@@ -26,7 +26,7 @@ import { extractPageTitle, type FrontmatterMetadata } from './page-identity.ts';
 import { getLogger } from './runtime-logger.ts';
 import { isSafePath } from './safe-doc-name.ts';
 import type { TagDocMatch, TagSummaryEntry } from './tag-catalog.ts';
-import { wholeGraph } from './whole-graph.ts';
+import { offerSourceText, type TextBySource, wholeGraph, wordsForAddress } from './whole-graph.ts';
 
 export interface PageFact {
   readonly name: string;
@@ -241,20 +241,6 @@ function* chunked(names: readonly string[]): Generator<readonly string[]> {
     yield names.slice(start, start + NEIGHBORHOOD_CHUNK_NAMES);
 }
 
-function representativeAnchors(edges: Iterable<StoredGraphEdge>): Map<string, string | null> {
-  const anchors = new Map<string, string | null>();
-  const anchoredSources = new Map<string, string>();
-  for (const edge of edges) {
-    if (!anchors.has(edge.target)) anchors.set(edge.target, null);
-    if (!edge.anchor) continue;
-    const source = anchoredSources.get(edge.target);
-    if (source !== undefined && collator.compare(source, edge.source) <= 0) continue;
-    anchoredSources.set(edge.target, edge.source);
-    anchors.set(edge.target, edge.anchor);
-  }
-  return anchors;
-}
-
 async function neighborhood(
   source: StoredLinkReads,
   scope: RequestScope,
@@ -267,9 +253,9 @@ async function neighborhood(
   const read = new Set<string>();
   const forward = new Map<string, Set<string>>();
   const externals: StoredExternalEdge[] = [];
-  const inbound: StoredGraphEdge[] = [];
+  const anchors: TextBySource = new Map();
   const bundles = new Map<string, ReadonlySet<string>>();
-  const labels = new Map<string, string | null>();
+  const labels: TextBySource = new Map();
   const overCap = () => visited.size > LINK_GRAPH_MAX_NODES;
   const readDocs = async (docs: readonly string[]): Promise<NeighborGroup[]> => {
     const chunk = await source.read((reader) => reader.docNeighbors(docs));
@@ -290,7 +276,7 @@ async function neighborhood(
       urls.push(external.url);
     }
     for (const edge of chunk.inbound) {
-      inbound.push(edge);
+      offerSourceText(anchors, edge.target, edge.source, edge.anchor);
       sources.push(edge.source);
     }
     for (const [name, partners] of chunk.bundles) {
@@ -307,7 +293,8 @@ async function neighborhood(
   const readUrls = async (urls: readonly string[]): Promise<NeighborGroup[]> => {
     const rows = await source.read((reader) => reader.urlSources(urls));
     for (const url of urls) read.add(externalNodeId(url));
-    for (const row of rows) if (!labels.has(row.url)) labels.set(row.url, row.label);
+    for (const row of rows)
+      offerSourceText(labels, row.url, row.source, wordsForAddress(row.url, row.label));
     return [{ kind: 'doc', values: rows.map((row) => row.source) }];
   };
   const readUnread = async (
@@ -357,7 +344,6 @@ async function neighborhood(
     frontier = next;
   }
   await readUnread(visited, () => false);
-  const anchors = representativeAnchors(inbound);
   const links: { source: string; target: string }[] = [];
   for (const [from, targets] of forward)
     for (const target of targets) if (visited.has(target)) links.push({ source: from, target });
@@ -381,8 +367,8 @@ async function neighborhood(
     .map((id): GraphNode => {
       const url = visitedUrls.get(id);
       if (url === undefined)
-        return { kind: 'doc', id, documentPath: id, anchor: anchors.get(id) ?? null };
-      return { kind: 'external', id, url, label: labels.get(url) ?? null };
+        return { kind: 'doc', id, documentPath: id, anchor: anchors.get(id)?.text ?? null };
+      return { kind: 'external', id, url, label: labels.get(url)?.text ?? null };
     });
   return { nodes, links, truncated: false };
 }

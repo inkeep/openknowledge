@@ -714,6 +714,41 @@ test('external body links appear in Outgoing on their source page and in its nei
   }
 });
 
+const FIRST = '[First](https://example.com)';
+const SECOND = '[Second](https://example.com)';
+const BARE = 'https://example.com';
+
+test.each([
+  { title: 'First', stored: { 'a.md': FIRST, 'B.md': SECOND } },
+  { title: 'First', stored: { 'B.md': SECOND, 'a.md': FIRST } },
+  { title: 'Second', stored: { 'a.md': BARE, 'B.md': SECOND } },
+  { title: 'Second', stored: { 'B.md': SECOND, 'a.md': BARE } },
+  { title: 'Second', stored: { 'a.md': `[[${BARE}]]`, 'B.md': SECOND } },
+  {
+    title: 'Second',
+    stored: { 'a.md': 'www.example.com', 'B.md': '[Second](http://www.example.com)' },
+  },
+  { title: BARE, stored: { 'a.md': BARE, 'B.md': BARE } },
+  { title: 'First', stored: { '\u2600.md': FIRST, '\u2600\uFE0F.md': SECOND } },
+  { title: 'First', stored: { '\u2600\uFE0F.md': SECOND, '\u2600.md': FIRST } },
+])(
+  'a web address reads $title in every graph when the pages are stored as $stored',
+  async ({ title, stored }) => {
+    for (const [path, text] of Object.entries(stored))
+      await createPage(storedDocumentPath(path), `# Page\n\n${text}\n`);
+    await settle();
+
+    const reads = createStoredLinkGraph(storedLinkReads(db, brainId));
+    const titles = async (options: Parameters<LinkGraphReads['graph']>[0]) =>
+      (await reads.graph(options)).nodes.flatMap((node) =>
+        node.kind === 'external' ? [node.title] : [],
+      );
+    expect(await titles({})).toEqual([title]);
+    for (const documentPath of Object.keys(stored))
+      expect(await titles({ documentPath, degrees: 1 })).toEqual([title]);
+  },
+);
+
 test('external body links missing from a previously built index are recovered without a page edit', async () => {
   const control = 'https://example.org/control';
   const missing = 'https://example.org/citation';

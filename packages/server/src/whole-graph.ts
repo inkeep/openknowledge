@@ -27,6 +27,26 @@ const URL_NODE = 2;
 const collator = new Intl.Collator();
 const NO_SKILL_REFS: ReadonlyMap<string, ReadonlySet<string>> = new Map();
 
+export type TextBySource = Map<string, { readonly source: string; readonly text: string }>;
+
+export function offerSourceText(
+  chosen: TextBySource,
+  key: string,
+  source: string,
+  text: string | null,
+): void {
+  if (!text) return;
+  const prior = chosen.get(key);
+  if (!prior || (collator.compare(source, prior.source) || (source < prior.source ? -1 : 1)) < 0)
+    chosen.set(key, { source, text });
+}
+
+const ADDRESS_SCHEME = /^(?:https?:\/\/|mailto:)/;
+
+export function wordsForAddress(url: string, label: string | null): string | null {
+  return label?.replace(ADDRESS_SCHEME, '') === url.replace(ADDRESS_SCHEME, '') ? null : label;
+}
+
 interface Candidate {
   readonly id: string;
   phase: number;
@@ -223,7 +243,8 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
   const kept = selection.byId;
   let forward = new Map<string, Set<string>>();
   let urls = new Map<string, Set<string>>();
-  let anchors = new Map<string, { source: string; anchor: string }>();
+  let anchors: TextBySource = new Map();
+  let labels: TextBySource = new Map();
   let skillPages: string[] = [];
   const keptSource = (page: PageFact) => {
     const node = kept.get(page.name);
@@ -240,11 +261,7 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
       const source = window.source(edge.sourceId);
       const to = kept.get(edge.target);
       if (!source || !to) continue;
-      if (edge.anchor) {
-        const prior = anchors.get(to.id);
-        if (!prior || collator.compare(source.name, prior.source) < 0)
-          anchors.set(to.id, { source: source.name, anchor: edge.anchor });
-      }
+      offerSourceText(anchors, to.id, source.name, edge.anchor);
       const from = keptSource(source);
       if (!from) continue;
       const targets = forward.get(from.id) ?? new Set<string>();
@@ -256,6 +273,7 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
       const to = kept.get(externalNodeId(external.url));
       if (!source || !to) continue;
       to.external = external;
+      offerSourceText(labels, to.id, source.name, wordsForAddress(external.url, external.label));
       const sources = urls.get(to.id) ?? new Set<string>();
       const from = keptSource(source);
       if (from) sources.add(from.id);
@@ -275,6 +293,7 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
     forward = new Map();
     urls = new Map();
     anchors = new Map();
+    labels = new Map();
     skillPages = [];
   });
 
@@ -311,9 +330,10 @@ export async function wholeGraph(source: StoredLinkReads, scope: RequestScope): 
     scope,
   );
   const nodes = ranked.map(({ id, external, page }): GraphNode => {
-    if (external) return { kind: 'external', id, url: external.url, label: external.label };
+    if (external)
+      return { kind: 'external', id, url: external.url, label: labels.get(id)?.text ?? null };
     if (page) scope.facts.set(id, page);
-    return { kind: 'doc', id, documentPath: id, anchor: anchors.get(id)?.anchor ?? null };
+    return { kind: 'doc', id, documentPath: id, anchor: anchors.get(id)?.text ?? null };
   });
   return { nodes, links, truncated: selection.truncated };
 }
