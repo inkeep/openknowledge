@@ -13,7 +13,7 @@ export function installChangelogFixture() {
       ...fs,
       readFileSync: (...args: Parameters<typeof fs.readFileSync>) =>
         args[0] === join(process.cwd(), '..', 'packages', 'cli', 'CHANGELOG.md')
-          ? '## 0.4.0\n\n- abc1234: Frozen notes.'
+          ? '## 0.4.0\n\n- abc1234: Frozen notes.\n\n## 0.3.0\n\n- def5678: Cutover notes.'
           : fs.readFileSync(...args),
     };
   });
@@ -31,6 +31,13 @@ export function installChangelogFixture() {
         published_at: '2026-08-01T23:00:00-03:00',
         body: '### Patch Changes\n\n- 123abcd: Marked notes.\n<!-- ok-downloads:start -->Downloads<!-- ok-downloads:end -->\n<!-- ok-notes-source: stable-tag-tree -->',
       },
+      {
+        tag_name: 'v0.3.0',
+        created_at: '2026-07-01T00:00:00Z',
+        published_at: '2026-07-01T00:00:00Z',
+        body: 'Before the marker.',
+      },
+      { tag_name: 'v0.3.0-beta.0', prerelease: true, created_at: '2026-06-01T00:00:00Z' },
     ]);
   });
   afterAll(() => {

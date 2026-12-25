@@ -198,6 +198,7 @@ describe('GET /docs/<slug>.md (markdown route handler)', () => {
     const params = await generateStaticParams();
     expect(params.map(({ slug }) => slug.join('/')).sort()).toEqual([
       'changelog',
+      'changelog/v0.3.0',
       'changelog/v0.4.0',
       'changelog/v1.2.3',
       'get-started/overview',

@@ -121,6 +121,8 @@ test('a worker that would be rate-limited uses the notes another worker of the s
         tag_name: 'v1.0.0',
         body: 'Notes for v1.0.0.\n<!-- ok-notes-source: stable-tag-tree -->',
       },
+      { tag_name: 'v0.4.0', published_at: '2026-07-01T00:00:00Z', body: 'Before the marker.' },
+      { tag_name: 'v0.4.0-beta.0', prerelease: true, created_at: '2026-06-01T00:00:00Z' },
     ]),
   );
   for (const source of [...(await Promise.all(loads)), await reader()]) {

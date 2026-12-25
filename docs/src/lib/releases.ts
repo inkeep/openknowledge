@@ -349,7 +349,6 @@ export async function fetchReleaseFeed({
 }): Promise<ReleaseFeed> {
   const dates = new Map<string, string>();
   const scan = newMarkedNotesScan();
-  let exhausted = false;
   let failure: string | null = null;
   const token = process.env.GITHUB_TOKEN;
   const headers = {
@@ -377,7 +376,10 @@ export async function fetchReleaseFeed({
     if (wantDates) collectDates(payload, dates, dateLimit);
     collectMarkedNotes(payload, scan, changelogTags);
     if (payload.length < PER_PAGE) {
-      exhausted = true;
+      if (!passedCutover(scan)) {
+        const count = payload.length === 1 ? '1 entry' : `${payload.length} entries`;
+        failure = `the Releases listing ended on page ${page} (${count}) before reaching the cutover`;
+      }
       break;
     }
   }
@@ -389,7 +391,7 @@ export async function fetchReleaseFeed({
   return {
     dates,
     notes: scan.notes,
-    notesComplete: passedCutover(scan) || exhausted,
+    notesComplete: passedCutover(scan),
     failure,
   };
 }

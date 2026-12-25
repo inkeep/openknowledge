@@ -473,11 +473,56 @@ describe('fetchReleaseFeed', () => {
     expect(feed.notesComplete).toBe(true);
   });
 
-  test('a short final page completes the notes even with no unmarked stable', async () => {
-    const { impl } = pagedFetch([[apiRelease('v1.0.0', { body: marked('- One.') })]]);
-    const feed = await fetchReleaseFeed({ changelogTags: new Set(), fetchImpl: impl });
+  test('an empty or truncated listing before the cutover leaves the notes incomplete and names the page and count', async () => {
+    const empty = await fetchReleaseFeed({
+      changelogTags: new Set(['v1.0.0']),
+      fetchImpl: pagedFetch([[]]).impl,
+    });
+    expect(empty.notesComplete).toBe(false);
+    expect(empty.failure).toBe(
+      'the Releases listing ended on page 1 (0 entries) before reaching the cutover',
+    );
+    expect(() => releaseNotesFrom(empty, { VERCEL: '1', VERCEL_ENV: 'production' })).toThrow(
+      /ended on page 1 \(0 entries\) before reaching the cutover/,
+    );
+
+    const cutPage1 = await fetchReleaseFeed({
+      changelogTags: new Set(['v1.0.0']),
+      fetchImpl: pagedFetch([[apiRelease('v1.1.0', { body: marked('- New.') })]]).impl,
+    });
+    expect(cutPage1.notesComplete).toBe(false);
+    expect(cutPage1.failure).toBe(
+      'the Releases listing ended on page 1 (1 entry) before reaching the cutover',
+    );
+
+    const cutBeforeLag = await fetchReleaseFeed({
+      changelogTags: new Set(['v1.0.0']),
+      fetchImpl: pagedFetch([
+        [
+          apiRelease('v1.1.0', { body: marked('- New.'), published_at: day(0) }),
+          ...betasCreated(1, 99, 1),
+        ],
+        [apiRelease('v1.0.0', { body: '- Old.', created_at: day(2), published_at: day(2) })],
+      ]).impl,
+    });
+    expect(cutBeforeLag.notesComplete).toBe(false);
+    expect(cutBeforeLag.failure).toBe(
+      'the Releases listing ended on page 2 (1 entry) before reaching the cutover',
+    );
+  });
+
+  test('a short final page that passes the cutover completes the notes', async () => {
+    const { impl } = pagedFetch([
+      [
+        apiRelease('v1.1.0', { body: marked('- One.'), published_at: day(0) }),
+        apiRelease('v1.0.0', { body: '- Cutover.', published_at: day(2) }),
+        apiRelease('v0.9.0-beta.0', { prerelease: true, created_at: day(20) }),
+      ],
+    ]);
+    const feed = await fetchReleaseFeed({ changelogTags: new Set(['v1.0.0']), fetchImpl: impl });
     expect(feed.notesComplete).toBe(true);
-    expect([...feed.notes.keys()]).toEqual(['v1.0.0']);
+    expect(feed.failure).toBeNull();
+    expect([...feed.notes.keys()]).toEqual(['v1.1.0']);
   });
 
   test('an HTTP error before the cutover leaves the notes incomplete and names the page and status', async () => {
@@ -564,7 +609,12 @@ describe('fetchReleaseFeed', () => {
       }) as unknown as typeof fetch;
       return { impl, seen };
     };
-    const page = () => json([apiRelease('v1.1.0', { body: marked('- New.') })]);
+    const page = () =>
+      json([
+        apiRelease('v1.1.0', { body: marked('- New.'), published_at: day(0) }),
+        apiRelease('v1.0.0', { body: '- Cutover.', published_at: day(2) }),
+        apiRelease('v0.9.0-beta.0', { prerelease: true, created_at: day(20) }),
+      ]);
     const flaky = scripted([
       () => new Response('busy', { status: 503 }),
       () => new Error('socket hang up'),
@@ -686,7 +736,11 @@ describe('fetchReleaseFeed', () => {
       );
     const answers = [
       cut(() => new DOMException('The operation was aborted due to timeout', 'TimeoutError')),
-      json([apiRelease('v1.1.0', { body: marked('- New.') })]),
+      json([
+        apiRelease('v1.1.0', { body: marked('- New.'), published_at: day(0) }),
+        apiRelease('v1.0.0', { body: '- Cutover.', published_at: day(2) }),
+        apiRelease('v0.9.0-beta.0', { prerelease: true, created_at: day(20) }),
+      ]),
     ];
     const waits: number[] = [];
     const recovered = await fetchReleaseFeed({
