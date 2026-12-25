@@ -525,6 +525,88 @@ describe('CC1Broadcaster', () => {
       expect(broadcasts).toHaveLength(0);
     });
   });
+
+  describe('repeating signals to a subscriber that was away', () => {
+    function repeatedTo(principalId?: string) {
+      const payloads: { readonly ch: string; readonly docs?: readonly string[] }[] = [];
+      broadcaster.repeatSignals({
+        context: { principalId },
+        sendStateless: (payload) => payloads.push(JSON.parse(payload)),
+      });
+      return payloads;
+    }
+
+    test('says nothing when nothing was signalled', () => {
+      expect(repeatedTo('principal-me')).toEqual([]);
+    });
+
+    test('names a channel once, for every directory, however often it was signalled', () => {
+      for (const folder of ['a', 'b', 'c']) {
+        broadcaster.signal('files', undefined, directoryScopeOf([`${folder}/doc`]));
+        vi.advanceTimersByTime(150);
+      }
+      expect(repeatedTo('principal-me')).toEqual([{ v: 1, ch: 'files', seq: 3 }]);
+    });
+
+    test('keeps a signal from everyone it was not for', () => {
+      broadcaster.signal('comments', { principalIds: new Set(['principal-me']) });
+      vi.advanceTimersByTime(150);
+      broadcaster.signal('comments', { principalIds: new Set(['principal-other']) });
+      broadcaster.signalPeople('notifications', { principalId: 'principal-me' });
+      vi.advanceTimersByTime(150);
+      const channels = (principalId?: string) => repeatedTo(principalId).map(({ ch }) => ch);
+      expect(channels('principal-me')).toEqual(['comments', 'notifications']);
+      expect(channels('principal-other')).toEqual(['comments']);
+      expect(channels('principal-outsider')).toEqual([]);
+      expect(channels()).toEqual([]);
+    });
+
+    test('a later signal to everyone reaches those an earlier one left out', () => {
+      broadcaster.signal('comments', { principalId: 'principal-me' });
+      vi.advanceTimersByTime(150);
+      broadcaster.signal('comments');
+      vi.advanceTimersByTime(150);
+      expect(repeatedTo('principal-outsider').map(({ ch }) => ch)).toEqual(['comments']);
+    });
+
+    test('includes what was signalled before the system document existed', () => {
+      mockHocuspocus.documents.clear();
+      broadcaster.signal('files');
+      broadcaster.noteContentChanged('a.md');
+      vi.advanceTimersByTime(150);
+      expect(broadcasts).toEqual([]);
+      expect(repeatedTo('principal-me')).toMatchObject([
+        { ch: 'files' },
+        { ch: CC1_CHANNEL_CONTENT, docs: ['a.md'] },
+      ]);
+    });
+
+    test('names the documents edited meanwhile, or none once they are too many to name', () => {
+      broadcaster.noteContentChanged('b.md');
+      vi.advanceTimersByTime(1_000);
+      broadcaster.noteContentChanged('a.md');
+      vi.advanceTimersByTime(1_000);
+      expect(repeatedTo('principal-me')).toMatchObject([{ docs: ['a.md', 'b.md'] }]);
+      for (let index = 0; index < CC1_MAX_CONTENT_DOCS; index++) {
+        broadcaster.noteContentChanged(`doc-${index}.md`);
+        vi.advanceTimersByTime(1_000);
+      }
+      const [content, ...others] = repeatedTo('principal-me');
+      expect(content).toMatchObject({ ch: CC1_CHANNEL_CONTENT });
+      expect(content).not.toHaveProperty('docs');
+      expect(others).toEqual([]);
+    });
+
+    test('repeats the latest saved state of each document', () => {
+      broadcaster.emitDiskAck('a.md', new Uint8Array([1]));
+      broadcaster.emitDiskAck('b.md', new Uint8Array([2]));
+      broadcaster.emitDiskAck('a.md', new Uint8Array([3]));
+      expect(repeatedTo('principal-me')).toMatchObject([
+        { ch: 'disk-ack', docName: 'b.md', sv: Buffer.from([2]).toString('base64') },
+        { ch: 'disk-ack', docName: 'a.md', sv: Buffer.from([3]).toString('base64') },
+      ]);
+    });
+  });
 });
 
 describe('isLinkIndexExcludedDoc', () => {

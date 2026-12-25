@@ -69,6 +69,11 @@ export type PersonalDerivedViewChannel = Extract<DerivedViewChannel, 'notificati
 
 export type BrainDerivedViewChannel = Exclude<DerivedViewChannel, PersonalDerivedViewChannel>;
 
+interface SignalSubscriber {
+  readonly context: unknown;
+  sendStateless(payload: string): void;
+}
+
 function subscriberPrincipal(subscriber: { readonly context: unknown }): string | undefined {
   const principalId = (subscriber.context as { principalId?: unknown } | undefined)?.principalId;
   return typeof principalId === 'string' ? principalId : undefined;
@@ -79,6 +84,48 @@ function audienceAdmits(audience: CC1Audience, principalId: string | undefined):
   return 'principalId' in audience
     ? principalId === audience.principalId
     : audience.principalIds.has(principalId);
+}
+
+function audienceIds(audience: CC1Audience): Iterable<string> {
+  return 'principalId' in audience ? [audience.principalId] : audience.principalIds;
+}
+
+function derivedViewPayload(
+  channel: DerivedViewChannel,
+  seq: number,
+  dirs?: readonly string[],
+): string {
+  return JSON.stringify(
+    CC1DerivedViewPayloadSchema.parse({
+      v: CC1_CONTRACT_VERSION,
+      ch: channel,
+      seq,
+      ...(dirs === undefined ? {} : { dirs: [...dirs].sort() }),
+    }),
+  );
+}
+
+function diskAckPayload(documentPath: string, sv: Uint8Array, seq: number): string {
+  return JSON.stringify(
+    CC1DiskAckPayloadSchema.parse({
+      v: CC1_CONTRACT_VERSION,
+      ch: CC1_CHANNEL_DISK_ACK,
+      seq,
+      [CC1_DISK_ACK_PATH]: documentPath,
+      sv: Buffer.from(sv).toString('base64'),
+    }),
+  );
+}
+
+function contentPayload(docs: readonly string[] | undefined, seq: number): string {
+  return JSON.stringify(
+    CC1ContentPayloadSchema.parse({
+      v: CC1_CONTRACT_VERSION,
+      ch: CC1_CHANNEL_CONTENT,
+      seq,
+      ...(docs === undefined ? {} : { docs }),
+    }),
+  );
 }
 
 export interface CC1SignalScope {
@@ -163,6 +210,11 @@ export class CC1Broadcaster {
   private readonly log = getLogger('cc1');
   private warnedMissing = false;
   private readonly latestDiskAckSVs = new Map<string, Uint8Array>();
+  private readonly signalledTo = new Map<
+    DerivedViewChannel,
+    CC1PrincipalSetAudience | 'everyone'
+  >();
+  private signalledDocs: ReadonlySet<string> | null = new Set();
   private contentTimer: ReturnType<typeof setTimeout> | null = null;
   private contentDocs: Set<string> | null = new Set();
   private contentEmittedAt = Number.NEGATIVE_INFINITY;
@@ -254,6 +306,7 @@ export class CC1Broadcaster {
     audience?: CC1Audience,
     dirs?: readonly string[],
   ): void {
+    this.noteSignalled(channel, audience);
     try {
       const doc = this.hocuspocus.documents.get(SYSTEM_DOC_NAME);
       if (!doc) {
@@ -271,15 +324,8 @@ export class CC1Broadcaster {
       const seq = (this.seqs.get(channel) ?? 0) + 1;
       this.seqs.set(channel, seq);
 
-      const payload = CC1DerivedViewPayloadSchema.parse({
-        v: CC1_CONTRACT_VERSION,
-        ch: channel,
-        seq,
-        ...(dirs === undefined ? {} : { dirs: [...dirs].sort() }),
-      });
-
       doc.broadcastStateless(
-        JSON.stringify(payload),
+        derivedViewPayload(channel, seq, dirs),
         audience === undefined
           ? undefined
           : (connection) => audienceAdmits(audience, subscriberPrincipal(connection)),
@@ -291,6 +337,42 @@ export class CC1Broadcaster {
     } catch (err) {
       this.log.error({ err, channel }, '[cc1] broadcast failed');
     }
+  }
+
+  private noteSignalled(channel: DerivedViewChannel, audience: CC1Audience | undefined): void {
+    const earlier = this.signalledTo.get(channel);
+    if (earlier === 'everyone') return;
+    this.signalledTo.set(
+      channel,
+      audience === undefined
+        ? 'everyone'
+        : { principalIds: new Set([...(earlier?.principalIds ?? []), ...audienceIds(audience)]) },
+    );
+  }
+
+  private noteContentSignalled(docs: readonly string[] | undefined): void {
+    if (this.signalledDocs === null) return;
+    const named = docs === undefined ? null : new Set([...this.signalledDocs, ...docs]);
+    this.signalledDocs = named !== null && named.size <= CC1_MAX_CONTENT_DOCS ? named : null;
+  }
+
+  repeatSignals(subscriber: SignalSubscriber): void {
+    const principalId = subscriberPrincipal(subscriber);
+    for (const [channel, audience] of this.signalledTo) {
+      if (audience !== 'everyone' && !audienceAdmits(audience, principalId)) continue;
+      subscriber.sendStateless(derivedViewPayload(channel, this.seqs.get(channel) ?? 0));
+    }
+    for (const [documentPath, sv] of this.latestDiskAckSVs)
+      subscriber.sendStateless(
+        diskAckPayload(documentPath, sv, this.seqs.get(CC1_CHANNEL_DISK_ACK) ?? 0),
+      );
+    if (this.signalledDocs?.size === 0) return;
+    subscriber.sendStateless(
+      contentPayload(
+        this.signalledDocs === null ? undefined : [...this.signalledDocs].sort(),
+        this.seqs.get(CC1_CHANNEL_CONTENT) ?? 0,
+      ),
+    );
   }
 
   emitServerInfo(serverInstanceId: string, fields: ServerInfoFields = {}): void {
@@ -374,14 +456,7 @@ export class CC1Broadcaster {
       }
       const seq = (this.seqs.get(CC1_CHANNEL_DISK_ACK) ?? 0) + 1;
       this.seqs.set(CC1_CHANNEL_DISK_ACK, seq);
-      const payload = CC1DiskAckPayloadSchema.parse({
-        v: CC1_CONTRACT_VERSION,
-        ch: CC1_CHANNEL_DISK_ACK,
-        seq,
-        [CC1_DISK_ACK_PATH]: documentPath,
-        sv: Buffer.from(sv).toString('base64'),
-      });
-      doc.broadcastStateless(JSON.stringify(payload));
+      doc.broadcastStateless(diskAckPayload(documentPath, sv, seq));
       incrementCC1Broadcast();
       setCC1LastSeq(CC1_CHANNEL_DISK_ACK, seq);
     } catch (err) {
@@ -439,6 +514,7 @@ export class CC1Broadcaster {
   }
 
   private emitContent(docs: readonly string[] | undefined): void {
+    this.noteContentSignalled(docs);
     try {
       const doc = this.hocuspocus.documents.get(SYSTEM_DOC_NAME);
       if (!doc) {
@@ -447,13 +523,7 @@ export class CC1Broadcaster {
       }
       const seq = (this.seqs.get(CC1_CHANNEL_CONTENT) ?? 0) + 1;
       this.seqs.set(CC1_CHANNEL_CONTENT, seq);
-      const payload = CC1ContentPayloadSchema.parse({
-        v: CC1_CONTRACT_VERSION,
-        ch: CC1_CHANNEL_CONTENT,
-        seq,
-        ...(docs === undefined ? {} : { docs }),
-      });
-      doc.broadcastStateless(JSON.stringify(payload));
+      doc.broadcastStateless(contentPayload(docs, seq));
       incrementCC1Broadcast();
       setCC1LastSeq(CC1_CHANNEL_CONTENT, seq);
     } catch (err) {
