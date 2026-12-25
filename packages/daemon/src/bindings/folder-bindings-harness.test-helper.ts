@@ -98,7 +98,7 @@ export interface Harness {
   events: CloudFolderStateEvent[];
   warnings: { context: Record<string, unknown>; message: string }[];
   credential: { value: CloudCredential | null };
-  principal: { value: string };
+  principal: { value: string | null };
   authListeners: ((state: CloudAuthState) => void)[];
   networkUp: () => void;
   advance: (ms: number) => void;

@@ -28,10 +28,21 @@ import {
   withSpan,
 } from '@inkeep/openknowledge-server';
 import { getLogger } from '../desktop-logger.ts';
+import {
+  createDownloadMarks,
+  DOWNLOAD_MARK_TIMEOUT_MS,
+  type DownloadMarks,
+  volumeRefusesMarks,
+} from '../download-mark.ts';
 import { errnoCode } from '../errno-code.ts';
 
 export type AssetPublishSource =
-  | { readonly kind: 'file'; readonly handle: FileHandle; readonly size: number }
+  | {
+      readonly kind: 'file';
+      readonly handle: FileHandle;
+      readonly size: number;
+      readonly downloadMark?: string;
+    }
   | { readonly kind: 'bytes'; readonly bytes: Uint8Array };
 
 type AssetDiskOperation =
@@ -86,6 +97,8 @@ export interface AssetPublisherDeps {
   readonly link?: (existingPath: string, newPath: string) => void;
   readonly syncFile?: (abs: string) => Promise<void>;
   readonly syncDirectory?: ((abs: string) => Promise<void>) | null;
+  readonly downloadMarks?: Pick<DownloadMarks, 'write'>;
+  readonly platform?: NodeJS.Platform;
 }
 
 export interface AssetPublisher {
@@ -123,7 +136,23 @@ export function createAssetPublisher(deps: AssetPublisherDeps = {}): AssetPublis
   const syncFile = deps.syncFile ?? ((abs: string) => syncToDisk(abs, 'r+'));
   const syncDirectory =
     deps.syncDirectory === undefined ? defaultDirectorySync() : deps.syncDirectory;
+  const downloadMarks = deps.downloadMarks ?? createDownloadMarks();
+  const platform = deps.platform ?? process.platform;
   const foldersWithoutHardLinks = new Set<string>();
+
+  async function keepDownloadMark(source: AssetPublishSource, stagingAbs: string): Promise<void> {
+    if (source.kind !== 'file' || source.downloadMark === undefined) return;
+    try {
+      const signal = AbortSignal.timeout(DOWNLOAD_MARK_TIMEOUT_MS);
+      await downloadMarks.write(stagingAbs, source.downloadMark, signal);
+    } catch (err) {
+      if (!volumeRefusesMarks(platform, err)) throw err;
+      log.info(
+        { code: errnoCode(err) },
+        'a downloaded file was added to a volume that cannot keep its download mark',
+      );
+    }
+  }
 
   async function flushFolder(dirAbs: string): Promise<void> {
     if (syncDirectory === null) return;
@@ -239,7 +268,7 @@ export function createAssetPublisher(deps: AssetPublisherDeps = {}): AssetPublis
       let staged: StagedFile;
       try {
         tracedMkdirSync(dirAbs, { recursive: true });
-        staged = await stage(request.source, stagingAbs, syncFile);
+        staged = await stage(request.source, stagingAbs, keepDownloadMark, syncFile);
       } catch (err) {
         unlinkStaging(stagingAbs);
         return diskRefusal('stage', err);
@@ -323,6 +352,7 @@ function syncToDisk(abs: string, flags: 'r' | 'r+'): Promise<void> {
 async function stage(
   source: AssetPublishSource,
   stagingAbs: string,
+  keepDownloadMark: (source: AssetPublishSource, stagingAbs: string) => Promise<void>,
   syncFile: (abs: string) => Promise<void>,
 ): Promise<StagedFile> {
   const hash = createHash('sha256');
@@ -336,6 +366,7 @@ async function stage(
     },
     tracedCreateWriteStream(stagingAbs, { flags: 'wx' }),
   );
+  await keepDownloadMark(source, stagingAbs);
   await syncFile(stagingAbs);
   const info = await lstat(stagingAbs, { bigint: true });
   return {

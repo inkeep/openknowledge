@@ -29,6 +29,8 @@ let handoffs: AssetWriteHandoff[];
 
 function writer() {
   return createAssetWriter({
+    signedInAccountOn: () => 'account-one',
+    accountKnown: async () => true,
     writeRoot: () => destination,
     isBound: () => destination.kind === 'folder',
     rememberAttachmentFolder: () => './',

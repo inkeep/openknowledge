@@ -153,6 +153,8 @@ async function showCloudBrainInDesktopWindow() {
   const listeners = new Set<(event: CloudAssetStatusEvent) => void>();
   const relay = createAssetStatusRelay({
     brainOf: () => BRAIN,
+    signedInAccountOn: () => brain.account.accountId,
+    windowShowsUnder: (_windowId, account) => account === brain.account.accountId,
     windows: () => [...listeners].map((send) => ({ id: 1, send })),
   });
   const assetStatusSeed = vi.fn(

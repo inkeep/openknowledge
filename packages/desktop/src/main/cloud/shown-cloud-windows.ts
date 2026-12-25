@@ -29,6 +29,22 @@ export function showsUnder(
   return shown.reportedAccountId === null || shown.reportedAccountId === accountId;
 }
 
+export type WindowReadsBrain = (webContentsId: number, brainUrl: string) => boolean;
+
+export function windowReadsAsSignedInAccount(deps: {
+  readonly brainOf: (webContentsId: number) => string | null;
+  readonly shown: ShownCloudWindows['brain'];
+  readonly signedInAccountOn: (brainUrl: string) => string | null;
+}): WindowReadsBrain {
+  return (webContentsId, brainUrl) => {
+    const account = deps.signedInAccountOn(brainUrl);
+    if (account === null) return false;
+    if (deps.brainOf(webContentsId) !== brainUrl) return false;
+    const shown = deps.shown(webContentsId);
+    return shown === null || showsUnder(shown, account);
+  };
+}
+
 export function shownCloudBrainUnderSignedInAccount(
   shown: ShownCloudBrain | null,
   accountId: string | null,

@@ -191,7 +191,8 @@ function hostedSentence(
 }
 
 function actorLabel(actor: DesktopNotificationActor, translate: MenuTranslator): string {
-  const { name, agent } = actor;
+  const { agent } = actor;
+  const name = actor.name === null ? null : escapeNameForDisplay(actor.name);
   if (agent === null) return name ?? translate(DESKTOP_NOTIFICATION_TEXT.someone);
   if (name === null) return translate(DESKTOP_NOTIFICATION_TEXT.anAgent);
   return agent === GENERIC_AGENT_NAME
@@ -209,7 +210,9 @@ export function desktopNotificationText(
   switch (content.kind) {
     case 'agent-session':
       return {
-        title: translate(AGENT_SESSION_TEXT[content.state], { project: content.project }),
+        title: translate(AGENT_SESSION_TEXT[content.state], {
+          project: escapeNameForDisplay(content.project),
+        }),
         body: '',
       };
     case 'agent-reply':
@@ -219,19 +222,24 @@ export function desktopNotificationText(
             content.agentName === null
               ? translate(DESKTOP_NOTIFICATION_TEXT.anAgent)
               : escapeNameForDisplay(content.agentName),
-          title: content.title ?? translate(DESKTOP_NOTIFICATION_TEXT.aDocument),
+          title:
+            content.title === null
+              ? translate(DESKTOP_NOTIFICATION_TEXT.aDocument)
+              : escapeNameForDisplay(content.title),
         }),
-        body: content.project,
+        body: escapeNameForDisplay(content.project),
       };
-    case 'hosted':
+    case 'hosted': {
+      const title = content.title === null ? null : escapeNameForDisplay(content.title);
       return {
-        title: translate(hostedSentence(content.eventName, content.title), {
+        title: translate(hostedSentence(content.eventName, title), {
           actors: actorLabel(content.actor, translate),
-          title: content.title ?? translate(HOSTED_SUBJECT_FALLBACK[content.subjectKind]),
-          invitee: content.title ?? '',
+          title: title ?? translate(HOSTED_SUBJECT_FALLBACK[content.subjectKind]),
+          invitee: title ?? '',
         }),
-        body: content.place ?? '',
+        body: escapeNameForDisplay(content.place ?? ''),
       };
+    }
     case 'hosted-summary':
       return {
         title: translate(DESKTOP_NOTIFICATION_TEXT.newNotifications, { count: content.count }),
@@ -242,7 +250,7 @@ export function desktopNotificationText(
         title: translate(DESKTOP_NOTIFICATION_TEXT.downloadFailed, {
           name: escapeNameForDisplay(content.fileName),
         }),
-        body: content.project,
+        body: escapeNameForDisplay(content.project),
       };
     default: {
       const unreachable: never = content;

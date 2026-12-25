@@ -17,7 +17,7 @@ import type { AssetRoot } from '@inkeep/openknowledge-daemon/bindings';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { runningAsRoot } from '../../../../../test-support/capabilities.test-helper.ts';
 import { restrictFilePermissions } from '../../../../../test-support/file-permissions.test-helper.ts';
-import type { CloudAssetDrops } from '../state-store.ts';
+import { emptyState, type SavedAssetDrops } from '../state-store.ts';
 import { type AssetDropRegistry, assetRemoveGate, createAssetDropRegistry } from './asset-drops.ts';
 import { createAssetFileActions } from './asset-file-actions.ts';
 import { createAssetPublisher } from './asset-publish.ts';
@@ -53,7 +53,7 @@ describe('createAssetFileActions', () => {
         { kind: 'staging', folder },
       ],
       showItemInFolder: (absolutePath) => revealed.push(absolutePath),
-      removeGate: () => ({ kind: 'drop', sha256: sha256(PNG) }),
+      removeGate: () => ({ kind: 'drop', sha256: sha256(PNG), account: 'account-one' }),
       onRemoved: (_brainUrl, relPath) => removed.push(relPath),
     });
   }
@@ -139,7 +139,7 @@ describe('createAssetFileActions', () => {
 describe('Remove reaches only the app’s own drops that are still uploading', () => {
   let root: string;
   let folder: string;
-  let stored: CloudAssetDrops;
+  let stored: SavedAssetDrops;
   let removed: string[];
   let relay: AssetStatusRelay;
   let drops: AssetDropRegistry;
@@ -148,13 +148,15 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
     return createAssetFileActions({
       roots: () => [{ kind: 'staging', folder }],
       showItemInFolder: () => {},
-      removeGate: assetRemoveGate({ relay, drops }),
+      removeGate: assetRemoveGate({ relay, drops, signedInAccountOn: () => 'account-one' }),
       onRemoved: (_brainUrl, relPath) => removed.push(relPath),
     });
   }
 
   async function dropThroughTheApp(name: string, bytes: Uint8Array = FULL_PNG): Promise<string> {
     const writer = createAssetWriter({
+      signedInAccountOn: () => 'account-one',
+      accountKnown: async () => true,
       writeRoot: () => ({ kind: 'staging', folder, projectDir: folder }),
       isBound: () => true,
       rememberAttachmentFolder: () => './',
@@ -185,10 +187,17 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
     root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-asset-remove-gate-')));
     folder = join(root, 'bound');
     mkdirSync(join(folder, 'docs'), { recursive: true });
-    stored = {};
+    stored = emptyState();
     removed = [];
-    relay = createAssetStatusRelay({ windows: () => [], brainOf: () => null });
+    relay = createAssetStatusRelay({
+      windows: () => [],
+      brainOf: () => null,
+      signedInAccountOn: () => 'account-one',
+      windowShowsUnder: () => true,
+    });
     drops = createAssetDropRegistry({
+      signedInAccountOn: () => 'account-one',
+      accountRoots: () => [{ kind: 'staging', folder }],
       load: () => stored,
       save: (next) => {
         stored = next;
@@ -286,13 +295,20 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
       actions().remove(BRAIN, { kind: 'asset-remove', relPath: pending }),
     ).resolves.toEqual({ ok: false, reason: 'not-pending' });
     expect(existsSync(join(folder, pending))).toBe(true);
-    expect(stored).toEqual({});
+    expect(stored.cloudAssetDrops).toEqual({});
   });
 
   test('a failed drop is still removable after a relaunch, once the daemon reports its hold again', async () => {
     const pending = await dropThroughTheApp('pending-drop.png');
-    relay = createAssetStatusRelay({ windows: () => [], brainOf: () => null });
+    relay = createAssetStatusRelay({
+      windows: () => [],
+      brainOf: () => null,
+      signedInAccountOn: () => 'account-one',
+      windowShowsUnder: () => true,
+    });
     drops = createAssetDropRegistry({
+      signedInAccountOn: () => 'account-one',
+      accountRoots: () => [{ kind: 'staging', folder }],
       load: () => stored,
       save: (next) => {
         stored = next;
@@ -361,7 +377,7 @@ describe('Remove reaches only the app’s own drops that are still uploading', (
     const busy = createAssetFileActions({
       roots: () => [{ kind: 'staging', folder }],
       showItemInFolder: () => {},
-      removeGate: assetRemoveGate({ relay, drops }),
+      removeGate: assetRemoveGate({ relay, drops, signedInAccountOn: () => 'account-one' }),
       unlink: () => {
         throw Object.assign(new Error('resource busy'), { code: 'EBUSY' });
       },
@@ -383,24 +399,31 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
   let root: string;
   let bound: string;
   let staging: string;
-  let stored: CloudAssetDrops;
+  let stored: SavedAssetDrops;
   let removed: [string, string][];
   let revealed: string[];
   let relay: AssetStatusRelay;
   let drops: AssetDropRegistry;
   let roots: AssetRoot[];
+  let signedIn: string;
+  const signedInAccountOn = () => signedIn;
 
   function actions() {
     return createAssetFileActions({
       roots: () => roots,
       showItemInFolder: (absolutePath) => revealed.push(absolutePath),
-      removeGate: assetRemoveGate({ relay, drops }),
-      onRemoved: (_brainUrl, relPath, _sha256, kind) => removed.push([kind, relPath]),
+      removeGate: assetRemoveGate({ relay, drops, signedInAccountOn }),
+      onRemoved: (brainUrl, relPath, _sha256, kind, account) => {
+        drops.removed(brainUrl, relPath, account);
+        removed.push([kind, relPath]);
+      },
     });
   }
 
   async function stageThroughTheApp(name: string): Promise<string> {
     const writer = createAssetWriter({
+      signedInAccountOn,
+      accountKnown: async () => true,
       writeRoot: () => ({ kind: 'staging', folder: staging, projectDir: staging }),
       isBound: () => false,
       rememberAttachmentFolder: () => './',
@@ -433,11 +456,19 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
     staging = join(root, 'staging');
     mkdirSync(bound);
     mkdirSync(staging);
-    stored = {};
+    stored = emptyState();
     removed = [];
     revealed = [];
-    relay = createAssetStatusRelay({ windows: () => [], brainOf: () => null });
+    signedIn = 'account-one';
+    relay = createAssetStatusRelay({
+      windows: () => [],
+      brainOf: () => null,
+      signedInAccountOn,
+      windowShowsUnder: () => true,
+    });
     drops = createAssetDropRegistry({
+      signedInAccountOn,
+      accountRoots: () => [{ kind: 'staging', folder: staging }],
       load: () => stored,
       save: (next) => {
         stored = next;
@@ -464,6 +495,35 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
     expect(existsSync(join(staging, staged))).toBe(false);
     expect(removed).toEqual([['staging', staged]]);
     expect(revealed).toEqual([]);
+  });
+
+  test('another account signing in while the file is checked stops the removal, and its own drop of the same bytes stays removable', async () => {
+    const staged = await stageThroughTheApp('shot.png');
+    const next = 'account-two';
+    drops.written({
+      projectUrl: BRAIN,
+      account: next,
+      relPath: staged,
+      sha256: sha256(FULL_PNG),
+      deduped: false,
+      root: { kind: 'staging', folder: join(root, 'staging-of-the-next-account') },
+    });
+    relay.observe(
+      BRAIN,
+      { kind: 'upload-status', relPath: staged, status: { kind: 'waiting-for-connection' } },
+      'staging',
+      next,
+    );
+
+    const removing = actions().remove(BRAIN, { kind: 'asset-remove', relPath: staged });
+    signedIn = next;
+
+    await expect(removing).resolves.toEqual({ ok: false, reason: 'not-a-drop' });
+    expect(existsSync(join(staging, staged))).toBe(true);
+    expect(removed).toEqual([]);
+    expect(drops.dropAt(BRAIN, staged)?.account).toBe(next);
+    signedIn = 'account-one';
+    expect(drops.dropAt(BRAIN, staged)?.account).toBe('account-one');
   });
 
   test('with a synced folder holding other bytes under the same name, Remove deletes the staged drop and leaves the synced file', async () => {
@@ -552,6 +612,7 @@ describe('Remove and Show in folder for a drop staged in a brain with no synced 
     writeFileSync(join(staging, staged), PNG);
     drops.written({
       projectUrl: BRAIN,
+      account: 'account-one',
       relPath: staged,
       sha256: sha256(PNG),
       deduped: false,

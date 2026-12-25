@@ -60,6 +60,7 @@ import {
   type FolderBindingManagerDeps,
   type FolderHostIncomingMessage,
   type FolderRelayEvent,
+  type FolderStateChange,
   FolderWorkspaceUnavailableError,
   folderNameFromBrain,
   folderPauseForDaemonError,
@@ -75,6 +76,12 @@ import {
 } from './index.ts';
 
 const NOTES_ROOT = { kind: 'folder', folder: '/Users/me/Documents/Notes' } as const;
+const NOTES_UNLINKED: FolderStateChange = {
+  projectUrl: URL_A,
+  state: null,
+  folder: NOTES_ROOT.folder,
+  principalId: PRINCIPAL_A,
+};
 
 async function forkedHost(h: Harness, index: number): Promise<FakeHost> {
   return await vi.waitFor(() => {
@@ -4921,14 +4928,22 @@ describe('folders belong to the account that bound them', () => {
     }
   });
 
-  test('another account signing in leaves the folder of the first account stopped and shows the brain as not synced', async () => {
+  test('another account signing in leaves the folder of the first account stopped and linked, and shows the brain as not synced', async () => {
     const h = makeHarness();
     await bindAndSettle(h);
     signOut(h);
     await vi.waitFor(() => expect(h.manager.getState(URL_A)?.pauseReason).toBe('signed-out'));
 
     signInAs(h, 'principal-b', BOB_CREDENTIAL);
-    await vi.waitFor(() => expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null }));
+    await vi.waitFor(() =>
+      expect(h.events.at(-1)).toEqual({
+        projectUrl: URL_A,
+        state: null,
+        folder: NOTES_ROOT.folder,
+        principalId: PRINCIPAL_A,
+        bindingRetained: true,
+      }),
+    );
     await h.manager.resumeForBrain(URL_A);
 
     expect(h.manager.getState(URL_A)).toBeNull();
@@ -4938,6 +4953,27 @@ describe('folders belong to the account that bound them', () => {
       { projectUrl: URL_A, folder: '/Users/me/Documents/Notes', principalId: PRINCIPAL_A },
     ]);
   });
+
+  test.each([
+    { during: 'nobody else signs in', next: PRINCIPAL_A },
+    { during: 'another account signs in', next: 'principal-b' },
+    { during: 'the account is not known', next: null },
+  ])(
+    'a folder turned off while $during is reported as unlinked, naming the account it belonged to',
+    async ({ next }) => {
+      const h: Harness = makeHarness({
+        disableCustody: async () => {
+          h.principal.value = next;
+          return 'held';
+        },
+      });
+      await bindAndSettle(h);
+      await expect(h.manager.turnOff(URL_A)).resolves.toMatchObject({ ok: true });
+      expect(h.principal.value).toBe(next);
+      expect(h.bindings).toEqual([]);
+      expect(h.events.at(-1)).toEqual(NOTES_UNLINKED);
+    },
+  );
 
   test("setting aside the folder of the first account reports the second account's folder in its place without reporting the brain unbound", async () => {
     const h = makeHarness({ custodyState: async () => 'present' });
@@ -6058,7 +6094,7 @@ describe('resume, unbind, open and quit', () => {
     expect(host.received).toContainEqual({ type: 'shutdown' });
     expect(h.bindings).toHaveLength(0);
     expect(h.manager.getState(URL_A)).toBeNull();
-    expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null });
+    expect(h.events.at(-1)).toEqual(NOTES_UNLINKED);
   });
 
   test('a host that exits only after an overdue unbind announced null leaves the brain unbound', async () => {
@@ -6076,11 +6112,11 @@ describe('resume, unbind, open and quit', () => {
 
     await h.manager.unbind(URL_A);
     expect(host.killed).toBe(true);
-    expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null });
+    expect(h.events.at(-1)).toEqual(NOTES_UNLINKED);
 
     host.exit(null);
 
-    expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null });
+    expect(h.events.at(-1)).toEqual(NOTES_UNLINKED);
     expect(h.manager.getState(URL_A)).toBeNull();
   });
 
@@ -8367,13 +8403,34 @@ describe('staged files for a brain with no synced folder', () => {
     expect(commandsOf(first, 'upload-now')).toEqual([]);
   });
 
+  test('a file event names the account whose sync sent it, even after another account signs in', async () => {
+    const h = makeHarness();
+    const host = await bindAndSettle(h);
+    const owners: (string | null)[] = [];
+    h.manager.onDaemonEvent((_brainUrl, event, _root, owner) => {
+      if (event.kind === 'upload-status') owners.push(owner);
+    });
+    h.principal.value = 'principal-b';
+    host.send({
+      type: 'event',
+      event: {
+        kind: 'upload-status',
+        relPath: 'shot.png',
+        status: { kind: 'waiting-for-connection' },
+      },
+    });
+    expect(owners).toEqual([PRINCIPAL_A]);
+  });
+
   test('a staged hand-off held while no daemon can take it, as when the credential cannot be refreshed offline, is reported as waiting for the connection', async () => {
     const h = makeHarness();
     h.credential.value = null;
-    const tapped: [string, DaemonEvent, AssetRootKind][] = [];
-    h.manager.onDaemonEvent((brainUrl, event, root) => tapped.push([brainUrl, event, root]));
+    const tapped: [string, DaemonEvent, AssetRootKind, string | null][] = [];
+    h.manager.onDaemonEvent((...event) => tapped.push(event));
 
-    await expect(h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT)).resolves.toBe('queued');
+    await expect(
+      h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT, PRINCIPAL_A),
+    ).resolves.toBe('queued');
 
     expect(h.hosts).toEqual([]);
     expect(h.deps.handoffs.pending(URL_A, STAGED_ROOT)).toEqual([STAGED_HANDOFF]);
@@ -8386,9 +8443,30 @@ describe('staged files for a brain with no synced folder', () => {
           status: { kind: 'waiting-for-connection' },
         },
         'staging',
+        PRINCIPAL_A,
       ],
     ]);
   });
+
+  test.each([
+    { named: 'principal-b', from: 'an account whose staging folder is another one' },
+    { named: undefined, from: 'an app that names no account' },
+  ])(
+    'a staged hand-off held for $from is kept, and is not reported as a file of whoever signs in next',
+    async ({ named }) => {
+      const h = makeHarness();
+      h.credential.value = null;
+      const tapped: DaemonEvent[] = [];
+      h.manager.onDaemonEvent((_brainUrl, event) => tapped.push(event));
+
+      await expect(h.manager.uploadNow(URL_A, STAGED_HANDOFF, STAGED_ROOT, named)).resolves.toBe(
+        'queued',
+      );
+
+      expect(h.deps.handoffs.pending(URL_A, STAGED_ROOT)).toEqual([STAGED_HANDOFF]);
+      expect(tapped).toEqual([]);
+    },
+  );
 
   test('a held staged file removed while no daemon can take it is neither reported nor delivered once the credential is back, while a file kept beside it is', async () => {
     const h = makeHarness();
@@ -9981,7 +10059,7 @@ test('a refresh tells listeners about each folder state it adopts, and keeps a l
       return () => {};
     },
     request: async () => [
-      { projectUrl: URL_A, state: moved },
+      { projectUrl: URL_A, folder: moved.folder, principalId: PRINCIPAL_A, state: moved },
       { projectUrl: URL_SYNCED, state: null },
     ],
   });

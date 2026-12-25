@@ -48,6 +48,7 @@ interface ShownBrainFolderDeps {
   readonly showsHome: (window: ShellWindowId) => boolean;
   readonly localFolder: (brain: DeviceBrainId) => string | null;
   readonly cloudFolders: () => CloudFolderStates | null;
+  readonly signedInAccountOn: (brainUrl: string) => string | null;
   readonly terminalAvailable: () => boolean;
   readonly home: () => string;
 }
@@ -66,21 +67,31 @@ export function createShownBrainFolders(deps: ShownBrainFolderDeps): ShownBrainF
       ? deps.localFolder(brain.brainId)
       : (deps.cloudFolders()?.getState(cloudBrainBaseUrl(brain.server, brain.brainId))?.folder ??
         null);
+  const shownUnderSignedInAccount = (brain: BrainRef): boolean =>
+    brain.host === 'device' ||
+    deps.signedInAccountOn(cloudBrainBaseUrl(brain.account.server, brain.brainId)) ===
+      brain.account.accountId;
+  const shownFolder = (brain: BrainRef): string | null =>
+    shownUnderSignedInAccount(brain) ? brainFolder(identityOf(brain)) : null;
   const shownBrainFolder = (window: ShellWindowId): ShownBrainFolder | null => {
     const brain = deps.shownBrain(window);
-    return brain === null ? null : { brain, folder: brainFolder(identityOf(brain)) };
+    return brain === null ? null : { brain, folder: shownFolder(brain) };
   };
   const homeTerminalRoot = (): TerminalRoot | null =>
     deps.terminalAvailable() ? { kind: 'home', folder: deps.home() } : null;
-  const brainTerminalRoot = (brain: BrainIdentity): TerminalRoot | null => {
+  const terminalRootIn = (
+    host: BrainIdentity['host'],
+    folder: string | null,
+  ): TerminalRoot | null => {
     if (!deps.terminalAvailable()) return null;
-    const folder = brainFolder(brain);
     if (folder !== null) return { kind: 'brain-folder', folder };
-    return brain.host === 'cloud' ? homeTerminalRoot() : null;
+    return host === 'cloud' ? homeTerminalRoot() : null;
   };
+  const brainTerminalRoot = (brain: BrainIdentity): TerminalRoot | null =>
+    terminalRootIn(brain.host, brainFolder(brain));
   const terminalRoot = (window: ShellWindowId): TerminalRoot | null => {
     const brain = deps.shownBrain(window);
-    if (brain !== null) return brainTerminalRoot(identityOf(brain));
+    if (brain !== null) return terminalRootIn(brain.host, shownFolder(brain));
     return deps.showsHome(window) ? homeTerminalRoot() : null;
   };
   return { brainFolder, brainTerminalRoot, homeTerminalRoot, shownBrainFolder, terminalRoot };

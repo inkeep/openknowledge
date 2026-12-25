@@ -1208,23 +1208,31 @@ describe('cloud asset drops', () => {
       const drop = { sha256: DIGEST, writtenMs: 1_700_000_000_000 };
       const staged = { ...drop, folder: '/Users/me/staging/files', root: 'staging' as const };
       const synced = { ...drop, folder: '/Users/me/Notes', root: 'folder' as const };
-      saveAppStateToDir(dir, {
-        ...emptyState(),
-        cloudAssetDrops: {
-          [URL_A]: { 'notes/shot.png': drop, 'staged.png': staged, 'synced.png': synced },
+      const drops = {
+        'notes/shot.png': drop,
+        'staged.png': { ...staged, account: 'one' },
+        'synced.png': synced,
+        'two-accounts.png': { ...synced, account: 'one' },
+      };
+      const saved = {
+        cloudAssetDrops: { [URL_A]: drops },
+        cloudAssetDropsOfOtherAccounts: {
+          [URL_A]: { 'two-accounts.png': [{ ...staged, account: 'two' }] },
         },
-      });
+      };
+      saveAppStateToDir(dir, { ...emptyState(), ...saved });
       const reloaded = parseAppState(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')));
-      expect(reloaded?.cloudAssetDrops).toEqual({
-        [URL_A]: { 'notes/shot.png': drop, 'staged.png': staged, 'synced.png': synced },
-      });
+      expect(reloaded).toMatchObject(saved);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
   });
 
   test('state persisted before this field parses to no drops', () => {
-    expect(parseAppState({ recentBrains: [] })?.cloudAssetDrops).toEqual({});
+    expect(parseAppState({ recentBrains: [] })).toMatchObject({
+      cloudAssetDrops: {},
+      cloudAssetDropsOfOtherAccounts: {},
+    });
   });
 
   test('malformed drops, empty keys and non-objects are dropped rather than thrown on', () => {
@@ -1244,17 +1252,34 @@ describe('cloud asset drops', () => {
           'unknown-root.png': { ...good, folder: '/f', root: 'trash' },
           'root-without-folder.png': { ...good, root: 'staging' },
           '': good,
-          'array.png': [good],
+          'empty-account.png': { ...good, account: '' },
+          'number-account.png': { ...good, account: 7 },
+          'list.png': [good],
         },
         'https://cloud.example/projects/empty': { 'bad.png': { sha256: 'x', writtenMs: 1 } },
         'https://cloud.example/projects/list': [good],
         '': { 'good.png': good },
       },
+      cloudAssetDropsOfOtherAccounts: {
+        [URL_A]: {
+          'one-good.png': [good, { ...good, writtenMs: '5' }],
+          'bad-drops.png': [{ ...good, sha256: 'abc' }, 'x', [good]],
+          'no-drops.png': [],
+          'not-a-list.png': good,
+          '': [good],
+        },
+        'https://cloud.example/projects/list': [good],
+      },
     });
     expect(parsed?.cloudAssetDrops).toEqual({ [URL_A]: { 'good.png': good } });
-    expect(parseAppState({ recentBrains: [], cloudAssetDrops: ['x'] })?.cloudAssetDrops).toEqual(
-      {},
-    );
+    expect(parsed?.cloudAssetDropsOfOtherAccounts).toEqual({ [URL_A]: { 'one-good.png': [good] } });
+    expect(
+      parseAppState({
+        recentBrains: [],
+        cloudAssetDrops: ['x'],
+        cloudAssetDropsOfOtherAccounts: 'x',
+      }),
+    ).toMatchObject({ cloudAssetDrops: {}, cloudAssetDropsOfOtherAccounts: {} });
   });
 });
 

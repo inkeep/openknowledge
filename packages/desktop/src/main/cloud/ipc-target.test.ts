@@ -88,7 +88,7 @@ function registerWindows({ keptChatHost }: { readonly keptChatHost?: string } = 
   };
   const deps = cloudIpcTestDeps(CLOUD_SERVER, {
     shownCloudBrain: shown.brain,
-    holdsChatsOf: (_event, host) => host === keptChatHost,
+    heldChatOf: (_event, host) => (host === keptChatHost ? { account: ACCOUNT.accountId } : null),
     signedInAccountOn: (url) =>
       accountIdFor(
         { status: 'signed-in', accountId: ACCOUNT.accountId, cloudOrigin: CLOUD_SERVER },

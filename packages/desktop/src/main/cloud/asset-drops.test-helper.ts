@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { CloudAssetDrops } from '../state-store.ts';
+import { emptyState, type SavedAssetDrops } from '../state-store.ts';
 import { type AssetRemoveGate, assetRemoveGate, createAssetDropRegistry } from './asset-drops.ts';
 import { createAssetStatusRelay } from './asset-status-relay.ts';
 
@@ -9,9 +9,16 @@ export interface PendingDrops {
 }
 
 export function pendingDrops(): PendingDrops {
-  let stored: CloudAssetDrops = {};
-  const relay = createAssetStatusRelay({ windows: () => [], brainOf: () => null });
+  let stored: SavedAssetDrops = emptyState();
+  const relay = createAssetStatusRelay({
+    windows: () => [],
+    brainOf: () => null,
+    signedInAccountOn: () => 'account-one',
+    windowShowsUnder: () => true,
+  });
   const drops = createAssetDropRegistry({
+    signedInAccountOn: () => 'account-one',
+    accountRoots: () => [{ kind: 'folder', folder: '/bound' }],
     load: () => stored,
     save: (next) => {
       stored = next;
@@ -19,11 +26,12 @@ export function pendingDrops(): PendingDrops {
     tracked: relay.tracked,
   });
   return {
-    gate: assetRemoveGate({ relay, drops }),
+    gate: assetRemoveGate({ relay, drops, signedInAccountOn: () => 'account-one' }),
     pending(brainUrl, relPath, bytes) {
       const content = typeof bytes === 'string' ? Buffer.from(bytes) : bytes;
       drops.written({
         projectUrl: brainUrl,
+        account: 'account-one',
         relPath,
         sha256: createHash('sha256').update(content).digest('hex'),
         deduped: false,

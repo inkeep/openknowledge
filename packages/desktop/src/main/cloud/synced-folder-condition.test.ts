@@ -512,7 +512,7 @@ function relayedCondition() {
     host,
     condition,
     relay(brainUrl: string, state: CloudFolderState | null) {
-      relayFrame({ kind: 'state', projectUrl: brainUrl, state });
+      relayFrame({ kind: 'state', projectUrl: brainUrl, state, principalId: 'principal-a' });
     },
     hostLists(folders: readonly HostListedFolder[]) {
       hostListing = folders;

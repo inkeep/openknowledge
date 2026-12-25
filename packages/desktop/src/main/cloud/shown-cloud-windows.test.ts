@@ -54,7 +54,7 @@ function shellRig() {
     noteBrain: (window) => noteBrains.get(window),
     showing: (brain) => states.showing(brain),
   });
-  const heldPlaces = createAgentPanelHeldPlaces<BrainIdentity>();
+  const heldPlaces = createAgentPanelHeldPlaces<{ readonly account: string | null }>();
   const suggestedNames: string[] = [];
   const folderActions: string[] = [];
   const account: { current: SignedInAccount } = {
@@ -62,7 +62,7 @@ function shellRig() {
   };
   const deps = cloudIpcTestDeps(CLOUD_SERVER, {
     shownCloudBrain: shown.brain,
-    holdsChatsOf: (event, host) => heldPlaces.held(event.sender.id, host) !== null,
+    heldChatOf: (event, host) => heldPlaces.held(event.sender.id, host),
     signedInAccountOn: (brainUrl) => accountIdFor(account.current, brainUrl),
     folderBindings: {
       remove: async () => {
@@ -108,7 +108,7 @@ function shellRig() {
   };
 
   const keepChatsOf = (webContentsId: number, brain: BrainIdentity) => {
-    heldPlaces.shown(webContentsId, brainKey(brain), brain);
+    heldPlaces.shown(webContentsId, brainKey(brain), { account: ACCOUNT.accountId });
     heldPlaces.hold(webContentsId, [brainKey(brain)], []);
   };
 
@@ -203,7 +203,7 @@ describe('a Cloud request admitted for the brain a shell window shows', () => {
     rig.teardown();
   });
 
-  it('admits a folder state read for a brain whose chat the window keeps, until it lets the chat go', async () => {
+  it('admits a folder state read for a brain whose chat the window keeps, with a folder only for the account that opened the chat, until it lets the chat go', async () => {
     const rig = shellRig();
     const kept = cloudBrain(1);
     const windows = [
@@ -219,6 +219,18 @@ describe('a Cloud request admitted for the brain a shell window shows', () => {
         kind: 'get-folder-state',
         result: { projectUrl: brainUrlOf(kept), folder: '/Users/me/Notes' },
       });
+      for (const next of [
+        { status: 'signed-in', cloudOrigin: CLOUD_SERVER, accountId: 'acct_two' },
+        { status: 'signed-out' },
+      ] as const) {
+        const before = rig.account.current;
+        rig.account.current = next;
+        await expect(rig.folderState(webContentsId, brainUrlOf(kept))).resolves.toEqual({
+          kind: 'get-folder-state',
+          result: null,
+        });
+        rig.account.current = before;
+      }
       await expect(rig.folderState(webContentsId, brainUrlOf(cloudBrain(3)))).rejects.toThrow(
         NOT_THIS_WINDOWS_BRAIN,
       );

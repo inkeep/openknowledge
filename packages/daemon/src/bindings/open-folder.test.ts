@@ -56,7 +56,7 @@ describe('openBoundFolder', () => {
   });
 
   test('a macOS bundle directory is refused', async () => {
-    const d = deps();
+    const d = deps({ platform: 'darwin' });
     await expect(openBoundFolder('/Applications/Some.app', d)).resolves.toEqual({
       ok: false,
       reason: 'error',
@@ -101,13 +101,81 @@ describe('openBoundFolder', () => {
   });
 });
 
+const BUNDLE_EXTENSIONS = [
+  'action',
+  'app',
+  'appex',
+  'bundle',
+  'component',
+  'framework',
+  'kext',
+  'mdimporter',
+  'mpkg',
+  'osax',
+  'pkg',
+  'plugin',
+  'prefPane',
+  'qlgenerator',
+  'saver',
+  'scptd',
+  'service',
+  'sparsebundle',
+  'systemextension',
+  'wdgt',
+  'workflow',
+  'xpc',
+];
+
 describe('isBundleDirectory', () => {
-  test('matches .app regardless of case and nothing else', () => {
-    expect(isBundleDirectory('/Applications/Mail.app')).toBe(true);
-    expect(isBundleDirectory('/Applications/Mail.APP')).toBe(true);
-    expect(isBundleDirectory('/Users/me/apple')).toBe(false);
+  test.each(BUNDLE_EXTENSIONS)('a folder named like a .%s package is one, in any case', (ext) => {
+    expect(isBundleDirectory(`/Users/me/Documents/Team.${ext}`, 'darwin')).toBe(true);
+    expect(isBundleDirectory(`/Users/me/Documents/Team.${ext.toUpperCase()}`, 'darwin')).toBe(true);
+    expect(isBundleDirectory(`/Users/me/Documents/Team.${ext}/`, 'darwin')).toBe(true);
+  });
+
+  test.each(BUNDLE_EXTENSIONS)('a folder inside a .%s package is refused with it', (ext) => {
+    expect(isBundleDirectory(`/Users/me/Team.${ext}/Contents/Notes`, 'darwin')).toBe(true);
+  });
+
+  test.each([
+    '/Users/me/apple',
+    '/Users/me/app',
+    '/Users/me/Team.apps',
+    '/Users/me/app.notes',
+    '/Users/me/Release v1.2',
+    '/Users/me/site.com',
+    '/Users/me/Next.js',
+    '/Users/me/.config/Notes',
+  ])('%s is an ordinary folder', (folder) => {
+    expect(isBundleDirectory(folder, 'darwin')).toBe(false);
   });
 });
+
+test.each([
+  '/Users/me/Team.prefPane',
+  '/Users/me/Team.workflow/Notes',
+  '/Users/me/Team.PKG',
+  '/Users/me/notes.service',
+  '/Users/me/editor.plugin/Notes',
+])('Open Folder never hands %s to the OS on a Mac', async (folder) => {
+  const d = deps({ platform: 'darwin' });
+  await expect(openBoundFolder(folder, d)).resolves.toEqual({ ok: false, reason: 'error' });
+  expect(d.openPath).not.toHaveBeenCalled();
+});
+
+test.each([
+  { platform: 'linux', folder: '/home/me/notes.service' },
+  { platform: 'linux', folder: '/home/me/editor.plugin/Notes' },
+  { platform: 'win32', folder: 'C:\\Users\\me\\notes.service' },
+  { platform: 'win32', folder: 'C:\\Users\\me\\editor.plugin\\Notes' },
+] as const)(
+  'Open Folder opens $folder on $platform, where that name is an ordinary folder',
+  async ({ platform, folder }) => {
+    const d = deps({ platform });
+    await expect(openBoundFolder(folder, d)).resolves.toEqual({ ok: true });
+    expect(d.openPath).toHaveBeenCalledWith(folder);
+  },
+);
 
 describe('folderStatKind', () => {
   test('separates a directory, a file, a symlink and a missing path', () => {

@@ -67,6 +67,8 @@ describe('every consumer reaches the shared route-and-admit verdict on one folde
 
   test('the Desktop asset write admits each case dropped at its own path in the synced folder the same way', async () => {
     const writer = createAssetWriter({
+      signedInAccountOn: () => 'account-one',
+      accountKnown: async () => true,
       writeRoot: () => ({ kind: 'folder', folder: dropFolder, projectDir: dropFolder }),
       isBound: () => true,
       rememberAttachmentFolder: () => undefined,

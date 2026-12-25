@@ -993,16 +993,34 @@ export function startHostSync(options: HostSyncOptions): HostSync {
     shutdownTimeoutMs: SYNC_CHILD_STOP_BUDGET_MS,
     mayStartHost: () => runState.kind === 'running',
   });
-  const unsubscribeState = manager.onState((event) =>
-    options.publish({ kind: 'state', projectUrl: event.projectUrl, state: event.state }),
-  );
-  const unsubscribeDaemon = manager.onDaemonEvent((brainUrl, event, root) => {
+  const unsubscribeState = manager.onState(({ state, principalId, ...change }) => {
+    const owner =
+      state === null
+        ? principalId
+        : bindingsForService().find(
+            (binding) =>
+              binding.projectUrl === change.projectUrl && binding.folder === state.folder,
+          )?.principalId;
+    options.publish({
+      kind: 'state',
+      ...change,
+      state,
+      ...(owner === undefined ? {} : { principalId: owner }),
+    });
+  });
+  const unsubscribeDaemon = manager.onDaemonEvent((brainUrl, event, root, owner) => {
     if (event.kind === 'reachability') {
       if (event.reachable) disconnected.delete(brainUrl);
       else disconnected.add(brainUrl);
     }
     reachability.observe(brainUrl, event);
-    options.publish({ kind: 'daemon', projectUrl: brainUrl, event, root });
+    options.publish({
+      kind: 'daemon',
+      projectUrl: brainUrl,
+      event,
+      root,
+      ...(owner === null ? {} : { principalId: owner }),
+    });
   });
 
   const turnOffDeleted = async (brainUrl: string): Promise<void> => {

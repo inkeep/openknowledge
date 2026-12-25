@@ -10,6 +10,7 @@ import { createShownBrainFolders } from './brain-folder.ts';
 import type { ShellWindowId } from './window-states/window-states.ts';
 
 const HOME = '/Users/someone';
+const ACCOUNT_ID = 'account-1';
 const SYNCED_FOLDER = '/Users/someone/Synced Brain';
 const LOCAL_FOLDER = '/Users/someone/Notes';
 const SERVER = parseCloudServer('https://cloud.example');
@@ -31,7 +32,7 @@ const UNSYNCED_URL = cloudBrainBaseUrl(SERVER, UNSYNCED_ID);
 
 const cloudBrain = (brainId: typeof SYNCED_ID): BrainRef => ({
   host: 'cloud',
-  account: { server: SERVER, accountId: 'account-1' },
+  account: { server: SERVER, accountId: ACCOUNT_ID },
   workspaceId: 'ws-1',
   brainId,
 });
@@ -62,16 +63,31 @@ function cloudFoldersBinding(bound: ReadonlyMap<string, string>) {
 function shownFolders(
   terminalAvailable = true,
   bound: ReadonlyMap<string, string> = new Map([[SYNCED_URL, SYNCED_FOLDER]]),
+  signedIn: string | null = ACCOUNT_ID,
 ) {
   return createShownBrainFolders({
     shownBrain: (window) => shown.get(window) ?? null,
     showsHome: (window) => window === HOME_WINDOW,
     localFolder: (brain) => (brain === LOCAL_ID ? LOCAL_FOLDER : null),
     cloudFolders: () => cloudFoldersBinding(bound),
+    signedInAccountOn: () => signedIn,
     terminalAvailable: () => terminalAvailable,
     home: () => HOME,
   });
 }
+
+test.each([{ signedIn: 'account-2' }, { signedIn: null }])(
+  'a window still showing an account that is not signed in, with $signedIn instead, gets neither its folder nor a terminal in it',
+  ({ signedIn }) => {
+    const folders = shownFolders(true, undefined, signedIn);
+    expect(folders.shownBrainFolder(SYNCED_WINDOW)).toEqual({
+      brain: shown.get(SYNCED_WINDOW),
+      folder: null,
+    });
+    expect(folders.terminalRoot(SYNCED_WINDOW)).toEqual({ kind: 'home', folder: HOME });
+    expect(folders.shownBrainFolder(LOCAL_WINDOW)?.folder).toBe(LOCAL_FOLDER);
+  },
+);
 
 describe('where a main window opens a terminal', () => {
   test('a Cloud brain without folder sync opens terminals in the home directory, which is not the brain folder', () => {

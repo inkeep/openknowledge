@@ -798,6 +798,17 @@ describe('hosted notification banners from the account poll', () => {
     expect(r.badge.at(-1)).toBe(2);
   });
 
+  test('a title another member wrote with line breaks and direction controls is escaped in the banner', async () => {
+    const r = rig();
+    await started(r);
+    r.server.record(comment('odd', { title: 'Q4\nplan \u202egpj.exe', at: T0 + 1_000 }));
+    await r.fire();
+
+    expect(r.banners()).toEqual([
+      { title: 'Alex mentioned you in Q4\\u000aplan \\u202egpj.exe', body: 'Roadmap' },
+    ]);
+  });
+
   test('being added to a brain opens that brain, and to a workspace opens its home page', async () => {
     const r = rig();
     await started(r);

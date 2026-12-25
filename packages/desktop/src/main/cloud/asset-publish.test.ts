@@ -10,6 +10,7 @@ import {
   realpathSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
@@ -85,6 +86,102 @@ describe('createAssetPublisher', () => {
     expect(result).toMatchObject({ kind: 'published', relPath: 'photo.png', sha256: sha256(PNG) });
     expect(readFileSync(join(folder, 'photo.png'))).toEqual(PNG);
     expect(readFileSync(source)).toEqual(PNG);
+  });
+
+  describe('a dropped file that carries a download mark', () => {
+    const MARK = '[ZoneTransfer]\r\nZoneId=3\r\n';
+
+    function volume(refusal?: string) {
+      const marks = new Map<bigint, string>();
+      const steps: string[] = [];
+      const inodeOf = (path: string) => statSync(path, { bigint: true }).ino;
+      return {
+        steps,
+        markOf: (path: string) => marks.get(inodeOf(path)),
+        write: async (path: string, mark: string) => {
+          steps.push(`mark ${readFileSync(path).equals(PNG) ? 'whole file' : 'partial file'}`);
+          if (refusal !== undefined)
+            throw Object.assign(new Error('no marks here'), { code: refusal });
+          marks.set(inodeOf(path), mark);
+        },
+      };
+    }
+
+    async function publishMarked(
+      disk: ReturnType<typeof volume>,
+      options: { downloadMark?: string; platform?: NodeJS.Platform; link?: () => never } = {},
+    ) {
+      const source = join(root, 'photo.png');
+      writeFileSync(source, PNG);
+      const handle = await open(source, 'r');
+      const { downloadMark = MARK, ...deps } = options;
+      return createAssetPublisher({
+        ...deps,
+        downloadMarks: { write: disk.write },
+        syncFile: async () => {
+          disk.steps.push('flush');
+        },
+      })
+        .publish({
+          folder,
+          relPath: 'photo.png',
+          source: {
+            kind: 'file',
+            handle,
+            size: PNG.byteLength,
+            ...(downloadMark === '' ? {} : { downloadMark }),
+          },
+          exactName: 'photo.png',
+        })
+        .finally(() => handle.close());
+    }
+
+    test('lands with that mark, put on the whole copy before it is flushed', async () => {
+      const disk = volume();
+      await expect(publishMarked(disk)).resolves.toMatchObject({ kind: 'published' });
+      expect(disk.markOf(join(folder, 'photo.png'))).toBe(MARK);
+      expect(disk.steps).toEqual(['mark whole file', 'flush']);
+    });
+
+    test('keeps the mark where the folder has no hard links', async () => {
+      const disk = volume();
+      await expect(
+        publishMarked(disk, {
+          link: () => {
+            throw Object.assign(new Error('no links'), { code: 'ENOTSUP' });
+          },
+        }),
+      ).resolves.toMatchObject({ kind: 'published', fallback: true });
+      expect(disk.markOf(join(folder, 'photo.png'))).toBe(MARK);
+    });
+
+    test('is left unmarked when the dropped file had no mark', async () => {
+      const disk = volume();
+      await publishMarked(disk, { downloadMark: '' });
+      expect(disk.steps).toEqual(['flush']);
+    });
+
+    test.each([
+      { platform: 'darwin', code: 'ENOTSUP' },
+      { platform: 'win32', code: 'ENOENT' },
+    ] as const)(
+      'still lands in a $platform folder on a volume that cannot hold marks ($code)',
+      async ({ platform, code }) => {
+        await expect(publishMarked(volume(code), { platform })).resolves.toMatchObject({
+          kind: 'published',
+        });
+        expect(readFileSync(join(folder, 'photo.png'))).toEqual(PNG);
+      },
+    );
+
+    test('is refused with nothing left behind when the mark could not be written', async () => {
+      await expect(publishMarked(volume('EIO'), { platform: 'darwin' })).resolves.toEqual({
+        kind: 'refused',
+        reason: 'disk',
+        code: 'EIO',
+      });
+      expect(readdirSync(folder)).toEqual([]);
+    });
   });
 
   test('two concurrent drops under the same name produce two files that keep their own bytes', async () => {

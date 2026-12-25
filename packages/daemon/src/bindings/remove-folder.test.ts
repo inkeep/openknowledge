@@ -565,7 +565,12 @@ test('a recorded retirement still succeeds when forgetting the live binding fail
   await h.manager.resumeForBrain(URL_A);
   expect(h.events.at(-1)?.state?.folder).toBe(folder);
   expect(await h.manager.remove(URL_A, 'request', folder)).toEqual({ ok: true });
-  expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null });
+  expect(h.events.at(-1)).toEqual({
+    projectUrl: URL_A,
+    state: null,
+    folder,
+    principalId: PRINCIPAL_A,
+  });
   expect(h.retired).toMatchObject([{ folder, cause: 'removed' }]);
   expect(h.manager.getState(URL_A)).toBeNull();
 });
@@ -712,7 +717,12 @@ test.each(['turnOff', 'unbind'] as const)(
     await answered;
     expect(h.bindings).toMatchObject([{ folder }]);
     expect(h.retired).toMatchObject([{ folder, cause: 'turned-off' }]);
-    expect(h.events.at(-1)).toEqual({ projectUrl: URL_A, state: null });
+    expect(h.events.at(-1)).toEqual({
+      projectUrl: URL_A,
+      state: null,
+      folder,
+      principalId: PRINCIPAL_A,
+    });
     expect(await h.manager.turnOff(URL_A)).toEqual({ ok: true });
     h.deps.promptFolder = async () => folder;
     expect(await h.manager.bind(URL_A, 'Notes')).toEqual({ ok: true, folder });

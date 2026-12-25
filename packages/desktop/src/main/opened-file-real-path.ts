@@ -16,6 +16,8 @@ type Located =
   | { readonly kind: 'at'; readonly numbers: FileNumbers }
   | Exclude<OpenedFileRealPath, { readonly kind: 'bound' }>;
 
+export const STAGE_OPEN_FLAGS =
+  constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
 const DARWIN_O_NOFOLLOW_ANY = 0x20000000;
 export const LINK_FREE_OPEN_FLAGS =
   constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | DARWIN_O_NOFOLLOW_ANY;

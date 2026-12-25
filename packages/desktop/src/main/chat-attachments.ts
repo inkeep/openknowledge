@@ -36,11 +36,11 @@ import {
   fileDigest,
   lstatIfPresent,
   openWithoutWaiting,
-  readAtMost,
   type SourceNotes,
 } from './chat-attachment-source.ts';
 import { errnoCode } from './errno-code.ts';
 import { isPlainAbsolutePath } from './plain-absolute-path.ts';
+import { readAtMost } from './read-at-most.ts';
 
 // oxlint-disable-next-line ok/no-raw-uuid-validator -- chat attachment draft and delivery IDs are desktop-local tokens, never Cloud resources
 const id = z.uuid();

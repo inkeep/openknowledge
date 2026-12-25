@@ -26,6 +26,7 @@ export function daemonWriteRefusalCopy(
       return messageCopy(t`You're signed out of this brain. Sign in again to reconnect.`);
     case 'folder-missing':
       return messageCopy(t`The folder is missing`);
+    case 'account-unread':
     case 'disk':
       return messageCopy(t`The file could not be saved. Try again.`);
     case 'not-cloud-window':

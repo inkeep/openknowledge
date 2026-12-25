@@ -1304,6 +1304,7 @@ describe('a terminal window opened from Home with no brain chosen', () => {
       showsHome: () => true,
       localFolder: () => null,
       cloudFolders: () => null,
+      signedInAccountOn: () => null,
       terminalAvailable: () => terminalAvailable,
       home: () => home.personHome,
     });

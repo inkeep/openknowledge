@@ -72,32 +72,48 @@ export function openCloudAgentBrain(
 ): AgentWindowBrain | null {
   const brain = cloudBrainOfUrl(projectUrl);
   if (!brain) return null;
+  let withoutFolder: AgentWindowBrain | null = null;
   for (const id of main.states.showing(brain)) {
     if (!live(id)) continue;
     const shown = shownAgentBrain(main, id);
     const resolved = shown && cloudAgentWindowBrain(shown);
-    if (resolved) return resolved;
+    if (resolved === null) continue;
+    if (resolved.folder !== null) return resolved;
+    withoutFolder ??= resolved;
   }
-  return null;
+  return withoutFolder;
 }
+
+export interface HeldAgentBrain {
+  readonly resolved: AgentWindowBrain;
+  readonly account: string | null;
+}
+
+type SignedInAccountOn = (brainUrl: string) => string | null;
 
 export function heldAgentWindowBrain(
   main: Pick<ShellWindowMain, 'brainFolder'>,
-  held: AgentWindowBrain,
+  { resolved, account }: HeldAgentBrain,
+  signedInAccountOn: SignedInAccountOn,
 ): AgentWindowBrain {
-  if (held.identity.kind !== 'cloud' || held.cloudOrigin === undefined) return held;
-  const brain = cloudBrainOfUrl(cloudBrainBaseUrl(held.cloudOrigin, held.identity.projectId));
-  return brain === null ? held : { ...held, folder: main.brainFolder(brain) };
+  if (resolved.identity.kind !== 'cloud' || resolved.cloudOrigin === undefined) return resolved;
+  const brainUrl = cloudBrainBaseUrl(resolved.cloudOrigin, resolved.identity.projectId);
+  const brain = cloudBrainOfUrl(brainUrl);
+  const own = brain !== null && account !== null && account === signedInAccountOn(brainUrl);
+  return { ...resolved, folder: own ? main.brainFolder(brain) : null };
 }
 
 function heldCloudAgentBrain(
   main: Pick<ShellWindowMain, 'brainFolder'>,
-  places: Pick<AgentPanelHeldPlaces<{ readonly resolved: AgentWindowBrain }>, 'heldByAnyWindow'>,
+  places: Pick<AgentPanelHeldPlaces<HeldAgentBrain>, 'heldByAnyWindow'>,
   projectUrl: string,
+  signedInAccountOn: SignedInAccountOn,
 ): AgentWindowBrain | null {
   const brain = cloudBrainOfUrl(projectUrl);
-  const held = brain === null ? null : places.heldByAnyWindow(brainKey(brain));
-  return held === null ? null : heldAgentWindowBrain(main, held.resolved);
+  if (brain === null) return null;
+  const signedIn = signedInAccountOn(projectUrl);
+  const held = places.heldByAnyWindow(brainKey(brain), ({ account }) => account === signedIn);
+  return held === null ? null : heldAgentWindowBrain(main, held, signedInAccountOn);
 }
 
 export function currentCloudAgentBrain(
@@ -105,10 +121,12 @@ export function currentCloudAgentBrain(
   places: Parameters<typeof heldCloudAgentBrain>[1],
   projectUrl: string,
   live: (id: ShellWindowId) => boolean,
+  signedInAccountOn: SignedInAccountOn,
 ): AgentWindowBrain | null {
-  return (
-    openCloudAgentBrain(main, projectUrl, live) ?? heldCloudAgentBrain(main, places, projectUrl)
-  );
+  const open = openCloudAgentBrain(main, projectUrl, live);
+  if (open !== null && open.folder !== null) return open;
+  const held = heldCloudAgentBrain(main, places, projectUrl, signedInAccountOn);
+  return held !== null && held.folder !== null ? held : (open ?? held);
 }
 
 export function registrationBrain(

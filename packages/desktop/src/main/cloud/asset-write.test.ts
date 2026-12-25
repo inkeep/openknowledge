@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
   appendFileSync,
@@ -21,11 +22,19 @@ import {
   CLOUD_ASSET_WRITE_LISTED_ASSETS_MAX,
   CLOUD_ASSET_WRITE_PAGE_ID_MAX_LENGTH,
 } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { LocalAccount } from '@inkeep/openknowledge-core/local-api';
 import { CLOUD_UPLOAD_LIMITS, type UploadLimits } from '@inkeep/openknowledge-core/uploads';
 import type { AssetWriteRoot } from '@inkeep/openknowledge-daemon/bindings';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { CLOUD_ASSET_WRITE_BYTES_MAX } from '../../shared/asset-write-bytes-max.ts';
-import { type AssetPublisher, createAssetPublisher } from './asset-publish.ts';
+import type { DownloadMarks } from '../download-mark.ts';
+import { accountIdFor, createAccountRead } from '../endpoint-client/account-read.ts';
+import { SIGNED_IN, SIGNED_OUT } from '../endpoint-client/endpoint-client.test-helper.ts';
+import {
+  type AssetPublisher,
+  type AssetPublishSource,
+  createAssetPublisher,
+} from './asset-publish.ts';
 import { type AssetWriteHandoff, createAssetWriter, uploadNowHandoff } from './asset-write.ts';
 
 const log = vi.hoisted(() => ({ warn: vi.fn(), error: vi.fn(), info: vi.fn(), debug: vi.fn() }));
@@ -94,9 +103,12 @@ describe('createAssetWriter', () => {
   let destination: AssetWriteRoot;
   let rootAsks: number;
   let advertised: UploadLimits;
+  let signedIn: string | null;
 
   function writer(publisher: AssetPublisher = createAssetPublisher()) {
     return createAssetWriter({
+      signedInAccountOn: () => signedIn,
+      accountKnown: async () => true,
       writeRoot: () => {
         rootAsks += 1;
         return destination;
@@ -177,6 +189,7 @@ describe('createAssetWriter', () => {
     attachmentFolderPath = './';
     destination = { kind: 'folder', folder, projectDir: folder };
     rootAsks = 0;
+    signedIn = 'account-one';
     advertised = BRAIN_LIMITS;
   });
 
@@ -453,6 +466,332 @@ describe('createAssetWriter', () => {
     });
     expect(listTree(folder)).toEqual(before);
     expect(handoffs).toEqual([]);
+  });
+
+  describe('while main reads again who is signed in', () => {
+    const ANOTHER = { ...SIGNED_IN, accountId: 'usr_grace' };
+    const UNANSWERED = new Error('the background process did not answer');
+
+    async function dropDuringAccountRead(
+      moment: 'at the drop' | 'while the file is checked',
+      name: string,
+      answer: LocalAccount | Error,
+    ) {
+      const reads: PromiseWithResolvers<LocalAccount>[] = [];
+      const account = createAccountRead({
+        endpoint: {
+          current: () => ({
+            origin: 'https://127.0.0.1:1',
+            capability: 'capability',
+            fingerprint256: 'AA',
+          }),
+          subscribe: () => () => {},
+        },
+        client: {
+          account: {
+            get: () => {
+              const read = Promise.withResolvers<LocalAccount>();
+              reads.push(read);
+              return read.promise;
+            },
+          },
+        },
+      });
+      onTestFinished(() => account.dispose());
+      reads[0]?.resolve(SIGNED_IN);
+      await account.settled();
+      const signedInAccountOn = (brainUrl: string) => accountIdFor(account.current(), brainUrl);
+      const waiting = Promise.withResolvers<void>();
+      const checking = Promise.withResolvers<void>();
+      const checked = Promise.withResolvers<void>();
+      const asset = createAssetWriter({
+        signedInAccountOn,
+        accountKnown: async () => {
+          if (account.current().status === 'unknown') waiting.resolve();
+          return (await account.settled()).status !== 'unknown';
+        },
+        writeRoot: (brainUrl) =>
+          signedInAccountOn(brainUrl) === null
+            ? { kind: 'refused', reason: 'staging-unavailable' }
+            : destination,
+        isBound: (brainUrl) => signedInAccountOn(brainUrl) !== null,
+        rememberAttachmentFolder: () => attachmentFolderPath,
+        publisher: createAssetPublisher(),
+        onWritten: (handoff) => handoffs.push(handoff),
+        now: () => NOW,
+        downloadMarks: {
+          read: async () => {
+            checking.resolve();
+            await checked.promise;
+            return { kind: 'unmarked' };
+          },
+        },
+      });
+      const bytes = name.endsWith('.md') ? Buffer.from('# Plan\n') : PNG;
+      const request = dropRequest(droppedFile(name, bytes), name);
+      if (moment === 'at the drop') account.accountChanged();
+      const drop = asset.write(BRAIN, request);
+      if (moment === 'while the file is checked') {
+        await checking.promise;
+        account.accountChanged();
+      }
+      checked.resolve();
+      await Promise.race([waiting.promise, drop]);
+      expect(account.current()).toEqual({ status: 'unknown' });
+      expect(reads).toHaveLength(2);
+      if (answer instanceof Error) reads[1]?.reject(answer);
+      else reads[1]?.resolve(answer);
+      return await drop;
+    }
+
+    test.each([
+      ['at the drop', 'photo.png'],
+      ['at the drop', 'plan.md'],
+      ['while the file is checked', 'photo.png'],
+      ['while the file is checked', 'plan.md'],
+    ] as const)(
+      'a drop caught %s waits for the answer, and the same account gets its %s',
+      async (moment, name) => {
+        await expect(dropDuringAccountRead(moment, name, SIGNED_IN)).resolves.toMatchObject({
+          ok: true,
+        });
+        expect(listTree(folder)).toHaveLength(2);
+      },
+    );
+
+    test.each([
+      ['at the drop', 'nobody', SIGNED_OUT, 'staging-unavailable'],
+      ['at the drop', 'no answer', UNANSWERED, 'account-unread'],
+      ['while the file is checked', 'nobody', SIGNED_OUT, 'staging-unavailable'],
+      ['while the file is checked', 'another account', ANOTHER, 'staging-unavailable'],
+      ['while the file is checked', 'no answer', UNANSWERED, 'account-unread'],
+    ] as const)(
+      'a drop caught %s that finds %s writes nothing and says which it was',
+      async (moment, _found, answer, reason) => {
+        const before = listTree(folder);
+        for (const name of ['photo.png', 'plan.md']) {
+          await expect(dropDuringAccountRead(moment, name, answer)).resolves.toEqual({
+            ok: false,
+            reason,
+          });
+        }
+        expect(listTree(folder)).toEqual(before);
+        expect(handoffs).toEqual([]);
+      },
+    );
+  });
+
+  describe('the download mark of a dropped file', () => {
+    function writerReading(read: DownloadMarks['read']) {
+      const published: AssetPublishSource[] = [];
+      const publisher = createAssetPublisher();
+      const asset = createAssetWriter({
+        signedInAccountOn: () => signedIn,
+        accountKnown: async () => true,
+        writeRoot: () => destination,
+        isBound: () => true,
+        rememberAttachmentFolder: () => attachmentFolderPath,
+        publisher: {
+          publish(request) {
+            published.push(request.source);
+            return publisher.publish(request);
+          },
+        },
+        onWritten: (handoff) => handoffs.push(handoff),
+        now: () => NOW,
+        downloadMarks: { read },
+      });
+      return { asset, published };
+    }
+
+    test('is read from the file that was checked and handed on with its bytes', async () => {
+      const source = droppedFile('photo.png', PNG);
+      const read = vi.fn<DownloadMarks['read']>(async () => ({ kind: 'marked', mark: '30 30' }));
+      const { asset, published } = writerReading(read);
+
+      await expect(asset.write(BRAIN, dropRequest(source, 'photo.png'))).resolves.toMatchObject({
+        ok: true,
+      });
+
+      const { dev, ino } = statSync(source, { bigint: true });
+      expect(read.mock.calls.map(([file]) => file)).toEqual([{ real: source, dev, ino }]);
+      expect(published).toMatchObject([{ kind: 'file', downloadMark: '30 30' }]);
+    });
+
+    test.each<{
+      found: Awaited<ReturnType<DownloadMarks['read']>>;
+      result: { ok: boolean; reason?: string };
+    }>([
+      { found: { kind: 'unmarked' }, result: { ok: true } },
+      { found: { kind: 'unsupported', code: 'ENOTSUP' }, result: { ok: true } },
+      { found: { kind: 'source-changed' }, result: { ok: false, reason: 'unreadable' } },
+      {
+        found: {
+          kind: 'unreadable',
+          cause: 'download-mark-unreadable',
+          error: Object.assign(new Error('bad disk'), { code: 'EIO' }),
+        },
+        result: { ok: false, reason: 'unreadable' },
+      },
+    ])('answering $found.kind ends the drop with ok $result.ok', async ({ found, result }) => {
+      const { asset, published } = writerReading(async () => found);
+      await expect(
+        asset.write(BRAIN, dropRequest(droppedFile('photo.png', PNG), 'photo.png')),
+      ).resolves.toMatchObject(result);
+      for (const source of published) expect(source).not.toHaveProperty('downloadMark');
+      expect(listTree(folder)).toHaveLength(result.ok ? 2 : 1);
+    });
+
+    test.each([
+      { next: 'account-two', who: 'another account' },
+      { next: null, who: 'nobody' },
+    ])(
+      'finding $who signed in once it was read ends the drop with nothing written or handed on',
+      async ({ next }) => {
+        const reading = Promise.withResolvers<void>();
+        const answer = Promise.withResolvers<Awaited<ReturnType<DownloadMarks['read']>>>();
+        const { asset, published } = writerReading(() => {
+          reading.resolve();
+          return answer.promise;
+        });
+        const before = listTree(folder);
+        const drop = asset.write(BRAIN, dropRequest(droppedFile('photo.png', PNG), 'photo.png'));
+        await reading.promise;
+        signedIn = next;
+        answer.resolve({ kind: 'unmarked' });
+
+        await expect(drop).resolves.toEqual({ ok: false, reason: 'staging-unavailable' });
+        expect(published).toEqual([]);
+        expect(listTree(folder)).toEqual(before);
+        expect(handoffs).toEqual([]);
+      },
+    );
+
+    test.runIf(process.platform === 'darwin')('stays on the file that lands on a Mac', async () => {
+      const source = droppedFile('photo.png', PNG);
+      const mark = '0083;6a1b2c3d;Safari;ABCDEF01-2345-6789-ABCD-EF0123456789';
+      const attribute = 'com.apple.quarantine';
+      execFileSync('/usr/bin/xattr', ['-w', attribute, mark, source]);
+      await writer().write(BRAIN, dropRequest(source, 'photo.png'));
+      const landed = join(folder, 'notes', 'photo.png');
+      expect(execFileSync('/usr/bin/xattr', ['-p', attribute, landed], { encoding: 'utf8' })).toBe(
+        `${mark}\n`,
+      );
+    });
+
+    test.runIf(process.platform === 'win32')(
+      'stays on the file that lands on Windows',
+      async () => {
+        const source = droppedFile('photo.png', PNG);
+        const zone = '[ZoneTransfer]\r\nZoneId=3\r\nHostUrl=https://example.com/photo.png\r\n';
+        writeFileSync(`${source}:Zone.Identifier`, zone);
+        await writer().write(BRAIN, dropRequest(source, 'photo.png'));
+        expect(readFileSync(`${join(folder, 'notes', 'photo.png')}:Zone.Identifier`, 'utf8')).toBe(
+          zone,
+        );
+      },
+    );
+  });
+
+  describe('a folder the disk knows under another name', () => {
+    const REFUSED = { ok: false, reason: 'name-refused', nameReason: 'folder-ignored' };
+
+    function storedAs(asked: string, stored: string) {
+      const original = realpathSync.native;
+      const native = vi.spyOn(realpathSync, 'native');
+      native.mockImplementation((path, options) => {
+        const real = original(path, options as BufferEncoding);
+        const rel = relative(folder, real);
+        return rel === asked || rel.startsWith(`${asked}${sep}`)
+          ? join(folder, stored, relative(asked, rel))
+          : real;
+      });
+      onTestFinished(() => native.mockRestore());
+    }
+
+    test.each(['NODE_M~1', 'node_m~2', 'plans/NODE_M~1', 'NODE_M~1/pkg', 'WORKTR~1'])(
+      'a Windows short name for a folder that never syncs, %s, is refused in a synced and a staging folder',
+      async (short) => {
+        const target = { parentPath: `${short}/page.md` };
+        for (const kind of ['folder', 'staging'] as const) {
+          destination = { kind, folder, projectDir: folder };
+          await expect(
+            writer().write(BRAIN, dropRequest(droppedFile('a.png', PNG), 'a.png', target)),
+          ).resolves.toEqual(REFUSED);
+        }
+        expect(listTree(folder)).toEqual(['notes:dir']);
+        expect(handoffs).toEqual([]);
+      },
+    );
+
+    test('a Windows short name for a Git folder stays refused as reserved', async () => {
+      await expect(
+        writer().write(
+          BRAIN,
+          dropRequest(droppedFile('a.png', PNG), 'a.png', { parentPath: 'GIT~1/page.md' }),
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'name-refused', nameReason: 'reserved-path' });
+    });
+
+    test('a folder whose own name only looks like a short name takes the drop', async () => {
+      await expect(
+        writer().write(
+          BRAIN,
+          dropRequest(droppedFile('a.png', PNG), 'a.png', { parentPath: 'plans~1/page.md' }),
+        ),
+      ).resolves.toEqual({ ok: true, path: 'plans~1/a.png', deduped: false });
+    });
+
+    test.each([
+      { stored: 'node_modules', parentPath: 'shared/page.md' },
+      { stored: 'node_modules', parentPath: 'shared/new/deep/page.md' },
+      { stored: '.worktrees', parentPath: 'shared/page.md' },
+      { stored: '.ssh', parentPath: 'shared/page.md' },
+      { stored: '.openknowledge', parentPath: 'shared/page.md' },
+      { stored: 'private', parentPath: 'shared/page.md' },
+    ])(
+      'a drop into $parentPath is refused when the disk stores that folder as $stored',
+      async ({ stored, parentPath }) => {
+        writeFileSync(join(folder, '.gitignore'), 'private/\n');
+        mkdirSync(join(folder, 'shared'));
+        storedAs('shared', stored);
+
+        await expect(
+          writer().write(BRAIN, dropRequest(droppedFile('a.png', PNG), 'a.png', { parentPath })),
+        ).resolves.toMatchObject({ ok: false, reason: 'name-refused' });
+
+        expect(listTree(folder)).toEqual(['.gitignore:9', 'notes:dir', 'shared:dir']);
+        expect(handoffs).toEqual([]);
+      },
+    );
+
+    test('a folder stored under another spelling that syncs takes the drop', async () => {
+      mkdirSync(join(folder, 'shared'));
+      storedAs('shared', 'Shared');
+
+      await expect(
+        writer().write(
+          BRAIN,
+          dropRequest(droppedFile('a.png', PNG), 'a.png', { parentPath: 'shared/page.md' }),
+        ),
+      ).resolves.toEqual({ ok: true, path: 'shared/a.png', deduped: false });
+    });
+
+    test('a folder whose stored name cannot be read refuses the drop as a disk problem', async () => {
+      mkdirSync(join(folder, 'shared'));
+      const native = vi.spyOn(realpathSync, 'native').mockImplementation(() => {
+        throw Object.assign(new Error('denied'), { code: 'EACCES' });
+      });
+      onTestFinished(() => native.mockRestore());
+
+      await expect(
+        writer().write(
+          BRAIN,
+          dropRequest(droppedFile('a.png', PNG), 'a.png', { parentPath: 'shared/page.md' }),
+        ),
+      ).resolves.toEqual({ ok: false, reason: 'disk' });
+      expect(listTree(folder)).toEqual(['notes:dir', 'shared:dir']);
+    });
   });
 
   describe('a dropped Markdown file', () => {
@@ -813,6 +1152,7 @@ describe('createAssetWriter', () => {
     expect(handoffs).toEqual([
       {
         projectUrl: BRAIN,
+        account: 'account-one',
         root: { kind: 'folder', folder },
         relPath: 'notes/photo.png',
         sha256: sha256(JPEG),

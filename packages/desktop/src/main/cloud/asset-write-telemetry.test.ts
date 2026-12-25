@@ -88,6 +88,8 @@ async function loadWriter(
 ) {
   const { createAssetWriter } = await import('./asset-write.ts');
   return createAssetWriter({
+    signedInAccountOn: () => 'account-one',
+    accountKnown: async () => true,
     writeRoot: () => ({ kind: root, folder, projectDir: folder }),
     isBound: () => root === 'folder',
     rememberAttachmentFolder: () => undefined,

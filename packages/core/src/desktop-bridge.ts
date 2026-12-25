@@ -2527,6 +2527,7 @@ export const CLOUD_ASSET_WRITE_REFUSALS = [
   'not-cloud-window',
   'invalid-request',
   'staging-unavailable',
+  'account-unread',
   'folder-missing',
   'unreadable',
   'too-large',

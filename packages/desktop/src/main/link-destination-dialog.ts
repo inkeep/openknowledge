@@ -1,9 +1,8 @@
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
-import { escapeNameForPrompt } from '@inkeep/openknowledge-core/unsafe-name-characters';
-import { graphemePrefix, graphemeSuffix } from '@inkeep/openknowledge-core/utils/grapheme-clip';
 import type { BrowserWindow, Dialog, MessageBoxOptions } from 'electron';
 import { getLogger } from './desktop-logger.ts';
 import type { MenuTranslator } from './menu-translator.ts';
+import { LONGEST_SHOWN_LOCATION, shownInDialog } from './native-dialog-text.ts';
 import type { FileOrFolderLink, LinkLocation } from './url-scheme.ts';
 
 export interface TrustedComputers {
@@ -22,17 +21,6 @@ interface LinkDestinationPromptDeps {
 
 const LONGEST_SHOWN_COMPUTER_NAME = 253;
 const LONGEST_SHOWN_NAME = 120;
-const LONGEST_SHOWN_LOCATION = 260;
-
-function shown(text: string, longest: number): string {
-  const escaped = escapeNameForPrompt(text);
-  const characters = [...escaped];
-  if (characters.length <= longest) return escaped;
-  const start = Math.ceil(longest / 2);
-  const head = graphemePrefix(escaped, characters.slice(0, start).join('').length);
-  const tail = graphemeSuffix(escaped, characters.slice(start - longest).join('').length);
-  return `${head}\u2026${tail}`;
-}
 
 function locationOf(link: FileOrFolderLink): string {
   return link.kind === 'file' ? link.path : link.folder;
@@ -58,7 +46,7 @@ function promptOptions(
   offerToRemember: boolean,
 ): MessageBoxOptions {
   const folder = link.kind === 'folder';
-  const name = shown(lastSegment(locationOf(link)), LONGEST_SHOWN_NAME);
+  const name = shownInDialog(lastSegment(locationOf(link)), LONGEST_SHOWN_NAME);
   const buttons = [
     translate(
       folder
@@ -67,7 +55,7 @@ function promptOptions(
     ),
     translate(NATIVE_MENU_LABELS.linkDestinationCancel),
   ];
-  const detail = shown(locationOf(link), LONGEST_SHOWN_LOCATION);
+  const detail = shownInDialog(locationOf(link), LONGEST_SHOWN_LOCATION);
   if (location.kind === 'unrecognized') {
     return {
       message: translate(
@@ -80,7 +68,7 @@ function promptOptions(
       buttons,
     };
   }
-  const host = shown(location.name, LONGEST_SHOWN_COMPUTER_NAME);
+  const host = shownInDialog(location.name, LONGEST_SHOWN_COMPUTER_NAME);
   return {
     message: translate(
       folder

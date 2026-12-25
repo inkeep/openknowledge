@@ -14,7 +14,7 @@ import { agentBrainFor } from '../agents/agent-brain.ts';
 import { createAgentHost } from '../agents/agent-host.ts';
 import { openCloudAgentBrain } from '../agents/window-agent-brain.ts';
 import { CLOUD_SERVER, cloudBrainRef } from '../landing/references.test-helper.ts';
-import type { CloudAssetDrops } from '../state-store.ts';
+import { emptyState, type SavedAssetDrops } from '../state-store.ts';
 import { installWithStandIns } from '../window-states/shell-window-main.test-helper.ts';
 import { createAssetDropRegistry } from './asset-drops.ts';
 import { createAssetStatusRelay } from './asset-status-relay.ts';
@@ -30,7 +30,11 @@ function remoteFolders(state: CloudFolderState | null | undefined) {
   const remote = createRemoteFolderBindingManager({
     request: (kind) =>
       kind === 'folder-states'
-        ? Promise.resolve(state === undefined ? [] : [{ projectUrl: BRAIN, state }])
+        ? Promise.resolve(
+            state === undefined
+              ? []
+              : [{ projectUrl: BRAIN, folder: state?.folder, principalId: 'principal-bob', state }],
+          )
         : Promise.reject(new Error('no relayed call is expected')),
     roots: {
       loadBindings: () => [],
@@ -56,7 +60,11 @@ function remoteFolders(state: CloudFolderState | null | undefined) {
     },
   });
   onTestFinished(() => remote.dispose());
-  return { remote, deliver };
+  return {
+    remote,
+    deliver: (event: FolderRelayEvent) =>
+      deliver(event.kind === 'state' ? { principalId: 'principal-bob', ...event } : event),
+  };
 }
 
 function folderState(folder: string): CloudFolderState {
@@ -77,24 +85,39 @@ function folderState(folder: string): CloudFolderState {
   };
 }
 
+const BOB = 'principal-bob';
+const ALICE = 'principal-alice';
+
 function rig(onBindingChange: (event: CloudFolderStateEvent) => void = () => {}) {
-  let stored: CloudAssetDrops = {};
-  const relay = createAssetStatusRelay({ windows: () => [], brainOf: () => BRAIN });
+  let stored: SavedAssetDrops = emptyState();
+  const account: { signedIn: string | null } = { signedIn: BOB };
+  const signedInAccountOn = () => account.signedIn;
+  const relay = createAssetStatusRelay({
+    windows: () => [],
+    brainOf: () => BRAIN,
+    signedInAccountOn,
+    windowShowsUnder: () => true,
+  });
   const drops = createAssetDropRegistry({
+    signedInAccountOn,
+    accountRoots: (_brainUrl, owner) => [
+      { kind: 'folder', folder: owner === ALICE ? ALICE_FOLDER : BOB_FOLDER },
+    ],
     load: () => stored,
     save: (next) => {
       stored = next;
     },
     tracked: relay.tracked,
   });
-  const follow = followFolderState({ relay, drops, onBindingChange });
-  return { relay, drops, follow };
+  const follow = followFolderState({ relay, drops, signedInAccountOn, onBindingChange });
+  return { relay, drops, follow, account };
 }
 
 function aliceUploadPending(r: ReturnType<typeof rig>): void {
   r.follow({ projectUrl: BRAIN, state: folderState(ALICE_FOLDER) });
   r.drops.written({
     projectUrl: BRAIN,
+    account: BOB,
     relPath: 'notes/shot.png',
     sha256: 'a'.repeat(64),
     deduped: false,
@@ -240,6 +263,130 @@ describe('a brain whose folder changes hands between accounts', () => {
     expect(r.drops.dropAt(BRAIN, 'notes/shot.png')).toBeNull();
   });
 
+  test.each([
+    { next: folderState(BOB_FOLDER), shows: 'its own folder' },
+    { next: null, shows: 'no folder' },
+  ])(
+    'the files of the account that signs in next survive its first folder report, with $shows',
+    ({ next }) => {
+      const changes: CloudFolderStateEvent[] = [];
+      const r = rig((event) => changes.push(event));
+      r.account.signedIn = ALICE;
+      r.follow({ projectUrl: BRAIN, state: folderState(ALICE_FOLDER) });
+      const pending = (relPath: string, account: string) => {
+        r.drops.written({
+          projectUrl: BRAIN,
+          account,
+          relPath,
+          sha256: 'a'.repeat(64),
+          deduped: false,
+          root: { kind: 'folder', folder: account === ALICE ? ALICE_FOLDER : BOB_FOLDER },
+        });
+        const status = { kind: 'waiting-for-connection' } as const;
+        r.relay.observe(BRAIN, { kind: 'upload-status', relPath, status }, 'folder', account);
+      };
+      pending('alice.png', ALICE);
+      r.account.signedIn = null;
+      pending('bob.png', BOB);
+      r.account.signedIn = BOB;
+
+      r.follow({
+        projectUrl: BRAIN,
+        state: next,
+        ...(next === null ? { bindingRetained: true } : {}),
+      });
+
+      expect(changes).toHaveLength(2);
+      expect(r.relay.seed(BRAIN).map((entry) => entry.relPath)).toEqual(['bob.png']);
+      expect(r.drops.dropAt(BRAIN, 'bob.png')).not.toBeNull();
+      r.account.signedIn = ALICE;
+      expect(r.relay.seed(BRAIN)).toEqual([]);
+      expect(r.drops.dropAt(BRAIN, 'alice.png')).not.toBeNull();
+    },
+  );
+
+  describe('a folder that finishes unlinking late', () => {
+    const waiting = { kind: 'waiting-for-connection' } as const;
+    const aliceUnlinked = {
+      projectUrl: BRAIN,
+      state: null,
+      folder: ALICE_FOLDER,
+      principalId: ALICE,
+    } as const;
+
+    function bothPending() {
+      const r = rig();
+      for (const [account, folder] of [
+        [ALICE, ALICE_FOLDER],
+        [BOB, BOB_FOLDER],
+      ] as const) {
+        const relPath = `${account}.png`;
+        r.drops.written({
+          projectUrl: BRAIN,
+          account,
+          relPath,
+          sha256: 'a'.repeat(64),
+          deduped: false,
+          root: { kind: 'folder', folder },
+        });
+        r.relay.observe(
+          BRAIN,
+          { kind: 'upload-status', relPath, status: waiting },
+          'folder',
+          account,
+        );
+      }
+      const kept = (account: string) => {
+        const before = r.account.signedIn;
+        r.account.signedIn = account;
+        const relPath = `${account}.png`;
+        const found = {
+          status: r.relay.tracked(BRAIN, relPath),
+          drop: r.drops.dropAt(BRAIN, relPath) !== null,
+        };
+        r.account.signedIn = before;
+        return found;
+      };
+      return { ...r, kept };
+    }
+
+    test('after the next account signs in, loses its own files and leaves those of the next account', () => {
+      const r = bothPending();
+      r.account.signedIn = ALICE;
+      r.follow({ projectUrl: BRAIN, state: folderState(ALICE_FOLDER) });
+      r.follow({ ...aliceUnlinked, bindingRetained: true });
+      r.account.signedIn = BOB;
+      expect(r.kept(ALICE)).toEqual({ status: false, drop: true });
+
+      r.follow(aliceUnlinked);
+
+      expect(r.kept(ALICE)).toEqual({ status: false, drop: false });
+      expect(r.kept(BOB)).toEqual({ status: true, drop: true });
+    });
+
+    test('while no account is read and none was shown, still loses its own files only', () => {
+      const r = bothPending();
+      r.account.signedIn = null;
+
+      r.follow(aliceUnlinked);
+
+      expect(r.kept(ALICE)).toEqual({ status: false, drop: false });
+      expect(r.kept(BOB)).toEqual({ status: true, drop: true });
+    });
+
+    test('from a background process that names no account, counts as the folder of the account last shown', () => {
+      const r = bothPending();
+      r.account.signedIn = ALICE;
+      r.follow({ projectUrl: BRAIN, state: folderState(ALICE_FOLDER) });
+      r.account.signedIn = BOB;
+
+      r.follow({ projectUrl: BRAIN, state: null });
+
+      expect(r.kept(ALICE)).toEqual({ status: false, drop: false });
+      expect(r.kept(BOB)).toEqual({ status: true, drop: true });
+    });
+  });
+
   test('a reconnect that omits the active binding clears its pending upload', async () => {
     const r = rig();
     const { remote, deliver } = remoteFolders(undefined);
@@ -267,6 +414,7 @@ describe('a brain whose folder changes hands between accounts', () => {
       deliver({ kind: 'state', projectUrl: BRAIN, state: folderState(ALICE_FOLDER) });
       r.drops.written({
         projectUrl: BRAIN,
+        account: BOB,
         relPath: 'notes/shot.png',
         sha256: 'a'.repeat(64),
         deduped: false,

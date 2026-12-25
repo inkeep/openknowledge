@@ -205,6 +205,8 @@ describe('a written file reaching the daemon', () => {
         forkHost: () => realFolderHost({ uploadNow, reconcileNow: async () => {} }),
       });
       const writer = createAssetWriter({
+        signedInAccountOn: () => 'account-one',
+        accountKnown: async () => true,
         writeRoot: () => ({ kind: 'folder', folder, projectDir: folder }),
         isBound: () => true,
         rememberAttachmentFolder: () => './',
@@ -410,6 +412,7 @@ describe('staged files for a brain with no synced folder', () => {
       },
       localFolder: () => null,
       cloudFolders: () => h.manager,
+      signedInAccountOn: () => PRINCIPAL_A,
       terminalAvailable: () => true,
       home: () => HOME_FOLDER,
       showsHome: () => false,
@@ -454,13 +457,24 @@ describe('staged files for a brain with no synced folder', () => {
         logger: { error: () => {} },
       },
       subscribe: (listener) =>
-        h.manager.onDaemonEvent((brainUrl, event, root) =>
-          listener({ kind: 'daemon', projectUrl: brainUrl, event, root }),
+        h.manager.onDaemonEvent((brainUrl, event, root, owner) =>
+          listener({
+            kind: 'daemon',
+            projectUrl: brainUrl,
+            event,
+            root,
+            ...(owner === null ? {} : { principalId: owner }),
+          }),
         ),
     });
     onTestFinished(() => remote.dispose());
-    const assetStatus = createAssetStatusRelay({ windows: () => [], brainOf: () => null });
-    remote.onDaemonEvent((brainUrl, event, root) => assetStatus.observe(brainUrl, event, root));
+    const assetStatus = createAssetStatusRelay({
+      windows: () => [],
+      brainOf: () => null,
+      signedInAccountOn: () => PRINCIPAL_A,
+      windowShowsUnder: () => true,
+    });
+    remote.onDaemonEvent(assetStatus.observe);
 
     expect(remote.writeRoot(URL_A)).toEqual({
       kind: 'staging',
@@ -468,7 +482,7 @@ describe('staged files for a brain with no synced folder', () => {
       projectDir: STAGED_A,
     });
     await expect(
-      remote.uploadNow(URL_A, pasted, { kind: 'staging', folder: STAGED_A }),
+      remote.uploadNow(URL_A, pasted, { kind: 'staging', folder: STAGED_A }, PRINCIPAL_A),
     ).resolves.toBe('queued');
 
     expect(h.hosts).toEqual([]);

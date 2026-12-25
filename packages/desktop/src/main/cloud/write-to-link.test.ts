@@ -134,6 +134,8 @@ describe('write-to-link timing composed with the project-scoped relay', () => {
     const relay = createAssetStatusRelay({
       windows: () => [{ id: 1, send: () => {} }],
       brainOf: (id) => (id === 1 ? BRAIN_A : null),
+      signedInAccountOn: () => 'account-one',
+      windowShowsUnder: () => true,
       onCreatedDelivered: (brainUrl, relPath) => timer.created(brainUrl, relPath),
     });
     const writer = timer.track(answering({ ok: true, path: 'shot.png', deduped: false }));

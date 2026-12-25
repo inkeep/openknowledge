@@ -15,6 +15,7 @@ import type {
   HostAnswer,
   LocalEndpointRead as HostEndpointRead,
 } from '../background/client/host-client.ts';
+import { ACCOUNT } from '../landing/references.test-helper.ts';
 import {
   installShellWindowMain,
   type ShellWindowHost,
@@ -332,6 +333,7 @@ export function installWithStandIns(
     },
     revealFolder: () => true,
     cloudFolders: () => null,
+    signedInAccountOn: () => ACCOUNT.accountId,
     terminalAvailable: () => true,
     home: () => '/Users/someone',
     startKeepalive: (lockDir) => {

@@ -30,7 +30,7 @@ import type {
   SyncedItem,
   SyncedLocation,
 } from '@inkeep/openknowledge-daemon/bindings';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { runningAsRoot } from '../../../../../test-support/capabilities.test-helper.ts';
 import { restrictFilePermissions } from '../../../../../test-support/file-permissions.test-helper.ts';
 import type { CloudSignOutPending } from '../../shared/bridge-contract.ts';
@@ -185,6 +185,7 @@ interface Rig {
   refreshAgentBrain: ReturnType<typeof vi.fn<(brainUrl: string) => Promise<void>>>;
   pending: { value: CloudSignOutPending };
   runtime: CloudWindowLookup;
+  account: { signedIn: string | null; known: () => Promise<boolean> };
   heldChatHosts: Set<string>;
   folderBindings: FolderBindingManager;
   dispatch: (
@@ -363,13 +364,15 @@ function makeRig(
     brainId: BRAIN_ID,
   });
   const refreshAgentBrain = vi.fn(async (_brainUrl: string) => {});
+  const account: Rig['account'] = { signedIn: 'acct_one', known: async () => true };
   const heldChatHosts = new Set<string>();
   const teardown = registerCloudIpc(runtime, {
     refreshAgentBrain,
     shownCloudBrain: (id) =>
       id === CLOUD_WINDOW ? { brain, reportedAccountId: 'acct_one', name: brainName } : null,
-    holdsChatsOf: (_event, host) => heldChatHosts.has(host),
-    signedInAccountOn: () => 'acct_one',
+    heldChatOf: (_event, host) => (heldChatHosts.has(host) ? { account: 'acct_one' } : null),
+    signedInAccountOn: () => account.signedIn,
+    accountKnown: () => account.known(),
     folderAssets: { relay: { forget: () => {} }, drops: { forget: () => {} } },
     broadcastFolderState: (event) => broadcasts.push(event),
     folderBindings,
@@ -452,6 +455,7 @@ function makeRig(
     refreshAgentBrain,
     pending,
     runtime,
+    account,
     heldChatHosts,
     folderBindings,
     dispatch: (request, sender = CLOUD_WINDOW) =>
@@ -1210,12 +1214,50 @@ describe('folder-state broadcast', () => {
       (id) => ({ webContents: { id, isDestroyed: () => id === DEAD_WINDOW, send: vi.fn() } }),
     );
     const event = { projectUrl: BRAIN, state: null };
-    broadcastCloudFolderState(rig.runtime, windows, event);
+    broadcastCloudFolderState(rig.runtime, windows, event, () => false);
     expect(windows[0]?.webContents.send.mock.calls).toEqual([['ok:cloud:folder-state', event]]);
     for (const window of windows.slice(1)) expect(window.webContents.send).not.toHaveBeenCalled();
     for (const window of windows) window.webContents.send.mockClear();
-    broadcastCloudFolderState(null, windows, event);
+    broadcastCloudFolderState(null, windows, event, () => true);
     for (const window of windows) expect(window.webContents.send).not.toHaveBeenCalled();
+  });
+
+  test('a folder is broadcast only to the windows that may read it', () => {
+    const rig = makeRig();
+    const SECOND_CLOUD_WINDOW = 73;
+    rig.runtime.cloudWindowSpec = (id) =>
+      id === CLOUD_WINDOW || id === SECOND_CLOUD_WINDOW ? spec('Notes') : null;
+    const windows = [CLOUD_WINDOW, SECOND_CLOUD_WINDOW].map((id) => ({
+      webContents: { id, isDestroyed: () => false, send: vi.fn() },
+    }));
+    const event = { projectUrl: BRAIN, state: movedFolder('/Users/me/Notes') };
+    const asked: [number, string][] = [];
+    broadcastCloudFolderState(rig.runtime, windows, event, (id, brainUrl) => {
+      asked.push([id, brainUrl]);
+      return id === SECOND_CLOUD_WINDOW;
+    });
+    expect(asked).toEqual([
+      [CLOUD_WINDOW, BRAIN],
+      [SECOND_CLOUD_WINDOW, BRAIN],
+    ]);
+    expect(windows[0]?.webContents.send).not.toHaveBeenCalled();
+    expect(windows[1]?.webContents.send.mock.calls).toEqual([['ok:cloud:folder-state', event]]);
+  });
+
+  test('a folder that goes away is broadcast without the folder or the account it belonged to', () => {
+    const rig = makeRig();
+    const window = { webContents: { id: CLOUD_WINDOW, isDestroyed: () => false, send: vi.fn() } };
+    const gone = {
+      projectUrl: BRAIN,
+      state: null,
+      folder: '/Users/me/Notes',
+      principalId: 'acct_two',
+      bindingRetained: true,
+    } as const;
+    broadcastCloudFolderState(rig.runtime, [window], gone, () => false);
+    expect(window.webContents.send.mock.calls).toEqual([
+      ['ok:cloud:folder-state', { projectUrl: BRAIN, state: null, bindingRetained: true }],
+    ]);
   });
 
   function movedFolder(folder: string) {
@@ -1236,6 +1278,25 @@ describe('folder-state broadcast', () => {
     };
     return state;
   }
+
+  test.for([
+    { signedIn: 'acct_one', answers: true, who: 'the account the window shows' },
+    { signedIn: 'acct_two', answers: false, who: 'another account' },
+    { signedIn: null, answers: false, who: 'nobody' },
+  ])(
+    'get-folder-state with $who signed in answers a folder: $answers',
+    async ({ signedIn, answers }, { onTestFinished }) => {
+      const rig = makeRig();
+      onTestFinished(rig.teardown);
+      const state = movedFolder('/Users/me/Notes');
+      vi.spyOn(rig.folderBindings, 'getState').mockReturnValue(state);
+      rig.account.signedIn = signedIn;
+      await expect(rig.dispatch({ kind: 'get-folder-state', brainUrl: BRAIN })).resolves.toEqual({
+        kind: 'get-folder-state',
+        result: answers ? state : null,
+      });
+    },
+  );
 
   test('direct reads and broadcasts follow the latest of two moves while both register', async ({
     onTestFinished,
@@ -1628,6 +1689,8 @@ describe('ok:cloud:dispatch asset-write', () => {
     return makeRig(
       'Team notes',
       createAssetWriter({
+        signedInAccountOn: () => 'acct_one',
+        accountKnown: async () => true,
         writeRoot: (boundUrl) => {
           const folder = boundFolders[boundUrl];
           return folder === undefined
@@ -1856,6 +1919,47 @@ describe('ok:cloud:dispatch asset-write', () => {
     });
     expect(snapshot()).toEqual(before);
     expect(handoffs.map((handoff) => handoff.projectUrl)).toEqual([brainUrl(1)]);
+  });
+
+  test.each([{ signedIn: 'acct_two' }, { signedIn: null }])(
+    'a window still showing one account writes nothing while $signedIn is signed in',
+    async ({ signedIn }) => {
+      const rig = assetRig({ [BRAIN]: folders.bound });
+      rig.account.signedIn = signedIn;
+      const before = snapshot();
+
+      await expect(rig.dispatch(paste())).resolves.toEqual({
+        kind: 'asset-write',
+        result: { ok: false, reason: 'staging-unavailable' },
+      });
+      expect(snapshot()).toEqual(before);
+      expect(handoffs).toEqual([]);
+    },
+  );
+
+  test('a window that shows the signed-in account waits out a new read of it, and is not told it is signed out when that read fails', async () => {
+    const rig = assetRig({ [BRAIN]: folders.bound });
+    const known = Promise.withResolvers<boolean>();
+    const asked = Promise.withResolvers<void>();
+    rig.account.signedIn = null;
+    rig.account.known = () => {
+      asked.resolve();
+      return known.promise;
+    };
+    const written = rig.dispatch(paste());
+    await Promise.race([asked.promise, written]);
+    rig.account.signedIn = 'acct_one';
+    known.resolve(true);
+    await expect(written).resolves.toMatchObject({ result: { ok: true } });
+
+    rig.account.signedIn = null;
+    rig.account.known = async () => false;
+    const before = snapshot();
+    await expect(rig.dispatch(paste())).resolves.toEqual({
+      kind: 'asset-write',
+      result: { ok: false, reason: 'account-unread' },
+    });
+    expect(snapshot()).toEqual(before);
   });
 
   test('a cloud window whose brain has no bound folder and no staging folder is refused without writing', async () => {
@@ -2988,6 +3092,142 @@ describe('ok:cloud:dispatch local-only-list', () => {
   });
 });
 
+describe('files a window asks for while it still shows the account it was opened under', () => {
+  const NEXT = 'acct_two';
+  const requests = {
+    'asset-remove': { kind: 'asset-remove', relPath: 'shot.png' },
+    'asset-reveal': { kind: 'asset-reveal', relPath: 'shot.png' },
+    'local-only-list': { kind: 'local-only-list', path: '', limit: 50 },
+    'local-only-open': { kind: 'local-only-open', relPath: '.env' },
+  } as const satisfies Partial<Record<CloudDispatchRequest['kind'], CloudDispatchRequest>>;
+  const kinds = ['asset-remove', 'asset-reveal', 'local-only-list', 'local-only-open'] as const;
+
+  function windowOverFolder() {
+    const folder = realpathSync.native(mkdtempSync(join(tmpdir(), 'ok-cloud-ipc-account-')));
+    onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+    writeFileSync(join(folder, 'shot.png'), 'theirs');
+    writeFileSync(join(folder, '.env'), 'THEIRS=1\n');
+    const drops = pendingDrops();
+    drops.pending(BRAIN, 'shot.png', 'theirs');
+    const reached: string[] = [];
+    const rig = makeRig(
+      'Team notes',
+      ASSET_WRITER_NOT_UNDER_TEST,
+      createAssetFileActions({
+        roots: () => [
+          { kind: 'folder', folder },
+          { kind: 'staging', folder },
+        ],
+        showItemInFolder: (absolutePath) => reached.push(absolutePath),
+        removeGate: drops.gate,
+        onRemoved: (_brainUrl, relPath) => reached.push(relPath),
+      }),
+      ASSET_STATUS_NOT_UNDER_TEST,
+      CLOSE_GUARD_NOT_UNDER_TEST,
+      ASSET_LINK_LEASES_NOT_UNDER_TEST,
+      undefined,
+      SYNCED_FILES_NOT_UNDER_TEST,
+      undefined,
+      createLocalOnlyFiles({
+        boundFolder: () => folder,
+        openSafely: async (_folder, relPath) => {
+          reached.push(relPath);
+          return { ok: true };
+        },
+        showItemInFolder: (absolutePath) => reached.push(absolutePath),
+      }),
+    );
+    onTestFinished(rig.teardown);
+    return { rig, reached, files: () => readdirSync(folder).sort() };
+  }
+
+  test.each(kinds)('%s answers that account', async (kind) => {
+    const { rig } = windowOverFolder();
+    await expect(rig.dispatch(requests[kind])).resolves.toMatchObject({
+      kind,
+      result: { ok: true },
+    });
+  });
+
+  test.each(
+    kinds.flatMap((kind) => [
+      { kind, signedIn: NEXT, who: 'the next account' },
+      { kind, signedIn: null, who: 'nobody' },
+    ]),
+  )('$kind reaches no file while $who is signed in', async ({ kind, signedIn }) => {
+    const { rig, reached, files } = windowOverFolder();
+    rig.account.signedIn = signedIn;
+
+    await expect(rig.dispatch(requests[kind])).resolves.toEqual({
+      kind,
+      result: { ok: false, reason: 'not-bound' },
+    });
+
+    expect(reached).toEqual([]);
+    expect(files()).toEqual(['.env', 'shot.png']);
+    expect(rig.warnings.map(({ data }) => data)).toEqual(
+      kind === 'local-only-list'
+        ? []
+        : [{ event: 'desktop-cloud-folder-account-declined', kind, reason: 'account-not-shown' }],
+    );
+  });
+
+  test('asset-remove refuses when the window switches to another brain while waiting for the account read', async () => {
+    const { rig, reached, files } = windowOverFolder();
+    const known = Promise.withResolvers<boolean>();
+    const asked = Promise.withResolvers<void>();
+    rig.account.known = () => {
+      asked.resolve();
+      return known.promise;
+    };
+    const otherBrain = 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222';
+    let currentUrl = BRAIN;
+    vi.spyOn(rig.runtime, 'cloudWindowSpec').mockImplementation((webContentsId) =>
+      webContentsId === CLOUD_WINDOW ? { ...spec('Team notes'), projectUrl: currentUrl } : null,
+    );
+    const answer = rig.dispatch(requests['asset-remove']);
+    await Promise.race([asked.promise, answer]);
+    currentUrl = otherBrain;
+    known.resolve(true);
+
+    await expect(answer).resolves.toEqual({
+      kind: 'asset-remove',
+      result: { ok: false, reason: 'not-bound' },
+    });
+    expect(reached).toEqual([]);
+    expect(files()).toEqual(['.env', 'shot.png']);
+  });
+
+  test.each(kinds)(
+    '%s waits while main reads who is signed in, answers the same account, and reports a failure to read as one',
+    async (kind) => {
+      const { rig, reached } = windowOverFolder();
+      const known = Promise.withResolvers<boolean>();
+      const asked = Promise.withResolvers<void>();
+      rig.account.signedIn = null;
+      rig.account.known = () => {
+        asked.resolve();
+        return known.promise;
+      };
+      const answer = rig.dispatch(requests[kind]);
+      await Promise.race([asked.promise, answer]);
+      expect(reached).toEqual([]);
+      rig.account.signedIn = 'acct_one';
+      known.resolve(true);
+      await expect(answer).resolves.toMatchObject({ kind, result: { ok: true } });
+
+      rig.account.signedIn = null;
+      rig.account.known = async () => false;
+      reached.length = 0;
+      await expect(rig.dispatch(requests[kind])).resolves.toEqual({
+        kind,
+        result: { ok: false, reason: 'disk' },
+      });
+      expect(reached).toEqual([]);
+    },
+  );
+});
+
 describe('ok:cloud:dispatch local-render', () => {
   test("answers the sending window's own local files, and nothing to any other window", async () => {
     const rig = makeRig();
@@ -3015,6 +3255,8 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
           send: (event) => sent.push({ windowId: id, event }),
         })),
       brainOf: (id) => (id === CLOUD_WINDOW ? BRAIN : null),
+      signedInAccountOn: () => 'acct_one',
+      windowShowsUnder: () => true,
     });
     relay.observe(BRAIN, {
       kind: 'upload-status',
@@ -3043,6 +3285,34 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
       result: [{ kind: 'status', relPath: 'mine.png', status: { kind: 'waiting-for-connection' } }],
     });
   });
+
+  test.for([
+    { signedIn: null, who: 'nobody' },
+    { signedIn: 'acct_two', who: 'another account' },
+  ])(
+    'a window still showing one account gets no upload names while $who is signed in',
+    async ({ signedIn }) => {
+      const rig = makeRig('Team notes', ASSET_WRITER_NOT_UNDER_TEST, ASSET_FILES_NOT_UNDER_TEST, {
+        seed: (brainUrl) =>
+          brainUrl === BRAIN
+            ? [
+                {
+                  kind: 'status',
+                  relPath: 'mine.png',
+                  root: 'staging',
+                  status: { kind: 'retrying' },
+                },
+              ]
+            : [],
+      });
+      rig.account.signedIn = signedIn;
+
+      await expect(rig.dispatch({ kind: 'asset-status-seed' })).resolves.toEqual({
+        kind: 'asset-status-seed',
+        result: [],
+      });
+    },
+  );
 
   test('answers nothing to a window that is not a cloud brain window', async () => {
     const { relay } = relayRig();
@@ -3073,7 +3343,7 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
           roots: (boundUrl) => (boundUrl === BRAIN ? [{ kind: 'staging', folder: root }] : []),
           showItemInFolder: () => {},
           removeGate: drops.gate,
-          onRemoved: (boundUrl, relPath) => relay.removed(boundUrl, relPath),
+          onRemoved: (boundUrl, relPath) => relay.removed(boundUrl, relPath, 'acct_one'),
         }),
         relay,
       );

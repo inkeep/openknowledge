@@ -75,6 +75,7 @@ export interface ShellWindowMainDeps {
   readonly newBrainFolders: NewBrainFolders;
   readonly revealFolder: (folder: string) => boolean;
   readonly cloudFolders: () => Pick<FolderBindingManager, 'getState'> | null;
+  readonly signedInAccountOn: (brainUrl: string) => string | null;
   readonly terminalAvailable: () => boolean;
   readonly home: () => string;
   readonly startKeepalive: (lockDir: string) => KeepaliveHandle;
@@ -182,6 +183,7 @@ export function installShellWindowMain(deps: ShellWindowMainDeps): ShellWindowMa
     showsHome: (window) => states.window(window)?.view.kind === 'home',
     localFolder: (brain) => servers.of(brain)?.folder ?? null,
     cloudFolders: deps.cloudFolders,
+    signedInAccountOn: deps.signedInAccountOn,
     terminalAvailable: deps.terminalAvailable,
     home: deps.home,
   });

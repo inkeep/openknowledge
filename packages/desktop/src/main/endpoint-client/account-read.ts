@@ -20,8 +20,11 @@ export interface AccountReadDeps {
   readonly client: { readonly account: Pick<LocalEndpointClient['account'], 'get'> };
 }
 
+export const ACCOUNT_SETTLE_LIMIT_MS = 10_000;
+
 export interface AccountRead {
   current(): SignedInAccount;
+  settled(): Promise<SignedInAccount>;
   readAgain(): void;
   accountChanged(): void;
   onChange(listener: () => void): () => void;
@@ -57,6 +60,7 @@ export function createAccountRead(deps: AccountReadDeps): AccountRead {
   let reads = 0;
   let failures = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
+  let reading: Promise<void> | null = null;
 
   const cancelRetry = () => {
     clearTimeout(retry);
@@ -102,13 +106,23 @@ export function createAccountRead(deps: AccountReadDeps): AccountRead {
   const follow = (): void => {
     if (lifetime.signal.aborted) return;
     if (deps.endpoint.current() !== null) {
-      void read().catch((err: unknown) => log.warn({ err }, 'cloud.account-read.publish-failed'));
+      const started = read()
+        .catch((err: unknown) => log.warn({ err }, 'cloud.account-read.publish-failed'))
+        .then(() => {
+          if (reading === started) reading = null;
+        });
+      reading = started;
       return;
     }
+    reading = null;
     cancelRetry();
     failures = 0;
     reads += 1;
     settle(UNKNOWN);
+  };
+
+  const untilRead = async (): Promise<void> => {
+    while (account.status === 'unknown' && reading !== null) await reading;
   };
 
   const stopFollowing = deps.endpoint.subscribe(follow);
@@ -116,6 +130,17 @@ export function createAccountRead(deps: AccountReadDeps): AccountRead {
 
   return {
     current: () => account,
+    async settled() {
+      if (account.status === 'unknown' && reading === null) follow();
+      const limit = Promise.withResolvers<void>();
+      const timer = setTimeout(limit.resolve, ACCOUNT_SETTLE_LIMIT_MS);
+      try {
+        await Promise.race([untilRead(), limit.promise]);
+      } finally {
+        clearTimeout(timer);
+      }
+      return account;
+    },
     readAgain: follow,
     accountChanged() {
       if (lifetime.signal.aborted) return;

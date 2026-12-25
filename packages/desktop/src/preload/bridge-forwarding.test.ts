@@ -1651,6 +1651,8 @@ describe('preload asset write payload reaching the main-process writer', () => {
       ...(intake === undefined ? {} : { intake }),
     });
     const writer = createAssetWriter({
+      signedInAccountOn: () => 'account-one',
+      accountKnown: async () => true,
       writeRoot: () => ({
         kind: 'folder',
         folder: join(root, 'bound'),
@@ -1731,6 +1733,8 @@ describe('preload asset write payload reaching the main-process writer', () => {
       listedAssets: [{ path: 'notes/shot.jpg', sha256: 'a'.repeat(64) }, { path: 'notes/b.jpg' }],
     });
     const writer = createAssetWriter({
+      signedInAccountOn: () => 'account-one',
+      accountKnown: async () => true,
       writeRoot: () => ({
         kind: 'staging',
         folder: join(root, 'staged'),

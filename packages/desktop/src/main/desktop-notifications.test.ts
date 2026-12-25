@@ -511,6 +511,65 @@ describe('banner text', () => {
     });
   }
 
+  const ODD_NAME = 'Q4\nplan\u2028\u202etxt';
+  const ESCAPED_NAME = 'Q4\\u000aplan\\u2028\\u202etxt';
+
+  test.each<[string, DesktopNotificationContent, { title: string; body: string }]>([
+    [
+      'an agent reply title and brain',
+      { kind: 'agent-reply', agentName: null, title: ODD_NAME, project: ODD_NAME },
+      { title: `An agent replied in ${ESCAPED_NAME}`, body: ESCAPED_NAME },
+    ],
+    [
+      'a mention title, person and place',
+      {
+        kind: 'hosted',
+        eventName: 'comment_mention',
+        actor: { name: ODD_NAME, agent: null },
+        title: ODD_NAME,
+        subjectKind: 'comment_thread',
+        place: ODD_NAME,
+      },
+      { title: `${ESCAPED_NAME} mentioned you in ${ESCAPED_NAME}`, body: ESCAPED_NAME },
+    ],
+    [
+      "a person's agent",
+      {
+        kind: 'hosted',
+        eventName: 'comment_reply',
+        actor: { name: ODD_NAME, agent: 'Claude' },
+        title: 'Roadmap',
+        subjectKind: 'comment_thread',
+        place: null,
+      },
+      { title: `${ESCAPED_NAME}'s Claude replied in Roadmap`, body: '' },
+    ],
+    [
+      'an invitee',
+      {
+        kind: 'hosted',
+        eventName: 'invitation_sent',
+        actor: { name: 'Alex', agent: null },
+        title: ODD_NAME,
+        subjectKind: 'invitation',
+        place: null,
+      },
+      { title: `Alex invited ${ESCAPED_NAME}`, body: '' },
+    ],
+    [
+      'the brain an agent session runs in',
+      { kind: 'agent-session', state: 'finished', project: ODD_NAME },
+      { title: `Agent finished in ${ESCAPED_NAME}`, body: '' },
+    ],
+    [
+      'the brain a download came from',
+      { kind: 'download-failed', fileName: 'plan.zip', project: ODD_NAME },
+      { title: "Couldn't download plan.zip", body: ESCAPED_NAME },
+    ],
+  ])('%s is shown with line breaks and direction controls escaped', (_what, content, text) => {
+    expect(desktopNotificationText(content, english)).toEqual(text);
+  });
+
   test('a failed download names a file with a bidi override escaped', () => {
     const rlo = String.fromCodePoint(0x202e);
     const shown = `${String.fromCharCode(92)}u202e`;

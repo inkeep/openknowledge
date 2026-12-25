@@ -250,7 +250,7 @@ function openingClient(
     },
     appBindings: () => [],
     mirrorBindings: () => undefined,
-    currentPrincipal: () => null,
+    currentPrincipal: () => 'principal-a',
     logger: silent,
     reconnectMs: 60_000,
     ...callbacks,

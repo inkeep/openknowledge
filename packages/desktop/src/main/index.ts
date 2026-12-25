@@ -99,6 +99,7 @@ import {
   createStagingRoots,
   type FolderBindingManager,
   probeCloudOrigin,
+  type RemoteFolderBindingManager,
   STAGING_ROOTS_DIR,
 } from '@inkeep/openknowledge-daemon/bindings';
 import {
@@ -113,7 +114,6 @@ import {
   readBootStartedAtMs,
   readServerLock,
   runtimeDownloadSupported,
-  SingleFileNotFoundError,
   trustSystemCertificates,
   withSpan,
 } from '@inkeep/openknowledge-server';
@@ -162,6 +162,7 @@ import {
 import type {
   ClaudeReadiness,
   CliReadiness,
+  CloudFolderStateEvent,
   OkChromeColors,
   OkMenuAction,
   OkMenuActionOrigin,
@@ -233,6 +234,7 @@ import {
   cloudAgentWindowBrain,
   currentCloudAgentBrain,
   followOpenBrainTrust,
+  type HeldAgentBrain,
   heldAgentWindowBrain,
   openCloudAgentBrain,
   registrationBrain,
@@ -359,6 +361,11 @@ import {
   shareCliReachability,
 } from './cli-reachability.ts';
 import {
+  followSettledAccount,
+  followWindowAccounts,
+  withdrawFoldersFromOtherAccounts,
+} from './cloud/account-change.ts';
+import {
   type AgentSignIn,
   createAgentSignIn,
   hostedCloudRelease,
@@ -404,7 +411,11 @@ import { createLocalAssetGrants } from './cloud/local-render.ts';
 import { accountForSlideSource, LocalCloudSlides } from './cloud/local-slides.ts';
 import { createLocalSlidevStarter } from './cloud/local-slidev-starter.ts';
 import { createDownloadQuarantine } from './cloud/quarantine.ts';
-import { createShownCloudWindows } from './cloud/shown-cloud-windows.ts';
+import {
+  createShownCloudWindows,
+  showsUnder,
+  windowReadsAsSignedInAccount,
+} from './cloud/shown-cloud-windows.ts';
 import { createSignOutUploads, type SignOutUploads } from './cloud/sign-out-uploads.ts';
 import {
   createSimulatedOfflineSwitch,
@@ -499,6 +510,7 @@ import {
   mainEndpointFetch,
 } from './endpoint-client/main-endpoint-client.ts';
 import { showErrorDialog } from './error-dialog.ts';
+import { createFileRefusalDialog } from './file-refusal-dialog.ts';
 import {
   chatOfLink,
   type HeldChatRouting,
@@ -1185,8 +1197,7 @@ const cloudSlides = new CloudSlidesCoordinator({
 const dockMemories = createDockMemories();
 const agentPanelWindows = createAgentPanelWindowMemory();
 
-interface HeldAgentPlace {
-  readonly resolved: AgentWindowBrain;
+interface HeldAgentPlace extends HeldAgentBrain {
   readonly notification: ShellNotificationSource | null;
   readonly brainId: string | null;
   readonly homePlace?: PlaceKey;
@@ -1906,6 +1917,10 @@ function signedInAccountOn(brainUrl: string): string | null {
   return accountRead === null ? null : accountIdFor(accountRead.current(), brainUrl);
 }
 
+async function accountKnown(): Promise<boolean> {
+  return accountRead === null || (await accountRead.settled()).status !== 'unknown';
+}
+
 function installedShellWindowMain(): ShellWindowMain {
   if (shellWindowMain === null) {
     throw new Error('the shell windows were asked for before they were installed');
@@ -1913,11 +1928,22 @@ function installedShellWindowMain(): ShellWindowMain {
   return shellWindowMain;
 }
 
+function windowShowsUnder(webContentsId: number, account: string): boolean {
+  const shown = shownCloudWindows.brain(webContentsId);
+  return shown === null || showsUnder(shown, account);
+}
+
 const shownCloudWindows = createShownCloudWindows({
   windowByContents: (webContentsId) => installedAppWindows().registry.byWebContents(webContentsId),
   view: (window) => shellWindowMain?.states.window(window)?.view,
   noteBrain: (window) => noteWindows?.brainOf(window),
   showing: (brain) => shellWindowMain?.states.showing(brain) ?? [],
+});
+
+const windowReadsBrain = windowReadsAsSignedInAccount({
+  brainOf: (webContentsId) => shownCloudWindows.spec(webContentsId)?.projectUrl ?? null,
+  shown: shownCloudWindows.brain,
+  signedInAccountOn,
 });
 
 function mainWindowOf(contents: Electron.WebContents | undefined): AppWindowId | undefined {
@@ -2132,6 +2158,7 @@ function installShellWindows(
     }),
     revealFolder: revealFolderWith(shell),
     cloudFolders: () => host.folderBindings,
+    signedInAccountOn,
     terminalAvailable: isTerminalAvailable,
     home: osHomedir,
     startKeepalive: startLockedServerKeepalive({
@@ -2250,19 +2277,11 @@ function installShellWindows(
     links: {
       refuseCloudLink: (server) => showCloudLinkRefused(server),
       judgeBrainFile: (brainFolder, file) => brainFileJudge.judge(brainFolder, file),
-      refuseFile: (path, reason, cause) => {
-        const attachedType =
-          process.platform === 'darwin' && cause instanceof SingleFileNotFoundError
-            ? 'info'
-            : 'error';
-        void showErrorDialog(
-          dialog,
-          dialogParentWindow(),
-          'Cannot open this file',
-          `${path}\n\n${reason}`,
-          { attachedType },
-        );
-      },
+      refuseFile: createFileRefusalDialog({
+        dialog,
+        parent: dialogParentWindow,
+        platform: process.platform,
+      }),
       signInAgents: () => agentSignIn?.signInFromLink() === true,
       reportBug: (id) => sendMenuActionToAppWindow(id, 'report-bug'),
       signIn: (id) => sendMenuActionToAppWindow(id, 'sign-in'),
@@ -3928,7 +3947,7 @@ const followBrainsPausedForUpdate = watchBrainsPausedForUpdate(
   announceAboutChanged,
 );
 
-function cloudHostFolderBindings(): FolderBindingManager {
+function cloudHostFolderBindings(): RemoteFolderBindingManager {
   return (
     cloudBackgroundHost?.folderBindings ??
     createRemoteFolderBindingManager({
@@ -4167,6 +4186,8 @@ async function registerIpcHandlers() {
   const assetStatus = createAssetStatusRelay({
     windows: assetStatusWindows,
     brainOf: (webContentsId) => cloudWindows.cloudWindowSpec(webContentsId)?.projectUrl ?? null,
+    signedInAccountOn,
+    windowShowsUnder,
     onCreatedDelivered: (brainUrl, relPath) => writeToLink.created(brainUrl, relPath),
   });
   const stagingRoots =
@@ -4174,12 +4195,14 @@ async function registerIpcHandlers() {
     createStagingRoots(join(app.getPath('userData'), STAGING_ROOTS_DIR));
   cloudFolderBindings = folderBindings;
   const assetDrops = createAssetDropRegistry({
-    load: () => appState.cloudAssetDrops,
-    save: (cloudAssetDrops) => {
-      appState = { ...appState, cloudAssetDrops };
+    load: () => appState,
+    save: (drops) => {
+      appState = { ...appState, ...drops };
       saveAppState(appState);
     },
     tracked: assetStatus.tracked,
+    signedInAccountOn,
+    accountRoots: (brainUrl, account) => folderBindings.accountRoots(brainUrl, account),
   });
   const localRenderer = createLocalAssetGrants({
     shownBrain: (webContentsId) => shownCloudWindows.brain(webContentsId),
@@ -4199,12 +4222,48 @@ async function registerIpcHandlers() {
   });
   installLocalAssetScheme(appSession(), localRenderer.scheme, getLogger('cloud'));
   if (frontDoor)
-    folderBindings.onDaemonEvent((brainUrl, event, root) => {
-      assetStatus.observe(brainUrl, event, root);
-      assetDrops.observe(brainUrl, event);
+    folderBindings.onDaemonEvent((brainUrl, event, root, owner) => {
+      assetStatus.observe(brainUrl, event, root, owner);
+      assetDrops.observe(brainUrl, event, owner);
     });
   const refreshAgentBrain = (projectUrl: string) =>
     agentHost.refreshBrainIfRunning(() => currentAgentBrainOfCloudBrain(projectUrl));
+  const refreshAgentBrainOnAccountChange = (projectUrl: string, operation: string) =>
+    void refreshAgentBrain(projectUrl).catch((err: unknown) =>
+      getLogger('cloud').warn({ err, operation }, 'Could not refresh the chat folder'),
+    );
+  const windowFolders = {
+    windows: () => assetStatusWindows().map(({ id }) => id),
+    shown: shownCloudWindows.brain,
+    folders: folderBindings,
+    sendFolderState: (webContentsId: number, event: CloudFolderStateEvent) =>
+      broadcastCloudFolderState(
+        cloudWindows,
+        BrowserWindow.getAllWindows().filter((win) => win.webContents.id === webContentsId),
+        event,
+        windowReadsBrain,
+      ),
+  };
+  if (accountRead !== null)
+    followSettledAccount({
+      account: accountRead,
+      folders: folderBindings,
+      withdrawFolders: () =>
+        withdrawFoldersFromOtherAccounts({ ...windowFolders, reads: windowReadsBrain }),
+      uploads: assetStatus,
+      refreshAgents: () => {
+        for (const { projectUrl } of appState.cloudFolders)
+          refreshAgentBrainOnAccountChange(projectUrl, 'account-settled');
+      },
+    });
+  installedShellWindowMain().states.onChange(
+    followWindowAccounts({
+      ...windowFolders,
+      uploads: assetStatus,
+      refreshAgent: (projectUrl) =>
+        refreshAgentBrainOnAccountChange(projectUrl, 'window-account-changed'),
+    }),
+  );
   folderBindings.onState(followBrainsPausedForUpdate);
   const probeOrigin = probeCloudOrigin(fetch);
   const signOutUploads = createSignOutUploads({
@@ -4281,11 +4340,12 @@ async function registerIpcHandlers() {
   registerCloudIpc(cloudWindows, {
     windowStatus: shellWindowMain,
     shownCloudBrain: shownCloudWindows.brain,
-    holdsChatsOf: (event, host) => {
+    heldChatOf: (event, host) => {
       const win = BrowserWindow.fromWebContents(event.sender);
-      return win !== null && agentPanelHeldPlaces.held(win.id, host) !== null;
+      return win === null ? null : agentPanelHeldPlaces.held(win.id, host);
     },
     signedInAccountOn,
+    accountKnown,
     cloudOrigin: () => configuredCloudOrigin() ?? null,
     ...(cloudConvert ? { convert: cloudConvert } : {}),
     ...(cloudBackgroundHost
@@ -4301,11 +4361,18 @@ async function registerIpcHandlers() {
       : {}),
     folderAssets: { relay: assetStatus, drops: assetDrops },
     broadcastFolderState: (event) =>
-      broadcastCloudFolderState(cloudWindows, BrowserWindow.getAllWindows(), event),
+      broadcastCloudFolderState(
+        cloudWindows,
+        BrowserWindow.getAllWindows(),
+        event,
+        windowReadsBrain,
+      ),
     folderBindings,
     folderBranchRequests,
     assetWriter: writeToLink.track(
       createAssetWriter({
+        signedInAccountOn,
+        accountKnown,
         writeRoot: (brainUrl) => folderBindings.writeRoot(brainUrl),
         isBound: (brainUrl) =>
           folderBindings.assetRoots(brainUrl).some((root) => root.kind === 'folder'),
@@ -4315,7 +4382,7 @@ async function registerIpcHandlers() {
         onWritten: (handoff) => {
           assetDrops.written(handoff);
           folderBindings
-            .uploadNow(handoff.projectUrl, uploadNowHandoff(handoff), handoff.root)
+            .uploadNow(handoff.projectUrl, uploadNowHandoff(handoff), handoff.root, handoff.account)
             .catch((err: unknown) =>
               getLogger('cloud').warn(
                 { err, projectUrl: handoff.projectUrl },
@@ -4328,10 +4395,10 @@ async function registerIpcHandlers() {
     assetFiles: createAssetFileActions({
       roots: (brainUrl) => folderBindings.assetRoots(brainUrl),
       showItemInFolder: (absolutePath) => shell.showItemInFolder(absolutePath),
-      removeGate: assetRemoveGate({ relay: assetStatus, drops: assetDrops }),
-      onRemoved: (brainUrl, relPath, sha256, root) => {
-        assetDrops.removed(brainUrl, relPath);
-        assetStatus.removed(brainUrl, relPath);
+      removeGate: assetRemoveGate({ relay: assetStatus, drops: assetDrops, signedInAccountOn }),
+      onRemoved: (brainUrl, relPath, sha256, root, account) => {
+        assetDrops.removed(brainUrl, relPath, account);
+        assetStatus.removed(brainUrl, relPath, account);
         folderBindings
           .removeLinks(brainUrl, { relPath, sha256 }, root)
           .catch((err: unknown) =>
@@ -5701,17 +5768,19 @@ async function agentsEndpointFor(
     ...(view?.kind === 'home' ? { homePlace: placeKey(view.place) } : {}),
   };
   if (brainWindow !== undefined) agentHost.warm();
+  const account = shownCloudWindows.brain(event.sender.id)?.reportedAccountId ?? null;
   const resolved = await agentWindowBrain(win);
   if (win !== null && brainWindow !== undefined && resolved !== null && shownHost !== null)
     agentPanelHeldPlaces.shown(win.id, shownHost, {
       resolved,
+      account,
       notification: shellNotificationSourceFor(event.sender),
       ...place,
       tabs: 'own',
     });
   return {
     ...place,
-    endpoint: resolved === null ? null : await agentHostEndpointOf(resolved, 'shown'),
+    endpoint: resolved === null ? null : await agentHostEndpointOf({ resolved, account }, 'shown'),
   };
 }
 
@@ -5731,6 +5800,7 @@ function currentAgentBrainOfCloudBrain(projectUrl: string): AgentBrain | null {
     agentPanelHeldPlaces,
     projectUrl,
     liveAppWindow,
+    signedInAccountOn,
   );
   return resolved && agentHostBrainOf(resolved);
 }
@@ -5751,9 +5821,10 @@ async function refreshOpenAgentBrain(brain: BrainRef): Promise<void> {
 }
 
 function agentHostEndpointOf(
-  resolved: AgentWindowBrain,
+  held: HeldAgentBrain,
   reachedAs: 'shown' | 'held',
 ): Promise<OkAgentHostEndpoint> {
+  const { resolved } = held;
   const brain = agentHostBrainOf(resolved);
   if (resolved.identity.kind !== 'cloud' || resolved.cloudOrigin === undefined)
     return agentHost.endpointFor(brain);
@@ -5761,7 +5832,8 @@ function agentHostEndpointOf(
   return agentHost.endpointFor(
     brain,
     registrationBrain(
-      () => agentHostBrainOf(heldAgentWindowBrain(installedShellWindowMain(), resolved)),
+      () =>
+        agentHostBrainOf(heldAgentWindowBrain(installedShellWindowMain(), held, signedInAccountOn)),
       () => agentBrainForOpenCloudWindow(url),
       reachedAs,
     ),
@@ -5777,7 +5849,7 @@ async function heldAgentsEndpoint(
   return {
     brainId: held.brainId,
     ...(held.homePlace === undefined ? {} : { homePlace: held.homePlace }),
-    endpoint: await agentHostEndpointOf(held.resolved, 'held'),
+    endpoint: await agentHostEndpointOf(held, 'held'),
   };
 }
 
@@ -5819,10 +5891,13 @@ async function openAgentPlaceFor(
     return null;
   }
   const { resolved, view } = place;
-  const endpoint = await agentHostEndpointOf(resolved, 'held');
+  const account =
+    view.kind === 'brain' && view.brain.host === 'cloud' ? view.brain.account.accountId : null;
+  const endpoint = await agentHostEndpointOf({ resolved, account }, 'held');
   if (win.isDestroyed()) return null;
   agentPanelHeldPlaces.shown(win.id, host, {
     resolved,
+    account,
     notification:
       view.kind === 'home'
         ? homeNotificationSource(view)

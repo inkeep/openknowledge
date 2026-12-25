@@ -17,6 +17,7 @@ import { createServer } from 'node:http';
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import type { CloudAuthState } from '@inkeep/openknowledge-core/desktop-bridge';
 import { PUBLIC_API_BRAIN_NOT_FOUND_MESSAGE } from '@inkeep/openknowledge-core/public-api';
 import {
   backgroundHostPaths,
@@ -34,6 +35,7 @@ import {
 import {
   createRemoteFolderBindingManager,
   createStagingRoots,
+  type FolderRelayEvent,
   FolderShutdownHeldError,
   FolderShutdownTimeoutError,
   STAGING_ROOTS_DIR,
@@ -2354,6 +2356,8 @@ async function startLiveFolderSync(
   const resumed = Promise.withResolvers<void>();
   const exited: number[] = [];
   const started: number[] = [];
+  const eventOwners = new Set<string | undefined>();
+  const states: Extract<FolderRelayEvent, { readonly kind: 'state' }>[] = [];
   sync = startHostSync({
     paths,
     cliEntry: CLI_ENTRY,
@@ -2363,6 +2367,8 @@ async function startLiveFolderSync(
     registry: { add: (pid) => started.push(pid), remove: (pid) => exited.push(pid) },
     appConnection: () => server?.connections().find((connection) => connection.client === 'app'),
     publish: (event) => {
+      if (event.kind === 'daemon') eventOwners.add(event.principalId);
+      if (event.kind === 'state') states.push(event);
       if (
         event.kind === 'daemon' &&
         event.projectUrl === brainUrl &&
@@ -2390,8 +2396,76 @@ async function startLiveFolderSync(
   await sync.start();
   await firstReady.promise;
   expect(started).toHaveLength(1);
-  return { sync, connect, first, started, exited, paths, brainUrl, folder, resumed };
+  return {
+    sync,
+    connect,
+    first,
+    started,
+    exited,
+    paths,
+    brainUrl,
+    folder,
+    resumed,
+    eventOwners,
+    states,
+  };
 }
+
+test('the app is told which account each event of a running folder sync belongs to', async () => {
+  const { eventOwners } = await startLiveFolderSync();
+  expect([...eventOwners]).toEqual(['principal-a']);
+});
+
+test('the app is told whose folder each state describes, and that a folder set aside for the next account stays linked', async () => {
+  let signedIn = 'principal-a';
+  let tellAuthState: (state: CloudAuthState) => void = () => undefined;
+  const { states, brainUrl, folder, paths } = await startLiveFolderSync({
+    ...credentials,
+    currentPrincipal: () => signedIn,
+    currentCredential: () => ({ mode: 'bearer', accessToken: 'test', expiresAt: 0 }),
+    onAuthState: (listener) => {
+      tellAuthState = listener;
+      return () => undefined;
+    },
+  });
+  expect(states.length).toBeGreaterThan(0);
+  expect(new Set(states.map((event) => [event.state?.folder, event.principalId].join()))).toEqual(
+    new Set([`${folder},principal-a`]),
+  );
+
+  states.length = 0;
+  signedIn = 'principal-b';
+  tellAuthState({
+    projectUrl: brainUrl,
+    phase: 'authenticated',
+    collaboration: { revision: 1, availability: 'available', principalId: signedIn },
+    issuer: null,
+    issuerTrusted: false,
+    authorizeUrl: null,
+    accountEmail: null,
+    credentialBackend: null,
+    error: null,
+  });
+
+  await vi.waitFor(
+    () =>
+      expect(states.at(-1)).toEqual({
+        kind: 'state',
+        projectUrl: brainUrl,
+        state: null,
+        folder,
+        principalId: 'principal-a',
+        bindingRetained: true,
+      }),
+    { timeout: 20_000 },
+  );
+  const departing = states.filter((event) => event.state !== null);
+  expect(departing.map((event) => event.state?.pauseReason)).toContain('signed-out');
+  expect(
+    new Set(departing.map((event) => [event.state?.folder, event.principalId].join())),
+  ).toEqual(new Set([`${folder},principal-a`]));
+  expect(readRegistry(paths).bindings).toMatchObject([{ folder, principalId: 'principal-a' }]);
+});
 
 test('disconnect during removal restores sync and the next removal renames the folder immediately after exit', async () => {
   const { sync, connect, first, started, exited, paths, brainUrl, folder, resumed } =

@@ -857,6 +857,10 @@ export function importStampMismatch(
   return null;
 }
 
+type GoneFolder = Pick<CloudFolderBinding, 'folder' | 'principalId'>;
+
+export interface FolderStateChange extends CloudFolderStateEvent, Partial<GoneFolder> {}
+
 export interface FolderBindingManager {
   suggestFolder(brainUrl: string, brainName: string): Promise<CloudFolderSuggestion>;
   bind(
@@ -884,7 +888,7 @@ export interface FolderBindingManager {
   pauseForSignOut(brainUrl: string): Promise<void>;
   openFolder(brainUrl: string): Promise<CloudFolderOpenResult>;
   getState(brainUrl: string): CloudFolderState | null;
-  onState(listener: (event: CloudFolderStateEvent) => void): () => void;
+  onState(listener: (event: FolderStateChange) => void): () => void;
   resumeForBrain(brainUrl: string): Promise<void>;
   retryDoc(brainUrl: string, documentPath: string): Promise<CloudFolderCommandResult>;
   recheckUpload(
@@ -921,6 +925,7 @@ export interface FolderBindingManager {
     brainUrl: string,
     handoff: UploadNowHandoff,
     root: AssetRoot,
+    owner?: string,
   ): Promise<UploadHandoffDelivery>;
   removeLinks(
     brainUrl: string,
@@ -1085,7 +1090,12 @@ function answeredLocalCopies(value: unknown): readonly FolderLocalCopy[] {
   });
 }
 
-type DaemonEventTap = (brainUrl: string, event: DaemonEvent, root: AssetRootKind) => void;
+export type DaemonEventTap = (
+  brainUrl: string,
+  event: DaemonEvent,
+  root: AssetRootKind,
+  owner: string | null,
+) => void;
 
 type DaemonAnswer = 'accepted' | 'stopping' | 'refused';
 
@@ -1534,7 +1544,7 @@ export function createFolderBindingManager(
   const deletingBrains = new Map<string, CloudFolderBinding | null>();
   const releases = new Map<string, FolderReleaseIntent>();
   const admissions = new Map<string, Promise<unknown>>();
-  const listeners = new Set<(event: CloudFolderStateEvent) => void>();
+  const listeners = new Set<(event: FolderStateChange) => void>();
   const daemonEventTaps = new Set<DaemonEventTap>();
   const shutdownTimeoutMs = deps.shutdownTimeoutMs ?? DEFAULT_SHUTDOWN_TIMEOUT_MS;
   const commandTimeoutMs = deps.commandTimeoutMs ?? COMMAND_TIMEOUT_MS;
@@ -1848,7 +1858,7 @@ export function createFolderBindingManager(
     return runtime.lastError !== null && runtime.lastError !== CUSTODY_LOST;
   }
 
-  function emit(event: CloudFolderStateEvent): void {
+  function emit(event: FolderStateChange): void {
     for (const listener of listeners) {
       try {
         listener(event);
@@ -1859,6 +1869,20 @@ export function createFolderBindingManager(
         );
       }
     }
+  }
+
+  function emitGone(brainUrl: string, { folder, principalId }: GoneFolder): void {
+    const saved = deps
+      .loadBindings()
+      .find((binding) => binding.projectUrl === brainUrl && binding.folder === folder);
+    const linked = saved !== undefined && retiredRecordFor(brainUrl, folder) === null;
+    emit({
+      projectUrl: brainUrl,
+      state: null,
+      folder,
+      principalId: principalId ?? saved?.principalId ?? null,
+      ...(linked ? { bindingRetained: true } : {}),
+    });
   }
 
   function touch(runtime: BindingRuntime): void {
@@ -2463,12 +2487,41 @@ export function createFolderBindingManager(
     }
   }
 
-  function waitingHandoff(brainUrl: string, handoff: UploadNowHandoff): UploadHandoffDelivery {
-    tapBrainEvent(brainUrl, 'staging', {
-      kind: 'upload-status',
-      relPath: handoff.relPath,
-      status: { kind: 'waiting-for-connection' },
-    });
+  function rootOwner(brainUrl: string, root: AssetRoot, named: string | undefined): string | null {
+    const accounts = [named ?? null, deps.currentPrincipal(brainUrl)];
+    return (
+      accounts.find(
+        (account) =>
+          account !== null &&
+          roots
+            .accountRoots(brainUrl, account)
+            .some(({ kind, folder }) => kind === root.kind && folder === root.folder),
+      ) ?? null
+    );
+  }
+
+  function waitingHandoff(
+    brainUrl: string,
+    handoff: UploadNowHandoff,
+    owner: string | null,
+  ): UploadHandoffDelivery {
+    if (owner === null) {
+      deps.logger.warn(
+        { projectUrl: brainUrl },
+        'a staged file waits for a connection, and the account it belongs to is not known',
+      );
+      return 'queued';
+    }
+    tapBrainEvent(
+      brainUrl,
+      'staging',
+      {
+        kind: 'upload-status',
+        relPath: handoff.relPath,
+        status: { kind: 'waiting-for-connection' },
+      },
+      owner,
+    );
     return 'queued';
   }
 
@@ -2557,9 +2610,10 @@ export function createFolderBindingManager(
     brainUrl: string,
     root: AssetRootKind,
     event: DaemonEvent,
+    owner: string | null,
   ): void {
     try {
-      tap(brainUrl, event, root);
+      tap(brainUrl, event, root, owner);
     } catch (err) {
       deps.logger.warn(
         {
@@ -2573,12 +2627,17 @@ export function createFolderBindingManager(
     }
   }
 
-  function tapBrainEvent(brainUrl: string, root: AssetRootKind, event: DaemonEvent): void {
-    for (const tap of daemonEventTaps) deliverDaemonEvent(tap, brainUrl, root, event);
+  function tapBrainEvent(
+    brainUrl: string,
+    root: AssetRootKind,
+    event: DaemonEvent,
+    owner: string | null,
+  ): void {
+    for (const tap of daemonEventTaps) deliverDaemonEvent(tap, brainUrl, root, event, owner);
   }
 
   function tapDaemonEvent(runtime: BindingRuntime, event: DaemonEvent): void {
-    tapBrainEvent(runtime.projectUrl, runtime.kind, event);
+    tapBrainEvent(runtime.projectUrl, runtime.kind, event, runtime.principalId);
   }
 
   function handleHostExit(runtime: BindingRuntime, shared: boolean): void {
@@ -3183,10 +3242,12 @@ export function createFolderBindingManager(
       if (!current()) return null;
       runtimes.delete(brainUrl);
       deps.logger.info({ projectUrl: brainUrl }, 'cloud folder of another account set aside');
-      emit({
-        projectUrl: brainUrl,
-        state: binding === null ? null : snapshot(emptyRuntime(brainUrl, binding.folder, 'folder')),
-      });
+      if (binding === null) emitGone(brainUrl, runtime);
+      else
+        emit({
+          projectUrl: brainUrl,
+          state: snapshot(emptyRuntime(brainUrl, binding.folder, 'folder')),
+        });
     }
     if (binding === null) return null;
     const active = ensureRuntime(brainUrl, binding.folder);
@@ -4166,7 +4227,8 @@ export function createFolderBindingManager(
         runtimes.delete(brainUrl);
       }
       resumedBrains.delete(brainUrl);
-      emit({ projectUrl: brainUrl, state: null });
+      if (runtime === undefined) emit({ projectUrl: brainUrl, state: null });
+      else emitGone(brainUrl, runtime);
       return;
     }
     const record = await retirementRecord(binding, cause);
@@ -4230,7 +4292,7 @@ export function createFolderBindingManager(
       );
       if (cleanupFailure === 'propagate') throw error;
     } finally {
-      emit({ projectUrl: brainUrl, state: null });
+      emitGone(brainUrl, record);
     }
   }
 
@@ -5754,7 +5816,7 @@ export function createFolderBindingManager(
     syncPassState(brainUrl: string): CloudFolderState | null {
       return stateFor(brainUrl, 'sync-pass');
     },
-    onState(listener: (event: CloudFolderStateEvent) => void): () => void {
+    onState(listener: (event: FolderStateChange) => void): () => void {
       listeners.add(listener);
       return () => {
         listeners.delete(listener);
@@ -5866,13 +5928,15 @@ export function createFolderBindingManager(
         };
       },
     }),
-    async uploadNow(brainUrl, handoff, root): Promise<UploadHandoffDelivery> {
+    async uploadNow(brainUrl, handoff, root, owner): Promise<UploadHandoffDelivery> {
       if (root.kind === 'folder' && persistedFolder(brainUrl) !== root.folder) return 'not-bound';
       deps.handoffs.hold(brainUrl, root, handoff);
       const resolved = windowRuntime(brainUrl, root.kind);
       const runtime = resolved === 'switching' ? await folderRuntime(brainUrl) : resolved;
       if (runtime === null)
-        return root.kind === 'folder' ? 'not-bound' : waitingHandoff(brainUrl, handoff);
+        return root.kind === 'folder'
+          ? 'not-bound'
+          : waitingHandoff(brainUrl, handoff, rootOwner(brainUrl, root, owner));
       if (runtime.folder !== root.folder || !ownsRuntime(runtime)) return 'queued';
       runtime.commandEpoch += 1;
       runtime.removals.delete(handoff.relPath);
@@ -5966,6 +6030,7 @@ export function createFolderBindingManager(
             runtime.projectUrl,
             runtime.kind,
             pendingHandoffEvent(handoff),
+            runtime.principalId,
           );
       }
       return () => {

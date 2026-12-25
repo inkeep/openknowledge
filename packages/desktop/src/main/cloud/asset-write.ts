@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 import { type FileHandle, open, readdir, stat } from 'node:fs/promises';
-import { join, win32 } from 'node:path';
+import { isAbsolute, join, relative, win32 } from 'node:path';
 import { CLOUD_DOCUMENT_MAX_BYTES, isReservedCatalogPath } from '@inkeep/openknowledge-core';
 import {
   checkCloudAssetName,
@@ -50,14 +51,23 @@ import {
 } from '@inkeep/openknowledge-core/uploads';
 import type { FileId, UploadNowHandoff } from '@inkeep/openknowledge-daemon';
 import type { AssetRoot, AssetWriteRoot } from '@inkeep/openknowledge-daemon/bindings';
+import { toPosix } from '@inkeep/openknowledge-daemon/containment';
 import {
   createFolderRouteScope,
   IgnorePolicyUnavailableError,
+  isNeverSyncedInboundPath,
   secretFileHeadAt,
 } from '@inkeep/openknowledge-server';
 import { CLOUD_ASSET_WRITE_BYTES_MAX } from '../../shared/asset-write-bytes-max.ts';
 import type { CloudAssetWriteRequest, CloudAssetWriteSource } from '../../shared/ipc-channels.ts';
 import { getLogger } from '../desktop-logger.ts';
+import {
+  createDownloadMarks,
+  DOWNLOAD_MARK_TIMEOUT_MS,
+  type DownloadMarks,
+  type MarkedFile,
+} from '../download-mark.ts';
+import { errnoCode } from '../errno-code.ts';
 import { realPathOfOpenedFile } from '../opened-file-real-path.ts';
 import { isPlainAbsolutePath } from '../plain-absolute-path.ts';
 import {
@@ -73,6 +83,7 @@ import { isRecordWithKeys } from './strict-record.ts';
 
 export interface AssetWriteHandoff {
   readonly projectUrl: string;
+  readonly account: string;
   readonly root: AssetRoot;
   readonly relPath: string;
   readonly sha256: string;
@@ -98,6 +109,8 @@ export function uploadNowHandoff(handoff: AssetWriteHandoff): UploadNowHandoff {
 }
 
 export interface AssetWriterDeps {
+  readonly signedInAccountOn: (brainUrl: string) => string | null;
+  readonly accountKnown: () => Promise<boolean>;
   readonly writeRoot: (brainUrl: string) => AssetWriteRoot;
   readonly isBound: (brainUrl: string) => boolean;
   readonly rememberAttachmentFolder: (
@@ -107,6 +120,7 @@ export interface AssetWriterDeps {
   readonly publisher: AssetPublisher;
   readonly onWritten: (handoff: AssetWriteHandoff) => void;
   readonly now?: () => Date;
+  readonly downloadMarks?: Pick<DownloadMarks, 'read'>;
 }
 
 export interface AssetWriter {
@@ -171,6 +185,18 @@ const FOLDER_ROUTE_REFUSALS = {
   ignored: 'folder-ignored',
 } as const satisfies Record<Exclude<OutOfScopeReason, 'size'>, CloudAssetWriteNameReason>;
 
+interface DropOwner {
+  readonly brainUrl: string;
+  readonly account: string;
+}
+
+type SignedInOwner =
+  | { readonly kind: 'signed-in'; readonly account: string }
+  | {
+      readonly kind: 'refused';
+      readonly reason: Extract<CloudAssetWriteRefusal, 'staging-unavailable' | 'account-unread'>;
+    };
+
 type LinkedPage = Pick<AssetWriteHandoff, 'pagePath' | 'pageId'>;
 
 const NO_PAGE: LinkedPage = { pagePath: null, pageId: null };
@@ -184,6 +210,14 @@ const PUBLISH_REFUSALS = {
 
 export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
   const now = deps.now ?? (() => new Date());
+  const downloadMarks = deps.downloadMarks ?? createDownloadMarks();
+
+  async function signedInOwner(brainUrl: string): Promise<SignedInOwner> {
+    const known = await deps.accountKnown();
+    const account = deps.signedInAccountOn(brainUrl);
+    if (account !== null) return { kind: 'signed-in', account };
+    return { kind: 'refused', reason: known ? 'staging-unavailable' : 'account-unread' };
+  }
 
   async function attempt(
     shownBrainUrl: string | null,
@@ -193,18 +227,25 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     if (request === null) return refused('invalid-request');
     const { projectUrl: brainUrl, uploadLimits } = request.target;
     if (brainUrl !== shownBrainUrl) return refused('not-cloud-window');
+    const owner = await signedInOwner(brainUrl);
+    if (owner.kind === 'refused') return refused(owner.reason);
+    const { account } = owner;
 
-    const inspection = await inspectSource(request.source, isDocumentName(request.name));
+    const inspection = await inspectSource(
+      request.source,
+      isDocumentName(request.name),
+      downloadMarks,
+    );
     if (inspection.kind === 'refused') return refused(inspection.reason);
     try {
-      return await placeInspected(brainUrl, request, uploadLimits, inspection);
+      return await placeInspected({ brainUrl, account }, request, uploadLimits, inspection);
     } finally {
       await inspection.release();
     }
   }
 
   async function placeInspected(
-    brainUrl: string,
+    { brainUrl, account }: DropOwner,
     request: CloudAssetWriteRequest,
     limits: UploadLimits,
     inspection: ReadableInspection,
@@ -241,18 +282,25 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     const dropped = routedInspection(relPath, inspection);
     const byName = routeAndAdmit(dropped, NAME_ONLY_SCOPE);
     if (byName.route === 'out-of-scope') return routeRefused(byName, NAME_ROUTE_REFUSALS, limits);
+
+    const owner = await signedInOwner(brainUrl);
+    if (owner.kind === 'refused') return refused(owner.reason);
+    if (owner.account !== account) return refused('staging-unavailable');
     if ((fileRouteOfName(relPath) === 'page' || byName.route === 'page') && !deps.isBound(brainUrl))
       return refused('not-bound');
-
     const target = deps.writeRoot(brainUrl);
     if (target.kind === 'refused') return refused(target.reason);
     const { projectDir: brainDir, ...root } = target;
     const check = checkBoundFolder(root.folder);
     if (check.kind === 'unreadable') logDiskRefusal('check-folder', check.error);
     if (check.kind !== 'as-bound') return refused('folder-missing');
+    const stored = storedSpelling(root.folder, folder, named.name);
+    if (stored.kind === 'refused') return refused(stored.reason);
+    const spellings = [...new Set([relPath, stored.relPath])];
+    if (spellings.some(isNeverSyncedInboundPath)) return nameRefused('folder-ignored');
     let routed: RouteVerdict;
     try {
-      routed = routeAndAdmit(dropped, folderScope(root.folder, brainDir, dropped));
+      routed = routeEverySpelling(spellings, dropped, root.folder, brainDir);
     } catch (error) {
       if (!(error instanceof IgnorePolicyUnavailableError)) throw error;
       log.warn(
@@ -276,7 +324,7 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     }
     if (routed.route === 'page') {
       if (root.kind !== 'folder') return refused('not-bound');
-      return await placePage(brainUrl, root, relPath, named.name, inspection);
+      return await placePage({ brainUrl, account }, root, relPath, named.name, inspection);
     }
     const published = await deps.publisher.publish({
       folder: root.folder,
@@ -289,11 +337,11 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     const page = request.target.linksPage
       ? { pagePath: request.target.parentPath, pageId: request.target.pageId ?? null }
       : NO_PAGE;
-    return settle(brainUrl, root, page, published);
+    return settle({ brainUrl, account }, root, page, published);
   }
 
   async function placePage(
-    brainUrl: string,
+    owner: DropOwner,
     root: AssetRoot,
     relPath: string,
     name: string,
@@ -310,11 +358,11 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     if (published.kind === 'refused' || published.relPath === relPath) {
       return settlePage(root, published);
     }
-    return settle(brainUrl, root, NO_PAGE, published);
+    return settle(owner, root, NO_PAGE, published);
   }
 
   function settle(
-    brainUrl: string,
+    { brainUrl, account }: DropOwner,
     root: AssetRoot,
     page: LinkedPage,
     published: AssetPublishResult,
@@ -323,6 +371,7 @@ export function createAssetWriter(deps: AssetWriterDeps): AssetWriter {
     const deduped = published.kind === 'deduped';
     deps.onWritten({
       projectUrl: brainUrl,
+      account,
       root,
       relPath: published.relPath,
       sha256: published.sha256,
@@ -356,6 +405,48 @@ function refused(
 function readsCredentialFile({ from, head }: ReadableInspection): boolean {
   if (from.kind !== 'path') return false;
   return [from.requested, from.real].some((path) => isProtectedUploadSource(path, head));
+}
+
+type StoredSpelling =
+  | { readonly kind: 'stored'; readonly relPath: string }
+  | { readonly kind: 'refused'; readonly reason: 'path-escape' | 'disk' };
+
+function storedSpelling(rootFolder: string, folder: string, name: string): StoredSpelling {
+  const segments = folder === '' ? [] : folder.split('/');
+  try {
+    const nativeRoot = realpathSync.native(rootFolder);
+    for (let existing = segments.length; ; existing -= 1) {
+      let real: string;
+      try {
+        real = realpathSync.native(join(nativeRoot, ...segments.slice(0, existing)));
+      } catch (error) {
+        if (existing > 0 && isMissingFolder(error)) continue;
+        throw error;
+      }
+      const within = toPosix(relative(nativeRoot, real));
+      if (within === '..' || within.startsWith('../') || isAbsolute(within))
+        return { kind: 'refused', reason: 'path-escape' };
+      const parts = [within, ...segments.slice(existing), name].filter((part) => part !== '');
+      return { kind: 'stored', relPath: parts.join('/') };
+    }
+  } catch (error) {
+    if (errnoCode(error) === 'ELOOP') return { kind: 'refused', reason: 'path-escape' };
+    logDiskRefusal('locate', error);
+    return { kind: 'refused', reason: 'disk' };
+  }
+}
+
+function routeEverySpelling(
+  spellings: readonly string[],
+  dropped: RoutedFile,
+  folder: string,
+  brainDir: string,
+): RouteVerdict {
+  const scope = folderScope(folder, brainDir, dropped, spellings);
+  const [asked, ...others] = spellings.map((relPath) =>
+    routeAndAdmit({ ...dropped, relPath }, scope),
+  );
+  return others.find((verdict) => verdict.route === 'out-of-scope') ?? asked;
 }
 
 async function siblingSpelledOtherwise(
@@ -431,12 +522,17 @@ function routedInspection(relPath: string, inspection: ReadableInspection): Rout
   };
 }
 
-function folderScope(folder: string, brainDir: string, dropped: RoutedFile): RouteScope {
+function folderScope(
+  folder: string,
+  brainDir: string,
+  dropped: RoutedFile,
+  spellings: readonly string[],
+): RouteScope {
   return createFolderRouteScope(folder, {
     projectDir: brainDir,
     liveIgnoreFiles: true,
     secretFileHead: (relPath) =>
-      relPath === dropped.relPath && dropped.readHead !== undefined
+      spellings.includes(relPath) && dropped.readHead !== undefined
         ? dropped.readHead
         : secretFileHeadAt(folder, relPath),
   });
@@ -446,9 +542,36 @@ function tooLarge(maxSize: number): CloudAssetWriteResult {
   return { ok: false, reason: 'too-large', maxSize };
 }
 
+async function downloadMarkOf(
+  downloadMarks: Pick<DownloadMarks, 'read'>,
+  file: MarkedFile,
+): Promise<{ readonly downloadMark?: string } | 'unreadable'> {
+  const read = await downloadMarks.read(file, AbortSignal.timeout(DOWNLOAD_MARK_TIMEOUT_MS));
+  switch (read.kind) {
+    case 'marked':
+      return { downloadMark: read.mark };
+    case 'unmarked':
+    case 'unsupported':
+      return {};
+    case 'source-changed':
+      log.warn(
+        { operation: 'inspect', cause: 'source-path-changed' },
+        'a dropped file moved before its download mark could be read',
+      );
+      return 'unreadable';
+    case 'unreadable':
+      log.warn(
+        { operation: 'inspect', cause: read.cause, code: errnoCode(read.error) },
+        'the download mark of a dropped file could not be read',
+      );
+      return 'unreadable';
+  }
+}
+
 async function inspectSource(
   source: CloudAssetWriteSource,
   namedAsPage: boolean,
+  downloadMarks: Pick<DownloadMarks, 'read'>,
 ): Promise<SourceInspection> {
   if (source.kind === 'bytes') {
     return {
@@ -489,6 +612,15 @@ async function inspectSource(
       await release();
       return { kind: 'refused', reason: 'unreadable' };
     }
+    const marked = await downloadMarkOf(downloadMarks, {
+      real: bound.real,
+      dev: info.dev,
+      ino: info.ino,
+    });
+    if (marked === 'unreadable') {
+      await release();
+      return { kind: 'refused', reason: 'unreadable' };
+    }
     const size = Number(info.size);
     const readsWhole = namedAsPage && size <= CLOUD_DOCUMENT_MAX_BYTES;
     const head = new Uint8Array(readsWhole ? size : Math.min(size, ASSET_CLASS_PROBE_BYTES));
@@ -500,7 +632,7 @@ async function inspectSource(
       head: read.subarray(0, ASSET_CLASS_PROBE_BYTES),
       wholeUtf8: readsWhole && bytesRead === size ? isWholeFileUtf8(read) : undefined,
       from: { kind: 'path', requested: source.path, real: bound.real },
-      source: { kind: 'file', handle, size },
+      source: { kind: 'file', handle, size, ...marked },
       release,
     };
   } catch (err) {

@@ -182,12 +182,15 @@ export type UpdateChannel = 'latest' | 'beta' | 'cloud';
 export type CloudAssetDrop = {
   readonly sha256: string;
   readonly writtenMs: number;
+  readonly account?: string;
 } & (
   | { readonly folder?: undefined; readonly root?: undefined }
   | { readonly folder: string; readonly root?: CloudAssetRootKind }
 );
 
-export type CloudAssetDrops = Readonly<Record<string, Readonly<Record<string, CloudAssetDrop>>>>;
+export type ByBrainAndPath<Value> = Readonly<Record<string, Readonly<Record<string, Value>>>>;
+
+export type SavedAssetDrops = Pick<AppState, 'cloudAssetDrops' | 'cloudAssetDropsOfOtherAccounts'>;
 
 const CLOUD_ASSET_ROOT_KINDS = ['folder', 'staging'] as const;
 
@@ -226,7 +229,8 @@ export interface AppState {
   relaunchedForUpdate: boolean;
   cloudFolders: CloudFolderBinding[];
   cloudAttachmentFolders: Record<string, string>;
-  cloudAssetDrops: CloudAssetDrops;
+  cloudAssetDrops: ByBrainAndPath<CloudAssetDrop>;
+  cloudAssetDropsOfOtherAccounts: ByBrainAndPath<readonly CloudAssetDrop[]>;
   cloudAssetHandoffs: CloudAssetHandoffs;
   gaveUpOnVersion: string | null;
   dismissedUpdateVersion: string | null;
@@ -286,6 +290,7 @@ export function emptyState(): AppState {
     cloudFolders: [],
     cloudAttachmentFolders: {},
     cloudAssetDrops: {},
+    cloudAssetDropsOfOtherAccounts: {},
     cloudAssetHandoffs: {},
     gaveUpOnVersion: null,
     dismissedUpdateVersion: null,
@@ -369,30 +374,41 @@ const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 function parseCloudAssetDrop(raw: unknown): CloudAssetDrop | null {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return null;
-  const { sha256, writtenMs, folder, root } = raw as Record<string, unknown>;
+  const { sha256, writtenMs, account, folder, root } = raw as Record<string, unknown>;
   if (typeof sha256 !== 'string' || !SHA256_HEX.test(sha256)) return null;
   if (typeof writtenMs !== 'number' || !Number.isFinite(writtenMs) || writtenMs < 0) return null;
-  if (folder === undefined) return root === undefined ? { sha256, writtenMs } : null;
+  if (account !== undefined && (typeof account !== 'string' || account.length === 0)) return null;
+  const written = { sha256, writtenMs, ...(account === undefined ? {} : { account }) };
+  if (folder === undefined) return root === undefined ? written : null;
   if (typeof folder !== 'string' || folder.length === 0) return null;
-  if (root === undefined) return { sha256, writtenMs, folder };
+  if (root === undefined) return { ...written, folder };
   if (!isCloudAssetRootKind(root)) return null;
-  return { sha256, writtenMs, folder, root };
+  return { ...written, folder, root };
 }
 
-function parseCloudAssetDrops(raw: unknown): CloudAssetDrops {
+function parseCloudAssetDropList(raw: unknown): readonly CloudAssetDrop[] | null {
+  if (!Array.isArray(raw)) return null;
+  const drops = raw.map(parseCloudAssetDrop).filter((drop) => drop !== null);
+  return drops.length === 0 ? null : drops;
+}
+
+function parseByBrainAndPath<Value>(
+  raw: unknown,
+  parseAtPath: (raw: unknown) => Value | null,
+): ByBrainAndPath<Value> {
   if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {};
-  const out: Record<string, Record<string, CloudAssetDrop>> = {};
-  for (const [brainUrl, rawDrops] of Object.entries(raw)) {
+  const out: Record<string, Record<string, Value>> = {};
+  for (const [brainUrl, rawPaths] of Object.entries(raw)) {
     if (brainUrl.length === 0) continue;
-    if (typeof rawDrops !== 'object' || rawDrops === null || Array.isArray(rawDrops)) continue;
-    const drops: Record<string, CloudAssetDrop> = {};
-    for (const [relPath, rawDrop] of Object.entries(rawDrops)) {
-      const drop = relPath.length === 0 ? null : parseCloudAssetDrop(rawDrop);
-      if (drop !== null) drops[relPath] = drop;
+    if (typeof rawPaths !== 'object' || rawPaths === null || Array.isArray(rawPaths)) continue;
+    const paths: Record<string, Value> = {};
+    for (const [relPath, rawAtPath] of Object.entries(rawPaths)) {
+      const atPath = relPath.length === 0 ? null : parseAtPath(rawAtPath);
+      if (atPath !== null) paths[relPath] = atPath;
     }
-    if (Object.keys(drops).length === 0) continue;
+    if (Object.keys(paths).length === 0) continue;
     const current = currentCloudBrainUrl(brainUrl);
-    out[current] = { ...drops, ...out[current] };
+    out[current] = { ...paths, ...out[current] };
   }
   return out;
 }
@@ -1057,7 +1073,11 @@ export function parseAppState(raw: unknown): AppState | null {
   const recentFiles = parseRecentFiles(obj.recentFiles);
   const cloudFolders = parseCloudFolders(obj.cloudFolders);
   const cloudAttachmentFolders = parseCloudAttachmentFolders(obj.cloudAttachmentFolders);
-  const cloudAssetDrops = parseCloudAssetDrops(obj.cloudAssetDrops);
+  const cloudAssetDrops = parseByBrainAndPath(obj.cloudAssetDrops, parseCloudAssetDrop);
+  const cloudAssetDropsOfOtherAccounts = parseByBrainAndPath(
+    obj.cloudAssetDropsOfOtherAccounts,
+    parseCloudAssetDropList,
+  );
   const cloudAssetHandoffs = parseAssetHandoffs(obj.cloudAssetHandoffs);
   const gaveUpOnVersion = typeof obj.gaveUpOnVersion === 'string' ? obj.gaveUpOnVersion : null;
   const dismissedUpdateVersion =
@@ -1091,6 +1111,7 @@ export function parseAppState(raw: unknown): AppState | null {
     cloudFolders,
     cloudAttachmentFolders,
     cloudAssetDrops,
+    cloudAssetDropsOfOtherAccounts,
     cloudAssetHandoffs,
     gaveUpOnVersion,
     dismissedUpdateVersion,

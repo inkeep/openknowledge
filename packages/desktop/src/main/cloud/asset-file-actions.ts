@@ -26,6 +26,7 @@ export interface AssetFileActionsDeps {
     relPath: string,
     sha256: string,
     root: AssetRootKind,
+    account: string,
   ) => void;
 }
 
@@ -138,7 +139,8 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
       }
       const now = current();
       if (now.kind === 'refused') return removeRefused(now.reason);
-      if (now.sha256 !== asked.sha256) return removeRefused('not-a-drop');
+      if (now.account !== asked.account || now.sha256 !== asked.sha256)
+        return removeRefused('not-a-drop');
       try {
         unlink(located.absolutePath);
       } catch (err) {
@@ -146,7 +148,7 @@ export function createAssetFileActions(deps: AssetFileActionsDeps): AssetFileAct
         logDiskRefusal('unlink', err);
         return removeRefused('disk');
       }
-      deps.onRemoved?.(brainUrl, relPath, asked.sha256, located.root);
+      deps.onRemoved?.(brainUrl, relPath, asked.sha256, located.root, asked.account);
       return { ok: true };
     }
     return removeRefused(refusal);

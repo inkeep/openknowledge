@@ -752,6 +752,12 @@ describe('a Desktop cloud window', () => {
       'refused',
       "You're signed out of this brain. Sign in again to reconnect.",
     ],
+    [
+      'account-unread',
+      { ok: false, reason: 'account-unread' },
+      'refused',
+      'The file could not be saved. Try again.',
+    ],
     ['disk', { ok: false, reason: 'disk' }, 'refused', 'The file could not be saved. Try again.'],
     [
       'unreadable',

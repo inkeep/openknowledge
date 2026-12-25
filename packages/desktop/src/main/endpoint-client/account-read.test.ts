@@ -2,6 +2,7 @@ import type { LocalAccount } from '@inkeep/openknowledge-core/local-api';
 import { CLOUD_PROBE_DELAYS_MS } from '@inkeep/openknowledge-daemon/bindings';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
+  ACCOUNT_SETTLE_LIMIT_MS,
   type AccountRead,
   type AccountReadDeps,
   accountIdFor,
@@ -40,7 +41,7 @@ function heldEndpoint(start: MainEndpoint | null) {
 
 function readThrough(
   source: MainEndpointSource,
-  client = createMainEndpointClient(source.current),
+  client: AccountReadDeps['client'] = createMainEndpointClient(source.current),
 ) {
   const read = createAccountRead({ endpoint: source, client });
   onTestFinished(() => read.dispose());
@@ -414,6 +415,88 @@ test('recovers the authoritative account after a real unavailable response witho
 
   await signedIn(read);
   expect(answering.accountReads()).toBeGreaterThan(1);
+});
+
+describe('waiting for the account to be read', () => {
+  const here = {
+    status: 'signed-in',
+    cloudOrigin: CLOUD_ORIGIN,
+    accountId: SIGNED_IN.accountId,
+  } as const;
+
+  test('answers a known account at once, without another read', async () => {
+    const { client, answers } = answeredOneByOne();
+    const read = readThrough(heldEndpoint(AVAILABLE).source, client);
+    answers[0]?.(SIGNED_IN);
+    await signedIn(read);
+
+    await expect(read.settled()).resolves.toEqual(here);
+    expect(answers).toHaveLength(1);
+  });
+
+  test('after an account message, answers with the read that replaces the ones it overtook', async () => {
+    const { client, answers } = answeredOneByOne();
+    const read = readThrough(heldEndpoint(AVAILABLE).source, client);
+    answers[0]?.(SIGNED_IN);
+    await signedIn(read);
+    read.accountChanged();
+    const settled = read.settled();
+    read.accountChanged();
+    expect(answers).toHaveLength(3);
+
+    answers[1]?.(SIGNED_OUT);
+    await readsSettled();
+    answers[2]?.(SIGNED_IN);
+
+    await expect(settled).resolves.toEqual(here);
+  });
+
+  test('after a failed read, reads again at once rather than at the next recovery read, and answers unknown when that fails too', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const get = vi
+      .fn<AccountReadDeps['client']['account']['get']>()
+      .mockRejectedValue(new Error('endpoint unavailable'));
+    const read = readThrough(heldEndpoint(AVAILABLE).source, { account: { get } });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(get).toHaveBeenCalledTimes(1);
+
+    await expect(read.settled()).resolves.toEqual({ status: 'unknown' });
+    expect(get).toHaveBeenCalledTimes(2);
+
+    get.mockResolvedValue(SIGNED_IN);
+    await expect(read.settled()).resolves.toEqual(here);
+    expect(get).toHaveBeenCalledTimes(3);
+  });
+
+  test('answers unknown at once while there is no endpoint to ask', async () => {
+    const { client, answers } = answeredOneByOne();
+    const read = readThrough(heldEndpoint(null).source, client);
+
+    await expect(read.settled()).resolves.toEqual({ status: 'unknown' });
+    expect(answers).toHaveLength(0);
+  });
+
+  test('answers unknown once a read that never answers has had its time', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+    const { client } = answeredOneByOne();
+    const read = readThrough(heldEndpoint(AVAILABLE).source, client);
+    const answered = vi.fn();
+    const settled = read.settled().then(answered);
+
+    await vi.advanceTimersByTimeAsync(ACCOUNT_SETTLE_LIMIT_MS - 1);
+    expect(answered).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await settled;
+
+    expect(answered).toHaveBeenCalledWith({ status: 'unknown' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
 });
 
 describe('recovering an unavailable account read', () => {

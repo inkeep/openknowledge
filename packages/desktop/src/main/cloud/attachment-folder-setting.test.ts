@@ -43,6 +43,8 @@ describe('a desktop write placing a file by the attachment folder it hands', () 
       },
     });
     const writer = createAssetWriter({
+      signedInAccountOn: () => 'account-one',
+      accountKnown: async () => true,
       writeRoot: () => ({ kind: 'folder', folder, projectDir: folder }),
       isBound: () => true,
       rememberAttachmentFolder: (brainUrl, handed) => setting.forWrite(brainUrl, handed),

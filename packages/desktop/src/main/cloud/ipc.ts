@@ -3,6 +3,7 @@ import type {
   BackgroundHostAddresses,
   BackgroundHostIconPlace,
   BackgroundHostStatus,
+  CloudAssetRevealRefusal,
   CloudLocalOnlyRefusal,
   CloudLocalRender,
   CloudSyncedOpenRefusal,
@@ -50,6 +51,7 @@ import type { AssetFileActions } from './asset-file-actions.ts';
 import type { AssetLinkLeases } from './asset-link-leases.ts';
 import type { AssetStatusRelay } from './asset-status-relay.ts';
 import type { AssetWriter } from './asset-write.ts';
+import { recordAssetWriteRefusal } from './asset-write-telemetry.ts';
 import type { FolderBranchRequests } from './branch-requests.ts';
 import type { CloudCloseGuard } from './close-guard.ts';
 import { type FolderStateFollowerDeps, followFolderState } from './folder-state-follower.ts';
@@ -57,6 +59,8 @@ import type { LocalOnlyFiles } from './local-only-files.ts';
 import {
   type ShownCloudWindows,
   shownCloudBrainUnderSignedInAccount,
+  type WindowReadsBrain,
+  windowReadsAsSignedInAccount,
 } from './shown-cloud-windows.ts';
 import { NOTHING_PENDING, signOutPendingChoice } from './sign-out-uploads.ts';
 import type { SyncedDiskFailure, SyncedFileActions } from './synced-file-actions.ts';
@@ -195,8 +199,12 @@ const FOLDER_ACCOUNT_REQUIRED = {
 
 export interface CloudIpcDeps {
   shownCloudBrain: ShownCloudWindows['brain'];
-  holdsChatsOf: (event: IpcMainInvokeEvent, host: string) => boolean;
+  heldChatOf: (
+    event: IpcMainInvokeEvent,
+    host: string,
+  ) => { readonly account: string | null } | null;
   signedInAccountOn: (brainUrl: string) => string | null;
+  accountKnown: () => Promise<boolean>;
   folderAssets: Pick<FolderStateFollowerDeps, 'relay' | 'drops'>;
   broadcastFolderState: (event: CloudFolderStateEvent) => void;
   folderBindings: FolderBindingManager;
@@ -384,12 +392,18 @@ export function broadcastCloudFolderState(
   runtime: CloudWindowLookup | null,
   windows: Iterable<{ webContents: Pick<WebContents, 'id' | 'isDestroyed' | 'send'> }>,
   event: CloudFolderStateEvent,
+  windowReads: WindowReadsBrain,
 ): void {
   if (runtime === null) return;
   for (const win of windows) {
     if (win.webContents.isDestroyed()) continue;
     if (!cloudWindowOwnsBrain(runtime, win.webContents.id, event.projectUrl)) continue;
-    sendToRenderer(win.webContents, 'ok:cloud:folder-state', event);
+    if (event.state !== null && !windowReads(win.webContents.id, event.projectUrl)) continue;
+    sendToRenderer(win.webContents, 'ok:cloud:folder-state', {
+      projectUrl: event.projectUrl,
+      state: event.state,
+      ...(event.bindingRetained === undefined ? {} : { bindingRetained: event.bindingRetained }),
+    });
   }
 }
 
@@ -579,15 +593,67 @@ function logFileActionRefusal(
   });
 }
 
+type FileRequestAdmission =
+  | { readonly kind: 'admitted'; readonly brainUrl: string | null }
+  | { readonly kind: 'declined'; readonly reason: 'account-not-shown' | 'account-unread' };
+
+const FILE_REQUEST_REFUSALS = {
+  'account-not-shown': { ok: false, reason: 'not-bound' },
+  'account-unread': { ok: false, reason: 'disk' },
+} as const satisfies Record<
+  Extract<FileRequestAdmission, { readonly kind: 'declined' }>['reason'],
+  { readonly ok: false; readonly reason: CloudAssetRevealRefusal & CloudLocalOnlyRefusal }
+>;
+
 export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps): () => void {
   const register = createHandler(ipcMain);
   const statusForWindows = () => deps.windowStatus?.statusForWindows() ?? null;
 
-  const readsFolderStateOf = (event: IpcMainInvokeEvent, brainUrl: string): boolean => {
-    if (cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl)) return true;
+  const heldChatOf = (event: IpcMainInvokeEvent, brainUrl: string) => {
     const brain = cloudBrainOfUrl(brainUrl);
-    return brain !== null && deps.holdsChatsOf(event, brainKey(brain));
+    return brain === null ? null : deps.heldChatOf(event, brainKey(brain));
   };
+
+  const readsFolderStateOf = (event: IpcMainInvokeEvent, brainUrl: string): boolean =>
+    cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl) ||
+    heldChatOf(event, brainUrl) !== null;
+
+  const windowReads = windowReadsAsSignedInAccount({
+    brainOf: (webContentsId) => runtime.cloudWindowSpec(webContentsId)?.projectUrl ?? null,
+    shown: deps.shownCloudBrain,
+    signedInAccountOn: deps.signedInAccountOn,
+  });
+
+  const readsFolderNow = (event: IpcMainInvokeEvent, brainUrl: string): boolean => {
+    if (cloudWindowOwnsBrain(runtime, event.sender.id, brainUrl))
+      return windowReads(event.sender.id, brainUrl);
+    const account = heldChatOf(event, brainUrl)?.account ?? null;
+    return account !== null && account === deps.signedInAccountOn(brainUrl);
+  };
+
+  async function admitFileRequest(
+    event: IpcMainInvokeEvent,
+    kind: CloudDispatchRequest['kind'],
+  ): Promise<FileRequestAdmission> {
+    const initialBrainUrl = senderBrainUrl(runtime, event);
+    if (initialBrainUrl === null) return { kind: 'admitted', brainUrl: null };
+    const known = await deps.accountKnown();
+    const brainUrl = senderBrainUrl(runtime, event);
+    if (brainUrl === null) return { kind: 'admitted', brainUrl: null };
+    const sameBrain = brainUrl === initialBrainUrl;
+    if (sameBrain && windowReads(event.sender.id, brainUrl)) return { kind: 'admitted', brainUrl };
+    const reason = !sameBrain || known ? 'account-not-shown' : 'account-unread';
+    const routineListRefusal =
+      kind === 'local-only-list' &&
+      ROUTINE_LOCAL_ONLY_LIST_REFUSALS.has(FILE_REQUEST_REFUSALS[reason].reason);
+    if (!routineListRefusal) {
+      deps.logger.warn(
+        { event: 'desktop-cloud-folder-account-declined', kind, reason },
+        'cloud folder request declined',
+      );
+    }
+    return { kind: 'declined', reason };
+  }
 
   const registrations = new Map<string, Promise<void>>();
 
@@ -768,7 +834,7 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         }
         return {
           kind: 'get-folder-state' as const,
-          result: deps.folderBindings.getState(brainUrl),
+          result: readsFolderNow(event, brainUrl) ? deps.folderBindings.getState(brainUrl) : null,
         };
       }
       case 'folder-retry-doc':
@@ -879,21 +945,39 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         if (parsed.success) deps.folderBranchRequests.answer(event.sender.id, parsed.data);
         return { kind: 'folder-branch-answer' as const, result: null };
       }
-      case 'asset-write':
+      case 'asset-write': {
+        const admission = await admitFileRequest(event, request.kind);
+        if (admission.kind === 'declined') {
+          const reason =
+            admission.reason === 'account-unread' ? 'account-unread' : 'staging-unavailable';
+          recordAssetWriteRefusal(reason);
+          return { kind: 'asset-write' as const, result: { ok: false as const, reason } };
+        }
         return {
           kind: 'asset-write' as const,
-          result: await deps.assetWriter.write(senderBrainUrl(runtime, event), request),
+          result: await deps.assetWriter.write(admission.brainUrl, request),
         };
-      case 'asset-remove':
+      }
+      case 'asset-remove': {
+        const admission = await admitFileRequest(event, request.kind);
         return {
           kind: 'asset-remove' as const,
-          result: await deps.assetFiles.remove(senderBrainUrl(runtime, event), request),
+          result:
+            admission.kind === 'declined'
+              ? FILE_REQUEST_REFUSALS[admission.reason]
+              : await deps.assetFiles.remove(admission.brainUrl, request),
         };
-      case 'asset-reveal':
+      }
+      case 'asset-reveal': {
+        const admission = await admitFileRequest(event, request.kind);
         return {
           kind: 'asset-reveal' as const,
-          result: await deps.assetFiles.reveal(senderBrainUrl(runtime, event), request),
+          result:
+            admission.kind === 'declined'
+              ? FILE_REQUEST_REFUSALS[admission.reason]
+              : await deps.assetFiles.reveal(admission.brainUrl, request),
         };
+      }
       case 'synced-reveal': {
         const { result, invalid, failure } = await deps.syncedFiles.reveal(
           event.sender.id,
@@ -908,8 +992,14 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         return { kind: 'synced-open' as const, result };
       }
       case 'local-only-list': {
+        const admission = await admitFileRequest(event, request.kind);
+        if (admission.kind === 'declined')
+          return {
+            kind: 'local-only-list' as const,
+            result: FILE_REQUEST_REFUSALS[admission.reason],
+          };
         const { result, invalid, failure } = await deps.localOnlyFiles.list(
-          senderBrainUrl(runtime, event),
+          admission.brainUrl,
           request,
         );
         if (!result.ok && !ROUTINE_LOCAL_ONLY_LIST_REFUSALS.has(result.reason)) {
@@ -918,8 +1008,14 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
         return { kind: 'local-only-list' as const, result };
       }
       case 'local-only-open': {
+        const admission = await admitFileRequest(event, request.kind);
+        if (admission.kind === 'declined')
+          return {
+            kind: 'local-only-open' as const,
+            result: FILE_REQUEST_REFUSALS[admission.reason],
+          };
         const { result, invalid, failure } = await deps.localOnlyFiles.open(
-          senderBrainUrl(runtime, event),
+          admission.brainUrl,
           request,
         );
         if (!result.ok) logFileActionRefusal('local-only-open', result.reason, invalid, failure);
@@ -934,11 +1030,16 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
             request.relPath,
           ),
         };
-      case 'asset-status-seed':
+      case 'asset-status-seed': {
+        const brainUrl = senderBrainUrl(runtime, event);
         return {
           kind: 'asset-status-seed' as const,
-          result: deps.assetStatus.seed(senderBrainUrl(runtime, event)),
+          result:
+            brainUrl !== null && windowReads(event.sender.id, brainUrl)
+              ? deps.assetStatus.seed(brainUrl, event.sender.id)
+              : [],
         };
+      }
       case 'local-render':
         return { kind: 'local-render' as const, result: await deps.localRender(event.sender.id) };
       case 'asset-link-lease':
@@ -1042,6 +1143,7 @@ export function registerCloudIpc(runtime: CloudWindowLookup, deps: CloudIpcDeps)
   const pending = new Map<string, { latest: CloudFolderStateEvent }>();
   const follow = followFolderState({
     ...deps.folderAssets,
+    signedInAccountOn: deps.signedInAccountOn,
     onBindingChange: (event) => {
       const key = event.projectUrl;
       const update = { latest: event };

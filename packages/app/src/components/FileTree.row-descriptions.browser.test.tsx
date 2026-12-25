@@ -188,7 +188,7 @@ test('Files follows an offline rename across listing refresh, undo and settlemen
   expect(at(oldPath)).toHaveLength(0);
   expect(at(newPath)).toHaveLength(1);
 
-  act(() => host.relay.removed(BRAIN, newPath));
+  act(() => host.relay.removed(BRAIN, newPath, brain.account.accountId));
   await waitFor(() => expect(row(oldPath).checkVisibility()).toBe(true));
   expect(at(newPath)).toHaveLength(0);
   act(() => host.relay.observe(BRAIN, offlineRenameEvent, 'folder'));
@@ -1732,7 +1732,7 @@ test('a pinned transfer explains its current pause and offers recovery for that 
   await retry.click();
   expect(retried).toEqual([path]);
   await expect.element(retry).toHaveFocus();
-  act(() => host.relay.removed(BRAIN, path));
+  act(() => host.relay.removed(BRAIN, path, brain.account.accountId));
   await expect.element(failed).not.toBeInTheDocument();
   await expect.element(editor).toHaveFocus();
 });

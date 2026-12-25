@@ -10,6 +10,8 @@ const WINDOW_A = 11;
 const SECOND_WINDOW_A = 12;
 const WINDOW_B = 21;
 const LOCAL_WINDOW = 31;
+const ALICE = 'account-alice';
+const BOB = 'account-bob';
 
 const BRAIN_OF_WINDOW: ReadonlyMap<number, string> = new Map([
   [WINDOW_A, BRAIN_A],
@@ -20,6 +22,8 @@ const BRAIN_OF_WINDOW: ReadonlyMap<number, string> = new Map([
 function rig(overrides: Partial<AssetStatusRelayDeps> = {}) {
   const received = new Map<number, CloudAssetStatusEvent[]>();
   const open = [WINDOW_A, WINDOW_B, LOCAL_WINDOW];
+  const account: { signedIn: string | null } = { signedIn: ALICE };
+  const shownUnder = new Map<number, string>();
   const windows = () =>
     open.map((id) => ({
       id,
@@ -30,11 +34,15 @@ function rig(overrides: Partial<AssetStatusRelayDeps> = {}) {
   const relay = createAssetStatusRelay({
     windows,
     brainOf: (id) => BRAIN_OF_WINDOW.get(id) ?? null,
+    signedInAccountOn: () => account.signedIn,
+    windowShowsUnder: (id, asked) => (shownUnder.get(id) ?? asked) === asked,
     ...overrides,
   });
   return {
     relay,
     open,
+    account,
+    shownUnder,
     receivedBy: (id: number) => received.get(id) ?? [],
   };
 }
@@ -237,7 +245,7 @@ describe('the status seed for a reopened or reloaded window', () => {
       deduped: false,
     });
 
-    relay.removed(BRAIN_A, 'a.png');
+    relay.removed(BRAIN_A, 'a.png', ALICE);
 
     expect(relay.seed(BRAIN_A)).toEqual([]);
     expect(receivedBy(WINDOW_A).at(-1)).toEqual({ kind: 'removed', relPath: 'a.png' });
@@ -251,7 +259,7 @@ describe('the status seed for a reopened or reloaded window', () => {
     relay.observe(BRAIN_A, waiting('staged.png'), 'staging');
     relay.observe(BRAIN_B, waiting('c.png'), 'folder');
 
-    relay.forget(BRAIN_A, 'folder');
+    relay.forget(BRAIN_A, 'folder', ALICE);
 
     expect(relay.seed(BRAIN_A)).toEqual([
       {
@@ -361,6 +369,21 @@ describe('telling the write-to-link timer that a window got the reserved path', 
     expect(delivered).toEqual([`${BRAIN_A}|a.png`]);
   });
 
+  test('reports a created event held back while the account was being read once a window receives it', () => {
+    const delivered: string[] = [];
+    const { relay, account } = rig({
+      onCreatedDelivered: (_brainUrl, relPath) => delivered.push(relPath),
+    });
+    account.signedIn = null;
+    relay.observe(BRAIN_A, created('a.png'), 'folder', ALICE);
+    expect(delivered).toEqual([]);
+
+    account.signedIn = ALICE;
+    relay.accountSettled();
+
+    expect(delivered).toEqual(['a.png']);
+  });
+
   test('reports nothing when no window of the brain is open', () => {
     const delivered: string[] = [];
     const { relay, open } = rig({
@@ -402,5 +425,251 @@ describe('the files main still shows, for a restarted daemon to answer for', () 
     expect(relay.trackedPaths(BRAIN_A)).toEqual(['held.png', 'uploading.png', 'z.png']);
     expect(relay.trackedPaths(BRAIN_B)).toEqual(['b.png']);
     expect(relay.trackedPaths('https://cloud.example/projects/none')).toEqual([]);
+  });
+});
+
+describe('upload file names stay with the account that wrote them', () => {
+  const NOTHING_OF_ALICE = expect.not.stringContaining('alice');
+
+  test('neither synced nor staged file names of one account reach the next account on the same brain', () => {
+    const { relay, account, receivedBy } = rig();
+    relay.observe(BRAIN_A, waiting('alice-staged.png'), 'staging', ALICE);
+    relay.observe(BRAIN_A, waiting('alice-synced.png'), 'folder', ALICE);
+    expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual([
+      'alice-staged.png',
+      'alice-synced.png',
+    ]);
+
+    account.signedIn = null;
+    expect(relay.seed(BRAIN_A)).toEqual([]);
+    relay.accountSettled();
+    expect(receivedBy(WINDOW_A).slice(-2)).toEqual([
+      { kind: 'removed', relPath: 'alice-staged.png' },
+      { kind: 'removed', relPath: 'alice-synced.png' },
+    ]);
+
+    const heardBeforeBob = receivedBy(WINDOW_A).length;
+    account.signedIn = BOB;
+    relay.accountSettled();
+    expect(relay.seed(BRAIN_A)).toEqual([]);
+    expect(relay.tracked(BRAIN_A, 'alice-staged.png')).toBe(false);
+    expect(relay.trackedPaths(BRAIN_A)).toEqual([]);
+    expect(JSON.stringify(receivedBy(WINDOW_A).slice(heardBeforeBob))).toEqual(NOTHING_OF_ALICE);
+  });
+
+  test('an upload event sent late by the previous account is kept from the account signed in now', () => {
+    const { relay, account, receivedBy } = rig();
+    account.signedIn = BOB;
+
+    relay.observe(BRAIN_A, waiting('alice-late.png'), 'staging', ALICE);
+    relay.observe(BRAIN_A, waiting('bob.png'), 'staging', BOB);
+
+    expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual(['bob.png']);
+    expect(JSON.stringify(receivedBy(WINDOW_A))).toEqual(NOTHING_OF_ALICE);
+  });
+
+  test('two accounts with a file of the same name each see their own status', () => {
+    const { relay, account } = rig();
+    relay.observe(BRAIN_A, waiting('shot.png'), 'staging', ALICE);
+    account.signedIn = BOB;
+    relay.observe(
+      BRAIN_A,
+      { kind: 'upload-status', relPath: 'shot.png', status: { kind: 'retrying' } },
+      'staging',
+      BOB,
+    );
+    expect(relay.seed(BRAIN_A)).toMatchObject([{ status: { kind: 'retrying' } }]);
+
+    account.signedIn = ALICE;
+    expect(relay.seed(BRAIN_A)).toMatchObject([{ status: { kind: 'waiting-for-connection' } }]);
+  });
+
+  test('a file reported while the account was still being read reaches the window once it is known', () => {
+    const { relay, account, receivedBy } = rig();
+    account.signedIn = null;
+    relay.observe(BRAIN_A, waiting('early.png'), 'staging', ALICE);
+    expect(receivedBy(WINDOW_A)).toEqual([]);
+
+    account.signedIn = ALICE;
+    relay.accountSettled();
+
+    expect(receivedBy(WINDOW_A)).toEqual([
+      {
+        kind: 'status',
+        relPath: 'early.png',
+        root: 'staging',
+        status: { kind: 'waiting-for-connection' },
+      },
+    ]);
+  });
+
+  const finishedAs = {
+    settled: {
+      event: { kind: 'upload-settled', relPath: 'done.png', finalPath: 'img/done-1.png' },
+      heard: { kind: 'settled', relPath: 'done.png', finalPath: 'img/done-1.png' },
+    },
+    deduped: {
+      event: {
+        kind: 'upload-created',
+        relPath: 'done.png',
+        reservedPath: 'img/twin.png',
+        uploadId: null,
+        deduped: true,
+      },
+      heard: {
+        kind: 'created',
+        relPath: 'done.png',
+        root: 'staging',
+        reservedPath: 'img/twin.png',
+        uploadId: null,
+        deduped: true,
+      },
+    },
+  } as const;
+
+  test.each(['settled', 'deduped'] as const)(
+    'a file that finished as %s while the account was being read again gives the window its final path once',
+    (how) => {
+      const { relay, account, receivedBy } = rig();
+      const { event, heard } = finishedAs[how];
+      relay.observe(BRAIN_A, waiting('done.png'), 'staging', ALICE);
+      account.signedIn = null;
+      relay.observe(BRAIN_A, event, 'staging', ALICE);
+      expect(receivedBy(WINDOW_A)).toHaveLength(1);
+
+      account.signedIn = ALICE;
+      relay.accountSettled();
+      relay.accountSettled();
+
+      expect(receivedBy(WINDOW_A).slice(1)).toEqual([heard]);
+      expect(relay.seed(BRAIN_A)).toEqual([]);
+    },
+  );
+
+  test.each([
+    { next: null, becomes: 'nobody' },
+    { next: BOB, becomes: 'someone else' },
+  ])(
+    'a file that finished while the account was being read again is only reported removed when $becomes is signed in',
+    ({ next }) => {
+      const { relay, account, shownUnder, receivedBy } = rig();
+      shownUnder.set(WINDOW_A, ALICE);
+      relay.observe(BRAIN_A, waiting('done.png'), 'staging', ALICE);
+      account.signedIn = null;
+      relay.observe(BRAIN_A, finishedAs.settled.event, 'staging', ALICE);
+
+      account.signedIn = next;
+      relay.accountSettled();
+
+      expect(receivedBy(WINDOW_A).slice(1)).toEqual([{ kind: 'removed', relPath: 'done.png' }]);
+    },
+  );
+
+  test('a file dropped again under a name that just finished is reported finished first and then pending', () => {
+    const { relay, account, receivedBy } = rig();
+    account.signedIn = null;
+    relay.observe(BRAIN_A, finishedAs.settled.event, 'staging', ALICE);
+    relay.observe(BRAIN_A, waiting('done.png'), 'staging', ALICE);
+
+    account.signedIn = ALICE;
+    relay.accountSettled();
+
+    expect(receivedBy(WINDOW_A).map((event) => event.kind)).toEqual(['settled', 'status']);
+    expect(relay.tracked(BRAIN_A, 'done.png')).toBe(true);
+  });
+
+  test('forgetting the synced folder of one account keeps the files of the other, folder and staged alike', () => {
+    const { relay, account, receivedBy } = rig();
+    relay.observe(BRAIN_A, waiting('alice.png'), 'folder', ALICE);
+    account.signedIn = null;
+    relay.observe(BRAIN_A, waiting('bob.png'), 'folder', BOB);
+    account.signedIn = BOB;
+
+    relay.forget(BRAIN_A, 'folder', ALICE);
+    relay.accountSettled();
+
+    expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual(['bob.png']);
+    expect(receivedBy(WINDOW_A).slice(1)).toMatchObject([
+      { kind: 'removed', relPath: 'alice.png' },
+      { kind: 'status', relPath: 'bob.png' },
+    ]);
+    account.signedIn = ALICE;
+    expect(relay.seed(BRAIN_A)).toEqual([]);
+  });
+
+  test('an event from a background process that names no account belongs to the signed-in one, and to nobody signed out', () => {
+    const { relay, account } = rig();
+    relay.observe(BRAIN_A, waiting('mine.png'), 'staging');
+    account.signedIn = null;
+    relay.observe(BRAIN_A, waiting('unknown.png'), 'staging');
+
+    account.signedIn = ALICE;
+    expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual(['mine.png']);
+    account.signedIn = BOB;
+    expect(relay.seed(BRAIN_A)).toEqual([]);
+  });
+});
+
+describe('a window hears only of files of the account it shows', () => {
+  test('a window still showing the first account hears nothing of the next, and is told its own files are gone', () => {
+    const { relay, account, shownUnder, receivedBy } = rig();
+    shownUnder.set(WINDOW_A, ALICE);
+    relay.observe(BRAIN_A, waiting('alice.png'), 'staging', ALICE);
+    account.signedIn = null;
+    relay.observe(BRAIN_A, waiting('bob-early.png'), 'staging', BOB);
+    account.signedIn = BOB;
+    relay.accountSettled();
+    relay.observe(BRAIN_A, waiting('bob-late.png'), 'staging', BOB);
+
+    expect(receivedBy(WINDOW_A)).toMatchObject([
+      { kind: 'status', relPath: 'alice.png' },
+      { kind: 'removed', relPath: 'alice.png' },
+    ]);
+  });
+
+  test('a window already open under the next account never hears a file name of the first', () => {
+    const { relay, open, account, shownUnder, receivedBy } = rig();
+    open.push(SECOND_WINDOW_A);
+    shownUnder.set(WINDOW_A, ALICE).set(SECOND_WINDOW_A, BOB);
+    relay.observe(BRAIN_A, waiting('alice.png'), 'staging', ALICE);
+    expect(receivedBy(SECOND_WINDOW_A)).toEqual([]);
+
+    account.signedIn = null;
+    relay.observe(BRAIN_A, waiting('bob.png'), 'staging', BOB);
+    account.signedIn = BOB;
+    relay.accountSettled();
+
+    expect(receivedBy(SECOND_WINDOW_A)).toMatchObject([{ kind: 'status', relPath: 'bob.png' }]);
+  });
+
+  test('a window that moves to the next account is sent the files of that account, and no name from before', () => {
+    const { relay, account, shownUnder, receivedBy } = rig();
+    shownUnder.set(WINDOW_A, ALICE);
+    relay.observe(BRAIN_A, waiting('alice.png'), 'staging', ALICE);
+    account.signedIn = BOB;
+    relay.observe(BRAIN_A, waiting('bob.png'), 'staging', BOB);
+    const before = receivedBy(WINDOW_A).length;
+
+    shownUnder.set(WINDOW_A, BOB);
+    relay.windowAccountChanged(WINDOW_A);
+
+    expect(receivedBy(WINDOW_A).slice(before)).toMatchObject([
+      { kind: 'status', relPath: 'bob.png' },
+    ]);
+  });
+
+  test('a window that asked for its files is told when they leave with their account, and an asker that is no window changes nothing', () => {
+    const { relay, open, account, receivedBy } = rig();
+    open.splice(open.indexOf(WINDOW_A), 1);
+    relay.observe(BRAIN_A, waiting('shown.png'), 'staging', ALICE);
+    open.push(WINDOW_A, SECOND_WINDOW_A);
+    relay.seed(BRAIN_A, WINDOW_A);
+    relay.seed(BRAIN_A);
+
+    account.signedIn = null;
+    relay.accountSettled();
+
+    expect(receivedBy(WINDOW_A)).toEqual([{ kind: 'removed', relPath: 'shown.png' }]);
+    expect(receivedBy(SECOND_WINDOW_A)).toEqual([]);
   });
 });
