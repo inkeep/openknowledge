@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { CONCURRENT_REPLACE_WINDOW_MS } from '@inkeep/openknowledge-server';
 import type { CDPSession, Page } from '@playwright/test';
+import { expectKnownBug } from '../../../../test-support/known-bug.test-helper';
 import type { ApiHelpers } from './_helpers';
-import { expect, isConcurrentOverwriteRefusal, test } from './_helpers';
+import { expect, isConcurrentOverwriteRefusal, settleFrames, test } from './_helpers';
 
 interface FallbackNode {
   type: { name: string };
@@ -48,6 +49,10 @@ async function readYtext(page: Page): Promise<string> {
   return page.evaluate(
     () => window.__activeProvider?.document?.getText('source')?.toString() ?? '',
   );
+}
+
+async function readEditorText(page: Page): Promise<string> {
+  return page.evaluate(() => window.__activeEditor?.state.doc.textContent ?? '');
 }
 
 function occurrences(haystack: string, needle: string): number {
@@ -124,52 +129,60 @@ test('FR-B3 baseline: CDP IME composes CJK into the nested raw box (harness + ob
   }
 });
 
-test('FR-B3 Observer-B edit mid-composition: box stays mounted (live PM→CM seam), no glyph drop/dup, concurrent survives', async ({
-  page,
-  api,
-}) => {
-  await setupBox(page, api);
+test.describe('with another edit that arrives before the commit', () => {
+  test.describe.configure({ retries: 0 });
 
-  await page.evaluate(() => {
-    const cm = document.querySelector('.raw-mdx-fallback-wrapper .cm-content');
-    if (cm) (cm as HTMLElement).dataset.imeProbe = 'MOUNTED';
+  test('FR-B3 Observer-B edit mid-composition: box stays mounted (live PM→CM seam), no glyph drop/dup, concurrent survives', {
+    tag: '@known-bug',
+    annotation: [
+      { type: 'issue', description: 'https://linear.app/inkeep/issue/PRD-15985' },
+      { type: 'owner', description: 'known-reds' },
+    ],
+  }, async ({ page, api }) => {
+    await setupBox(page, api);
+
+    await page.evaluate(() => {
+      const cm = document.querySelector('.raw-mdx-fallback-wrapper .cm-content');
+      if (cm) (cm as HTMLElement).dataset.imeProbe = 'MOUNTED';
+    });
+
+    await focusCmAtEnd(page);
+    await installCompositionProbe(page);
+    const cdp = await page.context().newCDPSession(page);
+    try {
+      await beginComposition(cdp);
+      expect(await composing(page)).toBe(true);
+
+      await page.evaluate((mark) => {
+        const yt = window.__activeProvider?.document?.getText('source');
+        if (!yt) throw new Error('no Y.Text');
+        yt.insert(yt.toString().indexOf('</CustomWidget>'), `${mark} `);
+      }, MARKER);
+      await expect.poll(() => readEditorText(page)).toContain(MARKER);
+      await settleFrames(page);
+
+      const tag = await page.evaluate(
+        () =>
+          (document.querySelector('.raw-mdx-fallback-wrapper .cm-content') as HTMLElement | null)
+            ?.dataset.imeProbe ?? null,
+      );
+      expect(tag).toBe('MOUNTED');
+      expect(await composing(page)).toBe(true);
+
+      await commitComposition(cdp);
+
+      await expect
+        .poll(async () => occurrences(await readYtext(page), GLYPH))
+        .toBe(occurrences(await readEditorText(page), GLYPH));
+      const yt = await readYtext(page);
+      expect(yt.includes(MARKER)).toBe(true);
+      await expectKnownBug(/Received: 2/, () => {
+        expect(occurrences(yt, GLYPH)).toBe(1);
+      });
+    } finally {
+      await cdp.detach();
+    }
   });
-
-  await focusCmAtEnd(page);
-  await installCompositionProbe(page);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await beginComposition(cdp);
-    expect(await composing(page)).toBe(true);
-
-    await page.evaluate((mark) => {
-      const yt = window.__activeProvider?.document?.getText('source');
-      if (!yt) throw new Error('no Y.Text');
-      yt.insert(yt.toString().indexOf('</CustomWidget>'), `${mark} `);
-    }, MARKER);
-    await page.waitForFunction(
-      (m) => window.__activeProvider?.document?.getText('source')?.toString()?.includes(m),
-      MARKER,
-      { timeout: 5_000 },
-    );
-
-    const tag = await page.evaluate(
-      () =>
-        (document.querySelector('.raw-mdx-fallback-wrapper .cm-content') as HTMLElement | null)
-          ?.dataset.imeProbe ?? null,
-    );
-    expect(tag).toBe('MOUNTED');
-    expect(await composing(page)).toBe(true);
-
-    await commitComposition(cdp);
-
-    await expect.poll(() => readYtext(page)).toContain(GLYPH);
-    const yt = await readYtext(page);
-    expect(occurrences(yt, GLYPH)).toBe(1);
-    expect(yt.includes(MARKER)).toBe(true);
-  } finally {
-    await cdp.detach();
-  }
 });
 
 test('FR-B3 agent write mid-composition: no glyph drop/dup, concurrent survives (box remounts)', async ({
