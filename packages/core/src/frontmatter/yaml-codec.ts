@@ -5,7 +5,7 @@ import {
   isSeq,
   type Pair,
   parseDocument,
-  type Scalar,
+  Scalar,
   type ToStringOptions,
   visit,
   type YAMLMap,
@@ -17,6 +17,7 @@ import { parseYamlWithUniqueKeys } from './unique-keys.ts';
 const STRINGIFY_OPTIONS: ToStringOptions = {
   defaultKeyType: 'PLAIN',
   defaultStringType: 'PLAIN',
+  doubleQuotedMinMultiLineLength: Number.POSITIVE_INFINITY,
   lineWidth: 0,
 };
 
@@ -138,6 +139,10 @@ export function buildValueNode(doc: Document, existing: unknown, data: unknown):
   }
   if (isScalar(existing) && existing.tag !== undefined && !readsBackUnderTag(existing, data)) {
     delete existing.tag;
+  }
+  if (isScalar(existing) && typeof data === 'string' && data.includes(':\n')) {
+    // UPSTREAM(yaml@2.9.1): a plain text is written without quotes although one of its lines ends in a colon
+    if (existing.type === Scalar.PLAIN) existing.type = Scalar.QUOTE_DOUBLE;
   }
   return data;
 }
