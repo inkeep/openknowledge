@@ -77,6 +77,7 @@ export type AssetTouchSignals = ReadonlyMap<RelPath, readonly RelevanceToken[]>;
 export interface WatcherIntake {
   signal(kind: RawEventKind, relPath: string): WatcherSignal | typeof VERIFIED_DOWNLOAD;
   settle(signals: readonly RelevanceToken[], verdict: 'relevant' | 'irrelevant'): void;
+  eventsLost(): void;
   overflow(): void;
 }
 
@@ -331,6 +332,7 @@ export async function startFolderWatcherWithBackend(
 
   function recoverNative(): void {
     if (closed) return;
+    intake?.eventsLost();
     recoveryRequested = true;
     if (recovering) return;
     recovering = true;

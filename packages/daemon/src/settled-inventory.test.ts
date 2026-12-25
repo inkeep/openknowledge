@@ -14,6 +14,7 @@ import {
 import * as filesystem from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
   AmbiguousIgnoreDirectoryError,
   IgnorePolicyUnavailableError,
@@ -520,6 +521,44 @@ test.runIf(CASE_INSENSITIVE_TMP).each([
     expect(planOf(observation).operations).toEqual([]);
   },
 );
+
+test('a full read reads a page that was reported changed even when its size, time and identity still match, and trusts them for the others', async () => {
+  const folder = mkdtempSync(join(tmpdir(), 'ok-settled-heard-'));
+  folders.push(folder);
+  const pages = ['heard.md', 'unheard.md'];
+  const baseline: BaselineEntity[] = pages.map((relPath) => {
+    writeFileSync(join(folder, relPath), '# After\n');
+    const file = lstatSync(join(folder, relPath), { bigint: true });
+    return {
+      lane: 'document',
+      key: `doc:${relPath}`,
+      itemId: `doc:${relPath}`,
+      relPath,
+      digest: digest('# Prior\n'),
+      inode: fileIdOf(file),
+      hints: { ino: fileIdOf(file), size: Number(file.size), mtimeMs: statMtimeMs(file) },
+    };
+  });
+  const deps: SettledInventoryDeps = {
+    boundFolder: folder,
+    assertAdmitted: () => {},
+    baseline: (inScope) => ({
+      entities: baseline.filter((entry) => inScope(entry.relPath)),
+      excluded: [],
+    }),
+    lane: () => 'document',
+    walk: async () => ({ document: pages, asset: [], outOfScope: 0, unlisted: [] }),
+    readDocument: (relPath) => resolveDocTarget(folder, relPath),
+  };
+
+  const observation = await observeSettled(deps, {
+    kind: 'rescan',
+    hints: [{ scope: 'path', relPath: 'heard.md' }],
+  });
+
+  expect(planOf(observation).operations.map((op) => op.destinationPath)).toEqual(['heard.md']);
+  expect(observation.stats).toMatchObject({ read: 1, trusted: 1 });
+});
 
 test("an unmapped document on a deleted document's reused inode carries its own birth, so settling plans a delete and a create", async () => {
   const folder = mkdtempSync(join(tmpdir(), 'ok-settled-birth-'));

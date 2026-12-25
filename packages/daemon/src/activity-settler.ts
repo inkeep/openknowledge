@@ -23,7 +23,7 @@ interface DirtyPathHint {
 
 export type DirtySet =
   | { readonly kind: 'hints'; readonly hints: readonly DirtyPathHint[] }
-  | { readonly kind: 'rescan' };
+  | { readonly kind: 'rescan'; readonly hints?: readonly DirtyPathHint[] };
 
 export type SignalRelevance = 'relevant' | 'pending';
 
@@ -215,7 +215,7 @@ export class ActivitySettler {
 
   #recordHint(hint: DirtyHint): void {
     if (hint.scope === 'binding') {
-      this.#overflow();
+      this.#rescanRequired = true;
       return;
     }
     const hints = this.#hints;
@@ -270,11 +270,14 @@ export class ActivitySettler {
   }
 
   #dirtySet(): DirtySet {
-    if (this.#hints === null) return Object.freeze({ kind: 'rescan' });
-    const hints = [...this.#hints]
+    const hints = [...(this.#hints ?? [])]
       .map(([relPath, scope]) => Object.freeze({ relPath, scope }))
       .sort((a, b) => (a.relPath < b.relPath ? -1 : a.relPath > b.relPath ? 1 : 0));
-    return Object.freeze({ kind: 'hints', hints: Object.freeze(hints) });
+    if (!this.#rescanRequired) return Object.freeze({ kind: 'hints', hints: Object.freeze(hints) });
+    return Object.freeze({
+      kind: 'rescan',
+      ...(hints.length > 0 && { hints: Object.freeze(hints) }),
+    });
   }
 
   #fireDue(): boolean {

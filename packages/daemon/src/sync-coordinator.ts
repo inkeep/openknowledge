@@ -2264,6 +2264,7 @@ export class SyncCoordinator {
       host: {
         schedule: (task) => this.#enqueue(task),
         observe: (dirty) => this.#observeSettled(dirty),
+        recoverLostEvents: () => this.#recoverLostWatcherEvents(),
         inventory: () => this.#inventoryCount(),
         cloud: () => NO_CLOUD_SNAPSHOT,
         refreshCloud: (onlyIfUnknown) => this.#refreshCloudListing(onlyIfUnknown),
@@ -3885,6 +3886,7 @@ export class SyncCoordinator {
           return this.#watchSignal(kind, relPath);
         },
         settle: (signals, verdict) => this.#settling.resolve(signals, verdict),
+        eventsLost: () => this.#settling.eventsLost(),
         overflow: () => this.#recoverLostWatcherEvents(),
       },
       onError: (err, context) => {
@@ -6204,6 +6206,21 @@ export class SyncCoordinator {
     }
   }
 
+  #carryUncountedChange(
+    key: DocKey,
+    relPath: string,
+    local: string | null,
+    agreed: readonly string[],
+  ): boolean {
+    if (!this.#settling.lostEventsUncounted || (local !== null && agreed.includes(local)))
+      return false;
+    if (!this.#custody.hasBase(key) || this.#changesDecidedElsewhere(key, relPath)) return false;
+    const operation = this.#originalOperations.get(key.docId);
+    if (operation !== undefined) operation.unconverged = true;
+    this.#carry([relPath]);
+    return true;
+  }
+
   #carryOps(ops: readonly DetectedOp[]): void {
     this.#carry(ops.flatMap(opPaths));
   }
@@ -6323,13 +6340,7 @@ export class SyncCoordinator {
       const key: DocKey = { workspaceId: this.#workspaceId, docId: mapping.docId };
       const documentPath = mapping.relPath;
       const base = this.#custody.readBase(key);
-      if (
-        base === null ||
-        this.#custody.readPublication(key) !== null ||
-        this.#custody.hasPublicationAbsence(key) ||
-        this.#custody.readConflicts(key).length > 0 ||
-        this.#conflictOpen(mapping.docId, documentPath)
-      ) {
+      if (base === null || this.#changesDecidedElsewhere(key, documentPath)) {
         excluded.push(mapping.relPath);
         continue;
       }
@@ -6363,6 +6374,15 @@ export class SyncCoordinator {
       });
     }
     return { entities, excluded };
+  }
+
+  #changesDecidedElsewhere(key: DocKey, documentPath: string): boolean {
+    return (
+      this.#custody.readPublication(key) !== null ||
+      this.#custody.hasPublicationAbsence(key) ||
+      this.#custody.readConflicts(key).length > 0 ||
+      this.#conflictOpen(key.docId, documentPath)
+    );
   }
 
   async #observeSettled(dirty: DirtySet): Promise<SettledObservation> {
@@ -8506,6 +8526,7 @@ export class SyncCoordinator {
         const server = binding.conn.readSource();
         if (this.#quarantineBlocks(key, binding.relPath, server)) return false;
         if (local?.text === server && this.#outstandingPush.has(docId)) return true;
+        this.#carryUncountedChange(key, relPath, local?.text ?? null, [base, server]);
         const cleanIncoming =
           local !== null &&
           local.text === base &&
@@ -12039,6 +12060,10 @@ export class SyncCoordinator {
     if (this.#quarantineBlocks(key, relPath, server)) return false;
     const local = onDisk?.text ?? null;
     if (local === null && seenOnDisk) return false;
+    if (local !== null && this.#carryUncountedChange(key, relPath, local, [base, server])) {
+      this.#deferWhileHeld('reconcile', { docId: key.docId, documentPath: binding.documentPath });
+      return false;
+    }
     if (local === null || local === base) {
       if (server !== local) {
         await this.#materialize(

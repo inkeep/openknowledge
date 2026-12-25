@@ -4,6 +4,7 @@ import {
   cloudFolderReviewStaleRemedy,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { CONTROL_MAX_FRAME_BYTES } from '@inkeep/openknowledge-core/server';
+import { nextFreshnessDelayMs } from '@inkeep/openknowledge-server';
 import {
   type ActivitySettler,
   createActivitySettler,
@@ -33,7 +34,7 @@ import {
 import { encodeFsIdentity, probeFsIdentity } from './fs-identity.ts';
 import { pageDestination } from './lane.ts';
 import type { DaemonLogger } from './logger.ts';
-import { classifyOutboundPlan } from './outbound-plan.ts';
+import { classifyOutboundPlan, type PlanSummary } from './outbound-plan.ts';
 import type {
   ReviewCommandRefusal,
   ReviewCommandResult,
@@ -81,6 +82,8 @@ const REVIEW_QUIET_WAIT_MS = 15_000;
 const REVIEW_HOLD = 'bulk-review-required';
 
 const INTERRUPTED_HOLD = 'batch-interrupted';
+
+const NOTHING_COUNTED: ReadonlyMap<string, string> = new Map();
 
 interface RejectStop {
   readonly cause: string;
@@ -201,6 +204,7 @@ export interface SettlingHost {
   inventory(): number;
   cloud(): CloudSnapshotSource;
   refreshCloud(onlyIfUnknown: boolean): Promise<void>;
+  recoverLostEvents(): void;
   publish(observation: SettledObservation): Promise<boolean>;
   afterSettled(): void;
   stopping(): boolean;
@@ -265,8 +269,12 @@ export class BindingSettling {
   #statusCheck: StatusCheck | null = null;
   #classificationFailures = 0;
   #classificationRetryAt = 0;
-  #classificationRetryTimer: unknown = null;
+  #deferredPassTimer: unknown = null;
   #classificationError: string | null = null;
+  #eventsLost = false;
+  #fullReadOwed = false;
+  #fullReadDueAt = 0;
+  #countedUnsent = NOTHING_COUNTED;
   #settlingSince: number | null = null;
   #waitStartedAt: number | null = null;
   #activePath: string | null = null;
@@ -316,6 +324,14 @@ export class BindingSettling {
     this.#armProlongedTimer();
     if (relevance === 'relevant') this.#noteRelevant(hint);
     return token;
+  }
+
+  eventsLost(): void {
+    this.#eventsLost = true;
+  }
+
+  get lostEventsUncounted(): boolean {
+    return this.#eventsLost;
   }
 
   resolve(tokens: readonly RelevanceToken[], verdict: RelevanceVerdict, relPath?: string): void {
@@ -409,7 +425,7 @@ export class BindingSettling {
     this.#disposed = true;
     this.#unsubscribeGate();
     this.#settler.dispose();
-    if (this.#classificationRetryTimer !== null) this.#timers.clear(this.#classificationRetryTimer);
+    this.#clearDeferredPassTimer();
     this.#clearProlongedTimer();
     for (const resolve of this.#waiters.splice(0)) resolve();
   }
@@ -1234,13 +1250,18 @@ export class BindingSettling {
 
   #onQuiet(): void {
     if (this.#disposed) return;
-    const wait = this.#classificationRetryAt - this.#clock.now();
+    const wait = this.#passDueAt() - this.#clock.now();
     if (wait > 0) {
-      if (this.#classificationRetryTimer === null)
-        this.#classificationRetryTimer = this.#timers.set(() => {
-          this.#classificationRetryTimer = null;
+      if (this.#deferredPassTimer === null)
+        this.#deferredPassTimer = this.#timers.set(() => {
+          this.#deferredPassTimer = null;
           this.#onQuiet();
         }, wait);
+      return;
+    }
+    this.#clearDeferredPassTimer();
+    if (this.#mustAskForFullRead()) {
+      this.#host.recoverLostEvents();
       return;
     }
     void this.#host
@@ -1248,6 +1269,30 @@ export class BindingSettling {
       .catch((error: unknown) => {
         this.#log.error({ err: error }, 'the settled classification pass failed');
       });
+  }
+
+  #mustAskForFullRead(): boolean {
+    return this.#fullReadOwed && !this.#settler.status().rescanRequired;
+  }
+
+  #passDueAt(): number {
+    return this.#mustAskForFullRead()
+      ? Math.max(this.#classificationRetryAt, this.#fullReadDueAt)
+      : this.#classificationRetryAt;
+  }
+
+  #allCounted(changed: ReadonlyMap<string, string>): boolean {
+    return [...changed].every(([entity, change]) => this.#countedUnsent.get(entity) === change);
+  }
+
+  async #observe(dirty: DirtySet): Promise<SettledObservation> {
+    if (dirty.kind === 'hints') return this.#host.observe(dirty);
+    this.#eventsLost = false;
+    const startedAt = this.#clock.now();
+    const observation = await this.#host.observe(dirty);
+    const endedAt = this.#clock.now();
+    this.#fullReadDueAt = endedAt + nextFreshnessDelayMs(endedAt - startedAt, 0);
+    return observation;
   }
 
   #heldOrChecking(): boolean {
@@ -1261,11 +1306,8 @@ export class BindingSettling {
   }
 
   #carry(dirty: DirtySet): void {
-    if (dirty.kind === 'rescan') {
-      this.signal({ scope: 'binding' }, 'relevant');
-      return;
-    }
-    for (const hint of dirty.hints) this.signal(hint, 'relevant');
+    if (dirty.kind === 'rescan') this.signal({ scope: 'binding' }, 'relevant');
+    for (const hint of dirty.hints ?? []) this.signal(hint, 'relevant');
   }
 
   async #runPass(): Promise<void> {
@@ -1301,14 +1343,14 @@ export class BindingSettling {
       }
       await this.#host.refreshCloud(true);
       scan = 'folder-observation';
-      observation = await this.#host.observe(pass.dirty);
+      observation = await this.#observe(pass.dirty);
       scan = 'settled-plan';
       planned = this.#planOf(observation);
       classified = classifyOutboundPlan(planned.plan);
       if (classified.classification.reviewRequired) {
         if ((await this.#host.retireDeletionsDoneInCloud?.(planned.operations)) === true) {
           scan = 'folder-observation';
-          observation = await this.#host.observe(pass.dirty);
+          observation = await this.#observe(pass.dirty);
           scan = 'settled-plan';
           planned = this.#planOf(observation);
           classified = classifyOutboundPlan(planned.plan);
@@ -1354,6 +1396,16 @@ export class BindingSettling {
     }
     this.#gate.clearCause('state-repair-needed', { cause: 'classification-failed' });
     this.#passActive = false;
+    const { counts } = classified.classification;
+    const changed = editsAndDeletions(classified.summary);
+    if (pass.dirty.kind === 'hints' && this.#eventsLost && !this.#allCounted(changed)) {
+      this.#fullReadOwed = true;
+      this.#carry(pass.dirty);
+      this.#log.debug(
+        { edited: counts.edited, deleted: counts.deleted },
+        'the watcher lost events, so the local changes wait to be counted by a full read of the folder',
+      );
+    }
     const verdict = this.#settler.completePass(pass);
     if (verdict.kind === 'invalidated') {
       this.#log.debug(
@@ -1362,6 +1414,7 @@ export class BindingSettling {
       );
       return;
     }
+    if (pass.dirty.kind === 'rescan') this.#fullReadOwed = false;
     this.#forgetDirty();
     if (this.#heldOrChecking()) {
       if (this.#gate.holds().length === 0) {
@@ -1403,6 +1456,7 @@ export class BindingSettling {
         ? null
         : { cause: heldLink.cause, path: heldLink.path };
     if (review !== null) {
+      this.#countedUnsent = NOTHING_COUNTED;
       await this.#raiseReview(planned, review);
       this.#gate.finishSettling();
       this.#endWait('review');
@@ -1410,6 +1464,7 @@ export class BindingSettling {
       this.notifyIdle();
       return;
     }
+    if (pass.dirty.kind === 'rescan') this.#countedUnsent = changed;
     const lastActivityAt = this.#settler.status().lastRelevantAtMs;
     this.#publishing = true;
     this.#gate.finishSettling();
@@ -1430,6 +1485,7 @@ export class BindingSettling {
 
   #afterPublish(completed: boolean): void {
     this.#publishing = false;
+    if (completed) this.#countedUnsent = NOTHING_COUNTED;
     if (completed && this.#settler.isOutboundOpen()) {
       this.#establishInventory();
     }
@@ -1534,11 +1590,25 @@ export class BindingSettling {
     }, PROLONGED_WAIT_MS);
   }
 
+  #clearDeferredPassTimer(): void {
+    if (this.#deferredPassTimer === null) return;
+    this.#timers.clear(this.#deferredPassTimer);
+    this.#deferredPassTimer = null;
+  }
+
   #clearProlongedTimer(): void {
     if (this.#prolongedTimer === null) return;
     this.#timers.clear(this.#prolongedTimer);
     this.#prolongedTimer = null;
   }
+}
+
+function editsAndDeletions({ effects }: PlanSummary): ReadonlyMap<string, string> {
+  return new Map(
+    effects
+      .filter(({ effect }) => effect === 'edit' || effect === 'deletion')
+      .map(({ entity, before, after }) => [entity, `${before?.digest} to ${after?.digest}`]),
+  );
 }
 
 export function safetyStatusWith(

@@ -129,7 +129,9 @@ export async function observeSettled(
       if (hint.scope === 'subtree') subtrees.push(hint.relPath);
       else paths.add(hint.relPath);
     }
-  const hintedFolds = new Set([...paths].map((path) => pathFold(path)));
+  const hintedFolds = new Set(
+    (dirty.hints ?? []).flatMap((hint) => (hint.scope === 'path' ? [pathFold(hint.relPath)] : [])),
+  );
   const hinted = (relPath: string): boolean => hintedFolds.has(pathFold(relPath));
   const inScope = (relPath: string): boolean =>
     dirty.kind === 'rescan' ||

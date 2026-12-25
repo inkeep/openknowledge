@@ -1142,6 +1142,7 @@ describe('startFolderWatcher', () => {
       settle(signals, verdict) {
         for (const token of signals) intake.settled.push({ token, verdict });
       },
+      eventsLost() {},
       overflow() {
         intake.overflows += 1;
       },

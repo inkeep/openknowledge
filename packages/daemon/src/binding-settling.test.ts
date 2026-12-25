@@ -119,6 +119,7 @@ function fakeHost(): FakeHost {
       occupant: () => null,
     }),
     refreshCloud: async () => {},
+    recoverLostEvents: () => {},
     publish: async (observation) => {
       host.published.push(observation);
       return true;
@@ -195,6 +196,9 @@ describe('BindingSettling over a real gate and custody', () => {
     time = manualTime();
     runs.length = 0;
     settling = build();
+    host.recoverLostEvents = () => {
+      settling.signal({ scope: 'binding' }, 'relevant');
+    };
   });
 
   afterEach(() => {
@@ -360,7 +364,10 @@ describe('BindingSettling over a real gate and custody', () => {
     expect(settling.detail()).toMatchObject({ rescanRequired: true, outboundOpen: false });
     host.observeError = null;
     await quiet();
-    expect(host.observed.at(-1)).toEqual({ kind: 'rescan' });
+    expect(host.observed.at(-1)).toEqual({
+      kind: 'rescan',
+      hints: [{ relPath: 'a.md', scope: 'path' }],
+    });
     expect(host.published).toHaveLength(1);
   });
 
@@ -1598,13 +1605,18 @@ describe('BindingSettling over a real gate and custody', () => {
   test.each([
     [
       'a path change',
-      { scope: 'path', relPath: 'a.md' },
+      [{ scope: 'path', relPath: 'a.md' }],
       { kind: 'hints', hints: [{ relPath: 'a.md', scope: 'path' }] },
     ],
-    ['a binding-wide change', { scope: 'binding' }, { kind: 'rescan' }],
+    ['a binding-wide change', [{ scope: 'binding' }], { kind: 'rescan' }],
+    [
+      'a binding-wide change and a path change',
+      [{ scope: 'binding' }, { scope: 'path', relPath: 'a.md' }],
+      { kind: 'rescan', hints: [{ relPath: 'a.md', scope: 'path' }] },
+    ],
   ] as const)(
     'a classification that a Git check overtakes for %s publishes nothing during the check and observes the same change again once the check ends',
-    async (_label, hint, overtaken) => {
+    async (_label, hints, overtaken) => {
       host.baseline = [doc('a')];
       host.local = [present('a', 'edited')];
       const observe = host.observe;
@@ -1612,7 +1624,7 @@ describe('BindingSettling over a real gate and custody', () => {
         if (host.observed.length === 0) gate.beginRecheck('git:index');
         return observe(dirty);
       };
-      settling.signal(hint, 'relevant');
+      for (const hint of hints) settling.signal(hint, 'relevant');
       time.advance(1_000);
       await vi.waitFor(() => expect(host.observed).toHaveLength(1));
       expect(host.observed).toEqual([overtaken]);
@@ -1630,6 +1642,274 @@ describe('BindingSettling over a real gate and custody', () => {
       expect(gate.phase).toBe('ready');
     },
   );
+
+  describe('after the watcher lost events', () => {
+    const names = Array.from({ length: 100 }, (_, index) => `page-${index}`);
+    const edits = names.map((name) => present(name, 'edited'));
+    const pathOf = ({ relPath }: LocalEntry) => ({ scope: 'path', relPath }) as const;
+    const reads = () => host.observed.map((dirty) => dirty.kind);
+
+    function readsFind(
+      found: (dirty: DirtySet) => readonly LocalEntry[],
+      { fullReadMs = 0, during = () => {} }: { fullReadMs?: number; during?: () => void } = {},
+    ): void {
+      const observe = host.observe;
+      host.observe = (dirty) => {
+        host.local = [...found(dirty)];
+        during();
+        if (dirty.kind === 'rescan') time.advance(fullReadMs);
+        return observe(dirty);
+      };
+    }
+
+    async function heardCounted(): Promise<void> {
+      time.advance(1_000);
+      await vi.waitFor(() => expect(settling.detail().phase).toBe('settling'));
+    }
+
+    async function recoveredAndCounted(): Promise<void> {
+      time.advance(1_000);
+      await quiet();
+    }
+
+    test.each([
+      { counted: { edited: 100, deleted: 0 }, heardCount: 34, changes: edits },
+      { counted: { edited: 100, deleted: 0 }, heardCount: 60, changes: edits },
+      { counted: { edited: 0, deleted: 100 }, heardCount: 34, changes: names.map(absent) },
+    ])(
+      'a bulk change of which $heardCount paths were heard is counted by a full read, which still knows what was heard, and pauses for review: $counted',
+      async ({ counted, heardCount, changes }) => {
+        const heard = changes.slice(0, heardCount);
+        host.baseline = names.map((name) => doc(name));
+        readsFind((dirty) => (dirty.kind === 'rescan' ? changes : heard));
+        for (const entry of heard) settling.signal(pathOf(entry), 'relevant');
+        settling.eventsLost();
+        await heardCounted();
+        await recoveredAndCounted();
+        expect(host.published).toEqual([]);
+        expect(gate.holds()).toEqual(['bulk-review-required']);
+        const review = settling.currentReview;
+        expect({
+          edited: review?.classification.edited,
+          deleted: review?.counts.deleted,
+        }).toEqual(counted);
+        expect(host.observed.map((dirty) => [dirty.kind, dirty.hints?.length])).toEqual([
+          ['hints', heardCount],
+          ['rescan', heardCount],
+        ]);
+      },
+    );
+
+    test('a bulk edit that starts while the full read runs is counted again before anything goes out', async () => {
+      host.baseline = names.map((name) => doc(name));
+      let fullReads = 0;
+      readsFind(
+        (dirty) => {
+          if (dirty.kind === 'hints') return edits.slice(0, 1);
+          fullReads += 1;
+          return fullReads === 1 ? edits.slice(0, 40) : edits;
+        },
+        {
+          fullReadMs: 500,
+          during: () => {
+            settling.eventsLost();
+            if (fullReads === 1) settling.signal(pathOf(edits[1]), 'relevant');
+          },
+        },
+      );
+      settling.signal(pathOf(edits[0]), 'relevant');
+      settling.eventsLost();
+      await heardCounted();
+      time.advance(1_000);
+      await heardCounted();
+      await quiet();
+      expect(host.published).toEqual([]);
+      expect(settling.currentReview?.classification).toMatchObject({ edited: 100 });
+      expect(reads()).toEqual(['hints', 'rescan', 'rescan']);
+    });
+
+    test('changes keep going out while events keep getting lost, a loss alone starts no read, and full reads stay spaced by what the last one cost', async () => {
+      host.baseline = [doc('a')];
+      readsFind(() => [present('a', `edit-${host.observed.length}`)], {
+        fullReadMs: 500,
+        during: () => settling.eventsLost(),
+      });
+      settling.eventsLost();
+      time.advance(60_000);
+      expect(settling.isSettled()).toBe(true);
+      expect(reads()).toEqual([]);
+
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      await heardCounted();
+      await recoveredAndCounted();
+      expect(host.published).toHaveLength(1);
+      expect(reads()).toEqual(['hints', 'rescan']);
+
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      await heardCounted();
+      time.advance(500 * 20 - 1_000 - 1);
+      expect(settling.detail().rescanRequired).toBe(false);
+      expect(settling.covers('a.md')).toBe(true);
+      expect(settling.covers('untouched.md')).toBe(false);
+      time.advance(1);
+      expect(settling.detail().rescanRequired).toBe(true);
+      await quiet();
+      expect(host.published).toHaveLength(2);
+      expect(reads()).toEqual(['hints', 'rescan', 'hints', 'rescan']);
+    });
+
+    test.each([
+      { change: 'edit', entry: present('a', 'edited') },
+      { change: 'deletion', entry: absent('a') },
+    ])(
+      'a counted $change needs no other full read, however often its sending stops',
+      async ({ entry }) => {
+        host.baseline = [doc('a')];
+        readsFind(() => [entry], { fullReadMs: 500, during: () => settling.eventsLost() });
+        const publish = host.publish;
+        let stops = 3;
+        host.publish = async (observation) => {
+          if (stops === 0) return publish(observation);
+          stops -= 1;
+          settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+          return false;
+        };
+        settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+        settling.eventsLost();
+        await heardCounted();
+        time.advance(1_000);
+        while (stops > 0) await heardCounted();
+        await quiet();
+        expect(host.published).toHaveLength(1);
+        expect(reads()).toEqual(['hints', 'rescan', 'hints', 'hints', 'hints']);
+      },
+    );
+
+    test.each([
+      { sent: false, change: 'again before its counted version was sent' },
+      { sent: true, change: 'back to its counted version after that was sent' },
+    ])('a page that changes $change is counted by another full read', async ({ sent }) => {
+      host.baseline = [doc('a')];
+      let version = 'first';
+      readsFind(() => [present('a', version)], {
+        fullReadMs: 500,
+        during: () => settling.eventsLost(),
+      });
+      const publish = host.publish;
+      let stopped = false;
+      host.publish = async (observation) => {
+        if (sent || stopped) return publish(observation);
+        stopped = true;
+        version = 'second';
+        settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+        return false;
+      };
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      settling.eventsLost();
+      await heardCounted();
+      time.advance(1_000);
+      if (sent) {
+        await quiet();
+        settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      } else await heardCounted();
+      await heardCounted();
+      time.advance(500 * 20);
+      await quiet();
+      expect(host.published.at(-1)?.local).toEqual([present('a', sent ? 'first' : 'second')]);
+      expect(reads()).toEqual(['hints', 'rescan', 'hints', 'rescan']);
+    });
+
+    test('a page that goes back to its counted version from a newer one in the cloud is not taken for counted, even if its sending was not reported as complete', async () => {
+      host.baseline = [doc('a')];
+      readsFind(() => [present('a', 'first')], {
+        fullReadMs: 500,
+        during: () => settling.eventsLost(),
+      });
+      let publications = 0;
+      host.publish = async () => {
+        publications += 1;
+        host.baseline = [doc('a', 'theirs')];
+        settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+        return false;
+      };
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      settling.eventsLost();
+      await heardCounted();
+      time.advance(1_000);
+      await heardCounted();
+      await heardCounted();
+      expect(reads()).toEqual(['hints', 'rescan', 'hints']);
+      expect(publications).toBe(1);
+    });
+
+    test('a change that a full read counted, but a review then held, is counted by another full read when it comes back after a reject', async () => {
+      host.baseline = names.map((name) => doc(name));
+      let heard = 1;
+      let found = 1;
+      readsFind((dirty) => edits.slice(0, dirty.kind === 'rescan' ? found : heard), {
+        during: () => settling.eventsLost(),
+      });
+      host.revertReview = async () => ({ kind: 'reverted' });
+      host.publish = async () => {
+        heard = 2;
+        found = 100;
+        settling.signal(pathOf(edits[0]), 'relevant');
+        return false;
+      };
+      settling.signal(pathOf(edits[0]), 'relevant');
+      settling.eventsLost();
+      await heardCounted();
+      time.advance(1_000);
+      await heardCounted();
+      await heardCounted();
+      await recoveredAndCounted();
+      await quiet();
+      const review = settling.currentReview;
+      if (review === null) throw new Error('no review');
+      const { reviewId, revision } = review;
+      expect(await settling.reviewReject({ ...expectation(), reviewId, revision })).toMatchObject({
+        ok: true,
+      });
+
+      const readsBefore = reads().length;
+      heard = 1;
+      settling.signal(pathOf(edits[0]), 'relevant');
+      await heardCounted();
+      await recoveredAndCounted();
+      expect(gate.holds()).toEqual(['bulk-review-required']);
+      expect(reads().slice(readsBefore)).toEqual(['hints', 'rescan']);
+    });
+
+    test('the full read the watcher asks for settles the count at once, and the next change needs no other', async () => {
+      host.baseline = [doc('a')];
+      readsFind(() => [present('a', `edit-${host.observed.length}`)], { fullReadMs: 3_000 });
+      settling.signal({ scope: 'binding' }, 'relevant');
+      await quiet();
+      settling.eventsLost();
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      await heardCounted();
+      time.advance(10_000);
+      await Promise.resolve();
+      expect(reads()).toEqual(['rescan', 'hints']);
+
+      settling.signal({ scope: 'binding' }, 'relevant');
+      await quiet();
+      settling.signal({ scope: 'path', relPath: 'a.md' }, 'relevant');
+      await quiet();
+      expect(host.published).toHaveLength(3);
+      expect(reads()).toEqual(['rescan', 'hints', 'rescan', 'hints']);
+    });
+
+    test('new files go out without a review and without waiting for a full read', async () => {
+      readsFind(() => edits);
+      settling.eventsLost();
+      for (const entry of edits) settling.signal(pathOf(entry), 'relevant');
+      await quiet();
+      expect(host.published).toHaveLength(1);
+      expect(gate.holds()).toEqual([]);
+      expect(reads()).toEqual(['hints']);
+    });
+  });
 
   test('past 4,096 distinct changed paths the binding stops tracking paths and the next pass rescans everything, and no path reaches a metric', async () => {
     for (let index = 0; index < 4_096; index += 1)

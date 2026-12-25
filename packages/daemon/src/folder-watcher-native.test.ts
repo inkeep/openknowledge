@@ -81,6 +81,7 @@ describe('native backend through the folder watcher pipeline', () => {
     const errors: unknown[] = [];
     const signalled: Array<{ kind: RawEventKind; relPath: string; token: RelevanceToken }> = [];
     const settled: Array<{ token: RelevanceToken; verdict: 'relevant' | 'irrelevant' }> = [];
+    let losses = 0;
     let overflows = 0;
     const batchWaiters: Array<{
       matches: (batch: readonly FolderEvent[]) => boolean;
@@ -95,6 +96,9 @@ describe('native backend through the folder watcher pipeline', () => {
       },
       settle(tokens, verdict) {
         for (const token of tokens) settled.push({ token, verdict });
+      },
+      eventsLost() {
+        losses++;
       },
       overflow() {
         overflows++;
@@ -123,6 +127,7 @@ describe('native backend through the folder watcher pipeline', () => {
       signalled,
       settled,
       errors,
+      losses: () => losses,
       overflows: () => overflows,
       nextBatch(matches: (batch: readonly FolderEvent[]) => boolean) {
         const result = Promise.withResolvers<void>();
@@ -521,13 +526,16 @@ describe('native backend through the folder watcher pipeline', () => {
           expect(rescans).toBe(1);
           return;
         }
+        const reported = fixture.losses();
         for (let i = 0; i < 20; i++) fixture.boundary.latest().rescan();
+        expect(fixture.losses()).toBeGreaterThan(reported);
         release.resolve();
         await nextTurn();
         await nextTurn();
         expect(rescans).toBe(1);
         await vi.advanceTimersByTimeAsync(399);
         expect(rescans).toBe(1);
+        expect(fixture.overflows()).toBe(1);
         if (outcome === 'close') {
           await handle.close();
           await vi.advanceTimersByTimeAsync(1);
