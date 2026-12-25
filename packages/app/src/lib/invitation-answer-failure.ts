@@ -85,6 +85,7 @@ export function classifyInvitationAnswerFailure(
   if (offlineBeforeCall && failure.source === 'transport' && failure.kind === 'network')
     return { kind: 'offline' };
   if (publicApi.publicApiChangeMayHaveApplied(failure)) return { kind: 'unconfirmed' };
+  if (failure.cause === 'PRINCIPAL_MISMATCH') return { kind: 'signed-out' };
   switch (failure.kind) {
     case 'unauthorized':
       return { kind: 'signed-out' };

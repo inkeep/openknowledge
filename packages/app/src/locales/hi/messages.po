@@ -13957,6 +13957,9 @@ msgstr "सेटअप के चरण"
 msgid "Setup stopped"
 msgstr "सेटअप रोका गया"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "यहाँ कई स्किल का यही नाम है, और \"आयात करें\" उनमें से केवल एक को लेता है। सही स्किल पाने के लिए, उसका फ़ोल्डर डाउनलोड करें और उसे आयात करें।"
+
 msgid "Several tools"
 msgstr "कई टूल"
 

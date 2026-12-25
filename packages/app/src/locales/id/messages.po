@@ -13957,6 +13957,9 @@ msgstr "Langkah penyiapan"
 msgid "Setup stopped"
 msgstr "Penyiapan dihentikan"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "Beberapa keterampilan di sini memakai nama yang sama ini, dan Impor hanya mengambil salah satunya. Untuk memastikan yang mana yang Anda dapatkan, unduh foldernya lalu impor folder itu."
+
 msgid "Several tools"
 msgstr "Beberapa alat"
 

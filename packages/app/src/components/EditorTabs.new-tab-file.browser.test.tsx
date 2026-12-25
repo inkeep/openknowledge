@@ -84,7 +84,6 @@ vi.mock('@/editor/DocumentContext', () => {
       promoteTabInPane: noop,
       unpinTabInPane: noop,
       reopenClosedTab: noop,
-      reorderTabs: noop,
     }),
   };
 });

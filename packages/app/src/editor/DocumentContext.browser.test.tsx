@@ -6,7 +6,7 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { RenamedDocMapping } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, render, renderHook, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect, useState } from 'react';
+import { type ReactNode, useEffect, useEffectEvent, useLayoutEffect } from 'react';
 import {
   afterEach,
   beforeEach,
@@ -263,14 +263,12 @@ function Harness() {
 
 function CloseActiveHarness() {
   const ctx = useDocumentContext();
-  const [handled, setHandled] = useState<string>('');
   return (
     <>
       <span data-testid="open-tabs">{ctx.openTabs.join('|')}</span>
       <span data-testid="active-tab">{ctx.activeTabId ?? ''}</span>
       <span data-testid="new-tabs">{ctx.newTabIds.join('|')}</span>
       <span data-testid="active-new-tab">{ctx.activeNewTabId ?? ''}</span>
-      <span data-testid="close-handled">{handled}</span>
       <span data-testid="session-loaded">{String(ctx.tabSessionLoaded)}</span>
       <button type="button" onClick={() => ctx.openNewTab()}>
         Open new
@@ -284,7 +282,7 @@ function CloseActiveHarness() {
       <button type="button" onClick={() => ctx.closeTab(THIRD_TAB_ID)}>
         Close third
       </button>
-      <button type="button" onClick={() => setHandled(String(ctx.closeActiveTabOrWindow()))}>
+      <button type="button" onClick={() => emitLocalMenuAction('close-active-tab-or-window')}>
         Close active
       </button>
       <button type="button" onClick={() => ctx.reopenClosedTab()}>
@@ -436,7 +434,7 @@ function PreviewEditHarness() {
           .join('|')}
       </span>
       <span data-testid="preview-tab">
-        {[...ctx.previewTabIdsByPane.values()].map((tabId) => tabId ?? '').join('|')}
+        {ctx.workspace.panes.map((pane) => pane.previewTabId ?? '').join('|')}
       </span>
       <span data-testid="session-loaded">{String(ctx.tabSessionLoaded)}</span>
       <button type="button" onClick={() => openPreview('First.md')}>
@@ -543,6 +541,12 @@ describe('DocumentContext preview-tab promotion on user edit', () => {
 });
 
 describe('DocumentContext tab close force contract', () => {
+  let closeWindow: EditorBridgeStub['dispatched'];
+  beforeEach(() => {
+    const { bridge, dispatched } = makeEditorBridgeStub();
+    window.okDesktop = bridge;
+    closeWindow = dispatched;
+  });
   afterEach(() => {
     __resetPaneVisibilityStoreForTests();
     mockCollabUrl = null;
@@ -679,7 +683,7 @@ describe('DocumentContext tab close force contract', () => {
 
     await user.click(screen.getByRole('button', { name: 'Close active' }));
 
-    expect(screen.getByTestId('close-handled').textContent).toBe('true');
+    expect(closeWindow).not.toHaveBeenCalled();
     expect(screen.getByTestId('new-tabs').textContent).toBe('');
     expect(screen.getByTestId('active-new-tab').textContent).toBe('');
 
@@ -886,14 +890,17 @@ function ReorderHarness({
       <span data-testid="open-tabs">{ctx.openTabs.join('|')}</span>
       <span data-testid="pinned-tabs">{ctx.pinnedTabIds.join('|')}</span>
       <span data-testid="visible-tabs">{ctx.visibleTabIds.join('|')}</span>
-      <button type="button" onClick={() => ctx.reorderTabs(newOrder, draggedTabId)}>
+      <button
+        type="button"
+        onClick={() => ctx.reorderTabsInPane(ctx.focusedPaneId, newOrder, draggedTabId)}
+      >
         Reorder
       </button>
     </>
   );
 }
 
-describe('DocumentContext reorderTabs — order + drag-mutable pin', () => {
+describe('DocumentContext reorderTabsInPane — order + drag-mutable pin', () => {
   afterEach(() => {
     cleanup();
     window.localStorage.clear();
@@ -923,7 +930,7 @@ describe('DocumentContext reorderTabs — order + drag-mutable pin', () => {
     expect(screen.getByTestId('pinned-tabs').textContent).toBe('');
   });
 
-  test('reorderTabs commits a new-tab-placeholder reorder among doc-tabs (QA-024)', async () => {
+  test('reorderTabsInPane commits a new-tab-placeholder reorder among doc-tabs (QA-024)', async () => {
     seedReorderSession();
     function NewTabReorderHarness() {
       const ctx = useDocumentContext();
@@ -946,7 +953,7 @@ describe('DocumentContext reorderTabs — order + drag-mutable pin', () => {
               if (!newTabId) return;
               const next = visible.filter((id) => id !== newTabId);
               next.splice(1, 0, newTabId);
-              ctx.reorderTabs(next, newTabId);
+              ctx.reorderTabsInPane(ctx.focusedPaneId, next, newTabId);
             }}
           >
             Move new-tab to middle
@@ -1742,7 +1749,7 @@ describe('DocumentContext syncOpenTabsWithKnownTargets — cold-start hash prese
       sync(['archive', 'docs']);
       expect(result.current.activeTabId).toBe(folderTabId('docs'));
       expect(result.current.openTabs).toEqual([folderTabId('archive'), folderTabId('docs')]);
-      expect([...(result.current.previewTabIdsByPane?.values() ?? [])]).toEqual([
+      expect(result.current.workspace.panes.map((pane) => pane.previewTabId)).toEqual([
         folderTabId('docs'),
       ]);
     });
@@ -2350,7 +2357,9 @@ describe('DocumentContext tab restore', () => {
     await waitFor(() => expect(result.current.tabSessionLoaded).toBe(true));
     expect(result.current.openTabs).toEqual([PINNED_TAB_ID, OTHER_TAB_ID, docTabId('First.md')]);
     expect(result.current.activeTabId).toBe(docTabId('First.md'));
-    expect([...result.current.previewTabIdsByPane.values()]).toEqual([docTabId('First.md')]);
+    expect(result.current.workspace.panes.map((pane) => pane.previewTabId)).toEqual([
+      docTabId('First.md'),
+    ]);
   });
 
   test('a retained pane focus callback does not reopen the previous tab after root navigation', async () => {

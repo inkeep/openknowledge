@@ -13957,6 +13957,9 @@ msgstr "设置步骤"
 msgid "Setup stopped"
 msgstr "设置已停止"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "这里有多个技能使用这个名称，而“导入”只会导入其中一个。要确保得到你想要的那个，请下载它的文件夹，然后导入该文件夹。"
+
 msgid "Several tools"
 msgstr "多个工具"
 

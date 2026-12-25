@@ -45,7 +45,6 @@ const openNewTab = vi.fn(() => {});
 const pinTab = vi.fn((_tabId: string) => {});
 const promoteTab = vi.fn((_tabId: string) => {});
 const reopenClosedTab = vi.fn(() => {});
-const reorderTabs = vi.fn(() => {});
 const unpinTab = vi.fn((_tabId: string) => {});
 const moveTabToNewPane = vi.fn(() => 'pane-new' as string | null);
 
@@ -96,7 +95,6 @@ vi.doMock('@/editor/DocumentContext', async (importOriginal) => {
       pinTab,
       pinnedTabIds,
       reopenClosedTab,
-      reorderTabs,
       unpinTab,
       visibleTabIds,
       visibleTabIdsByPane: new Map([['pane-a', visibleTabIds]]),
@@ -207,7 +205,6 @@ function resetState() {
     pinTab,
     promoteTab,
     reopenClosedTab,
-    reorderTabs,
     unpinTab,
     moveTabToNewPane,
   ]) {

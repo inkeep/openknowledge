@@ -39,7 +39,7 @@ type SkillSource = 'remote' | 'zip' | 'folder';
 const MACHINE_ONLY_SCOPES: readonly SkillScope[] = ['global'];
 
 const SOURCE_CARD_BASE =
-  'flex items-start justify-between gap-3 rounded-md border p-3 text-sm font-normal transition-colors cursor-pointer';
+  'flex items-start justify-between gap-3 rounded-md border p-3 text-sm font-normal transition-colors cursor-pointer has-data-disabled:cursor-not-allowed has-data-disabled:opacity-50';
 
 function isBrowsableWebsiteSource(reference: string): boolean {
   try {
@@ -72,6 +72,14 @@ export function ImportSkillForm({
   const [discovered, setDiscovered] = useState<SkillDiscover['skills'] | null>(null);
   const [discovering, setDiscovering] = useState(false);
   const [discoverMiss, setDiscoverMiss] = useState(false);
+  const [refused, setRefused] = useState<{
+    readonly source: string;
+    readonly choices: readonly string[];
+  } | null>(null);
+  const choiceRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (refused !== null) choiceRef.current?.focus();
+  }, [refused]);
 
   const inputRef = useRef<HTMLInputElement>(null);
   useEffect(() => {
@@ -89,6 +97,14 @@ export function ImportSkillForm({
   const trimmedReference = reference.trim();
   const isUpload = source === 'zip' || source === 'folder';
   const uploadFolderName = files?.[0]?.webkitRelativePath?.split('/')[0] ?? '';
+  const choices =
+    refused?.source === trimmedReference
+      ? refused.choices
+      : discovered !== null && discovered.length > 1
+        ? discovered.map(({ name }) => name)
+        : null;
+  const chosen = choices === null ? undefined : choices.includes(skill) ? skill : choices[0];
+  const sharesItsName = choices !== null && choices.filter((name) => name === chosen).length > 1;
 
   useEffect(() => {
     setDiscovered(null);
@@ -113,7 +129,6 @@ export function ImportSkillForm({
           return;
         }
         setDiscovered(res.skills);
-        setSkill(res.skills.length > 1 ? res.skills[0].name : '');
       });
     }, 500);
     return () => {
@@ -148,7 +163,7 @@ export function ImportSkillForm({
 
     const result = await importSkill({
       source: trimmedReference,
-      ...(skill.trim() !== '' ? { skill: skill.trim() } : {}),
+      ...(chosen === undefined ? {} : { skill: chosen }),
       scope,
     });
     setBusy(false);
@@ -156,7 +171,15 @@ export function ImportSkillForm({
       showUnconfirmedSkillChange();
       return;
     }
+    if (!result.ok && result.choices !== undefined) {
+      setRefused({ source: trimmedReference, choices: result.choices });
+      return;
+    }
     if (!result.ok) {
+      if (result.status === 404) {
+        setRefused(null);
+        setDiscovered(null);
+      }
       toast.show({
         title:
           result.status === 409 && !result.heldElsewhere
@@ -203,6 +226,7 @@ export function ImportSkillForm({
           </Label>
           <RadioGroup
             value={source}
+            disabled={busy}
             onValueChange={(v) => {
               setSource(v as SkillSource);
               setFiles(null);
@@ -324,7 +348,8 @@ export function ImportSkillForm({
                 placeholder={t`owner/repo or a git URL`}
                 className="font-mono"
               />
-              {discovering || discoverMiss || (discovered && discovered.length === 1) ? (
+              {choices === null &&
+              (discovering || discoverMiss || (discovered && discovered.length === 1)) ? (
                 <FieldDescription>
                   {discovering ? (
                     <span>
@@ -346,30 +371,42 @@ export function ImportSkillForm({
             </Field>
           )}
         </div>
-        {!isUpload && discovered && discovered.length > 1 ? (
+        {!isUpload && choices !== null ? (
           <Field>
             <FieldLabel nativeLabel={false} render={<div />}>
               <Trans>Which skill</Trans>
             </FieldLabel>
             <Select
-              value={skill}
+              value={chosen}
               onValueChange={(next) => {
                 if (next !== null) setSkill(next);
               }}
             >
-              <SelectTrigger size="sm" className="w-full" data-testid="skill-import-pick">
+              <SelectTrigger
+                ref={choiceRef}
+                size="sm"
+                className="w-full"
+                data-testid="skill-import-pick"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="start">
-                {discovered.map((s) => (
-                  <SelectItem key={s.name} value={s.name}>
-                    {s.name}
+                {[...new Set(choices)].map((name) => (
+                  <SelectItem key={name} value={name}>
+                    {name}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
             <FieldDescription>
-              <Trans>This source bundles several skills — choose the one to import.</Trans>
+              {sharesItsName ? (
+                <Trans>
+                  Several skills here share this name, and Import takes only one of them. To be sure
+                  which one you get, download its folder and import that.
+                </Trans>
+              ) : (
+                <Trans>This source bundles several skills — choose the one to import.</Trans>
+              )}
             </FieldDescription>
           </Field>
         ) : null}

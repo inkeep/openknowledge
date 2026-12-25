@@ -13957,6 +13957,9 @@ msgstr "설정 단계"
 msgid "Setup stopped"
 msgstr "설정이 중지됨"
 
+msgid "Several skills here share this name, and Import takes only one of them. To be sure which one you get, download its folder and import that."
+msgstr "여기에는 이 이름을 가진 스킬이 여러 개 있으며, 가져오기는 그중 하나만 가져옵니다. 원하는 스킬을 확실히 가져오려면 해당 폴더를 다운로드한 다음 그 폴더를 가져오세요."
+
 msgid "Several tools"
 msgstr "여러 도구"
 

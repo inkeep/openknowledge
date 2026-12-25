@@ -145,7 +145,6 @@ function SelectionComposer({
   onSubmitted: () => void;
   onClose: () => void;
 }) {
-  'use no memo';
   const { t } = useLingui();
   const audience = commentAudience();
   const draft = useCommentDraft({

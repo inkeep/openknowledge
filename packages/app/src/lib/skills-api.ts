@@ -504,6 +504,8 @@ export async function createSkill(input: {
   }
 }
 
+const SEVERAL_SKILLS = /^Source has multiple skills; pass `skill` to choose one\. (.+)$/;
+
 export async function importSkill(
   { scope, ...bundle }: SkillImport & { readonly scope: SkillScope },
   requestScope?: BrainRequestScope,
@@ -515,7 +517,11 @@ export async function importSkill(
       alreadyImported: boolean;
       warnings: string[];
     }
-  | (FailedWrite & { status?: number; heldElsewhere?: true })
+  | (FailedWrite & {
+      status?: number;
+      heldElsewhere?: true;
+      choices?: readonly string[];
+    })
 > {
   try {
     const skills = await skillsIn(scope, { requestScope });
@@ -534,6 +540,7 @@ export async function importSkill(
     const invalid = /^Invalid skill bundle\. (\S+)$/.exec(failed.error)?.[1];
     const reasonText = invalid === undefined ? undefined : skillUnservableReasonText(invalid);
     const refusal = refusalOf(error);
+    const choices = SEVERAL_SKILLS.exec(failed.error)?.[1]?.split(', ');
     return {
       ...failed,
       ...(reasonText === undefined ? {} : { error: t`Invalid skill bundle: ${reasonText}` }),
@@ -541,6 +548,7 @@ export async function importSkill(
       ...(refusal !== undefined && nameHeldElsewhere(refusal) !== undefined
         ? { heldElsewhere: true as const }
         : {}),
+      ...(choices === undefined ? {} : { choices }),
     };
   }
 }

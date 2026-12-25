@@ -42,7 +42,8 @@ export function SkillProperties({
   const [nameDraft, setNameDraft] = useState(name);
   useEffect(() => setNameDraft(name), [name]);
   const trimmedName = nameDraft.trim();
-  const nameInvalid = trimmedName !== '' && !SKILL_NAME_REGEX.test(trimmedName);
+  const nameTooLong = trimmedName.length > 64;
+  const nameInvalid = nameTooLong || (trimmedName !== '' && !SKILL_NAME_REGEX.test(trimmedName));
 
   function commitName() {
     if (!onRename) return;
@@ -74,12 +75,14 @@ export function SkillProperties({
         <div role="status" className="empty:sr-only">
           {showNameError && (
             <FieldError match role="none" className="px-2 text-2xs">
-              {nameError ? (
-                nameError
-              ) : (
+              {nameTooLong ? (
+                <Trans>Keep the name to 64 characters or fewer.</Trans>
+              ) : nameInvalid ? (
                 <Trans>
                   Use lowercase letters, digits, and <code className="font-mono">-</code> only.
                 </Trans>
+              ) : (
+                nameError
               )}
             </FieldError>
           )}

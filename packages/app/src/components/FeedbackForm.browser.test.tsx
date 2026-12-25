@@ -154,22 +154,31 @@ describe('what is asked again', () => {
     expect(ratings.getAttribute('aria-invalid')).not.toBe('true');
   });
 
-  test('sending with an empty shared email focuses the email field and describes it with the error', async () => {
-    renderWithI18n(<FeedbackForm source="test" />);
-    await userEvent.click(rating('Good'));
-    await userEvent.click(screen.getByText('Share your email for followups'));
-    expect(shareEmail()).toBeChecked();
-    const email = await screen.findByPlaceholderText('you@company.com');
+  test.each([
+    ['an empty', ''],
+    ['an unfinished', 'you@'],
+  ])(
+    'sending with %s shared email focuses the email field and describes it with the error',
+    async (_kind, typed) => {
+      renderWithI18n(<FeedbackForm source="test" />);
+      await userEvent.click(rating('Good'));
+      await userEvent.click(screen.getByText('Share your email for followups'));
+      expect(shareEmail()).toBeChecked();
+      const email = await screen.findByPlaceholderText('you@company.com');
+      await userEvent.fill(email, typed);
 
-    await send();
-    await waitFor(() => expect(document.activeElement).toBe(email));
-    expect(screen.getByRole('textbox', { description: 'Please enter a valid email.' })).toBe(email);
-    expect(email).toBeInvalid();
+      await send();
+      await waitFor(() => expect(document.activeElement).toBe(email));
+      expect(screen.getByRole('textbox', { description: 'Please enter a valid email.' })).toBe(
+        email,
+      );
+      expect(email).toBeInvalid();
 
-    await userEvent.type(email, 'x@example.com');
-    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
-    expect(email).not.toBeInvalid();
-  });
+      await userEvent.fill(email, 'x@example.com');
+      await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+      expect(email).not.toBeInvalid();
+    },
+  );
 });
 
 describe('images', () => {

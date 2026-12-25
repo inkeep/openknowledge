@@ -39,7 +39,6 @@ export function CommentAnchorCleanupStatus({
   docId: string | null;
   editor: Editor | null;
 }) {
-  'use no memo';
   const scope = useCommentDraftScope();
   const { canEdit, writeHold } = useDocumentAccess();
   const editable = canEdit && writeHold === null;
