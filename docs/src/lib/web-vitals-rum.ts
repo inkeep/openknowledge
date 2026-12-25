@@ -226,6 +226,7 @@ interface RouteSpan {
 
 type CaptureOptions = Parameters<PostHogLike['capture']>[2];
 
+const EARLY_CAPTURE: CaptureOptions = { send_instantly: true };
 const BEACON_CAPTURE: CaptureOptions = { send_instantly: true, transport: 'sendBeacon' };
 const MAX_ROUTE_SPANS = 50;
 const INTERACTION_EVENTS = ['pointerdown', 'pointerup', 'click', 'keydown', 'keyup'] as const;
@@ -353,7 +354,7 @@ export function startUnifiedWebVitals({
       return;
     }
     if (earlyFlushTimer === null && document.visibilityState !== 'hidden') {
-      earlyFlushTimer = window.setTimeout(() => flushEarly(BEACON_CAPTURE), 5000);
+      earlyFlushTimer = window.setTimeout(() => flushEarly(EARLY_CAPTURE), 5000);
     }
   };
 

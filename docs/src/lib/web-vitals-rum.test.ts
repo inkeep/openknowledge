@@ -302,7 +302,7 @@ describe('startUnifiedWebVitals', () => {
     expect(earlyProps.ok_rum_entry_route_template).toBe('/docs/get-started/[...slug]');
     expect(earlyProps.$web_vitals_TTFB_value).toBe(25);
     expect(earlyProps.$web_vitals_INP_value).toBeUndefined();
-    expect(capture.mock.calls[0]?.[2]).toEqual({ send_instantly: true, transport: 'sendBeacon' });
+    expect(capture.mock.calls[0]?.[2]).toEqual({ send_instantly: true });
 
     env.dispatchWin('pointerdown', { timeStamp: 6500 });
     callbacks.get('INP')?.({
@@ -823,11 +823,43 @@ describe('startUnifiedWebVitals', () => {
     stop();
 
     expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0]?.[2]).toEqual({ send_instantly: true });
     const props = capture.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(props.$web_vitals_FCP_value).toBe(8);
     expect(props.$pathname).toBe('/docs/reference/cli');
     expect(props.$current_url).toBe('https://openknowledge.com/docs/reference/cli');
     expect(props.ok_rum_entry_route_template).toBe('/docs/reference/[...slug]');
+  });
+
+  test('flushes buffered early metrics by sendBeacon when the tab hides before the 5s timer', () => {
+    const env = installFakeBrowser('/docs/get-started/overview');
+    const capture = vi.fn(acceptCapture);
+
+    const stop = startUnifiedWebVitals({
+      posthog: { capture },
+      zone: 'docs',
+      buildId: 'sha-test',
+      resolveRouteTemplate: resolveDocsRouteTemplate,
+    });
+
+    callbacks.get('FCP')?.({
+      name: 'FCP',
+      value: 42,
+      delta: 42,
+      rating: 'good',
+      id: 'v6-fcp-early-hide',
+      navigationType: 'navigate',
+      attribution: { timeToFirstByte: 10, firstByteToFCP: 32, loadState: 'loading' },
+    });
+    env.hide();
+    vi.advanceTimersByTime(5000);
+    stop();
+
+    expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0]?.[0]).toBe('$web_vitals');
+    expect(capture.mock.calls[0]?.[2]).toEqual({ send_instantly: true, transport: 'sendBeacon' });
+    const props = capture.mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(props.$web_vitals_FCP_value).toBe(42);
   });
 
   test('credits a restored TTFB reported while the tab is still hidden to the restored page', () => {
@@ -847,6 +879,7 @@ describe('startUnifiedWebVitals', () => {
     env.dispatchWin('pageshow', { persisted: true });
 
     expect(capture).toHaveBeenCalledTimes(1);
+    expect(capture.mock.calls[0]?.[2]).toEqual({ send_instantly: true, transport: 'sendBeacon' });
     const props = capture.mock.calls[0]?.[1] as Record<string, unknown>;
     expect(props.$web_vitals_TTFB_value).toBe(0);
     expect(props.$pathname).toBe('/docs/reference/cli');
