@@ -1,5 +1,4 @@
 import { Accordion, Accordions } from 'fumadocs-ui/components/accordion';
-import { ImageZoom } from 'fumadocs-ui/components/image-zoom';
 import { Step, Steps } from 'fumadocs-ui/components/steps';
 import { TypeTable } from 'fumadocs-ui/components/type-table';
 import defaultMdxComponents from 'fumadocs-ui/mdx';
@@ -20,6 +19,7 @@ import {
 } from '@/components/concept-figures';
 import { CopyPrompt } from '@/components/copy-prompt';
 import { CtaButton } from '@/components/cta-button';
+import { DocsImage } from '@/components/docs-image';
 import { DownloadButton } from '@/components/download-button';
 import { McpInstall } from '@/components/mcp-install';
 import { Mermaid } from '@/components/mermaid';
@@ -84,7 +84,7 @@ export function getMDXComponents(components?: MDXComponents): MDXComponents {
     EmbedPreview,
     EntityDossier,
     FilePreview,
-    Image: ImageZoom,
+    Image: DocsImage,
     ImgPreview,
     InlineIcon,
     LayerStack,
