@@ -231,6 +231,16 @@ describe('a Cloud tool contract change', () => {
       'exec output.exitCode: removed',
     ],
     [
+      'opening an output enum and adding a value at once',
+      (c) => {
+        c.tools.exec.outputSchema.properties.status = {
+          type: 'string',
+          'x-extensible-enum': ['ok', 'failed', 'skipped'],
+        };
+      },
+      'exec output.status: enum opened and gained "skipped"',
+    ],
+    [
       'changing an output field type',
       (c) => {
         c.tools.exec.outputSchema.properties.exitCode.type = ['integer', 'null'];
@@ -2562,7 +2572,7 @@ describe('a Cloud API change against the latest released app', () => {
     ]);
   });
 
-  test('opening a response enum keeps its values, and dropping one is still a break, open or closed', () => {
+  test('a closed response enum may open, not gain or drop a value, and opening it later is not a second break', () => {
     const withRole = (role: Record<string, unknown>) =>
       apiEdited((d) => {
         d.components.schemas.Workspace.properties.role = { type: 'string', ...role };
@@ -2571,6 +2581,21 @@ describe('a Cloud API change against the latest released app', () => {
     expect(publicApiBreaks(closed, withRole({ 'x-extensible-enum': ['admin', 'member'] }))).toEqual(
       [],
     );
+    const grown = ['admin', 'member', 'guest'];
+    const line = 'GET /v1/workspaces response 200.items.items.role: enum gained "guest"';
+    const grownClosed = withRole({ enum: grown });
+    const grownOpen = withRole({ 'x-extensible-enum': grown });
+    expect(publicApiBreaks(closed, grownClosed)).toEqual([line]);
+    expect(publicApiBreaks(closed, grownOpen)).toEqual([line]);
+    const opening = checkPublicApi(
+      { kind: 'found', tag: 'v1.3.1', document: JSON.stringify(closed) },
+      grownOpen,
+      {},
+      () => ({ kind: 'read', tag: 'v1.3.1', major: 1 }),
+      { ref: 'base', document: grownClosed, accepted: {} },
+    );
+    expect(opening.status).toBe('reported');
+    expect(opening.message).toContain(line);
     expect(publicApiBreaks(closed, withRole({ 'x-extensible-enum': ['admin'] }))).toEqual([
       'GET /v1/workspaces response 200.items.items.role: enum lost ["member"]',
     ]);
