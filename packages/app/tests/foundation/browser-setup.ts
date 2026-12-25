@@ -7,6 +7,7 @@ import './browser-setup.css';
 import '@/lib/i18n';
 import './browser-storage-lifecycle';
 import './browser-network-check';
+import './browser-page-handover';
 import '@/lib/data/unanswered-public-api.test-helper';
 import { cleanup } from '@testing-library/react';
 import { afterEach } from 'vitest';

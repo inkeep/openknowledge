@@ -4,7 +4,7 @@ import ForceGraph2D, {
   type LinkObject,
   type NodeObject,
 } from 'react-force-graph-2d';
-import { afterAll, afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, expect, test } from 'vitest';
 import { cdp } from 'vitest/browser';
 
 type GraphNode = NodeObject<{ id: string }>;
@@ -27,10 +27,6 @@ beforeEach(async () => {
   await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 2 });
   expect(navigator.maxTouchPoints).toBe(2);
 });
-
-afterAll(() =>
-  cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 }),
-);
 
 afterEach(() => {
   window.removeEventListener('error', recordUncaught);

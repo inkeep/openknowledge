@@ -13,6 +13,7 @@ const RUN_LIMIT_MS = 60_000;
 interface ReportedFile {
   readonly name: string;
   readonly message: string;
+  readonly status: string;
   readonly assertionResults: readonly {
     readonly title: string;
     readonly status: string;
@@ -140,15 +141,39 @@ test('a file gets its own mocks and clean storage after a file that loaded the r
   });
 });
 
+test('what a file turns on in its page ends with the file, even when its own afterAll throws, and what it stores there fails it by name', () => {
+  expect(verdicts('06-page-overrides')).toEqual({
+    'leaves a touch screen, forced colors, a time zone and a served file on': 'passed',
+  });
+  expect(reported('06-page-overrides').message).toBe('thrown after the last test');
+  expect(verdicts('07-page-leftovers')).toEqual({
+    'finds none of what the file before it left on': 'passed',
+    'leaves a cookie, a cache, a file and a service worker in the page': 'passed',
+  });
+  expect(reported('07-page-leftovers').message).toMatch(
+    /^This file leaves the cookie left-cookie, the cache left-cache, the file left-file, the service worker of \S+ behind, and the next test file runs in the same page\./,
+  );
+  expect(reported('08-page-after-leftovers')).toMatchObject({ message: '', status: 'passed' });
+});
+
+test('a file that switches the touch screen its page has from the start fails', () => {
+  expect(verdicts('09-touch-screen-of-the-page')).toEqual({
+    'switches the touch screen that its page has from the start': 'passed',
+  });
+  expect(reported('09-touch-screen-of-the-page').message).toMatch(
+    /^This file switched the touch screen itself, and the next test file in the same page is left without one\./,
+  );
+});
+
 test('an uncaught error fails the run and is named even while a test replaces WebSocket', () => {
-  expect(verdicts('06-error-while-websocket-replaced')).toEqual({
+  expect(verdicts('10-error-while-websocket-replaced')).toEqual({
     'an error nothing catches is thrown while the test replaces WebSocket': 'passed',
   });
   expect(output).toMatch(/Unhandled Errors?[\s\S]*^Error: thrown while WebSocket is replaced$/m);
 });
 
 test('a dependency Vite finds mid-run fails the run, naming the dependency and where to add it', () => {
-  expect(verdicts('07-unlisted-dependency')).toEqual({
+  expect(verdicts('11-unlisted-dependency')).toEqual({
     'a module the dependency scan cannot see loads a dependency': 'passed',
   });
   expect(output).toMatch(

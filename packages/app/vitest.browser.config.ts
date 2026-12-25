@@ -16,6 +16,7 @@ import {
   LOOPBACK_ONLY_LAUNCH_ARGS,
   takeBlockedNetworkRequests,
 } from './tests/foundation/browser-network-guard.ts';
+import { endPageOverrides } from './tests/foundation/browser-page-overrides.ts';
 import {
   servedPathsRequested,
   servePathBytes,
@@ -60,9 +61,14 @@ export const APP_BROWSER_SETUP_FILES = [
 
 const BROWSER_TEST_FILES = '**/*.browser.test.ts?(x)';
 const TOUCH_BROWSER_TEST_FILES = '**/*.touch.browser.test.ts?(x)';
-const FILES_THAT_CHANGE_THE_CLIPBOARD = [
+const FILES_THAT_CHECK_THE_CLIPBOARD = [
   'src/components/notice-copy.browser.test.tsx',
   'src/components/ConnectingBanner.lifecycle.browser.test.tsx',
+  'src/components/SkillsTree.bulk-move.browser.test.tsx',
+  'src/components/ui/base-toast.gestures.browser.test.tsx',
+  'src/cloud-web/ThisMacBrainCard.browser.test.tsx',
+  'src/cloud-web/ThisMacBrainList.browser.test.tsx',
+  'src/lib/share/clipboard-adapter.browser.test.tsx',
 ];
 const INPUT_PROFILE_BROWSER_FILE =
   'src/components/acp/ThreadView.message-actions-input.browser.test.tsx';
@@ -123,7 +129,7 @@ const CHROMIUM_LAUNCH_ARGS_WITH_WEBGL = [
   KEEP_MODULES_IN_MEMORY_LAUNCH_ARG,
   NO_COMPILED_CODE_CACHE_LAUNCH_ARG,
 ];
-const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];
+export const CHROMIUM_LAUNCH_ARGS = [...CHROMIUM_LAUNCH_ARGS_WITH_WEBGL, '--disable-3d-apis'];
 
 const browserOptions = {
   tsconfig: okVitestBase.tsconfig,
@@ -163,7 +169,7 @@ const browserOptions = {
           exclude: [
             ...BROWSER_TEST_EXCLUDES,
             TOUCH_BROWSER_TEST_FILES,
-            ...FILES_THAT_CHANGE_THE_CLIPBOARD,
+            ...FILES_THAT_CHECK_THE_CLIPBOARD,
             INPUT_PROFILE_BROWSER_FILE,
             ...WEBGL_BROWSER_FILES,
           ],
@@ -185,7 +191,7 @@ const browserOptions = {
           setupFiles: [PARK_POINTER_SETUP_FILE],
           provider: playwright({ launchOptions: { args: CHROMIUM_LAUNCH_ARGS_WITH_WEBGL } }),
         },
-        ...FILES_THAT_CHANGE_THE_CLIPBOARD.map((file) => ({
+        ...FILES_THAT_CHECK_THE_CLIPBOARD.map((file) => ({
           browser: 'chromium' as const,
           name: `chromium-${basename(file).replace(/\.browser\.test\.tsx?$/, '')}`,
           include: [file],
@@ -212,6 +218,7 @@ const browserOptions = {
         servePathBytes,
         servedPathsRequested,
         stopServingPathBytes,
+        endPageOverrides,
         buildAppStylesheet,
         launcherStartup,
         agentThreadHosts,

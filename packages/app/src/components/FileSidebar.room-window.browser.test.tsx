@@ -47,9 +47,9 @@ const documentBox = () => boxOf('[data-editor-workspace-column]');
 
 const setWidth = (width: number) => page.viewport(width, HEIGHT);
 
-beforeEach(async () => {
+beforeEach(({ onTestFinished }) => {
   localStorage.clear();
-  await cookieStore.delete('sidebar_width');
+  onTestFinished(() => cookieStore.delete('sidebar_width'));
 });
 
 async function expectOpen(open: { files: boolean; panel: boolean }) {
