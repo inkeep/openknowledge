@@ -44,6 +44,7 @@ import { Button } from '@/components/ui/base-button';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/base-empty';
 import { TabsContent } from '@/components/ui/base-tabs';
 import { Spinner } from '@/components/ui/spinner';
+import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import {
   HISTORY_PANEL_WIDTH_PX,
   useHistoryPresentationMode,
@@ -78,6 +79,7 @@ import {
   type LauncherSelection,
   resolveLauncherSelection,
 } from '@/lib/acp/launcher-selection';
+import { outgoingMessage } from '@/lib/acp/passage-attachment';
 import {
   type RegisteredAgent,
   registerAgent,
@@ -1299,8 +1301,7 @@ export function SessionsHost({
     { text, newTab, submit, target, passage, scratchText, onSettled }: ActiveTerminalInputDetail,
     delivery: 'event' | 'startup' = 'event',
   ): boolean | Promise<unknown> {
-    const passageDraft: ThreadDraftContent | undefined =
-      passage === undefined ? undefined : { attachments: [passage] };
+    const question = passage === undefined ? undefined : outgoingMessage('', [passage]);
     const selection = target === 'agents' ? agentsTargetedSelection : askAiSelection;
     if (target === 'agents') {
       if (!hostThreads) return false;
@@ -1316,8 +1317,11 @@ export function SessionsHost({
         : sessionsRef.current.find((s) => s.id === activeId);
     if (!newTab && active != null) {
       if (active.kind === 'thread') {
-        if (passageDraft === undefined) stageThreadDraft(active.threadId, text);
-        else stageThreadDraftContent(active.threadId, passageDraft);
+        const asked =
+          submit && passage !== undefined ? { text: '', attachments: [passage] } : question;
+        stageThreadDraft(active.threadId, asked?.text ?? text);
+        if (asked !== undefined)
+          stageThreadDraftContent(active.threadId, { attachments: asked.attachments });
         if (submit) requestThreadDraftSend(active.threadId);
         queueMicrotask(() => focusSession(active));
         return true;
@@ -1340,16 +1344,23 @@ export function SessionsHost({
         if (chatLaunches === null) return false;
         chatLaunches.request({
           agent,
-          prompt: passageDraft === undefined ? text : null,
+          prompt: question === undefined ? text : question.text || null,
           documentPath: null,
           titleHint: null,
-          attachments: passageDraft?.attachments ?? null,
+          attachments: question?.attachments ?? null,
           entryPoint: 'sessions',
           onSettled: (started) => onSettled?.(started === true ? 'started' : 'failed'),
         });
         return true;
       }
-      return launchAgentForPane({ agent, onSettled, stageDraft: passageDraft ?? text }, 'user');
+      const stageDraft: ThreadDraftContent | string =
+        question === undefined
+          ? text
+          : {
+              attachments: question.attachments,
+              ...(question.text === '' ? {} : { doc: composerDocOf(question.text) }),
+            };
+      return launchAgentForPane({ agent, onSettled, stageDraft }, 'user');
     } else if (selection.kind === 'cli') {
       const scratch = scratchText === undefined ? {} : { scratchPrompt: scratchText };
       if (delivery === 'startup') {

@@ -40,6 +40,18 @@ const REFERENCE: AttachmentPart = {
   path: 'notes/reference.md',
   name: 'Reference',
 };
+const PASSAGE: AttachmentPart = {
+  kind: 'blob',
+  name: 'pricing (selection)',
+  mimeType: 'text/markdown',
+  data: 'Plans start at $10.',
+  textPayload: true,
+  source: {
+    docName: 'guides/pricing',
+    selection: { kind: 'inline', markdown: 'Plans start at $10.' },
+  },
+};
+const LONG_QUESTION = `${'Check every word of this. '.repeat(200)}At the end say BANANA`;
 const REVIEW = {
   type: 'doc',
   content: [
@@ -198,6 +210,14 @@ test.for([
     changed: 'files',
     next: { attachments: [NOTES] },
     sent: { content: expect.stringContaining('Review this'), attachments: [REFERENCE, NOTES] },
+  },
+  {
+    changed: 'passages, by one with a question too long for its card,',
+    next: { attachments: [{ ...PASSAGE, note: LONG_QUESTION }] },
+    sent: {
+      content: expect.stringMatching(/Review this.*BANANA$/s),
+      attachments: [REFERENCE, PASSAGE],
+    },
   },
 ])(
   'Steer now takes a draft whose $changed changed while the earlier message waits for its answer',

@@ -77,6 +77,7 @@ import { installRelaunchStateBridge } from '@/lib/relaunch-store';
 import { requestStoragePersistence } from '@/lib/request-storage-persistence';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { startupLanguageReady } from '@/lib/startup-language';
+import { installTextHistoryGuard } from '@/lib/text-history-guard';
 import { installThemeColorMeta } from '@/lib/theme-color-meta';
 import { installTranslatedPageTextGuard } from '@/lib/translated-page-text';
 import { installUpdateNoticesBridge } from '@/lib/update-notices-store';
@@ -174,6 +175,7 @@ installContactEmailStore();
 installCloudDiagnosticsAccountReset();
 
 installBrowserSaveShortcutGuard();
+installTextHistoryGuard();
 
 if (typeof window !== 'undefined' && window.okDesktop !== undefined) {
   installPointerPositionTracker();

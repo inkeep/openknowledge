@@ -3,6 +3,7 @@ import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { EditorView } from '@tiptap/pm/view';
 import { absolutePositionToRelativePosition, ySyncPlugin, ySyncPluginKey } from '@tiptap/y-tiptap';
 import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import {
@@ -452,18 +453,32 @@ describe('collaboration cursor overlay layer', () => {
     await expect.poll(drawn).toEqual(nobody);
   });
 
-  test('reveals the label while the pointer is over its overlay caret', async () => {
-    const { setRemoteCursor } = mountCollaborativeEditor();
+  test('shows the name while the pointer rests on the caret, and not once either has moved on', async () => {
+    const { view, setRemoteCursor } = mountCollaborativeEditor();
     setRemoteCursor(5);
     await expect.poll(() => carets().length).toBe(1);
-
     const [caret] = carets();
     const [label] = labels();
-    caret?.dispatchEvent(new Event('pointerenter'));
-    expect(label?.classList.contains('is-caret-hovered')).toBe(true);
+    assert(caret && label);
+    const isNamed = () => label.classList.contains('is-caret-hovered');
+    const { left, top, width, height } = caret.getBoundingClientRect();
+    expect(height).toBeGreaterThan(0);
+    const onCaret = { x: left + width / 2, y: top + height / 2 };
 
-    caret?.dispatchEvent(new Event('pointerleave'));
-    expect(label?.classList.contains('is-caret-hovered')).toBe(false);
+    await commands.mouse([{ to: onCaret }]);
+    await expect.poll(isNamed).toBe(true);
+    await commands.mouse([{ to: { ...onCaret, x: onCaret.x + 20 } }]);
+    await expect.poll(isNamed).toBe(false);
+
+    await commands.mouse([{ to: onCaret }]);
+    await expect.poll(isNamed).toBe(true);
+    await commands.mouse([{ to: { ...onCaret, y: view.dom.getBoundingClientRect().bottom + 20 } }]);
+    await expect.poll(isNamed).toBe(false);
+
+    await commands.mouse([{ to: onCaret }]);
+    await expect.poll(isNamed).toBe(true);
+    setRemoteCursor(12);
+    await expect.poll(isNamed).toBe(false);
   });
 
   test('recomputes the remote caret position after a remote Y.Doc edit before it', async () => {

@@ -1233,7 +1233,6 @@ body:has([data-slot="shell-sidebar"] :focus-visible) .corner-card-column .floati
   width: 1px;
   margin-left: -1px;
   border-left: 1px solid var(--presence-caret);
-  pointer-events: auto;
 }
 
 .dark .collaboration-cursor__caret {

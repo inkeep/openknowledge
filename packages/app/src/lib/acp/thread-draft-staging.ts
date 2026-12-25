@@ -49,7 +49,8 @@ onHeldChatsReleased(dropSendsOf);
 
 export function stageThreadDraft(threadId: string, text: string): void {
   if (text.trim() === '') return;
-  pending.set(threadId, text);
+  const held = pending.get(threadId);
+  pending.set(threadId, held === undefined ? text : `${held}\n\n${text}`);
   flushStagedThreadDraft(threadId);
 }
 

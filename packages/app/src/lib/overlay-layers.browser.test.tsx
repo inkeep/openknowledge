@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { expect, onTestFinished, test } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import {
   AlertDialog,
   AlertDialogContent,
@@ -40,6 +41,7 @@ import {
 import { ParkingActivity } from '@/lib/activity-park';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { isOverlayLayerOpen, isTooltipOpen } from './overlay-layers';
+import { installTextHistoryGuard } from './text-history-guard';
 
 function OpenCombobox() {
   const anchor = useComboboxAnchor();
@@ -105,6 +107,43 @@ test.for<{ layer: string; shows: string; open: ReactElement }>([
   await screen.findByRole(shows);
 
   expect(isOverlayLayerOpen()).toBe(true);
+});
+
+test('Undo and Redo in a field whose own list is open stay with the typing in that field', async () => {
+  onTestFinished(installTextHistoryGuard());
+  renderWithI18n(
+    <>
+      <textarea aria-label="Page" />
+      <OpenCombobox />
+    </>,
+  );
+  const behind = page.getByRole('textbox', { name: 'Page', includeHidden: true });
+  const field = page.getByRole('combobox', { name: 'Languages' });
+  const list = page.getByRole('listbox');
+  const undo = () => userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  const typeBehind = async () => {
+    behind.element().focus();
+    await userEvent.keyboard('Notes');
+    await expect.element(behind).toHaveValue('Notes');
+  };
+
+  await typeBehind();
+  await undo();
+  await expect.element(behind).toHaveValue('');
+  await field.click();
+  await expect.element(list).toBeVisible();
+  await userEvent.keyboard('{ControlOrMeta>}{Shift>}z{/Shift}{/ControlOrMeta}');
+  await expect.element(behind).toHaveValue('');
+
+  await typeBehind();
+  await field.click();
+  await userEvent.keyboard('Eng');
+  await expect.element(field).toHaveValue('Eng');
+  await expect.element(list).toBeVisible();
+  await undo();
+  await expect.element(field).toHaveValue('');
+  await undo();
+  await expect.element(behind).toHaveValue('Notes');
 });
 
 test('a dialog holds the keyboard until it closes', async () => {

@@ -1029,6 +1029,34 @@ test('a Send from Ask AI made while the first may not have arrived does not send
   await waitFor(() => expect(readThreadDraft(info.threadId)?.attachments).toEqual([notedPassage]));
 });
 
+test('a question too long for its card stays with its passage when its Send may not have arrived, through a relaunch, until it is sent by hand', async () => {
+  showBrain('Atlas');
+  const info = mountSentChat();
+  const question = `${'Check every word of this. '.repeat(200)}At the end say BANANA`;
+  const { note: _note, ...passage } = notedPassage;
+  const asked = { ...passage, note: question };
+  act(() => {
+    stageThreadDraftContent(info.threadId, { attachments: [asked] });
+    requestThreadDraftSend(info.threadId);
+  });
+  await nextFrame('prompt', 1);
+  await dropThreadSocket();
+  await waitFor(() => openThreadSocket());
+  await receive({ op: 'threads', threads: [info] });
+  await waitFor(() => expect(savedText(info.threadId)).toContain('BANANA'));
+
+  cleanup();
+  renderThread(info.threadId);
+  await waitFor(() => expect(readThreadDraft(info.threadId)?.attachments).toEqual([asked]));
+  await userEvent.click(composer());
+  await userEvent.keyboard('{Enter}');
+
+  await nextFrame('prompt', 2);
+  expect(framesOf('prompt')).toEqual(
+    Array(2).fill(expect.objectContaining({ content: question, attachments: [passage] })),
+  );
+});
+
 test('a draft whose passage the browser has no room for still saves its text', async () => {
   showBrain('Atlas');
   const info = mountSentChat();

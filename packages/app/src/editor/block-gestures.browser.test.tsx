@@ -484,6 +484,194 @@ test('a paragraph dragged by its handle lands where it is dropped, and a drag gi
   expect(saved()).toBe('Second\n\nThird\n\nFirst\n');
 });
 
+const CALLOUT = '<Callout type="note">\n\nInside\n\n</Callout>\n';
+const TABLE = '| Task | Owner |\n| --- | --- |\n| Venue | Ana |\n';
+
+function someoneElse(change: (page: Y.XmlFragment) => void) {
+  act(() => applyRemoteChange(ydoc, (remote) => change(remote.getXmlFragment('default'))));
+}
+
+function someoneElseTypesAfter(words: string) {
+  someoneElse((theirs) => {
+    for (const text of theirs.createTreeWalker((node) => node instanceof Y.XmlText)) {
+      const at = String(text).indexOf(words);
+      if (!(text instanceof Y.XmlText) || at < 0) continue;
+      text.insert(at + words.length, ' 4711');
+      const around = text.parent?.parent;
+      if (around instanceof Y.XmlElement && around.nodeName === 'jsxComponent')
+        around.setAttribute('sourceDirty', true);
+    }
+  });
+}
+
+async function takeByHandle(words: string): Promise<Point> {
+  return handleOver(middle(boxOf(words)), /^Select /);
+}
+
+async function takeByIcon(): Promise<Point> {
+  const icon = component('Callout').querySelector('.callout-icon');
+  assert(icon);
+  return middle(icon.getBoundingClientRect());
+}
+
+async function selectFrom(first: string, last: string) {
+  const { endContainer, endOffset } = rangeOf(last);
+  const { startContainer, startOffset } = rangeOf(first);
+  editor.view.focus();
+  editor.commands.setTextSelection({
+    from: editor.view.posAtDOM(startContainer, startOffset),
+    to: editor.view.posAtDOM(endContainer, endOffset),
+  });
+}
+
+test.each([
+  {
+    piece: 'a paragraph',
+    page: 'First\n\nLast\n',
+    take: () => takeByHandle('First'),
+    typedAfter: 'First',
+    dropped: 'Last\n\nFirst 4711\n',
+  },
+  {
+    piece: 'two selected paragraphs',
+    page: 'First\n\nSecond\n\nLast\n',
+    take: async () => {
+      await selectFrom('First', 'Second');
+      return takeByHandle('First');
+    },
+    typedAfter: 'Second',
+    dropped: 'Last\n\nFirst\n\nSecond 4711\n',
+  },
+  {
+    piece: 'a table',
+    page: `${TABLE}\nLast\n`,
+    take: () => takeByHandle('Venue'),
+    typedAfter: 'Venue',
+    dropped: `Last\n\n${TABLE.replace('Venue', 'Venue 4711')}`,
+  },
+  {
+    piece: 'a callout inside a quote',
+    page: `> Said\n>\n${CALLOUT.trim().replace(/^/gm, '> ')}\n\nLast\n`,
+    take: takeByIcon,
+    typedAfter: 'Inside',
+    dropped: '> Said\n\nLast\n\n<Callout type="note">\n  Inside 4711\n</Callout>\n',
+  },
+  {
+    piece: 'selected text',
+    page: 'Say first now\n\nLast\n',
+    take: async () => {
+      await select('first');
+      return middle(boxOf('first'));
+    },
+    typedAfter: 'fir',
+    dropped: 'Say  now\n\nLast\n\nfir 4711st\n',
+  },
+])(
+  'what someone else types into $piece while it is dragged is put down with it',
+  async ({ page: markdown, take, typedAfter, dropped }) => {
+    await open(markdown);
+    const last = boxOf('Last');
+    await drag(await take(), { x: last.left + 20, y: last.bottom + 12 }, async () => {
+      await expect.poll(() => editor.view.dragging).toBeTruthy();
+      someoneElseTypesAfter(typedAfter);
+      await vi.waitFor(() => expect(boxOf(`${typedAfter} 4711`).width).toBeGreaterThan(0));
+    });
+    await vi.waitFor(() => expect(saved()).toBe(dropped));
+  },
+);
+
+test.each([
+  {
+    happens: 'types into it, it is put down with that',
+    change: async () => someoneElseTypesAfter('Inside'),
+    blocks: ['Inside 4711', 'Intro', 'HI', 'Last'],
+  },
+  {
+    happens: 'deletes it and types elsewhere, letting go moves nothing',
+    change: async () => {
+      someoneElse((theirs) => theirs.delete(1, 1));
+      await expect.poll(() => editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 7 });
+      someoneElseTypesAfter('Last');
+    },
+    blocks: ['Intro', 'HI', 'Last 4711'],
+  },
+])(
+  'when a callout is dragged by its icon and someone else $happens',
+  async ({ change, blocks }) => {
+    await open(`Intro\n\n${CALLOUT}\n<Odd>\n\nHI\n\n</Odd>\n\nLast\n`);
+    const texts = () =>
+      editor.state.doc.children.map(
+        ({ textContent }) => textContent.match(/HI/)?.[0] ?? textContent,
+      );
+    editor.commands.focus('end');
+    const intro = boxOf('Intro');
+    await drag(await takeByIcon(), { x: intro.left + 20, y: intro.top - 6 }, async () => {
+      await expect.poll(() => editor.view.dragging).toBeTruthy();
+      await change();
+      await vi.waitFor(() => expect(rangeOf('4711')).toBeTruthy());
+    });
+    await expect.poll(() => editor.view.dragging).toBeNull();
+    expect(texts()).toEqual(blocks);
+  },
+);
+
+test.each([
+  {
+    piece: 'selected text is given up and someone else types right after it',
+    take: async () => {
+      await select('First');
+      return middle(boxOf('First'));
+    },
+    during: () => {},
+    after: () => someoneElseTypesAfter('Last'),
+  },
+  {
+    piece: 'a callout that someone else has deleted is given up',
+    take: takeByIcon,
+    during: () => someoneElse((theirs) => theirs.delete(1, 1)),
+    after: () => {},
+  },
+])('once a drag of $piece, nothing is being dragged', async ({ take, during, after }) => {
+  await open(`First\n\n${CALLOUT}\nLast\n`);
+  const from = await take();
+  const ended = vi.fn(after);
+  document.addEventListener(
+    'dragstart',
+    ({ target }) => target?.addEventListener('dragend', () => setTimeout(ended), { once: true }),
+    { once: true },
+  );
+  await drag(from, endOf('Last'), async () => {
+    await expect.poll(() => editor.view.dragging).toBeTruthy();
+    during();
+    await userEvent.keyboard('{Escape}');
+  });
+  await vi.waitFor(() => expect(ended).toHaveBeenCalledOnce());
+  await expect.poll(() => editor.view.dragging).toBeNull();
+});
+
+test.each([
+  { gone: 'the dragged paragraph', take: () => takeByHandle('First'), deleted: 1 },
+  {
+    gone: 'both dragged paragraphs',
+    take: async () => {
+      await selectFrom('First', 'Second');
+      return takeByHandle('First');
+    },
+    deleted: 2,
+  },
+])('when someone else deletes $gone, letting go changes nothing', async ({ take, deleted }) => {
+  await open('Intro\n\nFirst\n\nSecond\n\nThird\n\nLast\n');
+  const intro = boxOf('Intro');
+  await drag(await take(), { x: intro.left + 20, y: intro.top - 6 }, async () => {
+    await expect.poll(() => editor.view.dragging).toBeTruthy();
+    someoneElse((theirs) => theirs.delete(1, deleted));
+  });
+  await expect.poll(() => editor.view.dragging).toBeNull();
+  expect(saved()).toBe(
+    ['Intro', 'First', 'Second', 'Third', 'Last'].toSpliced(1, deleted).join('\n\n').concat('\n'),
+  );
+});
+
 test('a person who may only read selects text with the mouse', async () => {
   const line = 'A page to read, with words to drag across.';
   await open(`${line}\n`);

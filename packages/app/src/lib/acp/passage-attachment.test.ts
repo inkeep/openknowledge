@@ -2,7 +2,7 @@ import { parseThreadClientFrame } from '@inkeep/openknowledge-core/acp/thread-pr
 import { describe, expect, test } from 'vitest';
 import type { CommentRichDraft } from '@/comments/comment-rich-text';
 import type { SelectionSnapshot } from '@/editor/selection-context';
-import { passageAttachment, passageNoteFromDraft } from './passage-attachment';
+import { outgoingMessage, passageAttachment, passageNoteFromDraft } from './passage-attachment';
 import { AgentThreadClient } from './thread-client';
 
 function sentPrompt(snapshot: SelectionSnapshot, draft?: CommentRichDraft) {
@@ -13,7 +13,8 @@ function sentPrompt(snapshot: SelectionSnapshot, draft?: CommentRichDraft) {
     readyState: 1,
     send: (raw: string) => sent.push(raw),
   };
-  client.prompt('chat-1', 'make these consistent', [passageAttachment(snapshot, note)]);
+  const { text, attachments } = outgoingMessage('', [passageAttachment(snapshot, note)]);
+  client.prompt('chat-1', text, attachments);
   return sent.map((raw) => parseThreadClientFrame(raw)).find((frame) => frame?.op === 'prompt');
 }
 
@@ -84,9 +85,25 @@ describe('a note asked with a passage', () => {
   };
   const DANA = 'usr_7km2xp9qa4ls';
 
-  function sentCard(draft?: CommentRichDraft) {
+  function sent(draft?: CommentRichDraft) {
     const prompt = sentPrompt(snapshot, draft);
-    return prompt?.op === 'prompt' ? prompt.attachments?.[0] : undefined;
+    if (prompt?.op !== 'prompt') throw new Error('The chat server refuses the message');
+    return { text: prompt.content, card: prompt.attachments?.[0] };
+  }
+  const sentCard = (draft?: CommentRichDraft) => sent(draft).card;
+
+  function namingPeople(labels: readonly string[]): CommentRichDraft {
+    let start = 0;
+    const mentions = labels.map((label, index) => {
+      const mention = {
+        userId: `usr_person${String(index).padStart(6, '0')}`,
+        start,
+        end: start + label.length,
+      };
+      start += label.length + 1;
+      return mention;
+    });
+    return { body: labels.join(' '), mentions };
   }
 
   test('travels on its card to the chat server, without surrounding blank space', () => {
@@ -122,39 +139,55 @@ describe('a note asked with a passage', () => {
     });
   });
 
-  test('longer than a card can carry, it is cut before a mention that would cross the limit, never through it', () => {
-    const before = 'x'.repeat(3990);
-    const crossing = sentCard({
-      body: `${before} Dana Scully and more`,
-      mentions: [{ userId: DANA, start: 3991, end: 4002 }],
-    });
-    expect(crossing).toMatchObject({ note: before });
-    expect(crossing).not.toHaveProperty('noteMentions');
+  test('of the length a card carries travels on the card, and a longer one goes whole as the text of the message', () => {
+    const fits = 'x'.repeat(4000);
+    expect(sent({ body: fits, mentions: [] })).toMatchObject({ text: '', card: { note: fits } });
 
-    expect(sentCard({ body: `${'x'.repeat(3999)}yz`, mentions: [] })).toMatchObject({
-      note: `${'x'.repeat(3999)}y`,
-    });
+    const longer = `${'x'.repeat(4990)}say BANANA`;
+    const { text, card } = sent({ body: longer, mentions: [] });
+    expect(text).toBe(longer);
+    expect(card).toMatchObject({ data: 'Install the CLI' });
+    expect(card).not.toHaveProperty('note');
   });
 
-  test('naming more people, or longer names, than a card carries still reaches the chat server', () => {
-    const people = Array.from(
-      { length: 51 },
-      (_, index) => `usr_person${String(index).padStart(6, '0')}`,
-    );
-    const long = 'L'.repeat(250);
-    const body = [long, ...people.slice(1)].join(' ');
-    let start = 0;
-    const mentions = [long, ...people.slice(1)].map((label, index) => {
-      const mention = { userId: people[index] as string, start, end: start + label.length };
-      start += label.length + 1;
-      return mention;
+  test('that is longer than a card carries still names the people and files it mentions', () => {
+    const before = 'x'.repeat(3990);
+    const { text, card } = sent({
+      body: `${before} Dana Scully and Plan`,
+      mentions: [
+        { userId: DANA, start: 3991, end: 4002 },
+        { kind: 'file', target: 'notes/plan.md', start: 4007, end: 4011 },
+      ],
     });
+    expect(text).toBe(`${before} @Dana Scully (<@${DANA}>) and Plan (notes/plan.md)`);
+    expect(card).not.toHaveProperty('noteMentions');
+  });
 
-    const card = sentCard({ body, mentions });
+  test('naming as many people as a card carries travels on the card, and one more sends it whole as the text of the message', () => {
+    const people = Array.from({ length: 51 }, (_, index) => `Person ${index}`);
 
+    const fits = sent(namingPeople(people.slice(0, 50)));
+    expect(fits.text).toBe('');
+    expect(fits.card?.kind === 'blob' ? fits.card.noteMentions : []).toHaveLength(50);
+
+    const { text, card } = sent(namingPeople(people));
+    expect(text).toMatch(
+      /^@Person 0 \(<@usr_person000000>\) .* @Person 50 \(<@usr_person000050>\)$/,
+    );
     expect(card).toMatchObject({ data: 'Install the CLI' });
-    const names = card?.kind === 'blob' ? (card.noteMentions ?? []) : [];
-    expect(names).toHaveLength(50);
-    expect(names[0]).toEqual({ userId: people[0], displayName: 'L'.repeat(200) });
+    expect(card).not.toHaveProperty('note');
+  });
+
+  test('shortens a name that is longer than a card carries, not the question', () => {
+    const { text, card } = sent(namingPeople(['L'.repeat(250), 'Sam']));
+
+    expect(text).toBe('');
+    expect(card).toMatchObject({
+      note: '<@usr_person000000> <@usr_person000001>',
+      noteMentions: [
+        { userId: 'usr_person000000', displayName: 'L'.repeat(200) },
+        { userId: 'usr_person000001', displayName: 'Sam' },
+      ],
+    });
   });
 });

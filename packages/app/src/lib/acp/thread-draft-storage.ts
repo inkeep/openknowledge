@@ -1,6 +1,7 @@
 import {
   type AttachmentPart,
   isValidAttachmentPart,
+  isValidPassageNoteMentions,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { type ScopedStorageScope, storageName } from '@inkeep/openknowledge-core/names';
 import { t } from '@lingui/core/macro';
@@ -28,17 +29,22 @@ const SAVE_DELAY_MS = 400;
 export const KEPT_THREAD_DRAFTS = 50;
 export const THREAD_DRAFT_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
+const questionOfAnyLengthSchema = z.looseObject({
+  note: z.string().optional(),
+  noteMentions: z.array(z.custom((mention) => isValidPassageNoteMentions([mention]))).optional(),
+});
+
+function isPassageWithItsQuestion(value: unknown): value is PassageAttachment {
+  const { data } = questionOfAnyLengthSchema.safeParse(value);
+  const passage: unknown = { ...data, note: undefined, noteMentions: undefined };
+  return isValidAttachmentPart(passage) && isPassageAttachment(passage);
+}
+
 const storedThreadDraftSchema = z.object({
   savedAt: z.number(),
   leftInUnsentChat: z.literal(true).optional(),
   doc: z.looseObject({ type: z.literal('doc') }),
-  passages: z
-    .array(
-      z.custom<PassageAttachment>(
-        (value) => isValidAttachmentPart(value) && isPassageAttachment(value),
-      ),
-    )
-    .optional(),
+  passages: z.array(z.custom<PassageAttachment>(isPassageWithItsQuestion)).optional(),
 });
 type StoredThreadDraft = z.infer<typeof storedThreadDraftSchema>;
 

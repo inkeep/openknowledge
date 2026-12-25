@@ -17,6 +17,7 @@ export interface BrainThreadServerOptions {
   readonly transcripts?: Readonly<Record<string, readonly ThreadEvent[]>>;
   readonly createThread?: (frame: CreateFrame) => ThreadInfo;
   readonly attachmentCapabilities?: ThreadsFrame['attachmentCapabilities'];
+  readonly leavesPromptsUnanswered?: true;
 }
 
 export interface BrainThreadServer {
@@ -121,7 +122,9 @@ export function brainThreadServer(options: BrainThreadServerOptions): BrainThrea
           : updated(request.threadId, { title });
       }
       case 'prompt':
-        return [{ op: 'message_accepted', reqId: request.reqId }];
+        return options.leavesPromptsUnanswered === true
+          ? []
+          : [{ op: 'message_accepted', reqId: request.reqId }];
       case 'create': {
         if (options.createThread === undefined)
           throw new Error('The thread list has no answer for create');

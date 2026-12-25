@@ -50,6 +50,17 @@ describe('thread draft staging', () => {
     expect(second).toEqual([]);
   });
 
+  test('keeps every text staged for a thread that is not listening yet', () => {
+    stageThreadDraft('thread-1', 'first');
+    stageThreadDraft('thread-1', 'second');
+    const seen: string[] = [];
+    subscribeStagedThreadDraft('thread-1', (text) => {
+      seen.push(text);
+      return true;
+    });
+    expect(seen).toEqual(['first\n\nsecond']);
+  });
+
   test('routes each thread its own draft', () => {
     stageThreadDraft('thread-1', 'for one');
     stageThreadDraft('thread-2', 'for two');

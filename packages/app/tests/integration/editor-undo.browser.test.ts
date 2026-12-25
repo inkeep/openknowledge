@@ -1,14 +1,16 @@
 import { bindFrontmatterDoc } from '@inkeep/openknowledge-core';
 import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
-import { createElement } from 'react';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { createElement, type ReactElement } from 'react';
+import { beforeEach, describe, expect, onTestFinished, test } from 'vitest';
 import { cdp, page as screen, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
 import { AddPropertiesButton } from '../../src/components/AddPropertiesButton';
 import { PropertyProvider } from '../../src/components/PropertyContext';
 import { PropertyPanel } from '../../src/components/PropertyPanel';
+import { Dialog, DialogContent, DialogTitle } from '../../src/components/ui/base-dialog';
+import { Popover, PopoverContent, PopoverTrigger } from '../../src/components/ui/base-popover';
 import {
   joinQuickChangesIntoOneUndoStep,
   readUndoManager,
@@ -25,10 +27,12 @@ import {
 import { TAB_REPLAY_ORIGIN } from '../../src/editor/provider-pool';
 import { SourceEditor } from '../../src/editor/SourceEditor';
 import { buildPatternDConstructorOptions } from '../../src/editor/TiptapEditor';
+import { installTextHistoryGuard } from '../../src/lib/text-history-guard';
 import { renderWithPersonalSettings } from '../../src/test-utils/personal-settings.test-helper';
 import { withEmptyFileList } from '../browser/editor-files.test-helper';
 
 withEmptyFileList();
+beforeEach(installTextHistoryGuard);
 
 const START = 'Meeting notes\n';
 const UNDO = '{ControlOrMeta>}z{/ControlOrMeta}';
@@ -388,6 +392,85 @@ describe('Undo and Redo pressed while the keyboard is in Properties', () => {
 
     expect(opened.read()).toEqual(typed);
   });
+});
+
+function inDialog(...content: ReactElement[]): ReactElement {
+  return createElement(
+    Dialog,
+    { open: true },
+    createElement(DialogContent, null, createElement(DialogTitle, null, 'Rename page'), ...content),
+  );
+}
+
+function inBoxBesideTheText(...content: ReactElement[]): ReactElement {
+  const box = { className: 'w-80', 'data-ok-declines-keyboard': '' };
+  return createElement(
+    Popover,
+    { open: true },
+    createElement(PopoverTrigger, null, 'Selected text'),
+    createElement(PopoverContent, box, ...content),
+  );
+}
+
+describe('Undo pressed while something open in front of the page holds the keyboard', () => {
+  test.each(EDITORS)(
+    'leave the page in the $name editor alone when it is the type menu of a property',
+    async ({ open }) => {
+      const opened = open('---\nowner: Ana\n---\nMeeting notes\n');
+      showProperties(opened);
+      const before = opened.read();
+      await typeAtEndInOneStep(opened, ' mine');
+      const typed = opened.read();
+      expect(typed.shown).toContain(' mine');
+
+      await button('owner type: Text. Click to change.').click();
+      await expect.element(screen.getByRole('menu')).toHaveFocus();
+      await userEvent.keyboard(UNDO);
+      expect(opened.read()).toEqual(typed);
+      await expect.element(screen.getByRole('menu')).toHaveFocus();
+
+      await userEvent.keyboard('{Escape}');
+      await userEvent.click(opened.surface);
+      await userEvent.keyboard(UNDO);
+      expect(opened.read()).toEqual(before);
+    },
+  );
+
+  test.each([
+    { layer: 'a dialog', open: inDialog },
+    { layer: 'a box beside the selected text', open: inBoxBesideTheText },
+  ])(
+    'take back what was typed in a text field of $layer, from its button too, and nothing in the page after that',
+    async ({ open }) => {
+      const opened = openVisualEditor();
+      await typeAtEndInOneStep(opened, ' mine');
+      const typed = opened.read();
+      expect(typed.shown).toContain(' mine');
+      renderWithPersonalSettings(
+        open(
+          createElement('input', { 'aria-label': 'Page name', defaultValue: 'Notes' }),
+          createElement('button', { type: 'button' }, 'Rename'),
+        ),
+      );
+      const field = screen.getByRole('textbox', { name: 'Page name', exact: true });
+      await field.click();
+      await userEvent.keyboard('{End}!');
+      await expect.element(field).toHaveValue('Notes!');
+
+      await userEvent.keyboard(UNDO);
+      await expect.element(field).toHaveValue('Notes');
+      await userEvent.keyboard(UNDO);
+      expect(opened.read()).toEqual(typed);
+
+      await userEvent.keyboard('?');
+      await expect.element(field).toHaveValue('Notes?');
+      button('Rename').element().focus();
+      await userEvent.keyboard(UNDO);
+      await expect.element(field).toHaveValue('Notes');
+      await userEvent.keyboard(UNDO);
+      expect(opened.read()).toEqual(typed);
+    },
+  );
 });
 
 describe('Undo of older steps after a change to the line was taken back', () => {

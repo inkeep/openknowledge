@@ -156,7 +156,7 @@ import {
   openFilePath,
   withOpenFile,
 } from '@/lib/acp/open-file-attachment';
-import { isPassageAttachment } from '@/lib/acp/passage-attachment';
+import { isPassageAttachment, outgoingMessage } from '@/lib/acp/passage-attachment';
 import { shownPrintedOutput } from '@/lib/acp/printed-output';
 import { removedOpenFile, saveRemovedOpenFile } from '@/lib/acp/removed-open-files';
 import {
@@ -1382,17 +1382,18 @@ export function ThreadView({
       const parts = [...(content?.attachments ?? []), ...ready];
       if (text === '' && parts.length === 0) return;
       sendComposer({ kind: 'draft-dispatched', draftKey });
-      const outgoing = withOpenFile(parts, openFile);
+      const message = outgoingMessage(text, parts);
+      const outgoing = withOpenFile(message.attachments, openFile);
       const receipt = await client.steerAndConfirm(
         info.threadId,
-        text,
+        message.text,
         outgoing.length > 0 ? outgoing : undefined,
       );
       if (receipt.kind !== 'accepted') {
         sendComposer({
           kind: 'message-not-sent',
           notSent: receipt,
-          payloadKey: sentPayloadKey(text, parts),
+          payloadKey: sentPayloadKey(message.text, message.attachments),
         });
         return;
       }
@@ -1727,9 +1728,10 @@ export function ThreadView({
       if (text === '' && parts.length === 0) return 'empty';
       if (only === undefined) heldSend.current = null;
       sendComposer({ kind: 'draft-dispatched', draftKey });
+      const message = outgoingMessage(text, parts);
       if (
-        !(await sendText(text, text, withOpenFile(parts, openFile), {
-          payloadKey: sentPayloadKey(text, parts),
+        !(await sendText(message.text, message.text, withOpenFile(message.attachments, openFile), {
+          payloadKey: sentPayloadKey(message.text, message.attachments),
         }))
       )
         return 'not-sent';
