@@ -464,6 +464,7 @@ describe('the interaction recording', () => {
     const scroller = tallEditorScroller();
     await scrolledDown(scroller, 5000);
 
+    vi.useFakeTimers({ toFake: ['performance'] });
     await userEvent.keyboard('{Home}');
     const moved = nextScroll(scroller);
     resetScrollToTopForTest(scroller);

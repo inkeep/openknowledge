@@ -68,6 +68,7 @@ test('idle counts and arrivals resume on input even after the clock moves backwa
     await act(() => vi.advanceTimersByTimeAsync(minutes * 60_000));
     await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
   };
+  await expect.element(page.getByRole('link', { name: 'Roadmap' })).toBeVisible();
   await settled(2, 1);
   await userEvent.keyboard('{Shift}');
   const start = Date.now();

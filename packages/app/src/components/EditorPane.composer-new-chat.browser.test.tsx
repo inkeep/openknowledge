@@ -659,13 +659,10 @@ describe("the Ask composer's chat settings gear", () => {
         newChatSettings: { configOptions: { effort: 'high' } },
       });
 
-      await card()
-        .getByRole('button', { name: /^New Claude Agent chat settings — / })
-        .click();
-      const menu = page.getByTestId('create-chat-settings-menu');
+      const menu = await openGear(card());
       await expect
-        .poll(() => menu.getByTestId('agent-thread-config-effort').element().textContent)
-        .toBe('EffortHigh');
+        .element(menu.getByTestId('agent-thread-config-effort'))
+        .toHaveTextContent('EffortHigh');
       const reset = menu.getByRole('menuitem', { name: "Reset to Claude Agent's defaults" });
       await expect.element(reset).toBeVisible();
       await expect.element(page.getByRole('tooltip')).not.toBeInTheDocument();
