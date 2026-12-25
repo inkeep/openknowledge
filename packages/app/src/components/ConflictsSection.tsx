@@ -47,10 +47,13 @@ export function ConflictsSection() {
               data-testid="conflicts-section-row"
               data-file={entry.file}
               title={entry.file}
-              className="h-auto min-h-7 w-full items-start justify-start gap-1.5 px-2 py-1.5 font-normal text-[13px] text-warning hover:bg-warning/10 hover:text-warning dark:hover:bg-warning/10"
+              className="h-auto min-h-7 pointer-coarse:min-h-10 w-full items-start pointer-coarse:items-center justify-start gap-1.5 px-2 py-1.5 font-normal text-[13px] text-warning hover:bg-warning/10 hover:text-warning dark:hover:bg-warning/10"
               onClick={() => navigateToConflictedDoc(hashFromDocOrArtifactName(entry.documentPath))}
             >
-              <AlertTriangle aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+              <AlertTriangle
+                aria-hidden="true"
+                className="mt-0.5 pointer-coarse:mt-0 size-3.5 shrink-0"
+              />
               <span className="min-w-0 text-start">
                 <span className="block truncate">{entry.file}</span>
               </span>

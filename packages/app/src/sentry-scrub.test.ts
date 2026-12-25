@@ -262,6 +262,30 @@ test('a page name is redacted in later breadcrumb text after other pages open, i
   ]);
 });
 
+test.each([
+  ['a page', '~/Harbor%20survey', 'Harbor survey'],
+  ['a heading on a page', '~/Lighthouse%20log.md#high-tide', 'Lighthouse log'],
+  ['a folder', '~/Dune%20maps/', 'Dune maps'],
+  ['a page named like a view', '~/-/skills/Kelp%20census', 'Kelp census'],
+])('the name of %s in a Cloud address is redacted in breadcrumb text', (_, path, name) => {
+  const address = `/acme-team/launch-notes/${path}`;
+  const named = { breadcrumbs: [{ message: `could not save ${name}` }] };
+  expect(textOf(scrubEvent(named).breadcrumbs)).toEqual([`could not save ${name}`]);
+
+  scrubBreadcrumb({ category: 'navigation', data: { from: '/', to: address } });
+
+  expect(textOf(scrubEvent(named).breadcrumbs)).toEqual(['could not save [page]']);
+});
+
+test('the name of the page open in Cloud is redacted in breadcrumb text', () => {
+  vi.stubGlobal('location', {
+    origin: ORIGIN,
+    href: `${ORIGIN}/acme-team/launch-notes/~/Glacier%20diary?thread=t1#moraines`,
+  });
+  const scrubbed = scrubEvent({ breadcrumbs: [{ message: 'could not save Glacier diary' }] });
+  expect(textOf(scrubbed.breadcrumbs)).toEqual(['could not save [page]']);
+});
+
 test.each(['<', '>', '"', ','])(
   'URLs joined by %s without whitespace are each reduced by their own origin in breadcrumb text and a fetch URL',
   (separator) => {

@@ -133,7 +133,9 @@ installClientFetchWrapper({
   onBrainAccessRefused: holdBrainAdmission,
   onBrainEntered: cloudWebShellPage
     ? (brainPath) => {
-        if (!brainSessionSigningOut()) saveEnteredBrainForOffline(brainPath);
+        if (brainSessionSigningOut()) return;
+        saveEnteredBrainForOffline(brainPath);
+        void requestStoragePersistence();
       }
     : undefined,
   onBrainAuthorized: reportBrainSessionRestored,
@@ -154,7 +156,7 @@ if (desktopKind === null && !cloudWebShellPage && !isLauncherShell(document))
   recordPageBrainOpened();
 
 sweepPersistedResources();
-void requestStoragePersistence();
+if (!cloudWebShellPage) void requestStoragePersistence();
 registerOfflineServiceWorker();
 installOfflineAssetFallback();
 

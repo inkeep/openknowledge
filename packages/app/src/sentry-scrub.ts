@@ -8,6 +8,8 @@ import type {
   Exception,
   Event as SentryEvent,
 } from '@sentry/react';
+import { routeOfBrainAddress } from '@/lib/app-route';
+import { brainScopeFromPath } from '@/lib/brain-scope';
 
 const URL_SCHEME = String.raw`\b[a-z][a-z\d+.-]*:\/\/`;
 const URL_STARTS = new RegExp(URL_SCHEME, 'giu');
@@ -98,10 +100,11 @@ function routePath(route: DocRoute | null): string | null {
 }
 
 function rememberAddressedPath(url: unknown): void {
-  if (typeof url !== 'string') return;
-  const fragmentStart = url.indexOf('#');
-  if (fragmentStart === -1) return;
-  const path = routePath(parseDocRoute(url.slice(fragmentStart)));
+  const address = typeof url === 'string' ? URL.parse(url, location.href) : null;
+  if (address === null) return;
+  const { brainPath } = brainScopeFromPath(address.pathname);
+  const route = brainPath === null ? address.hash : routeOfBrainAddress(brainPath, address);
+  const path = routePath(parseDocRoute(route));
   if (path) rememberPath(path);
 }
 
