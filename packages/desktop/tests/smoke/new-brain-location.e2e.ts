@@ -45,6 +45,7 @@ test.describe('Where New brain offers to put a brain', () => {
     const second = await launchWithPicks(home, insideFirst);
     captureStderrFor(second, { home, cleanupDirs: [] });
     const page = await waitForWindowByMode(second, 'main');
+    expect(await waitForLocalBrainRoute(page)).toBe(firstBrainId);
     await showNewBrainDialog(page);
     await expect(page.getByTestId('create-location-display')).toHaveText(parent, {
       timeout: 15_000,
