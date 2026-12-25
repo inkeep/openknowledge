@@ -5069,7 +5069,7 @@ function InlineDiff({
             <div
               // biome-ignore lint/suspicious/noArrayIndexKey: diff rows are positional
               key={index}
-              className="select-none px-2 text-muted-foreground/70"
+              className="select-none px-2 text-muted-foreground"
             >
               {t`⋯ ${row.count} unchanged lines`}
             </div>
@@ -6293,7 +6293,7 @@ function QueuedMessageList({
   return (
     <div className="mb-1.5 flex flex-col gap-1" data-testid="agent-thread-queue">
       <span
-        className="px-1 font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wide"
+        className="px-1 font-medium text-[10px] text-muted-foreground uppercase tracking-wide"
         data-testid="agent-thread-queue-heading"
       >
         {heldForUpdate && canSend ? t`Held until after the update` : heading}
@@ -6455,7 +6455,7 @@ function QueuedMessageRow({
       </span>
       {held && canSend ? (
         <>
-          <span className="shrink-0 font-medium text-[10px] text-muted-foreground/70 uppercase tracking-wide">
+          <span className="shrink-0 font-medium text-[10px] text-muted-foreground uppercase tracking-wide">
             {t`Held`}
           </span>
           <Button

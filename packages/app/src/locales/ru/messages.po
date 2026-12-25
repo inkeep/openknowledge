@@ -2111,6 +2111,9 @@ msgstr "Ссылку можно только удалить. Вместо это
 msgid "A link can only point to something inside this brain."
 msgstr "Ссылка может указывать только на объект внутри этого мозга."
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "Mac считает папку, имя которой заканчивается на <0>.app</0>, приложением. Выберите другое имя."
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "Математическая формула в LaTeX на отдельной строке."
 

@@ -2109,6 +2109,9 @@ msgstr "链接只能删除。请改为移动或复制它指向的项目。"
 msgid "A link can only point to something inside this brain."
 msgstr "链接只能指向此大脑内的内容。"
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "Mac 会把名称以 <0>.app</0> 结尾的文件夹当作应用。请换一个名字。"
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "用 LaTeX 编写、单独成行显示的数学公式。"
 

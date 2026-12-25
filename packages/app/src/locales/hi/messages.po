@@ -2109,6 +2109,9 @@ msgstr "लिंक को केवल हटाया जा सकता ह
 msgid "A link can only point to something inside this brain."
 msgstr "लिंक केवल इस ब्रेन के अंदर की किसी चीज़ की ओर इशारा कर सकता है।"
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "जिस फ़ोल्डर का नाम <0>.app</0> पर खत्म होता है, Mac उसे ऐप मानता है। कोई दूसरा नाम चुनें।"
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "LaTeX में लिखा गया गणित समीकरण, जो अपनी अलग पंक्ति में दिखता है।"
 

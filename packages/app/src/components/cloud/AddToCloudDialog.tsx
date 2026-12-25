@@ -65,6 +65,7 @@ import { useDialogFocusReturn } from '@/lib/focus-return';
 import { thisComputerLabel } from '@/lib/platform-labels';
 import { desktopUpdateGuidance } from '@/lib/public-api-guidance';
 import { REASON_COPY } from '@/lib/reason-copy';
+import { workspaceNameAmong } from '@/lib/workspace-name';
 import { AddToCloudProgress, CloudDestination } from './AddToCloudProgress';
 import { AddToCloudReview, branchProblemsBlock, convertNeedsBranches } from './AddToCloudReview';
 import { AddToCloudWaiting } from './AddToCloudWaiting';
@@ -743,19 +744,20 @@ export function AddToCloudDialog({
       t`It will appear in the workspace instead of under ${thisComputer}.`
     );
 
-  const reviewWorkspaceName = draftWorkspace?.name ?? '';
+  const targetName =
+    draftWorkspace === undefined ? '' : workspaceNameAmong(workspaces, draftWorkspace);
   const reviewDescription =
-    reviewWorkspaceName.length === 0 ? (
+    targetName.length === 0 ? (
       t`Check what moves to the cloud before you start.`
     ) : preview?.projectKind === 'folder' ? (
       <Trans>
-        Check what moves to the {renderEntityName(reviewWorkspaceName)} workspace. Its folder keeps
-        syncing, and turning off folder sync later won't make it a local brain again.
+        Check what moves to the {renderEntityName(targetName)} workspace. Its folder keeps syncing,
+        and turning off folder sync later won't make it a local brain again.
       </Trans>
     ) : (
       <Trans>
-        Check what moves to the {renderEntityName(reviewWorkspaceName)} workspace. It will no longer
-        appear under {thisComputer}.
+        Check what moves to the {renderEntityName(targetName)} workspace. It will no longer appear
+        under {thisComputer}.
       </Trans>
     );
 
@@ -819,7 +821,6 @@ export function AddToCloudDialog({
       return `${brainLimit} ${planLimitRemedy(workspace.brainLimit.billing)}`;
     return t`You can't create brains in this workspace. Ask one of its admins for access.`;
   };
-  const targetName = draftWorkspace?.name ?? '';
   const audienceChoices = {
     team: {
       value: 'team',
@@ -851,7 +852,7 @@ export function AddToCloudDialog({
             <Select
               items={workspaces.map((workspace) => ({
                 value: workspace.workspaceId,
-                label: workspace.name,
+                label: workspaceNameAmong(workspaces, workspace),
               }))}
               value={selectedWorkspace?.workspaceId ?? null}
               onValueChange={(next) => {
@@ -887,7 +888,9 @@ export function AddToCloudDialog({
                     data-testid={`add-to-cloud-workspace-${workspace.workspaceId}`}
                   >
                     <span className="flex min-w-0 flex-col">
-                      <span className="break-words">{workspace.name}</span>
+                      <span className="break-words">
+                        {workspaceNameAmong(workspaces, workspace)}
+                      </span>
                       {canReceive(preview, workspace) ? null : (
                         <span
                           id={`${idPrefix}-workspace-${workspace.workspaceId}-note`}

@@ -819,6 +819,43 @@ test('a team workspace asks who has access and a personal one does not', async (
   );
 });
 
+test('workspaces that share a name are told apart by their URL name in the list, the access choice and the review', async () => {
+  const bridge = movePickerBridge(
+    ['acme', 'acme-2'].map((alias) => ({
+      workspaceId: `ws-${alias}`,
+      name: 'Acme',
+      alias,
+      kind: 'team',
+      canCreate: true,
+      readOnly: false,
+    })),
+  );
+  renderWithI18n(<AddToCloudDialog open onOpenChange={() => {}} bridge={bridge} />);
+
+  const second = await workspaceChoice('ws-acme-2');
+  expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+    'Acme (acme)',
+    'Acme (acme-2)',
+  ]);
+  await userEvent.click(second);
+  await waitFor(() =>
+    expect(screen.getByRole('combobox', { name: 'Who has access' }).textContent).toBe(
+      'Everyone in Acme (acme-2)',
+    ),
+  );
+  await waitFor(() =>
+    expect(screen.getByTestId('add-to-cloud-url').textContent).toBe(
+      'URL: cloud.example/acme-2/team-notes',
+    ),
+  );
+  expect(screen.getByTestId('add-to-cloud-workspaces').textContent).toBe('Acme (acme-2)');
+
+  await userEvent.click(screen.getByRole('button', { name: 'Review' }));
+  expect((await screen.findByText(/^Check what moves to the/)).textContent).toContain(
+    'Check what moves to the Acme (acme-2) workspace.',
+  );
+});
+
 test('a pending address is reused only with the original access', async () => {
   const bridge = movePickerBridge(READY_PREVIEW.workspaces);
   bridge.cloud.convertPreview.mockResolvedValue({

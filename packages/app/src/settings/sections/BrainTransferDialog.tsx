@@ -57,6 +57,7 @@ import { messageContent, namedMessage, type ProseMessage } from '@/lib/named-mes
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { toast } from '@/lib/toast';
 import { cn } from '@/lib/utils';
+import { workspaceNameAmong } from '@/lib/workspace-name';
 import { spacesAsHyphensRef } from '@/settings/kit/spaces-into-hyphens';
 import { useBrainRoleLabel } from '@/settings/kit/use-brain-role-label';
 import { workspaceAccessOf } from '@/settings/sections/billing-view';
@@ -342,10 +343,7 @@ export function BrainTransferDialog({
     );
 
   const listed = workspaces.data.items;
-  const nameOf = (entry: TransferWorkspace) =>
-    listed.some((other) => other.id !== entry.id && other.name === entry.name)
-      ? `${entry.name} (${entry.alias})`
-      : entry.name;
+  const nameOf = (entry: TransferWorkspace) => workspaceNameAmong(listed, entry);
   const unknownOutcome = transfer.isError ? transferFailure.unknownOutcome(transfer.error) : null;
   const lostName = view.kind === 'nowhere' && view.lost !== null ? nameOf(view.lost) : '';
   if (view.kind === 'nowhere')

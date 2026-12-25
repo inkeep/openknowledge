@@ -2109,6 +2109,9 @@ msgstr "A link can only be deleted. Move or copy what it points to instead."
 msgid "A link can only point to something inside this brain."
 msgstr "A link can only point to something inside this brain."
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "A math equation written in LaTeX, shown on its own line."
 

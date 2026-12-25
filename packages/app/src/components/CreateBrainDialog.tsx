@@ -274,8 +274,13 @@ export function CreateBrainDialog({
   const nameErased = (rawName !== '' && sanitized === '') || answer?.kind === 'invalid-args';
   const nameTaken = answer?.kind === 'target-not-empty';
   const inside = answer?.kind === 'nested-project' ? answer : null;
+  const nameOfMacApp =
+    bridge.platform === 'darwin' &&
+    checked.kind === 'answered' &&
+    checked.answer.kind === 'unsafe-location' &&
+    checked.request.name.toLowerCase().endsWith('.app');
   const locationProblem =
-    answer?.kind === 'unsafe-location' || answer?.kind === 'discovery-failed'
+    (answer?.kind === 'unsafe-location' && !nameOfMacApp) || answer?.kind === 'discovery-failed'
       ? refusalCopy(answer.kind)
       : null;
   const checkedHere =
@@ -386,7 +391,7 @@ export function CreateBrainDialog({
             data-testid="create-project-form"
             className="space-y-6"
           >
-            <Field invalid={nameIssue !== null || nameErased || nameTaken}>
+            <Field invalid={nameIssue !== null || nameErased || nameTaken || nameOfMacApp}>
               <FieldLabel>
                 <Trans>Brain name</Trans>
               </FieldLabel>
@@ -415,6 +420,16 @@ export function CreateBrainDialog({
                   <Trans>
                     A folder named <code className="font-mono break-all">{sanitized}</code> already
                     has files here. Pick a different name.
+                  </Trans>
+                </FieldError>
+              ) : nameOfMacApp ? (
+                <FieldError match data-testid="create-name-error-mac-app">
+                  <Trans>
+                    A Mac treats a folder whose name ends in{' '}
+                    <code dir="ltr" className="font-mono">
+                      .app
+                    </code>{' '}
+                    as an app. Pick a different name.
                   </Trans>
                 </FieldError>
               ) : sanitizeDiverged ? (

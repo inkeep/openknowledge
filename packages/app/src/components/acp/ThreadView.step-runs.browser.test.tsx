@@ -892,6 +892,53 @@ describe('the file name after a step', () => {
   });
 });
 
+describe('the small lines about waiting messages and unchanged text', () => {
+  withAppStylesheet();
+
+  test.for(THEMES)('are readable in the %s theme', async (theme) => {
+    applyTheme(theme);
+    const kept = Array.from({ length: 30 }, (_, line) => `line ${line}`).join('\n');
+    mountThread(
+      echoThread({
+        status: 'running',
+        queue: [{ id: 'held', content: 'Then add tests', ts: NOW, held: true }],
+      }),
+      [
+        ...turnStarted(NOW - 10_000),
+        {
+          kind: 'session_update',
+          update: {
+            sessionUpdate: 'tool_call',
+            toolCallId: 'notes',
+            title: 'Edit',
+            kind: 'edit',
+            status: 'in_progress',
+            content: [
+              {
+                type: 'diff',
+                path: 'notes.md',
+                oldText: `${kept}\nend`,
+                newText: `${kept}\nEND`,
+              },
+            ],
+          },
+          ts: NOW - 9_000,
+        },
+      ],
+    );
+    await userEvent.click(
+      within(screen.getByTestId('agent-thread-tool-call')).getAllByRole('button')[0],
+    );
+
+    for (const line of [
+      screen.getByTestId('agent-thread-queue-heading'),
+      within(screen.getByTestId('agent-thread-queued')).getByText('Held'),
+      await screen.findByText(/unchanged lines/),
+    ])
+      expect.soft(textMeasurement(line).ratio, line.textContent).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
 function gapToInlineEnd(container: HTMLElement, element: Element): number {
   const box = container.getBoundingClientRect();
   const style = getComputedStyle(container);

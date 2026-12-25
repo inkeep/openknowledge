@@ -49,6 +49,7 @@ interface Dialog {
 
 function dialogBridge(): OkDesktopBridge {
   return {
+    platform: 'darwin',
     fs: { defaultProjectsRoot: () => Promise.resolve(PARENT) },
     dialog: { openFolder: () => Promise.resolve(null) },
     integrations: {
@@ -453,6 +454,20 @@ describe('the location check New brain asks before Create', () => {
     expect((await screen.findByTestId('create-location-problem')).textContent).toBe(line);
     await expectCreateAvailable(false);
     expect(toastTexts()).toEqual([]);
+  });
+
+  test('on a Mac, a name that ends in .app is refused at the name, not at the location', async () => {
+    const dialog = await renderDialog({
+      check: () => Promise.resolve({ kind: 'unsafe-location' }),
+    });
+    await typeCheckedName(dialog, 'Notes.App');
+
+    expect((await screen.findByTestId('create-name-error-mac-app')).textContent).toBe(
+      'A Mac treats a folder whose name ends in .app as an app. Pick a different name.',
+    );
+    expect(screen.getByRole('textbox', { name: 'Brain name' })).toBeInvalid();
+    expect(screen.queryByTestId('create-location-problem')).toBeNull();
+    await expectCreateAvailable(false);
   });
 
   test('Create refused for another reason keeps its failure line and its toast', async () => {

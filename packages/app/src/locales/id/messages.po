@@ -2109,6 +2109,9 @@ msgstr "Tautan hanya bisa dihapus. Pindahkan atau salin item yang ditunjuknya."
 msgid "A link can only point to something inside this brain."
 msgstr "Tautan hanya dapat menunjuk ke sesuatu di dalam otak ini."
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "Mac menganggap folder yang namanya berakhiran <0>.app</0> sebagai aplikasi. Pilih nama lain."
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "Persamaan matematika yang ditulis dalam LaTeX, ditampilkan di barisnya sendiri."
 

@@ -2109,6 +2109,9 @@ msgstr "লিংক শুধু মুছে ফেলা যায়। এ�
 msgid "A link can only point to something inside this brain."
 msgstr "লিঙ্ক শুধু এই ব্রেইনের ভেতরের কিছুর দিকে নির্দেশ করতে পারে।"
 
+msgid "A Mac treats a folder whose name ends in <0>.app</0> as an app. Pick a different name."
+msgstr "যে ফোল্ডারের নাম <0>.app</0> দিয়ে শেষ হয়, Mac সেটিকে অ্যাপ হিসেবে ধরে। অন্য নাম বাছুন।"
+
 msgid "A math equation written in LaTeX, shown on its own line."
 msgstr "LaTeX-এ লেখা একটি গাণিতিক সমীকরণ, নিজস্ব লাইনে দেখানো হয়।"
 
