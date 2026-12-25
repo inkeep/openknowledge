@@ -4,10 +4,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
   agentWriteMd,
+  awaitConvergedServerText,
   awaitDocQuiescence,
   createTestClient,
   createTestServer,
-  getServerState,
   schema,
   type TestClient,
   type TestServer,
@@ -83,9 +83,7 @@ describe('interior-edit freshness — Observer-A drain re-derives a dirty regist
       expect(seeded).not.toContain('EDITED');
 
       commitFragment(client, planInteriorEdit(currentTree(client), 'Original', 'EDITED', true));
-      await awaitDocQuiescence(client.doc);
-
-      const after = getServerState(server, documentPath)?.ytext.toString() ?? '';
+      const after = await awaitConvergedServerText(server, client);
       expect(after).toContain('EDITED interior body');
       expect(after).not.toMatch(INDENTED_CALLOUT);
       expect(after).not.toMatch(/^[ \t]+<Callout\b/m);
@@ -106,9 +104,7 @@ describe('interior-edit freshness — Observer-A drain re-derives a dirty regist
       expect(client.doc.getText('source').toString()).toContain('Original interior body');
 
       commitFragment(client, planInteriorEdit(currentTree(client), 'Original', 'EDITED', false));
-      await awaitDocQuiescence(client.doc);
-
-      const after = getServerState(server, documentPath)?.ytext.toString() ?? '';
+      const after = await awaitConvergedServerText(server, client);
       expect(after).toContain('EDITED interior body');
       expect(after).not.toContain('Original interior body');
       expect(after).not.toMatch(INDENTED_CALLOUT);

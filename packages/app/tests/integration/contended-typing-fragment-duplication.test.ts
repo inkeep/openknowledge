@@ -6,7 +6,7 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
-  awaitDocQuiescence,
+  awaitConvergedServerText,
   createTestClient,
   createTestServer,
   getServerState,
@@ -49,11 +49,8 @@ test('concurrent client structural replace vs Observer-B rewrite must not duplic
   client.doc.transact(() => {
     client.ytext.insert(0, STEPS_UNCLOSED);
   });
-  await awaitDocQuiescence(client.doc, { timeoutMs: 10_000, idleTicks: 5 });
-
-  const pre = getServerState(server, client.documentPath);
-  expect(pre).not.toBeNull();
-  expect(pre?.ytext.toString().match(/Step one body\./g)?.length).toBe(1);
+  const pre = await awaitConvergedServerText(server, client, { timeoutMs: 10_000 });
+  expect(pre.match(/Step one body\./g)?.length).toBe(1);
 
   client.pauseSync();
 
@@ -75,16 +72,12 @@ test('concurrent client structural replace vs Observer-B rewrite must not duplic
   });
 
   client.resumeSync();
-  await awaitDocQuiescence(client.doc, { timeoutMs: 15_000, idleTicks: 10 });
-
-  const post = getServerState(server, client.documentPath);
-  expect(post).not.toBeNull();
-  const bytes = post?.ytext.toString() ?? '';
-
+  const bytes = await awaitConvergedServerText(server, client, { timeoutMs: 15_000 });
   expect(bytes.match(/Step one body\./g)?.length ?? 0).toBe(1);
   expect(bytes.match(/<Tab>/g)?.length ?? 0).toBe(1);
   expect(bytes.match(/<Tabs>/g)?.length ?? 0).toBe(1);
 
+  const post = getServerState(server, client.documentPath);
   expect(post?.md.match(/Step one body\./g)?.length ?? 0).toBe(1);
   expect(post?.md.match(/<Tab>/g)?.length ?? 0).toBe(1);
 }, 30_000);

@@ -5,10 +5,10 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
   agentWriteMd,
+  awaitConvergedServerText,
   awaitDocQuiescence,
   createTestClient,
   createTestServer,
-  getServerState,
   mdManager,
   schema,
   type TestClient,
@@ -139,9 +139,7 @@ describe('byte-sacred source-mode typing inside indented JSX', () => {
         expect(at).toBeGreaterThan(anchor.length);
         client.doc.transact(() => ytext.insert(at, 'X'));
         const expectedAfterTyping = ytext.toString();
-        await awaitDocQuiescence(client.doc);
-
-        const serverBytes = getServerState(server, documentPath)?.ytext.toString() ?? '';
+        const serverBytes = await awaitConvergedServerText(server, client);
         expect(serverBytes).toBe(expectedAfterTyping);
       } finally {
         await client.cleanup();
@@ -165,9 +163,7 @@ describe('byte-sacred WYSIWYG-commit channel on indented JSX', () => {
         expect(landed).toBe(seed);
 
         applyWysiwygEdit(client, landed.replace('Content one.', 'Content one, edited.'));
-        await awaitDocQuiescence(client.doc);
-
-        const serverBytes = getServerState(server, documentPath)?.ytext.toString() ?? '';
+        const serverBytes = await awaitConvergedServerText(server, client);
         expect(serverBytes).toContain('Content one, edited.');
         expect(serverBytes).toBe(landed.replace('Content one.', 'Content one, edited.'));
       } finally {

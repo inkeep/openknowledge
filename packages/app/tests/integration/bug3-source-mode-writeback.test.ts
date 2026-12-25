@@ -7,6 +7,7 @@ import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
 import {
   agentWriteMd,
   assertAllConverged,
+  awaitConvergedServerText,
   awaitDocQuiescence,
   createTestClient,
   createTestClients,
@@ -82,8 +83,7 @@ describe('bug #3 — source-mode write-back guard (re-indent facet closed by #19
       const at = ytext.toString().indexOf('Content one.') + 'Content one'.length;
       client.doc.transact(() => ytext.insert(at, 'X'));
       const expected = ytext.toString();
-      await awaitDocQuiescence(client.doc);
-      expect(getServerState(server, documentPath)?.ytext.toString()).toBe(expected);
+      expect(await awaitConvergedServerText(server, client)).toBe(expected);
     } finally {
       await client.cleanup();
     }
@@ -411,11 +411,9 @@ describe('QA canary — cold-reopen / concurrent-peer / idempotence (Observer-A 
       await awaitDocQuiescence(client.doc);
       const edited = seed.replace('Alpha.', 'Alpha, edited.');
       applyWysiwygEdit(client, edited);
-      await awaitDocQuiescence(client.doc);
-      const s1 = getServerState(server, documentPath)?.ytext.toString() ?? '';
+      const s1 = await awaitConvergedServerText(server, client);
       applyWysiwygEdit(client, edited);
-      await awaitDocQuiescence(client.doc);
-      const s2 = getServerState(server, documentPath)?.ytext.toString() ?? '';
+      const s2 = await awaitConvergedServerText(server, client);
 
       expect(s1).toContain('Alpha, edited.');
       expect(s2).toBe(s1);
@@ -510,9 +508,7 @@ describe('QA canary — repo docs with <Steps>', () => {
       const at = ytext.toString().indexOf(anchor) + anchor.length;
       expect(at).toBeGreaterThan(anchor.length);
       client.doc.transact(() => ytext.insert(at, ' (edited)'));
-      await awaitDocQuiescence(client.doc);
-
-      const memory = getServerState(server, documentPath)?.ytext.toString() ?? '';
+      const memory = await awaitConvergedServerText(server, client);
       expect(memory).toContain('Paste a repository URL (edited)');
       expect(memory).not.toMatch(INDENTED_STEP);
       expect((memory.match(/^<Step>$/gm) ?? []).length).toBe(4);

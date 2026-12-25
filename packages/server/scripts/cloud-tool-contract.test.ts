@@ -622,6 +622,22 @@ test('a /v1-backed tool compares each operation output, and adding an operation 
 
 const CHECKER_OUTPUT_LIMIT = 1024 * 1024;
 
+const FIXTURE_GIT_LIMIT_MS = 10_000;
+
+function fixtureGit(
+  args: readonly string[],
+  options: { env: NodeJS.ProcessEnv; cwd?: string; input?: string },
+) {
+  const result = spawnSync('git', args, {
+    ...options,
+    encoding: 'utf8',
+    timeout: FIXTURE_GIT_LIMIT_MS,
+    killSignal: 'SIGKILL',
+  });
+  if (result.error) throw new Error(`git ${args.join(' ')}: ${result.error.message}`);
+  return result;
+}
+
 let publicMirror: string | undefined;
 
 function publicMirrorFixture(): NodeJS.ProcessEnv {
@@ -636,7 +652,7 @@ function publicMirrorFixture(): NodeJS.ProcessEnv {
       GIT_COMMITTER_EMAIL: 'fixture@example.com',
     };
     const git = (args: readonly string[], input?: string) => {
-      const result = spawnSync('git', args, { env, input, encoding: 'utf8' });
+      const result = fixtureGit(args, { env, input });
       if (result.status !== 0) throw new Error(`git ${args.join(' ')}: ${result.stderr}`);
       return result.stdout.trim();
     };
@@ -1128,7 +1144,7 @@ describe('the snapshot read at --base', () => {
   const inScratchRepo = async <T>(use: (gitDir: string) => T | Promise<T>): Promise<T> => {
     const repo = mkdtempSync(join(tmpdir(), 'ok-contract-base-'));
     try {
-      expect(spawnSync('git', ['init', '-q', repo], { env: gitEnv }).status).toBe(0);
+      expect(fixtureGit(['init', '-q', repo], { env: gitEnv }).status).toBe(0);
       return await use(join(repo, '.git'));
     } finally {
       rmSync(repo, { recursive: true, force: true });
@@ -1158,11 +1174,7 @@ describe('the snapshot read at --base', () => {
     let base = '';
     const run = await inScratchRepo((gitDir) => {
       const git = (args: string[], input: string) =>
-        spawnSync('git', ['--git-dir', gitDir, ...args], {
-          env: gitEnv,
-          input,
-          encoding: 'utf8',
-        }).stdout.trim();
+        fixtureGit(['--git-dir', gitDir, ...args], { env: gitEnv, input }).stdout.trim();
       const blob = git(['hash-object', '-w', '--stdin'], 'not json\n');
       base = git(['mktree'], `100644 blob ${blob}\tcloud-tool-contract.json\n`);
       return check(
@@ -1249,7 +1261,14 @@ describe('the deploy-time Cloud app floor', () => {
       GIT_COMMITTER_DATE: '2000-01-01T00:00:00Z',
     };
     const git = (...args: string[]) =>
-      execFileSync('git', args, { cwd: repo, env: gitEnv, encoding: 'utf8', input: '' }).trim();
+      execFileSync('git', args, {
+        cwd: repo,
+        env: gitEnv,
+        encoding: 'utf8',
+        input: '',
+        timeout: FIXTURE_GIT_LIMIT_MS,
+        killSignal: 'SIGKILL',
+      }).trim();
     git('init', '-q', '--template=', '--object-format=sha1');
     const head = git('commit-tree', git('mktree'), '-m', 'Cloud app floor fixture');
     git('update-ref', 'HEAD', head);
@@ -3661,10 +3680,7 @@ async function withScratchRepo<T>(
   const dir = mkdtempSync(join(tmpdir(), 'ok-contract-landing-'));
   try {
     const worktree = join(dir, 'repo');
-    const created = spawnSync('git', ['init', '-q', worktree], {
-      env: isolatedEnv,
-      encoding: 'utf8',
-    });
+    const created = fixtureGit(['init', '-q', worktree], { env: isolatedEnv });
     expect(created.status, created.stderr).toBe(0);
     const gitDir = join(worktree, '.git');
     const env = {
@@ -3676,12 +3692,12 @@ async function withScratchRepo<T>(
       GIT_COMMITTER_EMAIL: 'fixture@example.com',
     };
     const git = (args: readonly string[], input?: string): string => {
-      const result = spawnSync('git', args, { env, input, encoding: 'utf8' });
+      const result = fixtureGit(args, { env, input });
       expect(result.status, `git ${args.join(' ')}: ${result.stderr}`).toBe(0);
       return result.stdout.trim();
     };
     const run: Git = (args) => {
-      const result = spawnSync('git', args, { env, encoding: 'utf8' });
+      const result = fixtureGit(args, { env });
       return { ok: result.status === 0, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
     };
     git(['config', 'maintenance.auto', 'false']);
@@ -4777,7 +4793,7 @@ describe('a break against the latest Cloud release where a change lands on main,
     const mirror = join(dir, 'mirror.git');
     const checkout = join(dir, 'checkout.git');
     const gitIn = (gitDir: string, args: readonly string[], input?: string): string => {
-      const result = spawnSync('git', args, {
+      const result = fixtureGit(args, {
         env: {
           ...isolatedEnv,
           GIT_DIR: gitDir,
@@ -4787,7 +4803,6 @@ describe('a break against the latest Cloud release where a change lands on main,
           GIT_COMMITTER_EMAIL: 'fixture@example.com',
         },
         input,
-        encoding: 'utf8',
       });
       expect(result.status, `git ${args.join(' ')}: ${result.stderr}`).toBe(0);
       return result.stdout.trim();
@@ -4817,7 +4832,7 @@ describe('a break against the latest Cloud release where a change lands on main,
       gitIn(checkout, ['commit-tree', empty, '-p', first, '-m', 'second']),
     ]);
     const run: Git = (args) => {
-      const result = spawnSync('git', args, {
+      const result = fixtureGit(args, {
         env: {
           ...isolatedEnv,
           GIT_DIR: checkout,
@@ -4825,7 +4840,6 @@ describe('a break against the latest Cloud release where a change lands on main,
           GIT_CONFIG_KEY_0: `url.${mirror}.insteadOf`,
           GIT_CONFIG_VALUE_0: 'https://github.com/inkeep/openknowledge.git',
         },
-        encoding: 'utf8',
       });
       return { ok: result.status === 0, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
     };
@@ -5829,7 +5843,7 @@ function heldReleaseFetch({ wrapped }: { wrapped: boolean }) {
     GIT_COMMITTER_EMAIL: 'fixture@example.invalid',
   });
   const git = (cwd: string, ...args: string[]) => {
-    const result = spawnSync('git', args, { cwd, env, encoding: 'utf8' });
+    const result = fixtureGit(args, { cwd, env });
     expect(result.status, `git ${args.join(' ')}: ${result.stderr}`).toBe(0);
     return result.stdout.trim();
   };

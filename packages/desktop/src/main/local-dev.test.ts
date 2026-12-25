@@ -155,8 +155,13 @@ describe('local desktop bootstrap', () => {
 
   const dedicated = 'OK_LOCAL_DEV_PROFILE must be a dedicated absolute directory';
   test.each([
-    { override: { HOME: '/home/user' }, message: 'HOME must be' },
     {
+      name: 'a home outside the profile',
+      override: { HOME: '/home/user' },
+      message: 'HOME must be',
+    },
+    {
+      name: 'the filesystem root as the profile',
       override: {
         OK_LOCAL_DEV_PROFILE: '/',
         HOME: join(resolve('/'), 'home'),
@@ -165,6 +170,7 @@ describe('local desktop bootstrap', () => {
       message: dedicated,
     },
     {
+      name: 'a relative profile',
       override: {
         OK_LOCAL_DEV_PROFILE: 'relative',
         HOME: join(resolve('relative'), 'home'),
@@ -173,6 +179,7 @@ describe('local desktop bootstrap', () => {
       message: dedicated,
     },
     {
+      name: "the user's own home as the profile",
       override: {
         OK_LOCAL_DEV_PROFILE: userInfo().homedir,
         HOME: join(userInfo().homedir, 'home'),
@@ -180,9 +187,17 @@ describe('local desktop bootstrap', () => {
       },
       message: dedicated,
     },
-    { override: { OK_CLOUD_ORIGIN: 'https://cloud.openknowledge.ai' }, message: 'OK_CLOUD_ORIGIN' },
-    { override: { OK_CLOUD_ORIGIN: 'http://localhost:8789/path' }, message: 'OK_CLOUD_ORIGIN' },
-  ])('refuses invalid configuration before storage relocation: %j', ({ override, message }) => {
+    {
+      name: 'the production Cloud origin',
+      override: { OK_CLOUD_ORIGIN: 'https://cloud.openknowledge.ai' },
+      message: 'OK_CLOUD_ORIGIN',
+    },
+    {
+      name: 'a Cloud origin with a path',
+      override: { OK_CLOUD_ORIGIN: 'http://localhost:8789/path' },
+      message: 'OK_CLOUD_ORIGIN',
+    },
+  ])('refuses $name before storage relocation', ({ override, message }) => {
     const { env, app } = fixture();
     Object.assign(env, override);
     expect(initializeLocalDesktopDev(app, 'cloud', env)).toContain(message);
