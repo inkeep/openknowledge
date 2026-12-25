@@ -101,16 +101,13 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
     { ...documentAccessReadOptions(scope, documentId ?? ''), enabled: sharing },
     queryClient,
   );
-  const invitations = useQuery(
-    {
-      ...documentInvitationsReadOptions(scope, {
-        workspaceId: brain.data?.workspaceId ?? '',
-        documentId: documentId ?? '',
-      }),
-      enabled: sharing,
-    },
-    queryClient,
-  );
+  const invitationsRead = documentInvitationsReadOptions(scope, {
+    workspaceId: brain.data?.workspaceId ?? '',
+    documentId: documentId ?? '',
+  });
+  const invitations = useQuery({ ...invitationsRead, enabled: sharing }, queryClient);
+  const readAgainWhenSeen = { enabled: sharing && open, staleTime: 0, refetchOnWindowFocus: true };
+  useQuery({ ...invitationsRead, ...readAgainWhenSeen }, queryClient);
   const workspaces = useQuery(
     { ...shareWorkspacesReadOptions(scope), enabled: mode === 'share' },
     queryClient,

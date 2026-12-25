@@ -5,6 +5,7 @@ import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale'
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { i18n, type Messages } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
+import { focusManager } from '@tanstack/react-query';
 import {
   createMemoryHistory,
   createRootRoute,
@@ -48,6 +49,7 @@ import { brainReadKey, pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient, refreshChannelReads, refreshReads } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { useShareBrain } from '@/lib/share/share-reads';
+import { bindSystemChannel } from '@/lib/system-channel-liveness';
 import { type Notice, type NoticeTone, toast } from '@/lib/toast';
 import spanishCatalog from '@/locales/es/messages.json';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -763,7 +765,11 @@ describe('who gets Share and who gets Copy link', () => {
       principal.id = SARAH.userId;
       const fake = publicBrain();
       retryReadsAtOnce();
-      fake.failNextRead(read, publicApiError(503, 'SERVICE_UNAVAILABLE', 'Try again later'), 2);
+      fake.failNextRead(
+        read,
+        publicApiError(503, 'SERVICE_UNAVAILABLE', 'Try again later'),
+        Number.POSITIVE_INFINITY,
+      );
       await renderShare(fake);
       const dialog = await openDialog();
 
@@ -1044,6 +1050,30 @@ describe('when access changes while Share is open', () => {
     act(() => refreshChannelReads(['project-authorization']));
     expect(await within(dialog).findByText('Maya Chen')).toBeVisible();
     expect(await within(dialog).findByText('lee@northwind.com')).toBeVisible();
+  });
+
+  test('a guest whom somebody else invited is in the list the next time Share opens, or when the person returns to it', async () => {
+    const fake = fakeShareApi({
+      role: 'owner',
+      audience: 'restricted',
+      access: [{ ...SARAH, role: 'owner', accessFrom: 'brain' }],
+    });
+    const systemChannel = bindSystemChannel(() => true);
+    onTestFinished(() => systemChannel.release());
+    systemChannel.live();
+    await renderShare(fake);
+    await within(await openDialog()).findByText('Sarah');
+    await clickOutsideDialog();
+    await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
+    fake.invitations.push({ invitationId: 'inv_lee', email: 'lee@northwind.com' });
+    const dialog = await openDialog();
+    expect(await within(dialog).findByText('lee@northwind.com')).toBeVisible();
+
+    fake.invitations.push({ invitationId: 'inv_kim', email: 'kim@northwind.com' });
+    onTestFinished(() => focusManager.setFocused(undefined));
+    focusManager.setFocused(false);
+    focusManager.setFocused(true);
+    expect(await within(dialog).findByText('kim@northwind.com')).toBeVisible();
   });
 });
 
