@@ -208,6 +208,7 @@ test('a desktop window on one Cloud brain passes on the new name of a brain in a
     expect(handbookNames().at(-1)).toEqual({ brain: handbook, name: 'Handbook' }),
   );
 
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
   const state = fake.brains.get(HANDBOOK_ID);
   if (state === undefined) throw new Error('the fixture brain was not seeded');
   state.brain = { ...state.brain, name: 'Team handbook' };

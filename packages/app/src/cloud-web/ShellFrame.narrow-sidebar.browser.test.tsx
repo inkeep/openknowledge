@@ -157,9 +157,13 @@ test('on a phone-width screen choosing a brain row in the drawer closes it, the 
   await userEvent.click(await waitFor(() => sidebarBrainRow(ROADMAP.name)));
   await waitFor(() => expect(router.state.location.pathname).toBe(`/acme/${ROADMAP.alias}/`));
   await expectDrawerClosed();
+  await waitFor(() =>
+    expect(router.state.resolvedLocation?.pathname).toBe(`/acme/${ROADMAP.alias}/`),
+  );
 
   await openDrawer();
-  await userEvent.click(await waitFor(() => sidebarBrainRow(ROADMAP.name)));
+  await waitFor(() => expect(sidebarBrainNames()).toEqual([ROADMAP.name, LAUNCH.name]));
+  await userEvent.click(sidebarBrainRow(ROADMAP.name));
   await expectDrawerClosed();
   expect(router.state.location.pathname).toBe(`/acme/${ROADMAP.alias}/`);
 });

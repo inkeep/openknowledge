@@ -3,6 +3,7 @@ import { act, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { dynamicActivate } from '@/lib/activate-locale';
+import { queryClient } from '@/lib/data/query-client';
 import { resetPageAccountForTests } from '@/lib/page-account';
 import {
   deviceSettingsRequestMethods,
@@ -236,6 +237,7 @@ test('a refused checking change restores the confirmed choice and reports it on 
   expect(deviceSettingsRequestMethods(endpoint).slice(-2)).toEqual(['PATCH', 'GET']);
 
   onTestFinished(() => dynamicActivate('en'));
+  await expect.poll(() => queryClient.isFetching()).toBe(0);
   await act(() => dynamicActivate('hi'));
   expect(screen.getByRole('switch')).toHaveAccessibleDescription(/^[^।]+। [^।]+$/);
 });

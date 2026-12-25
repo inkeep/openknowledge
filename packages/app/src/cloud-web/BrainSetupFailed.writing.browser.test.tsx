@@ -316,7 +316,7 @@ describe('a failed setup whose writing waits on this device', () => {
     await screen.findByRole('heading', { name: `Couldn't set up ${FAILED.name}` });
     const headings = headingsWhileOn(router, `/acme/${FAILED.alias}/`);
     await userEvent.click(
-      screen.getByRole('button', { name: 'Create it again with this writing' }),
+      await screen.findByRole('button', { name: 'Create it again with this writing' }),
     );
     const dialog = await screen.findByRole('dialog', { name: 'Create new brain' });
     await waitFor(() =>

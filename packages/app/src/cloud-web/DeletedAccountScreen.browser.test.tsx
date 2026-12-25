@@ -26,7 +26,7 @@ import {
   answerDesktopAccount,
   openDesktopWindow,
 } from './desktop-window/desktop-window.test-helper';
-import { knownSignedInAccount, showSignedInAccount } from './shell-data';
+import { knownSignedInAccount, shellQueries, showSignedInAccount } from './shell-data';
 
 const JANE = {
   id: 'user_jane_doe_000000000000000000000',
@@ -77,7 +77,15 @@ function operations(fake: SettingsApiFake) {
   return fake.requests.map((request) => request.operation);
 }
 
+async function accountReactivated() {
+  await waitFor(() => expect(knownSignedInAccount()?.deactivatedAt).toBeNull());
+}
+
 async function inTheApp() {
+  await accountReactivated();
+  await waitFor(() =>
+    expect(queryClient.getQueryData(shellQueries(JANE.id).workspaces().queryKey)).toBeDefined(),
+  );
   await waitFor(() =>
     expect(screen.getAllByRole('button', { name: /New brain/ }).length).toBeGreaterThan(0),
   );
@@ -102,6 +110,7 @@ describe('a signed-in browser of a deleted account', () => {
 
     await userEvent.click(reactivateButton());
 
+    await accountReactivated();
     await shownAt('/acme');
     await inTheApp();
     expect(
@@ -155,6 +164,7 @@ describe('a signed-in browser of a deleted account', () => {
 
     await userEvent.click(reactivateButton());
 
+    await accountReactivated();
     await shownAt('/setup');
   });
 
@@ -328,6 +338,7 @@ describe('a signed-in browser of a deleted account', () => {
 
     await userEvent.click(reactivateButton());
 
+    await accountReactivated();
     await shownAt('/acme');
     await inTheApp();
     expect(screen.queryByText('Your account is active again.')).toBeNull();
@@ -420,6 +431,7 @@ describe('a signed-in browser of a deleted account', () => {
 
       await userEvent.click(reactivateButton());
 
+      await accountReactivated();
       await shownAt('/acme');
       await inTheApp();
       await waitFor(() => expect(screen.queryByText(refusal)).toBeNull());

@@ -117,6 +117,7 @@ async function openPeople(
       },
     ],
   });
+  await shell.shownAt('/acme/handbook/');
   const dialog = await screen.findByRole('dialog', { name: 'People and access' });
   const form = await within(dialog).findByRole('form', { name: 'Invite a guest to Handbook' });
   const input = within(form).getByRole('textbox', { name: 'Email address' });

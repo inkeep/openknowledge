@@ -139,6 +139,7 @@ test('the workspace switcher lists a file shared with you apart from the workspa
 
   await userEvent.click(file);
 
+  await waitFor(() => expect(router.state.location.publicHref).toBe(OPENED_FILE));
   await waitFor(() => expect(router.state.resolvedLocation?.publicHref).toBe(OPENED_FILE));
   await screen.findByRole('heading', { level: 1, name: 'Join Northwind' });
   expect(acceptsOf(fake)).toHaveLength(2);
@@ -176,6 +177,7 @@ test('a refused page accepts only the invitation to the page the link names, onc
   observer.observe(document.body, { childList: true, subtree: true, characterData: true });
   onTestFinished(() => observer.disconnect());
 
+  await waitFor(() => expect(acceptsOf(fake)).toHaveLength(1));
   await waitFor(() => expect(replacedUrls()).toContain(resolvedHref(OPENED_FILE)));
 
   expect(acceptsOf(fake).map((request) => request.params.invitationId)).toEqual(['finv-roadmap']);
@@ -270,7 +272,10 @@ test('the workspace Join card stays out of sight until the file lookup has answe
   expect(screen.queryByRole('button', { name: /^Join/ })).toBeNull();
   expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
   expect(unavailableHeading()).toBeNull();
-  expect(screen.getByText('Loading')).toBeTruthy();
+  expect(await screen.findByText('Loading')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: /^Join/ })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Decline' })).toBeNull();
+  expect(unavailableHeading()).toBeNull();
 
   files.release();
   await waitFor(() => expect(replacedUrls()).toContain(resolvedHref(OPENED_FILE)));
@@ -351,6 +356,7 @@ test('a file invitation that can no longer be used shows the invitation error ca
   const { fake, router } = openRefusedPage({ fileInvitationsForYou: [FILE_INVITATION] });
   fake.failNext('me.invitations.accept', { status: 404 });
 
+  await waitFor(() => expect(acceptsOf(fake)).toHaveLength(1));
   await screen.findByRole('heading', { level: 1, name: 'This invitation is no longer valid' });
   expect(
     screen.getByText('Ask Ada Park (inviter@example.test) for a new invitation.'),
@@ -388,6 +394,7 @@ test('Try again keeps keyboard focus on its button and sends one accept while th
     fileInvitationBrainPath: '/northwind/handbook',
   });
   fake.failNext('me.invitations.accept', { status: 503 });
+  await waitFor(() => expect(acceptsOf(fake)).toHaveLength(1));
   const tryAgain = await screen.findByRole('button', { name: 'Try again' });
   const retry = fake.hold('me.invitations.accept');
 
@@ -479,6 +486,7 @@ test('a Join that fails without being refused stays retryable instead of sending
 test("a retry that ends on a different card moves focus to that card's heading", async () => {
   const { fake } = openRefusedPage({ fileInvitationsForYou: [FILE_INVITATION] });
   fake.failNext('me.invitations.accept', { status: 503 });
+  await waitFor(() => expect(acceptsOf(fake)).toHaveLength(1));
   const tryAgain = await screen.findByRole('button', { name: 'Try again' });
   fake.failNext('me.invitations.accept', { status: 404 });
 
@@ -553,6 +561,7 @@ test('a refused address accepts only the invitation to its exact path, for pages
     fileInvitationsForYou: [configFile, setupPage],
     fileInvitationBrainPath: '/northwind/handbook',
   });
+  await waitFor(() => expect(acceptsOf(textDocument.fake)).toHaveLength(1));
   await waitFor(() =>
     expect(replacedUrls()).toContain(resolvedHref('/northwind/handbook/~/config.yaml')),
   );
@@ -578,8 +587,18 @@ test('a refused page with only a workspace invitation shows the join card for th
   expect(unavailableHeading()).toBeNull();
 });
 
+async function openInvitedWorkspace(options: Parameters<typeof renderCloudWebAt>[1]) {
+  const shell = renderCloudWebAt('/northwind', options);
+  await waitFor(() =>
+    expect(
+      queryClient.getQueryData(shellQueries(SETTINGS_API_ACCOUNT.id).invitationsForYou().queryKey),
+    ).toBeDefined(),
+  );
+  return shell;
+}
+
 test('a workspace you cannot open shows its join card, and Join accepts it and opens the workspace', async () => {
-  const { fake, shownAt } = renderCloudWebAt('/northwind', {
+  const { fake, shownAt } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -656,7 +675,7 @@ function watchForUnavailablePage(): string[] {
 }
 
 test('a Join refused because the invitation was answered in another tab keeps the card with the refusal, even when the lists then drop it', async () => {
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -685,7 +704,7 @@ test('a Join refused because the invitation was answered in another tab keeps th
 });
 
 test('a Decline refused because the invitation was answered in another tab keeps the card with the refusal, even when the lists then drop it', async () => {
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -722,7 +741,7 @@ const UNUSABLE_409 = {
 } as const;
 
 test('a card kept after a refusal gives way to a later read that lists a reissued invitation, which Join accepts', async () => {
-  const { fake, shownAt } = renderCloudWebAt('/northwind', {
+  const { fake, shownAt } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -748,7 +767,7 @@ test('a card kept after a refusal gives way to a later read that lists a reissue
 });
 
 test('going Back to a refused arrival shows the invitation that is pending now, not the refused one', async () => {
-  const { fake, router, shownAt } = renderCloudWebAt('/northwind', {
+  const { fake, router, shownAt } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -780,7 +799,7 @@ test('a name saved before a refused Join still refreshes the shell account read'
     name: SETTINGS_API_ACCOUNT.email,
     signInName: SETTINGS_API_ACCOUNT.email,
   };
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     account: emailAccount,
     workspaces: [],
     brains: [],
@@ -803,7 +822,7 @@ test('a name saved before a refused Join still refreshes the shell account read'
 
 test('a card taller than a short window can be scrolled to its top', async () => {
   await page.viewport(1280, 220);
-  renderCloudWebAt('/northwind', {
+  await openInvitedWorkspace({
     workspaces: [],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -852,7 +871,7 @@ test('a Decline the server refuses closes the confirmation and leaves the card u
 });
 
 test('a declined invitation leaves the shared invitation list at once, even while the list is being read again', async () => {
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -877,7 +896,7 @@ test('a declined invitation leaves the shared invitation list at once, even whil
 });
 
 test('a person with no workspace yet is asked for a name and the newsletter, and Join saves the name, joins, then subscribes', async () => {
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     workspaces: [],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -907,7 +926,7 @@ test('an unedited Join saves the prefilled name and the shell reads the account 
     name: SETTINGS_API_ACCOUNT.email,
     signInName: SETTINGS_API_ACCOUNT.email,
   };
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     account: emailAccount,
     workspaces: [],
     brains: [],
@@ -940,7 +959,7 @@ test('an unedited Join saves the prefilled name and the shell reads the account 
 });
 
 test('a person who already has a workspace is asked for neither a name nor the newsletter', async () => {
-  renderCloudWebAt('/northwind', {
+  await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -952,7 +971,7 @@ test('a person who already has a workspace is asked for neither a name nor the n
 });
 
 test('Decline on the join card declines the invitation after confirming', async () => {
-  const { fake } = renderCloudWebAt('/northwind', {
+  const { fake } = await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [INVITATION_TO_NORTHWIND],
@@ -967,7 +986,7 @@ test('Decline on the join card declines the invitation after confirming', async 
 });
 
 test('a workspace page with no matching invitation is the unavailable page, unchanged', async () => {
-  renderCloudWebAt('/northwind', {
+  await openInvitedWorkspace({
     workspaces: [ACME],
     brains: [],
     invitationsForYou: [{ ...INVITATION_TO_NORTHWIND, workspaceAlias: 'elsewhere' }],

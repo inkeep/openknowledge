@@ -231,8 +231,10 @@ export async function openDesktopWindow(
     bridge,
     endpoint,
     router: start.router,
-    shownAt: (pathname) =>
-      waitFor(() => expect(start.router.state.resolvedLocation?.pathname).toBe(pathname)),
+    shownAt: async (pathname) => {
+      await waitFor(() => expect(start.router.state.location.pathname).toBe(pathname));
+      await waitFor(() => expect(start.router.state.resolvedLocation?.pathname).toBe(pathname));
+    },
     sendMenuAction: (action) => {
       for (const listener of menuListeners) listener(action, { launcherBorne: false });
     },

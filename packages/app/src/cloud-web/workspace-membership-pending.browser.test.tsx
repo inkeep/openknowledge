@@ -230,6 +230,7 @@ test('a hidden Members tab stops rereading the workspace list while only the mem
     });
   };
 
+  await expectMembershipPending(/Your account couldn't be loaded/);
   await expect.poll(mainText).toMatch(PENDING);
   expect(listedWorkspace()?.capabilities.viewAdmin.reasons).toContain('membership_pending');
   expect(activeTrialEnd(listedWorkspace()?.trial)).toBeNull();
@@ -309,6 +310,7 @@ test('client contract with synthetic replies: Home keeps a cached restore status
   };
   const mainText = () => screen.queryByRole('main')?.innerText ?? '';
 
+  await expectMembershipPending(/Your account couldn't be loaded/);
   await expect
     .poll(() => afterNextTimer(() => queryClient.getQueryData(queryKey)))
     .toMatchObject({ items: [], reopening: true });
@@ -358,17 +360,19 @@ test('Home lists the brains after the change settled while the person was on Mem
       .getQueryData(queries.workspaces().queryKey)
       ?.items.find((entry) => entry.id === WORKSPACE.workspaceId)
       ?.capabilities.viewAdmin.reasons.includes('membership_pending');
+  const listedBrains = () => queryClient.getQueryData(brainsList.queryKey)?.items;
 
+  await expectMembershipPending(/Your account couldn't be loaded/);
   await expect.poll(() => afterNextTimer(mainText)).toMatch(PENDING);
   expect(listedMembershipPending()).toBe(true);
+  await expect.poll(() => afterNextTimer(listedBrains)).toEqual([]);
   const provisional = queryClient.getQueryState(brainsList.queryKey);
   assert(provisional !== undefined);
-  expect(provisional.data?.items).toEqual([]);
 
   act(() => shell.router.history.push(MEMBERS));
   await expect.poll(() => afterNextTimer(shownPath)).toBe(MEMBERS);
   await expect.element(page.getByRole('link', { name: 'Back to app', exact: true })).toBeVisible();
-  expect(queryClient.getQueryData(brainsList.queryKey)?.items).toEqual([]);
+  expect(listedBrains()).toEqual([]);
 
   shell.settle();
   await expect.poll(() => afterNextTimer(listedMembershipPending)).toBe(false);
@@ -406,6 +410,7 @@ test('Home lists the brains when the person first opened Members and the change 
       ?.capabilities.viewAdmin.reasons.includes('membership_pending');
   const listedBrains = () => queryClient.getQueryData(brainsList.queryKey)?.items;
 
+  await expectMembershipPending(/Your account couldn't be loaded/);
   await expect.poll(() => afterNextTimer(mainText)).toMatch(PENDING);
   expect(shownPath()).toBe(MEMBERS);
   await expect.element(page.getByRole('link', { name: 'Back to app', exact: true })).toBeVisible();
@@ -700,6 +705,7 @@ test('the directory recovers on the open page when a role change settles as Memb
     });
     return screen.queryByRole('main')?.innerText ?? '';
   };
+  await expectMembershipPending(/section couldn't be loaded/i);
   await expect
     .poll(directoryText)
     .toMatch(/permission change is still being applied|section couldn't be loaded/i);

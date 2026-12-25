@@ -107,8 +107,10 @@ export function renderCloudWebAt(
       page
     ),
   );
-  const shownAt = (pathname: string) =>
-    waitFor(() => expect(router.state.resolvedLocation?.pathname).toBe(pathname));
+  const shownAt = async (pathname: string) => {
+    await waitFor(() => expect(router.state.location.pathname).toBe(pathname));
+    await waitFor(() => expect(router.state.resolvedLocation?.pathname).toBe(pathname));
+  };
   return { router, fake, notifications, shownAt };
 }
 
