@@ -102,6 +102,15 @@ describe('where Cmd/Ctrl+Z undoes the last file operation', () => {
     expect(press(row)).toBe('undo');
   });
 
+  test('not while the keyboard is in Properties', () => {
+    const properties = document.createElement('div');
+    properties.dataset.testid = 'property-panel';
+    const control = document.createElement('button');
+    properties.append(control);
+    fixture.append(properties);
+    expect(press(control)).toBe(null);
+  });
+
   test('nothing to undo leaves the chord alone', () => {
     __resetContentTrashForTests();
     expect(press(document.body)).toBe(null);

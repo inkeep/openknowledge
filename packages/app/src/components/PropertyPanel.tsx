@@ -60,6 +60,7 @@ import { usePropertyMoveAnnouncer } from '@/components/PropertyMoveAnnouncer';
 import { type CommitOutcome, coerceValue, defaultValueForType } from '@/components/PropertyWidgets';
 import type { PageCoverScope } from '@/components/pending-page-covers';
 import { usePropertiesCollapsed } from '@/components/properties-collapsed-store';
+import { keepKeyboardInProperties, useHistoryStaysInProperties } from '@/components/property-focus';
 import { Button } from '@/components/ui/base-button';
 import { useOptionalDocumentContext } from '@/editor/DocumentContext';
 import {
@@ -132,6 +133,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
 
   const panelRef = useRef<HTMLDivElement>(null);
   usePublishFrontmatterSelection(panelRef, documentPath);
+  useHistoryStaysInProperties();
 
   function commitPatch(patch: FrontmatterPatch, begunAt?: FrontmatterPlace): PatchResult {
     if (!binding) {
@@ -628,6 +630,7 @@ export function PropertyPanel({ provider, reservedKeys, identitySlot }: Property
           contentClassName={PROP_CONTENT_SHIFT}
           open={!collapsed}
           onOpenChange={(open) => setCollapsed(!open)}
+          onClick={keepKeyboardInProperties}
         >
           {parseError && !readOnly ? (
             <div

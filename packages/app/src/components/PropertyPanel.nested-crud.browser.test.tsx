@@ -205,3 +205,22 @@ describe('PropertyPanel — array-of-objects CRUD (US-008)', () => {
       .not.toBeInTheDocument();
   });
 });
+
+describe('PropertyPanel — where the keyboard rests after a removal', () => {
+  const FENCED =
+    '---\ntitle: Trip\nmeta:\n  kind: x\n  size: 2\nlabels: [a, b]\nowner: Ana\nsteps: [c, d, d]\ntags: [z]\n---\n';
+
+  test.each([
+    { removed: 'title', next: 'Drag meta to reorder' },
+    { removed: 'kind', next: 'Drag size to reorder' },
+    { removed: 'b', next: 'Drag owner to reorder' },
+    { removed: 'c', next: 'Drag tags to reorder' },
+    { removed: 'tags', next: 'Add property' },
+  ])('removing $removed with a click moves it to "$next"', async ({ removed, next }) => {
+    renderPanel('remove-focus-doc', FENCED);
+
+    await page.getByRole('button', { name: `Remove ${removed}`, exact: true }).click();
+
+    await expect.element(page.getByRole('button', { name: next, exact: true })).toHaveFocus();
+  });
+});

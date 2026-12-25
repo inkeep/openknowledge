@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { type ReactNode, type Ref, useState } from 'react';
+import { type ComponentProps, type ReactNode, type Ref, useState } from 'react';
 import { Badge } from '@/components/ui/base-badge';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -20,6 +20,7 @@ export function PropertyDisclosure({
   onOpenChange,
   children,
   ref,
+  ...keyboard
 }: {
   title: ReactNode;
   count?: number;
@@ -30,7 +31,7 @@ export function PropertyDisclosure({
   onOpenChange?: (open: boolean) => void;
   children: ReactNode;
   ref?: Ref<HTMLDivElement>;
-}) {
+} & Pick<ComponentProps<'div'>, 'onClick'>) {
   const [internalCollapsed, setInternalCollapsed] = useState(false);
   const open = openProp ?? !internalCollapsed;
   const setOpen = (next: boolean) => {
@@ -42,6 +43,7 @@ export function PropertyDisclosure({
       ref={ref}
       className={cn('property-panel editor-content-aligned text-sm', className)}
       data-testid={testId}
+      {...keyboard}
     >
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className={cn('flex w-fit items-center gap-1.5', open && 'mb-1.5')}>

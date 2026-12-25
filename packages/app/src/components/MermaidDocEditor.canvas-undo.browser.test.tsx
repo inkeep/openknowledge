@@ -108,3 +108,22 @@ test('someone who can only view the document changes nothing by pressing undo or
   expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Alpha] --> B[BetaPeer]\n');
   expect(localTransactions).toBe(0);
 });
+
+test('undo pressed in the Properties of another page leaves the diagram alone', async () => {
+  const diagram = await diagramDocument({ readOnly: false });
+  diagram.ownEdit('Alpha', 'Amber');
+  const control = document.createElement('button');
+  const properties = document.createElement('div');
+  properties.dataset.testid = 'property-panel';
+  properties.append(control);
+  document.body.append(properties);
+  onTestFinished(() => properties.remove());
+
+  control.focus();
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Amber] --> B[Beta]\n');
+
+  control.blur();
+  await userEvent.keyboard('{Control>}z{/Control}');
+  expect(diagram.ytext.toString()).toBe('flowchart TD\n  A[Alpha] --> B[Beta]\n');
+});

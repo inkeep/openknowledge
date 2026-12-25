@@ -14,6 +14,7 @@ import { mermaid } from 'codemirror-lang-mermaid';
 import { useTheme } from 'next-themes';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type * as Y from 'yjs';
+import { isInProperties } from '@/components/property-focus';
 import {
   codeMirrorContentAttributes,
   relabelCodeMirrorContent,
@@ -338,7 +339,7 @@ export function MermaidDocEditor({
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
       if (!mod || e.key.toLowerCase() !== 'z') return;
-      if (isOverlayLayerOpen()) return;
+      if (isOverlayLayerOpen() || isInProperties(e.target)) return;
       const target = e.target;
       if (target instanceof HTMLElement) {
         const tag = target.tagName;

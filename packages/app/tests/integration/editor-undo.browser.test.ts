@@ -3,9 +3,12 @@ import { Editor, isMacOS } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { createElement } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page as screen, userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, replaceRawBody } from '../../../server/src/bridge-intake.ts';
+import { AddPropertiesButton } from '../../src/components/AddPropertiesButton';
+import { PropertyProvider } from '../../src/components/PropertyContext';
+import { PropertyPanel } from '../../src/components/PropertyPanel';
 import { pasteChunkedIntoSource } from '../../src/editor/clipboard/source-clipboard';
 import { readUndoManager } from '../../src/editor/editor-rig.test-helper';
 import { getMarkdownSourceViewForDoc } from '../../src/editor/full-page-cm-views';
@@ -209,6 +212,7 @@ test.each(EDITORS.flatMap((editor) => REDO_KEYS.map((redo) => ({ ...editor, ...r
     const opened = open();
     await typeAtEnd(opened, ' mine');
     const typed = opened.read();
+    expect(typed.shown).toContain(' mine');
 
     await userEvent.keyboard(UNDO);
     expect(opened.read().shown).not.toContain('mine');
@@ -274,6 +278,89 @@ test('Undo keeps working in the visual editor after a plugin is added and remove
   await userEvent.keyboard(UNDO);
 
   expect(opened.read()).toEqual(before);
+});
+
+const button = (name: string) => screen.getByRole('button', { name, exact: true });
+
+function showProperties({ page }: OpenEditor): void {
+  renderWithPersonalSettings(
+    createElement(
+      PropertyProvider,
+      null,
+      ...['pane beside', 'pane'].map((pane) =>
+        createElement(
+          'div',
+          { key: pane, 'data-pane-action-mount': pane },
+          createElement(AddPropertiesButton, { onAddProperty: () => {} }),
+        ),
+      ),
+      createElement(
+        'section',
+        { 'data-editor-pane-id': 'pane' },
+        createElement(PropertyPanel, { provider: page.provider }),
+      ),
+    ),
+  );
+}
+
+describe('Undo and Redo pressed while the keyboard is in Properties', () => {
+  test('leave the page alone after a property was removed with Enter, and work again once the keyboard is on nothing', async () => {
+    const opened = openVisualEditor('---\nstatus: draft\nowner: Ana\n---\nMeeting notes\n');
+    showProperties(opened);
+    const before = opened.read();
+    await typeAtEnd(opened, ' mine');
+    const typed = opened.read();
+    expect(typed.shown).toContain(' mine');
+    const next = button('Drag owner to reorder');
+
+    button('Remove status').element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(next).toHaveFocus();
+    await userEvent.keyboard(UNDO);
+    expect(opened.read()).toEqual(typed);
+    await expect.element(next).toHaveFocus();
+
+    next.element().blur();
+    await userEvent.keyboard(UNDO);
+    expect(opened.read()).toEqual(before);
+
+    next.element().focus();
+    await userEvent.keyboard(REDO_KEYS[0].press);
+    expect(opened.read()).toEqual(before);
+  });
+
+  test('take back what was typed in a text field there, and nothing in the page after that', async () => {
+    const opened = openVisualEditor('---\nowner: Ana\n---\nMeeting notes\n');
+    showProperties(opened);
+    await typeAtEnd(opened, ' mine');
+    const typed = opened.read();
+    expect(typed.shown).toContain(' mine');
+    const field = screen.getByRole('textbox', { name: 'owner value', exact: true });
+    await field.click();
+    await userEvent.keyboard('{End}!');
+    await expect.element(field).toHaveValue('Ana!');
+
+    await userEvent.keyboard(UNDO);
+    await expect.element(field).toHaveValue('Ana');
+    await userEvent.keyboard(UNDO);
+
+    expect(opened.read()).toEqual(typed);
+    await expect.element(field).toHaveFocus();
+  });
+
+  test('leave the page alone after its only property was removed, from the control that adds one to that page', async () => {
+    const opened = openVisualEditor('---\nstatus: draft\n---\nMeeting notes\n');
+    showProperties(opened);
+    await typeAtEnd(opened, ' mine');
+    const typed = opened.read();
+    expect(typed.shown).toContain(' mine');
+
+    await button('Remove status').click();
+    await expect.element(button('Add properties').nth(1)).toHaveFocus();
+    await userEvent.keyboard(UNDO);
+
+    expect(opened.read()).toEqual(typed);
+  });
 });
 
 describe('coming back to the Markdown editor from the visual editor', () => {

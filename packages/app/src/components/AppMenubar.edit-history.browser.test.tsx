@@ -142,6 +142,26 @@ describe('Edit → Undo in the drawn menubar', () => {
     await waitFor(() => expect(dispatch).toHaveBeenCalledWith({ kind: 'role', role: 'undo' }));
     expect(moves).toEqual([]);
   });
+
+  test('gives the keyboard back to the control in Properties before it asks for the step', async () => {
+    const properties = document.createElement('div');
+    properties.dataset.testid = 'property-panel';
+    const control = document.createElement('button');
+    properties.append(control);
+    document.body.append(properties);
+    control.focus();
+    const focusedAtStep: (Element | null)[] = [];
+    dispatch.mockImplementation(async (request: { kind: string }) => {
+      if (request.kind === 'query') return null;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      focusedAtStep.push(document.activeElement);
+    });
+
+    await chooseFromDrawnEditMenu('Undo');
+
+    await waitFor(() => expect(focusedAtStep).toEqual([control]));
+    expect(moves).toEqual([]);
+  });
 });
 
 describe('Edit → Undo and Redo from the native menu', () => {
