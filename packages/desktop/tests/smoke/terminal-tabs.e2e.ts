@@ -223,6 +223,12 @@ test.describe('Terminal tabs — live Electron', () => {
         const second = await activeShellProcessId(page);
         await terminalTabById(page, firstId).click();
         await expectShellReady(page);
+        await typeInActive(page, SHELL_COMMANDS.workingDirectory('FIRST_CWD'));
+        await expect
+          .poll(async () => reportedWorkingDirectory('FIRST_CWD', await readActiveText(page)), {
+            timeout: 15_000,
+          })
+          .toContain(basename(s.projectDir));
         const first = await activeShellProcessId(page);
         expect(first).not.toBe(second);
         expect(await readActiveText(page), 'the other tab’s output').not.toContain(`=${second};`);

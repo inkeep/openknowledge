@@ -26,7 +26,6 @@
     "src/cloud-web/EditorActivityRoute.terminals.browser.test.tsx",
     "src/cloud-web/desktop-window/agent-panel-across-places.browser.test.tsx",
     "src/cloud-web/desktop-window/agent-panel-chat-history.browser.test.tsx",
-    "src/cloud-web/desktop-window/workspace-home-agents.browser.test.ts",
     "src/components/AccountMenu.browser.test.tsx",
     "src/components/AppErrorBoundary.browser.test.tsx",
     "src/components/AppHeader.cloud.browser.test.tsx",

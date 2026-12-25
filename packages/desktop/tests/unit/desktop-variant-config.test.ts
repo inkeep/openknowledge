@@ -676,13 +676,21 @@ describe('desktop variant builder config', () => {
   });
 });
 
-const WRAPPER_CELLS = Object.keys(DESKTOP_VARIANTS)
+const WRAPPER_CELLS: {
+  variant: string;
+  target: string;
+  platform: NodeJS.Platform;
+}[] = Object.keys(DESKTOP_VARIANTS)
   .filter((variant) => variant !== 'cloud')
-  .flatMap((variant) =>
-    ['--linux', '--win', '--mac'].flatMap((target) =>
-      (['darwin', 'win32', 'linux'] as const).map((platform) => ({ variant, target, platform })),
-    ),
-  );
+  .flatMap((variant) => [
+    { variant, target: '--linux', platform: 'linux' },
+    { variant, target: '--win', platform: 'win32' },
+    { variant, target: '--mac', platform: 'darwin' },
+  ])
+  .concat([
+    { variant: 'beta', target: '--linux', platform: 'darwin' },
+    { variant: 'beta', target: '--mac', platform: 'linux' },
+  ]);
 
 describe('electron-builder wrapper execution', () => {
   const baseRebuild = parseYaml(

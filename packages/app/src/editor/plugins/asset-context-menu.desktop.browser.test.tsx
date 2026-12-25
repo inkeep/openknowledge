@@ -16,6 +16,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { enterBrain, enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
@@ -217,6 +218,7 @@ const REFERENCE_AND_HTML_TARGETS: readonly AssetTarget[] = [
 ];
 
 const BLOCK_IMAGE = TARGETS[1] as AssetTarget;
+const FILE_COMPONENT = EXTRA_TARGETS[0] as AssetTarget;
 const INLINE_JSX_IMAGE = EXTRA_TARGETS[1] as AssetTarget;
 
 const IN_APP_MENU_ITEMS = [
@@ -499,6 +501,18 @@ describe('asset context menu on a desktop window showing a Cloud brain', () => {
 
     rightClick(findTarget(root, INLINE_JSX_IMAGE));
     expect(await screen.findByRole('menu', undefined, { timeout: 2_000 })).toBeTruthy();
+  });
+
+  test('a right-click with the mouse on a File block opens the in-app menu of that file and no native menu', async () => {
+    const harness = newHarness();
+    showCloudBrain('main', harness);
+    const root = await mountExtendedEditor();
+
+    await page.elementLocator(findTarget(root, FILE_COMPONENT)).click({ button: 'right' });
+
+    const menu = page.getByRole('menu', { name: basename(FILE_COMPONENT.recordPath) });
+    await expect.element(menu.getByRole('menuitem', { name: 'Copy link' })).toBeVisible();
+    expect(harness.nativeMenuCalls).toEqual([]);
   });
 
   test.each([

@@ -22,7 +22,6 @@ function validateEnvironmentName(name: string): void {
 }
 
 export interface TerminalSmokeShellCommands {
-  readonly cwd: string;
   arithmetic(prefix: string, left: number, right: number, suffix: string): string;
   columns(marker: string): string;
   oscTitle(title: string, marker: string): string;
@@ -45,7 +44,6 @@ export function terminalSmokeShellCommands(
 ): TerminalSmokeShellCommands {
   if (platform === 'win32') {
     return {
-      cwd: 'Get-Location',
       arithmetic: (prefix, left, right, suffix) =>
         `Write-Output "${prefix}_$((${left}*${right}))_${suffix}"`,
       columns: (marker) => `Write-Output "${marker}=$($Host.UI.RawUI.WindowSize.Width)"`,
@@ -71,7 +69,6 @@ export function terminalSmokeShellCommands(
   }
 
   return {
-    cwd: 'pwd',
     arithmetic: (prefix, left, right, suffix) => `echo ${prefix}_$((${left}*${right}))_${suffix}`,
     columns: (marker) => `echo ${marker}=$(tput cols)`,
     oscTitle: (title, marker) =>
@@ -256,29 +253,25 @@ function windowsShellProfile(tmpHome: string): string {
   );
 }
 
-export type FakeClaudeMode = 'interactive' | 'version';
-
 export function writeFakeClaudeShim(
   binDir: string,
-  mode: FakeClaudeMode,
   platform: NodeJS.Platform = process.platform,
 ): string {
   mkdirSync(binDir, { recursive: true });
   if (platform === 'win32') {
     const shim = join(binDir, 'claude.cmd');
-    const contents =
-      mode === 'interactive'
-        ? '@echo off\r\nif /i "%~1"=="--version" (\r\n  echo claude 0.0.0-fake\r\n  exit /b 0\r\n)\r\necho FAKE_CLAUDE_TUI_READY\r\nmore.com\r\n'
-        : '@echo off\r\necho claude 0.0.0-fake\r\n';
-    writeFileSync(shim, contents);
+    writeFileSync(
+      shim,
+      '@echo off\r\nif /i "%~1"=="--version" (\r\n  echo claude 0.0.0-fake\r\n  exit /b 0\r\n)\r\necho FAKE_CLAUDE_TUI_READY\r\nmore.com\r\n',
+    );
     return shim;
   }
 
   const shim = join(binDir, 'claude');
-  const contents =
-    mode === 'interactive'
-      ? '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "claude 0.0.0-fake"; exit 0; fi\necho FAKE_CLAUDE_TUI_READY\nexec cat\n'
-      : '#!/bin/sh\necho "claude 0.0.0-fake"\n';
-  writeFileSync(shim, contents, { mode: 0o755 });
+  writeFileSync(
+    shim,
+    '#!/bin/sh\nif [ "$1" = "--version" ]; then echo "claude 0.0.0-fake"; exit 0; fi\necho FAKE_CLAUDE_TUI_READY\nexec cat\n',
+    { mode: 0o755 },
+  );
   return shim;
 }

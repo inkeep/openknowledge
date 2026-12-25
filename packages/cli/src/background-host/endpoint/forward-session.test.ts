@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createRemoteAccountAuth } from '@inkeep/openknowledge-core/cloud-auth';
+import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import {
   LOCAL_ACCOUNT_PATH,
   LOCAL_ENDPOINT_EVENTS_PATH,
@@ -220,7 +221,8 @@ const ownState = (answer: StandInAnswer) => ({
 
 const bearerOf = (call: CloudCall | undefined) => call?.headers.authorization;
 
-test('a token the Cloud refuses is renewed once and the same call is sent once more, and the page gets the Cloud’s answer to it', async () => {
+test('a call names the release the background process was started from; when the Cloud refuses its token, the token is renewed once, the same call is sent once more, and the page gets the Cloud’s answer to it', async () => {
+  vi.stubEnv('OK_RELEASE_VERSION', '7.3.1');
   answeredInTurn(refusedToken, answered(201, '{"threadId":"thread-1"}'));
   const app = await startHost();
   await app.signIn();
@@ -239,6 +241,7 @@ test('a token the Cloud refuses is renewed once and the same call is sent once m
   const [first, resent] = forwarded();
   expect(forwarded()).toHaveLength(2);
   expect(cloud.renewals).toBe(1);
+  expect(first?.headers[CLOUD_REQUEST_HEADER.appVersion]).toBe('7.3.1');
   expect(bearerOf(first)).toBe(`Bearer ${cloud.accessTokens[0]}`);
   expect(bearerOf(resent)).toBe(`Bearer ${cloud.accessTokens[1]}`);
   expect({ method: resent?.method, target: resent?.target, body: resent?.body }).toEqual({

@@ -46,9 +46,9 @@ const GPU_PROCESS_TYPE = 'GPU';
 
 const GPU_DUMP_PROCESS_TYPE = 'gpu-process';
 
-export const GPU_CRASH_INVITE_THRESHOLD = 3;
+const GPU_CRASH_INVITE_THRESHOLD = 3;
 
-export const GPU_CRASH_WINDOW_MS = 5 * 60_000;
+const GPU_CRASH_WINDOW_MS = 5 * 60_000;
 
 const INVITE_SUPERSEDE_AFTER_MS = 5 * 60_000;
 

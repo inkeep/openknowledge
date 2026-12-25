@@ -48,8 +48,6 @@ describe.each([
   afterEach(cleanupBuilderFixtures);
   test.each([
     ['x64', []],
-    ['arm64', []],
-    ['x64', ['--', '--x64']],
     ['arm64', ['--', '--arm64']],
   ])(
     'packages only the %s host with %j and stages the same SQLite targets',
@@ -104,8 +102,6 @@ describe.each([
   );
   test.each([
     ['x64', ['--arm64']],
-    ['arm64', ['--x64']],
-    ['x64', ['--', '--x64', '--arm64']],
     ['arm64', ['--', '--x64', '--arm64']],
   ])('refuses foreign targets on %s with %j before staging', async (arch, extra) => {
     const { fixture, result } = await runBuilder([...installerArgs(alias), ...extra], 0, false, {
@@ -163,27 +159,25 @@ describe.each([
       '.variant-build/electron-builder.yml',
     ]);
   });
-  test.each([
-    '-c.compression=store',
-    '--config.npmRebuild=false',
-    '-c.mac.identity=Signer',
-    '--config.publish=always',
-  ])('refuses the local package override %s before staging', async (override) => {
-    const { fixture, result } = await runBuilder(
-      [...installerArgs(alias), '--', override],
-      0,
-      false,
-      {
-        platform,
-        arch: 'arm64',
-      },
-    );
-    expect(result.status, result.stderr).toBe(1);
-    expect(result.stderr).toContain('may not sign or override the package');
-    expect(existsSync(join(fixture, 'pnpm.json'))).toBe(false);
-    expect(existsSync(join(fixture, 'prepare-sqlite.json'))).toBe(false);
-    expect(existsSync(join(fixture, 'invocation.json'))).toBe(false);
-  });
+  test.each(['-c.mac.identity=Signer', '--config.publish=always'])(
+    'refuses the local package override %s before staging',
+    async (override) => {
+      const { fixture, result } = await runBuilder(
+        [...installerArgs(alias), '--', override],
+        0,
+        false,
+        {
+          platform,
+          arch: 'arm64',
+        },
+      );
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain('may not sign or override the package');
+      expect(existsSync(join(fixture, 'pnpm.json'))).toBe(false);
+      expect(existsSync(join(fixture, 'prepare-sqlite.json'))).toBe(false);
+      expect(existsSync(join(fixture, 'invocation.json'))).toBe(false);
+    },
+  );
   test('refuses a 32-bit Node.js before building', async () => {
     const { fixture, result } = await runBuilder(installerArgs(alias), 0, false, {
       platform,

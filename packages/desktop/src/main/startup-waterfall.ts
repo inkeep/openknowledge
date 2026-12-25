@@ -2,7 +2,6 @@ export type WaterfallPhase =
   | 'appReady'
   | 'bootstrapDone'
   | 'serverSpawned'
-  | 'serverLockReady'
   | 'windowCreated'
   | 'loadUrlResolved'
   | 'windowShown';

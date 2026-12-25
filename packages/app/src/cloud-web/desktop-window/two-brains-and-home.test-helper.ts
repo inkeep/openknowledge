@@ -20,12 +20,15 @@ import { act } from '@testing-library/react';
 import { afterEach, onTestFinished } from 'vitest';
 import { page } from 'vitest/browser';
 import { trackPublishedPools, unmountAndSettleReplay } from '@/components/brain-window.test-helper';
+import { requiredUpdateDesktop } from '@/components/required-update-desktop.test-helper';
 import { windowReportTaken } from '@/lib/acp/agent-host';
 import { type AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
 import { appliedWindowView, subscribeAppliedWindowView } from '@/lib/applied-window-report';
 import { getShownBrain, subscribeShownBrain } from '@/lib/brain-scope';
+import { cloudWorkspaceListAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import type {
   OkAgentPanelTabs,
   OkDesktopBridge,
@@ -36,7 +39,7 @@ import type {
 import { answerAsAnEmptyCloudBrain } from '@/lib/desktop-cloud-host.test-helper';
 import { documentItem, filesAnswer, filesListedAt } from '@/test-utils/file-items.test-helper';
 import { localBrainHref } from '../this-computer-paths';
-import { brainDocumentSocket } from './brain-document-socket.test-helper';
+import { brainDocumentSocket, servedDocuments } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
   type BrainServerStandInOptions,
@@ -101,6 +104,7 @@ export interface TwoBrainsAndHome {
   readonly bannersShown: () => readonly OkDesktopNotificationShowRequest[];
   readonly openHeldChat: (chat: OkHeldChat) => void;
   readonly attachmentDrafts: () => readonly AttachmentDraft[];
+  readonly textHeldByTheServerOf: (documentPath: string) => string;
   readonly close: () => Promise<void>;
 }
 
@@ -130,6 +134,7 @@ export interface TwoBrainsAndHomeOptions {
   readonly refuseHeldChatAddress?: ChatPlace;
   readonly listsEveryBrain?: true;
   readonly pInCloud?: boolean;
+  readonly belowCloudMinimum?: true;
   readonly refusePListingOnce?: boolean;
   readonly answer?: BrainServerStandInOptions['answer'];
   readonly brainsListed?: Promise<void>;
@@ -149,6 +154,7 @@ const Q = parseDeviceBrainId('9b2e1c44-7d3a-4f0e-8a51-2c6d0f9e1b77');
 
 const CLOUD_P = parseCloudBrainId(CLOUD_P_ID);
 const CLOUD_P_PATH = '/acme/p/';
+const CLOUD_P_WORKSPACE = 'wsp_acme';
 
 function listedDocuments(paths: readonly string[]) {
   return paths.map((path) =>
@@ -176,10 +182,12 @@ function answerForCloudP(
     documents,
     reachable,
     retryAfter,
+    belowMinimum,
   }: {
     documents: readonly string[];
     reachable: () => boolean;
     retryAfter: () => string | undefined;
+    belowMinimum: boolean;
   },
 ): void {
   answerDesktopAccount(endpoint, () => true);
@@ -187,7 +195,7 @@ function answerForCloudP(
   const record = {
     kind: 'cloud' as const,
     id: CLOUD_P as string,
-    workspaceId: 'wsp_acme',
+    workspaceId: CLOUD_P_WORKSPACE,
     workspaceAlias: 'acme',
     workspaceName: 'Acme',
     workspaceStanding: 'member' as const,
@@ -210,6 +218,9 @@ function answerForCloudP(
     lastOpenedAt: null,
     owners: [],
   };
+  endpoint.answerCloud('workspaces.list', () =>
+    cloudWorkspaceListAnswer([{ workspaceId: record.workspaceId, alias: record.workspaceAlias }]),
+  );
   for (const operation of ['brains.get', 'workspaces.brains.get'] as const)
     endpoint.answerCloud(operation, () => {
       if (reachable()) return record;
@@ -256,7 +267,11 @@ function answerForCloudP(
     collaborationKeepAlive: null,
     editorOpenByteLimit: null,
   }));
-  endpoint.answerLocal('cloudRelease.get', () => ({ kind: 'current' }));
+  endpoint.answerLocal('cloudRelease.get', () =>
+    belowMinimum
+      ? { kind: 'outdated', appVersion: '1.0.0', minAppVersion: '999.0.0' }
+      : { kind: 'current' },
+  );
   endpoint.answerRelay((relay) => relay.join());
 }
 
@@ -362,6 +377,7 @@ export async function openTwoBrainsAndHome(
   const pDocumentsAfterNextListing: string[] = [];
   let cloudPReachable = true;
   let cloudPRetryAfter: string | undefined;
+  const served = servedDocuments();
   const serverFor = (place: ChatPlace) =>
     brainThreadServer({
       threads: chats[place].threads,
@@ -397,6 +413,7 @@ export async function openTwoBrainsAndHome(
       (documentPath) => `The text of ${documentPath}`,
       undefined,
       (documentPath) => documentItem(documentPath).id,
+      served,
     ),
     ThreadWebSocket: PlaceThreadSocket as unknown as typeof WebSocket,
     answer: (url: URL, init: RequestInit | undefined) => {
@@ -494,10 +511,24 @@ export async function openTwoBrainsAndHome(
             ? { kind: 'home', place: { host: 'device' } }
             : {
                 kind: 'brain',
-                brain: { host: 'device', brainId: place === 'p' ? P : Q },
+                brain:
+                  place === 'p' && options.pInCloud
+                    ? {
+                        host: 'cloud',
+                        account: {
+                          server: DESKTOP_CLOUD_SERVER,
+                          accountId: SETTINGS_API_ACCOUNT.id,
+                        },
+                        workspaceId: CLOUD_P_WORKSPACE,
+                        brainId: CLOUD_P,
+                      }
+                    : { host: 'device', brainId: place === 'p' ? P : Q },
                 name: place === 'p' ? 'P' : 'Q',
               },
-        folder: place === 'home' ? null : `/fixture/${place === 'p' ? P : Q}`,
+        folder:
+          place === 'home' || (place === 'p' && options.pInCloud)
+            ? null
+            : `/fixture/${place === 'p' ? P : Q}`,
         endpoint,
       };
     },
@@ -702,6 +733,9 @@ export async function openTwoBrainsAndHome(
         await heldOpens.get(request.brainId);
         return { kind: 'ready', origin: BRAIN_SERVER };
       },
+      ...(options.belowCloudMinimum
+        ? { stateQuery: requiredUpdateDesktop('cloud', 'available').bridge.state.query }
+        : {}),
     },
     ...(options.pInCloud
       ? { cloudFolder: { getFolderState: async () => null, onFolderState: () => () => {} } }
@@ -713,6 +747,7 @@ export async function openTwoBrainsAndHome(
           documents: pDocuments,
           reachable: () => cloudPReachable,
           retryAfter: () => cloudPRetryAfter,
+          belowMinimum: options.belowCloudMinimum === true,
         });
       endpoint.answerLocal('brains.list', async () => {
         await options.brainsListed;
@@ -868,6 +903,9 @@ export async function openTwoBrainsAndHome(
     },
     bannersShown: () => [...bannersShown],
     attachmentDrafts: () => [...drafts.values()],
+    textHeldByTheServerOf: (documentPath) =>
+      served.documents.get(documentItem(documentPath).id)?.getXmlFragment('default').toString() ??
+      '',
     openHeldChat: (chat) => {
       act(() => {
         for (const listener of heldChatListeners) listener(chat);

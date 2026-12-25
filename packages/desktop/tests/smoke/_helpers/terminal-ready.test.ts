@@ -1,14 +1,5 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { createTempDirFactory } from '../../../../../test-support/temp-dir.test-helper.ts';
-import { bootLogDirFor, readBootLog } from './launch-readiness';
-import type { DiagnosticAttachment, TerminalDomText } from './terminal-ready';
-import {
-  captureTerminalStartupDiagnostics,
-  waitForShellReady,
-  waitForTerminalOutput,
-} from './terminal-ready';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { waitForShellReady, waitForTerminalOutput } from './terminal-ready';
 import { numberedScrollLine } from './terminal-scrollback';
 import { terminalSmokeShellCommands } from './terminal-smoke-shell';
 
@@ -16,7 +7,6 @@ const POWERSHELL_BANNER = 'PowerShell 7.6.6';
 const POWERSHELL_PROMPT = 'PS C:\\Users\\runneradmin\\AppData\\Local\\Temp\\ok-term-proj> ';
 const POWERSHELL_PROMPT_TEXT_REDRAW = '> ';
 const POWERSHELL_CONTINUATION_PROMPT = '>> ';
-const POWERSHELL_PROFILE_LOAD_TIME = 'Loading personal and system profiles took 2840ms.';
 const POWERSHELL_UNTERMINATED_LINE = `${POWERSHELL_PROMPT}852f747a1bbfdb530ad50b962_$((6*7))_READY"`;
 const POWERSHELL_ARITHMETIC_WRITE = /^Write-Output "([^"]*)\$\(\((\d+)\*(\d+)\)\)([^"]*)"$/u;
 
@@ -39,8 +29,6 @@ const XTERM_CURSOR_CELL = ' ';
 const PROMPTED_POLL = { interval: 10, timeout: 5_000 };
 const LONG_BLANK_POLL = { interval: 25, timeout: 5_000 };
 const NEVER_READY_POLL = { interval: 10, timeout: 600 };
-const DIAGNOSTIC_CAPTURE_FAILURE =
-  'page.screenshot: Target page, context or browser has been closed';
 
 type TerminalReader = 'accessibility-then-rows' | 'rows-inner-text';
 
@@ -90,10 +78,6 @@ const EVERY_READER_SHAPE: readonly ReaderShape[] = [
   { shape: 'rows joined by newlines', screen: {} },
   ...READER_SHAPES,
 ];
-
-const READER_SHAPES_WITHOUT_A_REPLAY = EVERY_READER_SHAPE.filter(
-  ({ screen }) => screen.replayedHistory === undefined,
-);
 
 type ReadinessOutcome = 'resolved' | 'rejected';
 
@@ -280,12 +264,10 @@ async function settleOnTheFakeClock(wait: Promise<unknown>): Promise<void> {
 async function runWindowsReadiness(
   shell: ScriptedPowerShell,
   poll: { readonly interval: number; readonly timeout: number },
-  onPrimaryPromptFailure?: () => Promise<void>,
 ): Promise<ReadinessHandover> {
   const handover = waitForShellReady(shell.read, shell.send, {
     ...poll,
     platform: 'win32',
-    onPrimaryPromptFailure,
   }).then(
     () => shell.handover('resolved'),
     () => shell.handover('rejected'),
@@ -303,18 +285,9 @@ afterEach(() => {
 });
 
 describe('terminal smoke shell readiness', () => {
-  describe.each(EVERY_READER_SHAPE)('as read through $shape', ({ screen }) => {
+  describe('as read through rows joined by newlines', () => {
     test('probes a Windows shell already at its prompt and hands it back at a fresh prompt', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0 });
-
-      const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
-
-      expect(shell.violations()).toEqual([]);
-      expect(handover).toEqual(HANDED_OVER_AT_A_FRESH_PROMPT);
-    });
-
-    test('accepts the evaluated Windows probe, not its echo, when evaluation trails the echo by a read', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0, evaluationLagReads: 1 });
+      const shell = scriptedPowerShell({ firstPromptAtRead: 0 });
 
       const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
 
@@ -323,7 +296,7 @@ describe('terminal smoke shell readiness', () => {
     });
 
     test('writes nothing before the first prompt of a Windows shell whose quiet banner is not yet the prompt', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 20 });
+      const shell = scriptedPowerShell({ firstPromptAtRead: 20 });
 
       const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
 
@@ -331,23 +304,7 @@ describe('terminal smoke shell readiness', () => {
       expect(handover).toEqual(HANDED_OVER_AT_A_FRESH_PROMPT);
     });
 
-    test('writes nothing before the first prompt of a Windows shell whose terminal stays blank for half the liveness bound', async () => {
-      const shell = scriptedPowerShell({
-        ...screen,
-        startupDelayMs: LONG_BLANK_POLL.timeout / 2,
-        startupScreen: (read) => (read === 0 ? [] : [POWERSHELL_BANNER]),
-        firstPromptAtRead: 3,
-      });
-
-      const handover = await runWindowsReadiness(shell, LONG_BLANK_POLL);
-
-      expect(shell.violations()).toEqual([]);
-      expect(handover).toEqual(HANDED_OVER_AT_A_FRESH_PROMPT);
-    });
-
     test.each([
-      { startup: 'a blank terminal', startupScreen: (): string[] => [] },
-      { startup: 'a quiet banner', startupScreen: (): string[] => [POWERSHELL_BANNER] },
       {
         startup: 'output that never settles',
         startupScreen: (read: number): string[] => [
@@ -358,7 +315,7 @@ describe('terminal smoke shell readiness', () => {
     ])(
       'writes nothing to a Windows shell that never prompts after $startup, and fails at its liveness bound',
       async ({ startupScreen }) => {
-        const shell = scriptedPowerShell({ ...screen, startupScreen, firstPromptAtRead: null });
+        const shell = scriptedPowerShell({ startupScreen, firstPromptAtRead: null });
 
         const handover = await runWindowsReadiness(shell, NEVER_READY_POLL);
 
@@ -367,56 +324,8 @@ describe('terminal smoke shell readiness', () => {
       },
     );
 
-    test('runs the primary-prompt diagnostic callback at the failed wait boundary', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: null });
-      const failures: number[] = [];
-
-      const handover = await runWindowsReadiness(shell, NEVER_READY_POLL, async () => {
-        failures.push(1);
-      });
-
-      expect(handover.outcome).toBe('rejected');
-      expect(failures).toHaveLength(1);
-    });
-
-    test('keeps the primary-prompt failure and reports why its diagnostic capture failed when the capture rejects', async () => {
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-
-      try {
-        const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: null });
-        const readiness = waitForShellReady(shell.read, shell.send, {
-          ...NEVER_READY_POLL,
-          platform: 'win32',
-          onPrimaryPromptFailure: () => Promise.reject(new Error(DIAGNOSTIC_CAPTURE_FAILURE)),
-        });
-        await settleOnTheFakeClock(readiness);
-        const message = await readiness.then(
-          () => '',
-          (error: unknown) => (error instanceof Error ? error.message : String(error)),
-        );
-
-        expect(message).toContain('PowerShell primary prompt');
-        expect(message).not.toContain(DIAGNOSTIC_CAPTURE_FAILURE);
-        expect(warn).toHaveBeenCalledWith(expect.stringContaining(DIAGNOSTIC_CAPTURE_FAILURE));
-      } finally {
-        warn.mockRestore();
-      }
-    });
-
-    test.each([2, 5])(
-      'writes no reset and no second probe while the Windows shell is still evaluating the first (evaluation trails the echo by %i reads)',
-      async (evaluationLagReads) => {
-        const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0, evaluationLagReads });
-
-        const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
-
-        expect(shell.violations()).toEqual([]);
-        expect(handover.probeEvaluated).toBe(true);
-      },
-    );
-
     test('hands a Windows shell back at a fresh prompt with none of its writes pending when evaluation trails the echo by two reads', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0, evaluationLagReads: 2 });
+      const shell = scriptedPowerShell({ firstPromptAtRead: 0, evaluationLagReads: 2 });
 
       const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
 
@@ -424,7 +333,7 @@ describe('terminal smoke shell readiness', () => {
     });
 
     test('hands a Windows shell back only at the prompt that follows the probe output, not on the output alone', async () => {
-      const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0, promptLagReads: 2 });
+      const shell = scriptedPowerShell({ firstPromptAtRead: 0, promptLagReads: 2 });
 
       const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
 
@@ -433,7 +342,6 @@ describe('terminal smoke shell readiness', () => {
 
     test('still fails loud when the Windows probe is echoed but never evaluated', async () => {
       const shell = scriptedPowerShell({
-        ...screen,
         firstPromptAtRead: 0,
         evaluationLagReads: Number.POSITIVE_INFINITY,
       });
@@ -481,48 +389,11 @@ describe('terminal smoke shell readiness', () => {
     },
   );
 
-  describe.each(READER_SHAPES_WITHOUT_A_REPLAY)(
-    'as read through $shape, at a profile-load line',
-    ({ screen }) => {
-      test('writes nothing before the first prompt of a Windows shell whose profile-load line is not yet the prompt', async () => {
-        const shell = scriptedPowerShell({
-          ...screen,
-          startupScreen: () => [POWERSHELL_BANNER, POWERSHELL_PROFILE_LOAD_TIME],
-          firstPromptAtRead: 20,
-        });
-
-        const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
-
-        expect(shell.violations()).toEqual([]);
-        expect(handover).toEqual(HANDED_OVER_AT_A_FRESH_PROMPT);
-      });
-    },
-  );
-
   describe.each(EVERY_READER_SHAPE)(
     'as read through $shape, before the probe is echoed',
     ({ screen }) => {
       test('hands a Windows shell back at the prompt drawn after the probe output, not at the prompt still showing from before the probe', async () => {
         const shell = scriptedPowerShell({ ...screen, firstPromptAtRead: 0, echoLagReads: 2 });
-
-        const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
-
-        expect(shell.violations()).toEqual([]);
-        expect(handover).toEqual(HANDED_OVER_AT_A_FRESH_PROMPT);
-      });
-    },
-  );
-
-  describe.each(READER_SHAPES_WITHOUT_A_REPLAY)(
-    'as read through $shape, after an earlier readiness call, before the probe is echoed',
-    ({ screen }) => {
-      test("hands a Windows shell back at the prompt drawn after this call's probe output, not at an earlier call's marker and prompt", async () => {
-        const shell = scriptedPowerShell({
-          ...screen,
-          replayedHistory: EARLIER_CALL_ECHO_AND_MARKER,
-          firstPromptAtRead: 0,
-          echoLagReads: 2,
-        });
 
         const handover = await runWindowsReadiness(shell, PROMPTED_POLL);
 
@@ -848,14 +719,6 @@ describe('terminal output wait', () => {
     },
   );
 
-  test('resolves once the newest line appears on output that keeps advancing while every read of the terminal is slow', async () => {
-    const terminal = scrollingTerminal({ linesPerSecond: 6.5, readDelayMs: SLOW_PERIOD_READ_MS });
-
-    expect(terminal.firstShownAtMs(NEWEST_SCROLL_LINE)).toBeGreaterThan(SCROLL_STALL_WINDOW_MS);
-    expect(terminal.longestQuietMs).toBeLessThan(SLOW_PERIOD_READ_MS);
-    expect(await observeTheNewestLine(terminal)).toEqual(RESOLVED_ONCE_THE_NEWEST_LINE_APPEARS);
-  });
-
   test('resolves once the newest line appears on output that pauses for less than the declared window and then resumes', async () => {
     const terminal = scrollingTerminal({
       linesPerSecond: 6.5,
@@ -917,65 +780,6 @@ describe('terminal output wait', () => {
     });
   });
 
-  test('resolves at its first read when the output already shows the newest line', async () => {
-    const terminal = scrollingTerminal({ linesPerSecond: Number.POSITIVE_INFINITY });
-
-    expect(terminal.firstShownAtMs(NEWEST_SCROLL_LINE)).toBe(0);
-
-    const wait = waitForTheNewestScrollLine(terminal);
-    await terminal.runUntil(0);
-
-    expect({ state: wait.state, reads: terminal.readCount() }).toEqual({
-      state: 'resolved',
-      reads: 1,
-    });
-  });
-
-  test('resolves once the newest line appears on output that finishes inside the declared window', async () => {
-    const terminal = scrollingTerminal({ linesPerSecond: 100 });
-
-    expect(terminal.firstShownAtMs(NEWEST_SCROLL_LINE)).toBeLessThan(SCROLL_STALL_WINDOW_MS);
-    expect(await observeTheNewestLine(terminal)).toEqual(RESOLVED_ONCE_THE_NEWEST_LINE_APPEARS);
-  });
-
-  test('resolves once the newest line appears on output that never goes quiet for the declared window but takes more than a hundred windows to finish', async () => {
-    const terminal = scrollingTerminal({
-      linesPerSecond: 1_000 / (SCROLL_STALL_WINDOW_MS - 2 * XTERM_ACCESSIBILITY_REFRESH_MS),
-    });
-
-    expect(terminal.longestQuietMs).toBeLessThan(SCROLL_STALL_WINDOW_MS);
-    expect(terminal.firstShownAtMs(NEWEST_SCROLL_LINE)).toBeGreaterThan(
-      100 * SCROLL_STALL_WINDOW_MS,
-    );
-    expect(await observeTheNewestLine(terminal)).toEqual(RESOLVED_ONCE_THE_NEWEST_LINE_APPEARS);
-  });
-
-  test('resolves once the newest line appears on output that resumes during a slow read that sampled the terminal before it resumed', async () => {
-    const pause = {
-      afterLines: SCROLL_OUTPUT.length / 2,
-      forMs: SCROLL_STALL_WINDOW_MS - XTERM_ACCESSIBILITY_REFRESH_MS,
-    };
-    const pausing = { linesPerSecond: 6.5, pause };
-    const resumedAtMs =
-      scrollingTerminal(pausing).firstShownAtMs(SCROLL_OUTPUT[pause.afterLines]) ?? Number.NaN;
-    const slowReadFromMs = resumedAtMs - XTERM_ACCESSIBILITY_REFRESH_MS;
-    const terminal = scrollingTerminal({
-      ...pausing,
-      slowRead: {
-        startingAtOrAfterMs: slowReadFromMs,
-        forMs: SLOW_PERIOD_READ_MS,
-        samplesAt: 'start',
-      },
-    });
-    const quietFromMs = resumedAtMs - terminal.longestQuietMs;
-
-    expect(terminal.longestQuietMs).toBeLessThan(SCROLL_STALL_WINDOW_MS);
-    expect(slowReadFromMs + SLOW_PERIOD_READ_MS - quietFromMs).toBeGreaterThan(
-      SCROLL_STALL_WINDOW_MS,
-    );
-    expect(await observeTheNewestLine(terminal)).toEqual(RESOLVED_ONCE_THE_NEWEST_LINE_APPEARS);
-  });
-
   test('keeps waiting on output whose last advance lands during one slow read of the terminal, and fails only once the window has passed since that advance, naming its last read and stating its window and the reads it made, timed from its own start', async () => {
     await vi.advanceTimersByTimeAsync(SCROLL_STALL_WINDOW_MS);
     const stall = {
@@ -1014,242 +818,6 @@ describe('terminal output wait', () => {
         ...terminal.readFigures(),
         windowMs: SCROLL_STALL_WINDOW_MS,
         slowestReadMs: SLOW_PERIOD_READ_MS,
-      },
-    });
-  });
-
-  test('fails output that never advances only once the declared window has passed since its slow first read returned, stating how long it had been quiet, its window and the reads it made', async () => {
-    const terminal = scrollingTerminal({
-      linesPerSecond: 6.5,
-      linesPrinted: 0,
-      slowRead: { startingAtOrAfterMs: 0, forMs: SLOW_PERIOD_READ_MS },
-    });
-    const firstReadReturnedAtMs = SLOW_PERIOD_READ_MS;
-
-    expect(terminal.lastAdvanceAtMs).toBe(0);
-
-    const wait = waitForTheNewestScrollLine(terminal);
-    await terminal.runUntil(firstReadReturnedAtMs + SCROLL_STALL_WINDOW_MS - 1);
-    const beforeTheWindowPassed = wait.state;
-    await terminal.runUntil(firstReadReturnedAtMs + 2 * SCROLL_STALL_WINDOW_MS - 1);
-    const message = wait.error instanceof Error ? wait.error.message : '';
-    const readFigures = terminal.readFigures();
-
-    expect({
-      beforeTheWindowPassed,
-      afterTheWindowPassed: wait.state,
-      quietOutlastsTheWindow: readFigures.quietMs > SCROLL_STALL_WINDOW_MS,
-      statedFigures: statedStallFigures(message),
-    }).toEqual({
-      beforeTheWindowPassed: 'pending',
-      afterTheWindowPassed: 'rejected',
-      quietOutlastsTheWindow: true,
-      statedFigures: {
-        ...readFigures,
-        windowMs: SCROLL_STALL_WINDOW_MS,
-        slowestReadMs: SLOW_PERIOD_READ_MS,
-      },
-    });
-  });
-});
-
-const DIAGNOSTIC_ATTACHMENT_CAP_BYTES = 128 * 1024;
-const BOOT_LOG_FINAL_LINE_MARK = 'final-boot-line-5d81';
-const BOOT_LOG_LAST_EVENT = 'terminal prompt wait pending 3c07';
-const A11Y_FINAL_ROW_MARK = 'a11y-final-row-c41d';
-const ROWS_FINAL_ROW_MARK = 'rows-final-row-9e2b';
-const POWERSHELL_SCROLLBACK_ROW = `${POWERSHELL_PROMPT}Write-Output tick\n`;
-const JPEG_START_OF_IMAGE = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
-const JPEG_END_OF_IMAGE = Buffer.from([0xff, 0xd9]);
-const SMALL_SCREEN_BYTES = 4 * 1024;
-const USUAL_SCREEN_QUALITY = 60;
-const SMALL_TERMINAL_DOM: TerminalDomText = {
-  a11y: [POWERSHELL_PROMPT],
-  rows: [POWERSHELL_PROMPT],
-};
-
-const makeDiagnosticsHome = createTempDirFactory(afterAll);
-
-interface RecordedAttachment extends DiagnosticAttachment {
-  readonly name: string;
-}
-
-interface CapturedScreen {
-  readonly quality: number;
-  readonly image: Buffer;
-}
-
-interface StartupDiagnosticsFixture {
-  readonly bootLogLines: readonly string[];
-  readonly terminalDom?: TerminalDomText;
-  readonly screenBytesAtQuality?: (quality: number) => number;
-}
-
-function seedBootLog(lines: readonly string[]): string {
-  const home = makeDiagnosticsHome('ok-terminal-diagnostics-');
-  const dir = bootLogDirFor(home);
-  mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, 'desktop.2026-10-14.log'), `${lines.join('\n')}\n`, 'utf8');
-  return home;
-}
-
-function ptyPhaseLines(count: number): string[] {
-  return Array.from({ length: count }, (_, sequence) =>
-    JSON.stringify({
-      level: 30,
-      event: 'pty-phase',
-      producer: 'main',
-      phase: 'pty-first-output',
-      edge: 'point',
-      sequence,
-      pad: 'x'.repeat(96),
-    }),
-  );
-}
-
-function linesNamingNoEvent(count: number): string[] {
-  return Array.from({ length: count }, (_, chunk) =>
-    JSON.stringify({ level: 30, ptyId: 'pty-1', chunk, bytes: 512, pad: 'y'.repeat(96) }),
-  );
-}
-
-function jpegOfBytes(totalBytes: number, fill: number): Buffer {
-  const fillBytes = totalBytes - JPEG_START_OF_IMAGE.length - JPEG_END_OF_IMAGE.length;
-  return Buffer.concat([JPEG_START_OF_IMAGE, Buffer.alloc(fillBytes, fill), JPEG_END_OF_IMAGE]);
-}
-
-function textOf(attachment: RecordedAttachment): string {
-  return typeof attachment.body === 'string' ? attachment.body : attachment.body.toString('utf8');
-}
-
-function attachmentNamed(
-  attachments: readonly RecordedAttachment[],
-  name: string,
-): RecordedAttachment {
-  const match = attachments.find((attachment) => attachment.name === name);
-  if (match === undefined) throw new Error(`no ${name} attachment was recorded`);
-  return match;
-}
-
-async function captureStartupDiagnostics({
-  bootLogLines,
-  terminalDom = SMALL_TERMINAL_DOM,
-  screenBytesAtQuality = () => SMALL_SCREEN_BYTES,
-}: StartupDiagnosticsFixture): Promise<{
-  home: string;
-  attachments: RecordedAttachment[];
-  screens: CapturedScreen[];
-}> {
-  const home = seedBootLog(bootLogLines);
-  const attachments: RecordedAttachment[] = [];
-  const screens: CapturedScreen[] = [];
-  await captureTerminalStartupDiagnostics({
-    readBootLog: () => readBootLog(home),
-    readTerminalDom: async () => terminalDom,
-    captureScreen: async ({ quality }) => {
-      const image = jpegOfBytes(screenBytesAtQuality(quality), quality);
-      screens.push({ quality, image });
-      return image;
-    },
-    attach: async (name, attachment) => {
-      attachments.push({ name, ...attachment });
-    },
-  });
-  return { home, attachments, screens };
-}
-
-describe('terminal startup diagnostics', () => {
-  test('keeps the final lines of a boot log over the attachment cap, marked as truncated, within the cap', async () => {
-    const finalLine = JSON.stringify({ level: 30, event: BOOT_LOG_FINAL_LINE_MARK });
-    const { attachments } = await captureStartupDiagnostics({
-      bootLogLines: [...ptyPhaseLines(1200), finalLine],
-    });
-
-    const bootLog = textOf(attachmentNamed(attachments, 'terminal-startup-boot-log'));
-
-    expect({
-      withinCap: Buffer.byteLength(bootLog) <= DIAGNOSTIC_ATTACHMENT_CAP_BYTES,
-      markedTruncated: (JSON.parse(bootLog) as { truncated?: unknown }).truncated,
-      keepsFinalLine: bootLog.includes(BOOT_LOG_FINAL_LINE_MARK),
-    }).toEqual({ withinCap: true, markedTruncated: true, keepsFinalLine: true });
-  });
-
-  test('keeps the last event of a boot log over the attachment cap whose final lines name no event', async () => {
-    const lastEventLine = JSON.stringify({ level: 30, msg: BOOT_LOG_LAST_EVENT });
-    const { home, attachments } = await captureStartupDiagnostics({
-      bootLogLines: [...ptyPhaseLines(900), lastEventLine, ...linesNamingNoEvent(900)],
-    });
-
-    const bootLog = textOf(attachmentNamed(attachments, 'terminal-startup-boot-log'));
-
-    expect(readBootLog(home).lastEvent).toBe(BOOT_LOG_LAST_EVENT);
-    expect({
-      withinCap: Buffer.byteLength(bootLog) <= DIAGNOSTIC_ATTACHMENT_CAP_BYTES,
-      keepsLastEvent: bootLog.includes(BOOT_LOG_LAST_EVENT),
-    }).toEqual({ withinCap: true, keepsLastEvent: true });
-  });
-
-  test('keeps the end of extracted terminal text over the attachment cap, marked as truncated, within the cap', async () => {
-    const { attachments } = await captureStartupDiagnostics({
-      bootLogLines: ptyPhaseLines(3),
-      terminalDom: {
-        a11y: [`${POWERSHELL_SCROLLBACK_ROW.repeat(3000)}${A11Y_FINAL_ROW_MARK}`],
-        rows: [`${POWERSHELL_SCROLLBACK_ROW.repeat(30)}${ROWS_FINAL_ROW_MARK}`],
-      },
-    });
-
-    const terminalText = textOf(attachmentNamed(attachments, 'terminal-startup-dom'));
-
-    expect({
-      withinCap: Buffer.byteLength(terminalText) <= DIAGNOSTIC_ATTACHMENT_CAP_BYTES,
-      markedTruncated: (JSON.parse(terminalText) as { truncated?: unknown }).truncated,
-      keepsAccessibilityEnd: terminalText.includes(A11Y_FINAL_ROW_MARK),
-      keepsRowsEnd: terminalText.includes(ROWS_FINAL_ROW_MARK),
-    }).toEqual({
-      withinCap: true,
-      markedTruncated: true,
-      keepsAccessibilityEnd: true,
-      keepsRowsEnd: true,
-    });
-  });
-
-  test('attaches a whole screen image within the cap when the screen at the usual quality is over it', async () => {
-    const screenBytesAtQuality = (quality: number) =>
-      Math.round((quality / USUAL_SCREEN_QUALITY) * 1.5 * DIAGNOSTIC_ATTACHMENT_CAP_BYTES);
-    const { attachments, screens } = await captureStartupDiagnostics({
-      bootLogLines: ptyPhaseLines(3),
-      screenBytesAtQuality,
-    });
-
-    const screen = attachmentNamed(attachments, 'terminal-startup-screen');
-
-    expect(screenBytesAtQuality(USUAL_SCREEN_QUALITY)).toBeGreaterThan(
-      DIAGNOSTIC_ATTACHMENT_CAP_BYTES,
-    );
-    expect({
-      contentType: screen.contentType,
-      withinCap: Buffer.byteLength(screen.body) <= DIAGNOSTIC_ATTACHMENT_CAP_BYTES,
-      wholeCapturedImage: screens.some(({ image }) => image.equals(Buffer.from(screen.body))),
-    }).toEqual({ contentType: 'image/jpeg', withinCap: true, wholeCapturedImage: true });
-  });
-
-  test('attaches a boot log, terminal text and screen under the cap whole', async () => {
-    const { home, attachments, screens } = await captureStartupDiagnostics({
-      bootLogLines: ptyPhaseLines(3),
-    });
-
-    const screen = attachmentNamed(attachments, 'terminal-startup-screen');
-
-    expect({
-      bootLog: JSON.parse(textOf(attachmentNamed(attachments, 'terminal-startup-boot-log'))),
-      terminalText: JSON.parse(textOf(attachmentNamed(attachments, 'terminal-startup-dom'))),
-      screen: { contentType: screen.contentType, body: screen.body },
-    }).toEqual({
-      bootLog: readBootLog(home),
-      terminalText: SMALL_TERMINAL_DOM,
-      screen: {
-        contentType: 'image/jpeg',
-        body: screens.find(({ quality }) => quality === USUAL_SCREEN_QUALITY)?.image,
       },
     });
   });

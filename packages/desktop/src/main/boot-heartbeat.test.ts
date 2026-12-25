@@ -114,14 +114,9 @@ describe('startBootHeartbeat beat() publishes a beat on demand, inside the same 
   test('publishes one beat now, with the elapsed time and the fields as they stand, and flushes it', () => {
     const h = harness();
     let stage = 'startup';
-    const heartbeat = startBootHeartbeat(
-      h.deps,
-      BOOT_HEARTBEAT_EVENTS.utilityWait,
-      'waiting',
-      () => ({
-        stage,
-      }),
-    );
+    const heartbeat = startBootHeartbeat(h.deps, BOOT_HEARTBEAT_EVENTS.boot, 'waiting', () => ({
+      stage,
+    }));
     const beat = beatOf(heartbeat);
     const betweenTicksMs = SPAWN_WAIT_HEARTBEAT_MS / 2;
     vi.advanceTimersByTime(betweenTicksMs);
@@ -130,7 +125,7 @@ describe('startBootHeartbeat beat() publishes a beat on demand, inside the same 
     beat();
 
     expect(h.lines).toEqual([
-      { event: BOOT_HEARTBEAT_EVENTS.utilityWait, elapsedMs: betweenTicksMs, stage: 'graduated' },
+      { event: BOOT_HEARTBEAT_EVENTS.boot, elapsedMs: betweenTicksMs, stage: 'graduated' },
     ]);
     expect(h.flushes()).toBe(1);
     expect(h.intervals[0]?.cleared).toBe(false);

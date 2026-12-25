@@ -80,7 +80,7 @@ describe('the fixture emits one boot-gap line per launch it registered', () => {
   it('reports the snapshot a give-up kept, and still attaches the log the disk no longer holds', async () => {
     const narration = [
       line('appReady', '2026-09-04T00:00:01.000Z'),
-      line('serverLockReady', '2026-09-04T00:00:14.428Z'),
+      line('serverSpawned', '2026-09-04T00:00:14.428Z'),
     ];
     const home = seedHome(narration);
     const app = {};
@@ -100,7 +100,7 @@ describe('the fixture emits one boot-gap line per launch it registered', () => {
 
   it('prefers the fuller on-disk log over an earlier snapshot, in that order', async () => {
     const early = [line('appReady', '2026-09-04T00:00:01.000Z')];
-    const whole = [...early, line('serverLockReady', '2026-09-04T00:00:14.428Z')];
+    const whole = [...early, line('serverSpawned', '2026-09-04T00:00:14.428Z')];
     const home = seedHome(whole);
     const app = {};
     rememberLaunchHome(app, home);

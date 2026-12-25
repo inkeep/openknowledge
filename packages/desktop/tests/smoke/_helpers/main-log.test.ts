@@ -15,7 +15,6 @@ import {
   redactedText,
   serverLogEventLine,
   serverLogEvents,
-  simulateOfflineSwitchesIn,
 } from './main-log';
 
 const homes: string[] = [];
@@ -471,39 +470,5 @@ describe('attachBackgroundHostLogEvents', () => {
       ),
     ).resolves.toBeUndefined();
     expect(attached).toEqual(['background-host-log-events-1']);
-  });
-});
-
-describe('simulateOfflineSwitchesIn', () => {
-  test('reads each Simulate Offline switch the background process made, in order, and nothing else', () => {
-    const log = [
-      JSON.stringify({
-        level: 30,
-        event: 'local-endpoint.simulated-offline',
-        enabled: true,
-        msg: 'on',
-      }),
-      JSON.stringify({
-        level: 30,
-        event: 'local-endpoint.relay-closed',
-        failure: 'simulated-offline',
-      }),
-      JSON.stringify({
-        level: 30,
-        event: 'local-endpoint.held-back',
-        of: 'local-endpoint.simulated-offline',
-        enabled: true,
-        count: 2,
-      }),
-      'not a log line',
-      JSON.stringify({
-        level: 30,
-        event: 'local-endpoint.simulated-offline',
-        enabled: false,
-        msg: 'off',
-      }),
-    ].join('\n');
-    expect(simulateOfflineSwitchesIn(log)).toEqual([true, false]);
-    expect(simulateOfflineSwitchesIn('')).toEqual([]);
   });
 });

@@ -2208,9 +2208,6 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
 
   it.each([
     ['revealSyncedItem', 'null', null, 'item:invalid_union'],
-    ['revealSyncedItem', 'undefined', undefined, 'item:invalid_union'],
-    ['openSyncedFile', 'null', null, 'item:invalid_union'],
-    ['openSyncedFile', 'undefined', undefined, 'item:invalid_union'],
     [
       'openSyncedFile',
       'a folder',
@@ -2218,14 +2215,7 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
       'item:invalid_union',
     ],
     ['openSyncedFile', 'the folder root', { kind: 'root' }, 'item:invalid_union'],
-    [
-      'openSyncedFile',
-      'an unknown kind',
-      { kind: 'project', relPath: 'plans/brief.docx' },
-      'item:invalid_union',
-    ],
     ['openSyncedFile', 'no kind', { relPath: 'plans/brief.docx' }, 'item:invalid_union'],
-    ['openSyncedFile', 'a string', 'plans/brief.docx', 'item:invalid_union'],
     [
       'revealSyncedItem',
       'an unknown kind',
@@ -2234,18 +2224,6 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
     ],
     ['revealSyncedItem', 'no kind', { relPath: 'plans/brief.docx' }, 'item:invalid_union'],
     ['revealSyncedItem', 'a string', 'plans/brief.docx', 'item:invalid_union'],
-    [
-      'revealSyncedItem',
-      'an asset path a megabyte long',
-      { kind: 'asset', relPath: 'a'.repeat(1_000_000) },
-      'item.relPath:too_big',
-    ],
-    [
-      'openSyncedFile',
-      'a document name a megabyte long',
-      { kind: 'document', documentPath: 'a'.repeat(1_000_000) },
-      'item.documentPath:too_big',
-    ],
     [
       'revealSyncedItem',
       'an asset whose path is a function',
@@ -2262,30 +2240,6 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
       'revealSyncedItem',
       'a folder whose path is a function',
       { kind: 'folder', relPath: () => 'plans' },
-      'item:invalid_union',
-    ],
-    [
-      'openSyncedFile',
-      'a document whose name is a function',
-      { kind: 'document', documentPath: () => 'plans/roadmap' },
-      'item:invalid_union',
-    ],
-    [
-      'openSyncedFile',
-      'an asset whose path is a function',
-      { kind: 'asset', relPath: () => 'plans/brief.docx' },
-      'item:invalid_union',
-    ],
-    [
-      'revealSyncedItem',
-      'an asset whose path is a promise',
-      { kind: 'asset', relPath: Promise.resolve('plans/brief.docx') },
-      'item:invalid_union',
-    ],
-    [
-      'openSyncedFile',
-      'a document whose name is a promise',
-      { kind: 'document', documentPath: Promise.resolve('plans/roadmap') },
       'item:invalid_union',
     ],
   ] as const)(

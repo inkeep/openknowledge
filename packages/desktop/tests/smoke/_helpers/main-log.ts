@@ -225,14 +225,6 @@ export interface BackgroundHostLogEvents {
   readonly body: string;
 }
 
-export function simulateOfflineSwitchesIn(text: string): boolean[] {
-  return text.split('\n').flatMap((line) => {
-    const fields = parsedObject(line);
-    if (fields === null || fields.event !== 'local-endpoint.simulated-offline') return [];
-    return typeof fields.enabled === 'boolean' ? [fields.enabled] : [];
-  });
-}
-
 export function backgroundHostLogEvents(
   home: string,
   limitBytes: number = SERVER_LOG_ATTACHMENT_BYTES,

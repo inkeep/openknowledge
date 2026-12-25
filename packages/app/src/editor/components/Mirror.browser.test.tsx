@@ -7,6 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { PageListContextBridge } from '@/components/PageListContext';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { PIXEL_PNG, showCloudBrainInDesktopWindow } from '@/lib/cloud-media-window.test-helper';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
@@ -138,6 +139,17 @@ test('a Mirror Source whose name has no value is labelled as unnamed', async () 
 
   await expect.element(page.getByText('(no name)')).toBeInTheDocument();
   await expect.element(page.getByText('Body')).toBeVisible();
+});
+
+test("in a desktop window on a Cloud brain, a mirrored picture loads from the link the Cloud answers for its source block's file", async () => {
+  const cloudWindow = showCloudBrainInDesktopWindow();
+  cloudWindow.answerLinks((path) => (path === 'media/picture.png' ? PIXEL_PNG : null));
+  renderWithI18n(inSession(<Mirror src="handbook/source.md" name="pictures" />));
+  sourceHolds('handbook/source.md', block('pictures', '![A mirrored picture](/media/picture.png)'));
+
+  const picture = page.getByRole('img', { name: 'A mirrored picture' });
+  await expect.poll(() => (picture.element() as HTMLImageElement).naturalWidth).toBeGreaterThan(0);
+  await expect.element(picture).toHaveAttribute('src', PIXEL_PNG);
 });
 
 const PLAN_MIRROR = '<Mirror src="plan.md" name="plan" />';

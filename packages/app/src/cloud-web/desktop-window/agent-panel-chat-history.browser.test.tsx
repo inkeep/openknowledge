@@ -91,6 +91,28 @@ const WORLD = {
 
 type World = Readonly<Record<ChatPlace, PlaceChats>>;
 
+function linkingBothBrains(place: PlaceChats, threadId: string): PlaceChats {
+  return {
+    ...place,
+    transcripts: {
+      [threadId]: [
+        { kind: 'user_message', content: 'Asked for the pages', ts: 10 },
+        {
+          kind: 'session_update',
+          update: {
+            sessionUpdate: 'agent_message_chunk',
+            content: {
+              type: 'text',
+              text: 'See [Q page](Q%20roadmap.md) and [P page](P%20doc.md).',
+            },
+          },
+          ts: 11,
+        },
+      ],
+    },
+  };
+}
+
 function listOf(world: World): OkAgentChat[] {
   return (['p', 'q', 'home'] as const).flatMap((place) =>
     world[place].threads.map(
@@ -257,26 +279,7 @@ test("Q's row shows the indicator its tab shows when Q's agent answers and when 
 });
 
 test("a page link in Q's chat opened from Chat history goes to Q's page", async () => {
-  const linking: PlaceChats = {
-    ...WORLD.q,
-    transcripts: {
-      'q-plans': [
-        { kind: 'user_message', content: 'Asked in Q plans', ts: 10 },
-        {
-          kind: 'session_update',
-          update: {
-            sessionUpdate: 'agent_message_chunk',
-            content: {
-              type: 'text',
-              text: 'See [Q page](Q%20roadmap.md) and [P page](P%20doc.md).',
-            },
-          },
-          ts: 11,
-        },
-      ],
-    },
-  };
-  const opened = await openHistoryOnP({}, { ...WORLD, q: linking });
+  const opened = await openHistoryOnP({}, { ...WORLD, q: linkingBothBrains(WORLD.q, 'q-plans') });
 
   await row('Q plans').click();
   const link = panel('Q plans').getByRole('link', { name: 'Q page' });
@@ -892,6 +895,48 @@ test('from a Cloud workspace, showing all workspaces lists the brains on this co
     .toMatchObject([{ threadId: 'q-plans', content: 'hello Q from Cloud' }]);
   expect(framesTo(opened.servers.p, 'prompt')).toEqual([]);
   expect(window.location.pathname).toBe(path);
+});
+
+test('from a brain on this computer, showing all workspaces lists a Cloud brain, and its chat opens beside the page, takes a reply and links to its own pages', async () => {
+  mainListsChats(
+    listOf(WORLD).map((chat) =>
+      chat.brain === BRAIN_OF.p ? { ...chat, brain: { kind: 'cloud', brainId: CLOUD_P_ID } } : chat,
+    ),
+  );
+  const opened = await openTwoBrainsAndHome(
+    { ...WORLD, p: linkingBothBrains(WORLD.p, 'p-chat') },
+    { start: 'q', pInCloud: true, listsEveryBrain: true },
+  );
+  await paneButton('Agents').click();
+  await expect.element(tab('Q plans')).toBeVisible();
+  await openHistory();
+  await expect.element(row('Q plans')).toBeVisible();
+  await expect.element(row('P notes')).not.toBeInTheDocument();
+  const path = window.location.pathname;
+
+  await showChatsFrom('All');
+  await expect.element(history().getByRole('heading', { name: /^P · / })).toBeVisible();
+  await row('P notes').click();
+
+  const link = panel('P notes').getByRole('link', { name: 'P page' });
+  await expect.element(link).toBeVisible();
+  await expect
+    .element(panel('P notes').getByRole('link', { name: 'Q page' }))
+    .not.toBeInTheDocument();
+  await expect.element(tab('P notes')).toHaveAccessibleName(/acme · P/);
+  await expect.element(composer('P notes')).toHaveFocus();
+  await userEvent.keyboard('hello P from this computer{Enter}');
+  await expect
+    .poll(() => framesTo(opened.servers.p, 'prompt'))
+    .toMatchObject([{ threadId: 'p-chat', content: 'hello P from this computer' }]);
+  expect(framesTo(opened.servers.q, 'prompt')).toEqual([]);
+  expect(window.location.pathname).toBe(path);
+
+  await link.click();
+  await opened.arrived('p');
+  await expect
+    .element(page.getByRole('treeitem', { name: 'P doc.md' }))
+    .toHaveAttribute('aria-selected', 'true');
 });
 
 test('a chat of Q opens where React mounts everything twice, as a development build does', async () => {

@@ -1,7 +1,6 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { UTILITY_INIT_TIMEOUT_MS } from '../../src/shared/boot-narration.ts';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { SMOKE_ENABLED, userDataDirFor } from './_helpers/platform-gate';
@@ -13,6 +12,7 @@ const ECHO_UTILITY_SOURCE =
   "process.parentPort.on('message', (event) => process.parentPort.postMessage(event.data));\n";
 
 const POSTED_BEFORE_SPAWN = 'posted before the utility spawned';
+const REPLY_BOUND_MS = 20_000;
 
 test.describe('Electron utilityProcess keeps the pre-spawn behaviour the forked project server wait relies on', () => {
   test.skip(!SMOKE_ENABLED, 'Set OK_DESKTOP_E2E_SMOKE=1 to run Electron smoke tests.');
@@ -75,7 +75,7 @@ test.describe('Electron utilityProcess keeps the pre-spawn behaviour the forked 
         if (!afterSpawn.settled) child.kill();
         return { killedBeforeSpawn, pidBeforeSpawn, ...afterSpawn };
       },
-      { entry: echoUtilityEntry, message: POSTED_BEFORE_SPAWN, boundMs: UTILITY_INIT_TIMEOUT_MS },
+      { entry: echoUtilityEntry, message: POSTED_BEFORE_SPAWN, boundMs: REPLY_BOUND_MS },
     );
 
     expect(observed).toEqual({

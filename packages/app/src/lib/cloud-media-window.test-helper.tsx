@@ -224,8 +224,9 @@ export function showCloudBrainInDesktopWindow(
           version,
           etag: `"${key}"`,
           size: 1,
-          contentType: 'image/png',
-          assetClass: 'png',
+          ...(path.endsWith('.pdf')
+            ? { contentType: 'application/pdf', assetClass: 'pdf' }
+            : { contentType: 'image/png', assetClass: 'png' }),
           source: 'upload',
           createdBy: { id: 'acct-ada', name: 'Ada', image: null, email: '' },
           actor: null,

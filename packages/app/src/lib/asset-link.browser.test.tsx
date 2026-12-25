@@ -259,6 +259,30 @@ describe('a Cloud brain in a desktop window loads its media from the link /v1 an
     expect(window.linkReadsOf('docs/brief.pdf')).toBe(1);
   });
 
+  test('an older version of a PDF opens from the link of that version', async () => {
+    const window = showCloudBrainInDesktopWindow();
+    const older = stubContentHost().link(onePagePdf(), 'application/pdf');
+    const { version } = STORED_VERSION;
+    window.answerLinks((path) => (path === `docs/brief.pdf@${version}` ? older : null));
+    const view = renderWithI18n(
+      <FileVersionPreview
+        path="docs/brief.pdf"
+        assetId={assetIdOf('docs/brief.pdf')}
+        entry={{ ...STORED_VERSION, assetId: assetIdOf('docs/brief.pdf'), name: 'brief.pdf' }}
+        current={false}
+        restoreOutcome={null}
+        onRestore={null}
+        onClose={() => {}}
+        onUnreadable={() => {}}
+        failureId="version-failure"
+      />,
+    );
+
+    await pdfShown(view.container);
+
+    expect(window.linkReadsOf(`docs/brief.pdf@${version}`)).toBe(1);
+  });
+
   test("a file link's text preview reads the stored file through its link", async () => {
     const window = showCloudBrainInDesktopWindow();
     const host = stubContentHost();

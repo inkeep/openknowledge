@@ -148,7 +148,7 @@ function TurnOffCodex() {
 }
 
 function arriveFromHome(
-  ask: { prompt: string; agent: string; agentName: string },
+  ask: { prompt: string; agent: string; agentName: string; doc?: JSONContent },
   files: readonly File[] = [],
 ) {
   rememberHomeAsk({ brainPath: window.location.pathname, ...ask }, files);
@@ -285,6 +285,30 @@ describe('a prompt sent from Home', () => {
       agent: { source: 'registry', id: 'codex-acp' },
       prompt: 'Summarize this week',
     });
+  });
+
+  test('carries a page mentioned on Home as a file for the agent to reference', async () => {
+    arriveFromHome({
+      prompt: 'Read @notes/plan.md',
+      agent: CODEX,
+      agentName: 'Codex',
+      doc: {
+        type: 'doc',
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Read ' },
+              { type: 'composerMention', attrs: { path: 'notes/plan.md', label: 'Plan' } },
+            ],
+          },
+        ],
+      },
+    });
+    renderComposer();
+
+    await expect.poll(() => launches.length).toBe(1);
+    expect(launches[0]?.prompt).toBe('Read @notes/plan.md\n\nAlso reference:\n\n@notes/plan.md');
   });
 
   test('sends a Home ask to an in-app agent while the brain folder is still unknown', async () => {

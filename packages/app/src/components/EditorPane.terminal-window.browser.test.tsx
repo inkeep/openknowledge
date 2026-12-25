@@ -9,6 +9,7 @@ import {
   trackedTerminalPaneAnswers,
 } from '@/cloud-web/desktop-window/terminal-pane-answers.test-helper';
 import { legacyDockArrangement, withDockTerminalPlacement } from '@/lib/dock-arrangement-store';
+import { dockPaneExtent } from '@/lib/dock-tree';
 import { emitLocalMenuAction } from '@/lib/local-menu-action-bus';
 import { BRAIN_NOTE_TEXT, openBrainWindow } from './brain-window.test-helper';
 import {
@@ -89,14 +90,14 @@ test('the terminal spans under the files, page and side panel but not the chat, 
   expect(shownBox('#doc-panel').width).toBeCloseTo(sidePanel.width, 0);
 });
 
-test('a stored layout with no terminal in it opens the terminal at the bottom, and moving it then never rewrites the retired layout keys', async () => {
+test('a stored layout with no terminal in it opens the terminal at the bottom, where the height it is dragged to is stored and back when it is shown again, and moving it then never rewrites the retired layout keys', async () => {
   const retired = {
     'ok-terminal-placement-v1': 'future-home',
     'ok-terminal-right-width-v1': 'not-a-width',
     'ok-terminal-width-v1': 'not-a-width',
     'ok-terminal-height-v1': 'not-a-height',
   };
-  const storedLayout = () => JSON.parse(localStorage.getItem(STORED_LAYOUT) ?? 'null');
+  const storedLayout = () => localStorage.getItem(STORED_LAYOUT) ?? '';
   localStorage.setItem(
     STORED_LAYOUT,
     JSON.stringify({
@@ -117,9 +118,29 @@ test('a stored layout with no terminal in it opens the terminal at the bottom, a
 
   await expect.poll(() => requests.start).toEqual(['pane-terminal-1']);
   expect(card('terminal').top).toBeGreaterThanOrEqual(card('editor').bottom);
+
+  const openedHeight = card('terminal').height;
+  const seam = shownBox('[role="separator"][aria-label="Resize Terminal"]');
+  const x = seam.x + seam.width / 2;
+  await userEvent.pointer([
+    { keys: '[MouseLeft>]', coords: { x, y: seam.y + seam.height / 2 } },
+    { coords: { x, y: seam.y + seam.height / 2 - 120 } },
+    { keys: '[/MouseLeft]' },
+  ]);
+  await expect.poll(() => card('terminal').height - openedHeight).toBeCloseTo(120, 0);
+  const draggedHeight = card('terminal').height;
+  await expect
+    .poll(() => dockPaneExtent(JSON.parse(storedLayout()).tree, 'terminal', 'column'))
+    .toBeCloseTo(draggedHeight / (draggedHeight + card('editor').height), 2);
+  await paneButton('Terminal').click();
+  await expect.element(paneUnit('terminal')).not.toBeVisible();
+  await paneButton('Terminal').click();
+  await expect.element(paneUnit('terminal')).toBeVisible();
+  await expect.poll(() => card('terminal').height).toBeCloseTo(draggedHeight, 0);
+
   await page.getByRole('button', { name: 'Move Terminal to right', exact: true }).click();
   await expect.poll(() => card('terminal').left).toBeGreaterThanOrEqual(card('editor').right);
-  await expect.poll(() => JSON.stringify(storedLayout())).toContain('"pane":"terminal"');
+  await expect.poll(storedLayout).toContain('"pane":"terminal"');
   await page.getByRole('button', { name: 'Move Terminal to bottom', exact: true }).click();
   await expect.poll(() => card('terminal').top).toBeGreaterThanOrEqual(card('editor').bottom);
   expect(
@@ -192,7 +213,7 @@ test('showing the terminal or Agents in a narrow window reports it to the app me
     ]);
 });
 
-test('the Ask AI box stays under a page and a folder with its draft while the terminal is open', async () => {
+test('the Ask AI box stays under a page and a folder with its draft while the terminal is open, and Escape stays with the terminal', async () => {
   const { terminal } = trackedTerminalPaneAnswers({ clis: true });
   await openPaneWindow({ terminal, documents: ['note.md', 'plans/idea.md'] });
   await openPaneDocument();
@@ -202,6 +223,10 @@ test('the Ask AI box stays under a page and a folder with its draft while the te
   await openTerminalPane();
   await expect.element(ask).toBeVisible();
   await expect.element(ask).toHaveTextContent('draft kept beside the terminal');
+  const terminalInput = page.getByRole('textbox', { name: 'Terminal input' });
+  await expect.element(terminalInput).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(terminalInput).toHaveFocus();
 
   await page.getByRole('treeitem', { name: 'plans', exact: true }).dblClick();
   await expect.element(page.getByTestId('composer-context-chip-file-plans')).toBeVisible();

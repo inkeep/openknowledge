@@ -3,7 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { LOCAL_HOST_SANDBOX_MARKER } from '@inkeep/openknowledge-core/server';
-import type { ElectronApplication, Locator, Page, Request } from '@playwright/test';
+import type { ElectronApplication, Locator, Page } from '@playwright/test';
 import { z } from 'zod';
 import { expect } from './smoke-test';
 
@@ -76,63 +76,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     ]),
   );
   return receiptPath;
-}
-
-const AGENT_LIST_READ = /\/(?:api\/acp|agents)\/catalog$/;
-const AGENT_LIST_READ_BOUND_MS = 40_000;
-
-export interface WithdrawnAgents {
-  readonly listReadsOpen: () => number;
-  readonly restore: () => void;
-}
-
-export function withdrawAgents(page: Page, agentsFile: string): WithdrawnAgents {
-  const listed = readFileSync(agentsFile, 'utf8');
-  const open = new Set<Request>();
-  let restored = false;
-  page.on('request', (request) => {
-    if (!restored && AGENT_LIST_READ.test(new URL(request.url()).pathname)) open.add(request);
-  });
-  const ended = (request: Request) => {
-    open.delete(request);
-  };
-  page.on('requestfinished', ended);
-  page.on('requestfailed', ended);
-  writeFileSync(agentsFile, '[]');
-  return {
-    listReadsOpen: () => open.size,
-    restore: () => {
-      restored = true;
-      writeFileSync(agentsFile, listed);
-    },
-  };
-}
-
-async function attachmentAgentRegistered(page: Page): Promise<boolean> {
-  return page.evaluate(
-    (id) => (localStorage.getItem('ok-acp-registered-agents-v1') ?? '').includes(id),
-    ATTACHMENT_AGENT_ID,
-  );
-}
-
-export async function putAgentsBack(page: Page, withdrawn: WithdrawnAgents): Promise<void> {
-  await expect
-    .poll(() => withdrawn.listReadsOpen(), {
-      timeout: AGENT_LIST_READ_BOUND_MS,
-      message: 'an agent list read made while the agents file was empty never finished',
-    })
-    .toBe(0);
-  withdrawn.restore();
-  await expect
-    .poll(
-      async () => {
-        await registerAttachmentAgent(page);
-        await page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 1_000)));
-        return attachmentAgentRegistered(page);
-      },
-      { timeout: 15_000 },
-    )
-    .toBe(true);
 }
 
 export async function registerAttachmentAgent(page: Page): Promise<void> {

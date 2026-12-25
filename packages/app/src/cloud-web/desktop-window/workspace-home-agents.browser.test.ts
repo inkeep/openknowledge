@@ -16,6 +16,7 @@ import { cloudBrainAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
 import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { documentContent } from '@/test-utils/document-versions-fetch.test-helper';
+import { documentItem, filesAnswer } from '@/test-utils/file-items.test-helper';
 import { BRAIN_SERVER, serveBrainToThePage } from './brain-server-stand-in.test-helper';
 import {
   type BrainThreadServerOptions,
@@ -61,18 +62,29 @@ const WORKSPACE = {
   },
 } satisfies PublicApiOutputs['workspaces']['list']['items'][number];
 
-const HANDBOOK = {
-  ...cloudBrainAnswer({
-    brainId: '0195ca00-0000-7000-8000-000000000001',
-    workspaceId: WORKSPACE.id,
-    alias: 'handbook',
-  }),
-  name: 'Handbook',
-};
+function acmeBrain(brainId: string, alias: string, name: string) {
+  const brain = cloudBrainAnswer({ brainId, workspaceId: WORKSPACE.id, alias });
+  if (brain.kind !== 'cloud') throw new Error('the fixture brain is not a Cloud brain');
+  return { ...brain, name };
+}
+
+const HANDBOOK = acmeBrain('0195ca00-0000-7000-8000-000000000001', 'handbook', 'Handbook');
+const ROADMAP = acmeBrain('0195ca00-0000-7000-8000-000000000002', 'roadmap', 'Roadmap');
 
 const CODEX = { source: 'registry', id: 'codex-acp', name: 'Codex', supported: true } as const;
 const CATALOG = {
-  agents: [{ ...CODEX, version: '1.0.0', featured: true }],
+  agents: [
+    {
+      ...CODEX,
+      version: '1.0.0',
+      description: null,
+      license: null,
+      iconUrl: null,
+      website: null,
+      harness: null,
+      featured: true,
+    },
+  ],
   stale: false,
   registryUnreachable: false,
   maxThreads: 1,
@@ -258,6 +270,37 @@ const CODEX_AWAITING_SIGN_IN = {
   lastSeq: 0,
   archived: false,
 } satisfies ThreadInfo;
+
+test("the @ of a Cloud workspace Home's Ask box lists the pages of the brain chosen there and of no other", async () => {
+  await openAcmeHome({
+    answerMore: (endpoint) => {
+      endpoint.answerCloud('workspaces.brains.list', () => ({
+        items: [HANDBOOK, ROADMAP],
+        nextCursor: null,
+      }));
+      endpoint.answerCloud('brains.files.list', (request) => {
+        const page = request.url.includes(HANDBOOK.id) ? 'handbook only.md' : 'roadmap only.md';
+        return filesAnswer([documentItem(page)])(request);
+      });
+    },
+  });
+  const home = page.getByRole('main');
+  for (const [brain, listed] of [
+    ['Handbook', 'handbook only'],
+    ['Roadmap', 'roadmap only'],
+  ] as const) {
+    await home.getByRole('button', { name: /^(Choose a brain$|Brain: )/ }).click();
+    await page.getByRole('menuitemradio', { name: brain, exact: true }).click();
+    await home.getByRole('textbox', { name: 'Ask an agent' }).click();
+    await userEvent.keyboard('@');
+
+    await expect.element(page.getByRole('option', { name: new RegExp(listed) })).toBeVisible();
+    expect(page.getByRole('option', { name: / only/ }).elements()).toHaveLength(1);
+
+    await userEvent.keyboard('{Escape}{Backspace}');
+    await expect.element(page.getByRole('option')).not.toBeInTheDocument();
+  }
+});
 
 test("Open terminal to sign in in a workspace Home chat opens Home's terminal running that agent's CLI", async () => {
   const { terminal, requests } = trackedTerminalPaneAnswers({ clis: true });

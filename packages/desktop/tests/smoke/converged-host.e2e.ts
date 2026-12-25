@@ -338,6 +338,14 @@ test.describe('the packaged app on the store-backed local host', () => {
     await showLocalBrain(main, opened.brainId, storedDocumentPath('note.md'));
     await expect(editorBody(main)).toContainText('Seeded prose', { timeout: 30_000 });
 
+    await test.step('an edit made to the file on disk shows on the page', async () => {
+      writeFileSync(join(brainDir, 'note.md'), '# Note\n\nRewritten outside the app.\n');
+      await expect(editorBody(main)).toContainText('Rewritten outside the app.', {
+        timeout: 30_000,
+      });
+      await expect(editorBody(main)).not.toContainText('Seeded prose');
+    });
+
     await test.step('an edit typed in the editor is saved to the file', async () => {
       const typed = ' Typed through the store-backed host.';
       await typeAtEnd(main, typed);
@@ -347,14 +355,6 @@ test.describe('the packaged app on the store-backed local host', () => {
           message: 'the typed text never reached note.md',
         })
         .toContain(typed.trim());
-    });
-
-    await test.step('an edit made to the file on disk shows on the page', async () => {
-      writeFileSync(join(brainDir, 'note.md'), '# Note\n\nRewritten outside the app.\n');
-      await expect(editorBody(main)).toContainText('Rewritten outside the app.', {
-        timeout: 30_000,
-      });
-      await expect(editorBody(main)).not.toContainText('Seeded prose');
     });
 
     await test.step('`ok mcp` finds the host that serves the brain and reads the file through it', async () => {

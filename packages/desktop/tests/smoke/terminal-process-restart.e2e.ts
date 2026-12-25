@@ -55,6 +55,7 @@ const ENABLED = process.env.OK_DESKTOP_E2E_SMOKE === '1';
 const PRIMARY_MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const SECOND_TAB_LABEL = process.platform === 'win32' ? 'process second' : 'Terminal 2';
 const TERMINAL_UNIT = '#dock-unit-terminal';
+const AGENTS_UNIT = '#dock-unit-agents';
 
 interface RestartSeed {
   tmpHome: string;
@@ -146,11 +147,27 @@ async function openTerminal(page: Page): Promise<void> {
   );
 }
 
+const headerPaneButton = (page: Page, pane: 'Agents' | 'Terminal') =>
+  page.locator('header[data-app-header]').getByRole('button', { name: pane, exact: true });
+
 async function expectAgentsPaneShown(page: Page): Promise<void> {
-  await expect(page.locator('#dock-unit-agents')).toBeVisible({ timeout: 25_000 });
-  await expect(
-    page.locator('header[data-app-header]').getByRole('button', { name: 'Agents', exact: true }),
-  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator(AGENTS_UNIT)).toBeVisible({ timeout: 25_000 });
+  await expect(headerPaneButton(page, 'Agents')).toHaveAttribute('aria-pressed', 'true');
+}
+
+async function expectViewMenuNames(
+  page: Page,
+  shown: { terminalVisible: boolean; agentPanelVisible: boolean },
+): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async () => (await window.okDesktop?.menu.dispatch({ kind: 'query' }))?.viewMenuState,
+        ),
+      { message: 'the panes the View menu takes for shown', timeout: 10_000 },
+    )
+    .toMatchObject(shown);
 }
 
 async function openBareTab(page: Page): Promise<void> {
@@ -267,13 +284,16 @@ test.describe('terminal process restart', () => {
   test.skip(!PTY_PLATFORM_SUPPORTED, PTY_PLATFORM_SKIP_REASON);
   test.skip(!TARGET.exists, TARGET.missingReason);
 
-  test('restores the open Terminal and Agents, placement, relative width, tab order, and active tab in a separate Electron process', async ({
+  test('restores the open Terminal, placement, relative width, tab order, and active tab in a separate Electron process, where Agents closed before the quit stays closed, and in the next the open Agents beside a Terminal hidden before the quit', async ({
     captureStderrFor,
   }) => {
     failIfEarlierAttemptFoundCrashDump(test.info());
     const seed = seedRestartProfile();
     const firstApp = await launchRestartProfile(seed);
-    captureStderrFor(firstApp, { home: seed.tmpHome });
+    captureStderrFor(firstApp, {
+      home: seed.tmpHome,
+      cleanupDirs: [seed.tmpHome, seed.projectDir],
+    });
     const firstProcess = firstApp.process();
     const firstDumps = await watchCrashDumps(firstApp);
     const firstPage = await showBrain(firstApp, seed);
@@ -290,6 +310,14 @@ test.describe('terminal process restart', () => {
     await waitForShellsFirstOutput(firstPage, 2);
     await dispatchRendererMenuAction(firstPage, 'toggle-agent-panel');
     await expectAgentsPaneShown(firstPage);
+    await dispatchRendererMenuAction(firstPage, 'toggle-agent-panel');
+    await expect(firstPage.locator(AGENTS_UNIT)).toBeHidden();
+    await expect(headerPaneButton(firstPage, 'Agents')).toHaveAttribute('aria-pressed', 'false');
+    await expect
+      .poll(() => firstPage.evaluate(() => window.okDesktop?.terminal.getDockState()), {
+        message: 'the app has the closed Agents pane to restore',
+      })
+      .toMatchObject({ agentPanelVisible: false });
     expect
       .soft(
         await crashDumpsLeftByQuit(firstApp, firstProcess, firstDumps),
@@ -298,10 +326,9 @@ test.describe('terminal process restart', () => {
       .toEqual([]);
 
     const secondApp = await launchRestartProfile(seed);
-    captureStderrFor(secondApp, {
-      home: seed.tmpHome,
-      cleanupDirs: [seed.tmpHome, seed.projectDir],
-    });
+    captureStderrFor(secondApp, { home: seed.tmpHome });
+    const secondProcess = secondApp.process();
+    const secondDumps = await watchCrashDumps(secondApp);
     const secondPage = await showBrain(secondApp, seed);
     await setWindowSize(secondApp, secondPage, 1900, 900);
     await expect(secondPage.locator(TERMINAL_CARD)).toHaveAttribute('data-placement', 'right', {
@@ -328,9 +355,16 @@ test.describe('terminal process restart', () => {
       (share) => expect(Math.abs(share - retainedShare)).toBeLessThan(0.01),
       { reading: 'terminal share', of: 'the right dock row', budget: restoredTail },
     );
-    await expectAgentsPaneShown(secondPage);
+    await expect(
+      secondPage.locator(AGENTS_UNIT),
+      'Agents closed before a quit stays closed in the next start',
+    ).toBeHidden();
+    await expect(headerPaneButton(secondPage, 'Agents')).toHaveAttribute('aria-pressed', 'false');
     await waitForShellsFirstOutput(secondPage, 2);
+    await expectViewMenuNames(secondPage, { terminalVisible: true, agentPanelVisible: false });
 
+    await dispatchRendererMenuAction(secondPage, 'toggle-agent-panel');
+    await expectAgentsPaneShown(secondPage);
     await dispatchRendererMenuAction(secondPage, 'toggle-terminal');
     await expect(secondPage.locator(TERMINAL_UNIT)).toBeHidden();
     await secondPage.reload({ waitUntil: 'domcontentloaded' });
@@ -339,5 +373,22 @@ test.describe('terminal process restart', () => {
       secondPage.locator(TERMINAL_UNIT),
       'a Terminal hidden before a reload stays hidden once the saved panes are back',
     ).toBeHidden();
+    expect
+      .soft(
+        await crashDumpsLeftByQuit(secondApp, secondProcess, secondDumps),
+        'crash dumps the second quit left, each attached to this report',
+      )
+      .toEqual([]);
+
+    const thirdApp = await launchRestartProfile(seed);
+    captureStderrFor(thirdApp, { home: seed.tmpHome });
+    const thirdPage = await showBrain(thirdApp, seed);
+    await expectAgentsPaneShown(thirdPage);
+    await expect(
+      thirdPage.locator(TERMINAL_UNIT),
+      'a Terminal hidden before a quit stays hidden in the next start',
+    ).toBeHidden();
+    await expect(headerPaneButton(thirdPage, 'Terminal')).toHaveAttribute('aria-pressed', 'false');
+    await expectViewMenuNames(thirdPage, { terminalVisible: false, agentPanelVisible: true });
   });
 });

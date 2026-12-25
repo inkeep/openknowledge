@@ -707,9 +707,8 @@ test.describe('packaged single-file shared shell', () => {
       await expect(chatCard).toBeHidden();
       await expect(chatButton).toHaveCount(0);
       await expect(editorCard.locator('header[data-editor-header]')).toContainText('standalone');
-      await expect(
-        editorCard.locator('header[data-editor-header] [data-doc-panel-toggle]'),
-      ).toBeVisible();
+      const panelToggle = editorCard.locator('header[data-editor-header] [data-doc-panel-toggle]');
+      await expect(panelToggle).toBeVisible();
       await expect(globalHeader.locator('[data-doc-panel-toggle]')).toHaveCount(0);
       await expect(terminalButton).toBeVisible();
 
@@ -720,6 +719,8 @@ test.describe('packaged single-file shared shell', () => {
         ).setContentSize(1000, 600, false);
       });
       await expect.poll(() => editor.evaluate(() => window.innerWidth)).toBe(1000);
+      if ((await panelToggle.getAttribute('aria-expanded')) === 'false') await panelToggle.click();
+      await expect(editor.locator('#doc-panel')).toBeVisible();
       const panelHandle = editor.locator('[data-doc-panel-handle]');
       await panelHandle.hover();
       const handleBounds = await panelHandle.boundingBox();
@@ -739,7 +740,7 @@ test.describe('packaged single-file shared shell', () => {
       });
       await expect.poll(() => editor.evaluate(() => window.innerWidth)).toBe(767);
       await expect(editor.locator('#doc-panel')).toBeHidden();
-      await editorCard.locator('header[data-editor-header] [data-doc-panel-toggle]').click();
+      await panelToggle.click();
       const informationCover = editor.locator('[data-doc-panel-cover]');
       await expect(informationCover).toBeVisible();
       await expect(informationCover.getByRole('heading', { name: 'Outline' })).toBeVisible();

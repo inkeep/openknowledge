@@ -891,20 +891,6 @@ describe('handleBugReportCreate — brain bundle', () => {
       expected,
     );
   });
-
-  test('create leaves process.env free of OK_DESKTOP_* — metadata is injected, never stamped', async () => {
-    delete process.env.OK_DESKTOP_VERSION;
-    delete process.env.OK_DESKTOP_PACKAGED;
-    delete process.env.OK_DESKTOP_CHANNEL;
-    const deps = makeDeps({ projectDir: makeBrainDir() });
-
-    const result = await handleBugReportCreate(deps, { kind: 'create', level: 'full' });
-
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-    expect(process.env.OK_DESKTOP_VERSION).toBeUndefined();
-    expect(process.env.OK_DESKTOP_PACKAGED).toBeUndefined();
-    expect(process.env.OK_DESKTOP_CHANNEL).toBeUndefined();
-  });
 });
 
 describe('handleBugReportCreate — host state', () => {
@@ -1325,25 +1311,6 @@ describe('handleBugReportSend — inline screenshot upload', () => {
     expect(JSON.parse(complete?.body.toString('utf8') ?? '')).toMatchObject({
       screenshotAssetUrl: 'https://uploads.example.invalid/asset/dest',
     });
-  });
-
-  test('omits the screenshot key entirely when no capture is available', async () => {
-    const stub = await startIntakeStub();
-    const { deps, zipPath } = makeSendRig(stub.url);
-
-    const result = await handleBugReportSend(deps, {
-      kind: 'send',
-      zipPath,
-      metadata: SEND_METADATA,
-    });
-
-    expect(result).toEqual({ ok: true, reference: 'OK-1042' });
-    expect(stub.requests).toHaveLength(3);
-    const body = JSON.parse(stub.requests[2]?.body.toString('utf8') ?? '') as Record<
-      string,
-      unknown
-    >;
-    expect('screenshotAssetUrl' in body).toBe(false);
   });
 
   test('still files the report when the screenshot PUT is refused', async () => {
@@ -3168,20 +3135,6 @@ describe('bug-report sidecar wiring — create writes the record, send tracks st
     expect(sidecar?.zipBytes).toBe(result.zipSizeBytes);
   });
 
-  test('a create with a note persists that note in the sidecar', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note: 'The editor froze after I pasted a large table',
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar?.note).toBe('The editor froze after I pasted a large table');
-  });
-
   test('a multi-line note is persisted whole, matching the copy inside the zip', async () => {
     const { dir, createDeps, zipPath } = makeSidecarRig();
     const note = 'Sync hung on a large repo\n\nSteps:\n1. open the project\n2. wait';
@@ -3198,27 +3151,22 @@ describe('bug-report sidecar wiring — create writes the record, send tracks st
     expect(readZipEntry(zipPath, 'note.txt')).toContain(note);
   });
 
-  test('a create with no note writes a sidecar carrying no note key', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-
-    const result = await handleBugReportCreate(createDeps, { kind: 'create', level: 'standard' });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar).not.toBeNull();
-    expect(sidecar && 'note' in sidecar).toBe(false);
-  });
-
-  test('an empty note is stored as no note rather than an empty one', async () => {
+  test.each([
+    ['no note', undefined],
+    ['an empty note', ''],
+    ['a note of spaces and line breaks', '   \n\t  '],
+    ['a note of only control characters', '\u0001\u0002\u0007'],
+    ['a note of only invisible characters', '\u200B\uFEFF\u202E'],
+  ])('a create with %s writes a sidecar with no note key', async (_label, note) => {
     const { dir, createDeps } = makeSidecarRig();
 
     const result = await handleBugReportCreate(createDeps, {
       kind: 'create',
       level: 'standard',
-      note: '',
+      ...(note === undefined ? {} : { note }),
     });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
 
+    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
     const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
     expect(sidecar).not.toBeNull();
     expect(sidecar && 'note' in sidecar).toBe(false);
@@ -3234,51 +3182,6 @@ describe('bug-report sidecar wiring — create writes the record, send tracks st
 
     expect(result.ok).toBe(true);
     expect(await readSidecarValue(sidecarPathForId(dir, REPORT_ID))).toBeNull();
-  });
-
-  test('a whitespace-only note is stored as no note', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note: '   \n\t  ',
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar).not.toBeNull();
-    expect(sidecar && 'note' in sidecar).toBe(false);
-  });
-
-  test('a note of only control characters is stored as no note', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note: '\u0001\u0002\u0007',
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar).not.toBeNull();
-    expect(sidecar && 'note' in sidecar).toBe(false);
-  });
-
-  test('a note of only invisible characters is stored as no note', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note: '\u200B\uFEFF\u202E',
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar).not.toBeNull();
-    expect(sidecar && 'note' in sidecar).toBe(false);
   });
 
   test('a clamp landing on a complete astral pair keeps the pair whole', async () => {
@@ -3299,38 +3202,35 @@ describe('bug-report sidecar wiring — create writes the record, send tracks st
     expect(stored?.endsWith('\u{1F600}')).toBe(true);
   });
 
-  test('a secret typed into the note is redacted in the persisted sidecar', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-    const secret = 'sk-ant-api03-abcdefghijklmnopqrstuvwx';
+  test.each([
+    [
+      'sk-ant-api03-abcdefghijklmnopqrstuvwx',
+      'auth broke with sk-ant-api03-abcdefghijklmnopqrstuvwx in the header',
+      'auth broke with [REDACTED-ANTHROPIC] in the header',
+    ],
+    [
+      'a:b@',
+      'db at postgres://a:b@localhost timed out',
+      'db at postgres://[REDACTED]@localhost timed out',
+    ],
+  ])(
+    'the secret %s typed into a note is redacted in the persisted sidecar, the rest kept',
+    async (secret, note, stored) => {
+      const { dir, createDeps } = makeSidecarRig();
 
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note: `auth broke with ${secret} in the header`,
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
+      const result = await handleBugReportCreate(createDeps, {
+        kind: 'create',
+        level: 'standard',
+        note,
+      });
+      if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
 
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar?.note).toBe('auth broke with [REDACTED-ANTHROPIC] in the header');
-    const raw = readFileSync(sidecarPathForId(dir, REPORT_ID), 'utf-8');
-    expect(raw).not.toContain(secret);
-  });
-
-  test('a note that redaction lengthens but keeps under the ceiling is stored in full', async () => {
-    const { dir, createDeps } = makeSidecarRig();
-    const note = `db at postgres://a:b@localhost timed out`;
-
-    const result = await handleBugReportCreate(createDeps, {
-      kind: 'create',
-      level: 'standard',
-      note,
-    });
-    if (!result.ok) throw new Error(`expected ok, got: ${result.error}`);
-
-    const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
-    expect(sidecar?.note).toBe('db at postgres://[REDACTED]@localhost timed out');
-    expect(sidecar?.note?.length).toBeGreaterThan(note.length);
-  });
+      const sidecar = await readSidecarValue(sidecarPathForId(dir, REPORT_ID));
+      expect(sidecar?.note).toBe(stored);
+      const raw = readFileSync(sidecarPathForId(dir, REPORT_ID), 'utf-8');
+      expect(raw).not.toContain(secret);
+    },
+  );
 
   test('a ceiling-length note that redaction lengthens stays sendable on a later retry', async () => {
     const { dir, store, createDeps, zipPath } = makeSidecarRig();

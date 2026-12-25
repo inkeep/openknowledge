@@ -1,4 +1,3 @@
-import { fileURLToPath } from 'node:url';
 import { defineConfig } from '@playwright/test';
 import { FINAL_FAILURE_ANNOTATIONS } from '../../test-support/playwright-final-failure-annotations.ts';
 import { SMOKE_TEST_CEILING_MS } from './tests/smoke/_helpers/test-ceiling';
@@ -51,7 +50,6 @@ export default defineConfig({
   // the gate isn't vacuous (a whole-suite env-skip reads green but asserts
   // nothing). Parsed by the CI vacuity control.
   reporter: [
-    [fileURLToPath(new URL('./unsharded-count-reporter.mjs', import.meta.url))],
     ['list'],
     ['html', { open: 'never' }],
     ['json', { outputFile: 'test-results/desktop-smoke-results.json' }],

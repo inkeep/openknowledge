@@ -111,7 +111,6 @@ describe('terminal smoke shell commands', () => {
   test('composes PowerShell commands without POSIX syntax', () => {
     const commands = terminalSmokeShellCommands('win32');
 
-    expect(commands.cwd).toBe('Get-Location');
     expect(commands.workingDirectory('WINDOW_CWD')).toBe(
       "Write-Output ('WINDOW_CWD' + '=[' + (Get-Location).Path + ']')",
     );
@@ -136,7 +135,6 @@ describe('terminal smoke shell commands', () => {
   test('keeps the existing POSIX command contracts on macOS and Linux', () => {
     for (const platform of ['darwin', 'linux'] as const) {
       const commands = terminalSmokeShellCommands(platform);
-      expect(commands.cwd).toBe('pwd');
       expect(commands.workingDirectory('WINDOW_CWD')).toBe(
         "printf '%s=[%s]\\n' 'WINDOW_CWD' \"$PWD\"",
       );
@@ -193,8 +191,8 @@ describe('terminal smoke shell fixtures', () => {
     const posixBin = temporaryDirectory('ok-terminal-posix-shim-');
     const windowsBin = temporaryDirectory('ok-terminal-windows-shim-');
 
-    const posixPath = writeFakeClaudeShim(posixBin, 'interactive', 'darwin');
-    const windowsPath = writeFakeClaudeShim(windowsBin, 'interactive', 'win32');
+    const posixPath = writeFakeClaudeShim(posixBin, 'darwin');
+    const windowsPath = writeFakeClaudeShim(windowsBin, 'win32');
 
     expect(posixPath).toBe(join(posixBin, 'claude'));
     if (process.platform !== 'win32') {

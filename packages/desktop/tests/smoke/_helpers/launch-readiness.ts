@@ -4,20 +4,15 @@ import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bri
 import type { BrowserWindow } from 'electron';
 import type { WaterfallPhase } from '../../../src/main/startup-waterfall.ts';
 import {
+  BOOT_HEARTBEAT_ABANDONED_SUFFIX,
   BOOT_HEARTBEAT_EVENTS,
   DESKTOP_BOOT_EVENT,
-  DESKTOP_OPEN_BRAIN_FAILED_EVENT,
-  isBootHeartbeatEvent,
   SPAWN_WAIT_HEARTBEAT_MS,
   type StartupMarkLine,
   startupMarkLine,
-  UTILITY_INIT_HARD_CAP_MS,
 } from '../../../src/shared/boot-narration.ts';
 import { smokeUserHomeDir } from './app-product.ts';
-import type { DesktopLaunchMode, DesktopTarget } from './desktop-target.ts';
-import type { SettleBudget } from './settled-reading';
-
-export const DECLARED_UTILITY_BUDGET_CEILING_MS = UTILITY_INIT_HARD_CAP_MS;
+import type { DesktopTarget } from './desktop-target.ts';
 
 export const BOOT_LOG_HEARTBEAT_MS = SPAWN_WAIT_HEARTBEAT_MS;
 
@@ -27,39 +22,7 @@ export const BOOT_LOG_POLL_MS = 250;
 
 export const BOOT_LOG_CAP_MS = 25_000;
 
-export const UTILITY_TIMEOUT_OBSERVATION_MARGIN_MS = 5_000;
-
 const BOOT_LOG_TAIL_LINES = 12;
-
-export type ReadinessPath = 'fork' | 'packaged';
-
-export function readinessWorstCaseMs({
-  path,
-  capMs = BOOT_LOG_CAP_MS,
-  stallMs = BOOT_LOG_STALL_MS,
-}: {
-  path: ReadinessPath;
-  capMs?: number;
-  stallMs?: number;
-}): number {
-  switch (path) {
-    case 'packaged':
-      return capMs + stallMs;
-    case 'fork':
-      return (
-        capMs + stallMs + DECLARED_UTILITY_BUDGET_CEILING_MS + UTILITY_TIMEOUT_OBSERVATION_MARGIN_MS
-      );
-  }
-}
-
-const READINESS_PATH_BY_MODE = {
-  unpackaged: 'fork',
-  packaged: 'packaged',
-} as const satisfies Record<DesktopLaunchMode, ReadinessPath>;
-
-export function readinessPathOf(mode: DesktopLaunchMode): ReadinessPath {
-  return READINESS_PATH_BY_MODE[mode];
-}
 
 export interface BootLogSnapshot {
   dir: string;
@@ -189,7 +152,6 @@ const STARTUP_STAGE_PHASES = {
   appReady: true,
   bootstrapDone: true,
   serverSpawned: true,
-  serverLockReady: true,
   windowCreated: true,
   loadUrlResolved: true,
   windowShown: true,
@@ -233,77 +195,11 @@ export function hasBootCompleted(all: readonly string[]): boolean {
   return currentLaunch(all).some((line) => parseEvent(line) === BOOT_COMPLETE_EVENT);
 }
 
-const DECLARED_PHASE_OPEN_EVENT = startupMarkLine('serverSpawned', 0).event;
-
-const DECLARED_PHASE_CLOSED_EVENT = startupMarkLine('serverLockReady', 0).event;
-
-function openDeclaredPhaseStart(launch: readonly string[]): number {
-  const openedAt = launch.map(parseEvent).lastIndexOf(DECLARED_PHASE_OPEN_EVENT);
-  if (openedAt === -1) return -1;
-  for (let i = openedAt + 1; i < launch.length; i += 1) {
-    const line = launch[i];
-    if (line === undefined) continue;
-    const event = parseEvent(line);
-    if (event === DECLARED_PHASE_CLOSED_EVENT || event === DESKTOP_OPEN_BRAIN_FAILED_EVENT)
-      return -1;
-  }
-  return openedAt;
-}
-
-export function hasOpenDeclaredPhase(all: readonly string[]): boolean {
-  return openDeclaredPhaseStart(currentLaunch(all)) !== -1;
-}
-
-function isUsableDurationField(value: unknown): value is number {
-  return typeof value === 'number' && Number.isFinite(value);
-}
-
-export interface DeclaredPhaseBudget {
-  elapsedMs: number;
-  initTimeoutMs: number;
-}
-
-export function parseDeclaredPhaseBudget(line: string): DeclaredPhaseBudget | undefined {
-  try {
-    const parsed = JSON.parse(line) as {
-      event?: unknown;
-      elapsedMs?: unknown;
-      initTimeoutMs?: unknown;
-    };
-    if (parsed.event !== BOOT_HEARTBEAT_EVENTS.utilityWait) return undefined;
-    const { elapsedMs, initTimeoutMs } = parsed;
-    if (!isUsableDurationField(elapsedMs) || !isUsableDurationField(initTimeoutMs))
-      return undefined;
-    if (initTimeoutMs > DECLARED_UTILITY_BUDGET_CEILING_MS) return undefined;
-    if (elapsedMs < 0 || elapsedMs > initTimeoutMs) return undefined;
-    return { elapsedMs, initTimeoutMs };
-  } catch {}
-  return undefined;
-}
-
-function declaresLaterBudget(
-  budget: DeclaredPhaseBudget,
-  than: DeclaredPhaseBudget | undefined,
-): boolean {
-  if (than === undefined) return true;
-  if (budget.elapsedMs !== than.elapsedMs) return budget.elapsedMs > than.elapsedMs;
-  return budget.initTimeoutMs > than.initTimeoutMs;
-}
-
-function newestDeclaredPhaseBudget(all: readonly string[]): DeclaredPhaseBudget | undefined {
-  const launch = currentLaunch(all);
-  const openedAt = openDeclaredPhaseStart(launch);
-  if (openedAt === -1) return undefined;
-  let newest: DeclaredPhaseBudget | undefined;
-  for (let i = launch.length - 1; i > openedAt; i -= 1) {
-    const line = launch[i];
-    if (line === undefined) continue;
-    const budget = parseDeclaredPhaseBudget(line);
-    if (budget === undefined) continue;
-    if (newest !== undefined && budget.elapsedMs !== newest.elapsedMs) break;
-    if (declaresLaterBudget(budget, newest)) newest = budget;
-  }
-  return newest;
+function isBootHeartbeatEvent(event: string): boolean {
+  const base = event.endsWith(BOOT_HEARTBEAT_ABANDONED_SUFFIX)
+    ? event.slice(0, -BOOT_HEARTBEAT_ABANDONED_SUFFIX.length)
+    : event;
+  return (Object.values(BOOT_HEARTBEAT_EVENTS) as readonly string[]).includes(base);
 }
 
 export interface LaunchAdvancement {
@@ -553,7 +449,6 @@ interface RendererObservation {
 }
 
 export interface ReadySignalOptions<T> {
-  budget?: SettleBudget;
   probe: () => Promise<T | undefined>;
   home: string;
   what: string;
@@ -567,7 +462,6 @@ export interface ReadySignalOptions<T> {
   startDeadline?: (ms: number) => ReadyDeadline;
   isProbePending?: () => boolean;
   onCapExtended?: (capMs: number) => void;
-  onDeclaredGrant?: (grantMs: number) => void;
   onAdvancement?: (advancement: LaunchAdvancement) => void;
   onRendererActivity?: (atMs: number) => void;
   onNewLaunch?: () => void;
@@ -618,7 +512,7 @@ function describeBootLog(snapshot: BootLogSnapshot): string {
 }
 
 function describeFailure(
-  reason: 'stalled' | 'stalled-in-declared-phase' | 'cap',
+  reason: 'stalled' | 'cap',
   what: string,
   elapsedMs: number,
   stallMs: number,
@@ -639,14 +533,7 @@ function describeFailure(
         ? `${silence}Main narrates every ${BOOT_LOG_HEARTBEAT_MS}ms from ` +
           'process start until the first window is shown, so this silence after phase ' +
           `${phase} means the app stopped making progress.`
-        : reason === 'stalled-in-declared-phase'
-          ? `${silence}Main beats every ${BOOT_LOG_HEARTBEAT_MS}ms while a startup phase it ` +
-            'declared is still open, and it had shown a window before this silence, so this ' +
-            `silence after phase ${phase} means the app stopped making progress inside that ` +
-            'open phase rather than before its first window.'
-          : probePending || rendererActivityMs !== undefined
-            ? `${what} did not arrive within ${elapsedMs}ms.`
-            : `${what} did not arrive within ${elapsedMs}ms, though the app kept logging boot activity.`;
+        : `${what} did not arrive within ${elapsedMs}ms.`;
   const lines = [
     head,
     `Last main-process boot event: ${phase}`,
@@ -706,13 +593,6 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
   const readLog = options.readLog ?? readBootLog;
   const armDeadline = options.startDeadline ?? startTimerDeadline;
-  const budget = options.budget;
-  let sharedDeadlineAt: number | undefined;
-  const startDeadline = (ms: number, remainingMs: number | undefined) => {
-    const duration = remainingMs === undefined ? ms : Math.min(ms, remainingMs);
-    if (remainingMs !== undefined) sharedDeadlineAt = now() + duration;
-    return armDeadline(duration);
-  };
 
   const startedAt = now();
   let lastProgressAt = startedAt;
@@ -736,32 +616,21 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
       capElapsed = true;
       return DEADLINE_PASSED;
     });
-  let deadline = startDeadline(capMs, budget?.remainingMs());
+  let deadline = armDeadline(capMs);
   let capReached = armCapReached(deadline);
   let armedCapMs = capMs;
-  options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
-  let grantedBudget: DeclaredPhaseBudget | undefined;
-  let derivedDeadlineAt: number | undefined;
+  options.onDeadlineArmed?.(startedAt + armedCapMs);
   let probePendingAtGiveUp = false;
-  let rearmFailure: unknown;
   const rearmDeadline = (nextCapMs: number) => {
-    let remainingMs: number | undefined;
-    try {
-      remainingMs = budget?.remainingMs();
-    } catch (error) {
-      rearmFailure = error;
-      capElapsed = true;
-      return;
-    }
     deadline.cancel();
     capElapsed = false;
     probePendingAtGiveUp = false;
     const extended = nextCapMs > armedCapMs;
     armedCapMs = nextCapMs;
     if (extended) options.onCapExtended?.(armedCapMs);
-    deadline = startDeadline(Math.max(startedAt + armedCapMs - now(), 0), remainingMs);
+    deadline = armDeadline(Math.max(startedAt + armedCapMs - now(), 0));
     capReached = armCapReached(deadline);
-    options.onDeadlineArmed?.(sharedDeadlineAt ?? startedAt + armedCapMs);
+    options.onDeadlineArmed?.(startedAt + armedCapMs);
   };
 
   try {
@@ -798,8 +667,6 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
       if (bootLineNow !== undefined && !readsAnEarlierLaunch) {
         if (launchBootLine !== undefined && bootLineNow !== launchBootLine) {
           advancementSeen.clear();
-          grantedBudget = undefined;
-          derivedDeadlineAt = undefined;
           lastRendererRenewalAt = undefined;
           if (armedCapMs !== capMs) rearmDeadline(capMs);
           options.onNewLaunch?.();
@@ -816,17 +683,6 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
       }
       if (classifyBootLog(snapshot) !== 'unreadable') lastLegibleReadAt = readAt;
 
-      const declaredPhaseOpen = hasOpenDeclaredPhase(snapshot.lines);
-      if (declaredPhaseOpen && !readsAnEarlierLaunch) {
-        const budget = newestDeclaredPhaseBudget(snapshot.lines);
-        if (budget !== undefined && declaresLaterBudget(budget, grantedBudget)) {
-          grantedBudget = budget;
-          const remaining =
-            budget.initTimeoutMs - budget.elapsedMs + UTILITY_TIMEOUT_OBSERVATION_MARGIN_MS;
-          derivedDeadlineAt = Math.max(derivedDeadlineAt ?? 0, now() + remaining);
-          options.onDeclaredGrant?.(derivedDeadlineAt - startedAt);
-        }
-      }
       const rendererObservation =
         explicitLiveness === 'none' ? undefined : options.latestRendererObservation?.();
       if (
@@ -840,30 +696,15 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
         lastProgressAt = Math.max(lastProgressAt, rendererObservation.receivedAt);
         options.onRendererActivity?.(lastRendererRenewalAt - startedAt);
       }
-      const effectiveCapMs = Math.min(
-        readinessWorstCaseMs({ path: 'fork', capMs, stallMs }),
-        Math.max(
-          capMs,
-          derivedDeadlineAt === undefined ? capMs : derivedDeadlineAt - startedAt,
-          lastStageRenewalAt === undefined
-            ? capMs
-            : Math.min(
-                lastStageRenewalAt - startedAt + stallMs,
-                readinessWorstCaseMs({ path: 'packaged', capMs, stallMs }),
-              ),
-          lastRendererRenewalAt === undefined
-            ? capMs
-            : Math.min(
-                lastRendererRenewalAt - startedAt + stallMs,
-                readinessWorstCaseMs({
-                  path: grantedBudget === undefined ? 'packaged' : 'fork',
-                  capMs,
-                  stallMs,
-                }),
-              ),
-        ),
+      const lastRenewalAt = Math.max(
+        lastStageRenewalAt ?? startedAt - stallMs,
+        lastRendererRenewalAt ?? startedAt - stallMs,
       );
-      if (effectiveCapMs > armedCapMs && rearmFailure === undefined) rearmDeadline(effectiveCapMs);
+      const effectiveCapMs = Math.min(
+        capMs + stallMs,
+        Math.max(capMs, lastRenewalAt - startedAt + stallMs),
+      );
+      if (effectiveCapMs > armedCapMs) rearmDeadline(effectiveCapMs);
 
       const probeError: ProbeErrorSummary | undefined =
         lastProbeError === undefined ? undefined : { last: lastProbeError, threwPolls, totalPolls };
@@ -874,13 +715,11 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
       const stallArmed =
         explicitLiveness !== undefined
           ? explicitLiveness === 'boot'
-          : !hasBootCompleted(snapshot.lines) || declaredPhaseOpen;
+          : !hasBootCompleted(snapshot.lines);
       if (stallArmed && now() - lastProgressAt >= stallMs) {
         throw new ReadySignalGiveUp(
           describeFailure(
-            declaredPhaseOpen && hasBootCompleted(snapshot.lines)
-              ? 'stalled-in-declared-phase'
-              : 'stalled',
+            'stalled',
             options.what,
             elapsed,
             stallMs,
@@ -905,7 +744,6 @@ export async function waitForReadySignal<T>(options: ReadySignalOptions<T>): Pro
             rendererActivityMs,
           ),
           giveUpReason('cap', snapshot),
-          rearmFailure === undefined ? undefined : { cause: rearmFailure },
         );
       }
       await sleep(pollMs);
@@ -970,7 +808,6 @@ export interface ReadyWaitRecord {
   what: string;
   elapsedMs: number;
   capMs: number;
-  declaredGrantMs?: number;
   rendererActivityMs?: number;
   requestedCapMs: number;
   gaveUp: boolean;
@@ -1034,7 +871,6 @@ export function launchHomeFor(app: object): string {
 }
 
 export interface WaitForWindowOptions {
-  budget?: SettleBudget;
   home?: string;
   liveness?: ReadyLiveness;
   stallMs?: number;
@@ -1070,7 +906,6 @@ export async function waitForWindowByMode<TPage extends KindProbePage>(
   const what = `${kind} window`;
   const capMs = options.capMs ?? BOOT_LOG_CAP_MS;
   let decidingCapMs = capMs;
-  let declaredGrantMs: number | undefined;
   let rendererActivityMs: number | undefined;
   const startedAt = Date.now();
   const probeStates = new Map<TPage, KindProbeState>();
@@ -1090,7 +925,6 @@ export async function waitForWindowByMode<TPage extends KindProbePage>(
   };
   try {
     const found = await waitForReadySignal<TPage>({
-      ...(options.budget === undefined ? {} : { budget: options.budget }),
       home,
       what,
       ...(options.liveness !== undefined ? { liveness: options.liveness } : {}),
@@ -1104,9 +938,6 @@ export async function waitForWindowByMode<TPage extends KindProbePage>(
       onDeadlineArmed: (deadlineAt) => {
         rendererDeadlineAt = deadlineAt;
       },
-      onDeclaredGrant: (grantMs) => {
-        declaredGrantMs = grantMs;
-      },
       onAdvancement: (advancement) => {
         advancements.push(advancement);
       },
@@ -1115,7 +946,6 @@ export async function waitForWindowByMode<TPage extends KindProbePage>(
       },
       onNewLaunch: () => {
         advancements.length = 0;
-        declaredGrantMs = undefined;
         rendererActivityMs = undefined;
         decidingCapMs = capMs;
         for (const state of probeStates.values()) state.observation = undefined;
@@ -1224,7 +1054,6 @@ export async function waitForWindowByMode<TPage extends KindProbePage>(
       what,
       elapsedMs: Date.now() - startedAt,
       capMs: decidingCapMs,
-      ...(declaredGrantMs === undefined ? {} : { declaredGrantMs }),
       ...(rendererActivityMs === undefined ? {} : { rendererActivityMs }),
       requestedCapMs: capMs,
       gaveUp: !succeeded,

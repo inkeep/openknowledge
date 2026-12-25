@@ -29,7 +29,17 @@ function typeParagraph(client: TestClient, text: string): void {
   client.fragment.push([paragraph]);
 }
 
-const typeAtItsEnd = (paragraph: Y.XmlText) => paragraph.insert(paragraph.length, ' Then rest.');
+function paragraphOf(page: Y.Doc, index: number): Y.XmlText {
+  const block = page.getXmlFragment('default').get(index);
+  const text = block instanceof Y.XmlElement ? block.get(0) : undefined;
+  if (!(text instanceof Y.XmlText)) throw new Error(`The page has no paragraph ${index}`);
+  return text;
+}
+
+const typeAtTheEndOf = (index: number) => (page: Y.Doc) => {
+  const paragraph = paragraphOf(page, index);
+  paragraph.insert(paragraph.length, ' Then rest.');
+};
 
 const BREAKFAST = 'Eat a BANANA with breakfast.\n\nWalk to work.\n';
 
@@ -37,44 +47,49 @@ export const EDITS_BESIDE_A_PATCH = [
   {
     edit: 'words typed at the end of the patched paragraph',
     before: BREAKFAST,
-    paragraph: 0,
-    make: typeAtItsEnd,
+    make: typeAtTheEndOf(0),
     merged: 'Eat a CHERRY with breakfast. Then rest.\n\nWalk to work.\n',
   },
   {
     edit: 'words typed at the end of the next paragraph',
     before: BREAKFAST,
-    paragraph: 1,
-    make: typeAtItsEnd,
+    make: typeAtTheEndOf(1),
     merged: 'Eat a CHERRY with breakfast.\n\nWalk to work. Then rest.\n',
   },
   {
     edit: 'words typed at the end of the patched paragraph, which is bold,',
     before: `**${BREAKFAST.replace('.', '.**')}`,
-    paragraph: 0,
-    make: typeAtItsEnd,
+    make: typeAtTheEndOf(0),
     merged: '**Eat a CHERRY with breakfast. Then rest.**\n\nWalk to work.\n',
   },
   {
     edit: 'bold put over the patched paragraph',
     before: BREAKFAST,
-    paragraph: 0,
-    make: (paragraph: Y.XmlText) => paragraph.format(0, paragraph.length, { strong: {} }),
+    make: (page: Y.Doc) => {
+      const paragraph = paragraphOf(page, 0);
+      paragraph.format(0, paragraph.length, { strong: {} });
+    },
     merged: '**Eat a CHERRY with breakfast.**\n\nWalk to work.\n',
+  },
+  {
+    edit: 'words typed in Markdown at the end of the patched line',
+    before: BREAKFAST,
+    make: (page: Y.Doc) => {
+      const markdown = page.getText('source');
+      markdown.insert(markdown.toString().indexOf('\n'), ' Then rest.');
+    },
+    merged: 'Eat a CHERRY with breakfast. Then rest.\n\nWalk to work.\n',
   },
 ] as const;
 
 function madeBeforeHearingOfThePatch(
   client: TestClient,
-  { paragraph, make }: (typeof EDITS_BESIDE_A_PATCH)[number],
+  { make }: (typeof EDITS_BESIDE_A_PATCH)[number],
 ): Uint8Array {
   const page = new Y.Doc();
   Y.applyUpdate(page, Y.encodeStateAsUpdate(client.doc));
   const before = Y.encodeStateVector(page);
-  const block = page.getXmlFragment('default').get(paragraph);
-  const text = block instanceof Y.XmlElement ? block.get(0) : undefined;
-  if (!(text instanceof Y.XmlText)) throw new Error(`The page has no paragraph ${paragraph}`);
-  make(text);
+  make(page);
   const edit = Y.encodeStateAsUpdate(page, before);
   page.destroy();
   return edit;
