@@ -1,9 +1,11 @@
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { getSchema } from '@tiptap/core';
 import { GapCursor } from '@tiptap/pm/gapcursor';
-import { Schema } from '@tiptap/pm/model';
+import { type Node as PmNode, Schema } from '@tiptap/pm/model';
 import { EditorState } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 import { describe, expect, test, vi } from 'vitest';
-import { moveCaretAfterNode, placeGapCursorAfterNode } from './place-caret.ts';
+import { caretAfterBlock, moveCaretAfterNode, placeGapCursorAfterNode } from './place-caret.ts';
 
 const schema = new Schema({
   nodes: {
@@ -133,5 +135,68 @@ describe('placeGapCursorAfterNode', () => {
     expect(placeGapCursorAfterNode(view as unknown as EditorView, HR_POS, HR_SIZE)).toBe(true);
     expect(view.state.selection).toBeInstanceOf(GapCursor);
     expect(view.state.selection.from).toBe(HR_POS + HR_SIZE);
+  });
+});
+
+describe('caretAfterBlock', () => {
+  const manager = new MarkdownManager({ extensions: sharedExtensions });
+  const editorSchema = getSchema(sharedExtensions);
+
+  function endOfTitledBlock(doc: PmNode): number {
+    let end: number | null = null;
+    doc.descendants((node, pos) => {
+      const titled = node.type.name === 'codeBlock' || node.attrs.componentName === 'Callout';
+      if (end === null && titled) end = pos + node.nodeSize;
+      return end === null;
+    });
+    if (end === null) throw new Error('The document has no titled block');
+    return end;
+  }
+
+  function markdownAfterTyping(markdown: string): string {
+    const doc = editorSchema.nodeFromJSON(manager.parse(markdown));
+    const caret = caretAfterBlock(doc.resolve(endOfTitledBlock(doc)));
+    if (!caret) throw new Error('The block leaves no caret');
+    const { tr } = EditorState.create({ doc, selection: caret });
+    const typed = editorSchema.text('Z');
+    tr.insert(
+      caret.head,
+      caret instanceof GapCursor ? editorSchema.node('paragraph', null, [typed]) : typed,
+    );
+    return manager.serialize(tr.doc.toJSON());
+  }
+
+  const callout = '<Callout type="note" title="Note">\nBody line.\n</Callout>\n';
+  const code = '```ts title="a.ts"\nconst a = 1;\n```\n';
+  const accordion = '<Accordion title="Next">\nInside.\n</Accordion>\n';
+
+  test.each([
+    ['a Callout before a paragraph', `${callout}\nAfter.\n`, `${callout}\nZAfter.\n`],
+    ['a Callout before a component', `${callout}\n${accordion}`, `${callout}\nZ\n\n${accordion}`],
+    ['a Callout that ends the page', callout, `${callout}\nZ\n`],
+    [
+      'a Callout that ends a list item',
+      '- item\n\n  <Callout type="note" title="Note">\n    Body line.\n  </Callout>\n\n- next\n',
+      '- item\n\n  <Callout type="note" title="Note">\n    Body line.\n  </Callout>\n\n- Znext\n',
+    ],
+    [
+      'a Callout that ends a quote',
+      '> quote\n>\n> <Callout type="note" title="Note">\n> Body line.\n> </Callout>\n\nAfter.\n',
+      '> quote\n>\n> <Callout type="note" title="Note">\n> Body line.\n> </Callout>\n\nZAfter.\n',
+    ],
+    ['a code block before a paragraph', `${code}\nAfter.\n`, `${code}\nZAfter.\n`],
+    [
+      'a code block before a component, inside it',
+      `${code}\n${accordion}`,
+      `${code.replace('1;', '1;Z')}\n${accordion}`,
+    ],
+    [
+      'a code block before a divider, inside it',
+      `${code}\n---\n`,
+      `${code.replace('1;', '1;Z')}\n---\n`,
+    ],
+    ['a code block that ends the page, inside it', code, code.replace('1;', '1;Z')],
+  ])('typing goes on after %s', (_place, markdown, typed) => {
+    expect(markdownAfterTyping(markdown)).toBe(typed);
   });
 });

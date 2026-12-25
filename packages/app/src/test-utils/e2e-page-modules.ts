@@ -1,10 +1,5 @@
 export { buildAnchorSegments, commentColor } from '@/comments/anchor-layers';
 export { computeLiveXtermTheme } from '@/components/terminal-theme';
-export {
-  getPageListCache,
-  pageListRefreshGeneration,
-  pageListRefreshInFlightAttempt,
-} from '@/editor/page-list-cache';
 export { isScrollRestoreSuppressed } from '@/editor/scroll-restore-coordination';
 export { dynamicActivate } from '@/lib/activate-locale';
 export { cssColorToHex } from '@/lib/css-color-to-hex';

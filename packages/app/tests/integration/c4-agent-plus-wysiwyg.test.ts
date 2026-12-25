@@ -1,3 +1,5 @@
+import { Transform } from '@tiptap/pm/transform';
+import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { HARNESS_BOOT_TIMEOUT_MS } from './harness-boot-timeout';
@@ -9,6 +11,7 @@ import {
   createTestClients,
   createTestServer,
   pollUntil,
+  schema,
   serializeFragment,
   type TestClient,
   type TestServer,
@@ -208,6 +211,53 @@ describe('C4: agent write + concurrent WYSIWYG', () => {
         [client],
         ['Rapid Test', 'C4-RAPID-WYSIWYG-0', 'C4-RAPID-AGENT-0', 'C4-RAPID-WYSIWYG-1'],
       );
+    } finally {
+      await client.cleanup();
+    }
+  });
+
+  test('an agent rewriting the page leaves each tab it kept the same tab, and a rename of one changes its label in the Markdown and nothing else', async () => {
+    const documentPath = `c4-tabs-${crypto.randomUUID()}.md`;
+    const page = (...tabs: string[]) =>
+      `<Tabs>\n${tabs.map((body) => `<Tab label="Tab">\n\n${body}\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
+    const client = await createTestClient(server.port, documentPath);
+    const tabsAfter = async (markdown: string) => {
+      await agentWriteMd(server.port, markdown, { documentPath, position: 'replace' });
+      await pollUntil(() => client.ytext.toString() === markdown, 5000);
+      await awaitConvergedServerText(server, client);
+      const [block] = client.fragment.toArray();
+      if (!(block instanceof Y.XmlElement)) throw new Error('The page does not start with a block');
+      return block.toArray();
+    };
+    try {
+      const [mine, twin] = await tabsAfter(page('Mine.', 'Twin.'));
+
+      const shifted = await tabsAfter(page('One.', 'Two.', 'Mine.', 'Twin.'));
+      expect(shifted.map((tab) => [mine, twin].indexOf(tab))).toEqual([-1, -1, 0, 1]);
+
+      const rewritten = await tabsAfter(page('One.', 'Two.', 'Mine, rewritten.', 'Twin.'));
+      expect(rewritten.map((tab) => shifted.indexOf(tab))).toEqual([0, 1, 2, 3]);
+
+      const without = await tabsAfter(page('One.', 'Two.', 'Twin.'));
+      expect(without.map((tab) => shifted.indexOf(tab))).toEqual([0, 1, 3]);
+
+      const doc = yXmlFragmentToProseMirrorRootNode(client.fragment, schema);
+      const rename = new Transform(doc);
+      doc.descendants((node, pos) => {
+        if (node.attrs.componentName === 'Tab' && node.textContent === 'Twin.')
+          rename.setNodeMarkup(pos, null, {
+            ...node.attrs,
+            props: { ...node.attrs.props, label: 'Renamed' },
+            sourceDirty: true,
+          });
+      });
+      updateYFragment(client.doc, client.fragment, rename.doc, {
+        mapping: new Map(),
+        isOMark: new Map(),
+      });
+      await expect
+        .poll(() => client.ytext.toString(), { timeout: 5000 })
+        .toBe(page('One.', 'Two.', 'Twin.').replace('"Tab">\n\nTwin.', '"Renamed">\n\nTwin.'));
     } finally {
       await client.cleanup();
     }

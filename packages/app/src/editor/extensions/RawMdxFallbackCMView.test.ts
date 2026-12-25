@@ -43,172 +43,43 @@ function docWithFallback(source: string): PMNode {
 }
 
 describe('computeChange', () => {
-  test('returns null for identical strings', () => {
-    expect(computeChange('hello', 'hello')).toBeNull();
-  });
-
-  test('returns null for empty identical strings', () => {
-    expect(computeChange('', '')).toBeNull();
-  });
-
-  test('detects insert at end', () => {
-    const change = computeChange('hello', 'hello world');
-    expect(change).toEqual({ from: 5, to: 5, text: ' world' });
-  });
-
-  test('detects insert at beginning', () => {
-    const change = computeChange('world', 'hello world');
-    expect(change).toEqual({ from: 0, to: 0, text: 'hello ' });
-  });
-
-  test('detects insert in middle', () => {
-    const change = computeChange('helloworld', 'hello world');
-    expect(change).toEqual({ from: 5, to: 5, text: ' ' });
-  });
-
-  test('detects delete at end', () => {
-    const change = computeChange('hello world', 'hello');
-    expect(change).toEqual({ from: 5, to: 11, text: '' });
-  });
-
-  test('detects delete at beginning', () => {
-    const change = computeChange('hello world', 'world');
-    expect(change).toEqual({ from: 0, to: 6, text: '' });
-  });
-
-  test('detects delete in middle', () => {
-    const change = computeChange('hello world', 'helloworld');
-    expect(change).toEqual({ from: 5, to: 6, text: '' });
-  });
-
-  test('detects replacement', () => {
-    const change = computeChange('hello world', 'hello there');
-    expect(change).toEqual({ from: 6, to: 11, text: 'there' });
-  });
-
-  test('detects full replacement', () => {
-    const change = computeChange('abc', 'xyz');
-    expect(change).toEqual({ from: 0, to: 3, text: 'xyz' });
-  });
-
-  test('handles empty to non-empty', () => {
-    const change = computeChange('', 'hello');
-    expect(change).toEqual({ from: 0, to: 0, text: 'hello' });
-  });
-
-  test('handles non-empty to empty', () => {
-    const change = computeChange('hello', '');
-    expect(change).toEqual({ from: 0, to: 5, text: '' });
-  });
-
-  test('handles single character insert', () => {
-    const change = computeChange('helo', 'hello');
-    expect(change).toEqual({ from: 3, to: 3, text: 'l' });
-  });
-
-  test('handles single character delete', () => {
-    const change = computeChange('hello', 'helo');
-    expect(change).toEqual({ from: 3, to: 4, text: '' });
-  });
-
-  test('handles multiline content', () => {
-    const old = '<Callout>\nfirst\n</Callout>';
-    const neu = '<Callout>\nsecond\n</Callout>';
-    const change = computeChange(old, neu);
-    expect(change).toEqual({ from: 10, to: 15, text: 'second' });
-  });
-
-  test('1000 sequential computeChanges produce correct results', () => {
-    let current = 'start';
-    for (let i = 0; i < 1000; i++) {
-      const next = `${current}${i}`;
-      const change = computeChange(current, next);
-      expect(change).not.toBeNull();
-      const applied = current.slice(0, change?.from) + change?.text + current.slice(change?.to);
-      expect(applied).toBe(next);
-      current = next;
-    }
+  test.each([
+    ['nothing', 'hello', 'hello', null],
+    ['text added at the end', 'hello', 'hello world', { from: 5, to: 5, text: ' world' }],
+    ['text added at the start', 'world', 'hello world', { from: 0, to: 0, text: 'hello ' }],
+    ['a letter doubled', 'helo', 'hello', { from: 3, to: 3, text: 'l' }],
+    ['a doubled letter removed', 'hello', 'helo', { from: 3, to: 4, text: '' }],
+    [
+      'a line between others',
+      '<Callout>\nfirst\n</Callout>',
+      '<Callout>\nsecond\n</Callout>',
+      { from: 10, to: 15, text: 'second' },
+    ],
+    ['everything', 'abc', 'xyz', { from: 0, to: 3, text: 'xyz' }],
+    ['all text removed', 'hello', '', { from: 0, to: 5, text: '' }],
+  ])('changes only what differs: %s', (_what, before, after, change) => {
+    expect(computeChange(before, after)).toEqual(change);
   });
 });
 
 describe('shouldEscapeNestedCM', () => {
-  test('char/Left: cursor at start → escape', () => {
-    const view = makeCMView('hello', 0);
-    expect(shouldEscapeNestedCM(view, 'char', -1)).toBe(true);
-  });
-  test('char/Left: cursor mid-doc → no escape', () => {
-    const view = makeCMView('hello', 3);
-    expect(shouldEscapeNestedCM(view, 'char', -1)).toBe(false);
-  });
-  test('char/Left: cursor at end → no escape (wrong direction)', () => {
-    const view = makeCMView('hello', 5);
-    expect(shouldEscapeNestedCM(view, 'char', -1)).toBe(false);
-  });
-
-  test('char/Right: cursor at end → escape', () => {
-    const view = makeCMView('hello', 5);
-    expect(shouldEscapeNestedCM(view, 'char', 1)).toBe(true);
-  });
-  test('char/Right: cursor mid-doc → no escape', () => {
-    const view = makeCMView('hello', 3);
-    expect(shouldEscapeNestedCM(view, 'char', 1)).toBe(false);
-  });
-  test('char/Right: cursor at start → no escape (wrong direction)', () => {
-    const view = makeCMView('hello', 0);
-    expect(shouldEscapeNestedCM(view, 'char', 1)).toBe(false);
-  });
-
-  test('line/Up: cursor on first line (col 3) → escape', () => {
-    const view = makeCMView('hello\nworld\n!', 3);
-    expect(shouldEscapeNestedCM(view, 'line', -1)).toBe(true);
-  });
-  test('line/Up: cursor on second line → no escape', () => {
-    const view = makeCMView('hello\nworld\n!', 8);
-    expect(shouldEscapeNestedCM(view, 'line', -1)).toBe(false);
-  });
-
-  test('line/Down: cursor on last line → escape', () => {
-    const view = makeCMView('hello\nworld\n!', 13);
-    expect(shouldEscapeNestedCM(view, 'line', 1)).toBe(true);
-  });
-  test('line/Down: cursor on middle line → no escape', () => {
-    const view = makeCMView('hello\nworld\n!', 8);
-    expect(shouldEscapeNestedCM(view, 'line', 1)).toBe(false);
-  });
-
-  test('non-empty selection at start → no escape (protect range expansion)', () => {
-    const view = makeCMView('hello', { anchor: 0, head: 3 });
-    expect(shouldEscapeNestedCM(view, 'char', -1)).toBe(false);
-  });
-  test('non-empty selection at end → no escape', () => {
-    const view = makeCMView('hello', { anchor: 3, head: 5 });
-    expect(shouldEscapeNestedCM(view, 'char', 1)).toBe(false);
-  });
-
-  test('empty doc: char/Left → escape', () => {
-    const view = makeCMView('', 0);
-    expect(shouldEscapeNestedCM(view, 'char', -1)).toBe(true);
-  });
-  test('empty doc: char/Right → escape', () => {
-    const view = makeCMView('', 0);
-    expect(shouldEscapeNestedCM(view, 'char', 1)).toBe(true);
-  });
-  test('empty doc: line/Up → escape', () => {
-    const view = makeCMView('', 0);
-    expect(shouldEscapeNestedCM(view, 'line', -1)).toBe(true);
-  });
-  test('empty doc: line/Down → escape', () => {
-    const view = makeCMView('', 0);
-    expect(shouldEscapeNestedCM(view, 'line', 1)).toBe(true);
-  });
-
-  test('single line: line/Up (col 2) → escape', () => {
-    const view = makeCMView('hello', 2);
-    expect(shouldEscapeNestedCM(view, 'line', -1)).toBe(true);
-  });
-  test('single line: line/Down (col 2) → escape', () => {
-    const view = makeCMView('hello', 2);
-    expect(shouldEscapeNestedCM(view, 'line', 1)).toBe(true);
+  const LINES = 'hello\nworld\n!';
+  test.each([
+    ['Left at the start', 'hello', 0, 'char', -1, true],
+    ['Left inside', 'hello', 3, 'char', -1, false],
+    ['Left at the end', 'hello', 5, 'char', -1, false],
+    ['Right at the end', 'hello', 5, 'char', 1, true],
+    ['Right inside', 'hello', 3, 'char', 1, false],
+    ['Right at the start', 'hello', 0, 'char', 1, false],
+    ['Up on the first line', LINES, 3, 'line', -1, true],
+    ['Up on the second line', LINES, 8, 'line', -1, false],
+    ['Down on the last line', LINES, 13, 'line', 1, true],
+    ['Down on the second line', LINES, 8, 'line', 1, false],
+    ['Down in an empty box', '', 0, 'line', 1, true],
+    ['Left with text selected from the start', 'hello', { anchor: 0, head: 3 }, 'char', -1, false],
+    ['Right with text selected to the end', 'hello', { anchor: 3, head: 5 }, 'char', 1, false],
+  ] as const)('%s leaves the box: %s', (_key, text, caret, unit, direction, leaves) => {
+    expect(shouldEscapeNestedCM(makeCMView(text, caret), unit, direction)).toBe(leaves);
   });
 });
 

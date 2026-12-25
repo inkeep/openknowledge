@@ -1,12 +1,12 @@
 import * as excalidraw from '@excalidraw/excalidraw';
 import { cleanup, waitFor } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
-import { commands, page, userEvent } from 'vitest/browser';
+import { afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from 'y-protocols/awareness';
 import * as Y from 'yjs';
 import type { CollaborationSession } from '@/lib/collaboration-session';
 import { createBoardPresencePublisher } from '@/lib/excalidraw-presence.ts';
-import { serializeScene } from '@/lib/excalidraw-scene.ts';
+import { restoreScene, serializeScene } from '@/lib/excalidraw-scene.ts';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 const live = vi.hoisted(() => {
@@ -62,47 +62,26 @@ const EXPORT_PADDING = 10;
 const ARROW_SIZE_TOLERANCE_PX = 0.5;
 const FRAME = { x: 100, y: 100, width: 200, height: 100 };
 
-const stylesheet = document.createElement('style');
 const people: Awareness[] = [];
 let boardScene = '';
 let framedBoardScene = '';
 let emptyBoardScene = '';
 
-beforeAll(async () => {
-  stylesheet.textContent = await commands.buildAppStylesheet();
-  document.head.append(stylesheet);
-  const appState = excalidraw.restoreAppState({}, null);
-  boardScene = serializeScene(
-    excalidraw,
-    excalidraw.restoreElements(
-      [{ id: 'box', type: 'rectangle', x: 100, y: 100, width: 200, height: 100 }],
-      null,
-    ),
-    appState,
-    {},
-  );
-  framedBoardScene = serializeScene(
-    excalidraw,
-    excalidraw.restoreElements(
-      [
-        { id: 'frame', type: 'frame', name: 'Flow', ...FRAME },
-        {
-          id: 'spill',
-          type: 'rectangle',
-          x: 250,
-          y: 150,
-          width: 100,
-          height: 30,
-          frameId: 'frame',
-        },
-        { id: 'speck', type: 'rectangle', x: -500, y: 150, width: 0, height: 0 },
-      ],
-      null,
-    ),
-    appState,
-    {},
-  );
-  emptyBoardScene = serializeScene(excalidraw, excalidraw.restoreElements([], null), appState, {});
+function sceneText(elements: readonly object[]): string {
+  const scene = restoreScene(excalidraw, { elements });
+  return serializeScene(excalidraw, scene.elements, scene.appState, scene.files);
+}
+
+beforeAll(() => {
+  boardScene = sceneText([
+    { id: 'box', type: 'rectangle', x: 100, y: 100, width: 200, height: 100 },
+  ]);
+  framedBoardScene = sceneText([
+    { id: 'frame', type: 'frame', name: 'Flow', ...FRAME },
+    { id: 'spill', type: 'rectangle', x: 250, y: 150, width: 100, height: 30, frameId: 'frame' },
+    { id: 'speck', type: 'rectangle', x: -500, y: 150, width: 0, height: 0 },
+  ]);
+  emptyBoardScene = sceneText([]);
 });
 
 afterEach(() => {
@@ -111,8 +90,6 @@ afterEach(() => {
   live.FakeProvider.instances.length = 0;
   for (const person of people.splice(0)) person.destroy();
 });
-
-afterAll(() => stylesheet.remove());
 
 function relay(from: Awareness, to: Awareness): void {
   from.on(
@@ -198,7 +175,7 @@ function expectTipAt(cursor: Element, [left, top]: [number, number]): void {
 }
 
 describe('a board embedded in a page', () => {
-  test('shows where the one person on the board is pointing, and stops when they point off the picture', async () => {
+  test('links a drawn board, shows where the one person on it is pointing, and stops when they point off the picture', async () => {
     renderWithI18n(
       <div style={{ width: 600 }}>
         <ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />
@@ -206,6 +183,10 @@ describe('a board embedded in a page', () => {
     );
     const pointAt = await adaAloneOnTheBoard();
     const image = await page.getByRole('img', { name: 'Flow board' }).findElement();
+
+    await expect
+      .element(page.getByRole('link', { name: 'Open board' }))
+      .toHaveAttribute('href', '#/tests/board.excalidraw');
 
     pointAt(120, 110);
 
@@ -334,11 +315,16 @@ describe('a board embedded in a page', () => {
     expect(Math.abs(zoomed.tip.top - zoomed.expected[1])).toBeLessThan(1.5);
   });
 
-  test('does not tell the board it is being watched while the board has nothing drawn on it', async () => {
+  test('links a board with nothing drawn on it, and does not tell the board it is being watched until something is', async () => {
     renderWithI18n(<ExcalidrawEmbed src="/tests/board.excalidraw" title="Flow board" />);
     const connection = await boardConnection();
-    connection.document.getText('source').insert(0, emptyBoardScene);
     connection.emitSynced();
+    await expect.element(page.getByText('Empty board')).toBeVisible();
+    await expect
+      .element(page.getByRole('link', { name: 'Open board' }))
+      .toHaveAttribute('href', '#/tests/board.excalidraw');
+
+    connection.document.getText('source').insert(0, emptyBoardScene);
     await page.getByRole('img', { name: 'Flow board' }).findElement();
 
     expect(connection.awareness.getLocalState()).toBeNull();

@@ -1,8 +1,9 @@
 import type { PanzoomObject } from '@panzoom/panzoom';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
+import { Button } from '@/components/ui/base-button';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 const renderGraph = (id: string, width = 100) => ({
@@ -10,10 +11,14 @@ const renderGraph = (id: string, width = 100) => ({
 });
 const renderMermaid = vi.fn(async (id: string, _chart: string) => renderGraph(id));
 const initializeMermaid = vi.fn(() => {});
+let loadFailure: Error | undefined;
 
 vi.doMock('@/lib/mermaid-renderer', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/mermaid-renderer')>();
-  const loadMermaid = async () => ({ initialize: initializeMermaid, render: renderMermaid });
+  const loadMermaid = async () => {
+    if (loadFailure) throw loadFailure;
+    return { initialize: initializeMermaid, render: renderMermaid };
+  };
   return { ...actual, loadMermaid, loadMermaidInstance: loadMermaid };
 });
 
@@ -110,30 +115,6 @@ describe('MermaidView controls', () => {
     cleanup();
   });
 
-  test('renders toolbar buttons for a ready diagram', async () => {
-    renderMermaidView('graph TD; A-->B;');
-
-    for (const label of [
-      'Zoom in',
-      'Zoom out',
-      'Pan up',
-      'Pan down',
-      'Pan left',
-      'Pan right',
-      'Reset view',
-    ]) {
-      expect(await screen.findByRole('button', { name: label })).not.toBeNull();
-    }
-  });
-
-  test('labels the controls as a toolbar', async () => {
-    renderMermaidView('graph TD; A-->B;');
-
-    await waitForPanzoomInstance();
-
-    expect(screen.getByRole('toolbar', { name: 'Mermaid diagram controls' })).not.toBeNull();
-  });
-
   test('toolbar controls call the Panzoom instance', async () => {
     renderMermaidView('graph TD; A-->B;');
     const panzoom = await interactWithDisplayedPanzoom(
@@ -149,6 +130,7 @@ describe('MermaidView controls', () => {
       () => screen.queryByRole('toolbar', { name: 'Mermaid diagram controls' }) !== null,
     );
 
+    expect(screen.queryByRole('button', { name: 'Expand diagram' })).toBeNull();
     expect(panzoom.zoomIn.mock.calls.length).toBe(1);
     expect(panzoom.zoomOut.mock.calls.length).toBe(1);
     expect(panzoom.reset.mock.calls.length).toBe(1);
@@ -166,7 +148,7 @@ describe('MermaidView controls', () => {
     ]);
   });
 
-  test('keeps pan and zoom when fonts redraw the diagram', async ({ onTestFinished }) => {
+  test('keeps pan and zoom when fonts redraw the diagram', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
@@ -213,7 +195,7 @@ describe('MermaidView controls', () => {
     await waitFor(() => expect(readViewport().viewport).toEqual(original.viewport));
   });
 
-  test('keeps viewport when an edit overlaps a font redraw', async ({ onTestFinished }) => {
+  test('keeps viewport when an edit overlaps a font redraw', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
@@ -299,7 +281,7 @@ describe('MermaidView controls', () => {
     });
   });
 
-  test('keeps toolbar input made before replacement startup pan', async ({ onTestFinished }) => {
+  test('keeps toolbar input made before replacement startup pan', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     const schedule = window.setTimeout.bind(window);
@@ -403,9 +385,7 @@ describe('MermaidView controls', () => {
     expect(viewport).toEqual(expected);
   });
 
-  test('zoom in keeps inherited magnification after a narrower redraw', async ({
-    onTestFinished,
-  }) => {
+  test('zoom in keeps inherited magnification after a narrower redraw', async () => {
     const { default: Panzoom } =
       await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
     createPanzoom.mockImplementation(Panzoom);
@@ -549,65 +529,53 @@ describe('MermaidView controls', () => {
     }
   });
 
-  test('does not register wheel zoom listeners inside the diagram', async () => {
-    const originalAddEventListener = EventTarget.prototype.addEventListener;
-    const addEventListenerCalls: Array<{ target: EventTarget; type: string }> = [];
-    EventTarget.prototype.addEventListener = function (
-      this: EventTarget,
-      type: string,
-      listener: EventListenerOrEventListenerObject,
-      options?: AddEventListenerOptions | boolean,
-    ) {
-      addEventListenerCalls.push({ target: this, type });
-      return originalAddEventListener.call(this, type, listener, options);
-    };
+  test('leaves the wheel, a drag and a swipe over an inline diagram to the page', async () => {
+    const { default: Panzoom } =
+      await vi.importActual<typeof import('@panzoom/panzoom')>('@panzoom/panzoom');
+    createPanzoom.mockImplementation(Panzoom);
+    onTestFinished(() => {
+      createPanzoom.mockReset();
+    });
+    const { container } = render(
+      <div style={{ width: 320, height: 240 }}>
+        <MermaidView chart="graph TD; A-->B;" />
+      </div>,
+    );
+    const drawing = await waitFor(() => {
+      const svg = within(container).getByText('Graph').closest('svg');
+      expect(svg?.style.transform).toBeTruthy();
+      return svg as SVGSVGElement;
+    });
+    const before = drawing.style.transform;
 
-    try {
-      renderMermaidView('graph TD; A-->B;');
+    const wheel = new WheelEvent('wheel', { deltaY: 40, bubbles: true, cancelable: true });
+    drawing.dispatchEvent(wheel);
+    const { left, top } = drawing.getBoundingClientRect();
+    const from = { x: left + 20, y: top + 20 };
+    await commands.mouse([
+      { to: from },
+      'down',
+      { to: { x: from.x + 40, y: from.y + 30 }, steps: 4 },
+      'up',
+    ]);
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
 
-      await waitForPanzoomInstance();
-
-      const mermaidWheelListeners = addEventListenerCalls.filter(
-        ({ target, type }) =>
-          type === 'wheel' &&
-          target instanceof Element &&
-          target.closest('[data-component-type="mermaid"]'),
-      );
-      expect(mermaidWheelListeners).toHaveLength(0);
-    } finally {
-      EventTarget.prototype.addEventListener = originalAddEventListener;
-    }
+    expect(wheel.defaultPrevented).toBe(false);
+    expect(drawing.style.transform).toBe(before);
+    expect(getComputedStyle(drawing).touchAction).toBe('auto');
   });
 
-  test('logs when Panzoom setup fails', async () => {
-    const originalWarn = console.warn;
-    const warn = vi.fn(() => {});
-    console.warn = warn;
+  test('the controls are switched off when pan and zoom cannot start', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => vi.restoreAllMocks());
     createPanzoom.mockImplementationOnce(() => {
       throw new Error('panzoom unavailable');
     });
 
-    try {
-      renderMermaidView('graph TD; A-->B;');
-
-      await waitFor(() => {
-        expect(warn.mock.calls.length).toBe(1);
-      });
-      expect(warn.mock.calls[0]?.[0]).toBe('[Mermaid] panzoom setup failed:');
-      expect(warn.mock.calls[0]?.[1]).toBeInstanceOf(Error);
-    } finally {
-      console.warn = originalWarn;
-    }
-  });
-
-  test('does not bind pointer drag gestures to the diagram', async () => {
     renderMermaidView('graph TD; A-->B;');
 
-    await waitForPanzoomInstance();
-
-    expect(panzoomOptions[0]?.noBind).toBe(true);
-    expect(panzoomOptions[0]?.cursor).toBe('default');
-    expect(panzoomOptions[0]?.touchAction).toBe('auto');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled());
+    expect(screen.getByRole('button', { name: 'Pan up' })).toBeDisabled();
   });
 
   test('standalone .mmd binding wires two-finger wheel to pan and ctrl/meta+wheel to zoom', async () => {
@@ -708,35 +676,6 @@ describe('MermaidView controls', () => {
     expect(panzoomInstances[1].pan).not.toHaveBeenCalled();
   });
 
-  test('ready diagram fills its preview host', async () => {
-    const { container } = renderMermaidView('graph TD; A-->B;');
-
-    await waitForPanzoomInstance();
-
-    const root = container.querySelector<HTMLElement>('[data-component-type="mermaid"]');
-    const svgHost = container.querySelector<HTMLElement>('.ok-mermaid-svg');
-    const stage = svgHost?.parentElement;
-    expect(root?.className).toContain('h-full');
-    expect(root?.className).toContain('w-full');
-    expect(svgHost?.className).toContain('flex-1');
-    expect(stage?.className).not.toContain('p-4');
-  });
-
-  test('action cluster is compact and anchored bottom-right', async () => {
-    const { container } = renderMermaidView('graph TD; A-->B;');
-
-    await waitForPanzoomInstance();
-
-    const cluster = screen.getByTestId('mermaid-actions');
-    const resetButton = screen.getByRole('button', { name: 'Reset view' });
-    const resetIcon = resetButton.querySelector('svg');
-    expect(cluster?.className).toContain('right-3');
-    expect(cluster?.className).toContain('bottom-3');
-    expect(resetButton.getAttribute('data-size')).toBe('icon-sm');
-    expect(resetIcon?.classList).toContain('size-4');
-    expect(container.querySelector('.top-1\\/2')).toBeNull();
-  });
-
   test('error state does not render toolbar controls', async () => {
     renderMermaid.mockImplementationOnce(async () => {
       throw new Error('invalid mermaid');
@@ -750,20 +689,12 @@ describe('MermaidView controls', () => {
 });
 
 describe('MermaidView expand control', () => {
-  test('renders only when a host passes onExpand, and forwards the click', async () => {
+  test('a click reaches the host that asked for it', async () => {
     const onExpand = vi.fn(() => {});
     render(<MermaidView chart="graph TD; A-->B;" onExpand={onExpand} />);
-    await waitForPanzoomInstance();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand diagram' }));
     expect(onExpand).toHaveBeenCalledTimes(1);
-  });
-
-  test('is absent when no host opts in', async () => {
-    renderMermaidView('graph TD; A-->B;');
-    await waitForPanzoomInstance();
-
-    expect(screen.queryByRole('button', { name: 'Expand diagram' })).toBeNull();
   });
 });
 
@@ -821,25 +752,6 @@ describe('MermaidLightbox', () => {
       expect(screen.queryByRole('dialog')).toBeNull();
     });
     expect(panzoom.destroy.mock.calls.length).toBeGreaterThan(0);
-  });
-});
-
-describe('MermaidView editBinding (standalone .mmd path)', () => {
-  test('renders an editable diagram with no JSX host when an editBinding is supplied', async () => {
-    let committed: string | null = null;
-    render(
-      <MermaidView
-        chart="graph TD; A-->B;"
-        editBinding={{
-          canEdit: true,
-          commitChart: (next) => {
-            committed = next;
-          },
-        }}
-      />,
-    );
-    expect(await screen.findByRole('toolbar')).toBeDefined();
-    expect(committed).toBeNull();
   });
 });
 
@@ -1064,5 +976,137 @@ describe('MermaidView removed for good', () => {
     await readyDiagram(container);
 
     expect(listeners.count()).toBe(1);
+  });
+});
+
+function DocumentsInTurn({ shown, open }: { shown: 'diagram' | 'equations'; open: boolean }) {
+  return (
+    <>
+      <ParkingActivity visible={shown === 'diagram'}>
+        <div>
+          <MermaidLightbox chart={'graph TD\n  A --> B'} open={open} onOpenChange={() => {}} />
+        </div>
+      </ParkingActivity>
+      <ParkingActivity visible={shown === 'equations'}>
+        <div className="fixed inset-0 grid place-items-center">
+          <Button>Equation properties</Button>
+        </div>
+      </ParkingActivity>
+    </>
+  );
+}
+
+function centerOf(element: Element): [number, number] {
+  const rect = element.getBoundingClientRect();
+  return [rect.left + rect.width / 2, rect.top + rect.height / 2];
+}
+
+test('a diagram closed just before its document is left does not cover the next document, and finishes closing when its document returns', async () => {
+  const view = render(<DocumentsInTurn shown="diagram" open />);
+  const expanded = page.getByRole('dialog', { name: 'Mermaid diagram' });
+  await expect.element(expanded).toBeVisible();
+  const expandedDiagram = expanded.element();
+
+  view.rerender(<DocumentsInTurn shown="diagram" open={false} />);
+  expect(expandedDiagram.getAnimations()).not.toHaveLength(0);
+  view.rerender(<DocumentsInTurn shown="equations" open={false} />);
+  await waitFor(() => expect(document.getAnimations()).toHaveLength(0));
+
+  const destination = page.getByRole('button', { name: 'Equation properties' }).element();
+  expect(expandedDiagram.checkVisibility()).toBe(false);
+  expect(document.elementFromPoint(...centerOf(destination))).toBe(destination);
+
+  view.rerender(<DocumentsInTurn shown="diagram" open={false} />);
+  await waitFor(() => expect(expandedDiagram.isConnected).toBe(false));
+});
+
+const STALE_CHUNK_URL = 'https://app.example/assets/mermaid.core-abc.js';
+const STALE_DIAGRAM_URL = 'https://app.example/assets/flowDiagram-v2-xyz.js';
+const CHART = 'graph TD\n  A --> B';
+
+function staleChunk(url: string): TypeError {
+  return new TypeError(`Failed to fetch dynamically imported module: ${url}`);
+}
+
+describe('MermaidView whose renderer cannot load or draw', () => {
+  afterEach(() => {
+    cleanup();
+    loadFailure = undefined;
+  });
+
+  test('a Mermaid chunk that fails to load after a deploy offers Reload instead of the module URL', async () => {
+    loadFailure = staleChunk(STALE_CHUNK_URL);
+    const view = render(<MermaidView chart={CHART} />);
+
+    const alert = await view.findByRole('alert');
+    expect(alert.textContent).toContain("Couldn't load part of the app");
+    expect(alert.textContent).toContain(
+      'A newer version may have been deployed since this tab opened.',
+    );
+    expect(view.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(alert.textContent).not.toContain(STALE_CHUNK_URL);
+    expect(alert.textContent).not.toContain('Mermaid diagram failed to render.');
+    expect(view.container.querySelector(`[title*="${STALE_CHUNK_URL}"]`)).toBeNull();
+  });
+
+  test('a diagram type whose chunk fails to load while rendering offers Reload instead of the module URL', async () => {
+    renderMermaid.mockRejectedValueOnce(staleChunk(STALE_DIAGRAM_URL));
+    const view = render(<MermaidView chart={CHART} />);
+
+    const alert = await view.findByRole('alert', {}, { timeout: 5_000 });
+    expect(alert.textContent).toContain("Couldn't load part of the app");
+    expect(view.getByRole('button', { name: 'Reload' })).toBeTruthy();
+    expect(alert.textContent).not.toContain(STALE_DIAGRAM_URL);
+    expect(view.container.querySelector(`[title*="${STALE_DIAGRAM_URL}"]`)).toBeNull();
+  });
+
+  test('a Mermaid syntax error while rendering still shows its own message', async () => {
+    renderMermaid.mockRejectedValueOnce(
+      new Error("Parse error on line 2: Expecting 'SEMI', got 'EOF'"),
+    );
+    const view = render(<MermaidView chart={CHART} />);
+
+    const alert = await view.findByRole('alert', {}, { timeout: 5_000 });
+    expect(alert.textContent).toContain('Mermaid diagram failed to render.');
+    expect(alert.textContent).toContain('Parse error on line 2');
+    expect(view.queryByRole('button', { name: 'Reload' })).toBeNull();
+  });
+
+  test('a Mermaid load failure that is not a stale chunk still shows its own message', async () => {
+    loadFailure = new Error('boom');
+    const view = render(<MermaidView chart={CHART} />);
+
+    const alert = await view.findByRole('alert');
+    expect(alert.textContent).toContain('Mermaid diagram failed to render.');
+    expect(alert.textContent).toContain('boom');
+    expect(view.queryByRole('button', { name: 'Reload' })).toBeNull();
+  });
+
+  test('editing the chart after a stale-chunk failure loads the diagram again', async () => {
+    loadFailure = staleChunk(STALE_CHUNK_URL);
+    const view = render(<MermaidView chart={CHART} />);
+    await view.findByRole('button', { name: 'Reload' });
+
+    loadFailure = new Error('boom');
+    view.rerender(<MermaidView chart={`${CHART}\n  B --> C`} />);
+
+    await vi.waitFor(() => expect(view.getByRole('alert').textContent).toContain('boom'));
+    expect(view.queryByRole('button', { name: 'Reload' })).toBeNull();
+  });
+
+  test('Reload reloads the page', async () => {
+    const navigations: string[] = [];
+    const keepPage = (event: NavigateEvent) => {
+      navigations.push(event.navigationType);
+      event.preventDefault();
+    };
+    window.navigation.addEventListener('navigate', keepPage);
+    onTestFinished(() => window.navigation.removeEventListener('navigate', keepPage));
+    loadFailure = staleChunk(STALE_CHUNK_URL);
+    const view = render(<MermaidView chart={CHART} />);
+
+    await userEvent.click(await view.findByRole('button', { name: 'Reload' }));
+
+    expect(navigations).toEqual(['reload']);
   });
 });

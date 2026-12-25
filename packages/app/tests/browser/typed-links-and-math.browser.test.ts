@@ -8,6 +8,7 @@ import {
   markdown,
   mountClipboardEditor,
 } from '../../src/editor/clipboard/clipboard-editor.test-helper';
+import { createEditorClipboard } from '../../src/editor/clipboard/editor-clipboard';
 import { insertLocal, textPosition } from '../../src/editor/editor-rig.test-helper';
 import { sharedExtensions } from '../../src/editor/extensions/shared';
 
@@ -46,10 +47,13 @@ function putCaretAtEnd(editor: Editor): void {
 function openPage(source = ''): { editor: Editor; page: Y.Doc } {
   const page = new Y.Doc();
   const host = document.body.appendChild(document.createElement('div'));
+  const clipboard = createEditorClipboard({});
   const editor = new Editor({
     element: host,
     extensions: [...sharedExtensions, Collaboration.configure({ document: page })],
+    editorProps: clipboard.editorProps,
   });
+  clipboard.attach(editor.view);
   onTestFinished(() => {
     editor.destroy();
     host.remove();
@@ -130,6 +134,273 @@ describe('typing into a page', () => {
   });
 });
 
+describe('a Markdown link becomes one only at its own closing parenthesis', () => {
+  test.each<[string, string, string, string, string]>([
+    [
+      'balanced parentheses',
+      '[Board](./Studio%20(Blue)',
+      '/Board.md)',
+      './Studio%20(Blue)/Board.md',
+      '[Board](./Studio%20(Blue)/Board.md)',
+    ],
+    [
+      'nested parentheses',
+      '[Board](./Shelf%20(Part%20(A))',
+      '/Board.md)',
+      './Shelf%20(Part%20(A))/Board.md',
+      '[Board](./Shelf%20(Part%20(A))/Board.md)',
+    ],
+    [
+      'an escaped parenthesis',
+      String.raw`[Board](./Odd%20\)`,
+      '/Board.md)',
+      './Odd%20)/Board.md',
+      String.raw`[Board](./Odd%20\)/Board.md)`,
+    ],
+    [
+      'an unpaired parenthesis in angle brackets',
+      '[Board](<./Odd%20)',
+      '/Board.md>)',
+      './Odd%20)/Board.md',
+      String.raw`[Board](./Odd%20\)/Board.md)`,
+    ],
+    [
+      'spaces in angle brackets',
+      '[Board](<./Studio (Blue)',
+      '/Board.md>)',
+      './Studio (Blue)/Board.md',
+      '[Board](<./Studio (Blue)/Board.md>)',
+    ],
+    [
+      'an escaped angle bracket',
+      String.raw`[Board](<./Odd Name\>)`,
+      '/Board.md>)',
+      './Odd Name>)/Board.md',
+      String.raw`[Board](<./Odd Name\>)/Board.md>)`,
+    ],
+    [
+      'a leading angle bracket and a space',
+      String.raw`[Board](<\<Draft\>`,
+      '/Board Notes.md>)',
+      '<Draft>/Board Notes.md',
+      String.raw`[Board](<\<Draft\>/Board Notes.md>)`,
+    ],
+    [
+      'a leading angle bracket and an unpaired parenthesis',
+      String.raw`[Board](<\<Draft\>`,
+      '/Board(Notes.md>)',
+      '<Draft>/Board(Notes.md',
+      String.raw`[Board](<\<Draft\>/Board(Notes.md>)`,
+    ],
+    [
+      'the shape of another link',
+      '[Board](./[Draft](v1)',
+      '/Board.md)',
+      './[Draft](v1)/Board.md',
+      '[Board](./[Draft](v1)/Board.md)',
+    ],
+    [
+      'the shape of another link in angle brackets',
+      '[Board](<./[Draft](v1)',
+      ' Notes/Board.md>)',
+      './[Draft](v1) Notes/Board.md',
+      '[Board](<./[Draft](v1) Notes/Board.md>)',
+    ],
+  ])('an address with %s: %s then %s', async (_what, inner, rest, href, saved) => {
+    const { editor } = openPage();
+
+    await type(inner);
+    expect(shown(editor)).toEqual([inner]);
+    await type(rest);
+
+    expect(shown(editor)).toEqual([link('Board', href)]);
+    expect(markdown.serialize(editor.getJSON())).toBe(`${saved}\n`);
+  });
+
+  const board = link('Board', './Board.md');
+  test.each<[string, string, Shown[]]>([
+    [
+      'an unfinished address in angle brackets',
+      '[Draft](<unfinished [Board](<./Board.md>)',
+      ['[Draft](<unfinished ', board],
+    ],
+    [
+      'escaped brackets',
+      String.raw`\[draft\] [Board](./Board.md)`,
+      [String.raw`\[draft\] `, board],
+    ],
+    ['one escaped bracket', String.raw`[a \] [Board](./Board.md)`, [String.raw`[a \] `, board]],
+    [
+      'an unfinished link in inline code',
+      '`[Draft](<unfinished` see [Board](./Board.md)',
+      ['[Draft](<unfinished', ' see ', board],
+    ],
+    [
+      'an unfinished address and inline code',
+      '[Draft](<unfinished `sample` [Board](./Board>)',
+      ['[Draft](<unfinished ', 'sample', ' ', link('Board', './Board>')],
+    ],
+  ])('after %s, only the link is replaced', async (_what, typed, shows) => {
+    const { editor } = openPage();
+
+    await type(typed);
+
+    expect(shown(editor)).toEqual(shows);
+  });
+
+  test('after an unfinished address on the line above, only the link is replaced', async () => {
+    const { editor } = openPage();
+
+    await type('[Draft](<unfinished');
+    await userEvent.keyboard('{Shift>}{Enter}{/Shift}');
+    await type('[Board](./Board.md)');
+
+    expect(shown(editor)).toEqual(['[Draft](<unfinished', '<hardBreak>', board]);
+  });
+
+  test('a closing parenthesis typed over a selected character finishes the link', async () => {
+    const { editor } = openPage();
+
+    await type('[Board](./Board.mdX');
+    await userEvent.keyboard('{Shift>}{ArrowLeft}{/Shift}');
+    await type(')');
+
+    expect(shown(editor)).toEqual([board]);
+  });
+
+  test('a text replacement of the system that expands into a link becomes one', async () => {
+    const { editor } = openPage();
+    await type('see ref');
+
+    const text = editor.view.dom.lastElementChild?.lastChild;
+    if (!(text instanceof Text)) throw new Error('The typed paragraph has no text');
+    text.replaceData(text.length - 'ref'.length, 'ref'.length, '[Board](./Board.md)');
+
+    await expect.poll(() => shown(editor)).toEqual(['see ', board]);
+  });
+});
+
+describe('a link finished by an input method', () => {
+  const compose = (text: string) =>
+    cdp().send('Input.imeSetComposition', {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+  const commit = (text: string) => cdp().send('Input.insertText', { text });
+  const nextTask = () => new Promise((resolve) => setTimeout(resolve));
+  const typed = '[Board](./Shelf(v1).md)';
+
+  async function undoTypedLink(text: string): Promise<Editor> {
+    const { editor } = openPage();
+    await type(text);
+    expect(shown(editor)).toContainEqual(link('Board', './Shelf(v1).md'));
+    await undo();
+    expect(shown(editor)).toEqual([text]);
+    putCaretAtEnd(editor);
+    return editor;
+  }
+
+  async function selectBack(characters: number): Promise<void> {
+    await userEvent.keyboard(`{Shift>}${'{ArrowLeft}'.repeat(characters)}{/Shift}`);
+  }
+
+  test.each<[string, string, string[], string, string]>([
+    ['its closing parenthesis alone', '[Board](./Shelf(v1).md', [')'], ')', './Shelf(v1).md'],
+    ['a candidate revised before it is chosen', '[Board](./', ['a)', 'b)'], 'b)', './b'],
+    ['a candidate shown with one character more', '[Board](./', ['a)x'], 'a)', './a'],
+  ])('%s: the text becomes a link', async (_what, before, candidates, chosen, href) => {
+    const editor = await mountClipboardEditor('');
+    putCaretAtEnd(editor);
+    await type(before);
+
+    for (const candidate of candidates) {
+      await compose(candidate);
+      expect(shown(editor)).toEqual([before + candidate]);
+    }
+    await commit(chosen);
+
+    await expect.poll(() => shown(editor)).toEqual([link('Board', href)]);
+  });
+
+  test('an edit by someone else above the open composition leaves the text as typed', async () => {
+    const { editor, page } = openPage('Opening words.\n\nseed');
+    editor.commands.setTextSelection({
+      from: editor.state.doc.content.size - 1 - 'seed'.length,
+      to: editor.state.doc.content.size - 1,
+    });
+    await type('[Board](./Shelf(v1).md');
+    await compose(')');
+    expect(editor.view.composing).toBe(true);
+    const theirs = new Y.Doc();
+    onTestFinished(() => theirs.destroy());
+    Y.applyUpdate(theirs, Y.encodeStateAsUpdate(page));
+    const paragraph = theirs.getXmlFragment('default').get(0);
+    const words = paragraph instanceof Y.XmlElement ? paragraph.get(0) : undefined;
+    if (!(words instanceof Y.XmlText)) throw new Error('The page has no first paragraph');
+    words.delete(0, words.length);
+    Y.applyUpdate(page, Y.encodeStateAsUpdate(theirs), 'their edit');
+    expect(editor.view.dom.firstElementChild?.textContent).toBe('');
+
+    await commit(')');
+    await nextTask();
+
+    expect(shown(editor)).toEqual([typed]);
+  });
+
+  test('a canceled composition after an undone link keeps it as typed', async () => {
+    const editor = await undoTypedLink(typed);
+
+    await compose('日本');
+    expect(shown(editor)).toEqual([`${typed}日本`]);
+    await compose('');
+    await nextTask();
+
+    expect(shown(editor)).toEqual([typed]);
+  });
+
+  test.each<[string, string[]]>([
+    ['at once', ['日本', '.md)']],
+    ['after a wider candidate', ['.MD)', '日本', '.md)']],
+  ])(
+    'reopening the end of an undone link and canceling %s keeps it as typed',
+    async (_when, candidates) => {
+      const editor = await undoTypedLink(typed);
+      await selectBack('.md)'.length);
+
+      for (const candidate of candidates) {
+        await compose(candidate);
+        expect(shown(editor)).toEqual([`[Board](./Shelf(v1)${candidate}`]);
+      }
+      await commit('.md)');
+      await nextTask();
+
+      expect(shown(editor)).toEqual([typed]);
+    },
+  );
+
+  test('changing only the words before an undone link keeps it as typed', async () => {
+    const editor = await undoTypedLink(`日本 ${typed}`);
+    await selectBack(`日本 ${typed}`.length);
+
+    await compose(`にほん ${typed}`);
+    await commit(`にほん ${typed}`);
+    await nextTask();
+
+    expect(shown(editor)).toEqual([`にほん ${typed}`]);
+  });
+
+  test('changing the end of an undone link makes a link to the new address', async () => {
+    const editor = await undoTypedLink(typed);
+    await selectBack('.md)'.length);
+
+    await compose('.txt)');
+    await commit('.txt)');
+
+    await expect.poll(() => shown(editor)).toEqual([link('Board', './Shelf(v1).txt')]);
+  });
+});
+
 describe('text that a program hands over in one piece', () => {
   const NEXT = 'Second short line stays.\n';
 
@@ -204,6 +475,53 @@ describe('what stays as it was typed', () => {
     await type(' https://example.com [a](https://b.com) $$a+b$$ ');
 
     expect(shown(editor)).toEqual(['x https://example.com [a](https://b.com) $$a+b$$ ']);
+  });
+
+  test.each([
+    ['an image', '![Sketch](<./Sketch (draft).png>)', '![Sketch](<./Sketch (draft).png>)'],
+    [
+      'a linked image',
+      '[![Sketch](<./Sketch draft.png>)](./Board.md)',
+      '[![Sketch](<./Sketch draft.png>)](./Board.md)',
+    ],
+    ['a link to a script', '[Board](<javascript:alert(1)>)', '[Board](<javascript:alert(1)>)'],
+    [
+      'a link to a path in angle brackets of its own',
+      String.raw`[Board](<\<Draft\>>)`,
+      String.raw`[Board](<\\<Draft\\>>)`,
+    ],
+  ])('%s with its address in angle brackets', async (_what, typed, saved) => {
+    const { editor } = openPage();
+
+    await type(typed);
+
+    expect(shown(editor)).toEqual([typed]);
+    expect(markdown.serialize(editor.getJSON())).toBe(`${saved}\n`);
+  });
+
+  test.each([
+    ['an open address in angle brackets', '[Draft](<notes then', ['[Draft](<notes then']],
+    [
+      'an open address before a long bold run',
+      `[Draft](<notes **${'x'.repeat(501)}** then`,
+      ['[Draft](<notes ', 'x'.repeat(501), ' then'],
+    ],
+  ])('a link typed inside %s', async (_what, source, pieces) => {
+    const { editor } = openPage(source);
+    expect(shown(editor)).toEqual(pieces);
+
+    await type(' [Board](./Board.md)');
+
+    expect(shown(editor)).toEqual([...pieces.slice(0, -1), `${pieces.at(-1)} [Board](./Board.md)`]);
+  });
+
+  test('an address in parentheses after a label in inline code', async () => {
+    const { editor } = openPage();
+
+    await type('`[Draft](<unfinished [Board]`(./Board.md)');
+
+    expect(shown(editor)).toEqual(['[Draft](<unfinished [Board]', '(./Board.md)']);
+    expect(markdown.serialize(editor.getJSON())).toContain('`[Draft](<unfinished [Board]`');
   });
 
   test('an address in inline code', async () => {
@@ -281,25 +599,68 @@ describe('what stays as it was typed', () => {
   });
 });
 
-describe('pasting at the caret, with typed addresses becoming links', () => {
-  test.each<[string, string, Shown[]]>([
-    ['an address becomes one link', 'https://example.com', [address('https://example.com')]],
-    [
-      'prose ending in an address and a space stays as copied',
-      'see https://example.com ',
-      ['see https://example.com '],
-    ],
-  ])('%s', async (_what, pasted, shows) => {
-    const editor = await mountClipboardEditor('');
-    putCaretAtEnd(editor);
+describe('pasting an address', () => {
+  function paste(editor: Editor, text: string): void {
     const clipboard = new DataTransfer();
-    clipboard.setData('text/plain', pasted);
-
+    clipboard.setData('text/plain', text);
     dispatchClipboardEvent(editor, 'paste', clipboard);
+  }
+
+  function copyAll(editor: Editor): string {
+    const clipboard = new DataTransfer();
+    editor.commands.selectAll();
+    dispatchClipboardEvent(editor, 'copy', clipboard);
+    return clipboard.getData('text/plain');
+  }
+
+  test.each(['https://example.com', 'http://localhost:5174/#/some-doc'])(
+    'at the caret, %s is a link that saves and copies as the bare address, and one Undo takes it away',
+    async (pasted) => {
+      const { editor } = openPage();
+
+      paste(editor, pasted);
+      await userEvent.keyboard('{ArrowLeft}');
+      expect(shown(editor)).toEqual([address(pasted)]);
+      expect(markdown.serialize(editor.getJSON())).toBe(`${pasted}\n`);
+      expect(copyAll(editor)).toBe(`${pasted}\n`);
+
+      await undo();
+      expect(shown(editor)).toEqual([]);
+    },
+  );
+
+  test('prose ending in an address and a space stays as copied', async () => {
+    const { editor } = openPage();
+
+    paste(editor, 'see https://example.com ');
     await userEvent.keyboard('{ArrowLeft}');
 
-    expect(shown(editor)).toEqual(shows);
+    expect(shown(editor)).toEqual(['see https://example.com ']);
   });
+
+  test('over selected words links them, and one Undo gives back the words alone', async () => {
+    const { editor } = openPage('read the docs today');
+    const from = textPosition(editor, 'docs');
+    editor.commands.setTextSelection({ from, to: from + 'docs'.length });
+
+    paste(editor, 'https://example.com');
+    expect(shown(editor)).toEqual(['read the ', link('docs', 'https://example.com'), ' today']);
+
+    await undo();
+    expect(shown(editor)).toEqual(['read the docs today']);
+  });
+});
+
+test('an address whose link was undone is saved so that it stays plain text', async () => {
+  const { editor } = openPage();
+  await type('https://example.com ');
+  await undo();
+
+  await type('x');
+
+  const saved = markdown.serialize(editor.getJSON());
+  expect(saved).toBe('https\\://example.com x\n');
+  expect(shown(openPage(saved).editor).join('')).toBe('https://example.com x');
 });
 
 describe.each<[string, Shown[]]>([

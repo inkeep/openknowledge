@@ -193,11 +193,6 @@ export const WikiLink = BaseWikiLink.extend<{ documentPath: string }>({
       };
 
       const layer = getInteractionLayer(editor);
-      if (import.meta.env.DEV) {
-        Object.defineProperty(dom, '__qa019ActiveInteractionNode', {
-          get: () => layer.getActiveNode(),
-        });
-      }
       let pendingClickDocument: Document | null = null;
       let pendingActivation: {
         target: string;

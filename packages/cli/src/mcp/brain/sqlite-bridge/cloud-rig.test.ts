@@ -21,11 +21,13 @@ afterEach(async () => {
 async function rigged(pinned?: string) {
   const cloud = await loadFederatedMcpFetch('0.0.0');
   const served: string[] = [];
+  const sent: unknown[] = [];
   const rig = await startCloudRig(async (request) =>
     cloud(request, await request.clone().json(), {
       list: async () => [{ id: 'cloud-wine', scope: 'acme', name: 'wine' }],
       call: async (brain, call) => {
         served.push(`${brain.id}:${call.tool}`);
+        sent.push(call.arguments);
         const error = { code: 'served', message: `served ${brain.id}` };
         return {
           content: [{ type: 'text', text: JSON.stringify({ error }) }],
@@ -74,7 +76,7 @@ async function rigged(pinned?: string) {
       isError?: boolean;
       structuredContent?: unknown;
     };
-  return { rig, served, client, exec, brains };
+  return { rig, served, sent, client, exec, brains };
 }
 
 function expectCloudOffline(result: { isError?: boolean; structuredContent?: unknown }) {
@@ -88,6 +90,23 @@ test('a reachable Cloud forwards the call', async () => {
   const { served, exec } = await rigged();
   expect(JSON.stringify(await exec())).toContain('served');
   expect(served).toEqual(['cloud-wine:exec']);
+});
+
+test('a reachable Cloud is sent an upload that carries its bytes', async () => {
+  const { served, sent, client } = await rigged();
+  const uploaded = await client.callTool({
+    name: 'upload',
+    arguments: {
+      brain: 'acme/wine',
+      name: 'label.png',
+      content: 'AAAA',
+      size: 3,
+      sha256: '709e80c88487a2411e1ee4dfb9f22a861492d20c4765150c0c794abd70f8147c',
+    },
+  });
+  expect(JSON.stringify(uploaded)).toContain('served');
+  expect(served).toEqual(['cloud-wine:upload']);
+  expect(sent).toEqual([expect.objectContaining({ name: 'label.png', content: 'AAAA', size: 3 })]);
 });
 
 test('a Cloud that went down answers cloud-offline and nothing is sent', async () => {

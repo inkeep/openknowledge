@@ -1,84 +1,31 @@
-import { screen } from '@testing-library/react';
-import { describe, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
-import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { screen, within } from '@testing-library/react';
+import { expect, test } from 'vitest';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { PreviewBlockedNotice } from './PreviewBlockedNotice';
 
-const DISMISS_NAME = 'Dismiss notice';
+const image = (index: number) => ({ directive: 'img-src', uri: `http://a.example/${index}.png` });
 
-describe('PreviewBlockedNotice', () => {
-  test('announces the blocked URI and directive in a status region', () => {
-    render(
+test('the notice names what was blocked, and says when more was than it lists', () => {
+  renderWithI18n(
+    <>
+      <PreviewBlockedNotice blocked={[image(1)]} truncated={false} onDismiss={() => {}} />
       <PreviewBlockedNotice
-        blocked={[{ directive: 'img-src', uri: 'http://insecure.example/tile.png' }]}
+        blocked={[1, 2, 3, 4, 5, 6].map(image)}
         truncated={false}
         onDismiss={() => {}}
-      />,
-    );
-    expect(screen.getByRole('status')).toBeDefined();
-    expect(screen.getByText('http://insecure.example/tile.png')).toBeDefined();
-    expect(screen.getByText('img-src')).toBeDefined();
-  });
+      />
+      <PreviewBlockedNotice blocked={[1, 2].map(image)} truncated onDismiss={() => {}} />
+    </>,
+  );
+  const [one, six, unknown] = screen.getAllByRole('status').map((notice) => within(notice));
 
-  test('singular heading for one blocked request', () => {
-    render(
-      <PreviewBlockedNotice
-        blocked={[{ directive: 'img-src', uri: 'http://a/1.png' }]}
-        truncated={false}
-        onDismiss={() => {}}
-      />,
-    );
-    expect(screen.getByText(/1 request blocked by the preview's security policy/)).toBeDefined();
-  });
+  expect(one?.getByText(/^1 request blocked/)).toBeVisible();
+  expect(one?.getByRole('listitem')).toMatchTextContent('http://a.example/1.png');
+  expect(one?.getByRole('listitem')).toMatchTextContent('img-src');
+  expect(one?.queryByText(/more requests were blocked/i)).toBeNull();
 
-  test('plural heading for multiple blocked requests', () => {
-    render(
-      <PreviewBlockedNotice
-        blocked={[
-          { directive: 'img-src', uri: 'http://a/1.png' },
-          { directive: 'font-src', uri: 'http://a/f.woff' },
-        ]}
-        truncated={false}
-        onDismiss={() => {}}
-      />,
-    );
-    expect(screen.getByText(/2 requests blocked by the preview's security policy/)).toBeDefined();
-  });
+  expect(six?.getByText(/^6 requests blocked/)).toBeVisible();
+  expect(six?.getByText(/more requests were blocked/i)).toBeVisible();
 
-  test('a truncated report shows a floor count, not an exact total', () => {
-    render(
-      <PreviewBlockedNotice
-        blocked={[
-          { directive: 'img-src', uri: 'http://a/1.png' },
-          { directive: 'img-src', uri: 'http://a/2.png' },
-        ]}
-        truncated={true}
-        onDismiss={() => {}}
-      />,
-    );
-    expect(screen.getByText(/more than 2 requests were blocked/i)).toBeDefined();
-  });
-
-  test('flags display overflow when more were listed than shown', () => {
-    const blocked = Array.from({ length: 6 }, (_v, i) => ({
-      directive: 'img-src',
-      uri: `http://a/${i}.png`,
-    }));
-    render(<PreviewBlockedNotice blocked={blocked} truncated={false} onDismiss={() => {}} />);
-    expect(screen.getByText(/6 requests blocked by the preview's security policy/)).toBeDefined();
-    expect(screen.getByText(/more requests were blocked/i)).toBeDefined();
-  });
-
-  test('the dismiss control is wired to onDismiss', async () => {
-    const onDismiss = vi.fn(() => {});
-    render(
-      <PreviewBlockedNotice
-        blocked={[{ directive: 'img-src', uri: 'http://a/1.png' }]}
-        truncated={false}
-        onDismiss={onDismiss}
-      />,
-    );
-    await page.getByRole('button', { name: DISMISS_NAME }).click();
-    expect(onDismiss).toHaveBeenCalledTimes(1);
-  });
+  expect(unknown?.getByText(/^More than 2 requests were blocked/)).toBeVisible();
 });

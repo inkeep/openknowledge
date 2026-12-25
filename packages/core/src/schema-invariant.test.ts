@@ -1,9 +1,12 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getSchema, resolveExtensions } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { ContentMatch, NodeType } from '@tiptap/pm/model';
+import { Mapping } from '@tiptap/pm/transform';
 import { describe, expect, test } from 'vitest';
 import { sharedExtensions } from './extensions/shared.ts';
+import { MarkdownManager } from './markdown/index.ts';
 
 interface AttrShape {
   hasDefault: boolean;
@@ -284,6 +287,20 @@ describe('resolved extension list', () => {
 
   test('Gapcursor does, so disabling TrailingNode did not take it along', () => {
     expect(resolvedNames).toContain('gapCursor');
+  });
+
+  test('the caret fits below a table that ends the page', () => {
+    const page = getSchema(sharedExtensions).nodeFromJSON(
+      new MarkdownManager({ extensions: sharedExtensions }).parse('| a |\n| - |\n| b |\n'),
+    );
+    expect(page.lastChild?.type.name).toBe('table');
+    const belowTable = new GapCursor(page.resolve(page.content.size));
+
+    expect(belowTable.map(page, new Mapping())).toBeInstanceOf(GapCursor);
+  });
+
+  test('a line shows where dragged content will land', () => {
+    expect(resolvedNames).toContain('dropCursor');
   });
 });
 

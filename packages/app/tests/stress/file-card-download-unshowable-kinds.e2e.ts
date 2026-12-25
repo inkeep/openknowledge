@@ -1,66 +1,63 @@
 import { randomUUID } from 'node:crypto';
-import { readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import type { Page } from '@playwright/test';
-import { expect, test } from './_helpers';
+import type { Locator, Page } from '@playwright/test';
+import { expect, test, waitForActiveProviderSynced } from './_helpers';
 
-const EXECUTABLE_BYTES = Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0xff, 0x00, 0x0a]);
-const LATIN1_MARKDOWN = Buffer.from('# Caf\xe9 notes\n', 'latin1');
+const ZIP = Buffer.from([0x50, 0x4b, 0x05, 0x06, ...Array<number>(18).fill(0)]);
+const EXECUTABLE = Buffer.from([0x4d, 0x5a, 0x90, 0x00, 0x03, 0x00, 0xff, 0x00, 0x0a]);
+const LATIN1 = Buffer.from('# Caf\xe9 notes\n', 'latin1');
 
-test.afterEach(({ workerServer }) => {
-  for (const entry of readdirSync(workerServer.contentDir)) {
-    if (entry.startsWith('latin1-') || entry.startsWith('payload')) {
-      rmSync(join(workerServer.contentDir, entry), { force: true });
-    }
-  }
+const ownedContentFolders: string[] = [];
+
+test.afterEach(() => {
+  for (const path of ownedContentFolders.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
-function shownName(name: string): string {
-  return name.replace(
-    /[\p{Cc}\p{Bidi_Control}]/gu,
-    (character) => `\\u${character.charCodeAt(0).toString(16).padStart(4, '0')}`,
-  );
+async function savedBy(page: Page, control: Locator) {
+  const [download] = await Promise.all([page.waitForEvent('download'), control.click()]);
+  return { name: download.suggestedFilename(), bytes: readFileSync(await download.path()) };
 }
 
-async function downloadFromCard(page: Page, treeName: string) {
-  await page.getByRole('treeitem', { name: treeName, exact: true }).click({ timeout: 15_000 });
-  const download = page.getByRole('button', { name: 'Download' });
-  await expect(download).toBeVisible({ timeout: 15_000 });
-  const [saved] = await Promise.all([page.waitForEvent('download'), download.click()]);
-  const path = await saved.path();
-  return { name: saved.suggestedFilename(), bytes: readFileSync(path) };
-}
+test('files the app cannot show download their own bytes under a safe name', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const folder = `unshown-${randomUUID().slice(0, 8)}`;
+  ownedContentFolders.push(join(workerServer.contentDir, folder));
+  await api.createPage(`${folder}/page.md`);
+  await api.replaceDoc(`${folder}/page`, `# Files\n\n<File src="/${folder}/bundle.zip" />\n`);
+  for (const [name, bytes] of [
+    ['bundle.zip', ZIP],
+    ['photo\u202Egpj.exe', EXECUTABLE],
+    ['latin1.md', LATIN1],
+    ['latin1.txt', LATIN1],
+  ] as const) {
+    const staged = join(dirname(workerServer.contentDir), `${folder}-${name}`);
+    writeFileSync(staged, bytes);
+    renameSync(staged, join(workerServer.contentDir, folder, name));
+  }
+  await page.goto(`/#/${folder}/page.md`);
+  await waitForActiveProviderSynced(page);
 
-test.describe('the local file card downloads a kind the browser cannot show', () => {
-  test('an executable named to spoof its extension saves its own bytes under the stripped name', async ({
-    page,
-    workerServer,
-  }) => {
-    const run = randomUUID().slice(0, 8);
-    const fileName = `payload${run}\u202Egpj.exe`;
-    writeFileSync(join(workerServer.contentDir, fileName), EXECUTABLE_BYTES);
-    await page.goto('/');
+  const card = page.locator('.ok-file-attachment', { hasText: 'bundle.zip' });
+  expect(await savedBy(page, card)).toEqual({ name: 'bundle.zip', bytes: ZIP });
 
-    const saved = await downloadFromCard(page, shownName(fileName));
+  const preview = (name: string) => page.getByRole('region', { name, exact: true });
+  const download = (name: string) =>
+    preview(name).getByRole('button', { name: 'Download', exact: true });
+  for (const [shownName, name, bytes] of [
+    ['photo\\u202egpj.exe', 'photogpj.exe', EXECUTABLE],
+    ['latin1.md', 'latin1.md', LATIN1],
+  ] as const) {
+    await page.getByRole('treeitem', { name: shownName, exact: true }).click();
+    expect(await savedBy(page, download(shownName))).toEqual({ name, bytes });
+  }
 
-    expect(saved.name).toBe(`payload${run}gpj.exe`);
-    expect(saved.bytes).toEqual(EXECUTABLE_BYTES);
-  });
-
-  test('a Markdown file that is not UTF-8 saves its own bytes', async ({ page, workerServer }) => {
-    const fileName = `latin1-${randomUUID().slice(0, 8)}.md`;
-    const stagingPath = join(dirname(workerServer.contentDir), `${fileName}.staging`);
-    try {
-      writeFileSync(stagingPath, LATIN1_MARKDOWN);
-      renameSync(stagingPath, join(workerServer.contentDir, fileName));
-    } finally {
-      rmSync(stagingPath, { force: true });
-    }
-    await page.goto('/');
-
-    const saved = await downloadFromCard(page, fileName);
-
-    expect(saved.name).toBe(fileName);
-    expect(saved.bytes).toEqual(LATIN1_MARKDOWN);
-  });
+  await page.evaluate((address) => {
+    window.location.hash = address;
+  }, `#/${folder}/latin1.txt`);
+  await expect(preview('latin1.txt').getByTestId('not-text-note')).toContainText('latin1.txt');
+  await expect(download('latin1.txt')).toBeVisible();
 });

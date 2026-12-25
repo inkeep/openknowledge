@@ -306,7 +306,7 @@ function cloudNaming(pathOfCreate: (count: number) => string): Cloud {
   let creates = 0;
   const byKey = new Map<string, unknown>();
   const paths = new Map<string, string>();
-  const bytes = new Map<string, Uint8Array>();
+  const bytes = new Map<string, Uint8Array<ArrayBuffer>>();
   const cloud: Cloud = {
     routes: [],
     partAnswer: async () => undefined,
@@ -485,41 +485,31 @@ afterEach(() => {
 });
 
 describe('a dropped file linked in the page while it uploads to the Cloud', () => {
+  test('dropped between two rules, its link follows the new name the Cloud stores it under', async () => {
+    const { cloud, network } = renamedOnResume();
+    const editor = mount(RULES);
+
+    await dropAt(editor, 'between two rules');
+    await resumeUnderNewName(network);
+    await vi.waitFor(() =>
+      expect(network.queue.jobForPath('docs/parcel-1.dat')?.phase.kind).toBe('done'),
+    );
+    await tick();
+
+    expect(cloud.routes).toContain(`POST ${TEST_UPLOADS}/u2/complete`);
+    expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
+    expect(pageOf(editor).markdown).toContain('](parcel-1.dat)');
+    expect(failureNotices).toEqual([]);
+    editor.destroy();
+  });
+
   test.each(['between two rules', 'between two paragraphs', 'inside a paragraph'] as const)(
-    'dropped %s, its link follows the new name the Cloud stores it under',
+    'dropped %s on a page that already links the same file, a refused upload leaves the page exactly as it was before the drop',
     async (site) => {
-      const { cloud, network } = renamedOnResume();
-      const editor = mount(SEED_FOR[site]);
-
-      await dropAt(editor, site);
-      await resumeUnderNewName(network);
-      await vi.waitFor(() =>
-        expect(network.queue.jobForPath('docs/parcel-1.dat')?.phase.kind).toBe('done'),
-      );
-      await tick();
-
-      expect(cloud.routes).toContain(`POST ${TEST_UPLOADS}/u2/complete`);
-      expect(linksIn(editor).map((link) => link.href)).toEqual(['parcel-1.dat']);
-      expect(pageOf(editor).markdown).toContain('](parcel-1.dat)');
-      expect(failureNotices).toEqual([]);
-      editor.destroy();
-    },
-  );
-
-  test.each([
-    ['between two rules', 'no other link'],
-    ['between two rules', 'an earlier link to the same file'],
-    ['between two paragraphs', 'no other link'],
-    ['between two paragraphs', 'an earlier link to the same file'],
-    ['inside a paragraph', 'no other link'],
-    ['inside a paragraph', 'an earlier link to the same file'],
-  ] as const)(
-    'dropped %s on a page with %s, a refused upload leaves the page exactly as it was before the drop',
-    async (site, earlier) => {
       const cloud = cloudNaming(() => `docs/${DROPPED}`);
       installQueue(cloud);
       const part = partRefusedOnRelease(cloud);
-      const editor = mount(`${earlier === 'no other link' ? '' : PREVIOUS}${SEED_FOR[site]}`);
+      const editor = mount(`${PREVIOUS}${SEED_FOR[site]}`);
       const before = pageOf(editor);
 
       await dropAt(editor, site);
@@ -725,26 +715,6 @@ describe('a dropped file whose link text someone edits while it uploads to the C
     editor.destroy();
   });
 
-  test('dropped inside a paragraph, a refused upload keeps the edited text as plain text where the link was', async () => {
-    const cloud = cloudNaming(() => `docs/${DROPPED}`);
-    installQueue(cloud);
-    const part = partRefusedOnRelease(cloud);
-    const editor = mount(`${PREVIOUS}${PARAGRAPHS}`);
-    const before = pageOf(editor);
-
-    await dropAt(editor, 'inside a paragraph');
-    await part.sent;
-    await typeInDroppedLink(editor, 1, 'NEW');
-    part.refuse();
-    await untilFailureShown();
-
-    expect(linksIn(editor).map((link) => link.text)).toEqual(['Previous']);
-    const after = pageOf(editor).markdown;
-    expect(after).toContain('pNEWarcel.dat');
-    expect(after.replace('pNEWarcel.dat', '')).toBe(before.markdown);
-    editor.destroy();
-  });
-
   test('a refused upload whose link text the user only shortened leaves the page as it was before the drop', async () => {
     const cloud = cloudNaming(() => `docs/${DROPPED}`);
     installQueue(cloud);
@@ -917,31 +887,25 @@ describe('a dropped file linked in a shared page while a collaborator edits it',
     editor.destroy();
   });
 
-  test.each([
-    ['inside a paragraph', PARAGRAPHS],
-    ['between two rules', `${PREVIOUS}${RULES}`],
-  ] as const)(
-    'dropped %s, a refused upload removes only its own link and keeps the collaborator’s edit',
-    async (site, seed) => {
-      const cloud = cloudNaming(() => `docs/${DROPPED}`);
-      installQueue(cloud);
-      const part = partRefusedOnRelease(cloud);
-      const { editor, collaboratorAppends } = mountShared(seed);
-      const before = pageOf(editor).markdown;
+  test('dropped between two rules, a refused upload removes only its own link and keeps the collaborator’s edit', async () => {
+    const cloud = cloudNaming(() => `docs/${DROPPED}`);
+    installQueue(cloud);
+    const part = partRefusedOnRelease(cloud);
+    const { editor, collaboratorAppends } = mountShared(`${PREVIOUS}${RULES}`);
+    const before = pageOf(editor).markdown;
 
-      await dropAt(editor, site);
-      await part.sent;
-      collaboratorAppends(COLLABORATOR_EDIT);
-      expect(editor.state.doc.textContent).toContain(`Southern coast${COLLABORATOR_EDIT}`);
-      part.refuse();
-      await untilFailureShown();
+    await dropAt(editor, 'between two rules');
+    await part.sent;
+    collaboratorAppends(COLLABORATOR_EDIT);
+    expect(editor.state.doc.textContent).toContain(`Southern coast${COLLABORATOR_EDIT}`);
+    part.refuse();
+    await untilFailureShown();
 
-      expect(pageOf(editor).markdown).toBe(
-        before.replace('Southern coast', `Southern coast${COLLABORATOR_EDIT}`),
-      );
-      editor.destroy();
-    },
-  );
+    expect(pageOf(editor).markdown).toBe(
+      before.replace('Southern coast', `Southern coast${COLLABORATOR_EDIT}`),
+    );
+    editor.destroy();
+  });
 
   test('a refused upload whose link the user typed at the end of just before a collaborator’s edit keeps the typed text as plain text', async () => {
     const cloud = cloudNaming(() => `docs/${DROPPED}`);

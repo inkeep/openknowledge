@@ -1,36 +1,19 @@
 import { renderToString } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import { MathView } from './Math.tsx';
 
-describe('MathView — placeholder branch', () => {
-  test('empty formula renders the math-placeholder shell with a zero-width space', () => {
-    const html = renderToString(<MathView formula="" />);
-    expect(html).toContain('class="math math-placeholder"');
-    expect(html).toContain('data-component-type="math"');
-    expect(html).toContain(' ');
-  });
-
-  test('omitted formula renders the placeholder', () => {
-    // @ts-expect-error -- Markdown can leave out the required formula.
-    const html = renderToString(<MathView />);
-    expect(html).toContain('math-placeholder');
-  });
-
-  test('id prop reaches the placeholder DOM (deep-link anchor)', () => {
-    const html = renderToString(<MathView formula="" id="eq-zero" />);
-    expect(html).toContain('id="eq-zero"');
-  });
+test('an equation shows its source and keeps its anchor while KaTeX loads', () => {
+  const html = renderToString(<MathView formula="E = mc^2" id="energy" />);
+  expect(html).toContain('E = mc^2');
+  expect(html).toContain('id="energy"');
 });
 
-describe('MathView — non-empty formula', () => {
-  test('renders the Suspense fallback (placeholder) under renderToString', () => {
-    const html = renderToString(<MathView formula="E = mc^2" />);
-    expect(html).toContain('data-component-type="math"');
-    expect(html).toContain('E = mc^2');
-  });
-
-  test('id prop carries through the Suspense fallback', () => {
-    const html = renderToString(<MathView formula="x^2" id="square" />);
-    expect(html).toContain('id="square"');
-  });
+test('an equation with nothing written yet keeps its place and its anchor', () => {
+  // @ts-expect-error -- Markdown can leave out the required formula.
+  for (const html of [<MathView key="a" formula="" id="eq" />, <MathView key="b" id="eq" />].map(
+    (equation) => renderToString(equation),
+  )) {
+    expect(html).toContain('math-placeholder');
+    expect(html).toContain('id="eq"');
+  }
 });

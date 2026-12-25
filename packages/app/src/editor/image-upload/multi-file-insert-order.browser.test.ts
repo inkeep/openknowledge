@@ -1,7 +1,9 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { Editor, Extension } from '@tiptap/core';
+import { Editor, Extension, type JSONContent } from '@tiptap/core';
+import { GapCursor } from '@tiptap/pm/gapcursor';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
+import { type EditorState, TextSelection } from '@tiptap/pm/state';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { setBrowserBrainEntryAccess, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -13,6 +15,7 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import { toast } from '@/lib/toast';
+import { createHandlePaste } from '../clipboard/handle-paste.ts';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper.ts';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
@@ -49,7 +52,7 @@ type Door = 'drop' | 'paste';
 const CARET_IN_BODY = { start: 1, middle: 3, end: 5 } as const;
 const CARET_IN_ONE_TWO = { endOfOne: 4, startOfTwo: 6, endOfTwo: 9 } as const;
 
-function mountUploadEditor(content = '<p>body</p>'): Editor {
+function mountUploadEditor(content: string | JSONContent = '<p>body</p>'): Editor {
   const host = document.createElement('div');
   document.body.appendChild(host);
   const editor = new Editor({
@@ -294,6 +297,65 @@ describe('files a Cloud upload carries land in the order they were selected', ()
     ]);
     await expect.poll(hasPendingCloudUploads).toBe(false);
   });
+});
+
+describe('files pasted one after another keep their place', () => {
+  function blocks(editor: Editor): unknown[] {
+    const found: unknown[] = [];
+    editor.state.doc.forEach(({ attrs, textContent }) => {
+      found.push(attrs.props?.src ?? textContent);
+    });
+    return found;
+  }
+
+  test.each([
+    {
+      place: 'the gap between two images',
+      content: mdManager.parse('![](/one.png)\n\n![](/two.png)'),
+      caret: ({ doc }: EditorState) => new GapCursor(doc.resolve(doc.child(0).nodeSize)),
+      around: [['/one.png'], ['/two.png']],
+    },
+    {
+      place: 'an empty line between two paragraphs',
+      content: '<p>one</p><p></p><p>two</p>',
+      caret: ({ doc }: EditorState) => TextSelection.create(doc, doc.child(0).nodeSize + 1),
+      around: [['one'], ['two']],
+    },
+    {
+      place: 'an empty page',
+      content: '<p></p>',
+      caret: ({ doc }: EditorState) => TextSelection.create(doc, 1),
+      around: [[], []],
+    },
+  ])(
+    'at $place, an image pasted as Markdown after them included',
+    async ({ content, caret, around }) => {
+      vi.stubGlobal('fetch', lifecycleCloud().fetch);
+      const editor = mountUploadEditor(content);
+      editor.view.dispatch(editor.state.tr.setSelection(caret(editor.state)));
+
+      for (const name of ['first', 'second'] as const) {
+        dispatchPaste(editor, {}, filesNamed([name]));
+        await expect.poll(() => blocks(editor)).toContain(`/docs/${name}.png`);
+      }
+      const markdown = new DataTransfer();
+      markdown.setData('text/plain', '![shot](/third.png)');
+      createHandlePaste({ mdManager })(
+        editor.view,
+        new ClipboardEvent('paste', { clipboardData: markdown }),
+      );
+
+      const [before, after] = around;
+      expect(blocks(editor)).toEqual([
+        ...before,
+        '/docs/first.png',
+        '/docs/second.png',
+        '/third.png',
+        ...after,
+      ]);
+      await expect.poll(hasPendingCloudUploads).toBe(false);
+    },
+  );
 });
 
 describe('files a Desktop synced folder writes land in the order they were selected', () => {

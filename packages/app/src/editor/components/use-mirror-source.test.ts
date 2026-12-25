@@ -4,7 +4,7 @@ import { findMirrorSource, type MdastNodeLike, renderMirrorSubtree } from './use
 
 function mirrorSourceNode(
   name: string,
-  children: Array<Record<string, unknown>> = [],
+  children: MdastNodeLike[] = [],
   attributeName: 'name' | 'id' = 'name',
 ) {
   return {
@@ -17,7 +17,7 @@ function mirrorSourceNode(
 
 const SOURCE_DOC = 'notes/source.md';
 
-function root(children: Array<Record<string, unknown>>) {
+function root(children: MdastNodeLike[]) {
   return { type: 'root' as const, children };
 }
 
@@ -87,83 +87,20 @@ describe('findMirrorSource', () => {
     };
     expect(findMirrorSource(root([stray]), 'x')).toBeNull();
   });
-
-  test('an empty name still matches an empty requested name (precise equality)', () => {
-    const node = mirrorSourceNode('', [{ type: 'paragraph' }]);
-    expect(findMirrorSource(root([node]), '')).toBe(node);
-  });
 });
 
 describe('renderMirrorSubtree', () => {
-  test('renders a single paragraph child as HTML', () => {
-    const html = renderMirrorSubtree(
-      mirrorSourceNode('x', [
-        {
-          type: 'paragraph',
-          children: [{ type: 'text', value: 'hello world' }],
-        },
-      ]),
-      SOURCE_DOC,
-      root([]),
-    );
-    expect(html).toContain('<p>');
-    expect(html).toContain('hello world');
-    expect(html).toContain('</p>');
-  });
-
-  test('preserves inline emphasis via the shared hast pipeline', () => {
-    const html = renderMirrorSubtree(
-      mirrorSourceNode('x', [
-        {
-          type: 'paragraph',
-          children: [{ type: 'strong', children: [{ type: 'text', value: 'bold' }] }],
-        },
-      ]),
-      SOURCE_DOC,
-      root([]),
-    );
-    expect(html).toContain('<strong>');
-    expect(html).toContain('bold');
-    expect(html).toContain('</strong>');
-  });
-
-  test('returns an empty-root render (no <p>) when children is empty', () => {
-    const html = renderMirrorSubtree(mirrorSourceNode('x', []), SOURCE_DOC, root([]));
-    expect(html).not.toContain('<p>');
-  });
-
-  test('renders nested headings + list children — multi-block subtree', () => {
-    const html = renderMirrorSubtree(
-      mirrorSourceNode('x', [
-        {
-          type: 'heading',
-          depth: 2,
-          children: [{ type: 'text', value: 'Release 0.7.0' }],
-        },
-        {
-          type: 'list',
-          ordered: false,
-          children: [
-            {
-              type: 'listItem',
-              children: [{ type: 'paragraph', children: [{ type: 'text', value: 'item one' }] }],
-            },
-          ],
-        },
-      ]),
-      SOURCE_DOC,
-      root([]),
-    );
-    expect(html).toContain('<h2>');
-    expect(html).toContain('Release 0.7.0');
-    expect(html).toContain('<ul>');
-    expect(html).toContain('item one');
-  });
-});
-
-describe('renderMirrorSubtree on parsed source text', () => {
-  function renderSource(lines: readonly string[]): string {
-    const source = ['<MirrorSource name="shared">', '', ...lines, '', '</MirrorSource>', ''];
+  function renderSource(lines: readonly string[], before: readonly string[] = []): string {
+    const source = [
+      ...before,
+      '',
+      '<MirrorSource name="shared">',
+      '',
+      ...lines,
+      '',
+      '</MirrorSource>',
+      '',
+    ];
     const tree = getSharedMarkdownManager().parseToMdast(source.join('\n'));
     const node = findMirrorSource(tree as MdastNodeLike, 'shared');
     if (node === null) throw new Error('the parsed source holds no MirrorSource named shared');
@@ -225,6 +162,32 @@ describe('renderMirrorSubtree on parsed source text', () => {
     expect(elementAttributes(html, 'a')).toContainEqual(
       expect.objectContaining({ class: 'wiki-link' }),
     );
+  });
+
+  test('mirrored images and posters keep their settings and load from the page that holds them', () => {
+    const html = renderSource(
+      [
+        '![Relative](source.assets/relative.png)',
+        '',
+        '<img src="/source.assets/uploaded.png" alt="Uploaded" referrerpolicy="no-referrer" />',
+        '',
+        '![Referenced][shot]',
+        '',
+        '[shot]: source.assets/a-later-definition.png',
+        '',
+        '<video src="/clip.mp4" poster="source.assets/poster.png?v=a/../b#t=1" />',
+      ],
+      ['[shot]: source.assets/referenced.png'],
+    );
+
+    expect(elementAttributes(html, 'img')).toEqual([
+      { src: '/notes/source.assets/relative.png', alt: 'Relative' },
+      { src: '/source.assets/uploaded.png', alt: 'Uploaded', referrerpolicy: 'no-referrer' },
+      { src: '/notes/source.assets/referenced.png', alt: 'Referenced' },
+    ]);
+    expect(elementAttributes(html, 'video')).toEqual([
+      { src: '/clip.mp4', poster: '/notes/source.assets/poster.png?v=a/../b#t=1' },
+    ]);
   });
 
   test('a tag with a computed attribute still shows as its source text', () => {

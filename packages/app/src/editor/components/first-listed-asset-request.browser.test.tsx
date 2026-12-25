@@ -5,14 +5,14 @@ import {
   type UploadCreateAnswer,
   type UploadPartResponse,
 } from '@inkeep/openknowledge-core/uploads';
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
+import { AssetPreview } from '@/components/AssetPreview';
 import {
   brainListingFake,
   expectSameAssetRequest,
-  type ListedAssetReplaceStub,
   REPLACE_MODES,
   stubListedAssetReplace,
 } from '@/components/listed-asset-replace.test-helper';
@@ -34,6 +34,7 @@ import {
 import { Audio } from './Audio';
 import { ASSET_LISTING_HOLD_MS } from './asset-upload-view';
 import { BareImg } from './Image';
+import { Pdf } from './Pdf';
 import { Video } from './Video';
 
 vi.mock(
@@ -41,10 +42,30 @@ vi.mock(
   async () => (await import('@/components/listed-asset-replace.test-helper')).brainListingFake,
 );
 
-async function serveMediaBytes() {
+const pdfRequests = vi.hoisted((): string[] => []);
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: { workerSrc: 'pdf.worker.stub.mjs' },
+  getDocument: ({ url }: { url: string }) => {
+    pdfRequests.push(url);
+    return { promise: new Promise(() => {}), destroy: async () => {} };
+  },
+}));
+
+await import('pdfjs-dist');
+
+function lastPdfRequest(path: string): string | null {
+  return pdfRequests.findLast((url) => decodeURIComponent(url).includes(path)) ?? null;
+}
+
+const CLOUD_DOWNLOAD = '/v1/brains/p1/assets/download';
+const LOCAL_DOWNLOAD = '/v1/brains/local/assets/download';
+const YOUTUBE_OWN_POSTER = 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg';
+
+async function serveVideoBytes() {
   onTestFinished(() => commands.stopServingPathBytes());
   await commands.servePathBytes({
-    pathname: '/v1/brains/p1/assets/download',
+    pathname: CLOUD_DOWNLOAD,
     contentType: 'video/mp4',
     body: { base64: video.slice(video.indexOf(',') + 1) },
   });
@@ -54,104 +75,158 @@ interface MediaBlock {
   readonly name: string;
   readonly path: string;
   readonly block: ReactNode;
-  readonly requestUrl: (container: HTMLElement) => string | null;
+  readonly requestUrl: (shown: HTMLElement) => string | null;
 }
 
-const BLOCKS: MediaBlock[] = [
+const BLOCKS: readonly MediaBlock[] = [
   {
     name: 'image',
     path: 'assets/pic.png',
     block: <BareImg src="/assets/pic.png" alt="pic" />,
-    requestUrl: (container) => container.querySelector('img')?.getAttribute('src') ?? null,
+    requestUrl: (shown) => shown.querySelector('img')?.getAttribute('src') ?? null,
+  },
+  {
+    name: 'image srcset candidate',
+    path: 'assets/pic@2x.png',
+    block: <BareImg src="/assets/pic.png" srcset="/assets/pic@2x.png 2x" alt="pic" />,
+    requestUrl: (shown) =>
+      shown.querySelector('img')?.getAttribute('srcset')?.replace(/ 2x$/, '') ?? null,
   },
   {
     name: 'video',
     path: 'assets/clip.mp4',
-    block: <Video src="/assets/clip.mp4" />,
-    requestUrl: (container) => container.querySelector('video')?.getAttribute('src') ?? null,
+    block: <Video src="/assets/clip.mp4" preload="none" />,
+    requestUrl: (shown) => shown.querySelector('video')?.getAttribute('src') ?? null,
   },
   {
     name: 'video poster',
     path: 'assets/poster.png',
-    block: <Video src="/assets/clip.mp4" poster="/assets/poster.png" />,
-    requestUrl: (container) => container.querySelector('video')?.getAttribute('poster') ?? null,
+    block: <Video src="/assets/clip.mp4" poster="/assets/poster.png" preload="none" />,
+    requestUrl: (shown) => shown.querySelector('video')?.getAttribute('poster') ?? null,
+  },
+  {
+    name: 'YouTube embed poster',
+    path: 'assets/thumb.png',
+    block: <Video src="https://www.youtube.com/watch?v=dQw4w9WgXcQ" poster="/assets/thumb.png" />,
+    requestUrl: (shown) => {
+      const background = shown.querySelector<HTMLElement>('.yt-lite')?.style.backgroundImage ?? '';
+      const poster = /url\(["']?([^"')]+)["']?\)/.exec(background)?.[1] ?? null;
+      return poster === YOUTUBE_OWN_POSTER ? null : poster;
+    },
   },
   {
     name: 'audio',
     path: 'assets/talk.mp3',
-    block: <Audio src="/assets/talk.mp3" />,
-    requestUrl: (container) => container.querySelector('audio')?.getAttribute('src') ?? null,
+    block: <Audio src="/assets/talk.mp3" preload="none" />,
+    requestUrl: (shown) => shown.querySelector('audio')?.getAttribute('src') ?? null,
+  },
+  {
+    name: 'PDF',
+    path: 'assets/report.pdf',
+    block: <Pdf src="/assets/report.pdf" />,
+    requestUrl: () => lastPdfRequest('assets/report.pdf'),
+  },
+  {
+    name: 'PDF preview',
+    path: 'assets/previewed.pdf',
+    block: <AssetPreview assetPath="assets/previewed.pdf" mediaKind="pdf" />,
+    requestUrl: () => lastPdfRequest('assets/previewed.pdf'),
+  },
+  {
+    name: 'image preview',
+    path: 'assets/preview.png',
+    block: <AssetPreview assetPath="assets/preview.png" mediaKind="image" />,
+    requestUrl: (shown) => shown.querySelector('img')?.getAttribute('src') ?? null,
   },
 ];
 
-describe.each(REPLACE_MODES)(
-  '%s: an editor media block rendered before the listing first reports its asset',
-  (mode) => {
-    let stub: ListedAssetReplaceStub;
+function pageOf(blocks: readonly MediaBlock[]) {
+  return (
+    <PageListProvider>
+      {blocks.map(({ name, block }) => (
+        <section key={name} aria-label={name}>
+          {block}
+        </section>
+      ))}
+    </PageListProvider>
+  );
+}
 
-    beforeEach(() => {
-      stub = stubListedAssetReplace(
-        mode,
-        Object.fromEntries(BLOCKS.map((block) => [block.path, ''])),
-      );
-    });
+function requestsOf(blocks: readonly MediaBlock[]): Record<string, string | null> {
+  return Object.fromEntries(
+    blocks.map(({ name, requestUrl }) => [
+      name,
+      requestUrl(screen.getByRole('region', { name, hidden: true })),
+    ]),
+  );
+}
 
-    afterEach(() => {
+function sameForEach<Value>(blocks: readonly MediaBlock[], value: Value): Record<string, Value> {
+  return Object.fromEntries(blocks.map(({ name }) => [name, value]));
+}
+
+const PIXEL = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+
+async function serveImages(...urls: [string, ...string[]]) {
+  onTestFinished(() => commands.stopServingPathBytes());
+  const [first, ...others] = urls.map((url) => {
+    const { origin, pathname } = new URL(url, window.location.href);
+    return {
+      pathname,
+      ...(origin === window.location.origin ? {} : { origin }),
+      contentType: 'image/svg+xml',
+      body: PIXEL,
+    };
+  });
+  assert(first);
+  await commands.servePathBytes(first, ...others);
+}
+
+test.each(REPLACE_MODES)(
+  '%s: a media block waits for the file list, requests the version it names, and requests the new bytes each time they are replaced',
+  async (mode) => {
+    const stub = stubListedAssetReplace(
+      mode,
+      Object.fromEntries(BLOCKS.map(({ path }) => [path, ''])),
+    );
+    onTestFinished(() => {
       cleanup();
       stub.uninstall();
+      pdfRequests.length = 0;
     });
-
-    test.each(BLOCKS)(
-      'the $name issues no request before the first listing, first requests the version the listing reports, and requests the new bytes each time they change',
-      async (media) => {
-        if (mode !== 'local' && media.name !== 'image') await serveMediaBytes();
-        const { container } = render(<PageListProvider>{media.block}</PageListProvider>);
-        expect(
-          media.requestUrl(container),
-          `${media.name} request before the first listing`,
-        ).toBeNull();
-
-        await waitFor(() =>
-          expect(
-            media.requestUrl(container),
-            `${media.name} request after the first listing`,
-          ).not.toBeNull(),
-        );
-        const firstListed = media.requestUrl(container) ?? '';
-        expect(
-          new URL(firstListed, 'http://localhost').searchParams.get(
-            mode === 'local' ? 'v' : 'etag',
-          ),
-          'the first request carries the listed version',
-        ).not.toBeNull();
-        expect(decodeURIComponent(firstListed), 'the first request addresses the asset').toContain(
-          media.path,
-        );
-
-        stub.replaceBytes(media.path);
-        await stub.announceFilesChanged();
-
-        await waitFor(() =>
-          expect(
-            media.requestUrl(container),
-            `${media.name} request after the bytes changed`,
-          ).not.toBe(firstListed),
-        );
-        expectSameAssetRequest(firstListed, media.requestUrl(container) ?? '', media.path);
-        const afterFirstReplace = media.requestUrl(container) ?? '';
-
-        stub.replaceBytes(media.path);
-        await stub.announceFilesChanged();
-
-        await waitFor(() =>
-          expect(
-            media.requestUrl(container),
-            `${media.name} request after the bytes changed again`,
-          ).not.toBe(afterFirstReplace),
-        );
-        expectSameAssetRequest(afterFirstReplace, media.requestUrl(container) ?? '', media.path);
-      },
+    await serveImages(
+      CLOUD_DOWNLOAD,
+      LOCAL_DOWNLOAD,
+      YOUTUBE_OWN_POSTER,
+      ...BLOCKS.map(({ path }) => `/${path}`),
     );
+    render(pageOf(BLOCKS));
+    expect(requestsOf(BLOCKS), 'before the first file list').toEqual(sameForEach(BLOCKS, null));
+
+    await waitFor(() => expect(Object.values(requestsOf(BLOCKS))).not.toContain(null));
+    const listed = requestsOf(BLOCKS);
+    for (const { name, path } of BLOCKS) {
+      expect(requestVersion(listed[name]), `the version the ${name} names`).not.toBeNull();
+      expect(decodeURIComponent(listed[name] ?? '')).toContain(path);
+    }
+
+    await stub.announceFilesChanged();
+    expect(requestsOf(BLOCKS), 'after a file list with the same bytes').toEqual(listed);
+
+    let before = listed;
+    for (const round of ['first', 'second']) {
+      for (const { path } of BLOCKS) stub.replaceBytes(path);
+      await stub.announceFilesChanged();
+      await waitFor(() => {
+        const now = requestsOf(BLOCKS);
+        for (const { name } of BLOCKS)
+          expect(now[name], `the ${name} after the ${round} replacement`).not.toBe(before[name]);
+      });
+      const after = requestsOf(BLOCKS);
+      for (const { name, path } of BLOCKS)
+        expectSameAssetRequest(before[name] ?? '', after[name] ?? '', path);
+      before = after;
+    }
   },
 );
 
@@ -172,143 +247,83 @@ function listedAssetRow(path: string, sha256: string) {
   };
 }
 
-describe('cloud: an asset block mounted while the first listing is in flight', () => {
-  const REPLACED_SHA = '2'.padStart(64, '0');
-  let listedSha = '';
+describe('cloud: an asset block mounted while the first listing has stalled', () => {
+  const LISTED_SHA = '1'.padStart(64, '0');
   let releaseListing: () => void = () => {};
 
   beforeEach(() => {
-    listedSha = '1'.padStart(64, '0');
     const { promise: listingHeld, resolve } = Promise.withResolvers<void>();
     releaseListing = resolve;
     window.history.replaceState(null, '', '/projects/p1/');
     __resetDocumentListInflightForTests();
     brainListingFake.listBrainEntries.mockImplementation(async () => {
       await listingHeld;
-      return listingOf(BLOCKS.map((block) => listedAssetRow(block.path, listedSha)));
+      return listingOf(BLOCKS.map((block) => listedAssetRow(block.path, LISTED_SHA)));
     });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     releaseListing();
+    pdfRequests.length = 0;
     brainListingFake.listBrainEntries.mockReset();
     window.history.replaceState(null, '', '/');
     __resetDocumentListInflightForTests();
   });
 
-  test.each(BLOCKS.filter((block) => block.name === 'image' || block.name === 'video'))(
-    'the $name requests nothing until the first listing lands, so a replace before it is served at the new version',
-    async (media) => {
-      if (media.name === 'video') await serveMediaBytes();
-      const { container } = render(<PageListProvider>{media.block}</PageListProvider>);
-      await waitFor(() => expect(brainListingFake.listBrainEntries).toHaveBeenCalled());
-      expect(
-        media.requestUrl(container),
-        `${media.name} request while the first listing is in flight`,
-      ).toBeNull();
+  test('it is requested at its plain path once the hold bound has passed, and at the listed version once the listing lands', async () => {
+    const blocks = BLOCKS.filter(({ name }) =>
+      ['image', 'video', 'PDF', 'PDF preview'].includes(name),
+    );
+    render(pageOf(blocks));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
+    });
+    expect(requestsOf(blocks), 'just before the hold bound').toEqual(sameForEach(blocks, null));
 
-      listedSha = REPLACED_SHA;
-      await act(async () => {
-        releaseListing();
-      });
-
-      await waitFor(() =>
-        expect(
-          media.requestUrl(container),
-          `${media.name} request after the first listing`,
-        ).not.toBeNull(),
-      );
-      const first = new URL(media.requestUrl(container) ?? '', 'http://localhost');
-      expect(first.searchParams.get('etag'), 'the version on the first request').toBe(REPLACED_SHA);
-      expect(decodeURIComponent(first.href), 'the first request addresses the asset').toContain(
-        media.path,
-      );
-    },
-  );
-
-  test.each(BLOCKS.filter((block) => block.name === 'image' || block.name === 'video'))(
-    'the $name is requested at its plain path once the first listing has stalled for the hold bound, and at the listed version once that listing lands',
-    async (media) => {
-      if (media.name === 'video') await serveMediaBytes();
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      let container: HTMLElement;
-      try {
-        container = render(<PageListProvider>{media.block}</PageListProvider>).container;
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
-        });
-        expect(
-          media.requestUrl(container),
-          `${media.name} request just before the hold bound`,
-        ).toBeNull();
-
-        await act(async () => {
-          await vi.advanceTimersByTimeAsync(1);
-        });
-      } finally {
-        vi.useRealTimers();
-      }
-      const stalled = media.requestUrl(container);
-      expect(stalled, `${media.name} request once the hold bound passed`).not.toBeNull();
-      expect(
-        requestVersion(stalled),
-        'the request while the first listing is stalled carries no version',
-      ).toBeNull();
-      expect(decodeURIComponent(stalled ?? ''), 'the request addresses the asset').toContain(
-        media.path,
-      );
-
-      await act(async () => {
-        releaseListing();
-      });
-      await waitFor(() =>
-        expect(
-          new URL(media.requestUrl(container) ?? '', 'http://localhost').searchParams.get('etag'),
-          `${media.name} request once the stalled listing lands`,
-        ).toBe(listedSha),
-      );
-    },
-  );
-
-  test('an image whose path changes while the first listing is stalled waits the full hold bound for its new path', async () => {
-    const imageSrc = (container: HTMLElement) =>
-      container.querySelector('img')?.getAttribute('src') ?? null;
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      const view = render(
-        <PageListProvider>
-          <BareImg src="/assets/pic.png" alt="pic" />
-        </PageListProvider>,
-      );
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
-      });
-      view.rerender(
-        <PageListProvider>
-          <BareImg src="/assets/poster.png" alt="pic" />
-        </PageListProvider>,
-      );
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(1);
-      });
-      expect(
-        imageSrc(view.container),
-        'the new path once the bound of the old path has passed',
-      ).toBeNull();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
-      });
-      const stalled = imageSrc(view.container);
-      expect(stalled, 'the new path once its own bound has passed').not.toBeNull();
-      expect(requestVersion(stalled), 'the stalled request carries no version').toBeNull();
-      expect(decodeURIComponent(stalled ?? ''), 'the request addresses the new path').toContain(
-        'assets/poster.png',
-      );
-    } finally {
-      vi.useRealTimers();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    const stalled = requestsOf(blocks);
+    for (const { name, path } of blocks) {
+      expect(decodeURIComponent(stalled[name] ?? ''), `the stalled ${name}`).toContain(path);
+      expect(requestVersion(stalled[name]), `the stalled ${name}`).toBeNull();
     }
+
+    vi.useRealTimers();
+    await act(async () => {
+      releaseListing();
+    });
+    await waitFor(() => {
+      const landed = requestsOf(blocks);
+      for (const { name } of blocks) expect(requestVersion(landed[name]), name).toBe(LISTED_SHA);
+    });
+  });
+
+  test('an image whose path changes waits the full hold bound for its new path', async () => {
+    const image = (src: string) => (
+      <PageListProvider>
+        <BareImg src={src} alt="pic" />
+      </PageListProvider>
+    );
+    const view = render(image('/assets/pic.png'));
+    const imageSrc = () => view.container.querySelector('img')?.getAttribute('src') ?? null;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
+    });
+    view.rerender(image('/assets/poster.png'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ASSET_LISTING_HOLD_MS - 1);
+    });
+    expect(imageSrc(), 'the new path once the bound of the old path has passed').toBeNull();
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    expect(requestVersion(imageSrc()), 'the stalled request carries no version').toBeNull();
+    expect(decodeURIComponent(imageSrc() ?? '')).toContain('assets/poster.png');
   });
 });
 
@@ -417,7 +432,7 @@ describe('cloud: the uploader of a video the listing reported in flight', () => 
   });
 
   test('requests the same asset when the listing reports the completed file, and requests the new bytes once they change', async () => {
-    await serveMediaBytes();
+    await serveVideoBytes();
     const bytes = assetBytes('mp4', 16);
     const sha256 = await sha256Hex(bytes);
     rows = [listedEntryOf(uploadingAssetItem(UPLOADED_PATH, 'uploading', { size: bytes.length }))];
@@ -440,7 +455,7 @@ describe('cloud: the uploader of a video the listing reported in flight', () => 
       </PageListProvider>,
     );
     const videoSrc = () => container.querySelector('video')?.getAttribute('src') ?? null;
-    const request = `/v1/brains/p1/assets/download?path=${encodeURIComponent(`/${UPLOADED_PATH}`)}`;
+    const request = `${CLOUD_DOWNLOAD}?path=${encodeURIComponent(`/${UPLOADED_PATH}`)}`;
     const completedRequest = `${request}&etag=${encodeURIComponent(`"sha256-${sha256}"`)}`;
 
     try {
@@ -484,8 +499,8 @@ describe('cloud: the uploader of a video the listing reported in flight', () => 
   });
 });
 
-function requestVersion(src: string | null): string | null {
-  return src === null ? null : versionNamedBy(new URL(src, 'http://localhost'));
+function requestVersion(src: string | null | undefined): string | null {
+  return src == null ? null : versionNamedBy(new URL(src, 'http://localhost'));
 }
 
 function versionNamedBy(url: URL): string | null {

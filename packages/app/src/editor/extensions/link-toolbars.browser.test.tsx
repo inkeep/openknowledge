@@ -1,0 +1,1210 @@
+import { createTargetNamespace } from '@inkeep/openknowledge-core';
+import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
+import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
+import { act, cleanup, waitFor, within } from '@testing-library/react';
+import { Editor } from '@tiptap/core';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, commands, page, userEvent } from 'vitest/browser';
+import { type FileAccess, FileAccessContext } from '@/cloud-web/file-access';
+import { setCommentsAvailable } from '@/comments/provider';
+import { subscribeStartComment } from '@/comments/thread-bus';
+import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { documentIndexOf } from '@/editor/document-index';
+import { dynamicActivate } from '@/lib/activate-locale';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
+import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import {
+  brainScopeFromPath,
+  enterBrain,
+  initializeBrainScope,
+  switchBrainScope,
+} from '@/lib/brain-scope';
+import { CreatePageFailure } from '@/lib/create-page';
+import { installClients } from '@/lib/data/clients/installed-clients';
+import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
+import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
+import { docPathFromHash, hashFromStudioPath } from '@/lib/doc-hash';
+import { readLocalSingleFileHost } from '@/lib/local-single-file-host';
+import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import { SingleFileModeProvider } from '@/lib/single-file-mode';
+import { toast } from '@/lib/toast';
+import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { documentContent } from '@/test-utils/document-versions-fetch.test-helper';
+import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
+import {
+  advanceTime,
+  makeTimeSkippable,
+} from '../../../tests/foundation/controlled-time.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { BubbleMenuBar } from '../bubble-menu/BubbleMenuBar';
+import { EditorDocumentActivityProvider } from '../document-activity-context';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
+import { EditorContent } from '../EditorContent';
+import { recordPressCounts } from '../gesture-recorder.test-helper';
+import { HOVER_CLOSE_DELAY, InteractionLayerView } from '../interaction-layer';
+import { getInteractionLayer } from '../interaction-layer-host';
+import { recordLinkActivations } from '../link-activation-recorder.test-helper';
+import {
+  __resetPageListCacheForTests,
+  buildPagesByBasenameIndex,
+  buildPagesBySlugIndex,
+  setPageListCache,
+} from '../page-list-cache';
+import { InternalLink } from './internal-link';
+import { setPendingLinkEdit } from './link-edit-autoopen';
+import { scopeExtensionsToDocument, sharedExtensions } from './shared';
+import { toWikiLinkSlug } from './wiki-link-helpers';
+
+const listed = vi.hoisted(() => ({ pageList: undefined as PageList | undefined }));
+
+vi.mock('../../components/PageListContext', () => ({
+  usePageList: () => listed.pageList,
+  useOptionalPageList: () => listed.pageList,
+}));
+
+const headingsRead = vi.hoisted(() => vi.fn<() => Promise<HeadingEntry[]>>());
+vi.mock(import('@/lib/document-versions-client'), async (load) => ({
+  ...(await load()),
+  listDocumentHeadings: headingsRead,
+  listWikiLinkTargetHeadings: headingsRead,
+}));
+
+const creating = vi.hoisted(() => ({ path: '', refusal: null as Error | null }));
+vi.mock(import('@/lib/create-page'), async (load) => ({
+  ...(await load()),
+  createPageFromSeedAndUpdate: async (_seed, { addPage, onCreated }) => {
+    if (creating.refusal !== null) throw creating.refusal;
+    const path = storedDocumentPath(creating.path);
+    addPage(path);
+    onCreated?.(path);
+    return { path };
+  },
+}));
+
+const NOTE = 'trip-notes.md';
+const NOTE_HASH = `#/${NOTE}`;
+const POPOVER_LINK_NAME = '[data-slot$="-prop-panel-text"]';
+const LAUNCH_DOCUMENT_ID = generateResourceId('document');
+
+function launchDocument(path: string | null) {
+  return {
+    kind: 'document',
+    id: LAUNCH_DOCUMENT_ID,
+    brainId: 'brn_01jcx3r7m8e9fq2v5w6yz0brn1',
+    path,
+    title: 'launch',
+    documentType: 'markdown',
+    size: 0,
+    version: 'e1.1',
+    executable: false,
+    createdAt: '2026-10-07T00:00:00.000Z',
+    updatedAt: '2026-10-07T00:00:00.000Z',
+  };
+}
+const liveEditors = new Set<Editor>();
+
+function listPages(
+  names: readonly string[],
+  { folders = [], files = [] }: { folders?: readonly string[]; files?: readonly string[] } = {},
+): void {
+  const pages = createTargetNamespace('document', names);
+  const folderPaths = createTargetNamespace('folder', folders);
+  const assetPaths = createTargetNamespace('file', files);
+  const pagesBySlug = buildPagesBySlugIndex(pages, toWikiLinkSlug);
+  const pagesByBasename = buildPagesByBasenameIndex(pages, toWikiLinkSlug);
+  setPageListCache({
+    pages,
+    documentIndex: documentIndexOf(new Set(names.map(storedDocumentPath)), true),
+    folderPaths,
+    assetPaths,
+    filePaths: assetPaths,
+    pagesBySlug,
+    pagesByBasename,
+  });
+  listed.pageList = pageListDouble({
+    pages,
+    folderPaths,
+    assetPaths,
+    filePaths: assetPaths,
+    pagesBySlug,
+    pagesByBasename,
+  });
+}
+
+function preferMotion(value: 'reduce' | 'no-preference') {
+  return cdp().send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value }],
+  });
+}
+
+beforeEach(async () => {
+  await preferMotion('reduce');
+  serveLocalBrainBootstrap();
+  stubApiRoutes({
+    '/v1/brains/local/documents/content': () =>
+      Response.json(documentContent('guides/install.md', 'Preview content.')),
+    '/v1/brains/local/links/backlink-counts': () => Response.json({ counts: {} }),
+  });
+  __resetPageListCacheForTests();
+  listPages([NOTE]);
+  window.location.hash = NOTE_HASH;
+});
+
+afterEach(async () => {
+  await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+  for (const editor of liveEditors) editor.destroy();
+  liveEditors.clear();
+  toast.clearAll();
+  cleanup();
+  document.body.replaceChildren();
+  __resetPageListCacheForTests();
+  listed.pageList = undefined;
+  creating.refusal = null;
+  setBrainOpenState(BRAIN_OPEN);
+  setBrowserBrainId(null);
+  switchBrainScope({ brainPath: null });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+  window.location.hash = '';
+  await act(() => dynamicActivate(FALLBACK_LOCALE));
+});
+
+const markdownLink = (href: string) => `[the link](${href})`;
+const wikiLink = (target: string) => `[[${target}]]`;
+
+interface NoteOptions {
+  readonly editable?: boolean;
+  readonly formatting?: boolean;
+  readonly fileAccess?: FileAccess;
+  readonly opensFileUrlLinks?: boolean;
+}
+
+function mountNote(
+  markdown: string,
+  { editable = true, formatting = false, fileAccess, opensFileUrlLinks = true }: NoteOptions = {},
+): { host: HTMLElement; editor: Editor } {
+  const scroller = document.body.appendChild(document.createElement('div'));
+  scroller.className = `${DOCUMENT_SCROLL_HOST_CLASS} h-dvh overflow-y-auto`;
+  const host = scroller.appendChild(document.createElement('div'));
+  host.className = 'tiptap-editor';
+  const extensions = scopeExtensionsToDocument(sharedExtensions, NOTE).map((extension) =>
+    extension.name === InternalLink.name
+      ? InternalLink.configure({ documentPath: NOTE, opensFileUrlLinks })
+      : extension,
+  );
+  const editor = new Editor({ element: host, extensions, editable });
+  liveEditors.add(editor);
+  editor.commands.setContent(
+    new MarkdownManager({ extensions }).parse(markdown, { sourcePath: NOTE }) as object,
+  );
+  renderWithI18n(
+    <FileAccessContext value={fileAccess ?? null}>
+      <SingleFileModeProvider>
+        <BaseToaster />
+        <InteractionLayerView store={getInteractionLayer(editor).store} />
+        {formatting && <BubbleMenuBar editor={editor} />}
+      </SingleFileModeProvider>
+    </FileAccessContext>,
+  );
+  return { host, editor };
+}
+
+function savedText(editor: Editor): string {
+  const { extensions } = editor.extensionManager;
+  return new MarkdownManager({ extensions }).serialize(editor.getJSON()).trimEnd();
+}
+
+function linkIds(editor: Editor): string[] {
+  const links = editor.view.dom.querySelectorAll<HTMLElement>('[data-node-id], [data-mark-id]');
+  return [...new Set(Array.from(links, ({ dataset }) => dataset.nodeId ?? dataset.markId ?? ''))];
+}
+
+function activate(editor: Editor, id: string | null = linkIds(editor)[0] ?? null): void {
+  act(() => getInteractionLayer(editor).setActiveNode(id));
+}
+
+function toolbarClosed(): Promise<void> {
+  return waitFor(() => expect(document.querySelector('[data-ok-prop-panel]')).toBeNull());
+}
+
+function closeToolbar(editor: Editor): Promise<void> {
+  activate(editor, null);
+  return toolbarClosed();
+}
+
+function showLinkToolbar(editor: Editor): Promise<HTMLAnchorElement> {
+  activate(editor);
+  return waitFor(() => {
+    const name = document.querySelector(POPOVER_LINK_NAME);
+    if (!(name instanceof HTMLAnchorElement)) throw new Error('the popover shows no link name yet');
+    return name;
+  });
+}
+
+function openedLinkName(markdown: string, editable = true): Promise<HTMLAnchorElement> {
+  return showLinkToolbar(mountNote(`See ${markdown} today`, { editable }).editor);
+}
+
+const middleClick = { button: 'middle' } as const;
+const cmdClick = { modifiers: ['ControlOrMeta'] satisfies ['ControlOrMeta'] } as const;
+
+async function releasePendingLinkOpens(): Promise<void> {
+  await act(async () => {
+    window.dispatchEvent(new Event('blur'));
+  });
+}
+
+function desktopSingleFileWindow() {
+  const desktop = installDesktopBridgeStandIn({
+    windowKind: 'lone-file',
+    answers: { openLink: () => 'opened' },
+  });
+  onTestFinished(releasePendingLinkOpens);
+  return desktop;
+}
+
+describe('the link name in a popover in a desktop single-file window', () => {
+  test.each([
+    {
+      link: 'a sibling Markdown link',
+      markdown: markdownLink('packing-list.md'),
+      sent: { text: 'packing-list.md', kind: 'markdown' },
+    },
+    {
+      link: 'a wiki link',
+      markdown: wikiLink('packing-list'),
+      sent: { text: 'packing-list', kind: 'wiki' },
+    },
+  ] as const)(
+    'every way to click the name of $link opens the file once and leaves the window on the note',
+    async ({ markdown, sent }) => {
+      const desktop = desktopSingleFileWindow();
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const { editor } = mountNote(`See ${markdown} today`);
+      const activations = recordLinkActivations(POPOVER_LINK_NAME);
+      const presses = {
+        click: recordPressCounts('click'),
+        auxclick: recordPressCounts('auxclick'),
+      };
+
+      const gestures = [
+        { gesture: 'a click', click: {}, fires: 'click' },
+        { gesture: 'a Cmd/Ctrl-click', click: cmdClick, fires: 'click' },
+        { gesture: 'a middle-click', click: middleClick, fires: 'auxclick' },
+        { gesture: 'a Cmd/Ctrl double-click', click: cmdClick, fires: 'click', twice: true },
+        { gesture: 'a middle double-click', click: middleClick, fires: 'auxclick', twice: true },
+      ] as const;
+
+      for (const row of gestures) {
+        const { gesture, click, fires } = row;
+        const twice = 'twice' in row;
+        const before = {
+          sent: desktop.requests.openLink.length,
+          activations: activations().length,
+          presses: presses[fires]().length,
+        };
+        await closeToolbar(editor);
+
+        await userEvent[twice ? 'dblClick' : 'click'](await showLinkToolbar(editor), click);
+
+        await waitFor(() =>
+          expect(presses[fires]().slice(before.presses), gesture).toEqual(twice ? [1, 2] : [1]),
+        );
+        await releasePendingLinkOpens();
+        expect(desktop.requests.openLink.slice(before.sent), gesture).toEqual([sent]);
+        expect(
+          activations()
+            .slice(before.activations)
+            .map(({ defaultPrevented }) => defaultPrevented),
+          `${gesture}: the browser is kept from opening it too`,
+        ).toEqual(twice ? [true, true] : [true]);
+        if (gesture === 'a click') await toolbarClosed();
+      }
+      expect(open).not.toHaveBeenCalled();
+      expect(window.location.hash).toBe(NOTE_HASH);
+    },
+  );
+
+  test('a right-click on a sibling Markdown link sends nothing to desktop', async () => {
+    const desktop = desktopSingleFileWindow();
+    const name = await openedLinkName(markdownLink('packing-list.md'));
+    const activations = recordLinkActivations(POPOVER_LINK_NAME);
+
+    await userEvent.click(name, { button: 'right' });
+
+    await waitFor(() =>
+      expect(activations()).toEqual([{ type: 'auxclick', button: 2, defaultPrevented: false }]),
+    );
+    await releasePendingLinkOpens();
+    expect(desktop.requests.openLink).toEqual([]);
+  });
+});
+
+test('a same-page heading link in Skills Studio gives its popover name the Studio address', async () => {
+  window.location.hash = hashFromStudioPath(NOTE);
+  const name = await openedLinkName(markdownLink('#details'));
+
+  expect(name.getAttribute('href')).toBe(hashFromStudioPath(NOTE, 'details'));
+});
+
+test('a plain click on a same-page heading link while another page is shown opens the link page at the heading', async () => {
+  window.location.hash = '#/plan';
+  const name = await openedLinkName(markdownLink('#details'));
+
+  await userEvent.click(name);
+
+  await waitFor(() => expect(window.location.hash).toBe(`#/${NOTE}#details`));
+});
+
+test('a same-page heading link on a Cloud page address gives its popover name the page address', async () => {
+  initializeBrainScope(brainScopeFromPath('/acme/handbook'));
+  onTestFinished(() => initializeBrainScope({ brainPath: null }));
+  const name = await openedLinkName(markdownLink('#details'));
+
+  expect(name.getAttribute('href')).toBe('/acme/handbook/~/trip-notes.md#details');
+});
+
+describe('the link name in a popover in a brain window', () => {
+  test.each([
+    { name: 'a Markdown link', markdown: markdownLink('packing-list.md') },
+    { name: 'a wiki link', markdown: wikiLink('packing-list') },
+  ])(
+    'a middle-click on $name is left to the browser and sends nothing to desktop',
+    async ({ markdown }) => {
+      const desktop = installDesktopBridgeStandIn({ windowKind: 'main' });
+      listPages([NOTE, 'packing-list.md']);
+      const open = vi.spyOn(window, 'open').mockReturnValue(null);
+      const name = await openedLinkName(markdown);
+      const activations = recordLinkActivations(POPOVER_LINK_NAME);
+
+      await userEvent.click(name, middleClick);
+
+      await waitFor(() =>
+        expect(activations()).toEqual([{ type: 'auxclick', button: 1, defaultPrevented: false }]),
+      );
+      expect(name.getAttribute('href')).toBe('#/packing-list.md');
+      expect(desktop.requests.openLink).toEqual([]);
+      expect(open).not.toHaveBeenCalled();
+      expect(window.location.hash).toBe(NOTE_HASH);
+    },
+  );
+});
+
+test.each([
+  { form: 'Markdown', markup: markdownLink, editable: true },
+  { form: 'read-only wiki', markup: wikiLink, editable: false },
+])(
+  'an absolute $form page link previews the authorized destination heading and keeps its URL',
+  async ({ markup, editable }) => {
+    const origin = pageCloudServer();
+    installClients(createWebClients({ cloudServer: origin, onSignedIn: () => {} }));
+    bindPageAccount('mira');
+    onTestFinished(resetPageAccountForTests);
+    const beneath = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const request = new Request(input, init);
+      const url = new URL(request.url);
+      if (url.pathname !== '/v1/workspaces/studio/brains/destination/documents/content')
+        return beneath(input, init);
+      const path = url.searchParams.get('path');
+      if (
+        url.origin !== origin ||
+        request.headers.get(CLOUD_REQUEST_HEADER.expectedPrincipalId) !== 'mira' ||
+        (path !== 'guides/launch.md' && path !== 'guides/launch.mdx')
+      )
+        return Promise.resolve(new Response(null, { status: 403 }));
+      if (path === 'guides/launch.md')
+        return Promise.resolve(
+          Response.json(
+            {
+              code: 'NOT_FOUND',
+              message: 'Document not found',
+              data: { resource: 'document' },
+            },
+            { status: 404 },
+          ),
+        );
+      return Promise.resolve(
+        Response.json({
+          document: launchDocument(path),
+          etag: '"sha256-1"',
+          content:
+            '---\ntitle: Launch checklist\ntags: [release]\n---\n# Launch\n\nOpening paragraph.\n\n## Checks\n\nConfirm the release date with the team.',
+        }),
+      );
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const href = `${origin}/studio/destination/~/guides/launch.mdx#checks`;
+    const name = await openedLinkName(markup(href), editable);
+    expect(name.getAttribute('href')).toBe(href);
+    const card = () => document.querySelector('[data-slot="internal-doc-preview-card"]');
+    await expect.element(page.getByText(/Confirm the release date with the team\./)).toBeVisible();
+    expect(card()?.textContent).toContain('Launch checklist');
+    expect(card()?.querySelector('[data-slot="internal-doc-preview-tags"]')?.textContent).toBe(
+      'release',
+    );
+    expect(card()?.textContent).not.toMatch(/backlinks?|Edited /);
+  },
+);
+
+test.each([
+  {
+    form: 'Markdown',
+    markup: (href: string) => `[first](${href}) and [second](${href})`,
+    id: 'markId',
+  },
+  {
+    form: 'wiki',
+    markup: (href: string) => `${wikiLink(`${href}|first`)} and ${wikiLink(`${href}|second`)}`,
+    id: 'nodeId',
+  },
+] as const)(
+  'moving straight between two $form links to the same page reads the destination afresh for the second link',
+  async ({ markup, id }) => {
+    const origin = pageCloudServer();
+    installClients(createWebClients({ cloudServer: origin, onSignedIn: () => {} }));
+    bindPageAccount('mira');
+    onTestFinished(resetPageAccountForTests);
+    const beneath = globalThis.fetch;
+    let reads = 0;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = new URL(new Request(input, init).url);
+      if (url.pathname !== '/v1/workspaces/studio/brains/destination/documents/content')
+        return beneath(input, init);
+      reads += 1;
+      return Promise.resolve(
+        Response.json({
+          document: launchDocument(url.searchParams.get('path')),
+          etag: '"sha256-1"',
+          content:
+            reads === 1
+              ? '# Launch\n\nConfirm the release date with the team.'
+              : '# Launch\n\nConfirm the venue with the team.',
+        }),
+      );
+    });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const href = `${origin}/studio/destination/~/guides/launch.md`;
+    await commands.parkPointerOutsideViewport();
+    const { host, editor } = mountNote(`See ${markup(href)} today`);
+    const [first, second] = host.querySelectorAll<HTMLElement>(
+      id === 'markId' ? '[data-mark-id]' : '[data-node-id]',
+    );
+    if (first === undefined || second === undefined) throw new Error('setup: two links expected');
+    expect(first.dataset[id]).not.toBe(second.dataset[id]);
+    const store = getInteractionLayer(editor).store;
+
+    for (const opening of [
+      { link: first, reads: 1, excerpt: /Confirm the release date with the team\./ },
+      { link: second, reads: 2, excerpt: /Confirm the venue with the team\./ },
+    ]) {
+      await userEvent.hover(opening.link);
+      const excerpt = page.getByRole('dialog').getByText(opening.excerpt);
+      await expect.element(host).toSatisfy(() => {
+        const activeNode = store.getActiveNode();
+        expect({ reads, activeNode }).toEqual({
+          reads: opening.reads,
+          activeNode: opening.link.dataset[id],
+        });
+        const renderedExcerpt = excerpt.query();
+        const previewMessage = `Expected ${opening.excerpt} for ${activeNode} after ${reads} read(s)`;
+        expect(renderedExcerpt, previewMessage).not.toBeNull();
+        expect(renderedExcerpt, previewMessage).toBeVisible();
+        return true;
+      });
+    }
+  },
+);
+
+test('a link toolbar opens right beside its link after the page has scrolled', async () => {
+  const filler = Array.from({ length: 40 }, (_, line) => `Filler line ${line}.`).join('\n\n');
+  const { host } = mountNote(
+    `${filler}\n\nFar down: ${markdownLink('packing-list.md')}\n\nThen: ${wikiLink('Roadmap 2024')}`,
+  );
+  const links = [
+    { kind: 'internal-link', link: host.querySelector('[data-link]') },
+    { kind: 'wiki-link', link: host.querySelector('[data-node-id]') },
+  ];
+
+  for (const { kind, link } of links) {
+    if (link === null) throw new Error(`setup: no ${kind} on the page`);
+    await userEvent.hover(link);
+    const panel = page.elementLocator(document.body).getByRole('dialog');
+    await expect.element(panel).toHaveAttribute('data-ok-prop-panel', kind);
+    await expect.element(panel).toBeInViewport({ ratio: 1 });
+
+    const beside = panel.element().getBoundingClientRect();
+    const anchor = link.getBoundingClientRect();
+    const gap = Math.max(beside.top - anchor.bottom, anchor.top - beside.bottom);
+    expect(gap, `${kind}: beside its link, not over it`).toBeGreaterThanOrEqual(0);
+    expect(gap, `${kind}: next to its link`).toBeLessThanOrEqual(anchor.height);
+    expect(beside.left, kind).toBeLessThan(anchor.right);
+    expect(beside.right, kind).toBeGreaterThan(anchor.left);
+  }
+});
+
+function textIsReadable(element: Element): boolean {
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  return [...range.getClientRects()].every((box) => {
+    const middle = box.top + box.height / 2;
+    for (let x = Math.ceil(box.left); x < box.right; x++) {
+      if (!element.contains(document.elementFromPoint(x, middle))) return false;
+    }
+    return true;
+  });
+}
+
+test('both toolbars of a clicked missing link leave the text around it readable, and Bold and Comment act on the link', async () => {
+  await page.viewport(1920, 1053);
+  const around = ['Deep reference: Architecture and data flow', 'Area', 'Owner', 'Status'];
+  const { host, editor } = mountNote(
+    [
+      '# Planning',
+      'Links for the next meeting:',
+      `- ${around[0]}\n- Old link that should be broken: [[Roadmap 2024]]`,
+      '| Area | Owner | Status |\n| --- | --- | --- |\n| Search | Team | Ready |',
+    ].join('\n\n'),
+    { formatting: true },
+  );
+  const covered = () =>
+    around.filter((text) => !textIsReadable(within(host).getByText(text, { exact: true })));
+  expect(covered()).toEqual([]);
+
+  await page.getByRole('button', { name: 'Wiki link: Roadmap 2024' }).click();
+  const create = page.getByRole('button', { name: 'Create page', exact: true });
+  const formatting = page.getByTestId('bubble-menu-bar');
+  act(() => setCommentsAvailable(true));
+  onTestFinished(() => setCommentsAvailable(false));
+  await expect.element(create).toBeInViewport({ ratio: 1 });
+  await expect.element(formatting).toBeInViewport({ ratio: 1 });
+  let settledAt = '';
+  await expect
+    .poll(async () => {
+      await new Promise(requestAnimationFrame);
+      const at = JSON.stringify(formatting.element().getBoundingClientRect());
+      const settled = at === settledAt;
+      settledAt = at;
+      return settled;
+    })
+    .toBe(true);
+  expect(covered()).toEqual([]);
+
+  const commentedOn: string[] = [];
+  onTestFinished(
+    subscribeStartComment(editor, () => {
+      const { from, to } = editor.state.selection;
+      commentedOn.push(editor.state.doc.nodeAt(from)?.attrs.target ?? `${from}-${to}`);
+    }),
+  );
+  const comment = formatting.getByRole('button', { name: 'Comment' });
+  await comment.hover();
+  await expect.element(page.getByRole('tooltip')).toBeVisible();
+  await comment.click();
+  expect(commentedOn).toEqual(['Roadmap 2024']);
+
+  const bold = formatting.getByRole('button', { name: 'bold', exact: true });
+  await expect.element(bold).toHaveAttribute('aria-pressed', 'false');
+  await bold.click();
+  await expect.element(bold).toHaveAttribute('aria-pressed', 'true');
+  expect(host.querySelector('strong')?.textContent).toContain('Roadmap 2024');
+});
+
+test('the toolbar of an embed shows while the keyboard is on its link', async () => {
+  const editor = new Editor({
+    extensions: sharedExtensions,
+    content: new MarkdownManager({ extensions: sharedExtensions }).parse(
+      '<Embed src="http://127.0.0.1:9/embedded" />',
+    ),
+  });
+  liveEditors.add(editor);
+  renderWithI18n(
+    <>
+      <EditorDocumentActivityProvider active documentPath={NOTE}>
+        <EditorContent editor={editor} />
+      </EditorDocumentActivityProvider>
+      <button type="button">After the page</button>
+    </>,
+  );
+  const link = page.getByRole('link', {
+    name: 'Open embedded URL in a new tab or window',
+    includeHidden: true,
+  });
+  await expect.element(link).toBeInTheDocument();
+  const toolbar = link.element().closest<HTMLElement>('.jsx-component-chrome');
+  if (toolbar === null) throw new Error('setup: the link is not in the toolbar of its embed');
+  await commands.parkPointerOutsideViewport();
+  await expect.element(toolbar).toHaveStyle({ opacity: '0' });
+
+  await userEvent.click(page.getByRole('button', { name: 'After the page' }));
+  for (let press = 0; press < 12 && document.activeElement !== link.element(); press += 1) {
+    await userEvent.tab({ shift: true });
+  }
+
+  expect(link.element()).toHaveFocus();
+  expect(toolbar).toHaveStyle({ opacity: '1' });
+});
+
+const BROWSER_NOTE = "This link won't open in the browser.";
+const EDITABLE = ['Edit', 'Copy link', 'Remove'];
+
+const SHARED_FILE: FileAccess = {
+  kind: 'file',
+  workspaceId: 'review-team',
+  brainId: '11111111-2222-4333-8444-555555555555',
+  documentId: '22222222-2222-4333-8444-555555555555',
+  path: storedDocumentPath(NOTE),
+  documentPath: NOTE,
+  docExt: '.md',
+  principalId: 'principal-guest',
+  capabilities: documentCapabilities({ kind: 'file_share', workspaceReadOnly: false }).capabilities,
+};
+
+interface Toolbar {
+  readonly name: string;
+  readonly follows: boolean;
+  readonly offers: readonly string[];
+  readonly says: string | null;
+}
+
+async function readToolbars(editor: Editor): Promise<Toolbar[]> {
+  const toolbars: Toolbar[] = [];
+  for (const id of linkIds(editor)) {
+    await closeToolbar(editor);
+    activate(editor, id);
+    const panel = await page.getByRole('dialog').findElement();
+    const reason = panel.getAttribute('aria-describedby');
+    toolbars.push({
+      name: panel.getAttribute('aria-label') ?? '',
+      follows: panel.querySelector(POPOVER_LINK_NAME)?.matches('a[href]') === true,
+      offers: Array.from(
+        panel.querySelectorAll('button'),
+        (button) => button.getAttribute('aria-label') ?? button.textContent ?? '',
+      ),
+      says: reason && (document.getElementById(reason)?.textContent ?? null),
+    });
+  }
+  return toolbars;
+}
+
+describe('what the toolbar of a link calls it and offers', () => {
+  type Row = readonly [link: string, name: string, more?: Partial<Toolbar>];
+
+  function mountRows(rows: readonly Row[], options?: NoteOptions): Editor {
+    return mountNote(rows.map(([link]) => `See ${link}`).join('\n\n'), options).editor;
+  }
+
+  function expectedOf(rows: readonly Row[]): Toolbar[] {
+    return rows.map(([, name, more]) => ({
+      name,
+      follows: true,
+      offers: EDITABLE,
+      says: null,
+      ...more,
+    }));
+  }
+
+  test('in a desktop single-file window: another file is a page link, and no page is offered to create', async () => {
+    desktopSingleFileWindow();
+    const rows: readonly Row[] = [
+      [markdownLink('packing-list.md'), 'Page link: packing-list'],
+      [markdownLink('drafts/day-one.md'), 'Page link: drafts/day-one'],
+      [markdownLink('packing-list.md#gear'), 'Page link: packing-list#gear'],
+      [markdownLink('setup'), 'Page link: setup'],
+      [markdownLink('drafts/'), 'Page link: drafts'],
+      [markdownLink('../budget.md'), 'Page link: ../budget.md'],
+      [markdownLink('<C:\\notes\\trip(final).pdf>'), 'Page link: C:\\notes\\trip(final).pdf'],
+      [
+        '[the link][list]\n\n[list]: packing-list.md',
+        'Page link: packing-list',
+        {
+          offers: ['Copy link', 'Remove'],
+        },
+      ],
+      [markdownLink('photo.jpg'), 'Asset reference: photo.jpg'],
+      [markdownLink('#gear'), 'Anchor in this page: #gear'],
+      [markdownLink('https://example.com/guide'), 'External link: https://example.com/guide'],
+      [
+        markdownLink('//cdn.example.com/lib.js'),
+        'External link: //cdn.example.com/lib.js',
+        { follows: false },
+      ],
+      [wikiLink('Packing List'), 'Wiki link: Packing List'],
+      [wikiLink('packing-list#gear'), 'Wiki link: packing-list#gear'],
+      [wikiLink('../parent'), 'Wiki link: ../parent'],
+      [wikiLink('photo.jpg'), 'Asset: photo.jpg'],
+    ];
+    expect(await readToolbars(mountRows(rows))).toEqual(expectedOf(rows));
+  });
+
+  test('in a browser single-file session: a link to another file says it will not open, and is no link', async () => {
+    serveLocalBrainBootstrap({ singleFile: true });
+    const closed = { follows: false, says: BROWSER_NOTE };
+    const rows: readonly Row[] = [
+      [markdownLink('packing-list.md'), 'Page link: packing-list', closed],
+      [markdownLink('../budget.md'), 'Page link: ../budget.md', closed],
+      [markdownLink('photo.jpg'), 'Asset reference: photo.jpg', closed],
+      [wikiLink('packing-list'), 'Wiki link: packing-list', closed],
+      [wikiLink('photo.jpg'), 'Asset: photo.jpg', closed],
+      [markdownLink('https://example.com/guide'), 'External link: https://example.com/guide'],
+      [markdownLink('#gear'), 'Anchor in this page: #gear'],
+    ];
+    const editor = mountRows(rows);
+    await waitFor(() => expect(readLocalSingleFileHost()).toBe('browser'));
+    expect(await readToolbars(editor)).toEqual(expectedOf(rows));
+
+    await act(() => dynamicActivate('fr'));
+    const [french] = await readToolbars(editor);
+    expect(french?.says).toBe("Ce lien ne s'ouvrira pas dans le navigateur.");
+  });
+
+  test('in a Cloud file share: a file keeps its own name, with no note about a browser', async () => {
+    const editor = mountRows(
+      [
+        [markdownLink('../budget.md'), 'Unrecognized link: ../budget.md'],
+        [markdownLink('photo.jpg'), 'Asset reference: photo.jpg'],
+        [wikiLink('photo.jpg'), 'Asset: photo.jpg'],
+      ],
+      { fileAccess: SHARED_FILE },
+    );
+    expect((await readToolbars(editor)).map(({ name, says }) => ({ name, says }))).toEqual([
+      { name: 'Unrecognized link: ../budget.md', says: null },
+      { name: 'Asset reference: photo.jpg', says: null },
+      { name: 'Asset: photo.jpg', says: null },
+    ]);
+  });
+
+  test('in a brain: a missing page can be created', async () => {
+    const missing = { follows: false, offers: ['Create page', ...EDITABLE] };
+    const rows: readonly Row[] = [
+      [markdownLink('packing-list.md'), 'Page not found: packing-list', missing],
+      [wikiLink('packing-list'), 'Page not found: packing-list', missing],
+      [markdownLink('../budget.md'), 'Unrecognized link: ../budget.md', { follows: false }],
+    ];
+    expect(await readToolbars(mountRows(rows))).toEqual(expectedOf(rows));
+  });
+
+  test('to a person who only reads the brain: nothing but Copy link', async () => {
+    stubApiRoutes({ '/v1/brains/local/bootstrap': () => new Promise<Response>(() => {}) });
+    setBrowserBrainId('11111111-2222-4333-8444-555555555555');
+    bindBrowserBrainPrincipal(brainPrincipalFor('viewer'));
+    const reading = { follows: false, offers: ['Copy link'] };
+    const rows: readonly Row[] = [
+      [markdownLink('packing-list.md'), 'Page not found: packing-list', reading],
+      [wikiLink('packing-list'), 'Page not found: packing-list', reading],
+    ];
+    expect(await readToolbars(mountRows(rows))).toEqual(expectedOf(rows));
+  });
+});
+
+test('the name of a link in its toolbar leads to the page, section or file the link resolves to, and a page shows how it opens', async () => {
+  stubApiRoutes({
+    '/v1/brains/local/documents/content': ({ searchParams }) => {
+      const path = searchParams.get('path') ?? '';
+      return Response.json(documentContent(path, `Opening words of ${path}.`));
+    },
+  });
+  listPages([NOTE, 'notes/acp.daemon.md', 'notes/roadmap.md', 'targets/Case Sensitive.md'], {
+    folders: ['notes', 'targets', 'files'],
+    files: ['files/meeting.pdf'],
+  });
+  const rows = [
+    [
+      markdownLink('targets/case-sensitive'),
+      '#/targets/Case%20Sensitive.md',
+      'Opening words of targets/Case Sensitive.md.',
+    ],
+    [markdownLink('notes/roadmap.md#launch'), '#/notes/roadmap.md#launch'],
+    [wikiLink('acp.daemon'), '#/notes/acp.daemon.md', 'Opening words of notes/acp.daemon.md.'],
+    [wikiLink('roadmap#launch'), '#/notes/roadmap.md#launch'],
+    [wikiLink('meeting.pdf'), '#/__asset__/files/meeting.pdf'],
+    [wikiLink('absent.pdf'), '#/__asset__/absent.pdf'],
+  ] as const;
+  const { editor } = mountNote(rows.map(([link]) => `See ${link} today`).join('\n\n'));
+
+  for (const [index, [link, address, opening]] of rows.entries()) {
+    activate(editor, linkIds(editor)[index]);
+    await waitFor(() =>
+      expect(document.querySelector(POPOVER_LINK_NAME)?.getAttribute('href'), link).toBe(address),
+    );
+    if (opening !== undefined)
+      await expect.element(page.getByRole('dialog').getByText(opening)).toBeVisible();
+    expect(page.getByRole('button', { name: 'Create page' }).query(), link).toBeNull();
+  }
+});
+
+test('a toolbar opened before the session is known to be a single file turns into its single-file form', async () => {
+  const session = Promise.withResolvers<Response>();
+  stubApiRoutes({ '/v1/brains/local/bootstrap': () => session.promise });
+  const { editor } = mountNote(`See ${markdownLink('packing-list.md')} today`);
+  activate(editor);
+  await expect
+    .element(page.getByRole('dialog', { name: 'Page not found: packing-list' }))
+    .toBeVisible();
+
+  session.resolve(Response.json({ collabUrl: null, previewUrl: null, port: 0, singleFile: true }));
+
+  const known = page.getByRole('dialog', { name: 'Page link: packing-list' });
+  await expect.element(known).toHaveAccessibleDescription(BROWSER_NOTE);
+  expect(known.getByRole('button', { name: 'Create page' }).query()).toBeNull();
+});
+
+test.each([
+  { form: 'Markdown', markup: markdownLink('packing-list.md'), kind: 'Page link' },
+  { form: 'wiki', markup: wikiLink('packing-list'), kind: 'Wiki link' },
+])(
+  'the toolbar of a $form link stays open while a tooltip opens over the pointer on its icon, name or a button',
+  async ({ markup, kind }) => {
+    await preferMotion('no-preference');
+    makeTimeSkippable();
+    desktopSingleFileWindow();
+    const { host } = mountNote(`See ${markup} today`);
+    const link = host.querySelector('[data-node-id], [data-link]');
+    if (link === null) throw new Error('setup: the page shows no link');
+    await commands.parkPointerOutsideViewport();
+    await userEvent.hover(link);
+    const toolbar = page.getByRole('dialog', { name: `${kind}: packing-list` });
+    await expect.element(toolbar).toBeVisible();
+    const shown = toolbar.element();
+    await Promise.all(shown.getAnimations().map(({ finished }) => finished));
+    const part = (slot: string) =>
+      shown.querySelector(`[data-slot$="-prop-panel-${slot}"]`) ?? expect.unreachable(slot);
+
+    for (const { control, reads } of [
+      { control: part('icon-trigger'), reads: kind },
+      { control: part('text'), reads: 'packing-list' },
+      { control: toolbar.getByRole('button', { name: 'Copy link' }), reads: 'Copy link' },
+      { control: part('remove'), reads: 'Remove' },
+    ]) {
+      await userEvent.hover(control, { position: { x: 4, y: 1 } });
+      const tooltip = await vi.waitFor(() => {
+        const open = [...document.querySelectorAll('[data-slot="tooltip-content"][data-open]')];
+        expect(open.map((popup) => popup.textContent)).toEqual([reads]);
+        return open[0] ?? expect.unreachable(reads);
+      });
+      await Promise.allSettled(tooltip.getAnimations().map(({ finished }) => finished));
+      const { left, top, width, height } = tooltip.getBoundingClientRect();
+      const under = document.elementFromPoint(left + width / 2, top + height / 2);
+      expect(tooltip.contains(under), `the tooltip "${reads}" takes the pointer`).toBe(false);
+
+      await advanceTime(HOVER_CLOSE_DELAY * 2);
+      expect(shown.isConnected, `the toolbar is open under "${reads}"`).toBe(true);
+    }
+  },
+);
+
+test('Copy link in the toolbar copies a Markdown address or the whole wiki link', async () => {
+  const write = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+  const { editor } = mountNote(
+    `See ${markdownLink('https://example.com/plan')} and ${wikiLink('guides/install#cli|Install guide')}`,
+  );
+
+  for (const [index, copied] of [
+    'https://example.com/plan',
+    '[[guides/install#cli|Install guide]]',
+  ].entries()) {
+    activate(editor, linkIds(editor)[index]);
+    await page.getByRole('button', { name: 'Copy link' }).click();
+    await expect.element(page.getByRole('status').first()).toMatchTextContent('Copied');
+    expect(write).toHaveBeenLastCalledWith(copied);
+    await closeToolbar(editor);
+  }
+});
+
+describe('the name of a link that leaves the app, in a desktop brain window', () => {
+  const REPORT = 'file:///Users/ana/Documents/report.pdf';
+
+  function desktopBrainWindow() {
+    const desktop = installDesktopBridgeStandIn({
+      windowKind: 'main',
+      answers: { openFileLink: () => 'opened', openExternal: () => undefined },
+    });
+    enterBrain({
+      brain: {
+        host: 'device',
+        brainId:
+          parseDeviceBrainId('22222222-2222-4222-8222-222222222222') ??
+          expect.unreachable('a brain ID'),
+      },
+      server: location.origin,
+    });
+    return desktop;
+  }
+
+  test('hands a file: or mail address to desktop on a click and on a middle-click', async () => {
+    const desktop = desktopBrainWindow();
+    const file = mountNote(`See ${markdownLink(REPORT)} today`).editor;
+    await userEvent.click(await showLinkToolbar(file));
+    await userEvent.click(await showLinkToolbar(file), middleClick);
+    await waitFor(() => expect(desktop.requests.openFileLink).toEqual([REPORT, REPORT]));
+    await closeToolbar(file);
+
+    const mail = await openedLinkName(markdownLink('mailto:team@example.com'));
+    await userEvent.click(mail, middleClick);
+
+    await waitFor(() => expect(desktop.requests.openExternal).toEqual(['mailto:team@example.com']));
+  });
+
+  test.each([
+    { place: 'an editor that does not open file: links, such as a skill view', skill: true },
+    { place: 'the browser', skill: false },
+  ])('is no link to a file: address in $place', async ({ skill }) => {
+    if (skill) desktopBrainWindow();
+    const { editor } = mountNote(`See ${markdownLink(REPORT)} today`, {
+      opensFileUrlLinks: !skill,
+    });
+    expect(await readToolbars(editor)).toEqual([
+      { name: `External link: ${REPORT}`, follows: false, offers: EDITABLE, says: null },
+    ]);
+  });
+});
+
+test('while a brain is not open, a toolbar holds Create page, Edit and Remove and says why, then Remove takes its own link, also after someone else wrote above it', async () => {
+  const { editor } = mountNote(
+    `See ${markdownLink('./launch-plan.md')} and ${wikiLink('launch-plan')} today`,
+  );
+  const states = [
+    [
+      { phase: 'checking', done: 1, total: 10 },
+      'Finishing opening. You can edit in a few seconds.',
+    ],
+    [
+      {
+        phase: 'failed',
+        failures: [{ file: 'notes/source.md', mismatch: 'stored-copy' }],
+        failureCount: 1,
+      },
+      "This brain couldn't finish opening, so editing is off.",
+    ],
+  ] as const satisfies readonly (readonly [BrainOpenState, string])[];
+  const before = editor.getJSON();
+
+  for (const id of linkIds(editor)) {
+    activate(editor, id);
+    for (const [state, reason] of states) {
+      act(() => setBrainOpenState(state));
+      await expect.element(page.getByText(reason)).toBeVisible();
+      for (const name of ['Create page', 'Edit', 'Remove']) {
+        const control = page.getByRole('button', { name });
+        await expect.element(control).toHaveAttribute('aria-disabled', 'true');
+        await expect.element(control).toHaveAccessibleDescription(reason);
+        await control.click({ force: true });
+      }
+      expect(page.getByRole('dialog').elements()).toHaveLength(1);
+      expect(editor.getJSON()).toEqual(before);
+    }
+    act(() => setBrainOpenState(BRAIN_OPEN));
+  }
+
+  for (const left of [
+    'Above. See [the link](./launch-plan.md) and  today',
+    'Above. Above. See the link and  today',
+  ]) {
+    activate(editor, linkIds(editor).at(-1));
+    const remove = page.getByRole('button', { name: 'Remove' });
+    await expect.element(remove).toBeVisible();
+    act(() => void editor.commands.insertContentAt(1, 'Above. '));
+    await remove.click();
+    expect(savedText(editor)).toBe(left);
+    expect(getInteractionLayer(editor).getActiveNode()).toBeNull();
+  }
+});
+
+describe('Create page in the toolbar of a link', () => {
+  test('opens the created page, past any # in its name, and points the link at it, section and all', async () => {
+    const { editor } = mountNote(
+      `See ${markdownLink('ghost/tokens.md#sizes')} and ${wikiLink('ghost/colors#dark')} today`,
+    );
+    for (const [index, path] of ['ghost/# 2 - Tokens.md', 'ghost/# 3 - Colors.md'].entries()) {
+      creating.path = path;
+      activate(editor, linkIds(editor)[index]);
+      await page.getByRole('button', { name: 'Create page' }).click();
+      await waitFor(() => expect(docPathFromHash(window.location.hash)).toBe(path));
+      expect(getInteractionLayer(editor).getActiveNode()).toBeNull();
+    }
+    expect(editor.view.dom.querySelector('[data-link]')?.getAttribute('href')).toBe(
+      './ghost/%23%202%20-%20Tokens.md#sizes',
+    );
+    expect(editor.view.dom.querySelector('[data-wiki-link]')?.getAttribute('data-target')).toBe(
+      'ghost/# 3 - Colors',
+    );
+    expect(editor.view.dom.querySelector('[data-wiki-link]')?.getAttribute('data-anchor')).toBe(
+      'dark',
+    );
+  });
+
+  test('says when the workspace is out of storage', async () => {
+    creating.refusal = new CreatePageFailure({ kind: 'http', status: 507, outOfStorage: true });
+    const { editor } = mountNote(`See ${markdownLink('ghost/tokens.md')} today`);
+    activate(editor);
+
+    await page.getByRole('button', { name: 'Create page' }).click();
+
+    await waitFor(() =>
+      expect(shownNotices().map(({ title }) => title)).toEqual([
+        'This workspace is out of storage',
+      ]),
+    );
+  });
+});
+
+describe('the edit dialog of a link', () => {
+  const dialog = () => page.getByRole('dialog', { name: 'Edit markdown link' });
+
+  function mountNewLink(): Editor {
+    const { editor } = mountNote('See today');
+    editor.commands.insertContentAt('See '.length + 1, {
+      type: 'text',
+      text: 'link ',
+      marks: [{ type: 'link', attrs: { href: '' } }],
+    });
+    return editor;
+  }
+
+  test('opens for a link that asked for it, and only the first time its toolbar shows', async () => {
+    const { editor } = mountNote(`See ${markdownLink('https://example.com/plan')} today`);
+    const toolbar = page.getByRole('dialog', { name: 'External link: https://example.com/plan' });
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(editor.getText()).toBe('See the link today');
+
+    await toolbarClosed();
+    activate(editor);
+
+    await expect.element(toolbar).toBeVisible();
+    expect(dialog().query()).toBeNull();
+  });
+
+  test('gives a new link its address, and shows nothing for a new link that did not ask', async () => {
+    const editor = mountNewLink();
+    activate(editor);
+    expect(page.getByRole('dialog').query()).toBeNull();
+    await closeToolbar(editor);
+
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    await dialog().getByRole('combobox', { name: 'Link target' }).fill('https://example.com');
+    await dialog().getByRole('button', { name: 'Save' }).click();
+
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(editor.getText()).toBe('See link today');
+    expect(editor.view.dom.querySelector('[data-link]')?.getAttribute('href')).toBe(
+      'https://example.com',
+    );
+  });
+
+  test('takes a new link away again on Cancel', async () => {
+    const editor = mountNewLink();
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+
+    await dialog().getByRole('button', { name: 'Cancel' }).click();
+
+    await waitFor(() => expect(editor.getText()).toBe('See today'));
+    expect(getInteractionLayer(editor).getActiveNode()).toBeNull();
+  });
+
+  test('closes when someone else removes the link, and leaves their text alone', async () => {
+    const editor = mountNewLink();
+    setPendingLinkEdit(linkIds(editor)[0] ?? '');
+    activate(editor);
+    await expect.element(dialog()).toBeVisible();
+
+    act(() => {
+      editor.commands.setContent('<p>Rewritten</p>');
+    });
+
+    await expect.element(dialog()).not.toBeInTheDocument();
+    expect(editor.getText()).toBe('Rewritten');
+  });
+
+  test('saves a new label and a typed section, says when the headings of the page could not be loaded, and says nothing when there are none', async () => {
+    listPages([NOTE, 'guides/install.md'], { folders: ['guides'] });
+    const { editor } = mountNote(
+      `See ${markdownLink('guides/install.md')} and ${wikiLink('guides/install')} today`,
+    );
+    const failure = "Couldn't load headings.";
+    const edit = page
+      .getByRole('dialog')
+      .filter({ has: page.getByRole('button', { name: 'Save' }) });
+
+    const [toPage, toWikiPage] = linkIds(editor);
+    for (const { id, headings } of [
+      { id: toWikiPage, headings: 'unavailable' },
+      { id: toWikiPage, headings: 'none' },
+      { id: toPage, headings: 'unavailable' },
+    ]) {
+      headingsRead.mockReset().mockImplementation(async () => {
+        if (headings === 'none') return [];
+        throw new Error('offline');
+      });
+      activate(editor, id);
+      await page.getByRole('button', { name: 'Edit' }).click();
+      const section = edit.getByRole('combobox', { name: /^Section/ });
+      await expect.element(section).toBeVisible();
+      await waitFor(() => expect(headingsRead).toHaveBeenCalled());
+      await act(async () => void (await headingsRead.mock.results[0]?.value?.catch(() => {})));
+      if (headings === 'none') {
+        expect(edit.getByText(failure).query()).toBeNull();
+      } else {
+        await expect.element(edit.getByText(failure)).toBeVisible();
+        await expect.element(section).toHaveAccessibleDescription(failure);
+        await section.fill('usage');
+        await edit.getByRole('textbox', { name: /^Label/ }).fill('Setup');
+      }
+      await edit.getByRole('button', { name: headings === 'none' ? 'Cancel' : 'Save' }).click();
+      await expect.element(edit).not.toBeInTheDocument();
+      await toolbarClosed();
+    }
+    expect(savedText(editor)).toBe(
+      'See [Setup](./guides/install.md#usage) and [[guides/install#usage|Setup]] today',
+    );
+  });
+
+  test('offers files beside pages, saves the page and the heading that were picked, and Enter takes the heading typed whole', async () => {
+    listPages([NOTE, 'packing-list.md', 'guides/install.md'], {
+      folders: ['guides'],
+      files: ['guides/plan.pdf'],
+    });
+    headingsRead.mockReset().mockResolvedValue([
+      { level: 2, text: 'Advanced set up', slug: 'advanced-set-up' },
+      { level: 2, text: 'Set up', slug: 'set-up' },
+    ]);
+    const { editor } = mountNote(`See ${wikiLink('packing-list|Supplies')} today`);
+    activate(editor);
+    await page.getByRole('button', { name: 'Edit' }).click();
+
+    const linked = page.getByRole('combobox', { name: /^Page/ });
+    await linked.fill('plan');
+    await expect.element(page.getByRole('option', { name: /plan\.pdf/ })).toBeVisible();
+    await linked.fill('install');
+    await page.getByRole('option', { name: /install/ }).click();
+
+    const section = page.getByRole('combobox', { name: /^Section/ });
+    await section.fill('Set up');
+    await expect.element(page.getByRole('option', { name: /^Advanced set up/ })).toBeVisible();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(section).toHaveValue('set-up');
+    await section.fill('advanced');
+    await page.getByRole('option', { name: /^Advanced set up/ }).click();
+    await page.getByRole('button', { name: 'Save' }).click();
+
+    await toolbarClosed();
+    expect(savedText(editor)).toBe('See [[guides/install#advanced-set-up|Supplies]] today');
+  });
+});

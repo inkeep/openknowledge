@@ -780,7 +780,8 @@ describe('createCloudUploadQueue', () => {
     const cloud = fakeCloud({
       create: async (body) => {
         const { target } = UploadCreateRequestSchema.parse(body);
-        const name = target.kind === 'new' ? target.name : undefined;
+        if (target.kind !== 'new') throw new Error('expected a create of a new file');
+        const { name } = target;
         createsReceived++;
         if (name === 'f.jpg') {
           phasesAtSixthCreate = [...queue.jobs().values()].map((job) => job.phase.kind);

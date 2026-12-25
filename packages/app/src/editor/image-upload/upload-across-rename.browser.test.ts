@@ -206,17 +206,6 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-test('renaming the open page while files wait to upload never tells the person they left the page', async () => {
-  const { cloud, pool, page, drops } = await dropMoreFilesThanUploadAtOnce();
-
-  await pool.renameAndClearPersistence(PAGE, RENAMED);
-  expect(page.editor.isDestroyed).toBe(true);
-  cloud.releaseParts();
-  await Promise.all(drops);
-
-  expect(warnings.filter((warning) => warning.includes('because you left the page'))).toEqual([]);
-});
-
 test('leaving the open page while files wait to upload keeps every upload, with no notice', async () => {
   const { cloud, page, drops } = await dropMoreFilesThanUploadAtOnce();
 

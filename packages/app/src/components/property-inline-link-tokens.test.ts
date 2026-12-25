@@ -118,6 +118,28 @@ describe('tokenizePropertyInlineLinks — markdown links', () => {
     ]);
   });
 
+  test.each([
+    ['./Studio%20(Blue)/Board.md', './Studio%20(Blue)/Board.md'],
+    ['./Shelf%20(Part%20(A))/Board.md', './Shelf%20(Part%20(A))/Board.md'],
+    [String.raw`./Odd%20\)/Board.md`, './Odd%20)/Board.md'],
+    ['<./Studio (Blue)/Board.md>', './Studio (Blue)/Board.md'],
+    ['./Board.md "notes"', './Board.md'],
+    [' ./Studio Blue/Board.md ', './Studio Blue/Board.md'],
+  ])('a link written (%s) keeps its whole destination', (written, url) => {
+    expect(tokenizePropertyInlineLinks(`see [Board](${written}) today`)).toEqual([
+      { type: 'text', value: 'see ' },
+      { type: 'link', raw: `[Board](${written})`, text: 'Board', url },
+      { type: 'text', value: ' today' },
+    ]);
+  });
+
+  test('a label that ends in a backslash still names its link', () => {
+    const raw = String.raw`[C:\notes\](./Board.md)`;
+    expect(tokenizePropertyInlineLinks(raw)).toEqual([
+      { type: 'link', raw, text: 'C:\\notes\\', url: './Board.md' },
+    ]);
+  });
+
   test('two links whose destinations hold raw spaces', () => {
     const input = 'See [Notes](My Notes.md) and [Plan](Q1 Plan.md)';
     expect(tokenizePropertyInlineLinks(input)).toEqual([

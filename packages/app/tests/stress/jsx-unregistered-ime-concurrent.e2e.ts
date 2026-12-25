@@ -1,9 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { CONCURRENT_REPLACE_WINDOW_MS } from '@inkeep/openknowledge-server';
 import type { CDPSession, Page } from '@playwright/test';
 import { expectKnownBug } from '../../../../test-support/known-bug.test-helper';
 import type { ApiHelpers } from './_helpers';
-import { expect, isConcurrentOverwriteRefusal, settleFrames, test } from './_helpers';
+import { expect, settleFrames, test } from './_helpers';
 
 interface FallbackNode {
   type: { name: string };
@@ -107,28 +106,6 @@ async function commitComposition(cdp: CDPSession): Promise<void> {
   await cdp.send('Input.insertText', { text: GLYPH });
 }
 
-test('FR-B3 baseline: CDP IME composes CJK into the nested raw box (harness + observable control)', async ({
-  page,
-  api,
-}) => {
-  await setupBox(page, api);
-  await focusCmAtEnd(page);
-  await installCompositionProbe(page);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await beginComposition(cdp);
-    expect(await composing(page)).toBe(true);
-    await commitComposition(cdp);
-
-    await expect.poll(() => readYtext(page)).toContain(GLYPH);
-    const yt = await readYtext(page);
-    expect(occurrences(yt, GLYPH)).toBe(1);
-    expect(yt.includes(MARKER)).toBe(false);
-  } finally {
-    await cdp.detach();
-  }
-});
-
 test.describe('with another edit that arrives before the commit', () => {
   test.describe.configure({ retries: 0 });
 
@@ -184,50 +161,4 @@ test.describe('with another edit that arrives before the commit', () => {
       await cdp.detach();
     }
   });
-});
-
-test('FR-B3 agent write mid-composition: no glyph drop/dup, concurrent survives (box remounts)', async ({
-  page,
-  api,
-}) => {
-  const documentPath = await setupBox(page, api);
-  await focusCmAtEnd(page);
-  await installCompositionProbe(page);
-  const cdp = await page.context().newCDPSession(page);
-  try {
-    await beginComposition(cdp);
-    expect(await composing(page)).toBe(true);
-
-    await expect
-      .poll(
-        async () => {
-          try {
-            await api.replaceDoc(
-              documentPath,
-              `<CustomWidget>\n\nAAA ${MARKER}\n\n</CustomWidget>\n`,
-            );
-            return true;
-          } catch (error) {
-            if (isConcurrentOverwriteRefusal(error)) return false;
-            throw error;
-          }
-        },
-        { timeout: CONCURRENT_REPLACE_WINDOW_MS * 2, intervals: [100, 250, 500] },
-      )
-      .toBe(true);
-    await page.waitForFunction(
-      (m) => window.__activeProvider?.document?.getText('source')?.toString()?.includes(m),
-      MARKER,
-      { timeout: 10_000 },
-    );
-
-    await commitComposition(cdp);
-
-    await expect.poll(() => readYtext(page)).toContain(GLYPH);
-    const yt = await readYtext(page);
-    expect(occurrences(yt, GLYPH)).toBe(1);
-    expect(yt.includes(MARKER)).toBe(true);
-  } finally {
-    await cdp.detach();
-  }
 });

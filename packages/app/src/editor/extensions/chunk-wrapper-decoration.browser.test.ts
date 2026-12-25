@@ -1,7 +1,11 @@
 import { Schema } from '@tiptap/pm/model';
 import { EditorState, TextSelection } from '@tiptap/pm/state';
 import { DecorationSet, EditorView } from '@tiptap/pm/view';
-import { assert, expect, test, vi } from 'vitest';
+import { assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, userEvent } from 'vitest/browser';
+import { buildPageEditor, nextFrame, savedMarkdown, showOnPage } from '../page-editor.test-helper';
+import { appendToParagraph, applyRemoteChange } from '../pattern-d-provider.test-helper';
+import { insertParagraphAt } from '../y-fragment-seed.test-helper';
 import {
   chunkWrapperDecorationKey,
   chunkWrapperDecorationPlugin,
@@ -95,5 +99,219 @@ test('preserves chunk decorations across updates with unchanged inputs', ({ onTe
     linkRefreshRebuilds: 0,
     sameBlockMoveRebuilds: 0,
     freshBlockRefreshRebuilds: 0,
+  });
+
+  view.dispatch(
+    view.state.tr.setSelection(
+      TextSelection.create(view.state.doc, 2, view.state.doc.content.size - 1),
+    ),
+  );
+  expect(selected()).toEqual(['First block', 'New block']);
+});
+
+async function openPage(lines: readonly string[]) {
+  const { editor, shared } = buildPageEditor(lines.join('\n\n'));
+  const { view } = editor;
+  const page = (await showOnPage(editor)).firstElementChild;
+  assert.instanceOf(page, HTMLElement);
+
+  const blocks = () => [...view.dom.querySelectorAll<HTMLElement>(':scope > .ok-chunk-wrapper')];
+  const block = (text: string) => {
+    const found = blocks().filter(({ textContent }) => textContent === text);
+    assert(found.length === 1, `one block reads "${text}"`);
+    return found[0] as HTMLElement;
+  };
+  return {
+    editor,
+    shared,
+    page,
+    blocks,
+    block,
+    caretTo(text: string) {
+      let end: number | undefined;
+      view.state.doc.forEach((node, pos) => {
+        if (node.textContent === text) end = pos + node.nodeSize - 1;
+      });
+      assert(end !== undefined, `the page has the line "${text}"`);
+      editor.commands.setTextSelection(end);
+    },
+  };
+}
+
+function boxes(blocks: readonly HTMLElement[]) {
+  return blocks.map((block) => {
+    const { top, height } = block.getBoundingClientRect();
+    return { text: block.textContent, top, height };
+  });
+}
+
+type OpenPage = Awaited<ReturnType<typeof openPage>>;
+
+describe('a key pressed in a new block before the page is drawn again', () => {
+  const LINE = 'Start here:';
+
+  function pressEnter(view: EditorView): { drawn: () => boolean } {
+    let drawn = false;
+    requestAnimationFrame(() => {
+      drawn = true;
+    });
+    view.dom.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }),
+    );
+    expect(view.state.selection.$from.parent.content.size).toBe(0);
+    return { drawn: () => drawn };
+  }
+
+  async function typeNatively(text: string): Promise<void> {
+    // oxlint-disable-next-line typescript/no-deprecated -- execCommand is the only way to run Chromium's native insertText, the command a keypress runs, in the same task as Enter
+    document.execCommand('insertText', false, text);
+    await Promise.resolve();
+  }
+
+  const caret = ({ state }: EditorView) => {
+    const { parent, parentOffset } = state.selection.$from;
+    return { line: parent.textContent, offset: parentOffset };
+  };
+
+  test('a marker typed right after Enter keeps the caret behind it, so a space makes it a list', async () => {
+    const { editor, caretTo } = await openPage([LINE]);
+    caretTo(LINE);
+    const { drawn } = pressEnter(editor.view);
+    await typeNatively('*');
+    expect(drawn()).toBe(false);
+    expect(caret(editor.view)).toEqual({ line: '*', offset: 1 });
+
+    await userEvent.keyboard(' Milk');
+    expect(savedMarkdown(editor)).toBe(`${LINE}\n\n* Milk\n`);
+  });
+
+  test('a letter typed right after a marker has become a list lands in the list', async () => {
+    const { editor, caretTo } = await openPage([LINE]);
+    caretTo(LINE);
+    await userEvent.keyboard('{Enter}1.');
+    let drawn = false;
+    requestAnimationFrame(() => {
+      drawn = true;
+    });
+    await typeNatively(' ');
+    expect(editor.state.doc.lastChild?.type.name).toBe('list');
+    await typeNatively('n');
+    expect(drawn).toBe(false);
+    expect(caret(editor.view)).toEqual({ line: 'n', offset: 1 });
+
+    await userEvent.keyboard('ext');
+    expect(savedMarkdown(editor)).toBe(`${LINE}\n\n1. next\n`);
+  });
+
+  test.each([
+    { when: 'on a page at rest', flashing: false },
+    { when: 'while an agent edit is marked with motion reduced', flashing: true },
+  ])('moving back up right after Enter keeps the column, $when', async ({ flashing }) => {
+    const { editor, page, caretTo } = await openPage([LINE, 'The agent added this line.']);
+    if (flashing) {
+      onTestFinished(async () => {
+        await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+      });
+      await cdp().send('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+      });
+      Object.assign(page.dataset, { agentFlashState: 'editing', agentFlashPosition: 'append' });
+    }
+    caretTo(LINE);
+    const { drawn } = pressEnter(editor.view);
+    editor.commands.insertContent('A longer new line');
+    document.getSelection()?.modify('move', 'backward', 'line');
+    expect(drawn()).toBe(false);
+
+    await expect.poll(() => caret(editor.view)).toEqual({ line: LINE, offset: LINE.length });
+  });
+});
+
+describe('blocks keep their place', () => {
+  const LINES = ['# Layout', 'Departing line', 'Following line', 'Closing line', 'Peer line'];
+
+  function expectReleased(block: HTMLElement): void {
+    for (const animation of block.getAnimations()) animation.finish();
+    expect(getComputedStyle(block).contentVisibility).toBe('auto');
+  }
+
+  function leave({ editor, block }: OpenPage, left: string): void {
+    const departed = block(left);
+    editor.commands.setTextSelection(1);
+    expectReleased(departed);
+  }
+
+  const peerEdits = ({ shared }: OpenPage) =>
+    applyRemoteChange(shared, (peer) =>
+      appendToParagraph(peer.getXmlFragment('default'), 4, ' edited'),
+    );
+
+  test.each([
+    {
+      when: 'the caret leaves one of them',
+      act: () => {},
+      after: () => {},
+      left: 'Departing line',
+    },
+    {
+      when: 'the caret leaves one that was just made',
+      act: ({ editor }: OpenPage) => {
+        editor.commands.splitBlock();
+        editor.commands.insertContent('New line');
+      },
+      after: () => {},
+      left: 'New line',
+    },
+    {
+      when: 'the caret leaves and then someone else edits below',
+      act: () => {},
+      after: peerEdits,
+      left: 'Departing line',
+    },
+  ])('when $when', async ({ act, after, left }) => {
+    const page = await openPage(LINES);
+    page.caretTo('Departing line');
+    act(page);
+    const unchanged = page.blocks().filter(({ textContent }) => !textContent.startsWith('Peer'));
+    const before = boxes(unchanged);
+
+    page.editor.commands.setTextSelection(1);
+    after(page);
+    leave(page, left);
+
+    expect(boxes(unchanged)).toEqual(before);
+  });
+
+  test('in every frame while someone else adds one between them', async () => {
+    const { shared, caretTo, blocks, block } = await openPage([
+      '# Title',
+      'Line above',
+      'Line below',
+      'Closing line',
+    ]);
+    caretTo('Closing line');
+    const heights = () => boxes(blocks()).map(({ height }) => height);
+    const tallest = Math.max(...heights());
+    const top = block('Line below').getBoundingClientRect().top;
+
+    applyRemoteChange(shared, (peer) =>
+      insertParagraphAt(peer.getXmlFragment('default'), 2, 'New line'),
+    );
+    const seen = [];
+    for (let frame = 0; frame < 3; frame++) {
+      seen.push({
+        tallest: Math.max(...heights()),
+        below: block('Line below').getBoundingClientRect().top,
+      });
+      await nextFrame();
+    }
+
+    const { height } = block('New line').getBoundingClientRect();
+    expect(height).toBeGreaterThan(0);
+    const [first] = seen;
+    assert(first);
+    expect(first.below).toBeGreaterThanOrEqual(top + height);
+    expect(seen).toEqual(seen.map(() => ({ tallest, below: first.below })));
+    expectReleased(block('New line'));
   });
 });

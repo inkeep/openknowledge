@@ -1,0 +1,461 @@
+import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import type { ComponentProps } from 'react';
+import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { TEST_CLOUD_BRAIN_ID } from '@/editor/stored-names.test-helper';
+import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+
+interface FakeTask {
+  promise: Promise<unknown>;
+  destroyed: boolean;
+  destroy: () => Promise<void>;
+}
+
+const requested: (string | Uint8Array | undefined)[] = [];
+const scriptedTasks: FakeTask[] = [];
+const savedCopies = vi.hoisted(() => ({
+  read: undefined as ((url: string) => Promise<Blob | null>) | undefined,
+}));
+
+vi.mock(import('@/lib/offline-assets'), async (importOriginal) => {
+  const original = await importOriginal();
+  return {
+    ...original,
+    readOfflineAssetForUrl: (url) => (savedCopies.read ?? original.readOfflineAssetForUrl)(url),
+  };
+});
+
+vi.mock('pdfjs-dist', () => ({
+  GlobalWorkerOptions: { workerSrc: 'pdf.worker.mjs' },
+  getDocument: (source: { url?: string; data?: Uint8Array }) => {
+    requested.push(source.url ?? source.data);
+    const next = scriptedTasks.shift();
+    if (next === undefined) throw new Error(`no PDF task scripted for ${source.url ?? 'data'}`);
+    return next;
+  },
+}));
+
+const { PdfViewer } = await import('./Pdf');
+const { saveOfflineAsset } = await import('@/lib/offline-assets');
+await import('pdfjs-dist');
+
+const PDF_URL = '/v1/brains/local/assets/download?path=nested%2Freport.pdf';
+const OUT_OF_SCOPE_TEXT =
+  "This file is outside what's open here. To view it, open the brain or folder that holds it.";
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  savedCopies.read = undefined;
+  requested.length = 0;
+  scriptedTasks.length = 0;
+});
+
+function pdfAnswers(promise: Promise<unknown>): void {
+  promise.catch(() => {});
+  const task: FakeTask = {
+    promise,
+    destroyed: false,
+    destroy: async () => {
+      task.destroyed = true;
+    },
+  };
+  scriptedTasks.push(task);
+}
+
+function failure(name: string, message: string, status?: number): Error {
+  return Object.assign(new Error(message), { name, ...(status === undefined ? {} : { status }) });
+}
+
+function pdfRefusedWith(status: number, name = 'ResponseException'): void {
+  const message = `Unexpected server response (${status}) while retrieving PDF`;
+  pdfAnswers(Promise.reject(failure(name, message, status)));
+}
+
+const invalidPdf = () => failure('InvalidPDFException', 'Invalid PDF structure.');
+const unreachable = () => failure('UnknownErrorException', 'Failed to fetch');
+
+const pdfPage = {
+  getViewport: ({ scale }: { scale: number }) => ({ width: 200 * scale, height: 200 * scale }),
+  render: () => ({ promise: Promise.resolve(), cancel: () => {} }),
+};
+
+function documentOf(numPages: number, getPage: () => Promise<unknown> = async () => pdfPage) {
+  return { numPages, getPage, loadingTask: { destroy: async () => undefined } };
+}
+
+function serverSays(status: number, body: object | string): string[] {
+  const asked: string[] = [];
+  const [contentType, text] =
+    typeof body === 'string' ? ['text/plain', body] : ['application/json', JSON.stringify(body)];
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    asked.push(String(input));
+    return new Response(text, { status, headers: { 'content-type': contentType } });
+  });
+  return asked;
+}
+
+const outsideBrain = { code: 'OUTSIDE_BRAIN', message: 'Path is outside the content scope.' };
+const notReady = (state: 'uploading' | 'incomplete') => ({
+  code: 'ASSET_NOT_READY',
+  message: 'Not ready.',
+  data: { state },
+});
+
+function viewer(props: Partial<ComponentProps<typeof PdfViewer>> = {}) {
+  return <PdfViewer url={PDF_URL} title="report.pdf" fileName="report.pdf" {...props} />;
+}
+
+async function drainPendingWork() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+test('a link that expired is fetched again, and one that keeps expiring says so and opens on Retry', async () => {
+  for (const reason of ['expired', 'lifetime-exceeded']) {
+    serverSays(403, reason);
+    pdfRefusedWith(403);
+    pdfAnswers(Promise.resolve(documentOf(1)));
+    const view = renderWithI18n(viewer());
+    await screen.findByLabelText('Page 1');
+    expect(requested.splice(0), reason).toEqual([PDF_URL, PDF_URL]);
+    expect(screen.queryByRole('alert')).toBeNull();
+    view.unmount();
+  }
+
+  pdfRefusedWith(403);
+  pdfRefusedWith(403);
+  renderWithI18n(viewer());
+  const alert = await screen.findByRole('alert');
+  expect(alert).toMatchTextContent('The link to this file expired before it finished loading.');
+  expect(alert).not.toMatchTextContent('403');
+
+  pdfAnswers(Promise.resolve(documentOf(1)));
+  await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+  await screen.findByLabelText('Page 1');
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+test.each([
+  {
+    answer: 'refuses access',
+    body: {
+      code: 'FORBIDDEN',
+      message: 'Forbidden',
+      data: { type: 'urn:openknowledge:error:forbidden' },
+    },
+    shown: 'This file could not be opened because access to it was refused.',
+    retry: true,
+  },
+  {
+    answer: 'says the file is outside the brain',
+    body: outsideBrain,
+    shown: OUT_OF_SCOPE_TEXT,
+    retry: false,
+  },
+])(
+  'when the server $answer, the PDF says that and is not fetched again',
+  async ({ body, shown, retry }) => {
+    const asked = serverSays(403, body);
+    pdfRefusedWith(403);
+    renderWithI18n(viewer());
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toMatchTextContent(shown);
+    expect(alert).not.toMatchTextContent(/expired|403/);
+    expect(screen.queryByRole('button', { name: 'Retry' }) !== null).toBe(retry);
+    expect(requested).toEqual([PDF_URL]);
+    expect(asked).toEqual([PDF_URL]);
+  },
+);
+
+test.each([
+  { state: 'uploading', shown: 'uploading', name: 'report.pdf, Uploading' },
+  { state: 'incomplete', shown: 'unfinished', name: "Couldn't finish uploading report.pdf" },
+] as const)(
+  'a PDF whose upload is $state names the file and shows that instead of an error',
+  async ({ state, shown, name }) => {
+    serverSays(409, notReady(state));
+    pdfRefusedWith(409);
+    renderWithI18n(viewer());
+
+    const status = await screen.findByRole('status', { name });
+    expect(status).toHaveAttribute('data-upload-state', shown);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(requested).toEqual([PDF_URL]);
+  },
+);
+
+test('a conflict that is not an unfinished upload is a load error', async () => {
+  serverSays(409, { code: 'CONFLICT', message: 'Conflict' });
+  pdfRefusedWith(409);
+  const view = renderWithI18n(viewer());
+  await screen.findByRole('alert');
+  expect(screen.queryByTestId('asset-upload-placeholder')).toBeNull();
+  view.unmount();
+
+  const asked = serverSays(409, notReady('uploading'));
+  pdfRefusedWith(409, 'Error');
+  renderWithI18n(viewer());
+  await screen.findByRole('alert');
+  expect(screen.queryByTestId('asset-upload-placeholder')).toBeNull();
+  expect(asked).toEqual([]);
+});
+
+test('a PDF saved for offline use opens from its copy when the network fails, but never hides an upload', async () => {
+  const server = parseCloudServer('https://app.openknowledge.com');
+  const brainId = parseCloudBrainId(TEST_CLOUD_BRAIN_ID);
+  assert(server && brainId);
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server, accountId: 'usr_1' },
+      workspaceId: 'wsp_9z8y',
+      brainId,
+    },
+    name: 'Handbook',
+  });
+  setBrowserBrainId(TEST_CLOUD_BRAIN_ID);
+  onTestFinished(() => {
+    switchBrainScope({ brainPath: null });
+    setBrowserBrainId(null);
+  });
+  bindBrowserBrainPrincipal({
+    id: 'usr_1',
+    displayName: 'usr_1',
+    displayEmail: '',
+    display_name: 'usr_1',
+    display_email: '',
+    source: 'authenticated',
+    createdAt: '2026-11-16T00:00:00.000Z',
+    ...brainCapabilities({
+      kind: 'role',
+      standing: 'member',
+      role: 'editor',
+      workspaceReadOnly: false,
+    }),
+  });
+  const url = `/v1/brains/${TEST_CLOUD_BRAIN_ID}/assets/download?path=report.pdf`;
+  const savedBytes = new Uint8Array([37, 80, 68, 70]);
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+    const response = new Response(savedBytes, {
+      status: 200,
+      headers: { 'content-type': 'application/pdf' },
+    });
+    Object.defineProperty(response, 'url', { value: new URL(String(input), location.origin).href });
+    return response;
+  });
+  await saveOfflineAsset({ path: 'report.pdf', version: 'v1', size: 4 });
+
+  serverSays(409, notReady('uploading'));
+  pdfRefusedWith(409);
+  const uploading = renderWithI18n(viewer({ url }));
+  await screen.findByRole('status', { name: 'report.pdf, Uploading' });
+  expect(requested.splice(0)).toEqual([url]);
+  uploading.unmount();
+
+  pdfAnswers(Promise.reject(unreachable()));
+  pdfAnswers(Promise.resolve(documentOf(1)));
+  const offline = renderWithI18n(viewer({ url }));
+  await screen.findByLabelText('Page 1');
+  expect(requested.splice(0)).toEqual([url, savedBytes]);
+  offline.unmount();
+
+  serverSays(403, 'expired');
+  pdfRefusedWith(403);
+  pdfAnswers(Promise.reject(unreachable()));
+  pdfAnswers(Promise.resolve(documentOf(1)));
+  renderWithI18n(viewer({ url }));
+  await screen.findByLabelText('Page 1');
+  expect(requested).toEqual([url, url, savedBytes]);
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+describe('a viewer closed or moved on while its PDF loads', () => {
+  test('an error from the version it left does not reach the next one', async () => {
+    const pendingRender = Promise.withResolvers<unknown>();
+    let pageReads = 0;
+    pdfAnswers(
+      Promise.resolve(
+        documentOf(1, () => {
+          pageReads += 1;
+          return pageReads === 1 ? Promise.resolve(pdfPage) : pendingRender.promise;
+        }),
+      ),
+    );
+    pdfAnswers(new Promise(() => {}));
+    const view = renderWithI18n(viewer({ version: { kind: 'known', version: 'a' } }));
+    await waitFor(() => expect(pageReads).toBe(2));
+
+    view.rerender(viewer({ version: { kind: 'known', version: 'b' } }));
+    await waitFor(() => expect(requested).toHaveLength(2));
+    pendingRender.reject(new Error('Transport destroyed'));
+    await drainPendingWork();
+
+    expect(screen.queryByText(/Transport destroyed/)).toBeNull();
+    expect(screen.getByText('Loading PDF')).toBeVisible();
+  });
+
+  test.each([
+    { props: {}, name: 'a viewer' },
+    { props: { onLinkLoaded: () => {}, onLinkFailed: () => {} }, name: 'a linked viewer' },
+    { props: { version: { kind: 'awaiting-listing' } }, name: 'a viewer awaiting the file list' },
+  ] satisfies { props: Partial<ComponentProps<typeof PdfViewer>>; name: string }[])(
+    '$name closed before it can load requests nothing',
+    async ({ props }) => {
+      pdfAnswers(new Promise(() => {}));
+      const view = renderWithI18n(viewer(props));
+      expect(screen.getByText('Loading PDF')).toBeVisible();
+
+      view.unmount();
+      await drainPendingWork();
+      expect(requested).toEqual([]);
+    },
+  );
+
+  test.each([403, 409])(
+    'closed while it asks why the server answered %i, it stops asking and does not load again',
+    async (status) => {
+      const signals: (AbortSignal | undefined)[] = [];
+      const answer = Promise.withResolvers<Response>();
+      vi.stubGlobal('fetch', (_input: RequestInfo | URL, init?: RequestInit) => {
+        signals.push(init?.signal ?? undefined);
+        return answer.promise;
+      });
+      pdfRefusedWith(status);
+      pdfAnswers(new Promise(() => {}));
+      const view = renderWithI18n(viewer());
+      await waitFor(() => expect(signals).toHaveLength(1));
+
+      view.unmount();
+      answer.resolve(new Response(null, { status: 200 }));
+      await drainPendingWork();
+
+      expect(requested).toEqual([PDF_URL]);
+      expect(signals.map((signal) => signal?.aborted)).toEqual([true]);
+    },
+  );
+
+  test('closed while it reads a saved copy, it opens nothing from it', async () => {
+    const savedRead = Promise.withResolvers<Blob | null>();
+    const readSaved = vi.fn(() => savedRead.promise);
+    savedCopies.read = readSaved;
+    pdfAnswers(Promise.reject(new TypeError('Failed to fetch')));
+    pdfAnswers(new Promise(() => {}));
+    const view = renderWithI18n(viewer());
+    await waitFor(() => expect(readSaved).toHaveBeenCalledWith(PDF_URL));
+
+    const saved = new Blob([new Uint8Array([37, 80, 68, 70])], { type: 'application/pdf' });
+    const bytesRead = Promise.withResolvers<void>();
+    const readBytes = saved.arrayBuffer.bind(saved);
+    saved.arrayBuffer = async () => {
+      const bytes = await readBytes();
+      bytesRead.resolve();
+      return bytes;
+    };
+    view.unmount();
+    savedRead.resolve(saved);
+    await act(() => bytesRead.promise);
+    await drainPendingWork();
+
+    expect(requested).toEqual([PDF_URL]);
+  });
+});
+
+describe('a new version that fails to load replaces the pages and keeps the focus', () => {
+  function viewerAt(version: string) {
+    return (
+      <>
+        {viewer({ version: { kind: 'known', version } })}
+        <button type="button">Outside the viewer</button>
+      </>
+    );
+  }
+
+  async function showTwoPages() {
+    pdfAnswers(Promise.resolve(documentOf(2)));
+    const view = renderWithI18n(viewerAt('a'));
+    await screen.findByLabelText('Page 2');
+    return view;
+  }
+
+  test('from the page number to the refusal shown in place of the pages', async () => {
+    const view = await showTwoPages();
+    serverSays(403, outsideBrain);
+    pdfRefusedWith(403);
+    await userEvent.click(screen.getByLabelText('Page number'));
+    expect(screen.getByLabelText('Page number')).toHaveFocus();
+
+    view.rerender(viewerAt('b'));
+
+    await waitFor(() => expect(view.container).toMatchTextContent(OUT_OF_SCOPE_TEXT));
+    expect(screen.queryByLabelText('Page number')).toBeNull();
+    expect(screen.queryByLabelText('Page 1')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement).toMatchTextContent(OUT_OF_SCOPE_TEXT);
+  });
+
+  test('from a thumbnail to Retry', async () => {
+    const view = await showTwoPages();
+    pdfAnswers(Promise.reject(invalidPdf()));
+    await userEvent.click(screen.getByRole('button', { name: 'Show thumbnails' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Jump to page 2' }));
+
+    view.rerender(viewerAt('b'));
+
+    await waitFor(() => expect(view.container).toMatchTextContent('Invalid PDF structure.'));
+    expect(screen.queryByRole('button', { name: 'Jump to page 2' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
+  });
+
+  test('from Retry to Retry when it fails again', async () => {
+    pdfAnswers(Promise.reject(invalidPdf()));
+    renderWithI18n(viewerAt('a'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    const retried = Promise.withResolvers<unknown>();
+    pdfAnswers(retried.promise);
+    retry.focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(requested).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull());
+
+    retried.reject(invalidPdf());
+
+    expect(await screen.findByRole('button', { name: 'Retry' })).toHaveFocus();
+  });
+
+  test('from the zoom control to the upload that is not finished', async () => {
+    const view = await showTwoPages();
+    serverSays(409, notReady('uploading'));
+    pdfRefusedWith(409);
+    await userEvent.click(screen.getByRole('button', { name: 'Zoom in' }));
+
+    view.rerender(viewerAt('b'));
+
+    const upload = await screen.findByRole('status', { name: 'report.pdf, Uploading' });
+    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(document.activeElement?.contains(upload)).toBe(true);
+  });
+
+  test.each(['Show thumbnails', 'Outside the viewer'])(
+    'but not from "%s", which is still there',
+    async (name) => {
+      const view = await showTwoPages();
+      serverSays(403, outsideBrain);
+      pdfRefusedWith(403);
+      const focused = screen.getByRole('button', { name });
+      await userEvent.click(focused);
+
+      view.rerender(viewerAt('b'));
+
+      await waitFor(() => expect(view.container).toMatchTextContent(OUT_OF_SCOPE_TEXT));
+      expect(focused).toHaveFocus();
+    },
+  );
+});

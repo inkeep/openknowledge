@@ -42,10 +42,15 @@ const POSITIVE_TIME = /(?:0*[1-9]\d*(?:\.\d+)?|0*\.0*[1-9]\d*)(?:ms|s)\b/;
 
 const blocks = leafRuleBlocks(CSS);
 const cvHiddenBlocks = blocks.filter((b) => CV_HIDDEN.test(b.declarations));
+const blocksThatLockUnderAPress = [
+  ...cvHiddenBlocks,
+  ...blocks.filter((b) => b.selector === '.ProseMirror .ok-chunk-wrapper'),
+];
 
 describe('globals.css content-visibility paint-lock deferral contract', () => {
   test('at least one content-visibility: hidden rule exists (guard is not vacuous)', () => {
     expect(cvHiddenBlocks.length).toBeGreaterThanOrEqual(1);
+    expect(blocksThatLockUnderAPress).toHaveLength(cvHiddenBlocks.length + 1);
   });
 
   test('.ok-mode-hidden keeps content-visibility: hidden (steady-state perf lock is intentional)', () => {
@@ -54,7 +59,7 @@ describe('globals.css content-visibility paint-lock deferral contract', () => {
     expect(modeHidden?.declarations).toMatch(CV_HIDDEN);
   });
 
-  test.each(cvHiddenBlocks.map((b) => [b.selector, b] as const))(
+  test.each(blocksThatLockUnderAPress.map((b) => [b.selector, b] as const))(
     'rule %j defers its paint lock via an allow-discrete transition with a positive delay/duration',
     (_selector, block) => {
       const transitions = [...block.declarations.matchAll(/transition[^:;]*:\s*([^;]*)/g)].map(
@@ -65,7 +70,7 @@ describe('globals.css content-visibility paint-lock deferral contract', () => {
         .find((segment) => /content-visibility/.test(segment));
       expect(
         cvSegment,
-        'a content-visibility: hidden rule must declare a transition segment on content-visibility (defers lock formation to a rendering update)',
+        'a rule that can lock paint under a press must declare a transition segment on content-visibility (defers lock formation to a rendering update)',
       ).toBeDefined();
       expect(
         cvSegment,

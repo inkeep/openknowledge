@@ -116,14 +116,6 @@ declare namespace globalThis {
    * post-sync reconnect paths.
    */
   var __test_closeActiveWebSocket: (() => boolean) | undefined;
-  var __test_pageListCache:
-    | {
-        invalidate: () => boolean;
-        beginRefresh: () => number;
-        isNull: () => boolean;
-        republish: () => boolean;
-      }
-    | undefined;
 }
 
 declare module '*?layout-asset' {

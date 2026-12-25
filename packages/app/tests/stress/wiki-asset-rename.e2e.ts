@@ -1,271 +1,147 @@
+import { randomUUID } from 'node:crypto';
+import { rmSync } from 'node:fs';
+import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
   createPdfBuffer,
   createSizedPngBuffer,
   expect,
+  isBrainMutationResponse,
   routeBrainMutation,
   test,
+  waitForActiveProviderSynced,
   waitForImageDecoded,
 } from './_helpers';
 
-async function expectNoRecoveredEdits(page: Page) {
-  await expect
-    .poll(() =>
-      page.evaluate(() => {
-        const pool = window.__providerPool;
-        const entry = pool?.getActive();
-        return entry?.kind === 'active' && entry.hasSynced && !pool?.hasPendingReplay();
-      }),
-    )
-    .toBe(true);
-  const copies = await page.evaluate(async () => {
-    const databases = (await indexedDB.databases()).filter(
-      (db) => db.name?.startsWith('ok@') && db.name.endsWith(':recovered-edits-v2'),
-    );
-    if (databases.length === 0) throw new Error('Recovery storage was not initialized');
-    return Promise.all(
-      databases.map(async ({ name }) => {
-        const db = await new Promise<IDBDatabase>((resolve, reject) => {
-          const request = indexedDB.open(name as string);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        });
-        try {
-          return await new Promise<unknown[]>((resolve, reject) => {
-            const request = db.transaction('edits').objectStore('edits').getAll();
-            request.onsuccess = () => resolve(request.result);
-            request.onerror = () => reject(request.error);
-          });
-        } finally {
-          db.close();
-        }
-      }),
-    );
-  });
-  expect(copies.flat()).toEqual([]);
-  await expect(
-    page
-      .locator('[data-slot="toast-viewport"] [data-slot="notice-card"]')
-      .filter({ hasText: /Unsent edits to|Kept unsent edits|Couldn't save/ }),
-  ).toHaveCount(0);
+const ownedContentFolders: string[] = [];
+
+test.afterEach(() => {
+  for (const path of ownedContentFolders.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function treeItem(page: Page, path: string) {
+  return page.locator(
+    `[data-slot="sidebar-container"] [role="treeitem"][data-item-path="${path}"]`,
+  );
 }
 
-async function verifyEmbeds(page: Page, expectedImage?: string) {
-  const editor = page.locator('.ProseMirror:not(.composer-prosemirror):visible').first();
-  await expect(editor).toBeVisible();
-  await expect(editor.locator('img:not(.ProseMirror-separator)')).toHaveCount(2);
-  if (expectedImage) {
-    await expect
-      .poll(async () =>
-        editor
-          .locator('img:not(.ProseMirror-separator)')
-          .evaluateAll(
-            (images, expected) =>
-              images.length === 2 &&
-              images.every((image) =>
-                decodeURIComponent((image as HTMLImageElement).src).includes(expected),
-              ),
-            expectedImage,
-          ),
-      )
-      .toBe(true);
+async function renameInTree(page: Page, path: string, name: string) {
+  await treeItem(page, path).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = page.getByRole('textbox', { name: /^Rename / });
+  await field.fill(name);
+  await field.press('Enter');
+}
+
+function card(page: Page) {
+  return page.locator('.ProseMirror:visible a.ok-file-attachment');
+}
+
+async function expectEmbeds(page: Page, folder: string, image: string, file: string) {
+  const editor = page.locator('.ProseMirror:not(.composer-prosemirror):visible');
+  await expect(editor).toContainText('Files stay with the page');
+  const images = editor.locator('img:not(.ProseMirror-separator)');
+  await expect(images).toHaveCount(2);
+  for (const shown of await images.all()) {
+    await expect(shown).toHaveAttribute('src', new RegExp(`/${folder}/${image}\\?`));
+    await waitForImageDecoded(shown);
   }
-  for (const image of await editor.locator('img:not(.ProseMirror-separator)').all()) {
-    await waitForImageDecoded(image);
-  }
-  await expect(editor.locator('a.ok-file-attachment')).toHaveCount(1);
-  await expect
-    .poll(async () => {
-      const href = await editor.locator('a.ok-file-attachment').getAttribute('href');
-      if (!href) return 'missing-href';
-      const response = await page.request.get(new URL(href, page.url()).href, {
-        headers: {
-          'openknowledge-connection-type': 'browser',
-          'openknowledge-asset-delivery': 'bytes',
-        },
-      });
-      return response.ok() && (await response.body()).subarray(0, 5).toString() === '%PDF-'
-        ? 'ok'
-        : `${response.status()}: ${await response.text()}`;
-    })
-    .toBe('ok');
+  await expect(card(page)).toHaveAttribute('href', new RegExp(`/${folder}/${file}\\?`));
+  const served = await page.request.get(
+    new URL((await card(page).getAttribute('href')) ?? '', page.url()).href,
+    { headers: { 'openknowledge-asset-delivery': 'bytes' } },
+  );
+  expect((await served.body()).equals(createPdfBuffer(1)), 'the file card links the file').toBe(
+    true,
+  );
 }
 
-async function exerciseRename(page: Page, oldName: string, nextName: string) {
-  const sidebar = page.locator('[data-slot="sidebar-container"]').first();
-  const folder = sidebar.getByRole('treeitem', { name: /^assets$/ });
-  if ((await folder.count()) && (await folder.getAttribute('aria-expanded')) !== 'true')
-    await folder.click();
-  const row = sidebar.getByRole('treeitem', { name: oldName, exact: true });
-  await expect(row).toBeVisible();
-  await row.click();
-  await row.focus();
-  await row.press('F2');
-  const input = sidebar.locator('input').last();
-  await expect(input).toBeVisible();
-  await input.fill(nextName);
-  await input.press('Enter');
-  await expect(sidebar.getByRole('treeitem', { name: nextName, exact: true })).toBeVisible();
-  await page.waitForURL((url) => decodeURIComponent(url.hash).includes(nextName));
-  await page.getByRole('button', { name: 'notes/deep/page.md', exact: true }).click();
-}
-
-async function exerciseMove(page: Page) {
-  const sidebar = page.locator('[data-slot="sidebar-container"]').first();
-  const source = sidebar.locator('[role=treeitem][data-item-path="assets/"]');
-  const destination = sidebar.getByRole('treeitem', { name: 'archive', exact: true });
-  await source.dragTo(destination);
-  if ((await destination.getAttribute('aria-expanded')) !== 'true') await destination.click();
-  await expect(sidebar.locator('[role=treeitem][data-item-path="archive/assets/"]')).toBeVisible();
-  await page.getByRole('button', { name: 'notes/deep/page.md', exact: true }).click();
-}
-
-test('nested wiki embeds and file blocks survive local asset renames and folder moves', async ({
+test('an open page keeps its images and files while they and its own folder are renamed and moved', async ({
   page,
   api,
   workerServer,
 }) => {
+  const root = `moves-${randomUUID().slice(0, 8)}`;
+  ownedContentFolders.push(join(workerServer.contentDir, root));
   await api.seedDocs([
     {
-      name: 'notes/deep/page',
-      markdown:
-        '# Wiki assets\n\n![[pic.png|Bare image]]\n\n![[assets/pic.png|Project image]]\n\n<WikiEmbedFile src="/assets/spec.pdf" target="assets/spec.pdf" size="1 KB" />\n',
+      name: `${root}/notes/page`,
+      markdown: [
+        '# Files stay with the page',
+        '![[pic.png|Bare image]]',
+        `![[${root}/assets/pic.png|Image by path]]`,
+        `![[${root}/assets/spec.pdf]]`,
+        '',
+      ].join('\n\n'),
     },
-    { name: 'archive/readme', markdown: '# Archive\n' },
-    { name: 'assets/readme', markdown: '# Assets\n' },
+    { name: `${root}/archive/readme`, markdown: '# Archive\n' },
+    { name: `${root}/assets/readme`, markdown: '# Assets\n' },
   ]);
-  for (const [name, _mimeType, buffer] of [
-    ['pic.png', 'image/png', createSizedPngBuffer(160, 80)],
-    ['spec.pdf', 'application/pdf', createPdfBuffer(1)],
+  for (const [name, bytes] of [
+    ['pic.png', createSizedPngBuffer(160, 80)],
+    ['spec.pdf', createPdfBuffer(1)],
   ] as const) {
-    await api.upload(buffer, {
+    await api.upload(bytes, {
       kind: 'new',
-      name: name,
+      name,
       placement: 'parent_dir',
-      parentDocumentPath: 'assets/readme.md',
+      parentDocumentPath: `${root}/assets/readme.md`,
     });
   }
-  const url = `${workerServer.baseURL}/#/notes/deep/page.md`;
-  await page.goto(url);
-  await verifyEmbeds(page);
-  await exerciseRename(page, 'pic.png', 'final.png');
-  await verifyEmbeds(page, 'assets/final.png');
-  const tree = page.locator('[data-slot="sidebar-container"] file-tree-container');
-  await expect(tree).toHaveAttribute('data-state', 'idle');
-  const releaseRename = Promise.withResolvers<void>();
-  let heldMove: unknown;
-  let serverReceipt: { status: number; body: unknown } | undefined;
+  await page.goto(`/#/${root}/notes/page.md`);
+  await waitForActiveProviderSynced(page);
+  await expectEmbeds(page, `${root}/assets`, 'pic.png', 'spec.pdf');
+  await treeItem(page, `${root}/assets/`).press('ArrowRight');
+
+  const pageTab = (path: string) => page.getByRole('button', { name: path, exact: true });
+  await renameInTree(page, `${root}/assets/pic.png`, 'final.png');
+  await expect(page).toHaveURL(/final\.png$/);
+  await pageTab(`${root}/notes/page.md`).click();
+  await expectEmbeds(page, `${root}/assets`, 'final.png', 'spec.pdf');
+
+  const reply = Promise.withResolvers<void>();
   await routeBrainMutation(
     page,
     'rename-path',
     async (route) => {
-      heldMove = route.request().postDataJSON();
       const response = await route.fetch();
-      serverReceipt = { status: response.status(), body: await response.json() };
-      await releaseRename.promise;
+      await reply.promise;
       await route.fulfill({ response });
     },
     { times: 1 },
   );
-  try {
-    await exerciseRename(page, 'spec.pdf', 'final.pdf');
-    expect(heldMove).toMatchObject({ path: 'assets/final.pdf' });
-    await expect(page).toHaveURL(url);
-    await expect(tree).toHaveAttribute('data-state', 'busy');
-    await expect
-      .poll(() => serverReceipt, 'The server committed the PDF move')
-      .toMatchObject({
-        status: 200,
-        body: { asset: { path: 'assets/final.pdf' } },
-      });
-
-    const readReconciliation = await page.evaluateHandle(() => {
-      let reconciled = false;
-      const listener = new AbortController();
-      window.addEventListener(
-        'openknowledge:documents-changed',
-        (event) => {
-          if (!(event instanceof CustomEvent)) return;
-          const detail = event.detail;
-          if (
-            Array.isArray(detail?.dirs) &&
-            detail.dirs.length === 0 &&
-            Array.isArray(detail.channels) &&
-            ['files', 'backlinks', 'graph'].every((channel) => detail.channels.includes(channel))
-          ) {
-            reconciled = true;
-          }
-        },
-        { signal: listener.signal },
-      );
-      return () => {
-        listener.abort();
-        return reconciled;
-      };
-    });
-    releaseRename.resolve();
-    await expect(tree).toHaveAttribute('data-state', 'idle');
-    const reconciled = await readReconciliation.evaluate((finish) => finish());
-    await readReconciliation.dispose();
-    expect(reconciled, 'The browser reconciled the successful PDF move reply').toBe(true);
-  } finally {
-    releaseRename.resolve();
-    await page.unrouteAll({ behavior: 'wait' });
-  }
-  await verifyEmbeds(page, 'assets/final.png');
-  await expect(page).toHaveURL(url);
-  await expect(page.locator('.ProseMirror:visible a.ok-file-attachment')).toHaveAttribute(
-    'href',
-    /assets\/final\.pdf/,
+  await renameInTree(page, `${root}/assets/spec.pdf`, 'final.pdf');
+  await pageTab(`${root}/notes/page.md`).click();
+  await expect(card(page)).toHaveAttribute('href', /final\.pdf/);
+  const replied = page.waitForResponse(isBrainMutationResponse('rename-path'));
+  reply.resolve();
+  await replied;
+  await expect(page.locator('file-tree-container')).toHaveAttribute('data-state', 'idle');
+  await expect(page, 'the finished rename leaves the chosen tab open').toHaveURL(
+    new RegExp(`#/${root}/notes/page\\.md$`),
   );
-  await exerciseMove(page);
-  await verifyEmbeds(page, 'archive/assets/final.png');
-  await page.reload();
-  await verifyEmbeds(page, 'archive/assets/final.png');
-});
+  await expectEmbeds(page, `${root}/assets`, 'final.png', 'final.pdf');
 
-test('moving and renaming an open notes folder keeps embeds without recovery notices', async ({
-  page,
-  api,
-  workerServer,
-}) => {
-  await api.seedDocs([
-    { name: 'notes/page', markdown: '# Recovery rename\n\n![[pic.png]]\n' },
-    { name: 'parent/readme', markdown: '# Parent\n' },
-  ]);
-  await api.upload(createSizedPngBuffer(160, 80), {
-    kind: 'new',
-    name: 'pic.png',
-    placement: 'parent_dir',
-    parentDocumentPath: 'notes/page.md',
-  });
-  await page.goto(`${workerServer.baseURL}/#/notes/page.md`);
-  const editor = page.locator('.ProseMirror:not(.composer-prosemirror):visible').first();
-  await expect(editor).toContainText('Recovery rename');
-  await waitForImageDecoded(editor.locator('img:not(.ProseMirror-separator)'));
-  const sidebar = page.locator('[data-slot="sidebar-container"]').first();
-  await sidebar
-    .locator('[role=treeitem][data-item-path="notes/"]')
-    .dragTo(sidebar.getByRole('treeitem', { name: 'parent', exact: true }));
-  const movedPage = page.getByRole('button', { name: 'parent/notes/page.md', exact: true });
-  await movedPage.click();
-  await expect(editor).toContainText('Recovery rename');
-  const parent = sidebar.getByRole('treeitem', { name: 'parent', exact: true });
-  if ((await parent.getAttribute('aria-expanded')) !== 'true') await parent.click();
-  const notes = sidebar.locator('[role=treeitem][data-item-path="parent/notes/"]');
-  await notes.click();
-  await notes.focus();
-  await notes.press('F2');
-  const rename = sidebar.getByRole('textbox', { name: 'Rename notes', exact: true });
-  await rename.fill('renamed');
-  await rename.press('Enter');
-  await page.waitForURL((url) => url.hash === '#/parent/renamed/');
-  await page.getByRole('button', { name: 'parent/renamed/page.md', exact: true }).click();
-  await expect(editor).toContainText('Recovery rename');
-  await waitForImageDecoded(editor.locator('img:not(.ProseMirror-separator)'));
-  await expectNoRecoveredEdits(page);
+  await treeItem(page, `${root}/assets/`).dragTo(treeItem(page, `${root}/archive/`));
+  await expectEmbeds(page, `${root}/archive/assets`, 'final.png', 'final.pdf');
+
+  await treeItem(page, `${root}/notes/`).dragTo(treeItem(page, `${root}/archive/`));
+  await expect(page).toHaveURL(new RegExp(`#/${root}/archive/notes/page\\.md$`));
+  await renameInTree(page, `${root}/archive/notes/`, 'renamed');
+  await pageTab(`${root}/archive/renamed/page.md`).click();
+  await expectEmbeds(page, `${root}/archive/assets`, 'final.png', 'final.pdf');
+
+  await expect(
+    page
+      .locator('[data-slot="toast-viewport"] [data-slot="notice-card"]')
+      .filter({ hasText: /unsent edits|Couldn't save/i }),
+    'no notice of kept or lost edits while it moves',
+  ).toHaveCount(0);
+
   await page.reload();
-  await expect(editor).toContainText('Recovery rename');
-  await waitForImageDecoded(editor.locator('img:not(.ProseMirror-separator)'));
-  await expectNoRecoveredEdits(page);
+  await waitForActiveProviderSynced(page);
+  await expectEmbeds(page, `${root}/archive/assets`, 'final.png', 'final.pdf');
+  await expect(page.locator('[data-slot="toast-viewport"] [data-slot="notice-card"]')).toHaveCount(
+    0,
+  );
 });

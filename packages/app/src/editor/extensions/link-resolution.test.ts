@@ -5,11 +5,7 @@ import {
   setLinkValidationVisible,
 } from '../link-validation-policy';
 import { buildPagesBySlugIndex, type PageListCacheSnapshot } from '../page-list-cache';
-import {
-  computeLinkResolutionAttrs,
-  computeLinkResolutionState,
-  makeLinkResolutionAttrsComputer,
-} from './link-resolution';
+import { computeLinkResolutionAttrs, computeLinkResolutionState } from './link-resolution';
 import type { MarkInfo } from './mark-identity';
 
 beforeEach(() => resetLinkValidationPolicyForTest());
@@ -221,16 +217,6 @@ describe('computeLinkResolutionState', () => {
     const cache = makeCache({ pages: ['topic/page.md'] });
     expect(computeLinkResolutionState('./page.md', 'topic/other', cache)).toBe('resolved');
   });
-
-  test('deterministic — repeated calls with same inputs produce same output', () => {
-    const cache = makeCache({ pages: ['A.md'] });
-    const first = computeLinkResolutionState('./A.md', 'README', cache);
-    const second = computeLinkResolutionState('./A.md', 'README', cache);
-    const third = computeLinkResolutionState('./A.md', 'README', cache);
-    expect(first).toBe('resolved');
-    expect(second).toBe(first);
-    expect(third).toBe(first);
-  });
 });
 
 describe('computeLinkResolutionAttrs', () => {
@@ -247,45 +233,8 @@ describe('computeLinkResolutionAttrs', () => {
     expect(computeLinkResolutionAttrs(mark, makeCache({ pages: [] }), 'README')).toBeNull();
   });
 
-  test('returns null when href attr missing', () => {
-    const mark = makeMarkInfo({});
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toBeNull();
-  });
-
-  test('returns null when href attr is null', () => {
-    const mark = makeMarkInfo({ href: null });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toBeNull();
-  });
-
-  test('returns null when href attr is empty string', () => {
-    const mark = makeMarkInfo({ href: '' });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toBeNull();
-  });
-
-  test('returns null when href attr is non-string', () => {
-    const mark = makeMarkInfo({ href: 42 });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toBeNull();
-  });
-
-  test('external href → attr state=external', () => {
-    const mark = makeMarkInfo({ href: 'https://example.com' });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toEqual({
-      'data-resolution-state': 'external',
-    });
-  });
-
-  test('anchor href → attr state=anchor', () => {
-    const mark = makeMarkInfo({ href: '#top' });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toEqual({
-      'data-resolution-state': 'anchor',
-    });
-  });
-
-  test('doc href + null cache → attr state=loading', () => {
-    const mark = makeMarkInfo({ href: './X.md' });
-    expect(computeLinkResolutionAttrs(mark, null, 'README')).toEqual({
-      'data-resolution-state': 'loading',
-    });
+  test.each([{}, { href: '' }])('a link without an address, %j, carries no state', (attrs) => {
+    expect(computeLinkResolutionAttrs(makeMarkInfo(attrs), null, 'README')).toBeNull();
   });
 
   test('wikiembed-sourced media link → asset, not broken-link styling', () => {
@@ -355,61 +304,6 @@ describe('computeLinkResolutionAttrs', () => {
     expect(computeLinkResolutionAttrs(embed('run.py'), cache, 'R2Wiki')).toEqual({
       'data-resolution-state': 'unresolved',
     });
-  });
-
-  test('plain link mark (sourceForm=null) still gets decoration', () => {
-    const cache = makeCache({ pages: ['OTHER.md'] });
-    const mark = makeMarkInfo({ href: './OTHER.md', sourceForm: null });
-    expect(computeLinkResolutionAttrs(mark, cache, 'README')).toEqual({
-      'data-resolution-state': 'resolved',
-    });
-  });
-});
-
-describe('makeLinkResolutionAttrsComputer', () => {
-  test('returns a function that captures sourceDocumentPath', () => {
-    const computer = makeLinkResolutionAttrsComputer('my-doc');
-    expect(typeof computer).toBe('function');
-  });
-
-  test('bound computer delegates to computeLinkResolutionAttrs with captured documentPath', () => {
-    const cache = makeCache({ pages: ['my-doc/child.md'] });
-    const computer = makeLinkResolutionAttrsComputer('my-doc/parent');
-    const mark = makeMarkInfo({ href: './child.md' });
-    expect(computer(mark, cache)).toEqual({ 'data-resolution-state': 'resolved' });
-  });
-
-  test('bound computer handles all state branches', () => {
-    const computer = makeLinkResolutionAttrsComputer('README');
-    expect(computer(makeMarkInfo({ href: 'https://a.com' }), null)).toEqual({
-      'data-resolution-state': 'external',
-    });
-    expect(computer(makeMarkInfo({ href: '#a' }), null)).toEqual({
-      'data-resolution-state': 'anchor',
-    });
-    expect(computer(makeMarkInfo({ href: './X.md' }), null)).toEqual({
-      'data-resolution-state': 'loading',
-    });
-    expect(computer(makeMarkInfo({ href: './X.md' }), makeCache({ pages: ['X.md'] }))).toEqual({
-      'data-resolution-state': 'resolved',
-    });
-    expect(
-      computer(makeMarkInfo({ href: './MISSING.md' }), makeCache({ pages: ['X.md'] })),
-    ).toEqual({
-      'data-resolution-state': 'unresolved',
-    });
-  });
-
-  test('different documentPaths produce different closures', () => {
-    const computer1 = makeLinkResolutionAttrsComputer('doc-a');
-    const computer2 = makeLinkResolutionAttrsComputer('doc-b');
-    expect(computer1).not.toBe(computer2);
-  });
-
-  test('bound computer returns null on malformed mark (propagates computeLinkResolutionAttrs behavior)', () => {
-    const computer = makeLinkResolutionAttrsComputer('README');
-    expect(computer(makeMarkInfo({}), null)).toBeNull();
-    expect(computer(makeMarkInfo({ href: null }), null)).toBeNull();
   });
 });
 

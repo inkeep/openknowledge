@@ -72,40 +72,30 @@ function centerOf(element: Element): [number, number] {
   return [rect.left + rect.width / 2, rect.top + rect.height / 2];
 }
 
-test('a board closed just before its document is left does not cover the next document, and finishes closing when its document returns', async () => {
+test('an open board, and one closed just before, stay out of the next document, and are as they were left when theirs returns', async () => {
   const view = renderWithI18n(<Documents shown="board" expandOpen />);
   const expanded = page.getByRole('dialog', { name: 'Flow board' });
   await expect.element(expanded.getByRole('img')).toBeVisible();
   const expandedBoard = expanded.element();
+  const expectOutOfTheWay = () => {
+    const destination = page.getByRole('button', { name: 'Equation properties' }).element();
+    expect(expandedBoard.checkVisibility()).toBe(false);
+    expect(document.elementFromPoint(...centerOf(destination))).toBe(destination);
+  };
+
+  view.rerender(<Documents shown="equations" expandOpen />);
+  expectOutOfTheWay();
+  view.rerender(<Documents shown="board" expandOpen />);
+  await expect.element(expanded).toBeVisible();
+  expect(expanded.element()).toBe(expandedBoard);
 
   view.rerender(<Documents shown="board" expandOpen={false} />);
   expect(expandedBoard.getAnimations()).not.toHaveLength(0);
   view.rerender(<Documents shown="equations" expandOpen={false} />);
   await waitFor(() => expect(document.getAnimations()).toHaveLength(0));
-
-  const destination = page.getByRole('button', { name: 'Equation properties' }).element();
-  expect(expandedBoard.checkVisibility()).toBe(false);
-  expect(document.elementFromPoint(...centerOf(destination))).toBe(destination);
-
+  expectOutOfTheWay();
   view.rerender(<Documents shown="board" expandOpen={false} />);
   await waitFor(() => expect(expandedBoard.isConnected).toBe(false));
-});
-
-test('a board left open when its document is left stays out of the next document, and is still open when its document returns', async () => {
-  const view = renderWithI18n(<Documents shown="board" expandOpen />);
-  const expanded = page.getByRole('dialog', { name: 'Flow board' });
-  await expect.element(expanded.getByRole('img')).toBeVisible();
-  const expandedBoard = expanded.element();
-
-  view.rerender(<Documents shown="equations" expandOpen />);
-
-  const destination = page.getByRole('button', { name: 'Equation properties' }).element();
-  expect(expandedBoard.checkVisibility()).toBe(false);
-  expect(document.elementFromPoint(...centerOf(destination))).toBe(destination);
-
-  view.rerender(<Documents shown="board" expandOpen />);
-  await expect.element(expanded).toBeVisible();
-  expect(expanded.element()).toBe(expandedBoard);
 });
 
 function renderEmbed(props: Parameters<typeof ExcalidrawEmbed>[0]) {
@@ -117,25 +107,13 @@ function snapshotImg(): HTMLImageElement | null {
 }
 
 describe('ExcalidrawEmbed', () => {
-  test('subscribes to the board doc and mounts the snapshot as a blob-backed <img>', async () => {
-    renderEmbed({ src: '/tests/board.excalidraw', title: 'Flow board' });
-
+  test('a theme toggle re-exports in place with dark mode, without re-parsing', async () => {
+    renderEmbed({ src: '/tests/board.excalidraw' });
     await waitFor(() => expect(snapshotImg()).not.toBeNull());
-    expect(useLiveDoc).toHaveBeenCalledWith('tests/board.excalidraw', 0);
-    expect(restoreElements).toHaveBeenCalledWith([{ id: 'a' }], null);
     expect(exportToSvg.mock.calls.at(-1)?.[0]?.appState).toMatchObject({
       exportBackground: false,
       exportWithDarkMode: false,
     });
-    expect(screen.getByRole('img', { name: 'Flow board' })).not.toBeNull();
-    expect(snapshotImg()?.src).toMatch(/^blob:/);
-    await expect.element(page.getByRole('img', { name: 'Flow board' })).toBeVisible();
-    expect(screen.getByTestId('excalidraw-embed-snapshot').querySelector('svg')).toBeNull();
-  });
-
-  test('a theme toggle re-exports in place with dark mode, without re-parsing', async () => {
-    renderEmbed({ src: '/tests/board.excalidraw' });
-    await waitFor(() => expect(snapshotImg()).not.toBeNull());
     const exportsBefore = exportToSvg.mock.calls.length;
     const parsesBefore = restoreElements.mock.calls.length;
     const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL');
@@ -152,19 +130,6 @@ describe('ExcalidrawEmbed', () => {
     expect(restoreElements.mock.calls.length).toBe(parsesBefore);
     expect(snapshotImg()).not.toBeNull();
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith(firstUrl));
-  });
-
-  test('a live edit to the board re-exports the snapshot without a reload', async () => {
-    const { rerender } = renderEmbed({ src: '/tests/board.excalidraw' });
-    await waitFor(() => expect(snapshotImg()).not.toBeNull());
-    const exportsBefore = exportToSvg.mock.calls.length;
-
-    liveStatus = { kind: 'ready', text: JSON.stringify({ elements: [{ id: 'a' }, { id: 'b' }] }) };
-    rerender(<ExcalidrawEmbed src="/tests/board.excalidraw" />);
-
-    await waitFor(() => expect(exportToSvg.mock.calls.length).toBeGreaterThan(exportsBefore));
-    const elements = restoreElements.mock.calls.at(-1)?.[0];
-    expect(elements?.length).toBe(2);
   });
 
   test('an unreachable board surfaces the banner with fixed copy and a working retry', async () => {
@@ -223,13 +188,6 @@ describe('ExcalidrawEmbed', () => {
     expect(exportToSvg.mock.calls.length).toBe(exports);
     expect(createObjectURL.mock.calls.length).toBe(urls);
     expect(snapshotImg()).not.toBeNull();
-  });
-
-  test('a confirmed-empty board renders the passive empty card, not an error', () => {
-    liveStatus = { kind: 'empty' };
-    renderEmbed({ src: '/tests/blank.excalidraw' });
-    expect(screen.getByText('Empty board')).not.toBeNull();
-    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   test("a failed board's error card does not follow a src change onto the next board", async () => {

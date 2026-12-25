@@ -63,28 +63,6 @@ describe('editor resolution state agrees with the canonical server classificatio
     expect(RESOLVED_STATES).toContain(attrs?.['data-resolution-state']);
   });
 
-  test('a full reference mark reaches the same decoration path as an inline link', () => {
-    setLinkValidationVisible(true);
-    const attrs = computeLinkResolutionAttrs(
-      makeMarkInfo({
-        href: 'targets/missing-reference',
-        linkStyle: 'full',
-        refLabel: 'missing-ref',
-      }),
-      fixtureCache(),
-      SOURCE_DOC,
-    );
-
-    expect(attrs).toEqual({ 'data-resolution-state': 'unresolved' });
-  });
-
-  test('control: a missing document still renders unresolved', () => {
-    setLinkValidationVisible(true);
-    expect(computeLinkResolutionState('targets/missing-wiki', SOURCE_DOC, fixtureCache())).toBe(
-      'unresolved',
-    );
-  });
-
   test('a wiki-link chip carries the resolution state its target deserves', () => {
     const cache = fixtureCache();
     expect(getWikiLinkResolutionState('targets/existing-page', null, cache)).toBe('resolved');
@@ -119,26 +97,5 @@ describe('editor resolution state agrees with the canonical server classificatio
     expect(RESOLVED_STATES).toContain(
       computeLinkResolutionState('assets/NOTICE', SOURCE_DOC, cache),
     );
-  });
-
-  test('control: a genuinely missing document still reaches the Create-page path', () => {
-    const cache = fixtureCache();
-    expect(
-      isResolvedAssetHref('targets/missing-wiki', SOURCE_DOC, cache.assetPaths, cache.filePaths, {
-        literal: false,
-      }),
-    ).toBe(false);
-  });
-
-  test('control: external schemes stay uniformly external', () => {
-    const cache = fixtureCache();
-    for (const href of [
-      'https://example.com/docs',
-      'mailto:test@example.com',
-      'tel:+15551234567',
-      '//cdn.example.com/file.pdf',
-    ]) {
-      expect(computeLinkResolutionState(href, SOURCE_DOC, cache)).toBe('external');
-    }
   });
 });

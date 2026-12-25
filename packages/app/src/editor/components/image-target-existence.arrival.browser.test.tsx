@@ -1,5 +1,5 @@
 import { ARRIVING_ASSET_LINK_GRACE_MS } from '@inkeep/openknowledge-core';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { BrainListing, BrainListingQuery } from '@/lib/brain-listing';
 import { listingOf } from '@/lib/brain-listing.test-helper';
@@ -30,6 +30,14 @@ const {
   resetArrivingAssetLinks,
   useSettledAssetRows,
 } = await import('@/lib/arriving-asset-links');
+const { setBrowserBrainId } = await import('@/lib/brain-capabilities');
+const { assetBytes, lifecycleCloud, testUploadClient } = await import(
+  '../image-upload/cloud-lifecycle.test-helper'
+);
+const { __resetCloudUploadQueueForTests, cloudUploadQueue, createCloudUploadQueue } = await import(
+  '../image-upload/cloud-upload-queue'
+);
+const { useAssetUploadViewForPath } = await import('./asset-upload-view');
 const { BareImg } = await import('./Image');
 const { File: FileBlock } = await import('./File');
 
@@ -302,5 +310,60 @@ describe('an asset link already in the page when it first renders', () => {
     await openPage(true, [FRESH]);
 
     expect(shown()).toBe('image');
+  });
+});
+
+describe('once this tab finished an upload that a later listing holds', () => {
+  beforeEach(() => {
+    vi.useRealTimers();
+    window.history.replaceState(null, '', '/projects/p1/');
+    setBrowserBrainId('p1');
+  });
+
+  afterEach(() => {
+    cleanup();
+    __resetCloudUploadQueueForTests();
+    setBrowserBrainId(null);
+    window.history.replaceState(null, '', '/');
+  });
+
+  async function uploadedHere(name: string): Promise<string> {
+    const queue = createCloudUploadQueue({
+      client: testUploadClient(lifecycleCloud().fetch),
+      sleep: async () => undefined,
+    });
+    __resetCloudUploadQueueForTests(queue);
+    const result = await queue.enqueue(new File([assetBytes('png')], name, { type: 'image/png' }), {
+      parentPath: 'docs/note.md',
+    }).settled;
+    if (result.kind !== 'done') throw new Error(`expected ${name} to finish, got ${result.kind}`);
+    return result.path;
+  }
+
+  function UploadView({ path }: { path: string }) {
+    return <output>{useAssetUploadViewForPath(path).kind}</output>;
+  }
+
+  test('it leaves the queue, though no placeholder shows it', async () => {
+    const path = await uploadedHere('unseen.png');
+    expect(cloudUploadQueue().jobForPath(path)?.phase.kind).toBe('done');
+    listBrainEntries.mockResolvedValueOnce(listingOf([assetRow(path)]));
+
+    render(<PageListProvider>{null}</PageListProvider>);
+
+    await expect.poll(() => cloudUploadQueue().jobForPath(path)).toBeUndefined();
+  });
+
+  test('it does not hide that the listing says another upload is under way there', async () => {
+    const path = await uploadedHere('shared.png');
+    listBrainEntries.mockResolvedValueOnce(listingOf([{ ...assetRow(path), state: 'uploading' }]));
+
+    render(
+      <PageListProvider>
+        <UploadView path={path} />
+      </PageListProvider>,
+    );
+
+    await expect.poll(() => screen.getByRole('status').textContent).toBe('uploading');
   });
 });

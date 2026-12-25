@@ -1,5 +1,7 @@
+import { HocuspocusProvider } from '@hocuspocus/provider';
 import { MarkdownManager } from '@inkeep/openknowledge-core';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import type { CloudAssetWriteResult } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { BRAIN_SETTINGS, createSettingsReader } from '@inkeep/openknowledge-core/settings';
 import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
@@ -27,9 +29,16 @@ import {
 import { toast } from '@/lib/toast';
 import { setUploadLimits } from '@/lib/upload-limits-store';
 import { documentItem } from '@/test-utils/file-items.test-helper';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { dispatchPaste } from '../clipboard/paste-event.test-helper.ts';
+import {
+  __resetCacheForTests,
+  claimTiptapEditor,
+  mountTiptapEditor,
+  releaseTiptapEditor,
+} from '../editor-cache.ts';
 import { setEditorDocument, setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import { assetBytes, installTestCloudUploadQueue } from './cloud-lifecycle.test-helper.ts';
@@ -186,19 +195,39 @@ describe('the Desktop paste and drop doors', () => {
     expect(host.writes.map((write) => write.target.attachmentFolder)).toEqual([undefined, 'media']);
   });
 
-  test('a drop the Desktop refuses because its window no longer shows the brain it was made in fails, and the page uploads nothing itself', async () => {
+  test.each([
+    ['because its window no longer shows the brain it was made in', 'not-cloud-window'],
+    ['for a reason only an older Desktop gives', 'empty-file'],
+  ])(
+    'a drop the Desktop refuses %s fails, and the page uploads nothing itself',
+    async (_why, reason) => {
+      const host = showCloudBrainWithSyncedFolder();
+      vi.spyOn(console, 'error').mockImplementation(() => undefined);
+      onTestFinished(() => vi.mocked(console.error).mockRestore());
+      host.answer({ ok: false, reason } as CloudAssetWriteResult);
+      const editor = mountUploadEditor();
+      const png = new File([assetBytes('png')], 'image.png', { type: 'image/png' });
+
+      await uploadAndInsert(png, editor, editor.state.selection.from);
+
+      expect(host.writes).toHaveLength(1);
+      expect(publishedTitles('error')).toEqual(['Upload failed']);
+      expect(skeletons()).toHaveLength(0);
+      expect(markdownOf(editor)).toBe('body\n');
+      expect(hasPendingCloudUploads()).toBe(false);
+    },
+  );
+
+  test('an empty text file is written to the folder and linked', async () => {
     const host = showCloudBrainWithSyncedFolder();
-    host.answer({ ok: false, reason: 'not-cloud-window' });
+    host.answer({ ok: true, path: 'docs/empty.txt', deduped: true });
     const editor = mountUploadEditor();
-    const png = new File([assetBytes('png')], 'image.png', { type: 'image/png' });
 
-    await uploadAndInsert(png, editor, editor.state.selection.from);
+    await uploadAndInsert(new File([], 'empty.txt', { type: 'text/plain' }), editor, 1);
 
-    expect(host.writes).toHaveLength(1);
-    expect(publishedTitles('error')).toEqual(['Upload failed']);
-    expect(skeletons()).toHaveLength(0);
-    expect(markdownOf(editor)).toBe('body\n');
-    expect(hasPendingCloudUploads()).toBe(false);
+    expect(host.writes.map((write) => write.file.name)).toEqual(['empty.txt']);
+    expect(publishedTitles('error')).toEqual([]);
+    expect(markdownOf(editor)).toContain('empty.txt');
   });
 
   test('a lease on a dropped file names the brain the drop was made in, and its release still names that brain after the window shows another one', async () => {
@@ -398,5 +427,87 @@ describe('Remove on a file dropped into the synced folder', () => {
       "Folder sync couldn't do that. Try again.",
     );
     expect(markdownOf(editor)).toBe(linked);
+  });
+});
+
+describe('a synced-folder write that fails after the person left the page', () => {
+  function mountPage(bytes: number) {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const entry = mountTiptapEditor({
+      documentPath: 'docs/note.md',
+      container,
+      sizeStats: { viewCount: 0, bytes },
+      factory: (element) => {
+        const ydoc = new Y.Doc();
+        const editor = new Editor({
+          element,
+          extensions: [...sharedExtensions, uploadDecoration],
+          content: '<p>body</p>',
+        });
+        setEditorPath(editor, 'docs/note.md');
+        return {
+          editor,
+          ydoc,
+          ytext: ydoc.getText('source'),
+          provider: new HocuspocusProvider({
+            ...UNCONNECTED_SOCKET,
+            name: 'docs/note.md',
+            document: ydoc,
+          }),
+        };
+      },
+    });
+    onTestFinished(() => {
+      __resetCacheForTests();
+      container.remove();
+    });
+    const owner = {};
+    claimTiptapEditor(entry, owner);
+    return { editor: entry.editor, leave: () => releaseTiptapEditor(entry, owner) };
+  }
+
+  test.each<{
+    page: string;
+    bytes: number;
+    kept: boolean;
+    failure: () => never | CloudAssetWriteResult;
+    title: string;
+  }>([
+    {
+      page: 'kept open in the background',
+      bytes: 1_000,
+      kept: true,
+      failure: () => ({ ok: false, reason: 'disk' }),
+      title: 'The file could not be saved. Try again.',
+    },
+    {
+      page: 'closed on leaving',
+      bytes: 9_000_000,
+      kept: false,
+      failure: () => ({ ok: false, reason: 'disk' }),
+      title: 'The file could not be saved. Try again.',
+    },
+    {
+      page: 'closed on leaving, whose write call broke,',
+      bytes: 9_000_000,
+      kept: false,
+      failure: () => {
+        throw new Error('ipc channel closed');
+      },
+      title: 'Upload failed',
+    },
+  ])('a page $page still says so', async ({ bytes, kept, failure, title }) => {
+    const host = showCloudBrainWithSyncedFolder();
+    const page = mountPage(bytes);
+    host.answer(() => {
+      page.leave();
+      return failure();
+    });
+
+    await uploadAndInsert(new File([assetBytes('png')], 'shot.png'), page.editor, 0);
+
+    expect(page.editor.isDestroyed).toBe(!kept);
+    expect(publishedTitles('error')).toEqual([title]);
   });
 });

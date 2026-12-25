@@ -3,10 +3,6 @@ import type { Page, Response } from '@playwright/test';
 
 const NAMED_BRAIN_QUERY = String.raw`\?${RegExp.escape(BRAIN_ID_QUERY_PARAM)}=[^&#?]+(?:&v=[^&#?]+)?`;
 
-export function assetPathOf(src: string): string {
-  return src.replace(new RegExp(`${NAMED_BRAIN_QUERY}$`), '');
-}
-
 export function assetSrcPattern(path: string): RegExp {
   return new RegExp(`${RegExp.escape(path)}${NAMED_BRAIN_QUERY}$`);
 }

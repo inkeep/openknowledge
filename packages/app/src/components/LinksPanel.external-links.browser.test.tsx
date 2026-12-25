@@ -11,6 +11,7 @@ import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { emulateForcedColors } from '../../tests/foundation/forced-colors.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const pageListState = vi.hoisted(() => ({ current: null as PageList | null }));
@@ -93,6 +94,28 @@ test('a click and a middle click on a mail link in the Links panel hand its addr
     fireEvent(link, new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true })),
   ).toBe(false);
   expect(opened.map(([url]) => url)).toEqual([MAIL, MAIL]);
+});
+
+test('a web link in the Links panel shows where the keyboard is in forced colors', async () => {
+  linked = 'https://example.com/docs';
+  await emulateForcedColors('light');
+  renderWithI18n(
+    <>
+      <button type="button">Before the panel</button>
+      <LinksPanel documentPath="notes.md" />
+    </>,
+  );
+  const link = await screen.findByRole('link', {
+    name: `${linked} (opens in a new tab or window)`,
+  });
+  await userEvent.click(screen.getByRole('button', { name: 'Before the panel' }));
+
+  for (let press = 0; press < 12 && document.activeElement !== link; press += 1) {
+    await userEvent.tab();
+  }
+
+  expect(link).toHaveFocus();
+  expect(getComputedStyle(link).outlineStyle).not.toBe('none');
 });
 
 test('a link to another app in the Links panel shows its address without offering to open it', async () => {

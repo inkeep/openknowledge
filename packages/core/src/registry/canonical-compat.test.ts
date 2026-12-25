@@ -62,12 +62,13 @@ describe('canonical/compat split — registry shape', () => {
 });
 
 describe('compat descriptors — contract invariants', () => {
-  test('every compat `rendersAs` resolves to a registered canonical (T7)', () => {
+  test('every compat `rendersAs` resolves to a registered canonical (T7) and shows its name', () => {
     const registry = createRegistry();
     for (const meta of compatDescriptors) {
       const target = registry.get(meta.rendersAs);
-      expect(target).toBeDefined();
       expect(target?.surface).toBe('canonical');
+      expect(target?.displayName).toBeTruthy();
+      expect(registry.get(meta.name)?.displayName, meta.name).toBe(target?.displayName);
     }
   });
 

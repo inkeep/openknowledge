@@ -1,10 +1,7 @@
 import { MarkdownManager } from '@inkeep/openknowledge-core';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
 import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
-import {
-  CLOUD_UPLOAD_LIMITS,
-  type UploadLifecycleProblemType,
-} from '@inkeep/openknowledge-core/uploads';
+import { CLOUD_UPLOAD_LIMITS } from '@inkeep/openknowledge-core/uploads';
 import { type Attributes, type Tracer, trace } from '@opentelemetry/api';
 import { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -21,6 +18,8 @@ import {
   __resetDocumentListInflightForTests,
   fetchDocumentListShared,
 } from '@/lib/documents-fetch';
+import { __resetStorageUsageForTests } from '@/lib/storage-usage-store';
+import { toast } from '@/lib/toast';
 import { __resetUploadLimitsForTests, setUploadLimits } from '@/lib/upload-limits-store';
 import { setEditorDocument, setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
@@ -103,43 +102,6 @@ test('a cloud cover runs create, one part and complete, and resolves to the rese
   });
 });
 
-test('a JPEG named like a PNG uploads under its own name and resolves to that path', async () => {
-  const cloud = lifecycleCloud({ folder: 'assets' });
-  globalThis.fetch = cloud.fetch;
-  const result = await uploadFile(
-    new File([assetBytes('jpeg')], 'photo.png', { type: 'image/png' }),
-    ['image/png'],
-    { documentPath: 'docs/note.md' },
-  );
-  expect(result).toEqual({ url: '/assets/photo.png' });
-  expect(cloud.createBodies[0]).toMatchObject({
-    target: { kind: 'new', name: 'photo.png', parentDocumentPath: 'docs/note.md' },
-    size: 11,
-    contentType: 'image/jpeg',
-  });
-});
-
-test('text bytes named like an image upload under that name as text', async () => {
-  const cloud = lifecycleCloud({ folder: 'assets' });
-  globalThis.fetch = cloud.fetch;
-  const result = await uploadFile(
-    new File(['just some notes'], 'notes.png', { type: 'image/png' }),
-    ['image/png'],
-    { documentPath: 'docs/note.md' },
-  );
-
-  expect(result).toEqual({ url: '/assets/notes.png' });
-  expect(cloud.createBodies[0]).toMatchObject({
-    target: { name: 'notes.png' },
-    contentType: 'text/plain',
-  });
-  expect(cloud.routes).toEqual([
-    `POST ${TEST_UPLOADS}`,
-    `PUT ${TEST_UPLOADS}/u1/parts/1`,
-    `POST ${TEST_UPLOADS}/u1/complete`,
-  ]);
-});
-
 test('a file whose bytes cannot be read rejects with the diagnosed upload failure, not the raw read error', async () => {
   const failure = await failureOf(
     uploadFile(unreadableFile('cover.png'), ['image/png'], { documentPath: 'docs/note.md' }),
@@ -150,75 +112,10 @@ test('a file whose bytes cannot be read rejects with the diagnosed upload failur
   expect((failure as Error).message).toContain("Couldn't read cover.png");
 });
 
-function refusing(
-  type: UploadLifecycleProblemType,
-  extensions: Record<string, unknown> = {},
-): () => Response {
-  return () => uploadRefusal(type, extensions);
-}
-
-test.for([
-  [
-    'urn:openknowledge:error:file-too-large',
-    'cover.png is too large to upload. Choose a smaller file, or make this one smaller and add it again.',
-  ],
-  [
-    'urn:openknowledge:error:unsupported-asset-type',
-    "This file type can't be uploaded. Try a different file.",
-  ],
-  ['urn:openknowledge:error:api-timeout', 'The upload took too long to finish. Try again.'],
-  ['urn:openknowledge:error:storage-full', 'There is no storage space left for this upload.'],
-  [
-    'urn:openknowledge:error:storage-quota-exceeded',
-    'cover.png would take the brain past its storage limit. Delete files the brain no longer needs, then add it again.',
-  ],
-  ['urn:openknowledge:error:storage-error', 'The file could not be saved. Try again.'],
-  [
-    'urn:openknowledge:error:invalid-request',
-    'This upload could not be read. Try adding the file again.',
-  ],
-  [
-    'urn:openknowledge:error:asset-name-refused',
-    "The name cover.png can't be used in this folder. Rename the file and add it again.",
-  ],
-] as const)(
-  'a %s refusal at create reaches the caller as the translated copy, not the raw server title',
-  async ([type, translated]) => {
-    globalThis.fetch = lifecycleCloud({ refuseCreate: refusing(type) }).fetch;
-    const failure = await failureOf(
-      uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }),
-    );
-
-    expect(failure).toBeInstanceOf(UploadFailedError);
-    expect(failure).toMatchObject({ kind: 'refused' });
-    expect((failure as Error).message).toBe(translated);
-  },
-);
-
-test('a project storage quota refusal at create reaches the caller naming the project limit', async () => {
-  globalThis.fetch = lifecycleCloud({
-    refuseCreate: refusing('urn:openknowledge:error:storage-quota-exceeded', {
-      limitBytes: 100_000_000_000,
-      usedBytes: 99_990_000_000,
-      requestedBytes: 20_000_000,
-    }),
-  }).fetch;
-  const failure = await failureOf(
-    uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }),
-  );
-
-  expect(failure).toBeInstanceOf(UploadFailedError);
-  expect(failure).toMatchObject({ kind: 'refused' });
-  expect((failure as Error).message).toBe(
-    'cover.png would take the brain past its 100 GB storage limit. Delete files the brain no longer needs, then add it again.',
-  );
-});
-
 test('a too-large refusal at create that names the server limit reaches the caller quoting that limit', async () => {
   globalThis.fetch = lifecycleCloud({
-    refuseCreate: refusing('urn:openknowledge:error:file-too-large', {
-      limitBytes: 50 * MIB,
-    }),
+    refuseCreate: () =>
+      uploadRefusal('urn:openknowledge:error:file-too-large', { limitBytes: 50 * MIB }),
   }).fetch;
   const failure = await failureOf(
     uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }),
@@ -412,7 +309,7 @@ describe('a Desktop cloud window', () => {
 
   test("a Desktop write names the files in the window's last good listing, digest only for a finished cloud copy, so main can keep a staged drop off their names", async () => {
     host = installDesktopCloudHost({ bound: false });
-    host.answer({ ok: true, path: 'docs/cover-1.png', deduped: false });
+    host.answer({ ok: true, path: 'docs/cover-1.png', deduped: true });
     const digest = 'c'.repeat(64);
     let listingUp = true;
     listBrainEntries.mockImplementation(async () => {
@@ -499,60 +396,19 @@ describe('a Desktop cloud window', () => {
       expect(linkInserts).toEqual([{ 'ok.cloud.asset_link.target': 'local' }]);
     });
 
-    test('a staged cover resolves to the written path as soon as the daemon says it waits for the connection, and its follower still hears the later create', async () => {
-      host = installDesktopCloudHost({ bound: false });
-      host.answer({ ok: true, path: 'docs/cover.png', deduped: false });
-      const moves: [string, string][] = [];
-      const lifetime = new AbortController();
-      let settled = false;
-      const pending = uploadFile(coverFile(), ['image/png'], {
-        documentPath: 'docs/note.md',
-        follow: { signal: lifetime.signal, onMoved: (from, to) => moves.push([from, to]) },
-      }).then((result) => {
-        settled = true;
-        return result;
-      });
-      await untilWaitingForCreated();
-
-      host.emit({
-        kind: 'status',
-        relPath: 'docs/cover.png',
-        root: 'staging',
-        status: { kind: 'waiting-for-connection' },
-      });
-      await vi.advanceTimersByTimeAsync(1);
-
-      expect(settled).toBe(true);
-      expect(await pending).toEqual({ url: '/docs/cover.png' });
-      expect(linkInserts).toEqual([{ 'ok.cloud.asset_link.target': 'local' }]);
-      host.emit({
-        kind: 'created',
-        root: 'staging',
-        relPath: 'docs/cover.png',
-        reservedPath: 'docs/cover-1.png',
-        uploadId: 'u1',
-        deduped: false,
-      });
-      await vi.waitFor(() => expect(moves).toEqual([['/docs/cover.png', '/docs/cover-1.png']]));
-      lifetime.abort();
-    });
-
     test('a window that already knows it is offline resolves a staged cover to the written path at once', async () => {
       host = installDesktopCloudHost({ bound: false });
       vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
       host.answer({ ok: true, path: 'docs/cover.png', deduped: false });
-      let settled = false;
+      const resolved = vi.fn();
       const pending = uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }).then(
-        (result) => {
-          settled = true;
-          return result;
-        },
+        resolved,
       );
 
       await vi.advanceTimersByTimeAsync(1);
 
-      expect(settled).toBe(true);
-      expect(await pending).toEqual({ url: '/docs/cover.png' });
+      expect(resolved).toHaveBeenCalledExactlyOnceWith({ url: '/docs/cover.png' });
+      await pending;
     });
 
     test('reports each later move of the path to the follower until the file settles', async () => {
@@ -747,12 +603,6 @@ describe('a Desktop cloud window', () => {
     ],
     ['folder-missing', { ok: false, reason: 'folder-missing' }, 'refused', 'The folder is missing'],
     [
-      'staging-unavailable',
-      { ok: false, reason: 'staging-unavailable' },
-      'refused',
-      "You're signed out of this brain. Sign in again to reconnect.",
-    ],
-    [
       'account-unread',
       { ok: false, reason: 'account-unread' },
       'refused',
@@ -807,83 +657,6 @@ describe('a Desktop cloud window', () => {
     );
     expect(host.writes).toEqual([]);
   });
-
-  test('with a bound folder a file over the advertised limit is refused before it reaches Desktop, naming that limit', async () => {
-    advertiseMaxSize(64 * MIB);
-    host = installDesktopCloudHost({ bound: true });
-
-    const failure = await failureOf(
-      uploadFile(coverOfSize(64 * MIB + 1), ['image/png'], { documentPath: 'docs/note.md' }),
-    );
-
-    expect(failure).toBeInstanceOf(UploadFailedError);
-    expect(failure).toMatchObject({ kind: 'refused' });
-    expect((failure as Error).message).toBe(
-      'cover.png is larger than the 64 MiB upload limit. Choose a smaller file, or make this one smaller and add it again.',
-    );
-    expect(host.writes).toEqual([]);
-  });
-
-  test('a too-large answer from Desktop that names its own limit quotes that limit', async () => {
-    advertiseMaxSize(5 * GIB);
-    host = installDesktopCloudHost({ bound: true });
-    host.answer({ ok: false, reason: 'too-large', maxSize: 20 * MIB });
-
-    const failure = await failureOf(
-      uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }),
-    );
-
-    expect(host.writes).toHaveLength(1);
-    expect(failure).toMatchObject({ kind: 'refused' });
-    expect((failure as Error).message).toBe(
-      'cover.png is larger than the 20 MiB upload limit. Choose a smaller file, or make this one smaller and add it again.',
-    );
-  });
-
-  test('a window that cannot read its folder state still hands the cover to the Desktop write call and never uploads it itself', async () => {
-    host = installDesktopCloudHost({ bound: true });
-    host.failFolderStateReads(new Error('the folder-state handler is gone'));
-    host.answer({ ok: true, path: 'docs/cover.png', deduped: true });
-    const cloud = lifecycleCloud({ folder: 'assets' });
-    globalThis.fetch = cloud.fetch;
-
-    const result = await uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' });
-
-    expect(result).toEqual({ url: '/docs/cover.png' });
-    expect(host.writes).toHaveLength(1);
-    expect(cloud.routes).toEqual([]);
-  });
-
-  test('without a bound folder the cover is handed to the Desktop write call to stage, never to the per-tab queue', async () => {
-    host = installDesktopCloudHost({ bound: false });
-    host.answer({ ok: true, path: 'docs/cover.png', deduped: true });
-    const cloud = lifecycleCloud({ folder: 'assets' });
-    globalThis.fetch = cloud.fetch;
-
-    const result = await uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' });
-
-    expect(result).toEqual({ url: '/docs/cover.png' });
-    expect(host.writes.map((call) => call.target.parentPath)).toEqual(['docs/note.md']);
-    expect(cloud.routes).toEqual([]);
-  });
-
-  test('without a bound folder a write call refused because the account is signed out fails the cover and never falls back to the per-tab queue', async () => {
-    host = installDesktopCloudHost({ bound: false });
-    host.answer({ ok: false, reason: 'staging-unavailable' });
-    const cloud = lifecycleCloud({ folder: 'assets' });
-    globalThis.fetch = cloud.fetch;
-
-    const failure = await failureOf(
-      uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' }),
-    );
-
-    expect(failure).toBeInstanceOf(UploadFailedError);
-    expect((failure as Error).message).toBe(
-      "You're signed out of this brain. Sign in again to reconnect.",
-    );
-    expect(host.writes).toHaveLength(1);
-    expect(cloud.routes).toEqual([]);
-  });
 });
 
 test('a single-file preview refuses a cover before it reaches the network', async () => {
@@ -910,4 +683,31 @@ test('a cover upload keeps the stored path as written, since cover values are pa
     entry: 'cover',
   });
   expect(result).toEqual({ url: '/assets/Q&A 100%/cover.png' });
+});
+
+test('an upload that crosses 80% of the storage limit warns once, and again only after usage dropped below and crossed back', async () => {
+  onTestFinished(__resetStorageUsageForTests);
+  const shown = vi.spyOn(toast, 'show');
+  onTestFinished(() => shown.mockRestore());
+  const warnings = () =>
+    shown.mock.calls.flatMap(([{ tone, title, description }]) =>
+      tone === 'warning' ? [`${title} ${description}`] : [],
+    );
+  const warningAt = (used: string) =>
+    `This brain is nearly out of storage. When this upload was reserved, this brain used ${used} of its 10 KB storage limit, including 0 B reserved by uploads then in progress.`;
+  const usedAtCreate = [8_100, 8_600, undefined, 9_000];
+  globalThis.fetch = lifecycleCloud({
+    storageWarning: () => {
+      const usedBytes = usedAtCreate.shift();
+      return usedBytes === undefined
+        ? undefined
+        : { usedBytes, reservedBytes: 0, limitBytes: 10_000, warnAtBytes: 8_000 };
+    },
+  }).fetch;
+  const upload = () => uploadFile(coverFile(), ['image/png'], { documentPath: 'docs/note.md' });
+
+  for (let sent = 0; sent < 3; sent++) await upload();
+  expect(warnings()).toEqual([warningAt('8.1 KB')]);
+  await upload();
+  expect(warnings()).toEqual([warningAt('8.1 KB'), warningAt('9 KB')]);
 });

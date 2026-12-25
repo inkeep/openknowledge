@@ -1,8 +1,8 @@
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import type { NodeViewProps } from '@tiptap/core';
-import { afterEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { subscribeStartComment } from '@/comments/thread-bus';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { paneVisibilityStore } from '@/lib/pane-visibility-store';
@@ -255,6 +255,58 @@ describe('HTML preview links', () => {
       expect(within(container).queryByText('External link')).toBeNull();
     },
   );
+});
+
+test('a link clicked in the source dialog is offered under that preview, not under the block', async ({
+  task,
+}) => {
+  onTestFinished(cleanup);
+  const drawn: (MessageEventSource | null)[] = [];
+  const onMessage = ({ data, source }: MessageEvent) => {
+    if (data === 'drawn') drawn.push(source);
+  };
+  window.addEventListener('message', onMessage);
+  onTestFinished(() => window.removeEventListener('message', onMessage));
+  const { container } = renderWithI18n(
+    <CodeBlockView
+      {...makeProps(
+        '<a style="display:block;height:120px" href="https://docs.example/guide">Guide</a><script>parent.postMessage("drawn", "*")</script>',
+      )}
+    />,
+  );
+  fireEvent.click(within(container).getByTestId('ok-codeblock-edit-btn'));
+  const preview = page.getByTestId('ok-code-preview-edit-modal-preview');
+  await expect.element(preview).toBeVisible();
+  const frame = () => preview.element().querySelector('iframe');
+  await expect
+    .poll(() => drawn.includes(frame()?.contentWindow ?? null), { timeout: task.timeout / 2 })
+    .toBe(true);
+  await userEvent.click(frame() ?? expect.unreachable(), { position: { x: 40, y: 60 } });
+
+  const link = page.getByText('docs.example');
+  await expect.element(link).toBeVisible();
+  expect(preview.element().contains(link.element())).toBe(true);
+  expect(within(container).queryByText('External link')).toBeNull();
+  await preview.getByRole('button', { name: 'Dismiss' }).click();
+  await expect.element(link).not.toBeInTheDocument();
+});
+
+test('a preview is as tall as its page, and follows the page when it grows', async () => {
+  onTestFinished(cleanup);
+  const { container } = renderWithI18n(
+    <div className="ProseMirror">
+      <CodeBlockView
+        {...makeProps(
+          '<style>body{margin:0}</style><div id="board" style="height:200px"></div><script>addEventListener("message", ({ data }) => { if (data === "grow") document.getElementById("board").style.height = "300px" })</script>',
+        )}
+      />
+    </div>,
+  );
+  const frame = container.querySelector('iframe') ?? expect.unreachable();
+  const height = () => frame.getBoundingClientRect().height;
+  await expect.poll(height, { timeout: 5_000 }).toBe(200);
+  frame.contentWindow?.postMessage('grow', '*');
+  await expect.poll(height, { timeout: 5_000 }).toBe(300);
 });
 
 describe('CodeBlockView preview-CSP wiring', () => {

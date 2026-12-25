@@ -1,6 +1,6 @@
 export { acpCatalogBody } from './acp-catalog.ts';
 export { settledHeaderFit, settleFrames } from './app-header-host.ts';
-export { assetPathOf, assetSrcPattern, uploadStored } from './asset-src.ts';
+export { assetSrcPattern, uploadStored } from './asset-src.ts';
 export {
   type BrainMutation,
   deleteBrainPath,
@@ -28,7 +28,6 @@ export { simulateCopyAndRead, simulateCutAndRead } from './clipboard.ts';
 export { resetContentToFixtureBaseline } from './content-reset.ts';
 export {
   armDeferredHostingGate,
-  armRawMdxHandoffGate,
   deferredHostingSnapshot,
   installDeferredHostingGate,
   releaseDeferredHostingGate,
@@ -139,16 +138,6 @@ export {
   type ExternalDropFile,
   expectActiveEditorTab,
 } from './sidebar.ts';
-export {
-  getSelectedItemSnapshot,
-  type SelectedItemSnapshot,
-  type SlashMenuWaitOptions,
-  slashMenu,
-  waitForSlashMenuClosed,
-  waitForSlashMenuFilteredBy,
-  waitForSlashMenuFirstOption,
-  waitForSlashMenuOpen,
-} from './slash-menu.ts';
 export { blockMarker, generateTallDoc } from './tall-doc-fixture.ts';
 export { removeAllDuringTeardown } from './teardown-fs.ts';
 export { runningRootAnimations, switchColorThemeAndSettleFade } from './theme-fade.ts';

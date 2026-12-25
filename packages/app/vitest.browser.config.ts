@@ -10,6 +10,7 @@ import { agentThreadHosts } from './tests/foundation/agent-thread-hosts.test-hel
 import { dependencyReloadGuard } from './tests/foundation/browser-dependency-optimizer.ts';
 import { collectGarbageEveryFiftyFiles } from './tests/foundation/browser-garbage-collection.ts';
 import { lazyLoadTargets } from './tests/foundation/browser-lazy-warmup.ts';
+import { mouse } from './tests/foundation/browser-mouse.ts';
 import {
   installNetworkGuard,
   LOOPBACK_ONLY_LAUNCH_ARGS,
@@ -205,6 +206,7 @@ const browserOptions = {
         parkPointerOutsideViewport: ({ page }) => page.mouse.move(-1, -1),
         sentryPageLoad,
         collectGarbageEveryFiftyFiles,
+        mouse,
         installNetworkGuard,
         takeBlockedNetworkRequests,
         servePathBytes,

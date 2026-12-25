@@ -1,19 +1,34 @@
-import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import type { Editor } from '@tiptap/core';
-import { EditorContent, useEditor } from '@tiptap/react';
-import { ySyncPluginKey } from '@tiptap/y-tiptap';
-import { afterEach, expect, onTestFinished, test } from 'vitest';
+import { TextSelection } from '@tiptap/pm/state';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { ParkingActivity } from '@/lib/activity-park';
 import { pushRoute } from '@/lib/app-route';
 import { initializeBrainScope } from '@/lib/brain-scope';
-import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { requestRepeatAnchorNavigation } from '../anchor-navigation-event';
-import { EditorDocumentActivityProvider } from '../document-activity-context';
-import { JsxComponent } from '../extensions/jsx-component';
-import { sharedExtensions as appExtensions } from '../extensions/shared';
+import { documentIndexOf } from '../document-index';
+import { openMarkdownPage } from '../open-markdown-page.test-helper';
+import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
+import { replayIntoProseMirror } from '../rename-focus-held-input';
 
-const SOURCE = `<Tabs id="example-tabs">
+vi.mock('@/lib/brain-listing', () => ({
+  listBrainEntries: async () => ({ entries: [], truncated: false }),
+}));
+
+function tab(name: string) {
+  return page.getByRole('tab', { name, exact: true });
+}
+
+async function expectSelected(name: string) {
+  await expect.element(tab(name)).toHaveAttribute('aria-selected', 'true');
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+describe('a link into a Tabs block', () => {
+  const SOURCE = `${'Above the tabs.\n\n'.repeat(60)}<Tabs id="example-tabs">
   <Tab label="First" id="first-panel">
     First panel content.
   </Tab>
@@ -22,312 +37,336 @@ const SOURCE = `<Tabs id="example-tabs">
   </Tab>
 </Tabs>
 `;
-
-const manager = new MarkdownManager({ extensions: sharedExtensions });
-const extensions = sharedExtensions.map((extension) =>
-  extension.name === 'jsxComponent' ? JsxComponent : extension,
-);
-
-let tabsEditor: Editor | null = null;
-
-function TabsEditor({ source, withBlockControls }: { source: string; withBlockControls: boolean }) {
-  const editor = useEditor({
-    extensions: withBlockControls ? appExtensions : extensions,
-    content: manager.parse(source),
-    immediatelyRender: false,
-    onCreate: ({ editor: created }) => {
-      tabsEditor = created;
-    },
-  });
-  if (!withBlockControls) return <EditorContent editor={editor} />;
-  return (
-    <div style={{ position: 'relative', paddingLeft: 96, width: 700 }}>
-      <EditorContent editor={editor} />
-    </div>
-  );
-}
-
-function appendTabFromAnotherPerson(label: string) {
-  const editor = tabsEditor;
-  if (editor === null) throw new Error('The Tabs editor did not mount');
-  const tab = manager.parse(
-    `<Tabs>\n  <Tab label="${label}">\n    ${label} content.\n  </Tab>\n</Tabs>\n`,
-  ).content?.[0]?.content?.[0];
-  if (tab === undefined) throw new Error('The parsed Tabs block holds no Tab');
-  let end: number | null = null;
-  editor.state.doc.descendants((node, pos) => {
-    if (end === null && node.type.name === 'jsxComponent' && node.attrs.componentName === 'Tabs') {
-      end = pos + node.nodeSize - 1;
-    }
-    return end === null;
-  });
-  if (end === null) throw new Error('The document holds no Tabs block');
-  editor.view.dispatch(
-    editor.state.tr
-      .insert(end, editor.schema.nodeFromJSON(tab))
-      .setMeta(ySyncPluginKey, { isChangeOrigin: true }),
-  );
-}
-
-function TabsDocument({
-  shown = true,
-  source = SOURCE,
-  withBlockControls = false,
-}: {
-  shown?: boolean;
-  source?: string;
-  withBlockControls?: boolean;
-}) {
-  return (
-    <ParkingActivity visible={shown}>
-      <EditorDocumentActivityProvider active documentPath="tabs-example.md">
-        <TabsEditor source={source} withBlockControls={withBlockControls} />
-      </EditorDocumentActivityProvider>
-    </ParkingActivity>
-  );
-}
-
-const firstTab = page.getByRole('tab', { name: 'First' });
-const secondTab = page.getByRole('tab', { name: 'Second' });
-
-function hashChanged(): Promise<unknown> {
-  return new Promise((resolve) => window.addEventListener('hashchange', resolve, { once: true }));
-}
-
-async function followTo(hash: string): Promise<void> {
-  const followed = hashChanged();
-  window.location.hash = hash;
-  await followed;
-}
-
-function nextFrame(): Promise<void> {
-  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
-}
-
-afterEach(() => {
-  tabsEditor = null;
-  history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
-});
-
-test('a link to a panel of the open document selects it, and choosing another tab afterwards sticks', async () => {
-  renderWithI18n(<TabsDocument />);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-
-  window.location.hash = '#/tabs-example.md#first-panel';
-
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-  await expect.element(page.getByText('First panel content.')).toBeVisible();
-
-  await userEvent.click(secondTab);
-
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-  await expect.element(page.getByText('Second panel content.')).toBeVisible();
-});
-
-test('at a page-path address, a link to a panel of the open document selects it, on opening and on a later link', async () => {
+  const TO_PANEL = '#/tabs-example.md#first-panel';
+  const TO_GROUP = '#/tabs-example.md#example-tabs';
   const testAddress = `${window.location.pathname}${window.location.search}`;
-  onTestFinished(() => {
+
+  beforeEach(() => {
+    const paths = new Set(['tabs-example.md', 'other-document.md'].map(storedDocumentPath));
+    setPageListCache({
+      pages: paths,
+      folderPaths: new Set(),
+      pagesBySlug: new Map(),
+      documentIndex: documentIndexOf(paths, true),
+    });
+  });
+
+  afterEach(() => {
+    __resetPageListCacheForTests();
     initializeBrainScope({ brainPath: null });
     history.replaceState(null, '', testAddress);
   });
-  initializeBrainScope({ brainPath: '/acme/handbook' });
-  history.replaceState(null, '', '/acme/handbook/~/tabs-example.md#first-panel');
 
-  renderWithI18n(<TabsDocument />);
+  async function followTo(hash: string): Promise<void> {
+    const followed = new Promise((resolve) =>
+      window.addEventListener('hashchange', resolve, { once: true }),
+    );
+    window.location.hash = hash;
+    await followed;
+  }
 
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-  await expect.element(page.getByText('First panel content.')).toBeVisible();
+  const firstPanel = page.getByRole('tabpanel', { name: 'First' });
 
-  await userEvent.click(secondTab);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-  pushRoute('#/tabs-example.md');
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-  pushRoute('#/tabs-example.md#first-panel');
+  async function chooseSecond() {
+    await tab('Second').click();
+    await expectSelected('Second');
+    await expect.element(page.getByText('Second panel content.')).toBeVisible();
+  }
 
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-});
+  test('it selects its panel each time it is followed, and a tab chosen afterwards stays', async () => {
+    openMarkdownPage(SOURCE, 'tabs-example.md');
+    await expectSelected('Second');
 
-test("a tab another person adds leaves this person's chosen tab selected", async () => {
-  renderWithI18n(<TabsDocument />);
-  await userEvent.click(firstTab);
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
+    await followTo(TO_PANEL);
+    await expectSelected('First');
+    await expect.element(firstPanel).toBeInViewport();
+    await chooseSecond();
+    requestRepeatAnchorNavigation();
+    await expectSelected('First');
+    await chooseSecond();
+    await followTo('#/tabs-example.md#intro');
+    await followTo(TO_PANEL);
+    await expectSelected('First');
+    await chooseSecond();
+    await followTo(TO_GROUP);
+    await expectSelected('First');
 
-  appendTabFromAnotherPerson('Third');
+    await chooseSecond();
+    await followTo('#/other-document.md#first-panel');
+    await nextFrame();
+    await expectSelected('Second');
+  });
 
-  await expect.element(page.getByRole('tab', { name: 'Third' })).toBeInTheDocument();
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-});
+  test('followed while another document is shown, it selects the panel once its document is back', async () => {
+    const { show } = openMarkdownPage(SOURCE, 'tabs-example.md');
+    await expectSelected('Second');
+    for (const link of [TO_PANEL, TO_GROUP]) {
+      show(false);
+      await followTo(link);
+      show(true);
+      await expectSelected('First');
+      await expect.element(page.getByText('First panel content.')).toBeVisible();
+      await chooseSecond();
+    }
+  });
 
-test('the tab this person adds with Add tab is the one selected', async () => {
-  renderWithI18n(<TabsDocument />);
-  await userEvent.click(firstTab);
+  test.each([TO_PANEL, TO_GROUP])(
+    'a document opened through %s shows the first panel',
+    async (link) => {
+      await followTo(link);
+      openMarkdownPage(SOURCE, 'tabs-example.md');
 
-  await userEvent.click(page.getByRole('button', { name: 'Add tab' }));
-
-  await expect.element(page.getByRole('tab').nth(2)).toHaveAttribute('aria-selected', 'true');
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'false');
-});
-
-test("the tab this person adds from the block's + handle is the one selected", async () => {
-  renderWithI18n(<TabsDocument withBlockControls />);
-  await userEvent.click(firstTab);
-
-  await userEvent.hover(page.getByRole('tablist'));
-  await userEvent.click(page.getByRole('button', { name: 'Add block below' }));
-
-  await expect.element(page.getByRole('tab').nth(2)).toHaveAttribute('aria-selected', 'true');
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'false');
-
-  await userEvent.click(firstTab);
-  await nextFrame();
-  await nextFrame();
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-});
-
-const NESTED = {
-  callout: '<Callout type="info">\nBring a laptop.\n</Callout>',
-  steps: '<Steps>\n<Step>\nInstall it.\n</Step>\n<Step>\nOpen it.\n</Step>\n</Steps>',
-  tabs: '<Tabs>\n<Tab label="Intel">\nFor Intel.\n</Tab>\n<Tab label="Apple">\nFor Apple.\n</Tab>\n</Tabs>',
-};
-
-function stripsOfPills(): string[][] {
-  return Array.from(document.querySelectorAll('[role="tablist"]'), (strip) =>
-    Array.from(strip.querySelectorAll('[role="tab"]'), (pill) => pill.textContent ?? ''),
+      await expectSelected('First');
+      await expect.element(page.getByText('First panel content.')).toBeVisible();
+    },
   );
-}
 
-test.each([
-  {
-    name: 'a Callout inside a tab adds no pill',
-    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.callout}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
-    innermost: 'Bring a laptop.',
-    strips: [['Mac', 'Web']],
-  },
-  {
-    name: 'a Callout and Steps inside one tab add no pill',
-    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.callout}\n\n${NESTED.steps}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
-    innermost: 'Open it.',
-    strips: [['Mac', 'Web']],
-  },
-  {
-    name: 'Tabs inside a tab keep their own pills',
-    source: `<Tabs>\n<Tab label="Mac">\n${NESTED.tabs}\n</Tab>\n<Tab label="Web">\nIn a browser.\n</Tab>\n</Tabs>`,
-    innermost: 'For Apple.',
-    strips: [
-      ['Mac', 'Web'],
-      ['Intel', 'Apple'],
-    ],
-  },
-  {
-    name: 'a block that is not a Tab still gets a pill, numbered by its place',
-    source: `<Tabs>\n<Tab label="Mac">\nOn a Mac.\n</Tab>\n${NESTED.callout}\n</Tabs>`,
-    innermost: 'Bring a laptop.',
-    strips: [['Mac', 'Tab 2']],
-  },
-])('$name', async ({ source, innermost, strips }) => {
-  renderWithI18n(<TabsDocument source={source} />);
-  await expect.element(page.getByText(innermost)).toBeInTheDocument();
+  test('it selects its panel at the address of a brain too, on opening and later', async () => {
+    initializeBrainScope({ brainPath: '/acme/handbook' });
+    history.replaceState(null, '', '/acme/handbook/~/tabs-example.md#first-panel');
+    openMarkdownPage(SOURCE, 'tabs-example.md');
+    await expectSelected('First');
 
-  await expect.poll(stripsOfPills).toEqual(strips);
-  await nextFrame();
-  await nextFrame();
-  expect(stripsOfPills()).toEqual(strips);
+    await chooseSecond();
+    pushRoute('#/tabs-example.md');
+    await expectSelected('Second');
+    pushRoute(TO_PANEL);
+    await expectSelected('First');
+  });
 });
 
-test('clicking the selected pill of a block that is not a Tab opens the settings of that block', async () => {
-  renderWithI18n(
-    <TabsDocument
-      source={`<Tabs>\n<Tab label="Mac">\nOn a Mac.\n</Tab>\n${NESTED.callout}\n</Tabs>`}
-      withBlockControls
-    />,
-  );
-  const pill = page.getByRole('tab', { name: 'Tab 2' });
-  await expect.element(pill).toHaveAttribute('aria-selected', 'true');
+test("a tab this person adds is the one shown, and one another person adds leaves this person's choice", async () => {
+  const markdown = (...labels: string[]) =>
+    `<Tabs>\n${labels.map((label) => `<Tab label="${label}">\n\n${label} text.\n\n</Tab>`).join('\n\n')}\n</Tabs>\n`;
+  const { anotherWriterSaves } = openMarkdownPage(markdown('First', 'Second'));
+  await tab('Second').click();
+  anotherWriterSaves(markdown('First', 'Second', 'Third'));
+  await expect.element(tab('Third')).toBeVisible();
+  await expectSelected('Second');
 
-  await userEvent.click(pill);
+  tab('Second').element().focus();
+  await userEvent.keyboard('{ArrowRight}');
+  await expectSelected('Third');
+  await userEvent.keyboard('{Home}');
+  await expectSelected('First');
+  await expect.element(tab('First')).toHaveFocus();
+  await page.getByRole('button', { name: 'Add tab' }).click();
+  await expect.element(page.getByRole('tab').nth(3)).toHaveAttribute('aria-selected', 'true');
+  await expect.element(tab('First')).toHaveAttribute('aria-selected', 'false');
 
+  await tab('First').click();
+  await page.getByRole('tablist').hover();
+  await page.getByRole('button', { name: 'Add block below' }).click();
+  await expect.element(page.getByRole('tab').nth(4)).toHaveAttribute('aria-selected', 'true');
+  await tab('First').click();
+  await nextFrame();
+  await nextFrame();
+  await expectSelected('First');
+});
+
+test('each block inside Tabs has one pill, blocks deeper down have none, and the pill of a block that is not a Tab opens its settings', async () => {
+  const callout = '<Callout type="info">\nBring a laptop.\n</Callout>';
+  const steps = '<Steps>\n<Step>\nInstall it.\n</Step>\n<Step>\nOpen it.\n</Step>\n</Steps>';
+  const inner =
+    '<Tabs>\n<Tab label="Intel">\nFor Intel.\n</Tab>\n<Tab label="Apple">\nFor Apple.\n</Tab>\n</Tabs>';
+  const web = '<Tab label="Web">\nIn a browser.\n</Tab>';
+  openMarkdownPage(`<Tabs>
+<Tab label="Mac">
+${callout}
+
+${steps}
+</Tab>
+${web}
+</Tabs>
+
+<Tabs>
+<Tab label="Mac">
+${inner}
+</Tab>
+${web}
+</Tabs>
+
+<Tabs>
+<Tab label="Mac">
+On a Mac.
+</Tab>
+${callout}
+</Tabs>
+`);
+  const strips = () =>
+    Array.from(document.querySelectorAll('[role="tablist"]'), (strip) =>
+      Array.from(strip.querySelectorAll('[role="tab"]'), (pill) => pill.textContent),
+    );
+  const expected = [
+    ['Mac', 'Web'],
+    ['Mac', 'Web'],
+    ['Intel', 'Apple'],
+    ['Mac', 'Tab 2'],
+  ];
+  await expect.element(page.getByText('For Apple.')).toBeInTheDocument();
+  await expect.poll(strips).toEqual(expected);
+  await nextFrame();
+  await nextFrame();
+  expect(strips()).toEqual(expected);
+
+  await expectSelected('Tab 2');
+  await tab('Tab 2').click();
   await expect
-    .element(page.getByRole('button', { name: 'Callout properties', includeHidden: true }))
+    .element(page.getByRole('button', { name: 'Callout properties', includeHidden: true }).last())
     .toHaveAttribute('aria-expanded', 'true');
 });
 
-test('a link to the Tabs group selects its first panel', async () => {
-  renderWithI18n(<TabsDocument />);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
+const TWO_TABS = `Before the tabs.
 
-  window.location.hash = '#/tabs-example.md#example-tabs';
+<Tabs>
 
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-  await expect.element(page.getByText('First panel content.')).toBeVisible();
-});
+<Tab label="macOS">
+
+Install the macOS app.
+
+</Tab>
+
+<Tab label="Windows">
+
+Install the Windows app.
+
+</Tab>
+
+</Tabs>
+
+After the tabs.
+`;
+
+const NESTED = `Before the tabs.
+
+<Tabs>
+
+<Tab label="Guide">
+
+<Tabs>
+
+<Tab label="Inner one">
+
+Inner one text.
+
+</Tab>
+
+<Tab label="Inner two">
+
+Inner two text.
+
+</Tab>
+
+</Tabs>
+
+</Tab>
+
+<Tab label="Setup">
+
+<Accordion title="Details">
+
+Accordion body.
+
+</Accordion>
+
+After the accordion.
+
+</Tab>
+
+</Tabs>
+
+After the tabs.
+`;
+
+function lines(editor: Editor): string[] {
+  const found: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isTextblock) found.push(node.textContent);
+  });
+  return found;
+}
+
+function putCaret(editor: Editor, text: string, edge: 'start' | 'end'): void {
+  let caret: number | null = null;
+  editor.state.doc.descendants((node, pos) => {
+    if (caret === null && node.isTextblock && node.textContent === text)
+      caret = pos + 1 + (edge === 'end' ? node.content.size : 0);
+    return caret === null;
+  });
+  if (caret === null) throw new Error(`No textblock reads "${text}"`);
+  editor.commands.setTextSelection(caret);
+  editor.view.focus();
+}
+
+function caretIsShown(): boolean {
+  return document.getSelection()?.focusNode?.parentElement?.checkVisibility() ?? false;
+}
+
+type Move = readonly [
+  open: readonly string[],
+  from: string,
+  key: 'ArrowUp' | 'ArrowDown' | 'ArrowLeft' | 'ArrowRight',
+  typed: string,
+];
+
+const BETWEEN_TABS_AND_LINES: readonly Move[] = [
+  [['Windows'], 'Install the Windows app.', 'ArrowUp', 'Before the tabs.X'],
+  [['Windows'], 'Install the Windows app.', 'ArrowLeft', 'Before the tabs.X'],
+  [['macOS'], 'Install the macOS app.', 'ArrowDown', 'XAfter the tabs.'],
+  [['macOS'], 'Install the macOS app.', 'ArrowRight', 'XAfter the tabs.'],
+  [['macOS'], 'Before the tabs.', 'ArrowDown', 'XInstall the macOS app.'],
+  [['Windows'], 'Before the tabs.', 'ArrowDown', 'XInstall the Windows app.'],
+  [['Windows'], 'After the tabs.', 'ArrowUp', 'Install the Windows app.X'],
+  [['macOS'], 'After the tabs.', 'ArrowUp', 'Install the macOS app.X'],
+];
+
+const PAST_HIDDEN_CONTENT: readonly Move[] = [
+  [['Guide', 'Inner two'], 'Before the tabs.', 'ArrowDown', 'XInner two text.'],
+  [['Guide', 'Inner one'], 'After the tabs.', 'ArrowUp', 'Inner one text.X'],
+  [['Setup'], 'Before the tabs.', 'ArrowDown', 'XAfter the accordion.'],
+];
 
 test.each([
-  ['panel', '#/tabs-example.md#first-panel'],
-  ['Tabs group', '#/tabs-example.md#example-tabs'],
-])(
-  'a link to the %s followed from another document selects the first panel once its document is shown',
-  async (_target, hash) => {
-    const view = renderWithI18n(<TabsDocument />);
-    await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-    view.rerender(<TabsDocument shown={false} />);
+  ['between the open tab and the lines around the block', TWO_TABS, BETWEEN_TABS_AND_LINES],
+  ['past nested tabs and a closed Accordion that are hidden', NESTED, PAST_HIDDEN_CONTENT],
+] as const)('an arrow key takes the caret %s', async (_route, markdown, moves) => {
+  const { editor } = openMarkdownPage(markdown);
+  const before = lines(editor);
+  for (const [open, from, key, typed] of moves) {
+    const move = `${key} from "${from}" with ${open.join(' and ')} open`;
+    for (const label of open) {
+      const tab = page.getByRole('tab', { name: label });
+      await tab.click();
+      await expect.element(tab).toHaveAttribute('aria-selected', 'true');
+    }
+    putCaret(editor, from, key === 'ArrowUp' || key === 'ArrowLeft' ? 'start' : 'end');
+    await userEvent.keyboard(`{${key}}`);
+    await expect.poll(caretIsShown, { message: move }).toBe(true);
+    await userEvent.keyboard('X');
 
-    const followed = hashChanged();
-    window.location.hash = hash;
-    await followed;
-    view.rerender(<TabsDocument shown />);
-
-    await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-    await expect.element(page.getByText('First panel content.')).toBeVisible();
-  },
-);
-
-test('following the same panel link again after choosing another tab selects the panel again', async () => {
-  renderWithI18n(<TabsDocument />);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-  await followTo('#/tabs-example.md#first-panel');
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-  await userEvent.click(secondTab);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-
-  requestRepeatAnchorNavigation();
-
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
+    expect(lines(editor), move).toEqual(
+      before.map((line) => (line === typed.replace('X', '') ? typed : line)),
+    );
+    for (const label of open) {
+      const tab = page.getByRole('tab', { name: label });
+      await expect.element(tab).toHaveAttribute('aria-selected', 'true');
+    }
+    await userEvent.keyboard('{Backspace}');
+    expect(lines(editor), move).toEqual(before);
+  }
 });
 
-test('returning to a panel link through another anchor selects the panel again', async () => {
-  renderWithI18n(<TabsDocument />);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-  await followTo('#/tabs-example.md#first-panel');
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-  await userEvent.click(secondTab);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
+test('an ArrowUp held during a rename and replayed at the start of the open panel leaves the Tabs block upward, as a pressed one does', async () => {
+  const { editor, saved } = openMarkdownPage(TWO_TABS);
+  await page.getByRole('tab', { name: 'Windows' }).click();
+  await expect.element(page.getByText('Install the Windows app.')).toBeVisible();
+  putCaret(editor, 'Install the Windows app.', 'start');
 
-  await followTo('#/tabs-example.md#intro');
-  await followTo('#/tabs-example.md#first-panel');
+  replayIntoProseMirror(editor.view, [
+    { kind: 'key', key: 'ArrowUp', code: 'ArrowUp', shiftKey: false, altKey: false },
+    { kind: 'text', text: 'X' },
+  ]);
 
-  await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
+  expect(editor.state.selection).toBeInstanceOf(TextSelection);
+  expect(saved()).toBe(TWO_TABS.replace('Before the tabs.', 'Before the tabs.X'));
 });
-
-test('a link that names another document leaves the tabs of this one alone', async () => {
-  renderWithI18n(<TabsDocument />);
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-
-  await followTo('#/other-document.md#first-panel');
-  await nextFrame();
-
-  await expect.element(secondTab).toHaveAttribute('aria-selected', 'true');
-});
-
-test.each([
-  ['panel', '#/tabs-example.md#first-panel'],
-  ['Tabs group', '#/tabs-example.md#example-tabs'],
-])(
-  'opening the document through a link to the %s selects the first panel',
-  async (_target, hash) => {
-    await followTo(hash);
-    renderWithI18n(<TabsDocument />);
-
-    await expect.element(firstTab).toHaveAttribute('aria-selected', 'true');
-    await expect.element(page.getByText('First panel content.')).toBeVisible();
-  },
-);

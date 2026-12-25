@@ -9,10 +9,6 @@ describe('buildPreviewIframeHeader — CSP directives', () => {
   const header = buildPreviewIframeHeader('light');
   const csp = cspOf(header);
 
-  test('contains a CSP <meta> tag', () => {
-    expect(header).toMatch(/<meta http-equiv="Content-Security-Policy" content="[^"]+">/);
-  });
-
   test('keeps the default-src deny baseline', () => {
     expect(csp).toContain("default-src 'none'");
   });

@@ -1,8 +1,8 @@
-import { getSchema } from '@tiptap/core';
+import { Editor, getSchema } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
 import Text from '@tiptap/extension-text';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { MarkdownManager } from '../markdown/index.ts';
 import {
   BULLET_INPUT_RE,
@@ -222,6 +222,26 @@ describe('list pipeline round-trip (via new MarkdownManager)', () => {
     expect(listNode?.attrs.ordered).toBe(true);
     expect(listNode?.attrs.listMarkerDelimiter).toBe(')');
   });
+});
+
+test('Tab takes an item selected as a whole, with what is under it, into the item above', () => {
+  const mdManager = new MarkdownManager({ extensions });
+  const editor = new Editor({
+    element: null,
+    extensions,
+    content: mdManager.parse('- First\n- Target\n  - Child\n- Following\n'),
+  });
+  onTestFinished(() => editor.destroy());
+  const list = editor.state.doc.firstChild;
+  editor.commands.setNodeSelection(1 + (list?.firstChild?.nodeSize ?? 0));
+  const tab = Object.assign(new Event('keydown'), { key: 'Tab' }) as KeyboardEvent;
+  const { plugins } = editor.extensionManager;
+  expect(plugins.some((plugin) => plugin.props.handleKeyDown?.call(plugin, editor.view, tab))).toBe(
+    true,
+  );
+  expect(mdManager.serialize(editor.getJSON())).toBe(
+    '- First\n  - Target\n    - Child\n- Following\n',
+  );
 });
 
 describe('bullet rule vs the checkbox spellings', () => {

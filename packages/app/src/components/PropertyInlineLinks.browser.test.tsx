@@ -1,6 +1,9 @@
+import { HocuspocusProvider } from '@hocuspocus/provider';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { act, cleanup, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
+import { REPEAT_ANCHOR_NAV_EVENT } from '@/editor/anchor-navigation-event';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
 import {
@@ -8,10 +11,13 @@ import {
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
 import { attachToastHost } from '@/lib/toast';
+import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { deriveKnownFolderPaths } from './navigation-targets';
+import { PropertyProvider } from './PropertyContext';
 import { PropertyInlineLinks } from './PropertyInlineLinks';
+import { PropertyPanel } from './PropertyPanel';
 
 const ROADMAP_INDEX = documentIndexOf(new Set([storedDocumentPath('notes/Roadmap.md')]), true);
 
@@ -271,5 +277,98 @@ describe('PropertyInlineLinks — a link to a page the listing does not have', (
     const middle = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
     screen.getByTestId('property-inline-link').dispatchEvent(middle);
     expect(middle.defaultPrevented).toBe(true);
+  });
+});
+
+describe('links in the properties of a page in a folder', () => {
+  function openProperties(lines: readonly string[]) {
+    const pages = new Set([
+      'plans/home.md',
+      'plans/sibling.md',
+      'sibling.md',
+      'Studio (Blue)/Board.md',
+    ]);
+    setPageListCache({
+      pages,
+      folderPaths: deriveKnownFolderPaths(pages),
+      pagesBySlug: new Map(),
+      assetPaths: new Set(['files/dot.png']),
+      documentIndex: documentIndexOf(new Set(Array.from(pages, storedDocumentPath)), true),
+    });
+    const before = window.location.hash;
+    const provider = new HocuspocusProvider({ ...UNCONNECTED_SOCKET, name: 'plans/home.md' });
+    onTestFinished(() => {
+      provider.destroy();
+      window.location.hash = before;
+    });
+    provider.document.getText('source').insert(0, ['---', ...lines, '---', ''].join('\n'));
+    renderWithI18n(
+      <PropertyProvider>
+        <PropertyPanel provider={provider} />
+      </PropertyProvider>,
+    );
+    return (name: string) => page.getByRole('link', { name, exact: true });
+  }
+
+  test('open their page, section or file in this tab, from a text, a list and an object', async () => {
+    const link = openProperties([
+      "text: 'see [Sibling](./sibling.md) today'",
+      "list: ['[Listed](./sibling.md)']",
+      'object:',
+      "  inner: '[Nested](./sibling.md)'",
+      "rooted: '[Rooted](/Studio%20(Blue)/Board.md)'",
+      "heading: '[Heading](../Studio%20(Blue)/Board.md#details)'",
+      "here: '[Here](#below)'",
+      "file: '[File](../files/dot.png)'",
+    ]);
+    for (const [name, address] of [
+      ['Sibling', '#/plans/sibling.md'],
+      ['Listed', '#/plans/sibling.md'],
+      ['Nested', '#/plans/sibling.md'],
+      ['Rooted', '#/Studio%20(Blue)/Board.md'],
+      ['Heading', '#/Studio%20(Blue)/Board.md#details'],
+      ['Here', '#/plans/home.md#below'],
+      ['File', '#/__asset__/files/dot.png'],
+    ] as const) {
+      window.location.hash = '#/plans/home.md';
+      await link(name).click();
+      expect(window.location.hash, name).toBe(address);
+    }
+
+    const goesBackToSection = vi.fn();
+    window.addEventListener(REPEAT_ANCHOR_NAV_EVENT, goesBackToSection);
+    onTestFinished(() => window.removeEventListener(REPEAT_ANCHOR_NAV_EVENT, goesBackToSection));
+    window.location.hash = '#/plans/home.md#below';
+    await link('Here').click();
+    expect(goesBackToSection).toHaveBeenCalledOnce();
+  });
+
+  test('open another tab on a modified click, leave a middle click to the browser, and keep an outside address as written', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    onTestFinished(() => open.mockRestore());
+    const outside = [
+      ['Scheme', 'unlisted-scheme://open'],
+      ['Host', '//files.example.com/page'],
+      ['Outside', '../../outside.md'],
+    ] as const;
+    const link = openProperties([
+      "text: '[Sibling](./sibling.md)'",
+      ...outside.map(([name, href]) => `${name.toLowerCase()}: '[${name}](${href})'`),
+    ]);
+    window.location.hash = '#/plans/home.md';
+
+    await link('Sibling').click({ modifiers: ['ControlOrMeta'] });
+    expect(open.mock.calls.map(([address]) => address)).toEqual(['#/plans/sibling.md']);
+    expect(window.location.hash).toBe('#/plans/home.md');
+
+    await expect.element(link('Sibling')).toHaveAttribute('href', '#/plans/sibling.md');
+    const middle = new MouseEvent('auxclick', { button: 1, bubbles: true, cancelable: true });
+    link('Sibling').element().dispatchEvent(middle);
+    expect(middle.defaultPrevented).toBe(false);
+
+    for (const [name, href] of outside) {
+      await expect.element(link(name)).toHaveAttribute('href', href);
+      await expect.element(link(name)).toHaveAttribute('target', '_blank');
+    }
   });
 });

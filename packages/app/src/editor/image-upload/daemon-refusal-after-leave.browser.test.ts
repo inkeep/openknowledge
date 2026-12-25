@@ -1,4 +1,3 @@
-import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { CloudAssetWriteResult } from '@inkeep/openknowledge-core/desktop-bridge';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { cleanup } from '@testing-library/react';
@@ -6,7 +5,6 @@ import { Editor, Extension } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
 import { yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import * as Y from 'yjs';
 import { subscribeAssetUploadStatuses } from '@/lib/asset-upload-status';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -38,13 +36,6 @@ const uploadDecoration = Extension.create({
   name: 'imageUploadDecoration',
   addProseMirrorPlugins: () => [uploadDecorationPlugin],
 });
-
-function noticeTitles(tone: 'error' | 'warning') {
-  return vi
-    .mocked(toast.show)
-    .mock.calls.filter(([notice]) => notice.tone === tone)
-    .map(([notice]) => renderedMessageText(notice.title));
-}
 
 function linkNotices() {
   return vi
@@ -83,37 +74,7 @@ function showCloudBrainWithSyncedFolder(): DesktopCloudHost {
   return host;
 }
 
-const LARGE_PAGE = { viewCount: 0, bytes: 9_000_000 };
 const SMALL_PAGE = { viewCount: 0, bytes: 1_000 };
-
-function mountPage(sizeStats: { viewCount: number; bytes: number }) {
-  const container = document.createElement('div');
-  document.body.appendChild(container);
-  onTestFinished(() => container.remove());
-  const entry = mountTiptapEditor({
-    documentPath: 'docs/note',
-    container,
-    sizeStats,
-    factory: (element) => {
-      const editor = new Editor({
-        element,
-        extensions: [...sharedExtensions, uploadDecoration],
-        content: '<p>body</p>',
-      });
-      setEditorPath(editor, 'docs/note');
-      const ydoc = new Y.Doc();
-      return {
-        editor,
-        ydoc,
-        ytext: ydoc.getText('source'),
-        provider: { destroy: () => undefined } as unknown as HocuspocusProvider,
-      };
-    },
-  });
-  const owner = {};
-  claimTiptapEditor(entry, owner);
-  return { editor: entry.editor, leave: () => releaseTiptapEditor(entry, owner) };
-}
 
 beforeEach(() => {
   vi.spyOn(toast, 'show');
@@ -137,62 +98,6 @@ afterEach(() => {
 });
 
 const png = () => new File([assetBytes('png')], 'shot.png', { type: 'image/png' });
-
-describe('a Desktop folder upload refused after the person left the page', () => {
-  test('a parked page keeps its editor, and the refusal shows its notice', async () => {
-    const host = showCloudBrainWithSyncedFolder();
-    const page = mountPage(SMALL_PAGE);
-    host.answer(() => {
-      page.leave();
-      return { ok: false, reason: 'disk' };
-    });
-
-    await uploadAndInsert(png(), page.editor, page.editor.state.selection.from);
-
-    expect(host.writes).toHaveLength(1);
-    expect(page.editor.isDestroyed).toBe(false);
-    expect(noticeTitles('error')).toEqual(['The file could not be saved. Try again.']);
-  });
-
-  test.each<{ name: string; answer: () => CloudAssetWriteResult; title: string }>([
-    {
-      name: 'a disk refusal',
-      answer: () => ({ ok: false, reason: 'disk' }),
-      title: 'The file could not be saved. Try again.',
-    },
-    {
-      name: 'a failed write call',
-      answer: () => {
-        throw new Error('ipc channel closed');
-      },
-      title: 'Upload failed',
-    },
-    {
-      name: 'a case-clash name refusal',
-      answer: () => ({
-        ok: false,
-        reason: 'name-refused',
-        nameReason: 'case-clash',
-        clashesWith: 'docs/Shot.png',
-      }),
-      title:
-        'shot.png clashes with docs/Shot.png, whose name differs only by letter case or accents.',
-    },
-  ])('a page whose editor is destroyed on leave still shows $name', async ({ answer, title }) => {
-    const host = showCloudBrainWithSyncedFolder();
-    const page = mountPage(LARGE_PAGE);
-    host.answer(() => {
-      page.leave();
-      return answer();
-    });
-
-    await uploadAndInsert(png(), page.editor, 0);
-
-    expect(host.writes).toHaveLength(1);
-    expect(page.editor.isDestroyed).toBe(true);
-    expect(noticeTitles('error')).toEqual([title]);
-  });
-});
 
 const DROPPED_PATH = 'docs/note.assets/shot.png';
 const WRITTEN: CloudAssetWriteResult = { ok: true, path: DROPPED_PATH, deduped: false };

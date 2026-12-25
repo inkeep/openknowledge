@@ -304,6 +304,25 @@ describe('relative Markdown page links after a rename', () => {
     },
   );
 
+  test.each([
+    {
+      name: 'rewrites the whole of an angle destination that holds an escaped bracket and a parenthesis',
+      page: 'Team/Odd Name>)/Board.md',
+      to: 'Team/Odd Name)/Shelf.md',
+      before: 'See [Odd](<./Odd Name\\>)/Board.md> "notes") here.\n',
+      after: 'See [Odd](<Odd%20Name%29/Shelf.md> "notes") here.\n',
+    },
+    {
+      name: 'leaves a destination that starts with a nonbreaking space, which is no link, alone',
+      page: 'Team/Board.md',
+      to: 'Team/Shelf.md',
+      before: 'See [Spaced](\u00a0Board.md) and [Plain](Board.md) here.\n',
+      after: 'See [Spaced](\u00a0Board.md) and [Plain](Shelf.md) here.\n',
+    },
+  ])('$name', ({ page, to, before, after }) => {
+    expect(rewriteInCorpus(before, 'Team/Home.md', new Map([[page, to]])).markdown).toBe(after);
+  });
+
   test('keeps an outbound link pointing to the same page when its source moves', () => {
     const renames = new Map([['Draft', 'Guide/Topics/Overview']]);
     const context = createWikiRenameContext(['Draft', 'Guide'], renames);

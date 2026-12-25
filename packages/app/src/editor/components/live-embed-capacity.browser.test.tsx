@@ -115,98 +115,63 @@ afterEach(() => {
   disposeLiveDocPool();
 });
 
-test('a board refused while too many boards and mirrors are showing loads once one closes and the reader tries again', async () => {
+const CLOSE_OR_REMOVE =
+  'Close other documents that show them, or remove some from this document, then try again.';
+const CLOSE_ONLY = 'Close other documents that show them, then try again.';
+
+test('a board and a mirror refused while too many are showing say so, and load once others close and the reader tries again', async () => {
   const others = fillTheLiveReferencePool();
-  renderWithI18n(
-    inDocument(true, <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />),
-  );
-  const tryAgain = page.getByRole('button', { name: 'Try again' });
-  await expect.element(tryAgain).toBeVisible();
-  expect(live.FakeProvider.instances.some((p) => p.name.endsWith('flow.excalidraw'))).toBe(false);
-  const alert = page.getByRole('alert');
-  await expect
-    .element(alert)
-    .toMatchTextContent('Too many boards and mirrors are showing at once.');
-  await expect.element(alert).toMatchTextContent(POOL_LIMIT_SENTENCE);
-  await expect
-    .element(alert)
-    .toMatchTextContent(
-      'Close other documents that show them, or remove some from this document, then try again.',
-    );
-  await expect.element(alert).not.toMatchTextContent('could not be reached');
-
-  releaseLiveDocProvider(others[0] ?? '', live.session);
-  await userEvent.click(tryAgain);
-  deliver(await providerFor((name) => name.endsWith('flow.excalidraw')), BOARD_SCENE);
-
-  await expect.element(page.getByRole('img', { name: 'Flow board' })).toBeVisible();
-  await expect.element(tryAgain).not.toBeInTheDocument();
-});
-
-test('a mirror refused while too many boards and mirrors are showing loads once one closes and the reader tries again', async () => {
-  const others = fillTheLiveReferencePool();
-  renderWithI18n(inDocument(true, <Mirror src="plans/status" name="status" />));
-  const tryAgain = page.getByRole('button', { name: 'Try again' });
-  await expect.element(tryAgain).toBeVisible();
-  await expect.element(page.getByText(POOL_LIMIT_SENTENCE, { exact: false })).toBeVisible();
-  await expect
-    .element(
-      page.getByText(
-        'Close other documents that show them, or remove some from this document, then try again.',
-      ),
-    )
-    .toBeVisible();
-  expect(live.FakeProvider.instances.some((p) => p.name === 'plans/status')).toBe(false);
-
-  releaseLiveDocProvider(others[0] ?? '', live.session);
-  await userEvent.click(tryAgain);
-  deliver(await providerFor((name) => name === 'plans/status'), MIRROR_SOURCE);
-
-  await expect.element(page.getByText('Shipping on Friday.')).toBeVisible();
-  await expect.element(tryAgain).not.toBeInTheDocument();
-});
-
-test('a reader who cannot edit the document is told to close other documents, not to remove boards or mirrors from this one', async () => {
-  fillTheLiveReferencePool();
   renderWithI18n(
     inDocument(
-      false,
+      true,
       <>
         <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
         <Mirror src="plans/status" name="status" />
       </>,
     ),
   );
-
-  await expect.element(page.getByRole('button', { name: 'Try again' }).nth(1)).toBeVisible();
-  const advice = page.getByText('Close other documents that show them, then try again.');
-  await expect.element(advice.nth(0)).toBeVisible();
-  await expect.element(advice.nth(1)).toBeVisible();
+  const tryAgain = page.getByRole('button', { name: 'Try again' });
+  await expect.element(tryAgain).toHaveLength(2);
   await expect
-    .element(page.getByText('remove some from this document', { exact: false }))
-    .not.toBeInTheDocument();
+    .element(page.getByRole('alert'))
+    .toMatchTextContent('Too many boards and mirrors are showing at once.');
+  await expect.element(page.getByText(POOL_LIMIT_SENTENCE, { exact: false })).toHaveLength(2);
+  await expect.element(page.getByText(CLOSE_OR_REMOVE, { exact: false })).toHaveLength(2);
+  expect(page.getByText('could not be reached', { exact: false }).query()).toBeNull();
+  expect(live.FakeProvider.instances.some(({ name }) => name.startsWith('plans/'))).toBe(false);
+
+  releaseLiveDocProvider(others[0] ?? '', live.session);
+  await userEvent.click(tryAgain.first());
+  deliver(await providerFor((name) => name.endsWith('flow.excalidraw')), BOARD_SCENE);
+  await expect.element(page.getByRole('img', { name: 'Flow board' })).toBeVisible();
+  await expect.element(tryAgain).toHaveLength(1);
+
+  releaseLiveDocProvider(others[1] ?? '', live.session);
+  await userEvent.click(tryAgain);
+  deliver(await providerFor((name) => name === 'plans/status'), MIRROR_SOURCE);
+  await expect.element(page.getByText('Shipping on Friday.')).toBeVisible();
+  await expect.element(tryAgain).toHaveLength(0);
 });
 
-test('an inline mirror in a document that takes edits gets the removal advice, and a board outside any editor does not', async () => {
+test('only a reader who can edit the document is told to remove some from it', async () => {
   fillTheLiveReferencePool();
   renderWithI18n(
     <>
+      {inDocument(
+        false,
+        <>
+          <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
+          <Mirror src="plans/status" name="status" />
+        </>,
+      )}
       <DocumentEditsContext value={true}>
-        <Mirror src="plans/status" name="status" />
+        <Mirror src="plans/budget" name="budget" />
       </DocumentEditsContext>
-      <ExcalidrawEmbed src="/plans/flow.excalidraw" title="Flow board" />
+      <ExcalidrawEmbed src="/plans/org.excalidraw" title="Board outside any editor" />
     </>,
   );
 
-  await expect.element(page.getByRole('button', { name: 'Try again' }).nth(1)).toBeVisible();
-  await expect
-    .element(
-      page.getByText(
-        'Close other documents that show them, or remove some from this document, then try again.',
-      ),
-    )
-    .toBeVisible();
-  await expect
-    .element(page.getByText('Close other documents that show them, then try again.'))
-    .toBeVisible();
+  await expect.element(page.getByRole('button', { name: 'Try again' })).toHaveLength(4);
+  await expect.element(page.getByText(CLOSE_ONLY, { exact: false })).toHaveLength(3);
+  await expect.element(page.getByText(CLOSE_OR_REMOVE, { exact: false })).toHaveLength(1);
 });

@@ -144,7 +144,7 @@ describe('builtInComponents manifest', () => {
     const names = containers.map((c) => `${c.name}→${c.emptyChildName}`).sort();
     expect(
       names,
-      `Unexpected compound descriptor set: ${names.join(', ')}. Either update this assertion (and extend A11Y07 coverage) or revert the emptyChildName addition.`,
+      `Unexpected compound descriptor set: ${names.join(', ')}. Either update this assertion (and cover the new container as the app's block-gestures.browser.test.tsx covers an empty Tabs) or revert the emptyChildName addition.`,
     ).toEqual(['Tabs→Tab']);
   });
 

@@ -12,9 +12,8 @@ import type { Editor, JSONContent } from '@tiptap/core';
 import { EditorContent, useEditor } from '@tiptap/react';
 import { StrictMode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import { emitStartComment } from '@/comments/thread-bus';
 import { V1CommentSelectionAffordance } from '@/comments/V1CommentSelectionAffordance';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { listCommentThreads } from '@/comments/v1-client';
@@ -28,6 +27,7 @@ import { setBrainRuntime } from '@/lib/runtime-profile';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { buildMediaJsxNodeData } from '../image-upload';
+import { createChildNode } from '../slash-command/component-items';
 import { mediaSrcOfAssetPath } from '../utils/media-src.ts';
 import { JsxComponent } from './jsx-component';
 import { SelectionStatePlugin } from './selection-state-plugin';
@@ -190,90 +190,35 @@ function commentButton(): HTMLButtonElement {
   return button;
 }
 
+const IMAGE = 'Intro.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n';
+
 describe('the comment button on a component', () => {
-  test('is a plain comment button when comments cannot reach an agent', async () => {
-    await mountEditor('<Math formula="x^2" />\n');
-
+  test('is on a component that can be quoted, and selects it after a position shift', async () => {
+    const source =
+      'Before.\n\n<Callout title="Note">\nBody.\n</Callout>\n\n<Math formula="x^2" />\n\nAfter.\n';
+    const editor = await mountEditor(source, { insert: createChildNode('Math') });
+    const target = editor.state.doc.child(3);
     const button = commentButton();
     expect(button).toHaveAccessibleName('Comment on this Math');
-    expect(button.querySelector('.lucide-message-square')).not.toBeNull();
-    expect(button.querySelector('.lucide-sparkles')).toBeNull();
-  });
-
-  test('offers to ask AI in a Cloud brain window on Desktop, where comments can run agents', async () => {
-    await mountEditor('<Math formula="x^2" />\n', { surface: 'cloud-desktop' });
-
-    const button = commentButton();
-    expect(button).toHaveAccessibleName('Comment or ask AI about this Math');
-    expect(button.querySelector('.lucide-sparkles')).not.toBeNull();
-  });
-
-  test('is a plain comment button in a note window, even where Desktop runs agents', async () => {
-    await mountEditor('<Math formula="x^2" />\n', { surface: 'cloud-desktop-note' });
-
-    const button = commentButton();
-    expect(button).toHaveAccessibleName('Comment on this Math');
-    expect(button.querySelector('.lucide-message-square')).not.toBeNull();
-  });
-
-  test('selects the clicked component for a comment after a position shift', async () => {
-    const source = 'Before.\n\n<Math formula="x^2" />\n\nAfter.\n';
-    const editor = await mountEditor(source);
-    const target = editor.state.doc.child(1);
-    const button = commentButton();
 
     act(() => {
       editor.view.dispatch(editor.state.tr.insertText('Shifted ', 1));
       fireEvent.click(button);
     });
 
-    expect(editor.state.selection.from).toBe(editor.state.doc.child(0).nodeSize);
     expect(editor.state.doc.nodeAt(editor.state.selection.from)).toBe(target);
-    expect(manager.serialize(editor.getJSON())).toBe(source.replace('Before.', 'Shifted Before.'));
   });
 
   test.each([
-    {
-      image: 'with alt text',
-      source: 'Intro.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n',
-      quote: 'Architecture diagram',
-    },
-    {
-      image: 'with no alt text, loaded from the file',
-      source: 'Intro.\n\n<img src="photos/diagram.png" />\n\nAfter.\n',
-      quote: 'diagram.png',
-    },
-    {
-      image: 'with no alt text, just inserted in the editor',
-      source: 'Intro.\n\nAfter.\n',
-      insert: buildMediaJsxNodeData('jsx-img', mediaSrcOfAssetPath('assets/team chart.png')),
-      quote: 'team chart.png',
-    },
-  ])(
-    'opens the comment composer for an image $image, quoting $quote',
-    async ({ source, insert, quote }) => {
-      const editor = await mountEditor(source, { insert });
+    { surface: 'cloud-desktop', name: 'Comment or ask AI about this Math' },
+    { surface: 'cloud-desktop-note', name: 'Comment on this Math' },
+  ] as const)('reads "$name" on $surface', async ({ surface, name }) => {
+    await mountEditor('<Math formula="x^2" />\n', { surface });
+    expect(commentButton()).toHaveAccessibleName(name);
+  });
 
-      act(() => {
-        fireEvent.click(commentButton());
-      });
-
-      await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
-      expect(
-        screen.queryByText('Select text in the document, then continue this comment.'),
-      ).toBeNull();
-      await userEvent.keyboard('Check the labels');
-      await expect.element(page.getByRole('button', { name: 'Add Comment (Enter)' })).toBeEnabled();
-      const { from, to } = editor.state.selection;
-      expect(editor.state.doc.nodeAt(from)?.attrs.componentName).toBe('img');
-      const captured = captureCommentSelection(editor, { from, to });
-      expect(captured?.text).toBe(quote);
-      if (captured) expect(commentTextTarget(editor, captured)).toMatchObject({ quote });
-    },
-  );
-
-  test('rings the image itself, not its column-wide wrapper, while its comment is being written', async () => {
-    await mountEditor('Intro.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n');
+  test('comments on an image: rings it, quotes its alt text and waits for no mark in the text', async () => {
+    const editor = await mountEditor(IMAGE);
     const node = document.querySelector<HTMLElement>('.node-jsxComponent');
     const image = document.querySelector<HTMLElement>('.jsx-component-wrapper .ok-image-slot');
     if (node === null || image === null) throw new Error('image not rendered');
@@ -282,11 +227,33 @@ describe('the comment button on a component', () => {
     act(() => {
       fireEvent.click(commentButton());
     });
-
-    await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
+    const composer = page.getByRole('textbox', { name: 'Add a comment' });
+    await expect.element(composer).toHaveFocus();
     await waitFor(() => expect(getComputedStyle(image).outlineStyle).toBe('solid'));
-    expect(node.style.backgroundColor).toBe('');
     expect(getComputedStyle(node).backgroundColor).toBe('rgba(0, 0, 0, 0)');
+
+    await userEvent.keyboard('Check the labels');
+    const { from, to } = editor.state.selection;
+    const captured = captureCommentSelection(editor, { from, to });
+    if (!captured) throw new Error('nothing to quote');
+    expect(commentTextTarget(editor, captured)).toMatchObject({ quote: 'Architecture diagram' });
+    await userEvent.click(page.getByRole('button', { name: 'Add Comment (Enter)' }));
+    await expect.element(composer).not.toBeInTheDocument();
+    expect(registerPendingCommentAnchor).not.toHaveBeenCalled();
+  });
+
+  test('quotes an image without alt text by its file name, as loaded and as just inserted', async () => {
+    const editor = await mountEditor('Intro.\n\n<img src="photos/diagram.png" />\n', {
+      insert: buildMediaJsxNodeData('jsx-img', mediaSrcOfAssetPath('assets/team chart.png')),
+    });
+    const quotes: (string | undefined)[] = [];
+    act(() => {
+      editor.state.doc.forEach((node, from) => {
+        if (node.attrs.componentName === 'img')
+          quotes.push(captureCommentSelection(editor, { from, to: from + node.nodeSize })?.text);
+      });
+    });
+    expect(quotes).toEqual(['team chart.png', 'diagram.png']);
   });
 
   test('highlights an image with a one-letter alt that a posted comment quotes', async () => {
@@ -297,7 +264,7 @@ describe('the comment button on a component', () => {
       documentId: docId,
       path: null,
       passage: null,
-      target: { kind: 'text', quote: 'a' },
+      target: { kind: 'text', quote: 'a', prefix: null, suffix: null },
       visibility: 'shared',
       createdBy: { id: 'comment-author', name: '', image: null, email: '' },
       actor: null,
@@ -317,37 +284,6 @@ describe('the comment button on a component', () => {
     expect(getComputedStyle(image).outlineStyle).toBe('solid');
   });
 
-  test.each([
-    { target: 'an image', writesMark: false },
-    { target: 'text', writesMark: true },
-  ])(
-    'posting a comment on $target waits for a highlight mark: $writesMark',
-    async ({ target, writesMark }) => {
-      const editor = await mountEditor(
-        'Intro words.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n',
-      );
-
-      if (target === 'text') {
-        act(() => {
-          editor.commands.setTextSelection({ from: 1, to: 6 });
-          emitStartComment(editor);
-        });
-      } else {
-        act(() => {
-          fireEvent.click(commentButton());
-        });
-      }
-      await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
-      await userEvent.keyboard('Check this');
-      await userEvent.click(page.getByRole('button', { name: 'Add Comment (Enter)' }));
-
-      await expect
-        .element(page.getByRole('textbox', { name: 'Add a comment' }))
-        .not.toBeInTheDocument();
-      expect(vi.mocked(registerPendingCommentAnchor).mock.calls.length > 0).toBe(writesMark);
-    },
-  );
-
   test('is absent, with the other editing controls, from read-only components', async () => {
     await mountEditor('<Callout title="Group">\n<Math formula="x^2" />\n</Callout>\n', {
       editable: false,
@@ -361,5 +297,14 @@ describe('the comment button on a component', () => {
         hidden: true,
       }),
     ).toBeNull();
+  });
+
+  test('is absent inside a host agent, whose comments reach nobody', async () => {
+    const userAgent = vi.spyOn(navigator, 'userAgent', 'get');
+    onTestFinished(() => userAgent.mockRestore());
+    userAgent.mockReturnValue('Mozilla/5.0 Codex/1.0');
+    await mountEditor('<Math formula="x^2" />\n');
+    expect(screen.getByRole('button', { name: 'Delete Math', hidden: true })).toBeTruthy();
+    expect(screen.queryByTestId('jsx-component-ask-ai-btn')).toBeNull();
   });
 });

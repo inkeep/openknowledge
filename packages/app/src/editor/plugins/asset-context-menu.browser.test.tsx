@@ -1,4 +1,5 @@
 import type { CloudSyncedFile } from '@inkeep/openknowledge-core/desktop-bridge';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { parseCloudServer } from '@inkeep/openknowledge-core/names';
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
@@ -1420,6 +1421,7 @@ describe('image menu in single-file sessions', () => {
     brainId: '11111111-2222-4333-8444-555555555555',
     documentId: '22222222-2222-4333-8444-555555555555',
     documentPath: 'trip-notes',
+    path: storedDocumentPath('trip-notes.md'),
     docExt: '.md',
     principalId: 'principal-guest',
     capabilities: documentCapabilities({ kind: 'file_share', workspaceReadOnly: false })
@@ -1437,7 +1439,7 @@ describe('image menu in single-file sessions', () => {
     return { asked: () => asked };
   }
 
-  function renderImageMenu(fileAccess: FileAccess | null): void {
+  function renderImageMenu(fileAccess: FileAccess | null, at = { x: 10, y: 10 }): void {
     onTestFinished(() => {
       vi.unstubAllGlobals();
       switchBrainScope(getBrainScope());
@@ -1449,8 +1451,7 @@ describe('image menu in single-file sessions', () => {
           <AssetContextMenu
             request={{
               id: 1,
-              x: 10,
-              y: 10,
+              ...at,
               target: { kind: 'image', relPath: 'photo.jpg', title: 'photo.jpg' },
               restoreFocus: vi.fn(),
             }}
@@ -1475,9 +1476,10 @@ describe('image menu in single-file sessions', () => {
     await expect.poll(menuItemNames).toEqual(['Copy link', 'Copy relative path']);
   });
 
-  test('a browser brain session keeps Open in new tab', async () => {
+  test('a browser brain session keeps Open in new tab, and the menu fits the window corner it opens in', async () => {
     const config = serveConfig(false);
-    renderImageMenu(null);
+    const corner = { x: window.innerWidth - 12, y: window.innerHeight - 12 };
+    renderImageMenu(null, corner);
 
     await expect(readSharedApiConfig()).resolves.toMatchObject({ status: 'ok' });
     expect(config.asked()).toBe(1);
@@ -1487,6 +1489,18 @@ describe('image menu in single-file sessions', () => {
       'Copy relative path',
       'Show in sidebar',
     ]);
+    const menu = screen.getByRole('menu', { name: 'photo.jpg' });
+    await Promise.all(menu.getAnimations({ subtree: true }).map(({ finished }) => finished));
+    const box = menu.getBoundingClientRect();
+    expect(box.left).toBeGreaterThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(window.innerWidth);
+    expect(box.bottom).toBeLessThanOrEqual(corner.y);
+    const texts = document.createTreeWalker(menu, NodeFilter.SHOW_TEXT);
+    const label = document.createRange();
+    while (texts.nextNode()) {
+      label.selectNodeContents(texts.currentNode);
+      expect(label.getClientRects(), `${label} is on one line`).toHaveLength(1);
+    }
   });
 
   test('a Cloud file share gets the file-share menu, not the single-file one', async () => {

@@ -3,47 +3,35 @@ import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
-  type ApiHelpers,
   createPdfBuffer,
   createSizedPngBuffer,
   createWavBuffer,
   expect,
   test,
-  uniqueAssetName,
-  waitForActiveProviderSynced as waitForProvider,
+  waitForActiveProviderSynced,
 } from './_helpers';
 
 const EDITOR = '.ProseMirror:not(.composer-prosemirror)';
 
-const ownedContentPaths: string[] = [];
+const ownedContentFolders: string[] = [];
 
 test.afterEach(() => {
-  for (const path of ownedContentPaths.splice(0)) rmSync(path, { force: true });
+  for (const path of ownedContentFolders.splice(0)) rmSync(path, { recursive: true, force: true });
 });
 
-function shownImageSizes(page: Page): Promise<string[]> {
-  return page.evaluate(
-    (selector) =>
-      [...document.querySelectorAll<HTMLImageElement>(selector)]
-        .filter((img) => img.offsetParent !== null)
-        .map((img) => `${img.getAttribute('alt')}: ${img.naturalWidth}x${img.naturalHeight}`),
-    `${EDITOR} img:not(.ProseMirror-separator)`,
-  );
-}
-
-function shownAudioSeconds(page: Page): Promise<number | null> {
-  return page.evaluate((selector) => {
-    const audio = document.querySelector<HTMLAudioElement>(selector);
-    if (audio === null || !Number.isFinite(audio.duration)) return null;
-    return Math.round(audio.duration);
-  }, `${EDITOR} audio`);
-}
-
-function shownPdfPages(page: Page): Promise<number> {
-  return page.evaluate(
-    (selector) => document.querySelectorAll(selector).length,
-    `${EDITOR} canvas.ok-pdf-page`,
-  );
+function shownFiles(page: Page) {
+  return page.evaluate((editor) => {
+    const audio = document.querySelector<HTMLAudioElement>(`${editor} audio`);
+    return {
+      images: [
+        ...document.querySelectorAll<HTMLImageElement>(`${editor} img:not(.ProseMirror-separator)`),
+      ]
+        .filter((image) => image.offsetParent !== null)
+        .map((image) => `${image.naturalWidth}x${image.naturalHeight}`),
+      audioSeconds: Math.round(audio?.duration ?? 0),
+      pdfPages: document.querySelectorAll(`${editor} canvas.ok-pdf-page`).length,
+    };
+  }, EDITOR);
 }
 
 function sourceText(page: Page): Promise<string> {
@@ -52,133 +40,52 @@ function sourceText(page: Page): Promise<string> {
   );
 }
 
-interface OpenImagePage {
-  readonly file: string;
-  readonly shownAt: (size: string) => string[];
-  readonly link: string;
-  readonly sourceBefore: string;
-}
+test('files replaced on disk under the same name show their new contents in the open page', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const run = randomUUID().slice(0, 8);
+  const folder = `replaced-${run}`;
+  const onDisk = (name: string) => join(workerServer.contentDir, folder, name);
+  ownedContentFolders.push(join(workerServer.contentDir, folder));
+  const body = [
+    '# Replaced',
+    '![photo](./photo.png)',
+    `<img src="/${folder}/photo.png" alt="bare-html">`,
+    '![[photo.png]]',
+    `<audio src="/${folder}/tone.wav" />`,
+    `<Pdf src="/${folder}/paper.pdf" />`,
+    '',
+  ].join('\n\n');
+  await api.createPage(`${folder}/page.md`);
+  await api.replaceDoc(`${folder}/page`, body);
+  writeFileSync(onDisk('photo.png'), createSizedPngBuffer(64, 40));
+  writeFileSync(onDisk('tone.wav'), createWavBuffer(3, run));
+  writeFileSync(onDisk('paper.pdf'), createPdfBuffer(1));
+  await page.goto(`/#/${folder}/page.md`);
+  await waitForActiveProviderSynced(page);
+  await expect
+    .poll(() => shownFiles(page))
+    .toEqual({ images: Array(3).fill('64x40'), audioSeconds: 3, pdfPages: 1 });
+  const text = await sourceText(page);
 
-async function openPageShowingImage(
-  page: Page,
-  api: ApiHelpers,
-  contentDir: string,
-): Promise<OpenImagePage> {
-  const runId = randomUUID().slice(0, 8);
-  const name = uniqueAssetName('photo.png', runId);
-  const file = join(contentDir, name);
-  ownedContentPaths.push(file);
-  writeFileSync(file, createSizedPngBuffer(320, 200));
-  const documentPath = `replaced-${runId}`;
-  const link = `![photo](/${name})`;
-  await api.createPage(`${documentPath}.md`);
-  await api.replaceDoc(
-    documentPath,
-    `# Replaced\n\n${link}\n\n<img src="/${name}" alt="bare-html">\n\n![[${name}]]\n`,
-  );
-  await page.goto(`/#/${documentPath}.md`);
-  await waitForProvider(page);
-  const shownAt = (size: string) => [`photo: ${size}`, `bare-html: ${size}`, `${name}: ${size}`];
-  await expect.poll(() => shownImageSizes(page)).toEqual(shownAt('320x200'));
-  const sourceBefore = await sourceText(page);
-  expect(sourceBefore).toContain(link);
-  return { file, shownAt, link, sourceBefore };
-}
+  writeFileSync(onDisk('photo.png'), createSizedPngBuffer(32, 20));
+  writeFileSync(onDisk('tone.wav'), createWavBuffer(5, run));
+  writeFileSync(onDisk('paper.pdf'), createPdfBuffer(3));
 
-test.describe('asset-embed — bytes replaced under the same path while the page is open', () => {
-  test('a file overwritten in place shows its new bytes without a reload, and the link stays the plain path', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const open = await openPageShowingImage(page, api, workerServer.contentDir);
+  await expect
+    .poll(() => shownFiles(page), 'the open page shows the files overwritten in place')
+    .toEqual({ images: Array(3).fill('32x20'), audioSeconds: 5, pdfPages: 3 });
 
-    writeFileSync(open.file, createSizedPngBuffer(160, 100));
+  writeFileSync(onDisk('.photo.staging'), createSizedPngBuffer(48, 30));
+  renameSync(onDisk('.photo.staging'), onDisk('photo.png'));
 
-    await expect
-      .poll(() => shownImageSizes(page), {
-        message: 'the open page shows the overwritten bytes without a reload',
-      })
-      .toEqual(open.shownAt('160x100'));
-    expect(await sourceText(page), 'the stored link stays the plain path').toBe(open.sourceBefore);
-  });
-
-  test('a file atomically replaced by a rename shows its new bytes without a reload, and the link stays the plain path', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const open = await openPageShowingImage(page, api, workerServer.contentDir);
-    const staging = `${open.file}.staging`;
-
-    writeFileSync(staging, createSizedPngBuffer(240, 150));
-    renameSync(staging, open.file);
-
-    await expect
-      .poll(() => shownImageSizes(page), {
-        message: 'the open page shows the atomically replaced bytes without a reload',
-      })
-      .toEqual(open.shownAt('240x150'));
-    expect(await sourceText(page), 'the stored link stays the plain path').toBe(open.sourceBefore);
-  });
-
-  test('an audio file overwritten in place plays its new bytes without a reload, and the link stays the plain path', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const runId = randomUUID().slice(0, 8);
-    const name = uniqueAssetName('tone.wav', runId);
-    const file = join(workerServer.contentDir, name);
-    ownedContentPaths.push(file);
-    writeFileSync(file, createWavBuffer(3, runId));
-    const documentPath = `replaced-audio-${runId}`;
-    const link = `<audio src="/${name}" />`;
-    await api.createPage(`${documentPath}.md`);
-    await api.replaceDoc(documentPath, `# Replaced audio\n\n${link}\n`);
-    await page.goto(`/#/${documentPath}.md`);
-    await waitForProvider(page);
-    await expect.poll(() => shownAudioSeconds(page)).toBe(3);
-    const sourceBefore = await sourceText(page);
-    expect(sourceBefore).toContain(link);
-
-    writeFileSync(file, createWavBuffer(5, runId));
-
-    await expect
-      .poll(() => shownAudioSeconds(page), {
-        message: 'the open page plays the overwritten audio without a reload',
-      })
-      .toBe(5);
-    expect(await sourceText(page), 'the stored link stays the plain path').toBe(sourceBefore);
-  });
-
-  test('a PDF overwritten in place renders its new pages without a reload, and the link stays the plain path', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    const runId = randomUUID().slice(0, 8);
-    const name = uniqueAssetName('doc.pdf', runId);
-    const file = join(workerServer.contentDir, name);
-    ownedContentPaths.push(file);
-    writeFileSync(file, createPdfBuffer(1));
-    const documentPath = `replaced-pdf-${runId}`;
-    const link = `<Pdf src="/${name}" />`;
-    await api.createPage(`${documentPath}.md`);
-    await api.replaceDoc(documentPath, `# Replaced PDF\n\n${link}\n`);
-    await page.goto(`/#/${documentPath}.md`);
-    await waitForProvider(page);
-    await expect.poll(() => shownPdfPages(page)).toBe(1);
-    const sourceBefore = await sourceText(page);
-    expect(sourceBefore).toContain(link);
-
-    writeFileSync(file, createPdfBuffer(3));
-
-    await expect
-      .poll(() => shownPdfPages(page), {
-        message: 'the open page renders the overwritten PDF without a reload',
-      })
-      .toBe(3);
-    expect(await sourceText(page), 'the stored link stays the plain path').toBe(sourceBefore);
-  });
+  await expect
+    .poll(
+      async () => (await shownFiles(page)).images,
+      'the open page shows the file renamed into place',
+    )
+    .toEqual(Array(3).fill('48x30'));
+  expect(await sourceText(page), 'the page still links the plain paths').toBe(text);
 });

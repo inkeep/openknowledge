@@ -22,11 +22,8 @@ import { SETUP_NON_RESULT_REPORTER } from './tests/stress/_helpers/setup-non-res
  * injection via `dispatchEvent(new ClipboardEvent(...))`, not real browser
  * clipboard APIs, so cross-browser clipboard differences (Safari
  * user-activation rules, Firefox async clipboard restrictions) aren't
- * exercised. The one exception is the FR8 clipboard-denial case in
- * link-authoring-apex.e2e.ts, which runs a fresh context with clipboard-read
- * withheld to assert the real permission gate degrades silently — it needs no
- * cross-browser matrix either (the denial path is host-agnostic). Running 3×
- * browsers adds ~10 minutes of CI time with zero additional coverage.
+ * exercised. Running 3× browsers adds ~10 minutes of CI time with zero
+ * additional coverage.
  *
  * If future tests exercise REAL browser clipboard reads/writes that DO vary by
  * engine, add per-file project scoping for those tests only — not a global 3×

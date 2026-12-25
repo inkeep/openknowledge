@@ -388,36 +388,36 @@ const closedNodePage = [
   '| c | d |',
 ].join('\n');
 
-test.each([
-  ['a fenced code block', byType('codeBlock')],
-  ['an inline JSX element', byType('jsxInline')],
-  ['an image card', byType('jsxComponent', 'img')],
-  ['a file embed card', byType('jsxComponent', 'WikiEmbedFile')],
-  ['a math card', byType('jsxComponent', 'DollarMath')],
-])('a sidebar item never lands inside %s', (_label, matches) => {
+test('a sidebar item can land in text, a list, a table or a callout, never inside code, a card or raw source', () => {
   const editor = mountPage(closedNodePage);
+  const closed = (matches: (node: ProseMirrorNode) => boolean) =>
+    isClosedToSidebarDrop(findNode(editor, matches));
 
-  expect(isClosedToSidebarDrop(findNode(editor, matches))).toBe(true);
-});
+  expect({
+    paragraph: closed(byType('paragraph')),
+    heading: closed(byType('heading')),
+    blockquote: closed(byType('blockquote')),
+    listItem: closed(byType('listItem')),
+    tableCell: closed(byType('tableCell')),
+    callout: closed(byType('jsxComponent', 'Callout')),
+  }).toEqual({
+    paragraph: false,
+    heading: false,
+    blockquote: false,
+    listItem: false,
+    tableCell: false,
+    callout: false,
+  });
+  expect({
+    codeBlock: closed(byType('codeBlock')),
+    inlineJsx: closed(byType('jsxInline')),
+    image: closed(byType('jsxComponent', 'img')),
+    fileCard: closed(byType('jsxComponent', 'WikiEmbedFile')),
+    math: closed(byType('jsxComponent', 'DollarMath')),
+  }).toEqual({ codeBlock: true, inlineJsx: true, image: true, fileCard: true, math: true });
 
-test('a sidebar item never lands inside an unknown component shown as raw source', () => {
-  const editor = mountPage('Bravo');
   const { schema } = editor.state;
-  const card = schema.nodes.rawMdxFallback?.create(null, schema.text('<Widget title="w" />'));
-  if (!card) throw new Error('schema has no raw MDX fallback node');
-
-  expect(isClosedToSidebarDrop(card)).toBe(true);
-});
-
-test.each([
-  ['a paragraph', byType('paragraph')],
-  ['a heading', byType('heading')],
-  ['a blockquote', byType('blockquote')],
-  ['a list item', byType('listItem')],
-  ['a table cell', byType('tableCell')],
-  ['a callout with a body', byType('jsxComponent', 'Callout')],
-])('a sidebar item can land inside %s', (_label, matches) => {
-  const editor = mountPage(closedNodePage);
-
-  expect(isClosedToSidebarDrop(findNode(editor, matches))).toBe(false);
+  const raw = schema.nodes.rawMdxFallback?.create(null, schema.text('<Widget title="w" />'));
+  if (!raw) throw new Error('schema has no raw MDX fallback node');
+  expect(isClosedToSidebarDrop(raw)).toBe(true);
 });

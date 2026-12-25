@@ -73,11 +73,9 @@ const refreshListeners = new Set<RefreshListener>();
 const refreshOutcomeListeners = new Set<RefreshOutcomeListener>();
 const documentIndexListeners = new Set<() => void>();
 let soleDocumentIndex: DocumentIndex | null = null;
-let testPageListCacheSnapshot: PageListCacheSnapshot | null = null;
 
 registerBrainScopeReset(() => {
   currentSnapshot = null;
-  testPageListCacheSnapshot = null;
   activeRefreshAttemptId = null;
   refreshScheduled = false;
   listedRefreshAttempt = 0;
@@ -296,27 +294,6 @@ export function invalidatePageListCache(): void {
   }
 }
 
-if (typeof window !== 'undefined' && import.meta.env?.DEV) {
-  window.__test_pageListCache = {
-    invalidate: () => {
-      testPageListCacheSnapshot = currentSnapshot;
-      invalidatePageListCache();
-      return testPageListCacheSnapshot !== null;
-    },
-    beginRefresh: () => beginPageListRefresh(),
-    isNull: () => getPageListCache() === null,
-    republish: () => {
-      if (testPageListCacheSnapshot === null) return false;
-      const snapshot = testPageListCacheSnapshot;
-      testPageListCacheSnapshot = null;
-      const attemptId = pageListRefreshInFlightAttempt();
-      setPageListCache(snapshot);
-      if (attemptId !== null) endPageListRefresh(attemptId);
-      return true;
-    },
-  };
-}
-
 export function subscribePageListCache(listener: CacheListener): () => void {
   listeners.add(listener);
   const snapshot = getPageListCache();
@@ -359,7 +336,6 @@ export function subscribePageListRefreshOutcomes(listener: RefreshOutcomeListene
 
 export function __resetPageListCacheForTests(): void {
   currentSnapshot = null;
-  testPageListCacheSnapshot = null;
   nextRefreshAttemptId = 0;
   activeRefreshAttemptId = null;
   refreshScheduled = false;
@@ -371,6 +347,5 @@ export function __resetPageListCacheForTests(): void {
   soleDocumentIndex = null;
   if (typeof window !== 'undefined' && import.meta.env?.DEV) {
     delete (window as unknown as { __okPageListCache?: PageListCacheSnapshot }).__okPageListCache;
-    delete window.__test_pageListCache;
   }
 }

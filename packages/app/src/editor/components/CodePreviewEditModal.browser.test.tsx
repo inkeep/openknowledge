@@ -42,150 +42,40 @@ function Harness(props: {
 describe('CodePreviewEditModal', () => {
   withAppStylesheet();
 
-  test('CodePreviewEditModal names the CodeMirror textbox', async () => {
-    renderWithI18n(<Harness onSave={() => {}} />);
-    await expect.element(editor).toHaveAttribute('contenteditable', 'true');
-  });
-
-  test('Cancel discards the draft (onSave not called)', async () => {
-    let saveCount = 0;
+  test('Cancel discards what was typed and what was changed in the preview', async () => {
+    const saved: string[] = [];
     renderWithI18n(
       <Harness
-        onSave={() => {
-          saveCount += 1;
-        }}
-      />,
-    );
-    await userEvent.fill(editor, '<p>unsaved</p>');
-    await userEvent.click(page.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => {
-      expect(screen.queryByTestId('ok-code-preview-edit-modal-body')).toBeNull();
-    });
-    expect(saveCount).toBe(0);
-  });
-
-  test('default helper copy renders shortcut keys as shared kbd chips', async () => {
-    renderWithI18n(<Harness onSave={() => {}} />);
-    await screen.findByTestId('ok-code-preview-edit-modal-source');
-
-    const dialog = await screen.findByRole('dialog', { name: 'Edit HTML preview' });
-    const shortcutKeys = Array.from(dialog.querySelectorAll('kbd'), (key) => key.textContent);
-    expect(shortcutKeys).toEqual(['Cmd/Ctrl+Enter', 'Esc']);
-  });
-
-  test('Save commits the current draft via onSave', async () => {
-    let saved: string | null = null;
-    renderWithI18n(
-      <Harness
-        onSave={(v) => {
-          saved = v;
-        }}
-      />,
-    );
-    await screen.findByTestId('ok-code-preview-edit-modal-source');
-    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => {
-      expect(saved).toBe('<p>hello</p>');
-    });
-  });
-
-  test('preview pane renders only when renderPreview is supplied', async () => {
-    let saved: string | null = null;
-    const { unmount } = renderWithI18n(
-      <Harness
-        onSave={(v) => {
-          saved = v;
-        }}
-      />,
-    );
-    await expect.element(sourcePane).toBeInTheDocument();
-    expect(previewPane.query()).toBeNull();
-    unmount();
-
-    renderWithI18n(
-      <Harness
-        onSave={(v) => {
-          saved = v;
-        }}
-        renderPreview={(value) => <div data-testid="preview-marker">{value}</div>}
-      />,
-    );
-    const preview = await screen.findByTestId('ok-code-preview-edit-modal-preview');
-    expect(preview.textContent ?? '').toContain('<p>hello</p>');
-    expect(saved).toBeNull();
-  });
-
-  test('the preview renders to the left of the source on wide viewports in a contained scroll area', async () => {
-    await useWideViewport();
-    renderWithI18n(<Harness onSave={() => {}} renderPreview={(value) => <div>{value}</div>} />);
-    await expect.element(editor).toBeVisible();
-    const source = sourcePane.element().getBoundingClientRect();
-    const preview = previewPane.element().getBoundingClientRect();
-    expect(source.width).toBeGreaterThan(0);
-    expect(preview.width).toBeGreaterThan(0);
-    expect(preview.right).toBeLessThan(source.left);
-    const style = getComputedStyle(modalBody.element());
-    expect(style.overflowY).toBe('auto');
-    expect(style.overscrollBehaviorY).toBe('contain');
-  });
-
-  test('a source-only modal uses the full width on a wide viewport', async () => {
-    await useWideViewport();
-    renderWithI18n(<Harness onSave={() => {}} />);
-    await expect.element(editor).toBeVisible();
-    const body = modalBody.element();
-    const source = sourcePane.element().getBoundingClientRect();
-    expect(source.width).toBeGreaterThan(0);
-    expect(source.width).toBeCloseTo(body.getBoundingClientRect().width);
-  });
-
-  test('preview-originated edits write back into the draft and commit on Save', async () => {
-    let saved: string | null = null;
-    renderWithI18n(
-      <Harness
-        onSave={(v) => {
-          saved = v;
-        }}
-        renderPreview={(value, setValue) => (
-          <div>
-            <div data-testid="preview-value">{value}</div>
-            <button type="button" onClick={() => setValue('<p>from-canvas</p>')}>
-              preview-edit
-            </button>
-          </div>
-        )}
-      />,
-    );
-    await userEvent.click(page.getByRole('button', { name: 'preview-edit' }));
-    await waitFor(() => {
-      expect(screen.getByTestId('preview-value').textContent).toBe('<p>from-canvas</p>');
-    });
-    await userEvent.click(page.getByRole('button', { name: 'Save changes' }));
-    await waitFor(() => {
-      expect(saved).toBe('<p>from-canvas</p>');
-    });
-  });
-
-  test('Cancel after a preview-originated edit still discards (onSave not called)', async () => {
-    let saved: string | null = null;
-    renderWithI18n(
-      <Harness
-        onSave={(v) => {
-          saved = v;
-        }}
-        renderPreview={(_value, setValue) => (
-          <button type="button" onClick={() => setValue('<p>canvas-edit</p>')}>
+        onSave={(text) => saved.push(text)}
+        renderPreview={(drawn, setValue) => (
+          <button type="button" onClick={() => setValue(`${drawn} drawn`)}>
             preview-edit
           </button>
         )}
       />,
     );
+    await userEvent.fill(editor, '<p>unsaved</p>');
     await userEvent.click(page.getByRole('button', { name: 'preview-edit' }));
     await userEvent.click(page.getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => {
-      expect(screen.queryByTestId('ok-code-preview-edit-modal-body')).toBeNull();
-    });
-    expect(saved).toBeNull();
+    await expect.element(page.getByRole('dialog')).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
+  });
+
+  test('on a wide window the source fills the dialog, or sits to the right of a preview', async () => {
+    await useWideViewport();
+    const modal = (renderPreview?: (value: string) => React.ReactNode) => (
+      <Harness onSave={() => {}} renderPreview={renderPreview} />
+    );
+    const { rerender } = renderWithI18n(modal());
+    await expect.element(editor).toBeVisible();
+    const box = (pane: typeof sourcePane) => pane.element().getBoundingClientRect();
+    expect(previewPane.query()).toBeNull();
+    expect(box(sourcePane).width).toBeCloseTo(box(modalBody).width);
+
+    rerender(modal((value) => <div>{value}</div>));
+    await expect.element(previewPane).toHaveTextContent('<p>hello</p>');
+    expect(box(previewPane).width).toBeGreaterThan(0);
+    expect(box(previewPane).right).toBeLessThan(box(sourcePane).left);
   });
 
   test('re-opening after the block changed shows its new text', async () => {

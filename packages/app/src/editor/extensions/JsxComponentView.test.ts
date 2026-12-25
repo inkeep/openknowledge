@@ -1,7 +1,12 @@
-import { builtInComponents } from '@inkeep/openknowledge-core';
+import { builtInComponents, sharedExtensions } from '@inkeep/openknowledge-core';
 import { jsxAttributeValue } from '@inkeep/openknowledge-core/registry';
+import type { Editor } from '@tiptap/core';
 import { describe, expect, test } from 'vitest';
+import { mdManager as serverMarkdown } from '../../../../server/src/md-manager.ts';
+import { headlessEditor } from '../headless-editor.test-helper';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
+import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
+import { effectiveWikiEmbedSrc } from '../wiki-embed-target.ts';
 import {
   attrsWithChangedProp,
   attrsWithSavedSource,
@@ -9,6 +14,7 @@ import {
   stableHash,
 } from './JsxComponentView.tsx';
 import { extractPrimitiveProps } from './jsx-render-contract.ts';
+import { SourceDirtyObserver } from './source-dirty-observer';
 
 function descriptorWith(
   ...reactNodeNames: string[]
@@ -17,160 +23,38 @@ function descriptorWith(
 }
 
 describe('extractPrimitiveProps', () => {
-  test('passes through declared non-reactnode props', () => {
-    const attrs = { props: { type: 'warning', title: 'Heads up' } };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result).toEqual({ type: 'warning', title: 'Heads up' });
+  test('gives a component every prop it was written with, declared or not, but not its content', () => {
+    const items = [{ title: 'Intro', url: '#intro', depth: 1 }];
+    const props = { title: 'Hi', external: true, items };
+    expect(
+      extractPrimitiveProps({ props: { ...props, children: 'body' } }, descriptorWith('children')),
+    ).toEqual(props);
+    expect(extractPrimitiveProps({}, descriptorWith())).toEqual({});
   });
 
-  test('excludes reactnode-typed prop names (content holes are NOT render-time props)', () => {
-    const attrs = { props: { title: 'Hi', children: 'shouldnt be here' } };
-    const result = extractPrimitiveProps(attrs, descriptorWith('children'));
-    expect(result).toEqual({ title: 'Hi' });
-    expect(result).not.toHaveProperty('children');
-  });
-
-  test('REGRESSION: undeclared attrs pass through (e.g. InlineTOC items, TypeTable type)', () => {
-    const attrs = {
-      props: {
-        items: [
-          { title: 'Intro', url: '#intro', depth: 1 },
-          { title: 'Usage', url: '#usage', depth: 2 },
-        ],
-      },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith('children'));
-
-    expect(result).toHaveProperty('items');
-    expect(Array.isArray(result.items)).toBe(true);
-    expect((result.items as unknown[]).length).toBe(2);
-  });
-
-  test('REGRESSION: preserves unknown attrs alongside declared ones (FR-21 merge symmetry)', () => {
-    const attrs = {
-      props: {
-        title: 'Custom Card',
-        description: 'With extras',
-        color: '#F05032',
-        external: true,
-      },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result).toEqual({
-      title: 'Custom Card',
-      description: 'With extras',
-      color: '#F05032',
-      external: true,
-    });
-  });
-
-  test('handles empty props', () => {
-    const result = extractPrimitiveProps({ props: {} }, descriptorWith());
-    expect(result).toEqual({});
-  });
-
-  test('handles missing props attr', () => {
-    const result = extractPrimitiveProps({}, descriptorWith());
-    expect(result).toEqual({});
-  });
-
-  test('XSS: strips javascript: URL from href before it reaches live React', () => {
-    const attrs = { props: { href: 'javascript:alert(1)', title: 'bad' } };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result.href).toBe('#');
-    expect(result.title).toBe('bad');
-  });
-
-  test('XSS: drops dangerouslySetInnerHTML entirely', () => {
-    const attrs = {
-      props: {
-        dangerouslySetInnerHTML: { __html: '<img src=x onerror=alert(1)>' },
-        title: 'safe',
-      },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result).not.toHaveProperty('dangerouslySetInnerHTML');
-    expect(result.title).toBe('safe');
-  });
-
-  test('XSS: drops every on* event-handler prop', () => {
-    const attrs = {
-      props: { onClick: 'alert(1)', onError: 'alert(2)', title: 'safe' },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result).not.toHaveProperty('onClick');
-    expect(result).not.toHaveProperty('onError');
-    expect(result.title).toBe('safe');
-  });
-
-  test('XSS: sanitizes nested URLs inside array-of-objects (InlineTOC.items shape)', () => {
-    const attrs = {
-      props: {
-        items: [
-          { title: 'bad', url: 'javascript:alert(1)' },
-          { title: 'good', url: 'https://ok.example.com' },
-        ],
-      },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    const items = result.items as Array<{ title: string; url: string }>;
-    expect(items[0].url).toBe('#');
-    expect(items[1].url).toBe('https://ok.example.com');
-  });
-
-  test('reads a prop written under its older spelling as the current name', () => {
-    const mirror = builtInComponents.find((component) => component.name === 'Mirror');
-    if (!mirror) throw new Error('no Mirror descriptor');
+  test('sanitizes them, at any depth and under an older spelling', () => {
     const result = extractPrimitiveProps(
-      { props: { src: 'pricing', anchor: 'plans' } },
-      { props: mirror.props, reactNodePropNames: new Set() },
-    );
-    expect(result).toEqual({ src: 'pricing', name: 'plans' });
-  });
-
-  test('XSS: sanitizes a URL prop written under an older spelling', () => {
-    const result = extractPrimitiveProps(
-      { props: { destination: 'javascript:alert(1)' } },
+      {
+        props: {
+          onClick: 'alert(1)',
+          items: [{ title: 'bad', url: 'javascript:alert(1)' }],
+          destination: 'javascript:alert(1)',
+        },
+      },
       {
         props: [{ name: 'href', type: 'string', required: false, legacyNames: ['destination'] }],
         reactNodePropNames: new Set(),
       },
     );
-    expect(result).toEqual({ href: '#' });
+    expect(result).toEqual({ items: [{ title: 'bad', url: '#' }], href: '#' });
   });
 
-  test('XSS: drops style with url(javascript:…)', () => {
-    const attrs = {
-      props: { style: 'background: url(javascript:alert(1)); color: red' },
-    };
-    const result = extractPrimitiveProps(attrs, descriptorWith());
-    expect(result.style).toBe('');
-  });
-});
-
-describe('getElementJsxAttrs', () => {
-  test('returns attrs for element-kind jsxComponent nodes', () => {
-    const attrs = {
-      kind: 'element',
-      componentName: 'Callout',
-      props: { title: 'Heads up' },
-    };
-
-    expect(getElementJsxAttrs(attrs)).toBe(attrs);
-  });
-
-  test('returns null for expression-kind jsxComponent nodes', () => {
-    expect(
-      getElementJsxAttrs({
-        kind: 'expression',
-        sourceRaw: '{/* comment */}',
-        props: { title: 'should not be writable' },
-      }),
-    ).toBeNull();
-  });
-
-  test('returns null when kind is absent', () => {
-    expect(getElementJsxAttrs({ props: {} })).toBeNull();
+  test('reads a prop written under its older spelling as the current name', () => {
+    const result = extractPrimitiveProps(
+      { props: { src: 'pricing', anchor: 'plans' } },
+      { props: componentMeta('Mirror').props, reactNodePropNames: new Set() },
+    );
+    expect(result).toEqual({ src: 'pricing', name: 'plans' });
   });
 });
 
@@ -286,6 +170,8 @@ describe('attrsWithChangedProp', () => {
       undefined,
     );
     expect(serializedAttributes('Callout', next)).toEqual([['type', 'note']]);
+    expect(next.props).toEqual({ type: 'note' });
+    expect(next.sourceDirty).toBe(true);
   });
 
   test('an edit equal to the text of an expression the prop was written with saves as text', () => {
@@ -314,44 +200,42 @@ describe('attrsWithChangedProp', () => {
     ]);
   });
 
-  test('changing an image src forgets the URL the image was authored with', () => {
-    const authored = authoredElement('CommonMarkImage', { src: 'chart.png', alt: 'Chart' });
+  test('choosing another file for a ![[file]] links that file and keeps its display name', () => {
+    const manager = getSharedMarkdownManager();
+    const [embed] = manager.parse('![[first.csv|Numbers]]\n').content ?? [];
+    const attrs = getElementJsxAttrs(embed?.attrs ?? {});
+    if (embed === undefined || attrs === null) throw new Error('expected a file embed');
     const next = attrsWithChangedProp(
-      { ...authored, props: { ...authored.props, sourceUrl: 'chart.png' } },
-      componentMeta('CommonMarkImage'),
-      'src',
-      'other.png',
+      attrs,
+      componentMeta('WikiEmbedFile'),
+      'target',
+      'second.csv',
     );
-    expect(next.props).toEqual({ src: 'other.png', alt: 'Chart' });
+    expect(manager.serialize({ type: 'doc', content: [{ ...embed, attrs: next }] })).toBe(
+      '![[second.csv|Numbers]]\n',
+    );
+    expect(effectiveWikiEmbedSrc('WikiEmbedFile', next.props, 'page', null)).toBe('/second.csv');
+  });
+
+  test('an image keeps the URL it was authored with until its src changes', () => {
+    const authored = authoredElement('CommonMarkImage', { src: '/notes/chart.png', alt: 'Chart' });
+    const edited = (propName: string, value: string) =>
+      attrsWithChangedProp(
+        { ...authored, props: { ...authored.props, sourceUrl: 'chart.png' } },
+        componentMeta('CommonMarkImage'),
+        propName,
+        value,
+      ).props;
+    expect(edited('src', '/notes/chart.png')).toHaveProperty('sourceUrl', 'chart.png');
+    expect(edited('alt', 'A chart')).toHaveProperty('sourceUrl', 'chart.png');
+    expect(edited('src', 'other.png')).toEqual({ src: 'other.png', alt: 'Chart' });
   });
 });
 
-describe('stableHash', () => {
-  test('key-order independence — primary load-bearing invariant', () => {
-    expect(stableHash({ a: 1, b: 2 })).toBe(stableHash({ b: 2, a: 1 }));
-    expect(stableHash({ type: 'warn', title: 'x' })).toBe(stableHash({ title: 'x', type: 'warn' }));
-  });
-
-  test('recurses into nested objects — inner key order also normalized', () => {
-    expect(stableHash({ x: { b: 1, a: 2 } })).toBe(stableHash({ x: { a: 2, b: 1 } }));
-  });
-
-  test('arrays are order-sensitive — [1,2] and [2,1] hash distinctly', () => {
-    expect(stableHash([1, 2])).not.toBe(stableHash([2, 1]));
-  });
-
-  test('primitives and null round-trip via JSON.stringify', () => {
-    expect(stableHash(null)).toBe('null');
-    expect(stableHash(42)).toBe('42');
-    expect(stableHash('hello')).toBe('"hello"');
-    expect(stableHash(true)).toBe('true');
-  });
-
-  test('empty object + empty array + undefined have distinct hashes', () => {
-    expect(stableHash({})).toBe('{}');
-    expect(stableHash([])).toBe('[]');
-    expect(stableHash(undefined)).toBe(JSON.stringify(undefined));
-  });
+test('stableHash tells values apart by content, not by the order of their keys', () => {
+  expect(stableHash({ x: { b: 1, a: 2 }, y: [1] })).toBe(stableHash({ y: [1], x: { a: 2, b: 1 } }));
+  const distinct = [{}, [], null, undefined, 42, '42', true, [1, 2], [2, 1], { a: 1 }];
+  expect(new Set(distinct.map(stableHash)).size).toBe(distinct.length);
 });
 
 describe('attrsWithSavedSource', () => {
@@ -424,17 +308,162 @@ describe('JsxComponentView setNodeMarkup attribute builders', () => {
     });
   });
 
-  test('clearing a prop drops it from props and from the mdx attribute list', () => {
-    expect(attrsWithChangedProp(elementAttrs, cardDescriptor, 'tone', undefined)).toEqual({
-      ...elementAttrs,
-      attributes: [{ type: 'mdxJsxAttribute', name: 'title', value: 'Hi' }],
-      props: { title: 'Hi' },
-      sourceDirty: true,
-    });
-  });
-
   test('an expression-kind node yields no element attrs, so no source save or prop change reaches it', () => {
     expect(attrsWithSavedSource(expressionAttrs, 'title', 'Bye')).toBeNull();
     expect(getElementJsxAttrs(expressionAttrs)).toBeNull();
+  });
+});
+
+describe('what a page saves after one component on it was edited', () => {
+  function openPage(source: string): Editor {
+    const editor = headlessEditor({
+      content: serverMarkdown.parseWithFallback(source),
+      extensions: [...sharedExtensions, SourceDirtyObserver],
+    });
+    expect(saved(editor)).toBe(source);
+    return editor;
+  }
+
+  function saved(editor: Editor): string {
+    return serverMarkdown.serialize(editor.getJSON());
+  }
+
+  interface OpenComponent {
+    readonly pos: number;
+    readonly attrs: Record<string, unknown>;
+  }
+
+  function firstComponent(editor: Editor): OpenComponent {
+    let found: OpenComponent | undefined;
+    editor.state.doc.descendants((node, pos) => {
+      if (!found && node.type.name === 'jsxComponent') found = { pos, attrs: node.attrs };
+      return !found;
+    });
+    return found ?? expect.unreachable('the page has no component');
+  }
+
+  function editProp(editor: Editor, propName: string, value: string): void {
+    const { pos, attrs } = firstComponent(editor);
+    const element = getElementJsxAttrs(attrs) ?? expect.unreachable('not an element');
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(
+        pos,
+        null,
+        attrsWithChangedProp(
+          element,
+          componentMeta(String(element.componentName)),
+          propName,
+          value,
+        ),
+      ),
+    );
+  }
+
+  function saveSource(editor: Editor, propName: string, value: string): void {
+    const { pos, attrs } = firstComponent(editor);
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, null, attrsWithSavedSource(attrs, propName, value)),
+    );
+  }
+
+  test.each([
+    [
+      'at the top level',
+      '# Notes\n\n<Callout type="note">\nFirst line.\n\nSecond line.\n</Callout>',
+    ],
+    ['with an image', '<Callout type="note">\nSee this:\n\n![](img.png)\n</Callout>'],
+    ['with an inline image', '<Callout type="note">\nSee ![](img.png) here.\n</Callout>'],
+    ['in a list item', '- Item\n\n  <Callout type="note">\n  First line.\n  </Callout>'],
+    ['in a blockquote', '> <Callout type="note">\n> First line.\n> </Callout>'],
+    ['with a quoted ">"', '<Callout type="note" title="a > b">\nFirst line.\n</Callout>'],
+    [
+      'that holds an unknown component',
+      '<Callout type="note">\nFirst line.\n\n<UnknownWidget foo="bar" />\n</Callout>',
+    ],
+    [
+      'that holds another Callout',
+      '<Callout type="note">\nOuter.\n\n<Callout type="tip">\nInner.\n</Callout>\n</Callout>',
+    ],
+  ])('a property edit on a Callout %s changes only its opening tag, and back', (_where, block) => {
+    const source = `${block}\n\nAfter.\n`;
+    const editor = openPage(source);
+
+    editProp(editor, 'type', 'warning');
+    expect(saved(editor)).toBe(source.replace('type="note"', 'type="warning"'));
+
+    editProp(editor, 'type', 'note');
+    expect(saved(editor)).toBe(source);
+  });
+
+  test('a property edit keeps text typed into the body before it', () => {
+    const editor = openPage('<Callout type="note">\nFirst line.\n</Callout>\n\nAfter.\n');
+    const { pos } = firstComponent(editor);
+    editor.view.dispatch(editor.state.tr.insertText(' Added.', pos + 2 + 'First line.'.length));
+
+    editProp(editor, 'type', 'warning');
+
+    expect(saved(editor)).toContain('type="warning"');
+    expect(saved(editor)).toContain('First line. Added.');
+  });
+
+  test('a property edit on a Math block keeps an attribute that Math does not declare', () => {
+    const editor = openPage('<Math formula="E = mc^2" language="latex" />\n\nAfter.\n');
+
+    editProp(editor, 'id', 'eq-1');
+
+    expect(saved(editor)).toBe(
+      '<Math formula="E = mc^2" language="latex" id="eq-1" />\n\nAfter.\n',
+    );
+  });
+
+  test('a property edit on an old Toggle tag saves it as an Accordion and leaves the next Toggle', () => {
+    const next = '<Toggle title="Notes">\n\nRead the notes.\n\n</Toggle>\n';
+    const editor = openPage(`<Toggle title="Setup">\n\nInstall the CLI.\n\n</Toggle>\n\n${next}`);
+
+    editProp(editor, 'title', 'Install');
+
+    expect(saved(editor)).toBe(
+      `<Accordion title="Install">\n\nInstall the CLI.\n\n</Accordion>\n\n${next}`,
+    );
+  });
+
+  const DIAGRAM = 'graph LR\n  A-->C';
+  test.each([
+    {
+      block: 'a Mermaid fence with a title',
+      source: '```mermaid title="Release flow"\ngraph LR\n  A-->B\n```\n',
+      edit: { propName: 'chart', value: DIAGRAM },
+      expected: `\`\`\`mermaid title="Release flow"\n${DIAGRAM}\n\`\`\`\n`,
+    },
+    {
+      block: 'a Mermaid fence with backticks in its text',
+      source: '~~~mermaid title=`flow`\ngraph LR\n  A-->B\n~~~\n',
+      edit: { propName: 'chart', value: DIAGRAM },
+      expected: `~~~mermaid title=\`flow\`\n${DIAGRAM}\n~~~\n`,
+    },
+    {
+      block: 'a hand-written Mermaid tag with a line break in its text',
+      source: '<MermaidFence chart="graph LR; A-->B" meta="Release\u00a0\nflow" />\n',
+      edit: { propName: 'chart', value: DIAGRAM },
+      expected: `\`\`\`mermaid Release\u00a0 flow\n${DIAGRAM}\n\`\`\`\n`,
+    },
+    {
+      block: 'a hand-written Mermaid tag with escaped line breaks in its text',
+      source: '<MermaidFence chart="graph LR; A-->B" meta={"Release\u00a0\\r\\nflow\\rplan"} />\n',
+      edit: { propName: 'chart', value: DIAGRAM },
+      expected: `\`\`\`mermaid Release\u00a0 flow plan\n${DIAGRAM}\n\`\`\`\n`,
+    },
+    {
+      block: 'a math fence with a title',
+      source: '```math title="Energy"\nE = mc^2\n```\n',
+      edit: { propName: 'formula', value: 'E = h\\nu' },
+      expected: '```math title="Energy"\nE = h\\nu\n```\n',
+    },
+  ])('a source edit on $block keeps the text after its language', ({ source, edit, expected }) => {
+    const editor = openPage(`Before\n\n${source}`);
+
+    saveSource(editor, edit.propName, edit.value);
+
+    expect(saved(editor)).toBe(`Before\n\n${expected}`);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { skillFileLivePath } from '../constants/cc1.ts';
 import {
+  decodeHrefAnchor,
   decodeHrefPathSegment,
   encodeHrefPath,
   encodeHrefPathSegment,
@@ -255,6 +256,12 @@ describe('resolveInternalHrefPath', () => {
       });
     }
   });
+});
+
+test('a section address is decoded once, and kept as written where it is no escape', () => {
+  expect(decodeHrefAnchor('my%20heading')).toBe('my heading');
+  expect(decodeHrefAnchor('100%2525')).toBe('100%25');
+  expect(decodeHrefAnchor('100% done')).toBe('100% done');
 });
 
 describe('encodeHrefPathSegment', () => {

@@ -1,0 +1,348 @@
+import type { Editor } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
+import { Sparkles } from 'lucide-react';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { type Locator, page, userEvent } from 'vitest/browser';
+import { ParkingActivity } from '@/lib/activity-park';
+import {
+  __resetFileOpsCapabilityStoreForTests,
+  DISK_FILE_OPS_CAPABILITIES,
+  setFileOpsCapabilities,
+} from '@/lib/file-ops-capability-store';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { EditorDocumentActivityProvider } from '../document-activity-context';
+import { EditorContent } from '../EditorContent';
+import { InteractionLayerView } from '../interaction-layer';
+import { getInteractionLayer } from '../interaction-layer-host';
+import { buildPageEditor, savedMarkdown } from '../page-editor.test-helper';
+import { suggestionMenuProps } from '../suggestion-menu/suggestion-menu-props.test-helper';
+import { getComponentItems } from './component-items';
+import { subscribeToEmojiPickerOpens } from './emoji-picker-event';
+import type { SlashCommandItem } from './items';
+import { SlashCommandMenu } from './SlashCommandMenu';
+
+vi.mock('@/components/PageListContext', async (importOriginal) => {
+  const { pageListDouble } = await import('@/components/page-list-double.test-helper');
+  const pageList = pageListDouble({
+    assetPaths: new Set(['test.png']),
+    pages: new Set(['flow.excalidraw', 'notes.md']),
+  });
+  return {
+    ...(await importOriginal<typeof import('@/components/PageListContext')>()),
+    usePageList: () => pageList,
+    useOptionalPageList: () => pageList,
+  };
+});
+
+const createBoard = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/create-page', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/create-page')>()),
+  createPageFromSeedAndUpdate: createBoard,
+}));
+
+vi.mock('@/lib/collaboration-session-context', () => ({
+  useCollaborationSession: () => null,
+}));
+
+const PANE_HEIGHT = 360;
+
+function EditorPage({ editor, shown }: { editor: Editor; shown: boolean }) {
+  return (
+    <ParkingActivity visible={shown}>
+      <div
+        className="editor-doc-scroll fixed inset-x-0 top-5 overflow-y-auto"
+        style={{ height: PANE_HEIGHT }}
+      >
+        <div className="tiptap-editor h-full">
+          <EditorDocumentActivityProvider active={shown} documentPath="notes.md">
+            <EditorContent editor={editor} className="tiptap-editor-portal-content h-full" />
+          </EditorDocumentActivityProvider>
+          <InteractionLayerView store={getInteractionLayer(editor).store} />
+        </div>
+      </div>
+    </ParkingActivity>
+  );
+}
+
+async function openPage(markdown = '') {
+  const { editor } = buildPageEditor(markdown);
+  const view = renderWithI18n(<EditorPage editor={editor} shown />);
+  onTestFinished(() => view.unmount());
+  editor.commands.focus('end');
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+  const pane = editor.view.dom.closest<HTMLElement>('.editor-doc-scroll');
+  if (pane === null) throw new Error('the editor is not in its scrolling page');
+  return {
+    editor,
+    pane,
+    leave: () => view.rerender(<EditorPage editor={editor} shown={false} />),
+  };
+}
+
+async function pick(editor: Editor, command: string): Promise<void> {
+  editor.commands.insertContent(`/${command}`);
+  await userEvent.keyboard('{Enter}');
+}
+
+const menu = page.getByRole('listbox', { name: 'Slash commands' });
+const highlighted = menu.getByRole('option', { selected: true });
+
+test('the slash menu starts on its first command, follows the arrow keys round its ends and what is typed, and Escape leaves the text', async () => {
+  const { editor } = await openPage();
+
+  await userEvent.keyboard('/');
+  await expect.element(menu).toBeVisible();
+  const commands = menu.getByRole('option').elements();
+  expect(highlighted.element()).toBe(commands[0]);
+  await expect.element(highlighted).toHaveAccessibleDescription('Big section heading.');
+  const groups = menu.getByRole('group').elements();
+  expect(groups.length).toBeGreaterThan(1);
+  for (const group of groups) expect(group).toHaveAccessibleName();
+
+  await userEvent.keyboard('{ArrowUp}');
+  await expect.poll(() => highlighted.element()).toBe(commands.at(-1));
+  await expect.element(highlighted).toBeInViewport({ ratio: 1 });
+  await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+  await expect.poll(() => highlighted.element()).toBe(commands[1]);
+
+  await userEvent.keyboard('head');
+  await expect
+    .poll(() =>
+      menu
+        .getByRole('option')
+        .elements()
+        .map((command) => command.textContent),
+    )
+    .toEqual([1, 2, 3, 4, 5, 6].map((level) => `Heading ${level}`));
+  await expect.element(highlighted).toHaveTextContent('Heading 1');
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(menu).not.toBeInTheDocument();
+  expect(savedMarkdown(editor)).toBe('/head\n');
+
+  await userEvent.keyboard(' /xyz');
+  await expect.element(page.getByText('No results')).toBeVisible();
+  await userEvent.keyboard('{Enter}next');
+  expect(savedMarkdown(editor)).toBe('/head /xyz\n\nnext\n');
+});
+
+test('a command picked with Enter, Tab or the mouse replaces what was typed for it', async () => {
+  const { editor } = await openPage('hello world');
+
+  await userEvent.keyboard(' /bul{Enter}');
+  await userEvent.keyboard('{Enter}{Enter}/h2{Tab}Plans{Enter}/quote');
+  await userEvent.click(menu.getByRole('option', { name: 'Quote' }));
+  await userEvent.keyboard('Said');
+  await expect.poll(() => savedMarkdown(editor)).toBe('- hello world\n\n## Plans\n\n> Said\n');
+
+  await userEvent.keyboard('{Enter}{Enter}/table{Enter}');
+  await expect.poll(() => editor.view.dom.querySelectorAll('th').length).toBeGreaterThan(0);
+  expect(editor.state.doc.textContent).not.toContain('/');
+});
+
+test('the menu opens right below a caret on the first line and right above one on the last, inside the page', async () => {
+  const lines = Array.from({ length: 30 }, (_, index) => `Line ${index}`);
+  const { editor, pane } = await openPage(lines.join('\n\n'));
+  const placement = () => {
+    const popup = menu.query()?.closest('[data-suggestion-popup]');
+    if (!popup) return null;
+    const line = editor.view.coordsAtPos(editor.state.selection.head);
+    const shown = popup.getBoundingClientRect();
+    const edges = pane.getBoundingClientRect();
+    const lineHeight = line.bottom - line.top;
+    const near = (gap: number) => gap >= 0 && gap < lineHeight;
+    return {
+      below: near(shown.top - line.bottom),
+      above: near(line.top - shown.bottom),
+      inside: shown.top >= edges.top && shown.bottom <= edges.bottom,
+    };
+  };
+
+  await userEvent.keyboard(' /');
+  await expect.poll(placement).toEqual({ below: false, above: true, inside: true });
+  await userEvent.keyboard('{Escape}');
+  editor.commands.focus(1 + 'Line 0'.length, { scrollIntoView: true });
+  await userEvent.keyboard(' /');
+  await expect.poll(placement).toEqual({ below: true, above: false, inside: true });
+});
+
+test('a new image opens its own properties, not those of the image above, and after Escape typing goes below it', async () => {
+  const { editor } = await openPage('<img src="/prior.png" />\n\nNotes');
+  editor.commands.splitBlock();
+  await pick(editor, 'image');
+
+  const panel = page.getByRole('dialog', { name: 'Image Properties' });
+  const src = panel.getByRole('combobox', { name: 'Src' });
+  await expect.element(src).toHaveFocus();
+  await expect.element(src).toHaveValue('');
+  const placeholder = page.getByRole('button', { name: 'Add an image' });
+  await expect.element(placeholder).toBeVisible();
+
+  await userEvent.fill(src, '/test.png');
+  await userEvent.keyboard('{Tab}');
+  await expect.element(placeholder).not.toBeInTheDocument();
+
+  await userEvent.click(src);
+  await expect.element(src).toHaveAttribute('aria-expanded', 'true');
+  src.element().dispatchEvent(
+    new KeyboardEvent('keydown', {
+      key: 'Escape',
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await userEvent.keyboard('{Escape}');
+  await expect.element(src).toHaveAttribute('aria-expanded', 'false');
+  await expect.element(src).toHaveFocus();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel).not.toBeInTheDocument();
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+  await expect.poll(() => editor.state.selection.from).toBe(editor.state.doc.content.size);
+  await userEvent.keyboard('After');
+  await expect
+    .poll(() => savedMarkdown(editor))
+    .toBe('<img src="/prior.png" />\n\nNotes\n\n<img src="/test.png" />\n\nAfter\n');
+});
+
+test('Escape from the properties of a new Callout leaves it selected, and undo then takes it back', async () => {
+  const { editor } = await openPage();
+  await pick(editor, 'callout');
+
+  const panel = page.getByRole('dialog', { name: 'Callout Properties' });
+  await expect.element(panel).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel).not.toBeInTheDocument();
+  await expect.element(page.elementLocator(editor.view.dom)).toHaveFocus();
+  const { selection } = editor.state;
+  expect(selection instanceof NodeSelection && selection.node.attrs.componentName).toBe('Callout');
+
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  await expect.poll(() => savedMarkdown(editor)).toBe('/callout\n');
+  await userEvent.keyboard('typed on');
+  await expect.poll(() => savedMarkdown(editor)).toContain('typed on');
+});
+
+test('a new diagram opens its source to write in, and saving puts it in the page', async () => {
+  const { editor } = await openPage('Notes');
+  editor.commands.splitBlock();
+  await pick(editor, 'mermaid');
+
+  const source = page.getByRole('dialog').getByRole('textbox', { name: 'Edit Mermaid source' });
+  await expect.element(source).toHaveFocus();
+  await userEvent.keyboard('graph TD{ControlOrMeta>}{Enter}{/ControlOrMeta}');
+  await expect.element(source).not.toBeInTheDocument();
+  expect(savedMarkdown(editor)).toBe('Notes\n\n```mermaid\ngraph TD\n```\n');
+});
+
+describe('a new board', () => {
+  const HERE = '#/notes.md';
+
+  async function openPageWithNewBoardHeld() {
+    setFileOpsCapabilities(DISK_FILE_OPS_CAPABILITIES);
+    window.location.hash = HERE;
+    onTestFinished(() => {
+      __resetFileOpsCapabilityStoreForTests();
+      window.location.hash = '';
+    });
+    const created = Promise.withResolvers<{ path: string }>();
+    createBoard.mockReturnValue(created.promise);
+    const opened = await openPage();
+    await pick(opened.editor, 'excalidraw');
+    const panel = page.getByRole('dialog', { name: 'Excalidraw Properties' });
+    await expect.element(panel).toBeVisible();
+    return { ...opened, panel, finish: () => created.resolve({ path: 'notes-board.excalidraw' }) };
+  }
+
+  async function askForNewBoard(from: Locator) {
+    await userEvent.click(from.getByRole('button', { name: 'New board' }));
+    await expect.element(from.getByRole('button', { name: 'Creating board' })).toBeVisible();
+  }
+
+  test('that arrives after another was picked from the list of boards leaves the picked one', async () => {
+    const { editor, panel, finish } = await openPageWithNewBoardHeld();
+    await askForNewBoard(panel);
+
+    await userEvent.click(panel.getByRole('combobox', { name: 'Src' }));
+    const boards = page.getByRole('listbox', { name: 'Board suggestions' }).getByRole('option');
+    await expect.element(boards).toMatchTextContent('flow.excalidraw');
+    await userEvent.click(boards);
+    finish();
+
+    await expect.element(panel.getByRole('button', { name: 'New board' })).toBeVisible();
+    expect(savedMarkdown(editor)).toBe('<Excalidraw src="/flow.excalidraw" />\n');
+    expect(window.location.hash).toBe(HERE);
+  });
+
+  test('asked for on the empty card, that arrives after the person went to another page, is put in its page and does not call them back', async () => {
+    const { editor, panel, leave, finish } = await openPageWithNewBoardHeld();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(panel).not.toBeInTheDocument();
+    const text = page.elementLocator(editor.view.dom);
+    await expect.element(text.getByText('No board selected')).toBeVisible();
+    await userEvent.click(text.getByRole('button', { name: 'Choose a board' }));
+    await expect.element(panel).toBeVisible();
+    await userEvent.keyboard('{Escape}');
+    await expect.element(panel).not.toBeInTheDocument();
+    await askForNewBoard(text);
+
+    leave();
+    window.location.hash = '#/other.md';
+    finish();
+
+    await expect
+      .poll(() => savedMarkdown(editor))
+      .toBe('<Excalidraw src="/notes-board.excalidraw" />\n');
+    expect(window.location.hash).toBe('#/other.md');
+  });
+});
+
+test('a formula, a link, a tag and an emoji each open their own editor where they were asked for', async () => {
+  const { editor } = await openPage('Notes');
+  const emojiAskedFor = vi.fn((asked: typeof editor) => asked.state.doc.textContent);
+  onTestFinished(subscribeToEmojiPickerOpens(emojiAskedFor));
+
+  editor.commands.insertContent(' ');
+  await pick(editor, 'emoji');
+  expect(emojiAskedFor).toHaveReturnedWith('Notes ');
+
+  await pick(editor, 'inline');
+  const formula = page.getByRole('dialog', { name: 'Inline Math Properties' });
+  await expect.element(formula).toBeVisible();
+  await userEvent.keyboard('{Escape}');
+  await expect.element(formula).not.toBeInTheDocument();
+
+  editor.commands.insertContent(' ');
+  await pick(editor, 'tag');
+  await userEvent.keyboard('release ');
+  await expect.poll(() => savedMarkdown(editor)).toBe('Notes $$$$ #release\n');
+
+  await pick(editor, 'link');
+  await expect.element(page.getByRole('dialog', { name: 'Edit markdown link' })).toBeVisible();
+});
+
+test('a skill says what it does under its name, and every other command is a single line', () => {
+  const skill = { icon: Sparkles, category: 'skills', command: () => {} };
+  const components = getComponentItems();
+  renderWithI18n(
+    <SlashCommandMenu
+      {...suggestionMenuProps<SlashCommandItem>(
+        [
+          { ...skill, name: 'triage', label: 'triage', description: 'Sorts new tickets.' },
+          { ...skill, name: 'plain', label: 'plain' },
+          ...components,
+        ],
+        ({ name }) => name,
+      )}
+      categoryLabels={{}}
+    />,
+  );
+
+  const rows = page
+    .getByRole('option')
+    .elements()
+    .map((row) => row.textContent);
+  expect(rows.toSorted()).toEqual(
+    ['triageSorts new tickets.', 'plain', ...components.map(({ label }) => label)].toSorted(),
+  );
+});

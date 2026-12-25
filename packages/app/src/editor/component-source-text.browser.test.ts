@@ -4,6 +4,7 @@ import type { Node as PmNode } from '@tiptap/pm/model';
 import { updateYFragment, ySyncPlugin } from '@tiptap/y-tiptap';
 import { expect, onTestFinished, test } from 'vitest';
 import * as Y from 'yjs';
+import { SourceDirtyObserver } from './extensions/source-dirty-observer';
 
 const mdManager = new MarkdownManager({ extensions: coreExtensions });
 const schema = getSchema(coreExtensions);
@@ -63,6 +64,7 @@ function mount(client: Y.Doc): Editor {
     element: host,
     extensions: [
       ...coreExtensions,
+      SourceDirtyObserver,
       Extension.create({
         name: 'testYSync',
         addProseMirrorPlugins: () => [ySyncPlugin(client.getXmlFragment('default'))],
@@ -135,4 +137,21 @@ test('an editor re-renders a component whose stored source text changed, and typ
   expect(storedSource(server)).toBe(parsedSource(next));
   expect(traffic.clientBytes() - before).toBeLessThan(200);
   expect(accordion(editor.state.doc).node.textContent).toContain('ZMira');
+});
+
+test('typing inside a component is shared in one update that already marks its source as changed', () => {
+  const shared = new Y.Doc();
+  onTestFinished(() => shared.destroy());
+  serverDerive(shared, '<Callout title="A">\n\nA body\n\n</Callout>\n');
+  const editor = mount(shared);
+  const fragment = shared.getXmlFragment('default');
+  expect(fragment.toString()).not.toContain('sourceDirty="true"');
+  const sent: string[] = [];
+  shared.on('update', () => sent.push(fragment.toString()));
+
+  editor.view.dispatch(editor.state.tr.insertText('ZZZ', accordion(editor.state.doc).pos + 2));
+
+  expect(sent).toHaveLength(1);
+  expect(sent[0]).toContain('ZZZA body');
+  expect(sent[0]).toContain('sourceDirty="true"');
 });

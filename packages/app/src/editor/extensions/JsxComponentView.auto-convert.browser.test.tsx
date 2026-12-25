@@ -10,6 +10,7 @@ import { EditorContent, useEditor } from '@tiptap/react';
 import { StrictMode, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { toast } from '@/lib/toast';
 import { renderWithI18n as render } from '../../../tests/foundation/render-with-i18n.test-helper';
@@ -123,6 +124,51 @@ describe('unknown component source blocks', () => {
     });
     expect(manager.serialize(editor.getJSON())).toBe(source);
   });
+});
+
+test('names each block for its component, whichever Markdown it was written as', async () => {
+  const forms = [
+    { markdown: '> [!TIP]\n> Save your work before you deploy.', name: 'Callout' },
+    { markdown: '![Diagram](./shot.png)', name: 'Image' },
+    { markdown: '![[shot.png]]', name: 'Image' },
+    { markdown: '![[clip.mp4]]', name: 'Video' },
+    { markdown: '![[sound.mp3]]', name: 'Audio' },
+    { markdown: '![[archive.zip]]', name: 'File' },
+    {
+      markdown: '<details>\n<summary>Setup</summary>\n\nInstall the CLI.\n\n</details>',
+      name: 'Accordion',
+    },
+    { markdown: '$$\nE = mc^2\n$$', name: 'Math' },
+    { markdown: '```math\nE = mc^2\n```', name: 'Math' },
+  ];
+  await mountEditor(`${forms.map(({ markdown }) => markdown).join('\n\n')}\n`);
+
+  const labels = (name: RegExp) =>
+    screen.getAllByRole('button', { name }).map((button) => button.getAttribute('aria-label'));
+  expect(labels(/ properties$/)).toEqual(forms.map(({ name }) => `${name} properties`));
+  expect(labels(/^Delete /)).toEqual(forms.map(({ name }) => `Delete ${name}`));
+  fireEvent.click(screen.getByRole('button', { name: 'File properties' }));
+  await screen.findByText('File Properties');
+});
+
+test('the source dialog saves an edited diagram and formula into their fences', async () => {
+  const editor = await mountEditor(
+    '```mermaid title="Release flow"\ngraph LR\n  A-->B\n```\n\n```math title="Energy"\nE = mc^2\n```\n',
+  );
+  const save = async (label: string, source: string) => {
+    fireEvent.click(await screen.findByRole('button', { name: label }));
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('textbox').fill(source);
+    await dialog.getByRole('button', { name: 'Save changes' }).click();
+    await expect.element(dialog).not.toBeInTheDocument();
+  };
+
+  await save('Edit Mermaid source', 'graph LR\n  A-->C');
+  await save('Edit Math source', 'E = h\\nu');
+
+  expect(manager.serialize(editor.getJSON())).toBe(
+    '```mermaid title="Release flow"\ngraph LR\n  A-->C\n```\n\n```math title="Energy"\nE = h\\nu\n```\n',
+  );
 });
 
 describe('render error conversion', () => {
@@ -339,6 +385,9 @@ describe('component actions before the shifted position renders', () => {
       title: 'Updated title',
       icon: 'sparkles',
     });
+    expect(manager.serialize(editor.getJSON())).toBe(
+      '<Callout title="Updated title" icon="sparkles">\nBody.\n</Callout>\n',
+    );
     expect(getParseHealth().jsxActionAborted).toEqual({});
   });
 });

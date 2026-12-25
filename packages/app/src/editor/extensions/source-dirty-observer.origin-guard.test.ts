@@ -9,7 +9,6 @@ import { EditorState, type Plugin } from '@tiptap/pm/state';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, test } from 'vitest';
 import { sharedExtensions } from './shared';
-import { sourceDirtyPluginKey } from './source-dirty-observer';
 import { applyWithAppend, getSourceDirtyPlugin } from './source-dirty-observer.test-helper';
 
 const schema = getSchema(sharedExtensions);
@@ -99,7 +98,10 @@ describe('SourceDirtyObserver origin guard', () => {
     expect(isDirty(next, secondPos)).toBe(false);
   });
 
-  test('CRDT-origin transaction with ySyncPluginKey meta does NOT mark dirty', () => {
+  test.each([
+    ['a CRDT-origin transaction with ySyncPluginKey meta', { isChangeOrigin: true }],
+    ["the tab's own undo or redo", { isChangeOrigin: true, isUndoRedoOperation: true }],
+  ])('%s does NOT mark dirty', (_origin, syncMeta) => {
     const plugin = getSourceDirtyPlugin();
     const initial = buildInitialState(plugin);
     const targetPos = firstComponentPos(initial);
@@ -107,42 +109,13 @@ describe('SourceDirtyObserver origin guard', () => {
     const next = applyWithAppend(initial, (tr) => {
       const node = initial.doc.nodeAt(targetPos);
       if (!node) throw new Error('Target vanished');
-      tr.setMeta(ySyncPluginKey, { isChangeOrigin: true });
+      tr.setMeta(ySyncPluginKey, syncMeta);
       return tr.setNodeMarkup(targetPos, null, { ...node.attrs, props: { title: 'A-crdt' } });
     });
 
     const nodeAfter = next.doc.nodeAt(targetPos);
     expect(nodeAfter?.attrs.props).toEqual({ title: 'A-crdt' });
     expect(isDirty(next, targetPos)).toBe(false);
-  });
-
-  test('meta truthiness — any non-nullish ySyncPluginKey meta short-circuits', () => {
-    const plugin = getSourceDirtyPlugin();
-    const initial = buildInitialState(plugin);
-    const targetPos = firstComponentPos(initial);
-
-    for (const stamp of [
-      { isChangeOrigin: true },
-      { isUndoRedoOperation: true },
-      { other: 'payload' },
-      true,
-      1,
-    ]) {
-      const next = applyWithAppend(initial, (tr) => {
-        const node = initial.doc.nodeAt(targetPos);
-        if (!node) throw new Error('Target vanished');
-        tr.setMeta(ySyncPluginKey, stamp);
-        return tr.setNodeMarkup(targetPos, null, { ...node.attrs, props: { title: 'x' } });
-      });
-      expect(isDirty(next, targetPos)).toBe(false);
-    }
-  });
-
-  test('sourceDirtyPluginKey is exported and locatable on the EditorState', () => {
-    const plugin = getSourceDirtyPlugin();
-    const initial = buildInitialState(plugin);
-    const located = sourceDirtyPluginKey.get(initial);
-    expect(located).toBe(plugin);
   });
 
   test('insertion of a new non-CRDT jsxComponent marks only the insertion dirty', () => {

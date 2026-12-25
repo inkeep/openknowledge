@@ -11,12 +11,12 @@ import type {
 import { cleanup, waitFor } from '@testing-library/react';
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { recordNoticeAttachments, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { enterBrain, enterLoneFile } from '@/lib/brain-scope';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
-import { hashFromAssetPath } from '@/lib/doc-hash';
+import { docPathFromHash, hashFromAssetPath } from '@/lib/doc-hash';
 import { primaryModifierKey } from '@/lib/keyboard-shortcuts';
 import { readLocalSingleFileHost, setBrowserSingleFileSession } from '@/lib/local-single-file-host';
 import { toast } from '@/lib/toast';
@@ -28,6 +28,7 @@ import {
   __resetPageListCacheForTests,
   buildPagesByBasenameIndex,
   buildPagesBySlugIndex,
+  getPageListCache,
   setPageListCache,
 } from '../page-list-cache';
 import { createMdLinkSourceExtension } from './md-link-source';
@@ -118,6 +119,30 @@ test('a Cmd/Ctrl click on a source-mode section link opens a new tab at the head
     'noopener,noreferrer',
   );
   expect(window.location.hash).toBe('#/R2Code.md');
+});
+
+test('a link to a file stops being marked broken when the file is listed, and is marked again when it goes', async () => {
+  const listFiles = (...paths: string[]) => {
+    const listed = getPageListCache();
+    if (listed === null) throw new Error('setup: no page list');
+    setPageListCache({ ...listed, assetPaths: createTargetNamespace('file', paths) });
+  };
+  const view = new EditorView({
+    parent: document.body,
+    state: EditorState.create({
+      doc: '[report](files/report.pdf)',
+      extensions: [createMdLinkSourceExtension()],
+    }),
+  });
+  views.push(view);
+  const broken = () => view.contentDOM.querySelectorAll('.cm-md-link-broken').length;
+  expect(broken()).toBe(1);
+
+  listFiles('files/report.pdf');
+  await expect.poll(broken).toBe(0);
+
+  listFiles();
+  await expect.poll(broken).toBe(1);
 });
 
 describe('Cmd/Ctrl-click on a source-mode file: link', () => {
@@ -410,13 +435,16 @@ describe('Cmd/Ctrl-click on a source-mode Markdown link in a desktop single-file
     { name: 'a same-page anchor', source: '[go](#packing)' },
     { name: 'a link to the note itself', source: `[go](${NOTE})` },
     { name: 'an image', source: '![go](photo.jpg)' },
-  ])('$name is not handed to desktop', ({ source }) => {
+  ])('$name is not handed to desktop, and the next link is', async ({ source }) => {
     const desktop = desktopSingleFileWindow(() => 'opened');
     vi.spyOn(window, 'open').mockReturnValue(null);
 
     cmdClickInside(source, 3);
+    cmdClickInside('[go](packing-list.md)', 3);
 
-    expect(desktop.requests.openLink).toEqual([]);
+    await expect
+      .poll(() => desktop.requests.openLink)
+      .toEqual([{ text: 'packing-list.md', kind: 'markdown' }]);
   });
 });
 
@@ -524,8 +552,199 @@ describe('Cmd/Ctrl-click on a source-mode Markdown link to a file', () => {
   );
 });
 
+describe('which source text is one link, and the page a Cmd/Ctrl-click on it opens', () => {
+  function openSource(source: string, pages: readonly string[]) {
+    __resetPageListCacheForTests();
+    listPages(['Home.md', ...pages]);
+    window.location.hash = '#/Home.md';
+    const view = new EditorView({
+      parent: document.body.appendChild(document.createElement('div')),
+      state: EditorState.create({
+        doc: source,
+        extensions: [markdown({ base: markdownLanguage }), createMdLinkSourceExtension()],
+      }),
+    });
+    views.push(view);
+    const open = vi.spyOn(window, 'open').mockReturnValue(null);
+    const marks = () => [...view.contentDOM.querySelectorAll<HTMLElement>('.cm-md-internal-link')];
+    return {
+      marks: () =>
+        marks().map((mark) => ({
+          text: mark.textContent,
+          broken: mark.classList.contains('cm-md-link-broken'),
+        })),
+      async click(text: string, x: (width: number) => number): Promise<(string | null)[]> {
+        const mark = marks().find(({ textContent }) => textContent?.includes(text));
+        if (mark === undefined) throw new Error(`setup: no link holds ${text}`);
+        open.mockClear();
+        await userEvent.click(mark, {
+          position: { x: x(mark.getBoundingClientRect().width), y: 8 },
+          modifiers: ['ControlOrMeta'],
+        });
+        return open.mock.calls.map(([url]) =>
+          docPathFromHash(new URL(String(url), document.baseURI).hash),
+        );
+      },
+    };
+  }
+
+  const inTheMiddle = (width: number) => width / 2;
+  const nearTheEnd = (width: number) => width - 12;
+
+  test('an address may hold parentheses, escapes, angle brackets and a title', async () => {
+    const links = [
+      { text: '[Balanced](./Studio%20(Blue)/Board.md)', opens: 'Studio (Blue)/Board.md' },
+      {
+        text: '[Nested](./Shelf%20(Part%20(A))/Board.md "notes")',
+        opens: 'Shelf (Part (A))/Board.md',
+      },
+      { text: String.raw`[Escaped](./Odd%20\)/Board.md)`, opens: 'Odd )/Board.md' },
+      { text: '[Angle](<./Studio%20(Blue)/Board.md>)', opens: 'Studio (Blue)/Board.md' },
+      { text: '[Spaced title](./Plain/Board.md\u00a0"notes")', opens: 'Plain/Board.md' },
+      {
+        text: '[After text](./Plain/Board.md)',
+        before: String.raw`\[draft\] `,
+        opens: 'Plain/Board.md',
+      },
+      {
+        text: '[After bracket](./Plain/Board.md)',
+        before: String.raw`[a \] `,
+        opens: 'Plain/Board.md',
+      },
+    ];
+    const missing = [
+      '[Missing](./Studio%20(Red)/Board.md)',
+      String.raw`[Missing angle](<./Odd Name\>)/Board.md>)`,
+    ];
+    const plain = '[Leading space](\u00a0Plain/Board.md)';
+    const page = openSource(
+      [...links.map(({ before = '', text }) => before + text), ...missing, plain].join('\n\n'),
+      links.map(({ opens }) => opens),
+    );
+
+    expect(page.marks()).toEqual([
+      ...links.map(({ text }) => ({ text, broken: false })),
+      ...missing.map((text) => ({ text, broken: true })),
+    ]);
+    for (const { text, opens } of links) {
+      expect(await page.click(text, nearTheEnd), text).toEqual([opens]);
+    }
+  });
+
+  test.each<{
+    name: string;
+    source: string;
+    marks: string[];
+    click: string;
+    at: (width: number) => number;
+    opens: string;
+  }>([
+    {
+      name: 'a link with its title on the next line, from its first line',
+      source: '[Board](./A%20(1).md\n  "notes")',
+      marks: ['[Board](./A%20(1).md', '  "notes")'],
+      click: 'Board',
+      at: nearTheEnd,
+      opens: 'A (1).md',
+    },
+    {
+      name: 'the left edge of a link right after another link',
+      source: '[First](./A%20(1).md)[Second](./B.md)',
+      marks: ['[First](./A%20(1).md)', '[Second](./B.md)'],
+      click: 'Second',
+      at: () => 1,
+      opens: 'B.md',
+    },
+    {
+      name: 'the right edge of a link right before another link',
+      source: '[First](./A%20(1).md)[Second](./B.md)',
+      marks: ['[First](./A%20(1).md)', '[Second](./B.md)'],
+      click: 'First',
+      at: (width) => width - 1,
+      opens: 'A (1).md',
+    },
+    {
+      name: 'a quoted link after a blank line',
+      source: '[Left](./A%20(1).md\n\n"[Right](./B.md)")',
+      marks: ['[Right](./B.md)'],
+      click: 'Right',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a quoted link on the line after a heading',
+      source: '# [Head](./A%20(1).md) [Left](./A%20(1).md\n"[Right](./B.md)")',
+      marks: ['[Head](./A%20(1).md)', '[Right](./B.md)'],
+      click: 'Right',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a link in an underlined heading, from its title on the next line',
+      source: '[Plan](./A%20(1).md\n"See [Archive](./B.md)")\n===',
+      marks: ['[Plan](./A%20(1).md', '"See [Archive](./B.md)")'],
+      click: 'Archive',
+      at: nearTheEnd,
+      opens: 'A (1).md',
+    },
+    {
+      name: 'a link after an opener inside inline code',
+      source: '`[Plan](./A%20(1).md\n"` [Archive](./B.md)")\n===',
+      marks: ['[Archive](./B.md)'],
+      click: 'Archive',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a link after inline code that follows an address',
+      source: '[Plan](./A%20(1).md `draft` "See [Archive](./B.md)")',
+      marks: ['[Archive](./B.md)'],
+      click: 'Archive',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a link after inline code inside a would-be address',
+      source: '[Plan](./`a b`.md?see=[Archive](./B.md))',
+      marks: ['[Archive](./B.md)'],
+      click: 'Archive',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a link in a quote, from its title on the next quoted line',
+      source: '> [Plan](./A%20(1).md\n> "See [Archive](./B.md)")',
+      marks: ['[Plan](./A%20(1).md', '> "See [Archive](./B.md)")'],
+      click: 'Archive',
+      at: nearTheEnd,
+      opens: 'A (1).md',
+    },
+    {
+      name: 'a quoted link on the line after a heading in a quote',
+      source: '> # [Left](./A%20(1).md\n"[Right](./B.md)")',
+      marks: ['[Right](./B.md)'],
+      click: 'Right',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+    {
+      name: 'a quoted link on the line after indented code',
+      source: '    [Left](./A%20(1).md\n"[Right](./B.md)")',
+      marks: ['[Right](./B.md)'],
+      click: 'Right',
+      at: inTheMiddle,
+      opens: 'B.md',
+    },
+  ])('$name', async ({ source, marks, click, at, opens }) => {
+    const page = openSource(source, ['A (1).md', 'B.md']);
+
+    expect(page.marks().map(({ text }) => text)).toEqual(marks);
+    expect(await page.click(click, at)).toEqual([opens]);
+  });
+});
+
 describe('Cmd/Ctrl-click on a source-mode Markdown link in a brain window', () => {
-  test('a link to a page still opens it in a new tab', () => {
+  test('a link to a page still opens it in a new tab, and a plain click only puts the caret in it', async () => {
     const desktop = installDesktopBridgeStandIn({ windowKind: 'main' });
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
 
@@ -533,5 +752,11 @@ describe('Cmd/Ctrl-click on a source-mode Markdown link in a brain window', () =
 
     expect(open).toHaveBeenCalledWith('#/notes/plan.md', '_blank', 'noopener,noreferrer');
     expect(desktop.requests.openLink).toEqual([]);
+
+    await userEvent.click(page.elementLocator(document.body).getByText('[go](notes/plan.md)'));
+
+    expect(views.at(-1)?.hasFocus).toBe(true);
+    expect(open).toHaveBeenCalledOnce();
+    expect(window.location.hash).toBe('#/R2Code.md');
   });
 });

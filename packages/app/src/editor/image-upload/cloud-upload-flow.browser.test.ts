@@ -2,11 +2,16 @@ import { MarkdownManager } from '@inkeep/openknowledge-core';
 import { CLOUD_ASSET_LINK_WAIT_MS } from '@inkeep/openknowledge-core/desktop-bridge';
 import { CLOUD_UPLOAD_LIMITS, type UploadFetch } from '@inkeep/openknowledge-core/uploads';
 import { type Attributes, type Tracer, trace } from '@opentelemetry/api';
+import { act, cleanup, screen } from '@testing-library/react';
 import { Editor, Extension } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { createElement } from 'react';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { subscribeAssetUploadStatuses } from '@/lib/asset-upload-status';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
 import { removeDaemonUpload } from '@/lib/daemon-upload-actions';
@@ -15,8 +20,15 @@ import {
   type DesktopCloudHost,
   installDesktopCloudHost,
 } from '@/lib/desktop-cloud-host.test-helper';
-import type { Notice } from '@/lib/toast';
+import { toast, toastId } from '@/lib/toast';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
+import {
+  applyTheme,
+  colorContrastOf,
+  THEMES,
+} from '../../../tests/foundation/color-contrast.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { dispatchPaste } from '../clipboard/paste-event.test-helper.ts';
 import { setEditorPath } from '../extensions/doc-context.ts';
 import { sharedExtensions } from '../extensions/shared.ts';
 import {
@@ -49,26 +61,20 @@ const errors: string[] = [];
 const errorToasts: { title: string; description: string | undefined }[] = [];
 const warnings: string[] = [];
 
-vi.mock('@/lib/toast', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/toast')>();
-  return {
-    ...actual,
-    toast: {
-      ...actual.toast,
-      show: ({ title, tone, description }: Notice) => {
-        if (tone === 'error') {
-          const message = renderedMessageText(title);
-          errors.push(message);
-          errorToasts.push({
-            title: message,
-            description: description === undefined ? undefined : renderedMessageText(description),
-          });
-        }
-        if (tone === 'warning') warnings.push(renderedMessageText(title));
-      },
-    },
-  };
-});
+function recordNotices(): void {
+  vi.spyOn(toast, 'show').mockImplementation(({ title, tone, description }) => {
+    const message = renderedMessageText(title);
+    if (tone === 'error') {
+      errors.push(message);
+      errorToasts.push({
+        title: message,
+        description: description === undefined ? undefined : renderedMessageText(description),
+      });
+    }
+    if (tone === 'warning') warnings.push(message);
+    return toastId('recorded');
+  });
+}
 
 const BRAIN_PATHNAME = '/projects/12345678-1234-4234-8234-123456789012';
 const GATE_BYTES = assetBytes('png');
@@ -158,6 +164,7 @@ function queueOver(cloud: Cloud): CloudUploadQueue {
 
 function mountEditor(): Editor {
   const host = document.createElement('div');
+  host.className = 'bg-background text-foreground';
   document.body.appendChild(host);
   const editor = new Editor({
     element: host,
@@ -188,6 +195,7 @@ function imageSources(editor: Editor): string[] {
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 beforeEach(() => {
+  recordNotices();
   errors.length = 0;
   errorToasts.length = 0;
   warnings.length = 0;
@@ -196,6 +204,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
+  cleanup();
+  toast.clearAll();
+  document.body.replaceChildren();
   setBrowserBrainEntryAccess(null);
   __resetCloudUploadQueueForTests();
   window.history.replaceState(null, '', '/');
@@ -228,6 +240,48 @@ test('the link is in the document before part 1 is sent, and the finished upload
   editor.destroy();
 });
 
+test('files that are no picture, pasted and then dropped, each upload under their own names', async () => {
+  const editor = mountEditor();
+  const cloud = lifecycleCloud();
+  __resetCloudUploadQueueForTests(
+    createCloudUploadQueue({ client: testUploadClient(cloud.fetch), sleep: async () => undefined }),
+  );
+  const names = ['tool.exe', 'archive.zip'];
+  const files = () => names.map((name) => new File([new Uint8Array([0x4d, 0x5a, 0, 0xff])], name));
+  const landed = async (count: number) => {
+    await vi.waitFor(() =>
+      expect(cloud.routes.filter((route) => route.endsWith('/complete'))).toHaveLength(count),
+    );
+    await vi.waitFor(() =>
+      expect(editor.view.dom.querySelector('[data-upload-widget]')).toBeNull(),
+    );
+  };
+
+  dispatchPaste(editor, {}, files());
+  await landed(names.length);
+  const dataTransfer = new DataTransfer();
+  for (const file of files()) dataTransfer.items.add(file);
+  const { left, top } = editor.view.dom.getBoundingClientRect();
+  editor.view.dom.dispatchEvent(
+    new DragEvent('drop', {
+      dataTransfer,
+      clientX: left + 1,
+      clientY: top + 1,
+      bubbles: true,
+      cancelable: true,
+    }),
+  );
+  await landed(2 * names.length);
+
+  expect(
+    cloud.createBodies.map(({ target }) => target.kind === 'new' && target.name).toSorted(),
+  ).toEqual([...names, ...names].toSorted());
+  const links = '[tool.exe](tool.exe)\n\n![[docs/archive.zip]]\n\n';
+  expect(markdownOf(editor)).toBe(`${links}${links}body\n`);
+  expect(errors).toEqual([]);
+  editor.destroy();
+});
+
 function refusingCloud(refusal: UploadRefusalCase): Cloud {
   const created = cloudWithStalledPart(() => undefined, {
     promise: Promise.resolve(),
@@ -252,27 +306,92 @@ function refusingCloud(refusal: UploadRefusalCase): Cloud {
   return cloud;
 }
 
-test.each(UPLOAD_REFUSAL_CASES.map((refusal) => [refusal.name, refusal] as const))(
-  'an editor drop the cloud refuses for %s names the file, the limit only when one applies and a next step',
-  async (_name, refusal) => {
-    const editor = mountEditor();
-    const cloud = refusingCloud(refusal);
-    __resetCloudUploadQueueForTests(queueOver(cloud));
+function refusalNamed(name: string): UploadRefusalCase {
+  const refusal = UPLOAD_REFUSAL_CASES.find((candidate) => candidate.name === name);
+  if (refusal === undefined) throw new Error(`no refusal case named ${name}`);
+  return refusal;
+}
 
-    await uploadAndInsert(
+async function showNotices(): Promise<void> {
+  vi.mocked(toast.show).mockRestore();
+  onTestFinished(() => dynamicActivate('en'));
+  await dynamicActivate('en');
+  renderWithI18n(createElement(BaseToaster));
+}
+
+async function dropRefused(editor: Editor, refusal: UploadRefusalCase): Promise<void> {
+  await act(() =>
+    uploadAndInsert(
       new File([GATE_BYTES], refusal.fileName, { type: 'image/png' }),
       editor,
       editor.state.selection.from,
-    );
+    ),
+  );
+}
 
-    expect(cloud.log[0]).toBe(`POST ${TEST_UPLOADS}`);
-    expect(errorToasts).toHaveLength(1);
-    const [shown] = errorToasts;
-    if (shown === undefined) throw new Error('expected one error toast');
-    expectRefusalShown(refusal, shown);
-    editor.destroy();
-  },
-);
+function refusalNotice(refusal: UploadRefusalCase): HTMLElement {
+  const [failure, ...others] = shownNotices();
+  expect(others).toEqual([]);
+  expect(failure?.type).toBe('error');
+  if (!failure?.title) throw new Error('expected an upload failure');
+  expectRefusalShown(refusal, {
+    title: failure.title,
+    description: failure.description ?? undefined,
+  });
+  return screen.getByRole('dialog', { name: failure.title });
+}
+
+test('an editor drop the cloud refuses names the file, its limit and a next step, and the notice follows the language', async () => {
+  await showNotices();
+  const refusal = refusalNamed('too large');
+  __resetCloudUploadQueueForTests(queueOver(refusingCloud(refusal)));
+  const editor = mountEditor();
+
+  await dropRefused(editor, refusal);
+
+  const notice = refusalNotice(refusal);
+  await act(() => dynamicActivate('fr'));
+  expect(notice).toHaveAccessibleName("clip.mov dépasse la limite d'envoi de 5 Gio.");
+  expect(notice).toHaveAccessibleDescription(
+    'Choisissez un fichier plus petit, ou réduisez celui-ci et ajoutez-le à nouveau.',
+  );
+  editor.destroy();
+});
+
+test('a linked upload that fails after its editor closed still says why, and its link stays', async () => {
+  await showNotices();
+  const refusal = refusalNamed('rate');
+  const partSent = stall();
+  const partAnswer = stall();
+  const refusing = refusingCloud(refusal);
+  __resetCloudUploadQueueForTests(
+    queueOver({
+      ...refusing,
+      fetch: async (input, init) => {
+        if (init.method === 'PUT') {
+          partSent.release();
+          await partAnswer.promise;
+        }
+        return refusing.fetch(input, init);
+      },
+    }),
+  );
+  const editor = mountEditor();
+
+  const finished = dropRefused(editor, refusal);
+  await partSent.promise;
+  expect(imageSources(editor)).toEqual([`/docs/${refusal.fileName}`]);
+  editor.destroy();
+  partAnswer.release();
+  await finished;
+
+  const notice = refusalNotice(refusal);
+  await act(() => dynamicActivate('fr'));
+  expect(notice).toHaveAccessibleDescription(
+    'Patientez un instant, puis ajoutez à nouveau le fichier.',
+  );
+  expect(imageSources(editor)).toEqual([`/docs/${refusal.fileName}`]);
+});
 
 test('cancel removes the uploader’s own link and discards the upload', async () => {
   const part = stall();
@@ -444,8 +563,9 @@ describe('a Web tab that went offline', () => {
     return [...document.querySelectorAll<HTMLElement>('[data-upload-widget="waiting"]')];
   }
 
-  test('a drop shows Waiting to upload in place, sends no create and inserts nothing, then is inserted once the tab is back online', async () => {
+  test('a drop shows Waiting to upload in place, sends no create, inserts nothing and warns on closing the tab, then is inserted once the tab is back online', async () => {
     const tab = offlineTab();
+    onTestFinished(installCloudUploadUnloadHandlers(() => tab.queue));
     const editor = mountEditor();
     const done = uploadAndInsert(
       new File([GATE_BYTES], 'gate.png', { type: 'image/png' }),
@@ -460,6 +580,9 @@ describe('a Web tab that went offline', () => {
     expect(status.getByRole('button').query()).toBeNull();
     expect(imageSources(editor)).toEqual([]);
     expect(tab.routes).toEqual([]);
+    const closing = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(closing);
+    expect(closing.defaultPrevented).toBe(true);
 
     tab.goOnline();
     await done;
@@ -475,21 +598,34 @@ describe('a Web tab that went offline', () => {
     editor.destroy();
   });
 
-  test('closing the tab while a drop waits for the connection is warned', async () => {
-    const tab = offlineTab();
-    const uninstall = installCloudUploadUnloadHandlers(() => tab.queue);
+  test('its status reads at AA contrast in both themes and follows the language', async () => {
+    onTestFinished(() => dynamicActivate('en'));
+    onTestFinished(() => applyTheme('light'));
+    await dynamicActivate('en');
+    offlineTab();
     const editor = mountEditor();
+    const { doc } = editor.state;
     void uploadAndInsert(
       new File([GATE_BYTES], 'gate.png', { type: 'image/png' }),
       editor,
       editor.state.selection.from,
     );
-    await vi.waitFor(() => expect(waitingSkeletons()).toHaveLength(1));
+    const status = page.getByRole('status', { name: 'Waiting to upload', exact: true });
+    await expect.element(status).toBeVisible();
+    const skeleton = status.element();
+    for (const theme of THEMES) {
+      applyTheme(theme);
+      const report = await colorContrastOf(skeleton);
+      expect(report.checked.some((html) => html.includes('Waiting to upload'))).toBe(true);
+      expect([theme, report.failing, report.undetermined]).toEqual([theme, [], []]);
+    }
 
-    const closing = new Event('beforeunload', { cancelable: true });
-    window.dispatchEvent(closing);
-    expect(closing.defaultPrevented).toBe(true);
-    uninstall();
+    await dynamicActivate('fr');
+
+    expect(page.getByRole('status').element()).toBe(skeleton);
+    expect(editor.state.doc.eq(doc)).toBe(true);
+    expect(skeleton).toHaveTextContent('En attente d’envoi');
+    expect(skeleton).toHaveAccessibleName('En attente d’envoi');
     editor.destroy();
   });
 
@@ -1201,6 +1337,7 @@ describe('a Desktop cloud window', () => {
 
   test('with a bound folder hands an empty file to the write call without a toast', async () => {
     host = installDesktopCloudHost({ bound: true });
+    host.answer({ ok: true, path: 'docs/empty.png', deduped: true });
     const editor = mountEditor();
     const file = new File([], 'empty.png', { type: 'image/png' });
 

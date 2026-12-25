@@ -4,7 +4,7 @@ import { Fragment, type Node as ProseMirrorNode, Slice } from '@tiptap/pm/model'
 import { dropPoint, ReplaceAroundStep } from '@tiptap/pm/transform';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { describe, expect, test } from 'vitest';
-import { createHandlePaste } from '../clipboard/handle-paste';
+import { createEditorClipboard } from '../clipboard/editor-clipboard';
 import { headlessEditor } from '../headless-editor.test-helper';
 import { CellInsertionGate } from './cell-insertion-gate';
 
@@ -19,8 +19,10 @@ function fakeDT(data: Record<string, string>): ClipboardEvent {
   } as unknown as ClipboardEvent;
 }
 
-function pasteInto(editor: Editor, data: Record<string, string>): boolean {
-  return createHandlePaste({ mdManager })(editor.view, fakeDT(data));
+const { handlePaste } = createEditorClipboard({}).editorProps;
+
+function pasteInto(editor: Editor, data: Record<string, string>) {
+  return handlePaste?.(editor.view, fakeDT(data), Slice.empty);
 }
 
 const TABLE_MD = '| a | b |\n| - | - |\n| c | d |\n';
@@ -203,6 +205,27 @@ describe('cell-insertion gate — paste route refuses component-into-cell', () =
     expect(handled).toBe(true);
     expect(editor.state.doc.eq(before)).toBe(true);
     expect(countJsxComponents(editor.state.doc)).toBe(0);
+  });
+
+  test('an unknown component stays out of a cell and arrives as one source block beside the table', () => {
+    const block = '<UnknownWidget>\n\nnote\n\n</UnknownWidget>';
+    const editor = gatedEditor(mdManager.parse(`Before the table.\n\n${TABLE_MD}`));
+    const before = editor.state.doc;
+    editor.commands.setTextSelection(firstDataCellCaret(editor));
+
+    expect(pasteInto(editor, { 'text/plain': block })).toBe(true);
+    expect(editor.state.doc.eq(before)).toBe(true);
+
+    editor.commands.setTextSelection(1 + 'Before the table.'.length);
+    expect(pasteInto(editor, { 'text/plain': block })).toBe(true);
+    const sourceBlocks: string[] = [];
+    editor.state.doc.descendants((node) => {
+      if (node.type.name === 'rawMdxFallback') sourceBlocks.push(node.textContent);
+    });
+    expect(sourceBlocks).toEqual([block]);
+    expect(mdManager.serialize(editor.getJSON())).toBe(
+      `Before the table.\n\n${block}\n\n${TABLE_MD}`,
+    );
   });
 
   test('a mixed paste (component plus surrounding markdown) at a cell caret is refused whole', () => {

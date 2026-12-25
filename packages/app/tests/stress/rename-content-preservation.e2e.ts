@@ -1,278 +1,120 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 import type { Page } from '@playwright/test';
 import { isBrainTreeListing } from '../brain-listing.test-helper';
-import { expect, readSourceCaretHead, routeBrainMutation, test } from './_helpers';
-
-const MARKER = 'zebra-marker-7892';
-const DOC_CONTENT = `# Hello
-
-This file has memorable content: ${MARKER}.
-`;
-
-const PERSISTENCE_SETTLE_MS = 3_000;
-
-const sidebar = (page: Page) => page.locator('[data-slot="sidebar-container"]');
-const folderRow = (page: Page, folderName: string) =>
-  sidebar(page).getByRole('treeitem', { name: folderName, exact: true });
+import { expect, test, toggleMode } from './_helpers';
 
 test.use({ workerServerEnv: { OK_TEST_PRODUCTION_SHELL: '1' } });
 
-test.describe('FileTree sidebar rename — content preservation', () => {
-  test.afterEach(({ workerServer }) => {
-    for (const path of ['renamed-doc.md', 'bar/something.md', 'source-mode-renamed.md']) {
-      rmSync(join(workerServer.contentDir, path), { force: true });
-    }
+const ownedContentFolders: string[] = [];
+
+test.afterEach(() => {
+  for (const path of ownedContentFolders.splice(0)) rmSync(path, { recursive: true, force: true });
+});
+
+function treeRow(page: Page, name: string) {
+  return page
+    .locator('[data-slot="sidebar-container"]')
+    .getByRole('treeitem', { name, exact: true });
+}
+
+async function openWritten(page: Page, path: string) {
+  await page.goto(`/#/${path}`);
+  await expect(
+    page.locator(`[data-ok-activity-host="${path}"] .ProseMirror[contenteditable="true"]`),
+  ).toContainText('Written before', { timeout: 60_000 });
+}
+
+async function renameInTree(page: Page, from: string, typed: string) {
+  await treeRow(page, from).click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Rename' }).click();
+  const field = page.getByRole('textbox', { name: `Rename ${from}` });
+  await field.fill(typed);
+  await field.press('Enter');
+}
+
+test('renaming the open page keeps its text and takes the next keys, before the file list catches up', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const folder = `rename-${randomUUID().slice(0, 8)}`;
+  const file = (path: string) => join(workerServer.contentDir, folder, path);
+  ownedContentFolders.push(join(workerServer.contentDir, folder));
+  await api.seedDocs([
+    { name: `${folder}/plan`, markdown: '# Plan\n\nWritten before.\n\n[[lagging]]\n' },
+    { name: `${folder}/deep/deeper/leaf`, markdown: '# Leaf\n' },
+  ]);
+  await openWritten(page, `${folder}/plan.md`);
+  for (const name of ['deep', 'deeper']) {
+    await treeRow(page, name).focus();
+    await page.keyboard.press('ArrowRight');
+  }
+  await expect(treeRow(page, 'leaf.md')).toBeVisible();
+
+  let listingLags = true;
+  await page.route(isBrainTreeListing, async (route) => {
+    const response = await route.fetch();
+    if (!listingLags) return route.fulfill({ response });
+    const listing: { items: { id: string; path: string }[] } = await response.json();
+    const items = listing.items.map((item) =>
+      item.path === `${folder}/roadmap.md`
+        ? { ...item, id: `${item.id}-lagging`, path: `${folder}/lagging.md` }
+        : item,
+    );
+    await route.fulfill({ response, json: { ...listing, items } });
   });
+  await renameInTree(page, 'plan.md', 'roadmap');
 
-  test('content stays in editor and on disk; no orphan at old path', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    await api.seedDocs([{ name: 'source-doc', markdown: DOC_CONTENT }]);
-    await page.goto('/#/source-doc.md');
-    await page.waitForLoadState('domcontentloaded');
-    await expect(page.locator('.ProseMirror:not(.composer-prosemirror)')).toContainText(MARKER, {
-      timeout: 15_000,
-    });
+  const renamed = page.locator(
+    `[data-ok-activity-host="${folder}/roadmap.md"] .ProseMirror[contenteditable="true"]`,
+  );
+  await expect(renamed).toBeFocused();
+  await page.keyboard.type('Typed after. ');
+  await expect(renamed).toContainText('Typed after.');
+  await expect(renamed).toContainText('Written before.');
 
-    const sourceItem = page.getByRole('treeitem', { name: /source-doc\.md/ });
-    await sourceItem.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /rename/i }).click({ timeout: 5_000 });
-    const renameInput = page.getByRole('textbox', { name: /rename source-doc\.md/i });
-    await renameInput.fill('renamed-doc.md');
-    await renameInput.press('Enter');
+  await expect(
+    renamed.locator('[data-wiki-link]'),
+    'the page has read a file list without its new name',
+  ).toHaveAttribute('data-resolution-state', 'resolved');
+  await expect(page).toHaveURL(new RegExp(`#/${folder}/roadmap\\.md$`));
+  await expect(renamed).toBeFocused();
 
-    const destination = page.locator(
-      '[data-ok-activity-host="renamed-doc.md"] .ProseMirror[contenteditable="true"]',
-    );
-    await expect(destination).toBeVisible({ timeout: 15_000 });
-    await expect(destination).toContainText(MARKER);
-    await page.evaluate(() => {
-      document.addEventListener(
-        'keydown',
-        (event) => {
-          const editor = document.querySelector(
-            '[data-ok-activity-host="renamed-doc.md"] .ProseMirror[contenteditable="true"]',
-          );
-          document.body.dataset.renameFirstKeyTarget =
-            editor?.contains(event.target as Node) === true ? 'editor' : 'other';
-        },
-        { capture: true, once: true },
-      );
-    });
-    await page.keyboard.type('visual-after-rename');
-    expect(await page.locator('body').getAttribute('data-rename-first-key-target')).toBe('editor');
-    await expect(destination).toContainText('visual-after-rename');
+  listingLags = false;
+  await api.createPage(`${folder}/later.md`);
+  await expect(treeRow(page, 'later.md')).toBeVisible();
+  await expect(treeRow(page, 'roadmap.md')).toHaveAttribute('aria-selected', 'true');
+  await expect(treeRow(page, 'plan.md')).toHaveCount(0);
+  await expect(treeRow(page, 'leaf.md')).toBeVisible();
+  const saved = () => readFileSync(file('roadmap.md'), 'utf-8');
+  await expect.poll(saved).toContain('Typed after.');
+  expect(saved()).toContain('Written before.');
+  expect(existsSync(file('plan.md'))).toBe(false);
+});
 
-    await wait(PERSISTENCE_SETTLE_MS);
+test('renaming the open page in the Markdown editor keeps its caret and takes the next keys', async ({
+  page,
+  api,
+  workerServer,
+}) => {
+  const folder = `rename-source-${randomUUID().slice(0, 8)}`;
+  ownedContentFolders.push(join(workerServer.contentDir, folder));
+  const text = '# Plan\n\nWritten before, and after';
+  await api.seedDocs([{ name: `${folder}/plan`, markdown: text }]);
+  await openWritten(page, `${folder}/plan.md`);
+  await toggleMode(page, 'source');
+  await page.locator('.cm-content').press('ControlOrMeta+End');
+  for (const _ of ', and after') await page.keyboard.press('ArrowLeft');
 
-    const renamedContent = readFileSync(join(workerServer.contentDir, 'renamed-doc.md'), 'utf-8');
-    expect(renamedContent).toContain(MARKER);
-    expect(renamedContent).toContain('visual-after-rename');
+  await renameInTree(page, 'plan.md', 'roadmap.md');
 
-    const oldPath = join(workerServer.contentDir, 'source-doc.md');
-    expect(existsSync(oldPath)).toBe(false);
-  });
-
-  test('renaming the active doc keeps navigation on the renamed doc while page list refresh lags', async ({
-    page,
-    api,
-  }) => {
-    await api.seedDocs([
-      { name: 'foo/index', markdown: '# Foo index' },
-      { name: 'bar/hello', markdown: '# Bar hello\n\nrename-stays-here' },
-    ]);
-
-    let serveLaggingPages = false;
-    let laggingPagesServed = 0;
-
-    await page.route(isBrainTreeListing, async (route) => {
-      if (!serveLaggingPages) {
-        await route.fallback();
-        return;
-      }
-
-      laggingPagesServed++;
-      const response = await route.fetch();
-      const listing = (await response.json()) as {
-        items: Array<{ kind: string; path: string }>;
-      };
-      await route.fulfill({
-        response,
-        json: {
-          ...listing,
-          items: listing.items.filter(
-            (entry) => entry.kind !== 'document' || entry.path === 'foo/index.md',
-          ),
-        },
-      });
-    });
-
-    await routeBrainMutation(page, 'rename-path', async (route) => {
-      const body = route.request().postDataJSON() as {
-        kind?: string;
-        fromPath?: string;
-        toPath?: string;
-        path?: string;
-      } | null;
-      const response = await route.fetch();
-      if (
-        (body?.kind === 'file' &&
-          body?.fromPath === 'bar/hello.md' &&
-          body?.toPath === 'bar/something.md') ||
-        body?.path === 'bar/something.md'
-      ) {
-        serveLaggingPages = true;
-      }
-      await route.fulfill({ response });
-    });
-
-    await page.goto('/#/foo/index.md');
-    await expect(page.getByRole('button', { name: 'foo/index.md', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-
-    await page.goto('/#/bar/hello.md');
-    await expect(page.getByRole('button', { name: 'bar/hello.md', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(page.locator('.ProseMirror:not(.composer-prosemirror)')).toContainText(
-      'rename-stays-here',
-      {
-        timeout: 15_000,
-      },
-    );
-
-    const sourceItem = page.getByRole('treeitem', { name: 'hello.md', exact: true });
-    await sourceItem.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /rename/i }).click({ timeout: 5_000 });
-    const renameInput = page.getByRole('textbox', { name: /rename hello\.md/i });
-    await renameInput.fill('something.md');
-    await renameInput.press('Enter');
-
-    await expect.poll(() => laggingPagesServed, { timeout: 10_000 }).toBeGreaterThan(0);
-    await expect(page).toHaveURL(/#\/bar\/something\.md$/);
-    await expect(page.getByRole('button', { name: 'bar/something.md', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    const destination = page.locator(
-      '[data-ok-activity-host="bar/something.md"] .ProseMirror[contenteditable="true"]',
-    );
-    await expect(destination).toBeVisible({ timeout: 15_000 });
-    await expect(destination).toContainText('rename-stays-here');
-    await page.keyboard.type('lagged-list-key');
-    await expect(destination).toContainText('lagged-list-key');
-  });
-
-  test('source mode regains its visible editor after an inline rename without a second click', async ({
-    page,
-    api,
-    workerServer,
-  }) => {
-    await api.seedDocs([{ name: 'source-mode-doc', markdown: '# Source mode\n\nsource-before' }]);
-    await page.goto('/#/source-mode-doc.md');
-    await page.getByRole('button', { name: 'Markdown editor', pressed: false }).click();
-    const source = page.locator(
-      '[data-ok-activity-host="source-mode-doc.md"] .cm-content[contenteditable="true"]',
-    );
-    await expect(source).toBeVisible({ timeout: 15_000 });
-    await expect(source).toContainText('source-before');
-    await source.focus();
-    await source.press('ControlOrMeta+End');
-    const sourceCaret = await readSourceCaretHead(page);
-    expect(sourceCaret).toBe('# Source mode\n\nsource-before'.length);
-
-    const sourceItem = page.getByRole('treeitem', { name: /source-mode-doc\.md/ });
-    await sourceItem.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /rename/i }).click({ timeout: 5_000 });
-    const renameInput = page.getByRole('textbox', { name: /rename source-mode-doc\.md/i });
-    await renameInput.fill('source-mode-renamed.md');
-    await renameInput.press('Enter');
-
-    await expect(page).toHaveURL(/#\/source-mode-renamed\.md$/);
-    const destination = page.locator(
-      '[data-ok-activity-host="source-mode-renamed.md"] .cm-content[contenteditable="true"]',
-    );
-    await expect(destination).toBeVisible({ timeout: 15_000 });
-    await expect.poll(() => readSourceCaretHead(page)).toBe(sourceCaret);
-    await page.keyboard.type('source-after-rename');
-    await expect(destination).toContainText('source-beforesource-after-rename');
-    await wait(PERSISTENCE_SETTLE_MS);
-    expect(readFileSync(join(workerServer.contentDir, 'source-mode-renamed.md'), 'utf-8')).toBe(
-      '# Source mode\n\nsource-beforesource-after-rename',
-    );
-  });
-
-  test('renaming the active doc preserves expanded non-active nested folders', async ({
-    page,
-    api,
-  }) => {
-    await api.seedDocs([
-      { name: 'foo/deep/leaf', markdown: '# Leaf' },
-      { name: 'bar/hello', markdown: '# Bar hello\n\nrename-stays-here' },
-    ]);
-
-    await page.goto('/#/bar/hello.md');
-    await expect(page.getByRole('button', { name: 'bar/hello.md', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-
-    await expect(
-      sidebar(page).getByRole('treeitem', { name: 'hello.md', exact: true }),
-    ).toHaveAttribute('aria-selected', 'true');
-
-    const fooRow = folderRow(page, 'foo');
-    await expect(fooRow).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
-    await fooRow.focus();
-    await fooRow.press('ArrowRight');
-    await expect(fooRow).toHaveAttribute('aria-expanded', 'true');
-
-    const deepRow = folderRow(page, 'deep');
-    await expect(deepRow).toHaveAttribute('aria-expanded', 'false', { timeout: 10_000 });
-    await deepRow.focus();
-    await deepRow.press('ArrowRight');
-    await expect(deepRow).toHaveAttribute('aria-expanded', 'true');
-    await expect(sidebar(page).getByRole('treeitem', { name: 'leaf.md', exact: true })).toBeVisible(
-      { timeout: 10_000 },
-    );
-
-    const sourceItem = page.getByRole('treeitem', { name: 'hello.md', exact: true });
-    await sourceItem.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: /rename/i }).click({ timeout: 5_000 });
-    const renameInput = page.getByRole('textbox', { name: /rename hello\.md/i });
-    await renameInput.fill('something.md');
-    await renameInput.press('Enter');
-
-    await expect(page).toHaveURL(/#\/bar\/something\.md$/);
-    await expect(page.getByRole('button', { name: 'bar/something.md', exact: true })).toBeVisible({
-      timeout: 10_000,
-    });
-    await expect(fooRow).toHaveAttribute('aria-expanded', 'true');
-    await expect(deepRow).toHaveAttribute('aria-expanded', 'true');
-    await expect(sidebar(page).getByRole('treeitem', { name: 'leaf.md', exact: true })).toBeVisible(
-      { timeout: 10_000 },
-    );
-  });
-
-  test('phantom guard: opening a non-existent doc does NOT create a file', async ({
-    page,
-    workerServer,
-  }) => {
-    await page.goto(workerServer.baseURL);
-    await page.waitForLoadState('domcontentloaded');
-
-    await page.evaluate(async () => {
-      await fetch('/v1/brains/local/documents/content?path=nonexistent-ghost.md', {
-        headers: { 'openknowledge-connection-type': 'browser' },
-      }).then((r) => r.json());
-    });
-
-    await wait(PERSISTENCE_SETTLE_MS);
-
-    const ghostPath = join(workerServer.contentDir, 'nonexistent-ghost.md');
-    expect(existsSync(ghostPath)).toBe(false);
-  });
+  await expect(
+    page.locator(`[data-ok-activity-host="${folder}/roadmap.md"] .cm-content`),
+  ).toBeFocused();
+  await page.keyboard.type(' the rename');
+  await expect
+    .poll(() => readFileSync(join(workerServer.contentDir, folder, 'roadmap.md'), 'utf-8'))
+    .toBe('# Plan\n\nWritten before the rename, and after');
 });

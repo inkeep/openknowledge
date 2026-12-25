@@ -1,22 +1,26 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { afterEach, expect, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
 import { ParkingActivity } from '@/lib/activity-park';
+import { stubApiRoutes } from '../../../tests/foundation/api-routes.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { DocumentEditsContext } from '../document-access';
 import { EditorDocumentActivityProvider } from '../document-activity-context';
 import { EditorContent } from '../EditorContent';
+import { openProperties, openPropertyPage, propertiesPanel } from './property-page.test-helper';
 import { sharedExtensions } from './shared';
 
 vi.mock('@/lib/collaboration-session-context', () => ({
   useCollaborationSession: () => null,
 }));
 
-let editor: Editor;
+let editor: Editor | undefined;
 
 afterEach(() => {
   cleanup();
-  editor.destroy();
+  editor?.destroy();
+  editor = undefined;
 });
 
 function Documents({ shown }: { shown: 'notes' | 'other' }) {
@@ -24,7 +28,7 @@ function Documents({ shown }: { shown: 'notes' | 'other' }) {
     <>
       <ParkingActivity visible={shown === 'notes'}>
         <EditorDocumentActivityProvider active={shown === 'notes'} documentPath="notes">
-          <EditorContent editor={editor} />
+          <EditorContent editor={editor ?? null} />
         </EditorDocumentActivityProvider>
       </ParkingActivity>
       <ParkingActivity visible={shown === 'other'}>
@@ -103,16 +107,14 @@ test('Inline Math Properties left open is open again when its document returns, 
   );
 });
 
-test.each([
-  ['Inline Math Properties', { type: 'mathInline', attrs: { formula: 'x^2' } }],
-  ['Callout Properties', CALLOUT],
-])('closing %s with Escape puts the cursor right after it', async (title, inline) => {
-  editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(inline) });
+const MATH = { type: 'mathInline', attrs: { formula: 'x^2' } };
+
+test('closing Inline Math Properties with Escape puts the cursor right after the formula', async () => {
+  editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(MATH) });
   renderWithI18n(<Documents shown="notes" />);
   const widgetAt = 'before '.length + 1;
   editor.commands.setNodeSelection(widgetAt);
-  await openInlineProperties(title);
-  const panel = await screen.findByRole('dialog', { name: title });
+  const panel = await screen.findByRole('dialog', { name: 'Inline Math Properties' });
   await waitFor(() => expect(panel.checkVisibility()).toBe(true));
 
   await userEvent.keyboard('{Escape}');
@@ -124,41 +126,39 @@ test.each([
   expect(editor.view.hasFocus()).toBe(true);
 });
 
-test.each([
-  ['Inline Math Properties', { type: 'mathInline', attrs: { formula: 'x^2' } }],
-  ['Callout Properties', CALLOUT],
-])(
-  'clicking other text while %s is open leaves the cursor where the click put it',
-  async (title, inline) => {
-    const intro = 'Opening notes';
-    editor = new Editor({
-      extensions: sharedExtensions,
-      content: {
-        type: 'doc',
-        content: [
-          { type: 'paragraph', content: [{ type: 'text', text: intro }] },
-          paragraphWith(inline).content[0],
-        ],
-      },
-    });
-    renderWithI18n(<Documents shown="notes" />);
-    editor.commands.setNodeSelection(intro.length + 3 + 'before '.length);
-    await openInlineProperties(title);
-    const panel = await screen.findByRole('dialog', { name: title });
-    await waitFor(() => expect(panel.checkVisibility()).toBe(true));
-
-    await userEvent.click(screen.getByText(intro));
-
-    await waitFor(() => expect(panel.isConnected).toBe(false));
-    await frames(5);
-    expect(editor.state.selection.empty).toBe(true);
-    expect(editor.state.selection.from).toBeLessThanOrEqual(intro.length + 1);
-  },
-);
-
-test('a click on an inline component opens no properties, and its properties button opens and closes them', async () => {
-  editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(CALLOUT) });
+test('clicking other text while Inline Math Properties is open leaves the cursor where the click put it', async () => {
+  const intro = 'Opening notes';
+  editor = new Editor({
+    extensions: sharedExtensions,
+    content: {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: intro }] },
+        paragraphWith(MATH).content[0],
+      ],
+    },
+  });
   renderWithI18n(<Documents shown="notes" />);
+  editor.commands.setNodeSelection(intro.length + 3 + 'before '.length);
+  const panel = await screen.findByRole('dialog', { name: 'Inline Math Properties' });
+  await waitFor(() => expect(panel.checkVisibility()).toBe(true));
+
+  await userEvent.click(screen.getByText(intro));
+
+  await waitFor(() => expect(panel.isConnected).toBe(false));
+  await frames(5);
+  expect(editor.state.selection.empty).toBe(true);
+  expect(editor.state.selection.from).toBeLessThanOrEqual(intro.length + 1);
+});
+
+test('a click on an inline component opens no properties, and its properties button opens and closes them while the page takes edits', async () => {
+  editor = new Editor({ extensions: sharedExtensions, content: paragraphWith(CALLOUT) });
+  const shown = (takesEdits: boolean) => (
+    <DocumentEditsContext value={takesEdits}>
+      <Documents shown="notes" />
+    </DocumentEditsContext>
+  );
+  const view = renderWithI18n(shown(true));
   const widget = await waitFor(() => {
     const found = document.querySelector<HTMLElement>('[data-jsx-inline-widget]');
     expect(found).not.toBeNull();
@@ -178,6 +178,12 @@ test('a click on an inline component opens no properties, and its properties but
   await userEvent.click(gear);
   await waitFor(() => expect(panel.isConnected).toBe(false));
   expect(screen.queryByText('Callout Properties')).toBeNull();
+
+  await userEvent.click(gear);
+  await screen.findByRole('dialog', { name: 'Callout Properties' });
+  view.rerender(shown(false));
+  await waitFor(() => expect(screen.queryByText('Callout Properties')).toBeNull());
+  expect(gear.isConnected).toBe(false);
 });
 
 test("an inline component's properties left open are open again when its document returns, and stay open", async () => {
@@ -194,29 +200,28 @@ test("an inline component's properties left open are open again when its documen
   );
 });
 
-test("clicking an empty image's placeholder while the editor is not focused keeps Image Properties open", async () => {
-  editor = new Editor({
-    extensions: sharedExtensions,
-    content: {
-      type: 'doc',
-      content: [
-        {
-          type: 'jsxComponent',
-          attrs: {
-            componentName: 'img',
-            kind: 'element',
-            props: { src: '', alt: '' },
-            attributes: [
-              { type: 'mdxJsxAttribute', name: 'src', value: '' },
-              { type: 'mdxJsxAttribute', name: 'alt', value: '' },
-            ],
-            sourceRaw: '<img src="" alt="" />',
-            sourceDirty: false,
-          },
-        },
-      ],
+const EMPTY_IMAGE = {
+  type: 'doc',
+  content: [
+    {
+      type: 'jsxComponent',
+      attrs: {
+        componentName: 'img',
+        kind: 'element',
+        props: { src: '', alt: '' },
+        attributes: [
+          { type: 'mdxJsxAttribute', name: 'src', value: '' },
+          { type: 'mdxJsxAttribute', name: 'alt', value: '' },
+        ],
+        sourceRaw: '<img src="" alt="" />',
+        sourceDirty: false,
+      },
     },
-  });
+  ],
+};
+
+test("clicking an empty image's placeholder while the editor is not focused keeps Image Properties open", async () => {
+  editor = new Editor({ extensions: sharedExtensions, content: EMPTY_IMAGE });
   renderWithI18n(<Documents shown="notes" />);
   const placeholder = await screen.findByRole('button', { name: 'Add an image' });
   expect(editor.view.hasFocus()).toBe(false);
@@ -228,4 +233,141 @@ test("clicking an empty image's placeholder while the editor is not focused keep
   expect(panel.isConnected).toBe(true);
   expect(panel).toHaveAttribute('data-open');
   expect(panel.contains(document.activeElement)).toBe(true);
+});
+
+test('Image Properties left open is closed, with no closing panel shown, when its document returns', async () => {
+  const heldExit = document.createElement('style');
+  heldExit.textContent =
+    '[data-slot="popover-content"][data-closed] { animation-play-state: paused !important; }';
+  document.head.append(heldExit);
+  onTestFinished(() => heldExit.remove());
+  editor = new Editor({ extensions: sharedExtensions, content: EMPTY_IMAGE });
+  const view = renderWithI18n(<Documents shown="notes" />);
+  await userEvent.click(await screen.findByRole('button', { name: 'Add an image' }));
+  await screen.findByRole('dialog', { name: 'Image Properties' });
+
+  view.rerender(<Documents shown="other" />);
+  view.rerender(<Documents shown="notes" />);
+
+  await waitFor(() => expect(screen.queryByText('Image Properties')).toBeNull());
+});
+
+const pageText = () => page.getByRole('textbox', { name: 'Page content' });
+
+test.each([
+  {
+    kind: 'block',
+    before: 'Before\n\n<File src="/old.pdf" />\n',
+    after: 'Before123!\n\n<File src="/new-4.pdf" />\n',
+  },
+  {
+    kind: 'inline',
+    before: 'Before\n\nSee <File src="/old.pdf" /> here.\n',
+    after: 'Before!\n\nSee <File src="/new-4.pdf" />321 here.\n',
+  },
+])(
+  'leaving the properties of a $kind component any way keeps the typed address and gives the page back the keyboard',
+  async ({ before, after }) => {
+    const { saved } = openPropertyPage('note.md', before, (editorContent) => (
+      <>
+        {editorContent}
+        <button type="button" onMouseDown={(event) => event.preventDefault()}>
+          Copy link
+        </button>
+      </>
+    ));
+    await userEvent.click(page.getByText('Before'));
+    await userEvent.keyboard('{End}');
+
+    const withoutMovingFocus = [
+      () => userEvent.keyboard('{Escape}'),
+      async () => screen.getByRole('button', { name: 'Done' }).click(),
+      () => userEvent.click(page.getByRole('button', { name: 'Copy link' })),
+    ];
+    for (const [index, leave] of withoutMovingFocus.entries()) {
+      const panel = await openProperties('File');
+      await userEvent.fill(panel.getByLabelText('Src'), `/new-${index + 1}.pdf`);
+      await leave();
+      await expect.element(panel).not.toBeInTheDocument();
+      await expect.element(pageText()).toHaveFocus();
+      expect(saved()).toContain(`<File src="/new-${index + 1}.pdf" />`);
+      await userEvent.keyboard(String(index + 1));
+    }
+
+    const panel = await openProperties('File');
+    await userEvent.fill(panel.getByLabelText('Src'), '/new-4.pdf');
+    await userEvent.click(page.getByText(/^Before/));
+    await expect.element(panel).not.toBeInTheDocument();
+    await userEvent.keyboard('{End}!');
+    expect(saved()).toBe(after);
+  },
+);
+
+test('properties opened from the keyboard hand the focus on to where the person goes next', async () => {
+  const { saved } = openPropertyPage(
+    'note.md',
+    'See <File src="/old.pdf" /> and <File src="/new.pdf" /> here.\n',
+    (editorContent) => (
+      <>
+        {editorContent}
+        <button type="button">Outline</button>
+      </>
+    ),
+  );
+  const gears = page.getByRole('button', { name: 'File properties' });
+  await expect.element(gears).toHaveLength(2);
+  const openWithEnter = async () => {
+    gears.first().element().focus();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(propertiesPanel()).toBeVisible();
+  };
+  const closed = () => expect.element(propertiesPanel()).not.toBeInTheDocument();
+
+  await openWithEnter();
+  await userEvent.keyboard('{Escape}');
+  await closed();
+  await expect.element(pageText()).toHaveFocus();
+
+  await openWithEnter();
+  await userEvent.click(page.getByRole('button', { name: 'Done' }));
+  await closed();
+  await expect.element(pageText()).toHaveFocus();
+  await userEvent.keyboard('X');
+
+  await openWithEnter();
+  await userEvent.click(page.getByRole('button', { name: 'Outline' }));
+  await closed();
+  await expect.element(page.getByRole('button', { name: 'Outline' })).toHaveFocus();
+
+  await openWithEnter();
+  page.getByRole('button', { name: 'Done' }).element().focus();
+  await userEvent.keyboard('{Tab}');
+  await closed();
+  await expect.element(page.getByRole('link', { name: 'new.pdf' })).toHaveFocus();
+  await userEvent.keyboard('Y');
+
+  expect(saved()).toBe('See <File src="/old.pdf" />X and <File src="/new.pdf" /> here.\n');
+});
+
+test('in a paragraph, a tag that is no component stays its source text, and a Mirror written with the older anchor shows it as its Name and saves it so', async () => {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
+  stubApiRoutes({
+    '/v1/brains/local/search': () => Response.json({ items: [] }),
+  });
+  const { saved } = openPropertyPage(
+    'note.md',
+    'See <Unregistered /> here.\n\nAsk <Mirror src="pricing" anchor="plans" /> now.\n',
+  );
+  await expect.element(page.getByText('See <Unregistered /> here.')).toBeVisible();
+
+  const name = (await openProperties('Mirror')).getByRole('combobox', { name: 'Name' });
+  await expect.element(name).toHaveValue('plans');
+  await userEvent.fill(name, 'faq');
+  await userEvent.click(page.getByRole('button', { name: 'Done' }));
+  await expect.element(propertiesPanel()).not.toBeInTheDocument();
+  expect(saved()).toBe(
+    'See <Unregistered /> here.\n\nAsk <Mirror src="pricing" name="faq" /> now.\n',
+  );
 });

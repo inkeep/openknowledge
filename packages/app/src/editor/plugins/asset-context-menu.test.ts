@@ -46,11 +46,12 @@ function wikiLink(target: string) {
 }
 
 function listPages(...documentPaths: string[]): void {
+  const pages = createTargetNamespace('document', documentPaths);
   setPageListCache({
-    pages: createTargetNamespace('document', documentPaths),
+    pages,
     folderPaths: new Set(['guides']),
-    pagesBySlug: buildPagesBySlugIndex(documentPaths, toWikiLinkSlug),
-    pagesByBasename: buildPagesByBasenameIndex(documentPaths, toWikiLinkSlug),
+    pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
+    pagesByBasename: buildPagesByBasenameIndex(pages, toWikiLinkSlug),
   });
 }
 
@@ -309,12 +310,13 @@ function cloudParsedEmbeds(documentPath: string) {
 }
 
 function listAssets(...assetPaths: string[]): void {
+  const pages = new Set(['notes/readme']);
   setPageListCache({
-    pages: new Set(['notes/readme']),
+    pages,
     folderPaths: new Set(['notes', 'assets']),
     assetPaths: new Set(assetPaths),
-    pagesBySlug: buildPagesBySlugIndex(['notes/readme'], toWikiLinkSlug),
-    pagesByBasename: buildPagesByBasenameIndex(['notes/readme'], toWikiLinkSlug),
+    pagesBySlug: buildPagesBySlugIndex(pages, toWikiLinkSlug),
+    pagesByBasename: buildPagesByBasenameIndex(pages, toWikiLinkSlug),
   });
 }
 

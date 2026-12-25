@@ -16,6 +16,7 @@ import {
   releaseLiveDocProvider,
   useLiveDocText,
 } from './live-doc-pool';
+import { useMirrorSource } from './use-mirror-source';
 
 let session: CollaborationSession;
 
@@ -168,10 +169,22 @@ describe('useLiveDocText', () => {
     expect(result.current).toEqual({ kind: 'ready', text: '{"elements":[]}' });
   });
 
-  test('a null docName maps to unreachable', () => {
-    const { result } = renderHook(() => useLiveDocText(null), { wrapper: SessionProvider });
-    expect(result.current).toEqual({ kind: 'unreachable' });
+  test('no page and the system page are unavailable to embeds and mirrors, and open no connection', () => {
+    const { result } = renderHook(
+      () => ({
+        noPage: useLiveDocText(null),
+        embed: useLiveDocText('__system__'),
+        mirror: useMirrorSource('__system__', 'intro'),
+      }),
+      { wrapper: SessionProvider },
+    );
+    expect(result.current).toEqual({
+      noPage: { kind: 'unreachable' },
+      embed: { kind: 'unreachable' },
+      mirror: { kind: 'source-removed' },
+    });
     expect(session.createProvider).not.toHaveBeenCalled();
+    expect(__liveDocPoolSize()).toBe(0);
   });
 
   test('two consumers of one doc share a provider and release refcounted', () => {

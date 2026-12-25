@@ -1,0 +1,575 @@
+import { sharedExtensions as coreExtensions, MarkdownManager } from '@inkeep/openknowledge-core';
+import type { FilePage } from '@inkeep/openknowledge-core/schemas/api';
+import { act, cleanup } from '@testing-library/react';
+import { type Editor, getSchema, isMacOS } from '@tiptap/core';
+import { prosemirrorJSONToYXmlFragment } from '@tiptap/y-tiptap';
+import axe from 'axe-core';
+import { Suspense } from 'react';
+import { afterEach, assert, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
+import * as Y from 'yjs';
+import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
+import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { dynamicActivate } from '@/lib/activate-locale';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import realShotUrl from '../../tests/stress/_fixtures/real-shot.png?url';
+import realVideoUrl from '../../tests/stress/_fixtures/real-video.mp4?url';
+import { getEditorForDoc } from './active-editor';
+import { resetPasteFailureThrottle } from './clipboard/paste-failure-toast';
+import { sharedExtensions } from './extensions/shared';
+import { applyRemoteChange, buildSeededPatternDProvider } from './pattern-d-provider.test-helper';
+
+const shown = vi.hoisted(() => ({ path: '' }));
+
+vi.mock(import('./DocumentContext'), async (importOriginal) => ({
+  ...(await importOriginal()),
+  useDocumentContext: () =>
+    ({
+      principal: null,
+      activePath: shown.path,
+      recycleDocument: () => {},
+    }) as unknown as ReturnType<typeof import('./DocumentContext').useDocumentContext>,
+}));
+vi.mock('@/components/PageListContext', () => ({
+  usePageList: () => pageListDouble(),
+  useOptionalPageList: () => null,
+}));
+expectPageListDoublesToConform('usePageList', 'useOptionalPageList');
+
+const { TiptapEditor } = await import('./TiptapEditor');
+
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+const manager = new MarkdownManager({ extensions: coreExtensions, unknownComponents: 'source' });
+const schema = getSchema(sharedExtensions);
+const SHOT = new URL(realShotUrl, location.href).href;
+const VIDEO = new URL(realVideoUrl, location.href).href;
+let editor: Editor;
+let ydoc: Y.Doc;
+
+beforeEach(async () => {
+  await page.viewport(1200, 800);
+  const beneath = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    new URL(input instanceof Request ? input.url : String(input), location.href).pathname ===
+    '/v1/brains/local/files'
+      ? Promise.resolve(
+          Response.json({ items: [], nextCursor: null, folderRevision: null } satisfies FilePage),
+        )
+      : beneath(input, init),
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  resetPasteFailureThrottle();
+  vi.unstubAllGlobals();
+});
+
+async function open(markdown: string) {
+  const seeded = buildSeededPatternDProvider('blocks', (doc) =>
+    prosemirrorJSONToYXmlFragment(schema, manager.parse(markdown), doc.getXmlFragment('default')),
+  );
+  onTestFinished(seeded.cleanup);
+  shown.path = seeded.documentPath;
+  ydoc = seeded.ydoc;
+  const portalTarget = document.createElement('div');
+  portalTarget.style.display = 'contents';
+  await act(async () => {
+    renderWithI18n(
+      <div
+        data-testid="editor-scroll-container"
+        style={{ position: 'fixed', inset: 0, overflow: 'auto' }}
+      >
+        <Suspense>
+          <TiptapEditor
+            provider={seeded.provider}
+            isSourceMode={false}
+            portalTarget={portalTarget}
+          />
+        </Suspense>
+        <BaseToaster />
+      </div>,
+    );
+  });
+  const opened = getEditorForDoc(seeded.documentPath);
+  assert(opened);
+  editor = opened;
+}
+
+const saved = () => manager.serialize(editor.getJSON());
+
+function rangeOf(text: string): Range {
+  const walker = document.createTreeWalker(editor.view.dom, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const start = node.textContent?.indexOf(text) ?? -1;
+    if (start < 0) continue;
+    const range = new Range();
+    range.setStart(node, start);
+    range.setEnd(node, start + text.length);
+    return range;
+  }
+  throw new Error(`"${text}" is not in the editor`);
+}
+
+const boxOf = (text: string) => rangeOf(text).getBoundingClientRect();
+
+function middle(box: DOMRect): Point {
+  return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+}
+
+function endOf(text: string): Point {
+  const box = boxOf(text);
+  return { x: box.right - 1, y: box.top + box.height / 2 };
+}
+
+function topOf(text: string): Point {
+  const box = boxOf(text);
+  return { x: box.left + 4, y: box.top - 2 };
+}
+
+const ringOf = (name: string) => Number(getComputedStyle(component(name), '::after').opacity);
+
+function component(name: string): HTMLElement {
+  const wrapper = editor.view.dom.querySelector<HTMLElement>(`[data-component-name="${name}"]`);
+  assert(wrapper, `no ${name} in the editor`);
+  return wrapper;
+}
+
+async function select(text: string) {
+  const { startContainer, startOffset } = rangeOf(text);
+  const from = editor.view.posAtDOM(startContainer, startOffset);
+  editor.view.focus();
+  editor.commands.setTextSelection({ from, to: from + text.length });
+  await vi.waitFor(() => expect(String(getSelection())).toBe(text));
+}
+
+function caretAfter(text: string) {
+  const { endContainer, endOffset } = rangeOf(text);
+  editor.commands.setTextSelection(editor.view.posAtDOM(endContainer, endOffset));
+}
+
+async function click(at: Point) {
+  await commands.mouse([{ to: at }, 'down', 'up']);
+}
+
+async function drag(from: Point, to: Point, beforeTheDrop?: () => Promise<void>) {
+  await commands.mouse([
+    { to: from },
+    'down',
+    { to: { x: from.x + 6, y: from.y }, steps: 3 },
+    { to, steps: 10 },
+  ]);
+  try {
+    await beforeTheDrop?.();
+  } finally {
+    await commands.mouse(['up']);
+  }
+}
+
+async function pointAt(at: Point, steps = 1) {
+  await commands.mouse([{ to: at, steps }]);
+  await new Promise(requestAnimationFrame);
+  await new Promise(requestAnimationFrame);
+}
+
+async function handleOver(at: Point, name: string | RegExp): Promise<Point> {
+  await pointAt(at, 3);
+  const handle = page.getByRole('button', { name, exact: true });
+  await expect.element(handle).toBeVisible();
+  return middle(handle.element().getBoundingClientRect());
+}
+
+const toolbar = page.getByTestId('bubble-menu-bar');
+
+test('the handle of a paragraph, a component and an image selects that block', async () => {
+  await open(
+    `First\n\n<Callout type="note">\n\nInside\n\n</Callout>\n\n<img src="${SHOT}" alt="Shot" width="200" height="100" />\n\nLast\n`,
+  );
+  const status = page.getByRole('status');
+
+  const paragraph = await handleOver(middle(boxOf('First')), 'Select paragraph');
+  await commands.mouse([
+    { to: paragraph },
+    'down',
+    { to: { x: paragraph.x + 2, y: paragraph.y + 2 } },
+    'up',
+  ]);
+  await userEvent.keyboard('{Delete}');
+  expect(saved()).toMatch(/^<Callout/);
+
+  await click(await handleOver(middle(boxOf('Inside')), 'Select Callout'));
+  await expect.element(status).toHaveTextContent('Selected: Callout');
+  await userEvent.keyboard('{Delete}');
+  expect(saved()).toMatch(/^<img/);
+
+  await click(await handleOver(middle(component('img').getBoundingClientRect()), 'Select Image'));
+  await expect.element(status).toHaveTextContent('Selected: Image');
+  await userEvent.keyboard('{Delete}');
+  expect(saved()).toBe('Last\n');
+});
+
+test('Backspace and Delete remove a selected component from anywhere in it, and only text from one that is not selected', async ({
+  task,
+}) => {
+  await open(
+    '<Accordion title="Details">\n\nfolded\n\n</Accordion>\n\n<Odd>\n\nHI\n\n</Odd>\n\n<Callout type="note">\n\nInside\n\n</Callout>\n\n<E>\n\nHO\n\n</E>\n',
+  );
+  const blocks = () =>
+    editor.state.doc.children.map(({ type, attrs }) => attrs.componentName ?? type.name);
+  await expect
+    .poll(() => editor.view.dom.querySelectorAll('.raw-mdx-fallback-cm .cm-content').length, {
+      timeout: task.timeout / 2,
+    })
+    .toBe(2);
+  const lastSource = page.getByRole('textbox', { name: /source/ }).last();
+  await click(middle(lastSource.getByText('HO').element().getBoundingClientRect()));
+  await expect.element(lastSource).toHaveFocus();
+  await userEvent.keyboard('{Backspace>10/}{Delete>10/}');
+  expect(blocks()).toEqual(['Accordion', 'rawMdxFallback', 'Callout', 'rawMdxFallback']);
+  expect(editor.state.doc.lastChild?.textContent).toBe('');
+  await click(middle(boxOf('Inside')));
+  await expect
+    .poll(() => blocks().at(-1), { message: 'an emptied box is an empty line once left' })
+    .toBe('paragraph');
+
+  await click(await handleOver(middle(boxOf('Details')), 'Select Accordion'));
+  component('Accordion').querySelector('summary')?.focus();
+  await userEvent.keyboard('{Backspace}');
+  expect(blocks()[0]).toBe('rawMdxFallback');
+
+  await click(await handleOver(middle(boxOf('HI')), /^Select /));
+  expect(editor.state.selection.toJSON()).toEqual({ type: 'node', anchor: 0 });
+  await userEvent.keyboard('{Backspace}');
+  expect(blocks()[0]).toBe('Callout');
+
+  caretAfter('Inside');
+  await userEvent.keyboard('{Backspace}');
+  expect(blocks()[0]).toBe('Callout');
+  expect(editor.state.doc.firstChild?.textContent).toBe('Insid');
+
+  await click(await handleOver(middle(boxOf('Insid')), 'Select Callout'));
+  component('Callout').querySelector<HTMLElement>('[data-jsx-gear]')?.focus();
+  await userEvent.keyboard('{Delete}');
+  expect(blocks()).not.toContain('Callout');
+  expect(editor.view.hasFocus()).toBe(true);
+});
+
+test('the first key after a click into a component goes in where the caret is', async () => {
+  await open('<Callout type="note">\n\nInside the callout\n\n</Callout>\n');
+  caretAfter('Inside the callout');
+  expect(editor.view.hasFocus()).toBe(false);
+  const holdTheFocusSync = () => vi.useFakeTimers({ toFake: ['setTimeout'] });
+  document.addEventListener('focus', holdTheFocusSync, { capture: true, once: true });
+  onTestFinished(() => {
+    document.removeEventListener('focus', holdTheFocusSync, true);
+    vi.useRealTimers();
+  });
+  await click(middle(page.getByText('Inside the callout').element().getBoundingClientRect()));
+  expect(vi.getTimerCount()).toBeGreaterThan(0);
+  await userEvent.keyboard('!');
+  expect(saved()).toContain('Inside the callout!');
+});
+
+test('a selected component is marked, its parent shows it holds the selection, and a range marks all it covers', async () => {
+  await open(
+    '<Callout type="note">\n\n<Accordion title="Details" defaultOpen>\n\nfolded\n\n</Accordion>\n\n</Callout>\n',
+  );
+  const marks = () =>
+    ['Callout', 'Accordion'].map((name) => {
+      const { selected, hasChildSelected, rangeSelected } = component(name).dataset;
+      return [
+        selected && 'selected',
+        hasChildSelected && 'holds the selection',
+        rangeSelected && 'in the range',
+        ringOf(name) === 1 && 'visibly',
+      ]
+        .filter(Boolean)
+        .join(' ');
+    });
+
+  await click(middle(boxOf('folded')));
+  await expect.element(page.getByRole('status')).toMatchTextContent('Selected: Accordion');
+  expect(marks()).toEqual(['holds the selection', '']);
+
+  editor.commands.setNodeSelection(editor.view.posAtDOM(component('Accordion'), 0) - 1);
+  await expect.poll(marks).toEqual(['holds the selection', 'selected visibly']);
+
+  await userEvent.keyboard('{ControlOrMeta>}a{/ControlOrMeta}');
+  await expect.poll(marks).toEqual(['in the range visibly', 'in the range visibly']);
+});
+
+test('the properties of a component take the keys typed in them, and closing them gives the caret or the component back', async () => {
+  await open('<Callout type="note" title="Hello">\n\nInside\n\n</Callout>\n\nLast\n');
+  const gear = page.getByRole('button', { name: 'Callout properties' });
+  const openProperties = async () => {
+    await userEvent.hover(page.getByText('Inside'));
+    await gear.click();
+    await expect.element(panel).toBeVisible();
+  };
+  const panel = page.getByRole('dialog', { name: 'Callout Properties' });
+  const hint = () => {
+    const empty = editor.view.dom.querySelector('p.is-empty');
+    assert(empty);
+    return getComputedStyle(empty, '::before').content;
+  };
+
+  editor.view.focus();
+  caretAfter('Last');
+  await userEvent.keyboard('{Enter}');
+  expect(hint()).toContain("Type '/' for commands");
+  await openProperties();
+  expect(hint()).toBe('none');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel).not.toBeInTheDocument();
+  expect(hint()).toContain("Type '/' for commands");
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await new Promise(requestAnimationFrame);
+  await userEvent.keyboard('More');
+  expect(saved()).toMatch(/Last\n\nMore\n$/);
+
+  await click(await handleOver(middle(boxOf('Inside')), 'Select Callout'));
+  await openProperties();
+  const title = panel.element().querySelector<HTMLInputElement>('input[type="text"]');
+  assert(title);
+  title.focus();
+  title.setSelectionRange(5, 5);
+  await userEvent.keyboard('{Backspace}');
+  title.setSelectionRange(0, 0);
+  await userEvent.keyboard('{Delete}');
+  expect(title.value).toBe('ell');
+  caretAfter('More');
+  await userEvent.keyboard('{Escape}');
+  await expect.element(panel).not.toBeInTheDocument();
+  await expect.poll(() => editor.view.hasFocus()).toBe(true);
+  await new Promise(requestAnimationFrame);
+  await userEvent.keyboard('!');
+  expect(saved()).toMatch(/<Callout[\s\S]+Last\n\nMore!\n$/);
+
+  await click(middle(boxOf('Inside')));
+  await expect.poll(() => component('Callout').dataset.selected).toBeUndefined();
+  await openProperties();
+  await gear.click();
+  await expect.element(panel).not.toBeInTheDocument();
+  await expect.poll(() => component('Callout').dataset.selected).toBe('true');
+  await userEvent.keyboard('{Backspace}');
+  expect(saved()).toBe('Last\n\nMore!\n');
+});
+
+const NOTE =
+  '> [!question] Test question\n> **Who decides:** Orchid.[^1]\n\nafter\n\nEnd\n\n[^1]: A note.\n';
+
+test('text dragged out of a callout moves to where it is dropped, is copied with the copy key held, and is refused with a link only this window can open', async () => {
+  const link = 'ok-local-asset://example/staging/orchid.png';
+  await open(NOTE.replace('End', `End \`${link}\``));
+  await select('Orchid');
+  await drag(middle(boxOf('Orchid')), endOf('after'));
+  await vi.waitFor(() => expect(saved()).toContain('afterOrchid'));
+  expect(saved()).toContain('**Who decides:** .');
+
+  await select('decides');
+  const copyKey = isMacOS() ? 'Alt' : 'Control';
+  await drag(middle(boxOf('decides')), endOf('Orchid'), () => userEvent.keyboard(`{${copyKey}>}`));
+  await userEvent.keyboard(`{/${copyKey}}`);
+  await vi.waitFor(() => expect(saved()).toContain('afterOrchid**decides**'));
+  expect(saved()).toContain('**Who decides:** .');
+
+  const before = saved();
+  await select(link);
+  await drag(middle(boxOf(link)), endOf('decides'));
+  await expect.element(page.getByText(/link that only works in the window/)).toBeVisible();
+  expect(saved()).toBe(before);
+});
+
+test('a drag that starts beside a line of callout text selects the text, and one that starts on the icon moves the callout', async () => {
+  await open(NOTE);
+  const line = boxOf('Orchid.');
+  const beside = { x: line.right + 80, y: line.top + line.height / 2 };
+  const first = boxOf('Who');
+  await commands.mouse([
+    { to: beside },
+    'down',
+    { to: { x: beside.x - 40, y: beside.y }, steps: 4 },
+    { to: { x: first.left + 2, y: first.top + first.height / 2 }, steps: 8 },
+    'up',
+  ]);
+  expect(String(getSelection())).toMatch(/Who decides: Orchid/);
+  expect(saved()).toBe(NOTE);
+
+  const icon = component('GFMCallout').querySelector('.callout-icon');
+  assert(icon);
+  await drag(middle(icon.getBoundingClientRect()), endOf('after'));
+  await vi.waitFor(() => expect(saved()).toMatch(/^after\n\n> \[!question\]/));
+  await expect.poll(() => ringOf('GFMCallout')).toBe(1);
+});
+
+test('a paragraph dragged by its handle lands where it is dropped, and a drag given up with Escape changes nothing', async () => {
+  await open('First\n\nSecond\n\nThird\n');
+  const third = boxOf('Third');
+  const below = { x: third.left + 20, y: third.bottom + 12 };
+  const giveUp = () => userEvent.keyboard('{Escape}');
+  const first = middle(boxOf('First'));
+  await drag(await handleOver(first, 'Select paragraph'), first, giveUp);
+  expect(saved()).toBe('First\n\nSecond\n\nThird\n');
+
+  await drag(await handleOver(first, 'Select paragraph'), below);
+  await vi.waitFor(() => expect(saved()).toBe('Second\n\nThird\n\nFirst\n'));
+
+  await select('Second');
+  await expect.element(toolbar).toBeVisible();
+  await drag(await handleOver(middle(boxOf('Second')), 'Select paragraph'), below, async () => {
+    await expect.element(toolbar).not.toBeInTheDocument();
+    await giveUp();
+  });
+  await expect.element(toolbar).toBeVisible();
+  expect(String(getSelection())).toBe('Second');
+  expect(saved()).toBe('Second\n\nThird\n\nFirst\n');
+});
+
+test('a person who may only read selects text with the mouse', async () => {
+  const line = 'A page to read, with words to drag across.';
+  await open(`${line}\n`);
+  editor.setEditable(false);
+  const selected = () => {
+    const { from, to } = editor.state.selection;
+    return [String(getSelection()), editor.state.doc.textBetween(from, to)];
+  };
+  await userEvent.dblClick(page.getByText(line), {
+    position: { x: middle(boxOf('words')).x - boxOf(line).left, y: 10 },
+  });
+  await vi.waitFor(() => expect(selected()).toEqual(['words', 'words']));
+
+  const box = boxOf(line);
+  const y = box.top + box.height / 2;
+  await commands.mouse([
+    { to: { x: box.left + 1, y } },
+    'down',
+    { to: { x: box.right - 1, y }, steps: 8 },
+    'up',
+  ]);
+  await vi.waitFor(() => expect(selected()).toEqual([line, line]));
+});
+
+test('a nested list item stays under its handle across the gutter, moves to where the line shows, and is back with one undo', async () => {
+  const list = (deep: string) => `- Root\n  1. Middle\n     ${deep}\n  2. Uncle\n- End\n`;
+  const before = list('- [ ] Alpha\n     - [x] Beta');
+  await open(before);
+  const beta = boxOf('Beta');
+  await drag(await handleOver(middle(beta), 'Select list item'), middle(beta), () =>
+    userEvent.keyboard('{Escape}'),
+  );
+  expect(saved()).toBe(before);
+
+  const end = boxOf('End');
+  await handleOver(middle(end), 'Select list item');
+  const [grip, plus] = ['Select list item', 'Add block below'].map((name) =>
+    page.getByRole('button', { name }).element(),
+  );
+  const lastItem = rangeOf('End').startContainer.parentElement?.closest('li');
+  assert(grip && plus && lastItem);
+  const reached = plus.getBoundingClientRect().left + 2;
+  const top = lastItem.getBoundingClientRect().top + 1;
+  for (const crossed of [0.2, 0.4, 0.6, 0.8, 1])
+    await pointAt({ x: end.left + (reached - end.left) * crossed, y: top });
+  expect(getComputedStyle(grip).visibility, 'the handle at the top edge of its line').toBe(
+    'visible',
+  );
+
+  const handle = await handleOver(middle(beta), 'Select list item');
+  const outermost = editor.view.dom.querySelector('ul');
+  assert(outermost);
+  expect(handle.x).toBeGreaterThan(outermost.getBoundingClientRect().left);
+  for (const crossed of [0.2, 0.4, 0.6, 0.8, 1])
+    await pointAt({ x: beta.left + (handle.x - beta.left) * crossed, y: handle.y });
+  await drag(handle, topOf('Alpha'), () =>
+    vi.waitFor(() => {
+      const line = document.querySelector('.prosemirror-dropcursor-block');
+      assert(line, 'no line shows where the item will land');
+      const { top } = line.getBoundingClientRect();
+      expect(top).toBeGreaterThan(boxOf('Middle').top);
+      expect(top).toBeLessThan(boxOf('Alpha').bottom);
+    }),
+  );
+  await vi.waitFor(() => expect(saved()).toBe(list('- [x] Beta\n     - [ ] Alpha')));
+  expect(editor.state.selection.$from.parent.textContent).toBe('Beta');
+  const boxes = page.getByRole('checkbox');
+  await expect.element(boxes.nth(0)).toBeChecked();
+  await expect.element(boxes.nth(1)).not.toBeChecked();
+  await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
+  expect(saved()).toBe(before);
+
+  const numbered = editor.view.dom.querySelector('ol');
+  assert(numbered);
+  const besideTheNumber = await handleOver(middle(boxOf('Uncle')), 'Select list item');
+  expect(besideTheNumber.x).toBeLessThan(numbered.getBoundingClientRect().left);
+});
+
+test('the handle of a list item goes with an edit by someone else and is back for Tab and the + button', async () => {
+  await open('- First\n- Target\n  - Child\n- Following\n');
+  await handleOver(middle(boxOf('Target')), 'Select list item');
+  const handle = page.getByRole('button', { name: 'Select list item' }).element();
+  const list = editor.view.dom.querySelector('ul');
+  assert(list);
+  const beforeTheBullets = list.getBoundingClientRect().left;
+  expect(handle.getBoundingClientRect().right).toBeLessThanOrEqual(beforeTheBullets);
+  applyRemoteChange(ydoc, (remote) => {
+    const words = remote
+      .getXmlFragment('default')
+      .createTreeWalker((node) => node instanceof Y.XmlText);
+    for (const word of words) if (String(word) === 'Target') (word as Y.XmlText).insert(6, '!');
+  });
+  await expect.element(page.getByText('Target!')).toBeVisible();
+  await expect.element(page.getByRole('button', { name: /^Select / })).not.toBeInTheDocument();
+
+  await click(await handleOver(middle(boxOf('Target!')), 'Select list item'));
+  await userEvent.keyboard('{Tab}');
+  expect(saved()).toBe('- First\n  - Target!\n    - Child\n- Following\n');
+
+  await handleOver(middle(boxOf('Target!')), 'Select list item');
+  await page.getByRole('button', { name: 'Add block below' }).click();
+  expect(saved()).toBe('- First\n  - Target!\n    - Child\n- Following\n\n/\n');
+
+  await dynamicActivate('es');
+  onTestFinished(() => dynamicActivate('en'));
+  await handleOver(middle(boxOf('Following')), 'Seleccionar elemento de lista');
+  await expect.element(page.getByRole('button', { name: 'Añadir bloque debajo' })).toBeVisible();
+});
+
+test('a page of components is accessible, with no script address left in it', async () => {
+  await open(
+    [
+      '# Components',
+      '<Callout type="warning">\n\nWarning text\n\n</Callout>',
+      '<Callout type="tip">\n\nTip text\n\n</Callout>',
+      `<img src="${SHOT}" alt="Diagram" />`,
+      '<img src="javascript:alert(1)" alt="Script" />',
+      '<Accordion title="Details" defaultOpen>\n\n<Callout type="note">\n\nNested\n\n</Callout>\n\n</Accordion>',
+      `<video src="${VIDEO}" />`,
+      '<audio src="/sample.mp3" />',
+      '<UnknownWidget foo="bar">\n\nHI\n\n</UnknownWidget>',
+      'Some text with [a link](https://example.com/docs).',
+    ].join('\n\n'),
+  );
+  const unknown = page.getByRole('group', { name: 'Unknown component: UnknownWidget' });
+  await expect.element(unknown).toBeVisible();
+  await expect.element(unknown.getByRole('group', { name: /source/ })).toBeVisible();
+  expect(editor.view.dom.querySelectorAll('[data-component-name="img"]')).toHaveLength(2);
+  expect(editor.view.dom.innerHTML).not.toMatch(/(src|href)="\s*javascript:/i);
+  const { violations } = await axe.run(editor.view.dom, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+  });
+  expect(violations).toEqual([]);
+});
+
+test('Enter on an empty group of tabs adds its first tab', async () => {
+  await open('<Tabs></Tabs>\n');
+  const add = page.getByRole('button', { name: '+ Add Tab' });
+  (add.element() as HTMLElement).focus();
+  await userEvent.keyboard('{Enter}');
+  expect(saved()).toMatch(/<Tabs>\s*<Tab\b/);
+  await expect.element(add).not.toBeInTheDocument();
+});

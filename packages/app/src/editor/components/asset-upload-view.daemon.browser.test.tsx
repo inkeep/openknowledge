@@ -541,7 +541,9 @@ describe('the failed file’s actions', () => {
     host.answerReveal({ ok: false, reason: 'not-found' });
     host.failRetries(new Error('the retry handler is gone'));
     act(() => switchBrainScope({ brainPath: '/acme/first' }));
-    await act(() => action(SHOT));
+    await act(async () => {
+      await action(SHOT);
+    });
     expect(shownNotices().map((notice) => notice.title)).toEqual([title]);
     act(() => toast.clearAll());
 

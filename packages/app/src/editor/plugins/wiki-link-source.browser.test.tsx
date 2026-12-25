@@ -6,7 +6,7 @@ import type {
 } from '@inkeep/openknowledge-core/shell-bridge';
 import { cleanup, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
@@ -174,13 +174,19 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a desktop single-file win
     expect(window.location.hash).toBe(NOTE_HASH);
   });
 
-  test('a wiki link to the note itself is not handed to desktop', () => {
+  test('a wiki link to the note itself is not handed to desktop, and the next link is', async () => {
     const desktop = desktopSingleFileWindow(() => 'opened');
     vi.spyOn(window, 'open').mockReturnValue(null);
+    publishListedDocuments([`${NOTE}.md`]);
+    onTestFinished(() => __resetPageListCacheForTests());
+    window.location.hash = `${NOTE_HASH}.md`;
 
     cmdClickInside('[[Trip Notes]]', 4);
+    cmdClickInside('[[packing-list]]', 4);
 
-    expect(desktop.requests.openLink).toEqual([]);
+    await expect
+      .poll(() => desktop.requests.openLink)
+      .toEqual([{ text: 'packing-list', kind: 'wiki' }]);
   });
 
   test('a web link keeps opening outside the app', async () => {
@@ -225,7 +231,7 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a browser single-file ses
 });
 
 describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
-  test('a wiki link still opens its page in a new tab', () => {
+  test('a wiki link still opens its page, or the section it names, in a new tab, and a plain click only puts the caret in it', async () => {
     const desktop = installDesktopBridgeStandIn({ windowKind: 'main' });
     const open = vi.spyOn(window, 'open').mockReturnValue(null);
     publishListedDocuments([]);
@@ -233,7 +239,23 @@ describe('Cmd/Ctrl-click on a source-mode wiki link in a brain window', () => {
 
     cmdClickInside('[[packing-list]]', 4);
 
-    expect(open).toHaveBeenCalledWith('#/packing-list.md', '_blank', 'noopener,noreferrer');
+    expect(open).toHaveBeenLastCalledWith('#/packing-list.md', '_blank', 'noopener,noreferrer');
+
+    cmdClickInside('[[packing-list#gear|Gear]]', 4);
+
+    expect(open).toHaveBeenLastCalledWith(
+      '#/packing-list.md#gear',
+      '_blank',
+      'noopener,noreferrer',
+    );
+
+    await userEvent.click(
+      page.elementLocator(document.body).getByText('[[packing-list#gear|Gear]]'),
+    );
+
+    expect(views.at(-1)?.hasFocus).toBe(true);
+    expect(open).toHaveBeenCalledTimes(2);
+    expect(window.location.hash).toBe(NOTE_HASH);
     expect(desktop.requests.openLink).toEqual([]);
   });
 });

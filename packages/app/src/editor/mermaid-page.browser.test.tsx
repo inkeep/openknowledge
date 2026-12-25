@@ -1,0 +1,499 @@
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { act } from '@testing-library/react';
+import type { Editor } from '@tiptap/core';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, type Locator, page, userEvent } from 'vitest/browser';
+import { switchBrainScope } from '@/lib/brain-scope';
+import { printPageContent } from '@/lib/print-page';
+import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { scheduleInlineMermaid } from './components/inline-mermaid-admission';
+import { MermaidView } from './components/Mermaid';
+import { sharedExtensions } from './extensions/shared';
+import {
+  fence,
+  hasRenderedLabel,
+  observeDiagramBounds,
+  renderDiagramPage,
+} from './mermaid-page.test-helper';
+
+const markdown = new MarkdownManager({ extensions: sharedExtensions });
+
+const OPENING_TEXT = 'Notes from the ridge survey.';
+const NEARBY_CHART = 'Trailhead';
+const DISTANT_CHART = 'Valley route';
+
+function surveyChart(label: string): string {
+  const paths = Array.from({ length: 6 }, (_, index) => [
+    `  A[${label}] --> B${index}[Station ${index}]`,
+    `  B${index} --> C${index}[Record light level ${index}]`,
+    `  C${index} --> Z[File record]`,
+  ]);
+  return ['flowchart LR', ...paths.flat()].join('\n');
+}
+
+test('shows progress for pending diagrams and draws the next fence after malformed source', async () => {
+  const { editor } = await renderDiagramPage(
+    [
+      fence('flowchart LR\nA['),
+      'Reading notes',
+      fence('flowchart LR\nA[Next station] --> B[Harbor]'),
+    ].join('\n\n'),
+    '.ProseMirror > p { height: 1200px }',
+  );
+  const pending = editor.view.dom.querySelectorAll('[data-component-type="mermaid"]');
+  const pendingFeedback = pending[0] instanceof HTMLElement ? pending[0].innerText : '';
+  await expect
+    .element(
+      page.getByRole('alert').getByText('Mermaid diagram failed to render.', { exact: true }),
+    )
+    .toBeVisible();
+  await expect.element(page.getByText('Next station', { exact: true })).toBeInTheDocument();
+  expect(pending[1]?.querySelector('.mw-svg-host > svg')?.textContent).toContain('Harbor');
+  expect(pendingFeedback).toContain('Loading preview');
+});
+
+test('a PDF requested during drawing contains the diagram and the failure for a malformed fence', async () => {
+  const { editor } = await renderDiagramPage(
+    [
+      'Field notes',
+      fence('flowchart LR\nA['),
+      fence('flowchart LR\nA[West harbor] --> B[East harbor]'),
+    ].join('\n\n'),
+  );
+  expect(editor.view.dom.querySelector('.mermaid-rendering')).not.toBeNull();
+  expect(editor.view.dom.querySelector('.mw-svg-host > svg')).toBeNull();
+  const printed: Document[] = [];
+  const frames = new MutationObserver(() => {
+    const frame = document.querySelector<HTMLIFrameElement>('iframe[data-ok-print-frame]');
+    if (frame?.contentWindow) {
+      const output = frame.contentDocument;
+      if (output)
+        frame.contentWindow.print = () => {
+          printed.push(output);
+        };
+    }
+  });
+  frames.observe(document.body, { childList: true });
+  onTestFinished(() => {
+    frames.disconnect();
+    document.querySelector('iframe[data-ok-print-frame]')?.remove();
+  });
+  await printPageContent(editor.view.dom, 'Field notes', () => null);
+  expect(printed).toHaveLength(1);
+  const content = printed[0]?.body;
+  expect(
+    content?.querySelector('.mw-svg-host > svg')?.textContent ?? '',
+    'the PDF snapshot must contain the queued drawing',
+  ).toContain('West harbor');
+  expect(content?.querySelector('[role="alert"]')?.textContent).toContain(
+    'Mermaid diagram failed to render.',
+  );
+  expect(content?.querySelector('.mermaid-rendering')).toBeNull();
+});
+
+test('draws cold inline diagrams without measuring them in the editor document', async () => {
+  const labels = ['Harbor gate', 'Tide signal'];
+  const measurements = new Map<SVGSVGElement, Document>();
+  observeDiagramBounds((drawing) => {
+    if (labels.some((label) => hasRenderedLabel(drawing, label))) {
+      measurements.set(drawing, drawing.ownerDocument);
+    }
+  });
+
+  const notes = 'Notes from the harbor survey.';
+  const waypoints = Array.from({ length: 20 }, (_, index) =>
+    ['```text', `Waypoint ${index + 1}: record the tide level and wind direction.`, '```'].join(
+      '\n',
+    ),
+  );
+  await renderDiagramPage(
+    [
+      notes,
+      fence('flowchart LR\nA[Harbor gate] --> B[Survey boat]'),
+      fence('sequenceDiagram\nObserver->>Recorder: Tide signal'),
+      ...waypoints,
+    ].join('\n\n'),
+  );
+  const survey = page.getByRole('region', { name: 'Survey page' });
+  await expect.element(survey.getByText(notes, { exact: true })).toBeVisible();
+  const published = new Set<Element | null>();
+  for (const label of labels) {
+    const text = survey.getByText(label, { exact: true });
+    await expect.element(text).toBeVisible();
+    published.add(text.element().closest('.mw-svg-host > svg'));
+  }
+  expect(published).not.toContain(null);
+
+  const temporary = [...measurements].filter(([drawing]) => !published.has(drawing));
+  for (const label of labels) {
+    expect(
+      temporary.filter(([drawing]) => hasRenderedLabel(drawing, label)).map(([, owner]) => owner),
+      `where the temporary drawing of ${label} was measured`,
+    ).toSatisfy((owners: Document[]) => owners.length > 0 && !owners.includes(document));
+  }
+});
+
+test('a cold inline sequence diagram keeps the dimensions of the ordinary viewer', async () => {
+  const chart = 'sequenceDiagram\nGuide->>Reader: Tide signal';
+  const style = getComputedStyle(document.body);
+  const faces = await document.fonts.load(`${style.fontSize} ${style.fontFamily}`, chart);
+  expect(faces.length).toBeGreaterThan(0);
+  const viewer = renderWithI18n(
+    <section aria-label="Ordinary viewer">
+      <MermaidView chart={chart} />
+    </section>,
+  );
+  onTestFinished(() => viewer.unmount());
+  const drawing = (name: string) =>
+    page.getByRole('region', { name }).getByText('Tide signal', { exact: true });
+  const ordinary = drawing('Ordinary viewer');
+  await expect.element(ordinary).toBeVisible();
+  await document.fonts.ready;
+  const expected = ordinary.element().closest('svg')?.getAttribute('viewBox');
+  expect(expected).toBeTruthy();
+  await renderDiagramPage(fence(chart));
+  const inline = drawing('Survey page');
+  await expect.element(inline).toBeVisible();
+  expect(inline.element().closest('svg')?.getAttribute('viewBox')).toBe(expected);
+});
+
+test('renders the latest source of a pending distant diagram without scrolling to it', async () => {
+  const { editor, viewport } = await renderDiagramPage(
+    ['Survey notes', fence('flowchart LR\nA[Old route] --> B[Camp]')].join('\n\n'),
+    '.ProseMirror > p:first-child { height: 1200px }',
+  );
+  const paragraph = editor.view.dom.querySelector('p');
+  const diagram = editor.view.dom.querySelector('[data-component-type="mermaid"]');
+  if (!paragraph || !diagram) throw new Error('Missing survey paragraph or diagram');
+  expect(diagram.getBoundingClientRect().top).toBeGreaterThan(
+    viewport.getBoundingClientRect().bottom,
+  );
+  expect(diagram.querySelector('.mw-svg-host > svg')).toBeNull();
+
+  act(() => {
+    const pos = editor.state.doc.firstChild?.nodeSize;
+    const block = pos === undefined ? null : editor.state.doc.nodeAt(pos);
+    if (pos === undefined || block?.type.name !== 'jsxComponent') throw new Error('Missing fence');
+    editor.view.dispatch(
+      editor.state.tr.setNodeMarkup(pos, undefined, {
+        ...block.attrs,
+        props: { chart: 'flowchart LR\nA[Revised route] --> B[Camp]' },
+      }),
+    );
+  });
+
+  await expect.element(page.getByText('Camp', { exact: true })).toBeInTheDocument();
+  const rendered = diagram.querySelector('.mw-svg-host > svg');
+  expect(rendered?.textContent).toContain('Revised route');
+  expect(rendered?.textContent).not.toContain('Old route');
+  expect(viewport.scrollTop).toBe(0);
+});
+
+test('processes a queued edit while an offscreen diagram is still pending', async ({ signal }) => {
+  const entrance = renderWithI18n(
+    <MermaidView chart={'flowchart LR\n  A[Visitor center] --> B[Entrance]'} />,
+  );
+  onTestFinished(() => entrance.unmount());
+  await expect.element(page.getByText('Visitor center', { exact: true })).toBeVisible();
+  signal.throwIfAborted();
+  entrance.unmount();
+
+  const input = new MessageChannel();
+  const { promise: inputTurn, resolve } = Promise.withResolvers<void>();
+  input.port1.onmessage = () => resolve();
+  let container: HTMLElement;
+  let queued = false;
+  let liveMeasurement = false;
+
+  function queueEdit() {
+    if (queued) return;
+    queued = true;
+    input.port2.postMessage(null);
+  }
+
+  observeDiagramBounds((chart) => {
+    if (queued || container?.contains(chart)) return;
+    liveMeasurement =
+      hasRenderedLabel(chart, DISTANT_CHART) || hasRenderedLabel(chart, NEARBY_CHART);
+    if (liveMeasurement) queueEdit();
+  });
+  const observer = new MutationObserver(() => {
+    if (hasRenderedLabel(container, NEARBY_CHART)) queueEdit();
+  });
+  onTestFinished(() => {
+    observer.disconnect();
+    input.port1.close();
+    input.port2.close();
+  });
+
+  const { editor: survey, viewport } = await renderDiagramPage(
+    [
+      fence(surveyChart(DISTANT_CHART)),
+      OPENING_TEXT,
+      fence('flowchart LR\nA[Trailhead] --> B[Survey desk]'),
+    ].join('\n\n'),
+    '.ProseMirror { display: flex; flex-direction: column } .ProseMirror > :first-child { order: 1; margin-top: 2000px }',
+  );
+  container = survey.view.dom;
+  const distantSection = container.firstElementChild;
+  if (!(distantSection instanceof HTMLElement)) throw new Error('Missing distant fence');
+  observer.observe(container, { childList: true, subtree: true });
+  await inputTurn;
+  signal.throwIfAborted();
+
+  const paragraph = page.getByText(OPENING_TEXT, { exact: true }).element();
+  const editor = paragraph.closest<HTMLElement>('[contenteditable="true"]');
+  const selection = document.getSelection();
+  expect(distantSection.getBoundingClientRect().top).toBeGreaterThan(
+    viewport.getBoundingClientRect().bottom,
+  );
+  expect(paragraph.getBoundingClientRect().bottom).toBeLessThan(
+    viewport.getBoundingClientRect().bottom,
+  );
+  if (editor === null || selection === null)
+    throw new Error('The opening paragraph must be editable');
+
+  editor.focus({ preventScroll: true });
+  selection.selectAllChildren(paragraph);
+  selection.collapseToEnd();
+  const distantChartFinishedDuringInputWait = hasRenderedLabel(container, DISTANT_CHART);
+  // oxlint-disable-next-line typescript/no-deprecated -- Runs the browser's text insertion in the scheduled input task
+  expect(document.execCommand('insertText', false, ' Revised.')).toBe(true);
+  await expect.element(page.getByText(`${OPENING_TEXT} Revised.`, { exact: true })).toBeVisible();
+  expect(
+    distantChartFinishedDuringInputWait,
+    'an offscreen diagram finished its renderer work before the queued edit ran',
+  ).toBe(false);
+
+  expect(liveMeasurement, 'the queued edit was triggered by a real diagram bounds read').toBe(true);
+  await expect.element(page.getByText(NEARBY_CHART, { exact: true })).toBeVisible();
+  signal.throwIfAborted();
+  distantSection.scrollIntoView({ block: 'start' });
+  await expect.element(page.getByText(DISTANT_CHART, { exact: true })).toBeVisible();
+});
+
+test('two Sankey diagrams keep their own painted link gradients', async () => {
+  const chart = (from: string) => fence(`sankey-beta\n${from},Coast,2`);
+  const diagrams = [];
+  for (const shore of ['West', 'East']) {
+    const { editor } = await renderDiagramPage(chart(shore));
+    await expect.element(page.getByText(`${shore} 2`, { exact: true })).toBeVisible();
+    diagrams.push(editor.view.dom);
+  }
+  const gradients = Array.from(diagrams, (diagram) => {
+    const path = diagram.querySelector<SVGPathElement>('.mw-svg-host svg .link path');
+    if (!path) throw new Error('Missing Sankey link');
+    const id = /#([^)"']+)/.exec(getComputedStyle(path).stroke)?.[1];
+    if (!id) throw new Error('Sankey link has no paint reference');
+    const gradient = document.getElementById(id);
+    expect(gradient?.closest('svg')).toBe(path.ownerSVGElement);
+    expect(gradient?.querySelectorAll('stop').length).toBeGreaterThan(1);
+    return id;
+  });
+  expect(new Set(gradients).size).toBe(2);
+});
+
+test('removing a stalled chart admits the newly visible chart after scrolling', async () => {
+  const scroller = document.createElement('div');
+  scroller.style.cssText = 'height: 120px; overflow: auto;';
+  const charts = ['Removed', 'Previous', 'Current'].map((label) => {
+    const chart = document.createElement('div');
+    chart.textContent = label;
+    chart.style.height = '60px';
+    scroller.append(chart);
+    return chart;
+  });
+  const [removed, previous, current] = charts;
+  if (!removed || !previous || !current) throw new Error('Missing chart');
+  current.style.marginTop = '300px';
+  document.body.append(scroller);
+  onTestFinished(() => scroller.remove());
+  const started: Element[] = [];
+  const first = Promise.withResolvers<void>();
+  const cancel = charts.map((chart) =>
+    scheduleInlineMermaid(chart, () => {
+      started.push(chart);
+      first.resolve();
+    }),
+  );
+  onTestFinished(() => {
+    for (const release of cancel) release();
+  });
+  await first.promise;
+  expect(started).toEqual([removed]);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  scroller.scrollTop = scroller.scrollHeight;
+  expect(previous.getBoundingClientRect().bottom).toBeLessThan(
+    scroller.getBoundingClientRect().top,
+  );
+  expect(current.getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    scroller.getBoundingClientRect().bottom,
+  );
+  removed.remove();
+  cancel[0]?.();
+  vi.runOnlyPendingTimers();
+  expect(started).toEqual([removed, current]);
+});
+
+describe('a label edited in the diagram', () => {
+  const saved = (editor: Editor) => markdown.serialize(editor.getJSON());
+
+  const label = (text: string) =>
+    page.getByRole('region', { name: 'Survey page' }).getByText(text, { exact: true });
+
+  async function openLabel(target: Locator): Promise<HTMLElement> {
+    await expect.element(target).toBeVisible();
+    await target.dblClick();
+    await expect.poll(() => document.activeElement?.closest('.mw-svg-host')).toBeTruthy();
+    const editing = document.activeElement;
+    if (!(editing instanceof HTMLElement) || !editing.isContentEditable) {
+      throw new Error('The label did not open for typing');
+    }
+    return editing;
+  }
+
+  const openLabels = (editor: Editor) =>
+    editor.view.dom.querySelectorAll('.mw-svg-host [contenteditable="true"]').length;
+
+  test('writes the text into the fence as it is typed, and Escape puts label and fence back', async () => {
+    const source = `${fence('flowchart LR\n  A[Start] --> B["`**Bold** finish`"]')}\n`;
+    const { editor } = await renderDiagramPage(source);
+
+    await openLabel(label('Start'));
+    await userEvent.keyboard('Cancelled');
+    await expect.poll(() => saved(editor)).toContain('A[Cancelled]');
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => openLabels(editor)).toBe(0);
+    await expect.element(label('Start')).toBeVisible();
+    expect(saved(editor)).toBe(source);
+
+    await openLabel(label('Bold'));
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => openLabels(editor)).toBe(0);
+    await expect.element(label('Bold')).toBeVisible();
+    expect(label('Bold').element().tagName).toBe('STRONG');
+    expect(saved(editor)).toBe(source);
+  });
+
+  function lines(element: Element): string[] {
+    const node = element.firstChild;
+    if (!(node instanceof Text)) throw new Error('The label has no single text node');
+    const range = document.createRange();
+    const found = [''];
+    let top: number | undefined;
+    for (let at = 0; at < node.length; at++) {
+      range.setStart(node, at);
+      range.setEnd(node, at + 1);
+      const [box] = range.getClientRects();
+      if (box) {
+        if (top !== undefined && Math.abs(box.top - top) > 2) found.push('');
+        top = box.top;
+      }
+      found[found.length - 1] += node.data[at];
+    }
+    return found;
+  }
+
+  test('keeps its line breaks when it opens, and its box grows with the text', async () => {
+    const question =
+      'A browser action, a call that leaves the sandbox, or a tool that always asks?';
+    const { editor } = await renderDiagramPage(
+      [
+        fence(`flowchart TD\n  A[Ask] --> B{${question}}`),
+        fence('flowchart LR\n  C[Go] --> D[End]'),
+      ].join('\n\n'),
+    );
+    await expect.element(label(question)).toBeVisible();
+    const wrapped = lines(label(question).element());
+    expect(wrapped.length).toBeGreaterThan(1);
+    expect(lines(await openLabel(label(question)))).toEqual(wrapped);
+    await userEvent.keyboard('{Escape}');
+    await expect.poll(() => openLabels(editor)).toBe(0);
+
+    const text = await openLabel(label('Go'));
+    const box = (name: string) => {
+      const node = [...editor.view.dom.querySelectorAll('.mw-svg-host g.node')].find((candidate) =>
+        candidate.textContent?.startsWith(name),
+      );
+      const shape = node?.querySelector('rect');
+      if (!shape) throw new Error(`No box for ${name}`);
+      return shape.getBoundingClientRect();
+    };
+    const before = box('Go').width;
+    await userEvent.keyboard('{ArrowRight} and a much longer label');
+    const range = document.createRange();
+    range.selectNodeContents(text);
+    await expect
+      .poll(() => box('Go').right + 1 - range.getBoundingClientRect().right)
+      .toBeGreaterThanOrEqual(0);
+    expect(box('Go').width).toBeGreaterThan(before);
+    expect(box('Go').right).toBeLessThanOrEqual(box('End').left);
+    expect(text.isContentEditable).toBe(true);
+  });
+});
+
+describe('a diagram renderer that fails to load once', () => {
+  async function failRendererRequests() {
+    const { url } = await import('../build/mermaid-layout-entry.ts?layout-asset');
+    await commands.servePathBytes({
+      pathname: new URL(url, location.href).pathname,
+      contentType: 'text/javascript',
+      status: 404,
+      body: '',
+    });
+    onTestFinished(() => commands.stopServingPathBytes());
+  }
+
+  const addDiagram = (editor: Editor, chart: string) =>
+    act(async () => {
+      editor.commands.insertContentAt(
+        editor.state.doc.content.size,
+        markdown.parse(fence(chart)).content ?? [],
+      );
+    });
+
+  const shown = (text: string) => page.getByText(text, { exact: true });
+  const reload = page.getByRole('button', { name: 'Reload' });
+
+  test('in the page: that diagram offers Reload and the next one draws', async () => {
+    switchBrainScope({ brainPath: '/notes/harbor' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    await failRendererRequests();
+    const { editor } = await renderDiagramPage(fence('flowchart LR\nA[First stop] --> B[Dock]'));
+    await expect.element(reload).toBeVisible();
+    await commands.stopServingPathBytes();
+
+    await addDiagram(editor, 'flowchart LR\nA[Next stop] --> B[Hill]');
+
+    await expect.element(shown('Next stop')).toBeVisible();
+    await expect.element(reload).toBeVisible();
+    expect(shown('First stop').query()).toBeNull();
+  });
+
+  test('in the hidden layout frame: that diagram draws in the page and the next one in a new frame', async () => {
+    const measuredInPage = new Set<string>();
+    observeDiagramBounds((drawing) => {
+      for (const label of ['First harbor', 'Next harbor']) {
+        if (drawing.ownerDocument === document && !drawing.closest('.mw-svg-host')) {
+          if (hasRenderedLabel(drawing, label)) measuredInPage.add(label);
+        }
+      }
+    });
+    const { editor } = await renderDiagramPage(fence('flowchart LR\nA[Welcome] --> B[Bay]'));
+    await expect.element(shown('Welcome')).toBeVisible();
+
+    await failRendererRequests();
+    await addDiagram(editor, 'flowchart LR\nA[First harbor] --> B[Hill]');
+    await expect.element(shown('First harbor')).toBeVisible();
+    expect(measuredInPage).toEqual(new Set(['First harbor']));
+    await commands.stopServingPathBytes();
+
+    await addDiagram(editor, 'sequenceDiagram\nAlice->>Bob: Next harbor');
+    await expect.element(shown('Next harbor')).toBeVisible();
+    expect(measuredInPage).toEqual(new Set(['First harbor']));
+    expect(reload.query()).toBeNull();
+  });
+});

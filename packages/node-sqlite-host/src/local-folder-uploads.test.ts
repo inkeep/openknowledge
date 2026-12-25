@@ -415,7 +415,7 @@ test('a name an open upload holds is refused for exact naming and for a skill fi
   });
 });
 
-test('a file over the local upload limit is refused at create and nothing is written', async () => {
+test('a file over the local upload limit is refused at create and nothing is written, and one at the limit is stored whole', async () => {
   const { folder, host } = await bootFolder();
   const large = Buffer.alloc(CLOUD_INTAKE_MAX_ASSET_BYTES + 1, 7);
 
@@ -426,6 +426,10 @@ test('a file over the local upload limit is refused at create and nothing is wri
     type: 'urn:openknowledge:error:file-too-large',
   });
   expect(await readdir(folder)).not.toContain('media');
+
+  const allowed = large.subarray(1);
+  completedAssetResult(await uploadOverV1(host.url, allowed, { name: 'big.zip' }));
+  expect((await readFile(join(folder, 'media', 'big.zip'))).equals(allowed)).toBe(true);
 });
 
 test('exact naming refuses a taken name instead of picking another', async () => {

@@ -30,13 +30,6 @@ describe('buildPreviewIframeHeader — theme token injection', () => {
       expect(header).toContain('background:var(--background)');
       expect(header).toContain('color:var(--foreground)');
     });
-
-    test(`[${theme}] wires the postMessage theme listener`, () => {
-      expect(header).toContain('<script>');
-      expect(header).toContain("addEventListener('message'");
-      const messageKey = Object.keys(buildPreviewThemeMessage('light'))[0];
-      expect(header).toContain(`e.data.${messageKey}`);
-    });
   }
 
   test('the dark header adds exactly one initial dark class statement', () => {
@@ -55,17 +48,7 @@ describe('buildPreviewThemeMessage', () => {
   });
 });
 
-describe('buildPreviewIframeHeader — auto-height reporting', () => {
-  for (const theme of THEMES) {
-    const header = buildPreviewIframeHeader(theme);
-
-    test(`[${theme}] the bootstrap script reports content height`, () => {
-      expect(header).toContain('okPreviewHeight');
-      expect(header).toContain('getBoundingClientRect');
-      expect(header).toContain('ResizeObserver');
-    });
-  }
-
+describe('buildPreviewIframeHeader — theme messages', () => {
   test('the theme listener honors only the parent window', () => {
     expect(buildPreviewIframeHeader('light')).toContain('e.source!==parent');
   });

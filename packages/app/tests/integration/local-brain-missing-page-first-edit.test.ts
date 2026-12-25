@@ -11,6 +11,7 @@ import * as Y from 'yjs';
 import { ProviderPool } from '../../src/editor/provider-pool.test-helper';
 import { diskContent } from './disk-content.test-helper';
 import {
+  brainApiUrl,
   createInspectableServer,
   createTestClient,
   dbOf,
@@ -104,10 +105,14 @@ async function openEditorUntilAnswered(
 
 describe('typing into a page that does not exist yet in a local brain', () => {
   test(
-    'viewing creates nothing, and the first keystrokes create, register and persist the page',
+    'reading or viewing it creates nothing, and the first keystrokes create, register and persist the page',
     async () => {
       let server = await bootLocal();
       const documentPath = `graph-create-${randomUUID()}.md`;
+      const read = await fetch(
+        brainApiUrl(server.port, 'documents/content', { path: documentPath }),
+      );
+      expect(read.status).toBe(404);
       const pool = new ProviderPool(3, `ws://127.0.0.1:${server.port}/collab`);
       cleanups.push(() => pool.dispose());
       await seedPoolServerInstanceId(server, pool);

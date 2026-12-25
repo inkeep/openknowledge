@@ -17,6 +17,7 @@ const PNG = Buffer.from(
 );
 const REEF_FILES = ['reef-1.png', 'reef-2.png', 'reef-3.png', 'reef-4.png', 'reef-5.png'];
 const BRIDGE_MARKDOWN = '# Bridge\n\nObserver bridge keeps CRDT views synchronized.\n';
+const MIRROR_SOURCE = '<MirrorSource name="quota">\n\nTen a day.\n\n</MirrorSource>\n';
 
 interface SearchRow {
   id: string;
@@ -43,6 +44,9 @@ beforeAll(async () => {
     '.changeset/release.md': '# Release\n\nChangeset notes.\n',
     '__system__.md': '# Project System\n',
     'project-notes.md': '# Project Notes\n',
+    'plans.md': `# Plans\n\n${MIRROR_SOURCE}`,
+    'quotas.mdx': MIRROR_SOURCE,
+    'mirror.md': '# Mirror\n\nHolds no source to mirror.\n',
     ...Object.fromEntries(REEF_FILES.map((name) => [name, PNG])),
   };
   for (const [path, content] of Object.entries(files)) {
@@ -151,6 +155,25 @@ test('a full-text match on page content carries a snippet of the matching text',
   });
   expect(metadata.status, await metadata.clone().text()).toBe(200);
   expect(hit.id).toBe(z.object({ id: z.string() }).parse(await metadata.json()).id);
+});
+
+test('a search of page text finds each page that holds a Mirror Source, and no other', async () => {
+  await expect
+    .poll(
+      async () =>
+        (
+          await search({
+            query: 'MirrorSource',
+            scopes: ['content'],
+            ranking: 'relevance',
+            limit: 100,
+          })
+        )
+          .map((row) => row.path)
+          .sort(),
+      POLL,
+    )
+    .toEqual(['plans.md', 'quotas.mdx']);
 });
 
 test('a Markdown search hit opens through exec on /brain-mcp', async ({ onTestFinished }) => {

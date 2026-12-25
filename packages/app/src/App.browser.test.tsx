@@ -981,6 +981,23 @@ describe('App runtime wiring', () => {
     expect(window.location.hash).toBe('#/src/a.ts');
   });
 
+  test('a local project opens the preview of an image named by its page address, on load and on a later address change', async () => {
+    assetPaths = new Set(['photo.png', 'art/flow.svg']);
+    setHash('#/photo.png');
+    renderApp();
+    await waitFor(() => expect(window.location.hash).toBe('#/__asset__/photo.png'));
+
+    window.location.hash = '#/art/flow.svg';
+    await waitFor(() => expect(window.location.hash).toBe('#/__asset__/art/flow.svg'));
+    expect(openTargetTransitionMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ kind: 'asset', assetPath: 'art/flow.svg' }),
+      expect.anything(),
+    );
+
+    window.history.back();
+    await waitFor(() => expect(window.location.hash).toBe('#/__asset__/photo.png'));
+  });
+
   test('an asset link to a path the listing knows only as a document opens that document', async () => {
     pages = new Set(['settings.json']);
     pageExtensions = new Map([['settings.json', '']]);

@@ -280,6 +280,30 @@ describe('an SVG opened in the asset viewer on a local brain', () => {
 
     await expectDrawn('icon.svg', 64);
   });
+
+  test('an SVG with only a viewBox, which has no size of its own, takes up room in the preview', async ({
+    task,
+  }) => {
+    const svg =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 60"><rect width="120" height="60"/></svg>';
+    const listing = localListingOf('banner.svg', new TextEncoder().encode(svg));
+    listBrainEntries.mockImplementation(async () => listingOf(listing));
+    await commands.servePathBytes({
+      pathname: '/v1/brains/local/assets/download',
+      contentType: 'image/svg+xml',
+      body: svg,
+    });
+
+    await openInViewer('banner.svg', kindItsNameGives('banner.svg'));
+
+    const image = await imageFor('banner.svg');
+    await waitFor(() => expect(screen.queryByTestId('image-loading-skeleton')).toBeNull(), {
+      timeout: task.timeout / 2,
+    });
+    const { width, height } = image.getBoundingClientRect();
+    expect(width).toBeGreaterThan(0);
+    expect(height).toBeGreaterThan(0);
+  });
 });
 
 type PathBody = Parameters<typeof commands.servePathBytes>[0]['body'];

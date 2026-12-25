@@ -131,48 +131,228 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-test('renders an explicit nested Markdown image beside a scoped single-file listing', async (context) => {
-  const path = `drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(`/${path}`));
-  await openNote(`![map](${path})`, context.signal);
+test('a note opened on its own shows every image whose file is beside or below it, however it is written', async (context) => {
+  const dir = `/drafts/${crypto.randomUUID()}`;
+  const at = (name: string) => `${dir}/${name}.png`;
+  const refusesHead = at('refuses-head');
+  const forms: Readonly<Record<string, string>> = {
+    sibling: '![sibling](beach.png)',
+    nested: `![nested](${at('nested').slice(1)})`,
+    'in a paragraph': `An image ![in a paragraph](${at('paragraph').slice(1)}) in the note.`,
+    'spaced name': `![spaced name](${at('travel%20map').slice(1)})`,
+    'compatibility block': `<CommonMarkImage src="${at('compat')}" alt="compatibility block" />`,
+    'checked task': `- [x] ![checked task](${at('checked')})\n- [ ] ![open task](${at('open')})`,
+    'quoted task': `> - [X] ![quoted task](${at('quoted')})`,
+    'quoted block': `> <CommonMarkImage src="${at('quoted-block')}" alt="quoted block" />`,
+    'full reference': `See ![full reference][location] here.\n\n[location]: ${at('full')}`,
+    'collapsed reference': `See ![collapsed reference][] here.\n\n[collapsed reference]: ${at('collapsed')}`,
+    'shortcut reference': `See ![shortcut reference] here.\n\n[shortcut reference]: ${at('shortcut')}`,
+    'closed tag': `<img src="${at('closed')}" alt="closed tag" />`,
+    'closed tag in a paragraph': `See <img src="${at('closed-inline')}" alt="closed tag in a paragraph" /> here.`,
+    'bare tag': `<img src="${at('bare')}" alt="bare tag">`,
+    'bare tag in a paragraph': `See <img src="${at('bare-inline')}" alt="bare tag in a paragraph"> here.`,
+    'aligned and resized': `<img src="${at('aligned')}" alt="aligned and resized" align="right" width={144} />`,
+    responsive: `<img src="${at('no-fallback')}" srcset="${at('selected')} 1x" alt="responsive" />`,
+    'refusing a status check': `![refusing a status check](${refusesHead})`,
+  };
+  const written = Object.values(forms).join('\n\n');
+  const stored = [...written.matchAll(new RegExp(`${dir.slice(1)}/[^ )"\\n]+`, 'g'))]
+    .map(([path]) => `/${path}`)
+    .filter((path) => path !== at('no-fallback'));
+  await serveImages(context, png('/beach.png'), missing(at('no-fallback')), ...stored.map(png));
+  const fetchBytes = globalThis.fetch;
+  stubApiRoutes({
+    [refusesHead]: (url, init) =>
+      init?.method === 'HEAD' ? new Response(null, { status: 503 }) : fetchBytes(url, init),
+  });
+  expect((await fetch(refusesHead, { method: 'HEAD' })).status).toBe(503);
+  await openNote(written, context.signal);
 
-  await expectRendered('map');
+  for (const alt of [...Object.keys(forms), 'open task']) await expectImageOutcome(alt, 'rendered');
 });
 
-test('renders a nested Markdown image within a paragraph in a single-file window', async (context) => {
-  const path = `drafts/${crypto.randomUUID()}/inline.png`;
-  await serveImages(context, png(`/${path}`));
-  await openNote(`An inline image ![inline map](${path}) in the note.`, context.signal);
+function captionOf(name: string | RegExp): Element {
+  const caption = page.getByRole('img', { name }).element().querySelector('[title]');
+  if (caption === null) throw new Error(`the placeholder ${name} names no file`);
+  return caption;
+}
 
-  await expectRendered('inline map');
-});
-
-test('still renders the listed same-folder Markdown image', async (context) => {
-  await serveImages(context, png('/beach.png'));
-  await openNote('![beach](beach.png)', context.signal);
-
-  await expectRendered('beach');
-});
-
-test('keeps the missing-image message for an unlisted rooted wiki image', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(`![[${path}|Wiki map]]`, context.signal);
-
-  await expect.element(page.getByRole('img', { name: 'Image not found: Wiki map' })).toBeVisible();
-});
-
-test('keeps inline wiki image and link behavior in a single-file note', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
+test('a note opened on its own says which image files are missing and which cannot be displayed', async (context) => {
+  const dir = `/drafts/${crypto.randomUUID()}`;
+  const at = (name: string) => `${dir}/${name}.png`;
+  const native = `/api/${crypto.randomUUID()}/map.png`;
+  await serveImages(
+    context,
+    png('/beach.png'),
+    png(at('stored')),
+    png(native),
+    missing(at('absent')),
+    missing('/missing-sibling.png'),
+    { pathname: at('undecodable'), contentType: 'image/png', body: 'unavailable' },
+    { pathname: at('refused'), status: 503, contentType: 'text/plain', body: 'unavailable' },
+  );
   await openNote(
-    `See <WikiEmbedImage src="${path}" alt="Inline image" /> and ![[${path}|Inline link]] here.`,
+    [
+      `![absent](${at('absent').slice(1)})`,
+      `![native route](${native})`,
+      `![[${at('stored')}|Wiki map]]`,
+      `See <WikiEmbedImage src="${at('stored')}" alt="Inline image" /> and ![[${at('stored')}|Inline link]] here.`,
+      `<img src="/beach.png" srcset="${at('absent')} 1x" alt="selected file" />`,
+      `<img src="${at('stored')}" srcset="/missing-sibling.png 1x" alt="selected sibling" />`,
+      `<img src="/beach.png" srcset="${at('stored')} 0.1x, ${at('absent')} 1x" alt="" />`,
+      `<img src="${at('stored')}" srcset="data:image/png;base64,AA== 1x" loading="eager" alt="broken data" />`,
+      `<img src="${at('stored')}" srcset="${PIXEL_PNG} 1x" loading="eager" alt="picture data" />`,
+      `<img src="${at('undecodable')}" alt="undecodable" />`,
+      `<img src="${at('refused')}" alt="refused" />`,
+    ].join('\n\n'),
     context.signal,
   );
 
-  await expectImageOutcome('Inline image', 'missing');
+  for (const alt of [
+    'absent',
+    'native route',
+    'Wiki map',
+    'Inline image',
+    'selected file',
+    'selected sibling',
+    'broken data',
+    'picture data',
+  ])
+    await expectImageOutcome(alt, 'missing');
+  await expectImageOutcome('undecodable', 'undisplayable');
+  await expectImageOutcome('refused', 'undisplayable');
   await expect.element(page.getByText('Inline link', { exact: true })).toBeVisible();
   expect(page.getByRole('img', { name: /Inline link$/ }).elements()).toHaveLength(0);
+
+  expect(captionOf('Image not found: selected sibling')).toHaveAttribute(
+    'title',
+    'missing-sibling.png',
+  );
+  const selected = at('absent').slice(1);
+  const unnamed = page.getByRole('img', { name: `Image not found: ${selected}`, exact: true });
+  await expect.element(unnamed).toBeVisible();
+  expect(captionOf(`Image not found: ${selected}`)).toHaveAttribute('title', selected);
+  expect(captionOf(`Image not found: ${selected}`)).toHaveTextContent(selected);
+});
+
+test('a note opened as a file in the browser shows its nested image and names an absent one', async (context) => {
+  const dir = `/maps/${crypto.randomUUID()}`;
+  await serveImages(context, png(`${dir}/ridge.png`), missing(`${dir}/absent.png`));
+  openBrowserSessionNote(
+    `![ridge map](${dir.slice(1)}/ridge.png)\n\n![absent map](${dir.slice(1)}/absent.png)`,
+  );
+
+  await expectRendered('ridge map');
+  await expectImageOutcome('absent map', 'missing');
+});
+
+test('nested images that cannot be reached cannot be displayed, whether or not their files are there', async (context) => {
+  const dir = `/dist/${crypto.randomUUID()}`;
+  const paths = [`${dir}/stored.png`, `${dir}/absent.png`];
+  await serveImages(context, png(`${dir}/stored.png`), missing(`${dir}/absent.png`));
+  const session = cdp();
+  const load = (path: string) => fetch(path, { cache: 'no-store', signal: context.signal });
+  const setup = (async () => {
+    const statuses = await Promise.all(paths.map(async (path) => (await load(path)).status));
+    expect(statuses).toEqual([200, 404]);
+    context.signal.throwIfAborted();
+    await session.send('Network.enable');
+    context.signal.throwIfAborted();
+    await session.send('Network.setBlockedURLs', {
+      urls: paths.map((path) => new URL(path, location.href).href),
+    });
+  })();
+  context.onTestFinished(async () => {
+    await setup.catch(() => {});
+    try {
+      await session.send('Network.setBlockedURLs', { urls: [] });
+    } finally {
+      await session.send('Network.disable');
+    }
+  });
+  await setup;
+  context.signal.throwIfAborted();
+  for (const path of paths) await expect(load(path)).rejects.toThrow(TypeError);
+  await openNote(`![stored](${dir}/stored.png)\n\n![absent](${dir}/absent.png)`, context.signal);
+
+  await expectImageOutcome('stored', 'undisplayable');
+  await expectImageOutcome('absent', 'undisplayable');
+});
+
+test('a corrected image opens in the viewer, also when its file already shows elsewhere in the note', async (context) => {
+  const dir = `/drafts/${crypto.randomUUID()}`;
+  const captured = Promise.withResolvers<Editor>();
+  await serveImages(
+    context,
+    missing(`${dir}/missing.png`),
+    png(`${dir}/fresh.png`),
+    png(`${dir}/shown.png`),
+  );
+  await openNote(
+    [
+      `![first](${dir}/missing.png)`,
+      `![second](${dir}/missing.png)`,
+      `![shown](${dir}/shown.png)`,
+    ].join('\n\n'),
+    context.signal,
+    captured.resolve,
+  );
+  await expectImageOutcome('first', 'missing');
+  await expectImageOutcome('second', 'missing');
+  await expectRendered('shown');
+  const editor = await captured.promise;
+
+  for (const [position, alt, src] of [
+    [0, 'corrected to a fresh file', `${dir}/fresh.png`],
+    [editor.state.doc.child(0).nodeSize, 'corrected to a shown file', `${dir}/shown.png`],
+  ] as const) {
+    act(() => {
+      editor
+        .chain()
+        .setNodeSelection(position)
+        .updateAttributes('jsxComponent', { props: { src, alt } })
+        .run();
+    });
+    await expectRendered(alt);
+    await expect.element(page.getByRole('button', { name: `Expand image: ${alt}` })).toBeVisible();
+    await page.getByRole('img', { name: alt, exact: true }).click();
+    const viewer = page.getByRole('dialog');
+    await expect.element(viewer.getByRole('img', { name: alt })).toBeVisible();
+    await viewer.getByRole('button', { name: 'Close' }).click();
+    await expect.element(viewer).not.toBeInTheDocument();
+  }
+});
+
+test('a missing image shows its file name as the person sees names, with and without alternative text', async (context) => {
+  const path = `/drafts/${crypto.randomUUID()}/map.png`;
+  const target = path.slice(1);
+  const visible = 'drafts/Travel map.png';
+  const replace = String.prototype.replace;
+  const displaySpelling = vi.spyOn(String.prototype, 'replace');
+  context.onTestFinished(() => {
+    displaySpelling.mockRestore();
+  });
+  displaySpelling.mockImplementation(function (this: string, search, replacement) {
+    if (this === target && search instanceof RegExp && typeof replacement === 'function')
+      return visible;
+    return Reflect.apply(replace, this, [search, replacement]);
+  });
+  expect(escapeNameForDisplay(target)).toBe(visible);
+  await serveImages(context, missing(path));
+  await openNote(
+    `<img src="${path}" alt="Travel map" />\n\n<img src="${path}" alt="" />`,
+    context.signal,
+  );
+
+  for (const name of ['Image not found: Travel map', `Image not found: ${visible}`]) {
+    await expect.element(page.getByRole('img', { name, exact: true })).toBeVisible();
+    expect(captionOf(new RegExp(`^${name}$`))).toHaveTextContent(visible);
+    expect(captionOf(new RegExp(`^${name}$`))).toHaveAttribute('title', visible);
+  }
+  const described = page.getByRole('img', { name: 'Image not found: Travel map', exact: true });
+  expect(described.element()).toHaveAccessibleDescription(visible);
+  const unnamed = page.getByRole('img', { name: `Image not found: ${visible}`, exact: true });
+  expect(unnamed.element()).not.toHaveAccessibleDescription();
 });
 
 test('keeps the wiki file listing decision for a deleted image in rendered diff', async (context) => {
@@ -185,115 +365,6 @@ test('keeps the wiki file listing decision for a deleted image in rendered diff'
   renderWithI18n(<RenderedDiffView diff={diff} documentPath={documentPath} />);
 
   await expectImageOutcome('Removed map', 'missing');
-});
-
-test('keeps the missing-image message for an absent nested Markdown image', async (context) => {
-  const path = `drafts/${crypto.randomUUID()}/absent.png`;
-  await serveImages(context, missing(`/${path}`));
-  await openNote(`![absent](${path})`, context.signal);
-
-  await expect.element(page.getByRole('img', { name: 'Image not found: absent' })).toBeVisible();
-});
-
-test('renders a nested Markdown image in a browser single-file session', async (context) => {
-  const path = `maps/${crypto.randomUUID()}/ridge.png`;
-  await serveImages(context, png(`/${path}`));
-  openBrowserSessionNote(`![ridge map](${path})`);
-
-  await expectRendered('ridge map');
-});
-
-test('shows the missing-image message for an absent nested Markdown image in a browser single-file session', async (context) => {
-  const path = `maps/${crypto.randomUUID()}/absent.png`;
-  await serveImages(context, missing(`/${path}`));
-  openBrowserSessionNote(`![absent map](${path})`);
-
-  await expectImageOutcome('absent map', 'missing');
-});
-
-test.for([
-  { description: 'an absent', present: false },
-  { description: 'a present', present: true },
-])(
-  'shows a display failure when $description nested image cannot be reached',
-  async ({ present }, context) => {
-    const path = `/dist/${crypto.randomUUID()}/map.png`;
-    await serveImages(context, present ? png(path) : missing(path));
-    const session = cdp();
-    const load = () => fetch(path, { cache: 'no-store', signal: context.signal });
-    const setup = (async () => {
-      expect((await load()).status).toBe(present ? 200 : 404);
-      context.signal.throwIfAborted();
-      await session.send('Network.enable');
-      context.signal.throwIfAborted();
-      await session.send('Network.setBlockedURLs', { urls: [new URL(path, location.href).href] });
-    })();
-    context.onTestFinished(async () => {
-      await setup.catch(() => {});
-      try {
-        await session.send('Network.setBlockedURLs', { urls: [] });
-      } finally {
-        await session.send('Network.disable');
-      }
-    });
-    await setup;
-    context.signal.throwIfAborted();
-    await expect(load()).rejects.toThrow(TypeError);
-    await openNote(`![unreadable](${path})`, context.signal);
-
-    await expectImageOutcome('unreadable', 'undisplayable');
-  },
-);
-
-test('renders a nested image tag written inline', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(
-    `An image <img src="${path}" alt="inline JSX image" /> in the note.`,
-    context.signal,
-  );
-
-  await expectImageOutcome('inline JSX image', 'rendered');
-});
-
-test.for([
-  { caseName: 'a fresh target', sharedTarget: false },
-  { caseName: 'a target already rendered in the note', sharedTarget: true },
-])('zooms a corrected Markdown image using $caseName', async ({ sharedTarget }, context) => {
-  const missingPath = `/drafts/${crypto.randomUUID()}/missing.png`;
-  const target = `/drafts/${crypto.randomUUID()}/map.png`;
-  const captured = Promise.withResolvers<Editor>();
-  await serveImages(context, missing(missingPath), png(target));
-  const sameTarget = sharedTarget
-    ? `
-
-![existing image](${target})`
-    : '';
-  await openNote(`![missing image](${missingPath})${sameTarget}`, context.signal, captured.resolve);
-  await expect
-    .element(page.getByRole('img', { name: 'Image not found: missing image' }))
-    .toBeVisible();
-  if (sharedTarget) await expectRendered('existing image');
-
-  const editor = await captured.promise;
-  act(() => {
-    editor
-      .chain()
-      .setNodeSelection(0)
-      .updateAttributes('jsxComponent', {
-        props: { src: target, alt: 'corrected image' },
-      })
-      .run();
-  });
-
-  await expectRendered('corrected image');
-  await expect
-    .element(page.getByRole('button', { name: 'Expand image: corrected image' }))
-    .toBeVisible();
-  await page.getByRole('img', { name: 'corrected image', exact: true }).click();
-  await expect
-    .element(page.getByRole('dialog').getByRole('img', { name: 'corrected image' }))
-    .toBeVisible();
 });
 
 test('keeps a failed replacement out of zoom during the file check', async (context) => {
@@ -350,241 +421,6 @@ test('keeps a failed replacement out of zoom during the file check', async (cont
     .element(page.getByRole('img', { name: `Image not found: ${alt}`, exact: true }))
     .toBeVisible();
 });
-
-test('renders a nested Markdown image with a space in its filename in a single-file note', async (context) => {
-  const path = `drafts/${crypto.randomUUID()}/travel%20map.png`;
-  await serveImages(context, png(`/${path}`));
-  await openNote(`![encoded map](${path})`, context.signal);
-
-  await expectImageOutcome('encoded map', 'rendered');
-});
-
-test('keeps a native route out of the nested Markdown image lookup', async (context) => {
-  const path = `/api/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(`![native route](${path})`, context.signal);
-
-  await expect
-    .element(page.getByRole('img', { name: 'Image not found: native route' }))
-    .toBeVisible();
-});
-
-test('renders a hand-written compatibility image block beside a Markdown image', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(
-    `![direct Markdown map](${path})
-
-<CommonMarkImage src="${path}" alt="compatibility map" />`,
-    context.signal,
-  );
-
-  await expectRendered('direct Markdown map');
-  await expectImageOutcome('compatibility map', 'rendered');
-});
-
-test('renders nested Markdown images in task items in a single-file note', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(
-    `- [x] ![checked task map](${path})
-- [ ] ![open task map](${path})
-
-> - [X] ![quoted task map](${path})
-
-> <CommonMarkImage src="${path}" alt="quoted literal control" />`,
-    context.signal,
-  );
-
-  await expectRendered('checked task map');
-  await expectRendered('open task map');
-  await expectRendered('quoted task map');
-  await expectImageOutcome('quoted literal control', 'rendered');
-});
-
-test.for([
-  {
-    form: 'a full image reference',
-    source: 'See ![map][location] here.\n\n[location]: IMAGE_PATH',
-  },
-  { form: 'a collapsed image reference', source: 'See ![map][] here.\n\n[map]: IMAGE_PATH' },
-  { form: 'a shortcut image reference', source: 'See ![map] here.\n\n[map]: IMAGE_PATH' },
-  { form: 'a self-closing image tag in a block', source: '<img src="IMAGE_PATH" alt="map" />' },
-  { form: 'a bare image tag in a block', source: '<img src="IMAGE_PATH" alt="map">' },
-  { form: 'a bare image tag in a paragraph', source: 'See <img src="IMAGE_PATH" alt="map"> here.' },
-  {
-    form: 'a saved aligned and resized image',
-    source: '<img src="IMAGE_PATH" alt="map" align="right" width={144} />',
-  },
-])('renders $form pointing to a nested file', async ({ source }, context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  await openNote(source.replace('IMAGE_PATH', path), context.signal);
-
-  await expectImageOutcome('map', 'rendered');
-});
-
-test('renders a nested Markdown image when its preliminary status check is unavailable', async (context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  await serveImages(context, png(path));
-  const fetchBytes = globalThis.fetch;
-  stubApiRoutes({
-    [path]: (url, init) =>
-      init?.method === 'HEAD' ? new Response(null, { status: 503 }) : fetchBytes(url, init),
-  });
-  expect((await fetch(path, { method: 'HEAD' })).status).toBe(503);
-  await openNote(`![map](${path})`, context.signal);
-
-  await expectImageOutcome('map', 'rendered');
-});
-
-test.for([
-  { reason: 'undecodable bytes', status: 200, contentType: 'image/png' },
-  { reason: 'a service error', status: 503, contentType: 'text/plain' },
-])(
-  'shows a display failure for a nested image with $reason',
-  async ({ status, contentType }, context) => {
-    const path = `/drafts/${crypto.randomUUID()}/map.png`;
-    await serveImages(context, { pathname: path, status, contentType, body: 'unavailable' });
-    await openNote(`<img src="${path}" alt="map" />`, context.signal);
-
-    await expectImageOutcome('map', 'undisplayable');
-  },
-);
-
-test('renders a responsive image whose selected file exists and whose fallback is absent', async (context) => {
-  const dir = `/drafts/${crypto.randomUUID()}`;
-  const selected = `${dir}/map.png`;
-  const fallback = `${dir}/missing.png`;
-  await serveImages(context, png(selected), missing(fallback));
-  await openNote(
-    `<img src="${fallback}" srcset="${selected} 1x" alt="responsive map" />`,
-    context.signal,
-  );
-
-  await expectImageOutcome('responsive map', 'rendered');
-});
-
-test('shows a missing responsive image when its selected file is absent and its fallback exists', async (context) => {
-  const selected = `/drafts/${crypto.randomUUID()}/missing.png`;
-  await serveImages(context, png('/beach.png'), missing(selected));
-  await openNote(
-    `<img src="/beach.png" srcset="${selected} 1x" alt="responsive map" />`,
-    context.signal,
-  );
-
-  await expectImageOutcome('responsive map', 'missing');
-});
-
-test('shows the missing-image message for a selected sibling with a valid nested fallback', async (context) => {
-  const fallback = `/drafts/${crypto.randomUUID()}/fallback.png`;
-  const selected = '/missing-sibling.png';
-  await serveImages(context, png(fallback), missing(selected));
-  await openNote(
-    `<img src="${fallback}" srcset="${selected} 1x" alt="responsive sibling" />`,
-    context.signal,
-  );
-
-  await expectImageOutcome('responsive sibling', 'missing');
-  const image = document.querySelector<HTMLImageElement>('img[alt="responsive sibling"]');
-  expect(image?.currentSrc).toBe(new URL(selected, location.origin).href);
-  const placeholder = page.getByRole('img', { name: 'Image not found: responsive sibling' });
-  const caption = placeholder.element().querySelector('[title]');
-  expect(caption).toBeVisible();
-  expect(caption?.textContent).toBe('missing-sibling.png');
-  expect(caption).toHaveAttribute('title', 'missing-sibling.png');
-});
-
-test('names the selected missing file in the responsive image placeholder', async (context) => {
-  const dir = `/drafts/${crypto.randomUUID()}`;
-  const selected = `${dir}/missing.png`;
-  const first = `${dir}/small.png`;
-  await serveImages(context, png('/beach.png'), png(first), missing(selected));
-  await openNote(
-    `<img src="/beach.png" srcset="${first} 0.1x, ${selected} 1x" alt="" />`,
-    context.signal,
-  );
-
-  const placeholder = page.getByRole('img', { name: /^Image not found:/ });
-  await expect.element(placeholder).toBeVisible();
-  const image = document.querySelector('img[srcset]');
-  expect(image).toBeInstanceOf(HTMLImageElement);
-  expect(image instanceof HTMLImageElement && new URL(image.currentSrc).pathname).toBe(selected);
-
-  const target = selected.slice(1);
-  const pathText = placeholder.element().querySelector('[title]');
-  expect.soft(pathText).toBeVisible();
-  expect.soft(pathText?.textContent).toBe(target);
-  expect.soft(pathText).toHaveAttribute('title', target);
-  expect.soft(placeholder.element()).toHaveAccessibleName(`Image not found: ${target}`);
-});
-
-test.for([
-  { name: 'authored alternative text', alt: 'Travel map' },
-  { name: 'empty alternative text', alt: '' },
-])('uses the displayed filename with $name', async ({ alt }, context) => {
-  const path = `/drafts/${crypto.randomUUID()}/map.png`;
-  const target = path.slice(1);
-  const visible = 'drafts/Travel map.png';
-  const replace = String.prototype.replace;
-  const displaySpelling = vi.spyOn(String.prototype, 'replace');
-  context.onTestFinished(() => {
-    displaySpelling.mockRestore();
-  });
-  displaySpelling.mockImplementation(function (this: string, search, replacement) {
-    if (this === target && search instanceof RegExp && typeof replacement === 'function')
-      return visible;
-    return Reflect.apply(replace, this, [search, replacement]);
-  });
-  expect(escapeNameForDisplay(target)).toBe(visible);
-  await serveImages(context, missing(path));
-  await openNote(`<img src="${path}" alt="${alt}" />`, context.signal);
-
-  const placeholder = page.getByRole('img', { name: /^Image not found:/ });
-  await expect.element(placeholder).toBeVisible();
-  const image = document.querySelector<HTMLImageElement>('img[src]');
-  expect(image?.currentSrc).toBe(new URL(path, location.origin).href);
-  const caption = placeholder.element().querySelector('[title]');
-  expect.soft(caption).toBeVisible();
-  expect.soft(caption?.textContent).toBe(visible);
-  expect.soft(caption).toHaveAttribute('title', visible);
-  expect.soft(placeholder.element()).toHaveAccessibleName(`Image not found: ${alt || visible}`);
-  if (alt) expect.soft(placeholder.element()).toHaveAccessibleDescription(visible);
-  else expect(placeholder.element()).not.toHaveAccessibleDescription();
-});
-
-test.for([
-  {
-    selection: 'image is inline data',
-    selected: 'data:image/png;base64,AA==',
-    width: 0,
-  },
-  {
-    selection: 'inline image decodes',
-    selected: PIXEL_PNG,
-    width: 1,
-  },
-])(
-  'keeps the listing verdict when the selected $selection',
-  async ({ selected, width }, context) => {
-    const fallback = `/drafts/${crypto.randomUUID()}/fallback.png`;
-    await serveImages(context, png(fallback));
-    await openNote(
-      `<img src="${fallback}" srcset="${selected} 1x" loading="eager" alt="inline data" />`,
-      context.signal,
-    );
-
-    await expect
-      .poll(() => {
-        const image = document.querySelector<HTMLImageElement>('img[alt="inline data"]');
-        return image?.complete && image.currentSrc === selected ? image.naturalWidth : undefined;
-      })
-      .toBe(width);
-    const outcome = page.getByRole('img', { name: /inline data$/ });
-    await expect.element(outcome).toHaveAccessibleName('Image not found: inline data');
-    await expect.element(outcome).toBeVisible();
-  },
-);
 
 test('updates the failure message after a new image request at the same address', async (context) => {
   const path = `/drafts/${crypto.randomUUID()}/map.png`;

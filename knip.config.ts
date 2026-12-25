@@ -169,7 +169,9 @@ export default {
         'src/bash/read-scoped-overlay-fs.type-tests.ts',
       ],
       project: 'src/**',
-      ignoreDependencies: ['@types/shell-quote'],
+      ignoreDependencies: [
+        '@types/shell-quote',
+      ],
     },
     'packages/daemon': {
       entry: ['src/**/*.test.ts', 'src/crash-daemon-entry.ts'],
@@ -187,7 +189,6 @@ export default {
         'scripts/*.private.mjs',
         'tests/**/*.ts',
         'tests/**/*.mjs',
-        'src/mcp/brain/offline-cloud-bridge.test-helper.ts',
         'src/brain-checks/held-locator.test-helper.ts',
         'src/brain/brain-server.test-helper.ts',
         'src/brain/files-read-driver.test-helper.ts',

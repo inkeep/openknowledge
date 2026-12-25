@@ -104,7 +104,7 @@ async function renamePath(
     summary?: string;
   },
 ): Promise<{ status: number; body: RenameResponse }> {
-  const headers =
+  const headers: Record<string, string> =
     body.agentId === undefined
       ? {}
       : {
@@ -125,7 +125,7 @@ async function deletePath(
   port: number,
   body: { kind: 'file' | 'folder'; path: string; agentId?: string; agentName?: string },
 ): Promise<{ status: number }> {
-  const headers =
+  const headers: Record<string, string> =
     body.agentId === undefined
       ? {}
       : {

@@ -131,183 +131,35 @@ test('appending a paragraph preserves block decorations without increasing reads
   expect(readsDuringAppend(256)).toBeLessThanOrEqual(short);
 });
 
-describe('chunkWrapperDecorationPlugin — decoration emission', () => {
-  test('empty doc (no block children) — returns null', () => {
-    const doc = schema.node('doc', null, [schema.node('paragraph')]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(1);
-    expect(specs?.[0].attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
+test('every top-level block is one chunk, whatever it nests, except a component', () => {
+  const line = (text: string) => schema.node('paragraph', null, schema.text(text));
+  const item = (text: string) => schema.node('listItem', null, line(text));
+  const blocks = [
+    line('first'),
+    schema.node('jsxComponent', { componentName: 'Callout' }, line('inside')),
+    schema.node('heading', { level: 2 }, schema.text('second')),
+    schema.node('blockquote', null, [line('quoted'), line('twice')]),
+    schema.node('list', null, [item('a'), item('b')]),
+  ];
+  const state = makeState(schema.node('doc', null, blocks));
+
+  const chunks = decorationSpecs(state)?.map(({ from, to, attrs }) => {
+    expect(attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
+    const node = state.doc.nodeAt(from);
+    expect(to).toBe(from + (node?.nodeSize ?? 0));
+    return node?.type.name;
   });
 
-  test('single paragraph — one Decoration.node with ok-chunk-wrapper class', () => {
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', null, [schema.text('Hello world')]),
-    ]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(1);
-    expect(specs?.[0].attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-    expect(specs?.[0].from).toBe(0);
-    expect(specs?.[0].to).toBe(doc.firstChild?.nodeSize);
-  });
-
-  test('mixed top-level blocks — heading included alongside paragraph + blockquote', () => {
-    const para = schema.node('paragraph', null, [schema.text('first')]);
-    const heading = schema.node('heading', { level: 2 }, [schema.text('second')]);
-    const blockquote = schema.node('blockquote', null, [
-      schema.node('paragraph', null, [schema.text('nested')]),
-    ]);
-    const doc = schema.node('doc', null, [para, heading, blockquote]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(3);
-    for (const s of specs ?? []) {
-      expect(s.attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-    }
-    expect(specs?.[0].from).toBe(0);
-    expect(specs?.[0].to).toBe(para.nodeSize);
-    expect(specs?.[1].from).toBe(para.nodeSize);
-    expect(specs?.[1].to).toBe(para.nodeSize + heading.nodeSize);
-    expect(specs?.[2].from).toBe(para.nodeSize + heading.nodeSize);
-    expect(specs?.[2].to).toBe(para.nodeSize + heading.nodeSize + blockquote.nodeSize);
-  });
-
-  test('many top-level blocks — N paragraphs produce N decorations', () => {
-    const blocks = Array.from({ length: 20 }, (_, i) =>
-      schema.node('paragraph', null, [schema.text(`block ${i}`)]),
-    );
-    const doc = schema.node('doc', null, blocks);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(20);
-    for (const s of specs ?? []) {
-      expect(s.attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-    }
-  });
-
-  test('jsxComponent top-level block — excluded (paint chrome lives outside the border box)', () => {
-    const para1 = schema.node('paragraph', null, [schema.text('before')]);
-    const callout = schema.node('jsxComponent', { componentName: 'Callout' }, [
-      schema.node('paragraph', null, [schema.text('inside callout')]),
-    ]);
-    const para2 = schema.node('paragraph', null, [schema.text('after')]);
-    const doc = schema.node('doc', null, [para1, callout, para2]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(2);
-    expect(specs?.[0].from).toBe(0);
-    expect(specs?.[0].to).toBe(para1.nodeSize);
-    expect(specs?.[1].from).toBe(para1.nodeSize + callout.nodeSize);
-    expect(specs?.[1].to).toBe(para1.nodeSize + callout.nodeSize + para2.nodeSize);
-    for (const s of specs ?? []) {
-      expect(s.attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-    }
-  });
-
-  test('doc of only jsxComponents — zero decorations emitted', () => {
-    const callout1 = schema.node('jsxComponent', { componentName: 'Callout' }, [
-      schema.node('paragraph', null, [schema.text('a')]),
-    ]);
-    const callout2 = schema.node('jsxComponent', { componentName: 'Callout' }, [
-      schema.node('paragraph', null, [schema.text('b')]),
-    ]);
-    const doc = schema.node('doc', null, [callout1, callout2]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toBeNull();
-  });
-
-  test('list with multiple items — one decoration on the list, NOT per listItem (top-level only)', () => {
-    const items = [
-      schema.node('listItem', null, [schema.node('paragraph', null, [schema.text('a')])]),
-      schema.node('listItem', null, [schema.node('paragraph', null, [schema.text('b')])]),
-      schema.node('listItem', null, [schema.node('paragraph', null, [schema.text('c')])]),
-    ];
-    const list = schema.node('list', null, items);
-    const doc = schema.node('doc', null, [list]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(1);
-    expect(specs?.[0].attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-    expect(specs?.[0].from).toBe(0);
-    expect(specs?.[0].to).toBe(list.nodeSize);
-  });
+  expect(chunks).toEqual(['paragraph', 'heading', 'blockquote', 'list']);
 });
 
-describe('chunkWrapperDecorationPlugin — plugin identity', () => {
-  test('plugin uses chunkWrapperDecorationKey', () => {
-    const plugin = chunkWrapperDecorationPlugin();
-    expect(plugin.spec.key).toBe(chunkWrapperDecorationKey);
-  });
-
-  test('OK_CHUNK_WRAPPER_CLASS export matches the CSS contract', () => {
-    expect(OK_CHUNK_WRAPPER_CLASS).toBe('ok-chunk-wrapper');
-  });
-
-  test('decoration spec is independent across plugin instances', () => {
-    const p1 = chunkWrapperDecorationPlugin();
-    const p2 = chunkWrapperDecorationPlugin();
-    expect(p1).not.toBe(p2);
-    expect(p1.spec.key).toBe(p2.spec.key);
-  });
-});
-
-describe('chunkWrapperDecorationPlugin — graceful degradation', () => {
-  test('plugin keeps emitting decorations in test env where CSS.supports is unavailable', () => {
-    __resetFirstEmitForTesting();
-    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('hi')])]);
-    const state = makeState(doc);
-    const specs = decorationSpecs(state);
-    expect(specs).toHaveLength(1);
-    expect(specs?.[0].attrs.class).toBe(OK_CHUNK_WRAPPER_CLASS);
-  });
-});
-
-describe('chunkWrapperDecorationPlugin — addProseMirrorPlugins idempotence', () => {
-  test('repeat decoration call on same state returns equivalent decorations', () => {
-    const doc = schema.node('doc', null, [
-      schema.node('paragraph', null, [schema.text('one')]),
-      schema.node('paragraph', null, [schema.text('two')]),
-    ]);
-    const state = makeState(doc);
-    const first = decorationSpecs(state);
-    const second = decorationSpecs(state);
-    expect(first).toEqual(second);
-  });
-});
-
-describe('chunkWrapperDecorationPlugin — ok/render/cv-auto-skip mark emission', () => {
-  test('first non-empty emit fires ok/render/cv-auto-skip mark', () => {
-    performance.clearMeasures('ok/render/cv-auto-skip');
-    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('hello')])]);
-    const state = makeState(doc);
-    decorationSpecs(state);
-    const entries = performance.getEntriesByName('ok/render/cv-auto-skip');
-    expect(entries.length).toBe(1);
-  });
-
-  test('subsequent emits within same session do not re-fire the mark', () => {
-    performance.clearMeasures('ok/render/cv-auto-skip');
-    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('hello')])]);
-    const state = makeState(doc);
-    decorationSpecs(state);
-    decorationSpecs(state);
-    decorationSpecs(state);
-    const entries = performance.getEntriesByName('ok/render/cv-auto-skip');
-    expect(entries.length).toBe(1);
-  });
-
-  test('__resetFirstEmitForTesting allows re-observation of the mark', () => {
-    performance.clearMeasures('ok/render/cv-auto-skip');
-    const doc = schema.node('doc', null, [schema.node('paragraph', null, [schema.text('hello')])]);
-    decorationSpecs(makeState(doc));
-    expect(performance.getEntriesByName('ok/render/cv-auto-skip').length).toBe(1);
-
-    __resetFirstEmitForTesting();
-    decorationSpecs(makeState(doc));
-    expect(performance.getEntriesByName('ok/render/cv-auto-skip').length).toBe(2);
-  });
+test('the first page drawn with chunks is timed once', () => {
+  performance.clearMeasures('ok/render/cv-auto-skip');
+  const line = schema.node('paragraph', null, schema.text('hello'));
+  for (let drawn = 0; drawn < 2; drawn++) {
+    decorationSpecs(makeState(schema.node('doc', null, line)));
+    expect(performance.getEntriesByName('ok/render/cv-auto-skip')).toHaveLength(1);
+  }
 });
 
 describe('chunkWrapperDecorationPlugin — fresh block visibility pin (PRD-13211)', () => {

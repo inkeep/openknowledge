@@ -1,9 +1,10 @@
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import type { Notice } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { namespaceListingResponse, parseNamespaceRequest } from './file-tree-namespace.test-helper';
@@ -29,6 +30,7 @@ interface RecordedRequest {
 }
 
 const mutationRequests: RecordedRequest[] = [];
+let listedDocuments = LISTED_DOCUMENTS;
 
 function problemResponse(type: string, title: string, status: number): Response {
   return new Response(JSON.stringify({ type, title, status }), {
@@ -50,7 +52,7 @@ function makeFetchMock() {
     }
     const namespaceRequest = parseNamespaceRequest(url, init);
     if (namespaceRequest)
-      return namespaceListingResponse(namespaceRequest, LISTED_DOCUMENTS as never);
+      return namespaceListingResponse(namespaceRequest, listedDocuments as never);
     if (/\/v1\/brains\/[^/]+$/.test(url))
       return Response.json({
         kind: 'local',
@@ -145,7 +147,10 @@ class StubModel {
     this.notify();
   }
   move() {}
-  remove() {}
+  remove(path: string) {
+    this.items.delete(path);
+    this.notify();
+  }
 }
 
 const model = new StubModel();
@@ -334,6 +339,7 @@ describe('FileTree upload states', () => {
 
   beforeEach(() => {
     mutationRequests.length = 0;
+    listedDocuments = LISTED_DOCUMENTS;
     model.items.clear();
     model.listeners.clear();
     model.focusedPath = null;
@@ -364,6 +370,17 @@ describe('FileTree upload states', () => {
     expect(shadowRow('clip.mp4')?.getAttribute('data-ok-upload-state')).toBe('uploading');
     expect(shadowRow('draft.pdf')?.getAttribute('data-ok-upload-state')).toBe('unfinished');
     expect(shadowRow('logo.png')?.hasAttribute('data-ok-upload-state')).toBe(false);
+  });
+
+  test('an uploading row leaves the open sidebar once the server says the files changed and no longer lists it', async () => {
+    await renderTree();
+    await waitFor(() => expect(markOf('clip.mp4')).toBe('spinner'));
+
+    listedDocuments = LISTED_DOCUMENTS.filter((item) => item.path !== 'clip.mp4');
+    act(() => emitDocumentsChanged(['files'], { dirs: [''] }));
+
+    await waitFor(() => expect(shadowRow('clip.mp4')).toBeNull());
+    expect(shadowRow('logo.png')).not.toBeNull();
   });
 
   test('renaming a file the listing shows uploading shows the still-uploading message and sends nothing', async () => {

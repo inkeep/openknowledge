@@ -9,10 +9,11 @@ const mdManager = new MarkdownManager({ extensions: sharedExtensions });
 const schema = getSchema(sharedExtensions);
 
 describe('jsxComponent schema', () => {
-  test('jsxComponent is a non-atom block node with block* content', () => {
+  test('jsxComponent is a non-atom block node with block* content, selected as a whole', () => {
     expect(schema.nodes.jsxComponent.spec.atom).toBeFalsy();
     expect(schema.nodes.jsxComponent.spec.content).toBe('block*');
     expect(schema.nodes.jsxComponent.spec.isolating).toBe(true);
+    expect(schema.nodes.jsxComponent.spec.selectable).toBe(true);
     expect(schema.nodes.jsxComponent.spec.defining).toBe(true);
   });
 

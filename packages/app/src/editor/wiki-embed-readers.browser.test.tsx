@@ -1,3 +1,4 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import type { DocumentListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { cleanup, screen } from '@testing-library/react';
@@ -62,6 +63,7 @@ function sizeLabelALocalBrainStores(): string {
 const PAGE_ROW = {
   kind: 'document',
   documentPath: DOC_NAME,
+  path: storedDocumentPath(DOC_NAME),
   docExt: '.md',
   title: 'readme',
   isSymlink: false,
@@ -84,6 +86,7 @@ const SPEC_ROW = {
 const TEXT_FILE_ROW = {
   kind: 'document',
   documentPath: 'data/report.csv',
+  path: storedDocumentPath('data/report.csv'),
   docExt: '',
   title: 'report.csv',
   isSymlink: false,
@@ -93,6 +96,7 @@ const TEXT_FILE_ROW = {
 const PAGE_NAMED_LIKE_A_FILE_ROW = {
   kind: 'document',
   documentPath: 'archive/notes.zip.md',
+  path: storedDocumentPath('archive/notes.zip.md'),
   docExt: '.md',
   title: 'A page named notes.zip',
   isSymlink: false,

@@ -7,6 +7,8 @@ import {
   createTestClient,
   createTestServer,
   fetchBacklinks,
+  fetchDeadLinks,
+  fetchForwardLinks,
   pollUntil,
 } from './test-harness';
 
@@ -77,7 +79,7 @@ test('backlink endpoints update from live client edits once they persist', async
 
 const DISK_EDIT_BACKLINK_TIMEOUT_MS = 45_000;
 test(
-  'backlink endpoints update after external disk edits',
+  'links in a page written to disk are read the same way by the backlinks, the links out and the dead links',
   async () => {
     const server = await createTestServer();
 
@@ -85,11 +87,25 @@ test(
       writeFileSync(join(server.contentDir, 'beta.md'), '# Beta\n\nBody.\n', 'utf-8');
       writeFileSync(
         join(server.contentDir, 'gamma.md'),
-        '# Gamma\n\nReferences [[beta]].\n',
+        '# Gamma\n\nReferences [[beta]], [[x.md]], [[x.md.md]] and [[nowhere]].\n',
         'utf-8',
       );
+      writeFileSync(join(server.contentDir, 'x.md'), '# Plain\n', 'utf-8');
+      writeFileSync(join(server.contentDir, 'x.md.md'), '# Dotted\n', 'utf-8');
 
-      await expect(awaitBacklinkIndexed(server, 'beta.md', 'gamma.md')).resolves.toBeUndefined();
+      for (const target of ['beta.md', 'x.md', 'x.md.md'])
+        await awaitBacklinkIndexed(server, target, 'gamma.md');
+      const targetsOf = async (response: Promise<Response>) => {
+        const { items }: { items: { target: string }[] } = await (await response).json();
+        return items.map(({ target }) => target).sort();
+      };
+      expect(await targetsOf(fetchForwardLinks(server.port, 'gamma.md'))).toEqual([
+        'beta.md',
+        'nowhere',
+        'x.md',
+        'x.md.md',
+      ]);
+      expect(await targetsOf(fetchDeadLinks(server.port, ['gamma.md']))).toEqual(['nowhere']);
     } finally {
       await server.cleanup();
     }

@@ -133,6 +133,27 @@ describe('Server Observer A — XmlFragment → Y.Text', () => {
     cleanup();
   });
 
+  test('Path B: an edit in the source box of a broken component and one in its source are each kept once', () => {
+    const { doc, xmlFragment, ytext, recorder } = createTestDoc();
+    const box = (body: string) => `First\n\n<Broken>${body}</Mismatch>\n\nLast\n`;
+
+    const parsed = schema.nodeFromJSON(mdManager.parseWithFallback(box('content')));
+    updateYFragment(doc, xmlFragment, parsed, { mapping: new Map(), isOMark: new Map() });
+    const cleanup = setupServerObservers(setupOpts({ doc, xmlFragment, ytext, recorder }));
+    const sourceBox = xmlFragment.get(1) as Y.XmlElement;
+    expect(sourceBox.nodeName).toBe('rawMdxFallback');
+    const typedIn = sourceBox.get(0) as Y.XmlText;
+
+    doc.transact(() => {
+      ytext.insert(ytext.toString().indexOf('content'), 'EDITED ');
+    }, OBSERVER_SYNC_ORIGIN);
+    typedIn.insert(typedIn.toString().indexOf('content') + 'content'.length, '日本語');
+
+    expect(ytext.toString()).toBe(box('EDITED content日本語'));
+
+    cleanup();
+  });
+
   test('Path B emits observer-a-path-b-fired telemetry (FR-41)', () => {
     __resetBridgeWatchdogForTests();
     resetMetrics();

@@ -117,11 +117,18 @@ afterEach(async () => {
 });
 
 describe('folder host asset raw stream lifetime over HTTP', () => {
-  test('a complete transfer serves every byte of the file', async () => {
+  test('the address of a file answers its type, every byte of it and any range of them', async () => {
     const { port, fallback } = await start();
-    const response = await fetch(`http://127.0.0.1:${port}${LARGE_DOWNLOAD}`);
+    const address = `http://127.0.0.1:${port}${LARGE_DOWNLOAD}`;
+    const response = await fetch(address);
     expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('image/png');
     expect((await response.arrayBuffer()).byteLength).toBe(8_000_000);
+
+    const part = await fetch(address, { headers: { range: 'bytes=7999000-' } });
+    expect(part.status).toBe(206);
+    expect(part.headers.get('content-range')).toBe('bytes 7999000-7999999/8000000');
+    expect((await part.arrayBuffer()).byteLength).toBe(1_000);
     expect(fallback).not.toHaveBeenCalled();
   });
 

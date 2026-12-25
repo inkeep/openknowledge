@@ -140,20 +140,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-test('an import cancelled after it was sent is kept under its brain and account until its answer settles it', async () => {
-  showCloudBrainAs('usr_1');
-  const { server, handle } = cancelSentImport();
-  await server.received;
-
-  handle.cancel();
-
-  await expect.poll(() => stored()).toMatchObject([{ path: 'docs/notes.md' }]);
-  server.answer();
-  expect(await handle.settled).toEqual({ kind: 'cancelled' });
-  await expect.poll(() => localStorage.getItem(STORED_NAME)).toBeNull();
-});
-
-test('an import sent under one brain and cancelled after another is shown is kept under the brain it went to', async () => {
+test('an import sent under one brain and cancelled after another is shown is kept under the brain it went to until its answer settles it', async () => {
   showCloudBrainAs('usr_1');
   const { server, handle } = cancelSentImport();
   await server.received;

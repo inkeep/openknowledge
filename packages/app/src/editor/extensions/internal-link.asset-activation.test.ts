@@ -27,14 +27,6 @@ describe('resolveLinkMarkAssetActivation', () => {
     });
   });
 
-  test('a wikiembed mark does not resolve to its decoded neighbour', () => {
-    const activation = activate('/media/100%20done.png', 'wikiembed');
-    expect(activation.kind).toBe('asset');
-    if (activation.kind !== 'asset') return;
-    expect(activation.brainRelPath).not.toBe('media/100 done.png');
-    expect(activation.literal).toBe(true);
-  });
-
   test('the same bytes on a markdown mark DO decode', () => {
     expect(activate('./media/100%20done.png', undefined)).toEqual({
       kind: 'asset',

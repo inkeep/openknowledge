@@ -1,901 +1,261 @@
-import { builtInComponents, type PropDef } from '@inkeep/openknowledge-core';
+import type { PropDef } from '@inkeep/openknowledge-core';
 import { renderToString } from 'react-dom/server';
-import { describe, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { getDescriptor } from '../registry/index.ts';
 import type { JsxComponentDescriptor } from '../registry/types.ts';
+import { getAutoFocusedPropName } from '../utils/editor-strings.ts';
+import { PropPanel, persistAdvancedOpenState } from './PropPanel.tsx';
 
-const { countAdvancedSet, PropPanel, persistAdvancedOpenState, readAdvancedOpenState } =
-  await import('./PropPanel.tsx');
-const { getAutoFocusedPropName } = await import('../utils/editor-strings.ts');
+type Values = Readonly<Record<string, unknown>>;
 
-interface FakeStorage {
-  store: Record<string, string>;
-  getItem: (k: string) => string | null;
-  setItem: (k: string, v: string) => void;
-  removeItem: (k: string) => void;
-  clear: () => void;
+beforeEach(() => {
+  const stored = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => stored.set(key, value),
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+function panelOf(descriptor: JsxComponentDescriptor, values: Values): string {
+  return renderToString(<PropPanel descriptor={descriptor} values={values} onChange={() => {}} />);
 }
 
-function makeFakeStorage(): FakeStorage {
-  const store: Record<string, string> = {};
+function openPanel(component: string, values: Values = {}): string {
+  persistAdvancedOpenState(component, true);
+  return panelOf(getDescriptor(component), values);
+}
+
+function fieldsIn(html: string): string[] {
+  return [...html.matchAll(/ id="prop-([a-zA-Z]+)"/g)].map(([, name]) => name);
+}
+
+function field(html: string, name: string): { tag: string; text: string } {
+  const at = html.indexOf(` id="prop-${name}"`);
+  if (at === -1) throw new Error(`the panel has no ${name} field`);
+  const from = html.lastIndexOf('<', at);
+  const tag = html.slice(from, html.indexOf('>', from) + 1);
+  const element = tag.slice(1).split(' ')[0];
+  const content = html.slice(from + tag.length, html.indexOf(`</${element}>`, from));
+  return { tag, text: content.replace(/<svg.*?<\/svg>|<[^>]+>/g, '') };
+}
+
+function componentWith(props: PropDef[]): JsxComponentDescriptor {
   return {
-    store,
-    getItem: (k) => (k in store ? store[k] : null),
-    setItem: (k, v) => {
-      store[k] = v;
-    },
-    removeItem: (k) => {
-      delete store[k];
-    },
-    clear: () => {
-      for (const k of Object.keys(store)) delete store[k];
-    },
-  };
-}
-
-function withFakeStorage<T>(fn: (s: FakeStorage) => T): T {
-  const fake = makeFakeStorage();
-  const original = (globalThis as { localStorage?: Storage }).localStorage;
-  (globalThis as { localStorage?: unknown }).localStorage = fake as unknown as Storage;
-  try {
-    return fn(fake);
-  } finally {
-    if (original === undefined) {
-      delete (globalThis as { localStorage?: unknown }).localStorage;
-    } else {
-      (globalThis as { localStorage?: unknown }).localStorage = original;
-    }
-  }
-}
-
-function NoopComponent() {
-  return null;
-}
-
-function makeCanonicalDescriptor(name: string, props: PropDef[]): JsxComponentDescriptor {
-  return {
-    name,
+    name: 'Picture',
     surface: 'canonical',
-    displayName: name.charAt(0).toUpperCase() + name.slice(1),
+    displayName: 'Picture',
     hasChildren: false,
     props,
     serialize: () => ({ type: 'paragraph', children: [] }),
-    Component: NoopComponent,
+    Component: () => null,
     reactNodePropNames: new Set(),
   };
 }
 
-describe('countAdvancedSet', () => {
-  test('returns 0 when no advanced props are set away from default', () => {
-    const advanced: PropDef[] = [
-      {
-        name: 'loading',
-        type: 'enum',
-        enumValues: ['eager', 'lazy'],
-        defaultValue: 'lazy',
-        advanced: true,
-        required: false,
-      },
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-    ];
-    expect(countAdvancedSet(advanced, {})).toBe(0);
-    expect(countAdvancedSet(advanced, { loading: 'lazy' })).toBe(0);
-    expect(countAdvancedSet(advanced, { srcset: undefined })).toBe(0);
+describe('the fields that Properties offers', () => {
+  const FILE = 'https://example.com/clip.mp4';
+
+  test.each([
+    [
+      'an image',
+      'img',
+      [
+        'src',
+        'alt',
+        'width',
+        'height',
+        'srcset',
+        'sizes',
+        'loading',
+        'title',
+        'decoding',
+        'fetchpriority',
+        'crossorigin',
+        'referrerpolicy',
+      ],
+    ],
+    ['a ![[image]]', 'WikiEmbedImage', ['target', 'alias']],
+    ['a ![[video]]', 'WikiEmbedVideo', ['target', 'alias']],
+    ['a ![[audio]]', 'WikiEmbedAudio', ['target', 'alias']],
+    ['a Mermaid block, which has an editor of its own', 'MermaidFence', []],
+  ])('for %s', (_what, component, offered) => {
+    expect(fieldsIn(openPanel(component))).toEqual(offered);
   });
 
-  test('counts a prop as set when its value differs from the declared default', () => {
-    const advanced: PropDef[] = [
-      {
-        name: 'loading',
-        type: 'enum',
-        enumValues: ['eager', 'lazy'],
-        defaultValue: 'lazy',
-        advanced: true,
-        required: false,
-      },
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-      { name: 'title', type: 'string', advanced: true, required: false },
-    ];
-    expect(countAdvancedSet(advanced, { loading: 'eager', srcset: 'x.png 1x', title: 'tip' })).toBe(
-      3,
-    );
+  test.each(['img', 'video', 'Embed'])(
+    'for %s leave the alignment to its bubble menu',
+    (component) => {
+      const offered = fieldsIn(openPanel(component, { src: FILE }));
+      expect(offered).toContain('src');
+      expect(offered).toContain('width');
+      expect(offered).not.toContain('align');
+    },
+  );
+
+  test.each([
+    ['YouTube', 'https://www.youtube.com/watch?v=jNQXAC9IVRw', ['preload']],
+    ['Vimeo', 'https://vimeo.com/76979871', ['controls', 'playsinline', 'poster', 'preload']],
+    [
+      'Loom',
+      'https://www.loom.com/share/abc123def456ghi789jk',
+      ['controls', 'loop', 'playsinline', 'poster', 'preload'],
+    ],
+  ])('for a %s video leave out what its player cannot do', (_player, src, left) => {
+    const forFile = fieldsIn(openPanel('video', { src: FILE }));
+    const forPlayer = fieldsIn(openPanel('video', { src }));
+    expect(forFile.filter((name) => !forPlayer.includes(name)).sort()).toEqual(left);
   });
 
-  test('a prop with no defaultValue counts as set when value is anything but undefined', () => {
-    const advanced: PropDef[] = [
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-    ];
-    expect(countAdvancedSet(advanced, { srcset: '' })).toBe(1);
-    expect(countAdvancedSet(advanced, { srcset: undefined })).toBe(0);
-  });
-});
-
-describe('localStorage round-trip', () => {
-  test('returns false when no entry is present', () => {
-    withFakeStorage(() => {
-      expect(readAdvancedOpenState('img')).toBe(false);
-    });
+  test.each([
+    [true, true],
+    [false, false],
+    [undefined, false],
+  ])('for a Callout with collapsible %s, Default Open is offered: %s', (collapsible, offered) => {
+    const fields = fieldsIn(openPanel('Callout', { type: 'note', collapsible }));
+    expect(fields).toContain('collapsible');
+    expect(fields.includes('defaultOpen')).toBe(offered);
   });
 
-  test('persist + read round-trip preserves true', () => {
-    withFakeStorage((fake) => {
-      persistAdvancedOpenState('img', true);
-      expect(fake.store['ok.propPanel.advanced.img']).toBe('true');
-      expect(readAdvancedOpenState('img')).toBe(true);
-    });
-  });
-
-  test('persist false stores false', () => {
-    withFakeStorage((fake) => {
-      persistAdvancedOpenState('img', true);
-      persistAdvancedOpenState('img', false);
-      expect(fake.store['ok.propPanel.advanced.img']).toBe('false');
-      expect(readAdvancedOpenState('img')).toBe(false);
-    });
-  });
-
-  test('per-descriptor scoping — opening img does not open Callout', () => {
-    withFakeStorage(() => {
-      persistAdvancedOpenState('img', true);
-      expect(readAdvancedOpenState('Callout')).toBe(false);
-      expect(readAdvancedOpenState('img')).toBe(true);
-    });
+  test('for a formula, an icon and a color bring their own editors', () => {
+    expect(openPanel('Math')).toContain('data-prop-language="latex"');
+    const callout = openPanel('Callout', { type: 'note' });
+    expect(callout).toContain('data-icon-picker-trigger');
+    expect(openPanel('Accordion')).toContain('data-icon-picker-trigger');
+    expect(callout).toContain('data-color-picker-trigger');
+    expect(callout).not.toContain('data-color-picker-clear');
+    expect(openPanel('Callout', { color: '#F05032' })).toContain('data-color-picker-clear');
   });
 });
 
-describe('PropPanel — Advanced collapsible section', () => {
-  test('(a) descriptor with no advanced props renders no Collapsible', () => {
-    const d = makeCanonicalDescriptor('NoAdvanced', [
-      { name: 'src', type: 'string', required: true },
-      { name: 'alt', type: 'string', required: false },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).not.toContain('data-prop-panel-advanced-trigger');
-    expect(html).not.toContain('data-slot="collapsible"');
+describe('what a field shows', () => {
+  test.each<[string, string, Values, string, string]>([
+    ['a missing alignment', 'HtmlAlignBlock', { tag: 'div' }, 'align', 'None'],
+    ['an alignment', 'HtmlAlignBlock', { tag: 'div', align: 'center' }, 'align', 'center'],
+    ['the loading an image has without one', 'img', { src: 'a.png' }, 'loading', 'lazy'],
+    ['the decoding an image has without one', 'img', { src: 'a.png' }, 'decoding', 'auto'],
+    ['no crossorigin', 'img', { src: 'a.png' }, 'crossorigin', 'None'],
+    ['a loading', 'img', { src: 'a.png', loading: 'eager' }, 'loading', 'eager'],
+    ['a preload left to the browser', 'video', { src: 'a.mp4' }, 'preload', 'Default'],
+    ['a preload of none', 'audio', { src: 'a.mp3', preload: 'none' }, 'preload', 'none'],
+  ])('%s', (_what, component, values, name, shown) => {
+    expect(field(openPanel(component, values), name).text).toBe(shown);
   });
 
-  test('(b) descriptor with advanced props renders Collapsible closed by default', () => {
-    const d = makeCanonicalDescriptor('WithAdvanced', [
-      { name: 'src', type: 'string', required: true },
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('data-prop-panel-advanced-trigger');
-    expect(html).toMatch(/ data-closed=""/);
-    expect(html).toContain('Advanced');
+  test.each<[string, string, Values, string, boolean]>([
+    ['on for a Callout that opens', 'Callout', { collapsible: true }, 'defaultOpen', true],
+    [
+      'off for a Callout that starts closed',
+      'Callout',
+      { collapsible: true, defaultOpen: false },
+      'defaultOpen',
+      false,
+    ],
+    ['on for a video with controls', 'video', { src: 'a.mp4' }, 'controls', true],
+    ['on for an audio with controls', 'audio', { src: 'a.mp3' }, 'controls', true],
+  ])('a switch %s, as it renders', (_what, component, values, name, on) => {
+    expect(field(openPanel(component, values), name).tag.includes(' checked=""')).toBe(on);
   });
 
-  test('(d) count badge: hidden when 0; shows N when N props non-default', () => {
-    const d = makeCanonicalDescriptor('Img', [
-      { name: 'src', type: 'string', required: true },
-      {
-        name: 'loading',
-        type: 'enum',
-        enumValues: ['eager', 'lazy'],
-        defaultValue: 'lazy',
-        advanced: true,
-        required: false,
-      },
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-      { name: 'title', type: 'string', advanced: true, required: false },
-    ]);
-
-    const htmlZero = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(htmlZero).not.toContain('data-prop-panel-advanced-count');
-
-    const htmlTwo = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ loading: 'eager', srcset: 'x.png 1x' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(htmlTwo).toContain('data-prop-panel-advanced-count');
-    expect(htmlTwo).toContain('>2<');
-  });
-
-  test('(b/e) initial open state honors localStorage on mount', () => {
-    const d = makeCanonicalDescriptor('Img', [
-      { name: 'srcset', type: 'string', advanced: true, required: false },
-    ]);
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Img', true);
-      return renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />);
-    });
-    expect(html).toMatch(/ data-open=""/);
+  test.each<[string, string, Values, string, string]>([
+    ['a numeric text as its digits', 'Callout', { title: 2024 }, 'title', '2024'],
+    ['a numeric address as its text', 'img', { src: 42 }, 'src', '42'],
+    ['a valueless address as empty', 'img', { src: true }, 'src', ''],
+  ])('%s', (_what, component, values, name, shown) => {
+    expect(field(openPanel(component, values), name).tag).toContain(` value="${shown}"`);
   });
 });
 
-describe('getAutoFocusedPropName', () => {
-  test('returns null when no prop has autoFocus', () => {
-    const props: PropDef[] = [
-      { name: 'src', type: 'string', required: true },
-      { name: 'alt', type: 'string', required: false },
-    ];
-    expect(getAutoFocusedPropName(props)).toBeNull();
+describe('what a field says about its value', () => {
+  test.each<[string, string, string, string]>([
+    ['video', 'src', 'https://example.com/page.html', 'Unsupported extension .html'],
+    ['video', 'src', 'data:video/mp4;base64,AAAA', 'Data URIs are not supported'],
+    ['video', 'poster', 'https://www.youtube.com/watch?v=abc', 'not direct image files'],
+    ['img', 'src', 'https://www.youtube.com/watch?v=abc', 'YouTube'],
+    ['audio', 'src', 'https://www.youtube.com/watch?v=abc', 'YouTube'],
+  ])('%s %s %s is refused', (component, name, value, message) => {
+    const html = openPanel(component, { [name]: value });
+    expect(field(html, name).tag).toContain(' aria-invalid="true"');
+    expect(field(html, name).tag).toContain(`aria-describedby="prop-${name}-error"`);
+    expect(html).toMatch(new RegExp(`id="prop-${name}-error"[^>]*aria-live="polite"`));
+    expect(html.slice(html.indexOf(`id="prop-${name}-error"`))).toContain(message);
   });
 
-  test('returns the first PropDefString with autoFocus: true', () => {
-    const props: PropDef[] = [
-      { name: 'alt', type: 'string', required: false },
-      { name: 'src', type: 'string', required: true, autoFocus: true },
-      { name: 'title', type: 'string', required: false, autoFocus: true },
-    ];
-    expect(getAutoFocusedPropName(props)).toBe('src');
-  });
-
-  test('skips hidden props', () => {
-    const props: PropDef[] = [
-      { name: 'internal', type: 'string', required: false, autoFocus: true, hidden: true },
-      { name: 'src', type: 'string', required: true, autoFocus: true },
-    ];
-    expect(getAutoFocusedPropName(props)).toBe('src');
-  });
-
-  test('only matches PropDefString — number/enum/boolean autoFocus is not honored', () => {
-    const props: PropDef[] = [
-      // biome-ignore lint/suspicious/noExplicitAny: synthetic shape — autoFocus only valid on string in the type
-      { name: 'count', type: 'number', required: false, autoFocus: true } as any,
-      { name: 'src', type: 'string', required: true, autoFocus: true },
-    ];
-    expect(getAutoFocusedPropName(props)).toBe('src');
-  });
-
-  test('skips advanced props — would be inside collapsed CollapsibleContent on mount', () => {
-    const props: PropDef[] = [
-      { name: 'srcset', type: 'string', required: false, autoFocus: true, advanced: true },
-      { name: 'src', type: 'string', required: true, autoFocus: true },
-    ];
-    expect(getAutoFocusedPropName(props)).toBe('src');
-  });
-
-  test('returns null when only advanced prop has autoFocus (no common-tier fallback)', () => {
-    const props: PropDef[] = [
-      { name: 'srcset', type: 'string', required: false, autoFocus: true, advanced: true },
-      { name: 'alt', type: 'string', required: false },
-    ];
-    expect(getAutoFocusedPropName(props)).toBeNull();
+  test.each([
+    'https://example.com/clip.mp4',
+    'https://cdn.example.com/media/signed-abc123',
+    'https://www.youtube.com/watch?v=rekaSOwGMu0',
+    'https://vimeo.com/76979871',
+    'https://www.loom.com/share/abc123def456ghi789jk',
+    '',
+  ])('a video takes %j', (src) => {
+    const { tag } = field(openPanel('video', { src }), 'src');
+    expect(tag).not.toContain(' aria-invalid=');
+    expect(tag).not.toContain(' aria-describedby=');
   });
 });
 
-describe('PropPanel — upload button affordance', () => {
-  test('(a) renders upload button when prop has accept set', () => {
-    const d = makeCanonicalDescriptor('img', [
-      {
-        name: 'src',
-        type: 'string',
-        required: true,
-        accept: ['image/png', 'image/jpeg'],
-      },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('data-prop-upload-trigger');
-    expect(html).toContain('data-prop-upload-input');
-    expect(html).toContain('accept="image/png,image/jpeg"');
+describe('the Advanced section', () => {
+  const PICTURE = componentWith([
+    { name: 'src', type: 'string', required: true },
+    {
+      name: 'loading',
+      type: 'enum',
+      enumValues: ['eager', 'lazy'],
+      defaultValue: 'lazy',
+      advanced: true,
+      required: false,
+    },
+    { name: 'srcset', type: 'string', advanced: true, required: false },
+  ]);
+
+  test('is left out for a component without advanced properties', () => {
+    const html = panelOf(componentWith([{ name: 'src', type: 'string', required: true }]), {});
+    expect(html).not.toContain('Advanced');
   });
 
-  test('(a) does NOT render upload button when prop has no accept', () => {
-    const d = makeCanonicalDescriptor('Callout', [
-      { name: 'title', type: 'string', required: false },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).not.toContain('data-prop-upload-trigger');
-    expect(html).not.toContain('data-prop-upload-input');
+  test.each<[Values, number | null]>([
+    [{}, null],
+    [{ loading: 'lazy', srcset: undefined }, null],
+    [{ loading: 'eager', srcset: '' }, 2],
+  ])('counts what %j sets away from the defaults', (values, count) => {
+    const badge = /data-prop-panel-advanced-count=""[^>]*>(\d+)</.exec(panelOf(PICTURE, values));
+    expect(badge === null ? null : Number(badge[1])).toBe(count);
   });
 
-  test('upload button surfaces visible "Upload from computer" text as its accessible name', () => {
-    const d = makeCanonicalDescriptor('img', [
-      { name: 'src', type: 'string', required: true, accept: ['image/png'] },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toMatch(/data-prop-upload-trigger=""[^>]*>.*Upload from computer/);
-  });
-});
-
-describe('PropPanel — autoFocus marker on string Input', () => {
-  test('(e) descriptor with autoFocus prop renders data-prop-autofocus on its Input', () => {
-    const d = makeCanonicalDescriptor('img', [
-      { name: 'src', type: 'string', required: true, autoFocus: true },
-      { name: 'alt', type: 'string', required: false },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    const matches = html.match(/data-prop-autofocus=""/g) ?? [];
-    expect(matches.length).toBe(1);
-  });
-
-  test('(f) descriptor without autoFocus renders no autofocus marker', () => {
-    const d = makeCanonicalDescriptor('Callout', [
-      { name: 'title', type: 'string', required: false },
-      { name: 'icon', type: 'string', required: false },
-    ]);
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).not.toContain('data-prop-autofocus');
+  test('stays as it was left for each kind of component', () => {
+    const other = { ...PICTURE, name: 'Other' };
+    expect(fieldsIn(panelOf(PICTURE, {}))).toEqual(['src']);
+    persistAdvancedOpenState('Picture', true);
+    expect(fieldsIn(panelOf(PICTURE, {}))).toEqual(['src', 'loading', 'srcset']);
+    expect(fieldsIn(panelOf(other, {}))).toEqual(['src']);
+    persistAdvancedOpenState('Picture', false);
+    expect(fieldsIn(panelOf(PICTURE, {}))).toEqual(['src']);
   });
 });
 
-function findBuiltIn(name: string): JsxComponentDescriptor {
-  const meta = builtInComponents.find((m) => m.name === name);
-  if (!meta) throw new Error(`built-in not found: ${name}`);
-  return {
-    ...meta,
-    Component: NoopComponent,
-    reactNodePropNames: new Set(),
-  } as JsxComponentDescriptor;
-}
-
-describe('PropPanel — descriptor.props narrowing (real registry)', () => {
-  test('WikiEmbedImage renders only the target and alias controls', () => {
-    const d = findBuiltIn('WikiEmbedImage');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('id="prop-target"');
-    expect(html).toContain('id="prop-alias"');
-    expect(html).not.toContain('id="prop-src"');
-    expect(html).not.toContain('id="prop-alt"');
-    expect(html).not.toContain('id="prop-width"');
-    expect(html).not.toContain('id="prop-height"');
-    expect(html).not.toContain('id="prop-srcset"');
-    expect(html).not.toContain('id="prop-sizes"');
-    expect(html).not.toContain('id="prop-loading"');
-    expect(html).not.toContain('id="prop-title"');
-    expect(html).not.toContain('data-prop-panel-advanced-trigger');
-    const propIds = html.match(/id="prop-[^"]+"/g) ?? [];
-    expect(propIds.length).toBe(2);
+test('the first text field marked for it, outside Advanced, takes the focus', () => {
+  const field = (name: string, extra: object): PropDef => ({
+    name,
+    type: 'string',
+    required: false,
+    ...extra,
   });
-
-  test('WikiEmbedVideo renders only the target and alias controls', () => {
-    const d = findBuiltIn('WikiEmbedVideo');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('id="prop-target"');
-    expect(html).toContain('id="prop-alias"');
-    expect(html).not.toContain('id="prop-src"');
-    expect(html).not.toContain('id="prop-controls"');
-    expect(html).not.toContain('id="prop-poster"');
-    expect(html).not.toContain('data-prop-panel-advanced-trigger');
-    const propIds = html.match(/id="prop-[^"]+"/g) ?? [];
-    expect(propIds.length).toBe(2);
-  });
-
-  test('WikiEmbedAudio renders only the target and alias controls', () => {
-    const d = findBuiltIn('WikiEmbedAudio');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('id="prop-target"');
-    expect(html).toContain('id="prop-alias"');
-    expect(html).not.toContain('id="prop-src"');
-    expect(html).not.toContain('id="prop-controls"');
-    expect(html).not.toContain('data-prop-panel-advanced-trigger');
-    const propIds = html.match(/id="prop-[^"]+"/g) ?? [];
-    expect(propIds.length).toBe(2);
-  });
-
-  test('canonical img descriptor renders the full htmlImgProps surface', () => {
-    const d = findBuiltIn('img');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('img', true);
-      return renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />);
-    });
-    expect(html).toContain('id="prop-src"');
-    expect(html).toContain('id="prop-alt"');
-    expect(html).not.toContain('id="prop-align"');
-    expect(html).toContain('data-prop-panel-advanced-trigger');
-    expect(html).toContain('id="prop-width"');
-    expect(html).toContain('id="prop-height"');
-    expect(html).toContain('id="prop-srcset"');
-    expect(html).toContain('id="prop-sizes"');
-    expect(html).toContain('id="prop-loading"');
-    expect(html).toContain('id="prop-title"');
-    expect(html).toContain('id="prop-decoding"');
-    expect(html).toContain('id="prop-fetchpriority"');
-    expect(html).toContain('id="prop-crossorigin"');
-    expect(html).toContain('id="prop-referrerpolicy"');
-    const propIds = html.match(/id="prop-[^"]+"/g) ?? [];
-    expect(propIds.length).toBe(12);
-  });
-
-  test('canonical video descriptor: align is hidden from PropPanel (bubble-menu owns it)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />);
-    });
-    expect(html).toContain('id="prop-src"');
-    expect(html).not.toContain('id="prop-align"');
-  });
-
-  test('canonical Embed descriptor: align is hidden from PropPanel (bubble-menu owns it)', () => {
-    const d = findBuiltIn('Embed');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Embed', true);
-      return renderToString(
-        <PropPanel descriptor={d} values={{ src: 'https://example.com' }} onChange={() => {}} />,
-      );
-    });
-    expect(html).toContain('id="prop-src"');
-    expect(html).not.toContain('id="prop-align"');
-  });
-});
-
-describe('PropPanel — CodeMirror branch (string props with `language`)', () => {
-  test('Math.formula routes to the code input for latex, labelled by its prop id', () => {
-    const d = findBuiltIn('Math');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toContain('data-prop-codemirror=""');
-    expect(html).toContain('data-prop-language="latex"');
-    expect(html).toContain('id="prop-formula"');
-  });
-
-  test('MermaidFence.chart is hidden — PropPanel renders no CodeMirror surface for it', () => {
-    const d = findBuiltIn('MermaidFence');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).toBe('');
-    expect(html).not.toContain('id="prop-chart"');
-    expect(html).not.toContain('data-prop-language="mermaid"');
-  });
-});
-
-describe('PropPanel — media URL validation', () => {
-  test('video src with YouTube URL is accepted (Video dispatches to iframe — no error)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.youtube.com/watch?v=rekaSOwGMu0' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-    expect(html).not.toContain('not yet supported');
-    expect(html).not.toContain('aria-invalid="true"');
-    expect(html).not.toContain('role="alert"');
-    expect(html).toContain('id="prop-src"');
-    expect(html).toContain('https://www.youtube.com/watch?v=rekaSOwGMu0');
-  });
-
-  test('video preload hides on YouTube URLs (no iframe equivalent)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.youtube.com/watch?v=jNQXAC9IVRw' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-controls"');
-    expect(html).toContain('id="prop-autoplay"');
-    expect(html).toContain('id="prop-loop"');
-    expect(html).toContain('id="prop-muted"');
-    expect(html).not.toContain('id="prop-preload"');
-    expect(html).not.toContain('data-prop-name="preload"');
-  });
-
-  test('video preload renders for non-YouTube sources (advanced section)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://example.com/clip.mp4' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-preload"');
-  });
-
-  test('video src with Vimeo URL is accepted (Video dispatches to iframe — no error)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://vimeo.com/76979871' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-    expect(html).not.toContain('not yet supported');
-    expect(html).not.toContain('aria-invalid="true"');
-    expect(html).not.toContain('role="alert"');
-    expect(html).toContain('id="prop-src"');
-    expect(html).toContain('https://vimeo.com/76979871');
-  });
-
-  test('video controls + preload + poster + playsinline hide on Vimeo URLs (no honest equivalent)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://vimeo.com/76979871' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-autoplay"');
-    expect(html).toContain('id="prop-muted"');
-    expect(html).toContain('id="prop-loop"');
-    expect(html).not.toContain('id="prop-controls"');
-    expect(html).not.toContain('data-prop-name="controls"');
-    expect(html).not.toContain('id="prop-preload"');
-    expect(html).not.toContain('data-prop-name="preload"');
-    expect(html).not.toContain('id="prop-poster"');
-    expect(html).not.toContain('data-prop-name="poster"');
-    expect(html).not.toContain('id="prop-playsinline"');
-    expect(html).not.toContain('data-prop-name="playsinline"');
-  });
-
-  test('video controls still renders for YouTube + HTML5 sources (honored at runtime)', () => {
-    const d = findBuiltIn('video');
-    const ytHtml = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.youtube.com/watch?v=jNQXAC9IVRw' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(ytHtml).toContain('id="prop-controls"');
-
-    const html5Html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://example.com/clip.mp4' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html5Html).toContain('id="prop-controls"');
-  });
-
-  test('video src with Loom URL is accepted (Video dispatches to iframe — no error)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.loom.com/share/abc123def456ghi789jk' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-    expect(html).not.toContain('not yet supported');
-    expect(html).not.toContain('aria-invalid="true"');
-    expect(html).not.toContain('role="alert"');
-    expect(html).toContain('id="prop-src"');
-    expect(html).toContain('https://www.loom.com/share/abc123def456ghi789jk');
-  });
-
-  test('video controls + poster + preload + playsinline + loop hide on Loom URLs (no honest equivalent)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.loom.com/share/abc123def456ghi789jk' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-autoplay"');
-    expect(html).toContain('id="prop-muted"');
-    expect(html).toContain('id="prop-width"');
-    expect(html).toContain('id="prop-height"');
-    expect(html).toContain('id="prop-title"');
-    expect(html).not.toContain('id="prop-controls"');
-    expect(html).not.toContain('data-prop-name="controls"');
-    expect(html).not.toContain('id="prop-poster"');
-    expect(html).not.toContain('data-prop-name="poster"');
-    expect(html).not.toContain('id="prop-preload"');
-    expect(html).not.toContain('data-prop-name="preload"');
-    expect(html).not.toContain('id="prop-playsinline"');
-    expect(html).not.toContain('data-prop-name="playsinline"');
-    expect(html).not.toContain('id="prop-loop"');
-    expect(html).not.toContain('data-prop-name="loop"');
-  });
-
-  test('video loop still renders for YouTube + Vimeo + HTML5 sources', () => {
-    const d = findBuiltIn('video');
-    for (const src of [
-      'https://www.youtube.com/watch?v=jNQXAC9IVRw',
-      'https://vimeo.com/22439234',
-      'https://example.com/clip.mp4',
-    ]) {
-      const html = withFakeStorage(() => {
-        persistAdvancedOpenState('video', true);
-        return renderToString(<PropPanel descriptor={d} values={{ src }} onChange={() => {}} />);
-      });
-      expect(html).toContain('id="prop-loop"');
-    }
-  });
-
-  test('video src with wrong-extension URL renders inline error', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://example.com/page.html' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).toContain('data-prop-media-error');
-  });
-
-  test('video src with valid mp4 URL renders no error', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://example.com/clip.mp4' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-  });
-
-  test('video src with data: URI renders inline error (sanitizer would strip to #)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'data:video/mp4;base64,AAAA' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).toContain('data-prop-media-error');
-    expect(html).toContain('Data URIs are not supported');
-  });
-
-  test('video src with extensionless CDN URL renders no error (no false positive)', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://cdn.example.com/media/signed-abc123' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-  });
-
-  test("video src empty renders no error (don't show error on blank input)", () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() =>
-      renderToString(<PropPanel descriptor={d} values={{}} onChange={() => {}} />),
-    );
-    expect(html).not.toContain('data-prop-media-error');
-  });
-
-  test('img src with YouTube URL renders inline error (image command shares the input)', () => {
-    const d = findBuiltIn('img');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.youtube.com/watch?v=abc' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).toContain('data-prop-media-error');
-    expect(html).toContain('YouTube');
-    expect(html).not.toContain('embeds');
-  });
-
-  test('audio src with YouTube URL renders inline error (audio command shares the input)', () => {
-    const d = findBuiltIn('audio');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ src: 'https://www.youtube.com/watch?v=abc' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).toContain('data-prop-media-error');
-    expect(html).toContain('YouTube');
-  });
-
-  test('video poster (advanced prop) now validates too — YouTube URL errors', () => {
-    const d = findBuiltIn('video');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('video', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ poster: 'https://www.youtube.com/watch?v=abc' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-poster"');
-    expect(html).toContain('data-prop-media-error');
-    expect(html).toContain('YouTube');
-    expect(html).toContain('not direct image files');
-    expect(html).not.toContain('not yet supported');
-  });
-
-  test('non-media string props (e.g. img.alt) render NO placeholder/error machinery', () => {
-    const d = findBuiltIn('img');
-    const html = withFakeStorage(() =>
-      renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ alt: 'a long alt text describing the image' }}
-          onChange={() => {}}
-        />,
-      ),
-    );
-    expect(html).toContain('id="prop-alt"');
-    expect(html).not.toMatch(/id="prop-alt"[^>]*>[^<]*<[^>]*data-prop-media-error/);
-  });
-});
-
-describe('PropPanel — Callout defaultOpen conditional visibility', () => {
-  test('defaultOpen is hidden when collapsible is explicitly false', () => {
-    const d = findBuiltIn('Callout');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ type: 'note', title: 'Heads up', collapsible: false }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-collapsible"');
-    expect(html).toContain('id="prop-icon"');
-    expect(html).not.toContain('id="prop-defaultOpen"');
-    expect(html).not.toContain('data-prop-name="defaultOpen"');
-  });
-
-  test('defaultOpen is hidden when collapsible is absent from values', () => {
-    const d = findBuiltIn('Callout');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ type: 'note', title: 'Heads up' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-collapsible"');
-    expect(html).not.toContain('id="prop-defaultOpen"');
-    expect(html).not.toContain('data-prop-name="defaultOpen"');
-  });
-
-  test('defaultOpen renders when collapsible is true', () => {
-    const d = findBuiltIn('Callout');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ type: 'note', title: 'Heads up', collapsible: true }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(html).toContain('id="prop-defaultOpen"');
-  });
-});
-
-describe('PropPanel — iconPicker branch', () => {
-  test('Callout.icon renders IconPickerInput (text input + trigger), not the bare Input', () => {
-    const d = findBuiltIn('Callout');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel descriptor={d} values={{ type: 'note' }} onChange={() => {}} />,
-      );
-    });
-    expect(html).toContain('id="prop-icon"');
-    expect(html).toContain('data-icon-picker-input');
-    expect(html).toContain('data-icon-picker-trigger');
-  });
-
-  test('Accordion.icon renders IconPickerInput (shared picker via descriptor opt-in)', () => {
-    const d = findBuiltIn('Accordion');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Accordion', true);
-      return renderToString(
-        <PropPanel descriptor={d} values={{ title: 'x' }} onChange={() => {}} />,
-      );
-    });
-    expect(html).toContain('id="prop-icon"');
-    expect(html).toContain('data-icon-picker-input');
-    expect(html).toContain('data-icon-picker-trigger');
-  });
-});
-
-describe('PropPanel — colorPicker branch', () => {
-  test('Callout.color renders ColorPickerInput (text input + swatch trigger), not the bare Input', () => {
-    const d = findBuiltIn('Callout');
-    const html = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel descriptor={d} values={{ type: 'note' }} onChange={() => {}} />,
-      );
-    });
-    expect(html).toContain('id="prop-color"');
-    expect(html).toContain('data-color-picker-input');
-    expect(html).toContain('data-color-picker-trigger');
-    expect(html).toContain('data-color-picker-native');
-  });
-
-  test('Callout.color swatch + clear button show only when value is non-empty', () => {
-    const d = findBuiltIn('Callout');
-    const emptyHtml = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel descriptor={d} values={{ type: 'note' }} onChange={() => {}} />,
-      );
-    });
-    expect(emptyHtml).not.toContain('data-color-picker-swatch');
-    expect(emptyHtml).not.toContain('data-color-picker-clear');
-
-    const filledHtml = withFakeStorage(() => {
-      persistAdvancedOpenState('Callout', true);
-      return renderToString(
-        <PropPanel
-          descriptor={d}
-          values={{ type: 'note', color: '#F05032' }}
-          onChange={() => {}}
-        />,
-      );
-    });
-    expect(filledHtml).toContain('data-color-picker-swatch');
-    expect(filledHtml).toContain('data-color-picker-clear');
-  });
+  expect(
+    getAutoFocusedPropName([
+      field('internal', { autoFocus: true, hidden: true }),
+      field('srcset', { autoFocus: true, advanced: true }),
+      field('alt', {}),
+      field('src', { autoFocus: true }),
+      field('title', { autoFocus: true }),
+    ]),
+  ).toBe('src');
+  expect(getAutoFocusedPropName([field('alt', {})])).toBeNull();
+  const html = panelOf(componentWith([field('alt', {}), field('src', { autoFocus: true })]), {});
+  const [marked, ...others] = html.match(/<input[^>]* data-prop-autofocus=""[^>]*>/g) ?? [];
+  expect(others).toEqual([]);
+  expect(marked).toMatch(/ autofocus=""/i);
 });

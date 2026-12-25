@@ -133,6 +133,21 @@ test('an upload names its brain on creation and subsequent reads', async () => {
   });
 });
 
+test('an empty file is stored like any other', async () => {
+  const { contentDir, uploads, started } = rig();
+  const sha256 = createHash('sha256').digest('hex');
+  const uploadId = await started('empty.png', { size: 0 });
+  expect(
+    await uploads.putPart(uploadId, 1, { length: 0, sha256 }, Readable.from([])),
+  ).toMatchObject({ kind: 'ok' });
+
+  expect(await uploads.complete(CALLER, uploadId, readsHolding(sha256))).toMatchObject({
+    kind: 'ok',
+    value: { status: 'complete', result: { asset: { path: 'empty.png' } } },
+  });
+  expect(readFileSync(join(contentDir, 'empty.png')).byteLength).toBe(0);
+});
+
 test('a full set of open uploads refuses another until one expires', async () => {
   const { uploadStagingDir, clock, uploads, create, started, sendPart } = rig();
   const first = await started('file-0.bin');

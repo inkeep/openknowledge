@@ -215,6 +215,18 @@ describe('Image — target-existence wiring', () => {
     expect(img?.getAttribute('src')).toBe('/images/ghost.png');
   });
 
+  test('a src is not called missing while the page list still loads, nor when a text document holds it', () => {
+    currentPageList = pageListDouble({ loading: true, listed: true });
+    const { rerender } = render(<Image src="/images/ghost.png" alt="" />);
+    expect(screen.getByTestId('image-slot').getAttribute('data-image-error')).toBeNull();
+
+    currentPageList = pageListDouble({
+      pageMeta: new Map([['diagrams/flow.svg', { size: 1, modified: '', docExt: '' }]]),
+    });
+    rerender(<Image src="/diagrams/flow.svg" alt="" />);
+    expect(screen.getByTestId('image-slot').getAttribute('data-image-error')).toBeNull();
+  });
+
   test('a tracked src that loads shows the image with no placeholder', () => {
     seedInventory(['images/cat.png']);
     const { container } = render(<Image src="/images/cat.png" alt="" />);

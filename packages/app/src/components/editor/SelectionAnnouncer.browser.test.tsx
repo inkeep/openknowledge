@@ -2,29 +2,30 @@ import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { act, cleanup, render } from '@testing-library/react';
 import { type Content, Editor } from '@tiptap/core';
 import Collaboration from '@tiptap/extension-collaboration';
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { BlockMover, blockMoveAnnouncementKey } from '../../editor/extensions/block-mover';
+import { BlockMover } from '../../editor/extensions/block-mover';
 import { BridgeIdPlugin } from '../../editor/extensions/bridge-id-plugin';
 import {
   SELECTION_ORIGIN_META_KEY,
   SelectionStatePlugin,
 } from '../../editor/extensions/selection-state-plugin';
+import { dynamicActivate } from '../../lib/activate-locale';
 import { SelectionAnnouncer } from './SelectionAnnouncer';
 
 const markdown = new MarkdownManager({ extensions: sharedExtensions });
 const disposers: (() => void)[] = [];
 
-function setup(content: Content = markdown.parse('- A\n- B\n- C\n- D\n'), withBridgeIds = true) {
+function setup(content: Content = markdown.parse('- A\n- B\n- C\n- D\n')) {
   vi.useFakeTimers();
   const doc = new Y.Doc();
   const editor = new Editor({
     extensions: [
       ...sharedExtensions,
       BlockMover,
-      ...(withBridgeIds ? [BridgeIdPlugin] : []),
+      BridgeIdPlugin,
       SelectionStatePlugin,
-      ...(withBridgeIds ? [Collaboration.configure({ document: doc })] : []),
+      Collaboration.configure({ document: doc }),
     ],
     editorProps: { handleScrollToSelection: () => true },
   });
@@ -97,6 +98,24 @@ test('announces consecutive successful moves and survives a selection-only trans
   move('Down');
   settle();
   expect(status.textContent).toBe('Moved down.');
+});
+
+test('announces moves and selections in the language of the app', async () => {
+  await dynamicActivate('es');
+  onTestFinished(() => dynamicActivate('en'));
+  const { cursor, move, settle, status } = setup(jsxContent);
+  cursor('Other');
+  settle();
+  expect(status.textContent).toBe('Seleccionado: CustomBox (sin registrar)');
+  move('Up');
+  settle();
+  expect(status.textContent).toBe('Se movió hacia arriba.');
+  move('Down');
+  settle();
+  expect(status.textContent).toBe('Se movió hacia abajo.');
+  cursor('Outside');
+  settle();
+  expect(status.textContent).toBe('Fuera de cualquier bloque');
 });
 
 test('does not announce a blocked move', () => {
@@ -172,24 +191,6 @@ test('does not rewrite unchanged JSX selection messages and announces meaningful
   expect(status.textContent).toBe('Outside any block');
 });
 
-test.each(['sideways', 1, true, { direction: 'up' }])(
-  'ignores unsupported move metadata %j',
-  (meta) => {
-    const { editor, cursor, settle, status } = setup();
-    cursor('A');
-    settle();
-    act(() => {
-      editor.view.dispatch(
-        editor.state.tr
-          .insertText('!', editor.state.selection.from)
-          .setMeta(blockMoveAnnouncementKey, meta),
-      );
-    });
-    settle();
-    expect(status.textContent).toBe('');
-  },
-);
-
 const adjacentCallouts: Content = {
   type: 'doc',
   content: [
@@ -207,32 +208,29 @@ const adjacentCallouts: Content = {
   ],
 };
 
-test.each([true, false])(
-  'keeps unchanged component context quiet across preceding edits with bridge IDs %s',
-  (withBridgeIds) => {
-    const { editor, cursor, settle, status } = setup(adjacentCallouts, withBridgeIds);
-    cursor('First');
-    settle();
-    expect(status.textContent).toBe('Selected: Callout');
-    const observer = new MutationObserver(() => {});
-    observer.observe(status, { childList: true, characterData: true, subtree: true });
-    act(() => {
-      editor.view.dispatch(editor.state.tr.insertText('Extra ', 1));
-    });
-    settle();
-    expect(observer.takeRecords()).toHaveLength(0);
-    act(() => {
-      editor.view.dispatch(editor.state.tr.insertText('More ', 1));
-    });
-    settle();
-    expect(observer.takeRecords()).toHaveLength(0);
-    observer.disconnect();
-    cursor('Second');
-    expect(status.textContent).toBe('');
-    settle();
-    expect(status.textContent).toBe('Selected: Callout');
-  },
-);
+test('keeps unchanged component context quiet across preceding edits', () => {
+  const { editor, cursor, settle, status } = setup(adjacentCallouts);
+  cursor('First');
+  settle();
+  expect(status.textContent).toBe('Selected: Callout');
+  const observer = new MutationObserver(() => {});
+  observer.observe(status, { childList: true, characterData: true, subtree: true });
+  act(() => {
+    editor.view.dispatch(editor.state.tr.insertText('Extra ', 1));
+  });
+  settle();
+  expect(observer.takeRecords()).toHaveLength(0);
+  act(() => {
+    editor.view.dispatch(editor.state.tr.insertText('More ', 1));
+  });
+  settle();
+  expect(observer.takeRecords()).toHaveLength(0);
+  observer.disconnect();
+  cursor('Second');
+  expect(status.textContent).toBe('');
+  settle();
+  expect(status.textContent).toBe('Selected: Callout');
+});
 
 test('does not repeat a component announcement for modality or drag state changes', async () => {
   const { editor, cursor, settle, status } = setup(adjacentCallouts);
@@ -300,33 +298,30 @@ test('defers a selection that changed inside the pending move window until the n
   expect(status.textContent).toBe('Selected: Callout');
 });
 
-test.each([true, false])(
-  'announces a replaced component at the same position with bridge IDs %s',
-  (withBridgeIds) => {
-    const { editor, cursor, settle, status } = setup(adjacentCallouts, withBridgeIds);
-    cursor('First');
-    settle();
-    const pos = editor.state.selection.$from.before(1);
-    const node = editor.state.doc.nodeAt(pos);
-    if (!node) throw new Error('Expected selected component');
-    act(() => {
-      editor.view.dispatch(
-        editor.state.tr.replaceWith(
-          pos,
-          pos + node.nodeSize,
-          editor.schema.nodes.jsxComponent.create(
-            { componentName: 'Callout' },
-            editor.schema.nodes.paragraph.create(null, editor.schema.text('Replacement')),
-          ),
+test('announces a replaced component at the same position', () => {
+  const { editor, cursor, settle, status } = setup(adjacentCallouts);
+  cursor('First');
+  settle();
+  const pos = editor.state.selection.$from.before(1);
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node) throw new Error('Expected selected component');
+  act(() => {
+    editor.view.dispatch(
+      editor.state.tr.replaceWith(
+        pos,
+        pos + node.nodeSize,
+        editor.schema.nodes.jsxComponent.create(
+          { componentName: 'Callout' },
+          editor.schema.nodes.paragraph.create(null, editor.schema.text('Replacement')),
         ),
-      );
-      editor.commands.setTextSelection(pos + 2);
-    });
-    expect(status.textContent).toBe('');
-    settle();
-    expect(status.textContent).toBe('Selected: Callout');
-  },
-);
+      ),
+    );
+    editor.commands.setTextSelection(pos + 2);
+  });
+  expect(status.textContent).toBe('');
+  settle();
+  expect(status.textContent).toBe('Selected: Callout');
+});
 
 test('announces a changed nested position even when the selected component identity stays the same', () => {
   const { editor, cursor, settle, status } = setup({

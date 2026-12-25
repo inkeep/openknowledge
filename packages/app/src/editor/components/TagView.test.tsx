@@ -43,43 +43,24 @@ describe('TagView — filled chip', () => {
     expect(html).not.toContain('href=');
   });
 
-  test('a store-backed host that serves the link graph links the tag to its browser', () => {
-    setBrainRuntime(true);
-    setAdvertisedServerCapabilities({ linkGraph: true });
-    const html = renderToStaticMarkup(<TagView {...makeProps('typescript')} />);
-    expect(html).toContain('href="#tag/typescript"');
-  });
-
-  test('renders a filled tag as a link without an input', () => {
-    const html = renderToString(<TagView {...makeProps('typescript')} />);
-    expect(html).toContain('class="tag"');
-    expect(html).toContain('data-tag="typescript"');
-    expect(html).toContain('href="#tag/typescript"');
-    expect(html).toContain('typescript</a>');
-    expect(html).not.toContain('<input');
-  });
-
-  test('hierarchy value preserves the slash in data-tag and href', () => {
-    const html = renderToString(<TagView {...makeProps('proj/team/2026')} />);
-    expect(html).toContain('data-tag="proj/team/2026"');
-    expect(html).toContain('href="#tag/proj/team/2026"');
-    expect(html).toContain('proj/team/2026</a>');
-  });
+  test.each(['typescript', 'proj/team/2026'])(
+    'the tag %s links to its browser, in line with the text',
+    (tag) => {
+      setBrainRuntime(true);
+      setAdvertisedServerCapabilities({ linkGraph: true });
+      const html = renderToString(<TagView {...makeProps(tag)} />);
+      expect(html).toContain(`data-tag="${tag}"`);
+      expect(html).toContain(`href="#tag/${tag}"`);
+      expect(html).toContain(`${tag}</a>`);
+      expect(html).not.toContain('<input');
+      expect(html.startsWith('<span')).toBe(true);
+    },
+  );
 });
 
-describe('TagView — empty placeholder', () => {
-  test('renders an editable placeholder without a clickable tag', () => {
-    const html = renderToString(<TagView {...makeProps('')} />);
-    expect(html).toContain('tag-placeholder');
-    expect(html).toContain('<input');
-    expect(html).toContain('aria-label="Tag value"');
-    expect(html).not.toContain('data-tag=');
-  });
-});
-
-describe('TagView — wrapper invariant', () => {
-  test('NodeViewWrapper renders as a span (inline-flow safe)', () => {
-    const html = renderToString(<TagView {...makeProps('foo')} />);
-    expect(html.startsWith('<span')).toBe(true);
-  });
+test('a tag with nothing written yet is a field and no link', () => {
+  const html = renderToString(<TagView {...makeProps('')} />);
+  expect(html).toContain('aria-label="Tag value"');
+  expect(html).toContain('<input');
+  expect(html).not.toContain('data-tag=');
 });

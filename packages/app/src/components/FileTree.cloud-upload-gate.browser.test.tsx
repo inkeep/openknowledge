@@ -842,6 +842,26 @@ describe('FileTree empty-tree external file drop is gated on the upload capabili
     );
   });
 
+  test('the refused files of one drop share a notice that counts and names them, while the rest upload', async () => {
+    offerUpload(true);
+    createResponse = (request, id) =>
+      request.target.name === 'kept.png'
+        ? createdUpload(request, id)
+        : v1RefusalResponse('urn:openknowledge:error:unsupported-asset-type');
+    const dropZone = await renderEmptyTreeAt(CLOUD_BRAIN_PATHNAME);
+    const { BaseToaster } = await import('./ui/base-toast');
+    renderWithI18n(<BaseToaster />);
+
+    dropExternalFiles(dropZone, ['one.png', 'kept.png', 'two.png'].map(photoFile));
+
+    const notice = await screen.findByRole('dialog', { name: "2 files couldn't be uploaded" });
+    for (const name of ['one.png', 'two.png']) expect(notice).toMatchTextContent(name);
+    expect(notice).not.toMatchTextContent('kept.png');
+    expect(uploadSuccess).toHaveBeenCalledWith(
+      expect.objectContaining({ title: 'Uploaded one file', description: 'Brain root' }),
+    );
+  });
+
   test('a cloud refusal reports the translated reason under the file name', async () => {
     offerUpload(true);
     createResponse = () => v1RefusalResponse('urn:openknowledge:error:unsupported-asset-type');

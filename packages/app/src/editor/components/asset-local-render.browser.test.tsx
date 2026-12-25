@@ -23,6 +23,8 @@ import {
 } from '@/lib/cloud-media-window.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import audioFixture from '../../../tests/stress/_fixtures/real-sound.mp3?url';
+import videoFixture from '../../../tests/stress/_fixtures/real-video.mp4?url';
 import type { EditorClipboard } from '../clipboard/index';
 
 const listing = pageListDouble();
@@ -65,6 +67,7 @@ const CLOUD_BRAIN_PATH = '/projects/0195ca00-0000-7000-8000-0000000000d1';
 const WAITING: CloudAssetStatusEntry = {
   kind: 'status',
   relPath: 'docs/shot.png',
+  root: 'staging',
   status: { kind: 'waiting-for-connection' },
 };
 
@@ -95,12 +98,10 @@ function listed(...paths: string[]): void {
   listing.filePaths = new Set(paths);
 }
 
-function placeholderState(): string | null {
-  return (
-    document
-      .querySelector('[data-testid="asset-upload-placeholder"]')
-      ?.getAttribute('data-upload-state') ?? null
-  );
+function placeholderStates(): (string | null)[] {
+  return screen
+    .queryAllByTestId('asset-upload-placeholder')
+    .map((placeholder) => placeholder.getAttribute('data-upload-state'));
 }
 
 function imageSource(alt: string): string | null {
@@ -157,305 +158,220 @@ function everShown(selector: string): () => boolean {
   };
 }
 
-describe('a pasted image waiting for the network', () => {
-  test.each([
-    ['a Desktop cloud window', 'desktop'],
-    ['a browser tab', 'browser'],
-  ] as const)('renders in %s from where this host can read it', async (_label, kind) => {
-    const sources = sourcesOf('img[alt="shot"]');
-    if (kind === 'desktop') {
-      desktopRendering(localFile('staging', 'docs/shot.png')).local.seed([WAITING]);
-    } else {
-      window.history.replaceState(null, '', `${CLOUD_BRAIN_PATH}/docs/note`);
-      listed('docs/shot.png');
-    }
-
-    renderWithI18n(<Image src="/docs/shot.png" alt="shot" />);
-
-    if (kind === 'desktop') {
-      await waitFor(() => expect(sources()).toContain(`${PREFIX}staging/docs/shot.png`));
-      await waitFor(() => expect(placeholderState()).toBe('waiting-for-connection'));
-    } else {
-      expect(imageSource('shot')).toBe(
-        '/v1/brains/0195ca00-0000-7000-8000-0000000000d1/assets/download?path=%2Fdocs%2Fshot.png',
-      );
-      expect(placeholderState()).toBeNull();
-    }
-  });
-
-  test.each([
-    ['settled', { kind: 'settled', relPath: 'docs/shot.png', finalPath: 'docs/shot.png' }],
-    [
-      'answered as a copy of bytes the cloud already holds',
-      {
-        kind: 'created',
-        relPath: 'docs/shot.png',
-        root: 'staging',
-        reservedPath: 'docs/shot.png',
-        uploadId: null,
-        deduped: true,
-      },
-    ],
-  ] as const satisfies readonly (readonly [string, CloudAssetStatusEvent])[])(
-    'keeps showing the image, not not-found, while the listing has not yet caught up with its upload %s',
-    async (_label, settle) => {
-      const sources = sourcesOf('img[alt="shot"]');
-      const desktop = desktopRendering(localFile('staging', 'docs/shot.png'));
-      desktop.local.seed([WAITING]);
-      renderWithI18n(<Image src="/docs/shot.png" alt="shot" />);
-      await waitFor(() => expect(sources()).toContain(`${PREFIX}staging/docs/shot.png`));
-      const notFound = everShown('[data-image-error-kind="not-found"]');
-      const shownWhilePending = screen.getByAltText('shot');
-
-      desktop.local.renderLocally({ prefix: PREFIX, files: [] });
-      const asked = desktop.local.asks();
-      act(() => desktop.local.emit(settle));
-
-      await waitFor(() => expect(desktop.local.asks()).toBeGreaterThan(asked));
-      await waitFor(() => expect(imageSource('shot')).toBe(PIXEL_PNG));
-      expect(screen.getByAltText('shot')).toBe(shownWhilePending);
-      expect(notFound()).toBe(false);
-      expect(placeholderState()).toBeNull();
-    },
+function DesktopPage() {
+  return (
+    <>
+      <Image
+        src="/docs/shot.png"
+        alt="shot"
+        srcset="/docs/shot.png 1x, /docs/shot@2x.png 2x"
+        loading="eager"
+      />
+      <Video src="/docs/clip.mp4" preload="auto" />
+      <Audio src="/docs/song.mp3" preload="auto" />
+      <Pdf src="/docs/report.pdf" />
+    </>
   );
+}
 
-  test('renders from disk at once while the cloud listing is still loading', async () => {
+const DESKTOP_PAGE_FILES = ['docs/shot.png', 'docs/clip.mp4', 'docs/song.mp3', 'docs/report.pdf'];
+
+test('media waiting for the network show from disk beside their waiting state, even before the file list is there', async () => {
+  const sources = ['img[alt="shot"]', 'video', 'audio'].map(sourcesOf);
+  listing.loading = true;
+  desktopRendering(...DESKTOP_PAGE_FILES.map((path) => localFile('staging', path))).local.seed(
+    DESKTOP_PAGE_FILES.map((relPath) => ({ ...WAITING, relPath })),
+  );
+  renderWithI18n(<DesktopPage />);
+
+  await waitFor(() =>
+    expect([...sources.map((shown) => shown()[0]), pdfDocuments[0]]).toEqual(
+      DESKTOP_PAGE_FILES.map((path) => `${PREFIX}staging/${path}`),
+    ),
+  );
+  expect(screen.getByAltText('shot').getAttribute('srcset')).toBeNull();
+  await waitFor(() =>
+    expect(placeholderStates()).toEqual(DESKTOP_PAGE_FILES.map(() => 'waiting-for-connection')),
+  );
+});
+
+test('in a browser tab, a pasted image comes from the server and shows no waiting state', () => {
+  window.history.replaceState(null, '', `${CLOUD_BRAIN_PATH}/docs/note`);
+  listed('docs/shot.png');
+  renderWithI18n(<Image src="/docs/shot.png" alt="shot" />);
+
+  expect(imageSource('shot')).toBe(
+    '/v1/brains/0195ca00-0000-7000-8000-0000000000d1/assets/download?path=%2Fdocs%2Fshot.png',
+  );
+  expect(placeholderStates()).toEqual([]);
+});
+
+test.each([
+  ['settled', { kind: 'settled', relPath: 'docs/shot.png', finalPath: 'docs/shot.png' }],
+  [
+    'answered as a copy of bytes the cloud already holds',
+    {
+      kind: 'created',
+      relPath: 'docs/shot.png',
+      root: 'staging',
+      reservedPath: 'docs/shot.png',
+      uploadId: null,
+      deduped: true,
+    },
+  ],
+] as const satisfies readonly (readonly [string, CloudAssetStatusEvent])[])(
+  'an image whose upload is %s keeps showing, never as not found, until the file list has it',
+  async (_label, settle) => {
     const sources = sourcesOf('img[alt="shot"]');
-    desktopRendering(
-      localFile('staging', 'docs/shot.png'),
-      localFile('staging', 'docs/report.pdf'),
-    );
-    listing.loading = true;
-    renderWithI18n(
-      <>
-        <Image src="/docs/shot.png" alt="shot" />
-        <Pdf src="/docs/report.pdf" />
-      </>,
-    );
-
-    await waitFor(() => expect(sources()[0]).toBe(`${PREFIX}staging/docs/shot.png`));
-    await waitFor(() => expect(pdfDocuments).toEqual([`${PREFIX}staging/docs/report.pdf`]));
-  });
-
-  test('renders its own local copy rather than the cloud candidates of its srcset', async () => {
-    const sources = sourcesOf('img[alt="shot"]');
-    desktopRendering(localFile('staging', 'docs/shot.png'));
-    renderWithI18n(
-      <Image src="/docs/shot.png" alt="shot" srcset="/docs/shot.png 1x, /docs/shot@2x.png 2x" />,
-    );
-
-    await waitFor(() => expect(sources()).toContain(`${PREFIX}staging/docs/shot.png`));
-    expect(screen.getByAltText('shot').getAttribute('srcset')).toBeNull();
-  });
-
-  test('is never reported missing while it is absent from the cloud listing', async () => {
-    const sources = sourcesOf('img[alt="shot"]');
-    desktopRendering(localFile('staging', 'docs/shot.png'));
+    const desktop = desktopRendering(localFile('staging', 'docs/shot.png'));
+    desktop.local.seed([WAITING]);
     renderWithI18n(<Image src="/docs/shot.png" alt="shot" />);
     await waitFor(() => expect(sources()).toContain(`${PREFIX}staging/docs/shot.png`));
     const notFound = everShown('[data-image-error-kind="not-found"]');
+    const shownWhilePending = screen.getByAltText('shot');
 
+    desktop.local.renderLocally({ prefix: PREFIX, files: [] });
+    const asked = desktop.local.asks();
+    act(() => desktop.local.emit(settle));
+
+    await waitFor(() => expect(desktop.local.asks()).toBeGreaterThan(asked));
     await waitFor(() => expect(imageSource('shot')).toBe(PIXEL_PNG));
+    expect(screen.getByAltText('shot')).toBe(shownWhilePending);
     expect(notFound()).toBe(false);
-  });
+    expect(placeholderStates()).toEqual([]);
+  },
+);
 
-  test('keeps a staged image in the editor when its Cloud link cannot be read', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    const bytes = Uint8Array.from(atob(PIXEL_PNG.split(',')[1] ?? ''), (value) =>
-      value.charCodeAt(0),
-    );
-    const local = objectLink(bytes, 'image/png');
-    desktop.local.renderLocally({
-      prefix: PREFIX,
-      files: [{ path: 'docs/shot.png', root: 'staging', url: local }],
-    });
-    desktop.local.seed([WAITING]);
-    const previousOnline = onlineManager.isOnline();
-    onlineManager.setOnline(false);
-    notifyManager.setScheduler(queueMicrotask);
-    onTestFinished(() => onlineManager.setOnline(previousOnline));
-    onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
-    const mayAnswer = Promise.withResolvers<void>();
-    onTestFinished(() => mayAnswer.resolve());
-    desktop.endpoint.answerCloud('brains.assets.lookup', async () => {
-      await mayAnswer.promise;
-      return desktop.endpoint.stateAnswer('cloud_unreachable');
-    });
-    renderWithI18n(<Image src="/docs/shot.png" alt="shot" loading="eager" />);
+test('an image with no source is shown as not found', async () => {
+  renderWithI18n(<Image src={undefined} alt="undefined image" />);
 
-    await waitFor(() => expect(screen.getByAltText('shot').getAttribute('src')).toBe(local));
-    mayAnswer.resolve();
-    await waitFor(() =>
-      expect(
-        queryClient
-          .getQueryCache()
-          .getAll()
-          .find((query) => query.meta?.diagnostic === 'asset-link')?.state.status,
-      ).toBe('error'),
-    );
-    expect(screen.getByAltText('shot').getAttribute('src')).toBe(local);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  test('shows the terminal state for an image with no source', async () => {
-    renderWithI18n(<Image src={undefined} alt="undefined image" />);
-
-    await waitFor(() =>
-      expect(screen.getByTestId('image-slot')).toHaveAttribute(
-        'data-image-error-kind',
-        'not-found',
-      ),
-    );
-  });
-
-  test('shows media unavailable when both the local image and Cloud link fail', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    const local = objectLink(new TextEncoder().encode('not an image'), 'image/png');
-    desktop.local.renderLocally({
-      prefix: PREFIX,
-      files: [{ path: 'docs/broken.png', root: 'staging', url: local }],
-    });
-    desktop.local.seed([{ ...WAITING, relPath: 'docs/broken.png' }]);
-    const previousOnline = onlineManager.isOnline();
-    onlineManager.setOnline(false);
-    notifyManager.setScheduler(queueMicrotask);
-    onTestFinished(() => onlineManager.setOnline(previousOnline));
-    onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
-    const mayAnswer = Promise.withResolvers<void>();
-    onTestFinished(() => mayAnswer.resolve());
-    desktop.endpoint.answerCloud('brains.assets.lookup', async () => {
-      await mayAnswer.promise;
-      return desktop.endpoint.stateAnswer('cloud_unreachable');
-    });
-    renderWithI18n(<Image src="/docs/broken.png" alt="broken" loading="eager" />);
-
-    await waitFor(() => expect(screen.getByAltText('broken').getAttribute('src')).toBe(local));
-    mayAnswer.resolve();
-    await waitFor(() =>
-      expect(
-        queryClient
-          .getQueryCache()
-          .getAll()
-          .find((query) => query.meta?.diagnostic === 'asset-link')?.state.status,
-      ).toBe('error'),
-    );
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-    expect(screen.queryByAltText('broken')).toBeNull();
-  });
-
-  test('keeps a refused local image loading while its Cloud link is pending', async () => {
-    const desktop = showCloudBrainInDesktopWindow();
-    const local = objectLink(new TextEncoder().encode('not an image'), 'image/png');
-    desktop.local.renderLocally({
-      prefix: PREFIX,
-      files: [{ path: 'docs/refused.png', root: 'staging', url: local }],
-    });
-    desktop.local.seed([{ ...WAITING, relPath: 'docs/refused.png' }]);
-    const previousOnline = onlineManager.isOnline();
-    onlineManager.setOnline(false);
-    notifyManager.setScheduler(queueMicrotask);
-    onTestFinished(() => onlineManager.setOnline(previousOnline));
-    onTestFinished(() => notifyManager.setScheduler(defaultScheduler));
-    const mayAnswer = Promise.withResolvers<void>();
-    onTestFinished(() => mayAnswer.resolve());
-    desktop.endpoint.answerCloud('brains.assets.lookup', async () => {
-      await mayAnswer.promise;
-      return desktop.endpoint.stateAnswer('cloud_unreachable');
-    });
-    renderWithI18n(<Image src="/docs/refused.png" alt="refused" loading="eager" />);
-
-    await waitFor(() => expect(screen.getByAltText('refused').getAttribute('src')).toBeNull());
-    expect(screen.getByRole('status', { name: 'Loading image' })).toBeTruthy();
-    expect(screen.queryByRole('img', { name: "Image couldn't be displayed: refused" })).toBeNull();
-    mayAnswer.resolve();
-    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
-  });
+  await waitFor(() =>
+    expect(screen.getByTestId('image-slot')).toHaveAttribute('data-image-error-kind', 'not-found'),
+  );
 });
 
-describe('a pending staged video, song or PDF', () => {
-  test.each([
-    ['video', 'docs/clip.mp4', (src: string) => <Video src={src} />],
-    ['audio', 'docs/song.mp3', (src: string) => <Audio src={src} />],
-  ] as const)('plays its %s from disk beside its waiting state', async (tag, path, view) => {
-    const sources = sourcesOf(tag);
-    desktopRendering(localFile('staging', path)).local.seed([{ ...WAITING, relPath: path }]);
-    renderWithI18n(view(`/${path}`));
-
-    await waitFor(() => expect(sources()).toContain(`${PREFIX}staging/${path}`));
-    await waitFor(() => expect(placeholderState()).toBe('waiting-for-connection'));
-  });
-
-  test('opens a staged PDF from disk beside its waiting state', async () => {
-    desktopRendering(localFile('staging', 'docs/report.pdf')).local.seed([
-      { ...WAITING, relPath: 'docs/report.pdf' },
-    ]);
-    renderWithI18n(<Pdf src="/docs/report.pdf" />);
-
-    await waitFor(() => expect(pdfDocuments.at(-1)).toBe(`${PREFIX}staging/docs/report.pdf`));
-    await waitFor(() => expect(placeholderState()).toBe('waiting-for-connection'));
-  });
-
-  test('shows media unavailable when both the local PDF and Cloud link fail', async () => {
+describe('when the Cloud link of a waiting file cannot be read', () => {
+  function offlineWith(files: Readonly<Record<string, string>>) {
     const desktop = showCloudBrainInDesktopWindow();
-    const local = objectLink(new TextEncoder().encode('not a PDF'), 'application/pdf');
     desktop.local.renderLocally({
       prefix: PREFIX,
-      files: [{ path: 'docs/broken.pdf', root: 'staging', url: local }],
+      files: Object.entries(files).map(([path, url]) => ({ path, root: 'staging', url })),
     });
-    desktop.local.seed([{ ...WAITING, relPath: 'docs/broken.pdf' }]);
-    pdfLoadError = new Error('local PDF failed');
+    desktop.local.seed(Object.keys(files).map((relPath) => ({ ...WAITING, relPath })));
     const previousOnline = onlineManager.isOnline();
     onlineManager.setOnline(false);
     notifyManager.setScheduler(queueMicrotask);
+    const mayAnswer = Promise.withResolvers<void>();
     onTestFinished(() => {
       onlineManager.setOnline(previousOnline);
       notifyManager.setScheduler(defaultScheduler);
-      pdfLoadError = null;
+      mayAnswer.resolve();
     });
-    desktop.endpoint.answerCloud('brains.assets.lookup', () =>
-      desktop.endpoint.stateAnswer('cloud_unreachable'),
-    );
-    const { container } = renderWithI18n(<Pdf src="/docs/broken.pdf" />);
+    desktop.endpoint.answerCloud('brains.assets.lookup', async () => {
+      await mayAnswer.promise;
+      return desktop.endpoint.stateAnswer('cloud_unreachable');
+    });
+    return {
+      refuseLinks: async (count: number) => {
+        mayAnswer.resolve();
+        await waitFor(() =>
+          expect(
+            queryClient
+              .getQueryCache()
+              .getAll()
+              .filter(
+                ({ meta, state }) => meta?.diagnostic === 'asset-link' && state.status === 'error',
+              ),
+          ).toHaveLength(count),
+        );
+      },
+    };
+  }
 
-    await waitFor(() => expect(container.querySelector('[role="alert"]')).not.toBeNull());
-    expect(container.querySelector('.ok-pdf')).toBeNull();
+  async function fileBytes(url: string) {
+    return new Uint8Array(await (await fetch(url)).arrayBuffer());
+  }
+
+  test('an image, video and song that show from disk stay', async ({ task }) => {
+    const local = {
+      'docs/shot.png': objectLink(await fileBytes(PIXEL_PNG), 'image/png'),
+      'docs/clip.mp4': objectLink(await fileBytes(videoFixture), 'video/mp4'),
+      'docs/song.mp3': objectLink(await fileBytes(audioFixture), 'audio/mpeg'),
+    };
+    const { refuseLinks } = offlineWith(local);
+    const { container } = renderWithI18n(
+      <>
+        <Image src="/docs/shot.png" alt="shot" loading="eager" />
+        <Video src="/docs/clip.mp4" preload="auto" />
+        <Audio src="/docs/song.mp3" preload="auto" />
+      </>,
+    );
+    const expectShown = () => {
+      const [image, ...media] = ['img[alt="shot"]', 'video', 'audio'].map((tag) =>
+        container.querySelector<HTMLImageElement | HTMLMediaElement>(tag),
+      );
+      expect([image, ...media].map((element) => element?.getAttribute('src'))).toEqual(
+        Object.values(local),
+      );
+      for (const element of media)
+        expect(element instanceof HTMLMediaElement && element.readyState).toBeGreaterThanOrEqual(2);
+    };
+    await waitFor(expectShown, { timeout: task.timeout / 2 });
+
+    await refuseLinks(3);
+    expectShown();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('media whose copy on disk is broken load until then, and are unavailable after', async () => {
+    const broken = (type: string) => objectLink(new TextEncoder().encode('broken'), type);
+    pdfLoadError = new Error('local PDF failed');
+    const { refuseLinks } = offlineWith({
+      'docs/shot.png': broken('image/png'),
+      'docs/clip.mp4': broken('video/mp4'),
+      'docs/song.mp3': broken('audio/mpeg'),
+      'docs/report.pdf': broken('application/pdf'),
+    });
+    const { container } = renderWithI18n(
+      <>
+        <Image src="/docs/shot.png" alt="shot" loading="eager" />
+        <Video src="/docs/clip.mp4" preload="auto" />
+        <Audio src="/docs/song.mp3" preload="auto" />
+        <Pdf src="/docs/report.pdf" />
+      </>,
+    );
+    await waitFor(() => expect(imageSource('shot')).toBeNull());
+    expect(screen.getByRole('status', { name: 'Loading image' })).toBeVisible();
+    expect(screen.queryByRole('img', { name: "Image couldn't be displayed: shot" })).toBeNull();
+
+    await refuseLinks(4);
+    await waitFor(() => expect(screen.getAllByRole('alert')).toHaveLength(4));
+    expect(container.querySelector('img[alt="shot"], video, audio, .ok-pdf')).toBeNull();
   });
 });
 
 describe('a local render URL written into the document', () => {
   const authored = `${PREFIX}staging/docs/shot.png`;
 
-  test.each([
-    ['an image', <Image key="image" src={authored} alt="authored" />],
-    ['a video', <Video key="video" src={authored} />],
-    ['a song', <Audio key="audio" src={authored} />],
-    ['an attachment', <File key="file" src={authored} name="authored" />],
-    ['a PDF', <Pdf key="pdf" src={authored} />],
-  ])(
-    'renders nothing as %s, even when the window renders that path from disk',
-    async (_label, element) => {
-      const desktop = desktopRendering(localFile('staging', 'docs/shot.png'));
-      const { container } = renderWithI18n(element);
-      await waitFor(() => expect(desktop.local.asks()).toBeGreaterThan(0));
+  test('renders nothing, however it is written, even when the window renders that path from disk', async () => {
+    const desktop = desktopRendering(localFile('staging', 'docs/shot.png'));
+    const { container } = renderWithI18n(
+      <>
+        <Image src={authored} alt="authored" />
+        <Image src={` OK-LOCAL-ASSET://${authored.slice('ok-local-asset://'.length)}`} alt="case" />
+        <Image src={authored.replace('local', 'lo\tcal')} alt="tab" />
+        <Video src={authored} />
+        <Audio src={authored} />
+        <File src={authored} name="authored" />
+        <Pdf src={authored} />
+      </>,
+    );
+    await waitFor(() => expect(desktop.local.asks()).toBeGreaterThan(0));
 
-      expect(container.querySelector('img, video, audio, a, canvas, .ok-pdf')).toBeNull();
-      expect(container.innerHTML).not.toContain('ok-local-asset');
-      expect(pdfDocuments).toEqual([]);
-      expect(desktop.local.writes).toEqual([]);
-    },
-  );
-
-  test.each([
-    [
-      'upper case and stray spaces',
-      ` OK-LOCAL-ASSET://${authored.slice('ok-local-asset://'.length)}`,
-    ],
-    ['a tab inside the scheme', authored.replace('local', 'lo\tcal')],
-  ])('is still refused when written with %s', (_label, src) => {
-    desktopRendering();
-    const { container } = renderWithI18n(<Image src={src} alt="authored" />);
-
-    expect(container.querySelector('img')).toBeNull();
+    expect(container.querySelector('img, video, audio, a, canvas, .ok-pdf')).toBeNull();
+    expect(container.innerHTML).not.toContain('ok-local-asset');
+    expect(pdfDocuments).toEqual([]);
+    expect(desktop.local.writes).toEqual([]);
   });
 
   test('is dropped from an image’s srcset and a video’s poster', async () => {
@@ -562,7 +478,7 @@ describe('a staged PDF in the page', () => {
 
     expect(markdown.serialize(editor.getJSON())).toContain(embed);
     await waitFor(() => expect(pdfDocuments.at(-1)).toBe(STAGED_PDF_URL));
-    await waitFor(() => expect(placeholderState()).toBe('waiting-for-connection'));
+    await waitFor(() => expect(placeholderStates()).toEqual(['waiting-for-connection']));
     expect(document.querySelector('.ok-pdf')).not.toBeNull();
   });
 });
@@ -585,7 +501,7 @@ test('the viewer copy of an image rendered from disk cannot start a native drag,
       images={[image]}
       index={0}
       open
-      onPage={() => {}}
+      onPage={() => false}
       onOpenChange={() => {}}
       onClosed={() => {}}
     />,

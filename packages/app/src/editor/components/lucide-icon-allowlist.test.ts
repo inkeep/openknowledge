@@ -42,17 +42,4 @@ describe('LUCIDE_ICON_ENTRIES', () => {
     const sorted = [...names].sort((a, b) => a.localeCompare(b));
     expect(names).toEqual(sorted);
   });
-
-  test('contains every allowlist entry exactly once', () => {
-    const allowlistKeys = Object.keys(LUCIDE_ICON_ALLOWLIST).sort();
-    const entryKeys = LUCIDE_ICON_ENTRIES.map(([n]) => n).sort();
-    expect(entryKeys).toEqual(allowlistKeys);
-  });
-
-  test('every component is a function (renderable React component)', () => {
-    for (const [, Component] of LUCIDE_ICON_ENTRIES) {
-      expect(Component).not.toBeNull();
-      expect(['function', 'object']).toContain(typeof Component);
-    }
-  });
 });

@@ -1964,20 +1964,23 @@ describe('rename rewrites across canonically equivalent spellings', () => {
 });
 
 describe('rewriteAssetReferencesForRename — the file block target', () => {
-  test('a renamed file updates the bare-name target alongside src', () => {
-    expect(
-      rewriteAssetReferencesForRename(
-        '<WikiEmbedFile src="spec.pdf" target="spec.pdf" size="12 KB" />\n',
-        'a/note',
-        'a/spec.pdf',
-        'a/spec-v2.pdf',
-        ['a/spec.pdf'],
-      ),
-    ).toEqual({
-      markdown: '<WikiEmbedFile src="spec-v2.pdf" target="spec-v2.pdf" size="12 KB" />\n',
-      rewrites: 2,
-    });
-  });
+  test.each(['', '/a/'])(
+    'a renamed file updates the bare-name target alongside src="%sspec.pdf"',
+    (folder) => {
+      expect(
+        rewriteAssetReferencesForRename(
+          `<WikiEmbedFile src="${folder}spec.pdf" target="spec.pdf" size="12 KB" />\n`,
+          'a/note',
+          'a/spec.pdf',
+          'a/spec-v2.pdf',
+          ['a/spec.pdf'],
+        ),
+      ).toEqual({
+        markdown: `<WikiEmbedFile src="${folder}spec-v2.pdf" target="spec-v2.pdf" size="12 KB" />\n`,
+        rewrites: 2,
+      });
+    },
+  );
 
   test('a file moved without a new name keeps the bare-name target, which still resolves', () => {
     expect(

@@ -1,230 +1,259 @@
-import { afterEach, describe, expect, onTestFinished, test } from 'vitest';
-import { _resetPendingAutoOpenForTest, consumeAutoOpen } from './component-items';
-import { subscribeToEmojiPickerOpens } from './emoji-picker-event';
 import {
-  filterItems,
-  getSlashCommandItems,
-  type SlashCommandContext,
-  type SlashCommandItem,
-} from './items';
+  MarkdownManager,
+  PREVIEW_EMBED_STARTERS,
+  type PreviewEmbedStarter,
+  sharedExtensions,
+} from '@inkeep/openknowledge-core';
+import type { Editor } from '@tiptap/core';
+import { NodeSelection } from '@tiptap/pm/state';
+import { afterEach, assert, describe, expect, test, vi } from 'vitest';
+import { SLASH_ITEM_SOURCES } from '../extensions/shared';
+import { buildSlashMenuItems } from '../extensions/slash-command';
+import { headlessEditor } from '../headless-editor.test-helper';
+import { applySlashCommandItem } from './apply-item';
+import {
+  _resetPendingAutoOpenForTest,
+  consumeAutoOpen,
+  getComponentItems,
+  selectForAutoOpen,
+  setPendingAutoOpen,
+} from './component-items';
+import type { SlashCommandItem } from './items';
 
-describe('filterItems', () => {
-  test('empty query returns all provided items', () => {
-    const items = getSlashCommandItems();
-    expect(filterItems(items, '')).toEqual(items);
+const manager = new MarkdownManager({ extensions: sharedExtensions });
+
+afterEach(() => {
+  _resetPendingAutoOpenForTest();
+  vi.restoreAllMocks();
+});
+
+function editorWithCaretAfter(markdown: string, text: string): Editor {
+  const editor = headlessEditor({
+    content: manager.parse(markdown),
+    extensions: sharedExtensions,
+  });
+  let end: number | undefined;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.isText && node.text === text) end = pos + node.nodeSize;
+  });
+  assert(end !== undefined, `the page has no text "${text}"`);
+  editor.commands.setTextSelection(end);
+  return editor;
+}
+
+function offered({ state }: Editor, query = ''): SlashCommandItem[] {
+  return buildSlashMenuItems({
+    sources: [...SLASH_ITEM_SOURCES],
+    categoryOrder: ['basic', 'insert', 'content', 'layout', 'media', 'data', 'embed'],
+    query,
+    state,
+  });
+}
+
+function pick(editor: Editor, item: SlashCommandItem, typed: string): void {
+  const to = editor.state.selection.from;
+  applySlashCommandItem({ editor, item, range: { from: to - typed.length, to } });
+}
+
+const labels = (items: readonly SlashCommandItem[]) => items.map(({ label }) => label);
+
+describe('what the slash menu offers', () => {
+  const page = () => editorWithCaretAfter('Notes', 'Notes');
+
+  test('finds commands by their label, their name or another word for them, whatever the case, the block of that name and its group first', () => {
+    const queries = ['h1', 'HEADING', 'bulletList', 'toggle', 'embed', ':', 'nothing like this'];
+
+    expect(
+      Object.fromEntries(queries.map((query) => [query, labels(offered(page(), query))])),
+    ).toEqual({
+      h1: ['Heading 1'],
+      HEADING: [1, 2, 3, 4, 5, 6].map((level) => `Heading ${level}`),
+      bulletList: ['Bullet List'],
+      toggle: ['Accordion'],
+      embed: ['Embed', 'HTML', 'Chart', 'Stat cards', 'Custom SVG', 'Mirror', 'PDF'],
+      ':': ['Emoji'],
+      'nothing like this': [],
+    });
   });
 
-  test('matches items by label substring', () => {
-    const result = filterItems(getSlashCommandItems(), 'heading');
-    expect(result.every((i) => i.label.toLowerCase().includes('heading'))).toBe(true);
-    expect(result.length).toBeGreaterThan(0);
+  test.each([
+    ['Chart', 'Chart'],
+    ['html', 'HTML'],
+    ['math', 'Math'],
+  ])('/%s offers the block of that name first', (query, label) => {
+    expect(labels(offered(page(), query))[0]).toBe(label);
   });
 
-  test('matches items by name', () => {
-    const result = filterItems(getSlashCommandItems(), 'bulletList');
-    expect(result).toHaveLength(1);
-    expect(result[0]?.name).toBe('bulletList');
+  test('every command says under its preview what it inserts, and no two share a name', () => {
+    const commands = offered(page());
+
+    expect(labels(commands.filter(({ preview }) => !preview?.description))).toEqual([]);
+    expect(new Set(commands.map(({ name }) => name)).size).toBe(commands.length);
   });
 
-  test('matches items by alias', () => {
-    const result = filterItems(getSlashCommandItems(), 'h1');
-    expect(result).toHaveLength(1);
-    expect(result[0]?.name).toBe('heading1');
-  });
+  test.each([
+    ['header cell', 'head'],
+    ['data cell', 'data'],
+  ])('a %s is offered what a cell can hold, and no block component', (_cell, text) => {
+    const inCell = labels(offered(editorWithCaretAfter('| head |\n| - |\n| data |\n', text)));
 
-  test('partial queries narrow results progressively', () => {
-    const broad = filterItems(getSlashCommandItems(), 'h');
-    const narrow = filterItems(getSlashCommandItems(), 'heading');
-    expect(narrow.length).toBeLessThanOrEqual(broad.length);
-    expect(narrow.length).toBeGreaterThan(0);
-  });
-
-  test('query matching is case-insensitive', () => {
-    const items = getSlashCommandItems();
-    const lower = filterItems(items, 'heading');
-    const upper = filterItems(items, 'HEADING');
-    expect(upper).toEqual(lower);
-  });
-
-  test('alias matching is case-insensitive on both sides', () => {
-    const items: SlashCommandItem[] = [
-      {
-        name: 'test',
-        label: 'Test',
-        icon: () => null,
-        category: 'basic',
-        command: () => {},
-        aliases: ['MyAlias'],
-      },
-    ];
-    expect(filterItems(items, 'myalias')).toHaveLength(1);
-    expect(filterItems(items, 'MYALIAS')).toHaveLength(1);
-  });
-
-  test('no match returns empty array', () => {
-    expect(filterItems(getSlashCommandItems(), 'zzzznonexistent')).toEqual([]);
-  });
-
-  test('items without aliases are still matchable by name and label', () => {
-    const items: SlashCommandItem[] = [
-      {
-        name: 'noalias',
-        label: 'No Alias Item',
-        icon: () => null,
-        category: 'basic',
-        command: () => {},
-      },
-    ];
-    expect(filterItems(items, 'noalias')).toHaveLength(1);
-    expect(filterItems(items, 'No Alias')).toHaveLength(1);
-    expect(filterItems(items, 'xyz')).toHaveLength(0);
+    expect(inCell).toEqual(expect.arrayContaining(['Heading 1', 'Table', 'Link', 'Tag', 'HTML']));
+    const elsewhere = labels(offered(page()));
+    expect(elsewhere).toEqual(expect.arrayContaining(inCell));
+    expect(elsewhere.filter((label) => !inCell.includes(label)).toSorted()).toEqual(
+      labels(getComponentItems()).toSorted(),
+    );
   });
 });
 
-describe('built-in slash command items', () => {
-  test('every item has a name, label, icon, category, and command', () => {
-    for (const item of getSlashCommandItems()) {
-      expect(typeof item.name).toBe('string');
-      expect(typeof item.label).toBe('string');
-      expect(item.icon).toBeDefined();
-      expect(typeof item.category).toBe('string');
-      expect(typeof item.command).toBe('function');
-    }
-  });
+describe('what a slash command writes', () => {
+  const OPENS_A_PICKER = ['Emoji', 'File'];
 
-  test('no two items share the same name', () => {
-    const names = getSlashCommandItems().map((i) => i.name);
-    expect(new Set(names).size).toBe(names.length);
-  });
-
-  test('every item is findable by its own name via filterItems', () => {
-    const items = getSlashCommandItems();
-    for (const item of items) {
-      const found = filterItems(items, item.name);
-      expect(found.some((i) => i.name === item.name)).toBe(true);
-    }
-  });
-
-  test('legacy file-upload "image" slash item is removed', () => {
-    const items = getSlashCommandItems();
-    expect(items.some((i) => i.name === 'image')).toBe(false);
-    expect(items.some((i) => i.aliases?.includes('img'))).toBe(false);
-  });
-});
-
-describe('Inline Math item composes into the slash-command transaction', () => {
-  afterEach(() => {
-    _resetPendingAutoOpenForTest();
-  });
-
-  function inlineMathItem(): SlashCommandItem {
-    const item = getSlashCommandItems().find((i) => i.name === 'inlineMath');
-    if (!item) throw new Error('Inline Math slash item missing');
-    return item;
+  function starter(id: PreviewEmbedStarter['id']): string {
+    const found = PREVIEW_EMBED_STARTERS.find((candidate) => candidate.id === id);
+    assert(found);
+    return `\`\`\`html preview\n${found.html}\n\`\`\`\n`;
   }
 
-  function makeContext(caret: number): {
-    ctx: SlashCommandContext;
-    getInsertedFormula: () => string | undefined;
-    getSelectedPositions: () => number[];
-    drainDeferred: () => void;
-  } {
-    let insertedFormula: string | undefined;
-    const selectedPositions: number[] = [];
-    const deferred: Array<() => void> = [];
-    const chain = {
-      insertMathInline: (formula: string) => {
-        insertedFormula = formula;
-        return chain;
-      },
-      run: () => true,
-    };
-    const ctx = {
-      chain: () => chain,
-      state: { selection: { from: caret } },
-      editor: {
-        commands: {
-          setNodeSelection: (pos: number) => {
-            selectedPositions.push(pos);
-            return true;
-          },
+  test('each command puts its own block or text where its name was typed', () => {
+    const commands = offered(editorWithCaretAfter('Notes', 'Notes'));
+    expect(labels(commands)).toEqual(expect.arrayContaining(OPENS_A_PICKER));
+    const written = commands
+      .filter(({ label }) => !OPENS_A_PICKER.includes(label))
+      .map((item) => {
+        const editor = editorWithCaretAfter('## Plans\n\n/typed', '/typed');
+        pick(editor, item, '/typed');
+        return [item.label, manager.serialize(editor.getJSON()).replace('## Plans\n\n', '')];
+      });
+
+    expect(Object.fromEntries(written)).toEqual({
+      'Heading 1': '#\n',
+      'Heading 2': '##\n',
+      'Heading 3': '###\n',
+      'Heading 4': '####\n',
+      'Heading 5': '#####\n',
+      'Heading 6': '######\n',
+      'Bullet List': '- \n',
+      'Ordered List': '1. \n',
+      'Task List': '- [ ] &#x20;\n',
+      Quote: '>\n',
+      'Code Block': '```js\n\n```\n',
+      Table: '|  |  |  |\n| - | - | - |\n|  |  |  |\n|  |  |  |\n',
+      Separator: '---\n\n',
+      Footnote: '[^1]\n\n[^1]: \n',
+      'Inline Math': '$$$$\n',
+      Link: '[link]()\n',
+      Tag: '#\n',
+      Callout: '<Callout type="note" collapsible={false} defaultOpen>\n\n</Callout>\n',
+      Accordion: '<Accordion defaultOpen={false}>\n\n</Accordion>\n',
+      Tabs: '<Tabs>\n  <Tab label="Tab 1">\n\n  </Tab>\n\n  <Tab label="Tab 2">\n\n  </Tab>\n</Tabs>\n',
+      'Align block': '<div align="center">\n\n\n\n</div>\n',
+      Math: '<Math />\n',
+      Mermaid: '```mermaid\n\n```\n',
+      Mirror: '<Mirror />\n',
+      'Mirror Source': '<MirrorSource name="plans">\n\n</MirrorSource>\n',
+      Image: '<img src="" />\n',
+      Video: '<video src="" />\n',
+      Audio: '<audio src="" />\n',
+      PDF: '<Pdf src="" />\n',
+      Embed: '<Embed src="" />\n',
+      Excalidraw: '<Excalidraw />\n',
+      HTML: expect.stringMatching(/^```html preview\n[\s\S]*Hello, world![\s\S]*\n```\n$/),
+      Chart: starter('chart'),
+      'Stat cards': starter('stat-cards'),
+      'Custom SVG': starter('custom-svg'),
+    });
+  });
+
+  test.each([
+    ['a quote', '> A quote./footnote', 'A quote./footnote', 'blockquote'],
+    ['a list', '- An item/footnote', 'An item/footnote', 'list'],
+  ])(
+    'Footnote puts the note after the last one when %s below it holds the caret',
+    (_block, block, text, type) => {
+      const editor = editorWithCaretAfter(`Intro.[^1]\n\n[^1]: First note.\n\n${block}\n`, text);
+      const footnote = offered(editor).find(({ label }) => label === 'Footnote');
+      assert(footnote);
+
+      pick(editor, footnote, '/footnote');
+
+      expect(editor.state.doc.children.map((node) => node.type.name)).toEqual([
+        'paragraph',
+        'footnoteDefinition',
+        'footnoteDefinition',
+        type,
+      ]);
+    },
+  );
+
+  test('an update that lands while a command is applied does not push the new block onto another', () => {
+    const editor = editorWithCaretAfter('<img src="/prior.png" />\n\n/image', '/image');
+    const image = offered(editor).find(({ label }) => label === 'Image');
+    assert(image);
+    let interrupted = false;
+    editor.on('transaction', ({ transaction }) => {
+      if (interrupted || !transaction.docChanged) return;
+      interrupted = true;
+      const { state, dispatch } = editor.view;
+      dispatch(state.tr.setSelection(NodeSelection.create(state.doc, 0)));
+    });
+
+    pick(editor, image, '/image');
+
+    expect(interrupted).toBe(true);
+    expect(manager.serialize(editor.getJSON())).toBe(
+      '<img src="/prior.png" />\n\n<img src="" />\n',
+    );
+  });
+
+  test('a command that fails keeps what it had written, still runs its later steps, and is reported', () => {
+    const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const editor = editorWithCaretAfter('Notes /typed', 'Notes /typed');
+    const laterStep = vi.fn();
+    const failure = new Error('the command failed');
+    const stepFailure = new Error('a later step failed');
+
+    pick(
+      editor,
+      {
+        name: 'failing',
+        label: 'Failing',
+        icon: () => null,
+        category: 'basic',
+        command: ({ chain, afterCommit }) => {
+          chain().insertContent({ type: 'text', text: 'kept' }).run();
+          afterCommit(() => {
+            throw stepFailure;
+          });
+          afterCommit(laterStep);
+          throw failure;
         },
       },
-      afterCommit: (fn: () => void) => deferred.push(fn),
-    } as unknown as SlashCommandContext;
-    return {
-      ctx,
-      getInsertedFormula: () => insertedFormula,
-      getSelectedPositions: () => selectedPositions,
-      drainDeferred: () => {
-        for (const fn of deferred) fn();
-      },
-    };
-  }
+      '/typed',
+    );
 
-  test('the insert lands on the passed chain and the selection move waits for the commit', () => {
-    const caret = 12;
-    const { ctx, getInsertedFormula, getSelectedPositions, drainDeferred } = makeContext(caret);
-
-    const rafQueue: FrameRequestCallback[] = [];
-    const originalRaf = globalThis.requestAnimationFrame;
-    globalThis.requestAnimationFrame = ((fn: FrameRequestCallback) => {
-      rafQueue.push(fn);
-      return rafQueue.length;
-    }) as typeof globalThis.requestAnimationFrame;
-
-    try {
-      inlineMathItem().command(ctx);
-
-      expect(getInsertedFormula()).toBe('');
-      expect(rafQueue).toHaveLength(0);
-      expect(consumeAutoOpen(caret)).toBe(false);
-
-      drainDeferred();
-
-      expect(consumeAutoOpen(caret)).toBe(true);
-      expect(rafQueue).toHaveLength(1);
-      rafQueue[0]?.(0);
-      expect(getSelectedPositions()).toEqual([caret]);
-    } finally {
-      globalThis.requestAnimationFrame = originalRaf;
-    }
+    expect(editor.state.doc.textContent).toBe('Notes kept');
+    expect(laterStep).toHaveBeenCalledOnce();
+    expect(reported).toHaveBeenCalledWith(expect.any(String), failure);
+    expect(reported).toHaveBeenCalledWith(expect.any(String), stepFailure);
   });
 });
 
-describe('emoji item', () => {
-  const emojiItem = () => {
-    const item = getSlashCommandItems().find((i) => i.name === 'emoji');
-    if (!item) throw new Error('emoji item missing');
-    return item;
-  };
+describe('the block whose properties open by themselves', () => {
+  test('is the new one, and only once', () => {
+    setPendingAutoOpen(5);
 
-  test('lives in the insert category and is reachable via the ":" alias', () => {
-    expect(emojiItem().category).toBe('insert');
-    const result = filterItems(getSlashCommandItems(), ':');
-    expect(result.some((i) => i.name === 'emoji')).toBe(true);
+    expect(consumeAutoOpen(6)).toBe(false);
+    expect(consumeAutoOpen(5)).toBe(true);
+    expect(consumeAutoOpen(5)).toBe(false);
   });
 
-  test('contributes no chain steps and defers the picker open to afterCommit', () => {
-    const deferred: Array<() => void> = [];
-    const opened: unknown[] = [];
-    const editor = {} as never;
-    const ctx = {
-      chain: () => {
-        throw new Error('emoji item must not touch the chain');
-      },
-      state: {} as never,
-      editor,
-      afterCommit: (fn: () => void) => deferred.push(fn),
-    } as unknown as SlashCommandContext;
+  test('is none in the next page when this one closes first', async () => {
+    const closed = editorWithCaretAfter('Notes', 'Notes');
+    expect(closed.isDestroyed).toBe(true);
+    selectForAutoOpen(closed, 5);
+    await new Promise(requestAnimationFrame);
 
-    onTestFinished(subscribeToEmojiPickerOpens((asked) => opened.push(asked)));
-
-    emojiItem().command(ctx);
-    expect(opened).toEqual([]);
-    expect(deferred).toHaveLength(1);
-    for (const fn of deferred) fn();
-    expect(opened).toHaveLength(1);
-    expect(opened[0]).toBe(editor);
+    expect(consumeAutoOpen(5)).toBe(false);
   });
 });
