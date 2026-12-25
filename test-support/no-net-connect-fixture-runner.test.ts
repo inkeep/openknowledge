@@ -4,7 +4,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test } from 'vitest';
 import { NetConnectBlockedError } from './no-net-connect';
 
 const PROJECT_ROOT = fileURLToPath(new URL('../', import.meta.url));
@@ -84,6 +84,7 @@ function runFixture(testNamePattern: string, run: FixtureRun = {}): Promise<Fixt
         cwd: PROJECT_ROOT,
         env: {
           ...process.env,
+          VITEST_MAX_WORKERS: undefined,
           FORCE_COLOR: '0',
           NO_COLOR: '1',
           OK_FIXTURE_COLLECTION_BLOCK: '',
@@ -111,6 +112,18 @@ function runFixture(testNamePattern: string, run: FixtureRun = {}): Promise<Fixt
       },
     );
   });
+}
+
+async function runInOneWorker(testNamePattern: string): Promise<FixtureResult> {
+  const workerLog = join(tmpdir(), `ok-no-net-connect-worker-${randomUUID()}.log`);
+  onTestFinished(() => rmSync(workerLog, { force: true }));
+  const result = await runFixture(testNamePattern, {
+    config: SHARED_WORKER_FIXTURE_CONFIG,
+    env: { OK_FIXTURE_WORKER_LOG: workerLog },
+  });
+  const [first, ...others] = readFileSync(workerLog, 'utf8').trim().split('\n');
+  expect(others, 'the process of the second fixture file').toEqual([first]);
+  return result;
 }
 
 function assertLaunched(
@@ -330,7 +343,7 @@ describe('no-net-connect lifecycle fixture', () => {
     'a later file in a shared worker still fails on its own swallowed %s block',
     async (channel, hostname) => {
       const fullName = `swallowed ${channel} block in a shared worker fails`;
-      const result = await runFixture(fullName, { config: SHARED_WORKER_FIXTURE_CONFIG });
+      const result = await runInOneWorker(fullName);
       const report = parseReport(result);
       expect(result.exitCode, result.stderr).toBe(1);
       expect(result.stderr).not.toContain('[no-net-connect]');
@@ -347,7 +360,7 @@ describe('no-net-connect lifecycle fixture', () => {
 
   test('a later file in a shared worker passes a fetch block it declares', async () => {
     const fullName = 'declared fetch block in a shared worker passes';
-    const result = await runFixture(fullName, { config: SHARED_WORKER_FIXTURE_CONFIG });
+    const result = await runInOneWorker(fullName);
     const report = parseReport(result);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(result.stderr).not.toContain('[no-net-connect]');
