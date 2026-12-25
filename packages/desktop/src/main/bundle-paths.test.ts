@@ -3,6 +3,7 @@ import {
   appBundleRootFromExecutable,
   bundledCliEntry,
   commandWrapperPathInBundle,
+  isCommandWrapperInAnyBundle,
   wrapperPathInBundle,
 } from './bundle-paths.ts';
 import { macAppBundle } from './mac-app-bundle.test-helper.ts';
@@ -100,4 +101,19 @@ describe('appBundleRootFromExecutable', () => {
       '/opt/OpenKnowledge',
     );
   });
+});
+
+test.each([
+  ['/Applications/OpenKnowledge.app/Contents/Resources/cli/bin/openknowledge.sh', true],
+  ['/Applications/OpenKnowledge Beta.app/Contents/Resources/cli/bin/openknowledge-beta.sh', true],
+  [
+    '/Applications/Internal.app/Contents/Resources/cli/bin/openknowledge-internal-0123456789abcdef.sh',
+    true,
+  ],
+  ['/Applications/OpenKnowledge.app/Contents/Resources/cli/bin/open-knowledge.sh', true],
+  ['/opt/OpenKnowledge/resources/cli/bin/ok.sh', true],
+  ['/home/a/bin/openknowledge.sh', false],
+  ['/home/a/project/resources/cli/bin/deploy.sh', false],
+])('whether %s is the command wrapper of an app bundle', (path, ours) => {
+  expect(isCommandWrapperInAnyBundle(path)).toBe(ours);
 });

@@ -73,14 +73,20 @@ export function pathShimBlockRe(channel: DesktopProductName): RegExp {
   );
 }
 
-export function addPathShimBlock(text: string, block: string): string {
-  return `${text}${text === '' ? '' : '\n'}${block}\n`;
+export function addPathShimBlock(text: string | null, block: string): string {
+  return `${text === null ? '' : `${text}\n`}${block}\n`;
+}
+
+export function pathShimMadeFile(text: string, channel: DesktopProductName): boolean {
+  return (
+    text.search(pathShimBlockRe(channel)) === 0 && removePathShimBlocks(text, channel).trim() === ''
+  );
 }
 
 function joinAroundPathShimBlock(before: string, after: string): string {
   const padded = after.startsWith('\n');
   const rest = padded ? after.slice(1) : after;
-  const separated = before.endsWith('\n\n') || (padded && rest === '');
+  const separated = /(?:^|\n)\n$/.test(before) || (padded && rest === '');
   return `${separated ? before.replace(/\n$/, '') : before}${rest}`;
 }
 

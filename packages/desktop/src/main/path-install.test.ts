@@ -1549,6 +1549,42 @@ describe('computePathInstallDescriptor', () => {
     expect(descriptor('win32')).toMatchObject({ shellDetected: false, alreadyInstalled: true });
   });
 
+  test.each([
+    ['current', (rc: string) => rc],
+    [
+      'retired',
+      (rc: string) =>
+        rc.replaceAll('openknowledge cli', 'open-knowledge cli').replace('env.sh', ''),
+    ],
+  ])(
+    'on Windows Settings offers no Add or Update, and only Remove for a %s block an earlier version left',
+    async (_name, age) => {
+      const h = home();
+      const rc = join(h, '.bash_profile');
+      writeFileSync(rc, 'export BAR=1\n');
+      const env = { HOME: h, SHELL: '/usr/bin/bash' };
+      const windows = {
+        home: h,
+        platform: 'win32',
+        env,
+        executablePath: 'C:\\OpenKnowledge\\OpenKnowledge.exe',
+      };
+      const nothingToOffer = { shellDetected: false, state: 'not-installed' };
+      expect(computePathInstallStatus(windows)).toMatchObject(nothingToOffer);
+
+      await ensureCliOnPath(baseOpts(h, { env, consentDecision: GRANTED }));
+      for (const file of [rc, join(h, '.bashrc')])
+        writeFileSync(file, age(readFileSync(file, 'utf8')));
+      const left = computePathInstallStatus(windows);
+      expect(left).toMatchObject({ shellDetected: false, state: 'installed' });
+      expect(left).not.toHaveProperty('needsFix');
+
+      expect(removePathShimFromRcFiles(windows).status).toBe('removed');
+      expect(readFileSync(rc, 'utf8')).toBe('export BAR=1\n');
+      expect(computePathInstallStatus(windows)).toMatchObject(nothingToOffer);
+    },
+  );
+
   test('an unsupported shell with no recognized config has no PATH target', () => {
     const h = home();
     expect(
@@ -1599,6 +1635,36 @@ describe('computePathInstallDescriptor', () => {
         env: { SHELL: '/bin/zsh' },
       }).rcFilesToTouch,
     ).toEqual(['~/.zshrc', '~/.zprofile', '~/.config/fish/conf.d/openknowledge.fish']);
+  });
+
+  test.each([
+    { shell: '/bin/tcsh', existing: [], targets: ['~/.cshrc'] },
+    { shell: '/bin/tcsh', existing: ['.tcshrc'], targets: ['~/.tcshrc'] },
+    { shell: '/bin/csh', existing: ['.tcshrc'], targets: ['~/.cshrc', '~/.tcshrc'] },
+    { shell: '/bin/tcsh', existing: ['.cshrc', '.tcshrc'], targets: ['~/.cshrc', '~/.tcshrc'] },
+    { shell: '/bin/zsh', existing: ['.cshrc', '.tcshrc'], targets: ['~/.zshrc', '~/.zprofile'] },
+  ])('$shell with $existing gets $targets', ({ shell, existing, targets }) => {
+    const h = home();
+    for (const file of existing) writeFileSync(join(h, file), '# mine\n');
+    expect(
+      computePathInstallDescriptor({ home: h, platform: 'darwin', env: { SHELL: shell } }),
+    ).toMatchObject({ shellDetected: true, rcFilesToTouch: targets });
+  });
+
+  test('a tcsh user whose command went into another shell alone is told it is outdated, and Update adds it to theirs', async () => {
+    const h = home();
+    writeFileSync(join(h, '.zshrc'), 'export FOO=1\n');
+    const probe = { home: h, platform: 'darwin', env: { HOME: h, SHELL: '/bin/tcsh' } };
+    await ensureCliOnPath(
+      baseOpts(h, { env: { HOME: h, SHELL: '/bin/sh' }, consentDecision: GRANTED }),
+    );
+    expect(computePathInstallStatus(probe)).toMatchObject({ state: 'installed', needsFix: true });
+
+    await ensureCliOnPath(baseOpts(h, { env: probe.env, consentDecision: GRANTED }));
+    const updated = computePathInstallStatus(probe);
+    expect(updated).toMatchObject({ state: 'installed' });
+    expect(updated).not.toHaveProperty('needsFix');
+    expect(readMarkerFile(h).rcFiles).toEqual([join(h, '.zshrc'), join(h, '.cshrc')]);
   });
 
   test('a legacy OK-created fish directory and conf file are not Fish-detection evidence', async () => {
@@ -1731,6 +1797,94 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
     );
   });
 
+  test.each([
+    ['a file of their own', (path: string) => writeFileSync(path, '#!/bin/sh\n')],
+    [
+      'a link to their own program',
+      (path: string) => {
+        writeFileSync(`${path}.theirs`, '#!/bin/sh\n');
+        symlinkSync(`${path}.theirs`, path);
+      },
+    ],
+    [
+      'a link to their own program on a disk that is not there now',
+      (path: string) => symlinkSync('/Volumes/Tools/bin/openknowledge', path),
+    ],
+  ])(
+    "Add and Update leave %s in the command's place alone and name it",
+    async (_name, putTheirs) => {
+      const h = home();
+      const command = join(h, '.openknowledge', 'bin', 'openknowledge');
+      const refused = {
+        status: 'failed-all',
+        error:
+          "~/.openknowledge/bin/openknowledge is in the way, and OpenKnowledge didn't put it there. Move it, then try again.",
+      };
+      const press = () =>
+        ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED, logger: { event: () => {} } }));
+      mkdirSync(dirname(command), { recursive: true });
+      putTheirs(command);
+      let theirs = lstatSync(command).ino;
+
+      expect(await press()).toEqual(refused);
+      expect(lstatSync(command).ino).toBe(theirs);
+      expect(existsSync(join(h, '.zshrc'))).toBe(false);
+
+      unlinkSync(command);
+      expect((await press()).status).toBe('installed');
+      unlinkSync(command);
+      putTheirs(command);
+      theirs = lstatSync(command).ino;
+
+      expect(await press()).toEqual(refused);
+      expect(lstatSync(command).ino).toBe(theirs);
+    },
+  );
+
+  test('Remove deletes the shell files Add made, and leaves an empty one of their own and an emptied link', async () => {
+    const h = home();
+    const env = { SHELL: '/bin/zsh' };
+    const zshrc = join(h, '.zshrc');
+    const zprofile = join(h, '.zprofile');
+    const addThenRemove = async () => {
+      await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+      expect(readFileSync(zshrc, 'utf8')).toContain('# >>> openknowledge cli >>>');
+      expect(removePathShimFromRcFiles({ home: h, platform: 'darwin', env }).status).toBe(
+        'removed',
+      );
+    };
+
+    await addThenRemove();
+    expect([existsSync(zshrc), existsSync(zprofile)]).toEqual([false, false]);
+
+    writeFileSync(zshrc, '');
+    symlinkSync(join(h, 'dotfiles-zprofile'), zprofile);
+    await addThenRemove();
+    expect(readFileSync(zshrc, 'utf8')).toBe('');
+    expect(lstatSync(zprofile).isSymbolicLink()).toBe(true);
+    expect(readFileSync(zprofile, 'utf8')).toBe('');
+  });
+
+  test('Add, Update and Remove keep every byte of a shell file that is not UTF-8', async () => {
+    const h = home();
+    const zshrc = join(h, '.zshrc');
+    const theirs = '# caf\xe9\nexport FOO=1\n';
+    writeFileSync(zshrc, Buffer.from(theirs, 'latin1'));
+    await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+    const added = readFileSync(zshrc, 'latin1');
+    expect(added.startsWith(theirs)).toBe(true);
+    expect(readFileSync(zshrc, 'utf8')).toContain('opt out — OpenKnowledge will not');
+
+    const last = 'alias ll="ls -l"';
+    const outdated = `${added.replaceAll('env.sh', 'old.sh')}${last}`;
+    writeFileSync(zshrc, Buffer.from(outdated, 'latin1'));
+    await ensureCliOnPath(baseOpts(h, { consentDecision: GRANTED }));
+    expect(readFileSync(zshrc, 'latin1')).toBe(`${added}${last}`);
+
+    removePathShimFromRcFiles({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } });
+    expect(readFileSync(zshrc, 'latin1')).toBe(`${theirs}${last}`);
+  });
+
   test('startup after a Settings removal never re-appends; a Settings re-install does', async () => {
     const h = home();
     writeFileSync(join(h, '.zshrc'), 'export FOO=1\n');
@@ -1858,7 +2012,7 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
   );
 
   test.skipIf(process.getuid?.() === 0 || process.platform === 'win32')(
-    'a removal that cannot rewrite one file records the withdrawal over the files it stripped',
+    'a removal that cannot rewrite one file records the withdrawal over the files it stripped, and setup can try again',
     async () => {
       const h = home();
       const zshrc = join(h, '.zshrc');
@@ -1882,16 +2036,19 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       } finally {
         chmodSync(bashProfile, 0o644);
       }
-      expect(readFileSync(zshrc, 'utf8')).not.toContain('# >>> openknowledge cli >>>');
+      expect(existsSync(zshrc)).toBe(false);
       expect(readFileSync(bashProfile, 'utf8')).toBe(held);
       expect(readMarkerFile(h)).toMatchObject({
         consent: { status: 'declined' },
         rcFiles: [bashProfile],
       });
+      expect(
+        computePathInstallDescriptor({ home: h, platform: 'darwin', env: { SHELL: '/bin/zsh' } }),
+      ).toMatchObject({ shellDetected: true, alreadyInstalled: false });
 
       await ensureCliOnPath(baseOpts(h));
 
-      expect(readFileSync(zshrc, 'utf8')).not.toContain('# >>> openknowledge cli >>>');
+      expect(existsSync(zshrc)).toBe(false);
     },
   );
 
@@ -1924,7 +2081,7 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
 
       expect(relaunch).toEqual({ status: 'skipped', reason: 'consent-required' });
       expect(readFileSync(bashProfile, 'utf8')).toBe('export BAR=1\n');
-      expect(readFileSync(zshrc, 'utf8')).not.toContain('# >>> openknowledge cli >>>');
+      expect(existsSync(zshrc)).toBe(false);
     },
   );
 
@@ -2043,7 +2200,7 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       const relaunch = await ensureCliOnPath(baseOpts(h));
 
       expect(relaunch).toEqual({ status: 'skipped', reason: 'consent-required' });
-      expect(readFileSync(zshrc, 'utf8')).not.toContain('# >>> openknowledge cli >>>');
+      expect(existsSync(zshrc)).toBe(false);
       expect(readMarkerFile(h).consent).toMatchObject({ status: 'declined' });
     },
   );
@@ -2113,7 +2270,7 @@ describe('computePathInstallStatus / removePathShimFromRcFiles — the Settings 
       env: { SHELL: '/bin/zsh' },
     });
     expect(result.status).toBe('removed');
-    expect(readFileSync(zshrc, 'utf8')).not.toContain('openknowledge cli');
+    expect(existsSync(zshrc)).toBe(false);
   });
 });
 
@@ -2243,8 +2400,7 @@ describeUnlessWindows('setup finished while the app runs from its disk image', (
     );
 
     expect(unticked).toEqual({ status: 'skipped', reason: 'consent-declined' });
-    for (const file of ['.zshrc', '.zprofile'])
-      expect(readFileSync(join(h, file), 'utf8')).not.toContain('openknowledge cli');
+    for (const file of ['.zshrc', '.zprofile']) expect(existsSync(join(h, file))).toBe(false);
     expect(readMarkerFile(h)).toMatchObject({ consent: { status: 'declined' } });
     expect(events.map((e) => e.event)).toContain('path-install-consent-declined');
     startInstalledApp(h);

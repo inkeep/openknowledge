@@ -6,7 +6,7 @@ export function interactiveShellArgs(platform: NodeJS.Platform): readonly string
 
 const CSH_FAMILY_SHELL_NAMES: ReadonlySet<string> = new Set(['csh', 'tcsh']);
 
-function isCshFamilyShell(shell: string): boolean {
+export function isCshFamilyShell(shell: string): boolean {
   const shellName = shell.replace(/\\/g, '/').split('/').at(-1)?.toLowerCase() ?? '';
   return CSH_FAMILY_SHELL_NAMES.has(shellName);
 }

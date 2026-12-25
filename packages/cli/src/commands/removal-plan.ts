@@ -1337,7 +1337,7 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
         };
       let before: string;
       try {
-        before = readFileSync(resolved.path, 'utf-8');
+        before = readFileSync(resolved.path, 'latin1');
       } catch (error) {
         return {
           op,
@@ -1345,13 +1345,15 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
           detail: `${configurationDeclineDetail(configFileDeclineReason(error))}: ${op.rcFile}`,
         };
       }
-      const { text, changed, emptyAfter } = stripManagedPathBlock(before);
+      const { text, changed, madeFile } = stripManagedPathBlock(before);
       if (!changed) return { op, status: 'not-present' };
-      if (emptyAfter && !resolved.symlink) {
+      if (madeFile && !resolved.symlink) {
         rmSync(op.rcFile, { force: true });
         return { op, status: 'removed', detail: 'file removed (was OpenKnowledge-owned)' };
       }
-      atomicWriteFileSync(resolved.path, text, { mode: existingFileMode(resolved.path) });
+      atomicWriteFileSync(resolved.path, Buffer.from(text, 'latin1'), {
+        mode: existingFileMode(resolved.path),
+      });
       return { op, status: 'removed' };
     }
     case 'extra-symlink': {

@@ -54,3 +54,10 @@ export function commandWrapperPathInBundle(
     ? posix.join(posix.dirname(legacy), `${DESKTOP_VARIANTS[variant].cliCommandName}.sh`)
     : legacy;
 }
+
+const COMMAND_WRAPPER_IN_ANY_BUNDLE =
+  /\/(?:Contents\/Resources|resources)\/cli\/bin\/(?:ok|open-?knowledge(?:-[a-z0-9]+)*)\.sh$/;
+
+export function isCommandWrapperInAnyBundle(path: string): boolean {
+  return COMMAND_WRAPPER_IN_ANY_BUNDLE.test(path);
+}

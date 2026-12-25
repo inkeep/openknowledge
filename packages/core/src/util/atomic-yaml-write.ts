@@ -163,7 +163,7 @@ export function renameSyncWithRetries(
 
 export function atomicWriteFileSync(
   absPath: string,
-  content: string,
+  content: string | Uint8Array,
   opts: AtomicWriteSyncOptions = {},
 ): void {
   sweepStaleTmpsSync(absPath);

@@ -224,12 +224,15 @@ describe('an install the person agreed to before the rename', () => {
   });
 
   test('Update keeps what the person added to the old Fish file', async () => {
-    const { h } = installOfToday(GRANTED, { fish: `set -gx EDITOR vim\n${RETIRED_FISH_BLOCK}` });
+    const { h } = installOfToday(GRANTED, { fish: RETIRED_FISH_BLOCK });
     const confD = join(h, '.config', 'fish', 'conf.d');
+    const old = join(confD, 'open-knowledge.fish');
+    const theirs = 'set -gx EDITOR vim # caf\xe9\n';
+    writeFileSync(old, Buffer.from(`${theirs}${RETIRED_FISH_BLOCK}`, 'latin1'));
 
     await update(h, '/opt/homebrew/bin/fish');
 
-    expect(readFileSync(join(confD, 'open-knowledge.fish'), 'utf8')).toBe('set -gx EDITOR vim\n');
+    expect(readFileSync(old, 'latin1')).toBe(theirs);
     expect(readFileSync(join(confD, 'openknowledge.fish'), 'utf8')).toContain(
       '# >>> openknowledge cli >>>',
     );

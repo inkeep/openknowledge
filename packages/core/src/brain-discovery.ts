@@ -19,6 +19,7 @@ export { openKnowledgeUserHomeDir } from './constants/openknowledge-user-home.ts
 export {
   pathShimBlockLabel,
   pathShimFishConfFileName,
+  pathShimMadeFile,
   pathShimMarkerPath,
   removePathShimBlocks,
   retiredPathShimFishConfFileNames,

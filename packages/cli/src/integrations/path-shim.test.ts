@@ -22,24 +22,24 @@ function block(
 describe('stripManagedPathBlock', () => {
   test('strips the block from a user rc file, preserving every other line', () => {
     const before = `export EDITOR=vim\n\n${block()}\nalias ll='ls -la'\n`;
-    const { text, changed, emptyAfter } = stripManagedPathBlock(before);
+    const { text, changed, madeFile } = stripManagedPathBlock(before);
     expect(changed).toBe(true);
-    expect(emptyAfter).toBe(false);
+    expect(madeFile).toBe(false);
     expect(text).toBe("export EDITOR=vim\nalias ll='ls -la'\n");
   });
 
-  test('reports emptyAfter for an OK-owned file whose only content is the block', () => {
-    const { text, changed, emptyAfter } = stripManagedPathBlock(block());
+  test('reports madeFile for a file whose only content is the block', () => {
+    const { text, changed, madeFile } = stripManagedPathBlock(block());
     expect(changed).toBe(true);
-    expect(emptyAfter).toBe(true);
+    expect(madeFile).toBe(true);
     expect(text.trim()).toBe('');
   });
 
   test('is a no-op for a file with no managed block', () => {
     const before = 'export PATH="$HOME/bin:$PATH"\n';
-    const { text, changed, emptyAfter } = stripManagedPathBlock(before);
+    const { text, changed, madeFile } = stripManagedPathBlock(before);
     expect(changed).toBe(false);
-    expect(emptyAfter).toBe(false);
+    expect(madeFile).toBe(false);
     expect(text).toBe(before);
   });
 });
@@ -135,7 +135,7 @@ describe('path shim per channel', () => {
     expect(stripManagedPathBlock(before)).toEqual({
       text: "export EDITOR=vim\nalias ll='ls -la'\n",
       changed: true,
-      emptyAfter: false,
+      madeFile: false,
     });
   });
 
@@ -160,7 +160,7 @@ describe('path shim per channel', () => {
       ]);
       expect(pathShimBlockLabel('beta')).toBe('openknowledge beta cli');
       const fish = `# >>> ${label} >>>\nset -gx PATH "$HOME/.openknowledge-beta/bin" $PATH\n# <<< ${label} <<<\n`;
-      expect(stripManagedPathBlock(fish)).toEqual({ text: '', changed: true, emptyAfter: true });
+      expect(stripManagedPathBlock(fish)).toEqual({ text: '', changed: true, madeFile: true });
     },
   );
 

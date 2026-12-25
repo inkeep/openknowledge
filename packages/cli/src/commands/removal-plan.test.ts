@@ -18,6 +18,7 @@ import { hostname, tmpdir } from 'node:os';
 import { basename, delimiter, dirname, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
+  addPathShimBlock,
   currentDesktopProduct,
   DESKTOP_PRODUCTS,
   openKnowledgeSkillTextFor,
@@ -407,6 +408,41 @@ describe('buildUninstallPlan ordering', () => {
       expect(plan.ops.some((o) => o.group === 'Editor MCP configs')).toBe(true);
       expect(plan.ops.some((o) => o.group === 'Skill bundles')).toBe(true);
       expect(plan.ops[plan.ops.length - 1].kind).toBe('remove-path');
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    ['deletes a ~/.zshrc that Add made', null],
+    ['keeps an empty ~/.zshrc that was there before Add', ''],
+    ['keeps a blank ~/.zshrc that was there before Add', '\n\n'],
+  ])('%s', async (_name, before) => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+    try {
+      const zshrc = join(home, '.zshrc');
+      const block = '# >>> openknowledge cli >>>\n. env.sh\n# <<< openknowledge cli <<<\n';
+      writeFileSync(zshrc, addPathShimBlock(before, block));
+
+      await runRemoval(buildUninstallPlan(baseInput(home, { markers: [] })), stubDeps());
+
+      expect(existsSync(zshrc) ? readFileSync(zshrc, 'utf-8') : null).toBe(before);
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps every byte of a shell file that is not UTF-8', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-uninst-'));
+    try {
+      const zshrc = join(home, '.zshrc');
+      const theirs = '# caf\xe9\nexport FOO=1\n';
+      const block = '# >>> openknowledge cli >>>\n. env.sh\n# <<< openknowledge cli <<<\n';
+      writeFileSync(zshrc, addPathShimBlock(theirs, block), 'latin1');
+
+      await runRemoval(buildUninstallPlan(baseInput(home, { markers: [] })), stubDeps());
+
+      expect(readFileSync(zshrc, 'latin1')).toBe(theirs);
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

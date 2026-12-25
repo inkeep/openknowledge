@@ -5,6 +5,7 @@ import {
   pathShimBlockLabel,
   pathShimFishConfFileName,
   pathShimHomeDirName,
+  pathShimMadeFile,
   pathShimMarkerPath,
   removePathShimBlocks,
   retiredPathShimBlockLabels,
@@ -89,6 +90,20 @@ test.each([
 });
 
 test.each([
+  ['a file that adding the block created', addPathShimBlock(null, BLOCK), true],
+  ['a block an earlier version put at the start of the file', `${BLOCK}\n`, true],
+  ['an empty file of their own', addPathShimBlock('', BLOCK), false],
+  [
+    'a created file its owner added a line to',
+    `${addPathShimBlock(null, BLOCK)}export A=1\n`,
+    false,
+  ],
+  ['a file without the block', '', false],
+])('whether adding the block made the file: %s', (_, text, made) => {
+  expect(pathShimMadeFile(text, 'stable')).toBe(made);
+});
+
+test.each([
   ['lines added after the block', `a\n\n${BLOCK}\nb\n`, 'a\nb\n'],
   [
     'lines added after a block that followed a last line without a break',
@@ -105,6 +120,13 @@ test.each([
   ['no block', 'a\n\n\nb', 'a\n\n\nb'],
 ])('removing keeps every line of its owner: %s', (_, text, left) => {
   expect(removePathShimBlocks(text, 'stable')).toBe(left);
+});
+
+test('an empty file of their own that two apps added blocks to is empty again after both removals', () => {
+  const beta = BLOCK.replaceAll('openknowledge cli', 'openknowledge beta cli');
+  const both = addPathShimBlock(addPathShimBlock('', BLOCK), beta);
+  expect(removePathShimBlocks(removePathShimBlocks(both, 'stable'), 'beta')).toBe('');
+  expect(removePathShimBlocks(removePathShimBlocks(both, 'beta'), 'stable')).toBe('');
 });
 
 test('OSS owns a new shim and has no previously installed block or fish file', () => {

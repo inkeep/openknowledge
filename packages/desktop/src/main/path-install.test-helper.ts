@@ -92,11 +92,11 @@ export function existsSync(path: string): boolean {
   return nativeFs.existsSync(nativeFile(path));
 }
 
-export function readFileSync(path: string, encoding: 'utf8'): string {
+export function readFileSync(path: string, encoding: 'utf8' | 'latin1'): string {
   return nativeFs.readFileSync(nativeFile(path), encoding);
 }
 
-export function writeFileSync(path: string, content: string): void {
+export function writeFileSync(path: string, content: string | Uint8Array): void {
   nativeFs.writeFileSync(nativeFile(path), content);
 }
 

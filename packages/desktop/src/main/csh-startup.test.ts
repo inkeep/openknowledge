@@ -5,6 +5,7 @@ import {
   readdirSync,
   readFileSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,7 +13,12 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import { commandWrapperPathInBundle } from './bundle-paths.ts';
 import { probeCliReachability } from './cli-reachability.ts';
-import { ensureCliOnPath, isTerminalCommandOn, PATH_INSTALL_COMMAND_NAME } from './path-install.ts';
+import {
+  ensureCliOnPath,
+  isTerminalCommandOn,
+  PATH_INSTALL_COMMAND_NAME,
+  removePathShimFromRcFiles,
+} from './path-install.ts';
 import { harvestLoginShell } from './shell-env.ts';
 
 vi.mock('../shared/desktop-variant.ts', async (importOriginal) => {
@@ -141,10 +147,56 @@ for (const shell of ['/bin/csh', '/bin/tcsh']) {
         const result = await ensureCliOnPath(opts);
         expect(result).toMatchObject({
           status: 'installed',
-          marker: { rcFiles: [join(opts.home, '.bash_profile')] },
+          marker: { rcFiles: [join(opts.home, '.bash_profile'), join(opts.home, '.cshrc')] },
         });
         expect(result).toMatchObject({ marker: { pathDiscovery: { okBinAlreadyOnPath: true } } });
       });
+
+      test.each([
+        ['no startup file', null, '.cshrc'],
+        ['a .cshrc', '.cshrc', '.cshrc'],
+        ['a .tcshrc', '.tcshrc', '.tcshrc'],
+      ])(
+        'Add with %s puts the command into login and interactive sessions once, and Remove restores the home',
+        async (_name, existing, changed) => {
+          const opts = installOptions(session(shell));
+          unlinkSync(join(opts.home, '.cshrc'));
+          unlinkSync(join(opts.home, '.login'));
+          const mine = 'setenv MINE "a b"';
+          if (existing !== null) writeFileSync(join(opts.home, existing), mine);
+          const options = {
+            cwd: opts.home,
+            env: opts.env,
+            encoding: 'utf8',
+            timeout: 5000,
+          } as const;
+          const bin = join(opts.home, '.openknowledge-cloud', 'bin');
+          const found = () => {
+            const command = `which ${PATH_INSTALL_COMMAND_NAME}\n${shell} -c 'echo $PATH'\nexit\n`;
+            return [
+              spawnSync(shell, ['-l'], { ...options, input: command }),
+              spawnSync(shell, ['-i'], { ...options, input: command }),
+            ].map(({ error, stdout }) => ({
+              error,
+              command: stdout.includes(`${bin}/${PATH_INSTALL_COMMAND_NAME}`),
+              onPath: stdout.split(`${bin}:`).length - 1,
+            }));
+          };
+          const without = Array(2).fill({ error: undefined, command: false, onPath: 0 });
+          expect(found()).toStrictEqual(without);
+
+          expect(await ensureCliOnPath(opts)).toMatchObject({ status: 'installed' });
+          expect(readFileSync(join(opts.home, changed), 'utf8')).toContain('setenv PATH');
+          expect(found()).toStrictEqual(
+            Array(2).fill({ error: undefined, command: true, onPath: 1 }),
+          );
+
+          expect(removePathShimFromRcFiles(opts).status).toBe('removed');
+          expect(found()).toStrictEqual(without);
+          if (existing !== null) expect(readFileSync(join(opts.home, existing), 'utf8')).toBe(mine);
+          expect(existsSync(join(opts.home, '.cshrc'))).toBe(existing === '.cshrc');
+        },
+      );
 
       test.each(['.cshrc', '.login'])(
         'matches executable visibility when the managed directory is added in %s',

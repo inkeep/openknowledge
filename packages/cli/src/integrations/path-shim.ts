@@ -7,6 +7,7 @@ import {
 import {
   pathShimBlockLabel,
   pathShimFishConfFileName,
+  pathShimMadeFile,
   pathShimMarkerPath,
   removePathShimBlocks,
   resolveDesktopProductName,
@@ -114,10 +115,11 @@ export function readPathInstallMarkerAt(
 export function stripManagedPathBlock(text: string): {
   text: string;
   changed: boolean;
-  emptyAfter: boolean;
+  madeFile: boolean;
 } {
-  const next = removePathShimBlocks(text, resolveDesktopProductName());
-  return { text: next, changed: next !== text, emptyAfter: next.trim() === '' };
+  const channel = resolveDesktopProductName();
+  const next = removePathShimBlocks(text, channel);
+  return { text: next, changed: next !== text, madeFile: pathShimMadeFile(text, channel) };
 }
 
 export function extraSymlinkStillOurs(

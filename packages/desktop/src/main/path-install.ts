@@ -26,6 +26,7 @@ import {
   pathShimBlockRe,
   pathShimFishConfFileName,
   pathShimHomeDirName,
+  pathShimMadeFile,
   pathShimMarkerPath,
   removePathShimBlocks,
   retiredPathShimBlockLabels,
@@ -38,7 +39,8 @@ import type {
   IntegrationsPathStatus,
   McpWiringPathInstallDescriptor,
 } from '../shared/ipc-channels.ts';
-import { commandWrapperPathInBundle } from './bundle-paths.ts';
+import { isCshFamilyShell } from '../shared/terminal-shell.ts';
+import { commandWrapperPathInBundle, isCommandWrapperInAnyBundle } from './bundle-paths.ts';
 import { classifyInstallShape } from './install-shape.ts';
 
 const { basename, dirname, join } = posix;
@@ -96,8 +98,8 @@ interface PathInstallFsOps {
   copyFileSync(source: string, destination: string, flags: number): void;
   rmdirSync(path: string): void;
   existsSync(path: string): boolean;
-  readFileSync(path: string, encoding: 'utf8'): string;
-  writeFileSync(path: string, content: string): void;
+  readFileSync(path: string, encoding: 'utf8' | 'latin1'): string;
+  writeFileSync(path: string, content: string | Uint8Array): void;
   mkdirSync(path: string, options?: { recursive?: boolean; mode?: number }): void;
   unlinkSync(path: string): void;
   symlinkSync(target: string, path: string): void;
@@ -302,6 +304,7 @@ const MANAGED_HINT =
   '# ! Contents within this block are managed by OpenKnowledge. Do not edit.\n# ! Delete this whole block to opt out — OpenKnowledge will not re-add it.';
 
 const ENV_SHIM_REFERENCE = `"$HOME/${CLI_HOME_PREFIX}/env.sh"`;
+const CSH_RC_FILES = ['.cshrc', '.tcshrc'];
 const BIN_DIR_REFERENCE = `"$HOME/${CLI_HOME_PREFIX}/bin"`;
 
 function block(): string {
@@ -312,10 +315,17 @@ function fishBlock(): string {
   return `${BEGIN}\n${MANAGED_HINT}\nif test -d ${BIN_DIR_REFERENCE}\n  if not contains ${BIN_DIR_REFERENCE} $PATH\n    set -gx PATH ${BIN_DIR_REFERENCE} $PATH\n  end\nend\n${END}\n`;
 }
 
+function cshBlock(): string {
+  const binDir = `$HOME/${CLI_HOME_PREFIX}/bin`;
+  return `${BEGIN}\n${MANAGED_HINT}\nif ( $?PATH && -d ${BIN_DIR_REFERENCE} ) then\n  if ( ":\${PATH}:" !~ *":${binDir}:"* ) setenv PATH "${binDir}:\${PATH}"\nendif\n${END}\n`;
+}
+
 function expectedRcBlock(path: string, home: string): { content: string; layoutReference: string } {
-  return path === fishConfPath(home) || retiredFishConfPaths(home).includes(path)
-    ? { content: fishBlock(), layoutReference: BIN_DIR_REFERENCE }
-    : { content: block(), layoutReference: ENV_SHIM_REFERENCE };
+  if (path === fishConfPath(home) || retiredFishConfPaths(home).includes(path))
+    return { content: bytesOf(fishBlock()), layoutReference: BIN_DIR_REFERENCE };
+  if (CSH_RC_FILES.some((file) => path === join(home, file)))
+    return { content: bytesOf(cshBlock()), layoutReference: BIN_DIR_REFERENCE };
+  return { content: bytesOf(block()), layoutReference: ENV_SHIM_REFERENCE };
 }
 
 function upgradeStaleBlocks(text: string, path: string, home: string): string {
@@ -341,6 +351,9 @@ function rcTargets(
     fs.existsSync(join(fishConfigDir, 'fish_variables'));
   const zsh = shell?.endsWith('/zsh') ?? false;
   const bash = shell?.endsWith('/bash') ?? false;
+  const csh = shell !== undefined && isCshFamilyShell(shell);
+  const tcshReadsOwnFile =
+    (shell?.endsWith('/tcsh') ?? false) && fs.existsSync(join(home, '.tcshrc'));
   const bashLogin =
     ['.bash_profile', '.bash_login', '.profile'].find((file) => fs.existsSync(join(home, file))) ??
     (platform === 'darwin' ? '.bash_profile' : '.profile');
@@ -350,13 +363,27 @@ function rcTargets(
     { path: join(home, bash ? bashLogin : '.bash_profile'), create: bash },
     ...(platform === 'linux' || bash ? [{ path: join(home, '.bashrc'), create: bash }] : []),
     ...(fishDetected ? [{ path: fishConfPath(home), create: true }] : []),
+    ...(csh
+      ? [
+          { path: join(home, '.cshrc'), create: !tcshReadsOwnFile },
+          { path: join(home, '.tcshrc'), create: false },
+        ]
+      : []),
   ];
   return base.filter((t) => t.create || fs.existsSync(t.path));
 }
 
-function readUnlessMissing(path: string, fs: PathInstallFsOps): string | null {
+function bytesOf(text: string): string {
+  return Buffer.from(text, 'utf8').toString('latin1');
+}
+
+function writeBytes(path: string, bytes: string, fs: PathInstallFsOps): void {
+  fs.writeFileSync(path, Buffer.from(bytes, 'latin1'));
+}
+
+function readBytesUnlessMissing(path: string, fs: PathInstallFsOps): string | null {
   try {
-    return fs.readFileSync(path, 'utf8');
+    return fs.readFileSync(path, 'latin1');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw err;
@@ -376,16 +403,16 @@ function upsertBlock(
 ): RcBlockUpdate {
   let holdsBlock = false;
   try {
-    const prior = readUnlessMissing(path, fs) ?? '';
-    holdsBlock = holdsManagedBlock(prior);
-    if (holdsBlock) {
+    const prior = readBytesUnlessMissing(path, fs);
+    holdsBlock = prior !== null && holdsManagedBlock(prior);
+    if (prior !== null && holdsBlock) {
       const next = upgradeStaleBlocks(prior, path, home);
       if (next === prior) return { status: 'current' };
-      fs.writeFileSync(path, next.endsWith('\n') ? next : `${next}\n`);
+      writeBytes(path, next, fs);
       return { status: 'written' };
     }
     fs.mkdirSync(dirname(path), { recursive: true });
-    fs.writeFileSync(path, addPathShimBlock(prior, expectedRcBlock(path, home).content));
+    writeBytes(path, addPathShimBlock(prior, expectedRcBlock(path, home).content), fs);
     return { status: 'written' };
   } catch (err) {
     logger.event({
@@ -399,7 +426,7 @@ function upsertBlock(
 }
 
 function rcBlockHealthy(path: string, fs: PathInstallFsOps): boolean {
-  const text = readUnlessMissing(path, fs);
+  const text = readBytesUnlessMissing(path, fs);
   if (text === null) return false;
   return holdsManagedBlock(text);
 }
@@ -428,7 +455,7 @@ function probeRcBlock(
 
 function readProbe(path: string, fs: PathInstallFsOps, logger: PathInstallLogger): string | null {
   try {
-    return readUnlessMissing(path, fs);
+    return readBytesUnlessMissing(path, fs);
   } catch (err) {
     logProbeReadFailed(path, err, logger);
     return null;
@@ -447,7 +474,7 @@ function rcBlockCurrent(
 }
 
 function envShimCurrent(home: string, fs: PathInstallFsOps, logger: PathInstallLogger): boolean {
-  return readProbe(envShim(home), fs, logger) === envShimContent();
+  return readProbe(envShim(home), fs, logger) === bytesOf(envShimContent());
 }
 
 function tildify(path: string, home: string): string {
@@ -542,7 +569,18 @@ function replaceSymlinkAtomic(link: string, wrapper: string, fs: PathInstallFsOp
   }
 }
 
+function commandPlaceIsTheirs(home: string, fs: PathInstallFsOps): boolean {
+  const place = commandLink(home);
+  return isSymbolicLink(place, fs)
+    ? !isCommandWrapperInAnyBundle(fs.readlinkSync(place))
+    : fs.existsSync(place);
+}
+
 function installCanonical(home: string, wrapper: string, fs: PathInstallFsOps): void {
+  if (commandPlaceIsTheirs(home, fs))
+    throw new Error(
+      `${tildify(commandLink(home), home)} is in the way, and OpenKnowledge didn't put it there. Move it, then try again.`,
+    );
   const bin = managedBinDir(home);
   fs.mkdirSync(bin, { recursive: true, mode: cloudStateDirectoryMode(bin, { home: home }) });
   replaceSymlinkAtomic(commandLink(home), wrapper, fs);
@@ -756,11 +794,11 @@ function retiredFishConfsHoldingBlock(
 
 function retireFishConf(path: string, fs: PathInstallFsOps, logger: PathInstallLogger): boolean {
   try {
-    const text = readUnlessMissing(path, fs);
+    const text = readBytesUnlessMissing(path, fs);
     if (text === null) return true;
     const rest = removePathShimBlocks(text, CHANNEL);
     if (rest.trim() === '') fs.unlinkSync(path);
-    else fs.writeFileSync(path, rest);
+    else writeBytes(path, rest, fs);
     logger.event({ event: 'path-install-retired-fish-conf-removed', path });
     return true;
   } catch (err) {
@@ -1051,8 +1089,16 @@ export function computePathInstallStatus(opts: {
   const rcOptOuts = marker?.rcOptOuts ?? [];
   const addTargets = rcTargets(home, (opts.env ?? process.env).SHELL, fs, opts.platform);
   const targets = addTargets.filter((target) => !rcOptOuts.includes(target.path));
-  const shellDetected = addTargets.length > 0;
+  const installerOwnsPath = (opts.platform ?? process.platform) === 'win32';
+  const shellDetected = addTargets.length > 0 && !installerOwnsPath;
   const rcFilesToTouch = addTargets.map((target) => tildify(target.path, home));
+  const candidates = new Set<string>([
+    ...targets.map((target) => target.path),
+    ...(marker?.rcFiles ?? []),
+  ]);
+  const installed = [...candidates].some((path) => probeRcBlock(path, fs, logger) === 'held');
+  const state = installed ? 'installed' : 'not-installed';
+  if (installerOwnsPath) return { commandName: COMMAND, shellDetected, rcFilesToTouch, state };
   const pendingRcFiles = marker?.rcPending ?? [];
   if (pendingRcFiles.length > 0) {
     return {
@@ -1075,11 +1121,6 @@ export function computePathInstallStatus(opts: {
       outdatedRcFiles: outdatedRcFiles.map((path) => tildify(path, home)),
     };
   }
-  const candidates = new Set<string>([
-    ...targets.map((target) => target.path),
-    ...(marker?.rcFiles ?? []),
-  ]);
-  const installed = [...candidates].some((path) => probeRcBlock(path, fs, logger) === 'held');
   const missingRcBlock =
     marker !== null &&
     targets.some(
@@ -1109,7 +1150,7 @@ export function computePathInstallStatus(opts: {
     commandName: COMMAND,
     shellDetected,
     rcFilesToTouch,
-    state: installed ? 'installed' : 'not-installed',
+    state,
     ...(needsFix ? { needsFix: true as const } : {}),
     ...(waitsForInstalledApp ? { waitsForInstalledApp: true as const } : {}),
   };
@@ -1141,11 +1182,14 @@ export function computePathInstallDescriptor(opts: {
   const installerOwnsPath = (opts.platform ?? process.platform) === 'win32';
   return {
     commandName: COMMAND,
-    shellDetected: shellDetected && !installerOwnsPath,
+    shellDetected,
     rcFilesToTouch,
     alreadyInstalled:
       installerOwnsPath ||
-      (state === 'installed' && needsFix !== true && waitsForInstalledApp !== true),
+      (state === 'installed' &&
+        needsFix !== true &&
+        waitsForInstalledApp !== true &&
+        isTerminalCommandOn(opts)),
   };
 }
 
@@ -1195,20 +1239,20 @@ export function removePathShimFromRcFiles(opts: {
 }): RemovePathShimResult {
   const { home, fs = defaultFsOps, logger = DEFAULT_LOGGER } = opts;
   const marker = readMarker(opts, fs, logger);
-  const okOwnedFishConfs = [fishConfPath(home), ...retiredFishConfPaths(home)];
   const candidates = new Set<string>([
     ...rcTargets(home, (opts.env ?? process.env).SHELL, fs, opts.platform).map(
       (target) => target.path,
     ),
     ...(marker?.rcFiles ?? []),
-    ...okOwnedFishConfs,
+    fishConfPath(home),
+    ...retiredFishConfPaths(home),
   ]);
   const unreadable: string[] = [];
-  const edits: Array<{ path: string; next: string }> = [];
+  const edits: Array<{ path: string; next: string | null }> = [];
   for (const path of candidates) {
     let prior: string | null;
     try {
-      prior = readUnlessMissing(path, fs);
+      prior = readBytesUnlessMissing(path, fs);
     } catch (err) {
       logRcBlockRemoveFailed(path, err, logger);
       unreadable.push(path);
@@ -1216,7 +1260,9 @@ export function removePathShimFromRcFiles(opts: {
     }
     if (prior === null) continue;
     const next = removePathShimBlocks(prior, CHANNEL);
-    if (next !== prior) edits.push({ path, next });
+    if (next === prior) continue;
+    const ours = pathShimMadeFile(prior, CHANNEL) && !isSymbolicLink(path, fs);
+    edits.push({ path, next: ours ? null : next });
   }
   if (unreadable.length > 0) {
     return {
@@ -1248,18 +1294,19 @@ export function removePathShimFromRcFiles(opts: {
   const unwritable: string[] = [];
   for (const { path, next } of edits) {
     try {
-      if (next.trim() === '' && okOwnedFishConfs.includes(path)) {
-        fs.unlinkSync(path);
-      } else {
-        fs.writeFileSync(path, next);
-      }
+      if (next === null) fs.unlinkSync(path);
+      else writeBytes(path, next, fs);
     } catch (err) {
       logRcBlockRemoveFailed(path, err, logger);
       unwritable.push(path);
       continue;
     }
     strippedFiles.push(path);
-    logger.event({ event: 'path-install-rc-block-removed', path: tildify(path, home) });
+    logger.event({
+      event: 'path-install-rc-block-removed',
+      path: tildify(path, home),
+      fileDeleted: next === null,
+    });
   }
   logger.event({
     event: 'path-install-consent-declined',

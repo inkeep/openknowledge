@@ -180,8 +180,9 @@ describe('Cloud terminal command PATH block', () => {
 
   test('turning it off reads as off even when a block could not be stripped', async () => {
     const userHome = home();
-    await consent(userHome, '/bin/zsh');
     const zshrc = join(userHome, '.zshrc');
+    writeFileSync(zshrc, 'export FOO=1\n');
+    await consent(userHome, '/bin/zsh');
     removePathShimFromRcFiles({
       home: userHome,
       platform: 'darwin',
@@ -287,8 +288,9 @@ describe('a broken consented Cloud terminal command', () => {
 
   test('turning it off when a block could not be stripped offers no fix for the link it removed', async () => {
     const userHome = home();
-    await consent(userHome, '/bin/zsh');
     const zshrc = join(userHome, '.zshrc');
+    writeFileSync(zshrc, 'export FOO=1\n');
+    await consent(userHome, '/bin/zsh');
     const link = join(pathShimBinDir('cloud', userHome), 'openknowledge-cloud');
     rmSync(link);
     expect(status(userHome)).toMatchObject({ state: 'installed', needsFix: true });

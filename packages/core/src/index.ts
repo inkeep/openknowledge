@@ -655,6 +655,7 @@ export {
   pathShimBlockRe,
   pathShimFishConfFileName,
   pathShimHomeDirName,
+  pathShimMadeFile,
   pathShimMarkerPath,
   removePathShimBlocks,
   retiredPathShimBlockLabels,
