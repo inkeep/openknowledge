@@ -1,4 +1,12 @@
-import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  createEvent,
+  fireEvent,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react';
 import { useEffect, useState } from 'react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
@@ -2114,6 +2122,8 @@ test('a blocker disables Move to cloud even while pages wait, and Check again cl
   const start = screen.getByRole('button', { name: 'Move to cloud' });
   expect(start).toBeDisabled();
   expect(start).toHaveAccessibleDescription(BLOCKERS_HEADING);
+  await reviewSeen();
+  await userEvent.keyboard('{Enter}');
 
   await userEvent.click(within(blockers).getByRole('button', { name: 'Check again' }));
 
@@ -2489,6 +2499,28 @@ async function waitForDestination() {
   await screen.findByTestId('add-to-cloud-destination');
 }
 
+async function reviewHasFocus() {
+  await waitFor(() => {
+    const title = screen.getByRole('heading', { name: 'Review what moves to the cloud' });
+    expect([screen.getByRole('dialog'), title]).toContain(document.activeElement);
+  });
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+}
+
+const UNREAD_REVIEW_MS = 500;
+const REVIEW_SEEN_MS = UNREAD_REVIEW_MS + 100;
+
+function pressEnterAt(target: HTMLElement, timeStamp: number) {
+  const press = createEvent.keyDown(target, { key: 'Enter' });
+  Object.defineProperty(press, 'timeStamp', { value: timeStamp });
+  fireEvent(target, press);
+}
+
+async function reviewSeen() {
+  await reviewHasFocus();
+  await new Promise((resolve) => setTimeout(resolve, REVIEW_SEEN_MS));
+}
+
 async function goToReview() {
   await urlReady();
   await userEvent.click(screen.getByRole('button', { name: 'Review' }));
@@ -2503,6 +2535,19 @@ describe('AddToCloudDialog destination', () => {
     await userEvent.fill(screen.getByRole('textbox', { name: 'Brain name' }), '   ');
     expect(screen.getByTestId('add-to-cloud-name-error').textContent).toBe('Enter a brain name.');
     await userEvent.click(screen.getByTestId('add-to-cloud-review-button'));
+    expect(screen.queryByTestId('add-to-cloud-review')).toBeNull();
+  });
+
+  test('Enter in a blank brain name keeps focus there, says what is missing and does not open the review', async () => {
+    const { bridge } = destinationBridge({ preview: { projectName: '' } });
+    renderDialog(bridge);
+    const name = await screen.findByRole('textbox', { name: 'Brain name' });
+    expect(screen.queryByTestId('add-to-cloud-name-error')).toBeNull();
+    await userEvent.type(name, '{Enter}');
+    expect((await screen.findByTestId('add-to-cloud-name-error')).textContent).toBe(
+      'Enter a brain name.',
+    );
+    expect(name).toHaveFocus();
     expect(screen.queryByTestId('add-to-cloud-review')).toBeNull();
   });
 
@@ -2529,6 +2574,121 @@ describe('AddToCloudDialog destination', () => {
 });
 
 describe('AddToCloudDialog review', () => {
+  test('Enter in the brain name opens the review, and Enter there starts the move once', async () => {
+    const { bridge, cloud } = destinationBridge();
+    renderDialog(bridge);
+    const name = await screen.findByRole('textbox', { name: 'Brain name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Roadmap{Enter}');
+
+    await reviewSeen();
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Enter}');
+    await screen.findByTestId('add-to-cloud-starting');
+    expect(cloud.convertStart).toHaveBeenCalledTimes(1);
+    expect(cloud.convertStart.mock.calls[0]?.[0]).toMatchObject({
+      workspaceId: 'ws-acme',
+      name: 'Roadmap',
+    });
+  });
+
+  test('holding Enter in the brain name stops at the review until it is pressed again', async () => {
+    const { bridge, cloud } = destinationBridge();
+    renderDialog(bridge);
+    await urlReady();
+    screen.getByRole('textbox', { name: 'Brain name' }).focus();
+    await userEvent.keyboard('{Enter>10/}');
+    await reviewSeen();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter', repeat: true });
+    expect(screen.getByRole('button', { name: 'Move to cloud' })).toBeEnabled();
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(cloud.convertStart).toHaveBeenCalledTimes(1));
+  });
+
+  test('Enter on a control in the review uses that control instead of starting the move', async () => {
+    const { bridge, cloud } = destinationBridge();
+    renderDialog(bridge);
+    await goToReview();
+    await reviewSeen();
+
+    screen.getByTestId('add-to-cloud-stays-secret-file-toggle').focus();
+    await userEvent.keyboard('{Enter}');
+    expect(await screen.findByTestId('add-to-cloud-stays-secret-file-files')).toBeVisible();
+
+    screen.getByRole('button', { name: 'Back' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitForDestination();
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+  });
+
+  test('a second Enter pressed while the URL is still being checked does not start the move', async () => {
+    const { bridge, cloud } = destinationBridge();
+    const check = Promise.withResolvers<CloudConvertAliasPreviewResult>();
+    cloud.convertAliasPreview.mockReturnValue(check.promise);
+    renderDialog(bridge);
+    const name = await screen.findByRole('textbox', { name: 'Brain name' });
+    await userEvent.type(name, '{Enter}');
+    expect(screen.getByRole('button', { name: 'Review' })).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('add-to-cloud-url-announcement')).toHaveTextContent(
+      'Checking the URL',
+    );
+    await waitFor(() => expect(cloud.convertAliasPreview).toHaveBeenCalled());
+
+    const beforeReview = performance.now();
+    await act(async () => check.resolve({ ok: true, alias: 'team-notes' }));
+    expect(screen.getByRole('button', { name: 'Move to cloud' })).toBeEnabled();
+    const afterReview = performance.now();
+    const dialog = screen.getByRole('dialog');
+    pressEnterAt(dialog, beforeReview + UNREAD_REVIEW_MS - 1);
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+
+    pressEnterAt(dialog, afterReview + UNREAD_REVIEW_MS);
+    await waitFor(() => expect(cloud.convertStart).toHaveBeenCalledTimes(1));
+  });
+
+  test('editing the name after Enter keeps the review closed until it is asked for again', async () => {
+    const { bridge, cloud } = destinationBridge();
+    const check = Promise.withResolvers<CloudConvertAliasPreviewResult>();
+    cloud.convertAliasPreview.mockReturnValue(check.promise);
+    renderDialog(bridge);
+    const name = await screen.findByRole('textbox', { name: 'Brain name' });
+    await userEvent.clear(name);
+    await userEvent.type(name, 'Road{Enter}map');
+    await act(async () => check.resolve({ ok: true, alias: 'team-notes' }));
+
+    await urlReady();
+    expect(name).toHaveFocus();
+    expect(name).toHaveValue('Roadmap');
+    expect(screen.queryByTestId('add-to-cloud-review')).toBeNull();
+  });
+
+  test('Enter while the dialog is closing does not resume an earlier move', async () => {
+    const { bridge, cloud } = destinationBridge({
+      preview: {
+        pendingCreations: [
+          { workspaceId: 'ws-acme', name: 'Team Notes', alias: 'team-notes', audience: 'team' },
+        ],
+      },
+    });
+    function ClosableDialog() {
+      const [open, setOpen] = useState(true);
+      return <AddToCloudDialog open={open} onOpenChange={setOpen} bridge={bridge} />;
+    }
+    renderWithI18n(<ClosableDialog />);
+    await goToReview();
+    await reviewSeen();
+    const dialog = screen.getByRole('dialog');
+
+    fireEvent.keyDown(dialog, { key: 'Escape' });
+    expect(dialog).toBeInTheDocument();
+    fireEvent.keyDown(dialog, { key: 'Enter' });
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(cloud.convertStart).not.toHaveBeenCalled();
+  });
+
   test('a Git folder can sync on its checked-out branches without a confirmation tick, and they reach convertStart', async () => {
     const { bridge, cloud } = destinationBridge({
       preview: {

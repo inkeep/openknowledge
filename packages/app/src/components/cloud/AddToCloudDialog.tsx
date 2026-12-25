@@ -121,6 +121,8 @@ interface Destination {
 
 const EMPTY_DESTINATION: Destination = { workspaceId: null, name: '', teamAudience: 'team' };
 
+const UNREAD_REVIEW_MS = 500;
+
 const NO_PREVIEW_YET: AddToCloudPreview = { kind: 'loading', previous: null };
 
 type DestinationWorkspace = CloudConvertReadyPreview['workspaces'][number];
@@ -216,6 +218,7 @@ export function AddToCloudDialog({
   const { t } = useLingui();
   const recordMoveStartAccepted = use(MoveStartAcceptedContext);
   const idPrefix = useId();
+  const destinationFormId = `${idPrefix}-destination-form`;
   const workspaceTriggerId = `${idPrefix}-workspace`;
   const updateNoteId = `${idPrefix}-workspace-update`;
   const workspaceErrorId = `${idPrefix}-workspace-error`;
@@ -247,6 +250,7 @@ export function AddToCloudDialog({
   const focusNameOnReadyRef = useRef(false);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const startButtonRef = useRef<HTMLButtonElement | null>(null);
+  const reviewOpenedAtRef = useRef(0);
   const checkingAgainRef = useRef(false);
   const timesLeftRef = useRef(0);
   const focusReturn = useDialogFocusReturn(open, popupRef);
@@ -573,6 +577,17 @@ export function AddToCloudDialog({
     else void closeDialog(closeFailed);
   };
 
+  const editDestination = (change: Partial<Destination>) => {
+    setReviewWhenChecked(false);
+    setDraft({ ...destination, ...change });
+  };
+
+  const openReview = () => {
+    reviewOpenedAtRef.current = performance.now();
+    send({ kind: 'review-chosen' });
+    focusAfterStep('review');
+  };
+
   const onReview = () => {
     setDestinationSubmitted(true);
     if (preview === null) return;
@@ -597,8 +612,7 @@ export function AddToCloudDialog({
       setReviewWhenChecked(true);
       return;
     }
-    send({ kind: 'review-chosen' });
-    focusAfterStep('review');
+    openReview();
   };
 
   const aliasStatus = aliasPreview.preview.status;
@@ -608,8 +622,7 @@ export function AddToCloudDialog({
       nameInputRef.current?.focus();
       return;
     }
-    send({ kind: 'review-chosen' });
-    focusAfterStep('review');
+    openReview();
   });
   useEffect(() => {
     if (reviewWhenChecked && aliasStatus !== 'checking') reviewOnceChecked();
@@ -629,7 +642,9 @@ export function AddToCloudDialog({
     !closePending;
 
   const onStart = async () => {
-    if (!startable || preview === null || selectedWorkspace === null || alias === null) return;
+    if (!open || !startable || preview === null || selectedWorkspace === null || alias === null) {
+      return;
+    }
     send({ kind: 'start-chosen' });
     setClosing('idle');
     let result: CloudConvertStartResult | null = null;
@@ -863,7 +878,15 @@ export function AddToCloudDialog({
 
   const destinationBody =
     preview === null ? null : (
-      <div className="flex flex-col gap-6" data-testid="add-to-cloud-destination">
+      <form
+        id={destinationFormId}
+        onSubmit={(event) => {
+          event.preventDefault();
+          onReview();
+        }}
+        className="flex flex-col gap-6"
+        data-testid="add-to-cloud-destination"
+      >
         {workspaces.length === 0 ? (
           <p className="text-1sm text-muted-foreground" data-testid="add-to-cloud-no-workspaces">
             <Trans>
@@ -883,7 +906,7 @@ export function AddToCloudDialog({
               }))}
               value={selectedWorkspace?.workspaceId ?? null}
               onValueChange={(next) => {
-                if (next !== null) setDraft({ ...destination, workspaceId: next });
+                if (next !== null) editDestination({ workspaceId: next });
               }}
             >
               <SelectTrigger
@@ -978,7 +1001,7 @@ export function AddToCloudDialog({
             value={destination.name}
             onValueChange={(name) => {
               setNameTouched(true);
-              setDraft({ ...destination, name });
+              editDestination({ name });
             }}
             autoComplete="off"
             data-testid="add-to-cloud-name"
@@ -1038,7 +1061,9 @@ export function AddToCloudDialog({
                     ? t`You don't have permission to create brains in this workspace.`
                     : aliasPreview.preview.status === 'failed'
                       ? t`Couldn't check the URL.`
-                      : null
+                      : reviewWhenChecked
+                        ? t`Checking the URL`
+                        : null
           }
         />
 
@@ -1051,7 +1076,7 @@ export function AddToCloudDialog({
               items={audienceItems}
               value={audience}
               onValueChange={(next) => {
-                if (next !== null) setDraft({ ...destination, teamAudience: audienceOf(next) });
+                if (next !== null) editDestination({ teamAudience: audienceOf(next) });
               }}
             >
               <SelectTrigger
@@ -1079,7 +1104,7 @@ export function AddToCloudDialog({
             </Select>
           </div>
         ) : null}
-      </div>
+      </form>
     );
 
   const signInOffered =
@@ -1104,6 +1129,13 @@ export function AddToCloudDialog({
           return titleRef.current ?? true;
         }}
         finalFocus={() => focusReturn.restore()}
+        onKeyDown={(event) => {
+          if (step !== 'review' || event.key !== 'Enter' || event.repeat) return;
+          if (event.timeStamp - reviewOpenedAtRef.current < UNREAD_REVIEW_MS) return;
+          if (event.target === popupRef.current || event.target === titleRef.current) {
+            void onStart();
+          }
+        }}
         data-testid="add-to-cloud-dialog"
       >
         <DialogHeader>
@@ -1259,14 +1291,17 @@ export function AddToCloudDialog({
                 </Button>
               ) : (
                 <Button
-                  type="button"
-                  onClick={onReview}
+                  type="submit"
+                  form={destinationFormId}
                   disabled={preview === null || previewBusy || creatableWorkspaces.length === 0}
                   aria-describedby={needsWorkspaceUpdate ? updateNoteId : undefined}
                   aria-busy={reviewWhenChecked || undefined}
                   data-testid="add-to-cloud-review-button"
                 >
-                  <Trans>Review</Trans>
+                  {reviewWhenChecked ? <Spinner aria-hidden="true" role="presentation" /> : null}
+                  <span>
+                    <Trans>Review</Trans>
+                  </span>
                 </Button>
               )}
             </>
