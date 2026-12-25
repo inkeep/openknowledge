@@ -188,7 +188,7 @@ export async function updateSavedTheme(
 
 export type SavedThemeDeleteResult =
   | { ok: true; existed: false }
-  | { ok: true; existed: true; filename: string; scheme: Base16Scheme }
+  | { ok: true; existed: true; filename: string; scheme: Base16Scheme; revision: string }
   | { ok: false; code: 'ambiguous-id' | 'invalid-id' | 'unusable-theme' }
   | SavedThemeLockTimeoutResult;
 
@@ -229,7 +229,7 @@ export async function deleteSavedTheme(
 
       tracedUnlinkSync(join(root, filename));
       recordSavedThemeDelete();
-      return { ok: true, existed: true, filename, scheme: entry.scheme };
+      return { ok: true, existed: true, filename, scheme: entry.scheme, revision: entry.revision };
     },
     params.lockTimeoutMs,
   );

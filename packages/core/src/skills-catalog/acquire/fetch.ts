@@ -3,8 +3,14 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { promisify } from 'node:util';
-import { GitFetchFailedError, SkillFetchError, SkillSubpathNotFoundError } from './errors.ts';
-import { ALLOWED_GIT_TRANSPORTS, type SourceSpec } from './source-spec.ts';
+import { gitReadExecutables } from '../../git/git-executable.ts';
+import {
+  GitFetchFailedError,
+  GitMissingError,
+  SkillFetchError,
+  SkillSubpathNotFoundError,
+} from './errors.ts';
+import { ALLOWED_GIT_TRANSPORTS, addressWithoutSecrets, type SourceSpec } from './source-spec.ts';
 import { fetchWellKnownSkill, type WellKnownFetchOptions } from './well-known.ts';
 
 const execFileAsync = promisify(execFile);
@@ -140,31 +146,49 @@ function runGit(args: readonly string[], deadline: number, stdin?: string): Prom
   return run;
 }
 
-function withoutUrlCredentials(text: string): string {
-  return text.replace(/(\bhttps?:\/\/)[^\s/@]+@/gi, '$1***@');
+function namedSource(url: string): string {
+  return addressWithoutSecrets(url) ?? 'the source';
 }
 
-function gitFailureReason(e: unknown): string {
+function gitFailureReason(url: string, e: unknown): string {
   const stderr =
     e instanceof Error && 'stderr' in e && typeof e.stderr === 'string' ? e.stderr.trim() : '';
-  return withoutUrlCredentials(stderr !== '' ? stderr : e instanceof Error ? e.message : String(e));
+  const reason = stderr !== '' ? stderr : e instanceof Error ? e.message : String(e);
+  const named = namedSource(url);
+  const urlWithoutUser = url.replace(/\/\/[^/@]*@/, '//');
+  return [`${url}/`, url, `${urlWithoutUser}/`, urlWithoutUser]
+    .reduce((text, printed) => text.replaceAll(printed, () => named), reason)
+    .replace(/\b(?:https?|ssh|git):\/\/(?:[^\s/@]*@)?[^\s'"]*/gi, namedSource);
 }
 
 function gitCloneFailed(url: string, e: unknown, earlierFailure?: string): GitFetchFailedError {
-  const reason = gitFailureReason(e);
+  const reason = gitFailureReason(url, e);
   const earlier =
     earlierFailure === undefined || earlierFailure === reason
       ? ''
       : `. Fetching only part of the repository had failed first: ${earlierFailure}`;
-  return new GitFetchFailedError(
-    withoutUrlCredentials(`git clone failed for ${url}: ${reason}${earlier}`),
-  );
+  return new GitFetchFailedError(`git clone failed for ${namedSource(url)}: ${reason}${earlier}`);
 }
 
 function gitFetchTimedOut(url: string): GitFetchFailedError {
   return new GitFetchFailedError(
-    withoutUrlCredentials(`Fetching ${url} hit the ${GIT_FETCH_BUDGET_MS / 1000}-second limit.`),
+    `Fetching ${namedSource(url)} hit the ${GIT_FETCH_BUDGET_MS / 1000}-second limit.`,
   );
+}
+
+function gitMissing(url: string): GitMissingError {
+  return new GitMissingError(
+    `Fetching ${namedSource(url)} needs Git, which wasn't found on this computer. Install Git, then try again.`,
+  );
+}
+
+function failureOfEveryClone(
+  url: string,
+  e: unknown,
+  deadline: number,
+): GitFetchFailedError | undefined {
+  if (budgetSpent(e, deadline)) return gitFetchTimedOut(url);
+  return gitReadExecutables(process.env, []).next().done ? gitMissing(url) : undefined;
 }
 
 async function cloneWholeRepository(
@@ -177,7 +201,7 @@ async function cloneWholeRepository(
     await runGit(['clone', '-q', '--depth', '1', '--', url, tmp], deadline);
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
-    throw budgetSpent(e, deadline) ? gitFetchTimedOut(url) : gitCloneFailed(url, e, earlierFailure);
+    throw failureOfEveryClone(url, e, deadline) ?? gitCloneFailed(url, e, earlierFailure);
   }
   return tmp;
 }
@@ -222,16 +246,17 @@ async function cloneOnlyFolders(
     if (unselected.length === 0) return tmp;
     console.warn(
       '[skills-catalog] sparse checkout left the subpath unselected, cloning the whole repository',
-      { url: withoutUrlCredentials(url), subpath: unselected.join(', ') },
+      { url: namedSource(url), subpath: unselected.join(', ') },
     );
     rmSync(tmp, { recursive: true, force: true });
     return { failure: `sparse checkout left ${unselected.join(', ')} unselected` };
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
-    if (budgetSpent(e, deadline)) throw gitFetchTimedOut(url);
-    const failure = gitFailureReason(e);
+    const final = failureOfEveryClone(url, e, deadline);
+    if (final !== undefined) throw final;
+    const failure = gitFailureReason(url, e);
     console.warn('[skills-catalog] sparse clone failed, cloning the whole repository', {
-      url: withoutUrlCredentials(url),
+      url: namedSource(url),
       subpath,
       err: new Error(failure),
     });
@@ -268,10 +293,11 @@ async function cloneSkillFilesOnly(
     return tmp;
   } catch (e) {
     rmSync(tmp, { recursive: true, force: true });
-    if (budgetSpent(e, deadline)) throw gitFetchTimedOut(url);
-    const failure = gitFailureReason(e);
+    const final = failureOfEveryClone(url, e, deadline);
+    if (final !== undefined) throw final;
+    const failure = gitFailureReason(url, e);
     console.warn('[skills-catalog] skill listing clone failed, cloning the whole repository', {
-      url: withoutUrlCredentials(url),
+      url: namedSource(url),
       err: new Error(failure),
     });
     return { failure };

@@ -154,7 +154,7 @@ function storedTheme(entry: SavedThemeEntry): StoredTheme {
   const theme = LocalSettingsThemeRecordSchema.safeParse({
     schemaVersion: SETTINGS_THEME_SCHEMA_VERSION,
     id: entry.id,
-    etag: `"${settingsDigest([THIS_COMPUTER, entry.id, entry.scheme])}"`,
+    etag: `"${settingsDigest([THIS_COMPUTER, entry.id, entry.revision, entry.scheme])}"`,
     scheme: entry.scheme,
     createdAt: null,
   });

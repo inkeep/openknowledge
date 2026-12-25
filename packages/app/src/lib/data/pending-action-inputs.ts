@@ -62,6 +62,7 @@ export function useLandedReadOrder(readKey: QueryKey | null): ServerReadOrder | 
   return useSyncExternalStore(
     (notify) =>
       client.getQueryCache().subscribe((event) => {
+        if (event.type !== 'updated' && event.type !== 'removed') return;
         if (event.query.queryHash === readHash) notify();
       }),
     landedOrder,

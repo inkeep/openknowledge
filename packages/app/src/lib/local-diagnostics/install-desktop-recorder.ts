@@ -3,6 +3,7 @@ import { clients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { deviceSettingsReadOptions } from '@/settings/root/device-settings';
 import { namedSettingEntry } from '@/settings/root/setting-names';
+import { storedChoice, UNUSABLE_CHOICE } from '@/settings/root/stored-choice';
 import { type FollowRecording, installLocalDiagnosticRecorder } from './install-recorder';
 
 // precedent #project-scope-as-one-unit app-wide: a desktop window records once for the page's life, however many times its start runs.
@@ -27,9 +28,13 @@ function install(): () => void {
       }),
       enabled: false,
     });
+    let applied = false;
     const refresh = () => {
       const read = observer.getCurrentResult();
-      if (read.status === 'success') apply(namedSettingEntry(read.data, name));
+      if (read.status !== 'success') return;
+      if (applied && storedChoice(read.data, name) === UNUSABLE_CHOICE) return;
+      applied = true;
+      apply(namedSettingEntry(read.data, name));
     };
     const stopObserving = observer.subscribe(refresh);
     refresh();

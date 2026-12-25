@@ -28,7 +28,8 @@ import {
 } from 'vitest';
 import { configureTestGitRepository } from '../../../../../test-support/configure-git-fixture.test-helper.ts';
 import { REFUSED_LOOPBACK_ORIGIN } from '../../../../../test-support/refused-loopback.test-helper.ts';
-import { GitFetchFailedError } from './errors.ts';
+import { gitReadExecutables } from '../../git/git-executable.ts';
+import { GitFetchFailedError, GitMissingError } from './errors.ts';
 import {
   fetchSource,
   fetchSourceListing,
@@ -36,6 +37,8 @@ import {
   SkillSubpathNotFoundError,
 } from './fetch.ts';
 import { discoverSkillDirs, parseSkillDir, readSkillDirMeta } from './parse.ts';
+
+vi.mock(import('../../git/git-executable.ts'), { spy: true });
 
 const OUTSIDE_SUBPATH_BLOB_BYTES = 2_000_000;
 const POSIX_NAMES = process.platform !== 'win32';
@@ -575,10 +578,11 @@ describe('git fetch errors', () => {
   });
 
   test('a fetch that runs out of time says it hit the 60-second limit instead of listing git arguments', async () => {
+    const url = `${servedUrl('filtering')}?private_token=hunter2-secret`;
     for (const attempt of [
-      () => fetchSource({ kind: 'git', url: servedUrl('filtering') }),
-      () => fetchSource({ kind: 'git', url: servedUrl('filtering'), subpath: 'skills/alpha' }),
-      () => fetchSourceListing({ kind: 'git', url: servedUrl('filtering') }),
+      () => fetchSource({ kind: 'git', url }),
+      () => fetchSource({ kind: 'git', url, subpath: 'skills/alpha' }),
+      () => fetchSourceListing({ kind: 'git', url }),
     ]) {
       const clock = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(61_000);
       onTestFinished(() => clock.mockRestore());
@@ -595,8 +599,58 @@ describe('git fetch errors', () => {
     expect(bytesServed).toBe(0);
   });
 
+  test.each([
+    [
+      'https://someone:hunter2-secret@example.test/team/skills.git?private_token=hunter2-secret#hunter2-secret',
+      'https://example.test/team/skills.git',
+    ],
+    [
+      'ssh://someone:hunter2-secret@example.test/team/skills.git',
+      'ssh://example.test/team/skills.git',
+    ],
+    ['git@example.test:team/skills.git', 'the source'],
+  ])(
+    'on a computer without Git the error for %s says that %s needs Git, after one attempt',
+    async (url, named) => {
+      vi.stubEnv('PATH', mkdtempSync(join(root, 'no-git-')));
+      for (const attempt of [
+        () => fetchSource({ kind: 'git', url }),
+        () => fetchSource({ kind: 'git', url, subpath: 'skills/alpha' }),
+        () => fetchSourceListing({ kind: 'git', url }),
+      ]) {
+        const error = await attempt().then(
+          () => undefined,
+          (e: unknown) => e,
+        );
+        expect(error).toBeInstanceOf(GitFetchFailedError);
+        expect((error as Error).message).toBe(
+          `Fetching ${named} needs Git, which wasn't found on this computer. Install Git, then try again.`,
+        );
+      }
+      expect(warn).not.toHaveBeenCalled();
+    },
+  );
+
+  test.runIf(POSIX_NAMES)(
+    'on a Mac whose only Git is the placeholder for the developer tools the error says that the source needs Git',
+    async () => {
+      const tools = mkdtempSync(join(root, 'placeholder-git-'));
+      const placeholder = join(tools, 'git');
+      writeFileSync(placeholder, '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+      vi.stubEnv('PATH', tools);
+      const macShim = { path: placeholder, developerDirectoryGits: [] };
+      vi.mocked(gitReadExecutables).mockImplementationOnce((env, fallbacks, shim = macShim) =>
+        gitReadExecutables(env, fallbacks, shim),
+      );
+
+      await expect(
+        fetchSource({ kind: 'git', url: 'https://example.test/team/skills.git' }),
+      ).rejects.toThrow(GitMissingError);
+    },
+  );
+
   test('credentials in a source URL stay out of errors and warnings', async () => {
-    const url = `${REFUSED_LOOPBACK_ORIGIN.replace('http://', 'http://someone:hunter2-secret@')}/team/skills.git`;
+    const url = `${REFUSED_LOOPBACK_ORIGIN.replace('http://', 'http://someone:hunter2-secret@')}/team/o'neil.git?private_token=hunter2-secret`;
     for (const attempt of [
       () => fetchSource({ kind: 'git', url, subpath: 'skills/alpha' }),
       () => fetchSourceListing({ kind: 'git', url }),
@@ -606,7 +660,9 @@ describe('git fetch errors', () => {
         (e: unknown) => e,
       );
       expect(error).toBeInstanceOf(SkillFetchError);
-      expect((error as Error).message).toContain('http://***@127.0.0.1:4/team/skills.git');
+      expect((error as Error).message).toMatch(
+        /^git clone failed for http:\/\/127\.0\.0\.1:4\/team\/o'neil\.git: fatal: unable to access 'http:\/\/127\.0\.0\.1:4\/team\/o'neil\.git': /,
+      );
       expect((error as Error).message).not.toContain('hunter2-secret');
     }
     expect(warn).toHaveBeenCalledTimes(2);

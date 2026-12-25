@@ -1,4 +1,8 @@
-export { GitFetchFailedError, WebsiteSkillPolicyError } from './acquire/errors.ts';
+export {
+  GitFetchFailedError,
+  GitMissingError,
+  WebsiteSkillPolicyError,
+} from './acquire/errors.ts';
 export {
   ALLOWED_GIT_TRANSPORTS,
   type Fetched,
@@ -42,6 +46,7 @@ export {
   resolveSkillsShImportSource,
 } from './acquire/skills-sh.ts';
 export {
+  addressWithoutSecrets,
   parseSkillsShWebsiteSource,
   type SkillsShWebsiteSource,
 } from './acquire/source-spec.ts';

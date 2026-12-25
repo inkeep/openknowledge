@@ -2503,7 +2503,8 @@ function observeRecordingDelivery() {
 test('a brain the Cloud app starts Off pauses and resumes recording in the same server', async () => {
   const folder = folderWithNote('recording');
   const app = await connect(await startAppHost({ env: diagnosticsEnv() }));
-  const page = await openPageSession(await readEndpoint(app));
+  const value = await readEndpoint(app);
+  const page = await openPageSession(value);
   sessions.push(page);
   await setRecording(page, false);
   const heldDeliveries: string[] = [];
@@ -2564,6 +2565,25 @@ test('a brain the Cloud app starts Off pauses and resumes recording in the same 
       await expect.poll(timings, { timeout: 10000 }).toContain(message);
     }
   }
+  await setRecording(page, false);
+  await expect
+    .poll(() => changes, { timeout: 10000 })
+    .toContainEqual({ origin, record: false, status: 200 });
+  changes.length = 0;
+  const events = await eventStream(value);
+  const replaceSettings = (yaml: string) => {
+    const file = join(hostHome.paths.stateRoot, 'settings.yml');
+    writeFileSync(`${file}.next`, yaml);
+    renameSync(`${file}.next`, file);
+  };
+  replaceSettings('diagnostics: nope\n');
+  await vi.waitFor(() => expect(events).toContain('settings'), { timeout: 10_000 });
+  await thisComputersBrains(value);
+  replaceSettings('diagnostics:\n  record: false\n');
+  await expect
+    .poll(() => changes, { timeout: 10000 })
+    .toContainEqual({ origin, record: false, status: 200 });
+  expect(changes).not.toContainEqual({ origin, record: true, status: 200 });
   expect(timings()).toContain('first-enabled-record');
   expect(timings()).not.toContain('before-first-enable');
   expect(timings()).not.toContain('while-recording-stopped');

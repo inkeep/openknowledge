@@ -29,6 +29,21 @@ test('caller-local website acquisition reports the public-address refusal', asyn
   expect(refusal).toMatchObject({ message: expect.not.stringContaining('git credentials') });
 });
 
+test('caller-local acquisition from a git address on a computer without Git says that Git is needed', async () => {
+  const caller = await context();
+  vi.stubEnv('PATH', caller.home);
+  const refusal = await acquireSkillSource(
+    'https://example.test/team/skills.git',
+    undefined,
+    caller,
+    false,
+  ).catch((error: unknown) => error);
+  expect(refusal).toMatchObject({
+    code: 'import-acquisition-failed',
+    message: expect.stringContaining('needs Git'),
+  });
+});
+
 test('ordinary caller-local acquisition failures retain the generic redacted message', async () => {
   const refusal = await acquireSkillSource('./missing', undefined, await context(), false).catch(
     (error: unknown) => error,

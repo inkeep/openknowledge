@@ -5,6 +5,8 @@ export class SkillRegistryUnreachableError extends SkillFetchError {}
 
 export class GitFetchFailedError extends SkillFetchError {}
 
+export class GitMissingError extends GitFetchFailedError {}
+
 export class SkillSubpathNotFoundError extends SkillFetchError {}
 
 export class SkillNotFoundError extends SkillFetchError {}

@@ -4,8 +4,10 @@ import { join, resolve } from 'node:path';
 import { pathspecArgs } from '@inkeep/openknowledge-core';
 import {
   acquiredBundleTooLarge,
+  addressWithoutSecrets,
   discoverSkillDirs,
   fetchSource,
+  GitMissingError,
   parseSource,
   readSkillDirMeta,
   resolveSkillsShImportSource,
@@ -24,19 +26,6 @@ const named = (paths: readonly string[]) => {
   const text = paths.join(', ');
   return text.length <= 4096 ? text : `${text.slice(0, 4096)}… (paths truncated)`;
 };
-
-function sourceLabel(source: string): string {
-  try {
-    const url = new URL(source);
-    url.username = '';
-    url.password = '';
-    url.search = '';
-    url.hash = '';
-    return url.href;
-  } catch {
-    return source;
-  }
-}
 
 function readBrainSkillFiles(dir: string, git: boolean) {
   const oversized = acquiredBundleTooLarge(dir);
@@ -170,7 +159,7 @@ export async function acquireSkillSource(
       dir: pick.dir,
       files,
       metadata: textOnly ? readSkillDirMeta(pick.dir) : undefined,
-      source: sourceLabel(source),
+      source: addressWithoutSecrets(source) ?? source,
       ref: fetched.ref,
       publisher: marketplace?.publisher,
       upstreamSkill: pick.name,
@@ -179,7 +168,7 @@ export async function acquireSkillSource(
   } catch (error) {
     cleanup?.();
     if (error instanceof SkillImportError) throw error;
-    if (error instanceof WebsiteSkillPolicyError)
+    if (error instanceof WebsiteSkillPolicyError || error instanceof GitMissingError)
       throw new SkillImportError('import-acquisition-failed', error.message);
     const operational =
       error instanceof SkillFetchError ||

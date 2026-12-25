@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, openSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { BASE16_SLOTS } from '@inkeep/openknowledge-core';
@@ -64,6 +64,31 @@ test('deleting a local theme returns the matching record without inventing times
     ok: false,
     refusal: { code: 'NOT_FOUND' },
   });
+});
+
+test('a repeated delete with the etag of a deleted theme leaves an unchanged theme created again in its place', async () => {
+  utimesSync(join(savedThemesDir(home), 'ocean.yaml'), 1, 1);
+  const themes = savedThemesInFolder({ home });
+  const before = themes.lookup('saved-ocean');
+  if (!before.ok) throw new Error('the theme did not load');
+  const { id, etag, scheme } = before.value;
+  const removal = { themeId: id, ifMatch: etag };
+  expect(await themes.delete(removal)).toMatchObject({ ok: true });
+  const restored = await themes.create({
+    schemaVersion: before.value.schemaVersion,
+    name: scheme.name,
+    scheme,
+  });
+  if (!restored.ok) throw new Error('the theme was not created again');
+  expect(restored.value).toMatchObject({ id, scheme });
+
+  const repeated = await themes.delete(removal);
+
+  expect(repeated).toMatchObject({
+    ok: false,
+    refusal: { code: 'PRECONDITION_FAILED', data: { etag: restored.value.etag } },
+  });
+  expect(themes.lookup(id)).toEqual(restored);
 });
 
 describe('reading one saved theme by its ID', () => {

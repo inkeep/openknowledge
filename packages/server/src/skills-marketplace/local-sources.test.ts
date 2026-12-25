@@ -505,6 +505,21 @@ describe('a GitHub source the marketplace does not serve', () => {
     },
   );
 
+  test.each(failedFetches)(
+    'that needs Git while the marketplace is down says so for %s on a computer without Git',
+    async (_use, read) => {
+      vi.stubEnv('PATH', root);
+
+      const refused = await read(createLocalSkillSources(down)).catch((error: unknown) => error);
+
+      expect(refused).not.toBeInstanceOf(SkillRegistryUnreachableError);
+      expect(refused).toMatchObject({
+        message:
+          "Fetching https://github.com/acme/unlisted.git needs Git, which wasn't found on this computer. Install Git, then try again.",
+      });
+    },
+  );
+
   test.each([
     ['outside the repository', '../../outside', 'subpath escapes the clone'],
     ['the repository lacks', 'skills/absent', 'subpath not found in repo'],

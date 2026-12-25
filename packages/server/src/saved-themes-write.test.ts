@@ -468,6 +468,7 @@ describe('deleteSavedTheme', () => {
       existed: true,
       filename: 'gone.yaml',
       scheme: scheme('Gone'),
+      revision: expect.any(String),
     });
     expect(storeFiles()).toEqual([]);
     expect(readdirSync(join(home, '.openknowledge'))).toEqual(['themes']);
@@ -485,6 +486,7 @@ describe('deleteSavedTheme', () => {
       existed: true,
       filename: 'terse.yml',
       scheme: scheme('Terse'),
+      revision: expect.any(String),
     });
     expect(storeFiles()).toEqual([]);
   });
@@ -545,6 +547,7 @@ describe('deleteSavedTheme', () => {
       existed: true,
       filename: 'ocean.yaml',
       scheme: scheme('Lowercase stem'),
+      revision: expect.any(String),
     });
     expect(existsSync(lowercasePath)).toBe(false);
     expect(readFileSync(uppercasePath, 'utf-8')).toBe(uppercase);

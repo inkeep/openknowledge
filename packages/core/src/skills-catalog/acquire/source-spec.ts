@@ -23,6 +23,16 @@ export const ALLOWED_GIT_TRANSPORTS: readonly RegExp[] = [
   /^git@[^:]+:/,
 ];
 
+export function addressWithoutSecrets(source: string): string | undefined {
+  const url = URL.parse(source);
+  if (url === null) return undefined;
+  url.username = '';
+  url.password = '';
+  url.search = '';
+  url.hash = '';
+  return url.href;
+}
+
 export function isRegistryShorthandSource(raw: string): boolean {
   const source = raw.trim();
   return (

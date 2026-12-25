@@ -21,6 +21,7 @@ import {
   fetchSource,
   fetchSourceListing,
   GitFetchFailedError,
+  GitMissingError,
   inspectPluginBundleDir,
   inspectPluginSource,
   packMarkerOf,
@@ -112,7 +113,11 @@ async function acquireDirectly<T>(miss: unknown, acquire: () => Promise<T>): Pro
   try {
     return await acquire();
   } catch (error) {
-    if (!(miss instanceof SkillRegistryUnreachableError) || !(error instanceof GitFetchFailedError))
+    if (
+      !(miss instanceof SkillRegistryUnreachableError) ||
+      !(error instanceof GitFetchFailedError) ||
+      error instanceof GitMissingError
+    )
       throw error;
     log.info(
       { event: 'skill-source.direct-fetch-failed' },

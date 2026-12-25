@@ -1664,8 +1664,8 @@ export async function runBackgroundHost(
           return server ? [brain.lockDir] : [];
         }),
       readRecording: async () => {
-        const answer = await deviceSettings.read();
-        return answer.unreadable ? undefined : answer.settings['diagnostics.record'].value;
+        const { source, value } = (await deviceSettings.read()).settings['diagnostics.record'];
+        return source === 'chosen' || source === 'default' ? value : undefined;
       },
       send: async (server, record, signal) => {
         try {

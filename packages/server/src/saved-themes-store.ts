@@ -42,6 +42,7 @@ interface SavedThemeOk {
   id: string;
   filename: string;
   scheme: Base16Scheme;
+  revision: string;
 }
 
 type SavedThemeWarningCode =
@@ -309,14 +310,16 @@ export function readSavedThemeFile(root: string, filename: string): SavedThemeEn
   }
 
   let raw: string;
+  let revision: string;
   try {
-    const stat = fstatSync(fd);
+    const stat = fstatSync(fd, { bigint: true });
     if (!stat.isFile()) {
       return { ok: false, filename, id: derived.id, code: 'not-regular-file' };
     }
     if (stat.size > SAVED_THEME_FILE_BYTE_LIMIT) {
       return { ok: false, filename, id: derived.id, code: 'file-too-large' };
     }
+    revision = `${stat.ino}-${stat.mtimeNs}`;
 
     const buffer = Buffer.alloc(SAVED_THEME_FILE_BYTE_LIMIT + 1);
     let bytesRead = 0;
@@ -347,5 +350,5 @@ export function readSavedThemeFile(root: string, filename: string): SavedThemeEn
     recordSavedThemeParseFailure();
     return { ok: false, filename, id: derived.id, code: parsed.error.kind };
   }
-  return { ok: true, id: derived.id, filename, scheme: parsed.scheme };
+  return { ok: true, id: derived.id, filename, scheme: parsed.scheme, revision };
 }
