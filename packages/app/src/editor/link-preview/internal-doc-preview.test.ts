@@ -73,7 +73,7 @@ describe('extractDocTags', () => {
 describe('deriveContentFields', () => {
   test('derives tags and an excerpt that excludes frontmatter', () => {
     const md = '---\ntitle: Hidden\ntags: [x]\n---\n# Title\n\nThe body prose to preview.';
-    const fields = deriveContentFields(md, null);
+    const fields = deriveContentFields('notes.md', md, null);
     expect(fields.tags).toEqual(['x']);
     expect(fields.excerpt).toBe('The body prose to preview.');
     expect(fields.excerpt).not.toContain('Hidden');
@@ -81,10 +81,22 @@ describe('deriveContentFields', () => {
 
   test('scopes the excerpt to the anchored section', () => {
     const md = '## Overview\n\nOverview text.\n\n## Details\n\nDetails text.';
-    const fields = deriveContentFields(md, 'details');
+    const fields = deriveContentFields('guides/setup.md', md, 'details');
     expect(fields.excerpt).toContain('Details text.');
     expect(fields.excerpt).not.toContain('Overview text.');
   });
+
+  test.each(['scripts/helper.py', 'Makefile copy'])(
+    'quotes the first lines of %s, with no tags',
+    (documentPath) => {
+      const code = '---\ntags: [<Widget>]\n---\n\n# Setup\nprint("ready")\n';
+
+      expect(deriveContentFields(documentPath, code, 'setup')).toEqual({
+        tags: [],
+        excerpt: '--- tags: [<Widget>] ---',
+      });
+    },
+  );
 });
 
 const BRAIN_ID = 'project-1';

@@ -1,3 +1,4 @@
+import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { cleanup } from '@testing-library/react';
 import { type Editor, Extension } from '@tiptap/core';
 import { PluginKey } from '@tiptap/pm/state';
@@ -6,6 +7,8 @@ import StarterKit from '@tiptap/starter-kit';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { DOCUMENT_SCROLL_HOST_CLASS } from '../document-scrollports';
+import { sharedExtensions } from '../extensions/shared';
 import { createTriggerMatcher } from '../extensions/suggestion-ime';
 import { SuggestionList } from './SuggestionList';
 import { type SuggestionLookup, type SuggestionMenuProps, suggestionMenu } from './suggestion-menu';
@@ -128,4 +131,63 @@ test('undo takes back the text typed after a pick, then the pick, and leaves wha
   await userEvent.keyboard('{ControlOrMeta>}z{/ControlOrMeta}');
   await expect.poll(written).toBe('!ap');
   expect(shown()).toEqual([]);
+});
+
+async function openNote(markdown: string, caretAfter: string): Promise<HTMLElement> {
+  await page.viewport(1000, 800);
+  const content = new MarkdownManager({ extensions: sharedExtensions }).parse(markdown);
+  let opened: Editor | undefined;
+  function Pane() {
+    const editor = useEditor({ extensions: sharedExtensions, content });
+    opened = editor;
+    return (
+      <div className={DOCUMENT_SCROLL_HOST_CLASS} style={{ width: 900 }}>
+        <EditorContent editor={editor} style={{ maxWidth: 800 }} />
+      </div>
+    );
+  }
+  renderWithI18n(<Pane />);
+  await expect.poll(() => opened?.view.dom.textContent).toContain(caretAfter);
+  const editor = opened as Editor;
+  editor.state.doc.descendants((node, pos) => {
+    const at = node.text?.indexOf(caretAfter) ?? -1;
+    if (at !== -1) editor.commands.setTextSelection(pos + at + caretAfter.length);
+  });
+  editor.view.focus();
+  return editor.view.dom;
+}
+
+const COLUMNS = Array.from({ length: 16 }, (_, index) => `Column number ${index + 1}`);
+const WIDE_TABLE = [COLUMNS, COLUMNS.map(() => '---'), COLUMNS.map((_, index) => `cell ${index}.`)]
+  .map((cells) => `| ${cells.join(' | ')} |`)
+  .join('\n');
+
+test('an open list stays under its text when the table around it scrolls sideways, and drops its preview when the page narrows', async () => {
+  const note = await openNote(WIDE_TABLE, 'cell 2.');
+  await userEvent.keyboard(' /');
+  await expect.poll(shown).toContain('Heading 1');
+  const list = document.querySelector('[data-suggestion-popup]');
+  const table = note.querySelector('.tableWrapper');
+  const pane = note.closest<HTMLElement>(`.${DOCUMENT_SCROLL_HOST_CLASS}`);
+  if (!list || !table || !pane) throw new Error('setup: the list, table or page did not render');
+  const listLeft = () => Math.round(list.getBoundingClientRect().left);
+  const textLeft = () =>
+    Math.round(note.querySelector('[data-decoration-id]')?.getBoundingClientRect().left ?? NaN);
+  await document.fonts.ready;
+  await expect.poll(listLeft).toBe(textLeft());
+  const textBefore = textLeft();
+
+  table.scrollLeft = 120;
+
+  await expect.poll(textLeft).toBe(textBefore - 120);
+  await expect.poll(listLeft).toBe(textBefore - 120);
+
+  const preview = list.querySelector('.ok-suggestion-preview');
+  if (!preview) throw new Error('setup: the highlighted item has no preview');
+  expect(preview).toBeVisible();
+  pane.style.width = '450px';
+
+  await expect.poll(() => preview.checkVisibility()).toBe(false);
+  expect(list).toBeVisible();
+  expect(textLeft()).toBe(textBefore - 120);
 });

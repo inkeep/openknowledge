@@ -17,6 +17,11 @@ const MAX_SCAN_LINES = 400;
 
 const ATX_HEADING_RE = /^(#{1,6})\s+(.*)$/;
 
+const OMITTED_FROM_PAGE_ANCHOR_RE =
+  /(`+)[^`](?:.*?[^`])?\1(?!`)|!?\[\[[^\]]*\]\]|!\[[^\]]*\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])|\[\^[^\]]*\]/g;
+
+const LINK_RE = /(`+)[^`](?:.*?[^`])?\1(?!`)|\[([^\]]*)\](?:\((?:[^()]|\([^()]*\))*\)|\[[^\]]*\])/g;
+
 const IMAGE_OR_LINKED_IMAGE_RE = /\[?!\[[^\]]*\]\([^)]*\)(?:\]\([^)]*\))?/g;
 
 export function extractDocExcerpt(markdown: string, options: DocExcerptOptions = {}): string {
@@ -27,12 +32,22 @@ export function extractDocExcerpt(markdown: string, options: DocExcerptOptions =
   const { body } = stripFrontmatter(markdown);
   const lines = body.split('\n').map(stripCarriageReturn);
 
-  const inCode = codeLines(lines.slice(0, 2 * MAX_SCAN_LINES).join('\n'));
+  const linesToParse = anchor ? lines : lines.slice(0, 2 * MAX_SCAN_LINES);
+  const inCode = codeLines(linesToParse.join('\n'));
 
   const sectionLines = anchor ? collectSection(lines, inCode, anchor, maxLines) : null;
   const collected = sectionLines ?? collectDocHead(lines, inCode, maxLines);
 
-  const joined = collected.join(' ').replace(/\s+/g, ' ').trim();
+  return joinExcerpt(collected, maxChars);
+}
+
+export function extractSourceExcerpt(source: string): string {
+  const lines = source.split('\n', MAX_SCAN_LINES).filter((line) => line.trim() !== '');
+  return joinExcerpt(lines.slice(0, DEFAULT_MAX_LINES), DEFAULT_MAX_CHARS);
+}
+
+function joinExcerpt(lines: string[], maxChars: number): string {
+  const joined = lines.join(' ').replace(/\s+/g, ' ').trim();
   if (joined.length <= maxChars) return joined;
   return `${graphemePrefix(joined, maxChars).trimEnd()}…`;
 }
@@ -94,21 +109,26 @@ function findHeadingLineForAnchor(
   anchor: string,
 ): { index: number; level: number } | null {
   const anchorSlug = toWikiLinkSlug(anchor);
-  const slugCounts = new Map<string, number>();
-  const scanLimit = Math.min(lines.length, MAX_SCAN_LINES);
-  for (let i = 0; i < scanLimit; i++) {
-    const line = lines[i] ?? '';
-    if (inCode.has(i)) continue;
+  const isTarget = (slug: string) => slug !== '' && (slug === anchor || slug === anchorSlug);
+  const pageSlugCounts = new Map<string, number>();
+  const rawSlugCounts = new Map<string, number>();
+  let rawMatch: { index: number; level: number } | null = null;
+  for (const [index, line] of lines.entries()) {
+    if (inCode.has(index)) continue;
     const match = line.match(ATX_HEADING_RE);
     if (!match) continue;
-    const text = (match[2] ?? '').trim();
-    const slug = getHeadingSlug(text, slugCounts);
-    if (!slug) continue;
-    if (slug === anchor || slug === anchorSlug) {
-      return { index: i, level: (match[1] ?? '').length };
-    }
+    const heading = { index, level: (match[1] ?? '').length };
+    const text = match[2] ?? '';
+    if (isTarget(getHeadingSlug(pageAnchorText(text), pageSlugCounts))) return heading;
+    if (isTarget(getHeadingSlug(text, rawSlugCounts))) rawMatch ??= heading;
   }
-  return null;
+  return rawMatch;
+}
+
+function pageAnchorText(headingMarkdown: string): string {
+  return headingMarkdown
+    .replace(OMITTED_FROM_PAGE_ANCHOR_RE, (match, code?: string) => (code ? match : ''))
+    .replace(LINK_RE, (match, code?: string, label = '') => (code ? match : label));
 }
 
 export function stripLineMarkup(rawLine: string): string {

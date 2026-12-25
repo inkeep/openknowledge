@@ -617,6 +617,7 @@ export function InternalLinkPropPanel({
 
       <InteractionPropPanel
         kind="internal-link"
+        nodeId={nodeId}
         ariaLabel={`${stateLabel.text}: ${displayHref}`}
         ariaDescribedBy={showsBrowserNote ? browserNoteId : undefined}
         onDeactivate={onClose}

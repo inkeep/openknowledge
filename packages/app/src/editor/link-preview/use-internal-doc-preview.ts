@@ -37,7 +37,11 @@ export function useInternalDocPreview({
     let cancelled = false;
     void loadDocContent(documentPath).then((content) => {
       if (cancelled || content === null) return;
-      setContentEntry({ documentPath, anchor, fields: deriveContentFields(content, anchor) });
+      setContentEntry({
+        documentPath,
+        anchor,
+        fields: deriveContentFields(documentPath, content, anchor),
+      });
     });
     void loadBacklinkCount(documentPath).then((count) => {
       if (cancelled || count === null) return;

@@ -5,6 +5,7 @@
 
 import type { VirtualElement } from '@floating-ui/dom';
 import type { FC, ReactNode } from 'react';
+import { isInteractionElement } from '@/editor/interaction-layer';
 import { cn } from '@/lib/utils';
 import { Popover, PopoverContent } from './ui/base-popover';
 import { TooltipProvider } from './ui/base-tooltip';
@@ -17,16 +18,20 @@ type InteractionPropPanelKind =
 
 function reachedRelatedControl(
   event: Event,
+  nodeId: string,
   belongsToPanel?: (element: Element) => boolean,
 ): boolean {
   const reached = event instanceof FocusEvent ? event.relatedTarget : event.target;
   return (
     reached instanceof Element &&
-    (reached.closest('[data-ok-layer-spawned]') !== null || belongsToPanel?.(reached) === true)
+    (reached.closest('[data-ok-layer-spawned]') !== null ||
+      isInteractionElement(reached, nodeId) ||
+      belongsToPanel?.(reached) === true)
   );
 }
 
 interface InteractionPropPanelProps {
+  nodeId: string;
   kind: InteractionPropPanelKind;
   ariaLabel: string;
   ariaDescribedBy?: string;
@@ -40,6 +45,7 @@ interface InteractionPropPanelProps {
 }
 
 export const InteractionPropPanel: FC<InteractionPropPanelProps> = ({
+  nodeId,
   kind,
   ariaLabel,
   ariaDescribedBy,
@@ -58,7 +64,7 @@ export const InteractionPropPanel: FC<InteractionPropPanelProps> = ({
         if (open) return;
         if (
           (details.reason === 'outside-press' || details.reason === 'focus-out') &&
-          reachedRelatedControl(details.event, belongsToPanel)
+          reachedRelatedControl(details.event, nodeId, belongsToPanel)
         ) {
           details.cancel();
           return;

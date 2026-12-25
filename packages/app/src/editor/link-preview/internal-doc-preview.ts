@@ -9,7 +9,8 @@ import { hasLinkGraph } from '@/lib/brain-capabilities';
 import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-scope';
 import { readDocumentContent } from '@/lib/document-content-client';
 import { countBacklinks } from '@/lib/link-graph-client';
-import { extractDocExcerpt } from './doc-excerpt.ts';
+import { isPagePath } from '@/lib/listed-entry';
+import { extractDocExcerpt, extractSourceExcerpt } from './doc-excerpt.ts';
 
 export interface InternalDocPreview {
   documentPath: string;
@@ -38,9 +39,13 @@ export function extractDocTags(content: string): string[] {
 }
 
 export function deriveContentFields(
+  documentPath: string,
   content: string,
   anchor: string | null,
 ): InternalDocContentFields {
+  if (!isPagePath(documentPath)) {
+    return { tags: [], excerpt: extractSourceExcerpt(content) };
+  }
   return {
     tags: extractDocTags(content),
     excerpt: extractDocExcerpt(content, { anchor }),

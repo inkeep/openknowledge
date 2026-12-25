@@ -86,7 +86,7 @@ function linkedPagePreviewOptions({
         title: extractPageTitle(doc.content, document.title),
         folderPath: deriveFolderPath(document.path),
         lastEditedAt: null,
-        ...deriveContentFields(doc.content, anchor),
+        ...deriveContentFields(document.path, doc.content, anchor),
       };
     },
   });

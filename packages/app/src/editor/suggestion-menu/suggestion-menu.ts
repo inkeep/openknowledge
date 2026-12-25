@@ -232,9 +232,14 @@ export function suggestionMenu<Item>({
           const { element } = renderer;
           element.dataset.suggestionPopup = label;
           if (insideEditorPane) element.dataset.suggestionClipped = '';
-          unmount = props.mount(element, {
-            autoUpdate: { animationFrame: !insideEditorPane },
+          const unmountList = props.mount(element);
+          const stopFollowingText = props.mount(element, {
+            autoUpdate: { animationFrame: true, elementResize: false },
           });
+          unmount = () => {
+            stopFollowingText();
+            unmountList();
+          };
           source = open(look);
           look();
         },

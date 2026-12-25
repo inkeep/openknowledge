@@ -26,7 +26,7 @@ function editorWithCaretIn(markdown: string, text: string): Editor {
 function offered({ state }: Editor, query = ''): string[] {
   return buildSlashMenuItems({
     sources: [...SLASH_ITEM_SOURCES],
-    categoryOrder: ['content', 'layout', 'media', 'data', 'embed'],
+    categoryOrder: ['basic', 'insert', 'content', 'layout', 'media', 'data', 'embed'],
     query,
     state,
   }).map((item) => item.name);
@@ -53,5 +53,28 @@ describe('the slash menu inside a table', () => {
       expect.arrayContaining([...BLOCK_COMPONENTS, ...FITS_IN_A_CELL]),
     );
     expect(offered(editor, 'callout')).toContain('component-Callout');
+  });
+});
+
+describe('the slash menu for the full name of a block', () => {
+  test.each([
+    ['embed', 'component-Embed'],
+    ['Chart', 'embed-starter-chart'],
+    ['html', 'embed-starter-html'],
+    ['math', 'component-Math'],
+  ])('/%s offers the block of that name first', (query, name) => {
+    expect(offered(editorWithCaretIn('outside\n', 'outside'), query)[0]).toBe(name);
+  });
+
+  test('the named block brings its whole group to the top, and the other groups keep their order', () => {
+    expect(offered(editorWithCaretIn('outside\n', 'outside'), 'embed')).toEqual([
+      'component-Embed',
+      'embed-starter-html',
+      'embed-starter-chart',
+      'embed-starter-stat-cards',
+      'embed-starter-custom-svg',
+      'component-Mirror',
+      'component-Pdf',
+    ]);
   });
 });

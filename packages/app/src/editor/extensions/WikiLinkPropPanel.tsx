@@ -509,6 +509,7 @@ export function WikiLinkPropPanel({
     <>
       <InteractionPropPanel
         kind="wiki-link"
+        nodeId={nodeId}
         belongsToPanel={(element) => isInMissingLinkBubbleMenu(editor, nodeId, element)}
         ariaLabel={`${stateLabel.text}: ${displayText}`}
         ariaDescribedBy={showsBrowserNote ? browserNoteId : undefined}

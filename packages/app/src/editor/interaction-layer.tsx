@@ -222,7 +222,7 @@ function getEditorDom(editor: InteractionLayerEditor): HTMLElement | null {
   return editor.editorView?.dom ?? null;
 }
 
-function isPotentialChipElement(el: HTMLElement | null, nodeId: string): boolean {
+export function isInteractionElement(el: Element | null, nodeId: string): boolean {
   let cur: Element | null = el;
   while (cur) {
     if (cur.getAttribute?.('data-mark-id') === nodeId) return true;
@@ -318,7 +318,7 @@ export function createInteractionLayer(
     if (activeId !== null) {
       if (typeof document !== 'undefined') {
         const active = document.activeElement as HTMLElement | null;
-        if (active && isPotentialChipElement(active, activeId)) {
+        if (active && isInteractionElement(active, activeId)) {
           focusOwner = {
             kind: 'activator',
             element: active,

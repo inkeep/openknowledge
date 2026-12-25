@@ -2,7 +2,7 @@ import { createTargetNamespace } from '@inkeep/openknowledge-core';
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
-import { TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, TextSelection } from '@tiptap/pm/state';
 import { type ComponentType, Fragment, type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { cdp, page, userEvent } from 'vitest/browser';
@@ -19,6 +19,7 @@ import {
 import { ParkingActivity } from '@/lib/activity-park';
 import { SingleFileModeProvider } from '@/lib/single-file-mode';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { framesPassed } from '../../tests/foundation/controlled-time.test-helper';
 import {
   clickWithPointer,
   movePointerOnto,
@@ -153,6 +154,28 @@ test('Escape on a link toolbar opened by clicking its link leaves the editor foc
   expect(selection.empty).toBe(true);
   expect(selection.from).toBe(linkEnd);
 });
+
+test.for([
+  ['a wiki link', '[[Roadmap 2024]]', NodeSelection],
+  ['a Markdown link', '[Roadmap](./roadmap-2024.md)', TextSelection],
+] as const)(
+  'a click on %s to a missing page keeps the toolbar that resting the pointer on it opened, and a click on other text closes it',
+  async ([_name, markdown, clickedSelection], { signal }) => {
+    const { opened, link } = mountLinkInEditor(undefined, `Other text\n\nOld link: ${markdown}`);
+    await userEvent.hover(link);
+    await expect.element(page.getByRole('button', { name: 'Create page' })).toBeVisible();
+    const toolbar = linkToolbar();
+
+    await userEvent.click(link);
+    await framesPassed(signal);
+
+    expect(linkToolbar()).toBe(toolbar);
+    expect(opened.state.selection).toBeInstanceOf(clickedSelection);
+
+    await userEvent.click(page.getByText('Other text'));
+    await expect.poll(linkToolbar).toBeNull();
+  },
+);
 
 test.each([
   ['a Markdown link', '[Plans](https://example.com/plans)', 'link', 'Link'],
@@ -296,6 +319,7 @@ test('a prop panel stays open while the pointer is in its open enum list', async
       propPanel: (ctx) => (
         <InteractionPropPanel
           kind="jsx-component"
+          nodeId={ctx.nodeId}
           ariaLabel="Aligned block properties"
           onDeactivate={ctx.deactivate}
           triggerReference={chip}

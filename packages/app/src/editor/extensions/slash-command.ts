@@ -21,6 +21,17 @@ export interface SlashCommandOptions {
   categoryLabels: Record<string, string>;
 }
 
+function leadWithNamedItem(items: SlashCommandItem[], query: string): SlashCommandItem[] {
+  const typed = query.toLowerCase();
+  const named = items.find(({ label }) => label.toLowerCase() === typed);
+  if (named === undefined) return items;
+  const rank = (item: SlashCommandItem) => {
+    if (item === named) return 0;
+    return item.category === named.category ? 1 : 2;
+  };
+  return items.toSorted((a, b) => rank(a) - rank(b));
+}
+
 export function buildSlashMenuItems(options: {
   sources: ((ctx?: { editor?: Editor }) => SlashCommandItem[])[];
   categoryOrder: string[];
@@ -62,7 +73,7 @@ export function buildSlashMenuItems(options: {
   const offerable = isSelectionInTableCell(state)
     ? sorted.filter((item) => !item.insertsBlockComponent)
     : sorted;
-  return filterItems(offerable, query);
+  return leadWithNamedItem(filterItems(offerable, query), query);
 }
 
 export const SlashCommand = Extension.create<SlashCommandOptions>({

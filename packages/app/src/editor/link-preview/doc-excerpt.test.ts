@@ -1,4 +1,7 @@
+import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
 import { describe, expect, test } from 'vitest';
+import { headingAnchorTargets } from '../extensions/heading-anchors';
+import { headlessEditor } from '../headless-editor.test-helper';
 import { extractDocExcerpt } from './doc-excerpt.ts';
 
 describe('extractDocExcerpt', () => {
@@ -115,8 +118,77 @@ describe('extractDocExcerpt', () => {
       ]),
       anchor: 'summit-1',
     },
+    {
+      name: 'far down a long page, below an example that repeats its title',
+      lines: Array.from({ length: 500 }, (_, index) => [`Paragraph ${index}.`, ''])
+        .flat()
+        .concat([
+          '```md',
+          '# Summit',
+          'Example text.',
+          '```',
+          '',
+          '# Summit',
+          '',
+          'The view from the top.',
+        ]),
+      anchor: 'summit',
+    },
   ])('previews the section of a heading $name', ({ lines, anchor }) => {
     expect(extractDocExcerpt(lines.join('\n'), { anchor })).toBe('Summit The view from the top.');
+  });
+
+  test.each([
+    '[Rollout](./plan.md)',
+    '[1.2.0](https://example.com/compare/1.1...1.2) (2026-01-02)',
+    '[Rollout][plan] steps',
+    '[Rollout](./plan(v2)/setup.md)',
+    '[`rollout`](./plan.md) command',
+    'After [[plan|Rollout]] ends',
+    'The ![chart](./chart.png) legend',
+    'The ![chart][plan] legend',
+    'The ![chart](./(draft).png) legend',
+    'Write `[[Page]]` or ``![alt](`image.png`)``',
+    'Limits[^1]',
+    'Q&amp;A',
+  ])('previews the section whose link was copied from the page heading "%s"', (heading) => {
+    const md = [
+      'Opening.',
+      `## ${heading}`,
+      'The view from the top.',
+      '[plan]: ./plan.md',
+      '[^1]: A note.',
+    ].join('\n\n');
+    const page = headlessEditor({
+      content: new MarkdownManager({ extensions: sharedExtensions }).parse(md),
+      extensions: sharedExtensions,
+    });
+    const copied = headingAnchorTargets(page.state.doc)[0]?.id;
+    expect(copied).toBeTruthy();
+
+    expect(extractDocExcerpt(md, { anchor: copied })).toContain('The view from the top.');
+  });
+
+  test('an anchor two headings answer to previews the one the page jumps to, and a raw Markdown slug still finds its heading', () => {
+    const md = [
+      '## [Rollout](./plan.md)',
+      'Linked section.',
+      '## Rollout plan md',
+      'Plain section.',
+      '## [Teardown](./end.md)',
+      'Last section.',
+      '## Usage `[sample](./file.md)`',
+      'Code section.',
+      '## Usage sample',
+      'Sample section.',
+      '## [Usage sample](./more.md)',
+      'Second sample section.',
+    ].join('\n\n');
+
+    expect(extractDocExcerpt(md, { anchor: 'rollout-plan-md' })).toContain('Plain section.');
+    expect(extractDocExcerpt(md, { anchor: 'teardown-end-md' })).toContain('Last section.');
+    expect(extractDocExcerpt(md, { anchor: 'usage-sample' })).toContain('Sample section.');
+    expect(extractDocExcerpt(md, { anchor: 'usage-sample-1' })).toContain('Second sample section.');
   });
 
   test('stops an anchor section at the next same-level heading but keeps subheadings', () => {
