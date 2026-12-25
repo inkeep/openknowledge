@@ -4110,6 +4110,7 @@ export class AssetLane {
         );
         this.#downloaded?.(action.row.assetId);
         if (prior !== null && prior.relPathFold !== action.row.relPathFold) {
+          this.#heldMoves.delete(action.row.assetId);
           const followed = this.#links.retarget(
             this.#custody.linksOf(this.#ws, prior.relPathFold),
             action.row.relPath,
@@ -4762,6 +4763,7 @@ export class AssetLane {
   ): Promise<AssetOpOutcome> {
     const outcome = await this.#relocate(settlement, from, to, expected, permit);
     if (outcome !== 'applied') return outcome;
+    this.#heldMoves.delete(settlement.assetId);
     countAssetRenamed('remote');
     const origin = parkedOriginOf(from, settlement.assetId) ?? from;
     this.#retireFileOperation(pathFold(origin), settlement.assetId);

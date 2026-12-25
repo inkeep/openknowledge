@@ -7621,6 +7621,32 @@ describe('AssetLane per-file upload events', () => {
     expect([...lastSeen.values()]).not.toContain('pending-rename');
   });
 
+  test('an image deleted after its move lost to a cloud rename is deleted in the cloud, and another image at the losing name gets its own record', async () => {
+    useFakeClock();
+    const rig = createRig({ backoffMs: [STABILITY_MS] });
+    const [start, mine, theirs] = [rel('start.png'), rel('mine.png'), rel('theirs.png')];
+    const renamed = rig.seedSettled(start, bytes(104, 100));
+    const other = bytes(105, 120);
+    await rig.start();
+    vi.spyOn(rig.cloud, 'renamePath').mockImplementationOnce(async () => {
+      rig.cloud.renameRecord(renamed.assetId, theirs);
+      return { kind: 'stale' };
+    });
+    renameSync(join(rig.folder, start), join(rig.folder, mine));
+    rig.lane.touch([start, mine], [start]);
+    await rig.settle();
+    expect(rig.files()).toEqual([theirs]);
+
+    rmSync(join(rig.folder, theirs));
+    rig.write(mine, other);
+    rig.lane.touch([theirs, mine], [theirs]);
+    await rig.settle();
+
+    expect(rig.cloud.pathsToSha()).toEqual({ [mine]: sha256Bytes(other) });
+    expect(rig.cloud.listing().map(({ assetId }) => assetId)).not.toContain(renamed.assetId);
+    expect(rig.files()).toEqual([mine]);
+  });
+
   test.each([
     { how: 'deleted', replace: () => {} },
     { how: 'replaced by a folder', replace: (path: string) => mkdirSync(path) },

@@ -440,7 +440,7 @@ export class FolderSyncAssets {
       }
       const source = view.at(fromPath);
       if (source === undefined || source.kind === 'unavailable') return TRANSIENT;
-      if (source.kind !== 'asset') return { kind: 'source-gone' };
+      if (source.kind !== 'asset') return this.#movedOrGone(identity, expected);
       if (source.path !== fromPath || !matchesRecord(source, expected)) return { kind: 'stale' };
       const destination = view.at(cloudPath);
       if (
@@ -693,15 +693,35 @@ export class FolderSyncAssets {
     }
   }
 
+  async #entryOf(
+    identity: FolderSyncBindingIdentity,
+    assetId: AssetId,
+  ): Promise<FolderSyncSnapshotEntry | undefined> {
+    const item = { kind: 'asset' as const, itemId: assetId };
+    const { entries } = await this.#session.api.snapshot(identity, [{ kind: 'item', item }]);
+    return new SnapshotIndex(entries).item(item);
+  }
+
+  async #movedOrGone(
+    identity: FolderSyncBindingIdentity,
+    expected: AssetRecord | undefined,
+  ): Promise<AssetRenameOutcome> {
+    if (expected === undefined) return { kind: 'source-gone' };
+    let entry: FolderSyncSnapshotEntry | undefined;
+    try {
+      entry = await this.#entryOf(identity, expected.assetId);
+    } catch (error) {
+      return this.#rejectedRename(error, 1);
+    }
+    if (entry === undefined || entry.kind === 'unavailable') return TRANSIENT;
+    return entry.kind === 'asset' ? { kind: 'stale' } : { kind: 'source-gone' };
+  }
+
   async #currentEtag(
     identity: FolderSyncBindingIdentity,
     assetId: AssetId,
   ): Promise<UploadCreateOutcome> {
-    const item = { kind: 'asset' as const, itemId: assetId };
-    const view = new SnapshotIndex(
-      (await this.#session.api.snapshot(identity, [{ kind: 'item', item }])).entries,
-    );
-    const entry = view.item(item);
+    const entry = await this.#entryOf(identity, assetId);
     if (entry === undefined || entry.kind === 'unavailable') return TRANSIENT;
     if (entry.kind !== 'asset') return { kind: 'record-gone' };
     return { kind: 'stale', currentEtag: etagOfEntry(entry) };

@@ -673,53 +673,63 @@ test('a lane stop during a refused grouped attachment snapshot sends no per-file
 
 const RENAMED_ASSET_ID = '33333333-3333-4333-8333-333333333333' as AssetId;
 
+type RenameLookup = 'path' | 'identity' | 'dependency';
+
 function renamingAssets(
-  pathLookup: 'answered' | 'listed',
-  answer: { readonly status: number; readonly code: string; readonly data: object },
+  answeredHere: RenameLookup,
+  answer:
+    | { readonly status: number; readonly code: string; readonly data: object }
+    | { readonly snapshot: object },
 ) {
   const logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
   const fetch = vi.fn(async () =>
-    Response.json(
-      { code: answer.code, message: SNAPSHOT_SECRET_NAME, data: answer.data },
-      { status: answer.status },
-    ),
+    'snapshot' in answer
+      ? Response.json(answer.snapshot)
+      : Response.json(
+          { code: answer.code, message: SNAPSHOT_SECRET_NAME, data: answer.data },
+          { status: answer.status },
+        ),
   );
   const serverUrl = 'https://cloud.test/projects/11111111-1111-4111-8111-111111111111';
   const cloud = createFolderSyncApi(serverUrl, { fetch });
   const runAutomatic = vi.fn(async () => ({ kind: 'applied' }));
-  const listed: typeof cloud.snapshot = async (identity, subjects, renames = []) => {
-    if (renames.length > 0) return cloud.snapshot(identity, subjects, renames);
+  const absentAt = (index: number, path: string) => ({
+    index,
+    subject: { kind: 'path', path },
+    kind: 'absent',
+    path,
+    pathVersion: 'ofs1.absent',
+    parent: { kind: 'root' },
+  });
+  const source = {
+    index: 0,
+    subject: { kind: 'path', path: 'a.png' },
+    kind: 'asset',
+    item: { kind: 'asset', itemId: RENAMED_ASSET_ID },
+    version: 'ofs1.v1',
+    path: 'a.png',
+    parent: { kind: 'root' },
+    pathVersion: 'ofs1.p1',
+    content: {
+      digest: { kind: 'sha256', value: sha256Bytes(Buffer.of(0)) },
+      length: 1,
+      contentType: 'image/png',
+    },
+  };
+  const snapshot: typeof cloud.snapshot = async (identity, subjects, renames = []) => {
+    const lookup: RenameLookup =
+      renames.length > 0 ? 'dependency' : subjects[0]?.kind === 'item' ? 'identity' : 'path';
+    if (lookup === answeredHere) return cloud.snapshot(identity, subjects, renames);
     return {
       entries: [
-        {
-          index: 0,
-          subject: { kind: 'path', path: 'a.png' },
-          kind: 'asset',
-          item: { kind: 'asset', itemId: RENAMED_ASSET_ID },
-          version: 'ofs1.v1',
-          path: 'a.png',
-          parent: { kind: 'root' },
-          pathVersion: 'ofs1.p1',
-          content: {
-            digest: { kind: 'sha256', value: sha256Bytes(Buffer.of(0)) },
-            length: 1,
-            contentType: 'image/png',
-          },
-        },
-        {
-          index: 1,
-          subject: { kind: 'path', path: SNAPSHOT_SECRET_NAME },
-          kind: 'absent',
-          path: SNAPSHOT_SECRET_NAME,
-          pathVersion: 'ofs1.absent',
-          parent: { kind: 'root' },
-        },
+        answeredHere === 'identity' ? absentAt(0, 'a.png') : source,
+        absentAt(1, SNAPSHOT_SECRET_NAME),
       ],
       dependencies: [],
     } as Awaited<ReturnType<typeof cloud.snapshot>>;
   };
   const session = {
-    api: { snapshot: pathLookup === 'answered' ? cloud.snapshot : listed },
+    api: { snapshot },
     exclusive: async (body: (identity: unknown) => unknown) =>
       body({
         bindingId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
@@ -789,6 +799,47 @@ test.each([
     field: null,
   },
   {
+    lookup: 'identity',
+    answer: '400 naming the attachment',
+    response: {
+      status: 400,
+      code: 'BAD_REQUEST',
+      data: {
+        issues: [{ path: ['subjects', 0, 'item', 'itemId'], message: SNAPSHOT_SECRET_NAME }],
+      },
+    },
+    expected: { kind: 'invalid-snapshot' },
+    field: 'subjects.item.itemId',
+  },
+  {
+    lookup: 'identity',
+    answer: '503',
+    response: { status: 503, code: 'SERVICE_UNAVAILABLE', data: {} },
+    expected: { kind: 'transient' },
+    field: null,
+  },
+  {
+    lookup: 'identity',
+    answer: 'an attachment it cannot read now',
+    response: {
+      snapshot: {
+        id: `sha256:${'a'.repeat(64)}`,
+        entries: [
+          {
+            index: 0,
+            subject: { kind: 'item', item: { kind: 'asset', itemId: RENAMED_ASSET_ID } },
+            kind: 'unavailable',
+            reason: 'unavailable',
+          },
+        ],
+        dependencies: [],
+        page: { kind: 'complete' },
+      },
+    },
+    expected: { kind: 'transient' },
+    field: null,
+  },
+  {
     lookup: 'dependency',
     answer: '400 without issues',
     response: { status: 400, code: 'BAD_REQUEST', data: {} },
@@ -805,10 +856,7 @@ test.each([
 ] as const)(
   'renaming a synced attachment whose $lookup lookup answers $answer resolves $expected.kind',
   async ({ lookup, response, expected, field }) => {
-    const { rename, fetch, logger, runAutomatic } = renamingAssets(
-      lookup === 'path' ? 'answered' : 'listed',
-      response,
-    );
+    const { rename, fetch, logger, runAutomatic } = renamingAssets(lookup, response);
 
     await expect(rename()).resolves.toEqual(expected);
 
