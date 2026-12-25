@@ -1,9 +1,19 @@
-import { CLOUD_TURNSTILE_ACTION } from '@inkeep/openknowledge-core/cloud-constants';
+import {
+  CLOUD_TURNSTILE_ACTION,
+  CLOUD_TURNSTILE_ERROR_CODE,
+  type CloudSignInCheckFailureReason,
+} from '@inkeep/openknowledge-core/cloud-constants';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type Ref, type RefObject, useEffect, useReducer, useRef, useState } from 'react';
 import { Button } from '@/components/ui/base-button';
 import { cn } from '@/lib/utils';
-import { loadTurnstile, type Turnstile } from './turnstile';
+import {
+  loadTurnstile,
+  reportSignInCheckFailure,
+  type SignInCheckFailure,
+  type Turnstile,
+  type TurnstileScriptError,
+} from './turnstile';
 
 export type ConsumeSignInChallenge = () => { readonly token: string | null } | null;
 
@@ -15,6 +25,7 @@ export function useSignInChallenge(
   containerRef: RefObject<HTMLDivElement | null>,
 ) {
   const widgetRef = useRef<ChallengeWidget>(null);
+  const reportedFailures = useRef(new Set<string>());
   const [attempt, bumpAttempt] = useReducer((attempt: number) => attempt + 1, 0);
   const [retrying, setRetrying] = useState(false);
   const [answer, setAnswer] = useState<{ attempt: number; status: ChallengeStatus } | null>(null);
@@ -34,16 +45,21 @@ export function useSignInChallenge(
       widget.token = token;
       setAnswer({ attempt, status });
     };
-    const fail = (
-      reason: 'render-error' | 'missing-widget' | 'widget-error' | 'widget-timeout' | 'unsupported',
-      code?: unknown,
-    ) => {
-      if (widgetRef.current !== widget) return;
-      console.warn('[welcome] Turnstile widget failed', {
-        reason,
-        code: typeof code === 'string' && /^\d{6}$/.test(code) ? code : undefined,
-      });
+    const fail = (failure: SignInCheckFailure) => {
       update('failed');
+      const reported = JSON.stringify(failure);
+      if (reportedFailures.current.has(reported)) return;
+      reportedFailures.current.add(reported);
+      reportSignInCheckFailure(failure);
+    };
+    const widgetFailed = (reason: CloudSignInCheckFailureReason, answered?: unknown) => {
+      if (widgetRef.current !== widget) return;
+      const code =
+        typeof answered === 'string' && CLOUD_TURNSTILE_ERROR_CODE.test(answered)
+          ? answered
+          : undefined;
+      console.warn('[welcome] Turnstile widget failed', { reason, code });
+      fail({ reason, code });
     };
     const widget: ChallengeWidget = {
       token: null,
@@ -74,17 +90,19 @@ export function useSignInChallenge(
             'response-field': false,
             callback: (token) => update('ready', token),
             'expired-callback': () => update('pending'),
-            'error-callback': (code) => fail('widget-error', code),
-            'timeout-callback': () => fail('widget-timeout'),
-            'unsupported-callback': () => fail('unsupported'),
+            'error-callback': (code) => widgetFailed('widget-error', code),
+            'timeout-callback': () => widgetFailed('widget-timeout'),
+            'unsupported-callback': () => widgetFailed('unsupported'),
           });
         } catch {
-          fail('render-error');
+          widgetFailed('render-error');
           return;
         }
-        if (widgetId === undefined) fail('missing-widget');
+        if (widgetId === undefined) widgetFailed('missing-widget');
       },
-      () => update('failed'),
+      ({ reason }: TurnstileScriptError) => {
+        if (widgetRef.current === widget) fail({ reason });
+      },
     );
     return () => {
       widgetRef.current = null;

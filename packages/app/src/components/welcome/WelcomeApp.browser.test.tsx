@@ -833,8 +833,14 @@ async function openProtectedChooser(start: Answer = () => Response.json({ url: p
     vi.mocked(loadTurnstile).mockReset();
   });
   const posts: RequestInit[] = [];
+  const reports: RequestInit[] = [];
   const requests = cloudAuth({
     '/auth/sign-in-methods': () => Response.json(protectedMethods),
+    '/api/browser-reports': (init) => {
+      if (!init) throw new Error('Missing browser report');
+      reports.push(init);
+      return Promise.reject(new TypeError('Failed to fetch'));
+    },
     '/auth/sign-in/social': (init) => {
       if (!init) throw new Error('Missing sign-in request');
       posts.push(init);
@@ -849,7 +855,17 @@ async function openProtectedChooser(start: Answer = () => Response.json({ url: p
   await waitFor(() => expect(render).toHaveBeenCalledOnce());
   const widget = render.mock.calls[0];
   if (!widget) throw new Error('Missing sign-in widget');
-  return { view, host: widget[0], challenge: widget[1], render, reset, remove, posts, requests };
+  return {
+    view,
+    host: widget[0],
+    challenge: widget[1],
+    render,
+    reset,
+    remove,
+    posts,
+    reports,
+    requests,
+  };
 }
 
 async function settleLateSuccess(reply: PromiseWithResolvers<Response>) {
@@ -966,6 +982,38 @@ describe('WelcomeApp social sign-in', () => {
     });
     await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
     expect(screen.queryByText(signInFailure)).toBeNull();
+  });
+
+  test('tells our server once a page view about each kind of security check failure, with nothing about the person', async () => {
+    visit('?email=ada%40example.test&invitation=inv-1');
+    const { render, reports } = await openProtectedChooser();
+    const failNextWidget = async (
+      fail: (widget: Parameters<Turnstile['render']>[1]) => void,
+      attempt: number,
+    ) => {
+      await waitFor(() => expect(render).toHaveBeenCalledTimes(attempt));
+      const widget = render.mock.calls[attempt - 1]?.[1];
+      if (!widget) throw new Error('Missing sign-in widget');
+      act(() => fail(widget));
+      expect(screen.getByText(signInFailure)).toBeTruthy();
+    };
+    await failNextWidget((widget) => widget['error-callback']('600010'), 1);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await failNextWidget((widget) => widget['error-callback']('600010'), 2);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await failNextWidget((widget) => widget['error-callback']('ada@example.test'), 3);
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await failNextWidget((widget) => widget['timeout-callback'](), 4);
+
+    expect(reports.map(({ body }) => JSON.parse(String(body)))).toEqual([
+      [{ type: 'sign-in-check-failed', body: { reason: 'widget-error', code: '600010' } }],
+      [{ type: 'sign-in-check-failed', body: { reason: 'widget-error' } }],
+      [{ type: 'sign-in-check-failed', body: { reason: 'widget-timeout' } }],
+    ]);
+    for (const { method, headers } of reports) {
+      expect(method).toBe('POST');
+      expect(new Headers(headers).get('content-type')).toBe('application/reports+json');
+    }
   });
 
   test.each(['click', 'Enter', 'Space'])(
@@ -1388,7 +1436,11 @@ describe('WelcomeApp email code', () => {
       options.callback('browser-token');
       return 'widget';
     });
-    server({ socialProviders: ['google'], emailCode: true, turnstileSiteKey: 'site-key' });
+    const { fetchMock } = server({
+      socialProviders: ['google'],
+      emailCode: true,
+      turnstileSiteKey: 'site-key',
+    });
     renderWelcome();
     await waitFor(() => expect(scripts).toHaveLength(1));
     act(() => scripts[0]?.dispatchEvent(new Event('error')));
@@ -1411,6 +1463,11 @@ describe('WelcomeApp email code', () => {
     expect(console.warn).toHaveBeenCalledWith('[welcome] Turnstile script failed', {
       reason: 'script-error',
     });
+    expect(
+      fetchMock.mock.calls
+        .filter(([path]) => path === '/api/browser-reports')
+        .map(([, init]) => JSON.parse(String(init?.body))),
+    ).toEqual([[{ type: 'sign-in-check-failed', body: { reason: 'script-error' } }]]);
   });
 
   test('starts Turnstile during the session check and keeps it when choosing email', async () => {

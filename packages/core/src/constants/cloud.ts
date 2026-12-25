@@ -542,6 +542,24 @@ export const CLOUD_TURNSTILE_ACTION = 'sign-in';
 export const CLOUD_TURNSTILE_REQUIRED = 'TURNSTILE_REQUIRED';
 export const CLOUD_TURNSTILE_VERIFICATION_FAILED = 'TURNSTILE_VERIFICATION_FAILED';
 export const CLOUD_TURNSTILE_UNAVAILABLE = 'TURNSTILE_UNAVAILABLE';
+export const CLOUD_TURNSTILE_ERROR_CODE = /^\d{6}$/;
+
+export const CLOUD_BROWSER_REPORTS_PATH = '/api/browser-reports';
+export const CLOUD_BROWSER_REPORTS_MEDIA_TYPE = 'application/reports+json';
+export const CLOUD_SIGN_IN_CHECK_REPORT_TYPE = 'sign-in-check-failed';
+
+export const CLOUD_SIGN_IN_CHECK_FAILURE_REASONS = [
+  'script-error',
+  'script-timeout',
+  'missing-api',
+  'render-error',
+  'missing-widget',
+  'widget-error',
+  'widget-timeout',
+  'unsupported',
+] as const;
+
+export type CloudSignInCheckFailureReason = (typeof CLOUD_SIGN_IN_CHECK_FAILURE_REASONS)[number];
 
 export const CLOUD_EMAIL_NOT_VERIFIED = 'EMAIL_NOT_VERIFIED';
 

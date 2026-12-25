@@ -409,6 +409,7 @@ Cloud requests create server logs and traces. OpenKnowledge uses Cloudflare and 
 
 | When | Data sent |
 | --- | --- |
+| The security check on the hosted sign-in page fails | OpenKnowledge receives the kind of failure and Cloudflare's error code for it. |
 | You sign in to the desktop app | Preferences and themes your account doesn't already have. Later [account changes](./configuration.mdx#preferences-that-follow-your-account) sync too. |
 | You use the hosted web app while signed in | OpenKnowledge receives interaction timings, routes without queries, status codes and identifiers. Filtered traces go to SigNoz. |
 | A signed-in browser reports usage or errors | Sentry receives filtered errors and sampled timings. PostHog can receive events with your account ID. Session replay is off. |

@@ -1,3 +1,10 @@
+import {
+  CLOUD_BROWSER_REPORTS_MEDIA_TYPE,
+  CLOUD_BROWSER_REPORTS_PATH,
+  CLOUD_SIGN_IN_CHECK_REPORT_TYPE,
+  type CloudSignInCheckFailureReason,
+} from '@inkeep/openknowledge-core/cloud-constants';
+
 const TURNSTILE_SCRIPT_URL =
   'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
 
@@ -22,6 +29,35 @@ export interface Turnstile {
   reset(widgetId: string): void;
 }
 
+export interface SignInCheckFailure {
+  readonly reason: CloudSignInCheckFailureReason;
+  readonly code?: string;
+}
+
+type ScriptFailureReason = Extract<
+  CloudSignInCheckFailureReason,
+  'script-error' | 'script-timeout' | 'missing-api'
+>;
+
+export class TurnstileScriptError extends Error {
+  readonly reason: ScriptFailureReason;
+
+  constructor(reason: ScriptFailureReason) {
+    super('Turnstile script is unavailable');
+    this.reason = reason;
+  }
+}
+
+export function reportSignInCheckFailure(failure: SignInCheckFailure): void {
+  void fetch(CLOUD_BROWSER_REPORTS_PATH, {
+    method: 'POST',
+    headers: { 'content-type': CLOUD_BROWSER_REPORTS_MEDIA_TYPE },
+    body: JSON.stringify([{ type: CLOUD_SIGN_IN_CHECK_REPORT_TYPE, body: failure }]),
+    credentials: 'omit',
+    keepalive: true,
+  }).catch((error: unknown) => console.warn('[welcome] failed check was not reported', error));
+}
+
 // precedent #project-scope-as-one-unit app-wide: the script is shared by the page and holds no project data.
 let loadingTurnstile: Promise<Turnstile> | undefined;
 
@@ -29,12 +65,12 @@ export function loadTurnstile(): Promise<Turnstile> {
   loadingTurnstile ??= new Promise<Turnstile>((resolve, reject) => {
     const script = document.createElement('script');
     const scriptEvents = new AbortController();
-    const fail = (reason: 'script-error' | 'script-timeout' | 'missing-api') => {
+    const fail = (reason: ScriptFailureReason) => {
       clearTimeout(deadline);
       scriptEvents.abort();
       script.remove();
       console.warn('[welcome] Turnstile script failed', { reason });
-      reject(new Error('Turnstile script is unavailable'));
+      reject(new TurnstileScriptError(reason));
     };
     const deadline = setTimeout(() => fail('script-timeout'), 10_000);
     script.addEventListener(
