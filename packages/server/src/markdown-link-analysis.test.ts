@@ -238,6 +238,15 @@ test('places a wiki link in the rendered text after a code span and a literal ba
   ]);
 });
 
+test.each([
+  ['four spaces', '- a\n    - see [the plan][p]'],
+  ['a tab', '- a\n\t- see [the plan][p]'],
+])('finds a reference link in a list item indented by %s', (_, page) => {
+  expect(extractMarkdownHrefOccurrencesFromMarkdown(`${page}\n\n[p]: ./Plan.md`)).toMatchObject([
+    { href: './Plan.md', snippet: '[the plan][p]', line: 1 },
+  ]);
+});
+
 test('keeps every reference link in page order across many paragraphs', () => {
   const paragraph = `${'[a] [b] '.repeat(500)}\n\n`;
   const markdown = `${paragraph.repeat(131)}[a]: first.md\n[b]: second.md\n`;

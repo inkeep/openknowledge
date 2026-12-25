@@ -4,6 +4,8 @@ import remarkGfm from 'remark-gfm';
 import remarkMath from 'remark-math';
 import { unified } from 'unified';
 import { visitMdastNodes } from './mdast-visit.ts';
+import { LINK_PARTS_READ_WITHOUT_A_LINK } from './non-rendering-contexts.ts';
+import { singlePassSyntax } from './single-pass-text-syntax.ts';
 import { remarkWikiLink } from './wiki-link-micromark.ts';
 
 const referenceSyntax = unified()
@@ -50,4 +52,20 @@ export function parseMarkdownReferences(source: string) {
     if (node.type === 'linkReference' || node.type === 'imageReference') uses.push(node);
   });
   return { definitions, uses };
+}
+
+export function codeBlockRows(source: string): ReadonlySet<number> {
+  const { children } = fromMarkdown(source, {
+    extensions: singlePassSyntax((referenceSyntax.micromarkExtensions ?? []).flat()),
+    mdastExtensions: [
+      ...(referenceSyntax.fromMarkdownExtensions ?? []),
+      { enter: LINK_PARTS_READ_WITHOUT_A_LINK, exit: LINK_PARTS_READ_WITHOUT_A_LINK },
+    ],
+  });
+  const rows = new Set<number>();
+  for (const { type, position } of children) {
+    if (type !== 'code' || !position) continue;
+    for (let row = position.start.line - 1; row < position.end.line; row++) rows.add(row);
+  }
+  return rows;
 }

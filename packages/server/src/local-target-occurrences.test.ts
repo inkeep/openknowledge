@@ -69,19 +69,25 @@ describe('admitted inline forms', () => {
     expect(occ.map((o) => o.href)).toEqual(['/root/file.md', '../sibling/file.md']);
   });
 
-  test('a badge link emits both the outer link and nested image with exact ranges', () => {
-    const md = '[![badge](./badge.png)](./target.md)';
-    const occurrences = extractLocalTargetOccurrences(md);
+  test.each([
+    ['a page', '[![badge](./badge.png)](./target.md)', ''],
+    ['a definition', '[![badge](./badge.png)][target]', '\n\n[target]: ./target.md'],
+  ])(
+    'a badge link to %s emits both the outer link and nested image with exact ranges',
+    (_, badge, rest) => {
+      const md = badge + rest;
+      const occurrences = extractLocalTargetOccurrences(md);
 
-    expect(occurrences.map(({ role, href }) => [role, href])).toEqual([
-      ['link', './target.md'],
-      ['image', './badge.png'],
-    ]);
-    expect(md.slice(occurrences[0]?.range.start, occurrences[0]?.range.end)).toBe(md);
-    expect(md.slice(occurrences[1]?.range.start, occurrences[1]?.range.end)).toBe(
-      '![badge](./badge.png)',
-    );
-  });
+      expect(occurrences.map(({ role, href }) => [role, href])).toEqual([
+        ['link', './target.md'],
+        ['image', './badge.png'],
+      ]);
+      expect(md.slice(occurrences[0]?.range.start, occurrences[0]?.range.end)).toBe(badge);
+      expect(md.slice(occurrences[1]?.range.start, occurrences[1]?.range.end)).toBe(
+        '![badge](./badge.png)',
+      );
+    },
+  );
 
   test.each([
     '[outer [literal] and [inner](./real.md) tail](./ghost.md)',
@@ -133,6 +139,19 @@ describe('admitted wiki forms', () => {
 });
 
 describe('reference-style forms map every use to one definition', () => {
+  test.each(['[Widget][w]', '[`Widget`][w]', '[**Widget**][w]'])(
+    '%s(s) links only to the page the definition names',
+    (use) => {
+      const md = `${use}(s)\n\n[w]: ./widget.md`;
+      expect(
+        extractLocalTargetOccurrences(md).map(({ href, range }) => [
+          href,
+          md.slice(range.start, range.end),
+        ]),
+      ).toEqual([['./widget.md', use]]);
+    },
+  );
+
   test.each([
     ['mid-sentence prose', 'Details, all [decided: LI-D29]: text'],
     ['a table cell', '| `[^label]:` |'],
@@ -349,6 +368,29 @@ describe('context exclusions produce no false local targets', () => {
   test('indented code is excluded', () => {
     const md = '    ![not rendered](./indented.png)\n\t[x](./tabbed.pdf)\n[real](./body.md)';
     expect(extractLocalTargetOccurrences(md).map((o) => o.href)).toEqual(['./body.md']);
+  });
+
+  test.each([
+    ['below a paragraph that ends a list', '- a\n\ntext\n\n    LINKS'],
+    ['below a heading', '# Heading\n\tLINKS'],
+    ['in a later part of the block', 'text\n\n    code\n\n    LINKS'],
+  ])('indented code %s is excluded', (_, page) => {
+    const md = `${page.replace('LINKS', '[x](./x.md) ![p](./p.png) [[x]] [x][r]')}\n\n[r]: ./r.md`;
+    expect(extractLocalTargetOccurrences(md)).toEqual([]);
+  });
+
+  test.each([
+    ['a nested item', '- a\n    - LINKS'],
+    ['a nested item behind a tab', '- a\n\t- LINKS'],
+    ['an item under a numbered item', '1. a\n    - LINKS'],
+    ['a second paragraph of an item', '- a\n\n    LINKS'],
+    ['a paragraph of a footnote', 'text[^1]\n\n[^1]: note\n\n    LINKS'],
+    ['a line that goes on with a paragraph', 'text\n    LINKS'],
+  ])('links indented by four columns in %s are found', (_, page) => {
+    const md = page.replace('LINKS', '[x](./x.md) ![p](./p.png) <img src="./i.png"> [[w]]');
+    const occurrences = extractLocalTargetOccurrences(md);
+    expect(occurrences.map((o) => o.href)).toEqual(['./x.md', './p.png', './i.png', 'w']);
+    assertByteExact(md, occurrences);
   });
 
   test('HTML comments are excluded across and within lines', () => {

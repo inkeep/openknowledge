@@ -120,6 +120,21 @@ const REFERENCES: readonly Case[] = [
     rename: moveAsset(ASSETS.logo),
   },
   {
+    form: 'a picture inside a reference link',
+    markdown: '[![l](/guides/img/logo.png)][s]\n\n[s]: https://example.com',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a picture inside a reference link in a list item four spaces in',
+    markdown: '- a\n    - [![l](/guides/img/logo.png)][s]\n\n[s]: https://example.com',
+    rename: moveAsset(ASSETS.logo),
+  },
+  {
+    form: 'a relative picture inside a reference link on a moved page',
+    markdown: '[![l](./local.png)][s]\n\n[s]: https://example.com',
+    rename: moveReferrerWith(ASSETS.logo),
+  },
+  {
     form: 'a definition used in a list item four spaces in',
     markdown: '- a\n    - ![l][r]\n\n[r]: /guides/img/logo.png',
     rename: moveAsset(ASSETS.logo),

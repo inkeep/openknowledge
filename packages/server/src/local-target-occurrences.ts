@@ -4,7 +4,7 @@ import {
   maskNonRenderingContextLines,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
-import { parseMarkdownReferences } from '@inkeep/openknowledge-core/markdown';
+import { codeBlockRows, parseMarkdownReferences } from '@inkeep/openknowledge-core/markdown';
 import { inlineCodeEndScanner } from '@inkeep/openknowledge-core/markdown/non-rendering-contexts';
 import {
   type HtmlImgMatch,
@@ -62,6 +62,7 @@ interface ReferenceUse {
   role: OccurrenceRole;
   kind: ReferenceUseDetail['kind'];
   end: number;
+  sourceEnd: number;
   definition: ReferenceDefinition;
 }
 
@@ -91,6 +92,8 @@ function isLocalWikiTarget(target: string): boolean {
   const kind = classifyWikiLinkTarget(target, null)?.kind;
   return kind === 'doc' || kind === 'asset';
 }
+
+const INDENTED_LINK = /^(?: {4}|\t).*(?:\]\(|\[\[|<img)/i;
 
 function splitLinesWithOffsets(body: string): BodyLine[] {
   const lines: BodyLine[] = [];
@@ -219,7 +222,7 @@ function scanLine(ctx: ScanContext, line: string): void {
           sourceForm: 'markdown-reference',
           href: definition.href,
           startCol: idx,
-          endCol: use.end,
+          endCol: use.sourceEnd,
           reference: { label: definition.label, kind: use.kind, definition },
         });
       idx = use.end;
@@ -348,13 +351,16 @@ export function markdownReferences(markdown: string): ReferenceDocument | undefi
     if (!site || !pos) continue;
     const row = pos.start.line - 1;
     const column = pos.start.column - 1;
+    const text = lines[row]?.text;
     const image = node.type === 'imageReference';
-    if (!lines[row]?.text.startsWith(image ? '![' : '[', column)) continue;
+    if (!text?.startsWith(image ? '![' : '[', column)) continue;
     site.linked ||= !image;
     destinations.set(site.row, site);
-    if (pos.start.line !== pos.end.line || /^(?: {4}|\t)/.test(sourceLines[row]?.text ?? ''))
-      continue;
+    if (pos.start.line !== pos.end.line) continue;
     const useRow = row + lineOffset;
+    const sourceEnd = pos.end.column - 1;
+    const readWhole =
+      image || text[sourceEnd] === '(' || node.children.every(({ type }) => type === 'text');
     let onLine = uses.get(useRow);
     if (!onLine) {
       onLine = new Map();
@@ -363,7 +369,8 @@ export function markdownReferences(markdown: string): ReferenceDocument | undefi
     onLine.set(column, {
       role: image ? 'image' : 'link',
       kind: node.referenceType,
-      end: pos.end.column - 1,
+      end: readWhole ? sourceEnd : column + 1,
+      sourceEnd,
       definition: site.definition,
     });
   }
@@ -377,14 +384,17 @@ export function extractLocalTargetOccurrences(
   const { frontmatter, body } = stripFrontmatter(markdown);
   const bodyOffset = frontmatter.length;
   const lineNumberOffset = countLineTerminators(frontmatter);
-  const sourceLines = splitLinesWithOffsets(body);
-  const lines = maskNonRenderingContextLines(sourceLines);
+  const lines = maskNonRenderingContextLines(splitLinesWithOffsets(body));
 
+  let codeRows: ReadonlySet<number> | undefined;
   const out: LocalTargetOccurrence[] = [];
   for (let i = 0; i < lines.length; i++) {
     const { text, start } = lines[i] as BodyLine;
     if (references?.definitionLines.has(lineNumberOffset + i)) continue;
-    if (/^(?: {4}|\t)/.test(sourceLines[i]?.text ?? '')) continue;
+    if (INDENTED_LINK.test(text)) {
+      codeRows ??= codeBlockRows(body);
+      if (codeRows.has(i)) continue;
+    }
     scanLine(
       {
         lineOffset: bodyOffset + start,

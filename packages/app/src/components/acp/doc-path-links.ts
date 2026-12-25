@@ -20,8 +20,12 @@ export type DocPathResolver = (candidate: string, isFullPath?: boolean) => Docum
 const PATH_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_./@-])`;
 const ANCHOR_CHAR = String.raw`(?:(?!\p{DI})[\p{L}\p{M}\p{N}_-])`;
 const WORD_CHAR = String.raw`[\p{L}\p{M}\p{N}_]`;
+const PAGE_END = `\\.(?:md|mdx|html|htm)(?!${WORD_CHAR})(?:#${ANCHOR_CHAR}+(?!${ANCHOR_CHAR}))?`;
+const FULL_ADDRESS_START = String.raw`(?<![A-Za-z])(?:file|[A-Za-z]):[\\/]`;
+const ADDRESS_CHAR = String.raw`[^\s"<>]`;
+const NO_NAME_FOLLOWS = String.raw`(?!${ADDRESS_CHAR}*?[\\/\p{L}\p{M}])`;
 const DOC_PATH_REGEX = new RegExp(
-  `(?<!${PATH_CHAR})${PATH_CHAR}+\\.(?:md|mdx|html|htm)(?!${WORD_CHAR})(?:#${ANCHOR_CHAR}+)?`,
+  `${FULL_ADDRESS_START}(?:${ADDRESS_CHAR}*${PAGE_END}${NO_NAME_FOLLOWS}|${ADDRESS_CHAR}*)|(?<!${PATH_CHAR})${PATH_CHAR}+${PAGE_END}`,
   'gu',
 );
 const LEADING_DOT_SEGMENTS_RE = /^(?:\.[\\/])+/;
@@ -221,7 +225,8 @@ function rewriteNode(
       continue;
     }
     if (resolver !== null && child.type === 'inlineCode' && typeof child.value === 'string') {
-      const target = resolveTarget(child.value.trim(), resolver);
+      const code = child.value.trim();
+      const target = resolveTarget(code, resolver) ?? resolveLinkUrl(code, resolver);
       if (target === null) {
         next.push(child);
       } else {
@@ -240,7 +245,7 @@ function rewriteNode(
   node.children = next;
 }
 
-const FILE_SCHEME = /^file:\/\/(?:localhost)?(?=\/|[a-z]:)/i;
+const FILE_SCHEME = /^file:(?:\/\/(?:localhost)?)?(?=\/|[a-z]:)/i;
 const FILE_DRIVE_SLASH = /^\/(?=[a-z]:(?:$|[/\\?]))/i;
 const WINDOWS_DRIVE = /^[a-z]:(?:$|[/\\?])/i;
 
@@ -416,7 +421,7 @@ function splitTextByPaths(value: string, resolver: DocPathResolver): MdastNode[]
   while (match !== null) {
     const [candidate] = match;
     const start = match.index;
-    const target = resolveTarget(candidate, resolver);
+    const target = resolveLinkUrl(candidate, resolver);
     if (target !== null) {
       if (start > cursor) {
         out.push({ type: 'text', value: value.slice(cursor, start) });

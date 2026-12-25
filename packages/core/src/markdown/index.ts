@@ -128,7 +128,7 @@ export type { Nodes as MdastNode } from 'mdast';
 export { markdownSourcePositions } from './block-positions.ts';
 export { splitDocumentHeadBom } from './doc-edge-blank-runs.ts';
 export { asideToCallout } from './notion-callouts.ts';
-export { parseMarkdownReferences } from './parse-markdown-references.ts';
+export { codeBlockRows, parseMarkdownReferences } from './parse-markdown-references.ts';
 export { rawSourceDoc } from './parse-with-fallback.ts';
 export { parseMarkdownToMdast } from './pipeline.ts';
 export { isProseAfterAmount } from './single-dollar-math-promoter.ts';

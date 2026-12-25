@@ -504,6 +504,101 @@ describe('remarkDocPathLinks', () => {
     expect(kids[3]?.url).toBe('#/b/two.md');
   });
 
+  test.each([
+    ['file:///notes/a.html', workspace],
+    ['file:/notes/a.html', workspace],
+    ['file://server/notes/a.html', workspace],
+    ['file:///tmp/export(1)/notes/a.html', workspace],
+    ['file:///tmp/c++/notes/a.html', workspace],
+    ['file:///tmp/2026,/notes/a.html', workspace],
+    ['file:///tmp/viewer.html?page=notes/a.html', workspace],
+    ['file:///Users/tester/repo/books/manual/notes/b.md/old.txt', workspace],
+    ['file:///C:/notes/a.html', windowsWorkspace],
+    ['file:///C:/notes/b.md', windowsWorkspace],
+    ['vscode://file/C:/notes/a.html', windowsWorkspace],
+    ['C:/notes/a.html', windowsWorkspace],
+    ['C:/notes/b.md', windowsWorkspace],
+    ['C:\\other\\b.md', windowsWorkspace],
+  ])('the full address %s never links to a brain page that only ends like it', (address, on) => {
+    const children = [
+      { type: 'text', value: `Wrote ${address} today, ` },
+      { type: 'inlineCode', value: address },
+    ];
+    const tree = makeTree([{ type: 'paragraph', children }]);
+    rewrite(
+      tree,
+      buildDocPathResolver({
+        workspace: on,
+        documentIndex: listedDocs('notes/a.html', 'server/notes/a.html', 'notes/b.md'),
+      }),
+    );
+    expect(tree.children?.[0]?.children).toEqual(children);
+  });
+
+  test.each([
+    ['file:///Users/tester/repo/books/manual/notes/a.html', workspace, '#/notes/a.html'],
+    ['file:/Users/tester/repo/books/manual/notes/a.html', workspace, '#/notes/a.html'],
+    ['file:///Users/tester/repo/books/manual/notes/b.md#top', workspace, '#/notes/b.md#top'],
+    [
+      'file:///Users/tester/repo/books/manual/notes/Day%20One.md',
+      workspace,
+      '#/notes/Day%20One.md',
+    ],
+    ['file:///C:/Users/tester/repo/books/manual/notes/b.md', windowsWorkspace, '#/notes/b.md'],
+    ['C:/Users/tester/repo/books/manual/notes/b.md', windowsWorkspace, '#/notes/b.md'],
+    ['C:\\Users\\tester\\repo\\books\\manual\\notes\\b.md', windowsWorkspace, '#/notes/b.md'],
+    [
+      'C:\\Users\\tester\\repo\\books\\manual\\old(1)\\c,d.md',
+      windowsWorkspace,
+      '#/old(1)/c%2Cd.md',
+    ],
+  ])(
+    'the full address %s links as a whole to the page of the brain it names',
+    (address, on, url) => {
+      const code = { type: 'inlineCode', value: address };
+      const tree = makeTree([
+        {
+          type: 'paragraph',
+          children: [{ type: 'text', value: `Wrote (${address}:12), also ` }, code],
+        },
+      ]);
+      rewrite(
+        tree,
+        buildDocPathResolver({
+          workspace: on,
+          documentIndex: listedDocs(
+            'notes/a.html',
+            'notes/b.md',
+            'notes/Day One.md',
+            'old(1)/c,d.md',
+          ),
+        }),
+      );
+      expect(tree.children?.[0]?.children).toEqual([
+        { type: 'text', value: 'Wrote (' },
+        { type: 'link', url, title: null, children: [{ type: 'text', value: address }] },
+        { type: 'text', value: ':12), also ' },
+        { type: 'link', url, title: null, children: [code] },
+      ]);
+    },
+  );
+
+  test('a path after the word file: and no slash still links', () => {
+    const tree = makeTree([
+      { type: 'paragraph', children: [{ type: 'text', value: 'file:reports/foo/REPORT.md' }] },
+    ]);
+    rewrite(tree, resolve);
+    expect(tree.children?.[0]?.children).toEqual([
+      { type: 'text', value: 'file:' },
+      {
+        type: 'link',
+        url: '#/reports/foo/REPORT.md',
+        title: null,
+        children: [{ type: 'text', value: 'reports/foo/REPORT.md' }],
+      },
+    ]);
+  });
+
   test('a link the agent wrote to a doc path becomes an in-app link, text untouched', () => {
     for (const href of [
       'books/manual/reports/foo/REPORT.md',

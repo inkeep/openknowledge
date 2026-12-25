@@ -224,7 +224,7 @@ function backtickSpans(text: string, offset: number): CodeRange[] {
   return spans;
 }
 
-const LINK_PARTS_READ_WITHOUT_A_LINK = {
+export const LINK_PARTS_READ_WITHOUT_A_LINK = {
   reference() {},
   referenceString() {},
   resourceDestinationString() {},
