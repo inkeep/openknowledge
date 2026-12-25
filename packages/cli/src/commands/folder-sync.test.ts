@@ -257,6 +257,7 @@ describe('Git check remedies', () => {
     ['unsafe-ownership', 'mark it safe in Git'],
     ['watch-limit', '512 watched directories and 512 polled paths'],
     ['metadata-malformed', 'repair the repository'],
+    ['network-path', "Remove the network path from the repository's Git settings"],
     ['unknown', 'Check Git and folder permissions'],
   ])('%s reports an actionable cause in text and JSON', async (cause, remedy) => {
     const host = fakeHost({

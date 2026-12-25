@@ -12,6 +12,13 @@ import {
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import {
+  isNetworkPathRefusal,
+  isWindowsNetworkPath,
+  readGitFile,
+  unresolvedPath,
+  withoutSymbolicLinks,
+} from './git/git-pointer.ts';
 import { isObjectId } from './git/git-read.ts';
 import {
   BRANCH_PREFIX,
@@ -31,6 +38,7 @@ export {
   gitReadSetup,
   scrubbedGitEnvironment,
 } from './git/git-child-process.ts';
+export { parseGitConfig } from './git/git-config-syntax.ts';
 export {
   type DeveloperToolShim,
   developerToolGitShim,
@@ -39,11 +47,25 @@ export {
   isRunnableFile,
 } from './git/git-executable.ts';
 export {
+  describeGitReadRefusal,
+  followLocalGitPath,
+  type GitFolderInspection,
+  type GitReadRefusal,
+  haveGitPathsChanged,
+  inheritedGitSearch,
+  inspectGitFolder,
+  isWindowsNetworkPath,
+  readGitFile,
+} from './git/git-pointer.ts';
+export {
+  type FolderGitRead,
   type GitReadContext,
   type GitReadLimits,
   type GitReadRequest,
   type GitReadResult,
   gitInvocationPrefix,
+  prepareFolderGitRead,
+  prepareUserGitRead,
   runGitRead,
 } from './git/git-read.ts';
 export type { GitRefValue, ReftableReaderOptions } from './git-reftable.ts';
@@ -64,6 +86,7 @@ export type GitRemoteUrlResult =
 
 export type GitCommonDirResult =
   | { readonly kind: 'resolved'; readonly path: string }
+  | { readonly kind: 'network-pointer'; readonly target: string; readonly cause: Error }
   | { readonly kind: 'unreadable'; readonly cause: unknown };
 
 export type GitRefResult =
@@ -109,6 +132,12 @@ export type GitRepositoryResult =
       readonly target: string;
       readonly cause?: unknown;
     }
+  | {
+      readonly kind: 'network-pointer';
+      readonly gitPath: string;
+      readonly target: string;
+      readonly cause: Error;
+    }
   | { readonly kind: 'inaccessible'; readonly gitPath: string; readonly cause: unknown };
 
 class LocalGitRepository implements GitRepository {
@@ -139,23 +168,39 @@ class LocalGitRepository implements GitRepository {
       return { kind: 'resolved', path: this.cachedCommonDir };
     }
 
+    const pointerPath = join(this.gitDir, 'commondir');
     let commonDir = this.gitDir;
     try {
-      const pointer = readFileSync(join(this.gitDir, 'commondir'), 'utf-8').trim();
+      const pointer = (readGitFile(this.withoutLinks(pointerPath)) ?? '').trim();
+      if (isWindowsNetworkPath(pointer)) {
+        const cause = new Error('commondir names a network path');
+        return { kind: 'network-pointer', target: pointer, cause };
+      }
       if (pointer.length > 0) {
         commonDir = isAbsolute(pointer) ? pointer : resolve(this.gitDir, pointer);
+        this.withoutLinks(unresolvedPath(this.gitDir, pointer));
       }
     } catch (cause) {
-      if (!isMissing(cause)) return { kind: 'unreadable', cause };
+      if (isNetworkPathRefusal(cause))
+        return { kind: 'network-pointer', target: pointerPath, cause };
+      return { kind: 'unreadable', cause };
     }
     this.cachedCommonDir = commonDir;
     return { kind: 'resolved', path: commonDir };
   }
 
+  private withoutLinks(path: string): string {
+    return withoutSymbolicLinks(path, this.projectRoot);
+  }
+
+  private readText(path: string): string {
+    return readFileSync(this.withoutLinks(path), 'utf-8');
+  }
+
   readHead(): GitHeadResult {
     let raw: string;
     try {
-      raw = readFileSync(join(this.gitDir, 'HEAD'), 'utf-8').trim();
+      raw = this.readText(join(this.gitDir, 'HEAD')).trim();
     } catch (cause) {
       if (isMissing(cause)) return { kind: 'absent' };
       return { kind: 'unreadable', cause };
@@ -171,11 +216,11 @@ class LocalGitRepository implements GitRepository {
 
   readRemoteUrl(remote: string): GitRemoteUrlResult {
     const commonDir = this.readCommonDir();
-    if (commonDir.kind === 'unreadable') return commonDir;
+    if (commonDir.kind !== 'resolved') return { kind: 'unreadable', cause: commonDir.cause };
 
     let config: string;
     try {
-      config = readFileSync(join(commonDir.path, 'config'), 'utf-8');
+      config = this.readText(join(commonDir.path, 'config'));
     } catch (cause) {
       if (isMissing(cause)) return { kind: 'absent', reason: 'config-missing' };
       return { kind: 'unreadable', cause };
@@ -191,13 +236,13 @@ class LocalGitRepository implements GitRepository {
     if (!isSafeRef(ref)) return { kind: 'invalid' };
 
     const commonDir = this.readCommonDir();
-    if (commonDir.kind === 'unreadable') return commonDir;
+    if (commonDir.kind !== 'resolved') return { kind: 'unreadable', cause: commonDir.cause };
 
     const loosePath = resolve(commonDir.path, ref);
     const relativePath = relative(commonDir.path, loosePath);
     if (relativePath.startsWith('..') || isAbsolute(relativePath)) return { kind: 'invalid' };
     try {
-      const raw = readFileSync(loosePath, 'utf-8').trim();
+      const raw = this.readText(loosePath).trim();
       const value = parseRefValue(raw);
       return value === null
         ? { kind: 'malformed', raw }
@@ -208,7 +253,7 @@ class LocalGitRepository implements GitRepository {
 
     let packedRefs: string;
     try {
-      packedRefs = readFileSync(join(commonDir.path, 'packed-refs'), 'utf-8');
+      packedRefs = this.readText(join(commonDir.path, 'packed-refs'));
     } catch (cause) {
       if (isMissing(cause)) return { kind: 'absent' };
       return { kind: 'unreadable', cause };
@@ -307,7 +352,7 @@ export function withReftableRefs(
     if (head.kind !== 'branch' && head.kind !== 'detached') return { kind: 'undetermined', head };
     if (head.kind === 'detached' || head.ref !== REFTABLE_HEAD_STUB) return undefined;
     const commonDir = repository.readCommonDir();
-    if (commonDir.kind === 'unreadable')
+    if (commonDir.kind !== 'resolved')
       return {
         kind: 'failed',
         cause: `common-dir-unreadable:${boundedErrnoCode(commonDir.cause) ?? 'unknown'}`,
@@ -400,12 +445,13 @@ export function branchLogMark(
   if (storage?.kind === 'undetermined') return previous;
   if (storage !== undefined) return undefined;
   const commonDir = repository.readCommonDir();
-  if (commonDir.kind === 'unreadable') return previous;
-  const path = resolve(commonDir.path, 'logs', ref);
-  const relativePath = relative(commonDir.path, path);
+  if (commonDir.kind !== 'resolved') return previous;
+  const named = resolve(commonDir.path, 'logs', ref);
+  const relativePath = relative(commonDir.path, named);
   if (relativePath.startsWith('..') || isAbsolute(relativePath)) return undefined;
   const known = parseBranchLogMark(previous);
   try {
+    const path = withoutSymbolicLinks(named, repository.projectRoot);
     const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
     if (stat === undefined || !stat.isFile()) return undefined;
     if (known !== undefined && stat.ino === known.inode && stat.size === BigInt(known.length))
@@ -482,12 +528,13 @@ export function renamedBranch(
   if (originUnknown !== undefined) return unknownRename(originUnknown);
   if (origin.kind !== 'absent') return NO_RENAME;
   const commonDir = repository.readCommonDir();
-  if (commonDir.kind === 'unreadable')
+  if (commonDir.kind !== 'resolved')
     return unknownRename(`common-dir-unreadable:${boundedErrnoCode(commonDir.cause) ?? 'unknown'}`);
-  const logs = join(commonDir.path, 'logs', 'refs', 'heads');
+  let logs = join(commonDir.path, 'logs', 'refs', 'heads');
   let path: string;
   let log: { inode: bigint; bytes: Buffer };
   try {
+    logs = withoutSymbolicLinks(logs, repository.projectRoot);
     const candidates = branchLogsWithInode(logs, observed.inode);
     if (candidates.length !== 1) return NO_RENAME;
     [path] = candidates;
@@ -545,11 +592,15 @@ export function discoverGitRepository(startDir: string): GitRepositoryResult {
 
 function inspectRepositoryAt(root: string, subPathInWorktree: string): GitRepositoryResult {
   const gitPath = join(root, '.git');
+  let entry = gitPath;
   let stat: ReturnType<typeof statSync>;
   try {
-    stat = statSync(gitPath);
+    if (lstatSync(gitPath).isSymbolicLink()) entry = withoutSymbolicLinks(gitPath, root);
+    stat = statSync(entry);
   } catch (cause) {
     if (isMissing(cause)) return { kind: 'absent' };
+    if (isNetworkPathRefusal(cause))
+      return { kind: 'network-pointer', gitPath, target: gitPath, cause };
     return { kind: 'inaccessible', gitPath, cause };
   }
 
@@ -563,20 +614,26 @@ function inspectRepositoryAt(root: string, subPathInWorktree: string): GitReposi
 
   let pointer: string;
   try {
-    pointer = readFileSync(gitPath, 'utf-8').trim();
+    pointer = (readGitFile(entry) ?? '').trim();
   } catch (cause) {
     return { kind: 'malformed-pointer', gitPath, target: '', cause };
   }
-  const match = /^gitdir:[ \t]*(.+)$/.exec(pointer);
+  const match = /^gitdir:(.+)$/.exec(pointer);
   if (!match) return { kind: 'malformed-pointer', gitPath, target: '' };
 
   const rawTarget = match[1].trim();
+  if (isWindowsNetworkPath(rawTarget)) {
+    const cause = new Error('gitdir names a network path');
+    return { kind: 'network-pointer', gitPath, target: rawTarget, cause };
+  }
   const target = isAbsolute(rawTarget) ? rawTarget : resolve(root, rawTarget);
   try {
-    if (!statSync(target).isDirectory()) {
+    withoutSymbolicLinks(unresolvedPath(root, rawTarget), root);
+    if (!statSync(withoutSymbolicLinks(target, root)).isDirectory()) {
       return { kind: 'malformed-pointer', gitPath, target };
     }
   } catch (cause) {
+    if (isNetworkPathRefusal(cause)) return { kind: 'network-pointer', gitPath, target, cause };
     return { kind: 'malformed-pointer', gitPath, target, cause };
   }
 
@@ -597,7 +654,7 @@ function extractRemoteUrl(config: string, remote: string): string | null {
       continue;
     }
     if (!inRemote) continue;
-    const match = /^url\s*=\s*(.*)$/.exec(line);
+    const match = /^url\s*=(.*)$/s.exec(line);
     if (!match) continue;
     const value = unquote(match[1]);
     if (value.length > 0) return value;

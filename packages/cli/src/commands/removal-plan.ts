@@ -1395,6 +1395,12 @@ async function executeOp(op: RemovalOp, deps: ResolvedDeps): Promise<RemovalOpRe
               status: 'failed',
               detail: `could not locate .git/info/exclude; repair the .git pointer at ${join(op.brainRoot, '.git')} by restoring permissions or access to its repository, including any mounted volume. If its contents are malformed, restore a valid gitdir: <path> line pointing to the existing Git directory. For a linked worktree, run git worktree repair from the main repository with this worktree's path. If the repository is permanently gone, back up and remove only the stale .git pointer file, then retry cleanup`,
             };
+          case 'network-pointer':
+            return {
+              op,
+              status: 'skipped',
+              detail: `left the Git exclude file unchanged: the repository of ${op.brainRoot} is on a network path, which OpenKnowledge doesn't open. The repository and this folder's link to it need no repair. To finish, remove only the lines for this brain from info/exclude in that repository. A line with no folder in front, such as ${OPENKNOWLEDGE_DIR}/, also hides the files of other brains there, so if the repository holds any, keep that line and add an exception below it for this brain, such as !/notes/${OPENKNOWLEDGE_DIR}/ for a brain in notes`,
+            };
           case 'no-git':
           case 'no-info-dir':
             return { op, status: 'not-present' };

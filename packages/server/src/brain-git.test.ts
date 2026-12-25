@@ -22,6 +22,14 @@ beforeEach(async () => {
   brainDir = join(tmpDir, 'project');
   marker = join(tmpDir, 'working-directory-git-ran');
   mkdirSync(brainDir, { recursive: true });
+  for (const name of Object.keys(process.env)) {
+    if (/^GIT_/i.test(name)) vi.stubEnv(name, undefined);
+  }
+  const userConfig = join(tmpDir, 'gitconfig');
+  writeFileSync(userConfig, '');
+  vi.stubEnv('GIT_CONFIG_GLOBAL', userConfig);
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+  vi.stubEnv('XDG_CONFIG_HOME', join(tmpDir, 'xdg'));
   git(brainDir, ['init', '-q', '--initial-branch=main']);
   configureTestGitRepository(brainDir);
   git(brainDir, ['config', 'user.name', 'Test']);
@@ -77,5 +85,40 @@ describe.skipIf(process.platform === 'win32')('git reads in a project folder', (
   test('brain git reads use the git from PATH', async () => {
     expect((await readBrainGit(brainDir, ['ls-files'], 5_000)).trim()).toBe('doc.md');
     expect(existsSync(marker)).toBe(false);
+  });
+
+  test('brain git reads never start the program core.fsmonitor names', async () => {
+    const configure = ['config', 'core.fsmonitor', join(brainDir, 'git')];
+    execFileSync(gitExecutable(), configure, { cwd: brainDir, stdio: 'ignore' });
+    expect(existsSync(marker)).toBe(false);
+
+    expect((await readBrainGit(brainDir, ['ls-files'], 5_000)).trim()).toBe('doc.md');
+    expect(existsSync(marker)).toBe(false);
+
+    execFileSync(gitExecutable(), ['ls-files'], { cwd: brainDir, stdio: 'ignore' });
+    expect(existsSync(marker)).toBe(true);
+  });
+
+  test('brain git reads ignore a repository named by the environment', async () => {
+    const other = join(tmpDir, 'other');
+    mkdirSync(other);
+    execFileSync(gitExecutable(), ['init', '-q'], { cwd: other, stdio: 'ignore' });
+    configureTestGitRepository(other);
+    vi.stubEnv('GIT_DIR', join(other, '.git'));
+
+    expect((await readBrainGit(brainDir, ['ls-files'], 5_000)).trim()).toBe('doc.md');
+  });
+
+  test('brain git reads refuse a folder whose repository is on a network path', async () => {
+    const folder = join(tmpDir, 'linked');
+    mkdirSync(folder);
+    writeFileSync(join(folder, '.git'), 'gitdir: //server.invalid/share/repo/.git\n', 'utf-8');
+
+    await expect(readBrainGit(folder, ['ls-files'], 5_000)).rejects.toThrow('network path');
+
+    writeFileSync(join(brainDir, '.git', 'config'), '[core\n');
+    await expect(readBrainGit(brainDir, ['ls-files'], 5_000)).rejects.toThrow(
+      'git was not started: Git metadata is malformed (config)',
+    );
   });
 });

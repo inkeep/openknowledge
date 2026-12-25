@@ -1,9 +1,20 @@
 import { execFile, type SpawnSyncReturns, spawnSync } from 'node:child_process';
-import { isAbsolute } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { pathspecArgs } from '../git-pathspec.ts';
 import { hasControlCharacter } from '../path-validation.ts';
 import { boundedErrnoCode } from '../util/cause-code.ts';
-import { type GitReadProcess, gitFailureCause, gitReadSetup } from './git-child-process.ts';
+import {
+  type GitReadProcess,
+  gitFailureCause,
+  gitReadSetup,
+  repositoryWithoutSettings,
+} from './git-child-process.ts';
+import {
+  type GitFolderInspection,
+  type GitReadRefusal,
+  inspectGitFolder,
+  refusedGitDirectory,
+} from './git-pointer.ts';
 
 export interface GitReadLimits {
   readonly timeoutMs: number;
@@ -46,6 +57,7 @@ export type GitReadResult =
     }
   | { readonly kind: 'limit'; readonly limit: 'timeout' | 'output' }
   | { readonly kind: 'aborted' }
+  | { readonly kind: 'refused'; readonly refusal: GitReadRefusal }
   | { readonly kind: 'spawn-failed'; readonly code: string }
   | { readonly kind: 'invalid-request'; readonly detail: string };
 
@@ -61,7 +73,7 @@ const UNSAFE_REF_CHARACTERS = /[ ~^:?*[\\]/;
 const SUBMODULE_PATH_QUERY = ['--get-regexp', '^submodule\\..*\\.path$'] as const;
 
 export function gitInvocationPrefix(
-  git: GitReadProcess,
+  git: Pick<GitReadProcess, 'hooksPath'>,
   target: { readonly dir: string } | { readonly gitDir: string },
 ): string[] {
   const config = [
@@ -69,6 +81,8 @@ export function gitInvocationPrefix(
     `core.hooksPath=${git.hooksPath}`,
     'core.untrackedCache=false',
     'submodule.recurse=false',
+    'log.mailmap=false',
+    'log.showSignature=false',
     'protocol.allow=never',
     ...BLOCKED_PROTOCOLS.map((name) => `protocol.${name}.allow=never`),
   ];
@@ -78,6 +92,41 @@ export function gitInvocationPrefix(
     ...config.flatMap((entry) => ['-c', entry]),
     ...('gitDir' in target ? [`--git-dir=${target.gitDir}`] : ['-C', target.dir]),
   ];
+}
+
+export type FolderGitRead = Pick<GitReadProcess, 'cwd' | 'env'> & { readonly args: string[] };
+
+export function prepareFolderGitRead(
+  folder: string,
+  args: readonly string[],
+  { refusal }: Pick<GitFolderInspection, 'refusal'> = inspectGitFolder(folder),
+): FolderGitRead | null {
+  if (refusal !== null) return null;
+  return prepareGitRead(args, { dir: resolve(folder) });
+}
+
+export function prepareUserGitRead(
+  args: readonly string[],
+  gitDir: string | null = null,
+): FolderGitRead | null {
+  if (gitDir === null) return prepareGitRead(args);
+  const commonDir = repositoryWithoutSettings();
+  if (commonDir === null) return null;
+  const read = prepareGitRead(args, { gitDir });
+  return read && { ...read, env: { ...read.env, GIT_COMMON_DIR: commonDir } };
+}
+
+function prepareGitRead(
+  args: readonly string[],
+  target?: { readonly dir: string } | { readonly gitDir: string },
+): FolderGitRead | null {
+  const git = gitReadSetup({ augmentPath: false });
+  if (git === null) return null;
+  return {
+    args: [...gitInvocationPrefix(git, target ?? { gitDir: join(git.hooksPath, 'none') }), ...args],
+    cwd: git.cwd,
+    env: git.env,
+  };
 }
 
 function requestArgs(request: GitReadRequest | GitDirRead): string[] | string {
@@ -203,6 +252,11 @@ export function createSyncGitReader(limits: GitReadLimits, executable?: string) 
   function read(request: GitDirRead): SyncGitReadResult {
     const invocation = prepareRead(git, request, limits);
     if (typeof invocation === 'string') return { ok: false, cause: 'git-invalid-request' };
+    const refusal = refusedGitDirectory(request.gitDir);
+    if (refusal !== null) {
+      const { reason, file, code } = refusal;
+      return { ok: false, cause: [`git-${reason}`, file, code].filter(Boolean).join(':') };
+    }
     for (;;) {
       const result = spawnSync(git.executable, invocation.args, {
         ...invocation.options,
@@ -248,6 +302,9 @@ export function runGitRead(
   if (typeof invocation === 'string')
     return Promise.resolve({ kind: 'invalid-request', detail: invocation });
   if (context.signal?.aborted) return Promise.resolve({ kind: 'aborted' });
+  const { ceiling: ceilings, acrossFilesystems } = context;
+  const { refusal } = inspectGitFolder(request.dir, { ceilings, acrossFilesystems });
+  if (refusal !== null) return Promise.resolve({ kind: 'refused', refusal });
 
   return new Promise((resolve) => {
     execFile(

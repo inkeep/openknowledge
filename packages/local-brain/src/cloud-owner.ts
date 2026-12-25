@@ -4,6 +4,7 @@ import { readFile, realpath } from 'node:fs/promises';
 import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { carryLocalPrincipalId, LOCAL_DIR, OPENKNOWLEDGE_DIR } from '@inkeep/openknowledge-core';
 import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
+import { prepareFolderGitRead } from '@inkeep/openknowledge-core/git-repository';
 import { gitExecutable, isRelativePathOutsideRoot } from '@inkeep/openknowledge-server';
 
 export interface OwnerLocalIds {
@@ -12,18 +13,14 @@ export interface OwnerLocalIds {
 
 type GitAnswer = 'yes' | 'no' | 'unknown';
 
-function gitEnvironment(): NodeJS.ProcessEnv {
-  return Object.fromEntries(
-    Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
-  );
-}
-
 function askGit(cwd: string, args: readonly string[]): Promise<GitAnswer> {
+  const read = prepareFolderGitRead(cwd, args);
+  if (read === null) return Promise.resolve('unknown');
   return new Promise((resolveAnswer) => {
     execFile(
       gitExecutable(),
-      [...args],
-      { cwd, env: gitEnvironment(), timeout: 5000, windowsHide: true },
+      read.args,
+      { cwd: read.cwd, env: read.env, timeout: 5000, windowsHide: true },
       (error) => {
         if (!error) return resolveAnswer('yes');
         if (error.code === 1) return resolveAnswer('no');

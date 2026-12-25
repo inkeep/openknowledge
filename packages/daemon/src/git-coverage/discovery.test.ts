@@ -82,6 +82,41 @@ describe('discoverGitCoverage', () => {
     });
   });
 
+  it.each(['', 'nested/handbook'])(
+    'reports a repository at %j that names a network path apart from one it cannot read',
+    async (coverageRoot) => {
+      const root = fixture.path('bound');
+      const repo = fixture.initRepo(join(root, ...coverageRoot.split('/')));
+      expect(await discover(root)).toMatchObject({ complete: true, issues: [] });
+      fixture.git(repo, ['config', 'core.excludesFile', '//server.invalid/share/ignore']);
+
+      expect(await discover(root)).toMatchObject({
+        complete: false,
+        associations: [],
+        issues: [
+          {
+            reason: 'network-path',
+            absPath: repo,
+            detail: 'locate repository: Git would open a network path (config)',
+          },
+        ],
+      });
+
+      fixture.write(join(repo, '.git', 'config'), '[core\n');
+
+      expect(await discover(root)).toMatchObject({
+        complete: false,
+        issues: [
+          {
+            reason: 'metadata-unreadable',
+            absPath: repo,
+            detail: 'locate repository: Git metadata is malformed (config)',
+          },
+        ],
+      });
+    },
+  );
+
   it('matches a case-aliased binding root to the repository by filesystem identity', async (context) => {
     const repo = fixture.initRepo(fixture.path('CasedRepo'));
     fixture.commit(repo, 'docs', { 'docs/a.md': 'a' });

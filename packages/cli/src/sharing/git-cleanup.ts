@@ -1,10 +1,12 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import {
   discoverGitRepository,
+  followLocalGitPath,
   type GitRepository,
   gitReadSetup,
+  readGitFile,
 } from '@inkeep/openknowledge-core/git-repository';
 import { getShadowRepoPath } from '@inkeep/openknowledge-core/shadow-repo-layout';
 import { boundedErrnoCode } from '@inkeep/openknowledge-core/util/cause-code';
@@ -46,9 +48,9 @@ export function verifiedGitCommonDir(repository: GitRepository): string | null {
     return null;
 
   const commonDir = repository.readCommonDir();
-  if (commonDir.kind === 'unreadable') throw commonDir.cause;
+  if (commonDir.kind !== 'resolved') throw commonDir.cause;
   if (resolve(commonDir.path) !== dirname(worktrees)) return null;
-  const pointer = readFileSync(backlink, 'utf8').trim();
+  const pointer = (readGitFile(backlink) ?? '').trim();
   return resolve(gitDir, pointer) === realpathSync.native(gitPath) ? dirname(worktrees) : null;
 }
 
@@ -88,13 +90,22 @@ function namesProjectRoot(gitDir: string, projectRoot: string): boolean {
   if (!lstatSync(config, { throwIfNoEntry: false })?.isFile()) return false;
   const setting = configuredWorktree(config);
   if (setting.kind !== 'set') return setting.kind === 'unset';
-  const named = resolve(gitDir, setting.value);
-  return existsSync(named) && realpathSync.native(named) === realpathSync.native(projectRoot);
+  return namesFolder(gitDir, setting.value, realpathSync.native(projectRoot));
 }
 
-function shadowWorktree(config: string): string | null {
+function namesFolder(base: string, named: string, realFolder: string): boolean {
+  if (resolve(base, named) === realFolder) return true;
+  const local = followLocalGitPath(base, named);
+  return local !== null && existsSync(local) && realpathSync.native(local) === realFolder;
+}
+
+function isShadowOf(shadow: string, config: string, brainRoot: string): boolean {
   const setting = configuredWorktree(config);
-  return setting.kind === 'set' && isAbsolute(setting.value) ? setting.value : null;
+  return (
+    setting.kind === 'set' &&
+    isAbsolute(setting.value) &&
+    namesFolder(shadow, setting.value, brainRoot)
+  );
 }
 
 export function shadowRepoCandidate(brainRoot: string): string | null {
@@ -115,9 +126,7 @@ export function ownedShadowRepo(brainRoot: string): string | null {
     )
       return null;
     const config = join(shadow, 'config');
-    if (!lstatSync(config).isFile()) return null;
-    const owner = shadowWorktree(config);
-    if (!owner || realpathSync.native(owner) !== brainRoot) return null;
+    if (!lstatSync(config).isFile() || !isShadowOf(shadow, config, brainRoot)) return null;
     return realpathSync.native(shadow) === shadow ? shadow : null;
   } catch {
     return null;

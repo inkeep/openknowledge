@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fnv1aDigest } from './bridge/hash-util.ts';
 import { discoverGitRepository, isMissing } from './git-repository.ts';
 import { isPrincipalWriterId } from './principal-id.ts';
@@ -63,6 +63,7 @@ export type ResolvedGitDir =
     }
   | { kind: 'absent' }
   | { kind: 'malformed-pointer'; gitPath: string; target: string; cause?: unknown }
+  | { kind: 'network-pointer'; gitPath: string; target: string; cause: Error }
   | { kind: 'inaccessible'; gitPath: string; cause: unknown };
 
 export function resolveGitDirDetailed(brainRoot: string): ResolvedGitDir {
@@ -103,6 +104,7 @@ export function resolveShadowDir(brainRoot: string): string {
       return resolve(result.path, shadowSubdirName(result.path, result.projectSubPath));
     case 'malformed-pointer':
       throw new MalformedGitPointerError(result.gitPath, result.target, { cause: result.cause });
+    case 'network-pointer':
     case 'inaccessible':
       throw new GitDirAccessError(result.gitPath, { cause: result.cause });
     case 'absent':
@@ -499,14 +501,10 @@ export function parseWriterId(id: string): ParsedWriter {
 }
 
 export function resolveBrainIdentity(brainDir: string): string {
-  const detail = resolveGitDirDetailed(brainDir);
-  if (detail.kind !== 'linked') return resolve(brainDir);
-  try {
-    const commondir = readFileSync(join(detail.path, 'commondir'), 'utf-8').trim();
-    if (commondir === '') return resolve(brainDir);
-    const mainRoot = dirname(resolve(detail.path, commondir));
-    return resolve(mainRoot, detail.projectSubPath);
-  } catch {
-    return resolve(brainDir);
-  }
+  const found = discoverGitRepository(brainDir);
+  if (found.kind !== 'repository' || found.repository.kind !== 'linked') return resolve(brainDir);
+  const { gitDir, projectSubPath } = found.repository;
+  const commonDir = found.repository.readCommonDir();
+  if (commonDir.kind !== 'resolved' || commonDir.path === gitDir) return resolve(brainDir);
+  return resolve(dirname(resolve(commonDir.path)), projectSubPath);
 }

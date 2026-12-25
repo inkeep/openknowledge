@@ -562,6 +562,18 @@ describe.skipIf(!reftable)('a reftable repository read through git', () => {
     expect(storageOf(root)).toEqual({ kind: 'failed', cause: 'store-EISDIR' });
   });
 
+  test('starts no git for a ref store whose config names a network path', () => {
+    const root = reftableRepository();
+    git(root, 'config', 'mailmap.file', '//server.invalid/share/mailmap');
+    expect(storageOf(root)).toEqual({ kind: 'failed', cause: 'git-network-path:config' });
+  });
+
+  test('names a config it cannot parse apart from one that names a network path', () => {
+    const root = reftableRepository();
+    writeFileSync(join(root, '.git', 'config'), '[core\n');
+    expect(storageOf(root)).toEqual({ kind: 'failed', cause: 'git-malformed:config' });
+  });
+
   test.skipIf(!posix)(
     'reads refs when probing a tool directory fails with an error other than ENOENT',
     () => {

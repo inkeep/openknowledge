@@ -1,6 +1,7 @@
 import { type Dirent, lstatSync } from 'node:fs';
 import { lstat, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
+import { describeGitReadRefusal } from '@inkeep/openknowledge-core/git-repository';
 import { directoryIdentity, type FsIdentity, sameFsIdentity } from '../fs-identity.ts';
 import {
   type GitReadContext,
@@ -106,6 +107,7 @@ export type GitCoverageIssueReason =
   | 'changed-during-scan'
   | 'metadata-unreadable'
   | 'metadata-malformed'
+  | 'network-path'
   | 'unsafe-ownership'
   | 'git-error'
   | 'limit-exceeded'
@@ -247,6 +249,13 @@ class DiscoveryRun {
         return;
       case 'invalid-request':
         this.issue('git-error', absPath, `${what}: ${result.detail}`);
+        return;
+      case 'refused':
+        this.issue(
+          result.refusal.reason === 'network-path' ? 'network-path' : 'metadata-unreadable',
+          absPath,
+          `${what}: ${describeGitReadRefusal(result.refusal)}`,
+        );
         return;
       case 'aborted':
         this.halt('aborted', absPath, null);
@@ -703,7 +712,9 @@ function unreadableHead(result: GitReadResult): GitHeadState {
         ? result.code
         : result.kind === 'invalid-request'
           ? result.detail
-          : result.kind;
+          : result.kind === 'refused'
+            ? describeGitReadRefusal(result.refusal)
+            : result.kind;
   return { kind: 'unreadable', reason: 'git-error', detail };
 }
 

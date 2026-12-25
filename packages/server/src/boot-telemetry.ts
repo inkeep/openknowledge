@@ -28,6 +28,7 @@ function worktreeOf(brainDir: string): { kind: 'main' | 'linked'; gitdir: string
     case 'linked':
       return { kind: 'linked', gitdir: result.path };
     case 'malformed-pointer':
+    case 'network-pointer':
       return { kind: 'linked', gitdir: null };
     case 'inaccessible':
     case 'absent':

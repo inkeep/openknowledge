@@ -3422,6 +3422,34 @@ describe('safe uninstall cleanup', () => {
     }
   });
 
+  test('removes the brain of a worktree whose repository is on a network path without asking for a repair', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ok-network-worktree-'));
+    const brain = join(home, 'project');
+    const pointer = join(brain, '.git');
+    const rawPointer = 'gitdir: //server.invalid/share/repo/.git/worktrees/project\n';
+    try {
+      write(join(brain, '.openknowledge', 'config.yml'), '{}');
+      write(join(brain, 'notes.md'), '# My notes\n');
+      write(pointer, rawPointer);
+
+      const outcome = await runRemoval({ ops: folderCleanupOps(brain, home) }, stubDeps());
+
+      expect(outcome.failed).toHaveLength(0);
+      const text = formatRemovalOutcome(outcome);
+      expect(text).toContain(`the repository of ${brain} is on a network path`);
+      expect(text).toContain('remove only the lines for this brain from info/exclude');
+      expect(text).toContain('keep that line and add an exception below it for this brain');
+      expect(text).not.toMatch(
+        /git worktree repair|remove only the stale|repair the \.git pointer/,
+      );
+      expect(existsSync(join(brain, '.openknowledge'))).toBe(false);
+      expect(readFileSync(pointer, 'utf8')).toBe(rawPointer);
+      expect(readFileSync(join(brain, 'notes.md'), 'utf8')).toBe('# My notes\n');
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   test('keeps remaining shared editor exclude rules while removing OK-only and absent artifact rules', async () => {
     const home = mkdtempSync(join(tmpdir(), 'ok-removal-excludes-'));
     const brain = join(home, 'project');

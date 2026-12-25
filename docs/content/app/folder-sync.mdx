@@ -50,9 +50,16 @@ If you already sync a `.ssh`, `.aws`, `.gnupg`, `.kube`, `.docker`, `.mozilla` o
 | `.gitignore` files above the folder, up to the top of its Git repository | This computer only |
 | `.git/info/exclude` or your global Git ignore file | This computer only, when the folder is in a Git repository |
 
-Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude`, creating or replacing the Git repository, and choosing another global ignore file in the `.gitconfig` in your user folder apply immediately. If you choose it in any other Git config file, such as a system-wide, included or per-worktree one, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
+Excluded files aren't uploaded and local copies aren't overwritten, though a new cloud file can still download to an empty path. Saving `.gitignore` or `.git/info/exclude`, creating or replacing the Git repository, and choosing another global ignore file in the `.gitconfig` in your user folder or in the repository's own Git config apply immediately. If you choose it in any other Git config file, such as a system-wide one or one your `.gitconfig` includes, restart the background process (choose **Quit OpenKnowledge** from the menu bar or tray and reopen it; on Linux without a tray, turn off **Keep running in the background**, quit, wait until `openknowledge ps` shows it has stopped, reopen, and turn it back on if you want background sync).
 
-If the folder is inside a larger Git repository, that repository's rules match from its top, as in Git. For example, `/notes/private.md` in its `.git/info/exclude` or top `.gitignore` keeps that page local when you sync `notes`.
+If the folder is inside a larger Git repository, that repository's rules match from its top, as in Git. For example, `/notes/private.md` in its `.git/info/exclude` or top `.gitignore` keeps that page local when you sync `notes`. If the repository's own Git config sets `core.excludesFile`, that file replaces your global ignore file, also as in Git.
+
+On Windows, OpenKnowledge refuses to follow a repository to a network path such as `\\server\share`. It checks the paths that the `.git`, `commondir` and `alternates` files and the repository's own Git settings name, and links in place of those files or `.git/info/exclude`. It doesn't check every file Git itself opens, such as `.git/index`. When it refuses a path, sync pauses because the repository's branch can't be checked:
+
+- If the folder is a worktree of a repository on a network share, sync a clone on your computer instead. The shared repository's `.git/info/exclude` doesn't apply, so first add the private files it kept local to the clone's `.gitignore` or your global Git ignore file.
+- If the repository is on your computer but its Git data names a network path, remove that path. Look in `.git/objects/info/alternates` and at settings such as `include.path`, `core.excludesFile` and `mailmap.file` in `.git/config`, and for links to a network path inside `.git`. In a linked worktree, `.git` is a file that points into the main repository's Git directory, and `config` and `objects/info/alternates` are at the top of that directory. A clone made with `--reference` or `--shared` from a network share has such an `alternates` file, so replace it with a full clone on your computer. Ignore rules kept on your computer still apply while sync is paused, except an ignore file that the repository's own config names only through `includeIf`, or with a `core.excludesFile` path that starts with `%(prefix)/` or another user's home folder, such as `~user/`.
+
+A remote on a network share doesn't pause sync, and a global ignore file you set in your own Git config applies even on a network path.
 
 <Callout type="warn">
 Earlier versions matched these rules from the synced folder, so they could hold back a page that Git keeps, such as `notes/plan.md` under a `/plan.md` rule meant for the top of the repository. Those pages upload once you update. To keep one local, add a rule for it to the synced folder's `.gitignore` before you update.
@@ -63,7 +70,7 @@ OpenKnowledge applies ignore rules differently from Git in these cases:
 - A rule for the synced folder itself or a folder above it, such as `/notes/`, doesn't stop sync. To keep everything in the folder local, don't sync it.
 - A `.gitignore` in your home folder doesn't apply to synced folders below it.
 - Letter case never matters, so `!README.md` also brings back `readme.md`.
-- A `.gitignore` that is a symbolic link applies. Git doesn't read it.
+- A `.gitignore` that is a symbolic link applies. Git doesn't read it. OpenKnowledge doesn't open one that leads to a network path, so replace it with a regular file before the files it covers can sync.
 
 Files over the upload limit wait until you make them smaller (moving a file out of the folder deletes any cloud copy too). Files kept local as too large during **Move to cloud** stay local at their original paths. OpenKnowledge also skips [system and temporary files](../reference/configuration.mdx#excluded-paths).
 

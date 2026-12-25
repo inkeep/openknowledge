@@ -1,4 +1,4 @@
-import { mkdtempSync, statSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 import { boundedErrnoCode } from '../util/cause-code.ts';
@@ -86,6 +86,26 @@ function emptyHooksPath(): string | null {
   try {
     windowsHooksPath ??= mkdtempSync(join(tmpdir(), 'ok-git-no-hooks-'));
     return windowsHooksPath;
+  } catch {
+    return null;
+  }
+}
+
+let settinglessRepository: string | undefined;
+
+export function repositoryWithoutSettings(): string | null {
+  try {
+    if (settinglessRepository === undefined || !isDirectory(join(settinglessRepository, 'refs'))) {
+      const created = mkdtempSync(join(tmpdir(), 'ok-git-no-settings-'));
+      process.once('exit', () => {
+        try {
+          rmSync(created, { recursive: true, force: true });
+        } catch {}
+      });
+      for (const name of ['objects', 'refs']) mkdirSync(join(created, name));
+      settinglessRepository = created;
+    }
+    return settinglessRepository;
   } catch {
     return null;
   }

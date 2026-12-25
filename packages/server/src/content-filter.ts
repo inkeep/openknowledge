@@ -1,9 +1,7 @@
 import { execFile as execFileCb, spawnSync } from 'node:child_process';
 import {
-  type BigIntStats,
   closeSync,
   constants,
-  existsSync,
   fstatSync,
   lstatSync,
   openSync,
@@ -37,8 +35,12 @@ import {
   LINKABLE_ASSET_EXTENSIONS,
 } from '@inkeep/openknowledge-core/constants/upload';
 import {
-  discoverGitRepository,
-  inspectGitRepository,
+  describeGitReadRefusal,
+  type FolderGitRead,
+  followLocalGitPath,
+  type GitFolderInspection,
+  haveGitPathsChanged,
+  isWindowsNetworkPath,
 } from '@inkeep/openknowledge-core/git-repository';
 import {
   isSecretPath,
@@ -56,6 +58,11 @@ import {
 import { isReservedForUserTree } from './cc1-broadcast.ts';
 import { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
 import { isSupportedDocFile } from './doc-extensions.ts';
+import {
+  inspectProbedFolder,
+  prepareFolderGitProbe,
+  prepareGitConfigProbe,
+} from './folder-git-probe.ts';
 import { isProjectRoot } from './fs/find-brain-root.ts';
 import { isRelativePathOutsideRoot } from './fs/path-containment.ts';
 import { gitExecutable } from './git-preflight.ts';
@@ -622,94 +629,106 @@ const IGNORE_FILE = '.gitignore';
  */
 function loadGitExcludeSources(brainDir: string, bytesAcc: { value: number }): string[] {
   const patterns: string[] = [];
-  for (const path of locateGitRules(brainDir)?.excludeFiles ?? [])
+  const { rules } = locateGitRules(brainDir, inspectProbedFolder(brainDir));
+  for (const path of rules?.excludeFiles ?? [])
     patterns.push(...parseAndCountPatterns(readIgnoreFile(path), bytesAcc));
   return patterns;
 }
 
 const GIT_PROBE_TIMEOUT_MS = 5_000;
+const GIT_PROBE_HOLD_MS = 30_000;
+const GIT_PROBE_MAX_HOLD_MS = 300_000;
 
 export const GIT_EXCLUDE_PROBES_ALLOWANCE_MS = 2 * GIT_PROBE_TIMEOUT_MS;
 
 interface GitWorkTree {
   readonly top: string;
-  readonly commonDir: string;
+  readonly excludeFile: string | null;
 }
 
 interface GitRules {
   readonly top: string;
+  readonly knownGlobalExcludes?: string;
   readonly excludeFiles: readonly string[];
 }
 
-function locateGitRules(brainDir: string, knownGlobalExclude?: string): GitRules | null {
-  const workTree = readGitWorkTreeSync(brainDir);
-  if (workTree === null) return null;
-  const globalExclude = resolveGlobalExcludesfileSync(brainDir, workTree.top, knownGlobalExclude);
-  return { top: workTree.top, excludeFiles: gitExcludePaths(workTree.commonDir, globalExclude) };
-}
-
-function gitExcludePaths(commonDir: string, globalExcludePath: string | null): readonly string[] {
-  const paths = [join(commonDir, 'info', 'exclude')];
-  if (globalExcludePath !== null && globalExcludePath !== devNull) paths.unshift(globalExcludePath);
-  return paths;
-}
-
-function createGitRulesLocator(brainDir: string): () => GitRules | null {
-  let locatedFor = gitSetupFingerprint(brainDir);
-  let rules = locateGitRules(brainDir);
-  return () => {
-    const setup = gitSetupFingerprint(brainDir);
-    if (setup !== locatedFor) {
-      rules = locateGitRules(brainDir, rules?.excludeFiles.at(-2)) ?? rules;
-      locatedFor = setup;
-    }
-    return rules;
+function locateGitRules(
+  brainDir: string,
+  inspection: GitFolderInspection,
+  known?: string,
+): { readonly rules: GitRules | null; readonly wasInterrupted: boolean } {
+  const located =
+    inspection.refusal === null
+      ? askGitSync(prepareFolderGitProbe(brainDir, GIT_WORK_TREE_PROBE, inspection))
+      : null;
+  const workTree = gitWorkTree(brainDir, inspection, located);
+  if (workTree === null) return { rules: null, wasInterrupted: false };
+  const refused = refusedRepositoryIgnoreFile(inspection);
+  if (refused !== null)
+    return { rules: gitRules(workTree, refused, refused), wasInterrupted: false };
+  const configured = askGitSync(
+    prepareGitConfigProbe(brainDir, GIT_EXCLUDES_FILE_PROBE, inspection),
+  );
+  const answered = answeredExcludesFile(configured, workTree.top);
+  const globalExcludes = answered ?? unansweredExcludesFile(configured, inspection, known);
+  return {
+    rules: gitRules(workTree, globalExcludes, answered ?? known),
+    wasInterrupted: located?.kind === 'interrupted' || configured.kind === 'interrupted',
   };
 }
 
-function gitSetupFingerprint(brainDir: string): string {
-  const setup = [
-    fileVersion(join(homedir(), '.gitconfig')),
-    fileVersion(join(xdgGitDir(), 'config')),
-  ];
-  let directory = brainDir;
-  while (true) {
-    if (existsSync(join(directory, '.git')))
-      setup.push(directory, ...repositoryFingerprint(directory));
-    const parent = dirname(directory);
-    if (parent === directory) return setup.join('\0');
-    directory = parent;
-  }
+function gitRules(
+  workTree: GitWorkTree,
+  globalExcludes: string,
+  knownGlobalExcludes: string | undefined,
+): GitRules {
+  const excludeFiles = gitExcludePaths(workTree, globalExcludes);
+  return { top: workTree.top, knownGlobalExcludes, excludeFiles };
 }
 
-function repositoryFingerprint(directory: string): readonly string[] {
-  const found = inspectGitRepository(directory);
-  if (found.kind !== 'repository') return [found.kind];
-  const { gitDir } = found.repository;
-  const commonDir = found.repository.readCommonDir();
-  if (commonDir.kind !== 'resolved') return [gitDir, commonDir.kind];
+function gitExcludePaths({ excludeFile }: GitWorkTree, globalExcludes: string): readonly string[] {
   return [
-    gitDir,
-    commonDir.path,
-    contentState(join(gitDir, 'HEAD')),
-    String(existsSync(join(commonDir.path, 'objects'))),
-    String(existsSync(join(commonDir.path, 'refs'))),
-    fileVersion(join(commonDir.path, 'config')),
+    ...(globalExcludes === devNull ? [] : [globalExcludes]),
+    ...(excludeFile === null ? [] : [excludeFile]),
   ];
 }
 
-function contentState(path: string): string {
-  return describeFile(path, (stats) => (stats.size > 0n ? 'filled' : 'empty'));
+function createGitRulesLocator(brainDir: string): () => GitRules | null {
+  const locate = (known: GitRules | null, priorInterruptions: number) => {
+    const userSettings = userGitSettingsState();
+    const inspection = inspectProbedFolder(brainDir);
+    const { rules, wasInterrupted } = locateGitRules(
+      brainDir,
+      inspection,
+      known?.knownGlobalExcludes,
+    );
+    const hold = Math.min(GIT_PROBE_HOLD_MS * 2 ** priorInterruptions, GIT_PROBE_MAX_HOLD_MS);
+    return {
+      rules: rules ?? known,
+      userSettings,
+      consulted: inspection.consulted,
+      interruptions: wasInterrupted ? priorInterruptions + 1 : 0,
+      askAgainAt: wasInterrupted ? performance.now() + hold : Number.POSITIVE_INFINITY,
+    };
+  };
+  let located = locate(null, 0);
+  return () => {
+    const hasChanged =
+      userGitSettingsState() !== located.userSettings || haveGitPathsChanged(located.consulted);
+    if (hasChanged || performance.now() >= located.askAgainAt)
+      located = locate(located.rules, hasChanged ? 0 : located.interruptions);
+    return located.rules;
+  };
 }
 
-function fileVersion(path: string): string {
-  return describeFile(path, statSignature);
+function userGitSettingsState(): string {
+  return [join(homedir(), '.gitconfig'), join(xdgGitDir(), 'config')].map(fileState).join('\0');
 }
 
-function describeFile(path: string, describe: (stats: BigIntStats) => string): string {
+function fileState(path: string): string {
   try {
     const stats = statSync(path, { bigint: true, throwIfNoEntry: false });
-    return stats === undefined ? 'missing' : describe(stats);
+    return stats === undefined ? 'missing' : statSignature(stats);
   } catch (error) {
     return boundedErrnoCode(error) ?? 'unreadable';
   }
@@ -719,52 +738,116 @@ async function loadGitExcludeSourcesAsync(
   brainDir: string,
   bytesAcc: { value: number },
 ): Promise<string[]> {
-  const workTree = await readGitWorkTreeAsync(brainDir);
+  const inspection = inspectProbedFolder(brainDir);
+  const workTree = await askForGitWorkTree(brainDir, inspection);
   if (workTree === null) return [];
 
+  let globalExcludes = refusedRepositoryIgnoreFile(inspection);
+  if (globalExcludes === null) {
+    const configured = await askGit(
+      prepareGitConfigProbe(brainDir, GIT_EXCLUDES_FILE_PROBE, inspection),
+    );
+    globalExcludes =
+      answeredExcludesFile(configured, workTree.top) ??
+      unansweredExcludesFile(configured, inspection);
+  }
   const patterns: string[] = [];
-  const globalExcludePath = await resolveGlobalExcludesfileAsync(brainDir, workTree.top);
-  for (const path of gitExcludePaths(workTree.commonDir, globalExcludePath))
+  for (const path of gitExcludePaths(workTree, globalExcludes))
     patterns.push(...parseAndCountPatterns(await readIgnoreFileAsync(path), bytesAcc));
 
   return patterns;
 }
 
 const GIT_WORK_TREE_PROBE = ['rev-parse', '--git-common-dir', '--show-prefix'];
+const GIT_EXCLUDES_FILE_PROBE = [
+  'config',
+  '--show-scope',
+  '--get',
+  '--type=path',
+  'core.excludesfile',
+];
+const USER_CONFIG_SCOPES: ReadonlySet<string> = new Set(['command', 'global', 'system']);
+const GIT_NOT_RUNNABLE_ERRNOS: ReadonlySet<string | undefined> = new Set([
+  'EACCES',
+  'ENOENT',
+  'ENOTDIR',
+]);
 
-function readGitWorkTreeSync(brainDir: string): GitWorkTree | null {
-  const probe = spawnSync(
+type GitAnswer =
+  | {
+      readonly kind: 'exited';
+      readonly status: number;
+      readonly stdout: string;
+      readonly stderr: string;
+    }
+  | { readonly kind: 'not-runnable' | 'interrupted' };
+
+const GIT_PROBE_OPTIONS = { encoding: 'utf-8', timeout: GIT_PROBE_TIMEOUT_MS } as const;
+
+function askGitSync(read: FolderGitRead | null): GitAnswer {
+  if (read === null) return { kind: 'interrupted' };
+  const { status, stdout, stderr, error } = spawnSync(
     gitExecutable(),
-    GIT_WORK_TREE_PROBE,
-    withHiddenWindowsConsole({
-      cwd: brainDir,
-      env: { ...process.env, LC_ALL: 'C' },
-      encoding: 'utf-8',
-      timeout: GIT_PROBE_TIMEOUT_MS,
-    }),
+    read.args,
+    withHiddenWindowsConsole({ cwd: read.cwd, env: read.env, ...GIT_PROBE_OPTIONS }),
   );
-  if (probe.status === 0) return parseGitWorkTree(brainDir, probe.stdout);
-  return gitFoundNoRepository(probe.stderr) ? null : readGitWorkTreeFromDisk(brainDir);
+  return error !== undefined || status === null
+    ? unfinishedGitAnswer(error)
+    : { kind: 'exited', status, stdout, stderr };
 }
 
-async function readGitWorkTreeAsync(brainDir: string): Promise<GitWorkTree | null> {
+async function askGit(read: FolderGitRead | null): Promise<GitAnswer> {
+  if (read === null) return { kind: 'interrupted' };
   try {
-    const { stdout } = await execFileAsync(
+    const { stdout, stderr } = await execFileAsync(
       gitExecutable(),
-      GIT_WORK_TREE_PROBE,
-      withHiddenWindowsConsole({
-        cwd: brainDir,
-        env: { ...process.env, LC_ALL: 'C' },
-        encoding: 'utf-8',
-        timeout: GIT_PROBE_TIMEOUT_MS,
-      }),
+      read.args,
+      withHiddenWindowsConsole({ cwd: read.cwd, env: read.env, ...GIT_PROBE_OPTIONS }),
     );
-    return parseGitWorkTree(brainDir, stdout);
+    return { kind: 'exited', status: 0, stdout, stderr };
   } catch (error) {
-    if (error instanceof Error && 'stderr' in error && gitFoundNoRepository(error.stderr))
-      return null;
-    return readGitWorkTreeFromDisk(brainDir);
+    if (
+      !(error instanceof Error && 'code' in error && typeof error.code === 'number') ||
+      ('killed' in error && error.killed === true)
+    )
+      return unfinishedGitAnswer(error);
+    const stderr = 'stderr' in error && typeof error.stderr === 'string' ? error.stderr : '';
+    return { kind: 'exited', status: error.code, stdout: '', stderr };
   }
+}
+
+function unfinishedGitAnswer(error: unknown): GitAnswer {
+  return {
+    kind: GIT_NOT_RUNNABLE_ERRNOS.has(boundedErrnoCode(error)) ? 'not-runnable' : 'interrupted',
+  };
+}
+
+async function askForGitWorkTree(
+  brainDir: string,
+  inspection: GitFolderInspection,
+): Promise<GitWorkTree | null> {
+  const located =
+    inspection.refusal === null
+      ? await askGit(prepareFolderGitProbe(brainDir, GIT_WORK_TREE_PROBE, inspection))
+      : null;
+  return gitWorkTree(brainDir, inspection, located);
+}
+
+function gitWorkTree(
+  brainDir: string,
+  { refusal, repository }: GitFolderInspection,
+  located: GitAnswer | null,
+): GitWorkTree | null {
+  if (located?.kind === 'exited') {
+    if (located.status === 0) return parseGitWorkTree(brainDir, located.stdout);
+    if (/not a git repository/i.test(located.stderr)) return null;
+  }
+  if (refusal !== null)
+    log.warn(
+      { cause: describeGitReadRefusal(refusal), outcome: 'local-rules-only' },
+      'Git was not started in a folder; the ignore rules on this computer still apply',
+    );
+  return repository;
 }
 
 function parseGitWorkTree(brainDir: string, answer: string): GitWorkTree {
@@ -772,20 +855,8 @@ function parseGitWorkTree(brainDir: string, answer: string): GitWorkTree {
   const levels = prefix.join('').split('/').length - 1;
   return {
     top: resolve(canonicalizeForCompare(brainDir), ...Array<string>(levels).fill('..')),
-    commonDir: resolve(brainDir, commonDir.trim()),
+    excludeFile: join(resolve(brainDir, commonDir.trim()), 'info', 'exclude'),
   };
-}
-
-function gitFoundNoRepository(stderr: unknown): boolean {
-  return typeof stderr === 'string' && /not a git repository/i.test(stderr);
-}
-
-function readGitWorkTreeFromDisk(brainDir: string): GitWorkTree | null {
-  const found = discoverGitRepository(canonicalizeForCompare(brainDir));
-  if (found.kind !== 'repository') return null;
-  const commonDir = found.repository.readCommonDir();
-  if (commonDir.kind !== 'resolved') return null;
-  return { top: found.repository.projectRoot, commonDir: commonDir.path };
 }
 
 function foldersBetween(top: string, folder: string): readonly string[] {
@@ -795,10 +866,10 @@ function foldersBetween(top: string, folder: string): readonly string[] {
 
 export async function locateIgnoreRuleFiles(brainDir: string): Promise<readonly string[]> {
   const files = [join(brainDir, IGNORE_FILE)];
-  const workTree = await readGitWorkTreeAsync(brainDir);
+  const workTree = await askForGitWorkTree(brainDir, inspectProbedFolder(brainDir));
   if (workTree === null) return files;
-  files.push(join(workTree.commonDir, 'info', 'exclude'));
-  const { top } = workTree;
+  const { top, excludeFile } = workTree;
+  if (excludeFile !== null) files.push(excludeFile);
   const names = foldersBetween(top, canonicalizeForCompare(brainDir));
   const above = names.map((_, depth) => join(top, ...names.slice(0, depth)));
   const home = canonicalizeForCompare(homedir());
@@ -806,46 +877,53 @@ export async function locateIgnoreRuleFiles(brainDir: string): Promise<readonly 
   return files;
 }
 
-function resolveGlobalExcludesfileSync(
-  brainDir: string,
-  top: string,
-  knownGlobalExclude = xdgGlobalIgnoreDefault(),
-): string {
-  const configProbe = spawnSync(
-    gitExecutable(),
-    ['config', '--get', '--type=path', 'core.excludesfile'],
-    withHiddenWindowsConsole({
-      cwd: brainDir,
-      encoding: 'utf-8',
-      timeout: GIT_PROBE_TIMEOUT_MS,
-    }),
-  );
-  if (configProbe.status === 0 && configProbe.stdout) {
-    const raw = configProbe.stdout.trim();
-    if (raw) return isAbsolute(raw) ? raw : join(top, raw);
-  }
-  const gitAnswered = configProbe.status === 0 || configProbe.status === 1;
-  return gitAnswered ? xdgGlobalIgnoreDefault() : knownGlobalExclude;
+function isOnUnrelatedShare(path: string): boolean {
+  return isWindowsNetworkPath(path) && !isWithinDir(resolve(path), resolve(homedir()));
 }
 
-async function resolveGlobalExcludesfileAsync(
-  brainDir: string,
-  top: string,
-): Promise<string | null> {
-  try {
-    const { stdout } = await execFileAsync(
-      gitExecutable(),
-      ['config', '--get', '--type=path', 'core.excludesfile'],
-      withHiddenWindowsConsole({
-        cwd: brainDir,
-        encoding: 'utf-8',
-        timeout: GIT_PROBE_TIMEOUT_MS,
-      }),
+function globalExcludesFile(answer: string, top: string): string {
+  const [scope = '', ...value] = answer.split('\t');
+  const named = value.join('\t').trim();
+  if (named === '') return xdgGlobalIgnoreDefault();
+  if (!USER_CONFIG_SCOPES.has(scope) && named !== devNull && isOnUnrelatedShare(named))
+    return xdgGlobalIgnoreDefault();
+  return isAbsolute(named) ? named : join(top, named);
+}
+
+function repositoryIgnoreFile({ ignoreFile }: GitFolderInspection): string | null {
+  return ignoreFile === null || isOnUnrelatedShare(ignoreFile) ? null : ignoreFile;
+}
+
+function refusedRepositoryIgnoreFile(inspection: GitFolderInspection): string | null {
+  return inspection.refusal === null ? null : repositoryIgnoreFile(inspection);
+}
+
+function answeredExcludesFile(answer: GitAnswer, top: string): string | undefined {
+  if (answer.kind !== 'exited') return undefined;
+  if (answer.status === 0) return globalExcludesFile(answer.stdout, top);
+  return answer.status === 1 ? xdgGlobalIgnoreDefault() : undefined;
+}
+
+const UNANSWERED_EXCLUDES = {
+  'last-known-rules': 'the last known one still does',
+  'repository-fallback': 'the one its repository names does for now',
+  'default-rules': 'the default one does for now',
+} as const;
+
+function unansweredExcludesFile(
+  answer: GitAnswer,
+  inspection: GitFolderInspection,
+  known?: string,
+): string {
+  const named = repositoryIgnoreFile(inspection);
+  const fallback = named === null ? 'default-rules' : 'repository-fallback';
+  const outcome = known === undefined ? fallback : 'last-known-rules';
+  if (answer.kind === 'interrupted')
+    log.warn(
+      { outcome },
+      `Git did not say which global ignore file applies; ${UNANSWERED_EXCLUDES[outcome]}`,
     );
-    const raw = stdout.trim();
-    if (raw) return isAbsolute(raw) ? raw : join(top, raw);
-  } catch {}
-  return xdgGlobalIgnoreDefault();
+  return known ?? named ?? xdgGlobalIgnoreDefault();
 }
 
 function xdgGitDir(): string {
@@ -1083,6 +1161,20 @@ export class NonRegularIgnoreFileError extends IgnorePolicyUnavailableError {
   }
 }
 
+function localIgnoreFile(folder: string): string {
+  let path: string | null;
+  try {
+    path = followLocalGitPath(folder, IGNORE_FILE, folder);
+  } catch (error) {
+    throw new IgnoreFileReadError(undefined, error);
+  }
+  if (path === null)
+    throw new IgnorePolicyUnavailableError(
+      'An ignore file links to a network path or to one that cannot be resolved',
+    );
+  return path;
+}
+
 const IGNORE_OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0);
 
 function ignoreOpenFailure(error: unknown): null {
@@ -1130,6 +1222,14 @@ function readIgnoreFile(path: string): string | null {
   }
 }
 
+function readFolderIgnoreFile(folder: string): string | null {
+  return readIgnoreFile(localIgnoreFile(folder));
+}
+
+async function readFolderIgnoreFileAsync(folder: string): Promise<string | null> {
+  return readIgnoreFileAsync(localIgnoreFile(folder));
+}
+
 interface LiveIgnoreReader {
   read(path: string): boolean;
   readPolicyOnce<T>(decide: () => T): T;
@@ -1170,9 +1270,9 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
     }
     return true;
   };
-  const readRuleFile = (path: string): string | null => {
+  const readRuleFile = (read: () => string | null): string | null => {
     try {
-      return readIgnoreFile(path);
+      return read();
     } catch (error) {
       if (error instanceof IgnoreFileReadError && skipsUnreadable(error)) return null;
       throw error;
@@ -1195,8 +1295,8 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       resolutions: new Map(),
     });
     let reads = snapshot ? newReads() : null;
-    const readFile = (path: string): string | null => {
-      if (reads === null) return readRuleFile(path);
+    const readFile = (path: string, read = () => readIgnoreFile(path)): string | null => {
+      if (reads === null) return readRuleFile(read);
       const { files } = reads;
       const cached = files.get(path);
       if (cached !== undefined) {
@@ -1204,7 +1304,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
         return cached.value;
       }
       try {
-        const value = readRuleFile(path);
+        const value = readRuleFile(read);
         files.set(path, { value });
         return value;
       } catch (error) {
@@ -1328,7 +1428,7 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
       if (known !== undefined) return known;
       const { top: gitTop, excludeFiles } = currentGitRules();
       const top = isWithinDir(gitTop, root) ? root : gitTop;
-      const gitBytes = excludeFiles.map(readFile);
+      const gitBytes = excludeFiles.map((path) => readFile(path));
       let layer = gitLayerFor(top, gitTop, gitBytes);
       let requested = '';
       const inputs: FolderInput[] = [];
@@ -1372,7 +1472,10 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
               : `${layer.directory}/${resolved.spelling}`;
         const isAbove = depth < foldersAbove.length;
         if (!isAbove && isRelativePathOutsideRoot(relative(root, canonical), 'native')) break;
-        const git = isAbove && canonical === home ? null : readFile(join(canonical, IGNORE_FILE));
+        const git =
+          isAbove && canonical === home
+            ? null
+            : readFile(join(canonical, IGNORE_FILE), () => readFolderIgnoreFile(canonical));
         inputs.push(git);
         const cached = layers.get(directory);
         layers.delete(directory);
@@ -1547,14 +1650,12 @@ function createContentFilterWithReader(
     const bytesAcc = { value: 0 };
     const newRootPatterns =
       opts.includeGitExcludes === false ? [] : loadGitExcludeSources(brainDir, bytesAcc);
-    newRootPatterns.push(
-      ...parseAndCountPatterns(readIgnoreFile(join(brainDir, IGNORE_FILE)), bytesAcc),
-    );
+    newRootPatterns.push(...parseAndCountPatterns(readFolderIgnoreFile(brainDir), bytesAcc));
     newIg.add(newRootPatterns);
     let nestedFileCount = 0;
 
     if (contentRelPrefix && !contentOutsideBrain) {
-      const content = readIgnoreFile(join(contentDir, IGNORE_FILE));
+      const content = readFolderIgnoreFile(contentDir);
       if (content !== null) {
         newIg.add(parseAndCountPatterns(content, bytesAcc), contentRelPrefix);
         nestedFileCount++;
@@ -2150,7 +2251,7 @@ function loadNestedIgnoreFiles(
 
   let count = 0;
   if (scope) {
-    const content = readIgnoreFile(join(dir, IGNORE_FILE));
+    const content = readFolderIgnoreFile(dir);
     if (content !== null) {
       ig.add(parseAndCountPatterns(content, bytesAcc), scope);
       count++;
@@ -2196,7 +2297,7 @@ async function initContentDirStateAsync(
   }
 
   if (scope) {
-    const content = await readIgnoreFileAsync(join(dir, IGNORE_FILE));
+    const content = await readFolderIgnoreFileAsync(dir);
     if (content !== null) ig.add(parseIgnorePatterns(content), scope);
   }
 
@@ -2290,12 +2391,12 @@ export async function createContentFilterAsync(opts: ContentFilterOptions): Prom
     const newRootPatterns =
       opts.includeGitExcludes === false ? [] : await loadGitExcludeSourcesAsync(brainDir, bytesAcc);
     newRootPatterns.push(
-      ...parseAndCountPatterns(await readIgnoreFileAsync(join(brainDir, IGNORE_FILE)), bytesAcc),
+      ...parseAndCountPatterns(await readFolderIgnoreFileAsync(brainDir), bytesAcc),
     );
     newIg.add(newRootPatterns);
 
     if (contentRelPrefix && !contentOutsideBrain) {
-      const content = await readIgnoreFileAsync(join(contentDir, IGNORE_FILE));
+      const content = await readFolderIgnoreFileAsync(contentDir);
       if (content !== null) newIg.add(parseIgnorePatterns(content), contentRelPrefix);
     }
 

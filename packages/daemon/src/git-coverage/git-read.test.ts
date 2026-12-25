@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join } from 'node:path';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { delimiter, dirname, isAbsolute, join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   createGitFixture,
@@ -10,6 +10,7 @@ import {
 import { type GitReadLimits, resolveTrustedGit, runGitRead, type TrustedGit } from './git-read.ts';
 
 const GENEROUS: GitReadLimits = { timeoutMs: 30_000, maxOutputBytes: 1024 * 1024 };
+const NETWORK_PATH = { kind: 'refused', refusal: { reason: 'network-path' } };
 
 describe('resolveTrustedGit', () => {
   let fixture: GitFixture;
@@ -213,6 +214,40 @@ describe('runGitRead', () => {
       signal: controller.signal,
     });
     expect(result).toEqual({ kind: 'aborted' });
+  });
+
+  it.each([
+    ['a config setting', 'config', '\n[mailmap]\n\tfile = //server.invalid/share/mailmap\n'],
+    ['an alternate object store', 'objects/info/alternates', '//server.invalid/share/objects\n'],
+    ['a commondir', 'commondir', '//server.invalid/share/repo\n'],
+  ])('starts no command when %s names a network path', async (_place, name, content) => {
+    const locate = { kind: 'locate', dir: repo } as const;
+    expect(await runGitRead(git, locate, GENEROUS)).toMatchObject({ kind: 'exited', code: 0 });
+    appendFileSync(join(repo, '.git', ...name.split('/')), content);
+
+    const unstartable = { ...git, executable: fixture.path('never-started') };
+    expect(await runGitRead(unstartable, locate, GENEROUS)).toMatchObject(NETWORK_PATH);
+  });
+
+  it('looks for network paths only where the ceiling lets Git look', async () => {
+    const plain = join(repo, 'plain');
+    fixture.write(join(plain, 'a.md'), 'a');
+    fixture.git(repo, ['config', 'mailmap.file', '//server.invalid/share/mailmap']);
+    const locate = { kind: 'locate', dir: plain } as const;
+
+    expect(await runGitRead(git, locate, GENEROUS)).toMatchObject(NETWORK_PATH);
+    expect(await runGitRead(git, locate, GENEROUS, { ceiling: repo })).toMatchObject({
+      kind: 'exited',
+      code: 128,
+    });
+
+    const nested = join(repo, `one${delimiter}two`, 'plain');
+    fixture.write(join(nested, 'a.md'), 'a');
+    expect(
+      await runGitRead(git, { kind: 'locate', dir: nested }, GENEROUS, {
+        ceiling: dirname(nested),
+      }),
+    ).toMatchObject(NETWORK_PATH);
   });
 
   it('refuses unsafe operands before spawning anything', async () => {

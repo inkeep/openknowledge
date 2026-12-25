@@ -607,6 +607,61 @@ describe('loadPrincipal — git identity', () => {
     });
   });
 
+  function linkFolder(files: Readonly<Record<string, string>>): void {
+    for (const [name, content] of Object.entries(files)) {
+      const path = resolve(tmpDir, name);
+      mkdirSync(dirname(path), { recursive: true });
+      writeFileSync(path, content);
+    }
+  }
+
+  const repository = (config: string) => ({
+    '.git/HEAD': 'ref: refs/heads/main\n',
+    '.git/config': config,
+    '.git/objects/info/packs': '',
+    '.git/refs/heads/.keep': '',
+  });
+
+  test('a name set in the repository of the folder wins over the global one', async () => {
+    useGitConfig(identity);
+    linkFolder(repository('[user]\n\tname = Folder Name\n'));
+
+    expect(await loadPrincipal(tmpDir)).toMatchObject({
+      displayName: 'Folder Name',
+      displayEmail: 'ada@example.com',
+    });
+  });
+
+  test('git is not asked in a folder that names a network path, and the global identity still applies', async () => {
+    useGitConfig(identity);
+    const trace = resolve(outsideDir, 'git-trace');
+    vi.stubEnv('GIT_TRACE2_EVENT', trace);
+    linkFolder(
+      repository(
+        '[user]\n\tname = Folder Name\n[core]\n\texcludesFile = //server.invalid/share/ignore\n',
+      ),
+    );
+
+    expect(await loadPrincipal(tmpDir)).toMatchObject({
+      displayName: 'Ada Lovelace',
+      displayEmail: 'ada@example.com',
+      source: 'git_config',
+    });
+    const started = readFileSync(trace, 'utf-8');
+    expect(started).toContain('user.name');
+    expect(started).not.toContain(JSON.stringify(['-C', tmpDir]).slice(1, -1));
+  });
+
+  test('a repository named by an inherited GIT_DIR does not name the principal', async () => {
+    useGitConfig(identity);
+    linkFolder(repository('[user]\n\tname = Folder Name\n'));
+    vi.stubEnv('GIT_DIR', resolve(tmpDir, '.git'));
+    const elsewhere = resolve(outsideDir, 'plain');
+    mkdirSync(elsewhere);
+
+    expect(await loadPrincipal(elsewhere)).toMatchObject({ displayName: 'Ada Lovelace' });
+  });
+
   test('an identity file an earlier release wrote with the source git-config is rewritten as git_config, keeping its id', async () => {
     useGitConfig(identity);
     const first = await loadPrincipal(tmpDir);

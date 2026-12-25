@@ -20,7 +20,13 @@ const CLAUDE_LAUNCH_JSON = '.claude/launch.json';
 
 interface ExcludeUnavailable {
   kind: 'no-exclude';
-  reason: 'no-git' | 'no-info-dir' | 'malformed-pointer' | 'inaccessible' | 'unverified';
+  reason:
+    | 'no-git'
+    | 'no-info-dir'
+    | 'malformed-pointer'
+    | 'network-pointer'
+    | 'inaccessible'
+    | 'unverified';
 }
 
 export type ExcludeRemovalResult =
@@ -142,6 +148,8 @@ function resolveExcludePath(brainRoot: string): ResolveExcludePathResult {
   switch (inspected.kind) {
     case 'repository': {
       try {
+        if (inspected.repository.readCommonDir().kind === 'network-pointer')
+          return { kind: 'no-exclude', reason: 'network-pointer' };
         const commonDir = verifiedGitCommonDir(inspected.repository);
         if (!commonDir) return { kind: 'no-exclude', reason: 'unverified' };
         const info = join(commonDir, 'info');
@@ -166,6 +174,7 @@ function resolveExcludePath(brainRoot: string): ResolveExcludePathResult {
     case 'absent':
       return { kind: 'no-exclude', reason: 'no-git' };
     case 'malformed-pointer':
+    case 'network-pointer':
     case 'inaccessible':
       return { kind: 'no-exclude', reason: inspected.kind };
   }

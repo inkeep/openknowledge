@@ -336,6 +336,8 @@ function gitUnverifiedCauseCopy(cause: string | null, path: string | null): stri
       return path === null
         ? `Git data in this folder can't be read.`
         : `Git data at ${path} can't be read.`;
+    case 'network-path':
+      return `The Git settings ${path === null ? 'in this folder' : `at ${path}`} name a network path, which OpenKnowledge doesn't open.`;
     case 'directory-unreadable':
       return path === null ? `Part of this folder can't be read.` : `${path} can't be read.`;
     case 'changed-during-scan':
@@ -376,6 +378,8 @@ function gitUnverifiedRemedyCopy(cause: string | null, needsUpdate: boolean): st
     case 'git-error':
     case 'submodule-metadata-disagreement':
       return `Check folder permissions and repair the repository's Git data. Sync stays paused until the check succeeds.`;
+    case 'network-path':
+      return `Remove the network path from the repository's Git settings, or sync a clone on this computer instead. Sync stays paused until the check succeeds.`;
     case 'operation-in-progress':
     case 'git-settling':
     case 'changed-during-scan':

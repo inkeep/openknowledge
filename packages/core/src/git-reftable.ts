@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { isNetworkPathRefusal, withoutSymbolicLinks } from './git/git-pointer.ts';
 import { createSyncGitReader, isObjectId, type SyncGitReadResult } from './git/git-read.ts';
 import { boundedErrnoCode } from './util/cause-code.ts';
 
@@ -53,7 +54,8 @@ function recall<T>(cache: Map<string, T>, key: string): T | undefined {
   return value;
 }
 
-function fileState(path: string): string {
+function fileState(directory: string, ...names: readonly string[]): string {
+  const path = withoutSymbolicLinks(join(directory, ...names), directory);
   const entry = statSync(path, { bigint: true, throwIfNoEntry: false });
   if (entry === undefined) return 'missing';
   const bytes = readFileSync(path);
@@ -69,11 +71,11 @@ export function directoryIdentity(path: string): string {
 function reftableKey(gitDir: string, commonDir: string): string {
   return [
     directoryIdentity(gitDir),
-    fileState(join(gitDir, 'HEAD')),
-    fileState(join(gitDir, 'commondir')),
+    fileState(gitDir, 'HEAD'),
+    fileState(gitDir, 'commondir'),
     directoryIdentity(commonDir),
-    fileState(join(gitDir, 'reftable', 'tables.list')),
-    fileState(join(commonDir, 'reftable', 'tables.list')),
+    fileState(gitDir, 'reftable', 'tables.list'),
+    fileState(commonDir, 'reftable', 'tables.list'),
   ].join('|');
 }
 
@@ -88,6 +90,7 @@ function keyOrFailure(
   try {
     return { key: reftableKey(gitDir, commonDir) };
   } catch (cause) {
+    if (isNetworkPathRefusal(cause)) return failed('store-network-path');
     return failed(`store-${boundedErrnoCode(cause) ?? 'unknown'}`);
   }
 }

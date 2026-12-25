@@ -13,6 +13,7 @@ import {
   type GitRepositoryResult,
   inspectGitRepository,
   isMissing,
+  parseGitConfig,
   renamedBranch,
   undeterminedCause,
   withReftableRefs,
@@ -26,7 +27,6 @@ import type {
   GitHeadState,
   GitSubmoduleFinding,
 } from './discovery.ts';
-import { parseGitConfig } from './git-config-syntax.ts';
 import { isGitBranchRef } from './policy.ts';
 import { isStrictlyWithin, normalizeDeclaredPath, posixRelative } from './relative-paths.ts';
 
@@ -147,6 +147,7 @@ function locate(run: FileDiscovery, result: GitRepositoryResult): Located | null
       run.issue('metadata-unreadable', result.gitPath, errorCode(result.cause));
       return null;
     case 'malformed-pointer':
+    case 'network-pointer':
       notePointerIssue(run, result.gitPath, result.target, result.cause);
       return null;
     case 'repository':
@@ -171,7 +172,7 @@ function notePointerIssue(run: FileDiscovery, gitPath: string, target: string, c
 function locateRepository(run: FileDiscovery, found: GitRepository): Located | null {
   const repository = withReftableRefs(found);
   const commonDir = repository.readCommonDir();
-  if (commonDir.kind === 'unreadable') {
+  if (commonDir.kind !== 'resolved') {
     run.issue('metadata-unreadable', repository.gitDir, errorCode(commonDir.cause));
     return null;
   }

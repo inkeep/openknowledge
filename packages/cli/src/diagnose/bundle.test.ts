@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -28,6 +29,7 @@ import {
 } from '@inkeep/openknowledge-server';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { ZipFile } from 'yazl';
+import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import type { LanguageMetadata } from '../report-language.ts';
 import {
   CHECKPOINT_REF_GIT_FORMAT,
@@ -1027,6 +1029,105 @@ describe('collectBundle — state files', () => {
     const collected = await collectBundle({ contentDir, deps: makeDeterministicDeps() });
     expect(existsSync(join(collected.stagingDir, 'state', 'shadow-head.txt'))).toBe(false);
     collected.cleanup();
+  });
+
+  describe.skipIf(process.platform === 'win32')('reading the shadow repository', () => {
+    function shadowRepository() {
+      const contentDir = makeTmpDir();
+      const shadow = join(contentDir, '.git', 'ok');
+      const program = join(contentDir, 'program');
+      const started = join(contentDir, 'program-started');
+      vi.stubEnv('XDG_CONFIG_HOME', join(contentDir, 'xdg'));
+      const git = (args: readonly string[], input?: string) =>
+        spawnSync('git', ['-C', shadow, ...args], {
+          encoding: 'utf-8',
+          env: {
+            ...Object.fromEntries(
+              Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')),
+            ),
+            GIT_CONFIG_GLOBAL: '/dev/null',
+            GIT_CONFIG_NOSYSTEM: '1',
+          },
+          input,
+        });
+      const write = (args: readonly string[], input?: string) => {
+        const written = git(args, input);
+        if (written.status !== 0) throw new Error(written.stderr);
+        return written.stdout.trim();
+      };
+      mkdirSync(shadow, { recursive: true });
+      write(['init', '-q', '--bare', '--initial-branch=main', '.']);
+      configureTestGitRepository(shadow);
+      writeFileSync(program, `#!/bin/sh\ntouch '${started}'\nexit 1\n`, { mode: 0o755 });
+      write(['config', 'core.fsmonitor', program]);
+      const person = 'Test <test@example.com> 1700000000 +0000';
+      const signature = '-----BEGIN PGP SIGNATURE-----\n \n signed\n -----END PGP SIGNATURE-----';
+      const commit = write(
+        ['hash-object', '-t', 'commit', '-w', '--stdin'],
+        `tree ${write(['mktree'], '')}\nauthor ${person}\ncommitter ${person}\ngpgsig ${signature}\n\nsigned checkpoint\n`,
+      );
+      write(['update-ref', 'refs/heads/main', commit]);
+      write(['update-ref', 'refs/checkpoints/main/one', commit]);
+      return { contentDir, shadow, program, started, git, write };
+    }
+
+    const readsShadow = () =>
+      makeDeterministicDeps({ readShadowHead: undefined, readCheckpointRefs: undefined });
+
+    test('the log of a signed commit never starts the program gpg.program names', async () => {
+      const { contentDir, program, started, git, write } = shadowRepository();
+      write(['config', 'log.showSignature', 'true']);
+      write(['config', 'gpg.program', program]);
+
+      const collected = await collectBundle({ contentDir, deps: readsShadow() });
+      const state = (name: string) =>
+        readFileSync(join(collected.stagingDir, 'state', name), 'utf-8');
+
+      expect(state('shadow-head.txt')).toMatch(/^[0-9a-f]+ signed checkpoint\n$/);
+      expect(state('checkpoint-refs.txt')).toContain('refs/checkpoints/main/one');
+      expect(existsSync(started)).toBe(false);
+      collected.cleanup();
+
+      git(['log', '--oneline']);
+      expect(existsSync(started)).toBe(true);
+    });
+
+    test('a checkpoint missing from a partial clone is never fetched', async () => {
+      const { contentDir, shadow, program, started, git, write } = shadowRepository();
+      write(['config', 'core.repositoryFormatVersion', '1']);
+      write(['config', 'extensions.partialClone', 'origin']);
+      write(['config', 'remote.origin.promisor', 'true']);
+      write(['config', 'remote.origin.url', shadow]);
+      write(['config', 'remote.origin.uploadpack', program]);
+      writeFileSync(join(shadow, 'refs', 'checkpoints', 'main', 'missing'), `${'1'.repeat(40)}\n`);
+
+      const collected = await collectBundle({ contentDir, deps: readsShadow() });
+
+      expect(existsSync(started)).toBe(false);
+      expect(existsSync(join(collected.stagingDir, 'state', 'checkpoint-refs.txt'))).toBe(false);
+      collected.cleanup();
+
+      const subjects = ['for-each-ref', '--format=%(contents:subject)', 'refs/checkpoints/'];
+      git(['-c', 'protocol.file.allow=always', ...subjects]);
+      expect(existsSync(started)).toBe(true);
+    });
+
+    test('a shadow repository whose mailmap.file names a network path is left out', async () => {
+      const { contentDir, write } = shadowRepository();
+      const collectedStates = async () => {
+        const collected = await collectBundle({ contentDir, deps: readsShadow() });
+        const present = ['shadow-head.txt', 'checkpoint-refs.txt'].map((name) =>
+          existsSync(join(collected.stagingDir, 'state', name)),
+        );
+        collected.cleanup();
+        return present;
+      };
+      expect(await collectedStates()).toEqual([true, true]);
+
+      write(['config', 'mailmap.file', '//server.invalid/share/mailmap']);
+
+      expect(await collectedStates()).toEqual([false, false]);
+    }, 60_000);
   });
 
   test('checkpoint-refs.txt is written when readCheckpointRefs returns content', async () => {

@@ -12,13 +12,26 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { OPENKNOWLEDGE_DIR, RETIRED_HYPHENATED_CONFIG_DIR } from '@inkeep/openknowledge-core';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { configureTestGitRepository } from '../../../../test-support/configure-git-fixture.test-helper.ts';
 import {
   getInstalledSkillProjectionPaths,
   getOkArtifactPaths,
   removeOkPathsFromGitExclude,
 } from './git-exclude.ts';
+
+beforeEach(() => {
+  for (const name of Object.keys(process.env)) {
+    if (/^GIT_/i.test(name)) vi.stubEnv(name, undefined);
+  }
+  vi.stubEnv('GIT_CONFIG_GLOBAL', uniqueDir('no-gitconfig'));
+  vi.stubEnv('GIT_CONFIG_NOSYSTEM', '1');
+  vi.stubEnv('XDG_CONFIG_HOME', uniqueDir('no-xdg'));
+});
+
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 function writeMarker(dir: string, skills: Record<string, string[]>): void {
   mkdirSync(join(dir, OPENKNOWLEDGE_DIR, 'local'), { recursive: true });
@@ -47,7 +60,8 @@ function initGitRepo(dir: string): void {
     cwd: dir,
     stdio: ['ignore', 'ignore', 'ignore'],
   });
-  configureTestGitRepository(dir);
+  configureTestGitRepository(dir, (args) => execFileSync('git', args, { stdio: 'pipe' }));
+  execFileSync('git', ['config', 'commit.gpgSign', 'false'], { cwd: dir });
   execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: dir });
   execFileSync('git', ['config', 'user.name', 'Test User'], { cwd: dir });
 }
@@ -427,6 +441,67 @@ build/
     } finally {
       rmSync(linkedWorktree, { recursive: true, force: true });
     }
+  });
+
+  it.each<[string, (network: string) => string]>([
+    [
+      '.git file',
+      (network) => {
+        rmSync(join(dir, '.git'), { recursive: true });
+        writeFileSync(join(dir, '.git'), `gitdir: ${network}\n`);
+        return dir;
+      },
+    ],
+    [
+      'commondir of a .git folder',
+      (network) => {
+        writeFileSync(join(dir, '.git', 'commondir'), `${network}\n`);
+        return dir;
+      },
+    ],
+    [
+      'commondir of a linked worktree',
+      (network) => {
+        const linked = join(dir, 'linked');
+        execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'seed'], { cwd: dir });
+        execFileSync('git', ['worktree', 'add', '-q', '-b', 'linked', linked], { cwd: dir });
+        writeFileSync(join(dir, '.git', 'worktrees', 'linked', 'commondir'), `${network}\n`);
+        return linked;
+      },
+    ],
+  ])('returns no-exclude / network-pointer when the %s names a network path', (_place, arrange) => {
+    const folder = arrange('//server.invalid/share/repo/.git');
+
+    expect(removeOkPathsFromGitExclude(folder, ['.openknowledge/'])).toEqual({
+      kind: 'no-exclude',
+      reason: 'network-pointer',
+    });
+  });
+
+  it.skipIf(process.platform === 'win32')(
+    'leaves the exclude file alone when a commondir is a pipe, without waiting on it',
+    () => {
+      execFileSync('mkfifo', [join(dir, '.git', 'commondir')]);
+      expect(removeOkPathsFromGitExclude(dir, ['.openknowledge/'])).toEqual({
+        kind: 'no-exclude',
+        reason: 'unverified',
+      });
+    },
+  );
+
+  it('leaves the exclude file alone when a linked worktree has a commondir over 1 MiB', () => {
+    writeExclude(dir, '.openknowledge/\n');
+    const linked = join(dir, 'linked');
+    execFileSync('git', ['commit', '-q', '--allow-empty', '-m', 'seed'], { cwd: dir });
+    execFileSync('git', ['worktree', 'add', '-q', '-b', 'linked', linked], { cwd: dir });
+    const commondir = join(dir, '.git', 'worktrees', 'linked', 'commondir');
+    writeFileSync(commondir, `../..${'\n'.repeat(1024 * 1024)}`);
+
+    expect(removeOkPathsFromGitExclude(linked, ['.openknowledge/'])).toEqual({
+      kind: 'no-exclude',
+      reason: 'inaccessible',
+    });
+    expect(readExclude(dir)).toBe('.openknowledge/\n');
   });
 
   it('is tolerant of an absent exclude file', () => {

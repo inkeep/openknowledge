@@ -17,6 +17,7 @@ import { atomicWriteFile } from '@inkeep/openknowledge-core/server';
 import type { z } from 'zod';
 import { withHiddenWindowsConsole } from './child-process-windows-hide.ts';
 import { getLocalDir } from './config/paths.ts';
+import { prepareGitConfigProbe } from './folder-git-probe.ts';
 import { checkSymlinkLeaf } from './fs-safety.ts';
 import { tracedAtomicFs, tracedMkdir, tracedRm, tracedWriteFile } from './fs-traced.ts';
 import { sanitizeGitIdentity } from './git-identity-sanitize.ts';
@@ -170,11 +171,18 @@ function isUnsetKeyExit(error: unknown): boolean {
 }
 
 async function readGitConfigValue(brainDir: string, key: string): Promise<string | null> {
+  const read = prepareGitConfigProbe(brainDir, ['config', '--get', key]);
+  if (read === null) return null;
   try {
     const { stdout } = await execFileAsync(
       gitExecutable(),
-      ['config', '--get', key],
-      withHiddenWindowsConsole({ cwd: brainDir, encoding: 'utf-8', timeout: GIT_TIMEOUT_MS }),
+      read.args,
+      withHiddenWindowsConsole({
+        cwd: read.cwd,
+        env: read.env,
+        encoding: 'utf-8',
+        timeout: GIT_TIMEOUT_MS,
+      }),
     );
     return stdout.trim() || null;
   } catch (error) {

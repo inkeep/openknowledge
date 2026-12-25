@@ -28,6 +28,7 @@ import {
 import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import type { CloudRelease } from '@inkeep/openknowledge-core/cloud-constants';
 import { otlpPushEnabled } from '@inkeep/openknowledge-core/constants/product';
+import { prepareFolderGitRead } from '@inkeep/openknowledge-core/git-repository';
 import { createLocalApiClient, type LocalApiClient } from '@inkeep/openknowledge-core/local-api';
 import { BRAIN_ID_HEADER, classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
 import {
@@ -288,39 +289,35 @@ function watcherRecentToJsonl(body: string): string | null {
   }
 }
 
-function defaultReadShadowHead(contentDir: string): string | null {
+function readShadowRepository(contentDir: string, args: readonly string[]): string | null {
   const shadowDir = diagnosticDirectory(contentDir, '.git', 'ok');
   if (shadowDir === undefined) return null;
+  const read = prepareFolderGitRead(shadowDir, args);
+  if (read === null) return null;
   const result = spawnSync(
     gitExecutable(),
-    ['-C', shadowDir, 'log', '--oneline', `-${SHADOW_GIT_LOG_LIMIT}`],
-    withHiddenWindowsConsole({ encoding: 'utf-8', timeout: 2000 }),
+    read.args,
+    withHiddenWindowsConsole({ cwd: read.cwd, env: read.env, encoding: 'utf-8', timeout: 2000 }),
   );
   if (result.error || result.status !== 0) return null;
   return result.stdout ?? '';
+}
+
+function defaultReadShadowHead(contentDir: string): string | null {
+  return readShadowRepository(contentDir, ['log', '--oneline', `-${SHADOW_GIT_LOG_LIMIT}`]);
 }
 
 export const CHECKPOINT_REF_GIT_FORMAT =
   '%(refname)%09%(creatordate:iso-strict)%09%(contents:subject)';
 
 function defaultReadCheckpointRefs(contentDir: string): string | null {
-  const shadowDir = diagnosticDirectory(contentDir, '.git', 'ok');
-  if (shadowDir === undefined) return null;
-  const result = spawnSync(
-    gitExecutable(),
-    [
-      '-C',
-      shadowDir,
-      'for-each-ref',
-      '--sort=-creatordate',
-      `--count=${CHECKPOINT_REF_LIMIT}`,
-      `--format=${CHECKPOINT_REF_GIT_FORMAT}`,
-      'refs/checkpoints/',
-    ],
-    withHiddenWindowsConsole({ encoding: 'utf-8', timeout: 2000 }),
-  );
-  if (result.error || result.status !== 0) return null;
-  return result.stdout ?? '';
+  return readShadowRepository(contentDir, [
+    'for-each-ref',
+    '--sort=-creatordate',
+    `--count=${CHECKPOINT_REF_LIMIT}`,
+    `--format=${CHECKPOINT_REF_GIT_FORMAT}`,
+    'refs/checkpoints/',
+  ]);
 }
 
 export function defaultReadDesktopEnv(): DesktopMetadata | null {
