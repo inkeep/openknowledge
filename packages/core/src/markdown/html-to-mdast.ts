@@ -20,6 +20,7 @@ import { boundedHtmlFragment, HtmlConversionLimitError } from './bounded-html-fr
 import { formulaFromHtml, formulaHandlers, settleFormulas } from './formulas-from-html.ts';
 import { blankLineBeforeRunOnBlockJoin } from './position-aware-join.ts';
 import { projectMarkdownBytes } from './project-markdown-bytes.ts';
+import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
 import { rehypeHeadFirstRow } from './rehype-plugins/head-first-row.ts';
 import { rehypeLiftFormulas } from './rehype-plugins/lift-formulas.ts';
 import { rehypeMarkStyledSpans } from './rehype-plugins/mark-styled-spans.ts';
@@ -34,8 +35,6 @@ import { rehypeStripGsheetsWrapper } from './rehype-plugins/strip-gsheets-wrappe
 import { rehypeStripMsoStyles } from './rehype-plugins/strip-mso-styles.ts';
 import { rehypeStripSlackClasses } from './rehype-plugins/strip-slack-classes.ts';
 import { rehypeStripVscodeSpans } from './rehype-plugins/strip-vscode-spans.ts';
-import { styleValue } from './rehype-plugins/style-value.ts';
-import { textOf } from './rehype-plugins/text-of.ts';
 import { flattenTableCellsInTree } from './table-cell-flatten.ts';
 import { isUserMentionId } from './user-mention-id.ts';
 
@@ -268,20 +267,6 @@ const spanHandler: RehypeRemarkHandler = (state, node) => {
   return result;
 };
 
-function isLayoutRow(node: ElementContent | undefined): node is HastElement {
-  if (node?.type !== 'element' || node.tagName !== 'tr') return false;
-  return styleValue(node, 'display') === 'none' && textOf(node).trim() === '';
-}
-
-function rehypeDropLayoutRows() {
-  return (tree: HastRoot) => {
-    visit(tree, 'element', (el: HastElement) => {
-      const last = el.children.findLast((child) => child.type === 'element');
-      if (isLayoutRow(last)) el.children.splice(el.children.indexOf(last), 1);
-    });
-  };
-}
-
 function rehypeUnlinkNamedAnchors() {
   return (tree: HastRoot) => {
     visit(tree, 'element', (el: HastElement) => {
@@ -382,7 +367,7 @@ export function htmlToMdast(html: string, options?: HtmlToMdastOptions): MdastRo
 
   const processor = unified().use(rehypeParse, { fragment: true });
 
-  processor.use(rehypeDropLayoutRows);
+  if (!options?.bounded) processor.use(() => dropLayoutRows);
   for (const plugin of cleanupPlugins) {
     processor.use(plugin);
   }

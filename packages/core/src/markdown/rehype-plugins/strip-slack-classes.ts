@@ -19,13 +19,13 @@ function walk(node: Root | Element): void {
   node.children = node.children.flatMap((c): ElementContent[] => {
     if ((c as Element).type !== 'element') return [c as ElementContent];
     const el = c as Element;
-    if (isTimestampSpan(el)) return [];
+    if (isSlackTimestamp(el)) return [];
     stripSlackClasses(el);
     return [el];
   });
 }
 
-function isTimestampSpan(el: Element): boolean {
+export function isSlackTimestamp(el: Element): boolean {
   const cls = el.properties?.className;
   if (!Array.isArray(cls)) return false;
   return cls.some((c) => String(c) === 'c-timestamp' || String(c).startsWith('c-timestamp'));

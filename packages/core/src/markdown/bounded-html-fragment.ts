@@ -8,7 +8,9 @@ import {
   Tokenizer,
   type TreeAdapter,
 } from 'parse5';
+import { dropLayoutRows } from './rehype-plugins/drop-layout-rows.ts';
 import { marksOfSpan } from './rehype-plugins/mark-styled-spans.ts';
+import { isSlackTimestamp } from './rehype-plugins/strip-slack-classes.ts';
 import { styleValue } from './rehype-plugins/style-value.ts';
 
 export class HtmlConversionLimitError extends Error {
@@ -125,6 +127,16 @@ function splitGrowth(value: string): number {
   return start === value.length && growth > 0 ? growth - 1 : growth;
 }
 
+const TAGS_WITHOUT_TABLE_ROWS: ReadonlySet<string> = new Set(['math', 'svg']);
+
+function isLeftOutOfTables(node: Element): boolean {
+  return (
+    TAGS_WITHOUT_TABLE_ROWS.has(node.tagName) ||
+    node.properties.dataMdast === 'ignore' ||
+    isSlackTimestamp(node)
+  );
+}
+
 class TableGrid {
   private rows = 0;
   private height = 0;
@@ -233,7 +245,8 @@ function checkExpansion(root: Root) {
     }
     const ownTable =
       node.type === 'element' && node.tagName === 'table' ? new TableGrid() : undefined;
-    const grid = ownTable ?? table;
+    const isLeftOut = node.type === 'element' && isLeftOutOfTables(node);
+    const grid = ownTable ?? (isLeftOut ? undefined : table);
     const ownDatalist: DatalistCopy | undefined =
       node.type === 'element' && node.tagName === 'datalist'
         ? { characters: new LargestFour(), breaks: new LargestFour() }
@@ -322,6 +335,7 @@ export function boundedHtmlFragment(html: string): Root {
   checkAttachedDepth(fragment, 0);
   const tree = fromParse5(fragment);
   if (tree.type !== 'root') throw new TypeError('Expected an HTML fragment');
+  dropLayoutRows(tree);
   checkExpansion(tree);
   return tree;
 }
