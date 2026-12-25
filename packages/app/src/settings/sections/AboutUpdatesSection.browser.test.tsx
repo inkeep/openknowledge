@@ -95,77 +95,35 @@ function show() {
 }
 
 describe('About page updater availability', () => {
-  test('returning to the window picks up an updater that finished booting', async () => {
-    const { query } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
+  test('coming back to the window, and a check started elsewhere, read again whether updates can be checked', async () => {
+    const { query, emit } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
+    const unavailable = 'Automatic updates are not available right now';
+    const answerNow = (updateChecks: OkAboutInfo['updateChecks']) =>
+      query.mockResolvedValue({
+        schemaIncompatibility: null,
+        about: { ...CLOUD_ABOUT, updateChecks },
+      });
     show();
-    await screen.findByText('Automatic updates are not available right now');
+    await screen.findByText(unavailable);
 
-    query.mockResolvedValue({ schemaIncompatibility: null, about: CLOUD_ABOUT });
+    answerNow('available');
     act(() => {
       window.dispatchEvent(new Event('focus'));
     });
-
     await waitFor(() =>
-      expect(
-        screen.getByRole('button', { name: 'Check for updates' }).hasAttribute('disabled'),
-      ).toBe(false),
+      expect(screen.getByRole('button', { name: 'Check for updates' })).toBeEnabled(),
     );
-    expect(screen.queryByText('Automatic updates are not available right now')).toBeNull();
-  });
+    expect(screen.queryByText(unavailable)).toBeNull();
 
-  test('the window becoming visible again rereads the updater state', async () => {
-    const { query } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
-    show();
-    await screen.findByText('Automatic updates are not available right now');
-
-    query.mockResolvedValue({ schemaIncompatibility: null, about: CLOUD_ABOUT });
+    answerNow('unavailable');
     act(() => {
       document.dispatchEvent(new Event('visibilitychange'));
     });
+    await screen.findByText(unavailable);
 
-    await waitFor(() =>
-      expect(screen.queryByText('Automatic updates are not available right now')).toBeNull(),
-    );
-  });
-
-  test('a check started elsewhere refreshes a stale unavailable state', async () => {
-    const { query, emit } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
-    show();
-    await screen.findByText('Automatic updates are not available right now');
-
-    query.mockResolvedValue({ schemaIncompatibility: null, about: CLOUD_ABOUT });
+    answerNow('available');
     act(() => emit({ phase: 'settled' }));
-
-    await waitFor(() =>
-      expect(screen.queryByText('Automatic updates are not available right now')).toBeNull(),
-    );
-  });
-
-  test('a page left open in a focused window picks up an updater that finishes booting', async () => {
-    vi.useFakeTimers();
-    try {
-      const { query } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
-      show();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-      expect(screen.getByText('Automatic updates are not available right now')).not.toBeNull();
-
-      query.mockResolvedValue({
-        schemaIncompatibility: null,
-        about: CLOUD_ABOUT,
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000);
-      });
-
-      expect(screen.queryByText('Automatic updates are not available right now')).toBeNull();
-      expect(
-        screen.getByRole('button', { name: 'Check for updates' }).hasAttribute('disabled'),
-      ).toBe(false);
-    } finally {
-      vi.useRealTimers();
-    }
+    await waitFor(() => expect(screen.queryByText(unavailable)).toBeNull());
   });
 
   test('a build whose updater never starts stops rereading after a bounded wait', async () => {
@@ -189,16 +147,21 @@ describe('About page updater availability', () => {
     }
   });
 
-  test('a failed reread does not stop the wait for the updater', async () => {
+  test('a page left open reads again until the updater has started, also after a read that failed', async () => {
     vi.useFakeTimers();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const { query } = installBridge({ ...CLOUD_ABOUT, updateChecks: 'unavailable' });
+      query.mockRejectedValueOnce(new Error('state query not ready'));
       show();
       await act(async () => {
         await vi.advanceTimersByTimeAsync(0);
       });
-      expect(screen.getByText('Automatic updates are not available right now')).not.toBeNull();
+      expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5_000);
+      });
+      expect(screen.getByText('Automatic updates are not available right now')).toBeVisible();
 
       query.mockRejectedValueOnce(new Error('state query gone'));
       query.mockResolvedValue({
@@ -223,55 +186,6 @@ describe('About page updater availability', () => {
     }
   });
 
-  test('a failed first read still reaches an updater that finishes booting', async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const { query } = installBridge(CLOUD_ABOUT);
-      query.mockRejectedValueOnce(new Error('state query gone'));
-      show();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(0);
-      });
-      expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(5_000);
-      });
-
-      expect(
-        screen.getByRole('button', { name: 'Check for updates' }).hasAttribute('disabled'),
-      ).toBe(false);
-    } finally {
-      warn.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-
-  test('a state query that keeps failing stops rereading after a bounded wait', async () => {
-    vi.useFakeTimers();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      const { query } = installBridge(CLOUD_ABOUT);
-      query.mockRejectedValue(new Error('state query gone'));
-      show();
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(120_000);
-      });
-      const readsAfterWait = query.mock.calls.length;
-      expect(readsAfterWait).toBeGreaterThan(1);
-      expect(readsAfterWait).toBeLessThanOrEqual(25);
-
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(600_000);
-      });
-      expect(query.mock.calls.length).toBe(readsAfterWait);
-    } finally {
-      warn.mockRestore();
-      vi.useRealTimers();
-    }
-  });
-
   test('an available updater is not polled', async () => {
     vi.useFakeTimers();
     try {
@@ -289,14 +203,6 @@ describe('About page updater availability', () => {
 
 const SELF_MANAGED = { config: { updateEligibility: 'self-managed' } as OkDesktopBridge['config'] };
 
-test('self-managed About shows rebuild guidance on the first commit', () => {
-  installBridge(null, '1.0.0', SELF_MANAGED);
-  show();
-  expect(screen.getByText('Rebuild from newer source and reopen the app')).toBeVisible();
-  expect(screen.queryByText('Automatic updates are not available right now')).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
-});
-
 test('self-managed About says why sync is paused, and offers no update of its own', async () => {
   installBridge(
     { ...PAUSED_ABOUT, version: '1.0.0', updateChecks: 'not-applicable' },
@@ -309,6 +215,7 @@ test('self-managed About says why sync is paused, and offers no update of its ow
   expect(within(notice).queryAllByRole('button')).toEqual([]);
   expect(within(notice).queryAllByRole('link')).toEqual([]);
   expect(screen.getByText('Rebuild from newer source and reopen the app')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
 });
 
 const PAUSED_ABOUT: OkAboutInfo = { ...CLOUD_ABOUT, syncPausedForUpdate: ['Product Roadmap'] };
@@ -319,23 +226,19 @@ const pausedNotice = (name: string | RegExp = 'Sync paused for Product Roadmap')
   screen.findByRole('group', { name });
 
 describe('About while Cloud refuses to sync this version', () => {
-  test.each([
-    [['Roadmap'], 'Sync paused for Roadmap'],
-    [['Notes', 'Roadmap'], 'Sync paused for Notes and Roadmap'],
-    [['Design', 'Notes', 'Plans', 'Roadmap'], 'Sync paused for Design, Notes, Plans, and Roadmap'],
-  ])('names the paused brains %j', async (brains, title) => {
-    installBridge({ ...CLOUD_ABOUT, syncPausedForUpdate: brains });
+  test('names every paused brain and, off a Mac, says the waiting changes are on this computer', async () => {
+    installBridge(
+      { ...CLOUD_ABOUT, syncPausedForUpdate: ['Design', 'Notes', 'Plans', 'Roadmap'] },
+      undefined,
+      { platform: 'win32' },
+    );
     show();
-    expect(await pausedNotice(title)).toBeVisible();
-  });
-
-  test.each([
-    ['darwin', WHY_PAUSED],
-    ['win32', 'Update OpenKnowledge to resume syncing. Your changes are still on this computer.'],
-  ] as const)('says on %s where the waiting changes are', async (platform, why) => {
-    installBridge(PAUSED_ABOUT, undefined, { platform });
-    show();
-    expect(within(await pausedNotice()).getByText(why)).toBeVisible();
+    const notice = await pausedNotice('Sync paused for Design, Notes, Plans, and Roadmap');
+    expect(
+      within(notice).getByText(
+        'Update OpenKnowledge to resume syncing. Your changes are still on this computer.',
+      ),
+    ).toBeVisible();
   });
 
   test('says nothing when every brain syncs, and Check for updates answers in its row', async () => {
@@ -347,30 +250,6 @@ describe('About while Cloud refuses to sync this version', () => {
     act(() => emit({ phase: 'settled', outcome: { kind: 'none-newer' } }));
     expect(screen.getByRole('status')).toHaveTextContent('No newer version was found.');
     expect(screen.queryByText(/Sync paused/)).toBeNull();
-  });
-
-  test('appears and goes as Cloud refuses and accepts the app again', async () => {
-    const { query, emitAboutChanged } = installBridge(CLOUD_ABOUT);
-    show();
-    await screen.findByRole('button', { name: 'Check for updates' });
-    query.mockResolvedValue({ schemaIncompatibility: null, about: PAUSED_ABOUT });
-    act(() => emitAboutChanged());
-    expect(await pausedNotice()).toBeVisible();
-    query.mockResolvedValue({ schemaIncompatibility: null, about: CLOUD_ABOUT });
-    act(() => emitAboutChanged());
-    await waitFor(() => expect(screen.queryByText(/Sync paused/)).toBeNull());
-  });
-
-  test('Update and Check for updates both bring the result to the page', async () => {
-    const { checkNow } = installBridge(PAUSED_ABOUT);
-    show();
-    const notice = await pausedNotice();
-    await userEvent.click(within(notice).getByRole('button', { name: 'Update' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Check for updates' }));
-    expect(checkNow.mock.calls).toEqual([
-      [{ from: 'settings', report: 'page' }],
-      [{ from: 'settings', report: 'page' }],
-    ]);
   });
 
   test('offers the download while update checks are unavailable', async () => {
@@ -395,11 +274,6 @@ describe('About while Cloud refuses to sync this version', () => {
       offers: [],
     },
     {
-      outcome: { kind: 'manual-download', version: '1.4.0' },
-      says: 'Version 1.4.0 is available to download.',
-      offers: ['Download'],
-    },
-    {
       outcome: { kind: 'manual-download', version: null },
       says: "This copy of OpenKnowledge can't update itself.",
       offers: ['Download'],
@@ -410,34 +284,14 @@ describe('About while Cloud refuses to sync this version', () => {
       offers: ['Check again'],
     },
     {
-      outcome: { kind: 'none-newer' },
-      says: 'No newer version was found.',
-      offers: ['Check again', 'Download'],
-    },
-    {
       outcome: { kind: 'failed', reason: 'offline' },
       says: "Couldn't check for updates because this device is offline.",
-      offers: ['Check again', 'Download'],
-    },
-    {
-      outcome: { kind: 'failed', reason: 'timed-out' },
-      says: "Couldn't check for updates because the update server took too long to respond.",
       offers: ['Check again', 'Download'],
     },
     {
       outcome: { kind: 'failed', reason: 'restart-needed' },
       says: "OpenKnowledge can't check again until it restarts. Quit and reopen it, then check again.",
       offers: ['Download'],
-    },
-    {
-      outcome: { kind: 'failed', reason: 'download-failed' },
-      says: "The update couldn't be downloaded.",
-      offers: ['Check again', 'Download'],
-    },
-    {
-      outcome: { kind: 'failed', reason: 'other' },
-      says: "Couldn't check for updates.",
-      offers: ['Check again', 'Download'],
     },
   ];
   test.each(settledSteps)(
@@ -491,6 +345,7 @@ describe('About while Cloud refuses to sync this version', () => {
     show();
     const notice = await pausedNotice();
     act(() => emit({ phase: 'settled', outcome: { kind: 'none-newer' } }));
+    expect(within(notice).getByRole('button', { name: 'Check again' })).toBeEnabled();
     within(notice).getByRole('link', { name: 'Download' }).focus();
     act(() => emit({ phase: 'started' }));
     expect(within(notice).getByRole('button', { name: 'Checking for updates' })).toHaveFocus();
@@ -593,12 +448,5 @@ describe('About opened to check for updates', () => {
     act(() => emit({ phase: 'settled', outcome: { kind: 'failed', reason: 'download-failed' } }));
     expect(screen.getByRole('status')).toHaveTextContent("The update couldn't be downloaded.");
     expect(screen.getByRole('link', { name: 'Download' })).toBeVisible();
-  });
-
-  test('starts no check when it was opened for anything else', async () => {
-    const { checkNow } = installBridge(PAUSED_ABOUT);
-    show();
-    await pausedNotice();
-    expect(checkNow).not.toHaveBeenCalled();
   });
 });

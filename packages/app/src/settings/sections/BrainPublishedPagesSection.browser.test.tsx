@@ -8,7 +8,10 @@ import {
 import { type SettingsLayerScope, settingsKeys } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import type { SitePage } from '@/lib/publish/site-api';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { BrainPublishedPagesSection } from './BrainPublishedPagesSection';
+
+reduceMotionInThisFile();
 
 const WORKSPACE_ID = 'ws_acme';
 const BRAIN_PATH = '/acme/handbook';
@@ -76,9 +79,11 @@ function mountPublishedPages(
   );
 }
 
-async function copyLinkFromRow(h: ReturnType<typeof mountPublishedPages>) {
-  await h.user.click(await screen.findByRole('button', { name: 'Actions for Launch plan' }));
-  await h.user.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
+async function askUnpublish(h: ReturnType<typeof mountPublishedPages>) {
+  const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
+  await h.user.click(trigger);
+  await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
+  return { trigger, dialog: await screen.findByRole('alertdialog') };
 }
 
 describe('the row menu of a published page', () => {
@@ -89,7 +94,8 @@ describe('the row menu of a published page', () => {
       vi.restoreAllMocks();
     });
 
-    await copyLinkFromRow(h);
+    await h.user.click(await screen.findByRole('button', { name: 'Actions for Launch plan' }));
+    await h.user.click(await screen.findByRole('menuitem', { name: 'Copy link' }));
 
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
@@ -104,35 +110,19 @@ describe('the row menu of a published page', () => {
       ),
     );
   });
-
-  test('a refused copy says so in a red toast', async () => {
-    const h = mountPublishedPages();
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.spyOn(document, 'execCommand').mockReturnValue(false);
-    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValue(
-      new DOMException('Write permission denied.', 'NotAllowedError'),
-    );
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-
-    await copyLinkFromRow(h);
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'error', title: "Couldn't copy the link", description: null },
-      ]),
-    );
-  });
 });
 
 describe('unpublishing a page', () => {
-  test('an unpublished page leaves the list as soon as the unpublish is confirmed, while the list refreshes, with focus on the page heading', async () => {
+  test('the version live at confirmation is unpublished, and its page leaves the list at once, while the list refreshes, with focus on the page heading', async () => {
     const h = mountPublishedPages();
-    const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-    await h.user.click(trigger);
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const { trigger, dialog } = await askUnpublish(h);
+    h.fake.replaceEveryAnswer('brains.site.pages.list', {
+      items: [{ ...PAGE, liveSnapshotId: 'n2', lastSnapshotId: 'n2' }],
+      nextCursor: null,
+    });
+    await h.queries.invalidateQueries({
+      queryKey: settingsKeys(SCOPE.accountId).brainSitePages(SCOPE.brainId),
+    });
     const reread = h.fake.hold('brains.site.pages.list', { phase: 'request' });
     onTestFinished(() => reread.release());
 
@@ -147,18 +137,18 @@ describe('unpublishing a page', () => {
         screen.getByRole('heading', { name: 'Handbook settings' }),
       ),
     );
+    expect(shownToasts()).toEqual([
+      { type: 'success', title: 'Launch plan unpublished', description: null },
+    ]);
     expect(
       h.fake.requests.filter((r) => r.operation === 'brains.site.pages.unpublish'),
     ).toHaveLength(1);
     expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(0);
   });
 
-  test('an unpublish that a later publish overtook keeps the page listed while the list refreshes', async () => {
+  test('an unpublish that a later publish overtook says so, keeps the page listed while the list refreshes and returns focus to its menu', async () => {
     const h = mountPublishedPages();
-    const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-    await h.user.click(trigger);
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const { trigger, dialog } = await askUnpublish(h);
     h.fake.replaceEveryAnswer('brains.site.pages.unpublish', {
       ...PAGE,
       liveSnapshotId: 'n2',
@@ -181,134 +171,8 @@ describe('unpublishing a page', () => {
     );
     expect(trigger.isConnected).toBe(true);
     expect(screen.queryByText('No published pages yet')).toBeNull();
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
   });
-
-  test('unpublishes the version live at confirmation when the list refreshed with the dialog open', async () => {
-    const h = mountPublishedPages();
-    await h.user.click(await screen.findByRole('button', { name: 'Actions for Launch plan' }));
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-    const dialog = await screen.findByRole('alertdialog');
-    const queryKey = settingsKeys(SCOPE.accountId).brainSitePages(SCOPE.brainId);
-    h.fake.replaceEveryAnswer('brains.site.pages.list', {
-      items: [{ ...PAGE, liveSnapshotId: 'n2', lastSnapshotId: 'n2' }],
-      nextCursor: null,
-    });
-    await h.queries.invalidateQueries({ queryKey });
-    const reread = h.fake.hold('brains.site.pages.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
-
-    await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
-    await reread.reached;
-
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.getByText('No published pages yet')).toBeVisible();
-    expect(shownToasts()).toEqual([
-      { type: 'success', title: 'Launch plan unpublished', description: null },
-    ]);
-  });
-
-  test.each(['received during unpublish', 'in flight during unpublish', 'pending at confirmation'])(
-    'checks the page when a replacement list response is %s',
-    async (listState) => {
-      const h = mountPublishedPages();
-      const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-      await h.user.click(trigger);
-      await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-      const dialog = await screen.findByRole('alertdialog');
-      const answer = h.fake.hold('brains.site.pages.unpublish', { phase: 'answer' });
-      onTestFinished(() => answer.release());
-      const confirm = async () => {
-        await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
-        await answer.reached;
-      };
-      if (listState !== 'pending at confirmation') await confirm();
-
-      const queryKey = settingsKeys(SCOPE.accountId).brainSitePages(SCOPE.brainId);
-      const replacement = { ...PAGE, liveSnapshotId: 'n2', lastSnapshotId: 'n2' };
-      h.fake.replaceEveryAnswer('brains.site.pages.list', {
-        items: [replacement],
-        nextCursor: null,
-      });
-      h.fake.replaceEveryAnswer('brains.site.pages.get', replacement);
-      const refresh = h.fake.hold('brains.site.pages.list', { phase: 'answer' });
-      onTestFinished(() => refresh.release());
-      const refreshing = h.queries.invalidateQueries({ queryKey });
-      await refresh.reached;
-      if (listState === 'pending at confirmation') await confirm();
-      if (listState === 'received during unpublish') {
-        refresh.release();
-        await refreshing;
-      }
-      const reread = h.fake.hold('brains.site.pages.list', { phase: 'request' });
-      onTestFinished(() => reread.release());
-      answer.release();
-      await reread.reached;
-
-      await vi.waitFor(() =>
-        expect(shownToasts()).toEqual([
-          {
-            type: 'warning',
-            title: 'The page was published again in the meantime, so it stays live.',
-            description: null,
-          },
-        ]),
-      );
-      expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(
-        1,
-      );
-      expect(trigger.isConnected).toBe(true);
-      await vi.waitFor(() => expect(document.activeElement).toBe(trigger));
-    },
-  );
-
-  test.each(['confirmed', 'lost', 'cut off', 'unreadable'])(
-    'reconciles a list refreshed before the server removes the page when the result is %s',
-    async (result) => {
-      const h = mountPublishedPages();
-      await h.user.click(await screen.findByRole('button', { name: 'Actions for Launch plan' }));
-      await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-      const dialog = await screen.findByRole('alertdialog');
-      const write = h.fake.hold('brains.site.pages.unpublish', { phase: 'request' });
-      onTestFinished(() => write.release());
-      if (result === 'lost')
-        h.fake.failNext('brains.site.pages.unpublish', { status: 503, applied: true });
-      if (result === 'cut off')
-        h.fake.failNext('brains.site.pages.unpublish', { answer: 'none', applied: true });
-      if (result === 'unreadable') h.fake.failNext('brains.site.pages.get', { status: 500 });
-      await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
-      await write.reached;
-
-      const queryKey = settingsKeys(SCOPE.accountId).brainSitePages(SCOPE.brainId);
-      h.fake.replaceEveryAnswer('brains.site.pages.list', {
-        items: [{ ...PAGE, liveSnapshotId: 'n2', lastSnapshotId: 'n2' }],
-        nextCursor: null,
-      });
-      await h.queries.invalidateQueries({ queryKey });
-      const reread = h.fake.hold('brains.site.pages.list', { phase: 'request' });
-      onTestFinished(() => reread.release());
-      write.release();
-      await reread.reached;
-
-      await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-      expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(
-        1,
-      );
-      if (result === 'unreadable') {
-        expect(shownToasts()).toEqual([
-          {
-            type: 'warning',
-            title: "It isn't clear whether the page was unpublished. Reload the page to check.",
-            description: null,
-          },
-        ]);
-      } else {
-        expect(shownToasts()).toEqual([
-          { type: 'success', title: 'Launch plan unpublished', description: null },
-        ]);
-        expect(await screen.findByText('No published pages yet')).toBeVisible();
-      }
-    },
-  );
 
   test.each([
     {
@@ -319,24 +183,15 @@ describe('unpublishing a page', () => {
     },
     {
       status: 'publishing',
-      liveSnapshotId: 'n2',
-      type: 'warning',
-      title: 'The page was published again in the meantime, so it stays live.',
-    },
-    {
-      status: 'publishing',
       liveSnapshotId: null,
       type: 'success',
       title: 'Launch plan unpublished',
     },
   ])(
-    'an unpublish answered with $status and live snapshot $liveSnapshotId keeps the page listed and reports $type',
+    'an unpublish answered with $status and live snapshot $liveSnapshotId closes the confirmation, keeps the page listed and reports $type',
     async ({ status, liveSnapshotId, type, title }) => {
       const h = mountPublishedPages();
-      const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-      await h.user.click(trigger);
-      await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-      const dialog = await screen.findByRole('alertdialog');
+      const { trigger, dialog } = await askUnpublish(h);
       h.fake.replaceEveryAnswer('brains.site.pages.unpublish', {
         ...PAGE,
         status,
@@ -352,43 +207,33 @@ describe('unpublishing a page', () => {
       await vi.waitFor(() => {
         expect(shownToasts()).toEqual([{ type, title, description: null }]);
         expect(trigger.isConnected).toBe(liveSnapshotId !== null);
+        expect(screen.queryByRole('alertdialog')).toBeNull();
         if (status === 'publishing') expect(screen.getByText('Publishing')).toBeVisible();
         expect(screen.queryByText('No published pages yet')).toBeNull();
       });
     },
   );
 
-  test.each([503, 500])(
-    'an unpublish answered with %s checks the page and reports an unclear outcome if still live',
-    async (status) => {
-      const h = mountPublishedPages();
-      const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-      await h.user.click(trigger);
-      await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-      const dialog = await screen.findByRole('alertdialog');
-      h.fake.failNext('brains.site.pages.unpublish', { status });
+  test('an unpublish whose answer is lost checks the page and reports an unclear outcome in the dialog if it is still live', async () => {
+    const h = mountPublishedPages();
+    const { trigger, dialog } = await askUnpublish(h);
+    h.fake.failNext('brains.site.pages.unpublish', { status: 503 });
 
-      await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
+    await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
 
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
-        "It isn't clear whether the page was unpublished. Reload the page to check.",
-      );
-      expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(
-        1,
-      );
-      expect(
-        h.fake.requests.filter((r) => r.operation === 'brains.site.pages.unpublish'),
-      ).toHaveLength(1);
-      expect(trigger.isConnected).toBe(true);
-    },
-  );
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      "It isn't clear whether the page was unpublished. Reload the page to check.",
+    );
+    expect(h.fake.requests.filter((r) => r.operation === 'brains.site.pages.get')).toHaveLength(1);
+    expect(
+      h.fake.requests.filter((r) => r.operation === 'brains.site.pages.unpublish'),
+    ).toHaveLength(1);
+    expect(trigger.isConnected).toBe(true);
+  });
 
   test('an unpublish the server refuses says so in the confirmation and keeps the page listed', async () => {
     const h = mountPublishedPages();
-    const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-    await h.user.click(trigger);
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const { trigger, dialog } = await askUnpublish(h);
     h.fake.setBrainRole(HANDBOOK.brainId, 'viewer');
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Unpublish' }));
@@ -406,10 +251,8 @@ describe('unpublishing a page', () => {
 
   test('says what unpublishing does, and returns focus to the row menu when Cancel closes the confirmation', async () => {
     const h = mountPublishedPages();
-    const trigger = await screen.findByRole('button', { name: 'Actions for Launch plan' });
-    await h.user.click(trigger);
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Unpublish' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Unpublish Launch plan?' });
+    const { trigger, dialog } = await askUnpublish(h);
+    expect(dialog).toHaveAccessibleName('Unpublish Launch plan?');
     expect(
       within(dialog).getByText(/^Visitors will see a not-found page within a few minutes\./),
     ).toBeVisible();

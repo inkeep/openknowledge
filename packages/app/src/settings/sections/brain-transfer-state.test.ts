@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest';
 import {
   type TransferPreview,
   type TransferWorkspace,
+  todayTransferAudience,
   transferDestinationView,
   transferLosesAccess,
   transferRows,
@@ -136,4 +137,12 @@ describe('the destination a transfer offers first', () => {
       transferDestinationView({ kind: 'pinned', workspace: newest }, [newest, oldest]),
     ).toEqual({ kind: 'available', workspace: newest });
   });
+});
+
+test.each([
+  ['a brain its workspace can open', 'team', 'team'],
+  ['a brain read with no audience', undefined, 'team'],
+  ['an audience this version does not know', 'organization', 'unknown'],
+] as const)("today's general access of %s", (_name, audience, expected) => {
+  expect(todayTransferAudience(audience)).toBe(expected);
 });

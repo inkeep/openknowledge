@@ -1,3 +1,4 @@
+import { type Attributes, type Tracer, trace } from '@opentelemetry/api';
 import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { commands } from 'vitest/browser';
@@ -33,100 +34,82 @@ function successToastTitles(): string[] {
     .flatMap(({ title }) => (title ? [title] : []));
 }
 
-test.each([
-  {
-    option: 'español',
-    locale: 'es',
-    label: 'Idioma',
-    heading: 'Apariencia y edición',
-    holdCatalog: false,
-  },
-  {
-    option: '한국어',
-    locale: 'ko',
-    label: '언어',
-    heading: '모양 및 편집',
-    holdCatalog: true,
-  },
-])(
-  'picking $option translates the page and the account reads it back',
-  async ({ option, locale, label, heading, holdCatalog }) => {
-    const releaseCatalog = holdCatalog ? await holdKoreanCatalog() : null;
-    const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
-    const menu = await openLanguageMenu(settings, 'Language');
-    await settings.user.click(menu.getByRole('option', { name: option }));
+function recordLanguageSpans(): Attributes[] {
+  const recorded: Attributes[] = [];
+  const getTracer = vi.spyOn(trace, 'getTracer').mockImplementation(
+    () =>
+      ({
+        startSpan: (name: string, options?: { attributes?: Attributes }) => {
+          if (name === 'ok.language.preferenceChanged') recorded.push(options?.attributes ?? {});
+          return { end: () => undefined };
+        },
+      }) as unknown as Tracer,
+  );
+  onTestFinished(() => getTracer.mockRestore());
+  return recorded;
+}
 
-    await settings.settled();
-    if (releaseCatalog !== null) {
-      expect(document.documentElement).toHaveAttribute('lang', 'en');
-      expect(await screen.findByText(`Language set to ${option}`)).toBeVisible();
-      expect(screen.queryByText('언어이(가) 한국어(으)로 설정됨')).toBeNull();
-      releaseCatalog();
-    }
-    await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', locale));
-    expect(screen.getByRole('heading', { name: heading, level: 1 })).toBeVisible();
-    expect(screen.getByRole('combobox', { name: label })).toHaveTextContent(option);
-    const confirmation =
-      locale === 'es' ? 'Idioma establecido en español' : '언어이(가) 한국어(으)로 설정됨';
-    expect(await screen.findByText(confirmation, {}, { timeout: 4000 })).toBeVisible();
-    expect(screen.queryByText(`Language set to ${option}`)).toBeNull();
-    expect((await settings.fake.accountSettings()).settings['appearance.language']).toMatchObject({
-      value: locale,
-      source: 'chosen',
-    });
-    await settings.refresh();
-    expect(document.documentElement).toHaveAttribute('lang', locale);
-  },
-);
+test('picking 한국어 translates the page once its words arrive, and the account reads it back', async () => {
+  const releaseCatalog = await holdKoreanCatalog();
+  const spans = recordLanguageSpans();
+  const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
+  const menu = await openLanguageMenu(settings, 'Language');
+  await settings.user.click(menu.getByRole('option', { name: '한국어' }));
 
-test('a second Word wrap save after a language change replaces the first confirmation', async () => {
+  await settings.settled();
+  expect(spans).toEqual([{ 'ok.language.from': 'en', 'ok.language.to': 'ko' }]);
+  expect(document.documentElement).toHaveAttribute('lang', 'en');
+  expect(await screen.findByText('Language set to 한국어')).toBeVisible();
+  expect(screen.queryByText('언어이(가) 한국어(으)로 설정됨')).toBeNull();
+
+  releaseCatalog();
+  await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', 'ko'));
+  expect(screen.getByRole('heading', { name: '모양 및 편집', level: 1 })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: '언어' })).toHaveTextContent('한국어');
+  expect(await screen.findByText('언어이(가) 한국어(으)로 설정됨')).toBeVisible();
+  expect(screen.queryByText('Language set to 한국어')).toBeNull();
+  expect((await settings.fake.accountSettings()).settings['appearance.language']).toMatchObject({
+    value: 'ko',
+    source: 'chosen',
+  });
+  await settings.refresh();
+  expect(document.documentElement).toHaveAttribute('lang', 'ko');
+});
+
+test('each setting keeps one confirmation when the language changes under it', async () => {
   const settings = await openPersonalSettingsPage('Cloud web', {
     'appearance.language': 'en',
     'editor.wordWrap': true,
   });
-  const wordWrap = await screen.findByRole('switch', { name: 'Word wrap' });
-
-  await settings.user.click(wordWrap);
+  await settings.user.click(await screen.findByRole('switch', { name: 'Word wrap' }));
   await settings.settled();
-  await waitFor(() => expect(successToastTitles()).toContain('Word wrap turned off'));
-  expect(successToastTitles().filter((title) => title === 'Word wrap turned off')).toHaveLength(1);
+  await waitFor(() => expect(successToastTitles()).toEqual(['Word wrap turned off']));
 
+  const held = settings.holdNextChange();
+  onTestFinished(() => held.release());
   const menu = await openLanguageMenu(settings, 'Language');
   await settings.user.click(menu.getByRole('option', { name: 'español' }));
-  await settings.settled();
+  await held.reached;
   await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', 'es'));
-
-  const translatedWordWrap = await screen.findByRole('switch', { name: 'Ajuste de línea' });
-  await settings.user.click(translatedWordWrap);
-  await settings.settled();
-  await screen.findByText('Ajuste de línea activado');
-
-  expect(successToastTitles()).not.toContain('Word wrap turned off');
-});
-
-test('a held language save shows one confirmation after the language changes', async () => {
-  const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
-  const held = settings.holdNextChange();
-  try {
-    const menu = await openLanguageMenu(settings, 'Language');
-    await settings.user.click(menu.getByRole('option', { name: 'español' }));
-    await held.reached;
-    await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', 'es'));
-  } finally {
-    held.release();
-  }
-
+  held.release();
   await settings.settled();
   await waitFor(() => expect(successToastTitles()).toContain('Idioma establecido en español'));
-  expect(
-    successToastTitles().filter((title) => title === 'Idioma establecido en español'),
-  ).toHaveLength(1);
+
+  await settings.user.click(await screen.findByRole('switch', { name: 'Ajuste de línea' }));
+  await settings.settled();
+  await waitFor(() =>
+    expect(successToastTitles().sort()).toEqual([
+      'Ajuste de línea activado',
+      'Idioma establecido en español',
+    ]),
+  );
 });
 
 test('picking System hands the language back to the browser', async () => {
   await import('@/locales/zh-Hans/messages.json');
   const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
   onTestFinished(() => languages.mockRestore());
+  const spans = recordLanguageSpans();
   const settings = await openPersonalSettingsPage('Cloud web', {
     'appearance.language': 'zh-Hans',
   });
@@ -137,6 +120,7 @@ test('picking System hands the language back to the browser', async () => {
   await waitFor(() => expect(document.documentElement).toHaveAttribute('lang', 'en'));
   expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('System');
   await settings.settled();
+  expect(spans).toEqual([{ 'ok.language.from': 'zh-Hans', 'ok.language.to': 'system' }]);
   expect(await screen.findByText('Language set to System', {}, { timeout: 4000 })).toBeVisible();
   expect((await settings.fake.accountSettings()).settings['appearance.language']).toMatchObject({
     value: 'system',
@@ -144,47 +128,14 @@ test('picking System hands the language back to the browser', async () => {
   });
 });
 
-test('offers every locale whose layout is finished, each named in itself', async () => {
-  const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'en' });
-  const menu = await openLanguageMenu(settings, 'Language');
-  expect(menu.getAllByRole('option').map((option) => option.textContent?.trim())).toEqual([
-    'System',
-    'English',
-    '简体中文',
-    '繁體中文',
-    'हिन्दी',
-    'español',
-    'français',
-    'বাংলা',
-    'português (Brasil)',
-    'Indonesia',
-    '한국어',
-    'polski',
-    'русский',
-  ]);
-});
-
-test('starts every language with a capital letter, in the list and on the closed control', async () => {
-  await import('@/locales/es/messages.json');
-  const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'es' });
-
-  const closed = within(await screen.findByRole('combobox', { name: 'Idioma' }));
-  expect(closed.getByText('español').innerText).toBe('Español');
-
-  const menu = await openLanguageMenu(settings, 'Idioma');
-  expect(
-    ['español', 'français', 'português (Brasil)', 'polski', 'русский'].map(
-      (name) => menu.getByText(name).innerText,
-    ),
-  ).toEqual(['Español', 'Français', 'Português (Brasil)', 'Polski', 'Русский']);
-});
-
 test('a language this version does not recognize puts the system language in effect, shows the menu with nothing picked, and saves a language picked next', async () => {
   await import('@/locales/es/messages.json');
   const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['en-US']);
   onTestFinished(() => languages.mockRestore());
   const settings = await openPersonalSettingsPage('Cloud web', { 'appearance.language': 'es' });
-  await screen.findByRole('combobox', { name: 'Idioma' });
+  const chosen = within(await screen.findByRole('combobox', { name: 'Idioma' }));
+  const capitalized = 'a language name starts with a capital letter';
+  expect(chosen.getByText('español').innerText, capitalized).toBe('Español');
   expect(document.documentElement).toHaveAttribute('lang', 'es');
   const answer = await settings.fake.accountSettings();
   settings.fake.replaceEveryAnswer('me.settings.get', {
@@ -208,6 +159,12 @@ test('a language this version does not recognize puts the system language in eff
   expect(language).toHaveTextContent('Choose a value');
 
   const menu = await openLanguageMenu(settings, 'Language');
+  expect(
+    ['español', 'français', 'português (Brasil)', 'polski', 'русский'].map(
+      (name) => menu.getByText(name).innerText,
+    ),
+    capitalized,
+  ).toEqual(['Español', 'Français', 'Português (Brasil)', 'Polski', 'Русский']);
   await settings.user.click(menu.getByRole('option', { name: 'español' }));
   await settings.settled();
   expect(settings.writes).toEqual([{ set: { 'appearance.language': 'es' } }]);

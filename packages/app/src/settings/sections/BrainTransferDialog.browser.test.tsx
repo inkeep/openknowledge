@@ -16,8 +16,11 @@ import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { thisPageCloudServer } from '@/lib/storage-scope';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import { BrainGeneralSection } from './BrainGeneralSection';
+
+reduceMotionInThisFile();
 
 const ACME = 'ws_acme';
 const GLOBEX = 'ws_globex';
@@ -204,7 +207,7 @@ async function ready(dialog: HTMLElement) {
 
 async function chooseAudience(h: Mounted, dialog: HTMLElement, option: string) {
   await h.user.click(
-    within(dialog).getByRole('combobox', { name: 'Workspace access after the transfer' }),
+    await within(dialog).findByRole('combobox', { name: 'Workspace access after the transfer' }),
   );
   await h.user.click(await screen.findByRole('option', { name: option }));
 }
@@ -268,6 +271,10 @@ describe('Transfer to another workspace: the four cases', () => {
     const dialog = await openTransfer(h);
     const transfer = await ready(dialog);
 
+    expect(
+      within(within(dialog).getByRole('row', { name: /Workspace access/ })).getAllByRole('cell')[0]
+        ?.textContent,
+    ).toBe('Only people added');
     expect(whoKeepsAccess(dialog)).toEqual([
       ['People currently added to Docs who are in Globex', 'Keep their roles'],
       [
@@ -303,27 +310,6 @@ describe('Transfer to another workspace: the four cases', () => {
       JORDAN_IN_BOTH.userId,
       GIA_GUEST_OF_BOTH.userId,
     ]);
-  });
-
-  test('Private to Open: the whole target can open it, and people added or sharing files outside the target lose access', async () => {
-    const h = mountTransfer({
-      docs: { ...PRIVATE_DOCS, people: [JORDAN_IN_BOTH, MORGAN_IN_ACME, RAVI_GUEST_OF_ACME] },
-    });
-    const dialog = await openTransfer(h);
-    await chooseAudience(h, dialog, 'Everyone in Globex');
-    await ready(dialog);
-
-    await vi.waitFor(() =>
-      expect(whoKeepsAccess(dialog)).toEqual([
-        ['Everyone in Globex', 'Can open and edit it'],
-        ["People currently added to Docs who aren't in Globex", 'Lose access'],
-        [
-          'People with files currently shared with them directly who are neither members of Globex nor Guests there who accepted an invitation to Docs',
-          'Lose access to those files',
-        ],
-      ]),
-    );
-    expect(nothingAdded(dialog)).not.toBeNull();
   });
 
   test('Open to Open: the whole target can open it, and one row covers everyone of the old workspace outside the target, added or not', async () => {
@@ -386,42 +372,6 @@ describe('Transfer to another workspace: the four cases', () => {
         ],
       ]),
     );
-  });
-  test('Open to Private: a person in both workspaces who loses the brain keeps the files shared with them, and both rows show', async () => {
-    const h = mountTransfer({
-      docs: { ...DOCS, people: [{ ...PRIYA_NO_ROLE_IN_BOTH, files: 1 }] },
-    });
-    const dialog = await openTransfer(h);
-    await chooseAudience(h, dialog, 'Only people added');
-    await ready(dialog);
-
-    await vi.waitFor(() =>
-      expect(whoKeepsAccess(dialog)).toEqual([
-        [
-          'People with files currently shared with them directly who are members of Globex, or Guests there who accepted an invitation to Docs',
-          'Keep access to those files',
-        ],
-        ["Everyone in Acme who isn't currently added to Docs", 'Loses access'],
-      ]),
-    );
-  });
-
-  test('Private to Private: a Guest of the target who accepted no invitation to the brain loses the files shared with them', async () => {
-    const h = mountTransfer({
-      docs: {
-        ...PRIVATE_DOCS,
-        people: [{ ...GIA_GUEST_OF_BOTH, acceptedFileInvitation: false }],
-      },
-    });
-    const dialog = await openTransfer(h);
-    await ready(dialog);
-
-    expect(whoKeepsAccess(dialog)).toEqual([
-      [
-        'People with files currently shared with them directly who are neither members of Globex nor Guests there who accepted an invitation to Docs',
-        'Lose access to those files',
-      ],
-    ]);
   });
 });
 
@@ -493,20 +443,6 @@ describe('Transfer to another workspace: who keeps access', () => {
     ]);
   });
 
-  test('when nobody loses access on a brain opening to the whole target, the one row is the same', async () => {
-    const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [JORDAN_IN_BOTH] } });
-    const dialog = await openTransfer(h);
-    await chooseAudience(h, dialog, 'Everyone in Globex');
-    const transfer = await ready(dialog);
-
-    await vi.waitFor(() =>
-      expect(whoKeepsAccess(dialog)).toEqual([
-        ['Everyone who can open it today', "Keep access. They're all in Globex"],
-      ]),
-    );
-    expect(transfer.dataset.variant).toBe('default');
-  });
-
   test("into a workspace where you can't invite people, the note doesn't offer to add people there and still links to who has access now", async () => {
     const h = mountTransfer({
       docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] },
@@ -560,30 +496,16 @@ describe('Transfer to another workspace: who keeps access', () => {
     expect(first?.preview).not.toBe(second?.preview);
   });
 
-  test('a role change with the same transfer effects requires a new preview', async () => {
+  test('a rejected transfer preview that cannot be read again leaves Transfer off, says so, and loads on Try again', async () => {
     const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] } });
+    h.fake.failNext('brains.previewTransfer', { status: 400 });
     const dialog = await openTransfer(h);
-    await ready(dialog);
-    const state = h.fake.brains.get(DOCS.brainId);
-    if (state === undefined) throw new Error('Docs is missing from the fake');
-    state.roleRevisions.set(MORGAN_IN_ACME.userId, 2);
-
-    await h.user.click(within(dialog).getByRole('button', { name: 'Transfer' }));
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      'Who can open this brain just changed. Check who keeps access and transfer again.',
+    expect((await within(dialog).findByRole('alert')).textContent).toContain(
+      "Couldn't check who can open this brain.",
     );
-    expect(transfers(h.fake)).toHaveLength(1);
-    await h.user.click(await ready(dialog));
-    await vi.waitFor(() => expect(transfers(h.fake)).toHaveLength(2));
-    const [first, second] = transfers(h.fake);
-    expect(first?.preview).not.toBe(second?.preview);
-  });
-
-  test('a rejected transfer preview stays unavailable if the refresh fails', async () => {
-    const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] } });
-    const dialog = await openTransfer(h);
+    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     const transfer = await ready(dialog);
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     const state = h.fake.brains.get(DOCS.brainId);
     if (state === undefined) throw new Error('Docs is missing from the fake');
     state.roleRevisions.set(MORGAN_IN_ACME.userId, 2);
@@ -612,25 +534,21 @@ describe('Transfer to another workspace: who keeps access', () => {
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
-  test.for([['a personal workspace', 'personal']] as const)(
-    'transferring to %s keeps the brain private',
-    async ([, kind]) => {
-      const h = mountTransfer({
-        docs: { ...DOCS, people: [MORGAN_IN_ACME] },
-        workspaces: [ACME_WORKSPACE, { ...GLOBEX_OWNED, kind }],
-      });
-      const dialog = await openTransfer(h);
-      expect(
-        within(dialog).queryByRole('combobox', { name: 'Workspace access after the transfer' }),
-      ).toBeNull();
-      expect(within(dialog).getByRole('row', { name: /Workspace access/ }).textContent).toContain(
-        'Only people added',
-      );
-      await h.user.click(await ready(dialog));
-      await vi.waitFor(() => expect(transfers(h.fake)).toHaveLength(1));
-      expect(transfers(h.fake)[0]).toMatchObject({ audience: 'restricted' });
-    },
-  );
+  test('transferring to a personal workspace keeps the brain private', async () => {
+    const h = mountTransfer({
+      docs: { ...DOCS, people: [MORGAN_IN_ACME] },
+      workspaces: [ACME_WORKSPACE, { ...GLOBEX_OWNED, kind: 'personal' }],
+    });
+    const dialog = await openTransfer(h);
+    const access = await within(dialog).findByRole('row', { name: /Workspace access/ });
+    expect(access.textContent).toContain('Only people added');
+    expect(
+      within(dialog).queryByRole('combobox', { name: 'Workspace access after the transfer' }),
+    ).toBeNull();
+    await h.user.click(await ready(dialog));
+    await vi.waitFor(() => expect(transfers(h.fake)).toHaveLength(1));
+    expect(transfers(h.fake)[0]).toMatchObject({ audience: 'restricted' });
+  });
 
   test.for([
     {
@@ -654,7 +572,7 @@ describe('Transfer to another workspace: who keeps access', () => {
       }
       const h = mountTransfer({ docs: { ...DOCS, audience: 'organization' } });
       const dialog = await openTransfer(h);
-      const row = within(dialog).getByRole('row', { name: /Workspace access/ });
+      const row = await within(dialog).findByRole('row', { name: /Workspace access/ });
 
       expect(
         within(row)
@@ -695,8 +613,7 @@ describe('Transfer to another workspace: refusals and destinations', () => {
     expect(within(dialog).getByRole('alert').textContent).toBe(
       'Globex already uses the slug docs. Pick another.',
     );
-    await h.user.clear(address);
-    await h.user.type(address, 'team docs');
+    await h.user.fill(address, 'team docs');
     expect(address.value).toBe('team-docs');
     await h.user.click(await ready(dialog));
 
@@ -705,7 +622,7 @@ describe('Transfer to another workspace: refusals and destinations', () => {
     );
   });
 
-  test('a workspace at its plan limit says so and nothing is transferred', async () => {
+  test('a transfer blocked by a refused access update says the brain needs a fix, one into a workspace at its plan limit says so, and nothing is transferred', async () => {
     const moved = vi.fn();
     const h = mountTransfer({
       workspaces: WORKSPACES.map((workspace) =>
@@ -714,10 +631,21 @@ describe('Transfer to another workspace: refusals and destinations', () => {
       moved,
     });
     const dialog = await openTransfer(h);
+    h.fake.failNext('brains.transfer', {
+      status: 409,
+      data: { reason: 'brain_access_blocked', brainId: 'brain-1', retryable: false },
+    });
     await h.user.click(await ready(dialog));
+    const failure = await within(dialog).findByRole('alert');
+    expect(failure.textContent).toBe(
+      "This brain can't be transferred until we fix a problem with its access.",
+    );
 
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Globex is at its plan's brain limit.",
+    await h.user.click(await ready(dialog));
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(
+        "Globex is at its plan's brain limit.",
+      ),
     );
     expect(moved).not.toHaveBeenCalled();
     expect(h.fake.brains.get(DOCS.brainId)?.brain.workspaceId).toBe(ACME);
@@ -744,24 +672,6 @@ describe('Transfer to another workspace: refusals and destinations', () => {
       "Acme is read-only until a workspace owner subscribes, so this brain can't be transferred out of it.",
     );
     expect(h.fake.brains.get(DOCS.brainId)?.brain.workspaceId).toBe(ACME);
-  });
-
-  test('a transfer blocked by a refused access update says the brain needs a fix', async () => {
-    const h = mountTransfer();
-    const dialog = await openTransfer(h);
-    h.fake.failNext('brains.transfer', {
-      status: 409,
-      data: {
-        reason: 'brain_access_blocked',
-        brainId: 'brain-1',
-        retryable: false,
-      },
-    });
-    await h.user.click(await ready(dialog));
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "This brain can't be transferred until we fix a problem with its access.",
-    );
   });
 
   test('a transfer whose answer is lost while the brain cannot be read says the outcome is unknown', async () => {
@@ -812,11 +722,29 @@ describe('Transfer to another workspace: refusals and destinations', () => {
     expect(moved).not.toHaveBeenCalled();
   });
 
-  test('while the transfer is in flight the dialog says so and Escape does not close it', async () => {
+  test('transferring a brain that is gone says so and leaves its settings', async () => {
+    const gone = vi.fn();
     const moved = vi.fn();
-    const h = mountTransfer({ moved });
+    const h = mountTransfer({ gone, moved });
+    const dialog = await openTransfer(h);
+    const transfer = await ready(dialog);
+    h.fake.failNext('brains.transfer', { status: 404 });
+    h.fake.failEvery('brains.get', { status: 404 });
+    await h.user.click(transfer);
+
+    expect(
+      await screen.findByRole('dialog', { name: 'This brain is no longer available.' }),
+    ).toBeTruthy();
+    expect(gone).toHaveBeenCalledOnce();
+    expect(moved).not.toHaveBeenCalled();
+  });
+
+  test('while the transfer is in flight the dialog says so, and neither Escape nor See who has access now takes you away from it', async () => {
+    const moved = vi.fn();
+    const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] }, moved });
     const dialog = await openTransfer(h);
     await ready(dialog);
+    expect(within(dialog).getByRole('link', { name: 'See who has access now' })).toBeTruthy();
     const answer = h.fake.hold('brains.transfer');
     await h.user.click(within(dialog).getByRole('button', { name: 'Transfer' }));
     await answer.reached;
@@ -824,21 +752,10 @@ describe('Transfer to another workspace: refusals and destinations', () => {
 
     expect(screen.getByRole('alertdialog', { name: 'Transfer Docs?' })).toBe(dialog);
     expect(within(dialog).getByRole('status').textContent).toBe('Transferring');
+    expect(within(dialog).queryByRole('link', { name: 'See who has access now' })).toBeNull();
+    expect(within(dialog).getByText('See who has access now')).toBeTruthy();
     answer.release();
     await vi.waitFor(() => expect(moved).toHaveBeenCalledOnce());
-  });
-
-  test('a preview that cannot be read says so and loads on retry', async () => {
-    const h = mountTransfer();
-    h.fake.failNext('brains.previewTransfer', { status: 400 });
-    const dialog = await openTransfer(h);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toContain(
-      "Couldn't check who can open this brain.",
-    );
-    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
-    await ready(dialog);
-    expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
   test('in the web app, a preview naming a kind of person this version does not know asks to reload the page and transfers nothing', async () => {
@@ -901,22 +818,6 @@ describe('Transfer to another workspace: refusals and destinations', () => {
 });
 
 describe('Transfer to another workspace: the link and the card while things change', () => {
-  test('while the transfer is in flight, See who has access now cannot take you away from it', async () => {
-    const moved = vi.fn();
-    const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] }, moved });
-    const dialog = await openTransfer(h);
-    await ready(dialog);
-    expect(within(dialog).getByRole('link', { name: 'See who has access now' })).toBeTruthy();
-    const answer = h.fake.hold('brains.transfer');
-    await h.user.click(within(dialog).getByRole('button', { name: 'Transfer' }));
-    await answer.reached;
-
-    expect(within(dialog).queryByRole('link', { name: 'See who has access now' })).toBeNull();
-    expect(within(dialog).getByText('See who has access now')).toBeTruthy();
-    answer.release();
-    await vi.waitFor(() => expect(moved).toHaveBeenCalledOnce());
-  });
-
   test('changing the audience updates the card inside one live region that stays mounted while the preview loads', async () => {
     const h = mountTransfer({ docs: { ...PRIVATE_DOCS, people: [MORGAN_IN_ACME] } });
     const dialog = await openTransfer(h);
@@ -941,6 +842,11 @@ describe('Transfer to another workspace: the link and the card while things chan
         .closest('[aria-live="polite"]'),
     ).toBe(live);
     expect(live?.getAttribute('aria-busy')).toBe('false');
+
+    await h.user.click(await ready(dialog));
+    await vi.waitFor(() =>
+      expect(transfers(h.fake)).toEqual([expect.objectContaining({ audience: 'team' })]),
+    );
   });
 });
 

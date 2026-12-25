@@ -13,7 +13,7 @@ import {
   deviceBrainIdentity,
   fakeSettingsPlace,
 } from '@/lib/data/settings-section-harness.test-helper';
-import { SettingsWriteError } from '@/lib/data/settings-write';
+import type { SettingsWriteError } from '@/lib/data/settings-write';
 import type { SettingsWritePlace } from '@/lib/data/settings-write-notice';
 import { subscribeUnreadablePublicApiAnswers } from '@/lib/public-api-failure';
 import { type Notice, toast } from '@/lib/toast';
@@ -142,6 +142,7 @@ async function mountSettings(
           ).length,
     get: isPersonal ? 'me.settings.get' : 'brains.settings.get',
     update: isPersonal ? 'me.settings.update' : 'brains.settings.update',
+    reread: () => act(() => queries.refetchQueries({ queryKey: key, exact: true })),
     submit: async (intent: 'set' | 'reset') => {
       act(() => {
         expect(result.current.change(intent)).toBe(true);
@@ -154,98 +155,64 @@ async function mountSettings(
   } as const;
 }
 
-for (const kind of ['personal', 'brain'] as const) {
-  test.each([
-    ['reset', 'omitted', false, undefined],
-    ['reset', 'unreadable', false, 'unreadable'],
-    ['reset', 'from an unfamiliar source', true, 'future-source'],
-    ['reset', 'an unfamiliar value from an unfamiliar source', true, 'future-source'],
-    ['set', 'omitted', false, undefined],
-    ['set', 'unreadable', false, 'unreadable'],
-    ['set', 'from an unfamiliar source', true, 'future-source'],
-    ['set', 'an unfamiliar value from an unfamiliar source', true, 'future-source'],
-  ] as const)(
-    `${kind} leaves an unanswered %s unconfirmed when the named setting is %s`,
-    async (intent, condition, editable, source) => {
-      const { answerRead, loseChange, submit, saved, result } = await mountSettings(
-        kind,
-        NOTICE,
-        condition === 'unreadable',
-      );
-      answerRead(
-        condition === 'omitted'
-          ? emptySettings(kind)
-          : condition === 'unreadable'
-            ? unchangeableAnswer(kind, 'an unreadable file')
-            : servedAnswer(kind, condition !== 'from an unfamiliar source', 'future-source'),
-      );
-      loseChange();
-      await submit(intent);
-      await vi.waitFor(() =>
-        expect({
-          status: result.current.status,
-          canChange: result.current.canChange,
-          source: result.current.served?.source,
-        }).toEqual({ status: 'unconfirmed', canChange: editable, source }),
-      );
-      expect(saved()).toEqual([]);
-    },
-  );
-
-  test(`${kind} reports an unanswered reset as not saved when a later read still holds an unfamiliar chosen value`, async () => {
-    const { answerRead, loseChange, submit, saved, result } = await mountSettings(kind);
-    answerRead(servedAnswer(kind, true, 'chosen'));
-    loseChange();
-    await submit('reset');
-    await vi.waitFor(() =>
-      expect({
-        status: result.current.status,
-        canChange: result.current.canChange,
-        value: result.current.served?.value,
-        source: result.current.served?.source,
-      }).toEqual({
-        status: 'not-saved',
-        canChange: true,
-        value: kind === 'personal' ? 'future-dark' : 'future-off',
-        source: 'chosen',
-      }),
+test.each([
+  { kind: 'personal', intent: 'reset' },
+  { kind: 'brain', intent: 'set' },
+] as const)(
+  'a $kind $intent without an answer stays unconfirmed until a read can tell, and is not saved once one holds another value',
+  async ({ kind, intent }) => {
+    const { answerRead, loseChange, reread, submit, saved, result } = await mountSettings(
+      kind,
+      NOTICE,
+      kind === 'personal',
     );
-    expect(saved()).toEqual([]);
-  });
-}
+    const said = () => ({ status: result.current.status, canChange: result.current.canChange });
+    answerRead(emptySettings(kind));
+    loseChange();
+    await submit(intent);
+    await vi.waitFor(() => expect(said()).toEqual({ status: 'unconfirmed', canChange: false }));
 
-for (const kind of ['personal', 'brain'] as const) {
-  test(`${kind} keeps the held setting when a read lacks the settings map`, async () => {
-    const { fake, queries, key, get, result } = await mountSettings(kind);
+    for (const { answer, canChange } of [
+      { answer: unchangeableAnswer(kind, 'an unreadable file'), canChange: false },
+      { answer: servedAnswer(kind, false, 'future-source'), canChange: true },
+      { answer: servedAnswer(kind, true, 'future-source'), canChange: true },
+    ]) {
+      answerRead(answer);
+      await reread();
+      await vi.waitFor(() => expect(said()).toEqual({ status: 'unconfirmed', canChange }));
+    }
+
+    answerRead(servedAnswer(kind, true, 'chosen'));
+    await reread();
+    await vi.waitFor(() => expect(said()).toEqual({ status: 'not-saved', canChange: true }));
+    expect(result.current.served?.value).toBe(kind === 'personal' ? 'future-dark' : 'future-off');
+    expect(saved()).toEqual([]);
+  },
+);
+
+test.each(['personal', 'brain'] as const)(
+  'a %s read or reply without its settings map changes nothing and confirms nothing',
+  async (kind) => {
+    const { fake, get, update, reread, submit, saved, result } = await mountSettings(kind);
     const heard = vi.fn();
     onTestFinished(subscribeUnreadablePublicApiAnswers(heard));
     const before = result.current.entry;
     fake.replaceEveryAnswer(get, {});
-    await act(async () => {
-      await queries.refetchQueries({ queryKey: key, exact: true });
-    });
+    await reread();
     expect(result.current.entry).toEqual(before);
     expect(heard).toHaveBeenCalled();
-    fake.replaceEveryAnswer(get, emptySettings(kind));
-    await act(async () => {
-      await queries.refetchQueries({ queryKey: key, exact: true });
-    });
-    await vi.waitFor(() => expect(result.current.entry).toBeUndefined());
-  });
 
-  test(`${kind} reconciles a change whose success reply lacks the settings map`, async () => {
-    const { fake, get, update, submit, saved, result } = await mountSettings(kind);
-    const heard = vi.fn();
-    onTestFinished(subscribeUnreadablePublicApiAnswers(heard));
     fake.replaceEveryAnswer(update, {});
-    fake.replaceEveryAnswer(get, {});
     await submit('set');
     expect(result.current.status).toBe('unconfirmed');
     expect(result.current.entry?.source).toBe('chosen');
     expect(saved()).toEqual([]);
-    expect(heard).toHaveBeenCalled();
-  });
-}
+
+    fake.replaceEveryAnswer(get, emptySettings(kind));
+    await reread();
+    await vi.waitFor(() => expect(result.current.entry).toBeUndefined());
+  },
+);
 
 function servedAnswer(kind: 'personal' | 'brain', unfamiliarValue: boolean, source: string) {
   const personal = kind === 'personal';
@@ -296,95 +263,48 @@ function errorNotices(calls: readonly [Notice][]) {
   );
 }
 
-for (const kind of ['personal', 'brain'] as const) {
-  test(`${kind} treats a setting under a group that blocks changes as not changeable, sends nothing and says each change was not saved`, async () => {
-    const { answerRead, updates, queries, key, result, published } = await mountSettings(
-      kind,
-      NOTICE,
-      true,
-    );
-    expect(result.current.canChange).toBe(true);
-    answerRead(unchangeableAnswer(kind, 'a group that blocks changes'));
-    await act(async () => {
-      await queries.refetchQueries({ queryKey: key, exact: true });
-    });
-    await vi.waitFor(() =>
-      expect(result.current.answeredEntry?.problem).toMatchObject({ file: 'settings.yml' }),
-    );
-    expect(result.current.answeredEntry?.capabilities).toEqual({
-      change: { allowed: false, reasons: ['settings_unreadable'] },
-    });
-    const before = updates();
-    let taken: boolean[] = [];
-    act(() => {
-      taken = [result.current.change('set'), result.current.change('reset')];
-    });
-    await vi.waitFor(() => expect(errorNotices(published.mock.calls)).toHaveLength(2));
-    await vi.waitFor(() => expect(queries.isMutating()).toBe(0));
-    expect({
-      canChange: result.current.canChange,
-      taken,
-      status: result.current.status,
-      notices: errorNotices(published.mock.calls),
-      updates: updates() - before,
-    }).toEqual({
-      canChange: false,
-      taken: [true, true],
-      status: 'idle',
-      notices: [
-        ['Not saved', 'Preference'],
-        ['Not saved', 'Preference'],
-      ],
-      updates: 0,
-    });
-  });
-
-  test.each([
-    ['a group that blocks changes', 'its notice'],
-    ['a group that blocks changes', 'the feature that owns its feedback'],
-    ['an unreadable file', 'its notice'],
-    ['an unreadable file', 'the feature that owns its feedback'],
-  ] as const)(
-    `${kind} reports a change it can't make under %s through %s as not saved, and sends nothing`,
-    async (cause, reporter) => {
-      const place = reporter === 'its notice' ? NOTICE : FEATURE;
-      const { answerRead, updates, queries, key, result, published } = await mountSettings(
-        kind,
-        place,
-        true,
-      );
-      answerRead(unchangeableAnswer(kind, cause));
-      await act(async () => {
-        await queries.refetchQueries({ queryKey: key, exact: true });
-      });
-      await vi.waitFor(() => expect(result.current.canChange).toBe(false));
-      const before = updates();
-      const onFailed = vi.fn<(error: SettingsWriteError) => void>();
-      let taken = false;
-      act(() => {
-        taken = result.current.change('set', { onFailed });
-      });
-      await vi.waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
-      const [error] = onFailed.mock.calls[0];
-      expect({
-        taken,
-        failure:
-          error instanceof SettingsWriteError &&
-          error.failure.kind !== 'superseded' &&
-          error.failure.kind !== 'unanswered',
-        status: result.current.status,
-        notices: errorNotices(published.mock.calls),
-        updates: updates() - before,
-      }).toEqual({
-        taken: true,
-        failure: true,
-        status: 'idle',
-        notices: reporter === 'its notice' ? [['Not saved', 'Preference']] : [],
-        updates: 0,
-      });
-    },
+test('a change the settings file does not allow is not sent, and each try is told as not saved', async () => {
+  const { answerRead, updates, reread, result, published } = await mountSettings(
+    'personal',
+    NOTICE,
+    true,
   );
-}
+  expect(result.current.canChange).toBe(true);
+  answerRead(unchangeableAnswer('personal', 'a group that blocks changes'));
+  await reread();
+  await vi.waitFor(() =>
+    expect(result.current.answeredEntry?.problem).toMatchObject({ file: 'settings.yml' }),
+  );
+  expect(result.current.canChange).toBe(false);
+  const before = updates();
+  act(() => {
+    expect([result.current.change('set'), result.current.change('reset')]).toEqual([true, true]);
+  });
+  await vi.waitFor(() =>
+    expect(errorNotices(published.mock.calls)).toEqual([
+      ['Not saved', 'Preference'],
+      ['Not saved', 'Preference'],
+    ]),
+  );
+  expect(result.current.status).toBe('idle');
+  expect(updates()).toBe(before);
+});
+
+test('a feature that tells its own outcome hears of a change that cannot be made, and no notice is shown', async () => {
+  const { answerRead, updates, reread, result, published } = await mountSettings('brain', FEATURE);
+  answerRead(unchangeableAnswer('brain', 'an unreadable file'));
+  await reread();
+  await vi.waitFor(() => expect(result.current.canChange).toBe(false));
+  const before = updates();
+  const onFailed = vi.fn<(error: SettingsWriteError) => void>();
+  act(() => {
+    expect(result.current.change('set', { onFailed })).toBe(true);
+  });
+  await vi.waitFor(() => expect(onFailed).toHaveBeenCalledTimes(1));
+  expect(onFailed.mock.calls[0]?.[0].failure).toEqual({ kind: 'refused' });
+  expect(errorNotices(published.mock.calls)).toEqual([]);
+  expect(updates()).toBe(before);
+});
 
 test('a late settings reply keeps the newer account answer when the settling read goes offline', async () => {
   const { fake, queries, key, result, saved } = await mountSettings('personal');

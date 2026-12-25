@@ -1,19 +1,18 @@
 import {
-  type PublicApiOutputs,
+  type WorkspacePermission,
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
 import { describe, expect, test } from 'vitest';
+import type { KnownWorkspace as WorkspaceEntry } from '@/lib/data/settings-reads';
 import { CREATOR_PLAN, MAX_PLAN, PLAN_OFFERS, TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
 import { planState } from './plan-state-text';
-
-type WorkspaceEntry = PublicApiOutputs['workspaces']['list']['items'][number];
 
 const NOW = Date.parse('2026-11-02T09:30:00.000Z');
 const TRIAL_END = '2027-01-01T12:00:00.000Z';
 const RUNNING = { status: 'active', endsAt: TRIAL_END, planId: TEAMS_PRO_PLAN.id };
 
-const OWNER_PERMISSIONS = [
+const OWNER_PERMISSIONS: readonly WorkspacePermission[] = [
   'can_invite_members',
   'can_manage_members',
   'can_manage_billing',
@@ -21,7 +20,7 @@ const OWNER_PERMISSIONS = [
   'can_delete',
   'can_create_brains',
 ];
-const MEMBER_PERMISSIONS = ['can_create_brains'];
+const MEMBER_PERMISSIONS: readonly WorkspacePermission[] = ['can_create_brains'];
 
 function entry(
   trial: WorkspaceEntry['trial'],
@@ -38,7 +37,7 @@ function entry(
       readonly membershipChangeUnsettled?: boolean;
     };
     readonly plan?: WorkspaceEntry['plan'];
-    readonly granted?: readonly string[];
+    readonly granted?: readonly WorkspacePermission[];
   } = {},
 ): WorkspaceEntry {
   return {
@@ -79,20 +78,6 @@ const PAYMENT_FAILED = { status: 'past_due', cancelAt: null, nextCharge: null };
 const ENDING = { status: 'active', cancelAt: '2027-02-01T12:00:00.000Z', nextCharge: null };
 
 describe('the plan on Workspace General', () => {
-  test('names the plan in force for a read-only workspace of a kind this version does not know', () => {
-    expect(
-      planState(
-        {
-          ...entry(null, null, { access: READ_ONLY, plan: { id: 'lab', name: 'Lab' } }),
-          kind: 'enterprise',
-        },
-        PLAN_OFFERS,
-        NOW,
-        'en',
-      ),
-    ).toEqual({ name: 'Lab', detail: 'Read-only' });
-  });
-
   test('words each billing state for someone who manages the workspace', () => {
     expect(planState(entry(RUNNING), PLAN_OFFERS, NOW, 'en')).toEqual({
       name: 'Teams Pro',

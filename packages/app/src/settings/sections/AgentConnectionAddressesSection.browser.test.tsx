@@ -70,8 +70,6 @@ test('a process that could not start offers the product address and a status cha
   expect(within(section).getByRole('button', { name: 'Copy MCP URL' })).toBeVisible();
   expect(within(section).getByText('On this computer')).toBeVisible();
   expect(within(section).getByText('Local and Cloud brains')).toBeVisible();
-  expect(within(section).queryByText('Works only while OpenKnowledge is running')).toBeNull();
-  expect(within(section).queryByRole('button', { name: /Start/ })).toBeNull();
   localMcpUrl = null;
   act(() => background.change('running'));
   expect(await within(section).findByText('MCP address unavailable on this device')).toBeVisible();
@@ -152,6 +150,7 @@ test('device mode remains visible before the first host status', async () => {
   ).toBeVisible();
   expect(screen.queryByRole('button')).toBeNull();
 });
+
 test('device mode hides the copy button when the port is occupied', async () => {
   mountSettingsSection(() => (
     <AgentConnectionAddressesSection

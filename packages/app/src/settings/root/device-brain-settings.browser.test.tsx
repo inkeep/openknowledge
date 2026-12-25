@@ -94,14 +94,15 @@ test('account, device and shared brain settings still work when the brain-specif
     ...endpoint.inputs,
   });
   installClients(connections);
-  const person = personalSettingsClient(connections, null, () => {});
-  assert(person);
+  const client = personalSettingsClient(connections, null, () => {});
+  assert(client);
+  const person = { person: 'device', client } as const;
   const shared = fakeSettingsPlace(brain);
   const queries = createQueryClient();
   function Places({ withFiles, children }: { withFiles: boolean; children: ReactNode }) {
     return (
       <QueryClientProvider client={queries}>
-        <SettingsRoot place={{ person: 'device', client: person }}>
+        <SettingsRoot place={person}>
           <DeviceSettingsHost>
             <SettingsRoot place={shared}>
               {withFiles ? (

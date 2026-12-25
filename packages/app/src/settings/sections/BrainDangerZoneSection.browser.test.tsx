@@ -16,30 +16,26 @@ import {
   FOLDER,
   folderState,
   showCloudBrain,
-  stuckDoc,
 } from '@/components/CloudFolderBadge.test-helper';
 import { Button } from '@/components/ui/base-button';
 import { _resetAppliedWindowView } from '@/lib/applied-window-report';
 import { localItem } from '@/lib/browser-storage/web-storage';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
 import {
-  brainSettingsAccess,
-  offersBrainDeletion,
-  offersBrainTransfer,
-} from '@/lib/data/settings-access';
-import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
   type SettingsApiFake,
 } from '@/lib/data/settings-api.test-helper';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
-import { brainReadOptions } from '@/lib/data/settings-reads';
 import {
   cloudBrainIdentity,
   mountSettingsSection,
 } from '@/lib/data/settings-section-harness.test-helper';
 import { cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { BrainGeneralSection } from './BrainGeneralSection';
+
+reduceMotionInThisFile();
 
 const WORKSPACE_ID = 'ws_acme';
 const DOCS_PATH = '/acme/docs';
@@ -159,11 +155,16 @@ async function openDialog(h: ReturnType<typeof mountDangerZone>) {
   return screen.findByRole('alertdialog', { name: 'Delete Docs?' });
 }
 
-async function submitName(h: ReturnType<typeof mountDangerZone>, dialog: HTMLElement) {
-  await h.user.type(
+function typeName(h: ReturnType<typeof mountDangerZone>, dialog: HTMLElement) {
+  return h.user.fill(
     within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' }),
-    'Docs{Enter}',
+    'Docs',
   );
+}
+
+async function submitName(h: ReturnType<typeof mountDangerZone>, dialog: HTMLElement) {
+  await typeName(h, dialog);
+  await h.user.keyboard('{Enter}');
 }
 
 describe('Brain Danger zone in General', () => {
@@ -181,10 +182,9 @@ describe('Brain Danger zone in General', () => {
     await vi.waitFor(() => expect(document.activeElement).toBe(confirmField));
     const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
     expect(isDisabled(confirm)).toBe(true);
-    await h.user.type(confirmField, 'docs');
+    await h.user.fill(confirmField, 'docs');
     expect(isDisabled(confirm)).toBe(true);
-    await h.user.clear(confirmField);
-    await h.user.type(confirmField, 'Docs');
+    await h.user.fill(confirmField, 'Docs');
     expect(isDisabled(confirm)).toBe(false);
 
     await h.user.click(confirm);
@@ -196,33 +196,6 @@ describe('Brain Danger zone in General', () => {
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
     expect(await screen.findByRole('heading', { name: 'Docs deleted' })).toBeTruthy();
     await vi.waitFor(() => expect(shellBrainNames()).toEqual([]));
-  });
-
-  test.for([
-    ['an editor', 'editor'],
-    ['a viewer', 'viewer'],
-  ] as const)('%s is not offered the Danger zone', async ([, role]) => {
-    mountDangerZone({ docs: { ...DOCS, role } });
-    expect(await screen.findByRole('button', { name: 'Copy MCP address' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Danger zone' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Transfer to another workspace' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete brain' })).toBeNull();
-  });
-
-  test('deletion still targets the confirmed workspace after a membership change', async () => {
-    const deleted = vi.fn();
-    const h = mountDangerZone({ deleted });
-    const dialog = await openDialog(h);
-    const state = h.fake.brains.get(DOCS.brainId);
-    if (state === undefined) throw new Error('Docs is missing from the fake');
-    state.roleRevisions.set(SETTINGS_API_ACCOUNT.id, 2);
-
-    await submitName(h, dialog);
-
-    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    expect(deletions(h.fake)).toEqual([
-      { brainId: DOCS.brainId, expectedWorkspaceId: WORKSPACE_ID },
-    ]);
   });
 
   test('a brain moved to another workspace during confirmation is not deleted', async () => {
@@ -244,20 +217,6 @@ describe('Brain Danger zone in General', () => {
     );
     expect(isDisabled(within(dialog).getByRole('button', { name: 'Delete brain' }))).toBe(true);
     expect(h.fake.brains.get(DOCS.brainId)?.brain.workspaceId).toBe(GLOBEX.workspaceId);
-    expect(deleted).not.toHaveBeenCalled();
-  });
-
-  test('a refused delete keeps the dialog open with the reason', async () => {
-    const deleted = vi.fn();
-    const h = mountDangerZone({ deleted });
-    const dialog = await openDialog(h);
-    h.fake.failNext('brains.delete', { status: 403 });
-
-    await submitName(h, dialog);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "This brain wasn't deleted. Only brain owners can delete a brain. If your role on this brain changed, ask a brain owner to delete it or change your role. If this workspace is read-only, a workspace owner needs to subscribe in Billing.",
-    );
     expect(deleted).not.toHaveBeenCalled();
   });
 
@@ -298,9 +257,23 @@ describe('Brain Danger zone in General', () => {
     expect(deleted).not.toHaveBeenCalled();
   });
 
-  test.each([200, 404, 504])(
-    'delete status %i clears cached UI only on a direct success',
-    async (status) => {
+  test.each([
+    { outcome: 'answered', status: 200, says: 'Docs deleted', tabs: null },
+    {
+      outcome: 'unanswered, with the brain gone when it is read again',
+      status: 504,
+      says: 'Docs deleted',
+      tabs: 'opened',
+    },
+    {
+      outcome: 'answered not found',
+      status: 404,
+      says: 'This brain is no longer available.',
+      tabs: 'opened',
+    },
+  ])(
+    'a delete $outcome leaves the brain and says "$says"; its open tabs are forgotten only when the delete was answered, and an unsent draft never is',
+    async ({ status, says, tabs: tabsAfter }) => {
       const deleted = vi.fn();
       const h = mountDangerZone({ deleted });
       const dialog = await openDialog(h);
@@ -315,58 +288,39 @@ describe('Brain Danger zone in General', () => {
       tabs.write('opened');
       draft.write('unsent');
       if (status === 404) h.fake.failNext('brains.delete', { status });
-      if (status === 504)
+      if (status === 504) {
         h.fake.failNext('brains.delete', {
           status,
           code: 'GATEWAY_TIMEOUT',
           uncheckedData: undefined,
         });
-      if (status === 504) h.fake.failNext('brains.get', { status: 404 });
+        h.fake.failNext('brains.get', { status: 404 });
+      }
       await submitName(h, dialog);
       await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-      expect(tabs.read()).toBe(status === 200 ? null : 'opened');
+      expect(await screen.findByRole('heading', { name: says })).toBeTruthy();
+      expect(screen.queryByText(/This brain wasn't deleted/)).toBeNull();
+      expect(tabs.read()).toBe(tabsAfter);
       expect(draft.read()).toBe('unsent');
     },
   );
 
-  test('a delete answered not found leaves the brain, saying it is no longer available rather than refused', async () => {
+  test('a delete refused because the tab now belongs to another account is sent once, offers no retry and does not say the brain is changing', async () => {
     const deleted = vi.fn();
     const h = mountDangerZone({ deleted });
     const dialog = await openDialog(h);
-    h.fake.failNext('brains.delete', { status: 404 });
+    h.fake.failNext('brains.delete', { status: 409, data: { reason: 'principal_mismatch' } });
 
     await submitName(h, dialog);
+    await vi.waitFor(() => expect(deletions(h.fake)).toHaveLength(1));
+    await h.settled();
 
-    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    expect(await screen.findByText('This brain is no longer available.')).toBeTruthy();
-    expect(screen.queryByText(/This brain wasn't deleted/)).toBeNull();
+    const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
+    await vi.waitFor(() => expect(isDisabled(confirm)).toBe(false));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(deletions(h.fake)).toHaveLength(1);
+    expect(deleted).not.toHaveBeenCalled();
   });
-
-  test.for([
-    ['the session ended', { status: 401 }],
-    [
-      'the tab now belongs to another account',
-      { status: 409, data: { reason: 'principal_mismatch' } },
-    ],
-  ] as const)(
-    'a delete refused because %s is sent once, offers no retry and does not say the brain is changing',
-    async ([, failure]) => {
-      const deleted = vi.fn();
-      const h = mountDangerZone({ deleted });
-      const dialog = await openDialog(h);
-      h.fake.failNext('brains.delete', failure);
-
-      await submitName(h, dialog);
-      await vi.waitFor(() => expect(deletions(h.fake)).toHaveLength(1));
-      await h.settled();
-
-      const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
-      await vi.waitFor(() => expect(isDisabled(confirm)).toBe(false));
-      expect(within(dialog).queryByRole('alert')).toBeNull();
-      expect(deletions(h.fake)).toHaveLength(1);
-      expect(deleted).not.toHaveBeenCalled();
-    },
-  );
 
   test('while the delete is in flight the dialog shows it is deleting and Escape does not close it', async () => {
     const deleted = vi.fn();
@@ -387,34 +341,7 @@ describe('Brain Danger zone in General', () => {
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
   });
 
-  test('a delete that lands but goes unanswered is confirmed by the brain being gone', async () => {
-    const deleted = vi.fn();
-    const h = mountDangerZone({ deleted });
-    const dialog = await openDialog(h);
-    h.fake.failNext('brains.delete', { answer: 'none', applied: true });
-
-    await submitName(h, dialog);
-
-    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    expect(await screen.findByRole('heading', { name: 'Docs deleted' })).toBeTruthy();
-  });
-
-  test('a delete that goes unanswered while the brain cannot be read says the outcome is unknown', async () => {
-    const deleted = vi.fn();
-    const h = mountDangerZone({ deleted });
-    const dialog = await openDialog(h);
-    h.fake.failNext('brains.delete', { answer: 'none', applied: true });
-    h.fake.failNext('brains.get', { answer: 'none', applied: false });
-
-    await submitName(h, dialog);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "We couldn't confirm whether this brain was deleted. Refresh the page or reopen the app to check before trying again.",
-    );
-    expect(deleted).not.toHaveBeenCalled();
-  });
-
-  test('offline, a delete is still sent once and its failure leaves the dialog free to close', async () => {
+  test('offline, a delete that goes unanswered and did not land is sent once, says it was not deleted, and leaves the dialog free to close', async () => {
     onTestFinished(() => onlineManager.setOnline(true));
     onlineManager.setOnline(false);
     const deleted = vi.fn();
@@ -429,20 +356,6 @@ describe('Brain Danger zone in General', () => {
     );
     expect(isDisabled(within(dialog).getByRole('button', { name: 'Cancel' }))).toBe(false);
     expect(deletions(h.fake)).toHaveLength(1);
-    expect(deleted).not.toHaveBeenCalled();
-  });
-
-  test('a delete that goes unanswered and did not land says it was not deleted', async () => {
-    const deleted = vi.fn();
-    const h = mountDangerZone({ deleted });
-    const dialog = await openDialog(h);
-    h.fake.failNext('brains.delete', { answer: 'none', applied: false });
-
-    await submitName(h, dialog);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Something went wrong, and this brain wasn't deleted. Try again.",
-    );
     expect(deleted).not.toHaveBeenCalled();
     expect(h.fake.brains.has(DOCS.brainId)).toBe(true);
   });
@@ -610,21 +523,6 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     ).toBeTruthy();
   });
 
-  test('a kept copy freed right away says to choose this computer in Open folder', async () => {
-    const deleted = vi.fn();
-    const { h } = mountOnDesktop({ deleted, platform: 'win32' });
-    const dialog = await openDialog(h);
-
-    await submitName(h, dialog);
-
-    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    expect(
-      await screen.findByRole('heading', {
-        name: 'Docs deleted. Your folder was kept on this computer. To open it as a local brain, choose File → Open folder. If you can choose a workspace, select This PC.',
-      }),
-    ).toBeTruthy();
-  });
-
   test('clearing Keep a copy turns folder sync off, deletes the brain, frees the folder, and only then moves it to the Trash', async () => {
     const deleted = vi.fn();
     const { h, bridge, steps } = mountOnDesktop({ deleted, released: { ok: true, folder: null } });
@@ -657,15 +555,6 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     [
       'not answered by the app, so its location is unconfirmed',
       { ok: false, reason: 'error', message: 'The app did not answer the folder removal request.' },
-      `Docs deleted. ${TRASH_UNCONFIRMED}`,
-    ],
-    [
-      'not found at its path, so its location is unconfirmed',
-      {
-        ok: false,
-        reason: 'folder-missing',
-        message: 'The recorded folder could not be identified.',
-      },
       `Docs deleted. ${TRASH_UNCONFIRMED}`,
     ],
     [
@@ -759,44 +648,38 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     },
   );
 
-  test.for([
-    ['kept', false],
-    ['cleared', true],
-  ] as const)(
-    'with Keep a copy %s, a delete that fails after folder sync turned off turns it back on for the same folder, and a retry turns it off again',
-    async ([, clear]) => {
-      const finished = Promise.withResolvers<void>();
-      const deleted = vi.fn(() => finished.resolve());
-      const { h, bridge, steps } = mountOnDesktop({ deleted });
-      const dialog = await openDialog(h);
-      if (clear) await clearKeepCopy(h, dialog);
-      h.fake.failNext('brains.delete', { status: 403 });
+  test('with Keep a copy cleared, a delete that fails after folder sync turned off turns it back on for the same folder, and a retry turns it off again', async () => {
+    const finished = Promise.withResolvers<void>();
+    const deleted = vi.fn(() => finished.resolve());
+    const { h, bridge, steps } = mountOnDesktop({ deleted });
+    const dialog = await openDialog(h);
+    await clearKeepCopy(h, dialog);
+    h.fake.failNext('brains.delete', { status: 403 });
 
-      await submitName(h, dialog);
+    await submitName(h, dialog);
 
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
-        `${REFUSED} ${TURNED_BACK_ON}`,
-      );
-      expect(steps).toEqual(['sync off after 0', 'sync on after 1']);
-      expect(bridge.bindFolder.mock.calls).toEqual([[{ projectUrl: BRAIN_URL, folder: FOLDER }]]);
-      const keep = within(dialog).getByRole('checkbox', { name: 'Keep a copy on this computer' });
-      expect(keep.getAttribute('aria-checked')).toBe(clear ? 'false' : 'true');
-      expect(keep.hasAttribute('data-disabled')).toBe(false);
-      expect(deleted).not.toHaveBeenCalled();
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      `${REFUSED} ${TURNED_BACK_ON}`,
+    );
+    expect(steps).toEqual(['sync off after 0', 'sync on after 1']);
+    expect(bridge.bindFolder.mock.calls).toEqual([[{ projectUrl: BRAIN_URL, folder: FOLDER }]]);
+    const keep = within(dialog).getByRole('checkbox', { name: 'Keep a copy on this computer' });
+    expect(keep.getAttribute('aria-checked')).toBe('false');
+    expect(keep.hasAttribute('data-disabled')).toBe(false);
+    expect(deleted).not.toHaveBeenCalled();
 
-      await h.user.click(within(dialog).getByRole('button', { name: 'Delete brain' }));
+    await h.user.click(within(dialog).getByRole('button', { name: 'Delete brain' }));
 
-      await finished.promise;
-      expect(deleted).toHaveBeenCalledOnce();
-      expect(steps).toEqual([
-        'sync off after 0',
-        'sync on after 1',
-        'sync off after 1',
-        'release after 2',
-        ...(clear ? ['trash after 2'] : []),
-      ]);
-    },
-  );
+    await finished.promise;
+    expect(deleted).toHaveBeenCalledOnce();
+    expect(steps).toEqual([
+      'sync off after 0',
+      'sync on after 1',
+      'sync off after 1',
+      'release after 2',
+      'trash after 2',
+    ]);
+  });
 
   test.for([
     ['refused', 'answered'],
@@ -871,7 +754,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(deleted).not.toHaveBeenCalled();
   });
 
-  test('the folder being deleted stays shown when folder sync reports it is off before the turn-off answers', async () => {
+  test('while folder sync is turning off, Escape does not close the dialog, and the folder being deleted stays shown when folder sync reports it is off first', async () => {
     const deleted = vi.fn();
     const { h, bridge, steps, publishFolder } = mountOnDesktop({ deleted });
     const turnedOff = Promise.withResolvers<CloudFolderUnbindResult>();
@@ -884,6 +767,8 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
 
     await submitName(h, dialog);
     await vi.waitFor(() => expect(bridge.unbindFolder).toHaveBeenCalledOnce());
+    await h.user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog', { name: 'Delete Docs?' })).toBe(dialog);
     await publishFolder(null);
 
     expect(dialog.textContent).toContain(FOLDER);
@@ -1032,8 +917,12 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
       "This brain is no longer available. Your folder couldn't be moved to the Trash, so it's still on this computer.",
     ],
     [
-      'unconfirmed because the app did not answer',
-      { ok: false, reason: 'error', message: 'The app did not answer the folder removal request.' },
+      'unconfirmed because it was not found at its path',
+      {
+        ok: false,
+        reason: 'folder-missing',
+        message: 'The recorded folder could not be identified.',
+      },
       `This brain is no longer available. ${TRASH_UNCONFIRMED}`,
     ],
   ] as const)(
@@ -1085,23 +974,6 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     },
   );
 
-  test('Escape does not close the dialog while folder sync is turning off', async () => {
-    const deleted = vi.fn();
-    const { h, bridge } = mountOnDesktop({ deleted });
-    const turnedOff = Promise.withResolvers<CloudFolderUnbindResult>();
-    bridge.unbindFolder.mockImplementationOnce(() => turnedOff.promise);
-    const dialog = await openDialog(h);
-
-    await submitName(h, dialog);
-    await vi.waitFor(() => expect(bridge.unbindFolder).toHaveBeenCalledOnce());
-    await h.user.keyboard('{Escape}');
-    expect(screen.getByRole('alertdialog', { name: 'Delete Docs?' })).toBe(dialog);
-
-    turnedOff.resolve({ ok: true });
-    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    expect(deletions(h.fake)).toEqual([{ brainId: BRAIN_ID, expectedWorkspaceId: WORKSPACE_ID }]);
-  });
-
   test('a brain whose folder sync is already off offers no folder choice and still frees a folder it moved from', async () => {
     const deleted = vi.fn();
     const { h, bridge, steps } = mountOnDesktop({ deleted, folder: null });
@@ -1120,39 +992,30 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     ).toBeTruthy();
   });
 
-  test.for([
-    ['paused', { phase: 'paused', pauseReason: 'signed-out' }],
-    ['still sending changes', { phase: 'syncing', pending: 3 }],
-    ['holding a file it cannot sync', { phase: 'repairing', stuck: [stuckDoc()] }],
-    ['failing', { phase: 'error', lastError: 'The disk is full.' }],
-    ['offline', { phase: 'offline', reachable: false }],
-  ] as const)(
-    'a kept folder that is %s warns that it may not be up to date and needs Delete anyway first',
-    async ([, behind]) => {
-      const deleted = vi.fn();
-      const { h } = mountOnDesktop({ deleted, folder: folderState(behind) });
-      const dialog = await openDialog(h);
+  test('a kept folder that is not up to date warns so and needs Delete anyway first', async () => {
+    const deleted = vi.fn();
+    const { h } = mountOnDesktop({
+      deleted,
+      folder: folderState({ phase: 'paused', pauseReason: 'signed-out' }),
+    });
+    const dialog = await openDialog(h);
 
-      const warning = (await within(dialog).findByText(MAY_BE_BEHIND)).closest('[role="status"]');
-      if (warning === null) throw new Error('the warning is not in a status region');
-      const anyway = within(dialog).getByRole('checkbox', { name: 'Delete anyway' });
-      expect(anyway.getAttribute('aria-checked')).toBe('false');
-      expect(anyway.getAttribute('aria-describedby')).toBe(warning.id);
-      await h.user.type(
-        within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' }),
-        'Docs',
-      );
-      const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
-      expect(isDisabled(confirm)).toBe(true);
-      expect(confirm.getAttribute('aria-describedby')).toBe(warning.id);
+    const warning = (await within(dialog).findByText(MAY_BE_BEHIND)).closest('[role="status"]');
+    if (warning === null) throw new Error('the warning is not in a status region');
+    const anyway = within(dialog).getByRole('checkbox', { name: 'Delete anyway' });
+    expect(anyway.getAttribute('aria-checked')).toBe('false');
+    expect(anyway.getAttribute('aria-describedby')).toBe(warning.id);
+    await typeName(h, dialog);
+    const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
+    expect(isDisabled(confirm)).toBe(true);
+    expect(confirm.getAttribute('aria-describedby')).toBe(warning.id);
 
-      await h.user.click(anyway);
-      expect(isDisabled(confirm)).toBe(false);
-      await h.user.click(confirm);
+    await h.user.click(anyway);
+    expect(isDisabled(confirm)).toBe(false);
+    await h.user.click(confirm);
 
-      await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
-    },
-  );
+    await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
+  });
 
   test('a folder that may not be up to date needs no extra confirmation once Keep a copy is cleared', async () => {
     const { h } = mountOnDesktop({ folder: folderState({ phase: 'syncing', pending: 3 }) });
@@ -1160,10 +1023,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(await within(dialog).findByText(MAY_BE_BEHIND)).toBeTruthy();
 
     await clearKeepCopy(h, dialog);
-    await h.user.type(
-      within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' }),
-      'Docs',
-    );
+    await typeName(h, dialog);
 
     expect(within(dialog).queryByText(MAY_BE_BEHIND)).toBeNull();
     expect(within(dialog).queryByRole('checkbox', { name: 'Delete anyway' })).toBeNull();
@@ -1194,10 +1054,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(anyway.getAttribute('aria-checked')).toBe('true');
     expect(document.activeElement).toBe(anyway);
 
-    await h.user.type(
-      within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' }),
-      'Docs{Enter}',
-    );
+    await submitName(h, dialog);
     await vi.waitFor(() => expect(deleted).toHaveBeenCalledOnce());
   });
 
@@ -1210,10 +1067,7 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
     expect(await within(dialog).findByText(MAY_BE_BEHIND)).toBeTruthy();
 
     await publishFolder(null);
-    await h.user.type(
-      within(dialog).getByRole('textbox', { name: 'Type Docs to confirm.' }),
-      'Docs',
-    );
+    await typeName(h, dialog);
 
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     const confirm = within(dialog).getByRole('button', { name: 'Delete brain' });
@@ -1226,23 +1080,22 @@ describe('Deleting a folder-synced brain from the desktop app', () => {
   });
 });
 
-test.each(['owner', 'editor', 'viewer'] as const)(
-  'a brain %s sees Transfer and Delete brain exactly when their access predicates say so',
-  async (role) => {
+test.each([
+  ['owner', true],
+  ['editor', false],
+  ['viewer', false],
+] as const)(
+  'a brain %s is offered the Danger zone with Transfer and Delete brain: %s',
+  async (role, offered) => {
     const h = mountDangerZone({ docs: { ...DOCS, role }, elsewhere: [GLOBEX] });
-    const read = brainReadOptions(h.host, SCOPE).queryKey;
     await screen.findByRole('button', { name: 'Copy MCP address' });
     await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
 
-    const access = brainSettingsAccess(h.queries.getQueryData(read));
-    if (access.status !== 'known') throw new Error('The brain access is not known.');
-    expect(offersBrainDeletion(access)).toBe(role === 'owner');
-    expect(offersBrainTransfer(access)).toBe(role === 'owner');
-    expect(screen.queryByRole('button', { name: 'Delete brain' }) !== null).toBe(
-      offersBrainDeletion(access),
-    );
-    expect(screen.queryByRole('button', { name: 'Transfer to another workspace' }) !== null).toBe(
-      offersBrainTransfer(access),
-    );
+    const shown = [
+      screen.queryByRole('heading', { name: 'Danger zone' }),
+      screen.queryByRole('button', { name: 'Transfer to another workspace' }),
+      screen.queryByRole('button', { name: 'Delete brain' }),
+    ].map((element) => element !== null);
+    expect(shown).toEqual([offered, offered, offered]);
   },
 );

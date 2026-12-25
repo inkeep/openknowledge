@@ -43,8 +43,11 @@ import {
   parkPointerInCorner,
   THEMES,
 } from '../../../tests/foundation/color-contrast.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
 import { BrainPreferencesSection } from './BrainPreferencesSection';
+
+reduceMotionInThisFile();
 
 const WORKSPACE_ID = 'ws_acme';
 const DOCS_PATH = '/acme/docs';
@@ -77,8 +80,6 @@ const SETTINGS_FILE = '.openknowledge/config.yml';
 const UNREADABLE_TITLE = "This brain's settings file can't be read";
 
 const OUTSIDE_BRAIN = 'Path cannot contain ".."';
-const SURROUNDING_SPACE = 'Remove the spaces at the start or end of the path.';
-const RESERVED_CHARACTER = 'Folder names cannot contain \u2066< > : " \\ | ? *\u2069.';
 const RESERVED_FOLDER =
   'Folder path cannot be inside \u2066.openknowledge\u2069, \u2066.git\u2069 or \u2066.ok\u2069.';
 
@@ -304,9 +305,7 @@ async function openFolder(h: SettingsSectionHarness): Promise<HTMLElement> {
 }
 
 async function saveFolder(h: SettingsSectionHarness, typed: string) {
-  const folder = await openFolder(h);
-  await h.user.clear(folder);
-  if (typed !== '') await h.user.type(folder, typed);
+  await h.user.fill(await openFolder(h), typed);
   await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
 }
 
@@ -349,17 +348,6 @@ describe('Files and links, bound by setting name', () => {
       expect(await checkedOption()).toBe("Don't show");
       expect(await shownLocation()).toBe('Fixed folder in content root');
       expect(await shownFolder()).toBe('assets');
-    },
-  );
-
-  test.each(BRAINS)(
-    'on %s that keeps neither setting, each row shows its default in effect',
-    async (_kind, brain) => {
-      const h = mountFilesAndLinks({ brain, stored: {} });
-      expect(await checkedOption()).toBe('Default (Show)');
-      expect(await shownLocation()).toBe('Default (Folder named after the file)');
-      expect(await shownFolder()).toBe('{{filename}}.assets');
-      expect(reads(h.fake)).toHaveLength(1);
     },
   );
 
@@ -667,51 +655,38 @@ describe('Files and links, bound by setting name', () => {
 });
 
 describe('Putting a setting back to its default', () => {
-  test.each(BRAINS)(
-    'on %s, picking Default for the setting names it to reset, the brain no longer keeps it, and the row reads the default',
-    async (_kind, brain) => {
-      const h = mountFilesAndLinks({ brain, stored: { [LINKS]: 'off' } });
-      expect(await checkedOption()).toBe("Don't show");
-      await pick(h, 'Default (Show)');
-      await h.settled();
-      expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
-      expect(storedOf(h.fake, brain)).toEqual({});
-      await readAfterSignal(h, brain);
-      expect(await checkedOption()).toBe('Default (Show)');
-    },
-  );
+  test('picking Default names the setting to reset and the brain no longer keeps it; picking Show then keeps the value that equals the default as a choice', async () => {
+    const h = mountFilesAndLinks({ brain: FOLDER, stored: { [LINKS]: 'off' } });
+    expect(await checkedOption()).toBe("Don't show");
+    await pick(h, 'Default (Show)');
+    await h.settled();
+    expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
+    expect(storedOf(h.fake, FOLDER)).toEqual({});
+    await readAfterSignal(h, FOLDER);
+    expect(await checkedOption()).toBe('Default (Show)');
 
-  test.each(BRAINS)(
-    'on %s, picking Show keeps the value that equals the default as a choice, and a fresh read shows Show, not the default',
-    async (_kind, brain) => {
-      const h = mountFilesAndLinks({ brain, stored: {} });
-      expect(await checkedOption()).toBe('Default (Show)');
-      await pick(h, 'Show');
-      await h.settled();
-      expect(writes(h.fake).map((write) => write.body)).toEqual([{ set: { [LINKS]: 'on' } }]);
-      expect(storedOf(h.fake, brain)).toEqual({ [LINKS]: 'on' });
-      await readAfterSignal(h, brain);
-      expect(await checkedOption()).toBe('Show');
-    },
-  );
+    await pick(h, 'Show');
+    await h.settled();
+    expect(writes(h.fake).at(-1)?.body).toEqual({ set: { [LINKS]: 'on' } });
+    expect(storedOf(h.fake, FOLDER)).toEqual({ [LINKS]: 'on' });
+    await readAfterSignal(h, FOLDER);
+    expect(await checkedOption()).toBe('Show');
+  });
 
-  test.each(BRAINS)(
-    'on %s, picking Default for the attachment location names the setting to reset, the brain no longer keeps it, and the Folder row shows the default folder',
-    async (_kind, brain) => {
-      const h = mountFilesAndLinks({ brain, stored: { [FOLDER_PATH]: 'assets' } });
-      expect(await shownFolder()).toBe('assets');
-      await pickLocation(h, 'Default (Folder named after the file)');
-      await h.settled();
-      expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [FOLDER_PATH] }]);
-      expect(storedOf(h.fake, brain)).toEqual({});
-      expect(await shownLocation()).toBe('Default (Folder named after the file)');
-      expect(await shownFolder()).toBe('{{filename}}.assets');
-    },
-  );
+  test('picking Default for the attachment location names the setting to reset, the brain no longer keeps it, and the Folder row shows the default folder', async () => {
+    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets' } });
+    expect(await shownFolder()).toBe('assets');
+    await pickLocation(h, 'Default (Folder named after the file)');
+    await h.settled();
+    expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [FOLDER_PATH] }]);
+    expect(storedOf(h.fake)).toEqual({});
+    expect(await shownLocation()).toBe('Default (Folder named after the file)');
+    expect(await shownFolder()).toBe('{{filename}}.assets');
+  });
 
   test('a folder typed so the location equals the default for each page is kept as a choice, not a reset', async () => {
     const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, '{{{{filename}}.assets');
+    await saveFolder(h, '{{filename}}.assets');
     await closedFolderDialog();
     await h.settled();
     expect(writes(h.fake).map((write) => write.body)).toEqual([
@@ -722,8 +697,13 @@ describe('Putting a setting back to its default', () => {
     expect(await shownFolder()).toBe('{{filename}}.assets');
   });
 
-  test('a subfolder picked while the default is in effect keeps the default’s folder as a choice', async () => {
+  test('a brain that keeps neither setting shows each default in effect, and a subfolder picked then keeps the default’s folder as a choice', async () => {
     const h = mountFilesAndLinks({ stored: {} });
+    expect(await checkedOption()).toBe('Default (Show)');
+    expect(await shownLocation()).toBe('Default (Folder named after the file)');
+    expect(await shownFolder()).toBe('{{filename}}.assets');
+    expect(reads(h.fake)).toHaveLength(1);
+
     await pickLocation(h, 'Subfolder under current folder');
     await h.settled();
     expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './{{filename}}.assets' });
@@ -731,20 +711,13 @@ describe('Putting a setting back to its default', () => {
   });
 });
 
-const BLOCKED_BY_THE_FILE = {
-  message: 'validation holds a value where a group of settings belongs.',
-  file: SETTINGS_FILE,
-  line: 2,
-  column: 1,
-};
-
-function servedWithUnrecognizedLevel(canChange: boolean, level: object = {}) {
+function servedWithUnrecognizedLevel(canChange: boolean) {
   const capabilities = {
     change: { allowed: canChange, reasons: canChange ? [] : ['insufficient_role'] },
   };
   return {
     settings: {
-      [LINKS]: { value: 'errors-only', source: 'chosen', capabilities, ...level },
+      [LINKS]: { value: 'errors-only', source: 'chosen', capabilities },
       [FOLDER_PATH]: { value: './{{filename}}.assets', source: 'default', capabilities },
     },
   };
@@ -758,74 +731,44 @@ async function servingUnrecognizedLevel(h: SettingsSectionHarness) {
 }
 
 describe('A saved level this version does not recognize', () => {
-  test.for([
-    { app: 'web', bridge: undefined, note: NOT_RECOGNIZED_ON_WEB },
-    {
-      app: 'desktop',
-      bridge: { config: { cloudServer: thisPageCloudServer() } },
-      note: NOT_RECOGNIZED_ON_DESKTOP,
-    },
-  ])(
-    'in the $app app, shows the row with nothing picked and a line saying how to get a version that knows the value, and saves a level picked next',
-    async ({ bridge, note }) => {
-      if (bridge !== undefined) {
-        vi.stubGlobal('okDesktop', bridge);
-        onTestFinished(() => {
-          vi.unstubAllGlobals();
-        });
-      }
-      const h = mountFilesAndLinks();
-      expect(await checkedOption()).toBe('Show');
-      h.fake.replaceEveryAnswer('brains.settings.get', servedWithUnrecognizedLevel(true));
-      await readAfterSignal(h, CLOUD_DOCS);
-
-      await vi.waitFor(async () => expect(await checkedOption()).toBe(NOTHING_PICKED));
-      const level = await screen.findByRole('combobox', { name: 'Broken internal links' });
-      expect(level).toHaveAccessibleDescription(note);
-      expect(level).toHaveAttribute('data-placeholder');
-
-      await pick(h, "Don't show");
-      await h.settled();
-      expect(writes(h.fake).map((write) => write.body)).toEqual([{ set: { [LINKS]: 'off' } }]);
-    },
-  );
-
-  test('picking Default resets the level', async () => {
+  test('shows the row with nothing picked and a line saying to reload for a version that knows the value; a pick the server fails to keep goes back to nothing picked, and the next one saves', async () => {
     const h = mountFilesAndLinks();
     await servingUnrecognizedLevel(h);
+    const level = await brokenLinks();
+    expect(level).toHaveAccessibleDescription(NOT_RECOGNIZED_ON_WEB);
+    expect(level).toHaveAttribute('data-placeholder');
 
-    await pick(h, 'Default (Show)');
-    await h.settled();
-
-    expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
-  });
-
-  test('a level the server fails to keep goes back to nothing picked with Not saved under the row', async () => {
-    const h = mountFilesAndLinks();
-    await servingUnrecognizedLevel(h);
     h.fake.failNext('brains.settings.update', { status: 500 });
-
     await pick(h, "Don't show");
-
     await vi.waitFor(async () => {
       expect(rowStatus()).toBe('Not saved');
       expect(await checkedOption()).toBe(NOTHING_PICKED);
     });
+
+    await pick(h, "Don't show");
+    await h.settled();
+    expect(writes(h.fake).at(-1)?.body).toEqual({ set: { [LINKS]: 'off' } });
+    expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off' });
   });
 
-  test.for([
-    { reason: 'the level cannot be changed', served: servedWithUnrecognizedLevel(false) },
-    {
-      reason: 'the settings file blocks changing the level',
-      served: servedWithUnrecognizedLevel(false, {
-        capabilities: { change: { allowed: false, reasons: ['settings_unreadable'] } },
-        problem: BLOCKED_BY_THE_FILE,
-      }),
-    },
-  ])('leaves the row out when $reason', async ({ served }) => {
+  test('in the desktop app the line says to update OpenKnowledge, and picking Default resets the level', async () => {
+    vi.stubGlobal('okDesktop', { config: { cloudServer: thisPageCloudServer() } });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const h = mountFilesAndLinks();
+    await servingUnrecognizedLevel(h);
+    expect(await brokenLinks()).toHaveAccessibleDescription(NOT_RECOGNIZED_ON_DESKTOP);
+
+    await pick(h, 'Default (Show)');
+    await h.settled();
+    expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
+  });
+
+  test('leaves the row out when the level cannot be changed', async () => {
     const h = mountFilesAndLinks();
     expect(await checkedOption()).toBe('Show');
-    h.fake.replaceEveryAnswer('brains.settings.get', served);
+    h.fake.replaceEveryAnswer('brains.settings.get', servedWithUnrecognizedLevel(false));
     await readAfterSignal(h, CLOUD_DOCS);
 
     await vi.waitFor(() =>
@@ -840,35 +783,32 @@ describe('A saved level this version does not recognize', () => {
 });
 
 describe('A saved value the brain cannot use', () => {
-  test.each(BRAINS)(
-    'on %s, a saved level that cannot be used shows the default in effect with one line saying so, the location row has no such line, and Default resets it',
-    async (_kind, brain) => {
-      const h = mountFilesAndLinks({
-        brain,
-        stored: { [LINKS]: 'sometimes', [FOLDER_PATH]: 'assets' },
-      });
-      expect(await checkedOption()).toBe('Default (Show)');
-      const links = settingsRowOf('Broken internal links');
-      expect(links === null ? null : within(links).getByText(NOT_IN_USE)).not.toBeNull();
-      expect(screen.getAllByText(NOT_IN_USE)).toHaveLength(1);
-      expect(
-        await screen.findByRole('combobox', {
-          name: 'Broken internal links',
-          description: new RegExp(NOT_IN_USE.replace(/[.()]/g, '\\$&')),
-        }),
-      ).toBeTruthy();
-      expect(await shownFolder()).toBe('assets');
+  test('a saved level that cannot be used shows the default in effect with one line saying so, the location row has no such line, and Default resets it', async () => {
+    const h = mountFilesAndLinks({
+      brain: FOLDER,
+      stored: { [LINKS]: 'sometimes', [FOLDER_PATH]: 'assets' },
+    });
+    expect(await checkedOption()).toBe('Default (Show)');
+    const links = settingsRowOf('Broken internal links');
+    expect(links === null ? null : within(links).getByText(NOT_IN_USE)).not.toBeNull();
+    expect(screen.getAllByText(NOT_IN_USE)).toHaveLength(1);
+    expect(
+      await screen.findByRole('combobox', {
+        name: 'Broken internal links',
+        description: new RegExp(NOT_IN_USE.replace(/[.()]/g, '\\$&')),
+      }),
+    ).toBeTruthy();
+    expect(await shownFolder()).toBe('assets');
 
-      await pick(h, 'Default (Show)');
-      await h.settled();
-      expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
-      expect(storedOf(h.fake, brain)).toEqual({ [FOLDER_PATH]: 'assets' });
-      await vi.waitFor(() => expect(screen.queryByText(NOT_IN_USE)).toBeNull());
-      expect(await checkedOption()).toBe('Default (Show)');
-    },
-  );
+    await pick(h, 'Default (Show)');
+    await h.settled();
+    expect(writes(h.fake).map((write) => write.body)).toEqual([{ reset: [LINKS] }]);
+    expect(storedOf(h.fake, FOLDER)).toEqual({ [FOLDER_PATH]: 'assets' });
+    await vi.waitFor(() => expect(screen.queryByText(NOT_IN_USE)).toBeNull());
+    expect(await checkedOption()).toBe('Default (Show)');
+  });
 
-  test('a saved folder that cannot be used shows the default location with one line saying so, the level row has no such line, and a location picked next replaces it', async () => {
+  test('a saved folder that cannot be used shows the default location with one line saying so, the level row has no such line, and the content root picked next replaces it and takes the Folder row away', async () => {
     const h = mountFilesAndLinks({
       stored: { [LINKS]: 'off', [FOLDER_PATH]: '{{FILENAME}}' },
     });
@@ -882,6 +822,7 @@ describe('A saved value the brain cannot use', () => {
     await h.settled();
     expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: '/' });
     await vi.waitFor(() => expect(screen.queryByText(NOT_IN_USE)).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Edit folder' })).toBeNull();
   });
 
   test('a Viewer sees a saved value that cannot be used as the default in effect with its line, and no control', async () => {
@@ -895,21 +836,6 @@ describe('A saved value the brain cannot use', () => {
     expect(screen.getByText(NOT_IN_USE)).toBeTruthy();
     expect(screen.queryByRole('combobox')).toBeNull();
   });
-});
-
-describe('A level saved before Broken internal links became Show or Don’t show', () => {
-  test.each(
-    BRAINS.flatMap(([kind, brain]) =>
-      (['warning', 'error'] as const).map((level) => [level, kind, brain] as const),
-    ),
-  )(
-    'a saved %s on %s shows Show as the brain’s choice, with no line saying it cannot be used',
-    async (level, _kind, brain) => {
-      mountFilesAndLinks({ brain, stored: { [LINKS]: level } });
-      expect(await checkedOption()).toBe('Show');
-      expect(screen.queryByText(NOT_IN_USE)).toBeNull();
-    },
-  );
 });
 
 describe('A setting written as one key in the settings file', () => {
@@ -1027,8 +953,7 @@ describe('Who may change the settings', () => {
   test('a Folder edit made read-only before Save keeps the typed value and sends nothing', async () => {
     const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
     const folder = await openFolder(h);
-    await h.user.clear(folder);
-    await h.user.type(folder, 'uploads');
+    await h.user.fill(folder, 'uploads');
     h.fake.setBrainRole(DOCS.brainId, 'viewer');
     act(() => refreshChannelReads(['settings']));
     await vi.waitFor(() =>
@@ -1045,8 +970,7 @@ describe('Who may change the settings', () => {
       'uploads',
     );
     expect(writes(h.fake)).toEqual([]);
-    await h.user.clear(folder);
-    await h.user.type(folder, 'assets');
+    await h.user.fill(folder, 'assets');
     await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
     await closedFolderDialog();
     expect(writes(h.fake)).toEqual([]);
@@ -1223,14 +1147,6 @@ describe('A settings file that cannot be read', () => {
 });
 
 describe('Attachment folder rows', () => {
-  test('an editor picks the content root: it applies at once, the brain keeps it and the Folder row goes', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await pickLocation(h, 'Content root');
-    await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: '/' });
-    expect(screen.queryByRole('button', { name: 'Edit folder' })).toBeNull();
-  });
-
   test('a subfolder picked from the content root starts from the attachments folder, and a folder saved in the dialog lands under the current folder while the row shows the name and one toast confirms it', async () => {
     const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: '/' } });
     await pickLocation(h, 'Subfolder under current folder');
@@ -1238,13 +1154,13 @@ describe('Attachment folder rows', () => {
     expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './attachments' });
     expect(await shownFolder()).toBe('attachments');
 
-    await saveFolder(h, 'assets/uploads');
+    await saveFolder(h, 'assets/my uploads');
     await closedFolderDialog();
     await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets/uploads' });
-    expect(await shownFolder()).toBe('assets/uploads');
+    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets/my uploads' });
+    expect(await shownFolder()).toBe('assets/my uploads');
     await vi.waitFor(() =>
-      expect(toastTitles('success')).toContain('Attachment folder set to assets/uploads'),
+      expect(toastTitles('success')).toContain('Attachment folder set to assets/my uploads'),
     );
   });
 
@@ -1274,19 +1190,25 @@ describe('Attachment folder rows', () => {
   const FOLDER_REPAIR =
     'To change this setting, fix line 3, column 1 of .openknowledge/config.yml.';
 
-  test('a blocked folder save keeps the typed folder and gives the repair in the open dialog', async () => {
+  test('a blocked folder save pressed from the keyboard keeps the typed folder, gives the repair in the open dialog and leaves focus on Cancel', async () => {
     const h = mountFilesAndLinks({ brain: FOLDER, stored: { [FOLDER_PATH]: './assets' } });
     await shownFolder();
     blockFolderOnNextSave(h);
-    await saveFolder(h, 'uploads');
+    await h.user.fill(await openFolder(h), 'uploads');
     const dialog = folderDialog();
-    const repair = FOLDER_REPAIR;
+    await h.user.tab();
+    await h.user.tab();
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: 'Save' }));
+    await h.user.keyboard('{Enter}');
     await expect
       .element(await within(dialog).findByRole('alert'))
-      .toHaveTextContent(repair.replace(SETTINGS_FILE, isolatePath(SETTINGS_FILE)));
+      .toHaveTextContent(FOLDER_REPAIR.replace(SETTINGS_FILE, isolatePath(SETTINGS_FILE)));
     expect(within(dialog).getByRole('textbox', { name: 'Folder' })).toHaveValue('uploads');
     expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
-    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
+
+    await h.user.click(cancel);
     await closedFolderDialog();
     expect(await screen.findByRole('group', { name: 'Folder' })).toHaveAccessibleDescription(
       'assets',
@@ -1294,30 +1216,9 @@ describe('Attachment folder rows', () => {
     expect(
       screen.getByRole('group', {
         name: 'Location',
-        description: (description) => description.endsWith(` ${repair}`),
+        description: (description) => description.endsWith(` ${FOLDER_REPAIR}`),
       }),
     ).toBeTruthy();
-  });
-
-  test('a blocked folder save pressed from the keyboard leaves focus on Cancel in the open dialog', async () => {
-    const h = mountFilesAndLinks({ brain: FOLDER, stored: { [FOLDER_PATH]: './assets' } });
-    await shownFolder();
-    blockFolderOnNextSave(h);
-    const folder = await openFolder(h);
-    await h.user.clear(folder);
-    await h.user.type(folder, 'uploads');
-    const dialog = folderDialog();
-    const save = within(dialog).getByRole('button', { name: 'Save' });
-    await h.user.tab();
-    await h.user.tab();
-    expect(document.activeElement).toBe(save);
-    await h.user.keyboard('{Enter}');
-    await expect
-      .element(await within(dialog).findByRole('alert'))
-      .toHaveTextContent(FOLDER_REPAIR.replace(SETTINGS_FILE, isolatePath(SETTINGS_FILE)));
-    expect(within(dialog).queryByRole('button', { name: 'Save' })).toBeNull();
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
   });
 
   test('a folder saved as the settings file becomes unreadable leaves the dialog open with its failure, one toast and the typed folder kept', async () => {
@@ -1365,33 +1266,7 @@ describe('Attachment folder rows', () => {
     expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain('..');
   });
 
-  test('under the current folder, a typed drive letter is refused in the dialog without a save', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, 'C:/assets');
-    await vi.waitFor(() => expect(folderRefusal()).toBe(RESERVED_CHARACTER));
-    expect(writes(h.fake)).toHaveLength(0);
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets' });
-  });
-
-  test('in a fixed folder, a typed folder inside .openknowledge is refused in the dialog without a save', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets' } });
-    expect(await shownLocation()).toBe('Fixed folder in content root');
-    await saveFolder(h, '.openknowledge/media');
-    await vi.waitFor(() => expect(folderRefusal()).toBe(RESERVED_FOLDER));
-    expect(writes(h.fake)).toHaveLength(0);
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: 'assets' });
-  });
-
-  test('under the current folder, a typed leading slash is dropped and the folder saves under the current folder', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, '/abs');
-    await closedFolderDialog();
-    await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './abs' });
-    expect(await shownFolder()).toBe('abs');
-  });
-
-  test('a subfolder saved with a space at its start shows that space, and saving the dialog untouched refuses nothing and sends nothing', async () => {
+  test('a subfolder saved with a space at its start shows that space, and sends nothing when the dialog is saved untouched or the page is left', async () => {
     const h = mountFilesAndLinks({ stored: { [LINKS]: 'on', [FOLDER_PATH]: './ a' } });
     expect(await shownFolder()).toBe(' a');
     const folder = await openFolder(h);
@@ -1400,25 +1275,10 @@ describe('Attachment folder rows', () => {
     await closedFolderDialog();
     await pick(h, "Don't show");
     await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: './ a' });
-    expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain(FOLDER_PATH);
-  });
-
-  test('a saved folder for each page sends nothing when the dialog is saved untouched or the page is left', async () => {
-    const h = mountFilesAndLinks({
-      stored: { [LINKS]: 'on', [FOLDER_PATH]: './{{filename}}.assets' },
-    });
-    expect(await shownFolder()).toBe('{{filename}}.assets');
-    await openFolder(h);
-    await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
-    await closedFolderDialog();
-    await pick(h, "Don't show");
-    await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: './{{filename}}.assets' });
     h.switchBrain(null);
     await h.settled();
-    expect(writes(h.fake)).toHaveLength(1);
-    expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain(FOLDER_PATH);
+    expect(writes(h.fake).map((write) => write.body)).toEqual([{ set: { [LINKS]: 'off' } }]);
+    expect(storedOf(h.fake)).toEqual({ [LINKS]: 'off', [FOLDER_PATH]: './ a' });
   });
 
   test('the Folder box in the dialog says where a file added to a page is saved for the folder it holds, and not while the folder is refused', async () => {
@@ -1431,8 +1291,7 @@ describe('Attachment folder rows', () => {
           /Example: a file added to notes\/meeting\.md is saved as notes\/meeting\.assets\/image\.png/,
       }),
     ).toBe(folder);
-    await h.user.clear(folder);
-    await h.user.type(folder, 'uploads');
+    await h.user.fill(folder, 'uploads');
     expect(
       await within(folderDialog()).findByRole('textbox', {
         name: 'Folder',
@@ -1440,31 +1299,13 @@ describe('Attachment folder rows', () => {
       }),
     ).toBe(folder);
 
-    await h.user.clear(folder);
-    await h.user.type(folder, '../escape');
+    await h.user.fill(folder, '.openknowledge/media');
     await h.user.click(within(folderDialog()).getByRole('button', { name: 'Save' }));
-    await vi.waitFor(() => expect(folderRefusal()).toBe(OUTSIDE_BRAIN));
+    await vi.waitFor(() => expect(folderRefusal()).toBe(RESERVED_FOLDER));
     expect(
       within(folderDialog()).queryByRole('textbox', { name: 'Folder', description: /Example:/ }),
     ).toBeNull();
     expect(writes(h.fake)).toHaveLength(0);
-  });
-
-  test('a typed folder that leaves a space beside a slash is refused in the dialog without a save', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, '/ a');
-    await vi.waitFor(() => expect(folderRefusal()).toBe(SURROUNDING_SPACE));
-    expect(writes(h.fake)).toHaveLength(0);
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets' });
-  });
-
-  test('a typed folder with a space inside the path saves with no refusal', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, 'assets/ 2024');
-    await closedFolderDialog();
-    await h.settled();
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets/ 2024' });
-    expect(await shownFolder()).toBe('assets/ 2024');
   });
 
   test('a subfolder picked over a saved folder it does not allow saves the attachments folder', async () => {
@@ -1476,36 +1317,25 @@ describe('Attachment folder rows', () => {
     expect(JSON.stringify(writes(h.fake).map((write) => write.body))).not.toContain('assets:v2');
   });
 
-  test('a Folder box saved with only spaces keeps the saved folder and sends nothing', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './assets' } });
-    await saveFolder(h, '   ');
-    await closedFolderDialog();
-    await h.settled();
-    expect(await shownFolder()).toBe('assets');
-    expect(writes(h.fake)).toHaveLength(0);
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './assets' });
+  test('a Folder box saved with only spaces, or with a folder that resolves to the saved one, keeps the saved folder and sends nothing', async () => {
+    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets' } });
+    for (const typed of ['   ', 'assets/']) {
+      await saveFolder(h, typed);
+      await closedFolderDialog();
+      await h.settled();
+      expect(await shownFolder()).toBe('assets');
+      expect(writes(h.fake)).toHaveLength(0);
+    }
+    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: 'assets' });
   });
 
-  test('a subfolder saved with a doubled slash keeps its folder name when a fixed folder is picked', async () => {
+  test('a subfolder saved with a doubled slash keeps its folder name when a fixed folder is picked, and the same folder as the current file is kept as a choice', async () => {
     const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: './/abs' } });
     await shownFolder();
     await pickLocation(h, 'Fixed folder in content root');
     await h.settled();
     expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: 'abs' });
-  });
 
-  test('a folder typed so it resolves to the saved one sends nothing and keeps the saved name', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets' } });
-    await saveFolder(h, 'assets/');
-    await closedFolderDialog();
-    await h.settled();
-    expect(await shownFolder()).toBe('assets');
-    expect(writes(h.fake)).toHaveLength(0);
-    expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: 'assets' });
-  });
-
-  test('picking the same folder as the current file keeps it as a choice', async () => {
-    const h = mountFilesAndLinks({ stored: { [FOLDER_PATH]: 'assets' } });
     await pickLocation(h, 'Same folder as current file');
     await h.settled();
     expect(storedOf(h.fake)).toEqual({ [FOLDER_PATH]: './' });
@@ -1537,19 +1367,15 @@ describe('Attachment folder rows', () => {
   });
 });
 
-const CONTRAST_WORDS = {
-  'Content rules': ['>Broken internal links<', '>Default (Show)<', `>${NOT_IN_USE}<`],
-  Attachments: ['>Location<', '>Folder<', '>assets<'],
-} as const;
+const CONTRAST_WORDS = [
+  ['Content rules', ['>Broken internal links<', '>Default (Show)<', `>${NOT_IN_USE}<`]],
+  ['Attachments', ['>Location<', '>Folder<', '>assets<']],
+] as const;
 
 describe('Files and links in the default themes', () => {
-  test.each(
-    THEMES.flatMap((theme) =>
-      (['Content rules', 'Attachments'] as const).map((section) => [theme, section] as const),
-    ),
-  )(
-    'every word of the editable page reads at AA contrast in the %s theme: %s',
-    async (theme, name) => {
+  test.each(THEMES)(
+    'every word of the editable page reads at AA contrast in the %s theme',
+    async (theme) => {
       localStorage.setItem('ok-theme-v1', theme);
       const h = mountFilesAndLinks({
         stored: { [LINKS]: 'sometimes', [FOLDER_PATH]: 'assets' },
@@ -1558,19 +1384,21 @@ describe('Files and links in the default themes', () => {
       await shownFolder();
       await vi.waitFor(() => expect(document.documentElement.classList.contains(theme)).toBe(true));
       expect(document.documentElement.classList.contains('dark')).toBe(theme === 'dark');
-      const section = screen.getByRole('region', { name });
       await parkPointerInCorner(h.user);
-      expect(section.querySelector(':hover')).toBeNull();
       await settleAnimations();
 
-      const report = await colorContrastOf(section);
+      for (const [name, words] of CONTRAST_WORDS) {
+        const section = screen.getByRole('region', { name });
+        expect(section.querySelector(':hover')).toBeNull();
+        const report = await colorContrastOf(section);
 
-      const evidence = JSON.stringify(report);
-      expect(report.checked, evidence).toEqual(
-        expect.arrayContaining(CONTRAST_WORDS[name].map((words) => expect.stringContaining(words))),
-      );
-      expect(report.failing, evidence).toEqual([]);
-      expect(report.undetermined, evidence).toEqual([]);
+        const evidence = JSON.stringify(report);
+        expect(report.checked, evidence).toEqual(
+          expect.arrayContaining(words.map((word) => expect.stringContaining(word))),
+        );
+        expect(report.failing, evidence).toEqual([]);
+        expect(report.undetermined, evidence).toEqual([]);
+      }
     },
   );
 

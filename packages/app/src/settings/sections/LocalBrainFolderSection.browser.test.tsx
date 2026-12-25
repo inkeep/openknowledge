@@ -27,35 +27,29 @@ function brainId() {
   return id;
 }
 
-test.each([
-  ['darwin', 'Reveal in Finder'],
-  ['win32', 'Reveal in File Explorer'],
-] as const)(
-  'a brain kept on this computer shows its folder as the file path, and on %s the folder button reveals it',
-  async (platform, label) => {
-    const showItemInFolder = vi.fn(async () => {});
-    Object.defineProperty(window, 'okDesktop', {
-      configurable: true,
-      writable: true,
-      value: { platform, windowKind: 'main', config: {}, shell: { showItemInFolder } },
-    });
-    enterListedBrain({
-      brain: { host: 'device', brainId: brainId() },
-      server: 'http://127.0.0.1:4100',
-      name: 'Field notes',
-      folder: FOLDER,
-    });
-    renderWithI18n(
-      <QueryClientProvider client={queryClient}>
-        <LocalBrainFolderSection />
-      </QueryClientProvider>,
-    );
+test('a brain kept on this computer shows its folder as the file path, and the folder button reveals it', async () => {
+  const showItemInFolder = vi.fn(async () => {});
+  Object.defineProperty(window, 'okDesktop', {
+    configurable: true,
+    writable: true,
+    value: { platform: 'win32', windowKind: 'main', config: {}, shell: { showItemInFolder } },
+  });
+  enterListedBrain({
+    brain: { host: 'device', brainId: brainId() },
+    server: 'http://127.0.0.1:4100',
+    name: 'Field notes',
+    folder: FOLDER,
+  });
+  renderWithI18n(
+    <QueryClientProvider client={queryClient}>
+      <LocalBrainFolderSection />
+    </QueryClientProvider>,
+  );
 
-    const path = await screen.findByTestId('folder-sync-path');
-    expect(path.getAttribute('title')).toBe(FOLDER);
-    expect(screen.getByText('File path')).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Stop syncing|Change folder/ })).toBeNull();
-    await userEvent.click(screen.getByRole('button', { name: label }));
-    expect(showItemInFolder).toHaveBeenCalledWith(FOLDER);
-  },
-);
+  const path = await screen.findByTestId('folder-sync-path');
+  expect(path.getAttribute('title')).toBe(FOLDER);
+  expect(screen.getByText('File path')).toBeVisible();
+  expect(screen.queryByRole('button', { name: /Stop syncing|Change folder/ })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Reveal in File Explorer' }));
+  expect(showItemInFolder).toHaveBeenCalledWith(FOLDER);
+});

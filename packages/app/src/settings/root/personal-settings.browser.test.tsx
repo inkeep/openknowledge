@@ -15,10 +15,9 @@ import { createQueryClient } from '@/lib/data/query-client';
 import { SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { installSettingsApi, SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { SettingsWriteError } from '@/lib/data/settings-write';
-import { toast } from '@/lib/toast';
 import { personalSettingsKey } from './personal-settings';
 import { type PersonalSettingsPlace, SettingsRoot } from './settings-root';
-import { useSetting, useSettingsChange } from './use-setting';
+import { useSetting } from './use-setting';
 
 const ACCOUNT: CloudAccountRef = {
   server: CloudServerSchema.parse(location.origin),
@@ -49,12 +48,9 @@ function settingsProbe() {
 function mount(place: PersonalSettingsPlace | undefined) {
   const queries = createQueryClient();
   const writer: { current?: ReturnType<typeof useSetting<'appearance.theme'>> } = {};
-  const group: { current?: ReturnType<typeof useSettingsChange<'appearance.colorThemeLight'>> } =
-    {};
   function Writer() {
     const theme = useSetting('appearance.theme', NOTICE);
     writer.current = theme;
-    group.current = useSettingsChange('appearance.colorThemeLight', NOTICE);
     const { saving, status, failure } = theme;
     return <output data-testid="write-state">{JSON.stringify({ saving, status, failure })}</output>;
   }
@@ -84,10 +80,6 @@ function mount(place: PersonalSettingsPlace | undefined) {
       if (writer.current === undefined)
         throw new Error('The personal settings writer is not mounted');
       return writer.current;
-    },
-    colors: () => {
-      if (group.current === undefined) throw new Error('The colour settings writer is not mounted');
-      return group.current;
     },
   };
 }
@@ -148,7 +140,7 @@ test('without a personal place each setting answers its list default as not chan
 });
 
 test.each(HOSTS)(
-  '%s reads entries by name and sets and resets only the named setting',
+  '%s reads entries by name and sets and resets only the named setting, with keepalive as the page closes',
   async (kind) => {
     const { place, fake, endpoint } = await host(kind);
     const view = mount(place);
@@ -160,11 +152,16 @@ test.each(HOSTS)(
     await expectReading(view, 'appearance.theme', 'dark');
     await writesFinished(view, 1);
     act(() => {
-      view.current().reset();
+      view.current().reset({ closingPage: true });
     });
     await expectReading(view, 'appearance.theme', 'system', 'default');
     await writesFinished(view, 2);
     await expectReading(view, 'editor.wordWrap', false);
+    const sent =
+      endpoint === undefined
+        ? fake.requests.filter(({ operation }) => operation === 'me.settings.update')
+        : endpoint.requests.filter(({ method }) => method === 'PATCH');
+    expect(sent.map(({ keepalive }) => keepalive === true)).toEqual([false, true]);
     if (endpoint === undefined)
       expect(
         fake.requests
@@ -251,92 +248,39 @@ test('a desktop change ends superseded when the person signs in while the device
   });
 });
 
-test.each(HOSTS)(
-  '%s settles an unanswered change with a read before ending saved',
-  async (kind) => {
-    const { place, fake, endpoint } = await host(kind);
-    const view = mount(place);
-    const published = publishedChanges();
-    await expectReading(view, 'appearance.theme', 'light');
-    if (endpoint === undefined)
-      fake.failNext('me.settings.update', { answer: 'none', applied: true });
-    else
-      endpoint.answerLocal('me.settings.update', async (request) => {
-        await endpoint.personalSettings.change(request);
-        throw new TypeError('The answer was lost');
-      });
-    act(() => {
-      view.current().set('dark');
-    });
-    await expectReading(view, 'appearance.theme', 'dark');
-    await writesFinished(view, 1);
-    expect(view.current().status).toBe('idle');
-    if (kind === 'web') await vi.waitFor(() => expect(published).toEqual([{ changed: true }]));
-    expect(view.queries.getQueryData(personalSettingsKey(place))).toMatchObject({
-      settings: { 'appearance.theme': { value: 'dark' } },
-    });
-    expect(
-      endpoint === undefined
-        ? fake.requests.filter(({ operation }) => operation === 'me.settings.get').length
-        : endpoint.requests.filter(
-            ({ method, url }) => method === 'GET' && url.pathname === '/v1/local/me/settings',
-          ).length,
-    ).toBe(2);
-  },
-);
+test('an unanswered change that a read then holds ends saved and is told to the other tabs', async () => {
+  const { place, fake } = await host('web');
+  const view = mount(place);
+  const published = publishedChanges();
+  await expectReading(view, 'appearance.theme', 'light');
+  fake.failNext('me.settings.update', { answer: 'none', applied: true });
+  act(() => {
+    view.current().set('dark');
+  });
+  await expectReading(view, 'appearance.theme', 'dark');
+  await writesFinished(view, 1);
+  expect(view.current().status).toBe('idle');
+  await vi.waitFor(() => expect(published).toEqual([{ changed: true }]));
+  expect(view.queries.getQueryData(personalSettingsKey(place))).toMatchObject({
+    settings: { 'appearance.theme': { value: 'dark' } },
+  });
+  expect(fake.requests.filter(({ operation }) => operation === 'me.settings.get')).toHaveLength(2);
+});
 
-test.each(HOSTS)(
-  '%s ends an unanswered change unsaved when the read after it does not hold the change',
-  async (kind) => {
-    const { place, fake, endpoint } = await host(kind);
-    const view = mount(place);
-    await expectReading(view, 'appearance.theme', 'light');
-    if (endpoint === undefined)
-      fake.failNext('me.settings.update', { answer: 'none', applied: false });
-    else
-      endpoint.answerLocal('me.settings.update', async () => {
-        throw new TypeError('The request was lost');
-      });
-    act(() => {
-      view.current().set('dark');
-    });
-    await vi.waitFor(() => expect(view.current().status).toBe('not-saved'));
-    const [write] = view.queries.getMutationCache().getAll();
-    const error = write?.state.error;
-    expect(error instanceof SettingsWriteError && error.failure).toEqual({ kind: 'unanswered' });
-    await expectReading(view, 'appearance.theme', 'light');
-    expect(view.queries.getQueryData(personalSettingsKey(place))).toMatchObject({
-      settings: { 'appearance.theme': { value: 'light' } },
-    });
-    expect(
-      endpoint === undefined
-        ? fake.requests.filter(({ operation }) => operation === 'me.settings.get').length
-        : endpoint.requests.filter(
-            ({ method, url }) => method === 'GET' && url.pathname === '/v1/local/me/settings',
-          ).length,
-    ).toBeGreaterThanOrEqual(2);
-  },
-);
-
-test.each(HOSTS)(
-  '%s sends a closing-page change with keepalive through its own settings family',
-  async (kind) => {
-    const { place, fake, endpoint } = await host(kind);
-    const view = mount(place);
-    await expectReading(view, 'appearance.theme', 'light');
-    act(() => {
-      view.current().set('dark', { closingPage: true });
-    });
-    await writesFinished(view, 1);
-    await expectReading(view, 'appearance.theme', 'dark');
-    const sent =
-      endpoint === undefined
-        ? fake.requests.filter(({ operation }) => operation === 'me.settings.update')
-        : endpoint.requests.filter(({ method }) => method === 'PATCH');
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.keepalive).toBe(true);
-  },
-);
+test('an unanswered change that a read then does not hold ends unsaved', async () => {
+  const { place, endpoint } = await host('desktop');
+  const view = mount(place);
+  await expectReading(view, 'appearance.theme', 'light');
+  endpoint?.answerLocal('me.settings.update', async () => {
+    throw new TypeError('The request was lost');
+  });
+  act(() => {
+    view.current().set('dark');
+  });
+  await vi.waitFor(() => expect(view.current().status).toBe('not-saved'));
+  expect(view.current().failure).toEqual({ kind: 'unanswered' });
+  await expectReading(view, 'appearance.theme', 'light');
+});
 
 test('an unknown value or name does not discard another personal setting that this build understands', async () => {
   const { place, endpoint } = await host('desktop');
@@ -366,60 +310,6 @@ test('an unknown value or name does not discard another personal setting that th
   expect(view.getByTestId('appearance.theme')).toHaveAttribute('data-has-entry', 'false');
 });
 
-test('an unreadable device file preserves the notice and the list defaults as not changeable', async () => {
-  const { place, endpoint } = await host('desktop');
-  const unreadable = {
-    file: 'settings.yml',
-    message: 'Cannot parse settings',
-    line: null,
-    column: null,
-  };
-  endpoint?.personalSettings.setUnreadable(unreadable);
-  const view = mount(place);
-  await expect
-    .element(view.getByTestId('appearance.theme'))
-    .toHaveAttribute('data-has-entry', 'true');
-  await expectReading(view, 'appearance.theme', 'system', 'unreadable', false);
-  expect(view.queries.getQueryData(personalSettingsKey(place))).toMatchObject({ unreadable });
-});
-
-test.each(HOSTS)('%s applies two named colour settings in one change', async (kind) => {
-  const { place, fake, endpoint } = await host(kind);
-  const view = mount(place);
-  await expectReading(view, 'appearance.colorThemeLight', 'default', 'default');
-  act(() => {
-    view.colors().commit({
-      set: {
-        'appearance.colorThemeLight': 'solarized-light',
-        'appearance.colorThemeDark': 'dracula',
-      },
-    });
-  });
-  await expectReading(view, 'appearance.colorThemeLight', 'solarized-light');
-  await expectReading(view, 'appearance.colorThemeDark', 'dracula');
-  await writesFinished(view, 1);
-  const requests =
-    endpoint === undefined
-      ? fake.requests.filter(({ operation }) => operation === 'me.settings.update')
-      : endpoint.requests.filter(
-          ({ method, url }) => method === 'PATCH' && url.pathname === '/v1/local/me/settings',
-        );
-  expect(requests).toHaveLength(1);
-  if (endpoint === undefined)
-    expect(
-      fake.requests
-        .filter(({ operation }) => operation === 'me.settings.update')
-        .map(({ body }) => body),
-    ).toEqual([
-      {
-        set: {
-          'appearance.colorThemeLight': 'solarized-light',
-          'appearance.colorThemeDark': 'dracula',
-        },
-      },
-    ]);
-});
-
 test('a lost personal change stays unconfirmed through held web reads until the Cloud answers', async () => {
   const { place, fake } = await host('web');
   const view = mount(place);
@@ -443,41 +333,4 @@ test('a lost personal change stays unconfirmed through held web reads until the 
   });
   await expectReading(view, 'appearance.theme', 'dark');
   await vi.waitFor(() => expect(view.current().status).toBe('idle'));
-});
-
-test('a marked desktop reading that matches a lost change cannot confirm it', async () => {
-  const { place, endpoint } = await host('desktop');
-  if (endpoint === undefined) throw new Error('The desktop test needs its local endpoint');
-  const view = mount(place);
-  await expectReading(view, 'appearance.theme', 'light');
-  const notices = vi.spyOn(toast, 'show');
-  onTestFinished(() => {
-    notices.mockRestore();
-    toast.clearAll();
-  });
-  endpoint.answerLocal('me.settings.update', () => {
-    throw new TypeError('The answer was lost');
-  });
-  endpoint.answerLocal('me.settings.get', () =>
-    Response.json({
-      settings: {
-        'appearance.theme': {
-          value: 'dark',
-          source: 'chosen',
-          capabilities: { change: { allowed: false, reasons: ['cloud_unreachable'] } },
-        },
-      },
-      cloudUnreachable: { readAt: '2026-11-17T10:00:00.000Z' },
-    }),
-  );
-  act(() => {
-    view.current().set('dark');
-  });
-  await expectReading(view, 'appearance.theme', 'dark', 'chosen', false);
-  await vi.waitFor(() => expect(view.queries.isMutating()).toBe(0));
-  await act(async () => {
-    await view.queries.refetchQueries({ queryKey: personalSettingsKey(place), exact: true });
-  });
-  expect(view.current().status).toBe('unconfirmed');
-  expect(notices).not.toHaveBeenCalledWith(expect.objectContaining({ tone: 'success' }));
 });

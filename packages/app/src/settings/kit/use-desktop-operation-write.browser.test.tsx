@@ -66,7 +66,7 @@ test('a desktop operation completes while the window is offline', async () => {
   await expect.element(button).toHaveAttribute('aria-busy', 'true');
   await act(async () => answer.resolve({ kind: 'succeeded' }));
   await expect
-    .element(document.querySelector('[data-slot="settings-saved-check"]'))
+    .element(document.querySelector<HTMLElement>('[data-slot="settings-saved-check"]'))
     .toHaveAttribute('data-shown');
 });
 
@@ -125,7 +125,7 @@ test('two activations before the desktop answers start one operation and keep it
     .element(
       screen
         .getByRole('region', { name: 'First operation' })
-        .querySelector('[data-slot="settings-saved-check"]'),
+        .querySelector<HTMLElement>('[data-slot="settings-saved-check"]'),
     )
     .toHaveAttribute('data-shown');
 });

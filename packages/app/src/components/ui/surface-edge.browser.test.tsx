@@ -3,6 +3,7 @@ import type { ReactElement } from 'react';
 import { describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { emulateForcedColors } from '../../../tests/foundation/forced-colors.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import {
@@ -52,6 +53,7 @@ import {
   MenubarTrigger,
 } from './base-menubar';
 import { Popover, PopoverContent, PopoverTrigger } from './base-popover';
+import { Progress, ProgressLabel } from './base-progress';
 import {
   Tooltip as BaseTooltip,
   TooltipContent as BaseTooltipContent,
@@ -90,15 +92,15 @@ function TwoRowCombobox() {
 
 interface SurfaceKind {
   name: string;
-  slot: string;
+  slots: readonly string[];
   ui: ReactElement;
   open?: () => Promise<void>;
 }
 
 const SURFACES: SurfaceKind[] = [
   {
-    name: 'Base UI dialog',
-    slot: 'dialog-content',
+    name: 'dialog',
+    slots: ['dialog-content'],
     ui: (
       <BaseDialog open>
         <BaseDialogContent>
@@ -109,8 +111,8 @@ const SURFACES: SurfaceKind[] = [
     ),
   },
   {
-    name: 'Base UI alert dialog',
-    slot: 'alert-dialog-content',
+    name: 'alert dialog',
+    slots: ['alert-dialog-content'],
     ui: (
       <BaseAlertDialog open>
         <BaseAlertDialogContent>
@@ -121,20 +123,8 @@ const SURFACES: SurfaceKind[] = [
     ),
   },
   {
-    name: 'Base UI menu',
-    slot: 'dropdown-menu-content',
-    ui: (
-      <BaseMenu open>
-        <BaseMenuTrigger>Menu</BaseMenuTrigger>
-        <BaseMenuContent>
-          <BaseMenuItem>Rename</BaseMenuItem>
-        </BaseMenuContent>
-      </BaseMenu>
-    ),
-  },
-  {
-    name: 'Base UI submenu',
-    slot: 'dropdown-menu-sub-content',
+    name: 'menu and its submenu',
+    slots: ['dropdown-menu-content', 'dropdown-menu-sub-content'],
     ui: (
       <BaseMenu open>
         <BaseMenuTrigger>Menu</BaseMenuTrigger>
@@ -150,21 +140,8 @@ const SURFACES: SurfaceKind[] = [
     ),
   },
   {
-    name: 'context menu',
-    slot: 'context-menu-content',
-    ui: (
-      <ContextMenu>
-        <ContextMenuTrigger>Page</ContextMenuTrigger>
-        <ContextMenuContent>
-          <ContextMenuItem>Rename</ContextMenuItem>
-        </ContextMenuContent>
-      </ContextMenu>
-    ),
-    open: () => userEvent.click(screen.getByText('Page'), { button: 'right' }),
-  },
-  {
-    name: 'context submenu',
-    slot: 'context-menu-sub-content',
+    name: 'context menu and its submenu',
+    slots: ['context-menu-content', 'context-menu-sub-content'],
     ui: (
       <ContextMenu>
         <ContextMenuTrigger>Page</ContextMenuTrigger>
@@ -181,22 +158,8 @@ const SURFACES: SurfaceKind[] = [
     open: () => userEvent.click(screen.getByText('Page'), { button: 'right' }),
   },
   {
-    name: 'menubar menu',
-    slot: 'menubar-content',
-    ui: (
-      <Menubar>
-        <MenubarMenu defaultOpen>
-          <MenubarTrigger>File</MenubarTrigger>
-          <MenubarContent>
-            <MenubarItem>Rename</MenubarItem>
-          </MenubarContent>
-        </MenubarMenu>
-      </Menubar>
-    ),
-  },
-  {
-    name: 'menubar submenu',
-    slot: 'menubar-sub-content',
+    name: 'menu bar menu and its submenu',
+    slots: ['menubar-content', 'menubar-sub-content'],
     ui: (
       <Menubar>
         <MenubarMenu defaultOpen>
@@ -215,7 +178,7 @@ const SURFACES: SurfaceKind[] = [
   },
   {
     name: 'popover',
-    slot: 'popover-content',
+    slots: ['popover-content'],
     ui: (
       <Popover open>
         <PopoverTrigger>Details</PopoverTrigger>
@@ -225,12 +188,12 @@ const SURFACES: SurfaceKind[] = [
   },
   {
     name: 'combobox',
-    slot: 'combobox-content',
+    slots: ['combobox-content'],
     ui: <TwoRowCombobox />,
   },
   {
-    name: 'Base UI tooltip',
-    slot: 'tooltip-content',
+    name: 'tooltip',
+    slots: ['tooltip-content'],
     ui: (
       <BaseTooltipProvider>
         <BaseTooltip open>
@@ -242,7 +205,7 @@ const SURFACES: SurfaceKind[] = [
   },
   {
     name: 'card',
-    slot: 'card',
+    slots: ['card'],
     ui: (
       <div className="p-4">
         <Card>
@@ -281,47 +244,61 @@ function arrowContrast(surface: Element) {
   return fillContrast(rgba(paint).slice(0, 3), textMeasurement(surface).background);
 }
 
-describe('floating surfaces and cards, under forced colors', () => {
+function slot(name: string) {
+  const element = document.querySelector(`[data-slot="${name}"]`);
+  if (element === null) throw new Error(`No ${name} rendered`);
+  return element;
+}
+
+async function inBothSchemes(check: (scheme: 'light' | 'dark') => void) {
+  for (const scheme of ['light', 'dark'] as const) {
+    await emulateForcedColors(scheme);
+    await vi.waitFor(() => check(scheme));
+  }
+}
+
+describe('under forced colors, where fills and shadows are replaced', () => {
   withAppStylesheet();
+  reduceMotionInThisFile();
 
   for (const kind of SURFACES) {
-    for (const scheme of ['light', 'dark'] as const) {
-      test(`the ${kind.name} draws an edge that stands out from its background, ${scheme}`, async () => {
-        await emulateForcedColors(scheme);
-        renderWithI18n(kind.ui);
-        await kind.open?.();
-
-        await vi.waitFor(() => {
-          const surface = document.querySelector(`[data-slot="${kind.slot}"]`);
-          if (surface === null) throw new Error(`${kind.name} did not open`);
-          expect(
-            edgeContrast(surface),
-            `${kind.name} forced colors ${scheme}`,
-          ).toBeGreaterThanOrEqual(3);
-        });
+    test(`the ${kind.name} draws an edge that stands out from its background`, async () => {
+      renderWithI18n(kind.ui);
+      await kind.open?.();
+      await inBothSchemes((scheme) => {
+        for (const name of kind.slots)
+          expect(edgeContrast(slot(name)), `${name}, ${scheme}`).toBeGreaterThanOrEqual(3);
+        if (kind.name === 'tooltip')
+          expect(arrowContrast(slot('tooltip-content')), `arrow, ${scheme}`).toBeGreaterThanOrEqual(
+            3,
+          );
       });
-    }
+    });
   }
-});
 
-describe('tooltip arrows, under forced colors', () => {
-  withAppStylesheet();
-
-  for (const kind of SURFACES.filter((surface) => surface.slot === 'tooltip-content')) {
-    for (const scheme of ['light', 'dark'] as const) {
-      test(`the ${kind.name} arrow stands out from the tooltip it points from, ${scheme}`, async () => {
-        await emulateForcedColors(scheme);
-        renderWithI18n(kind.ui);
-
-        await vi.waitFor(() => {
-          const surface = document.querySelector(`[data-slot="${kind.slot}"]`);
-          if (surface === null) throw new Error(`${kind.name} did not open`);
-          expect(
-            arrowContrast(surface),
-            `${kind.name} arrow, forced colors ${scheme}`,
-          ).toBeGreaterThanOrEqual(3);
-        });
-      });
-    }
-  }
+  test('the progress bar shows its track against the page and its filled part against the track', async () => {
+    renderWithI18n(
+      <div className="w-72 p-4">
+        <Progress value={40}>
+          <ProgressLabel>Import progress</ProgressLabel>
+        </Progress>
+      </div>,
+    );
+    await inBothSchemes((scheme) => {
+      const track = slot('progress-track');
+      const filled = slot('progress-indicator');
+      const { width, height } = filled.getBoundingClientRect();
+      expect(Math.min(width, height), 'the filled part has a size').toBeGreaterThan(0);
+      const onTrack = textMeasurement(track).background;
+      const page = textMeasurement(track.parentElement as Element).background;
+      expect(
+        Math.max(edgeContrast(track), fillContrast(onTrack, page)),
+        `track, ${scheme}`,
+      ).toBeGreaterThanOrEqual(3);
+      expect(
+        fillContrast(textMeasurement(filled).background, onTrack),
+        `filled part, ${scheme}`,
+      ).toBeGreaterThanOrEqual(3);
+    });
+  });
 });

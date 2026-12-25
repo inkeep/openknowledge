@@ -22,15 +22,14 @@ function section() {
 }
 
 describe('Agent connections', () => {
-  test('the section says where to paste the MCP address, and its row shows the address, left untranslated', async () => {
-    mountAgentConnections();
+  test('the row shows the MCP address, left untranslated, and its button copies it whole', async () => {
+    onTestFinished(() => {
+      vi.restoreAllMocks();
+    });
+    const clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const h = mountAgentConnections();
     const connect = await section();
     expect(within(connect).getByText('MCP address')).toBeVisible();
-    expect(
-      within(connect).getByText(
-        "Paste the MCP address into your AI tool's MCP or connector settings to reach every cloud brain you can open.",
-      ),
-    ).toBeVisible();
     const origin = within(connect).getByText(`${HOST}/`);
     const path = within(connect).getByText('mcp');
     expect(origin).toBeVisible();
@@ -38,15 +37,6 @@ describe('Agent connections', () => {
     const address = origin.closest('[translate="no"]');
     expect(address?.textContent).toBe(`${HOST}/mcp`);
     expect(address?.contains(path)).toBe(true);
-  });
-
-  test('the copy button is labelled and copies the MCP address', async () => {
-    onTestFinished(() => {
-      vi.restoreAllMocks();
-    });
-    const clipboardWrite = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
-    const h = mountAgentConnections();
-    const connect = await section();
     await h.user.click(within(connect).getByRole('button', { name: 'Copy MCP address' }));
     await vi.waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(`${ORIGIN}/mcp`));
   });

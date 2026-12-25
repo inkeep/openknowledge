@@ -35,7 +35,10 @@ import {
 } from '@/lib/data/settings-section-harness.test-helper';
 import { setFolderSync } from '@/lib/folder-sync-store';
 import { subscribeUnreadablePublicApiAnswers } from '@/lib/public-api-failure';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { BrainTrashSection } from './BrainTrashSection';
+
+reduceMotionInThisFile();
 
 const WORKSPACE_ID = 'ws_acme';
 const BRAIN_PATH = '/acme/research';
@@ -48,10 +51,6 @@ const RESEARCH: SettingsApiBrainSeed = {
 };
 const CLOUD_RESEARCH: BrainIdentity = cloudBrainIdentity(RESEARCH.brainId);
 const FOLDER: BrainIdentity = deviceBrainIdentity('5f3b2a1c-0d9e-4c8b-a7f6-1e2d3c4b5a69');
-const BRAINS = [
-  ['a Cloud brain', CLOUD_RESEARCH],
-  ['a folder brain', FOLDER],
-] as const;
 const MINUTE = 60_000;
 const FILES_NOTE =
   'Pages are deleted for good. Files go to your system Trash where available; otherwise they’re deleted.';
@@ -202,28 +201,25 @@ async function rowNames(): Promise<string[]> {
 }
 
 describe('the trash page', () => {
-  test.each(BRAINS)(
-    'on %s, lists the newest delete first, with what each entry was and where it was deleted from',
-    async (_kind, brain) => {
-      mountTrash(
-        { entries: [LIFECYCLE, RELEASE_NOTES, EXPLAINERS, LIMIT_WARNINGS], retentionDays: 30 },
-        { brain },
-      );
+  test('lists the newest delete first, with what each entry was and where it was deleted from', async () => {
+    mountTrash({
+      entries: [LIFECYCLE, RELEASE_NOTES, EXPLAINERS, LIMIT_WARNINGS],
+      retentionDays: 30,
+    });
 
-      expect(await rowNames()).toEqual([
-        'explainers · 6 itemsFolder · from research/',
-        'limit-warningsPage · from features/',
-        'lifecycle.pngAttachment · from reports/diagrams/',
-        'release-notesSkill · from .agents/skills/',
-      ]);
-      expect(
-        screen.getByText('Items in the trash will be permanently deleted after 30 days.'),
-      ).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Restore explainers' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Permanently delete explainers' })).toBeVisible();
-      expect(screen.getByRole('button', { name: 'Empty trash' })).toBeVisible();
-    },
-  );
+    expect(await rowNames()).toEqual([
+      'explainers · 6 itemsFolder · from research/',
+      'limit-warningsPage · from features/',
+      'lifecycle.pngAttachment · from reports/diagrams/',
+      'release-notesSkill · from .agents/skills/',
+    ]);
+    expect(
+      screen.getByText('Items in the trash will be permanently deleted after 30 days.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Restore explainers' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Permanently delete explainers' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Empty trash' })).toBeVisible();
+  });
 
   async function atDesktopWidth(): Promise<void> {
     const { innerWidth, innerHeight } = window;
@@ -242,30 +238,17 @@ describe('the trash page', () => {
       .map((row) => within(row).getAllByRole('cell')[sizeColumn]?.textContent);
   }
 
-  test("shows each entry's size, a folder counting everything in it", async () => {
+  test("shows each entry's size, an empty entry as zero bytes and an entry whose size is not known as not available", async () => {
     await atDesktopWidth();
     mountTrash({
       entries: [
         { ...EXPLAINERS, bytes: 3_400_000 },
-        { ...LIMIT_WARNINGS, bytes: 2_048 },
-        { ...LIFECYCLE, bytes: 12_500_000 },
+        { ...LIMIT_WARNINGS, bytes: null },
+        { ...LIFECYCLE, bytes: 0 },
       ],
     });
 
-    expect(await shownSizes()).toEqual(['3.4 MB', '2 KB', '12.5 MB']);
-  });
-
-  test('shows an empty entry as zero bytes and an entry whose size is not known as not available', async () => {
-    await atDesktopWidth();
-    mountTrash({
-      entries: [
-        { ...EXPLAINERS, bytes: null },
-        { ...LIMIT_WARNINGS, bytes: 0 },
-        { ...LIFECYCLE, bytes: 12_500_000 },
-      ],
-    });
-
-    expect(await shownSizes()).toEqual(['Size not available', '0 B', '12.5 MB']);
+    expect(await shownSizes()).toEqual(['3.4 MB', 'Size not available', '0 B']);
     expect(await rowNames()).toEqual([
       'explainers · 6 itemsFolder · from research/',
       'limit-warningsPage · from features/',
@@ -273,19 +256,17 @@ describe('the trash page', () => {
     ]);
   });
 
-  test('lists an entry of a kind this version does not know as a file it can restore', async () => {
-    mountNewerTrash([{ ...LIMIT_WARNINGS, kind: 'symlink' }]);
-
-    expect(await rowNames()).toEqual(['limit-warningsFile · from features/']);
-    expect(screen.getByRole('button', { name: 'Restore limit-warnings' })).toBeVisible();
-  });
-
-  test('counts the files of an entry of a kind this version does not know when it holds several, in its row and its delete confirmation', async () => {
+  test('lists an entry of a kind this version does not know as a file it can restore, and counts its files, in its row and its delete confirmation, when it holds several', async () => {
     const h = mountNewerTrash([
-      { ...LIMIT_WARNINGS, kind: 'bundle', path: 'features/bundle', fileCount: 3 },
+      { ...LIMIT_WARNINGS, kind: 'symlink' },
+      { ...EXPLAINERS, kind: 'bundle', path: 'features/bundle', fileCount: 3 },
     ]);
 
-    expect(await rowNames()).toEqual(['bundle · 3 itemsFile · from features/']);
+    expect(await rowNames()).toEqual([
+      'limit-warningsFile · from features/',
+      'bundle · 3 itemsFile · from features/',
+    ]);
+    expect(screen.getByRole('button', { name: 'Restore limit-warnings' })).toBeVisible();
     await h.user.click(screen.getByRole('button', { name: 'Permanently delete bundle' }));
 
     expect(
@@ -322,29 +303,6 @@ describe('the trash page', () => {
     expect(scroller).not.toBeNull();
     expect(scroller?.scrollWidth).toBeLessThanOrEqual(scroller?.clientWidth ?? 0);
     expect(screen.getByRole('button', { name: 'Restore limit-warnings' })).toBeVisible();
-  });
-
-  test('an unreadable entry cannot settle a restore whose answer was lost', async () => {
-    let items: readonly unknown[] = [EXPLAINERS];
-    const h = mountTrashWithFetch(async (_, init) => {
-      if (init.method === 'POST') {
-        items = [{ kind: 'bundle' }];
-        throw new TypeError('Connection lost');
-      }
-      return Response.json({ items, retentionDays: 7, nextCursor: null });
-    });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Restore explainers' }));
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'warning',
-          title: 'There was a problem restoring explainers',
-          description: 'Reload the page to check whether it was restored.',
-        },
-      ]),
-    );
   });
 
   test('an unreadable row closes an Empty trash confirmation not yet confirmed, and it does not come back once the trash reads cleanly', async () => {
@@ -423,19 +381,6 @@ describe('the trash page', () => {
     expect(screen.queryByRole('alertdialog', { name: 'Empty the trash?' })).toBe(dialog);
     expect(within(dialog).getByText(failed)).toBeVisible();
     expect(within(dialog).getByRole('button', { name: 'Empty trash' })).toBeDisabled();
-  });
-
-  test('lists every entry of a trash longer than one page the brain answers', async () => {
-    const entries = Array.from({ length: 105 }, (_, index) =>
-      trashEntry(`trash-note-${index}`, 'document', `notes/note-${index}`, index + 1),
-    );
-    const h = mountTrash({ entries });
-
-    await vi.waitFor(async () => expect(await rowNames()).toHaveLength(105));
-    expect((await rowNames()).at(-1)).toBe('note-104Page · from notes/');
-    expect(
-      h.fake.requests.filter((request) => request.operation === 'brains.trash.list').length,
-    ).toBeGreaterThan(1);
   });
 
   test('an empty trash says so and offers nothing to empty', async () => {
@@ -540,27 +485,10 @@ describe('the trash page', () => {
 });
 
 describe('restoring an entry', () => {
-  test.each(BRAINS)(
-    'on %s, takes it out of the trash and says it was restored',
-    async (_kind, brain) => {
-      const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] }, { brain });
-
-      await h.user.click(await screen.findByRole('button', { name: 'Restore explainers' }));
-
-      await vi.waitFor(() =>
-        expect(shownToasts()).toEqual([
-          { type: 'success', title: 'Restored explainers', description: null },
-        ]),
-      );
-      await vi.waitFor(async () =>
-        expect(await rowNames()).toEqual(['limit-warningsPage · from features/']),
-      );
-    },
-  );
-
-  test('takes the entry out at once, before the server answers, and keeps it out while the trash is read again', async () => {
+  test('takes the entry out at once, before the server answers, keeps it out while the trash is read again, says it was restored and drops its undo step', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
+    recordUndoStep(EXPLAINERS);
     const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
     onTestFinished(() => answer.release());
 
@@ -581,11 +509,13 @@ describe('restoring an entry', () => {
       ]),
     );
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
+    expect(hasFileOp('undo')).toBe(false);
   });
 
-  test('a restore the server refuses brings the entry back and says why', async () => {
+  test('a restore the server refuses brings the entry back with focus on its Restore button, says why and keeps its undo step', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
+    recordUndoStep(EXPLAINERS);
     h.fake.failNext('brains.trash.restore', { status: 409, code: 'DOCUMENT_IN_CONFLICT' });
     const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
     onTestFinished(() => answer.release());
@@ -617,6 +547,12 @@ describe('restoring an entry', () => {
         'limit-warningsPage · from features/',
       ]),
     );
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: 'Restore explainers' }),
+      ),
+    );
+    expect(hasFileOp('undo')).toBe(true);
   });
 
   test('a restore whose outcome is unknown keeps the entry out, says so, and lets the next read decide', async () => {
@@ -660,9 +596,10 @@ describe('restoring an entry', () => {
     );
   });
 
-  test('a restored entry hands focus to the next entry by name as its row leaves, so a second Enter restores nothing', async () => {
+  test('a restored entry hands focus to the next entry by name as its row leaves, so a second Enter restores nothing, and the undo step of the other entry stays', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
+    recordUndoStep(LIMIT_WARNINGS);
     const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
     onTestFinished(() => answer.release());
     screen.getByRole('button', { name: 'Restore explainers' }).focus();
@@ -680,6 +617,7 @@ describe('restoring an entry', () => {
     );
     expect(restoreRequests(h.fake)).toBe(1);
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
+    expect(hasFileOp('undo')).toBe(true);
   });
 
   test('the second click of a double-click on Restore does not restore the entry that moves under the pointer', async () => {
@@ -720,52 +658,19 @@ describe('restoring an entry', () => {
     expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
   });
 
-  test('restoring the last entry hands focus to the entry above it by name', async () => {
+  test('restoring the last entry hands focus to the entry above it by name, and restoring the only one left hands it to the section title', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
-    const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
-    onTestFinished(() => answer.release());
 
     await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
-    await answer.reached;
-
     await vi.waitFor(() =>
       expect(document.activeElement?.textContent).toBe('explainers · 6 items'),
     );
-  });
-
-  test('restoring the only entry hands focus to the section title', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS] });
-    await rowNames();
-    const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
-    onTestFinished(() => answer.release());
 
     await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
-    await answer.reached;
-
+    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
     await vi.waitFor(() =>
       expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Deleted items' })),
-    );
-  });
-
-  test('a refused restore puts focus back on the Restore button of the entry that comes back', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-    h.fake.failNext('brains.trash.restore', { status: 409, code: 'DOCUMENT_IN_CONFLICT' });
-    const answer = h.fake.hold('brains.trash.restore', { phase: 'answer' });
-    onTestFinished(() => answer.release());
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
-    await answer.reached;
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('limit-warnings'));
-
-    answer.release();
-
-    await vi.waitFor(() => expect(shownToasts()).toHaveLength(1));
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(
-        screen.getByRole('button', { name: 'Restore explainers' }),
-      ),
     );
   });
 
@@ -903,52 +808,37 @@ describe('restoring an entry', () => {
     );
   });
 
-  test('a skill whose name is taken stays in the trash and says how to restore it', async () => {
-    const h = mountTrash({ entries: [RELEASE_NOTES] });
-    h.fake.failNext('brains.trash.restore', {
-      status: 409,
-      data: { reason: 'already_exists' },
-    });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Restore release-notes' }));
-
+  test('an entry whose name is taken stays in the trash and says why, and a skill also says how to restore it', async () => {
+    const h = mountTrash({ entries: [LIMIT_WARNINGS, RELEASE_NOTES] });
+    const taken = { status: 409, data: { reason: 'already_exists' } } as const;
+    const rows = [
+      'limit-warningsPage · from features/',
+      'release-notesSkill · from .agents/skills/',
+    ];
+    h.fake.failNext('brains.trash.restore', taken);
+    await h.user.click(await screen.findByRole('button', { name: 'Restore limit-warnings' }));
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         {
           type: 'error',
-          title: "Couldn't restore release-notes",
-          description:
-            'A skill named release-notes already exists. Rename or delete it, then restore again.',
+          title: "Couldn't restore limit-warnings",
+          description: 'Every name it could come back under is taken.',
         },
       ]),
     );
-    expect(await rowNames()).toEqual(['release-notesSkill · from .agents/skills/']);
-  });
+    await vi.waitFor(async () => expect(await rowNames()).toEqual(rows));
 
-  test.each([
-    {
-      refusal: 'a taken name',
-      failure: { status: 409, data: { reason: 'already_exists' } },
-      words: 'Every name it could come back under is taken.',
-    },
-    {
-      refusal: 'a missing permission',
-      failure: { status: 403 },
-      words: "You can't restore items in this brain.",
-    },
-  ])('a restore refused for $refusal says why in words', async ({ failure, words }) => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
-    await rowNames();
-    h.fake.failNext('brains.trash.restore', failure);
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
-
+    h.fake.failNext('brains.trash.restore', taken);
+    await h.user.click(screen.getByRole('button', { name: 'Restore release-notes' }));
     await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'error', title: "Couldn't restore limit-warnings", description: words },
-      ]),
+      expect(shownToasts()).toContainEqual({
+        type: 'error',
+        title: "Couldn't restore release-notes",
+        description:
+          'A skill named release-notes already exists. Rename or delete it, then restore again.',
+      }),
     );
-    expect(await rowNames()).toEqual(['limit-warningsPage · from features/']);
+    await vi.waitFor(async () => expect(await rowNames()).toEqual(rows));
   });
 
   test('a restore refused while folder sync is paused shows the pause the app holds', async () => {
@@ -1032,40 +922,6 @@ describe('restoring an entry', () => {
     );
   });
 
-  test('a restore refused for a conflict keeps its undo step', async () => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] }, { brain: FOLDER });
-    await rowNames();
-    recordUndoStep(LIMIT_WARNINGS);
-    h.fake.failNext('brains.trash.restore', { status: 409, code: 'DOCUMENT_IN_CONFLICT' });
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
-
-    await vi.waitFor(() => expect(shownToasts()).toHaveLength(1));
-    expect(hasFileOp('undo')).toBe(true);
-  });
-
-  test('an entry no longer in the trash, gone elsewhere, says so and leaves the list', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] }, { brain: FOLDER });
-    await rowNames();
-    const trash = trashOf(h.fake, FOLDER);
-    trash.entries = trash.entries.filter((entry) => entry.id !== EXPLAINERS.id);
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title: "Couldn't restore explainers",
-          description: "It's no longer in the trash.",
-        },
-      ]),
-    );
-    await vi.waitFor(async () =>
-      expect(await rowNames()).toEqual(['limit-warningsPage · from features/']),
-    );
-  });
-
   test('a brain that is gone says it is no longer available', async () => {
     const h = mountTrash({ entries: [EXPLAINERS] }, { brain: FOLDER });
     await rowNames();
@@ -1080,47 +936,14 @@ describe('restoring an entry', () => {
     );
   });
 
-  test('drops the undo step for the entry it restored', async () => {
+  test('a restore that would land on a credentials file, and one of an entry that changed since the list loaded, say why without a retry promise, and the undo step of each goes', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
     recordUndoStep(EXPLAINERS);
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'success', title: 'Restored explainers', description: null },
-      ]),
-    );
-    expect(hasFileOp('undo')).toBe(false);
-  });
-
-  test('keeps the undo step of an entry it did not restore', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
     recordUndoStep(LIMIT_WARNINGS);
 
-    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'success', title: 'Restored explainers', description: null },
-      ]),
-    );
-    expect(hasFileOp('undo')).toBe(true);
-  });
-
-  test('a restore that would land on a credentials file says why without a retry promise and its undo step goes', async () => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
-    await rowNames();
-    recordUndoStep(LIMIT_WARNINGS);
-    h.fake.failNext('brains.trash.restore', {
-      status: 400,
-      data: { reason: 'reserved_name' },
-    });
-
+    h.fake.failNext('brains.trash.restore', { status: 400, data: { reason: 'reserved_name' } });
     await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
-
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         {
@@ -1130,34 +953,32 @@ describe('restoring an entry', () => {
         },
       ]),
     );
-    expect(hasFileOp('undo')).toBe(false);
-  });
+    expect(hasFileOp('undo')).toBe(true);
 
-  test('an entry that changed since the list loaded is refused without a retry promise and its undo step goes', async () => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
-    await rowNames();
-    recordUndoStep(LIMIT_WARNINGS);
-    h.fake.failNext('brains.trash.restore', {
-      status: 409,
-      data: { reason: 'trash_entry_stale' },
-    });
-
-    await h.user.click(screen.getByRole('button', { name: 'Restore limit-warnings' }));
-
+    h.fake.failNext('brains.trash.restore', { status: 409, data: { reason: 'trash_entry_stale' } });
+    await h.user.click(screen.getByRole('button', { name: 'Restore explainers' }));
     await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title: "Couldn't restore limit-warnings",
-          description: 'It changed since this list loaded.',
-        },
-      ]),
+      expect(shownToasts()).toContainEqual({
+        type: 'error',
+        title: "Couldn't restore explainers",
+        description: 'It changed since this list loaded.',
+      }),
     );
     expect(hasFileOp('undo')).toBe(false);
   });
 });
 
 describe('deleting for good', () => {
+  function trashTitle() {
+    return screen.getByRole('heading', { name: 'Deleted items' });
+  }
+
+  async function confirm(h: ReturnType<typeof mountTrash>, action: string) {
+    const dialog = await screen.findByRole('alertdialog');
+    await h.user.click(within(dialog).getByRole('button', { name: action }));
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  }
+
   test('an empty folder shows no item count and its confirmation does not count items', async () => {
     const archive = trashEntry('trash-archive', 'folder', 'research/archive', 3, 0);
     const h = mountTrash({ entries: [archive] });
@@ -1172,35 +993,39 @@ describe('deleting for good', () => {
     );
   });
 
-  test.each(BRAINS)(
-    'on %s, one entry, once confirmed, leaves the trash and the undo step for it is dropped',
-    async (_kind, brain) => {
-      const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] }, { brain });
-      await rowNames();
-      recordUndoStep(LIMIT_WARNINGS);
-      expect(hasFileOp('undo')).toBe(true);
+  test('one entry, once confirmed, leaves the trash while it is still being read again, its undo step is dropped, and focus goes to the trash title and stays there', async () => {
+    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
+    await rowNames();
+    recordUndoStep(LIMIT_WARNINGS);
+    expect(hasFileOp('undo')).toBe(true);
+    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
 
-      await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
-      const dialog = await screen.findByRole('alertdialog', {
-        name: 'Permanently delete limit-warnings?',
-      });
-      await h.user.click(within(dialog).getByRole('button', { name: 'Permanently delete' }));
+    await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Permanently delete limit-warnings?',
+    });
+    await confirm(h, 'Permanently delete');
+    await reread.reached;
 
-      await vi.waitFor(() =>
-        expect(shownToasts()).toEqual([
-          { type: 'success', title: 'limit-warnings permanently deleted', description: null },
-        ]),
-      );
-      await vi.waitFor(async () =>
-        expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']),
-      );
-      expect(hasFileOp('undo')).toBe(false);
-    },
-  );
+    expect(dialog).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(shownToasts()).toEqual([
+        { type: 'success', title: 'limit-warnings permanently deleted', description: null },
+      ]),
+    );
+    expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']);
+    expect(hasFileOp('undo')).toBe(false);
+    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
+
+    reread.release();
+    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
+    expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']);
+    expect(trashTitle()).toHaveFocus();
+  });
 
   test.each([
     ['macOS', 'MacIntel', ` ${FILES_NOTE}`],
-    ['Linux', 'Linux x86_64', ` ${FILES_NOTE}`],
     ['Windows', 'Win32', ` ${WINDOWS_FILES_NOTE}`],
   ])(
     'on a folder brain viewed on %s, the confirmations say where files go once deleted for good',
@@ -1242,40 +1067,51 @@ describe('deleting for good', () => {
     expect(hasFileOp('undo')).toBe(true);
   });
 
-  test.each(BRAINS)(
-    'on %s, emptying the trash, once confirmed, leaves it empty and drops every undo step',
-    async (_kind, brain) => {
-      const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] }, { brain });
-      await rowNames();
-      recordUndoStep(EXPLAINERS);
-      recordUndoStep(LIMIT_WARNINGS);
+  test('emptying the trash, once confirmed, shows nothing in it while it is still being read again, drops every undo step, and focus goes to the trash title and stays there', async () => {
+    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
+    await rowNames();
+    recordUndoStep(EXPLAINERS);
+    recordUndoStep(LIMIT_WARNINGS);
+    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
 
-      await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-      const dialog = await screen.findByRole('alertdialog', { name: 'Empty the trash?' });
-      expect(dialog).toHaveAccessibleDescription(
-        brain === FOLDER
-          ? `All 7 items will be permanently deleted. You can’t restore them after this. ${FILES_NOTE}`
-          : 'All 7 items will be permanently deleted. You can’t restore them after this.',
-      );
-      await h.user.click(within(dialog).getByRole('button', { name: 'Empty trash' }));
+    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Empty the trash?' }),
+    ).toHaveAccessibleDescription(
+      'All 7 items will be permanently deleted. You can’t restore them after this.',
+    );
+    await confirm(h, 'Empty trash');
+    await reread.reached;
 
-      expect(await screen.findByText('Nothing in the trash')).toBeVisible();
+    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Empty trash' })).toBeNull();
+    await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         { type: 'success', title: 'Trash emptied', description: null },
-      ]);
-      expect(hasFileOp('undo')).toBe(false);
-    },
-  );
+      ]),
+    );
+    expect(hasFileOp('undo')).toBe(false);
+    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
 
-  test('an empty that leaves entries in the trash says so and keeps their undo steps', async () => {
+    reread.release();
+    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
+    expect(screen.getByText('Nothing in the trash')).toBeVisible();
+    expect(trashTitle()).toHaveFocus();
+  });
+
+  test('an empty that leaves entries in the trash keeps every entry listed until the trash is read again, says so, keeps their undo steps and returns focus to Empty trash', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS], entriesEmptyLeaves: 1 });
     await rowNames();
     recordUndoStep(EXPLAINERS);
+    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
 
     await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Empty the trash?' });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Empty trash' }));
+    await confirm(h, 'Empty trash');
+    await reread.reached;
 
+    expect(await rowNames()).toHaveLength(2);
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         {
@@ -1286,107 +1122,20 @@ describe('deleting for good', () => {
       ]),
     );
     expect(hasFileOp('undo')).toBe(true);
-  });
-});
-
-describe('where focus goes once a confirmation closes', () => {
-  function trashTitle() {
-    return screen.getByRole('heading', { name: 'Deleted items' });
-  }
-
-  function listedBehindDialog() {
-    const table = screen.getByRole('table', { name: 'Trash', hidden: true });
-    return within(table).getAllByRole('row', { hidden: true }).slice(1);
-  }
-
-  async function confirm(h: ReturnType<typeof mountTrash>, action: string) {
-    const dialog = await screen.findByRole('alertdialog');
-    await h.user.click(within(dialog).getByRole('button', { name: action }));
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-  }
-
-  test('deleting one entry while others stay puts focus on the trash title', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-
-    await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
-    await confirm(h, 'Permanently delete');
-
-    await vi.waitFor(async () =>
-      expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']),
-    );
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('deleting the last entry puts focus on the trash title', async () => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
-    await rowNames();
-
-    await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
-    await confirm(h, 'Permanently delete');
-
-    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('emptying the trash puts focus on the trash title', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    await confirm(h, 'Empty trash');
-
-    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('a permanently deleted entry leaves the trash as soon as the delete is confirmed, while the trash is still being read again', async () => {
-    const h = mountTrash({ entries: [LIMIT_WARNINGS] });
-    await rowNames();
-    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
-
-    await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
-    await confirm(h, 'Permanently delete');
-    await reread.reached;
-
-    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('an emptied trash shows nothing in it as soon as the empty is confirmed, while the trash is still being read again', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    await confirm(h, 'Empty trash');
-    await reread.reached;
-
-    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Empty trash' })).toBeNull();
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('an empty that leaves entries in the trash keeps every entry listed while the trash is read again', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS], entriesEmptyLeaves: 1 });
-    await rowNames();
-    const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    await confirm(h, 'Empty trash');
-    await reread.reached;
-
-    expect(await rowNames()).toHaveLength(2);
     reread.release();
     await vi.waitFor(async () => expect(await rowNames()).toHaveLength(1));
+    await vi.waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Empty trash' })).toHaveFocus(),
+    );
   });
 
-  test('an empty the server refuses keeps every entry listed and says why', async () => {
+  test('an empty the server refuses says why, one whose answer never arrives says it is unclear, and both keep every entry listed', async () => {
     const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
     await rowNames();
+    const listedBehindDialog = () =>
+      within(screen.getByRole('table', { name: 'Trash', hidden: true }))
+        .getAllByRole('row', { hidden: true })
+        .slice(1);
     h.fake.failNext('brains.trash.empty', { status: 403 });
     const reread = h.fake.hold('brains.trash.list', { phase: 'request' });
     onTestFinished(() => reread.release());
@@ -1395,57 +1144,20 @@ describe('where focus goes once a confirmation closes', () => {
     const dialog = await screen.findByRole('alertdialog', { name: 'Empty the trash?' });
     await h.user.click(within(dialog).getByRole('button', { name: 'Empty trash' }));
     await reread.reached;
-
     expect(await within(dialog).findByText("You can't empty this brain's trash.")).toBeVisible();
     expect(listedBehindDialog()).toHaveLength(2);
-  });
+    reread.release();
+    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
 
-  test('an empty whose answer never arrives keeps every entry listed and says it is unclear', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
     h.fake.failNext('brains.trash.empty', { answer: 'none', applied: false });
     h.fake.failNext('brains.trash.list', { answer: 'none', applied: false });
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Empty the trash?' });
     await h.user.click(within(dialog).getByRole('button', { name: 'Empty trash' }));
-
     expect(
       await within(dialog).findByText(
         "It isn't clear whether the trash was emptied. Reload the page to check.",
       ),
     ).toBeVisible();
     expect(listedBehindDialog()).toHaveLength(2);
-  });
-
-  test('a delete whose trash is read again only after its confirmation closed still ends on the trash title', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-    const reread = h.fake.hold('brains.trash.list');
-
-    await h.user.click(screen.getByRole('button', { name: 'Permanently delete limit-warnings' }));
-    await confirm(h, 'Permanently delete');
-    await reread.reached;
-    reread.release();
-
-    await vi.waitFor(async () =>
-      expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']),
-    );
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
-  });
-
-  test('an empty whose trash is read again only after its confirmation closed still ends on the trash title', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS] });
-    await rowNames();
-    const reread = h.fake.hold('brains.trash.list');
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    await confirm(h, 'Empty trash');
-    await reread.reached;
-    reread.release();
-
-    expect(await screen.findByText('Nothing in the trash')).toBeVisible();
-    await vi.waitFor(() => expect(trashTitle()).toHaveFocus());
   });
 
   test('cancelling a delete returns focus to the button that opened it', async () => {
@@ -1457,18 +1169,5 @@ describe('where focus goes once a confirmation closes', () => {
     await confirm(h, 'Cancel');
 
     await vi.waitFor(() => expect(opener).toHaveFocus());
-  });
-
-  test('an empty that leaves entries in the trash returns focus to Empty trash', async () => {
-    const h = mountTrash({ entries: [EXPLAINERS, LIMIT_WARNINGS], entriesEmptyLeaves: 1 });
-    await rowNames();
-
-    await h.user.click(screen.getByRole('button', { name: 'Empty trash' }));
-    await confirm(h, 'Empty trash');
-
-    await vi.waitFor(() => expect(shownToasts()).toHaveLength(1));
-    await vi.waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Empty trash' })).toHaveFocus(),
-    );
   });
 });

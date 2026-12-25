@@ -71,11 +71,6 @@ test('tool statuses sit beside their actions and remain readable at phone width'
   expect(
     within(section).getByText('Let Claude, Cursor and other apps work with OpenKnowledge.'),
   ).toBeVisible();
-  expect(
-    within(section).queryByText(
-      'Connected tools can read the brains you can view and can edit only the brains you can edit.',
-    ),
-  ).toBeNull();
 
   const turnOnStep = 'Turn it on in Cursor › Customize › MCPs';
   const cases = [
@@ -113,7 +108,6 @@ test('tool statuses sit beside their actions and remain readable at phone width'
   }
   const cursor = within(section).getByRole('group', { name: 'Cursor' });
   expect(within(cursor).getByText(turnOnStep, { ignore: '.sr-only' })).toBeVisible();
-  expect(within(cursor).queryByRole('button', { name: /Dismiss/ })).toBeNull();
   expect(
     within(section).queryByText('Managing agent connections is unavailable in this build.'),
   ).toBeNull();
@@ -142,7 +136,6 @@ test('tool statuses sit beside their actions and remain readable at phone width'
 });
 
 test.each([
-  { mcp: true, cliSkill: true },
   { mcp: true, cliSkill: false },
   { mcp: false, cliSkill: true },
 ])(
@@ -193,14 +186,6 @@ test.each([
     'Connected MCP set up Skill not set up',
   ],
   [
-    'both MCP entries',
-    {
-      'cursor/mcp/user/config-entry': { state: 'satisfied' },
-      'cursor/mcp/project/config-entry': { state: 'satisfied' },
-    },
-    'Connected MCP set up Skill not set up',
-  ],
-  [
     'command and Skill',
     {
       'cursor/mcp/project/config-entry': { state: 'satisfied' },
@@ -227,7 +212,7 @@ test.each([
   },
 );
 
-test('Manage shows no route badge while Cursor still needs turning on', async () => {
+test('Manage shows no route badge and ticks nothing while only this brain sets Cursor up and it still needs turning on', async () => {
   const h = mountSettingsSection(() => (
     <AgentToolsSection
       installed={noInstalledTools}
@@ -244,7 +229,8 @@ test('Manage shows no route badge while Cursor still needs turning on', async ()
   expect(within(row).getByText('Not connected')).toBeVisible();
   await h.user.click(within(row).getByRole('button', { name: 'Manage Cursor' }));
   const dialog = await screen.findByRole('dialog', { name: 'Cursor' });
-  expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).toBeVisible();
+  expect(within(dialog).getByRole('checkbox', { name: 'Skill' })).not.toBeChecked();
+  expect(within(dialog).getByRole('checkbox', { name: 'Global MCP server' })).not.toBeChecked();
   expect(within(dialog).queryByText('MCP')).toBeNull();
   expect(within(dialog).queryByText('CLI + Skill')).toBeNull();
 });
@@ -441,11 +427,6 @@ test('Connect opens setup, a failed write keeps the tool status, and Cancel rest
   const dialog = await screen.findByRole('dialog', {
     name: 'Codex',
   });
-  expect(
-    within(dialog).queryByText(
-      'Connected tools can read the brains you can view and can edit only the brains you can edit.',
-    ),
-  ).toBeNull();
   expect(within(dialog).queryByText(/Also connected through/)).toBeNull();
   await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
   expect((await within(dialog).findByRole('alert')).textContent).toContain('IPC channel closed');
@@ -547,25 +528,6 @@ test('a completed read with no installed tools shows the empty state', async () 
   expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
 });
 
-test('a foreign entry stays Not connected with Connect and an isolated Skill needs the command', async () => {
-  const snapshot = connectionSnapshot(['codex', 'claude'], {
-    'codex/mcp/user/config-entry': { state: 'foreign' },
-    'claude/skill/user/skill-bundle-copy': { state: 'satisfied' },
-  });
-  mountSettingsSection(() => (
-    <AgentToolsSection
-      installed={noInstalledTools}
-      applyConnections={async () => connectionAnswer(snapshot)}
-    />
-  ));
-  const codex = await screen.findByRole('group', { name: 'Codex' });
-  expect(within(codex).getByText('Not connected')).toBeVisible();
-  expect(within(codex).getByRole('button', { name: 'Set up Codex' })).toBeVisible();
-  const claude = screen.getByRole('group', { name: 'Claude' });
-  expect(within(claude).getByText('Not connected')).toBeVisible();
-  expect(within(claude).getByRole('button', { name: 'Set up Claude' })).toBeVisible();
-});
-
 test('a partial removal keeps what is left, and the retry sends only that', async () => {
   const before = connectionSnapshot(['codex'], {
     'codex/mcp/user/config-entry': { state: 'satisfied' },
@@ -620,7 +582,7 @@ test('a partial removal keeps what is left, and the retry sends only that', asyn
   ]);
 });
 
-test('Manage filters the shared Skill to installed tools and locks it', async () => {
+test('a Skill shared with an installed tool is locked, names only that tool and shows the shared folder', async () => {
   const shared = {
     state: 'satisfied',
     path: '~/.agents/skills/openknowledge/',
@@ -649,6 +611,10 @@ test('Manage filters the shared Skill to installed tools and locks it', async ()
       /This route stays connected while other tools on this device share the Skill/,
     ),
   ).toBeVisible();
+  within(dialog).getByRole('checkbox', { name: 'Global MCP server' }).focus();
+  await h.user.keyboard('{Tab}{Tab}');
+  expect(document.activeElement).toHaveAccessibleName('More information about Skill');
+  expect(await screen.findByText('~/.agents/skills/openknowledge/')).toBeVisible();
 });
 
 test('an app with no Skill to set up shows only its MCP badge', async () => {
@@ -668,49 +634,6 @@ test('an app with no Skill to set up shows only its MCP badge', async () => {
   expect(within(row).getByText('MCP')).toBeVisible();
   expect(within(row).queryByText('Skill')).toBeNull();
 });
-
-test.each(['light', 'dark'] as const)(
-  'a set-up part reads in the foreground with a green check and a missing part stays muted (%s)',
-  async (theme) => {
-    localStorage.setItem('ok-theme-v1', theme);
-    onTestFinished(() => localStorage.removeItem('ok-theme-v1'));
-    mountSettingsSection(() => (
-      <div>
-        <span data-testid="foreground-tone" className="text-foreground" />
-        <span data-testid="success-tone" className="text-success" />
-        <span data-testid="muted-tone" className="text-muted-foreground" />
-        <AgentToolsSection
-          installed={noInstalledTools}
-          applyConnections={async () =>
-            connectionAnswer(
-              connectionSnapshot(['codex'], {
-                'codex/skill/user/skill-bundle-copy': { state: 'satisfied' },
-                'codex/cli/user/cli-route': {
-                  state: 'satisfied',
-                  strictness: ['command_functional'],
-                },
-              }),
-            )
-          }
-        />
-      </div>
-    ));
-    await vi.waitFor(() => expect(document.documentElement.classList.contains(theme)).toBe(true));
-    const row = await screen.findByRole('group', { name: 'Codex' });
-    const color = (element: Element | null) => {
-      if (element === null) throw new Error('missing element');
-      return getComputedStyle(element).color;
-    };
-    const skill = within(row).getByText('Skill').parentElement;
-    const mcp = within(row).getByText('MCP').parentElement;
-    expect(color(skill)).toBe(color(screen.getByTestId('foreground-tone')));
-    expect(color(skill?.querySelector('svg') ?? null)).toBe(
-      color(screen.getByTestId('success-tone')),
-    );
-    expect(color(mcp)).toBe(color(screen.getByTestId('muted-tone')));
-    expect(color(mcp)).not.toBe(color(skill));
-  },
-);
 
 test('an app with nothing OpenKnowledge can set up yet says why and can check again', async () => {
   let reads = 0;

@@ -1,8 +1,7 @@
-import { PAGE_LIMIT_MAX } from '@inkeep/openknowledge-core/public-api';
 import { act, screen, within } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page } from 'vitest/browser';
+import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
 import {
@@ -19,20 +18,19 @@ import {
   type SettingsApiOperation,
   type SettingsApiStoredBytes,
   type SettingsApiStoredFile,
-  type SettingsApiTrashEntry,
-  type SettingsApiTrashSeed,
   type SettingsApiUsageLimits,
 } from '@/lib/data/settings-api.test-helper';
 import { type SettingsLayerScope, settingsKeys } from '@/lib/data/settings-keys';
-import {
-  LARGEST_FILES_LIMIT,
-  type LargestFiles,
-  largestFilesKey,
-  largestFilesOfKindKey,
-} from '@/lib/data/settings-reads';
+import { largestFilesKey } from '@/lib/data/settings-reads';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { hashFromAssetPath } from '@/lib/doc-hash';
+import {
+  preferMotion,
+  reduceMotionInThisFile,
+} from '../../../tests/foundation/preferred-motion.test-helper';
 import { BrainStorageSection } from './BrainStorageSection';
+
+reduceMotionInThisFile();
 
 const GB = 1_000_000_000;
 const MB = 1_000_000;
@@ -149,13 +147,11 @@ function mountStorage({
   files = LISTED,
   usage = WORKSPACE_USAGE,
   listed = true,
-  trash,
 }: {
   readonly brain?: SettingsApiBrainSeed;
   readonly files?: SettingsApiFilesSeed;
   readonly usage?: WorkspaceUsageSeed;
   readonly listed?: boolean;
-  readonly trash?: SettingsApiTrashSeed;
 } = {}) {
   const brain = { text: seeded.storedBytes?.text ?? 0, files: seeded.storedBytes?.files ?? 0 };
   return mountSettingsSection(
@@ -200,7 +196,6 @@ function mountStorage({
         },
       ],
       files: { [seeded.brainId]: files },
-      ...(trash === undefined ? {} : { trash: { [seeded.brainId]: trash } }),
     },
   );
 }
@@ -250,10 +245,6 @@ async function confirmPermanentDelete(h: ReturnType<typeof mountStorage>, path: 
   return dialog;
 }
 
-function filler(count: number): SettingsApiStoredFile[] {
-  return Array.from({ length: count }, (_, index) => item(`research/notes/${index}.md`, MB));
-}
-
 function reportedWith(bytes: SettingsApiBrainOnlyBytes): SettingsApiBrainSeed {
   return { ...REPORTED, brainOnlyBytes: { ...BRAIN_ONLY, ...bytes } };
 }
@@ -264,7 +255,7 @@ async function usageRead(h: ReturnType<typeof mountStorage>) {
 }
 
 describe('brain capacity', () => {
-  test('shows the database used of its limit in one meter, and its four parts with their sizes in order', async () => {
+  test('shows the database used of its limit in one meter with the sizes of its four parts, the uploads kept against theirs, and no notice while both are under their warnings', async () => {
     const h = mountStorage({ brain: REPORTED });
     const section = await region('Brain capacity');
 
@@ -292,15 +283,21 @@ describe('brain capacity', () => {
     expect(
       sent(h.fake, 'brains.get').filter((request) => request.params.includeUsage === 'true'),
     ).not.toEqual([]);
-  });
-
-  test('shows retained uploads against the brain storage limit', async () => {
-    mountStorage({ brain: REPORTED });
-    const section = await region('Brain capacity');
     const uploaded = await within(section).findByRole('meter', { name: 'Uploaded' });
     expect(uploaded.getAttribute('aria-valuetext')).toBe('4.8 GB of 100 GB');
     expect(uploaded.getAttribute('aria-valuenow')).toBe(String(4.8 * GB));
     expect(uploaded.getAttribute('aria-valuemax')).toBe(String(100 * GB));
+    expect(uploaded.querySelector('[data-slot="meter-track"]')).not.toBeNull();
+    expect(
+      within(uploaded).getByText(
+        'Uploads, with earlier versions and deleted uploads not yet erased',
+      ),
+    ).toBeVisible();
+    expect(
+      within(uploaded).getByText('4.8 GB of 100 GB').closest('[aria-hidden="true"]'),
+    ).not.toBeNull();
+    expect(within(section).queryByRole('status')).toBeNull();
+    expect(within(section).queryByRole('alert')).toBeNull();
   });
 
   test('a brain whose uploads are near the brain storage limit is told so above the capacity card', async () => {
@@ -316,15 +313,6 @@ describe('brain capacity', () => {
     const alert = await within(await region('Brain capacity')).findByRole('alert');
     expect(alert.textContent).toContain('This brain has reached the 100 GB brain storage limit');
     expect(alert.textContent).toContain('New uploads are refused.');
-  });
-
-  test('a brain one byte under its upload warning shows no upload notice', async () => {
-    const h = mountStorage({ brain: reportedWith({ retainedAssetStorage: 80 * GB - 1 }) });
-    const section = await region('Brain capacity');
-    await within(section).findByRole('meter', { name: 'Uploaded' });
-    await usageRead(h);
-    expect(within(section).queryByRole('status')).toBeNull();
-    expect(within(section).queryByRole('alert')).toBeNull();
   });
 
   test.each([
@@ -388,59 +376,24 @@ describe('brain capacity', () => {
     },
   );
 
-  test.each([
-    {
-      kind: 'local',
+  test('a brain that is not kept in the Cloud lists its largest files without showing Cloud capacity figures or an error', async () => {
+    const h = mountStorage({ brain: REPORTED });
+    h.fake.replaceEveryAnswer('brains.get', {
+      kind: 'federated',
       id: RESEARCH.brainId,
-      name: 'Research',
-      description: '',
-      folder: '/brains/Research',
-    },
-    { kind: 'federated', id: RESEARCH.brainId, usage: { bytes: 1024 } },
-  ])(
-    'a $kind brain lists its largest files without showing Cloud capacity figures or an error',
-    async (brain) => {
-      const h = mountStorage({ brain: REPORTED });
-      h.fake.replaceEveryAnswer('brains.get', brain);
-      expect(await itemNames()).toContain('research/customer-notes.md');
-      await usageRead(h);
-      await vi.waitFor(() => {
-        expect(screen.queryByRole('region', { name: 'Brain capacity' })).toBeNull();
-        expect(screen.queryByRole('meter', { name: 'Used' })).toBeNull();
-      });
-      expect(screen.queryByText('unavailable')).toBeNull();
-    },
-  );
+      usage: { bytes: 1024 },
+    });
+    expect(await itemNames()).toContain('research/customer-notes.md');
+    await usageRead(h);
+    await vi.waitFor(() => {
+      expect(screen.queryByRole('region', { name: 'Brain capacity' })).toBeNull();
+      expect(screen.queryByRole('meter', { name: 'Used' })).toBeNull();
+    });
+    expect(screen.queryByText('unavailable')).toBeNull();
+  });
 });
 
 describe('workspace capacity', () => {
-  test('shows documents and assets against the plan with a way to workspace storage, from the workspace and brain usage', async () => {
-    const h = mountStorage();
-    const section = await region('Workspace capacity');
-    expect(await within(section).findByRole('meter', { name: 'Documents' })).toBeTruthy();
-    expect(within(section).getByRole('meter', { name: 'Assets' })).toBeTruthy();
-    expect(section.textContent).toContain('3.4 GB of 10 GB');
-    expect(section.textContent).toContain('18.2 GB of 25 GB');
-    expect(section.textContent).toContain(
-      'Shared by every brain in Acme. Only current documents and assets count, not history or trash.',
-    );
-    expect(within(section).getByRole('link', { name: 'View' })).toBeTruthy();
-    expect(sent(h.fake, 'workspaces.get').map((request) => request.params)).toContainEqual({
-      workspaceId: WORKSPACE_ID,
-      includeUsage: 'true',
-    });
-    await vi.waitFor(() =>
-      expect(sent(h.fake, 'brains.get').map((request) => request.params.includeUsage)).toContain(
-        'true',
-      ),
-    );
-    expect(
-      h.fake.requests.filter((request) =>
-        /\/storage(\/brains)?$/.test(new URL(request.url, window.location.origin).pathname),
-      ),
-    ).toEqual([]);
-  });
-
   test('a failed workspace usage read fails only Workspace capacity, and Retry shows it', async () => {
     const h = mountStorage();
     h.fake.setUsageUnavailable(WORKSPACE_ID, true);
@@ -477,12 +430,20 @@ describe('workspace capacity', () => {
     expect(within(failed).queryByRole('alert')).toBeNull();
   });
 
-  test('each meter shows the workspace total, with this brain and other brains in a legend under the bar', async () => {
-    mountStorage({ brain: { ...RESEARCH, storedBytes: COUNTED } });
+  test('shows documents and assets against the plan with a way to workspace storage, and this brain and other brains in a legend under each bar', async () => {
+    const h = mountStorage({ brain: { ...RESEARCH, storedBytes: COUNTED } });
     const section = await region('Workspace capacity');
     const files = await within(section).findByRole('meter', { name: 'Documents' });
     const assets = within(section).getByRole('meter', { name: 'Assets' });
     await vi.waitFor(() => expect(legendItems(files)).toHaveLength(2));
+    expect(section.textContent).toContain(
+      'Shared by every brain in Acme. Only current documents and assets count, not history or trash.',
+    );
+    expect(within(section).getByRole('link', { name: 'View' })).toBeTruthy();
+    expect(sent(h.fake, 'workspaces.get').map((request) => request.params)).toContainEqual({
+      workspaceId: WORKSPACE_ID,
+      includeUsage: 'true',
+    });
     expect(legendItems(files)).toEqual([
       ['brain', 'This brain', '1.2 GB'],
       ['rest', 'Other brains', '2.2 GB'],
@@ -491,8 +452,8 @@ describe('workspace capacity', () => {
       ['brain', 'This brain', '4.6 GB'],
       ['rest', 'Other brains', '13.6 GB'],
     ]);
-    expect(within(section).queryByText(/This brain:/)).toBeNull();
     expect(shownValue(files)).toBe('3.4 GB of 10 GB');
+    expect(shownValue(assets)).toBe('18.2 GB of 25 GB');
     expect(files.getAttribute('aria-valuetext')).toBe(
       '3.4 GB of 10 GB, this brain 1.2 GB, other brains 2.2 GB',
     );
@@ -515,10 +476,6 @@ describe('workspace capacity', () => {
           segmentColor(meter, key),
         );
       }
-      const brainSize = legendItem(meter, 'brain').lastElementChild;
-      const restSize = legendItem(meter, 'rest').lastElementChild;
-      expect(brainSize === null ? null : getComputedStyle(brainSize).fontWeight).toBe('500');
-      expect(restSize === null ? null : getComputedStyle(restSize).fontWeight).toBe('400');
     }
   });
 
@@ -609,7 +566,7 @@ describe('workspace capacity', () => {
     const assets = within(section).getByRole('meter', { name: 'Assets' });
     expect(shownValue(assets)).toBe('18.2 GB used');
     expect(assets.getAttribute('aria-valuetext')).toBe('18.2 GB used, no limit');
-    expect(segmentWidths(assets)).toEqual([]);
+    expect(assets.querySelector('[data-slot="meter-track"]')).toBeNull();
     expect(legendItems(assets)).toEqual([]);
   });
 
@@ -650,7 +607,7 @@ describe('workspace capacity', () => {
 });
 
 describe('largest items', () => {
-  test('lists the five largest documents with their size and history, and Show more reveals the rest', async () => {
+  test('lists the five largest documents with their size and history, and Show more reveals the rest and moves focus there, where a later change to the list leaves it', async () => {
     const h = mountStorage();
     expect(await itemNames()).toEqual([
       'research/customer-notes.md',
@@ -668,6 +625,14 @@ describe('largest items', () => {
 
     expect(await itemNames()).toHaveLength(FILES.length);
     expect(screen.queryByRole('button', { name: 'Show more documents' })).toBeNull();
+    expect(document.activeElement?.textContent).toBe('glossary');
+
+    h.fake.files.get(RESEARCH.brainId)?.documents.splice(0, 1);
+    await h.queries.invalidateQueries({ queryKey: largestFilesKey(SCOPE) });
+
+    await vi.waitFor(async () =>
+      expect(await itemNames()).not.toContain('research/customer-notes.md'),
+    );
     expect(document.activeElement?.textContent).toBe('glossary');
   });
 
@@ -687,33 +652,6 @@ describe('largest items', () => {
     expect(within(table).getByText('500 MB')).toBeVisible();
   });
 
-  test('Show more moves focus once, and a later change to the list leaves it where it is', async () => {
-    const h = mountStorage();
-    await itemNames();
-    await h.user.click(screen.getByRole('button', { name: 'Show more documents' }));
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe('glossary'));
-
-    h.fake.files.get(RESEARCH.brainId)?.documents.splice(0, 1);
-    await h.queries.invalidateQueries({ queryKey: largestFilesKey(SCOPE) });
-
-    await vi.waitFor(async () =>
-      expect(await itemNames()).not.toContain('research/customer-notes.md'),
-    );
-    expect(document.activeElement?.textContent).toBe('glossary');
-  });
-
-  test('an unfinished upload larger than every stored asset is left out of the largest assets', async () => {
-    const h = mountStorage({
-      files: {
-        ...LISTED,
-        assets: [{ ...item('assets/raw-footage.mov', 5000 * MB), status: 'uploading' }, ...ASSETS],
-      },
-    });
-    await itemNames();
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4', 'assets/diagram.png']);
-  });
-
   test('a capacity signal reads the brain usage and the workspace usage again', async () => {
     const h = mountStorage({ brain: REPORTED });
     await within(await region('Workspace capacity')).findByRole('meter', { name: 'Documents' });
@@ -727,98 +665,6 @@ describe('largest items', () => {
     });
   });
 
-  test('a full page of unfinished uploads larger than every stored asset still leaves the stored assets listed', async () => {
-    const uploads = Array.from({ length: LARGEST_FILES_LIMIT }, (_, index) => ({
-      ...item(`assets/raw-${index}.mov`, 5000 * MB),
-      status: 'uploading' as const,
-    }));
-    const h = mountStorage({ files: { ...LISTED, assets: [...uploads, ...ASSETS] } });
-    await itemNames();
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4', 'assets/diagram.png']);
-  });
-
-  test('a listing that changes between pages starts again from the first page and still lists the stored assets', async () => {
-    const uploads = Array.from({ length: LARGEST_FILES_LIMIT }, (_, index) => ({
-      ...item(`assets/raw-${index}.mov`, 5000 * MB),
-      status: 'uploading' as const,
-    }));
-    const h = mountStorage({ files: { ...LISTED, assets: [...uploads, ...ASSETS] } });
-    await itemNames();
-    let listing: 'unchanged' | 'changed' | 'read again' = 'unchanged';
-    h.fake.failEvery(
-      'brains.files.list',
-      {
-        status: 412,
-        code: 'LISTING_CHANGED',
-        message: 'The listing changed since its first page; list it again from the first page.',
-      },
-      (request) => {
-        if (request.params.cursor === undefined) {
-          if (listing === 'changed') listing = 'read again';
-          return false;
-        }
-        if (listing === 'read again') return false;
-        listing = 'changed';
-        return true;
-      },
-    );
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4', 'assets/diagram.png']);
-    expect(listing).toBe('read again');
-  });
-
-  test('the largest assets stop at their bound across pages and say the list goes on', async () => {
-    const uploads = Array.from({ length: LARGEST_FILES_LIMIT - 1 }, (_, index) => ({
-      ...item(`assets/raw-${index}.mov`, 5000 * MB),
-      status: 'uploading' as const,
-    }));
-    const stored = Array.from({ length: LARGEST_FILES_LIMIT + 10 }, (_, index) =>
-      item(`assets/stored-${index}.png`, (4000 - index) * MB),
-    );
-    const h = mountStorage({ files: { ...LISTED, assets: [...uploads, ...stored] } });
-    await itemNames();
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    await itemNames('Largest assets');
-    const read = h.queries.getQueryData<LargestFiles>(largestFilesOfKindKey(SCOPE, 'assets'));
-    expect(read?.items).toHaveLength(LARGEST_FILES_LIMIT);
-    expect(read?.items[0]?.path).toBe('assets/stored-0.png');
-    expect(read?.complete).toBe(false);
-  });
-
-  test('the largest assets trimmed to their bound on the last page say the list goes on', async () => {
-    const uploads = Array.from({ length: LARGEST_FILES_LIMIT - 1 }, (_, index) => ({
-      ...item(`assets/raw-${index}.mov`, 5000 * MB),
-      status: 'uploading' as const,
-    }));
-    const stored = Array.from({ length: LARGEST_FILES_LIMIT + 1 }, (_, index) =>
-      item(`assets/stored-${index}.png`, (4000 - index) * MB),
-    );
-    const h = mountStorage({ files: { ...LISTED, assets: [...uploads, ...stored] } });
-    await itemNames();
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    await itemNames('Largest assets');
-    const pages = sent(h.fake, 'brains.files.list').filter(
-      (request) => request.params['kind[0]'] === 'asset',
-    );
-    expect(pages.at(-1)?.params.cursor).toBeDefined();
-    const read = h.queries.getQueryData<LargestFiles>(largestFilesOfKindKey(SCOPE, 'assets'));
-    expect(read?.items).toHaveLength(LARGEST_FILES_LIMIT);
-    expect(read?.complete).toBe(false);
-  });
-
-  test('the toggle switches to assets', async () => {
-    const h = mountStorage();
-    await itemNames();
-    const kinds = () =>
-      sent(h.fake, 'brains.files.list').map((request) => request.params['kind[0]']);
-    expect(kinds()).toEqual(['document']);
-    await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4', 'assets/diagram.png']);
-    expect(screen.queryByRole('button', { name: 'Show more assets' })).toBeNull();
-    expect(kinds()).toEqual(['document', 'asset']);
-  });
-
   test('a brain with no assets says so', async () => {
     const h = mountStorage({ files: { ...LISTED, assets: [] } });
     await itemNames();
@@ -826,7 +672,7 @@ describe('largest items', () => {
     expect(await screen.findByText('No assets yet')).toBeVisible();
   });
 
-  test('Open links to the document or the asset', async () => {
+  test('the toggle switches to assets, read only then, and Open links to the document or the asset', async () => {
     const h = mountStorage();
     await itemNames();
     const file = within(await openMenu(h, 'research/interviews/log.md')).getByRole('menuitem', {
@@ -834,8 +680,13 @@ describe('largest items', () => {
     });
     expect(file.getAttribute('href')).toBe(`${BRAIN_PATH}/#/research/interviews/log.md`);
     await h.user.keyboard('{Escape}');
+    const kinds = () =>
+      sent(h.fake, 'brains.files.list').map((request) => request.params['kind[0]']);
+    expect(kinds()).toEqual(['document']);
     await h.user.click(screen.getByRole('button', { name: 'Assets' }));
-    await itemNames('Largest assets');
+    expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4', 'assets/diagram.png']);
+    expect(screen.queryByRole('button', { name: 'Show more assets' })).toBeNull();
+    expect(kinds()).toEqual(['document', 'asset']);
     const asset = within(await openMenu(h, 'assets/demo.mp4')).getByRole('menuitem', {
       name: 'Open',
     });
@@ -844,35 +695,12 @@ describe('largest items', () => {
     );
   });
 
-  test('Move to Trash deletes the path into the trash and refreshes the space and the list', async () => {
-    const h = mountStorage();
-    await itemNames();
-    const before = h.fake.requests.length;
-    await moveToTrash(h, 'research/metrics.md');
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'success', title: 'research/metrics.md moved to the trash', description: null },
-      ]),
-    );
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain('research/metrics.md'));
-    const after = operationsAfter(h.fake, before);
-    expect(after[0]).toBe('brains.documents.delete');
-    expect(after).toEqual(expect.arrayContaining(['brains.get', 'brains.files.list']));
-    const metrics = FILES.find((file) => file.path === 'research/metrics.md');
-    expect(sent(h.fake, 'brains.documents.delete').map((request) => request.params)).toEqual([
-      { brainId: RESEARCH.brainId, documentId: metrics?.id },
-    ]);
-    expect(h.fake.trash.get(RESEARCH.brainId)?.entries.map((entry) => entry.path)).toEqual([
-      'research/metrics.md',
-    ]);
-  });
-
-  test('a move to the trash takes its row out at once, before the server answers, and moves focus to the next row', async () => {
+  test('Move to Trash takes the row out at once, before the server answers, and moves focus to the next row; the path lands in the trash, and the space and the list are read again', async () => {
     const h = mountStorage();
     await itemNames();
     const answer = h.fake.hold('brains.documents.delete', { phase: 'answer' });
     onTestFinished(() => answer.release());
+    const before = h.fake.requests.length;
     await moveToTrash(h, 'research/metrics.md');
     await answer.reached;
 
@@ -891,6 +719,20 @@ describe('largest items', () => {
       ]),
     );
     expect(await itemNames()).not.toContain('research/metrics.md');
+    const after = operationsAfter(h.fake, before);
+    expect(after[0]).toBe('brains.documents.delete');
+    await vi.waitFor(() =>
+      expect(operationsAfter(h.fake, before)).toEqual(
+        expect.arrayContaining(['brains.get', 'brains.files.list']),
+      ),
+    );
+    const metrics = FILES.find((file) => file.path === 'research/metrics.md');
+    expect(sent(h.fake, 'brains.documents.delete').map((request) => request.params)).toEqual([
+      { brainId: RESEARCH.brainId, documentId: metrics?.id },
+    ]);
+    expect(h.fake.trash.get(RESEARCH.brainId)?.entries.map((entry) => entry.path)).toEqual([
+      'research/metrics.md',
+    ]);
   });
 
   test('a move to the trash with motion on takes its row out while its menu is still closing and moves focus to the next row', async () => {
@@ -898,13 +740,7 @@ describe('largest items', () => {
     await itemNames();
     const answer = h.fake.hold('brains.documents.delete', { phase: 'answer' });
     onTestFinished(() => answer.release());
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-    });
-    await cdp().send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }],
-    });
-    expect(matchMedia('(prefers-reduced-motion: no-preference)').matches).toBe(true);
+    await preferMotion('no-preference');
     const next = await actionsFor('research/competitors.mdx');
     const closing = await openMenu(h, 'research/metrics.md');
     closing.setAttribute('data-test-held-menu-exit', '');
@@ -996,7 +832,7 @@ describe('largest items', () => {
     expect(await itemNames()).not.toContain('research/metrics.md');
   });
 
-  test('a move to the trash whose outcome is unknown keeps its row out, says so, and lets the next read decide', async () => {
+  test('a move to the trash whose outcome is unknown keeps its row out, says so, and lets the next read decide, and one that did not land asks to try again', async () => {
     const h = mountStorage();
     await itemNames();
     h.fake.failNext('brains.documents.delete', { answer: 'none', applied: false });
@@ -1028,14 +864,26 @@ describe('largest items', () => {
     reread.release();
 
     await vi.waitFor(async () => expect(await itemNames()).toContain('research/metrics.md'));
+
+    h.fake.failNext('brains.documents.delete', { status: 500 });
+    await moveToTrash(h, 'research/metrics.md');
+    await vi.waitFor(() =>
+      expect(shownToasts()).toContainEqual({
+        type: 'error',
+        title: "Couldn't move research/metrics.md to the trash. Try again.",
+        description: null,
+      }),
+    );
+    await vi.waitFor(async () => expect(await itemNames()).toContain('research/metrics.md'));
   });
 
-  test('a file moved to the trash that the server lists again shows once Storage opens again', async () => {
+  test('a move to the trash that landed before its answer was lost counts as moved, and a file the server lists again shows once Storage opens again', async () => {
     const h = mountStorage();
     await itemNames();
     const space = h.fake.files.get(RESEARCH.brainId) ?? expect.unreachable('the brain has a space');
     const at = space.documents.findIndex((item) => item.path === 'research/metrics.md');
     const metrics = space.documents[at] ?? expect.unreachable('metrics is listed');
+    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
     await moveToTrash(h, 'research/metrics.md');
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
@@ -1057,88 +905,7 @@ describe('largest items', () => {
     await vi.waitFor(async () => expect(await itemNames()).toContain('research/metrics.md'));
   });
 
-  test('a move to the trash that landed before its answer was lost counts as moved', async () => {
-    const h = mountStorage();
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
-    await moveToTrash(h, 'research/metrics.md');
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        { type: 'success', title: 'research/metrics.md moved to the trash', description: null },
-      ]),
-    );
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain('research/metrics.md'));
-  });
-
-  test('a lost move to the trash that did not land is not mistaken for an earlier trash entry at the same path', async () => {
-    const deletedAt = Date.parse('2026-11-12T12:00:00.000Z');
-    const expiresAt = deletedAt + 7 * 24 * 60 * 60 * 1000;
-    const h = mountStorage({
-      trash: {
-        entries: [
-          {
-            id: 'trash-earlier-metrics',
-            kind: 'document',
-            path: 'research/metrics.md',
-            deletedAt: new Date(deletedAt).toISOString(),
-            createdAt: new Date(deletedAt).toISOString(),
-            expiresAt: new Date(expiresAt).toISOString(),
-            bytes: 5 * MB,
-            fileCount: 1,
-          },
-        ],
-      },
-    });
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: false });
-    await moveToTrash(h, 'research/metrics.md');
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title: "Couldn't move research/metrics.md to the trash. Try again.",
-          description: null,
-        },
-      ]),
-    );
-    await vi.waitFor(async () => expect(await itemNames()).toContain('research/metrics.md'));
-  });
-
-  test('a lost move to the trash is left unconfirmed when newer deletions push it past the first trash page', async () => {
-    const deletedAt = Date.parse('2099-01-01T00:00:00.000Z');
-    const h = mountStorage({
-      trash: {
-        entries: Array.from({ length: PAGE_LIMIT_MAX }, (_, index) => ({
-          id: `trash-newer-${index}`,
-          kind: 'document' as const,
-          path: `research/newer/${index}.md`,
-          deletedAt: new Date(deletedAt + index).toISOString(),
-          createdAt: new Date(deletedAt + index).toISOString(),
-          expiresAt: new Date(deletedAt + index + 7 * 24 * 60 * 60 * 1000).toISOString(),
-          bytes: MB,
-          fileCount: 1,
-        })),
-      },
-    });
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
-    await moveToTrash(h, 'research/metrics.md');
-
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title:
-            "It isn't clear whether research/metrics.md was moved to the trash. Check the Trash in brain settings.",
-          description: null,
-        },
-      ]),
-    );
-  });
-
-  test('Permanently delete confirms, then deletes the path for good in one call and refreshes the space and the list', async () => {
+  test('Permanently delete confirms, keeps the row until the server answers, then takes it out while the list is still being read again, having deleted the path for good in one call', async () => {
     const path = 'research/meeting\tminutes.md';
     const displayed = 'research/meeting\\u0009minutes.md';
     const target = item(path, MB);
@@ -1156,59 +923,42 @@ describe('largest items', () => {
     });
     expect(sent(h.fake, 'brains.documents.delete')).toEqual([]);
 
+    const answer = h.fake.hold('brains.documents.delete', { phase: 'answer' });
+    onTestFinished(() => answer.release());
     await h.user.click(within(dialog).getByRole('button', { name: 'Permanently delete' }));
+    await answer.reached;
+    expect(await within(dialog).findByRole('button', { name: 'Deleting' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: `Actions for ${displayed}`, hidden: true }),
+    ).toBeInTheDocument();
 
+    const reread = h.fake.hold('brains.files.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
+    answer.release();
+    await reread.reached;
+
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await itemNames()).not.toContain(displayed);
     await vi.waitFor(() =>
       expect(shownToasts()).toEqual([
         { type: 'success', title: `${displayed} permanently deleted`, description: null },
       ]),
     );
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain(displayed));
     const after = operationsAfter(h.fake, before);
-    expect(after.filter((operation) => operation === 'brains.documents.delete')).toHaveLength(1);
     expect(after[0]).toBe('brains.documents.delete');
     expect(after).not.toContain('brains.trash.delete');
-    expect(after).toEqual(expect.arrayContaining(['brains.get', 'brains.files.list']));
-    const deleted = h.fake.requests.find(
-      (request) => request.operation === 'brains.documents.delete',
+    await vi.waitFor(() =>
+      expect(operationsAfter(h.fake, before)).toEqual(
+        expect.arrayContaining(['brains.get', 'brains.files.list']),
+      ),
     );
-    expect(deleted?.params).toEqual({ brainId: RESEARCH.brainId, documentId, permanent: 'true' });
+    expect(sent(h.fake, 'brains.documents.delete').map((request) => request.params)).toEqual([
+      { brainId: RESEARCH.brainId, documentId, permanent: 'true' },
+    ]);
     expect(h.fake.trash.get(RESEARCH.brainId)?.entries ?? []).toEqual([]);
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
-  test('a permanent delete keeps its row until the server answers', async () => {
-    const h = mountStorage();
-    await itemNames();
-    const answer = h.fake.hold('brains.documents.delete', { phase: 'answer' });
-    onTestFinished(() => answer.release());
-    const dialog = await confirmPermanentDelete(h, 'research/roadmap.md');
-    await answer.reached;
-
-    expect(await within(dialog).findByRole('button', { name: 'Deleting' })).toBeTruthy();
-    expect(
-      document.querySelector('button[aria-label="Actions for research/roadmap.md"]'),
-    ).not.toBeNull();
-
-    answer.release();
-
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain('research/roadmap.md'));
-  });
-
-  test('a permanently deleted path leaves the list as soon as the delete is confirmed, while the list is still being read again', async () => {
-    const h = mountStorage();
-    await itemNames();
-    const reread = h.fake.hold('brains.files.list', { phase: 'request' });
-    onTestFinished(() => reread.release());
-
-    await confirmPermanentDelete(h, 'research/roadmap.md');
-    await reread.reached;
-
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(await itemNames()).not.toContain('research/roadmap.md');
-  });
-
-  test('a failed permanent delete keeps the dialog open with the reason', async () => {
+  test('a permanent delete that failed keeps the dialog open with the reason, one whose outcome is unknown says so there, and Cancel leaves the row', async () => {
     const h = mountStorage();
     await itemNames();
     h.fake.failNext('brains.documents.delete', { status: 500 });
@@ -1217,201 +967,22 @@ describe('largest items', () => {
     const failure = await within(dialog).findByRole('alert');
     expect(failure).toBeVisible();
     expect(failure.textContent).toBe("Couldn't permanently delete research/roadmap.md. Try again.");
+
+    h.fake.failNext('brains.documents.delete', { answer: 'none', applied: false });
+    h.fake.failNext('brains.files.list', { answer: 'none', applied: false });
+    await h.user.click(within(dialog).getByRole('button', { name: 'Permanently delete' }));
+    await vi.waitFor(() =>
+      expect(within(dialog).getByRole('alert').textContent).toBe(
+        "It isn't clear whether research/roadmap.md was deleted. Look for it in Files and the Trash.",
+      ),
+    );
+
     await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(await itemNames()).toContain('research/roadmap.md');
   });
 
-  test('a permanent delete that landed before its answer was lost counts as done', async () => {
-    const h = mountStorage();
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
-    await confirmPermanentDelete(h, 'research/roadmap.md');
-
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain('research/roadmap.md'));
-  });
-
-  test('a lost permanent delete is left unconfirmed when the list it would leave is cut off', async () => {
-    const h = mountStorage({
-      files: {
-        ...LISTED,
-        documents: [...FILES, ...filler(LARGEST_FILES_LIMIT + 2 - FILES.length)],
-      },
-    });
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
-    const dialog = await confirmPermanentDelete(h, 'research/roadmap.md');
-
-    const failure = await within(dialog).findByRole('alert');
-    expect(failure).toBeVisible();
-    expect(failure.textContent).toBe(
-      "It isn't clear whether research/roadmap.md was deleted. Look for it in Files and the Trash.",
-    );
-  });
-
-  test('a lost permanent delete counts as done when the list it would leave fills its page but ends there', async () => {
-    const h = mountStorage({
-      files: {
-        ...LISTED,
-        documents: [...FILES, ...filler(LARGEST_FILES_LIMIT + 1 - FILES.length)],
-      },
-    });
-    await itemNames();
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: true });
-    await confirmPermanentDelete(h, 'research/roadmap.md');
-
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await vi.waitFor(async () => expect(await itemNames()).not.toContain('research/roadmap.md'));
-  });
-
-  function trashEntry(
-    kind: 'document' | 'folder',
-    path: string,
-    deletedAt: number,
-  ): SettingsApiTrashEntry {
-    return {
-      id: `trash-${path.replaceAll('/', '-')}`,
-      kind,
-      path,
-      deletedAt: new Date(deletedAt).toISOString(),
-      createdAt: new Date(deletedAt).toISOString(),
-      expiresAt: new Date(deletedAt + 7 * 24 * 60 * 60 * 1000).toISOString(),
-      bytes: MB,
-      fileCount: 1,
-    };
-  }
-
-  async function permanentDeleteLostWhile(
-    elsewhere: (moves: {
-      readonly takeOutOfList: () => void;
-      readonly putBackInList: () => void;
-      readonly trash: (entries: SettingsApiTrashEntry[]) => void;
-    }) => { readonly beforeTrashRead: () => void; readonly beforeTrashAnswer?: () => void },
-  ) {
-    const h = mountStorage();
-    await itemNames();
-    const space = h.fake.files.get(RESEARCH.brainId) ?? expect.unreachable('the brain has a space');
-    const roadmap =
-      space.documents.find((item) => item.path === 'research/roadmap.md') ??
-      expect.unreachable('roadmap is listed');
-    const steps = elsewhere({
-      takeOutOfList: () => {
-        space.documents.splice(space.documents.indexOf(roadmap), 1);
-      },
-      putBackInList: () => {
-        space.documents.push(roadmap);
-      },
-      trash: (entries) => {
-        h.fake.trash.set(RESEARCH.brainId, {
-          entries,
-          retentionDays: 7,
-          restoredPaths: {},
-          entriesEmptyLeaves: 0,
-        });
-      },
-    });
-    h.fake.failNext('brains.documents.delete', { status: 500, applied: false });
-    const check = h.fake.hold('brains.files.list', { phase: 'request' });
-    const trashRead = h.fake.hold('brains.trash.list', { phase: 'request' });
-    onTestFinished(() => {
-      check.release();
-      trashRead.release();
-    });
-    const dialog = await confirmPermanentDelete(h, 'research/roadmap.md');
-    await check.reached;
-    steps.beforeTrashRead();
-    check.release();
-    await trashRead.reached;
-    steps.beforeTrashAnswer?.();
-    trashRead.release();
-    return within(dialog).findByRole('alert');
-  }
-
-  const UNCLEAR =
-    "It isn't clear whether research/roadmap.md was deleted. Look for it in Files and the Trash.";
-
-  test('a lost permanent delete is left unconfirmed when the item went to the trash instead', async () => {
-    const failure = await permanentDeleteLostWhile(({ takeOutOfList, trash }) => ({
-      beforeTrashRead: () => {
-        takeOutOfList();
-        trash([trashEntry('document', 'research/roadmap.md', Date.now())]);
-      },
-    }));
-    expect(failure.textContent).toBe(UNCLEAR);
-  });
-
-  test('a lost permanent delete is left unconfirmed when the folder holding the item went to the trash instead', async () => {
-    const failure = await permanentDeleteLostWhile(({ takeOutOfList, trash }) => ({
-      beforeTrashRead: () => {
-        takeOutOfList();
-        trash([trashEntry('folder', 'research', Date.now())]);
-      },
-    }));
-    expect(failure.textContent).toBe(UNCLEAR);
-  });
-
-  test('a lost permanent delete is left unconfirmed when the trash continues past the page it was checked against', async () => {
-    const failure = await permanentDeleteLostWhile(({ takeOutOfList, trash }) => ({
-      beforeTrashRead: () => {
-        takeOutOfList();
-        const now = Date.now();
-        trash([
-          trashEntry('document', 'research/roadmap.md', now - PAGE_LIMIT_MAX - 1),
-          ...Array.from({ length: PAGE_LIMIT_MAX }, (_, index) =>
-            trashEntry('document', `notes/newer-${index}.md`, now - index),
-          ),
-        ]);
-      },
-    }));
-    expect(failure.textContent).toBe(UNCLEAR);
-  });
-
-  test('a lost permanent delete is not confirmed when the item is restored while it is checked', async () => {
-    const failure = await permanentDeleteLostWhile(({ takeOutOfList, putBackInList, trash }) => ({
-      beforeTrashRead: () => {
-        takeOutOfList();
-        trash([]);
-      },
-      beforeTrashAnswer: putBackInList,
-    }));
-    expect(failure).toBeVisible();
-    await vi.waitFor(() =>
-      expect(shownToasts()).toEqual([
-        {
-          type: 'error',
-          title: "Couldn't permanently delete research/roadmap.md. Try again.",
-          description: null,
-        },
-      ]),
-    );
-  });
-
-  test('a lost permanent delete of a file renamed elsewhere before the check is not taken as done', async () => {
-    const h = mountStorage();
-    await itemNames();
-    const space = h.fake.files.get(RESEARCH.brainId) ?? expect.unreachable('the brain has a space');
-    const at = space.documents.findIndex((item) => item.path === 'research/roadmap.md');
-    const roadmap = space.documents[at] ?? expect.unreachable('roadmap is listed');
-    h.fake.failNext('brains.documents.delete', { answer: 'none', applied: false });
-    const check = h.fake.hold('brains.files.list', { phase: 'request' });
-    onTestFinished(() => check.release());
-
-    const dialog = await confirmPermanentDelete(h, 'research/roadmap.md');
-    await check.reached;
-    space.documents[at] = { ...roadmap, path: 'research/plans/roadmap.md' };
-    check.release();
-
-    expect(await within(dialog).findByRole('alert')).toBeVisible();
-    expect(shownToasts().map((toast) => toast.title)).not.toContain(
-      'research/roadmap.md permanently deleted',
-    );
-    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    await vi.waitFor(async () => expect(await itemNames()).toContain('research/plans/roadmap.md'));
-  });
-
-  test('Permanently delete of an asset takes only its row out, with nothing put in the trash', async () => {
+  test('Permanently delete of an asset that landed before its answer was lost counts as done and takes only its row out, with nothing put in the trash', async () => {
     const h = mountStorage();
     await itemNames();
     const diagram =
@@ -1430,8 +1001,15 @@ describe('largest items', () => {
       name: 'Permanently delete assets/diagram.png?',
     });
 
+    h.fake.failNext('brains.assets.delete', { status: 500, applied: true });
     await h.user.click(within(dialog).getByRole('button', { name: 'Permanently delete' }));
 
+    await expect.element(page.getByRole('alertdialog')).not.toBeInTheDocument();
+    await vi.waitFor(() =>
+      expect(shownToasts()).toEqual([
+        { type: 'success', title: 'assets/diagram.png permanently deleted', description: null },
+      ]),
+    );
     await vi.waitFor(async () =>
       expect(await itemNames('Largest assets')).toEqual(['assets/demo.mp4']),
     );

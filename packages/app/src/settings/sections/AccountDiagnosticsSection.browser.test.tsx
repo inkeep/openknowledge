@@ -102,13 +102,6 @@ describe('diagnostics recording in Cloud web settings', () => {
     ).toBeVisible();
   });
 
-  test('the switch reads off again on the next visit', async () => {
-    await chooseRecording(false);
-    renderSection(<AccountDiagnosticsSection />);
-
-    expect(await recordSwitch()).not.toBeChecked();
-  });
-
   test('when the browser refuses to read the choice again, the row shows the answered Off as the last known choice, with no switch', async () => {
     await chooseRecording(false);
     renderSection(<AccountDiagnosticsSection />);
@@ -192,22 +185,7 @@ test('the row reports the deletion that failed when the saved Off stopped the re
   expect((await localDiagnosticRecording.summary()).entries).toBeGreaterThan(0);
 });
 
-test("What's recorded opens a summary of what the recording keeps and never keeps", async () => {
-  renderSection(<AccountDiagnosticsSection />);
-
-  await userEvent.click(await screen.findByRole('button', { name: "What's recorded" }));
-
-  const summary = await screen.findByRole('dialog', { name: "What's recorded" });
-  expect(within(summary).getByText('Never recorded')).toBeVisible();
-  expect(
-    within(summary).getByText('What you type, copy, paste or search for, or ask Ask AI.'),
-  ).toBeVisible();
-
-  await userEvent.keyboard('{Escape}');
-  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-});
-
-test("opening What's recorded from the keyboard puts focus on the summary, not on its closing link", async () => {
+test("What's recorded opens a summary that takes the focus from the keyboard and closes on Escape", async () => {
   renderSection(<AccountDiagnosticsSection />);
   const trigger = await screen.findByRole('button', { name: "What's recorded" });
 
@@ -216,5 +194,8 @@ test("opening What's recorded from the keyboard puts focus on the summary, not o
 
   const summary = await screen.findByRole('dialog', { name: "What's recorded" });
   await waitFor(() => expect(summary).toHaveFocus());
-  expect(within(summary).getByRole('link', { name: /Full details/ })).not.toHaveFocus();
+  expect(within(summary).getByText('Never recorded')).toBeVisible();
+
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
 });

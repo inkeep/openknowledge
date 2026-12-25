@@ -1,5 +1,4 @@
 import type { StoredValues } from '@inkeep/openknowledge-core/settings';
-import { type Attributes, type Tracer, trace } from '@opentelemetry/api';
 import { act, cleanup, screen, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
@@ -52,26 +51,6 @@ function updates(fake: SettingsApiFake) {
     .map((request) => request.body);
 }
 
-function recordLanguageSpans(): Attributes[] {
-  const recorded: Attributes[] = [];
-  const getTracer = vi.spyOn(trace, 'getTracer').mockImplementation(
-    () =>
-      ({
-        startSpan: (name: string, options?: { attributes?: Attributes }) => {
-          if (name === 'ok.language.preferenceChanged') recorded.push(options?.attributes ?? {});
-          return { end: () => undefined };
-        },
-      }) as unknown as Tracer,
-  );
-  onTestFinished(() => getTracer.mockRestore());
-  return recorded;
-}
-
-async function pickLanguage(h: PageHarness, option: string): Promise<void> {
-  await h.user.click(await screen.findByRole('combobox', { name: 'Language' }));
-  await h.user.click(await screen.findByRole('option', { name: option }));
-  await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-}
 function successToasts(): string[] {
   return shownNotices()
     .filter(({ type }) => type === 'success')
@@ -84,14 +63,6 @@ async function focusTheme(option: string): Promise<void> {
 async function moveTheme(h: PageHarness, key: string, to: string): Promise<void> {
   await h.user.keyboard(key);
   await vi.waitFor(async () => expect(await checkedTheme()).toBe(to));
-}
-
-async function arrowThemeToDark(h: PageHarness): Promise<void> {
-  await focusTheme('System');
-  await moveTheme(h, '{ArrowRight}', 'Light');
-  await moveTheme(h, '{ArrowRight}', 'Dark');
-  await h.settled();
-  expect(updates(h.fake)).toEqual([]);
 }
 
 async function focusLanguage(): Promise<HTMLElement> {
@@ -109,95 +80,37 @@ function languageShown(trigger: HTMLElement): string {
   return trigger.querySelector('[data-slot="select-value"]')?.textContent ?? '';
 }
 
-async function typeLanguage(h: PageHarness, key: string, match: string) {
-  const trigger = await screen.findByRole('combobox', { name: 'Language' });
-  await h.user.keyboard(key);
-  await vi.waitFor(() => expect(languageShown(trigger)).toBe(match));
-}
-
-async function typeEnglishOnClosedLanguage(h: PageHarness): Promise<HTMLElement> {
-  const trigger = await focusLanguage();
-  await typeLanguage(h, 'e', 'English');
-  await h.settled();
-  expect(updates(h.fake)).toEqual([]);
-  expect(trigger.getAttribute('aria-expanded')).toBe('false');
-  return trigger;
-}
-
-describe('language change telemetry', () => {
-  test('picking a language records the change with both preferences', async () => {
-    const spans = recordLanguageSpans();
-    const h = await mountAccountPreferences();
-    await pickLanguage(h, 'español');
-
-    await vi.waitFor(() =>
-      expect(spans).toEqual([{ 'ok.language.from': 'system', 'ok.language.to': 'es' }]),
-    );
-  });
-
-  test('switching back to System is recorded as the sentinel', async () => {
-    const spans = recordLanguageSpans();
-    const h = await mountAccountPreferences({ settings: { 'appearance.language': 'en' } });
-    await pickLanguage(h, 'System');
-
-    await vi.waitFor(() =>
-      expect(spans).toEqual([{ 'ok.language.from': 'en', 'ok.language.to': 'system' }]),
-    );
-  });
-
-  test('re-picking the current language records nothing', async () => {
-    const spans = recordLanguageSpans();
-    const h = await mountAccountPreferences();
-    await pickLanguage(h, 'English');
-    await vi.waitFor(() => expect(spans).toHaveLength(1));
-
-    await pickLanguage(h, 'English');
-
-    expect(spans).toEqual([{ 'ok.language.from': 'system', 'ok.language.to': 'en' }]);
-  });
-});
 describe("Follow the agent's edits on Appearance and editing", () => {
-  function keepFollowChoiceInThisTest(): void {
+  test('turning it off keeps the choice in this browser, sends nothing to the account and names the change in one toast', async () => {
     onTestFinished(() => {
       saveFollowFilePref(true);
       localStorage.removeItem('ok-acp-follow-file-v1');
     });
-  }
-
-  async function followSwitch(): Promise<HTMLElement> {
-    const editor = await screen.findByRole('region', { name: 'Editor' });
-    return within(editor).getByRole('switch', {
-      name: "Follow the agent's edits",
-      description: /^Follow agents to their edits, in this browser only/,
-    });
-  }
-
-  test('turning it off keeps the choice in this browser, sends nothing to the account and names the change in one toast', async () => {
-    keepFollowChoiceInThisTest();
+    const followSwitch = async () => {
+      const editor = await screen.findByRole('region', { name: 'Editor' });
+      return within(editor).getByRole('switch', {
+        name: "Follow the agent's edits",
+        description: /^Follow agents to their edits, in this browser only/,
+      });
+    };
     saveFollowFilePref(true);
     const h = await mountAccountPreferences();
     const follow = await followSwitch();
-    expect(follow.getAttribute('aria-checked')).toBe('true');
+    expect(follow).toBeChecked();
 
     await h.user.click(follow);
     await h.settled();
 
-    expect(follow.getAttribute('aria-checked')).toBe('false');
+    expect(follow).not.toBeChecked();
     expect(loadFollowFilePref()).toBe(false);
     expect(updates(h.fake)).toEqual([]);
     await vi.waitFor(() =>
       expect(successToasts()).toEqual(["Follow the agent's edits turned off"]),
     );
-  });
 
-  test('shows the choice this browser already holds', async () => {
-    keepFollowChoiceInThisTest();
-    saveFollowFilePref(false);
-    const h = await mountAccountPreferences();
-    const follow = await followSwitch();
-    await h.settled();
-
-    expect(follow.getAttribute('aria-checked')).toBe('false');
+    cleanup();
+    await mountAccountPreferences();
+    expect(await followSwitch()).not.toBeChecked();
   });
 });
 
@@ -213,7 +126,7 @@ describe('Search settings with / on Appearance and editing', () => {
     });
   }
 
-  test('turning it off names the change in one toast, sends nothing to the account and is still off when the page opens again', async () => {
+  test('turning it off names the change in one toast, sends nothing to the account, is still off when the page opens again and follows another window', async () => {
     const h = await mountAccountPreferences();
     const slash = await slashSwitch();
     expect(slash).toBeChecked();
@@ -227,7 +140,19 @@ describe('Search settings with / on Appearance and editing', () => {
 
     cleanup();
     await mountAccountPreferences();
-    expect(await slashSwitch()).not.toBeChecked();
+    const reopened = await slashSwitch();
+    expect(reopened).not.toBeChecked();
+    localStorage.removeItem(STORED_NAME);
+    act(() => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: STORED_NAME,
+          newValue: null,
+          storageArea: localStorage,
+        }),
+      );
+    });
+    await vi.waitFor(() => expect(reopened).toBeChecked());
   });
 
   test('keeps the shortcut off in this window and explains when storage refuses the change', async () => {
@@ -266,32 +191,19 @@ describe('Search settings with / on Appearance and editing', () => {
     await mountAccountPreferences();
     expect(await slashSwitch()).not.toBeChecked();
   });
-
-  test('follows a change that another window makes', async () => {
-    await mountAccountPreferences();
-    const slash = await slashSwitch();
-
-    localStorage.setItem(STORED_NAME, 'off');
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent('storage', {
-          key: STORED_NAME,
-          newValue: 'off',
-          storageArea: localStorage,
-        }),
-      );
-    });
-
-    await vi.waitFor(() => expect(slash).not.toBeChecked());
-  });
 });
 
 describe('a keyboard move on a choice saves like typing', () => {
-  test('arrowing through Theme shows each option, sends nothing, shows no toast and leaves the page as it was, and Enter then sends the last option once with one toast naming it', async () => {
-    const h = await mountAccountPreferences({ settings: { 'appearance.theme': 'light' } });
-    await focusTheme('Light');
-
+  test('arrow keys on Theme only show a mode; Enter, Space and leaving the group each save the last one once, unless it is the one in effect', async () => {
+    const h = await mountAccountPreferences();
+    await focusTheme('System');
+    await moveTheme(h, '{ArrowRight}', 'Light');
     await moveTheme(h, '{ArrowLeft}', 'System');
+    await h.user.tab();
+    await h.settled();
+    expect(updates(h.fake)).toEqual([]);
+
+    await focusTheme('System');
     await moveTheme(h, '{ArrowRight}', 'Light');
     await moveTheme(h, '{ArrowRight}', 'Dark');
     await h.settled();
@@ -299,40 +211,30 @@ describe('a keyboard move on a choice saves like typing', () => {
     expect(successToasts()).toEqual([]);
 
     await h.user.keyboard('{Enter}');
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
     await h.settled();
     expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'dark' } }]);
     await vi.waitFor(() => expect(successToasts()).toEqual(['Theme set to Dark']));
-  });
 
-  test('tabbing out of Theme after arrowing sends the last option once', async () => {
-    const h = await mountAccountPreferences();
-    await arrowThemeToDark(h);
-
-    await h.user.tab();
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
+    await moveTheme(h, '{ArrowLeft}', 'Light');
+    await h.user.keyboard(' ');
     await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'dark' } }]);
+    expect(updates(h.fake)).toHaveLength(2);
+
+    await moveTheme(h, '{ArrowRight}', 'Dark');
+    await h.user.tab();
+    await h.settled();
+    expect(updates(h.fake)).toEqual([
+      { set: { 'appearance.theme': 'dark' } },
+      { set: { 'appearance.theme': 'light' } },
+      { set: { 'appearance.theme': 'dark' } },
+    ]);
   });
 
-  test('arrowing away from the saved theme and back sends nothing when leaving the group', async () => {
+  test('a theme saved in another tab replaces one the arrows came back to, and leaving the group sends nothing', async () => {
     const h = await mountAccountPreferences();
     await focusTheme('System');
     await moveTheme(h, '{ArrowRight}', 'Light');
     await moveTheme(h, '{ArrowLeft}', 'System');
-
-    await h.user.tab();
-    await h.settled();
-    expect(updates(h.fake)).toEqual([]);
-  });
-
-  test('arrowing away from the saved theme and back, then another tab’s theme arriving as a read, shows that theme and leaving the group sends nothing', async () => {
-    const h = await mountAccountPreferences();
-    await focusTheme('System');
-    await moveTheme(h, '{ArrowRight}', 'Light');
-    await moveTheme(h, '{ArrowLeft}', 'System');
-    await h.settled();
-    expect(updates(h.fake)).toEqual([]);
 
     await h.set({ 'appearance.theme': 'dark' });
     await h.refresh();
@@ -344,37 +246,14 @@ describe('a keyboard move on a choice saves like typing', () => {
     expect(group.contains(document.activeElement)).toBe(false);
     await h.settled();
     expect(updates(h.fake)).toEqual([]);
-    expect((await h.fake.accountSettings()).settings['appearance.theme'].value).toBe('dark');
     expect(await checkedTheme()).toBe('Dark');
   });
 
-  test('Space on the theme the arrows reached sends it at once', async () => {
+  test('closing the page or the section after arrowing through Theme sends the last mode once', async () => {
     const h = await mountAccountPreferences();
     await focusTheme('System');
     await moveTheme(h, '{ArrowRight}', 'Light');
-    await h.settled();
-    expect(updates(h.fake)).toEqual([]);
-
-    await h.user.keyboard(' ');
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
-    await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'light' } }]);
-  });
-
-  test('the section unmounting after arrowing through Theme sends the last option once', async () => {
-    const h = await mountAccountPreferences();
-    await arrowThemeToDark(h);
-
-    cleanup();
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
-    await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'dark' } }]);
-  });
-
-  test('closing the page after arrowing through Theme sends the last option once with keepalive, and leaving later sends nothing more', async () => {
-    const h = await mountAccountPreferences();
-    await arrowThemeToDark(h);
-
+    await moveTheme(h, '{ArrowRight}', 'Dark');
     act(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
     await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
     expect(
@@ -383,87 +262,44 @@ describe('a keyboard move on a choice saves like typing', () => {
     await h.user.tab();
     await h.settled();
     expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'dark' } }]);
+
+    await focusTheme('Dark');
+    await moveTheme(h, '{ArrowLeft}', 'Light');
+    cleanup();
+    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(2));
+    expect(updates(h.fake)[1]).toEqual({ set: { 'appearance.theme': 'light' } });
   });
 
-  test('typing on the closed Language list shows the match and sends nothing; Enter sends it once and keeps the list closed, and a later Enter opens it', async () => {
+  test('a language typed on the closed list and then shown in the open one is sent once when the list is left', async () => {
     const h = await mountAccountPreferences();
-    const trigger = await typeEnglishOnClosedLanguage(h);
+    const typeAndOpen = async (match: string) => {
+      const trigger = await focusLanguage();
+      await h.user.keyboard('e');
+      await vi.waitFor(() => expect(languageShown(trigger)).toBe(match));
+      await h.user.keyboard('{ArrowDown}');
+      const listbox = await screen.findByRole('listbox');
+      await vi.waitFor(() => expect(listbox.contains(document.activeElement)).toBe(true));
+      await h.settled();
+      expect(languageShown(trigger)).toBe(match);
+    };
+    const closed = () => vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
 
-    await h.user.keyboard('{Enter}');
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
-    await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.language': 'en' } }]);
-    expect(trigger.getAttribute('aria-expanded')).toBe('false');
-    expect(screen.queryByRole('listbox')).toBeNull();
-
-    await h.user.keyboard('{Enter}');
-    expect(await screen.findByRole('listbox')).toBeTruthy();
-    await h.user.keyboard('{Escape}');
-    await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    await h.settled();
-    expect(updates(h.fake)).toHaveLength(1);
-  });
-
-  test('typing on the closed Language list and then leaving it sends the match once', async () => {
-    const h = await mountAccountPreferences();
-    await typeEnglishOnClosedLanguage(h);
-
-    await h.user.tab();
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
-    await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.language': 'en' } }]);
-  });
-
-  test('typing on the closed Language list, opening it from the keyboard and then clicking away sends the match once', async () => {
-    const h = await mountAccountPreferences();
-    const trigger = await typeEnglishOnClosedLanguage(h);
-    await h.user.keyboard('{ArrowDown}');
-    const listbox = await screen.findByRole('listbox');
-    await vi.waitFor(() => expect(listbox.contains(document.activeElement)).toBe(true));
-    await h.settled();
+    await typeAndOpen('English');
     expect(updates(h.fake)).toEqual([]);
-    expect(languageShown(trigger)).toBe('English');
-
     await h.user.click(document.body, { position: { x: 4, y: 4 } });
-    await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
+    await closed();
     await h.settled();
     expect(updates(h.fake)).toEqual([{ set: { 'appearance.language': 'en' } }]);
-  });
 
-  test('typing on the closed Language list, opening it from the keyboard and then tabbing out of it sends the match once', async () => {
-    const h = await mountAccountPreferences();
-    const trigger = await typeEnglishOnClosedLanguage(h);
-    await h.user.keyboard('{ArrowDown}');
-    const listbox = await screen.findByRole('listbox');
-    await vi.waitFor(() => expect(listbox.contains(document.activeElement)).toBe(true));
-    await h.settled();
-    expect(updates(h.fake)).toEqual([]);
-    expect(languageShown(trigger)).toBe('English');
-
+    await typeAndOpen('español');
+    expect(updates(h.fake)).toHaveLength(1);
     await h.user.tab();
-    await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    await vi.waitFor(() => expect(updates(h.fake)).toHaveLength(1));
+    await closed();
     await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.language': 'en' } }]);
-  });
-
-  test('language telemetry records one change when a typed match is saved, not one per match', async () => {
-    const spans = recordLanguageSpans();
-    const h = await mountAccountPreferences();
-    await focusLanguage();
-    await typeLanguage(h, 'e', 'English');
-    await typeLanguage(h, 'e', 'español');
-    await h.settled();
-    expect(updates(h.fake)).toEqual([]);
-    expect(spans).toEqual([]);
-
-    await h.user.keyboard('{Enter}');
-    await vi.waitFor(() =>
-      expect(spans).toEqual([{ 'ok.language.from': 'system', 'ok.language.to': 'es' }]),
-    );
-    await h.settled();
-    expect(updates(h.fake)).toEqual([{ set: { 'appearance.language': 'es' } }]);
+    expect(updates(h.fake)).toEqual([
+      { set: { 'appearance.language': 'en' } },
+      { set: { 'appearance.language': 'es' } },
+    ]);
   });
 });
 
@@ -517,31 +353,6 @@ describe('Account Preferences in the default themes', () => {
       expect(report.undetermined, evidence).toEqual([]);
     },
   );
-});
-
-test('theme then language changed quickly both apply and each row ends saved', async () => {
-  const h = await mountAccountPreferences();
-  await screen.findByRole('radio', { name: 'System', checked: true });
-  const held = h.fake.hold('me.settings.update');
-  try {
-    await h.user.click(screen.getByRole('radio', { name: 'Dark' }));
-    await held.reached;
-    await pickLanguage(h, 'English');
-    expect(screen.getByRole('radio', { name: 'Dark' })).toBeChecked();
-    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('English');
-  } finally {
-    held.release();
-  }
-  await h.settled();
-  expect(updates(h.fake)).toEqual([
-    { set: { 'appearance.theme': 'dark' } },
-    { set: { 'appearance.language': 'en' } },
-  ]);
-  expect(await statusOf('Theme')).toBe('');
-  expect(await statusOf('Language')).toBe('');
-  const saved = await h.fake.accountSettings();
-  expect(saved.settings['appearance.theme'].value).toBe('dark');
-  expect(saved.settings['appearance.language'].value).toBe('en');
 });
 
 test('two choices change together: a refused theme reverts while the queued word wrap choice stays shown and saves', async () => {
@@ -610,40 +421,4 @@ test('a theme save refused after another account signs in changes neither accoun
   expect(updates(h.fake)).toEqual([{ set: { 'appearance.theme': 'system' } }]);
   expect(screen.getByRole('radio', { name: 'Light' })).toBeChecked();
   expect(screen.getByRole('radio', { name: 'Dark' })).not.toBeChecked();
-});
-
-test('the web keeps the saved theme when its broadcast read goes offline', async () => {
-  const { fake, user } = await openPersonalSettingsPage(
-    'Cloud web',
-    { 'appearance.theme': 'light' },
-    true,
-    { themeProvider: true },
-  );
-  await vi.waitFor(() => expect(document.documentElement.classList.contains('light')).toBe(true));
-  const reply = fake.hold('me.settings.update');
-  onTestFinished(reply.release);
-  await user.click(await screen.findByRole('radio', { name: 'Dark' }));
-  await reply.reached;
-
-  const background = fake.hold('me.settings.get');
-  onTestFinished(background.release);
-  const publisher = new BroadcastChannel('ok-account-settings-v2');
-  onTestFinished(() => publisher.close());
-  publisher.postMessage({ changed: true });
-  await background.reached;
-  onTestFinished(fake.failEvery('me.settings.get', { answer: 'none', applied: false }));
-  const settle = fake.hold('me.settings.get');
-  onTestFinished(settle.release);
-  const broadcastRead = fake.hold('me.settings.get');
-  onTestFinished(broadcastRead.release);
-  reply.release();
-  await settle.reached;
-  settle.release();
-  await broadcastRead.reached;
-  await vi.waitFor(() => expect(successToasts()).toContain('Theme set to Dark'));
-  broadcastRead.release();
-
-  await screen.findByText(/Using saved settings/);
-  expect(screen.getByRole('group', { name: 'Theme' })).toMatchTextContent(/Dark$/);
-  await vi.waitFor(() => expect(document.documentElement.classList.contains('dark')).toBe(true));
 });

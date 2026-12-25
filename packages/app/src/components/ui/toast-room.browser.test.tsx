@@ -24,10 +24,13 @@ import {
 import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
 import { toast } from '@/lib/toast';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 
 const MESSAGE = "Couldn't load account details.";
 const DESKTOP_DRAG_BAND_PX = 48;
+
+reduceMotionInThisFile();
 
 beforeAll(async () => {
   const style = document.createElement('style');
@@ -184,15 +187,6 @@ async function showDialogUnderToast(dialog: ReactElement) {
   return id;
 }
 
-test('a phone-width dialog keeps its footer and the toast action reachable while a toast shows', async () => {
-  await page.viewport(393, 740);
-  await showDialogUnderToast(<ReportDialog />);
-
-  expect(reachable(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
-  expect(reachable(screen.getByRole('button', { name: 'Send report' }))).toBe(true);
-  expect(reachable(screen.getByRole('button', { name: 'Try again' }))).toBe(true);
-});
-
 test('a phone-width alert dialog keeps its footer reachable while a toast shows', async () => {
   await page.viewport(393, 520);
   await showDialogUnderToast(
@@ -218,9 +212,12 @@ test('a phone-width alert dialog keeps its footer reachable while a toast shows'
   expect(reachable(screen.getByRole('button', { name: 'Try again' }))).toBe(true);
 });
 
-test('the dialog takes back the room once the last toast leaves', async () => {
+test('a phone-width dialog keeps its footer and the toast action reachable while a toast shows, and takes back the room once it leaves', async () => {
   await page.viewport(393, 740);
   const id = await showDialogUnderToast(<ReportDialog />);
+  expect(reachable(screen.getByRole('button', { name: 'Cancel' }))).toBe(true);
+  expect(reachable(screen.getByRole('button', { name: 'Send report' }))).toBe(true);
+  expect(reachable(screen.getByRole('button', { name: 'Try again' }))).toBe(true);
   const fullBottom = window.innerHeight - 16;
   expect(dialogRect().bottom).toBeLessThan(fullBottom - 40);
 

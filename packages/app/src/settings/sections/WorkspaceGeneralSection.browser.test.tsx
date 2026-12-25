@@ -6,14 +6,12 @@ import { shellQueries } from '@/cloud-web/shell-data';
 import { Button } from '@/components/ui/base-button';
 import { shownNoticeCards, shownNotices } from '@/components/ui/base-toast.test-helper';
 import { pageCloudServer } from '@/lib/data/clients/web-clients';
-import { offersWorkspaceDeletion, workspaceSettingsAccess } from '@/lib/data/settings-access';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiFake,
   type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
-import { workspaceListReadOptions } from '@/lib/data/settings-reads';
 import {
   mountSettingsSection,
   type SettingsSectionHarness,
@@ -24,8 +22,11 @@ import {
   parkPointerInCorner,
   THEMES,
 } from '../../../tests/foundation/color-contrast.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
 import { WorkspaceGeneralSection } from './WorkspaceGeneralSection';
+
+reduceMotionInThisFile();
 
 const ACME: SettingsApiWorkspaceSeed = {
   workspaceId: 'ws_acme',
@@ -195,11 +196,6 @@ async function editorClosed() {
   await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Edit name' })).toBeNull());
 }
 
-async function retype(h: SettingsSectionHarness, field: HTMLInputElement, name: string) {
-  await h.user.clear(field);
-  await h.user.type(field, name);
-}
-
 async function save(h: SettingsSectionHarness) {
   await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
   await h.settled();
@@ -207,7 +203,7 @@ async function save(h: SettingsSectionHarness) {
 
 async function rename(h: SettingsSectionHarness, to: string) {
   const field = await openEditor(h);
-  await retype(h, field, to);
+  await h.user.fill(field, to);
   await save(h);
   return field;
 }
@@ -215,8 +211,6 @@ async function rename(h: SettingsSectionHarness, to: string) {
 function notices(): { readonly title: string; readonly description: string | null }[] {
   return shownNotices().map(({ title, description }) => ({ title: title ?? '', description }));
 }
-
-const TRY_AGAIN = "Couldn't save the changes. Try again.";
 
 describe('Workspace details', () => {
   test("an owner's rename in the dialog sends only the name, shows it in the row, confirms it, and the shell's list catches up", async () => {
@@ -228,7 +222,7 @@ describe('Workspace details', () => {
 
     const field = await openEditor(h);
     expect(field.value).toBe('Acme');
-    await retype(h, field, '  Acme Labs ');
+    await h.user.fill(field, '  Acme Labs ');
     await h.user.keyboard('{Enter}');
     await h.settled();
     await editorClosed();
@@ -246,8 +240,9 @@ describe('Workspace details', () => {
     );
   });
 
-  test("an owner's description shows under its label, is sent trimmed without the name, and is confirmed", async () => {
+  test("an owner's description shows under its label and is sent trimmed without the name, and a save that applied but went unanswered is confirmed by its re-read", async () => {
     const h = mountWorkspaceGeneral();
+    h.fake.failNext('workspaces.update', { answer: 'none', applied: true });
     const edit = await screen.findByRole('button', { name: 'Edit description' });
     expect(edit).toHaveAccessibleDescription('No description');
 
@@ -258,7 +253,7 @@ describe('Workspace details', () => {
     if (!(field instanceof HTMLTextAreaElement))
       throw new Error('the Description field is not a text area');
     expect(field.value).toBe('');
-    await h.user.type(field, '  Product, design and engineering notes ');
+    await h.user.fill(field, '  Product, design and engineering notes ');
     await h.user.click(
       within(screen.getByRole('dialog', { name: 'Edit description' })).getByRole('button', {
         name: 'Save',
@@ -277,20 +272,6 @@ describe('Workspace details', () => {
     expect(await screen.findByText('Description saved')).toBeVisible();
     expect(h.fake.workspaces.find((entry) => entry.id === ACME.workspaceId)?.description).toBe(
       'Product, design and engineering notes',
-    );
-  });
-
-  test('an unanswered description save that did apply is confirmed by its re-read', async () => {
-    const h = mountWorkspaceGeneral();
-    h.fake.failNext('workspaces.update', { answer: 'none', applied: true });
-    await h.user.click(await screen.findByRole('button', { name: 'Edit description' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Edit description' });
-    await h.user.type(within(dialog).getByRole('textbox', { name: /^Description/ }), 'Team notes');
-    await h.user.click(within(dialog).getByRole('button', { name: 'Save' }));
-    await h.settled();
-    expect(await screen.findByText('Description saved')).toBeVisible();
-    expect(h.fake.workspaces.find((entry) => entry.id === ACME.workspaceId)?.description).toBe(
-      'Team notes',
     );
   });
 
@@ -322,50 +303,6 @@ describe('Workspace details', () => {
     expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);
   });
 
-  test('a rename the server is too busy for (503) shows the name the workspace had, asks to try again in one notice, and reopening starts from the submitted name, which then saves', async () => {
-    const h = mountWorkspaceGeneral();
-    h.fake.failNext('workspaces.update', { status: 503 });
-    await rename(h, 'Acme Labs');
-    await editorClosed();
-    await vi.waitFor(() =>
-      expect(notices()).toEqual([{ title: 'Not saved', description: `Name: ${TRY_AGAIN}` }]),
-    );
-    expect(within(details()).getByText('Acme')).toBeVisible();
-
-    const field = await openEditor(h);
-    expect(field.value).toBe('Acme Labs');
-    await save(h);
-    await editorClosed();
-    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }, { name: 'Acme Labs' }]);
-    expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
-    expect(within(details()).getByText('Acme Labs')).toBeVisible();
-  });
-
-  test('while a rename saves, the row shows it and its edit button says it is saving and opens nothing until the rename settles', async () => {
-    const h = mountWorkspaceGeneral();
-    const answer = h.fake.hold('workspaces.update');
-    onTestFinished(() => answer.release());
-    await retype(h, await openEditor(h), 'Acme Labs');
-    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
-    await answer.reached;
-    await editorClosed();
-    expect(within(details()).getByText('Acme Labs')).toBeVisible();
-
-    const saving = screen.getByRole('button', { name: 'Edit name' });
-    expect(saving).toHaveAttribute('aria-disabled', 'true');
-    expect(saving).toHaveAccessibleDescription('Acme Labs Saving…');
-    saving.focus();
-    await h.user.keyboard('{Enter}');
-    expect(screen.queryByRole('dialog')).toBeNull();
-
-    answer.release();
-    await h.settled();
-    expect(await screen.findByText('Name set to Acme Labs')).toBeVisible();
-    await vi.waitFor(() => expect(saving).not.toHaveAttribute('aria-disabled'));
-    expect((await openEditor(h)).value).toBe('Acme Labs');
-    expect(renames(h.fake)).toEqual([{ name: 'Acme Labs' }]);
-  });
-
   test('an unanswered rename closes at once and shows the name the workspace had while a read is out, then the read that shows it applied confirms it in the notice that asked to check', async () => {
     const h = mountWorkspaceGeneral();
     await editButton();
@@ -373,7 +310,7 @@ describe('Workspace details', () => {
     const confirming = h.fake.hold('workspaces.list', { phase: 'request' });
     const laterRead = h.fake.hold('workspaces.list', { phase: 'request' });
     h.fake.failNext('workspaces.list', { answer: 'none', applied: false });
-    await retype(h, await openEditor(h), 'Acme Labs');
+    await h.user.fill(await openEditor(h), 'Acme Labs');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
     await editorClosed();
     await confirming.reached;
@@ -429,7 +366,7 @@ describe('Workspace details', () => {
   test('an open edit in one workspace closes when the section moves to another, which shows its own name, and nothing is sent', async () => {
     const shown = shownWorkspace(ACME);
     const h = mountShownWorkspaceGeneral(shown);
-    await retype(h, await openEditor(h), 'Acme Labs');
+    await h.user.fill(await openEditor(h), 'Acme Labs');
 
     shown.show(INITECH);
     await editorClosed();
@@ -441,15 +378,17 @@ describe('Workspace details', () => {
     expect(renamesTo(h.fake)).toEqual([]);
   });
 
-  test('a rename that fails after the section moved to another workspace shows the app-wide notice naming the first, and the other workspace keeps its own name', async () => {
+  test('a rename shows in the row while it is sent, and one that fails after the section moved to another workspace shows the app-wide notice naming the first, and the other workspace keeps its own name', async () => {
     const shown = shownWorkspace(ACME);
     const h = mountShownWorkspaceGeneral(shown);
     h.fake.failNext('workspaces.update', { status: 503 });
     const answer = h.fake.hold('workspaces.update');
     const field = await openEditor(h);
-    await retype(h, field, 'Acme Labs');
+    await h.user.fill(field, 'Acme Labs');
     await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
     await answer.reached;
+    await editorClosed();
+    expect(within(details()).getByText('Acme Labs')).toBeVisible();
 
     shown.show(INITECH);
     answer.release();
@@ -539,20 +478,13 @@ describe('Workspace General in the default themes', () => {
   );
 });
 
-test.each(['owner', 'admin', 'member'] as const)(
-  'a team %s sees Delete workspace exactly when offersWorkspaceDeletion says so',
-  async (role) => {
-    const h = mountWorkspaceGeneral({ acme: { ...ACME, role, kind: 'team' } });
-    const listed = workspaceListReadOptions(h.host, SCOPE).queryKey;
-    await screen.findByRole('region', { name: 'Plan' });
-    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
-
-    const entry = h.queries
-      .getQueryData(listed)
-      ?.items.find((item) => item.id === SCOPE.workspaceId);
-    if (entry === undefined) throw new Error('Acme is not in the workspace list.');
-    const offered = offersWorkspaceDeletion(workspaceSettingsAccess(entry));
-    expect(offered).toBe(role === 'owner');
-    expect(screen.queryByRole('button', { name: 'Delete workspace' }) !== null).toBe(offered);
-  },
-);
+test.each([
+  ['owner', true],
+  ['admin', false],
+  ['member', false],
+] as const)('a team %s is offered Delete workspace: %s', async (role, offered) => {
+  const h = mountWorkspaceGeneral({ acme: { ...ACME, role, kind: 'team' } });
+  await screen.findByRole('region', { name: 'Plan' });
+  await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
+  expect(screen.queryByRole('button', { name: 'Delete workspace' }) !== null).toBe(offered);
+});

@@ -144,7 +144,7 @@ test('a downloaded update waits for the person to choose Relaunch, and stays off
   expect(bridge.requests.relaunchNow).toBe(2);
 });
 
-test('a relaunch shows where it is, whichever window or dialog started it, and offers no second one until it fails', async () => {
+test('a relaunch shows where it is, whichever window or dialog started it, and offers no second one until it fails or hands the install back', async () => {
   const bridge = startApp();
   const { notice, step } = await openAbout();
   const progress = () => within(notice).queryByRole('progressbar', { name: 'Download progress' });
@@ -172,17 +172,12 @@ test('a relaunch shows where it is, whichever window or dialog started it, and o
   act(() => bridge.updateEvents.relaunchFailed({ version: '1.5.0', message: 'timed out' }));
   expect(step).toHaveTextContent('Version 1.5.0 is ready');
   expect(within(notice).getByRole('button', { name: 'Relaunch' })).toBeVisible();
-  expect(bridge.requests.relaunchNow).toBe(0);
-});
 
-test('a relaunch that hands the install back to the person offers Relaunch again, also for a newer build', async () => {
-  const bridge = startApp();
-  const { notice } = await openAbout();
-  act(() => bridge.updateEvents.downloaded({ version: '1.4.0' }));
-  act(() => bridge.updateEvents.fetchingLatest({ version: '1.4.0' }));
+  act(() => bridge.updateEvents.fetchingLatest({ version: '1.5.0' }));
   expect(within(notice).queryByRole('button')).toBeNull();
-  act(() => bridge.updateEvents.downloaded({ version: '1.5.0', relaunchEnded: true }));
+  act(() => bridge.updateEvents.downloaded({ version: '1.6.0', relaunchEnded: true }));
   expect(within(notice).getByRole('button', { name: 'Relaunch' })).toBeVisible();
+  expect(bridge.requests.relaunchNow).toBe(0);
 });
 
 test('a failed check still explains itself when the update on offer turns out not to be installable', async () => {

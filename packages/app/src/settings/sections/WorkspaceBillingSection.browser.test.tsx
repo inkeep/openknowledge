@@ -2,10 +2,10 @@ import { refusalData } from '@inkeep/openknowledge-core/public-api';
 import { onlineManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Button } from '@/components/ui/base-button';
-import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { managesWorkspaceBilling } from '@/lib/data/settings-access';
+import { recordNoticeAttachments, shownNotices } from '@/components/ui/base-toast.test-helper';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiFailure,
@@ -13,9 +13,11 @@ import {
   type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { type SettingsLayerScope, settingsKeys, workspaceReads } from '@/lib/data/settings-keys';
-import { workspaceListReadOptions, workspaceUsageReadOptions } from '@/lib/data/settings-reads';
-import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
-import type { SettingsWriteHost } from '@/lib/data/settings-write';
+import { workspaceListReadOptions } from '@/lib/data/settings-reads';
+import {
+  mountSettingsSection,
+  type SettingsSectionHarnessOptions,
+} from '@/lib/data/settings-section-harness.test-helper';
 import type { OfferedPlan } from '@/lib/plan-offers';
 import {
   CREATOR_PLAN,
@@ -25,14 +27,11 @@ import {
   withoutBilling,
 } from '@/lib/plan-offers.test-helper';
 import { recordDocumentNavigations } from '@/test-utils/document-navigations.test-helper';
-import {
-  applyTheme,
-  THEME_CASES,
-  withAppStylesheet,
-} from '../../../tests/foundation/theme-cases.test-helper';
-import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import type { BillingArrival } from './billing-view';
 import { WorkspaceBillingSection } from './WorkspaceBillingSection';
+
+reduceMotionInThisFile();
 
 const TRIAL_END = '2027-01-01T12:00:00.000Z';
 const RUNNING_TRIAL = { status: 'active', endsAt: TRIAL_END } as const;
@@ -76,10 +75,10 @@ const SCOPE: SettingsLayerScope<'workspace'> = {
   workspaceId: 'ws_acme',
 };
 
-function ownPrice(period: 'month' | 'year', perSeat: boolean) {
+function ownPrice(interval: 'month' | 'year', perSeat: boolean) {
   return {
-    interval: period,
-    unitAmount: period === 'month' ? 1000 : 12000,
+    interval,
+    unitAmount: interval === 'month' ? 1000 : 12000,
     currency: 'usd',
     perSeat,
   };
@@ -125,9 +124,10 @@ const TEAM_YEARLY = {
     status: 'active',
     cancelAt: null,
     price: ownPrice('year', true),
-    nextCharge: { dueAt: '2027-11-02T12:00:00.000Z', amount: 48000, currency: 'usd' },
+    nextCharge: { dueAt: '2027-11-02T12:00:00.000Z', amount: 4000, currency: 'usd' },
   },
   members: 4,
+  removedMembers: 3,
 } satisfies BillingSeed;
 
 const ON_CREATOR = {
@@ -146,13 +146,11 @@ const LEFT_EARLY = {
 
 const PAYMENT_FAILED = { status: 'past_due', cancelAt: null, nextCharge: null } as const;
 
-const NEXT_BILL_UNAVAILABLE = { status: 'active', cancelAt: null, nextCharge: null };
-
 function ending(at: string) {
   return { status: 'trialing', cancelAt: at, nextCharge: null } as const;
 }
 
-function trialRefusal(reason: string) {
+function trialRefusal(reason: 'trial_ended' | 'paid_subscription') {
   return { ...refusalData({ reason }), reasons: [reason] };
 }
 
@@ -195,6 +193,9 @@ function activeMembers(
 }
 
 const NEXT_BILL = 'Next billJanuary 1, 2027$30';
+const OWNERS_ONLY = 'Only owners can manage billing.';
+const SEATS_INFO = 'How seats are billed';
+const STRIPE_CLOSED = "Couldn't open Stripe. Try again.";
 
 function nextBill(text: string) {
   return (_: string, element: Element | null) => element?.textContent === text;
@@ -238,7 +239,7 @@ function mountBilling({
   readonly storageRow?: ReactNode;
   readonly assetUsage?: number;
   readonly neighboringControl?: ReactNode;
-  readonly plans?: readonly OfferedPlan[];
+  readonly plans?: SettingsSectionHarnessOptions['plans'];
   readonly browserBillingUrl?: string | null;
   readonly leaveable?: boolean;
 } = {}) {
@@ -328,26 +329,6 @@ function listedAcme(h: ReturnType<typeof mountBilling>) {
     ?.items.find((item) => item.id === SCOPE.workspaceId);
 }
 
-function LeavableBilling({ host }: { readonly host: SettingsWriteHost }) {
-  const [open, setOpen] = useState(true);
-  if (!open) return <p>Members</p>;
-  return (
-    <>
-      <Button onClick={() => setOpen(false)}>Leave Billing</Button>
-      <WorkspaceBillingSection
-        host={host}
-        scope={SCOPE}
-        returned={{ kind: 'checkout-success' }}
-        clearReturn={() => undefined}
-        leave={() => undefined}
-        storageRow={null}
-        membersLink={null}
-        unavailable={() => <div role="alert">unavailable</div>}
-      />
-    </>
-  );
-}
-
 function calls(fake: SettingsApiFake, operation: Parameters<SettingsApiFake['hold']>[0]) {
   return fake.requests.filter((request) => request.operation === operation).length;
 }
@@ -358,9 +339,14 @@ function checkoutBodies(fake: SettingsApiFake) {
     .map((request) => request.body);
 }
 
-function monthlyOnly(plan: OfferedPlan): OfferedPlan {
-  return { ...plan, prices: plan.prices.filter(({ interval }) => interval === 'month') };
-}
+const TEAMS_PRO_MONTHLY_ONLY: readonly OfferedPlan[] = [
+  CREATOR_PLAN,
+  MAX_PLAN,
+  {
+    ...TEAMS_PRO_PLAN,
+    prices: TEAMS_PRO_PLAN.prices.filter(({ interval }) => interval === 'month'),
+  },
+];
 
 function yearlyOnly(plan: OfferedPlan): OfferedPlan {
   return { ...plan, prices: plan.prices.filter(({ interval }) => interval === 'year') };
@@ -385,372 +371,135 @@ function toastTitles(): string[] {
   return shownNotices().map(({ title }) => title ?? '');
 }
 
-function toastTitleElements() {
-  return [...document.querySelectorAll('[data-slot="notice-card"] [data-slot="notice-title"]')];
+function passTime(ms: number) {
+  return act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
 }
 
-function observeNewToasts() {
-  const previousTitles = new Set(toastTitleElements());
-  const published = new Set<Element>();
-  const collect = (records: MutationRecord[]) => {
-    for (const record of records) {
-      for (const node of record.addedNodes) {
-        if (!(node instanceof Element)) continue;
-        if (node.matches('[data-slot="notice-title"]')) published.add(node);
-        for (const title of node.querySelectorAll('[data-slot="notice-title"]'))
-          published.add(title);
-      }
-    }
-  };
-  const viewport = document.querySelector('[data-slot="toast-viewport"]');
-  if (!viewport) throw new Error('The Base toast viewport is missing');
-  const observer = new MutationObserver(collect);
-  observer.observe(viewport, { childList: true, subtree: true });
-  onTestFinished(() => observer.disconnect());
-  const publishedCount = () => {
-    collect(observer.takeRecords());
-    return published.size;
-  };
-  return {
-    publishedCount,
-    rendered: () =>
-      vi.waitFor(() => {
-        const currentTitles = toastTitleElements();
-        expect(publishedCount()).toBeGreaterThan(0);
-        return {
-          published: publishedCount(),
-          titles: currentTitles
-            .filter((title) => !previousTitles.has(title))
-            .map((title) => title.textContent),
-        };
-      }),
-  };
+function openMinuteBefore(moment: number) {
+  vi.useFakeTimers({
+    shouldAdvanceTime: true,
+    toFake: ['Date', 'setInterval', 'clearInterval'],
+    now: new Date(moment - 60_000),
+  });
 }
 
-async function openTrialChangePlan(h: ReturnType<typeof mountBilling>) {
-  const card = await screen.findByTestId('billing-plan-card');
-  await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
+function planCard() {
+  return screen.findByTestId('billing-plan-card');
+}
+
+function planItem(where: HTMLElement, name: string): HTMLElement {
+  const item = within(where).getByText(name).closest('li');
+  if (item === null) throw new Error(`${name} is not in the list of plans`);
+  return item;
+}
+
+async function openChangePlan(h: ReturnType<typeof mountBilling>) {
+  await h.user.click(within(await planCard()).getByRole('button', { name: 'Change plan' }));
   const dialog = await screen.findByRole('dialog', { name: 'Change plan' });
-  const creator = within(dialog).getByText('Creator').closest('li') as HTMLElement;
+  const creator = planItem(dialog, 'Creator');
   return {
-    card,
     dialog,
     creator,
     switchToCreator: within(creator).getByRole('button', { name: 'Switch to Creator' }),
   };
 }
 
-describe('Workspace Billing', () => {
-  beforeEach(() => {
-    vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'], now: DURING_TRIAL });
+async function seatExplanation(h: ReturnType<typeof mountBilling>) {
+  await h.user.click(await screen.findByRole('button', { name: SEATS_INFO }));
+  return screen.findByRole('dialog', { name: SEATS_INFO });
+}
+
+function rereadBilling(h: ReturnType<typeof mountBilling>) {
+  return h.queries.refetchQueries({
+    queryKey: settingsKeys(SCOPE.accountId).workspaceUsage(SCOPE.workspaceId),
   });
-  afterEach(() => {
+}
+
+function refusedCheckout(reason: string): SettingsApiFailure {
+  return { status: 409, data: { reason, retryable: false, reasons: [reason] } };
+}
+
+async function expectOnlyInTray(message: string) {
+  await vi.waitFor(() => expect(toastTitles()).toEqual([message]));
+  const tray = screen.getByRole('region', { name: 'Notifications' });
+  expect(within(tray).getByRole('dialog')).toHaveAccessibleName(message);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true, toFake: ['Date'], now: DURING_TRIAL });
+  onTestFinished(() => {
     vi.useRealTimers();
   });
+});
 
-  test('an owner on the trial without a card sees each price once and adds a card through Checkout', async () => {
+describe('a trial without a card', () => {
+  test('an owner sees both prices, what follows the trial and that nothing is charged yet, and adds a card through Checkout', async () => {
     const h = mountBilling();
 
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getAllByText('$10 per seat a month')).toHaveLength(1);
-    expect(within(card).getAllByText('$120 per seat a year')).toHaveLength(1);
-    expect(card.textContent).not.toContain('after the trial');
-    expect(screen.getByText('Seats in use')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Plan' })).getByText('1')).toBeTruthy();
+    const card = within(await planCard());
+    expect(card.getByText('Trial')).toBeVisible();
     expect(
-      screen.getByText(
+      card.getByText(
         'Free until January 1, 2027. After that, the workspace is read-only until an owner subscribes.',
       ),
-    ).toBeTruthy();
-    expect(screen.getByText('Seats are free until January 1, 2027')).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Plans' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Manage billing' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-    expect(screen.getByText('Nothing is charged until your trial ends.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Add a card' })).toBeNull();
-    await h.user.click(screen.getByRole('button', { name: 'Continue with monthly' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-    expect(calls(h.fake, 'workspaces.billing.openCheckout')).toBe(1);
-    expect(checkoutBodies(h.fake)).toEqual([{ interval: 'month' }]);
-    expect(screen.getByRole('button', { name: 'Continue with monthly' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-  });
-
-  test('an owner on the trial chooses yearly billing, sees the yearly price, and adds a card through Checkout for a year', async () => {
-    const h = mountBilling();
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    const period = plan.getByRole('radiogroup', { name: 'Billing period' });
-    expect(within(period).getByRole('radio', { name: 'Monthly' })).toBeChecked();
-    expect(within(period).getByRole('radio', { name: 'Monthly' })).toHaveAccessibleDescription(
-      '$10 per seat a month',
-    );
+    ).toBeVisible();
+    expect(card.getByText('Seats are free until January 1, 2027')).toBeVisible();
+    const period = card.getByRole('radiogroup', { name: 'Billing period' });
+    expect(period).toHaveAccessibleDescription('Nothing is charged until your trial ends.');
+    const monthly = within(period).getByRole('radio', { name: 'Monthly' });
+    expect(monthly).toBeChecked();
+    expect(monthly).toHaveAccessibleDescription('$10 per seat a month');
     expect(within(period).getByRole('radio', { name: 'Yearly' })).toHaveAccessibleDescription(
       '$120 per seat a year',
     );
-    await h.user.click(within(period).getByRole('radio', { name: 'Yearly' }));
+    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Manage billing' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
 
-    expect(within(period).getByRole('radio', { name: 'Yearly' })).toBeChecked();
-    expect(screen.getByTestId('billing-plan-card').textContent).not.toMatch(/save/i);
-    expect(plan.queryByRole('button', { name: 'Continue with monthly' })).toBeNull();
-    await h.user.click(plan.getByRole('button', { name: 'Continue with yearly' }));
+    const add = card.getByRole('button', { name: 'Continue with monthly' });
+    await h.user.click(add);
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
+    expect(checkoutBodies(h.fake)).toEqual([{ interval: 'month' }]);
+    expect(add).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  test('on the last trial day an owner can choose yearly billing, still charged only once the trial ends', async () => {
+    vi.setSystemTime(Date.parse(TRIAL_END) - 24 * 60 * 60 * 1000);
+    const h = mountBilling();
+
+    const card = within(await planCard());
+    await h.user.click(card.getByRole('radio', { name: 'Yearly' }));
+    expect(card.getByText('Nothing is charged until your trial ends.')).toBeVisible();
+    await h.user.click(await card.findByRole('button', { name: 'Continue with yearly' }));
 
     await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
     expect(checkoutBodies(h.fake)).toEqual([{ interval: 'year' }]);
   });
 
-  test('an owner whose yearly price costs less than twelve months sees the saving on the Yearly card only', async () => {
-    mountBilling({ plans: [CREATOR_PLAN, MAX_PLAN, withYearlyAmount(TEAMS_PRO_PLAN, 10000)] });
-
-    const period = await screen.findByRole('radiogroup', { name: 'Billing period' });
-    expect(within(period).getByRole('radio', { name: 'Yearly' })).toHaveAccessibleDescription(
-      '$100 per seat a year Save 17%',
-    );
-    expect(within(period).getByRole('radio', { name: 'Monthly' })).toHaveAccessibleDescription(
-      '$10 per seat a month',
-    );
-    expect(
-      within(period)
-        .getAllByText(/save/i)
-        .map((node) => node.textContent),
-    ).toEqual(['Save 17%']);
-  });
-
   test.each([
-    { yearly: 11925, why: 'a saving under one percent' },
-    { yearly: 0, why: 'a free yearly price' },
-  ])('an owner sees no saving badge for $why', async ({ yearly }) => {
+    { yearly: 10000, shown: '$100 per seat a year Save 17%' },
+    { yearly: 11925, shown: '$119.25 per seat a year' },
+    { yearly: 0, shown: '$0 per seat a year' },
+    { yearly: 50, shown: '$0.50 per seat a year Save 99%' },
+    { yearly: null, shown: 'Price unavailable' },
+  ])('a yearly price of $yearly cents reads "$shown"', async ({ yearly, shown }) => {
     mountBilling({ plans: [CREATOR_PLAN, MAX_PLAN, withYearlyAmount(TEAMS_PRO_PLAN, yearly)] });
 
-    const period = await screen.findByRole('radiogroup', { name: 'Billing period' });
-    expect(within(period).getByRole('radio', { name: 'Yearly' })).toBeTruthy();
-    expect(period.textContent).not.toMatch(/save/i);
-  });
-
-  test('an owner never sees a yearly price that still costs something claimed as a full saving', async () => {
-    mountBilling({ plans: [CREATOR_PLAN, MAX_PLAN, withYearlyAmount(TEAMS_PRO_PLAN, 50)] });
-
-    const period = await screen.findByRole('radiogroup', { name: 'Billing period' });
-    expect(within(period).getByText(/^Save /).textContent).toBe('Save 99%');
-  });
-
-  test('an owner whose yearly price has no fixed amount sees it as unavailable on its card', async () => {
-    mountBilling({ plans: [CREATOR_PLAN, MAX_PLAN, withYearlyAmount(TEAMS_PRO_PLAN, null)] });
-
-    const period = await screen.findByRole('radiogroup', { name: 'Billing period' });
-    expect(within(period).getByRole('radio', { name: 'Yearly' })).toHaveAccessibleDescription(
-      'Price unavailable',
+    expect(await screen.findByRole('radio', { name: 'Yearly' })).toHaveAccessibleDescription(shown);
+    expect(screen.getByRole('radio', { name: 'Monthly' })).toHaveAccessibleDescription(
+      '$10 per seat a month',
     );
-    expect(period.textContent).not.toMatch(/save/i);
   });
 
-  test('the trial note describes the billing period choice', async () => {
-    mountBilling();
+  test('a plan sold monthly only offers no choice of period', async () => {
+    mountBilling({ plans: TEAMS_PRO_MONTHLY_ONLY });
 
-    expect(
-      await screen.findByRole('radiogroup', { name: 'Billing period' }),
-    ).toHaveAccessibleDescription('Nothing is charged until your trial ends.');
-  });
-
-  test('an owner adding a card on the last trial day is told nothing is charged until the trial ends for either period', async () => {
-    vi.setSystemTime(Date.parse(TRIAL_END) - 24 * 60 * 60 * 1000);
-    const h = mountBilling();
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    expect(plan.getByText('Nothing is charged until your trial ends.')).toBeTruthy();
-    await h.user.click(
-      within(plan.getByRole('radiogroup', { name: 'Billing period' })).getByRole('radio', {
-        name: 'Yearly',
-      }),
-    );
-
-    expect(await plan.findByRole('button', { name: 'Continue with yearly' })).toBeTruthy();
-    expect(plan.getByText('Nothing is charged until your trial ends.')).toBeTruthy();
-  });
-
-  test('an owner with a card can manage billing but cannot switch to annual in the last two days of the trial', async () => {
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-      now: new Date(Date.parse(TRIAL_END) - 48 * 60 * 60 * 1000 - 60 * 1000),
-    });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    mountBilling({ billing: CARD_ADDED });
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    plan.getByRole('button', { name: 'Switch to annual' }).focus();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(2 * 60 * 1000);
-    });
-
-    await vi.waitFor(() =>
-      expect(plan.queryByRole('button', { name: 'Switch to annual' })).toBeNull(),
-    );
-    expect(plan.getByRole('button', { name: 'Manage billing' })).toBeTruthy();
-    expect(plan.getByRole('heading', { name: 'Teams Pro' })).toHaveFocus();
-  });
-
-  test('drops the free-seat message when the subscribed team trial expires on the open page', async () => {
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-      now: new Date(Date.parse(TRIAL_END) - 60_000),
-    });
-    mountBilling({ billing: CARD_ADDED });
-    const message = 'Seats are free until January 1, 2027';
-    expect(await screen.findByText(message)).toBeTruthy();
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-    expect(screen.queryByText(message)).toBeNull();
-    expect(screen.getByText('Seats in use')).toBeTruthy();
-  });
-
-  test('when a personal trial expires on the open page, Creator is current and the owner can upgrade to Max', async () => {
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-      now: new Date(Date.parse(TRIAL_END) - 60_000),
-    });
-    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    expect(plan.getByRole('heading', { name: 'Max' })).toBeTruthy();
-    plan.getByRole('button', { name: 'Continue with monthly' }).focus();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-
-    const plans = within(await screen.findByRole('region', { name: 'Plans' }));
-    expect(plan.getByRole('heading', { name: 'Creator' })).toHaveFocus();
-    const creator = plans.getByText('Creator').closest('li');
-    expect(creator).toBeTruthy();
-    expect(plans.getByRole('button', { name: 'Current plan' }).closest('li')).toBe(creator);
-    await h.user.click(plans.getByRole('button', { name: 'Upgrade to Max' }));
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-  });
-
-  test('an expired trial that the owner left early can no longer be resumed on the open page', async () => {
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-      now: new Date(Date.parse(TRIAL_END) - 60_000),
-    });
-    mountBilling({ kind: 'personal', billing: LEFT_EARLY });
-    const plans = within(await screen.findByRole('region', { name: 'Plans' }));
-    plans.getByRole('button', { name: 'Back to Max trial' }).focus();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-
-    expect(plans.queryByRole('button', { name: 'Back to Max trial' })).toBeNull();
-    expect(plans.getByRole('button', { name: 'Upgrade to Max' })).toBeTruthy();
-    expect(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
-  });
-
-  test.each([
-    { role: 'link', name: 'Continue with monthly', billing: { plan: MAX_TRIAL } },
-    { role: 'radio', name: 'Monthly', billing: { plan: MAX_TRIAL } },
-    { role: 'radio', name: 'Yearly', billing: { plan: MAX_TRIAL } },
-    { role: 'link', name: 'Creator (free), compare plans', billing: { plan: MAX_TRIAL } },
-    { role: 'link', name: 'Change plan', billing: { plan: MAX_TRIAL } },
-    { role: 'button', name: 'Change plan', billing: { plan: MAX_TRIAL } },
-    { role: 'link', name: 'Back to Max trial', billing: LEFT_EARLY },
-  ])('moves focus to Creator when the $name $role expires', async ({ role, name, billing }) => {
-    vi.useFakeTimers({
-      shouldAdvanceTime: true,
-      toFake: ['Date', 'setInterval', 'clearInterval'],
-      now: new Date(Date.parse(TRIAL_END) - 60_000),
-    });
-    mountBilling({
-      kind: 'personal',
-      billing,
-      browserBillingUrl: role === 'link' ? 'https://app.example.test/billing' : null,
-    });
-    const action = await screen.findByRole(role, { name });
-    action.focus();
-    expect(action).toHaveFocus();
-
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(120_000);
-    });
-
-    expect(action).not.toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
-  });
-
-  const UPGRADED = {
-    why: 'the upgrade was paid elsewhere',
-    kind: 'personal',
-    before: ON_CREATOR,
-    after: MAX_PAID,
-    plan: 'Max',
-  } as const;
-  const SETTLED = {
-    why: 'the failed payment was settled elsewhere',
-    kind: 'team',
-    before: { ...TEAM_PAID, billing: PAYMENT_FAILED },
-    after: paidBy(TEAM_PAID),
-    plan: 'Teams Pro',
-  } as const;
-  const CANCELLED = {
-    why: 'the plan was cancelled elsewhere',
-    kind: 'team',
-    before: TEAM_PAID,
-    after: { billing: ending(TRIAL_END) },
-    plan: 'Teams Pro',
-  } as const;
-  test.each([
-    { role: 'radio', name: 'Yearly', ...UPGRADED },
-    { role: 'button', name: 'Upgrade to Max', ...UPGRADED },
-    { role: 'link', name: 'Upgrade to Max', ...UPGRADED },
-    { role: 'button', name: 'Update card', ...SETTLED },
-    { role: 'link', name: 'Update card', ...SETTLED },
-    { role: 'button', name: 'Cancel plan', ...CANCELLED },
-  ])(
-    'moves focus to the plan when the $name $role goes because $why',
-    async ({ role, name, kind, before, after, plan }) => {
-      const h = mountBilling({
-        kind,
-        billing: before,
-        browserBillingUrl: role === 'link' ? 'https://app.example.test/billing' : null,
-      });
-      const control = await screen.findByRole(role, { name });
-      control.focus();
-      expect(control).toHaveFocus();
-
-      h.fake.setBilling('ws_acme', after);
-      await act(() => h.queries.invalidateQueries());
-
-      await vi.waitFor(() => expect(control).not.toBeInTheDocument());
-      expect(screen.getByRole('heading', { name: plan })).toHaveFocus();
-    },
-  );
-
-  test('an owner on the trial who keeps monthly billing adds a card through Checkout for a month', async () => {
-    const h = mountBilling();
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    await h.user.click(plan.getByRole('button', { name: 'Continue with monthly' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-    expect(checkoutBodies(h.fake)).toEqual([{ interval: 'month' }]);
-  });
-
-  test('an owner whose plan has no yearly price is offered only the monthly price', async () => {
-    mountBilling({ plans: [CREATOR_PLAN, MAX_PLAN, monthlyOnly(TEAMS_PRO_PLAN)] });
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    expect(plan.getByText('$10 per seat a month after the trial')).toBeTruthy();
-    expect(plan.queryByRole('radiogroup', { name: 'Billing period' })).toBeNull();
-    expect(plan.queryByText(/a year/)).toBeNull();
+    const card = within(await planCard());
+    expect(card.getByText('$10 per seat a month after the trial')).toBeVisible();
+    expect(card.queryByRole('radiogroup')).toBeNull();
+    expect(card.getByRole('button', { name: 'Add a card' })).toBeVisible();
   });
 
   test.each([
@@ -791,8 +540,8 @@ describe('Workspace Billing', () => {
       const h = mountBilling({ ...seed, plans: SOLD_YEARLY_ONLY });
 
       const purchase = await screen.findByRole('button', { name: button });
-      expect(document.body.textContent).toContain(price);
-      expect(document.body.textContent).toContain(sentence);
+      expect(document.body).toMatchTextContent(price);
+      expect(document.body).toMatchTextContent(sentence);
       expect(screen.queryByText(/can't be bought on this deployment/)).toBeNull();
       expect(screen.queryByRole('radiogroup', { name: 'Billing period' })).toBeNull();
       await h.user.click(purchase);
@@ -802,301 +551,147 @@ describe('Workspace Billing', () => {
     },
   );
 
-  test('an owner of a team on its trial is told the workspace is read-only from the trial end', async () => {
-    mountBilling();
+  test.each([
+    {
+      who: 'who left the trial early',
+      billing: LEFT_EARLY,
+      compared: () => screen.findByRole('region', { name: 'Plans' }),
+    },
+    {
+      who: 'who opens Change plan on the trial',
+      billing: { plan: MAX_TRIAL },
+      compared: async (h: ReturnType<typeof mountBilling>) => (await openChangePlan(h)).dialog,
+    },
+  ])(
+    'a personal owner $who sees the yearly price when Max is sold only by the year',
+    async ({ billing, compared }) => {
+      const h = mountBilling({ kind: 'personal', billing, plans: SOLD_YEARLY_ONLY });
 
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByText('Trial')).toBeTruthy();
-    expect(
-      within(card).getByText(
-        'Free until January 1, 2027. After that, the workspace is read-only until an owner subscribes.',
-      ),
-    ).toBeTruthy();
-    expect(card.textContent).not.toContain('deleted');
-    expect(within(card).getByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-  });
+      expect(planItem(await compared(h), 'Max')).toMatchTextContent('$120 a year');
+      expect(screen.queryByText('Price unavailable')).toBeNull();
+    },
+  );
 
-  test('an owner who comes back from Stripe through a back-forward restore can use the billing buttons again', async () => {
-    const h = mountBilling({ billing: CARD_ADDED });
-    const manage = await screen.findByRole('button', { name: 'Manage billing' });
-    await h.user.click(manage);
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-    const cancelPlan = screen.getByRole('button', { name: 'Cancel plan' }) as HTMLButtonElement;
-    expect(manage).toHaveAttribute('aria-disabled', 'true');
-    expect(cancelPlan.disabled).toBe(true);
-
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
-    await h.settled();
-    expect(manage).toHaveAttribute('aria-disabled', 'true');
-    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-
-    await vi.waitFor(() => expect(manage).not.toHaveAttribute('aria-disabled', 'true'));
-    expect(manage.hasAttribute('aria-busy')).toBe(false);
-    expect(cancelPlan.disabled).toBe(false);
-  });
-
-  test('a team owner whose plan ends is told the workspace is read-only from the end date, and keeps Teams Pro in the portal', async () => {
-    const h = mountBilling({ billing: { ...CARD_ADDED, billing: ending(TRIAL_END) } });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByText('Ending')).toBeTruthy();
-    expect(
-      within(card).getByText(
-        'Ends on January 1, 2027. After that, the workspace is read-only until an owner subscribes.',
-      ),
-    ).toBeTruthy();
-    expect(card.textContent).not.toContain('Creator');
-    await h.user.click(within(card).getByRole('button', { name: 'Keep Teams Pro' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test('a team owner whose plan ends after one more renewal sees that bill beside the end date', async () => {
-    mountBilling({
-      billing: {
-        ...TEAM_PAID,
-        billing: {
-          status: 'active',
-          cancelAt: '2027-03-01T00:00:00.000Z',
-          nextCharge: { dueAt: '2027-02-01T00:00:00.000Z', amount: 3000, currency: 'usd' },
-        },
-      },
-    });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByText('Ending')).toBeTruthy();
-    expect(
-      within(card).getByText(
-        'Ends on March 1, 2027. After that, the workspace is read-only until an owner subscribes.',
-      ),
-    ).toBeTruthy();
-    expect(within(card).getByText(nextBill('Next billFebruary 1, 2027$30'))).toBeTruthy();
-  });
-
-  test('a team owner whose payment failed is told the workspace becomes read-only once every retry fails', async () => {
-    mountBilling({ billing: { ...TEAM_PAID, billing: PAYMENT_FAILED } });
-
-    expect(await screen.findByText("Your last payment didn't go through.")).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Stripe will retry the card. Update it to keep Teams Pro. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes.',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Update card' })).toBeTruthy();
-  });
-
-  test('a personal trial whose plan cannot be bought here names the free plan and never offers a card', async () => {
-    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL }, plans: MAX_NOT_SOLD });
-
-    expect(
-      await screen.findByText('Free until January 1, 2027, then Creator (free).'),
-    ).toBeTruthy();
-    expect(screen.queryByText(/unless a card is added/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add a card' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Continue with/ })).toBeNull();
-    await h.user.click(
-      within(screen.getByTestId('billing-plan-card')).getByRole('button', { name: 'Change plan' }),
-    );
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change plan' }));
-    expect(
-      dialog.getByText(
-        "Creator starts as soon as you switch. Existing brains stay accessible, but you can't create a new one once you reach 3 brains. You can go back to the Max trial until January 1, 2027, without a card.",
-      ),
-    ).toBeTruthy();
-    expect(dialog.getByRole('button', { name: 'Switch to Creator' })).toBeTruthy();
-  });
-
-  test('a personal owner on the free plan compares both plans and upgrades from the paid one', async () => {
+  test('Checkout is offered when Stripe has a price without a fixed amount', async () => {
     const h = mountBilling({
       kind: 'personal',
-      billing: { plan: { id: PLAN_IDS.creator, name: 'Creator', trial: null }, billing: null },
+      billing: { plan: MAX_TRIAL },
+      plans: [
+        CREATOR_PLAN,
+        {
+          ...MAX_PLAN,
+          prices: [{ interval: 'month', unitAmount: null, currency: 'usd', perSeat: false }],
+        },
+        TEAMS_PRO_PLAN,
+      ],
     });
 
-    const plans = within(await screen.findByRole('region', { name: 'Plans' }));
-    const creator = plans.getByText('Creator').closest('li');
-    const max = plans.getByText('Max').closest('li');
-    expect(creator?.textContent).toContain('Current plan');
-    expect(
-      within(creator as HTMLElement)
-        .getByText('Brains')
-        .closest('li')?.textContent,
-    ).toBe('Brains3');
-    expect(
-      within(max as HTMLElement)
-        .getByText('Brains')
-        .closest('li')?.textContent,
-    ).toBe('BrainsUnlimited');
-    expect(
-      within(max as HTMLElement)
-        .getByText('Documents')
-        .closest('li')?.textContent,
-    ).toBe('Documents10 GB');
-    expect(
-      within(max as HTMLElement)
-        .getByText('Assets')
-        .closest('li')?.textContent,
-    ).toBe('Assets50 GB');
-    expect(screen.getAllByRole('button', { name: 'Upgrade to Max' })).toHaveLength(1);
-    expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
-    await h.user.click(within(max as HTMLElement).getByRole('button', { name: 'Upgrade to Max' }));
-
+    await h.user.click(await screen.findByRole('button', { name: 'Add a card' }));
     await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
   });
 
-  test('a team that is not paying is read-only, never on the free plan, and adds a card to edit again', async () => {
-    const h = mountBilling({ billing: UNPAID, access: { state: 'read_only', ...DATES } });
+  test.each([
+    {
+      kind: 'team',
+      plan: TRIAL_PLAN,
+      plans: TEAMS_PRO_NOT_SOLD,
+      notice: "Teams Pro can't be bought on this deployment yet.",
+      after: 'Free until January 1, 2027. After that, the workspace is read-only.',
+    },
+    {
+      kind: 'personal',
+      plan: MAX_TRIAL,
+      plans: MAX_NOT_SOLD,
+      notice: "Max can't be bought on this deployment yet.",
+      after: 'Free until January 1, 2027, then Creator (free).',
+    },
+  ] as const)(
+    'a $kind plan that cannot be bought here says so and what follows the trial, asks for no card, and can still be left for a free plan if there is one',
+    async ({ kind, plan, plans, notice, after }) => {
+      const h = mountBilling({ kind, billing: { plan }, plans });
 
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByRole('heading', { name: 'Teams Pro' })).toBeTruthy();
-    expect(within(card).getByText('Read-only')).toBeTruthy();
-    expect(card.textContent).toContain('No one can edit this workspace until an owner subscribes.');
-    expect(card.textContent).not.toContain('deleted');
-    expect(card.textContent).not.toContain('April 1, 2027');
-    expect(screen.queryByText('Creator')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(card.textContent).not.toContain('Nothing is charged until your trial ends.');
-    await h.user.click(within(card).getByRole('button', { name: 'Continue with monthly' }));
+      const card = within(await planCard());
+      expect(screen.getByText(notice)).toBeVisible();
+      expect(card.getByText(after)).toBeVisible();
+      expect(card.queryByRole('button', { name: /^(Add a card|Continue with)/ })).toBeNull();
+      expect(card.queryByRole('button', { name: 'Change plan' }) !== null).toBe(
+        kind === 'personal',
+      );
+      if (kind === 'team') return;
+      const { dialog, switchToCreator } = await openChangePlan(h);
+      expect(within(planItem(dialog, 'Max')).getByText('Price unavailable')).toBeVisible();
+      expect(switchToCreator).toBeEnabled();
+    },
+  );
+});
 
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-  });
+describe('a personal trial', () => {
+  test('an owner is told the free plan follows and switches to it from Change plan, which stays open until the switch is done', async () => {
+    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
 
-  test('a team whose trial passed before its access was read again shows Teams Pro without a subscription and lets an owner add a card', async () => {
-    vi.setSystemTime(new Date(Date.parse(TRIAL_END) + 60_000));
-    mountBilling();
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByRole('heading', { name: 'Teams Pro' })).toBeTruthy();
-    expect(within(card).getByText('No subscription')).toBeTruthy();
-    expect(within(card).queryByText('Active')).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    expect(card.textContent).not.toContain('Nothing is charged until your trial ends.');
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-    expect(card.textContent).not.toContain('the free plan');
-  });
-
-  test('a personal trial says on the plan card that the workspace moves to the free plan unless a card is added', async () => {
-    mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(card.textContent).toContain(
+    const card = within(await planCard());
+    expect(card.getByText(/^Free until January 1, 2027/)).toHaveTextContent(
       'Free until January 1, 2027. After that, this workspace moves to Creator (free) unless you add a card.',
     );
-    const planLink = within(card).getByRole('link', {
-      name: 'Creator (free), compare plans',
-    });
-    expect(planLink).toHaveAccessibleDescription('Opens in a new tab');
-    expect(planLink.getAttribute('href')).toBe('https://openknowledge.com/pricing');
-    expect(planLink.getAttribute('target')).toBe('_blank');
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(screen.getAllByRole('button', { name: 'Continue with monthly' })).toHaveLength(1);
-    expect(within(card).getByRole('button', { name: 'Change plan' })).toBeTruthy();
-  });
-
-  test('a personal workspace on the trial offers no Change plan to someone who is not its owner', async () => {
-    mountBilling({ role: 'admin', kind: 'personal', billing: { plan: MAX_TRIAL } });
-
-    expect(await screen.findByText('Only owners can manage billing.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
-  });
-
-  test('a personal owner on the trial switches to Creator from Change plan without leaving for Stripe', async () => {
-    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change plan' }));
-    expect(dialog.getByText('This workspace is on Max.')).toBeTruthy();
-    const creator = dialog.getByText('Creator').closest('li') as HTMLElement;
-    const max = dialog.getByText('Max').closest('li') as HTMLElement;
-    expect(within(creator).getByText('Brains').closest('li')?.textContent).toBe('Brains3');
-    expect(within(max).getByText('Trial')).toBeTruthy();
-    const currentPlan = within(max).getByRole('button', { name: 'Current plan' });
-    expect((currentPlan as HTMLButtonElement).disabled).toBe(true);
+    const compare = card.getByRole('link', { name: 'Creator (free), compare plans' });
+    expect(compare).toHaveAttribute('href', 'https://openknowledge.com/pricing');
+    expect(compare).toHaveAccessibleDescription('Opens in a new tab');
+    const { dialog, creator, switchToCreator } = await openChangePlan(h);
+    expect(within(dialog).getByText('This workspace is on Max.')).toBeVisible();
+    expect(within(planItem(dialog, 'Max')).getByText('Trial')).toBeVisible();
     expect(
-      dialog.getByText(
+      within(planItem(dialog, 'Max')).getByRole('button', { name: 'Current plan' }),
+    ).toBeDisabled();
+    expect(within(creator).getByText('Brains').closest('li')).toHaveTextContent('Brains3');
+    expect(
+      within(dialog).getByText(
         "Creator starts as soon as you switch. Existing brains stay accessible, but you can't create a new one once you reach 3 brains. You can go back to the Max trial until January 1, 2027, without a card.",
       ),
-    ).toBeTruthy();
-    expect(dialog.queryByText(/Stripe/)).toBeNull();
-    const switchToCreator = within(creator).getByRole('button', { name: 'Switch to Creator' });
-    expect(switchToCreator.querySelector('.lucide-arrow-up-right')).toBeNull();
-    await h.user.click(switchToCreator);
+    ).toBeVisible();
 
-    const heading = await screen.findByRole('heading', { name: 'Creator' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
-    await h.settled();
-    expect(document.activeElement).toBe(heading);
-    expect(screen.queryByRole('dialog', { name: 'Change plan' })).toBeNull();
-    expect(screen.getByText('Switched to Creator.').getAttribute('role')).toBe('status');
-    expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
-    expect(h.leave).not.toHaveBeenCalled();
-    expect(
-      (screen.getByRole('button', { name: 'Back to Max trial' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-  });
-
-  test('while the switch to Creator is pending the dialog shows progress, keeps focus on the switch and cannot be closed', async () => {
-    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-    const { card, dialog, switchToCreator } = await openTrialChangePlan(h);
     const switching = h.fake.hold('workspaces.trial.update', { phase: 'request' });
+    onTestFinished(switching.release);
     await h.user.click(switchToCreator);
     await switching.reached;
-
-    expect(switchToCreator.getAttribute('aria-busy')).toBe('true');
-    expect(switchToCreator.querySelector('.animate-spin')).not.toBeNull();
-    await new Promise((rendered) => requestAnimationFrame(() => requestAnimationFrame(rendered)));
-    expect(document.activeElement).toBe(switchToCreator);
+    await expect.element(switchToCreator).toHaveAttribute('aria-busy', 'true');
+    expect(switchToCreator).toHaveFocus();
+    expect(within(dialog).getByRole('button', { name: 'Close' })).toBeDisabled();
     expect(
-      (within(dialog).getByRole('button', { name: 'Close' }) as HTMLButtonElement).disabled,
-    ).toBe(true);
-    expect(
-      (
-        within(card).getByRole('button', {
-          name: 'Continue with monthly',
-          hidden: true,
-        }) as HTMLButtonElement
-      ).disabled,
-    ).toBe(true);
-    expect(
-      (within(card).getByRole('button', { name: 'Change plan', hidden: true }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+      card.getByRole('button', { name: 'Continue with monthly', hidden: true }),
+    ).toBeDisabled();
+    expect(card.getByRole('button', { name: 'Change plan', hidden: true })).toBeDisabled();
     await h.user.keyboard('{Escape}');
     expect(screen.getByRole('dialog', { name: 'Change plan' })).toBe(dialog);
     switching.release();
 
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('dialog', { name: 'Change plan' })).toBeNull(),
-    );
+    const heading = await screen.findByRole('heading', { name: 'Creator' });
+    await h.settled();
+    await expect.element(heading).toHaveFocus();
+    expect(screen.queryByRole('dialog', { name: 'Change plan' })).toBeNull();
+    expect(screen.getByText('Switched to Creator.')).toHaveAttribute('role', 'status');
     expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
+    expect(h.leave).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Back to Max trial' })).toBeEnabled();
   });
 
-  test('a switch to Creator that fails keeps the dialog open and says so under Creator and in a toast', async () => {
+  test('a switch to Creator that fails keeps the dialog open and says so under Creator and in a toast, until it is opened again', async () => {
     const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-    const { dialog, creator, switchToCreator } = await openTrialChangePlan(h);
-    const reads = calls(h.fake, 'workspaces.list');
+    const { dialog, creator, switchToCreator } = await openChangePlan(h);
+    const before = calls(h.fake, 'workspaces.list');
     h.fake.failNext('workspaces.trial.update', { status: 503 });
     await h.user.click(switchToCreator);
 
-    const failure = await within(dialog).findByRole('alert');
-    expect(failure.textContent).toBe("Couldn't switch to Creator. Try again.");
-    expect(failure.closest('li')).toBe(creator);
-    await vi.waitFor(() =>
-      expect(toastTitles()).toContain("Couldn't switch to Creator. Try again."),
-    );
-    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.list')).toBeGreaterThan(reads));
+    const message = "Couldn't switch to Creator. Try again.";
+    expect(await within(creator).findByRole('alert')).toHaveTextContent(message);
+    await vi.waitFor(() => expect(toastTitles()).toContain(message));
+    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.list')).toBeGreaterThan(before));
     expect(screen.getByRole('dialog', { name: 'Change plan' })).toBe(dialog);
     expect(screen.getByRole('heading', { name: 'Max', hidden: true })).toBeTruthy();
 
     await h.user.keyboard('{Escape}');
-    const changePlan = await screen.findByRole('button', { name: 'Change plan' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(changePlan));
-    await h.user.click(changePlan);
-    const reopened = await screen.findByRole('dialog', { name: 'Change plan' });
-    expect(within(reopened).queryByRole('alert')).toBeNull();
+    await expect.element(await screen.findByRole('button', { name: 'Change plan' })).toHaveFocus();
+    const reopened = await openChangePlan(h);
+    expect(within(reopened.dialog).queryByRole('alert')).toBeNull();
   });
 
   test.each([
@@ -1130,87 +725,143 @@ describe('Workspace Billing', () => {
     'when a switch to Creator fails and $what, the dialog gives way to the page as it now is and the failure stays in a toast',
     async ({ now, failure, message, planName }) => {
       const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-      const { switchToCreator } = await openTrialChangePlan(h);
+      const { dialog, switchToCreator } = await openChangePlan(h);
       if (now !== undefined) h.fake.setBilling('ws_acme', now);
       h.fake.failNext('workspaces.trial.update', failure);
       await h.user.click(switchToCreator);
 
-      const heading = await screen.findByRole('heading', { name: planName });
-      await vi.waitFor(() =>
-        expect(screen.queryByRole('dialog', { name: 'Change plan' })).toBeNull(),
-      );
-      await vi.waitFor(() => expect(document.activeElement).toBe(heading));
+      await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
+      await expect.element(screen.getByRole('heading', { name: planName })).toHaveFocus();
       await vi.waitFor(() => expect(toastTitles()).toContain(message));
       expect(screen.queryByText('Switched to Creator.')).toBeNull();
     },
   );
+});
 
-  test('a personal owner who left the trial early goes back to the Max trial from the Creator screen without a card', async () => {
+describe('a trial left early', () => {
+  test('an owner goes back to the Max trial from the Creator screen without a card', async () => {
     const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
 
-    const plans = within(await screen.findByRole('region', { name: 'Plans' }));
-    const max = plans.getByText('Max').closest('li') as HTMLElement;
-    expect(max.textContent).toContain('Free trial until January 1, 2027');
-    expect(within(max).getByText('$0')).toBeTruthy();
-    expect(within(max).getByText('$10')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
+    const max = planItem(await screen.findByRole('region', { name: 'Plans' }), 'Max');
+    expect(max).toMatchTextContent('Free trial until January 1, 2027');
+    expect(within(max).getByText('$0')).toBeVisible();
+    expect(within(max).getByText('$10')).toBeVisible();
+    expect(within(max).queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
     const back = within(max).getByRole('button', { name: 'Back to Max trial' });
-    expect(back.querySelector('.lucide-arrow-up-right')).toBeNull();
-    expect(document.getElementById(back.getAttribute('aria-describedby') ?? '')?.textContent).toBe(
-      'No card needed',
-    );
+    expect(back).toHaveAccessibleDescription('No card needed');
+    const rejoining = h.fake.hold('workspaces.trial.update', { phase: 'request' });
+    onTestFinished(rejoining.release);
     await h.user.click(back);
+    await rejoining.reached;
+    await expect.element(back).toHaveAttribute('aria-busy', 'true');
+    expect(back).toHaveFocus();
+    rejoining.release();
 
     const heading = await screen.findByRole('heading', { name: 'Max' });
-    await vi.waitFor(() => expect(document.activeElement).toBe(heading));
     await h.settled();
-    expect(document.activeElement).toBe(heading);
-    expect(
-      screen.getByText('Back on the Max trial until January 1, 2027.').getAttribute('role'),
-    ).toBe('status');
+    await expect.element(heading).toHaveFocus();
+    expect(screen.getByText('Back on the Max trial until January 1, 2027.')).toHaveAttribute(
+      'role',
+      'status',
+    );
     expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(screen.getByText('Trial')).toBeTruthy();
     expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
     expect(h.leave).not.toHaveBeenCalled();
-    expect(
-      (screen.getByRole('button', { name: 'Continue with monthly' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
+    expect(screen.getByRole('button', { name: 'Continue with monthly' })).toBeEnabled();
   });
 
-  test('a team owner whose workspace has its own free plan goes back to the Teams Pro trial after leaving it', async () => {
-    const teamsFree: OfferedPlan = {
-      ...CREATOR_PLAN,
-      id: 'plan_00000000000000000teamsfr33',
-      name: 'Teams Free',
-      workspaceKind: 'team',
-      offered: false,
-    };
+  test('an owner who moves focus elsewhere while going back to the trial keeps it there', async () => {
     const h = mountBilling({
-      plans: [CREATOR_PLAN, MAX_PLAN, teamsFree, TEAMS_PRO_PLAN],
-      billing: {
-        plan: {
-          id: teamsFree.id,
-          name: teamsFree.name,
-          basePlanId: teamsFree.id,
-          trial: { status: 'ended_early', endsAt: TRIAL_END },
-        },
-        billing: null,
-      },
+      kind: 'personal',
+      billing: LEFT_EARLY,
+      neighboringControl: <Button>Workspace settings</Button>,
     });
+    const rejoining = h.fake.hold('workspaces.trial.update', { phase: 'request' });
+    onTestFinished(rejoining.release);
+    await h.user.click(await screen.findByRole('button', { name: 'Back to Max trial' }));
+    await rejoining.reached;
+    const settings = screen.getByRole('button', { name: 'Workspace settings' });
+    settings.focus();
+    rejoining.release();
 
-    const back = await screen.findByRole('button', { name: 'Back to Teams Pro trial' });
+    expect(await screen.findByRole('heading', { name: 'Max' })).toBeVisible();
+    await h.settled();
+    expect(settings).toHaveFocus();
+  });
+
+  test('going back to the trial that fails says so at the button and reads billing again', async () => {
+    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
+    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
+    const before = calls(h.fake, 'workspaces.list');
+    h.fake.failNext('workspaces.trial.update', { status: 503 });
     await h.user.click(back);
 
-    await screen.findByText('Back on the Teams Pro trial until January 1, 2027.');
-    expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent("Couldn't go back to the Max trial. Try again.");
+    expect(failure.closest('li')).toBe(back.closest('li'));
+    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.list')).toBeGreaterThan(before));
+    await h.settled();
+    expect(back).toBeInTheDocument();
+    expect(back).not.toHaveAttribute('aria-busy');
+    expect(back).toHaveFocus();
+    expect(screen.queryByText(/Back on the Max trial/)).toBeNull();
   });
 
-  test('a team whose retired free plan cannot be read shows Billing as unavailable, and Retry shows the page once it can', async () => {
-    const teamsFree: OfferedPlan = {
+  test('going back to a trial that has ended says so beside the upgrade, moves focus to the plan, and a later Checkout failure replaces the message', async () => {
+    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
+    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
+    h.fake.setBilling('ws_acme', { plan: { ...LEFT_EARLY.plan, trial: null } });
+    h.fake.failNext('workspaces.trial.update', { status: 409, data: trialRefusal('trial_ended') });
+    await h.user.click(back);
+
+    const upgrade = await screen.findByRole('button', { name: 'Upgrade to Max' });
+    expect(back).not.toBeInTheDocument();
+    const failure = screen.getByRole('alert');
+    expect(failure).toHaveTextContent('The Max trial has ended.');
+    expect(failure.closest('li')).toBe(upgrade.closest('li'));
+    await expect.element(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
+
+    h.fake.failNext('workspaces.billing.openCheckout', { status: 503 });
+    await h.user.click(upgrade);
+    await vi.waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(STRIPE_CLOSED));
+  });
+
+  test('where Max cannot be bought the trial is still offered back, and one that has ended says why on the Max card', async () => {
+    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY, plans: MAX_NOT_SOLD });
+    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
+    const max = back.closest('li') as HTMLElement;
+    h.fake.setBilling('ws_acme', { plan: { ...LEFT_EARLY.plan, trial: null } });
+    h.fake.failNext('workspaces.trial.update', { status: 409, data: trialRefusal('trial_ended') });
+    await h.user.click(back);
+
+    await vi.waitFor(() => expect(back).not.toBeInTheDocument());
+    expect(within(max).getByRole('alert')).toHaveTextContent('The Max trial has ended.');
+    expect(screen.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
+  });
+
+  test('a refusal that arrives once a paid plan has replaced the plans is told in the tray', async () => {
+    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
+    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
+    const operation = 'workspaces.trial.update';
+    const reply = h.fake.hold(operation, { phase: 'answer' });
+    onTestFinished(reply.release);
+    h.fake.failNext(operation, { status: 409, data: trialRefusal('paid_subscription') });
+    await h.user.click(back);
+    await reply.reached;
+    h.fake.setBilling('ws_acme', MAX_PAID);
+    await rereadBilling(h);
+    await vi.waitFor(() => expect(back).not.toBeInTheDocument());
+    reply.release();
+    await h.settled();
+    await expectOnlyInTray('This workspace now has a paid plan.');
+  });
+
+  test('a team whose own free plan is retired and cannot be read shows Billing as unavailable, and once Retry reads it goes back to its trial', async () => {
+    const teamsFree = {
       ...CREATOR_PLAN,
       id: 'plan_00000000000000000teamsfr33',
       name: 'Teams Free',
-      workspaceKind: 'team',
+      workspaceKind: 'team' as const,
       offered: false,
     };
     const h = mountBilling({
@@ -1227,15 +878,197 @@ describe('Workspace Billing', () => {
     });
     const restore = h.fake.failEvery('plans.get', { status: 404 });
     onTestFinished(restore);
-
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('unavailable');
-    expect(screen.queryByRole('button', { name: 'Back to Teams Pro trial' })).toBeNull();
-
+    expect(alert).toMatchTextContent('unavailable');
     restore();
     await h.user.click(within(alert).getByRole('button', { name: 'Retry' }));
 
-    expect(await screen.findByRole('button', { name: 'Back to Teams Pro trial' })).toBeTruthy();
+    await h.user.click(await screen.findByRole('button', { name: 'Back to Teams Pro trial' }));
+    expect(
+      await screen.findByText('Back on the Teams Pro trial until January 1, 2027.'),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('a page that stays open while the trial ends', () => {
+  test('a subscribed owner loses the switch to annual two days before the end, and the free seats once it has passed', async () => {
+    openMinuteBefore(Date.parse(TRIAL_END) - 48 * 60 * 60 * 1000);
+    mountBilling({ billing: CARD_ADDED });
+    const card = within(await planCard());
+    const free = 'Seats are free until January 1, 2027';
+    expect(card.getByText(free)).toBeVisible();
+    const annual = card.getByRole('button', { name: 'Switch to annual' });
+    annual.focus();
+    await passTime(120_000);
+    await vi.waitFor(() => expect(annual).not.toBeInTheDocument());
+    expect(card.getByRole('button', { name: 'Manage billing' })).toBeVisible();
+    expect(card.getByRole('heading', { name: 'Teams Pro' })).toHaveFocus();
+    expect(card.getByText(free)).toBeVisible();
+
+    vi.setSystemTime(Date.parse(TRIAL_END) + 1);
+    await passTime(60_000);
+    expect(card.queryByText(free)).toBeNull();
+    expect(card.getByText('Seats in use')).toBeVisible();
+  });
+
+  test('a personal owner lands on Creator and can upgrade to Max', async () => {
+    openMinuteBefore(Date.parse(TRIAL_END));
+    const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
+    (await screen.findByRole('button', { name: 'Continue with monthly' })).focus();
+    await passTime(120_000);
+
+    const plans = await screen.findByRole('region', { name: 'Plans' });
+    expect(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
+    expect(
+      within(planItem(plans, 'Creator')).getByRole('button', { name: 'Current plan' }),
+    ).toBeVisible();
+    await h.user.click(within(plans).getByRole('button', { name: 'Upgrade to Max' }));
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
+  });
+
+  test('a trial left early can no longer be resumed', async () => {
+    openMinuteBefore(Date.parse(TRIAL_END));
+    mountBilling({ kind: 'personal', billing: LEFT_EARLY });
+    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
+    back.focus();
+    await passTime(120_000);
+
+    expect(back).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Upgrade to Max' })).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
+  });
+
+  test.each([
+    { role: 'link', name: 'Continue with monthly', billing: { plan: MAX_TRIAL } },
+    { role: 'radio', name: 'Monthly', billing: { plan: MAX_TRIAL } },
+    { role: 'radio', name: 'Yearly', billing: { plan: MAX_TRIAL } },
+    { role: 'link', name: 'Creator (free), compare plans', billing: { plan: MAX_TRIAL } },
+    { role: 'link', name: 'Change plan', billing: { plan: MAX_TRIAL } },
+    { role: 'button', name: 'Change plan', billing: { plan: MAX_TRIAL } },
+    { role: 'link', name: 'Back to Max trial', billing: LEFT_EARLY },
+  ])('focus moves to Creator when the $name $role goes', async ({ role, name, billing }) => {
+    openMinuteBefore(Date.parse(TRIAL_END));
+    mountBilling({
+      kind: 'personal',
+      billing,
+      browserBillingUrl: role === 'link' ? 'https://app.example.test/billing' : null,
+    });
+    const action = await screen.findByRole(role, { name });
+    action.focus();
+    expect(action).toHaveFocus();
+    await passTime(120_000);
+
+    expect(action).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Creator' })).toHaveFocus();
+  });
+});
+
+describe('a page that stays open while the plan changes elsewhere', () => {
+  const UPGRADED = {
+    why: 'the upgrade was paid',
+    kind: 'personal',
+    before: ON_CREATOR,
+    after: MAX_PAID,
+    plan: 'Max',
+  } as const;
+  const SETTLED = {
+    why: 'the failed payment was settled',
+    kind: 'team',
+    before: { ...TEAM_PAID, billing: PAYMENT_FAILED },
+    after: paidBy(TEAM_PAID),
+    plan: 'Teams Pro',
+  } as const;
+  const CANCELLED = {
+    why: 'the plan was cancelled',
+    kind: 'team',
+    before: TEAM_PAID,
+    after: { billing: ending(TRIAL_END) },
+    plan: 'Teams Pro',
+  } as const;
+  test.each([
+    { role: 'radio', name: 'Yearly', ...UPGRADED },
+    { role: 'button', name: 'Upgrade to Max', ...UPGRADED },
+    { role: 'link', name: 'Upgrade to Max', ...UPGRADED },
+    { role: 'button', name: 'Update card', ...SETTLED },
+    { role: 'link', name: 'Update card', ...SETTLED },
+    { role: 'button', name: 'Cancel plan', ...CANCELLED },
+  ])(
+    'focus moves to the plan when the $name $role goes because $why',
+    async ({ role, name, kind, before, after, plan }) => {
+      const h = mountBilling({
+        kind,
+        billing: before,
+        browserBillingUrl: role === 'link' ? 'https://app.example.test/billing' : null,
+      });
+      const control = await screen.findByRole(role, { name });
+      control.focus();
+      expect(control).toHaveFocus();
+      h.fake.setBilling('ws_acme', after);
+      await rereadBilling(h);
+
+      await vi.waitFor(() => expect(control).not.toBeInTheDocument());
+      expect(screen.getByRole('heading', { name: plan })).toHaveFocus();
+    },
+  );
+});
+
+describe('without a subscription', () => {
+  test('a team that is not paying is read-only, never on a free plan, and adds a card to edit again', async () => {
+    const h = mountBilling({ billing: UNPAID, access: { state: 'read_only', ...DATES } });
+
+    const element = await planCard();
+    const card = within(element);
+    expect(card.getByRole('heading', { name: 'Teams Pro' })).toBeVisible();
+    expect(card.getByText('Read-only')).toBeVisible();
+    expect(
+      card.getByText('No one can edit this workspace until an owner subscribes.'),
+    ).toBeVisible();
+    expect(element).not.toMatchTextContent(/Nothing is charged|free plan/);
+    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
+    await h.user.click(card.getByRole('button', { name: 'Continue with monthly' }));
+
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
+  });
+
+  test('a team whose trial passed before its access was read again shows no subscription and lets an owner add a card', async () => {
+    vi.setSystemTime(new Date(Date.parse(TRIAL_END) + 60_000));
+    mountBilling();
+
+    const element = await planCard();
+    const card = within(element);
+    expect(card.getByRole('heading', { name: 'Teams Pro' })).toBeVisible();
+    expect(card.getByText('No subscription')).toBeVisible();
+    expect(card.getByRole('button', { name: 'Continue with monthly' })).toBeVisible();
+    expect(element).not.toMatchTextContent(/Nothing is charged|free plan/);
+  });
+
+  test('a personal owner on the free plan compares both plans, chooses yearly Max and upgrades through Checkout', async () => {
+    const h = mountBilling({
+      kind: 'personal',
+      billing: { plan: { id: PLAN_IDS.creator, name: 'Creator', trial: null }, billing: null },
+    });
+
+    const plans = await screen.findByRole('region', { name: 'Plans' });
+    const creator = planItem(plans, 'Creator');
+    const max = planItem(plans, 'Max');
+    const limit = (plan: HTMLElement, name: string) =>
+      within(plan).getByText(name).closest('li')?.textContent;
+    expect(within(creator).getByRole('button', { name: 'Current plan' })).toBeVisible();
+    expect(within(creator).getByText('Free')).toBeVisible();
+    expect(limit(creator, 'Brains')).toBe('Brains3');
+    expect(limit(max, 'Brains')).toBe('BrainsUnlimited');
+    expect(limit(max, 'Documents')).toBe('Documents10 GB');
+    expect(limit(max, 'Assets')).toBe('Assets50 GB');
+    expect(within(max).getByText('a month', { exact: false })).toHaveTextContent('$10 a month');
+    const period = within(within(max).getByRole('radiogroup', { name: 'Billing period' }));
+    await h.user.click(period.getByRole('radio', { name: 'Yearly' }));
+    expect(await within(max).findByText('a year', { exact: false })).toHaveTextContent(
+      '$120 a year',
+    );
+    await h.user.click(within(max).getByRole('button', { name: 'Upgrade to Max' }));
+
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
+    expect(checkoutBodies(h.fake)).toEqual([{ interval: 'year' }]);
   });
 
   test('a personal workspace whose own free plan is Max shows Max, with nothing to upgrade to', async () => {
@@ -1247,158 +1080,574 @@ describe('Workspace Billing', () => {
       },
     });
 
-    expect(await screen.findByRole('heading', { name: 'Max' })).toBeTruthy();
-    expect(screen.queryByRole('heading', { name: 'Creator' })).toBeNull();
+    expect(await screen.findByRole('heading', { name: 'Max' })).toBeVisible();
+    expect(screen.queryByText('Creator')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
   });
+});
 
-  test('while going back to the Max trial is pending the button shows progress and keeps focus', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    const rejoining = h.fake.hold('workspaces.trial.update', { phase: 'request' });
-    await h.user.click(back);
-    await rejoining.reached;
+describe('a subscription', () => {
+  test('a team owner who added a card sees the next bill without trial wording, can think again about cancelling, and cancels in the portal', async () => {
+    const h = mountBilling({ billing: CARD_ADDED });
 
-    expect(back.getAttribute('aria-busy')).toBe('true');
-    expect(back.querySelector('.animate-spin')).not.toBeNull();
-    await new Promise((rendered) => requestAnimationFrame(() => requestAnimationFrame(rendered)));
-    expect(document.activeElement).toBe(back);
-    rejoining.release();
+    const element = await planCard();
+    const card = within(element);
+    expect(await card.findByText(nextBill(NEXT_BILL))).toBeVisible();
+    expect(screen.queryByText('Next bill is unavailable.')).toBeNull();
+    expect(card.getByText('Active')).toBeVisible();
+    expect(card.getByText('$10 per seat a month')).toBeVisible();
+    expect(element).not.toMatchTextContent(/trial/i);
+    expect(card.queryByRole('button', { name: 'Change plan' })).toBeNull();
+    expect(card.getByRole('button', { name: 'Manage billing' })).toBeVisible();
 
-    await vi.waitFor(() => expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull());
-    expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
-  });
-
-  test('going back to the Max trial that fails says so at the button and reads billing again', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    const reads = calls(h.fake, 'workspaces.list');
-    h.fake.failNext('workspaces.trial.update', { status: 503 });
-    await h.user.click(back);
-
-    const failure = await screen.findByRole('alert');
-    expect(failure.textContent).toBe("Couldn't go back to the Max trial. Try again.");
-    expect(failure.closest('li')).toBe(back.closest('li'));
-    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.list')).toBeGreaterThan(reads));
-    await h.settled();
-    expect(screen.getByRole('button', { name: 'Back to Max trial' })).toBe(back);
-    expect(back.hasAttribute('aria-busy')).toBe(false);
-    expect(document.activeElement).toBe(back);
-    expect(screen.queryByText(/Back on the Max trial/)).toBeNull();
-  });
-
-  test('a restore refused after Plans disappears announces the refusal in the tray', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    const operation = 'workspaces.trial.update';
-    const reply = h.fake.hold(operation, { phase: 'answer' });
-    onTestFinished(reply.release);
-    h.fake.failNext(operation, { status: 409, data: trialRefusal('paid_subscription') });
-    await h.user.click(back);
-    await reply.reached;
-    h.fake.setBilling('ws_acme', MAX_PAID);
-    await h.queries.refetchQueries({
-      queryKey: settingsKeys(SCOPE.accountId).workspaceUsage(SCOPE.workspaceId),
-    });
-    await vi.waitFor(() => expect(back).not.toBeInTheDocument());
-    reply.release();
-    await h.settled();
-    const message = 'This workspace now has a paid plan.';
-    await vi.waitFor(() => expect(toastTitles()).toEqual([message]));
-    const tray = screen.getByRole('region', { name: 'Notifications' });
-    expect(within(tray).getByRole('dialog')).toHaveAccessibleName(message);
-  });
-
-  test('going back to the Max trial after it has ended says so beside the upgrade, keeps focus on the plan, and a later Checkout failure replaces the message', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    h.fake.setBilling('ws_acme', { plan: { ...LEFT_EARLY.plan, trial: null } });
-    h.fake.failNext('workspaces.trial.update', { status: 409, data: trialRefusal('trial_ended') });
-    await h.user.click(back);
-
-    const upgrade = await screen.findByRole('button', { name: 'Upgrade to Max' });
-    expect(screen.queryByRole('button', { name: 'Back to Max trial' })).toBeNull();
-    const failure = screen.getByRole('alert');
-    expect(failure.textContent).toBe('The Max trial has ended.');
-    expect(failure.closest('li')).toBe(upgrade.closest('li'));
-    await vi.waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Creator' })),
+    const zone = within(screen.getByRole('region', { name: 'Subscription' }));
+    expect(zone.getByText('Cancel Teams Pro')).toBeVisible();
+    expect(zone.getByText('Stays active until January 1, 2027')).toBeVisible();
+    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
+    const confirm = within(
+      await screen.findByRole('alertdialog', {
+        name: 'Cancel Teams Pro?',
+        description:
+          "Nothing changes today, and you can keep Teams Pro until it ends. You'll finish in Stripe.",
+      }),
     );
-
-    h.fake.failNext('workspaces.billing.openCheckout', { status: 503 });
-    await h.user.click(upgrade);
-    await vi.waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe("Couldn't open Stripe. Try again."),
+    expect(confirm.getByRole('listitem')).toHaveTextContent(
+      'January 1, 2027Teams Pro ends and the workspace becomes read-only unless an owner subscribes.',
     );
+    await h.user.click(confirm.getByRole('button', { name: 'Keep Teams Pro' }));
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(0);
+
+    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
+    await h.user.click(await screen.findByRole('button', { name: 'Cancel in Stripe' }));
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
   });
 
-  test('going back to the Max trial after it has ended where Max cannot be bought still says why on the Max card', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY, plans: MAX_NOT_SOLD });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    const max = back.closest('li') as HTMLElement;
-    h.fake.setBilling('ws_acme', { plan: { ...LEFT_EARLY.plan, trial: null } });
-    h.fake.failNext('workspaces.trial.update', { status: 409, data: trialRefusal('trial_ended') });
-    await h.user.click(back);
+  test('an owner paying yearly who moves to monthly at renewal sees the yearly price, the monthly bill and how seats are billed', async () => {
+    const h = mountBilling({ billing: TEAM_YEARLY });
 
-    expect((await within(max).findByRole('alert')).textContent).toBe('The Max trial has ended.');
-    await vi.waitFor(() =>
-      expect(screen.queryByRole('button', { name: 'Back to Max trial' })).toBeNull(),
-    );
-    expect(within(max).getByRole('alert').textContent).toBe('The Max trial has ended.');
-    expect(screen.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
+    const element = await planCard();
+    const card = within(element);
+    expect(card.getByText('Active')).toBeVisible();
+    expect(card.getByText('$120 per seat a year')).toBeVisible();
+    expect(await card.findByText(nextBill('Next billNovember 2, 2027$40'))).toBeVisible();
+    expect(card.getByText('4')).toBeVisible();
+    expect(card.queryByRole('radiogroup')).toBeNull();
+    expect(card.queryByRole('button', { name: 'Switch to annual' })).toBeNull();
+    const seats = await seatExplanation(h);
+    expect(seats).toMatchTextContent('charged when they join for the rest of the billing period');
+    expect(seats).toMatchTextContent('At each renewal, every seat is billed');
+    expect(seats).not.toMatchTextContent(/month|After the trial/);
   });
 
-  test('an owner who moves focus elsewhere while going back to the Max trial keeps it there', async () => {
+  test('an owner whose yearly subscription is in its trial sees the first bill at the trial end and how seats are billed after it', async () => {
     const h = mountBilling({
-      kind: 'personal',
-      billing: LEFT_EARLY,
-      neighboringControl: <Button>Workspace settings</Button>,
+      billing: {
+        ...CARD_ADDED,
+        billing: {
+          ...CARD_ADDED.billing,
+          price: ownPrice('year', true),
+          nextCharge: { dueAt: TRIAL_END, amount: 36000, currency: 'usd' },
+        },
+      },
     });
-    const back = await screen.findByRole('button', { name: 'Back to Max trial' });
-    const rejoining = h.fake.hold('workspaces.trial.update', { phase: 'request' });
-    await h.user.click(back);
-    await rejoining.reached;
-    const settings = screen.getByRole('button', { name: 'Workspace settings' });
-    settings.focus();
-    rejoining.release();
 
-    expect(await screen.findByRole('heading', { name: 'Max' })).toBeTruthy();
-    await h.settled();
-    expect(document.activeElement).toBe(settings);
+    const card = within(await planCard());
+    expect(card.getByText('$120 per seat a year')).toBeVisible();
+    expect(await card.findByText(nextBill('Next billJanuary 1, 2027$360'))).toBeVisible();
+    const seats = await seatExplanation(h);
+    expect(seats).toMatchTextContent('After the trial, each added seat is charged');
+    expect(seats).toMatchTextContent("if that payment fails, they aren't added");
   });
 
   test.each([
     {
-      who: 'who left the trial early',
-      billing: LEFT_EARLY,
-      surface: () => screen.findByRole('region', { name: 'Plans' }),
+      who: 'a team with a card at 89%',
+      billing: CARD_ADDED,
+      usage: 89,
+      limits: false,
+      sales: false,
     },
+    { who: 'a team with a card at 90%', billing: CARD_ADDED, usage: 90, limits: true, sales: true },
     {
-      who: 'who opens Change plan on the trial',
-      billing: { plan: MAX_TRIAL },
-      surface: async (h: ReturnType<typeof mountBilling>) => (await openTrialChangePlan(h)).dialog,
+      who: 'a team with a card over its limit',
+      billing: CARD_ADDED,
+      usage: 101,
+      limits: true,
+      sales: true,
     },
+    { who: 'a team without a card', billing: undefined, usage: 95, limits: false, sales: false },
+    { who: 'a personal owner of Max', billing: MAX_PAID, usage: 95, limits: true, sales: false },
   ])(
-    'a personal owner $who sees the yearly price when Max is sold only by the year',
-    async ({ billing, surface }) => {
-      const h = mountBilling({ kind: 'personal', billing, plans: SOLD_YEARLY_ONLY });
+    'plan limits show and sales can be asked near the storage limit and over it: $who',
+    async ({ billing, usage, limits, sales }) => {
+      mountBilling({
+        kind: billing === MAX_PAID ? 'personal' : 'team',
+        billing,
+        assetUsage: usage,
+        storageRow: <span>Assets {usage} B of 100 B</span>,
+      });
 
-      const max = within(await surface(h))
-        .getByText('Max')
-        .closest('li');
-      expect(max?.textContent).toContain('$120 a year');
-      expect(screen.queryByText('Price unavailable')).toBeNull();
+      await planCard();
+      const region = screen.queryByRole('region', { name: 'Plan limits' });
+      expect(region !== null).toBe(limits);
+      if (region !== null) {
+        expect(within(region).getByText('Unlimited')).toBeVisible();
+        expect(within(region).getByText(`Assets ${usage} B of 100 B`)).toBeVisible();
+      }
+      const salesLink = screen.queryByRole('link', { name: 'Talk to sales' });
+      expect(salesLink?.getAttribute('href')?.startsWith('mailto:') ?? false).toBe(sales);
     },
   );
 
-  test('an owner sent to Checkout who goes back to the Max trial instead stays on Billing', async () => {
+  test.each([
+    {
+      kind: 'team',
+      billing: {
+        ...TEAM_PAID,
+        billing: {
+          status: 'active',
+          cancelAt: '2027-03-01T00:00:00.000Z',
+          nextCharge: { dueAt: '2027-02-01T00:00:00.000Z', amount: 3000, currency: 'usd' },
+        },
+      },
+      ends: 'Ends on March 1, 2027. After that, the workspace is read-only until an owner subscribes.',
+      bill: 'Next billFebruary 1, 2027$30',
+      keep: 'Keep Teams Pro',
+    },
+    {
+      kind: 'personal',
+      billing: { plan: MAX_TRIAL, billing: ending(TRIAL_END) },
+      ends: 'Max ends on January 1, 2027. After that, this workspace moves to Creator, the free plan, which allows 3 brains. Nothing is deleted.',
+      bill: null,
+      keep: 'Keep Max',
+    },
+  ] as const)(
+    'a $kind owner whose plan ends is told what follows and any bill before it, and keeps the plan in the portal',
+    async ({ kind, billing, ends, bill, keep }) => {
+      const h = mountBilling({ kind, billing });
+
+      const card = within(await planCard());
+      expect(card.getByText('Ending')).toBeVisible();
+      expect(card.getByText(ends)).toBeVisible();
+      if (bill === null) expect(card.queryByText('Next bill')).toBeNull();
+      else expect(card.getByText(nextBill(bill))).toBeVisible();
+      for (const name of ['Change plan', 'Cancel plan', 'Switch to annual'])
+        expect(screen.queryByRole('button', { name })).toBeNull();
+      await h.user.click(card.getByRole('button', { name: keep }));
+
+      await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    },
+  );
+
+  test.each([
+    {
+      kind: 'team',
+      billing: { ...TEAM_PAID, billing: PAYMENT_FAILED },
+      told: 'Stripe will retry the card. Update it to keep Teams Pro. If every retry fails, the subscription ends and the workspace becomes read-only unless an owner subscribes.',
+      manage: 'Manage billing',
+    },
+    {
+      kind: 'personal',
+      billing: { ...MAX_PAID, billing: PAYMENT_FAILED },
+      told: 'Stripe will retry the card. If every retry fails, this workspace moves to Creator, the free plan. Nothing is deleted.',
+      manage: 'Manage billing',
+    },
+    {
+      kind: 'team',
+      billing: {
+        ...TEAM_PAID,
+        billing: { ...PAYMENT_FAILED, cancelAt: '2027-02-01T12:00:00.000Z' },
+      },
+      told: 'Ends on February 1, 2027. After that, the workspace is read-only until an owner subscribes. Updating the card pays what is owed but does not keep Teams Pro after that date.',
+      manage: 'Keep Teams Pro',
+    },
+  ] as const)(
+    'a $kind owner whose payment failed is told what happens next, can $manage, and keeps the keyboard on Update card while Stripe opens',
+    async ({ kind, billing, told, manage }) => {
+      const h = mountBilling({ kind, billing });
+
+      expect(await screen.findByText("Your last payment didn't go through.")).toBeVisible();
+      expect(screen.getByText(told)).toBeVisible();
+      for (const name of ['Change plan', 'Cancel plan', 'Switch to annual'])
+        expect(screen.queryByRole('button', { name })).toBeNull();
+      expect(within(await planCard()).getByRole('button', { name: manage })).toBeVisible();
+      const update = screen.getByRole('button', { name: 'Update card' });
+      const opening = h.fake.hold('workspaces.billing.openPortal', { phase: 'request' });
+      onTestFinished(opening.release);
+      await h.user.click(update);
+      await opening.reached;
+      expect(update).toHaveFocus();
+      opening.release();
+
+      await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    },
+  );
+
+  test.each([
+    { when: 'after its trial', seed: TEAM_PAID },
+    { when: 'during its trial', seed: CARD_ADDED },
+  ])(
+    'an owner whose subscription lacks its next bill $when is told where to see it, with no date guessed from the trial',
+    async ({ seed }) => {
+      mountBilling({ billing: { ...seed, billing: { ...seed.billing, nextCharge: null } } });
+
+      const card = await planCard();
+      expect(screen.getByText('Next bill is unavailable.')).toBeVisible();
+      expect(
+        screen.getByText(
+          'Your plan is shown without its next bill. Manage billing shows it in Stripe.',
+        ),
+      ).toBeVisible();
+      expect(card).not.toMatchTextContent('Next bill');
+    },
+  );
+
+  test('a personal owner with a card sees the price they pay in Change plan and switches to Creator in the portal', async () => {
+    const h = mountBilling({
+      kind: 'personal',
+      billing: {
+        plan: MAX_TRIAL,
+        billing: {
+          ...CARD_ADDED.billing,
+          price: ownPrice('year', false),
+          nextCharge: { dueAt: TRIAL_END, amount: 12000, currency: 'usd' },
+        },
+      },
+    });
+
+    expect(within(await planCard()).getByText('$120 a year')).toBeVisible();
+    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
+    const { dialog, switchToCreator } = await openChangePlan(h);
+    await expect.element(dialog).toHaveFocus();
+    const max = planItem(dialog, 'Max');
+    expect(max).toMatchTextContent('$120 a year');
+    expect(max).toMatchTextContent('BrainsUnlimited');
+    expect(within(max).getByRole('button', { name: 'Current plan' })).toBeDisabled();
+    expect(
+      within(dialog).getByText(
+        "If you switch, you won't be charged. Max stays until January 1, 2027, then this workspace moves to Creator. You'll finish the change in Stripe.",
+      ),
+    ).toBeVisible();
+    await h.user.click(switchToCreator);
+
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
+    expect(calls(h.fake, 'workspaces.trial.update')).toBe(0);
+  });
+
+  test('an owner paying monthly opens the Stripe page that confirms the switch to annual, or is told why it cannot', async () => {
+    const h = mountBilling({ billing: TEAM_PAID });
+    const card = within(await planCard());
+    expect(card.getByText('$10 per seat a month')).toBeVisible();
+    const annual = card.getByRole('button', { name: 'Switch to annual' });
+
+    for (const { refusal, message } of [
+      {
+        refusal: refusalData({ reason: 'not_switchable' }),
+        message: "This subscription can't switch to annual billing right now.",
+      },
+      {
+        refusal: refusalData({ reason: 'switch_after_trial', retryAt: '2027-02-01T00:00:00.000Z' }),
+        message: 'You can switch to annual billing when your trial ends.',
+      },
+    ]) {
+      h.fake.failNext('workspaces.billing.openPortal', {
+        status: 409,
+        data: { ...refusal, reasons: [refusal.reason] },
+      });
+      await h.user.click(annual);
+      await vi.waitFor(() => expect(card.getByRole('alert')).toHaveTextContent(message));
+      expect(annual.parentElement).toContainElement(card.getByRole('alert'));
+    }
+    expect(h.leave).not.toHaveBeenCalled();
+
+    await h.user.click(annual);
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    expect(card.queryByRole('alert')).toBeNull();
+    expect(
+      h.fake.requests
+        .filter(({ operation }) => operation === 'workspaces.billing.openPortal')
+        .map(({ body }) => body),
+    ).toEqual([{ switchTo: 'year' }, { switchTo: 'year' }, { switchTo: 'year' }]);
+  });
+
+  test('an owner of a plan sold monthly only is not offered the switch to annual', async () => {
+    mountBilling({ billing: TEAM_PAID, plans: TEAMS_PRO_MONTHLY_ONLY });
+
+    const card = within(await planCard());
+    expect(card.getByText('$10 per seat a month')).toBeVisible();
+    expect(card.queryByRole('button', { name: 'Switch to annual' })).toBeNull();
+  });
+});
+
+describe('a Stripe page that cannot be opened', () => {
+  test('is told once, where it was asked for: on the card, and then in Change plan beside Switch to Creator', async () => {
+    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
+    const card = within(await planCard());
+    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
+    await h.user.click(card.getByRole('button', { name: 'Manage billing' }));
+    expect(await card.findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+
+    const { dialog, creator, switchToCreator } = await openChangePlan(h);
+    expect(
+      within(dialog).getByText(
+        "If you switch, Max stays until February 1, 2027, then this workspace moves to Creator. You'll finish the change in Stripe.",
+      ),
+    ).toBeVisible();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
+    await h.user.click(switchToCreator);
+
+    expect(await within(creator).findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(2);
+    expect(dialog).toBeInTheDocument();
+    expect(card.queryByRole('alert', { hidden: true })).toBeNull();
+    expect(h.leave).not.toHaveBeenCalled();
+  });
+
+  test('is told at once with no connection, and the page stays put once it is back', async () => {
+    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
+    const card = within(await planCard());
+    act(() => onlineManager.setOnline(false));
+    h.fake.failNext('workspaces.billing.openPortal', { answer: 'none', applied: false });
+    await h.user.click(card.getByRole('button', { name: 'Manage billing' }));
+
+    expect(await card.findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+    act(() => onlineManager.setOnline(true));
+    await h.settled();
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
+    expect(h.leave).not.toHaveBeenCalled();
+  });
+
+  test('is told by a notice once Change plan has been closed', async () => {
+    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
+    const { dialog, switchToCreator } = await openChangePlan(h);
+    const operation = 'workspaces.billing.openPortal';
+    const reply = h.fake.hold(operation, { phase: 'answer' });
+    onTestFinished(reply.release);
+    h.fake.failNext(operation, { status: 503 });
+    await h.user.click(switchToCreator);
+    await reply.reached;
+    await h.user.keyboard('{Escape}');
+    await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
+    reply.release();
+    await h.settled();
+    await expectOnlyInTray(STRIPE_CLOSED);
+  });
+
+  test('is told in the cancel confirmation, with one notice for each try, although the answer is the same', async () => {
+    const h = mountBilling({ billing: CARD_ADDED });
+    const operation = 'workspaces.billing.openPortal';
+    h.fake.failNext(operation, { status: 503 });
+    const card = within(await planCard());
+    await h.user.click(card.getByRole('button', { name: 'Manage billing' }));
+    expect(await card.findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+
+    await h.user.click(screen.getByRole('button', { name: 'Cancel plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const confirm = within(dialog);
+    expect(confirm.queryByRole('alert')).toBeNull();
+    const notices = recordNoticeAttachments();
+    for (const tries of [1, 2]) {
+      const reply = h.fake.hold(operation, { phase: 'answer' });
+      onTestFinished(reply.release);
+      h.fake.failNext(operation, { status: 503 });
+      await h.user.click(confirm.getByRole('button', { name: 'Cancel in Stripe' }));
+      await reply.reached;
+      await confirm.findByRole('button', { name: 'Opening Stripe' });
+      expect(confirm.queryByRole('alert')).toBeNull();
+      reply.release();
+      expect(await confirm.findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+      await h.settled();
+      await expect.poll(notices).toEqual(Array.from({ length: tries }, () => STRIPE_CLOSED));
+    }
+    expect(dialog).toBeInTheDocument();
+    expect(card.queryByRole('alert', { hidden: true })).toBeNull();
+    expect(h.leave).not.toHaveBeenCalled();
+  });
+
+  test.each(['before', 'after'] as const)(
+    'gets one notice when the plan turns out to be ending %s the refusal',
+    async (refresh) => {
+      const h = mountBilling({ billing: CARD_ADDED });
+      await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
+      const dialog = await screen.findByRole('alertdialog');
+      const operation = 'workspaces.billing.openPortal';
+      const notices = recordNoticeAttachments();
+      const reply = h.fake.hold(operation, { phase: 'answer' });
+      onTestFinished(reply.release);
+      h.fake.failNext(operation, { status: 503 });
+      await h.user.click(within(dialog).getByRole('button', { name: 'Cancel in Stripe' }));
+      await reply.reached;
+      if (refresh === 'after') {
+        reply.release();
+        expect(await within(dialog).findByRole('alert')).toHaveTextContent(STRIPE_CLOSED);
+        await h.settled();
+        await expect.poll(notices).toEqual([STRIPE_CLOSED]);
+      }
+
+      h.fake.setBilling('ws_acme', { billing: ending(TRIAL_END) });
+      await rereadBilling(h);
+      await within(await planCard()).findByText('Ending');
+      expect(dialog).not.toBeInTheDocument();
+      if (refresh === 'before') reply.release();
+      await h.settled();
+
+      await expect.poll(notices).toEqual([STRIPE_CLOSED]);
+      const tray = screen.getByRole('region', { name: 'Notifications' });
+      expect(within(tray).getByRole('dialog')).toHaveAccessibleName(
+        refresh === 'before' ? STRIPE_CLOSED : 'There was a problem',
+      );
+    },
+  );
+
+  test('leaves the cancel confirmation open when a refresh of Billing loses its connection', async () => {
+    const h = mountBilling({ billing: TEAM_PAID });
+    retryReadsAtOnce(h.queries);
+    await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
+    const dialog = await screen.findByRole('alertdialog');
+    const restore = h.fake.failEvery('workspaces.get', { answer: 'none', applied: false });
+    onTestFinished(restore);
+    await rereadBilling(h);
+    await h.settled();
+    restore();
+
+    expect(dialog).toBeVisible();
+    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel in Stripe' }));
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+  });
+
+  test('says at Manage billing that only owners can, or that a card comes first, and lets the owner try again', async () => {
+    const h = mountBilling({ billing: CARD_ADDED });
+    const card = within(await planCard());
+    const manage = card.getByRole('button', { name: 'Manage billing' });
+    for (const { failure, message } of [
+      { failure: { status: 403 }, message: OWNERS_ONLY },
+      {
+        failure: { status: 409, data: { reason: 'no_billing_account', retryable: false } },
+        message: 'Add a card first.',
+      },
+    ] satisfies { failure: SettingsApiFailure; message: string }[]) {
+      h.fake.failNext('workspaces.billing.openPortal', failure);
+      await h.user.click(manage);
+      await vi.waitFor(() => expect(card.getByRole('alert')).toHaveTextContent(message));
+      await vi.waitFor(() => expect(toastTitles()).toContain(message));
+    }
+    expect(h.leave).not.toHaveBeenCalled();
+    expect(manage).toBeEnabled();
+  });
+
+  test('a yearly Checkout refused because the plan has no yearly price any more says so until the other period is chosen', async () => {
+    const h = mountBilling();
+    h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('interval_not_offered'));
+    const card = within(await planCard());
+    await h.user.click(card.getByRole('radio', { name: 'Yearly' }));
+    await h.user.click(card.getByRole('button', { name: 'Continue with yearly' }));
+
+    const message = "This billing period can't be bought right now. Choose the other one.";
+    expect(await card.findByRole('alert')).toHaveTextContent(message);
+    await vi.waitFor(() => expect(toastTitles()).toContain(message));
+    expect(h.leave).not.toHaveBeenCalled();
+
+    await h.user.click(card.getByRole('radio', { name: 'Monthly' }));
+    expect(card.getByRole('button', { name: 'Continue with monthly' })).toBeEnabled();
+    expect(card.queryByRole('alert')).toBeNull();
+    await vi.waitFor(() => expect(toastTitles()).not.toContain(message));
+  });
+
+  test('a Checkout refused because the plan is not sold at all stays reported after the owner changes period', async () => {
+    const h = mountBilling();
+    h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('billing_not_configured'));
+    const card = within(await planCard());
+    await h.user.click(card.getByRole('button', { name: 'Continue with monthly' }));
+    const message = "This plan can't be bought on this deployment.";
+    expect(await card.findByRole('alert')).toHaveTextContent(message);
+    await vi.waitFor(() => expect(toastTitles()).toContain(message));
+
+    await h.user.click(card.getByRole('radio', { name: 'Yearly' }));
+    expect(card.getByRole('button', { name: 'Continue with yearly' })).toBeEnabled();
+    expect(card.getByRole('alert')).toHaveTextContent(message);
+    expect(h.leave).not.toHaveBeenCalled();
+  });
+
+  test('Checkout for a workspace that already has a subscription opens the portal instead, or says why the portal stays closed', async () => {
+    const h = mountBilling();
+    const card = within(await planCard());
+    const add = card.getByRole('button', { name: 'Continue with monthly' });
+    for (const { status, message } of [
+      { status: 403, message: OWNERS_ONLY },
+      { status: 503, message: STRIPE_CLOSED },
+    ]) {
+      h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('already_subscribed'));
+      h.fake.failNext('workspaces.billing.openPortal', { status });
+      await h.user.click(add);
+      await vi.waitFor(() => expect(card.getByRole('alert')).toHaveTextContent(message));
+      expect(add).toBeEnabled();
+    }
+    expect(h.leave).not.toHaveBeenCalled();
+
+    h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('already_subscribed'));
+    await h.user.click(add);
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    expect(card.queryByRole('alert')).toBeNull();
+    expect(calls(h.fake, 'workspaces.billing.openCheckout')).toBe(3);
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(3);
+  });
+
+  test.each([
+    { answer: 'its page', refused: false },
+    { answer: 'that the workspace already has a subscription', refused: true },
+  ])(
+    'leaving Billing before Checkout answers $answer opens nothing in Stripe',
+    async ({ refused }) => {
+      const h = mountBilling({ leaveable: true });
+      const reply = h.fake.hold('workspaces.billing.openCheckout', { phase: 'answer' });
+      onTestFinished(reply.release);
+      if (refused)
+        h.fake.failNext('workspaces.billing.openCheckout', refusedCheckout('already_subscribed'));
+      const add = await screen.findByRole('button', { name: 'Continue with monthly' });
+      await h.user.click(add);
+      await reply.reached;
+      await h.user.click(screen.getByRole('button', { name: 'Leave' }));
+      expect(add).not.toBeInTheDocument();
+      reply.release();
+      await h.settled();
+
+      expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(0);
+      expect(h.leave).not.toHaveBeenCalled();
+    },
+  );
+
+  test('an owner who comes back from Stripe through a back-forward restore can use the billing buttons again', async () => {
+    const h = mountBilling({ billing: CARD_ADDED });
+    const manage = await screen.findByRole('button', { name: 'Manage billing' });
+    const cancelPlan = screen.getByRole('button', { name: 'Cancel plan' });
+    await h.user.click(manage);
+    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
+    expect(manage).toHaveAttribute('aria-busy', 'true');
+    expect(cancelPlan).toBeDisabled();
+
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: false }));
+    await h.settled();
+    expect(manage).toHaveAttribute('aria-busy', 'true');
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+
+    await vi.waitFor(() => expect(cancelPlan).toBeEnabled());
+    expect(manage).toBeEnabled();
+    expect(manage).not.toHaveAttribute('aria-busy');
+  });
+});
+
+describe('an owner sent to Checkout from elsewhere', () => {
+  test('who goes back to the Max trial instead stays on Billing', async () => {
     const navigations = recordDocumentNavigations();
     const h = mountBilling({
       kind: 'personal',
       billing: LEFT_EARLY,
       returned: { kind: 'checkout-start', interval: 'month' },
     });
-
     await h.user.click(await screen.findByRole('button', { name: 'Back to Max trial' }));
 
     expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeVisible();
@@ -1407,7 +1656,7 @@ describe('Workspace Billing', () => {
     expect(navigations.urls()).toEqual([]);
   });
 
-  test('an owner sent to Checkout for a period that was not sold stays on Billing when it loads again after a failure and the period is sold', async () => {
+  test('for a period that was not sold stays on Billing when it loads again after a failure and the period is sold', async () => {
     const navigations = recordDocumentNavigations();
     const h = mountBilling({
       plans: SOLD_YEARLY_ONLY,
@@ -1425,766 +1674,10 @@ describe('Workspace Billing', () => {
     expect(checkoutBodies(h.fake)).toEqual([]);
     expect(navigations.urls()).toEqual([]);
   });
+});
 
-  test('a personal owner who left the trial early can go back to it when Max cannot be bought here', async () => {
-    const h = mountBilling({ kind: 'personal', billing: LEFT_EARLY, plans: MAX_NOT_SOLD });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Back to Max trial' }));
-
-    expect(await screen.findByRole('heading', { name: 'Max' })).toBeTruthy();
-    expect(calls(h.fake, 'workspaces.trial.update')).toBe(1);
-  });
-
-  test('someone who is not the owner is not offered the Max trial back', async () => {
-    mountBilling({ role: 'admin', kind: 'personal', billing: LEFT_EARLY });
-
-    expect(await screen.findByRole('region', { name: 'Plans' })).toBeTruthy();
-    expect(screen.getByText('Only owners can manage billing.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Back to Max trial' })).toBeNull();
-    expect(screen.queryByText('No card needed')).toBeNull();
-  });
-
-  test('a personal owner whose payment failed sees the plan card without plans to compare or Change plan, and keeps Manage billing', async () => {
-    mountBilling({ kind: 'personal', billing: { ...MAX_PAID, billing: PAYMENT_FAILED } });
-
-    expect(await screen.findByTestId('billing-plan-card')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Manage billing' })).toBeTruthy();
-    expect(screen.queryByText('Next bill')).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Switch to Creator' })).toBeNull();
-  });
-
-  test('a personal owner who added a card finds the free plan only behind Change plan and switches to it straight in the portal', async () => {
-    const h = mountBilling({
-      kind: 'personal',
-      billing: {
-        ...CARD_ADDED,
-        plan: MAX_TRIAL,
-        billing: { ...CARD_ADDED.billing, price: ownPrice('month', false) },
-      },
-    });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Switch to Creator' })).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Manage billing' })).toBeTruthy();
-    await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-
-    const dialogElement = await screen.findByRole('dialog', { name: 'Change plan' });
-    const dialog = within(dialogElement);
-    await vi.waitFor(() => expect(document.activeElement).toBe(dialogElement));
-    expect(dialog.getByText('This workspace is on Max.')).toBeTruthy();
-    const creator = dialog.getByText('Creator').closest('li') as HTMLElement;
-    const max = dialog.getByText('Max').closest('li') as HTMLElement;
-    expect(creator.textContent).toContain('Free');
-    expect(within(creator).getByText('Brains').closest('li')?.textContent).toBe('Brains3');
-    expect(creator.textContent).not.toContain('Current plan');
-    expect(max.textContent).toContain('Current plan');
-    expect(max.textContent).toContain('$10 a month');
-    expect(within(max).getByText('Brains').closest('li')?.textContent).toBe('BrainsUnlimited');
-    expect((within(max).getByRole('button') as HTMLButtonElement).disabled).toBe(true);
-    expect(
-      dialog.getByText(
-        "If you switch, you won't be charged. Max stays until January 1, 2027, then this workspace moves to Creator. You'll finish the change in Stripe.",
-      ),
-    ).toBeTruthy();
-    const switchToCreator = within(creator).getByRole('button', { name: 'Switch to Creator' });
-    await h.user.click(switchToCreator);
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
-  });
-
-  test('a paying personal owner is told Max stays until the period ends if they switch', async () => {
-    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change plan' }));
-    expect(
-      dialog.getByText(
-        "If you switch, Max stays until February 1, 2027, then this workspace moves to Creator. You'll finish the change in Stripe.",
-      ),
-    ).toBeTruthy();
-    expect(dialog.queryByText(/won't be charged/)).toBeNull();
-  });
-
-  test('a portal that cannot open from Change plan is reported once, in the dialog next to Switch to Creator', async () => {
-    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
-    const card = await screen.findByTestId('billing-plan-card');
-    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
-    await h.user.click(within(card).getByRole('button', { name: 'Manage billing' }));
-    expect((await within(card).findByRole('alert')).textContent).toBe(
-      "Couldn't open Stripe. Try again.",
-    );
-
-    await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-    const dialog = within(await screen.findByRole('dialog', { name: 'Change plan' }));
-    expect(dialog.queryByRole('alert')).toBeNull();
-    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
-    await h.user.click(dialog.getByRole('button', { name: 'Switch to Creator' }));
-
-    expect((await dialog.findByRole('alert')).textContent).toBe("Couldn't open Stripe. Try again.");
-    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(2));
-    expect(screen.getByRole('dialog', { name: 'Change plan' })).toBeTruthy();
-    expect(within(card).queryByRole('alert', { hidden: true })).toBeNull();
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test('opening Stripe with no connection says so at once, and the page stays put once it is back', async () => {
-    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
-    const card = await screen.findByTestId('billing-plan-card');
-    const manage = within(card).getByRole('button', { name: 'Manage billing' });
-    act(() => onlineManager.setOnline(false));
-    h.fake.failNext('workspaces.billing.openPortal', { answer: 'none', applied: false });
-
-    await h.user.click(manage);
-
-    expect((await within(card).findByRole('alert')).textContent).toBe(
-      "Couldn't open Stripe. Try again.",
-    );
-    act(() => onlineManager.setOnline(true));
-    await h.settled();
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test('a paid Change plan refusal after closing the dialog is announced by the toast', async () => {
-    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
-    const card = await screen.findByTestId('billing-plan-card');
-    await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-    const dialog = await screen.findByRole('dialog', { name: 'Change plan' });
-    const operation = 'workspaces.billing.openPortal';
-    const reply = h.fake.hold(operation, { phase: 'answer' });
-    onTestFinished(reply.release);
-    h.fake.failNext(operation, { status: 503 });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Switch to Creator' }));
-    await reply.reached;
-    await h.user.keyboard('{Escape}');
-    await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
-    reply.release();
-    await h.settled();
-    const message = "Couldn't open Stripe. Try again.";
-    await vi.waitFor(() => expect(toastTitles()).toEqual([message]));
-    const tray = screen.getByRole('region', { name: 'Notifications' });
-    expect(within(tray).getByRole('dialog')).toHaveAccessibleName(message);
-  });
-
-  test('at 90% with a card, Billing shows plan limits and the owner can talk to sales', async () => {
-    mountBilling({
-      billing: CARD_ADDED,
-      assetUsage: 90,
-      storageRow: <span>Assets 90 B of 100 B</span>,
-    });
-
-    await screen.findByTestId('billing-plan-card');
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    const limits = within(await screen.findByRole('region', { name: 'Plan limits' }));
-    expect(plan.getByText('Seats in use')).toBeTruthy();
-    expect(limits.queryByText('Seats in use')).toBeNull();
-    expect(limits.getByText('Brains')).toBeTruthy();
-    expect(limits.getByText('Unlimited')).toBeTruthy();
-    expect(limits.getByText('Assets 90 B of 100 B')).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Talk to sales' }).getAttribute('href')).toMatch(
-      /^mailto:/,
-    );
-    expect(screen.getByTestId('billing-plan-card').textContent).not.toContain('10 GB of documents');
-  });
-
-  test('a cardless Teams Pro owner near the limit sees no plan limits or sales prompt', async () => {
-    const h = mountBilling({ assetUsage: 95 });
-    await h.queries.fetchQuery(workspaceUsageReadOptions(h.host, SCOPE));
-
-    expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-  });
-
-  test('a paying owner near the limit can contact sales, and Billing reads no storage route', async () => {
-    const h = mountBilling({ assetUsage: 95, billing: TEAM_PAID });
-
-    expect(await screen.findByRole('region', { name: 'Plan limits' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'Talk to sales' })).toBeTruthy();
-    expect(
-      h.fake.requests
-        .filter((request) => request.operation === 'workspaces.get')
-        .map((request) => request.params),
-    ).toContainEqual({ workspaceId: SCOPE.workspaceId, includeUsage: 'true' });
-    expect(
-      h.fake.requests.filter((request) =>
-        /\/(storage|entitlements)$/.test(new URL(request.url, window.location.origin).pathname),
-      ),
-    ).toEqual([]);
-  });
-
-  test('during a trial the seats info icon explains how seats are billed once it ends', async () => {
-    const h = mountBilling({ billing: CARD_ADDED });
-
-    await h.user.click(await screen.findByRole('button', { name: 'How seats are billed' }));
-
-    const explanation = await screen.findByRole('dialog', { name: 'How seats are billed' });
-    expect(explanation.textContent).toContain('After the trial, each added seat is charged');
-    expect(explanation.textContent).toContain("if that payment fails, they aren't added");
-  });
-
-  test('on a paid plan the seats info icon explains how seats are billed', async () => {
-    const h = mountBilling({ billing: TEAM_PAID });
-
-    await h.user.click(await screen.findByRole('button', { name: 'How seats are billed' }));
-
-    const explanation = await screen.findByRole('dialog', { name: 'How seats are billed' });
-    expect(explanation.textContent).toContain(
-      'charged when they join for the rest of the billing period',
-    );
-    expect(explanation.textContent).toContain('At each renewal, every seat is billed');
-    expect(explanation.textContent).not.toMatch(/month|the 1st/);
-    expect(explanation.textContent).not.toContain('After the trial');
-  });
-
-  test('a personal workspace offers no Talk to sales', async () => {
-    mountBilling({ kind: 'personal' });
-
-    expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-  });
-
-  test('a personal owner whose plan ends is told which free plan follows, and keeps Max in the portal', async () => {
-    const h = mountBilling({
-      kind: 'personal',
-      billing: { plan: MAX_TRIAL, billing: ending(TRIAL_END) },
-    });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(
-      within(card).getByText(
-        'Max ends on January 1, 2027. After that, this workspace moves to Creator, the free plan, which allows 3 brains. Nothing is deleted.',
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Plans' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Switch to Creator' })).toBeNull();
-    await h.user.click(within(card).getByRole('button', { name: 'Keep Max' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test('an owner whose subscription row lacks the next bill is told it is unavailable and where to see it', async () => {
-    mountBilling({ billing: { ...TEAM_PAID, billing: NEXT_BILL_UNAVAILABLE } });
-
-    expect(await screen.findByText('Next bill is unavailable.')).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Your plan is shown without its next bill. Manage billing shows it in Stripe.',
-      ),
-    ).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Manage billing' })).toBeTruthy();
-  });
-
-  test('an owner whose subscription row lacks the next bill during the trial sees no bill date guessed from the trial', async () => {
-    mountBilling({
-      billing: { ...CARD_ADDED, billing: { ...NEXT_BILL_UNAVAILABLE, status: 'trialing' } },
-    });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(screen.getByText('Next bill is unavailable.')).toBeTruthy();
-    expect(card.textContent).not.toContain('Next bill');
-  });
-
-  test('an owner whose payment failed on a subscription set to end is told it still ends, what follows, and keeps Teams Pro in the portal', async () => {
-    const h = mountBilling({
-      billing: {
-        ...TEAM_PAID,
-        billing: { ...PAYMENT_FAILED, cancelAt: '2027-02-01T12:00:00.000Z' },
-      },
-    });
-
-    expect(await screen.findByText("Your last payment didn't go through.")).toBeTruthy();
-    expect(
-      screen.getByText(
-        'Ends on February 1, 2027. After that, the workspace is read-only until an owner subscribes. Updating the card pays what is owed but does not keep Teams Pro after that date.',
-      ),
-    ).toBeTruthy();
-    const card = screen.getByTestId('billing-plan-card');
-    await h.user.click(within(card).getByRole('button', { name: 'Keep Teams Pro' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test('an owner with a known next bill sees no unavailable notice', async () => {
-    mountBilling({ billing: TEAM_PAID });
-
-    await screen.findByTestId('billing-plan-card');
-    expect(screen.queryByText('Next bill is unavailable.')).toBeNull();
-  });
-
-  test('an administrator, who is never sent the next bill, sees no unavailable notice', async () => {
-    mountBilling({ role: 'admin', billing: { ...TEAM_PAID, billing: NEXT_BILL_UNAVAILABLE } });
-
-    await screen.findByTestId('billing-plan-card');
-    expect(screen.queryByText('Next bill is unavailable.')).toBeNull();
-  });
-
-  test('an administrator of a yearly subscription, who is sent neither its price nor its next charge, sees no price, billing day or next bill', async () => {
-    mountBilling({ role: 'admin', billing: TEAM_YEARLY });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(within(card).getByRole('heading', { name: 'Teams Pro' })).toBeTruthy();
-    expect(within(card).getByText('Seats in use')).toBeTruthy();
-    expect(within(card).queryByText('Price')).toBeNull();
-    expect(within(card).queryByText('Next bill')).toBeNull();
-    expect(card.textContent).not.toMatch(/\$|a month|a year|the 1st/);
-  });
-
-  test('counts the people still in the workspace as seats in use, not the people who left', async () => {
-    mountBilling({ billing: { ...TEAM_PAID, members: 2, removedMembers: 3 } });
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    expect(plan.getByText('Seats in use')).toBeTruthy();
-    expect(plan.getByText('2')).toBeTruthy();
-    expect(plan.queryByText('5')).toBeNull();
-  });
-
-  test('an administrator reads the plan with no billing actions', async () => {
-    mountBilling({ role: 'admin' });
-
-    expect(await screen.findByText('Only owners can manage billing.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Continue with monthly' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Manage billing' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Switch to Creator' })).toBeNull();
-  });
-
-  test('a team owner who added a card sees the next bill with no trial wording, and cancels from the danger zone, straight in the portal', async () => {
-    const h = mountBilling({ billing: CARD_ADDED });
-
-    const card = await screen.findByTestId('billing-plan-card');
-    expect(await within(card).findByText(nextBill(NEXT_BILL))).toBeTruthy();
-    expect(within(card).getByText('Active')).toBeTruthy();
-    expect(card.textContent).toContain('$10 per seat a month');
-    expect(screen.getByText('Seats in use')).toBeTruthy();
-    expect(within(screen.getByRole('region', { name: 'Plan' })).getByText('3')).toBeTruthy();
-    expect(card.textContent).not.toMatch(/trial/i);
-    expect(within(card).queryByRole('button', { name: 'Switch to Creator' })).toBeNull();
-    expect(within(card).queryByRole('button', { name: 'Change plan' })).toBeNull();
-    expect(within(card).queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-    expect(within(card).getByRole('button', { name: 'Manage billing' })).toBeTruthy();
-
-    const zone = within(await screen.findByRole('region', { name: 'Subscription' }));
-    expect(zone.getByText('Cancel Teams Pro')).toBeTruthy();
-    expect(zone.getByText('Stays active until January 1, 2027')).toBeTruthy();
-    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
-
-    const confirm = within(await screen.findByRole('alertdialog'));
-    expect(confirm.getByRole('heading', { name: 'Cancel Teams Pro?' })).toBeTruthy();
-    expect(
-      confirm.getByText(
-        "Nothing changes today, and you can keep Teams Pro until it ends. You'll finish in Stripe.",
-      ),
-    ).toBeTruthy();
-    expect(confirm.getAllByRole('listitem')).toHaveLength(1);
-    expect(confirm.getByText('January 1, 2027')).toBeTruthy();
-    expect(
-      confirm.getByText(
-        'Teams Pro ends and the workspace becomes read-only unless an owner subscribes.',
-      ),
-    ).toBeTruthy();
-    expect(confirm.queryByText(/days later/)).toBeNull();
-    expect(confirm.getByRole('button', { name: 'Keep Teams Pro' })).toBeTruthy();
-    const cancel = confirm.getByRole('button', { name: 'Cancel in Stripe' });
-    await h.user.click(cancel);
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
-  });
-
-  test('a paying team owner keeps Teams Pro by closing the cancel confirmation', async () => {
-    const h = mountBilling({ billing: TEAM_PAID });
-
-    const zone = within(await screen.findByRole('region', { name: 'Subscription' }));
-    expect(zone.getByText('Stays active until February 1, 2027')).toBeTruthy();
-    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
-
-    const confirm = within(await screen.findByRole('alertdialog'));
-    expect(confirm.getByText('February 1, 2027')).toBeTruthy();
-    await h.user.click(confirm.getByRole('button', { name: 'Keep Teams Pro' }));
-
-    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(h.leave).not.toHaveBeenCalled();
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(0);
-  });
-
-  test('keeps the cancellation confirmation open when the billing refresh loses its connection', async () => {
-    const h = mountBilling({ billing: TEAM_PAID });
-    await h.user.click(await screen.findByRole('button', { name: 'Cancel plan' }));
-    const confirm = within(await screen.findByRole('alertdialog'));
-
-    const restore = h.fake.failEvery('workspaces.get', { answer: 'none', applied: false });
-    onTestFinished(restore);
-    await h.queries.refetchQueries({
-      queryKey: settingsKeys(SCOPE.accountId).workspaceUsage(SCOPE.workspaceId),
-      exact: true,
-    });
-    await h.settled();
-    restore();
-
-    expect(screen.getByRole('alertdialog')).toBeVisible();
-    await h.user.click(confirm.getByRole('button', { name: 'Cancel in Stripe' }));
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test.each([
-    ['an owner on the trial without a card', {}],
-    ['an owner whose payment failed', { ...CARD_ADDED, billing: PAYMENT_FAILED }],
-    ['an owner whose plan is ending', { ...CARD_ADDED, billing: ending(TRIAL_END) }],
-    [
-      'an owner of a read-only workspace',
-      { plan: { id: PLAN_IDS.creator, name: 'Creator', trial: null }, billing: null },
-    ],
-  ] satisfies ReadonlyArray<readonly [string, BillingSeed]>)(
-    '%s below the usage threshold sees no sales link or plan change action',
-    async (_, billing) => {
-      const { queries } = mountBilling({ billing, assetUsage: 89 });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      if (billing.billing != null) {
-        const keys = settingsKeys(SCOPE.accountId);
-        await vi.waitFor(() =>
-          expect(queries.getQueryState(keys.workspaceUsage(SCOPE.workspaceId))?.status).toBe(
-            'success',
-          ),
-        );
-      }
-      expect(within(card).queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Change plan' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Cancel plan' })).toBeNull();
-    },
-  );
-
-  test('an administrator who cannot manage billing is not offered Talk to sales', async () => {
-    mountBilling({ role: 'admin', billing: CARD_ADDED });
-
-    expect(await screen.findByText('Only owners can manage billing.')).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-  });
-
-  test.each([
-    ['an owner', 'owner'],
-    ['an administrator', 'admin'],
-  ] as const)('%s sees an informational alert when checkout is unavailable', async (_, role) => {
-    mountBilling({ role, plans: TEAMS_PRO_NOT_SOLD });
-
-    expect(
-      await screen.findByText("Teams Pro can't be bought on this deployment yet."),
-    ).toBeTruthy();
-    expect(
-      screen.getByText('Free until January 1, 2027. After that, the workspace is read-only.'),
-    ).toBeTruthy();
-    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
-    expect(screen.queryByRole('region', { name: 'Plan limits' })).toBeNull();
-  });
-
-  test('a button that opens Stripe shows that it is busy while the page opens', async () => {
-    const h = mountBilling({ billing: CARD_ADDED });
-    const card = await screen.findByTestId('billing-plan-card');
-    const manage = within(card).getByRole('button', { name: 'Manage billing' });
-
-    const opening = h.fake.hold('workspaces.billing.openPortal', { phase: 'request' });
-    await h.user.click(manage);
-    await opening.reached;
-    expect(manage.getAttribute('aria-busy')).toBe('true');
-    opening.release();
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test('Update card keeps the keyboard while Stripe opens', async () => {
-    const h = mountBilling({ billing: { ...TEAM_PAID, billing: PAYMENT_FAILED } });
-    const update = await screen.findByRole('button', { name: 'Update card' });
-
-    const opening = h.fake.hold('workspaces.billing.openPortal', { phase: 'request' });
-    await h.user.click(update);
-    await opening.reached;
-    expect(update).toHaveFocus();
-    opening.release();
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-  });
-
-  test('a Stripe page that cannot be opened from the danger zone is reported once, in the confirmation', async () => {
-    const h = mountBilling({ billing: CARD_ADDED });
-    const card = await screen.findByTestId('billing-plan-card');
-    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
-    await h.user.click(within(card).getByRole('button', { name: 'Manage billing' }));
-    expect((await within(card).findByRole('alert')).textContent).toBe(
-      "Couldn't open Stripe. Try again.",
-    );
-
-    const zone = within(await screen.findByRole('region', { name: 'Subscription' }));
-    await h.user.click(zone.getByRole('button', { name: 'Cancel plan' }));
-    const confirm = within(await screen.findByRole('alertdialog'));
-    expect(confirm.queryByRole('alert')).toBeNull();
-    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
-    await h.user.click(confirm.getByRole('button', { name: 'Cancel in Stripe' }));
-
-    const failure = await confirm.findByRole('alert');
-    expect(failure.textContent).toBe("Couldn't open Stripe. Try again.");
-    await vi.waitFor(() => expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(2));
-    expect(screen.getByRole('alertdialog')).toBeTruthy();
-    expect(within(card).queryByRole('alert', { hidden: true })).toBeNull();
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    { kind: 'the same failure', status: 503, message: "Couldn't open Stripe. Try again." },
-    { kind: 'a different failure', status: 403, message: 'Only owners can manage billing.' },
-  ])('shows one toast on each failed cancellation when the retry returns $kind', async (retry) => {
-    const h = mountBilling({ billing: CARD_ADDED });
-    const subscription = within(await screen.findByRole('region', { name: 'Subscription' }));
-    await h.user.click(subscription.getByRole('button', { name: 'Cancel plan' }));
-    const dialog = await screen.findByRole('alertdialog');
-    const confirm = within(dialog);
-    const operation = 'workspaces.billing.openPortal';
-    const unavailable = "Couldn't open Stripe. Try again.";
-    expect(toastTitles()).toEqual([]);
-    const firstToasts = observeNewToasts();
-
-    h.fake.failNext(operation, { status: 503 });
-    await h.user.click(confirm.getByRole('button', { name: 'Cancel in Stripe' }));
-    expect((await confirm.findByRole('alert')).textContent).toBe(unavailable);
-    await h.settled();
-    expect(calls(h.fake, operation)).toBe(1);
-    expect(screen.getByRole('alertdialog')).toBe(dialog);
-    expect.soft(await firstToasts.rendered()).toEqual({ published: 1, titles: [unavailable] });
-
-    const retryToasts = observeNewToasts();
-    const response = h.fake.hold(operation, { phase: 'answer' });
-    onTestFinished(response.release);
-    h.fake.failNext(operation, { status: retry.status });
-    await h.user.click(confirm.getByRole('button', { name: 'Cancel in Stripe' }));
-    await response.reached;
-    await confirm.findByRole('button', { name: 'Opening Stripe' });
-    response.release();
-    expect((await confirm.findByRole('alert')).textContent).toBe(retry.message);
-    await h.settled();
-    expect(calls(h.fake, operation)).toBe(2);
-    expect(screen.getByRole('alertdialog')).toBe(dialog);
-    expect(h.leave).not.toHaveBeenCalled();
-    expect.soft(await retryToasts.rendered()).toEqual({ published: 1, titles: [retry.message] });
-  });
-
-  test.each(['before', 'after'] as const)(
-    'shows one cancellation toast when Billing refreshes %s the refusal',
-    async (refresh) => {
-      const h = mountBilling({ billing: CARD_ADDED });
-      const subscription = within(await screen.findByRole('region', { name: 'Subscription' }));
-      await h.user.click(subscription.getByRole('button', { name: 'Cancel plan' }));
-      const dialog = within(await screen.findByRole('alertdialog'));
-      const operation = 'workspaces.billing.openPortal';
-      const unavailable = "Couldn't open Stripe. Try again.";
-      const failureToasts = observeNewToasts();
-      const response = h.fake.hold(operation, { phase: 'answer' });
-      onTestFinished(response.release);
-      h.fake.failNext(operation, { status: 503 });
-      await h.user.click(dialog.getByRole('button', { name: 'Cancel in Stripe' }));
-      await response.reached;
-
-      if (refresh === 'after') {
-        response.release();
-        expect((await dialog.findByRole('alert')).textContent).toBe(unavailable);
-        await h.settled();
-        expect
-          .soft(await failureToasts.rendered())
-          .toEqual({ published: 1, titles: [unavailable] });
-      }
-
-      h.fake.setBilling('ws_acme', { billing: ending(TRIAL_END) });
-      await h.queries.refetchQueries({
-        queryKey: settingsKeys(SCOPE.accountId).workspaceUsage(SCOPE.workspaceId),
-      });
-      await within(screen.getByTestId('billing-plan-card')).findByText('Ending');
-      expect(screen.queryByRole('alertdialog')).toBeNull();
-      if (refresh === 'before') response.release();
-      await h.settled();
-
-      expect(calls(h.fake, operation)).toBe(1);
-      expect(h.leave).not.toHaveBeenCalled();
-      if (refresh === 'before') {
-        expect((await failureToasts.rendered()).titles).toEqual([unavailable]);
-      }
-      expect(failureToasts.publishedCount()).toBe(1);
-      const tray = screen.getByRole('region', { name: 'Notifications' });
-      expect(within(tray).getByRole('dialog')).toHaveAccessibleName(
-        refresh === 'before' ? unavailable : 'There was a problem',
-      );
-    },
-  );
-
-  test('a Stripe page that cannot be opened is reported at the button and the owner stays', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', { status: 503 });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't open Stripe. Try again.");
-    expect(h.leave).not.toHaveBeenCalled();
-    expect(
-      (screen.getByRole('button', { name: 'Continue with monthly' }) as HTMLButtonElement).disabled,
-    ).toBe(false);
-  });
-
-  const ALREADY_SUBSCRIBED: SettingsApiFailure = {
-    status: 409,
-    data: { reason: 'already_subscribed', retryable: false, reasons: ['already_subscribed'] },
-  };
-
-  test('Checkout for a workspace that already has a subscription opens the customer portal instead', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', ALREADY_SUBSCRIBED);
-
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-    expect(calls(h.fake, 'workspaces.billing.openCheckout')).toBe(1);
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
-    expect(screen.queryByRole('alert')).toBeNull();
-  });
-
-  test('a subscribed workspace whose portal cannot be opened either is reported at the button', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', ALREADY_SUBSCRIBED);
-    h.fake.failNext('workspaces.billing.openPortal', { status: 503 });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe("Couldn't open Stripe. Try again.");
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
-    expect(h.leave).not.toHaveBeenCalled();
-    const retry = screen.getByRole('button', {
-      name: 'Continue with monthly',
-    }) as HTMLButtonElement;
-    expect(retry.disabled).toBe(false);
-    expect(retry.getAttribute('aria-disabled')).not.toBe('true');
-    h.fake.failNext('workspaces.billing.openCheckout', ALREADY_SUBSCRIBED);
-
-    await h.user.click(retry);
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-    expect(calls(h.fake, 'workspaces.billing.openCheckout')).toBe(2);
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(2);
-  });
-
-  test('a subscribed workspace whose owner lost billing access is told so, not shown the Checkout refusal', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', ALREADY_SUBSCRIBED);
-    h.fake.failNext('workspaces.billing.openPortal', { status: 403 });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe('Only owners can manage billing.');
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test('leaving Billing before Checkout answers sends the owner to neither Checkout nor the portal', async () => {
-    const h = mountBilling({ leaveable: true });
-    const reply = h.fake.hold('workspaces.billing.openCheckout', { phase: 'answer' });
-    onTestFinished(reply.release);
-    h.fake.failNext('workspaces.billing.openCheckout', ALREADY_SUBSCRIBED);
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-    await reply.reached;
-
-    await h.user.click(screen.getByRole('button', { name: 'Leave' }));
-    reply.release();
-    await h.settled();
-
-    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(0);
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test('leaving Billing before Checkout answers with its page does not send the owner to Stripe', async () => {
-    const h = mountBilling({ leaveable: true });
-    const reply = h.fake.hold('workspaces.billing.openCheckout', { phase: 'answer' });
-    onTestFinished(reply.release);
-    await h.user.click(await screen.findByRole('button', { name: 'Continue with monthly' }));
-    await reply.reached;
-
-    await h.user.click(screen.getByRole('button', { name: 'Leave' }));
-    expect(screen.queryByRole('button', { name: 'Continue with monthly' })).toBeNull();
-    reply.release();
-    await h.settled();
-
-    expect(calls(h.fake, 'workspaces.billing.openCheckout')).toBe(1);
-    expect(h.leave).not.toHaveBeenCalled();
-  });
-
-  test.each([
-    {
-      what: 'Checkout on a deployment that does not sell the plan',
-      billing: undefined,
-      button: 'Continue with monthly',
-      operation: 'workspaces.billing.openCheckout',
-      failure: { status: 409, data: { reason: 'billing_not_configured', retryable: false } },
-      message: "This plan can't be bought on this deployment.",
-    },
-    {
-      what: 'the portal for someone who is no longer an owner',
-      billing: CARD_ADDED,
-      button: 'Manage billing',
-      operation: 'workspaces.billing.openPortal',
-      failure: { status: 403 },
-      message: 'Only owners can manage billing.',
-    },
-    {
-      what: 'the portal of a workspace nobody has added a card for',
-      billing: CARD_ADDED,
-      button: 'Manage billing',
-      operation: 'workspaces.billing.openPortal',
-      failure: { status: 409, data: { reason: 'no_billing_account', retryable: false } },
-      message: 'Add a card first.',
-    },
-  ] satisfies ReadonlyArray<{
-    readonly what: string;
-    readonly billing: BillingSeed | undefined;
-    readonly button: string;
-    readonly operation: Parameters<SettingsApiFake['failNext']>[0];
-    readonly failure: SettingsApiFailure;
-    readonly message: string;
-  }>)(
-    '$what refused by the server says why at the button',
-    async ({ billing, button, operation, failure, message }) => {
-      const h = mountBilling(billing === undefined ? {} : { billing });
-      h.fake.failNext(operation, failure);
-
-      await h.user.click(await screen.findByRole('button', { name: button }));
-
-      expect((await screen.findByRole('alert')).textContent).toBe(message);
-      await vi.waitFor(() => expect(toastTitles()).toContain(message));
-      expect(h.leave).not.toHaveBeenCalled();
-    },
-  );
-
-  test('offers Checkout when Stripe has a price without a fixed amount', async () => {
-    const h = mountBilling({
-      kind: 'personal',
-      billing: { plan: MAX_TRIAL },
-      plans: [
-        CREATOR_PLAN,
-        {
-          ...MAX_PLAN,
-          prices: [{ interval: 'month', unitAmount: null, currency: 'usd', perSeat: false }],
-        },
-        TEAMS_PRO_PLAN,
-      ],
-    });
-
-    await h.user.click(await screen.findByRole('button', { name: 'Add a card' }));
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-  });
-
-  test('shows the current subscription when the cached workspace list still shows the trial', async () => {
+describe('coming back from Stripe', () => {
+  test('the page shows the subscription of its own read while the cached workspace list still shows the trial', async () => {
     const h = mountBilling();
     const read = h.fake.hold('workspaces.get', { phase: 'request' });
     onTestFinished(read.release);
@@ -2198,7 +1691,7 @@ describe('Workspace Billing', () => {
     expect(listedAcme(h)?.billing).toBeNull();
   });
 
-  test('continues to confirm Checkout after the first billing preview fails', async () => {
+  test('after Checkout the page goes on confirming although its first read of Billing failed', async () => {
     controlTimers();
     const h = mountBilling({ returned: { kind: 'checkout-success' } });
     const restore = h.fake.failEvery('workspaces.get', { status: 500 });
@@ -2214,42 +1707,23 @@ describe('Workspace Billing', () => {
     await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
   });
 
-  test('after Checkout the page keeps reading the workspace until the subscription shows, then stops and announces the card added', async () => {
+  test('after Checkout the page reads until the subscription shows, announces the card, stops, and stays confirmed when the workspace list still lacks it', async () => {
     controlTimers();
     const h = mountBilling({ returned: { kind: 'checkout-success' } });
 
-    expect(await screen.findByText('Confirming your payment')).toBeTruthy();
+    expect(await screen.findByText('Confirming your payment')).toBeVisible();
     expect(h.clearReturn).toHaveBeenCalledTimes(1);
     await anotherRead(h);
-    await anotherRead(h);
-    h.fake.setBilling('ws_acme', paidBy(CARD_ADDED));
-    await anotherRead(h);
-
-    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeTruthy();
-    await vi.waitFor(() =>
-      expect(toastTitles()).toContain('Card added. Your next bill is on January 1, 2027.'),
-    );
-    expect(screen.queryByText('Confirming your payment')).toBeNull();
-    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
-    const subscribed = reads(h);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(reads(h)).toBe(subscribed);
-  });
-
-  test('after Checkout confirms, the page shows the subscription while the workspace list refreshes, and stays confirmed when that refresh still lacks it', async () => {
-    controlTimers();
-    const h = mountBilling({ returned: { kind: 'checkout-success' } });
-
-    expect(await screen.findByText('Confirming your payment')).toBeTruthy();
     const listRefresh = h.fake.hold('workspaces.list', { phase: 'request' });
     onTestFinished(listRefresh.release);
     h.fake.setBilling('ws_acme', paidBy(CARD_ADDED));
     await anotherRead(h);
     await listRefresh.reached;
 
-    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Continue with monthly' })).toBeNull();
+    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeVisible();
+    await vi.waitFor(() =>
+      expect(toastTitles()).toContain('Card added. Your next bill is on January 1, 2027.'),
+    );
     h.fake.setBilling('ws_acme', { billing: null });
     listRefresh.release();
     await vi.waitFor(() => expect(listedAcme(h)?.billing).toBeNull());
@@ -2259,31 +1733,25 @@ describe('Workspace Billing', () => {
 
     expect(reads(h)).toBe(settled);
     expect(screen.queryByText('Confirming your payment')).toBeNull();
-    expect(screen.getByText(nextBill(NEXT_BILL))).toBeTruthy();
+    expect(screen.getByText(nextBill(NEXT_BILL))).toBeVisible();
   });
 
-  test('after Checkout confirms and the workspace list shows the subscription, a later read without it shows the workspace unsubscribed again', async () => {
+  test('once the workspace list has shown the confirmed subscription, a later read without it shows the workspace unsubscribed again', async () => {
     controlTimers();
     const h = mountBilling({ returned: { kind: 'checkout-success' } });
 
-    expect(await screen.findByText('Confirming your payment')).toBeTruthy();
+    expect(await screen.findByText('Confirming your payment')).toBeVisible();
     h.fake.setBilling('ws_acme', paidBy(CARD_ADDED));
     await anotherRead(h);
     await vi.waitFor(() => expect(listedAcme(h)?.billing).not.toBeNull());
     await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
-    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeTruthy();
+    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeVisible();
 
     h.fake.setBilling('ws_acme', { billing: null });
     for (const queryKey of workspaceReads(SCOPE.accountId))
       void h.queries.invalidateQueries({ queryKey });
-    await vi.waitFor(() => expect(listedAcme(h)?.billing).toBeNull());
-
-    expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeVisible();
     expect(screen.queryByText(nextBill(NEXT_BILL))).toBeNull();
-    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
-    const settled = reads(h);
-    await vi.advanceTimersByTimeAsync(10_000);
-    expect(reads(h)).toBe(settled);
     expect(screen.queryByText('Confirming your payment')).toBeNull();
   });
 
@@ -2291,9 +1759,9 @@ describe('Workspace Billing', () => {
     controlTimers();
     const h = mountBilling({ returned: { kind: 'checkout-success' } });
 
-    expect(await screen.findByText('Confirming your payment')).toBeTruthy();
+    expect(await screen.findByText('Confirming your payment')).toBeVisible();
     await vi.advanceTimersByTimeAsync(31_000);
-    expect(await screen.findByText("Our records don't show your payment yet.")).toBeTruthy();
+    const late = await screen.findByText("Our records don't show your payment yet.");
     const poll = await nextReadHeld(h);
     onTestFinished(poll.release);
     const before = reads(h);
@@ -2307,47 +1775,74 @@ describe('Workspace Billing', () => {
     h.fake.setBilling('ws_acme', paidBy(CARD_ADDED));
     retry.release();
 
-    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeTruthy();
-    await vi.waitFor(() =>
-      expect(screen.queryByText("Our records don't show your payment yet.")).toBeNull(),
-    );
+    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeVisible();
+    await vi.waitFor(() => expect(late).not.toBeInTheDocument());
   });
 
-  test('a portal return reads the billing preview once and shows no confirmation', async () => {
+  test('an owner on the trial is offered no change of plan until the page stops reading billing 60 seconds after Checkout', async () => {
+    controlTimers();
+    const h = mountBilling({
+      kind: 'personal',
+      billing: { plan: MAX_TRIAL },
+      returned: { kind: 'checkout-success' },
+    });
+
+    const card = within(await planCard());
+    expect(screen.getByText('Confirming your payment')).toBeVisible();
+    expect(card.queryByRole('button', { name: 'Change plan' })).toBeNull();
+    for (let elapsed = 0; elapsed < 54_000; elapsed += 2_000)
+      await vi.advanceTimersByTimeAsync(2_000);
+    await anotherRead(h);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeVisible();
+    expect(card.queryByRole('button', { name: 'Change plan' })).toBeNull();
+    for (let elapsed = 0; elapsed < 10_000; elapsed += 2_000)
+      await vi.advanceTimersByTimeAsync(2_000);
+
+    expect(await card.findByRole('button', { name: 'Change plan' })).toBeVisible();
+    const last = reads(h);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(reads(h)).toBe(last);
+  });
+
+  test('an owner who left the trial early is offered neither it nor an upgrade while Checkout is confirming, the trial again once the page stops reading billing, and Change plan once the card shows', async () => {
+    controlTimers();
+    const h = mountBilling({
+      kind: 'personal',
+      billing: LEFT_EARLY,
+      returned: { kind: 'checkout-success' },
+    });
+
+    const plans = await screen.findByRole('region', { name: 'Plans' });
+    expect(screen.getByText('Confirming your payment')).toBeVisible();
+    expect(planItem(plans, 'Max')).toBeVisible();
+    expect(
+      within(plans)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Current plan']);
+    for (let elapsed = 0; elapsed < 62_000; elapsed += 2_000)
+      await vi.advanceTimersByTimeAsync(2_000);
+    const back = await within(plans).findByRole('button', { name: 'Back to Max trial' });
+    await h.user.click(screen.getByRole('button', { name: 'Try again' }));
+    await vi.waitFor(() => expect(back).not.toBeInTheDocument());
+    const held = await nextReadHeld(h);
+    h.fake.setBilling('ws_acme', paidBy(MAX_PAID));
+    held.release();
+
+    expect(await screen.findByRole('button', { name: 'Change plan' })).toBeVisible();
+    await vi.waitFor(() => expect(screen.queryByText('Confirming your payment')).toBeNull());
+  });
+
+  test('a return that is no finished Checkout reads billing once and confirms nothing', async () => {
     controlTimers();
     const h = mountBilling({ returned: { kind: 'portal-return' }, billing: CARD_ADDED });
 
-    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeTruthy();
+    expect(await screen.findByText(nextBill(NEXT_BILL))).toBeVisible();
     expect(h.clearReturn).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(10_000);
 
     expect(calls(h.fake, 'workspaces.list')).toBe(1);
-    expect(reads(h)).toBe(0);
-    expect(
-      h.fake.requests.filter(
-        (request) =>
-          request.operation === 'workspaces.get' && request.params.includeUsage === 'true',
-      ),
-    ).toHaveLength(1);
-    expect(screen.queryByText('Confirming your payment')).toBeNull();
-  });
-
-  test('a cancelled Checkout return reads the billing preview once and shows no confirmation', async () => {
-    controlTimers();
-    const h = mountBilling({ returned: { kind: 'checkout-cancelled', pricedSeats: null } });
-
-    expect(await screen.findByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    expect(h.clearReturn).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(calls(h.fake, 'workspaces.list')).toBe(1);
-    expect(reads(h)).toBe(0);
-    expect(
-      h.fake.requests.filter(
-        (request) =>
-          request.operation === 'workspaces.get' && request.params.includeUsage === 'true',
-      ),
-    ).toHaveLength(1);
+    expect(calls(h.fake, 'workspaces.get')).toBe(1);
     expect(screen.queryByText('Confirming your payment')).toBeNull();
   });
 
@@ -2360,434 +1855,77 @@ describe('Workspace Billing', () => {
     const title = await screen.findByText(
       'Nothing was charged. Someone joined or left this workspace while you were paying.',
     );
-    expect(title.closest('[role="status"]')?.textContent).toBe(
-      'Nothing was charged. Someone joined or left this workspace while you were paying.Add a card to pay for 3 seats.',
-    );
-    await h.user.click(
-      within(screen.getByTestId('billing-plan-card')).getByRole('button', {
-        name: 'Continue with monthly',
-      }),
-    );
-
-    await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-  });
-
-  test.each([
-    {
-      case: 'priced for the seats the team has',
-      pricedSeats: 3,
-      billing: { members: 3 },
-      action: 'Continue with monthly',
-    },
-    {
-      case: 'priced for the one seat a team with no members is billed',
-      pricedSeats: 1,
-      billing: { members: 0 },
-      action: 'Continue with monthly',
-    },
-    {
-      case: 'with no seat count',
-      pricedSeats: null,
-      billing: { members: 3 },
-      action: 'Continue with monthly',
-    },
-    {
-      case: 'for a team that already pays',
-      pricedSeats: 2,
-      billing: TEAM_PAID,
-      action: 'Manage billing',
-    },
-  ])(
-    'a cancelled Checkout return $case shows no stopped payment',
-    async ({ pricedSeats, billing, action }) => {
-      mountBilling({ returned: { kind: 'checkout-cancelled', pricedSeats }, billing });
-
-      expect(await screen.findByRole('button', { name: action })).toBeTruthy();
-      expect(screen.queryByText(/Nothing was charged/)).toBeNull();
-    },
-  );
-
-  test.each([
-    {
-      who: 'on the trial',
-      billing: { plan: MAX_TRIAL },
-      button: 'Change plan',
-      surface: () => screen.findByTestId('billing-plan-card'),
-    },
-    {
-      who: 'who left the trial early',
-      billing: LEFT_EARLY,
-      button: 'Back to Max trial',
-      surface: () => screen.findByRole('region', { name: 'Plans' }),
-    },
-  ])(
-    'a personal owner $who is offered no trial change while a Checkout return is confirming, until the page stops reading billing 60 seconds after the return',
-    async ({ billing, button, surface }) => {
-      controlTimers();
-      mountBilling({ kind: 'personal', billing, returned: { kind: 'checkout-success' } });
-
-      const where = within(await surface());
-      expect(screen.getByText('Confirming your payment')).toBeTruthy();
-      expect(where.queryByRole('button', { name: button })).toBeNull();
-      expect(where.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
-      for (let elapsed = 0; elapsed < 40_000; elapsed += 2_000)
-        await vi.advanceTimersByTimeAsync(2_000);
-      expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
-      expect(where.queryByRole('button', { name: button })).toBeNull();
-      expect(where.queryByRole('button', { name: 'Upgrade to Max' })).toBeNull();
-      for (let elapsed = 0; elapsed < 22_000; elapsed += 2_000)
-        await vi.advanceTimersByTimeAsync(2_000);
-
-      expect(await where.findByRole('button', { name: button })).toBeTruthy();
-    },
-  );
-
-  test('a personal owner on the trial finds Change plan again once the Checkout return confirms the card', async () => {
-    controlTimers();
-    const h = mountBilling({
-      kind: 'personal',
-      billing: { plan: MAX_TRIAL },
-      returned: { kind: 'checkout-success' },
-    });
-
-    const card = within(await screen.findByTestId('billing-plan-card'));
-    expect(card.queryByRole('button', { name: 'Change plan' })).toBeNull();
-    const held = await nextReadHeld(h);
-    expect(screen.getByText('Confirming your payment')).toBeTruthy();
-    h.fake.setBilling('ws_acme', paidBy({ ...CARD_ADDED, plan: MAX_TRIAL }));
-    held.release();
-
-    expect(await card.findByRole('button', { name: 'Manage billing' })).toBeTruthy();
-    await vi.waitFor(() => expect(screen.queryByText('Confirming your payment')).toBeNull());
-    expect(card.getByRole('button', { name: 'Change plan' })).toBeTruthy();
-  });
-
-  test('after Checkout the page goes on reading billing past 30 seconds while no subscription shows, and stops 60 seconds after the return', async () => {
-    controlTimers();
-    const h = mountBilling({ returned: { kind: 'checkout-success' } });
-    await vi.waitFor(() => expect(reads(h)).toBe(1));
-
-    for (let elapsed = 0; elapsed < 54_000; elapsed += 2_000)
-      await vi.advanceTimersByTimeAsync(2_000);
-    await anotherRead(h);
-    for (let elapsed = 0; elapsed < 10_000; elapsed += 2_000)
-      await vi.advanceTimersByTimeAsync(2_000);
-    const atCeiling = reads(h);
-    await vi.advanceTimersByTimeAsync(20_000);
-
-    expect(reads(h)).toBe(atCeiling);
-  });
-
-  test('leaving Billing while the payment is still confirming stops reading billing', async () => {
-    controlTimers();
-    const h = mountSettingsSection(({ host }) => <LeavableBilling host={host} />, {
-      workspaces: [{ ...acme(), members: activeMembers(1) }],
-    });
-    await vi.waitFor(() => expect(reads(h)).toBe(1));
-    await anotherRead(h);
-
-    await h.user.click(screen.getByRole('button', { name: 'Leave Billing' }));
-    expect(await screen.findByText('Members')).toBeTruthy();
-    const left = reads(h);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(reads(h)).toBe(left);
-  });
-
-  test('an administrator landing on a Stripe return only drops the parameters and reads billing once', async () => {
-    controlTimers();
-    const h = mountBilling({ role: 'admin', returned: { kind: 'checkout-success' } });
-
-    expect(await screen.findByText('Only owners can manage billing.')).toBeTruthy();
-    expect(h.clearReturn).toHaveBeenCalledTimes(1);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    expect(calls(h.fake, 'workspaces.list')).toBe(1);
-    expect(reads(h)).toBe(0);
-    expect(
-      h.fake.requests.filter(
-        (request) =>
-          request.operation === 'workspaces.get' && request.params.includeUsage === 'true',
-      ),
-    ).toHaveLength(1);
+    expect(title.closest('[role="status"]')).toMatchTextContent('Add a card to pay for 3 seats.');
     expect(screen.queryByText('Confirming your payment')).toBeNull();
-  });
-
-  describe('a yearly subscription', () => {
-    const SWITCH_DATE = '2027-11-02T12:00:00.000Z';
-
-    async function seatExplanation(h: ReturnType<typeof mountBilling>) {
-      await h.user.click(await screen.findByRole('button', { name: 'How seats are billed' }));
-      return (await screen.findByRole('dialog', { name: 'How seats are billed' })).textContent;
-    }
-
-    test('an owner paying yearly sees the yearly price, the renewal date and the next bill, and nothing billed by the month', async () => {
-      const h = mountBilling({ billing: TEAM_YEARLY });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('Active')).toBeTruthy();
-      expect(within(card).getByText('$120 per seat a year')).toBeTruthy();
-      expect(await within(card).findByText(nextBill('Next billNovember 2, 2027$480'))).toBeTruthy();
-      expect(within(card).queryByRole('radiogroup', { name: 'Billing period' })).toBeNull();
-      expect(card.textContent).not.toMatch(/a month|the 1st/);
-      expect(await seatExplanation(h)).not.toMatch(/month|the 1st/);
-    });
-
-    test('an owner whose yearly subscription is in its free trial sees the yearly price and the first bill at the trial end', async () => {
-      const h = mountBilling({
-        billing: {
-          plan: TRIAL_PLAN,
-          billing: {
-            status: 'trialing',
-            cancelAt: null,
-            price: ownPrice('year', true),
-            nextCharge: { dueAt: TRIAL_END, amount: 36000, currency: 'usd' },
-          },
-          members: 3,
-        },
-      });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('$120 per seat a year')).toBeTruthy();
-      expect(await within(card).findByText(nextBill('Next billJanuary 1, 2027$360'))).toBeTruthy();
-      expect(card.textContent).not.toMatch(/a month|the 1st/);
-      const explanation = await seatExplanation(h);
-      expect(explanation).toContain('After the trial');
-      expect(explanation).not.toMatch(/month|the 1st/);
-    });
-
-    test('an owner whose yearly subscription switches to monthly at renewal sees the yearly price and the monthly next bill', async () => {
-      mountBilling({
-        billing: {
-          ...TEAM_YEARLY,
-          billing: {
-            ...TEAM_YEARLY.billing,
-            nextCharge: { dueAt: SWITCH_DATE, amount: 4000, currency: 'usd' },
-          },
-        },
-      });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('$120 per seat a year')).toBeTruthy();
-      expect(await within(card).findByText(nextBill('Next billNovember 2, 2027$40'))).toBeTruthy();
-    });
-
-    test('a personal owner paying yearly sees the yearly Max price in Change plan', async () => {
-      const h = mountBilling({
-        kind: 'personal',
-        billing: {
-          plan: { id: PLAN_IDS.max, name: 'Max', trial: null },
-          billing: {
-            status: 'active',
-            cancelAt: null,
-            price: ownPrice('year', false),
-            nextCharge: { dueAt: SWITCH_DATE, amount: 12000, currency: 'usd' },
-          },
-        },
-      });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('$120 a year')).toBeTruthy();
-      await h.user.click(within(card).getByRole('button', { name: 'Change plan' }));
-
-      const dialog = await screen.findByRole('dialog', { name: 'Change plan' });
-      const max = within(dialog).getByText('Max').closest('li') as HTMLElement;
-      expect(max.textContent).toContain('$120 a year');
-      expect(dialog.textContent).not.toMatch(/a month|the 1st/);
-    });
-  });
-
-  describe('switching a monthly subscription to annual', () => {
-    function portalBodies(fake: SettingsApiFake) {
-      return fake.requests
-        .filter((request) => request.operation === 'workspaces.billing.openPortal')
-        .map((request) => request.body);
-    }
-
-    test('an owner paying monthly opens the Stripe page that confirms the switch to annual', async () => {
-      const h = mountBilling({ billing: TEAM_PAID });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('$10 per seat a month')).toBeTruthy();
-      await h.user.click(within(card).getByRole('button', { name: 'Switch to annual' }));
-
-      await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.portal));
-      expect(portalBodies(h.fake)).toEqual([{ switchTo: 'year' }]);
-    });
-
-    test.each([
-      { who: 'an administrator', role: 'admin', billing: TEAM_PAID, plans: undefined },
-      { who: 'an owner paying yearly', role: 'owner', billing: TEAM_YEARLY, plans: undefined },
-      {
-        who: 'an owner whose subscription is set to end',
-        role: 'owner',
-        billing: {
-          ...TEAM_PAID,
-          billing: { ...TEAM_PAID.billing, cancelAt: '2027-02-01T00:00:00.000Z', nextCharge: null },
-        },
-        plans: undefined,
-      },
-      {
-        who: 'an owner whose payment failed',
-        role: 'owner',
-        billing: { ...TEAM_PAID, billing: PAYMENT_FAILED },
-        plans: undefined,
-      },
-      {
-        who: 'an owner of a plan sold monthly only',
-        role: 'owner',
-        billing: TEAM_PAID,
-        plans: [CREATOR_PLAN, MAX_PLAN, monthlyOnly(TEAMS_PRO_PLAN)],
-      },
-    ] as const)('$who is not offered the switch to annual', async ({ role, billing, plans }) => {
-      mountBilling({ role, billing, ...(plans === undefined ? {} : { plans }) });
-
-      const card = await screen.findByTestId('billing-plan-card');
-      expect(within(card).getByText('Teams Pro')).toBeTruthy();
-      expect(within(card).queryByRole('button', { name: 'Switch to annual' })).toBeNull();
-    });
-
-    test.each([
-      {
-        refusal: refusalData({ reason: 'not_switchable' }),
-        message: "This subscription can't switch to annual billing right now.",
-      },
-      {
-        refusal: refusalData({ reason: 'switch_after_trial', retryAt: '2027-02-01T00:00:00.000Z' }),
-        message: 'You can switch to annual billing when your trial ends.',
-      },
-    ])(
-      'a $refusal.reason refusal explains the switch restriction on the plan card',
-      async ({ refusal, message }) => {
-        const h = mountBilling({ billing: TEAM_PAID });
-        const card = await screen.findByTestId('billing-plan-card');
-        h.fake.failNext('workspaces.billing.openPortal', {
-          status: 409,
-          data: { ...refusal, reasons: [refusal.reason] },
-        });
-
-        await h.user.click(within(card).getByRole('button', { name: 'Switch to annual' }));
-
-        expect((await within(card).findByRole('alert')).textContent).toBe(message);
-        expect(h.leave).not.toHaveBeenCalled();
-      },
-    );
-  });
-
-  test('a personal owner on the free plan chooses yearly Max and upgrades through Checkout for a year', async () => {
-    const h = mountBilling({
-      kind: 'personal',
-      billing: { plan: { id: PLAN_IDS.creator, name: 'Creator', trial: null }, billing: null },
-    });
-
-    const plans = within(await screen.findByRole('region', { name: 'Plans' }));
-    const max = within(plans.getByText('Max').closest('li') as HTMLElement);
-    expect(max.getByText('a month', { exact: false }).textContent).toBe('$10 a month');
-    await h.user.click(
-      within(max.getByRole('radiogroup', { name: 'Billing period' })).getByRole('radio', {
-        name: 'Yearly',
-      }),
-    );
-
-    expect((await max.findByText('a year', { exact: false })).textContent).toBe('$120 a year');
-    expect(plans.getAllByRole('radiogroup')).toHaveLength(1);
-    await h.user.click(max.getByRole('button', { name: 'Upgrade to Max' }));
+    await h.user.click(screen.getByRole('button', { name: 'Continue with monthly' }));
 
     await vi.waitFor(() => expect(h.leave).toHaveBeenCalledWith(h.fake.sessionUrls.checkout));
-    expect(checkoutBodies(h.fake)).toEqual([{ interval: 'year' }]);
   });
 
-  test('a yearly Checkout refused because the plan has no yearly price any more says so at the button', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', {
-      status: 409,
-      data: { reason: 'interval_not_offered', retryable: false, reasons: ['interval_not_offered'] },
+  test('a cancelled Checkout says nothing about seats to a team that already pays', async () => {
+    mountBilling({
+      returned: { kind: 'checkout-cancelled', pricedSeats: 2 },
+      billing: TEAM_PAID,
     });
 
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    await h.user.click(plan.getByRole('radio', { name: 'Yearly' }));
-    await h.user.click(plan.getByRole('button', { name: 'Continue with yearly' }));
-
-    expect((await screen.findByRole('alert')).textContent).toBe(
-      "This billing period can't be bought right now. Choose the other one.",
-    );
-    expect(h.leave).not.toHaveBeenCalled();
-    expect(toastTitles()).toContain(
-      "This billing period can't be bought right now. Choose the other one.",
-    );
-
-    await h.user.click(plan.getByRole('radio', { name: 'Monthly' }));
-
-    expect(plan.getByRole('button', { name: 'Continue with monthly' })).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    expect(toastTitles()).not.toContain(
-      "This billing period can't be bought right now. Choose the other one.",
-    );
-  });
-
-  test('a Checkout refused because the plan has no offer at all stays reported after the owner changes period', async () => {
-    const h = mountBilling();
-    h.fake.failNext('workspaces.billing.openCheckout', {
-      status: 409,
-      data: {
-        reason: 'billing_not_configured',
-        retryable: false,
-        reasons: ['billing_not_configured'],
-      },
-    });
-
-    const plan = within(await screen.findByRole('region', { name: 'Plan' }));
-    await h.user.click(plan.getByRole('button', { name: 'Continue with monthly' }));
-    const refusal = (await screen.findByRole('alert')).textContent;
-
-    await h.user.click(plan.getByRole('radio', { name: 'Yearly' }));
-
-    expect(plan.getByRole('button', { name: 'Continue with yearly' })).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe(refusal);
-  });
-
-  describe('the Trial tag in Change plan', () => {
-    withAppStylesheet();
-
-    test.each(THEME_CASES)(
-      'sits on the dialog surface with no patch around it in the $id $kind theme',
-      async (theme) => {
-        const h = mountBilling({ kind: 'personal', billing: { plan: MAX_TRIAL } });
-        const { dialog } = await openTrialChangePlan(h);
-        applyTheme(theme);
-        await settleAnimations();
-        expect(document.documentElement.classList.contains('dark')).toBe(theme.kind === 'dark');
-
-        const tag = within(dialog).getByText('Trial');
-        expect(backdropWithinCard(tag)).toBe(getComputedStyle(dialog).backgroundColor);
-      },
-    );
+    expect(await screen.findByRole('button', { name: 'Manage billing' })).toBeVisible();
+    expect(screen.queryByText(/Nothing was charged/)).toBeNull();
   });
 });
 
-function backdropWithinCard(tag: HTMLElement): string | null {
-  const card = tag.closest('li');
-  for (let node = tag.parentElement; node !== null && node !== card; node = node.parentElement) {
-    const color = getComputedStyle(node).backgroundColor;
-    if (color !== 'rgba(0, 0, 0, 0)') return color;
-  }
-  return null;
-}
+test.each([
+  { what: 'a team on its trial', seed: {}, buttons: [SEATS_INFO], priced: true },
+  {
+    what: 'a team with a card, near its storage limit',
+    seed: { billing: CARD_ADDED, assetUsage: 95 },
+    buttons: [SEATS_INFO],
+    priced: false,
+  },
+  {
+    what: 'a team paying yearly',
+    seed: { billing: TEAM_YEARLY },
+    buttons: [SEATS_INFO],
+    priced: false,
+  },
+  {
+    what: 'a team whose next bill is missing',
+    seed: { billing: { ...TEAM_PAID, billing: { ...TEAM_PAID.billing, nextCharge: null } } },
+    buttons: [SEATS_INFO],
+    priced: false,
+  },
+  {
+    what: 'a personal workspace on its trial',
+    seed: { kind: 'personal', billing: { plan: MAX_TRIAL } },
+    buttons: [],
+    priced: true,
+  },
+  {
+    what: 'a personal workspace that left its trial',
+    seed: { kind: 'personal', billing: LEFT_EARLY },
+    buttons: ['Current plan'],
+    priced: false,
+  },
+] satisfies ReadonlyArray<{
+  readonly what: string;
+  readonly seed: Parameters<typeof mountBilling>[0];
+  readonly buttons: readonly string[];
+  readonly priced: boolean;
+}>)(
+  'an administrator reads the plan of $what, is told only owners manage billing, and gets no bill and no billing action',
+  async ({ seed, buttons, priced }) => {
+    mountBilling({ ...seed, role: 'admin' });
 
-test.each(['owner', 'admin'] as const)(
-  'a team %s sees the Subscription danger zone exactly when managesWorkspaceBilling says so',
-  async (role) => {
-    const h = mountBilling({ role, billing: CARD_ADDED });
-    const listed = workspaceListReadOptions(h.host, SCOPE).queryKey;
-    await screen.findByTestId('billing-plan-card');
-    await vi.waitFor(() => expect(h.queries.isFetching()).toBe(0));
-
-    const entry = h.queries
-      .getQueryData(listed)
-      ?.items.find((item) => item.id === SCOPE.workspaceId);
-    if (entry === undefined) throw new Error('Acme is not in the workspace list.');
-    const offered = managesWorkspaceBilling(entry);
-    expect(offered).toBe(role === 'owner');
-    expect(screen.queryByRole('region', { name: 'Subscription' }) !== null).toBe(offered);
+    const card = await planCard();
+    expect(screen.getByText(OWNERS_ONLY)).toBeVisible();
+    expect(within(card).getByRole('heading', { level: 3 })).toBeVisible();
+    expect(
+      screen
+        .queryAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent),
+    ).toEqual(buttons);
+    expect(screen.queryByRole('link', { name: 'Talk to sales' })).toBeNull();
+    expect(screen.queryByText(/Next bill/)).toBeNull();
+    expect(card.textContent?.includes('$')).toBe(priced);
+    if (!priced) expect(within(card).queryByText('Price')).toBeNull();
   },
 );

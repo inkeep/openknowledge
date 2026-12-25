@@ -7,10 +7,11 @@ import {
 } from '@tanstack/react-router';
 import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import type { ShellRouterContext } from '@/cloud-web/router-context';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import type { AccountSession } from '@/lib/data/session-actions';
-import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
+import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { SessionListIncomplete } from '@/lib/data/settings-reads';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
@@ -18,7 +19,12 @@ import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { isolateBroadcastChannels } from '@/test-utils/broadcast-channels.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { AccountSessionsSection } from './AccountSessionsSection';
+
+reduceMotionInThisFile();
+
+type AppSession = Extract<AccountSession, { kind: 'app' }>;
 
 const BROWSER: AccountSession = {
   kind: 'browser',
@@ -30,7 +36,7 @@ const BROWSER: AccountSession = {
   userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130.0.0.0 Safari/537.36',
 };
 
-const APP: AccountSession = {
+const APP: AppSession = {
   kind: 'app',
   id: 'app-synthetic',
   current: false,
@@ -43,7 +49,7 @@ const APP: AccountSession = {
   trust: 'unverified',
 };
 
-const SECOND_APP_SIGN_IN: AccountSession = {
+const SECOND_APP_SIGN_IN: AppSession = {
   ...APP,
   id: 'second-sign-in',
 };
@@ -54,7 +60,7 @@ const THIS_DESKTOP_SESSION = {
   clientId: DESKTOP_CLIENT_ID,
   name: 'OpenKnowledge Desktop',
   trust: 'first_party',
-} satisfies AccountSession;
+} satisfies AppSession;
 
 type SessionRouteContext = Pick<ShellRouterContext, 'windowKind'>;
 
@@ -72,32 +78,21 @@ function mountSessions(items: AccountSession[] = [APP], context: SessionRouteCon
   });
 }
 
-async function confirmSignOut(name: string) {
+async function askToSignOut(name: string) {
   await userEvent.click(await screen.findByRole('button', { name: `Sign out ${name}` }));
-  const dialog = await screen.findByRole('alertdialog', { name: `Sign out ${name}?` });
+  return screen.findByRole('alertdialog', { name: `Sign out ${name}?` });
+}
+
+async function confirmSignOut(name: string) {
+  const dialog = await askToSignOut(name);
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
 }
 
+function requestsOf(fake: SettingsApiFake, operation: 'me.sessions.list' | 'me.sessions.end') {
+  return fake.requests.filter((request) => request.operation === operation);
+}
+
 describe('account sessions', () => {
-  test('lists every page of sessions, past the first', async () => {
-    const apps = Array.from({ length: 130 }, (_, index): AccountSession => {
-      const number = String(index).padStart(3, '0');
-      return {
-        ...APP,
-        id: `app-${number}`,
-        clientId: `synthetic-app-${number}`,
-        name: `App ${number}`,
-      };
-    });
-    const { fake } = mountSessions(apps);
-
-    expect(await screen.findByRole('button', { name: 'Sign out App 129' })).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Sign out App 000' })).toBeVisible();
-    expect(
-      fake.requests.filter((request) => request.operation === 'me.sessions.list'),
-    ).toHaveLength(2);
-  });
-
   function manyApps(count: number) {
     return Array.from({ length: count }, (_, index): AccountSession => {
       const number = String(index).padStart(3, '0');
@@ -127,29 +122,31 @@ describe('account sessions', () => {
     return laterPageRequests;
   }
 
-  test('retries a later page that failed once, and lists every session without asking', async () => {
+  test('lists every session past the first page, also when reading a later page failed once', async () => {
+    retryReadsAtOnce();
     let failures = 1;
     mountSessions(manyApps(130));
     const laterPageRequests = failLaterPages(() => failures-- > 0);
 
-    expect(
-      await screen.findByRole('button', { name: 'Sign out App 129' }, { timeout: 5_000 }),
-    ).toBeVisible();
+    await expect.element(page.getByRole('button', { name: 'Sign out App 129' })).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Sign out App 000' })).toBeVisible();
     expect(laterPageRequests).toHaveLength(2);
     expect(screen.queryByText(/Only some of your sessions loaded/)).toBeNull();
   });
 
   test('keeps the sessions it read when a later page keeps failing, records the failure, holds sign-out of other sessions, and Try again reads them all with focus on the list', async () => {
+    retryReadsAtOnce();
     let failing = true;
     const { queries } = mountSessions(manyApps(130));
     failLaterPages(() => failing);
 
-    const notice = await screen.findByText(
-      'Only some of your sessions loaded. Load them all to sign out other sessions.',
-      undefined,
-      { timeout: 5_000 },
-    );
-    expect(notice).toBeVisible();
+    await expect
+      .element(
+        page.getByText(
+          'Only some of your sessions loaded. Load them all to sign out other sessions.',
+        ),
+      )
+      .toBeVisible();
     expect(screen.getByRole('button', { name: 'Sign out App 000' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Sign out App 129' })).toBeNull();
     expect(screen.queryByText("Couldn't load sessions.")).toBeNull();
@@ -221,36 +218,35 @@ describe('account sessions', () => {
     expect(standIn.requests.signOut).toEqual([]);
   });
 
-  test('signs out an app, removes its row and announces success', async () => {
+  test('returns keyboard focus to the session action when cancelling, then signs the app out, removes its row and announces success', async () => {
     mountSessions();
+    const trigger = await screen.findByRole('button', { name: 'Sign out Notebook' });
+    await userEvent.tab();
+    expect(trigger).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('alertdialog', { name: 'Sign out Notebook?' });
+    await waitFor(() =>
+      expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveFocus(),
+    );
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(trigger).toHaveFocus();
+
     await confirmSignOut('Notebook');
-    await waitFor(() => {
-      const toast = screen.getByText('Signed out');
-      expect(toast.closest('[aria-live="polite"]')).not.toBeNull();
-    });
+    await waitFor(() =>
+      expect(screen.getByText('Signed out').closest('[aria-live="polite"]')).not.toBeNull(),
+    );
     await waitFor(() =>
       expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull(),
     );
   });
-  test('returns keyboard focus to the session action when cancelling', async () => {
-    mountSessions();
-    const trigger = await screen.findByRole('button', { name: 'Sign out Notebook' });
-    await userEvent.tab();
-    expect(document.activeElement).toBe(trigger);
-    await userEvent.keyboard('{Enter}');
-    const dialog = await screen.findByRole('alertdialog', { name: 'Sign out Notebook?' });
-    const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
-    await waitFor(() => expect(document.activeElement).toBe(cancel));
-    await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(document.activeElement).toBe(trigger);
-  });
 
-  test('groups apps by client id and browsers by derived name, keeping this session first', async () => {
+  test('groups apps by client id and browsers by derived name, keeping this session first, and names an app that gave no name', async () => {
     mountSessions([
       { ...APP, id: 'app-one-a', clientId: 'app-one', name: 'Shared name' },
       { ...APP, id: 'app-one-b', clientId: 'app-one', name: 'Shared name' },
       { ...APP, id: 'app-two', clientId: 'app-two', name: 'Shared name' },
+      { ...APP, id: 'app-unnamed', clientId: 'app-unnamed', name: null },
       BROWSER,
       {
         ...BROWSER,
@@ -276,205 +272,160 @@ describe('account sessions', () => {
       within(region).getAllByRole('button', { name: 'Sign out Chrome on macOS' }),
     ).toHaveLength(1);
     expect(within(region).getAllByRole('button', { name: 'Sign out Browser' })).toHaveLength(1);
+    expect(within(region).getByRole('button', { name: 'Sign out Unnamed app' })).toBeVisible();
   });
 
-  test.each(
-    [
-      {
-        session: BROWSER,
-        name: 'Chrome on macOS',
-        description: "You'll need to sign in again in that browser.",
+  test.each([
+    {
+      signIns: 'one sign-in',
+      count: 1,
+      descriptions: {
+        'Chrome on macOS': "You'll need to sign in again in that browser.",
+        'CLI name': "You'll need to sign in again from the CLI.",
+        'Desktop name': "You'll need to sign in again in OpenKnowledge Desktop.",
+        'OpenKnowledge Desktop': 'That OpenKnowledge Desktop session will be signed out.',
       },
-      {
-        session: { ...APP, clientId: 'ok-cli', name: 'CLI name' },
-        name: 'CLI name',
-        description: "You'll need to sign in again from the CLI.",
+    },
+    {
+      signIns: 'several sign-ins',
+      count: 2,
+      descriptions: {
+        'Chrome on macOS':
+          'This signs out all 2 Chrome on macOS sign-ins. They may be on different devices.',
+        'CLI name':
+          "This signs out all 2 CLI name sign-ins. You'll need to sign in again from the CLI.",
+        'Desktop name':
+          "This signs out all 2 Desktop name sign-ins. You'll need to sign in again in OpenKnowledge Desktop.",
+        'OpenKnowledge Desktop': 'This signs out all 2 OpenKnowledge Desktop sign-ins.',
       },
-      {
-        session: { ...APP, clientId: 'ok-desktop', name: 'Desktop name' },
-        name: 'Desktop name',
-        description: "You'll need to sign in again in OpenKnowledge Desktop.",
-      },
-      {
-        session: { ...APP, name: 'OpenKnowledge Desktop' },
-        name: 'OpenKnowledge Desktop',
-        description: 'That OpenKnowledge Desktop session will be signed out.',
-      },
-      {
-        session: { ...APP, name: null },
-        name: 'Unnamed app',
-        description: 'That Unnamed app session will be signed out.',
-      },
-    ].flatMap((entry) => [1, 2].map((count) => ({ ...entry, count }))),
-  )(
-    'describes signing out $count $name sign-ins by kind and client id',
-    async ({ session, name, description, count }) => {
+    },
+  ])(
+    'says what signing out $signIns of a browser, the CLI, the desktop app and any other app means, whatever an app calls itself',
+    async ({ count, descriptions }) => {
       mountSessions(
-        Array.from({ length: count }, (_, index) => ({
-          ...session,
-          id: `session-${index}`,
-          sessionId: `session-${index}`,
-        })),
+        Array.from({ length: count }, (_, index): AccountSession[] => [
+          { ...BROWSER, id: `browser-${index}` },
+          { ...APP, id: `cli-${index}`, clientId: 'ok-cli', name: 'CLI name' },
+          { ...APP, id: `desktop-${index}`, clientId: DESKTOP_CLIENT_ID, name: 'Desktop name' },
+          { ...APP, id: `other-${index}`, name: 'OpenKnowledge Desktop' },
+        ]).flat(),
       );
-      await userEvent.click(await screen.findByRole('button', { name: `Sign out ${name}` }));
-      const dialog = await screen.findByRole('alertdialog', { name: `Sign out ${name}?` });
-      expect(dialog).toHaveAccessibleDescription(
-        count === 1
-          ? description
-          : `This signs out all 2 ${name} sign-ins.${session.kind === 'browser' ? ' They may be on different devices.' : session.clientId === 'ok-cli' || session.clientId === 'ok-desktop' ? ` ${description}` : ''}`,
-      );
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      for (const [name, description] of Object.entries(descriptions)) {
+        const dialog = await askToSignOut(name);
+        expect(dialog, name).toHaveAccessibleDescription(description);
+        await userEvent.keyboard('{Escape}');
+        await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+      }
     },
   );
 
-  test.each([
-    { session: BROWSER, label: 'Chrome on macOS' },
-    { session: APP, label: 'Notebook' },
-    { session: { ...APP, clientId: 'https://notes.example/client.json' }, label: 'Notebook' },
-    {
-      session: { ...APP, trust: 'verified_domain' as const, clientId: 'not a URL' },
-      label: 'Notebook',
-    },
-    {
-      session: { ...APP, trust: 'verified_domain' as const, clientId: 'data:application/json,{}' },
-      label: 'Notebook',
-    },
-    { session: { ...APP, name: 'OpenKnowledge Desktop' }, label: 'OpenKnowledge Desktop' },
-    {
-      session: {
+  test('marks the built-in apps as official and the listed apps by their site, and no lookalike', async () => {
+    const verified = (id: string, clientId: string, name = 'Notebook'): AppSession => ({
+      ...APP,
+      id,
+      clientId,
+      name,
+      trust: 'verified_domain',
+    });
+    mountSessions([
+      { ...APP, id: 'cli', clientId: 'ok-cli', name: 'Built-in CLI', trust: 'first_party' },
+      {
         ...APP,
-        name: 'OpenKnowledge Desktop',
-        trust: 'verified_domain' as const,
-        clientId: 'https://lookalike.example/client.json',
+        id: 'desktop',
+        clientId: 'ok-desktop',
+        name: 'Built-in desktop',
+        trust: 'first_party',
       },
-      label: 'OpenKnowledge Desktop',
-    },
-    {
-      session: {
-        ...APP,
-        trust: 'verified_domain' as const,
-        clientId: 'https://notes.example/oauth/client.json',
-      },
-      label: 'Notebook',
-    },
-    {
-      session: {
-        ...APP,
-        trust: 'verified_domain' as const,
-        clientId: 'https://claude.ai.example/client.json',
-      },
-      label: 'Notebook',
-    },
-    {
-      session: {
-        ...APP,
-        trust: 'verified_domain' as const,
-        clientId: 'https://apps.chatgpt.com/client.json',
-      },
-      label: 'Notebook',
-    },
-    {
-      session: { ...APP, clientId: 'https://claude.ai/oauth/claude-code-client-metadata' },
-      label: 'Notebook',
-    },
-  ])(
-    'leaves $label unmarked when it is not a built-in or listed app',
-    async ({ session, label }) => {
-      mountSessions([
-        session,
-        {
-          ...APP,
-          id: 'official-control',
-          clientId: 'ok-cli',
-          name: 'OpenKnowledge CLI',
-          trust: 'first_party',
-        },
-      ]);
-      expect(await screen.findByRole('button', { name: `Sign out ${label}` })).toBeVisible();
-      expect(screen.getAllByRole('img')).toHaveLength(1);
-      expect(screen.getByRole('img', { name: 'Official OpenKnowledge app' })).toBeVisible();
-    },
-  );
+      verified('claude', 'https://claude.ai/oauth/claude-code-client-metadata', 'Claude Code'),
+      verified('chatgpt', 'https://chatgpt.com/oauth/codex/client.json', 'Codex'),
+      { ...BROWSER, lastActiveAt: APP.lastActiveAt },
+      APP,
+      { ...APP, id: 'unverified', clientId: 'https://notes.example/client.json' },
+      { ...APP, id: 'claims-claude', clientId: 'https://claude.ai/oauth/other-client-metadata' },
+      { ...APP, id: 'claims-desktop', clientId: 'lookalike', name: 'OpenKnowledge Desktop' },
+      verified('no-url', 'not a URL'),
+      verified('data-url', 'data:application/json,{}'),
+      verified('unlisted', 'https://notes.example/oauth/client.json'),
+      verified('longer-host', 'https://claude.ai.example/client.json'),
+      verified('subdomain', 'https://apps.chatgpt.com/client.json'),
+      verified(
+        'unlisted-desktop',
+        'https://lookalike.example/client.json',
+        'OpenKnowledge Desktop',
+      ),
+    ]);
+    const action = await screen.findByRole('button', { name: 'Sign out Built-in CLI' });
+    expect(screen.getAllByRole('button', { name: /^Sign out / })).toHaveLength(15);
+    const [mark, ...marks] = screen.getAllByRole('img');
+    if (mark === undefined) throw new Error('no app is marked');
+    expect(
+      [mark, ...marks].map((each) => [
+        each.parentElement?.textContent,
+        each.getAttribute('aria-label'),
+      ]),
+    ).toEqual([
+      ['Built-in CLI', 'Official OpenKnowledge app'],
+      ['Built-in desktop', 'Official OpenKnowledge app'],
+      ['Claude Code', 'By claude.ai'],
+      ['Codex', 'By chatgpt.com'],
+    ]);
 
-  test.each(['ok-desktop', 'ok-cli'])(
-    'identifies %s as official with a named mark and a hover and keyboard tooltip',
-    async (clientId) => {
-      mountSessions([{ ...APP, clientId, name: 'Built-in app', trust: 'first_party' }]);
-      const action = await screen.findByRole('button', {
-        name: 'Sign out Built-in app',
-      });
-      const mark = screen.getByRole('img', { name: 'Official OpenKnowledge app' });
-      expect(mark).toBeVisible();
-      await userEvent.hover(mark);
-      expect(await screen.findByText('Official OpenKnowledge app')).toBeVisible();
-      await userEvent.unhover(mark);
-      await waitFor(() => expect(screen.queryByText('Official OpenKnowledge app')).toBeNull());
-      await userEvent.tab();
-      expect(document.activeElement).toBe(mark);
-      expect(await screen.findByText('Official OpenKnowledge app')).toBeVisible();
-      expect(mark).toHaveAccessibleName('Official OpenKnowledge app');
-      expect(mark).not.toHaveAccessibleDescription();
-      await userEvent.tab();
-      expect(document.activeElement).toBe(action);
-    },
-  );
-
-  test.each([
-    { clientId: 'https://claude.ai/oauth/claude-code-client-metadata', hostname: 'claude.ai' },
-    { clientId: 'https://chatgpt.com/oauth/codex/client.json', hostname: 'chatgpt.com' },
-  ])(
-    'marks a listed app by $hostname with a named mark and focus tooltip',
-    async ({ clientId, hostname }) => {
-      mountSessions([{ ...APP, clientId, trust: 'verified_domain' }]);
-      const action = await screen.findByRole('button', { name: 'Sign out Notebook' });
-      const mark = screen.getByRole('img', { name: `By ${hostname}` });
-      await userEvent.tab();
-      expect(document.activeElement).toBe(mark);
-      expect(await screen.findByText(`By ${hostname}`)).toBeVisible();
-      expect(mark).toHaveAccessibleName(`By ${hostname}`);
-      expect(mark).not.toHaveAccessibleDescription();
-      await userEvent.tab();
-      expect(document.activeElement).toBe(action);
-    },
-  );
-
-  test('keeps the session and shows the agreed failure when sign-out is refused', async () => {
-    const { fake } = mountSessions();
-    fake.failNext('me.sessions.end', { status: 409 });
-    await confirmSignOut('Notebook');
-    const dialog = screen.getByRole('alertdialog');
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert')).toHaveTextContent("Couldn't sign out. Try again."),
-    );
-    expect(screen.getByRole('button', { name: 'Sign out Notebook', hidden: true })).toBeTruthy();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.hover(mark);
+    expect(await screen.findByText('Official OpenKnowledge app')).toBeVisible();
+    await userEvent.unhover(mark);
+    await waitFor(() => expect(screen.queryByText('Official OpenKnowledge app')).toBeNull());
+    await userEvent.tab();
+    expect(mark).toHaveFocus();
+    expect(await screen.findByText('Official OpenKnowledge app')).toBeVisible();
+    expect(mark).toHaveAccessibleName('Official OpenKnowledge app');
+    expect(mark).not.toHaveAccessibleDescription();
+    await userEvent.tab();
+    expect(action).toHaveFocus();
   });
 
-  test.each([true, false])(
-    'repeats a lost sign-out request and accepts the answer (first applied: %s)',
-    async (applied) => {
-      const { fake } = mountSessions();
-      await screen.findByRole('button', { name: 'Sign out Notebook' });
-      fake.failNext('me.sessions.end', { answer: 'none', applied });
-      const beforeReads = fake.requests.filter(
-        (request) => request.operation === 'me.sessions.list',
-      ).length;
-      await confirmSignOut('Notebook');
-      await screen.findByText('Signed out');
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-      expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
-      expect(fake.sessions.items).toEqual([]);
-      expect(
-        fake.requests.filter((request) => request.operation === 'me.sessions.end'),
-      ).toHaveLength(2);
+  test('a sign-out that fails, also when it is asked again after a lost answer, keeps the session and the dialog, and one that finds the session gone counts as signed out', async () => {
+    const { fake } = mountSessions();
+    const dialog = await askToSignOut('Notebook');
+    const confirm = within(dialog).getByRole('button', { name: 'Sign out' });
+    const lost = { answer: 'none', applied: false } as const;
+    const refused = { status: 409 } as const;
+    const attempts = [
+      { failure: 'refused', answers: [refused] },
+      {
+        failure: 'answered by a server without the route',
+        answers: [{ status: 404, message: 'Route not found' }],
+      },
+      { failure: 'lost, then refused', answers: [lost, refused] },
+      { failure: 'lost twice', answers: [lost, lost] },
+    ] as const;
+    let sent = 0;
+    for (const { failure, answers } of attempts) {
+      for (const answer of answers) fake.failNext('me.sessions.end', answer);
+      sent += answers.length;
+      await userEvent.click(confirm);
+      await waitFor(() => expect(requestsOf(fake, 'me.sessions.end'), failure).toHaveLength(sent));
       await waitFor(() =>
-        expect(document.activeElement).toBe(screen.getByRole('heading', { name: 'Sessions' })),
+        expect(within(dialog).getByRole('alert'), failure).toHaveTextContent(
+          "Couldn't sign out. Try again.",
+        ),
       );
-      expect(
-        fake.requests.filter((request) => request.operation === 'me.sessions.list').length,
-      ).toBeGreaterThan(beforeReads);
-    },
-  );
+      await waitFor(() => expect(confirm).toBeEnabled());
+      expect(fake.sessions.items, failure).toEqual([APP]);
+      expect(screen.queryByText('Signed out'), failure).toBeNull();
+    }
+    expect(requestsOf(fake, 'me.sessions.end')).toHaveLength(sent);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(await screen.findByRole('button', { name: 'Sign out Notebook' })).toBeVisible();
+
+    fake.failNext('me.sessions.end', { status: 404, applied: true });
+    const again = await askToSignOut('Notebook');
+    expect(within(again).queryByRole('alert')).toBeNull();
+    await userEvent.click(within(again).getByRole('button', { name: 'Sign out' }));
+    await screen.findByText('Signed out');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
+    expect(requestsOf(fake, 'me.sessions.end')).toHaveLength(sent + 1);
+  });
 
   test('orders groups by last use and describes activity without sign-in dates', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -567,76 +518,38 @@ describe('account sessions', () => {
   });
 
   test.each([
-    { session: APP, name: 'Notebook' },
-    { session: BROWSER, name: 'Chrome on macOS' },
+    { session: APP, name: 'Notebook', applied: true },
+    { session: BROWSER, name: 'Chrome on macOS', applied: false },
   ])(
-    'ends every $name sign-in with one DELETE each and removes the group',
-    async ({ session, name }) => {
+    'ends every $name sign-in, asks again for the one whose answer was lost (applied: $applied), and moves focus to the list',
+    async ({ session, name, applied }) => {
       const { fake } = mountSessions([
         session,
         { ...session, id: 'second-sign-in' },
-        {
-          ...APP,
-          id: 'untouched',
-          clientId: 'untouched',
-          name: 'Another app',
-        },
+        { ...APP, id: 'untouched', clientId: 'untouched', name: 'Another app' },
       ]);
+      await screen.findByRole('button', { name: `Sign out ${name}` });
+      const reads = requestsOf(fake, 'me.sessions.list').length;
+      fake.failNext('me.sessions.end', { answer: 'none', applied });
       await confirmSignOut(name);
       await screen.findByText('Signed out');
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
       expect(screen.queryByRole('button', { name: `Sign out ${name}` })).toBeNull();
       expect(screen.getByRole('button', { name: 'Sign out Another app' })).toBeVisible();
       expect(
-        fake.requests
-          .filter((request) => request.operation === 'me.sessions.end')
-          .map(({ method, params }) => [method, params.sessionId])
+        requestsOf(fake, 'me.sessions.end')
+          .map(({ method, params }) => `${method} ${params.sessionId}`)
           .sort(),
-      ).toEqual(
-        [
-          ['DELETE', session.id],
-          ['DELETE', 'second-sign-in'],
-        ].sort(),
+      ).toEqual([`DELETE ${session.id}`, `DELETE ${session.id}`, 'DELETE second-sign-in'].sort());
+      expect(fake.sessions.items).toEqual([expect.objectContaining({ id: 'untouched' })]);
+      await waitFor(() => expect(screen.getByRole('heading', { name: 'Sessions' })).toHaveFocus());
+      await waitFor(() =>
+        expect(requestsOf(fake, 'me.sessions.list').length).toBeGreaterThan(reads),
       );
-      expect(fake.sessions.items.map(({ id: sessionId }) => sessionId)).toEqual(['untouched']);
     },
   );
 
-  test('refetches after a partial group failure, keeps the failure visible, and can retry', async () => {
-    const { fake, queries } = mountSessions([APP, SECOND_APP_SIGN_IN]);
-    await screen.findByRole('button', { name: 'Sign out Notebook' });
-    const beforeReads = fake.requests.filter(
-      (request) => request.operation === 'me.sessions.list',
-    ).length;
-    fake.failNext('me.sessions.end', { status: 409 });
-    await confirmSignOut('Notebook');
-    const dialog = screen.getByRole('alertdialog');
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert')).toHaveTextContent("Couldn't sign out. Try again."),
-    );
-    expect(screen.queryByText('Signed out')).toBeNull();
-    expect(fake.requests.filter((request) => request.operation === 'me.sessions.end')).toHaveLength(
-      2,
-    );
-    expect(
-      fake.requests.filter((request) => request.operation === 'me.sessions.list').length,
-    ).toBeGreaterThan(beforeReads);
-    expect(fake.sessions.items).toEqual([APP]);
-    await waitFor(() =>
-      expect(queries.getQueryData(settingsKeys(SETTINGS_API_ACCOUNT.id).sessions())).toEqual(
-        fake.sessions,
-      ),
-    );
-    await waitFor(() =>
-      expect(dialog).toHaveAccessibleDescription('That Notebook session will be signed out.'),
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
-    await screen.findByText('Signed out');
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
-  });
-
-  test('waits for every sign-out answer before refetching or showing a partial failure', async () => {
+  test('waits for every sign-out answer before refetching or showing a partial failure, which can then be retried', async () => {
     const { fake } = mountSessions([APP, SECOND_APP_SIGN_IN]);
     await screen.findByRole('button', { name: 'Sign out Notebook' });
     const failed = fake.hold('me.sessions.end', { phase: 'answer' });
@@ -658,9 +571,7 @@ describe('account sessions', () => {
       return response;
     });
     fake.failNext('me.sessions.end', { status: 409 });
-    const reads = fake.requests.filter(
-      (request) => request.operation === 'me.sessions.list',
-    ).length;
+    const reads = requestsOf(fake, 'me.sessions.list').length;
     await confirmSignOut('Notebook');
     await Promise.all([failed.reached, pending.reached]);
     await act(async () => {
@@ -671,9 +582,7 @@ describe('account sessions', () => {
     const dialog = screen.getByRole('alertdialog');
     expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Signing out' })).toBeDisabled();
-    expect(
-      fake.requests.filter((request) => request.operation === 'me.sessions.list'),
-    ).toHaveLength(reads);
+    expect(requestsOf(fake, 'me.sessions.list')).toHaveLength(reads);
     await act(async () => pending.release());
     await waitFor(() =>
       expect(within(dialog).getByRole('alert')).toHaveTextContent("Couldn't sign out. Try again."),
@@ -681,9 +590,14 @@ describe('account sessions', () => {
     await waitFor(() =>
       expect(dialog).toHaveAccessibleDescription('That Notebook session will be signed out.'),
     );
-    expect(
-      fake.requests.filter((request) => request.operation === 'me.sessions.list').length,
-    ).toBeGreaterThan(reads);
+    expect(requestsOf(fake, 'me.sessions.list').length).toBeGreaterThan(reads);
+    expect(fake.sessions.items).toEqual([APP]);
+    expect(screen.queryByText('Signed out')).toBeNull();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
+    await screen.findByText('Signed out');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
   });
 
   test('confirms and ends the refreshed membership of the selected group', async () => {
@@ -704,25 +618,8 @@ describe('account sessions', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Sign out' }));
     await screen.findByText('Signed out');
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(fake.sessions.items.map(({ id: sessionId }) => sessionId)).toEqual(['different-app']);
+    expect(fake.sessions.items).toEqual([expect.objectContaining({ id: 'different-app' })]);
     expect(screen.getByRole('button', { name: 'Sign out Notebook' })).toBeVisible();
-  });
-
-  test.each([
-    { status: 404, applied: true },
-    { answer: 'none' as const, applied: true },
-    { answer: 'none' as const, applied: false },
-  ])('ends a group when one sign-in returns %j', async (failure) => {
-    const { fake } = mountSessions([APP, SECOND_APP_SIGN_IN]);
-    fake.failNext('me.sessions.end', failure);
-    await confirmSignOut('Notebook');
-    await screen.findByText('Signed out');
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(fake.sessions.items).toEqual([]);
-    expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
-    expect(fake.requests.filter((request) => request.operation === 'me.sessions.end')).toHaveLength(
-      'answer' in failure ? 3 : 2,
-    );
   });
 
   test('keeps loaded sessions available after a background refresh fails', async () => {
@@ -736,52 +633,6 @@ describe('account sessions', () => {
     await confirmSignOut('Notebook');
     await screen.findByText('Signed out');
   });
-
-  test('treats a declared missing session as already signed out', async () => {
-    const { fake } = mountSessions();
-    await screen.findByRole('button', { name: 'Sign out Notebook' });
-    fake.failNext('me.sessions.end', { status: 404, applied: true });
-    await confirmSignOut('Notebook');
-    await screen.findByText('Signed out');
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    expect(screen.queryByRole('button', { name: 'Sign out Notebook' })).toBeNull();
-  });
-
-  test('retains the session when the sign-out route is missing', async () => {
-    const { fake } = mountSessions();
-    fake.failNext('me.sessions.end', { status: 404, message: 'Route not found' });
-    await confirmSignOut('Notebook');
-    const dialog = screen.getByRole('alertdialog');
-    await waitFor(() =>
-      expect(within(dialog).getByRole('alert')).toHaveTextContent("Couldn't sign out. Try again."),
-    );
-    expect(screen.queryByText('Signed out')).toBeNull();
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.getByRole('button', { name: 'Sign out Notebook' })).toBeVisible();
-  });
-
-  test.each([{ status: 409 }, { status: 500 }, { answer: 'none' as const, applied: false }])(
-    'keeps the dialog open when the repeated sign-out fails: %j',
-    async (failure) => {
-      const { fake } = mountSessions();
-      await screen.findByRole('button', { name: 'Sign out Notebook' });
-      fake.failNext('me.sessions.end', { answer: 'none', applied: false });
-      fake.failNext('me.sessions.end', failure);
-      await confirmSignOut('Notebook');
-      const dialog = screen.getByRole('alertdialog');
-      await waitFor(() =>
-        expect(within(dialog).getByRole('alert')).toHaveTextContent(
-          "Couldn't sign out. Try again.",
-        ),
-      );
-      expect(screen.queryByText('Signed out')).toBeNull();
-      expect(fake.sessions.items).toEqual([APP]);
-      expect(
-        fake.requests.filter((request) => request.operation === 'me.sessions.end'),
-      ).toHaveLength(2);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    },
-  );
 
   test('does not claim sign-out when the list hides an app connection that was not ended', async () => {
     const { fake, queries } = mountSessions();

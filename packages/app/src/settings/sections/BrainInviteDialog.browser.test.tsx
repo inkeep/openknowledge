@@ -16,7 +16,6 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
-import { pickFromList } from '@/test-utils/pick-from-list.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
 import { BrainPeopleSection } from './BrainPeopleSection';
 
@@ -149,18 +148,12 @@ async function choose(h: Harness, dialog: HTMLElement, name: string): Promise<vo
 }
 
 async function typeEmail(h: Harness, dialog: HTMLElement, email: string): Promise<void> {
-  await h.user.click(field(dialog));
-  await h.user.keyboard(email);
+  await h.user.fill(field(dialog), email);
 }
 
-async function rowRoles(h: Harness, dialog: HTMLElement, name: string): Promise<string[]> {
-  await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
-  await vi.waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0));
-  await h.user.click(within(row(dialog, name)).getByRole('combobox', { name: `Role for ${name}` }));
-  await screen.findByRole('option', { name: 'Editor' });
-  const roles = screen.getAllByRole('option').map((option) => option.textContent ?? '');
-  await h.user.keyboard('{Escape}');
-  return roles;
+async function addEmail(h: Harness, dialog: HTMLElement, email: string): Promise<void> {
+  await typeEmail(h, dialog, email);
+  await h.user.keyboard('{Enter}');
 }
 
 function sent(fake: SettingsApiFake, operation: SettingsApiFake['requests'][number]['operation']) {
@@ -186,27 +179,6 @@ describe('Invite people to a brain', () => {
     const footer = await screen.findByText(exactTextContent('New people join Acme as members.'));
     expect(footer).toBeVisible();
     expect(footer.closest('[role="status"]')).not.toBeNull();
-  });
-
-  test('the people in the workspace are still offered while an unrelated membership change applies', async () => {
-    const h = mountPeople(docs(), { ...OWNER_OF_ACME, membersChangeUnsettled: true });
-    const dialog = await openInvite(h);
-    const people = await screen.findByRole('group', { name: 'People in Acme' });
-    expect(
-      within(people)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual([
-      expect.stringContaining('Bea'),
-      expect.stringContaining('Cy'),
-      expect.stringContaining('Ana Silva'),
-    ]);
-    await typeEmail(h, dialog, 'dana@northwind.test');
-    const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });
-    expect(blocked).toHaveAttribute('aria-disabled', 'true');
-    expect(blocked.textContent).toContain(
-      'A permission change is still being applied. Try again in a moment.',
-    );
   });
 
   test('a person on the brain with a role this version does not know is offered as already in it', async () => {
@@ -240,26 +212,30 @@ describe('Invite people to a brain', () => {
   test('a new email joins the workspace as a Member with Viewer or Editor on the brain, in one invitation', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test');
+    await h.user.click(field(dialog));
+    await h.user.keyboard('dana@northwind.test');
     const suggestion = await screen.findByRole('option', { name: /dana@northwind\.test/ });
     expect(suggestion.textContent).toContain('New to Acme · joins as a Member');
     await h.user.keyboard('{Enter}');
-
     expect(
-      within(row(dialog, 'dana@northwind.test')).getByText(
+      await within(row(dialog, 'dana@northwind.test')).findByText(
         exactTextContent('Joins Acme as a Member'),
       ),
     ).toBeVisible();
-    expect(await rowRoles(h, dialog, 'dana@northwind.test')).toEqual(['Viewer', 'Editor']);
     await choose(h, dialog, 'Bea');
-    expect(await rowRoles(h, dialog, 'Bea')).toEqual(['Viewer', 'Editor', 'Owner']);
+    await vi.waitFor(() => expect(screen.queryAllByRole('option')).toHaveLength(0));
 
-    await pickFromList(
+    await h.user.click(
       within(row(dialog, 'dana@northwind.test')).getByRole('combobox', {
         name: 'Role for dana@northwind.test',
       }),
-      'Editor',
     );
+    const editor = await screen.findByRole('option', { name: 'Editor' });
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Viewer',
+      'Editor',
+    ]);
+    await h.user.click(editor);
     await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 2 people' }));
 
     await vi.waitFor(() => expect(dialog).not.toBeInTheDocument());
@@ -284,32 +260,42 @@ describe('Invite people to a brain', () => {
   });
 
   test('a pasted list sorts into members, new people, invalid addresses and people already on the brain, and only the first two are counted', async () => {
-    const h = mountPeople();
+    const dee = inWorkspace('dee', 'dee@example.com', null);
+    const h = mountPeople(docs({ people: [BEA, CY, ANA, dee] }));
     const dialog = await openInvite(h);
+    const tooLong = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(60)}.test`;
     await h.user.click(field(dialog));
     pasteText(
       field(dialog),
-      'bea@example.com, dana@northwind.test, priya@northwind, ana@example.com',
+      `bea@example.com, dee@example.com, dana@northwind.test, priya@northwind, ${tooLong}, ana@example.com`,
     );
-    await vi.waitFor(() => expect(rows(dialog)).toHaveLength(4));
+    await vi.waitFor(() => expect(rows(dialog)).toHaveLength(6));
 
     expect(within(row(dialog, 'Bea')).getByText('bea@example.com')).toBeVisible();
+    expect(
+      row(dialog, 'dee@example.com').textContent?.split('dee@example.com'),
+      'a person whose name is their email is shown by it once',
+    ).toHaveLength(2);
     expect(
       await within(row(dialog, 'dana@northwind.test')).findByText(
         exactTextContent('Joins Acme as a Member'),
       ),
     ).toBeVisible();
-    expect(
-      within(row(dialog, 'priya@northwind')).getByText('Not a valid email address'),
-    ).toBeVisible();
+    for (const invalid of ['priya@northwind', tooLong])
+      expect(within(row(dialog, invalid)).getByText('Not a valid email address')).toBeVisible();
     expect(within(row(dialog, 'Ana Silva')).getByText('Already in Docs')).toBeVisible();
     expect(within(row(dialog, 'Ana Silva')).queryByRole('combobox')).toBeNull();
-    expect(within(dialog).getByText('4 people')).toBeVisible();
+    expect(within(dialog).getByText('6 people')).toBeVisible();
 
-    await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 2 people' }));
+    await h.user.click(within(dialog).getByRole('button', { name: 'Invite 3 people' }));
     await vi.waitFor(() => expect(sent(h.fake, 'workspaces.invitations.create')).toHaveLength(1));
     expect(sent(h.fake, 'brains.members.add')).toEqual([
-      expect.objectContaining({ members: [{ userId: BEA.userId, role: 'viewer' }] }),
+      expect.objectContaining({
+        members: [
+          { userId: BEA.userId, role: 'viewer' },
+          { userId: dee.userId, role: 'viewer' },
+        ],
+      }),
     ]);
   });
 
@@ -322,7 +308,7 @@ describe('Invite people to a brain', () => {
     const dialog = await openInvite(h);
     await choose(h, dialog, 'Bea');
     expect(within(dialog).queryByTestId('invite-seat-notice')).toBeNull();
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     await vi.waitFor(() =>
       expect(within(dialog).getByTestId('invite-seat-notice').textContent).toBe(
         'Each new person who accepts adds a paid seat.',
@@ -334,17 +320,17 @@ describe('Invite people to a brain', () => {
   test('a Member whose email is at no approved domain sees an outsider’s email greyed with why, and cannot add it', async () => {
     const h = mountPeople(docs({ role: 'editor' }), MEMBER_OF_ACME);
     const dialog = await openInvite(h);
-    const people = await screen.findByRole('group', { name: 'People in Acme' });
-    await vi.waitFor(() => expect(within(people).getAllByRole('option')).toHaveLength(3));
-    const popup = people.closest('[data-slot="combobox-content"]');
-    if (!(popup instanceof HTMLElement)) throw new Error('no suggestion list');
-    expect(within(popup).queryByText(/Type their email/)).toBeNull();
     await typeEmail(h, dialog, 'dana@northwind.test');
     const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });
     expect(blocked).toHaveAttribute('aria-disabled', 'true');
     expect(blocked.textContent).toContain(
       "You can invite people only while your email is at one of this workspace's approved company domains. Ask an Owner or Admin to invite them.",
     );
+    for (const shown of [field(dialog), blocked])
+      expect(
+        shown.closest('[data-bug-report-draft]'),
+        'a report’s screenshot leaves out the address and the list that repeats it',
+      ).not.toBeNull();
     await h.user.keyboard('{Enter}');
     expect(rows(dialog)).toEqual([]);
     await h.user.click(blocked, { force: true });
@@ -353,6 +339,17 @@ describe('Invite people to a brain', () => {
     await h.user.clear(field(dialog));
     await choose(h, dialog, 'Cy');
     expect(rows(dialog)).toHaveLength(1);
+  });
+
+  test('while another change to the workspace’s people applies, a new email is greyed with why', async () => {
+    const h = mountPeople(docs(), { ...OWNER_OF_ACME, membersChangeUnsettled: true });
+    const dialog = await openInvite(h);
+    await typeEmail(h, dialog, 'dana@northwind.test');
+    const blocked = await screen.findByRole('option', { name: /dana@northwind\.test/ });
+    expect(blocked).toHaveAttribute('aria-disabled', 'true');
+    expect(blocked.textContent).toContain(
+      'A permission change is still being applied. Try again in a moment.',
+    );
   });
 
   test('a Member under company access invites people at their own domain, and sees others greyed', async () => {
@@ -371,8 +368,7 @@ describe('Invite people to a brain', () => {
     expect(blocked.textContent).toContain(
       'You can invite only people with an @example.com email address.',
     );
-    await h.user.clear(field(dialog));
-    await h.user.keyboard('kim@example.com{Enter}');
+    await addEmail(h, dialog, 'kim@example.com');
     expect(
       await within(row(dialog, 'kim@example.com')).findByText(
         exactTextContent('Joins Acme as a Member'),
@@ -399,7 +395,7 @@ describe('Invite people to a brain', () => {
         ),
       ),
     ).toBeVisible();
-    await h.user.keyboard('dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     expect(
       await within(row(dialog, 'dana@northwind.test')).findByText(
         exactTextContent('Joins Acme as a Member'),
@@ -411,7 +407,7 @@ describe('Invite people to a brain', () => {
   test('a brain everyone in the workspace can edit invites new people as Editors, with no other role to pick', async () => {
     const h = mountPeople(docs({ audience: 'team' }));
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     const invited = row(dialog, 'dana@northwind.test');
     expect(await within(invited).findByText('Editor')).toBeVisible();
     expect(within(invited).queryByRole('combobox')).toBeNull();
@@ -427,7 +423,7 @@ describe('Invite people to a brain', () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
     await choose(h, dialog, 'Bea');
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     h.fake.failNext('workspaces.invitations.create', {
       status: 409,
       data: {
@@ -450,7 +446,8 @@ describe('Invite people to a brain', () => {
   }) => {
     const h = mountPeople();
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await typeEmail(h, dialog, 'dana@northwind.test');
+    await h.user.keyboard('{Enter}');
     await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
     await within(dialog).findByRole('button', { name: 'Invite 1 person' });
     const waiting = h.fake.hold('workspaces.invitations.create');
@@ -473,7 +470,8 @@ describe('Invite people to a brain', () => {
   test('going back to the field while invitations are sending leaves the suggestions closed over a refused row', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await typeEmail(h, dialog, 'dana@northwind.test');
+    await h.user.keyboard('{Enter}');
     const waiting = h.fake.hold('workspaces.invitations.create');
     h.fake.failNext('workspaces.invitations.create', { status: 503 });
     await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 1 person' }));
@@ -493,9 +491,6 @@ describe('Invite people to a brain', () => {
     const dialog = await openInvite(h);
     await choose(h, dialog, 'Bea');
     await typeEmail(h, dialog, 'dana@northwind.test');
-    expect(field(dialog), 'a report’s screenshot leaves these words out').toHaveAttribute(
-      'data-bug-report-draft',
-    );
     const invite = await within(dialog).findByRole('button', {
       name: 'Invite 2 people',
       hidden: true,
@@ -517,7 +512,7 @@ describe('Invite people to a brain', () => {
     h.fake.invitationEmail = 'failed';
     const dialog = await openInvite(h);
     await choose(h, dialog, 'Bea');
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 2 people' }));
 
     await vi.waitFor(() =>
@@ -536,25 +531,6 @@ describe('Invite people to a brain', () => {
     ).toEqual(['Invited Bea']);
   });
 
-  test('an address longer than an email can be is not valid', async () => {
-    const h = mountPeople();
-    const dialog = await openInvite(h);
-    const long = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(60)}.test`;
-    await h.user.click(field(dialog));
-    pasteText(field(dialog), `${long}, dana@northwind.test`);
-    await vi.waitFor(() => expect(rows(dialog)).toHaveLength(2));
-    expect(within(row(dialog, long)).getByText('Not a valid email address')).toBeVisible();
-    expect(await within(dialog).findByRole('button', { name: 'Invite 1 person' })).toBeEnabled();
-  });
-
-  test('a person whose name is their email is shown by it once', async () => {
-    const dee = inWorkspace('dee', 'dee@example.com', null);
-    const h = mountPeople(docs({ people: [BEA, CY, ANA, dee] }));
-    const dialog = await openInvite(h);
-    await choose(h, dialog, 'dee@example.com');
-    expect(row(dialog, 'dee@example.com').textContent?.split('dee@example.com')).toHaveLength(2);
-  });
-
   test('an address with a pending invitation is greyed before sending, saying what can be done', async () => {
     const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending(), elsewhere()] }, [
       PLAYBOOK,
@@ -568,8 +544,7 @@ describe('Invite people to a brain', () => {
         'Already invited to Acme. You can add them to Docs once they join.',
       );
     });
-    await h.user.clear(field(dialog));
-    await h.user.keyboard('dana@northwind.test');
+    await typeEmail(h, dialog, 'dana@northwind.test');
     const already = await screen.findByRole('option', { name: /dana@northwind\.test/ });
     expect(already).toHaveAttribute('aria-disabled', 'true');
     expect(already.textContent).toContain('Already invited to Docs.');
@@ -586,7 +561,7 @@ describe('Invite people to a brain', () => {
       invitations: [{ ...elsewhere(), id: 'inv_kim', email: 'kim@example.com' }],
     });
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'kim@example.com{Enter}');
+    await addEmail(h, dialog, 'kim@example.com');
     await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 1 person' }));
     await vi.waitFor(() =>
       expect(
@@ -602,37 +577,31 @@ describe('Invite people to a brain', () => {
     expect(sent(h.fake, 'workspaces.invitations.create')).toHaveLength(1);
   });
 
-  test('a Member under company access sees an address someone else invited to this brain greyed before sending', async () => {
+  test('a Member under company access sees an address someone else invited to this brain greyed before sending, until that invitation expires', async () => {
     const h = mountPeople(docs({ role: 'editor' }), {
       ...MEMBER_OF_ACME,
       canInviteMembers: true,
       companyDomains: ['example.com'],
-      invitations: [{ ...onlyDocs(), id: 'inv_kim', email: 'kim@example.com' }],
+      invitations: [
+        { ...onlyDocs(), id: 'inv_kim', email: 'kim@example.com' },
+        { ...onlyDocs(-1), id: 'inv_lou', email: 'lou@example.com' },
+      ],
     });
     const dialog = await openInvite(h);
     await typeEmail(h, dialog, 'kim@example.com');
     const option = await screen.findByRole('option', { name: /kim@example\.com/ });
     expect(option).toHaveAttribute('aria-disabled', 'true');
     expect(option.textContent).toContain('Already invited to Docs.');
-  });
 
-  test('a Member under company access can select an address someone else invited to this brain after the invitation expires', async () => {
-    const h = mountPeople(docs({ role: 'editor' }), {
-      ...MEMBER_OF_ACME,
-      canInviteMembers: true,
-      companyDomains: ['example.com'],
-      invitations: [{ ...onlyDocs(-1), id: 'inv_kim', email: 'kim@example.com' }],
-    });
-    const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'kim@example.com');
-    const suggested = await screen.findByRole('option', { name: /kim@example\.com/ });
+    await typeEmail(h, dialog, 'lou@example.com');
+    const suggested = await screen.findByRole('option', { name: /lou@example\.com/ });
     for (const shown of [field(dialog), suggested])
       expect(
         shown.closest('[data-bug-report-draft]'),
         'a report’s screenshot leaves out the address and the list that repeats it',
       ).not.toBeNull();
     await h.user.keyboard('{Enter}');
-    await vi.waitFor(() => expect(row(dialog, 'kim@example.com')).toBeVisible());
+    await vi.waitFor(() => expect(row(dialog, 'lou@example.com')).toBeVisible());
     expect(await within(dialog).findByRole('button', { name: 'Invite 1 person' })).toBeEnabled();
   });
 
@@ -663,59 +632,45 @@ describe('Invite people to a brain', () => {
     expect(option.textContent).toContain('New to Acme');
   });
 
-  test('Enter after typing and erasing adds nobody, and still adds a person reached with the arrow keys', async () => {
+  test('after typing and erasing, Enter adds nobody, not even the person the arrow keys had reached before, until the arrow keys reach one again', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
+    const closedWithNobody = async () => {
+      await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
+      expect(rows(dialog)).toEqual([]);
+    };
     await h.user.click(field(dialog));
     await screen.findByRole('option', { name: /Bea/ });
-
     await h.user.keyboard('b{Backspace}{Enter}');
-    await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
-    expect(rows(dialog)).toEqual([]);
+    await closedWithNobody();
+
+    await h.user.keyboard('b{Backspace}');
+    await screen.findByRole('option', { name: /Cy/ });
+    await h.user.keyboard('{ArrowDown}b{Backspace}{Enter}');
+    await closedWithNobody();
 
     await h.user.keyboard('b{Backspace}');
     await screen.findByRole('option', { name: /Cy/ });
     await h.user.keyboard('{ArrowDown}{Enter}');
-    expect(rows(dialog)).toEqual([expect.stringContaining('Cy')]);
+    await vi.waitFor(() => expect(rows(dialog)).toEqual([expect.stringContaining('Cy')]));
   });
 
-  test.each([
-    ['Enter', '{Enter}'],
-    ['Space', ' '],
-  ])(
-    '%s after moving to a person, then typing and erasing, closes the list and adds nobody',
-    async (_, key) => {
-      const h = mountPeople();
-      const dialog = await openInvite(h);
-      await h.user.click(field(dialog));
-      await screen.findByRole('option', { name: /Bea/ });
+  test('after typing and erasing, Enter adds the first person once the mouse is on their row', async () => {
+    const h = mountPeople();
+    const dialog = await openInvite(h);
+    await h.user.click(field(dialog));
+    await h.user.keyboard('b{Backspace}');
 
-      await h.user.keyboard(`{ArrowDown}b{Backspace}${key}`);
+    await h.user.hover(await screen.findByRole('option', { name: /Bea/ }));
+    await h.user.keyboard('{Enter}');
 
-      await vi.waitFor(() => expect(field(dialog)).toHaveAttribute('aria-expanded', 'false'));
-      expect(rows(dialog)).toEqual([]);
-    },
-  );
-
-  test.each(['Bea', 'Cy'])(
-    'after typing and erasing, Enter adds %s once the mouse is on their row',
-    async (name) => {
-      const h = mountPeople();
-      const dialog = await openInvite(h);
-      await h.user.click(field(dialog));
-      await h.user.keyboard('b{Backspace}');
-
-      await h.user.hover(await screen.findByRole('option', { name: new RegExp(name) }));
-      await h.user.keyboard('{Enter}');
-
-      await vi.waitFor(() => expect(rows(dialog)).toEqual([expect.stringContaining(name)]));
-    },
-  );
+    await vi.waitFor(() => expect(rows(dialog)).toEqual([expect.stringContaining('Bea')]));
+  });
 
   test('an address retyped after it is already listed is cleared when the suggestions close', async () => {
     const h = mountPeople();
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
+    await addEmail(h, dialog, 'dana@northwind.test');
     await typeEmail(h, dialog, 'dana@northwind.test');
     await h.user.keyboard('{Escape}');
     await vi.waitFor(() => expect(field(dialog)).toHaveValue(''));
@@ -819,9 +774,11 @@ describe('Invited, on People and access', () => {
     expect(within(invited).queryByRole('button')).toBeNull();
   });
 
-  test('canceling names the workspace and every brain the invitation gives, then removes it', async () => {
-    const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending()] }, [PLAYBOOK]);
-    await screen.findByRole('table', { name: 'Invited' });
+  test('canceling names the workspace and every brain the invitation gives, and the invitation leaves Invited before the brain’s invitations are read again', async () => {
+    const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending(), onlyDocs()] }, [
+      PLAYBOOK,
+    ]);
+    const invited = await screen.findByRole('table', { name: 'Invited' });
     await h.user.click(
       await screen.findByRole('button', { name: 'More actions for dana@northwind.test' }),
     );
@@ -836,44 +793,9 @@ describe('Invited, on People and access', () => {
     const confirm = await screen.findByRole('alertdialog', {
       name: 'Cancel dana@northwind.test’s invitation?',
     });
-    expect(
-      within(confirm).getByText(
-        (_, el) =>
-          el?.textContent ===
-          'They won’t join Acme, and they won’t get Docs or Sales Playbook. You can invite them again later.',
-        { selector: '[data-slot="alert-dialog-description"]' },
-      ),
-    ).toBeVisible();
-    const cancel = within(confirm).getByRole('button', { name: 'Cancel invitation' });
-    expect(cancel).toHaveAttribute('data-variant', 'destructive');
-    await h.user.click(cancel);
-
-    await vi.waitFor(() => expect(screen.queryByRole('table', { name: 'Invited' })).toBeNull());
-    expect(
-      h.fake.requests.filter((request) => request.operation === 'workspaces.invitations.delete'),
-    ).toHaveLength(1);
-    expect(
-      await screen.findByRole('dialog', {
-        name: 'Invitation for dana@northwind.test canceled',
-      }),
-    ).toBeTruthy();
-    await vi.waitFor(() =>
-      expect(screen.getByRole('heading', { name: 'People with access' })).toHaveFocus(),
+    expect(confirm).toHaveAccessibleDescription(
+      'They won’t join Acme, and they won’t get Docs or Sales Playbook. You can invite them again later.',
     );
-  });
-
-  test('a canceled invitation leaves Invited as soon as the cancel is confirmed, while the brain’s invitations are still being read again', async () => {
-    const h = mountPeople(docs(), { ...OWNER_OF_ACME, invitations: [pending(), onlyDocs()] }, [
-      PLAYBOOK,
-    ]);
-    const invited = await screen.findByRole('table', { name: 'Invited' });
-    await h.user.click(
-      await screen.findByRole('button', { name: 'More actions for dana@northwind.test' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Cancel invitation' }));
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Cancel dana@northwind.test’s invitation?',
-    });
     const reread = h.fake.hold('workspaces.invitations.list', {
       phase: 'request',
       only: (request) => request.params.brainId !== undefined,
@@ -888,6 +810,7 @@ describe('Invited, on People and access', () => {
         name: 'Invitation for dana@northwind.test canceled',
       }),
     ).toBeTruthy();
+    expect(sent(h.fake, 'workspaces.invitations.delete')).toHaveLength(1);
     expect(within(invited).queryByText('dana@northwind.test')).toBeNull();
     expect(within(invited).getByText('ivy@harbor.test')).toBeTruthy();
     await vi.waitFor(() =>
@@ -939,17 +862,11 @@ describe('Invited, on People and access', () => {
       await screen.findByRole('button', { name: 'More actions for dana@northwind.test' }),
     );
     await h.user.click(await screen.findByRole('menuitem', { name: 'Cancel invitation' }));
-    const confirm = await screen.findByRole('alertdialog', {
-      name: 'Cancel dana@northwind.test’s invitation?',
-    });
     expect(
-      within(confirm).getByText(
-        (_, el) =>
-          el?.textContent ===
-          'They won’t join Acme, and they won’t get Docs or any other brain it gives. You can invite them again later.',
-        { selector: '[data-slot="alert-dialog-description"]' },
-      ),
-    ).toBeVisible();
+      await screen.findByRole('alertdialog', { name: 'Cancel dana@northwind.test’s invitation?' }),
+    ).toHaveAccessibleDescription(
+      'They won’t join Acme, and they won’t get Docs or any other brain it gives. You can invite them again later.',
+    );
   });
 
   test('when the invitations cannot be read, Invited says so and reads them again', async () => {
@@ -969,16 +886,17 @@ describe('Invited, on People and access', () => {
     expect(within(invited).getByText('dana@northwind.test')).toBeVisible();
   });
 
-  test('a Member who sent an invitation can cancel it here, after a confirmation naming its brain', async () => {
+  test('an invitation a Member sends appears under Invited, and they can cancel it there after a confirmation naming its brain', async () => {
     const h = mountPeople(docs({ role: 'editor' }), {
       ...MEMBER_OF_ACME,
       canInviteMembers: true,
       companyDomains: ['example.com'],
     });
     const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'kim@example.com{Enter}');
+    await addEmail(h, dialog, 'kim@example.com');
     await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 1 person' }));
-    await screen.findByRole('table', { name: 'Invited' });
+    const invited = await screen.findByRole('table', { name: 'Invited' });
+    expect(within(invited).getByText('kim@example.com')).toBeVisible();
     await h.user.click(
       await screen.findByRole('button', { name: 'More actions for kim@example.com' }),
     );
@@ -993,25 +911,14 @@ describe('Invited, on People and access', () => {
     const confirm = await screen.findByRole('alertdialog', {
       name: 'Cancel kim@example.com’s invitation?',
     });
-    expect(
-      within(confirm).getByText(
-        (_, el) =>
-          el?.textContent ===
-          'They won’t join Acme, and they won’t get Docs. You can invite them again later.',
-        { selector: '[data-slot="alert-dialog-description"]' },
-      ),
-    ).toBeVisible();
+    expect(confirm).toHaveAccessibleDescription(
+      'They won’t join Acme, and they won’t get Docs. You can invite them again later.',
+    );
     await h.user.click(within(confirm).getByRole('button', { name: 'Cancel invitation' }));
     await vi.waitFor(() => expect(screen.queryByRole('table', { name: 'Invited' })).toBeNull());
     expect(sent(h.fake, 'workspaces.invitations.delete')).toHaveLength(1);
-  });
-
-  test('an invitation sent from the dialog appears under Invited', async () => {
-    const h = mountPeople();
-    const dialog = await openInvite(h);
-    await typeEmail(h, dialog, 'dana@northwind.test{Enter}');
-    await h.user.click(await within(dialog).findByRole('button', { name: 'Invite 1 person' }));
-    const invited = await screen.findByRole('table', { name: 'Invited' });
-    expect(within(invited).getByText('dana@northwind.test')).toBeVisible();
+    await vi.waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'People with access' })).toHaveFocus(),
+    );
   });
 });

@@ -147,21 +147,51 @@ describe('who takes over what only you own', () => {
     expect([...deleted.deletedWorkspaceIds]).toEqual(['ws_labs']);
   });
 
-  test('offers a brain to the people of its workspace, those with a role on it first', () => {
-    const [roadmap] = ownershipOf(PREVIEW, NO_PICKS).brains;
-
-    expect(roadmap?.candidates).toEqual([
+  test('offers a brain to the people of its workspace, those with a role on it first, the highest role before the others', () => {
+    const member = (userId: string) =>
+      ({
+        userId,
+        name: userId,
+        email: `${userId}@example.com`,
+        image: `https://images.example.com/${userId}.png`,
+        role: 'member',
+      }) as const;
+    const [roadmap] = ownershipOf(
       {
-        userId: 'user_priya',
-        name: 'Priya',
-        email: 'p@example.com',
-        image: 'https://images.example.com/priya.png',
-        workspaceRole: 'admin',
-        brainRole: 'editor',
+        ...PREVIEW,
+        workspaceMembers: [
+          {
+            workspaceId: 'ws_labs',
+            members: [member('user_none'), member('user_viewer'), member('user_editor')],
+          },
+        ],
+        deletedBrains: PREVIEW.deletedBrains.slice(0, 1).map((brain) => ({
+          ...brain,
+          people: [
+            { userId: 'user_viewer', role: 'viewer' },
+            { userId: 'user_editor', role: 'editor' },
+          ],
+        })),
       },
+      NO_PICKS,
+    ).brains;
+
+    expect(roadmap?.candidates.map(({ userId, brainRole }) => [userId, brainRole])).toEqual([
+      ['user_editor', 'editor'],
+      ['user_viewer', 'viewer'],
+      ['user_none', null],
     ]);
-    expect(roadmap?.people).toBe(1);
+    expect(roadmap?.candidates[0]).toEqual({
+      userId: 'user_editor',
+      name: 'user_editor',
+      email: 'user_editor@example.com',
+      image: 'https://images.example.com/user_editor.png',
+      workspaceRole: 'member',
+      brainRole: 'editor',
+    });
+    expect(roadmap?.people).toBe(2);
   });
+
   test('counts the brains deleted with the account per workspace, after the handovers picked', () => {
     const many = Array.from({ length: 33 }, (_, index) => ({
       brainId: `prj_${index}`,
@@ -187,6 +217,7 @@ describe('who takes over what only you own', () => {
       ownershipOf(preview, picks(new Map(), new Map([['prj_0', 'user_priya']]))),
     ).toMatchObject({ complete: true, overBrainLimit: [] });
   });
+
   test('counts the brains of every workspace deleted with the account together against one deletion', () => {
     const preview: AccountDeletionPreview = {
       ...PREVIEW,

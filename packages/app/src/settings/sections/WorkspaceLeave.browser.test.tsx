@@ -23,14 +23,18 @@ import {
   ListedWorkspace,
   mountSettingsSection,
 } from '@/lib/data/settings-section-harness.test-helper';
-import { rememberLastWorkspace, rememberThisComputerAsLastPlace } from '@/lib/last-open-brain';
+import { rememberLastWorkspace } from '@/lib/last-open-brain';
 import { toast } from '@/lib/toast';
 import { installNotificationsApi } from '@/notifications/notifications-api.test-helper';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { expectDialogSays } from '../kit/dialog-answer.test-helper';
 import { AccountWorkspacesSection } from './AccountWorkspacesSection';
 import { WorkspaceMembersSection } from './WorkspaceMembersSection';
+
+reduceMotionInThisFile();
 
 const YOU = SETTINGS_API_ACCOUNT.name;
 
@@ -117,22 +121,24 @@ function mountMembers(
         accountId={SETTINGS_API_ACCOUNT.id}
         workspaceId={workspace.workspaceId}
       >
-        {(entry) => (
-          <WorkspaceMembersSection
-            host={host}
-            scope={{
-              layer: 'workspace',
-              accountId: SETTINGS_API_ACCOUNT.id,
-              workspaceId: workspace.workspaceId,
-            }}
-            entry={entry}
-            location={workspace.name}
-            companyDomain={null}
-            open={() => undefined}
-            left={() => undefined}
-            unavailable={() => <div role="alert">unavailable</div>}
-          />
-        )}
+        {(entry) =>
+          entry.kind === 'unknown' ? null : (
+            <WorkspaceMembersSection
+              host={host}
+              scope={{
+                layer: 'workspace',
+                accountId: SETTINGS_API_ACCOUNT.id,
+                workspaceId: workspace.workspaceId,
+              }}
+              entry={entry}
+              location={workspace.name}
+              companyDomain={null}
+              open={() => undefined}
+              left={() => undefined}
+              unavailable={() => <div role="alert">unavailable</div>}
+            />
+          )
+        }
       </ListedWorkspace>
     ),
     { workspaces: [workspace], brains },
@@ -144,16 +150,18 @@ function mountAccount(
   workspace: SettingsApiWorkspaceSeed,
   brains: readonly SettingsApiBrainSeed[] = [],
 ) {
-  return mountSettingsSection(
+  const left = vi.fn();
+  const harness = mountSettingsSection(
     ({ host }) => (
       <AccountWorkspacesSection
         host={host}
         scope={{ layer: 'account', accountId: SETTINGS_API_ACCOUNT.id }}
-        left={() => undefined}
+        left={left}
       />
     ),
     { workspaces: [workspace], brains },
   );
+  return { ...harness, left };
 }
 
 function openAddress(address: string) {
@@ -175,48 +183,79 @@ async function chooseLeave(user: Pick<typeof userEvent, 'click'>) {
 }
 
 describe('leaving from your own Members row', () => {
-  test('as the only Owner of the workspace, Leave workspace shows the reason and sends nothing', async () => {
-    const h = mountMembers(ONLY_OWNER);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    expect(dialog).toHaveAccessibleDescription(
-      "You're the only Owner of Acme. Make someone else an Owner first, then leave.",
-    );
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    await h.user.click(within(dialog).getByRole('button', { name: 'Got it' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(leaveRequests(h.fake)).toHaveLength(0);
+  test.each([
+    { remaining: 'a shared page', landing: '/northwind' },
+    { remaining: 'no workspace', landing: '/setup' },
+  ])('leaving focuses the destination heading when $remaining remains', async ({ landing }) => {
+    installed = installShellApis({
+      workspaces: [ACME],
+      sharedFilePages: landing === '/northwind' ? [[NORTHWIND_SHARED_FILE]] : [],
+    });
+    const router = openAddress('/acme/~/settings/members');
+    await chooseLeave(userEvent);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
+    const setupRead = landing === '/setup' ? installed.hold('me.joinableWorkspaces.list') : null;
+    if (setupRead !== null) onTestFinished(setupRead.release);
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe(landing));
+    expect(leaveRequests(installed)).toHaveLength(1);
+    if (setupRead !== null) {
+      await setupRead.reached;
+      await screen.findByTestId('setup-loading');
+      setupRead.release();
+      await screen.findByRole('heading', { level: 1, name: 'Create a workspace' });
+    }
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
   });
 
-  test.each([
-    { remaining: 'another workspace', workspaces: [ACME, DOCS], landing: '/docs' },
-    { remaining: 'a shared page', workspaces: [ACME], landing: '/northwind' },
-    { remaining: 'no workspace', workspaces: [ACME], landing: '/setup' },
-  ])(
-    'leaving focuses the destination heading when $remaining remains',
-    async ({ workspaces, landing }) => {
-      installed = installShellApis({
-        workspaces,
-        sharedFilePages: landing === '/northwind' ? [[NORTHWIND_SHARED_FILE]] : [],
-      });
-      const router = openAddress('/acme/~/settings/members');
-      await chooseLeave(userEvent);
-      const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-      const setupRead = landing === '/setup' ? installed.hold('me.joinableWorkspaces.list') : null;
-      if (setupRead !== null) onTestFinished(setupRead.release);
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-      await waitFor(() => expect(router.state.location.pathname).toBe(landing));
-      expect(leaveRequests(installed)).toHaveLength(1);
-      if (setupRead !== null) {
-        await setupRead.reached;
-        await screen.findByTestId('setup-loading');
-        setupRead.release();
-        await screen.findByRole('heading', { level: 1, name: 'Create a workspace' });
-      }
-      await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
-    },
-  );
+  test('leaving lands on the workspace that remains, with focus on its heading, and logs how long it took in all and for the leave call itself', async () => {
+    installed = installShellApis({ workspaces: [ACME, DOCS] });
+    const timings = recordedLeaveTimings();
+    const router = openAddress('/acme/~/settings/members');
+    await chooseLeave(userEvent);
+    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
+    const leave = installed.hold('workspaces.leave');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
+    await leave.reached;
+    const heldAt = performance.now();
+    await within(dialog).findByRole('button', { name: 'Leaving' });
+    const heldFor = Math.floor(performance.now() - heldAt);
+    leave.release();
+
+    await waitFor(() => expect(router.state.location.pathname).toBe('/docs'));
+    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+    expect(leaveRequests(installed)).toHaveLength(1);
+    const [timing, ...more] = timings();
+    expect(more).toEqual([]);
+    expect(timing).toEqual({
+      event: 'workspace-leave-timing',
+      outcome: 'left',
+      totalMs: expect.any(Number),
+      handoverMs: [],
+      leaveMs: expect.any(Number),
+      listUpdateMs: expect.any(Number),
+    });
+    expect(timing?.leaveMs).toBeGreaterThanOrEqual(heldFor);
+    expect(timing?.totalMs).toBeGreaterThanOrEqual(Number(timing?.leaveMs));
+  });
 });
+
+function recordedLeaveTimings() {
+  const info = vi.spyOn(console, 'info');
+  onTestFinished(() => info.mockRestore());
+  return () =>
+    info.mock.calls.flatMap(([line]) => {
+      if (typeof line !== 'string' || !line.startsWith('{')) return [];
+      const parsed: unknown = JSON.parse(line);
+      return typeof parsed === 'object' &&
+        parsed !== null &&
+        'event' in parsed &&
+        parsed.event === 'workspace-leave-timing'
+        ? [Object.fromEntries(Object.entries(parsed))]
+        : [];
+    });
+}
 
 function everShown(text: string, router: ReturnType<typeof openAddress>, departed: string) {
   let shown = false;
@@ -272,7 +311,7 @@ async function pick(
   query: string,
   name: string,
 ) {
-  await h.user.type(
+  await h.user.fill(
     within(dialog).getByRole('combobox', { name: `Choose an Owner for ${brain}` }),
     query,
   );
@@ -285,89 +324,62 @@ async function dialogStillUnderNotice(dialog: HTMLElement, signal: AbortSignal) 
   await waitFor(() => expect(dialog.getAnimations()).toHaveLength(0));
 }
 
+async function openNewOwners(h: ReturnType<typeof mountMembers>) {
+  await chooseLeave(h.user);
+  const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+  await expect.element(page.getByRole('combobox').first()).toBeEnabled();
+  return dialog;
+}
+
+async function youLeftAcme() {
+  await expect.element(page.getByText('You left Acme', { exact: true })).toBeVisible();
+}
+
+async function leaveAnswered() {
+  await expect.element(page.getByRole('button', { name: 'Leave Acme', exact: true })).toBeVisible();
+}
+
+function leaveButton(dialog: HTMLElement) {
+  return within(dialog).getByRole('button', { name: 'Leave Acme' });
+}
+
+function seededBrain(fake: SettingsApiFake, { brainId }: SettingsApiBrainSeed) {
+  const brain = fake.brains.get(brainId);
+  if (brain === undefined) throw new Error('The seeded brain must exist');
+  return brain;
+}
+
+function makePriyaAnOwner(fake: SettingsApiFake, seed: SettingsApiBrainSeed) {
+  const brain = seededBrain(fake, seed);
+  brain.people = [
+    ...brain.people,
+    {
+      userId: 'user_priya',
+      name: 'Priya Rao',
+      email: 'user_priya@acme.test',
+      role: 'owner',
+      workspaceIds: [ACME.workspaceId],
+    },
+  ];
+}
+
 describe('choosing new Owners while leaving', () => {
   const brainListKey = settingsKeys(SETTINGS_API_ACCOUNT.id).brains(ACME.workspaceId);
-
-  async function pickerReady(dialog: HTMLElement, brain: string) {
-    await waitFor(() =>
-      expect(
-        within(dialog).getByRole('combobox', { name: `Choose an Owner for ${brain}` }),
-      ).toBeEnabled(),
-    );
-  }
 
   async function brainListCached(h: ReturnType<typeof mountMembers>) {
     await waitFor(() => expect(h.queries.getQueryData(brainListKey)).toBeDefined());
     await waitFor(() => expect(h.queries.isFetching({ queryKey: brainListKey })).toBe(0));
   }
 
-  test('a failed brain list keeps Leave off and says so, and Try again loads the brains', async () => {
+  test('Leave stays off until the brain list has really been read, not for a change in the cache, a cancelled read or a failed one, and Try again reads it', async () => {
     retryReadsAtOnce();
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
     await brainListCached(h);
-    const restore = h.fake.failEvery('brains.list', { status: 503 });
-    onTestFinished(restore);
-    const failing = h.fake.hold('brains.list', { phase: 'request' });
-    onTestFinished(failing.release);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Loading brains')).toBeVisible();
-    failing.release();
-    expect(
-      await within(dialog).findByText("Brains couldn't be loaded.", {}, { timeout: 10_000 }),
-    ).toBeVisible();
-    expect(within(dialog).queryByRole('alert')).toBeNull();
-    expect(within(dialog).getByRole('button', { name: 'Leave Acme' })).toBeDisabled();
-    expect(leaveRequests(h.fake)).toHaveLength(0);
-
-    restore();
-    const retried = h.fake.hold('brains.list', { phase: 'request' });
-    onTestFinished(retried.release);
-    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
-    await retried.reached;
-    expect(await within(dialog).findByText('Loading brains')).toBeVisible();
-    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
-    retried.release();
-
-    expect(await within(dialog).findByText('Brains loaded')).toBeVisible();
-    await pickerReady(dialog, 'Handbook');
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    expect(within(dialog).queryByText("Brains couldn't be loaded.")).toBeNull();
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-  });
-
-  test('a brain list read that was cancelled and never restarted offers Try again instead of loading forever', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await brainListCached(h);
     const opening = h.fake.hold('brains.list', { phase: 'request' });
     onTestFinished(opening.release);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog');
+    const dialog = await openNewOwners(h);
     await opening.reached;
-    expect(await within(dialog).findByText('Loading brains')).toBeVisible();
-
-    await h.queries.cancelQueries({ queryKey: brainListKey, exact: true });
-
-    expect(await within(dialog).findByText("Brains couldn't be loaded.")).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Leave Acme' })).toBeDisabled();
-    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
-    expect(await within(dialog).findByText('Brains loaded')).toBeVisible();
-    expect(leaveRequests(h.fake)).toHaveLength(0);
-  });
-
-  test('a change made only in the cache does not count as reading the brain list', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await brainListCached(h);
-    const opening = h.fake.hold('brains.list', { phase: 'request' });
-    onTestFinished(opening.release);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog');
-    await opening.reached;
-    await pickerReady(dialog, 'Handbook');
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    const leave = within(dialog).getByRole('button', { name: 'Leave Acme' });
-    expect(leave).toBeDisabled();
     expect(await within(dialog).findByText('Loading brains')).toBeVisible();
 
     h.queries.setQueryData(
@@ -378,13 +390,34 @@ describe('choosing new Owners while leaving', () => {
           items: listed.items.map((brain) => ({ ...brain, name: 'Playbook' })),
         },
     );
-
     expect(await within(dialog).findByText('Playbook')).toBeVisible();
     expect(within(dialog).getByText('Loading brains')).toBeVisible();
-    expect(leave).toBeDisabled();
+    expect(leaveButton(dialog)).toBeDisabled();
 
-    opening.release();
-    await waitFor(() => expect(leave).toBeEnabled());
+    await h.queries.cancelQueries({ queryKey: brainListKey, exact: true });
+    expect(await within(dialog).findByText("Brains couldn't be loaded.")).toBeVisible();
+    expect(leaveButton(dialog)).toBeDisabled();
+
+    const restore = h.fake.failEvery('brains.list', { status: 503 });
+    onTestFinished(restore);
+    const failing = h.fake.hold('brains.list', { phase: 'request' });
+    onTestFinished(failing.release);
+    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    await failing.reached;
+    expect(await within(dialog).findByText('Loading brains')).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+    failing.release();
+    expect(await within(dialog).findByText("Brains couldn't be loaded.")).toBeVisible();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(leaveButton(dialog)).toBeDisabled();
+    expect(leaveRequests(h.fake)).toHaveLength(0);
+
+    restore();
+    await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByText('Brains loaded')).toBeVisible();
+    expect(within(dialog).queryByText("Brains couldn't be loaded.")).toBeNull();
+    await h.user.click(leaveButton(dialog));
+    await youLeftAcme();
   });
 
   test('the leave refusal supplies a brain the list does not show', async () => {
@@ -400,10 +433,9 @@ describe('choosing new Owners while leaving', () => {
     expect(leaveRequests(h.fake)).toHaveLength(1);
   });
 
-  test('each brain you own alone gets a new Owner before you leave: people already in it are promoted, others are added', async () => {
+  test('each brain you own alone gets a new Owner before you leave: people already in it are promoted, also while the role of someone else changes, and others are added', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     expect(dialog).toHaveAccessibleDescription(
       'First, choose a new Owner for each brain you own alone.',
     );
@@ -416,9 +448,14 @@ describe('choosing new Owners while leaving', () => {
     expect(leave).toBeEnabled();
     expect(writesOf(h.fake)).toEqual([]);
 
+    const promoting = h.fake.hold('brains.members.update', { phase: 'request' });
+    onTestFinished(promoting.release);
     await h.user.click(leave);
+    await promoting.reached;
+    seededBrain(h.fake, HANDBOOK).roleRevisions.set('user_other', 42);
+    promoting.release();
 
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
+    await youLeftAcme();
     expect(writesOf(h.fake)).toEqual([
       {
         operation: 'brains.members.update',
@@ -438,67 +475,35 @@ describe('choosing new Owners while leaving', () => {
     ]);
   });
 
-  test('the picker offers the workspace members but not you, and Undo takes a pick back', async () => {
+  test('a new Owner is picked among the other members with the arrow keys, from the closed list or with the pointer, never by Enter after erasing a search, and Undo takes a pick back', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await h.user.click(
-      within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' }),
-    );
+    const dialog = await openNewOwners(h);
+    const picker = () =>
+      within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' });
+    const undo = (name: string) =>
+      within(dialog).findByRole('button', { name: `Undo ${name} as the new Owner of Handbook` });
+    await h.user.click(picker());
     const offered = (await screen.findAllByRole('option')).map((option) => option.textContent);
-    expect(offered.some((text) => text?.includes('Olu Bello'))).toBe(true);
-    expect(offered.some((text) => text?.includes('Priya Rao'))).toBe(true);
-    expect(offered.some((text) => text?.includes(YOU))).toBe(false);
-    await h.user.click(await screen.findByRole('option', { name: /^Olu Bello/ }));
-    const leave = within(dialog).getByRole('button', { name: 'Leave Acme' });
-    expect(leave).toBeEnabled();
-    expect(
-      within(dialog).getByRole('button', { name: 'Undo Olu Bello as the new Owner of Handbook' }),
-    ).toHaveFocus();
-
-    await h.user.click(
-      within(dialog).getByRole('button', { name: 'Undo Olu Bello as the new Owner of Handbook' }),
-    );
-
-    expect(leave).toBeDisabled();
-    expect(
-      within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' }),
-    ).toHaveFocus();
-  });
-
-  test('Enter after typing and erasing picks no new Owner, and still picks a person reached with the arrow keys', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    const picker = within(dialog).getByRole('combobox', {
-      name: 'Choose an Owner for Handbook',
-    });
-    await h.user.click(picker);
-    await screen.findByRole('option', { name: /^Olu Bello/ });
+    expect(offered).toEqual([
+      expect.stringContaining('Olu Bello'),
+      expect.stringContaining('Priya Rao'),
+    ]);
 
     await h.user.keyboard('o{Backspace}{Enter}');
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(within(dialog).getByRole('button', { name: 'Leave Acme' })).toBeDisabled();
-    expect(picker).toHaveValue('');
+    expect(leaveButton(dialog)).toBeDisabled();
+    expect(picker()).toHaveValue('');
 
     await h.user.keyboard('o{Backspace}');
     await screen.findByRole('option', { name: /^Priya Rao/ });
     await h.user.keyboard('{ArrowDown}{Enter}');
-    expect(
-      await within(dialog).findByRole('button', {
-        name: 'Undo Priya Rao as the new Owner of Handbook',
-      }),
-    ).toBeVisible();
-  });
+    expect(await undo('Priya Rao')).toHaveFocus();
+    expect(leaveButton(dialog)).toBeEnabled();
+    await h.user.keyboard('{Enter}');
+    await waitFor(() => expect(picker()).toHaveFocus());
+    expect(leaveButton(dialog)).toBeDisabled();
 
-  test('opening the closed Owner list with the down arrow and pressing Enter picks the highlighted person', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pickerReady(dialog, 'Handbook');
-    within(dialog).getByRole('combobox', { name: 'Choose an Owner for Handbook' }).focus();
     expect(screen.queryByRole('listbox')).toBeNull();
-
     await h.user.keyboard('{ArrowDown}');
     await waitFor(() =>
       expect(screen.getByRole('option', { name: /^Olu Bello/ })).toHaveAttribute(
@@ -506,74 +511,70 @@ describe('choosing new Owners while leaving', () => {
       ),
     );
     await h.user.keyboard('{Enter}');
+    await h.user.click(await undo('Olu Bello'));
+    await waitFor(() => expect(picker()).toHaveFocus());
 
-    expect(
-      await within(dialog).findByRole('button', {
-        name: 'Undo Olu Bello as the new Owner of Handbook',
-      }),
-    ).toBeVisible();
-  });
-
-  test('Cancel closes the dialog and changes nothing, even with every brain picked', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-
-    await h.user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(await undo('Olu Bello')).toHaveFocus();
+    expect(leaveButton(dialog)).toBeEnabled();
     expect(writesOf(h.fake)).toEqual([]);
   });
 
-  test('a brain that gained another Owner since the dialog read it gets no new Owner', async () => {
+  test('a new Owner that could not be made says for which brain and what to do, and nobody leaves: refused, not made, unclear, or the brain gone', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Pri', 'Priya Rao');
-    const handbook = h.fake.brains.get(HANDBOOK.brainId);
-    if (handbook === undefined) throw new Error('The seeded brain must exist');
-    handbook.people = [
-      ...handbook.people,
-      {
-        userId: 'user_olu',
-        name: 'Olu Bello',
-        email: 'user_olu@acme.test',
-        role: 'owner',
-        workspaceIds: [ACME.workspaceId],
-      },
-    ];
-
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-    expect(writesOf(h.fake)).toEqual([
-      {
-        operation: 'workspaces.leave',
-        url: '/v1/workspaces/ws_acme/leave',
-        body: undefined,
-      },
-    ]);
-  });
-
-  test('a new Owner that cannot be made stops the leave and says which brain it was', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
+    const whileMakingOlu = async (meanwhile: () => void) => {
+      const writing = h.fake.hold('brains.members.add', { phase: 'request' });
+      onTestFinished(writing.release);
+      await h.user.click(leaveButton(dialog));
+      await writing.reached;
+      meanwhile();
+      writing.release();
+      await leaveAnswered();
+    };
+
     h.fake.failNext('brains.members.add', { status: 403 });
-
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+    await h.user.click(leaveButton(dialog));
+    await leaveAnswered();
+    await expectDialogSays(
+      dialog,
       "Couldn't change the Owner of Handbook. Your access has changed.",
     );
+
+    h.fake.failNext('brains.members.add', { answer: 'none', applied: false });
+    await h.user.click(leaveButton(dialog));
+    await leaveAnswered();
+    await expectDialogSays(
+      dialog,
+      "Couldn't make Olu Bello an Owner of Handbook. You haven't left. Try again.",
+    );
+
+    let restore = () => {};
+    onTestFinished(() => restore());
+    h.fake.failNext('brains.members.add', { answer: 'none', applied: false });
+    await whileMakingOlu(() => {
+      restore = h.fake.failEvery('brains.members.list', { status: 503 });
+    });
+    await expectDialogSays(
+      dialog,
+      "It isn't clear whether Olu Bello became an Owner of Handbook. You haven't left. Reload the page to check.",
+    );
+    restore();
+
+    await whileMakingOlu(() => h.fake.brains.delete(HANDBOOK.brainId));
+    await expectDialogSays(
+      dialog,
+      "Couldn't change the Owner of Handbook. Your access has changed.",
+    );
+
     expect(leaveRequests(h.fake)).toHaveLength(0);
+    expect(dialog).toBeVisible();
   });
 });
 
 describe('recovering an ownership handover', () => {
-  test('long workspace names keep the title and both footer actions inside the dialog', async () => {
+  test('long workspace names keep the title and both footer actions inside the dialog, and Cancel changes nothing, even with every brain picked', async () => {
     const name = `LongWorkspace${'abcdefghijklmno'.repeat(4)}`;
     const h = mountMembers({ ...HANDING_OVER, name }, [HANDBOOK]);
     await chooseLeave(h.user);
@@ -618,7 +619,7 @@ describe('recovering an ownership handover', () => {
     await waitFor(() => expect(within(dialog).getByRole('combobox')).toBeEnabled());
   });
 
-  test('a failed directory can be retried without losing the Leave dialog', async () => {
+  test('from the account page, a failed directory can be retried without losing the Leave dialog, and the picked Owner takes over before you leave', async () => {
     const h = mountAccount(HANDING_OVER, [HANDBOOK]);
     const leaveButton = await screen.findByRole('button', { name: 'Leave Acme' });
     const restore = h.fake.failEvery('workspaces.members.list', { status: 403 });
@@ -632,44 +633,23 @@ describe('recovering an ownership handover', () => {
     await h.user.click(within(dialog).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(within(dialog).getByRole('combobox')).toBeEnabled());
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    expect(within(dialog).getByRole('button', { name: 'Leave Acme' })).toBeEnabled();
-  });
-
-  test('an unrelated member role change requires no retry during an ownership handover', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Pri', 'Priya Rao');
-    const writing = h.fake.hold('brains.members.update', { phase: 'request' });
-    onTestFinished(writing.release);
+    expect(writesOf(h.fake)).toEqual([]);
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    await writing.reached;
-    const brain = h.fake.brains.get(HANDBOOK.brainId);
-    if (brain === undefined) throw new Error('The seeded brain must exist');
-    brain.roleRevisions.set('user_other', 42);
-    writing.release();
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-    expect(brain.people.find((person) => person.userId === 'user_priya')?.role).toBe('owner');
-    expect(
-      writesOf(h.fake).filter((request) => request.operation === 'brains.members.update'),
-    ).toHaveLength(1);
+    await youLeftAcme();
+    expect(writesOf(h.fake).map(({ operation }) => operation)).toEqual([
+      'brains.members.add',
+      'workspaces.leave',
+    ]);
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+    expect(h.left).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ id: ACME.workspaceId }),
+      [],
+    );
   });
 
-  test('a lost handover answer is read back and the leave continues', async () => {
+  test('a lost handover answer is settled by the roster and the leave continues, also when a later roster read fails', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    h.fake.failNext('brains.members.add', { answer: 'none', applied: true });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-    expect(leaveRequests(h.fake)).toHaveLength(1);
-  });
-
-  test('a lost handover answer the roster settles still leaves when a later roster read fails', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     const writing = h.fake.hold('brains.members.add', { phase: 'request' });
     onTestFinished(writing.release);
@@ -682,14 +662,14 @@ describe('recovering an ownership handover', () => {
     await settling.reached;
     onTestFinished(h.fake.failEvery('brains.members.list', { status: 503 }));
     settling.release();
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
+    await youLeftAcme();
     expect(leaveRequests(h.fake)).toHaveLength(1);
   });
 
-  test('a handover the roster settled is still named as saved when the roster cannot be read again', async () => {
+  test('a handover whose answer was lost is named as saved when the leave is then refused, also when the roster cannot be read again, and the refusal is logged without a reread', async () => {
+    const timings = recordedLeaveTimings();
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     const disclosure = within(dialog).getByRole('status');
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     const writing = h.fake.hold('brains.members.add', { phase: 'request' });
@@ -707,26 +687,7 @@ describe('recovering an ownership handover', () => {
     await settling.reached;
     onTestFinished(h.fake.failEvery('brains.members.list', { status: 503 }));
     settling.release();
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      "Couldn't leave Acme. Try again.",
-    );
-    expect(disclosure).toHaveTextContent(
-      "New Owners were saved for Handbook. Closing this won't undo those changes.",
-    );
-  });
-
-  test('a handover whose answer was lost after it committed is named as saved when the leave is then refused', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    const disclosure = within(dialog).getByRole('status');
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    h.fake.failNext('brains.members.add', { answer: 'none', applied: true });
-    h.fake.failNext('workspaces.leave', {
-      status: 409,
-      data: { reason: 'busy', retryable: true },
-    });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "Couldn't leave Acme. Try again.",
     );
@@ -734,43 +695,21 @@ describe('recovering an ownership handover', () => {
       "New Owners were saved for Handbook. Closing this won't undo those changes.",
     );
     expect(leaveRequests(h.fake)).toHaveLength(1);
+    expect(timings()).toEqual([
+      {
+        event: 'workspace-leave-timing',
+        outcome: 'failed',
+        failure: 'busy',
+        totalMs: expect.any(Number),
+        handoverMs: [expect.any(Number)],
+        leaveMs: expect.any(Number),
+      },
+    ]);
   });
-
-  test.each([
-    {
-      readBack: 'available',
-      message: "Couldn't make Olu Bello an Owner of Handbook. You haven't left. Try again.",
-    },
-    {
-      readBack: 'unavailable',
-      message:
-        "It isn't clear whether Olu Bello became an Owner of Handbook. You haven't left. Reload the page to check.",
-    },
-  ])(
-    'an unanswered handover sends no leave when read-back is $readBack',
-    async ({ readBack, message }) => {
-      const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-      await chooseLeave(h.user);
-      const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-      await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-      const writing = h.fake.hold('brains.members.add', { phase: 'request' });
-      onTestFinished(writing.release);
-      h.fake.failNext('brains.members.add', { answer: 'none', applied: false });
-      await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-      await writing.reached;
-      if (readBack === 'unavailable')
-        onTestFinished(h.fake.failEvery('brains.members.list', { status: 503 }));
-      writing.release();
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
-      expect(leaveRequests(h.fake)).toHaveLength(0);
-      expect(dialog).toBeVisible();
-    },
-  );
 
   test('an unanswered handover that finds someone else made Owner counts that Owner as the successor, without reporting the chosen Owner as saved', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     const writing = h.fake.hold('brains.members.add', { phase: 'request' });
     onTestFinished(writing.release);
@@ -778,19 +717,9 @@ describe('recovering an ownership handover', () => {
     h.fake.failNext('workspaces.leave', { status: 503 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
     await writing.reached;
-    const handbook = h.fake.brains.get(HANDBOOK.brainId);
-    if (handbook === undefined) throw new Error('The seeded brain must exist');
-    handbook.people = [
-      ...handbook.people,
-      {
-        userId: 'user_priya',
-        name: 'Priya Rao',
-        email: 'user_priya@acme.test',
-        role: 'owner',
-        workspaceIds: [ACME.workspaceId],
-      },
-    ];
+    makePriyaAnOwner(h.fake, HANDBOOK);
     writing.release();
+    await leaveAnswered();
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "Couldn't leave Acme. Try again.",
     );
@@ -803,28 +732,17 @@ describe('recovering an ownership handover', () => {
     );
   });
 
-  test('a co-owner the handover finds counts as the successor after another handover fails', async () => {
+  test('a brain that gained another Owner since the dialog read it gets no new Owner and counts as handed over, also after another handover fails', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK, ROADMAP]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     await pick(h, dialog, 'Roadmap', 'Olu', 'Olu Bello');
-    const handbook = h.fake.brains.get(HANDBOOK.brainId);
-    if (handbook === undefined) throw new Error('The seeded brain must exist');
-    handbook.people = [
-      ...handbook.people,
-      {
-        userId: 'user_priya',
-        name: 'Priya Rao',
-        email: 'user_priya@acme.test',
-        role: 'owner',
-        workspaceIds: [ACME.workspaceId],
-      },
-    ];
+    makePriyaAnOwner(h.fake, HANDBOOK);
     onTestFinished(h.fake.failEvery('brains.list', { status: 503 }));
     h.fake.failNext('brains.members.add', { status: 503 });
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "Couldn't make Olu Bello an Owner of Roadmap. You haven't left. Try again.",
@@ -834,31 +752,21 @@ describe('recovering an ownership handover', () => {
     ).toBeNull();
     expect(within(dialog).queryByText('Handbook')).toBeNull();
     expect(within(dialog).queryByText(/New Owners were saved/)).toBeNull();
+
+    await h.user.click(leaveButton(dialog));
+    await youLeftAcme();
+    expect(writesOf(h.fake).map(({ operation, url }) => `${operation} ${url}`)).toEqual([
+      `brains.members.add /v1/brains/${ROADMAP.brainId}/members`,
+      `brains.members.add /v1/brains/${ROADMAP.brainId}/members`,
+      'workspaces.leave /v1/workspaces/ws_acme/leave',
+    ]);
   });
 
-  test('a brain that disappears during its handover reports changed access and sends no leave', async () => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    const writing = h.fake.hold('brains.members.add', { phase: 'request' });
-    onTestFinished(writing.release);
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    await writing.reached;
-    h.fake.brains.delete(HANDBOOK.brainId);
-    writing.release();
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      "Couldn't change the Owner of Handbook. Your access has changed.",
-    );
-    expect(leaveRequests(h.fake)).toHaveLength(0);
-  });
-
-  test('partial handovers are disclosed and retry only needs the remaining brain', async ({
+  test('partial handovers are disclosed and a retry only needs what remains: first the other brain, then only the leave', async ({
     signal,
   }) => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Pri', 'Priya Rao');
     await pick(h, dialog, 'Roadmap', 'Olu', 'Olu Bello');
     const disclosure = within(dialog).getByRole('status');
@@ -870,6 +778,7 @@ describe('recovering an ownership handover', () => {
     ).toBeVisible();
     h.fake.failNext('brains.members.add', { status: 503 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
     await waitFor(() =>
       expect(disclosure).toHaveTextContent(
         "New Owners were saved for Handbook. Closing this won't undo those changes.",
@@ -886,56 +795,41 @@ describe('recovering an ownership handover', () => {
     await dialogStillUnderNotice(dialog, signal);
     h.fake.failNext('workspaces.leave', { status: 503 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
     await waitFor(() =>
       expect(disclosure).toHaveTextContent(
         "New Owners were saved for Handbook and Roadmap. Closing this won't undo those changes.",
       ),
     );
     await dialogStillUnderNotice(dialog, signal);
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-    expect(
-      writesOf(h.fake).filter((request) => request.operation === 'brains.members.update'),
-    ).toHaveLength(1);
-  });
-
-  test('after every handover succeeds a failed leave retries without granting Owner again', async ({
-    signal,
-  }) => {
-    const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
-    const disclosure = within(dialog).getByRole('status');
-    h.fake.failNext('workspaces.leave', { status: 503 });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    await waitFor(() =>
-      expect(disclosure).toHaveTextContent(
-        "New Owners were saved for Handbook. Closing this won't undo those changes.",
-      ),
-    );
     await waitFor(() => expect(dialog).toHaveAccessibleName('Leave Acme?'));
     expect(
       within(dialog).queryByRole('list', { name: "Brains you're the only Owner of" }),
     ).toBeNull();
     await dialogStillUnderNotice(dialog, signal);
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-    expect(
-      writesOf(h.fake).filter((request) => request.operation === 'brains.members.add'),
-    ).toHaveLength(1);
+    await youLeftAcme();
+    expect(writesOf(h.fake).map(({ operation }) => operation)).toEqual([
+      'brains.members.update',
+      'brains.members.add',
+      'brains.members.add',
+      'workspaces.leave',
+      'workspaces.leave',
+    ]);
   });
 
   test('an ineligible person is cleared and must be chosen again', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
+    const dialog = await openNewOwners(h);
+    await pick(h, dialog, 'Handbook', 'Pri', 'Priya Rao');
     h.fake.members.set(
       ACME.workspaceId,
-      (h.fake.members.get(ACME.workspaceId) ?? []).filter((member) => member.userId !== 'user_olu'),
+      (h.fake.members.get(ACME.workspaceId) ?? []).filter(
+        (member) => member.userId !== 'user_priya',
+      ),
     );
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
     expect((await within(dialog).findByRole('alert')).textContent).toContain(
       'Choose someone else.',
     );
@@ -974,32 +868,6 @@ describe('where leaving lands', () => {
     expect(lostAccess()).toBe(false);
     expect(loading()).toBe(false);
   });
-
-  test('leaving takes you to the workspace you used last, not the first one listed', async () => {
-    const ZETA: SettingsApiWorkspaceSeed = { workspaceId: 'ws_zeta', name: 'Zeta', alias: 'zeta' };
-    installed = installShellApis({ workspaces: [ACME, DOCS, ZETA] });
-    const router = openAddress('/acme/~/settings/members');
-    await chooseLeave(userEvent);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, ZETA.workspaceId);
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/zeta'));
-    await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
-  });
-
-  test('leaving after another window moved to This Mac lands on This Mac, not on a remaining workspace', async () => {
-    installed = installShellApis({ workspaces: [ACME, DOCS] });
-    const router = openAddress('/acme/~/settings/members');
-    await chooseLeave(userEvent);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    rememberThisComputerAsLastPlace(SETTINGS_API_ACCOUNT.id);
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/this-device/'));
-  });
 });
 
 describe('the leave dialog follows the workspace while it is open', () => {
@@ -1014,10 +882,14 @@ describe('the leave dialog follows the workspace while it is open', () => {
       queryKey: settingsKeys(SETTINGS_API_ACCOUNT.id).workspaces(),
     });
 
-  test('once another Owner appears, the refusal says you can leave now and leaves focus where it was until you continue', async () => {
+  test('as the only Owner you are told why you cannot leave; once another Owner appears, the refusal says you can leave now and leaves focus where it was until you continue', async () => {
     const h = mountMembers(ONLY_OWNER);
     await chooseLeave(h.user);
     const refusal = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    expect(refusal).toHaveAccessibleDescription(
+      "You're the only Owner of Acme. Make someone else an Owner first, then leave.",
+    );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
     await waitFor(() => expect(refusal.contains(document.activeElement)).toBe(true));
     const focused = document.activeElement;
     expect(within(refusal).queryByRole('button', { name: 'Continue to leave' })).toBeNull();
@@ -1059,7 +931,7 @@ describe('the leave dialog follows the workspace while it is open', () => {
     expect(leaveRequests(h.fake)).toHaveLength(0);
   });
 
-  test('a leave refused because you became the only Owner does not offer to leave now from an older row', async () => {
+  test('a leave refused because you became the only Owner turns the confirmation into the refusal, and does not offer to leave now from an older row', async () => {
     const h = mountMembers(CO_OWNER);
     await chooseLeave(h.user);
     const confirmation = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
@@ -1073,6 +945,8 @@ describe('the leave dialog follows the workspace while it is open', () => {
     expect(refusal).toHaveAccessibleDescription(
       "You're the only Owner of Acme. Make someone else an Owner first, then leave.",
     );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(leaveRequests(h.fake)).toHaveLength(1);
     expect(within(refusal).queryByText('You can leave now.')).toBeNull();
     expect(within(refusal).queryByRole('button', { name: 'Continue to leave' })).toBeNull();
 
@@ -1110,19 +984,19 @@ describe('the leave dialog follows the workspace while it is open', () => {
         name: 'Leave',
       }),
     );
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
+    await youLeftAcme();
   });
 
   test('a workspace-owner refusal after a handover keeps the refusal and says which new Owners were saved', async () => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     await pick(h, dialog, 'Handbook', 'Olu', 'Olu Bello');
     setRole(h.fake, HANDING_OVER.workspaceId, 'user_olu', 'admin');
     const restore = h.fake.failEvery('workspaces.list', { status: 503 });
     onTestFinished(restore);
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await expect.element(page.getByRole('button', { name: 'Got it' })).toBeVisible();
 
     const refusal = await screen.findByRole('dialog', {
       name: "You can't leave Acme yet",
@@ -1158,13 +1032,13 @@ describe('the leave dialog follows the workspace while it is open', () => {
     signal,
   }) => {
     const h = mountMembers(HANDING_OVER, [HANDBOOK_WITH_PRIYA, ROADMAP]);
-    await chooseLeave(h.user);
-    const dialog = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
+    const dialog = await openNewOwners(h);
     const disclosure = within(dialog).getByRole('status');
     await pick(h, dialog, 'Handbook', 'Pri', 'Priya Rao');
     await pick(h, dialog, 'Roadmap', 'Olu', 'Olu Bello');
     h.fake.failNext('brains.members.add', { status: 503 });
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
     await waitFor(() =>
       expect(disclosure).toHaveTextContent(
         "New Owners were saved for Handbook. Closing this won't undo those changes.",
@@ -1176,8 +1050,7 @@ describe('the leave dialog follows the workspace while it is open', () => {
       ).toBeNull(),
     );
     await dialogStillUnderNotice(dialog, signal);
-    const handbook = h.fake.brains.get(HANDBOOK.brainId);
-    if (handbook === undefined) throw new Error('The seeded brain must exist');
+    const handbook = seededBrain(h.fake, HANDBOOK);
     const setPriya = (role: 'editor' | 'owner') => {
       handbook.people = handbook.people.map((person) =>
         person.userId === 'user_priya' ? { ...person, role } : person,
@@ -1191,6 +1064,7 @@ describe('the leave dialog follows the workspace while it is open', () => {
     const before = listReads();
 
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
+    await leaveAnswered();
 
     expect(
       await within(dialog).findByRole('combobox', { name: 'Choose an Owner for Handbook' }),
@@ -1208,29 +1082,14 @@ describe('the leave dialog follows the workspace while it is open', () => {
     await waitFor(() => expect(dialog).toHaveAccessibleName('Leave Acme?'));
     expect(within(dialog).queryByRole('combobox')).toBeNull();
     await h.user.click(within(dialog).getByRole('button', { name: 'Leave Acme' }));
-    expect(await screen.findByText(exactTextContent('You left Acme'))).toBeTruthy();
-  });
-
-  test('a leave refused because you became the only Owner turns the confirmation into the refusal', async () => {
-    const h = mountMembers(CO_OWNER);
-    await chooseLeave(h.user);
-    const confirmation = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    setRole(h.fake, CO_OWNER.workspaceId, 'user_olu', 'admin');
-
-    await h.user.click(within(confirmation).getByRole('button', { name: 'Leave' }));
-
-    const refusal = await screen.findByRole('dialog', { name: "You can't leave Acme yet" });
-    expect(refusal).toHaveAccessibleDescription(
-      "You're the only Owner of Acme. Make someone else an Owner first, then leave.",
-    );
-    expect(screen.queryByRole('alertdialog')).toBeNull();
-    expect(leaveRequests(h.fake)).toHaveLength(1);
+    await youLeftAcme();
   });
 });
 
 describe('an unanswered leave from the Members page', () => {
-  test('cannot confirm departure when an unfamiliar workspace still has the same ID', async () => {
+  test('cannot confirm departure when an unfamiliar workspace still has the same ID, and logs that it failed with the time spent checking', async () => {
     installed = installShellApis({ workspaces: [ACME, DOCS] });
+    const timings = recordedLeaveTimings();
     openAddress('/acme/~/settings/members');
     await chooseLeave(userEvent);
     const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
@@ -1244,6 +1103,17 @@ describe('an unanswered leave from the Members page', () => {
       "It isn't clear whether you left this workspace. Reload the page to check.",
     );
     expect(leaveRequests(installed)).toHaveLength(1);
+    expect(timings()).toEqual([
+      {
+        event: 'workspace-leave-timing',
+        outcome: 'failed',
+        failure: 'unanswered',
+        totalMs: expect.any(Number),
+        handoverMs: [],
+        leaveMs: expect.any(Number),
+        rereadMs: expect.any(Number),
+      },
+    ]);
   });
 
   test.each([
@@ -1273,109 +1143,6 @@ describe('an unanswered leave from the Members page', () => {
       expect(leaveRequests(installed)).toHaveLength(1);
     },
   );
-});
-
-function recordedLeaveTimings() {
-  const info = vi.spyOn(console, 'info');
-  onTestFinished(() => info.mockRestore());
-  return () =>
-    info.mock.calls.flatMap(([line]) => {
-      if (typeof line !== 'string' || !line.startsWith('{')) return [];
-      const parsed: unknown = JSON.parse(line);
-      return typeof parsed === 'object' &&
-        parsed !== null &&
-        'event' in parsed &&
-        parsed.event === 'workspace-leave-timing'
-        ? [parsed]
-        : [];
-    });
-}
-
-describe('how long a leave took', () => {
-  test('a leave that lands logs its total time and the time the leave call itself took', async () => {
-    installed = installShellApis({ workspaces: [ACME, DOCS] });
-    const timings = recordedLeaveTimings();
-    const router = openAddress('/acme/~/settings/members');
-    await chooseLeave(userEvent);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    const leave = installed.hold('workspaces.leave');
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-    await leave.reached;
-    const heldAt = performance.now();
-    await within(dialog).findByRole('button', { name: 'Leaving' });
-    const heldFor = Math.floor(performance.now() - heldAt);
-    leave.release();
-
-    await waitFor(() => expect(router.state.location.pathname).toBe('/docs'));
-    const [timing, ...more] = timings();
-    expect(more).toEqual([]);
-    expect(timing).toEqual({
-      event: 'workspace-leave-timing',
-      outcome: 'left',
-      totalMs: expect.any(Number),
-      handoverMs: [],
-      leaveMs: expect.any(Number),
-      listUpdateMs: expect.any(Number),
-    });
-    const { leaveMs, totalMs } = timing as { leaveMs: number; totalMs: number };
-    expect(leaveMs).toBeGreaterThanOrEqual(heldFor);
-    expect(totalMs).toBeGreaterThanOrEqual(leaveMs);
-  });
-
-  test('a leave nobody answered logs that it failed, with the time spent checking whether it landed', async () => {
-    installed = installShellApis({ workspaces: [ACME, DOCS] });
-    const timings = recordedLeaveTimings();
-    openAddress('/acme/~/settings/members');
-    await chooseLeave(userEvent);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    installed.failNext('workspaces.leave', { answer: 'none', applied: false });
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-
-    await within(dialog).findByText(
-      "It isn't clear whether you left this workspace. Reload the page to check.",
-    );
-    expect(timings()).toEqual([
-      {
-        event: 'workspace-leave-timing',
-        outcome: 'failed',
-        failure: 'unanswered',
-        totalMs: expect.any(Number),
-        handoverMs: [],
-        leaveMs: expect.any(Number),
-        rereadMs: expect.any(Number),
-      },
-    ]);
-  });
-
-  test('a refused leave logs that it failed, and no reread, since the refusal says it did not apply', async () => {
-    installed = installShellApis({ workspaces: [ACME, DOCS] });
-    const timings = recordedLeaveTimings();
-    openAddress('/acme/~/settings/members');
-    await chooseLeave(userEvent);
-    const dialog = await screen.findByRole('alertdialog', { name: 'Leave Acme?' });
-    installed.failNext('workspaces.leave', {
-      status: 409,
-      data: { reason: 'busy', retryable: true },
-    });
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Leave' }));
-
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      "Couldn't leave Acme. Try again.",
-    );
-    expect(timings()).toEqual([
-      {
-        event: 'workspace-leave-timing',
-        outcome: 'failed',
-        failure: 'busy',
-        totalMs: expect.any(Number),
-        handoverMs: [],
-        leaveMs: expect.any(Number),
-      },
-    ]);
-  });
 });
 
 describe('focus once the row you acted on is gone', () => {

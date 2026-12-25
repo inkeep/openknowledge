@@ -1,14 +1,16 @@
-import { DeviceBrainIdentitySchema } from '@inkeep/openknowledge-core/names';
-import { cleanup } from '@testing-library/react';
+import { CloudServerSchema, DeviceBrainIdentitySchema } from '@inkeep/openknowledge-core/names';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render } from '@testing-library/react';
+import { createElement } from 'react';
 import { afterEach, expect, test, vi } from 'vitest';
-import {
-  answerDesktopAccount,
-  openDesktopWindow,
-} from '@/cloud-web/desktop-window/desktop-window.test-helper';
 import { openShell } from '@/cloud-web/shell-data.settings-session.test-helper';
+import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
+import { installClients } from '@/lib/data/clients/installed-clients';
+import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { brainSettingsReadOptions } from './brain-settings';
+import { DeviceSettingsHost } from './DeviceSettingsHost';
 import { heldSettingEntry, readSettingValue } from './setting-reader';
 
 afterEach(() => {
@@ -68,35 +70,45 @@ test('an imperative reader finds the entry the root holds for the local brain it
   expect(heldSettingEntry(name, { kind: 'local', brain, server: location.origin })).toEqual(entry);
 });
 
-test('the desktop root holds the device answer and an imperative fresh read requests it once', async () => {
+test('the mounted device settings serve the held entry, and a fresh read asks this computer once more', async () => {
   const name = 'slides.enabled';
   let value = true;
   let reads = 0;
-  const opened = await openDesktopWindow({
-    windowKind: 'main',
-    startAddress: '/~/account/hotkeys',
-    prepare(endpoint) {
-      answerDesktopAccount(endpoint, () => false);
-      endpoint.answerLocal('device.settings.get', () => {
-        reads += 1;
-        return {
-          settings: {
-            [name]: {
-              source: 'chosen',
-              value,
-              capabilities: { change: { allowed: true, reasons: [] } },
-            },
-          },
-        };
-      });
-    },
+  const endpoint = createLocalEndpointStandIn();
+  endpoint.answerLocal('device.settings.get', () => {
+    reads += 1;
+    return {
+      settings: {
+        [name]: {
+          source: 'chosen',
+          value,
+          capabilities: { change: { allowed: true, reasons: [] } },
+        },
+      },
+    };
   });
-  await opened.shownAt('/~/account/hotkeys');
-  await vi.waitFor(() => expect(heldSettingEntry(name, null)?.value).toBe(true));
-  expect(reads).toBe(1);
+  installClients(
+    createDesktopClients({
+      cloudServer: CloudServerSchema.parse(location.origin),
+      ...endpoint.inputs,
+    }),
+  );
+  render(
+    createElement(
+      QueryClientProvider,
+      { client: queryClient },
+      createElement(DeviceSettingsHost, null, null),
+    ),
+  );
+  await vi.waitFor(() => {
+    expect(endpoint.connections.some(({ state }) => state === 'open')).toBe(true);
+    expect(queryClient.isFetching()).toBe(0);
+    expect(heldSettingEntry(name, null)?.value).toBe(true);
+  });
+  const held = reads;
   value = false;
   await expect(readSettingValue(name, null, new AbortController().signal)).resolves.toBe(false);
-  expect(reads).toBe(2);
+  expect(reads).toBe(held + 1);
 });
 
 test('a fresh device read rejects when this window has no mounted device place', async () => {

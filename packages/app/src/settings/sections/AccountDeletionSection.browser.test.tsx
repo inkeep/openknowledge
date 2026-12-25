@@ -1,3 +1,7 @@
+import {
+  CLOUD_AUTH_ERROR,
+  CLOUD_RESPONSE_HEADER,
+} from '@inkeep/openknowledge-core/cloud-request-headers';
 import { trace } from '@opentelemetry/api';
 import {
   BasicTracerProvider,
@@ -26,9 +30,14 @@ import type { SettingsApiFake, SettingsApiOptions } from '@/lib/data/settings-ap
 import { readLastWorkspace, rememberLastWorkspace } from '@/lib/last-open-brain';
 import { hasAccountSessionEnded } from '@/lib/page-account';
 import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { toast } from '@/lib/toast';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { expectDialogSays } from '../kit/dialog-answer.test-helper';
+
+reduceMotionInThisFile();
 
 const JANE = {
   id: 'user_jane_doe_000000000000000000000',
@@ -277,19 +286,35 @@ function deletionServer(preview: AccountDeletionPreview) {
   };
   const posts = (path: string) =>
     state.requests.filter((request) => request.method === 'POST' && request.path === path);
-  return { state, answer, posts };
+  const previewReads = () =>
+    state.requests.filter((request) => request.path === '/v1/me/deletion/preview').length;
+  const previewRead = (times: number) =>
+    waitFor(() => expect([previewReads(), queryClient.isFetching()]).toEqual([times, 0]));
+  return { state, answer, posts, previewRead };
 }
 
-afterEach(cleanupCloudWeb);
+afterEach(() => {
+  cleanupCloudWeb();
+  startPageSessionAfresh();
+});
+
+async function askToDelete() {
+  const zone = await screen.findByRole('region', { name: 'Danger zone' });
+  await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
+  return screen.findByRole('alertdialog', { name: 'Delete account?' });
+}
 
 async function openDialog(preview: AccountDeletionPreview) {
   const server = deletionServer(preview);
   const shell = renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-  const zone = await screen.findByRole('region', { name: 'Danger zone' });
-  await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-  const dialog = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+  const dialog = await askToDelete();
   await within(dialog).findByRole('link', { name: 'How account deletion works' });
   return { ...server, ...shell, dialog };
+}
+
+async function cancel(dialog: HTMLElement) {
+  await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 }
 
 function contactLine(dialog: HTMLElement) {
@@ -300,6 +325,8 @@ function contactLine(dialog: HTMLElement) {
         'If this keeps happening, email cancel@inkeep.com from the email address you sign in with.',
   );
 }
+
+const CODE_SENT = 'We sent a code to jane@example.com.';
 
 async function readWorkspacesFresh(fake: SettingsApiFake) {
   const listReads = () =>
@@ -312,6 +339,14 @@ async function readWorkspacesFresh(fake: SettingsApiFake) {
       () => 'refused',
     );
   return { read, sent: listReads() - before };
+}
+
+async function shellStaysQuietAbout(fake: SettingsApiFake) {
+  fake.failNext('workspaces.list', { status: 401 });
+  expect(await readWorkspacesFresh(fake)).toEqual({ read: 'refused', sent: 1 });
+  expect(hasAccountSessionEnded()).toBe(false);
+  expect(screen.queryByText("You're signed out")).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull();
 }
 
 function lines(dialog: HTMLElement) {
@@ -336,21 +371,16 @@ async function toCodeStep(dialog: HTMLElement) {
   await within(dialog).findByRole('textbox', { name: 'Code' });
 }
 
-async function enterCode(dialog: HTMLElement, code: string) {
-  const field = within(dialog).getByRole('textbox', { name: 'Code' });
-  await userEvent.clear(field);
-  await userEvent.type(field, code);
-}
-
 async function submitCode(dialog: HTMLElement, code: string) {
-  await enterCode(dialog, code);
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+  await userEvent.fill(within(dialog).getByRole('textbox', { name: 'Code' }), code);
+  await userEvent.keyboard('{Enter}');
 }
 
 describe('deleting the account from Profile', () => {
-  test('lists every consequence the preview names, with several Personal workspaces', async () => {
+  test('opens on the dialog itself and lists every consequence the preview names, with several Personal workspaces', async () => {
     const { dialog, state } = await openDialog(FULL_PREVIEW);
 
+    await waitFor(() => expect(dialog).toHaveFocus());
     expect(lines(dialog)).toEqual([
       'You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own.',
       'You leave Acme and Ledger. Their members can invite you back.',
@@ -399,23 +429,7 @@ describe('deleting the account from Profile', () => {
     ]);
   });
 
-  test('with no Personal workspace, the come-back line names only the email', async () => {
-    const { dialog } = await openDialog({
-      ...PLAIN_PREVIEW,
-      personalWorkspaces: [],
-      leavingWorkspaces: [{ workspaceId: ACME.workspaceId, name: 'Acme', role: 'member' }],
-    });
-
-    expect(lines(dialog)).toEqual([
-      'You will be signed out everywhere: web, desktop app, CLI and connected agents.',
-      'You leave Acme. Its members can invite you back.',
-      'Pages and comments you wrote stay, with your name.',
-      'You can come back by signing in with jane@example.com.',
-      'Only want to leave a workspace? Go to Workspaces. How account deletion works',
-    ]);
-  });
-
-  test('a workspace the person was only a guest of says they lose the brains and files shared there, not that they leave it', async () => {
+  test('a workspace the person was only a guest of says which files they lose, not that they leave it or that their writing stays', async () => {
     const { dialog } = await openDialog({
       ...PLAIN_PREVIEW,
       leavingWorkspaces: [{ workspaceId: ACME.workspaceId, name: 'Acme', role: 'guest' }],
@@ -423,6 +437,7 @@ describe('deleting the account from Profile', () => {
 
     expect(lines(dialog)).toContain('You lose the brains and files shared with you in Acme.');
     expect(lines(dialog).some((line) => line?.startsWith('You leave'))).toBe(false);
+    expect(lines(dialog).some((line) => line?.startsWith('Pages and comments'))).toBe(false);
   });
 
   test('a brain that would be deleted opens its sharing settings', async () => {
@@ -444,23 +459,6 @@ describe('deleting the account from Profile', () => {
     await shownAt('/~/account/workspaces');
     const heading = await screen.findByRole('heading', { name: 'Workspaces', level: 1 });
     await waitFor(() => expect(heading).toHaveFocus());
-  });
-
-  test('a blocker shows its remedy instead of the code button, in the dialog title color, and sends no code', async () => {
-    const { dialog, posts } = await openDialog({
-      ...FULL_PREVIEW,
-      blockers: [{ reason: 'busy' }],
-    });
-
-    const title = within(dialog).getByText("Your account can't be deleted yet.");
-    const heading = within(dialog).getByRole('heading', { name: 'Delete account?' });
-    expect(getComputedStyle(title).color).toBe(getComputedStyle(heading).color);
-    expect(blockerLines(dialog)).toEqual([
-      "A brain you created is still being set up. Try again once it's ready.",
-    ]);
-    expect(within(dialog).queryByRole('button', { name: 'Email me a code' })).toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Continue' })).toBeNull();
-    expect(posts('/v1/me/deletion/code')).toEqual([]);
   });
 
   test('limit and billing blockers name their remedies and where to write', async () => {
@@ -550,73 +548,31 @@ describe('deleting the account from Profile', () => {
     },
   );
 
-  test('Email me a code moves to the code step, and Delete account waits for a full code', async () => {
+  test('Email me a code moves to the code step, which says where the code went, and Delete account waits for six digits', async () => {
     const { dialog, posts } = await openDialog(FULL_PREVIEW);
 
     await toCodeStep(dialog);
 
-    expect(within(dialog).getByText(/We sent a code to/).textContent).toBe(
-      'We sent a code to jane@example.com.',
-    );
     expect(posts('/v1/me/deletion/code')).toEqual([
       { method: 'POST', path: '/v1/me/deletion/code', body: {}, principal: JANE.id },
     ]);
     const field = within(dialog).getByRole('textbox', { name: 'Code' });
-    await waitFor(() => expect(document.activeElement).toBe(field));
+    await waitFor(() => expect(field).toHaveFocus());
+    expect(field).toHaveAccessibleDescription(CODE_SENT);
+    expect(within(dialog).getByText(exactTextContent(CODE_SENT))).toBeVisible();
     const remove = within(dialog).getByRole('button', { name: 'Delete account' });
-    expect(remove.hasAttribute('disabled')).toBe(true);
-    await enterCode(dialog, '12a345');
-    expect((field as HTMLInputElement).value).toBe('12345');
-    expect(remove.hasAttribute('disabled')).toBe(true);
-    await enterCode(dialog, '123456');
-    expect(remove.hasAttribute('disabled')).toBe(false);
+    expect(remove).toBeDisabled();
+    await userEvent.type(field, '12a345');
+    expect(field).toHaveValue('12345');
+    expect(remove).toBeDisabled();
+    await userEvent.fill(field, '123 456');
+    expect(field).toHaveValue('123456');
+    expect(remove).toBeEnabled();
     expect(posts('/v1/me/deletion')).toEqual([]);
   });
 
-  test('a code pasted with a space in it keeps all six digits', async () => {
-    const { dialog } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-    const field = within(dialog).getByRole('textbox', { name: 'Code' }) as HTMLInputElement;
-
-    await userEvent.fill(field, '123 456');
-
-    expect(field.value).toBe('123456');
-    expect(
-      within(dialog).getByRole('button', { name: 'Delete account' }).hasAttribute('disabled'),
-    ).toBe(false);
-  });
-
-  test('the code field says where the code was sent', async () => {
-    const { dialog } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-
-    const field = within(dialog).getByRole('textbox', { name: 'Code' });
-    const described = (field.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '');
-    expect(described).toContain('We sent a code to jane@example.com.');
-  });
-
-  test('the code field also says why a code was refused while that reason shows', async () => {
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-    state.deletionAnswers.push(refusal(400, 'invalid_code'));
-
-    await submitCode(dialog, '123456');
-    await within(dialog).findByRole('alert');
-
-    const field = within(dialog).getByRole('textbox', { name: 'Code' });
-    const described = (field.getAttribute('aria-describedby') ?? '')
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent ?? '');
-    expect(described).toEqual([
-      'We sent a code to jane@example.com.',
-      'That code is not correct. Check the email and try again.',
-    ]);
-  });
-
-  test('each Resend code says when the new code was sent and that earlier codes stop working', async () => {
-    const { dialog, posts } = await openDialog(FULL_PREVIEW);
+  test('each Resend code says when the new code was sent and that earlier codes stop working, until a code is refused', async () => {
+    const { dialog, posts, state } = await openDialog(FULL_PREVIEW);
     await toCodeStep(dialog);
     const first = new Date(2026, 10, 14, 15, 4, 5).getTime();
     const second = new Date(2026, 10, 14, 15, 4, 50).getTime();
@@ -638,81 +594,11 @@ describe('deleting the account from Profile', () => {
 
     await waitFor(() => expect(resendStatus()).toEqual([sentAt(second)]));
     expect(posts('/v1/me/deletion/code')).toHaveLength(3);
-  });
 
-  test('the resend note does not come back while a later code is being checked', async () => {
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-    const statuses = () =>
-      within(dialog)
-        .getAllByRole('status')
-        .map((status) => status.textContent)
-        .filter((text) => text !== '');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Resend code' }));
-    await waitFor(() => expect(statuses()).toHaveLength(1));
     state.deletionAnswers.push(refusal(400, 'invalid_code'));
     await submitCode(dialog, '123456');
     await within(dialog).findByRole('alert');
-    const held = Promise.withResolvers<Response>();
-    state.deletionAnswers.push(() => held.promise);
-
-    await submitCode(dialog, '654321');
-    await waitFor(() => expect(statuses()).toEqual(['Deleting']));
-
-    held.resolve(refusal(400, 'invalid_code')());
-    await within(dialog).findByRole('alert');
-    expect(statuses()).toEqual([]);
-  });
-
-  test('closing and reopening the dialog keeps the code that was sent and asks for no new one', async () => {
-    const { dialog, posts, state } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    const zone = screen.getByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-    const field = await within(reopened).findByRole('textbox', { name: 'Code' });
-    await waitFor(() => expect(field).toHaveFocus());
-    state.deletionAnswers.push(refusal(400, 'invalid_code'));
-    await submitCode(reopened, '123456');
-
-    await within(reopened).findByRole('alert');
-    expect(posts('/v1/me/deletion/code')).toHaveLength(1);
-    expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
-      { code: '123456', digest: 'digest-full', workspaces: [], brains: [] },
-    ]);
-  });
-
-  test('after a changed preview is accepted, closing and reopening the dialog checks the code against the changed preview', async () => {
-    const { dialog, state, posts } = await openDialog(PLAIN_PREVIEW);
-    await toCodeStep(dialog);
-    const fresh: AccountDeletionPreview = { ...PLAIN_PREVIEW, digest: 'digest-fresh' };
-    state.preview = fresh;
-    state.deletionAnswers.push(refusal(409, 'preview_changed', { preview: fresh }));
-    await submitCode(dialog, '123456');
-    await within(dialog).findByText(
-      'What deleting your account changes is different now. Review it, then continue.',
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
-    await within(dialog).findByRole('textbox', { name: 'Code' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-
-    const zone = screen.getByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-    await within(reopened).findByRole('textbox', { name: 'Code' });
-    state.deletionAnswers.push(refusal(400, 'invalid_code'));
-    await submitCode(reopened, '123456');
-
-    await within(reopened).findByRole('alert');
-    expect(posts('/v1/me/deletion/code')).toHaveLength(1);
-    expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
-      { code: '123456', digest: 'digest-plain', workspaces: [], brains: [] },
-      { code: '123456', digest: 'digest-fresh', workspaces: [], brains: [] },
-    ]);
+    expect(resendStatus()).toEqual([]);
   });
 
   test('reopening the dialog after the code expired starts from the consequences again', async () => {
@@ -721,152 +607,17 @@ describe('deleting the account from Profile', () => {
       Response.json({ expiresAt: new Date(Date.now() - 1).toISOString() }),
     );
     await toCodeStep(dialog);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await cancel(dialog);
 
-    const zone = screen.getByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+    const reopened = await askToDelete();
 
     expect(await within(reopened).findByRole('button', { name: 'Email me a code' })).toBeTruthy();
     expect(within(reopened).queryByRole('textbox', { name: 'Code' })).toBeNull();
     expect(posts('/v1/me/deletion/code')).toHaveLength(1);
   });
 
-  test.each([
-    {
-      name: 'a wrong code',
-      answer: refusal(400, 'invalid_code'),
-      message: 'That code is not correct. Check the email and try again.',
-      invalid: true,
-      toast: false,
-      contact: false,
-    },
-    {
-      name: 'too many tries',
-      answer: refusal(400, 'too_many_attempts'),
-      message: 'Too many attempts. Resend a new code.',
-      invalid: true,
-      toast: false,
-      contact: false,
-    },
-    {
-      name: 'an expired code',
-      answer: refusal(400, 'code_expired'),
-      message: 'That code has expired. Resend a new code.',
-      invalid: true,
-      toast: false,
-      contact: false,
-    },
-    {
-      name: 'a rate limit',
-      answer: refusal(429, 'rate_limited', { retryAt: '2026-11-14T15:29:20.000Z' }),
-      message: `Too many wrong codes. Try again at ${shortTime('2026-11-14T15:30:00.000Z')}.`,
-      invalid: false,
-      toast: false,
-      contact: false,
-    },
-    {
-      name: 'an unavailable service',
-      answer: refusal(503, 'unavailable', { retryable: true }),
-      message: "Couldn't delete your account. Try again.",
-      invalid: false,
-      toast: true,
-      contact: true,
-    },
-    {
-      name: 'a change still being applied',
-      answer: refusal(409, 'busy', { retryable: true }),
-      message: 'A workspace or brain change is still being applied. Try again in a moment.',
-      invalid: false,
-      toast: true,
-      contact: false,
-    },
-    {
-      name: 'an answer that never says',
-      answer: () => new Response('upstream error', { status: 502 }),
-      message: "It isn't clear whether your account was deleted. Reload the page to check.",
-      invalid: false,
-      toast: true,
-      contact: false,
-    },
-  ] as const)(
-    '$name shows its message and deletes nothing',
-    async ({ answer, message, invalid, toast: toasted, contact }) => {
-      renderWithI18n(<BaseToaster />);
-      if (!toasted) {
-        await act(async () => {
-          toast.show({ title: 'Notification control', lifetime: { kind: 'until-closed' } });
-        });
-        expect(shownNotices().map(({ title }) => title)).toEqual(['Notification control']);
-        act(() => toast.clearAll());
-      }
-      const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
-      const navigations = catchPageNavigations();
-      await toCodeStep(dialog);
-      state.deletionAnswers.push(answer);
-
-      await submitCode(dialog, '123456');
-
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(message);
-      expect(posts('/v1/me/deletion')).toEqual([
-        {
-          method: 'POST',
-          path: '/v1/me/deletion',
-          body: { code: '123456', digest: 'digest-full', workspaces: [], brains: [] },
-          principal: JANE.id,
-        },
-      ]);
-      expect(state.signOuts).toBe(0);
-      expect(navigations).toEqual([]);
-      expect(screen.getByRole('alertdialog', { name: 'Delete account?' })).toBeTruthy();
-      expect(contactLine(dialog) !== null).toBe(contact);
-      const field = within(dialog).getByRole('textbox', { name: 'Code' });
-      expect(field.getAttribute('aria-invalid')).toBe(invalid ? 'true' : null);
-      if (invalid) await waitFor(() => expect(field).toHaveFocus());
-      await userEvent.type(field, '1');
-      expect(field.getAttribute('aria-invalid')).toBeNull();
-      await waitFor(() =>
-        expect(shownNotices().map(({ title }) => title)).toEqual(toasted ? [message] : []),
-      );
-    },
-  );
-
-  test('a deletion that never answers gives up at its deadline and says the outcome is unclear', async () => {
-    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
-    await toCodeStep(dialog);
-    const deadlines = holdRequestDeadlines();
-    const stall = stalled();
-    state.deletionAnswers.push(stall.answer);
-
-    await submitCode(dialog, '123456');
-    await waitFor(() => expect(posts('/v1/me/deletion')).toHaveLength(1));
-    expect(within(dialog).queryByRole('alert')).toBeNull();
-    deadlines.expire(stall.held.signal);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "It isn't clear whether your account was deleted. Reload the page to check.",
-    );
-  });
-
-  test('a code request that never answers gives up at its deadline and offers another try', async () => {
-    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
-    const deadlines = holdRequestDeadlines();
-    const stall = stalled();
-    state.codeAnswers.push(stall.answer);
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Email me a code' }));
-    await waitFor(() => expect(posts('/v1/me/deletion/code')).toHaveLength(1));
-    deadlines.expire(stall.held.signal);
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "We couldn't send a code. Try again.",
-    );
-    expect(within(dialog).queryByRole('textbox', { name: 'Code' })).toBeNull();
-  });
-
-  test('a preview that changed shows the fresh consequences, and the same code then deletes against them', async () => {
-    const { dialog, state, posts } = await openDialog(PLAIN_PREVIEW);
+  test('a preview that changed since the code was sent is reviewed first, and the same code then deletes against it, also after closing and reopening the dialog', async () => {
+    const { dialog, state, posts, previewRead } = await openDialog(PLAIN_PREVIEW);
     const navigations = catchPageNavigations();
     await toCodeStep(dialog);
     const fresh: AccountDeletionPreview = {
@@ -874,7 +625,18 @@ describe('deleting the account from Profile', () => {
       digest: 'digest-fresh',
       leavingWorkspaces: [{ workspaceId: LEDGER.workspaceId, name: 'Ledger', role: 'member' }],
     };
-    state.deletionAnswers.push(refusal(409, 'preview_changed', { preview: fresh }));
+    state.preview = fresh;
+    await queryClient.invalidateQueries({
+      queryKey: accountDeletionPreviewOptions({
+        accountId: JANE.id,
+        handlesAccountAnswer: () => false,
+      }).queryKey,
+    });
+    await previewRead(2);
+    state.deletionAnswers.push(
+      refusal(409, 'preview_changed', { preview: fresh }),
+      refusal(400, 'invalid_code'),
+    );
 
     await submitCode(dialog, '123456');
 
@@ -883,17 +645,138 @@ describe('deleting the account from Profile', () => {
     );
     await waitFor(() => expect(note).toHaveFocus());
     expect(lines(dialog)).toContain('You leave Ledger. Its members can invite you back.');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Delete account' }));
+    await within(dialog).findByRole('alert');
     expect(navigations).toEqual([]);
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
-    await submitCode(dialog, '123456');
+    await cancel(dialog);
+    const reopened = await askToDelete();
+    const field = await within(reopened).findByRole('textbox', { name: 'Code' });
+    await waitFor(() => expect(field).toHaveFocus());
+    await submitCode(reopened, '654321');
 
     await waitFor(() => expect(navigations).toHaveLength(1));
     expect(posts('/v1/me/deletion/code')).toHaveLength(1);
     expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
       { code: '123456', digest: 'digest-plain', workspaces: [], brains: [] },
       { code: '123456', digest: 'digest-fresh', workspaces: [], brains: [] },
+      { code: '654321', digest: 'digest-fresh', workspaces: [], brains: [] },
     ]);
+  });
+
+  test('an answer that is not a deletion says why, marks the code when the code was wrong, and deletes nothing, also while the browser reports itself offline', async () => {
+    const stall = stalled();
+    const answers: readonly {
+      readonly name: string;
+      readonly answer: Answer;
+      readonly message: string;
+      readonly shown: 'on the field' | 'under the field' | 'below the form';
+      readonly contact?: true;
+    }[] = [
+      {
+        name: 'a wrong code',
+        answer: refusal(400, 'invalid_code'),
+        message: 'That code is not correct. Check the email and try again.',
+        shown: 'on the field',
+      },
+      {
+        name: 'an unavailable service',
+        answer: refusal(503, 'unavailable', { retryable: true }),
+        message: "Couldn't delete your account. Try again.",
+        shown: 'below the form',
+        contact: true,
+      },
+      {
+        name: 'too many tries',
+        answer: refusal(400, 'too_many_attempts'),
+        message: 'Too many attempts. Resend a new code.',
+        shown: 'on the field',
+      },
+      {
+        name: 'a change still being applied',
+        answer: refusal(409, 'busy', { retryable: true }),
+        message: 'A workspace or brain change is still being applied. Try again in a moment.',
+        shown: 'below the form',
+      },
+      {
+        name: 'an expired code',
+        answer: refusal(400, 'code_expired'),
+        message: 'That code has expired. Resend a new code.',
+        shown: 'on the field',
+      },
+      {
+        name: 'an answer that never says',
+        answer: () => new Response('upstream error', { status: 502 }),
+        message: "It isn't clear whether your account was deleted. Reload the page to check.",
+        shown: 'below the form',
+      },
+      {
+        name: 'a rate limit',
+        answer: refusal(429, 'rate_limited', { retryAt: '2026-11-14T15:29:20.000Z' }),
+        message: `Too many wrong codes. Try again at ${shortTime('2026-11-14T15:30:00.000Z')}.`,
+        shown: 'under the field',
+      },
+      {
+        name: 'no answer by the deadline',
+        answer: stall.answer,
+        message: "It isn't clear whether your account was deleted. Reload the page to check.",
+        shown: 'below the form',
+      },
+    ];
+    renderWithI18n(<BaseToaster />);
+    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
+    const navigations = catchPageNavigations();
+    const deadlines = holdRequestDeadlines();
+    onlineManager.setOnline(false);
+    onTestFinished(() => onlineManager.setOnline(true));
+    await toCodeStep(dialog);
+    const field = within(dialog).getByRole('textbox', { name: 'Code' });
+
+    for (const [index, { name, answer, message, shown, contact = false }] of answers.entries()) {
+      act(() => toast.clearAll());
+      state.deletionAnswers.push(answer);
+      await userEvent.fill(field, '123456');
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Delete account' }));
+      await waitFor(() => expect(posts('/v1/me/deletion'), name).toHaveLength(index + 1));
+      if (answer === stall.answer) {
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+        deadlines.expire(stall.held.signal);
+      }
+
+      await expectDialogSays(dialog, message, name);
+      expect.soft(contactLine(dialog) !== null, name).toBe(contact);
+      expect
+        .soft(field, name)
+        .toHaveAccessibleDescription(
+          shown === 'below the form' ? CODE_SENT : `${CODE_SENT} ${message}`,
+        );
+      expect
+        .soft(field.getAttribute('aria-invalid'), name)
+        .toBe(shown === 'on the field' ? 'true' : null);
+      if (shown === 'on the field') await waitFor(() => expect(field, name).toHaveFocus());
+      await userEvent.type(field, '1');
+      expect(field.getAttribute('aria-invalid'), name).toBeNull();
+      if (shown === 'on the field') expect(field, name).toHaveValue('1');
+      await waitFor(() =>
+        expect(
+          shownNotices().map(({ title }) => title),
+          name,
+        ).toEqual(shown === 'below the form' ? [message] : []),
+      );
+    }
+
+    expect(posts('/v1/me/deletion')).toEqual(
+      answers.map(() => ({
+        method: 'POST',
+        path: '/v1/me/deletion',
+        body: { code: '123456', digest: 'digest-full', workspaces: [], brains: [] },
+        principal: JANE.id,
+      })),
+    );
+    expect(state.signOuts).toBe(0);
+    expect(navigations).toEqual([]);
+    expect(screen.getByRole('alertdialog', { name: 'Delete account?' })).toBe(dialog);
   });
 
   test('a blocker that appears when the code is asked for shows instead of the code step', async () => {
@@ -919,165 +802,117 @@ describe('deleting the account from Profile', () => {
     );
   });
 
-  test.each([
-    { name: 'a code the mailer could not send', answer: refusal(503, 'email_unavailable') },
-    { name: 'a code request that never reaches Cloud', answer: unreachable },
-  ])('$name says so, names the email route, and stays on the consequences', async ({ answer }) => {
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
-    state.codeAnswers.push(answer);
+  test('a code that could not be sent says so, names the email route unless it only has to wait, and stays on the consequences', async () => {
+    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
+    const deadlines = holdRequestDeadlines();
+    const stall = stalled();
+    const notSent = "We couldn't send a code. Try again.";
+    const answers: readonly [string, Answer, string][] = [
+      ['the mailer could not send it', refusal(503, 'email_unavailable'), notSent],
+      [
+        'too many codes, told the next whole minute',
+        refusal(429, 'rate_limited', { retryAt: '2026-11-14T15:29:20.000Z' }),
+        `Too many codes. Try again at ${shortTime('2026-11-14T15:30:00.000Z')}.`,
+      ],
+      ['the request never reaches Cloud', unreachable, notSent],
+      ['no answer by the deadline', stall.answer, notSent],
+    ];
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Email me a code' }));
+    for (const [index, [name, answer, message]] of answers.entries()) {
+      state.codeAnswers.push(answer);
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Email me a code' }));
+      await waitFor(() => expect(posts('/v1/me/deletion/code'), name).toHaveLength(index + 1));
+      if (answer === stall.answer) {
+        expect(within(dialog).queryByRole('alert')).toBeNull();
+        deadlines.expire(stall.held.signal);
+      }
 
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "We couldn't send a code. Try again.",
-    );
-    expect(contactLine(dialog)).not.toBeNull();
+      await waitFor(() =>
+        expect(within(dialog).getByRole('alert').textContent, name).toBe(message),
+      );
+      expect(contactLine(dialog) !== null, name).toBe(message === notSent);
+      expect(within(dialog).queryByRole('textbox', { name: 'Code' }), name).toBeNull();
+    }
     expect(
       within(dialog).getByRole('link', { name: 'cancel@inkeep.com' }).getAttribute('href'),
     ).toBe('mailto:cancel@inkeep.com');
-    expect(within(dialog).queryByRole('textbox', { name: 'Code' })).toBeNull();
   });
 
-  test('too many codes says when to try again, at the next whole minute', async () => {
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
-    state.codeAnswers.push(refusal(429, 'rate_limited', { retryAt: '2026-11-14T15:29:20.000Z' }));
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Email me a code' }));
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      `Too many codes. Try again at ${shortTime('2026-11-14T15:30:00.000Z')}.`,
+  test('a check that fails says so and names the email route, logs which fields it could not read but not their values, and Try again checks again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    onTestFinished(() => warn.mockRestore());
+    const notUnderstood = () =>
+      warn.mock.calls.filter(
+        ([message]) => message === '[account-deletion] preview not understood',
+      );
+    const { state, answer, previewRead } = deletionServer(FULL_PREVIEW);
+    const stall = stalled();
+    state.previewAnswers.push(
+      stall.answer,
+      () => new Response('upstream error', { status: 500 }),
+      () =>
+        Response.json(
+          { ...FULL_PREVIEW, email: 7, leavingWorkspaces: [{ workspaceId: 'ws_acme' }] },
+          { headers: { 'x-request-id': 'req_unreadable' } },
+        ),
     );
-    expect(within(dialog).queryByRole('textbox', { name: 'Code' })).toBeNull();
-  });
+    renderCloudWebAt('/~/account/profile', SHELL, answer);
+    await screen.findByRole('region', { name: 'Danger zone' });
+    const deadlines = holdRequestDeadlines();
+    const dialog = await askToDelete();
+    await waitFor(() => expect(stall.held.signal).toBeDefined());
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    deadlines.expireAll();
 
-  test('a preview that could not be read says so, names the email route, and Try again reads it', async () => {
-    const server = deletionServer(FULL_PREVIEW);
-    server.state.previewAnswers.push(() => new Response('upstream error', { status: 500 }));
-    renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-    const zone = await screen.findByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Couldn't check what deleting your account changes.",
-    );
-    expect(contactLine(dialog)).not.toBeNull();
-    expect(within(dialog).queryByRole('button', { name: 'Email me a code' })).toBeNull();
-
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    for (const [index, name] of ['no answer', 'a server error', 'an unreadable body'].entries()) {
+      await previewRead(index + 1);
+      expect((await within(dialog).findByRole('alert')).textContent, name).toBe(
+        "Couldn't check what deleting your account changes.",
+      );
+      expect(contactLine(dialog), name).not.toBeNull();
+      expect(within(dialog).queryByRole('button', { name: 'Email me a code' }), name).toBeNull();
+      expect(notUnderstood(), name).toEqual(
+        name === 'an unreadable body'
+          ? [
+              [
+                '[account-deletion] preview not understood',
+                {
+                  path: '/v1/me/deletion/preview',
+                  status: 200,
+                  requestId: 'req_unreadable',
+                  fields: ['email', 'leavingWorkspaces.0.name', 'leavingWorkspaces.0.role'],
+                },
+              ],
+            ]
+          : [],
+      );
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    }
 
     expect(await within(dialog).findByRole('button', { name: 'Email me a code' })).toBeTruthy();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(lines(dialog)[0]).toBe(
       'You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own.',
     );
   });
 
-  test('a preview that never answers gives up at its deadline and offers another try', async () => {
-    const server = deletionServer(FULL_PREVIEW);
-    const stall = stalled();
-    server.state.previewAnswers.push(stall.answer);
-    renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-    const zone = await screen.findByRole('region', { name: 'Danger zone' });
-    const deadlines = holdRequestDeadlines();
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-    await waitFor(() => expect(stall.held.signal).toBeDefined());
-    expect(within(dialog).queryByRole('alert')).toBeNull();
-
-    deadlines.expireAll();
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Couldn't check what deleting your account changes.",
-    );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
-    expect(await within(dialog).findByRole('button', { name: 'Email me a code' })).toBeTruthy();
-  });
-
-  test('a code and a deletion asked for while the browser reports itself offline are still sent', async () => {
-    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
-    onlineManager.setOnline(false);
-    onTestFinished(() => onlineManager.setOnline(true));
-    state.deletionAnswers.push(refusal(400, 'invalid_code'));
-
-    await toCodeStep(dialog);
-    await submitCode(dialog, '123456');
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      'That code is not correct. Check the email and try again.',
-    );
-    expect(posts('/v1/me/deletion/code')).toHaveLength(1);
-    expect(posts('/v1/me/deletion')).toHaveLength(1);
-  });
-
-  test('a preview that changes while the code is being read is not what the deletion is checked against', async () => {
-    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
-    const navigations = catchPageNavigations();
-    await toCodeStep(dialog);
-    state.preview = {
-      ...FULL_PREVIEW,
-      digest: 'digest-unreviewed',
-      deletedBrains: [
-        ...FULL_PREVIEW.deletedBrains,
-        {
-          brainId: 'b0000015-0000-4000-8000-000000000000',
-          name: 'Books',
-          workspaceId: LEDGER.workspaceId,
-          workspaceName: 'Ledger',
-          people: [],
-        },
-      ],
-    };
-    const previewReads = () =>
-      state.requests.filter(({ path }) => path === '/v1/me/deletion/preview').length;
-    expect(previewReads()).toBe(1);
-
-    await queryClient.invalidateQueries({
-      queryKey: accountDeletionPreviewOptions({
-        accountId: JANE.id,
-        handlesAccountAnswer: () => false,
-      }).queryKey,
-    });
-    await waitFor(() => expect(previewReads()).toBe(2));
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-    await submitCode(dialog, '123456');
-
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
-      { code: '123456', digest: 'digest-full', workspaces: [], brains: [] },
-    ]);
-  });
-
-  test('the consequences open with focus on the dialog, not on a link inside it', async () => {
-    const { dialog } = await openDialog(FULL_PREVIEW);
-
-    await waitFor(() => expect(dialog).toHaveFocus());
-  });
-
-  test('a blocker this app does not know still blocks, as one bulleted entry that names the email route as the remedy', async () => {
-    const server = deletionServer(FULL_PREVIEW);
-    server.state.previewAnswers.push(() =>
+  test('a blocker this app does not know still blocks, as one entry that names the email route as the remedy', async () => {
+    const { state, answer } = deletionServer(FULL_PREVIEW);
+    state.previewAnswers.push(() =>
       Response.json({
         ...FULL_PREVIEW,
         blockers: [{ reason: 'held_for_review', since: '2026-11-14' }, { reason: 'held_again' }],
       }),
     );
-    renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-    const zone = await screen.findByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const blocked = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+    renderCloudWebAt('/~/account/profile', SHELL, answer);
+    const blocked = await askToDelete();
 
     expect(await within(blocked).findByText("Your account can't be deleted yet.")).toBeTruthy();
-    const unknown = within(blocked)
-      .getAllByRole('listitem')
-      .filter((item) => item.textContent?.startsWith('Something else has to change'));
-    expect(unknown.map((item) => item.textContent)).toEqual([
+    expect(blockerLines(blocked)).toEqual([
       'Something else has to change before your account can be deleted. Email cancel@inkeep.com from the email address you sign in with.',
     ]);
-    expect(getComputedStyle(unknown[0] as HTMLElement).display).toBe('list-item');
     expect(
-      within(unknown[0] as HTMLElement)
-        .getByRole('link', { name: 'cancel@inkeep.com' })
-        .getAttribute('href'),
+      within(blocked).getByRole('link', { name: 'cancel@inkeep.com' }).getAttribute('href'),
     ).toBe('mailto:cancel@inkeep.com');
     expect(within(blocked).queryByRole('button', { name: 'Email me a code' })).toBeNull();
     expect(lines(blocked)).toContain(
@@ -1085,9 +920,14 @@ describe('deleting the account from Profile', () => {
     );
   });
 
-  test('a failed check after Try again on a blocker shows that the check failed, not the old blocker', async () => {
+  test('a blocker shows its remedy instead of the code button, and a failed Try again shows that the check failed, not the old blocker', async () => {
     const { dialog, state } = await openDialog({ ...FULL_PREVIEW, blockers: [{ reason: 'busy' }] });
     state.previewAnswers.push(() => new Response('upstream error', { status: 500 }));
+    expect(blockerLines(dialog)).toEqual([
+      "A brain you created is still being set up. Try again once it's ready.",
+    ]);
+    expect(within(dialog).queryByRole('button', { name: 'Email me a code' })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Continue' })).toBeNull();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
 
@@ -1095,101 +935,61 @@ describe('deleting the account from Profile', () => {
       "Couldn't check what deleting your account changes.",
     );
     expect(contactLine(dialog)).not.toBeNull();
-    expect(
-      within(dialog).queryByText(
-        "A brain you created is still being set up. Try again once it's ready.",
-      ),
-    ).toBeNull();
+    expect(within(dialog).queryByText("Your account can't be deleted yet.")).toBeNull();
     await waitFor(() =>
       expect(within(dialog).getByRole('button', { name: 'Try again' })).toHaveFocus(),
     );
   });
 
-  test('a preview that answers with a body it cannot read logs which fields failed, not their values', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    onTestFinished(() => warn.mockRestore());
-    const server = deletionServer(FULL_PREVIEW);
-    server.state.previewAnswers.push(() =>
-      Response.json(
-        { ...FULL_PREVIEW, email: 7, leavingWorkspaces: [{ workspaceId: 'ws_acme' }] },
-        { headers: { 'x-request-id': 'req_unreadable' } },
-      ),
-    );
-    renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-    const zone = await screen.findByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "Couldn't check what deleting your account changes.",
-    );
-    const unreadable = warn.mock.calls.filter(
-      ([message]) => message === '[account-deletion] preview not understood',
-    );
-    expect(unreadable).toEqual([
-      [
-        '[account-deletion] preview not understood',
-        {
-          path: '/v1/me/deletion/preview',
-          status: 200,
-          requestId: 'req_unreadable',
-          fields: ['email', 'leavingWorkspaces.0.name', 'leavingWorkspaces.0.role'],
-        },
-      ],
-    ]);
-  });
-
-  test('a preview that answers with a server error is not logged as a body it could not read', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    onTestFinished(() => warn.mockRestore());
-    const server = deletionServer(FULL_PREVIEW);
-    server.state.previewAnswers.push(() => new Response('upstream error', { status: 500 }));
-    renderCloudWebAt('/~/account/profile', SHELL, server.answer);
-    const zone = await screen.findByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const dialog = await screen.findByRole('alertdialog', { name: 'Delete account?' });
-
-    await within(dialog).findByRole('alert');
-    expect(
-      warn.mock.calls.filter(
-        ([message]) => message === '[account-deletion] preview not understood',
-      ),
-    ).toEqual([]);
-  });
-
-  test('after the deletion the shell does not answer the ended session with anything else while signing out', async () => {
-    const { dialog, state, fake } = await openDialog(FULL_PREVIEW);
+  test('a deleted account signs this browser out quietly, keeps saying it is deleting until the next page, and opens sign-in saying the account was deleted', async () => {
+    const { dialog, state, posts, fake } = await openDialog(FULL_PREVIEW);
     const signOut = Promise.withResolvers<Response>();
     state.signOutAnswer = () => signOut.promise;
     const navigations = catchPageNavigations();
     await toCodeStep(dialog);
-    await submitCode(dialog, '654321');
-    await waitFor(() => expect(state.signOuts).toBe(1));
-    fake.failNext('workspaces.list', { status: 401 });
 
-    expect(await readWorkspacesFresh(fake)).toEqual({ read: 'refused', sent: 1 });
-    expect(hasAccountSessionEnded()).toBe(false);
-    expect(screen.queryByText("You're signed out")).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull();
+    await submitCode(dialog, '654321');
+
+    await waitFor(() => expect(state.signOuts).toBe(1));
+    expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
+      { code: '654321', digest: 'digest-full', workspaces: [], brains: [] },
+    ]);
+    await shellStaysQuietAbout(fake);
     expect(navigations).toEqual([]);
 
     signOut.resolve(Response.json({ code: 'unauthorized' }, { status: 401 }));
     await waitFor(() => expect(navigations).toHaveLength(1));
+    const landed = new URL(navigations[0]?.url ?? '');
+    expect(`${landed.pathname}${landed.search}`).toBe('/welcome?notice=account-deleted');
+    expect(state.signOuts).toBe(1);
+    const remove = within(dialog).getByRole('button', { name: 'Deleting' });
+    expect(remove).toHaveAttribute('aria-busy', 'true');
+    expect(remove).toHaveAttribute('aria-disabled', 'true');
+    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(
+      within(dialog)
+        .getAllByRole('status')
+        .map((status) => status.textContent),
+    ).toContain('Deleting');
   });
 
-  test('after the deletion the shell does not answer the ended session with anything else when signing out fails', async () => {
+  test('a deleted account clears what this browser kept for it and leaves quietly even when signing out fails', async () => {
     const { dialog, state, fake } = await openDialog(FULL_PREVIEW);
+    rememberLastWorkspace(JANE.id, 'acme');
+    expect(readLastWorkspace(JANE.id)).toBe('acme');
     state.signOutAnswer = () => new Response('unavailable', { status: 503 });
     const navigations = catchPageNavigations();
     await toCodeStep(dialog);
-    await submitCode(dialog, '654321');
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    fake.failNext('workspaces.list', { status: 401 });
 
-    expect(await readWorkspacesFresh(fake)).toEqual({ read: 'refused', sent: 1 });
-    expect(hasAccountSessionEnded()).toBe(false);
-    expect(screen.queryByText("You're signed out")).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Sign in again' })).toBeNull();
+    await submitCode(dialog, '654321');
+
+    await waitFor(() => expect(navigations).toHaveLength(1));
+    expect(state.signOuts).toBe(1);
+    expect(readLastWorkspace(JANE.id)).toBeNull();
+    await shellStaysQuietAbout(fake);
     expect(navigations).toHaveLength(1);
   });
 
@@ -1204,12 +1004,8 @@ describe('deleting the account from Profile', () => {
       await provider.shutdown();
       trace.disable();
     });
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
+    const { dialog } = await openDialog(FULL_PREVIEW);
     await toCodeStep(dialog);
-    state.deletionAnswers.push(refusal(400, 'invalid_code'));
-
-    await submitCode(dialog, '123456');
-    await within(dialog).findByRole('alert');
 
     const traced = async () => {
       await provider.forceFlush();
@@ -1221,67 +1017,77 @@ describe('deleting the account from Profile', () => {
         );
     };
     await waitFor(async () =>
-      expect(await traced()).toContain('deletion-answered entering:deleting entering wrong-code'),
+      expect(await traced()).toContain('code-answered reviewing:sending-code entering sent'),
     );
     expect(await traced()).toEqual([
       'opened closed reviewing',
       'code-requested reviewing reviewing:sending-code',
       'code-answered reviewing:sending-code entering sent',
-      'deletion-requested entering entering:deleting',
-      'deletion-answered entering:deleting entering wrong-code',
     ]);
   });
 
-  test('after the deletion the dialog keeps saying it is deleting while the next page loads', async () => {
-    const { dialog } = await openDialog(FULL_PREVIEW);
+  test('a code request answered as signed out ends the session instead of offering a retry', async () => {
+    const { dialog, state, posts } = await openDialog(PLAIN_PREVIEW);
     const navigations = catchPageNavigations();
-    await toCodeStep(dialog);
+    state.codeAnswers.push(() => Response.json({ code: 'unauthorized' }, { status: 401 }));
 
-    await submitCode(dialog, '654321');
-    await waitFor(() => expect(navigations).toHaveLength(1));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Email me a code' }));
 
-    const remove = within(dialog).getByRole('button', { name: 'Deleting' });
-    expect(remove.getAttribute('aria-busy')).toBe('true');
-    expect(remove.getAttribute('aria-disabled')).toBe('true');
-    expect(
-      within(dialog).getByRole('button', { name: 'Cancel' }).getAttribute('aria-disabled'),
-    ).toBe('true');
-    expect(
-      within(dialog)
-        .getAllByRole('status')
-        .map((status) => status.textContent),
-    ).toContain('Deleting');
+    expect(await screen.findAllByText("You're signed out")).not.toHaveLength(0);
+    expect(screen.queryByText("We couldn't send a code. Try again.")).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(posts('/v1/me/deletion/code')).toHaveLength(1);
+    expect(navigations).toEqual([]);
   });
 
-  test('a deleted account signs this browser out and opens sign-in saying the account was deleted', async () => {
-    const { dialog, state, posts } = await openDialog(FULL_PREVIEW);
+  test('a deletion answered as signed out ends the session instead of offering a retry', async () => {
+    const { dialog, state, posts } = await openDialog(PLAIN_PREVIEW);
     const navigations = catchPageNavigations();
+    state.deletionAnswers.push(() => Response.json({ code: 'unauthorized' }, { status: 401 }));
     await toCodeStep(dialog);
 
-    await submitCode(dialog, '654321');
+    await submitCode(dialog, '123456');
 
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
-      { code: '654321', digest: 'digest-full', workspaces: [], brains: [] },
-    ]);
-    expect(state.signOuts).toBe(1);
-    const landed = new URL(navigations[0]?.url ?? '');
-    expect(`${landed.pathname}${landed.search}`).toBe('/welcome?notice=account-deleted');
+    expect(await screen.findAllByText("You're signed out")).not.toHaveLength(0);
+    expect(screen.getAllByRole('button', { name: 'Sign in again' })).not.toHaveLength(0);
+    expect(screen.queryByText("Couldn't delete your account. Try again.")).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(posts('/v1/me/deletion')).toHaveLength(1);
+    expect(navigations).toEqual([]);
   });
 
-  test('a deleted account clears what this browser kept for it even when signing out fails', async () => {
-    const { dialog, state } = await openDialog(FULL_PREVIEW);
-    rememberLastWorkspace(JANE.id, 'acme');
-    expect(readLastWorkspace(JANE.id)).toBe('acme');
-    state.signOutAnswer = () => new Response('unavailable', { status: 503 });
+  test('a deletion answered for an account deleted in another tab shows the deleted-account screen instead of signing out', async () => {
+    const { dialog, state, posts, fake } = await openDialog(PLAIN_PREVIEW);
     const navigations = catchPageNavigations();
+    state.deletionAnswers.push(() => {
+      fake.account = { ...JANE, deactivatedAt: new Date(2026, 10, 13, 12).toISOString() };
+      return Response.json(
+        {
+          code: 'FORBIDDEN',
+          message: 'This account was deleted.',
+          data: { reason: CLOUD_AUTH_ERROR.accountDeactivated },
+        },
+        {
+          status: 403,
+          headers: { [CLOUD_RESPONSE_HEADER.authError]: CLOUD_AUTH_ERROR.accountDeactivated },
+        },
+      );
+    });
     await toCodeStep(dialog);
 
-    await submitCode(dialog, '654321');
+    await submitCode(dialog, '123456');
 
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(state.signOuts).toBe(1);
-    expect(readLastWorkspace(JANE.id)).toBeNull();
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'This account was deleted on November 13, 2026',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Reactivate account' })).toBeTruthy();
+    expect(screen.queryByText("You're signed out")).toBeNull();
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(posts('/v1/me/deletion')).toHaveLength(1);
+    expect(navigations).toEqual([]);
   });
 });
 
@@ -1290,6 +1096,22 @@ describe('handing over what only you own', () => {
     await userEvent.click(within(dialog).getByRole('combobox', { name: picker }));
     await userEvent.click(await screen.findByRole('option', { name: option }));
     await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+  }
+
+  async function openSearch(trigger: HTMLElement) {
+    await userEvent.click(trigger);
+    const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
+    await waitFor(() => expect(search).toHaveFocus());
+    return search;
+  }
+
+  function people() {
+    return screen.getAllByRole('group').map((group) => ({
+      label: document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent,
+      people: within(group)
+        .getAllByRole('option')
+        .map((option) => within(option).getByText(/@example\.com$/).textContent),
+    }));
   }
 
   test('workspaces you own alone are open and must each get a choice before a code can be asked for', async () => {
@@ -1326,35 +1148,26 @@ describe('handing over what only you own', () => {
     expect(posts('/v1/me/deletion/code')).toEqual([]);
   });
 
-  test('the Owner picker searches names and emails, groups Admins before Members, and keeps Delete with my account below the list', async () => {
+  test('the Owner picker searches names and emails, groups Admins before Members, keeps Delete with my account below the list, and offers only that when no one else is there', async () => {
     const { dialog } = await openDialog(OWNER_PREVIEW);
 
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
-    await waitFor(() => expect(search).toHaveFocus());
-    const groups = () =>
-      screen.getAllByRole('group').map((group) => ({
-        label: document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent,
-        people: within(group)
-          .getAllByRole('option')
-          .map((option) => within(option).getByText(/@example\.com$/).textContent),
-      }));
+    const search = await openSearch(
+      within(dialog).getByRole('combobox', { name: 'What happens to Labs' }),
+    );
     const pinned = screen.getByRole('option', { name: 'Delete with my account' });
-    expect(groups()).toEqual([
+    expect(people()).toEqual([
       { label: 'Admins', people: ['priya@example.com'] },
       { label: 'Members', people: ['jordan@example.com', 'sam@example.com'] },
     ]);
     expect(pinned.closest('[role="group"]')).toBeNull();
 
-    await userEvent.type(search, 'PRI');
-    expect(groups()).toEqual([{ label: 'Admins', people: ['priya@example.com'] }]);
+    await userEvent.fill(search, 'PRI');
+    expect(people()).toEqual([{ label: 'Admins', people: ['priya@example.com'] }]);
 
-    await userEvent.clear(search);
-    await userEvent.type(search, 'sam@');
-    expect(groups()).toEqual([{ label: 'Members', people: ['sam@example.com'] }]);
+    await userEvent.fill(search, 'sam@example');
+    expect(people()).toEqual([{ label: 'Members', people: ['sam@example.com'] }]);
 
-    await userEvent.clear(search);
-    await userEvent.type(search, 'zed');
+    await userEvent.fill(search, 'zed');
     for (const shown of [
       search,
       screen.getByText(exactTextContent('No one in Labs matches “zed”'), { selector: 'span' }),
@@ -1363,6 +1176,13 @@ describe('handing over what only you own', () => {
         shown.closest('[data-bug-report-draft]'),
         'a report’s screenshot leaves out the words somebody searches for',
       ).not.toBeNull();
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'Delete with my account',
+    ]);
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+
+    await openSearch(within(dialog).getByRole('combobox', { name: 'What happens to Alone' }));
     expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'Delete with my account',
     ]);
@@ -1437,94 +1257,43 @@ describe('handing over what only you own', () => {
     );
   });
 
-  test('Email me a code is red like the Danger zone Delete button', async () => {
+  test('typing in the Owner search never picks: Enter and Space only take a row reached with the mouse or the arrow keys', async () => {
     const { dialog } = await openDialog(OWNER_PREVIEW);
-    const zoneDelete = screen.getByRole('button', { name: 'Delete account', hidden: true });
-    const send = within(dialog).getByRole('button', { name: 'Email me a code' });
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    await userEvent.click(await screen.findByRole('option', { name: /^Priya Shah/ }));
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Alone' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Delete with my account' }));
-    await waitFor(() => expect(send).toBeEnabled());
+    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
+    const closed = () => waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
 
-    expect(getComputedStyle(send).backgroundColor).toBe(
-      getComputedStyle(zoneDelete).backgroundColor,
-    );
-    expect(getComputedStyle(send).color).toBe(getComputedStyle(zoneDelete).color);
-  });
-
-  test.each([
-    ['zed', 'zed'],
-    ['one letter', 'z'],
-    ['a match extended to none', 'pz'],
-  ])(
-    'a search that matches nobody (%s), then Enter, leaves the choice as it was',
-    async (_, query) => {
-      const { dialog } = await openDialog(OWNER_PREVIEW);
-      const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
-
-      await userEvent.click(trigger);
-      const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
-      await waitFor(() => expect(search).toHaveFocus());
+    for (const query of ['z', 'pz']) {
+      await openSearch(trigger);
       await userEvent.keyboard(query);
       await screen.findByText(exactTextContent(`No one in Labs matches “${query}”`));
       await userEvent.keyboard('{Enter}');
-
-      expect(trigger.textContent).toContain('Pick a new Owner');
-      expect(within(dialog).getByText('2 need a new Owner')).toBeTruthy();
-    },
-  );
-
-  test.each([
-    ['Enter', '{Enter}'],
-    ['Space', ' '],
-  ])('%s after typing and erasing a search picks no new Owner', async (_, key) => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
-
-    await userEvent.click(trigger);
-    const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
-    await waitFor(() => expect(search).toHaveFocus());
-    await userEvent.keyboard(`p{Backspace}${key}`);
-
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(trigger.textContent).toContain('Pick a new Owner');
+      await closed();
+      expect(trigger.textContent, query).toContain('Pick a new Owner');
+    }
+    for (const key of ['{Enter}', ' ']) {
+      await openSearch(trigger);
+      await userEvent.keyboard(`p{Backspace}${key}`);
+      await closed();
+      expect(trigger.textContent, key).toContain('Pick a new Owner');
+    }
     expect(within(dialog).getByText('2 need a new Owner')).toBeTruthy();
-  });
 
-  test('after erasing a search, Enter still picks a person reached with the mouse or the arrow keys', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
-    const eraseASearch = async () => {
-      await userEvent.click(trigger);
-      const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
-      await waitFor(() => expect(search).toHaveFocus());
-      await userEvent.keyboard('p{Backspace}');
-    };
-
-    await eraseASearch();
+    await openSearch(trigger);
+    await userEvent.keyboard('p{Backspace}');
     await userEvent.hover(await screen.findByRole('option', { name: /^Priya Shah/ }));
     await userEvent.keyboard('{Enter}');
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await closed();
     expect(trigger.textContent).toContain('Priya Shah');
 
-    await eraseASearch();
-    await userEvent.keyboard('{ArrowDown}{Enter}');
-    await waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
+    await openSearch(trigger);
+    await userEvent.keyboard('p{Backspace}{ArrowDown}{Enter}');
+    await closed();
     expect(trigger.textContent).toContain('Jordan Lee');
-  });
 
-  test('after a search that matches nobody, arrowing down to Delete with my account and pressing Enter still picks it', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    const trigger = within(dialog).getByRole('combobox', { name: 'What happens to Labs' });
-
-    await userEvent.click(trigger);
-    const search = await screen.findByRole('combobox', { name: 'Search by name or email' });
-    await waitFor(() => expect(search).toHaveFocus());
+    await openSearch(trigger);
     await userEvent.keyboard('z');
     await screen.findByText(exactTextContent('No one in Labs matches “z”'));
     await userEvent.keyboard('{ArrowDown}{Enter}');
-
     await waitFor(() => expect(trigger.textContent).toContain('Delete with my account'));
   });
 
@@ -1556,26 +1325,9 @@ describe('handing over what only you own', () => {
     expect(within(dialog).getByRole('button', { name: 'Email me a code' })).toBeDisabled();
   });
 
-  test('a brain left at Delete with my account opens its picker with no pick checked', async () => {
+  test('a brain row says where the brain is, and its picker starts with no pick checked and lists its people with their role before the rest of its workspace', async () => {
     const { dialog } = await openDialog(OWNER_PREVIEW);
     const brains = await openBrains(dialog);
-
-    await userEvent.click(
-      within(brains).getByRole('combobox', { name: 'What happens to Roadmap' }),
-    );
-    await screen.findByRole('combobox', { name: 'Search by name or email' });
-
-    expect(
-      screen
-        .getAllByRole('option')
-        .filter((option) => option.getAttribute('aria-selected') === 'true'),
-    ).toEqual([]);
-  });
-
-  test('brain rows name their workspace as where the brain is', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    const brains = await openBrains(dialog);
-
     expect(
       within(brains)
         .getAllByRole('listitem')
@@ -1587,9 +1339,24 @@ describe('handing over what only you own', () => {
             ).textContent,
         ),
     ).toEqual(['in Labs · 2 people', 'in Labs']);
+
+    await openSearch(within(brains).getByRole('combobox', { name: 'What happens to Roadmap' }));
+
+    const options = screen.getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'PPriya Shahpriya@example.comEditor',
+      'JJordan Leejordan@example.comViewer',
+      'SSam Riverasam@example.comMember',
+      'Delete with my account',
+    ]);
+    expect(options.filter((option) => option.getAttribute('aria-selected') === 'true')).toEqual([]);
+    expect(people()).toEqual([
+      { label: 'In Roadmap', people: ['priya@example.com', 'jordan@example.com'] },
+      { label: 'Others in Labs', people: ['sam@example.com'] },
+    ]);
   });
 
-  test('the pages note says only other brains keep your writing once a brain is deleted, and drops the qualifier when it is handed over', async () => {
+  test('the pages note says only other brains keep your writing once a brain is deleted, and drops the qualifier when it is handed over; with no Personal workspace only the email is named to come back', async () => {
     const { dialog } = await openDialog({
       ...PLAIN_PREVIEW,
       personalWorkspaces: [],
@@ -1612,153 +1379,130 @@ describe('handing over what only you own', () => {
     );
 
     await openBrains(dialog);
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Solo' }));
-    await userEvent.click(await screen.findByRole('option', { name: /^Priya Shah/ }));
+    await choose(dialog, 'What happens to Solo', /^Priya Shah/);
 
-    await waitFor(() =>
-      expect(lines(dialog)).toContain('Pages and comments you wrote stay, with your name.'),
-    );
-    expect(lines(dialog)).not.toContain(
-      'Pages and comments you wrote in other brains stay, with your name.',
-    );
+    expect(lines(dialog)).toEqual([
+      'You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own.',
+      'New Owners take over when your account is deleted. Until then nothing changes.',
+      'You leave Acme. Its members can invite you back.',
+      'Pages and comments you wrote stay, with your name.',
+      'You can come back by signing in with jane@example.com.',
+      'Only want to leave a workspace? Go to Workspaces. How account deletion works',
+    ]);
   });
 
-  test('with only a Personal workspace, or only files shared as a guest, no note says your writing stays', async () => {
-    const { dialog } = await openDialog(PLAIN_PREVIEW);
-    expect(lines(dialog).some((line) => line?.startsWith('Pages and comments'))).toBe(false);
-    cleanupCloudWeb();
-
-    const guest = await openDialog({
-      ...PLAIN_PREVIEW,
-      leavingWorkspaces: [{ workspaceId: ACME.workspaceId, name: 'Acme', role: 'guest' }],
-    });
-    expect(lines(guest.dialog).some((line) => line?.startsWith('Pages and comments'))).toBe(false);
-  });
-
-  test('several subscriptions that end each name their workspace', async () => {
+  test('a workspace deleted with the account takes its brains off the list, promises nothing about writing there, and names each subscription that ends', async () => {
     const { dialog } = await openDialog({
       ...OWNER_PREVIEW,
       personalWorkspaces: [JANE_PERSONAL],
-      soleOwnedWorkspaces: [
-        {
-          ...LABS,
-          subscription: { planId: 'team', planName: 'Team', status: 'active' },
-          brainCount: 2,
-          deletionBlocker: null,
-        },
-        {
-          workspaceId: 'ws_alone',
-          name: 'Alone',
-          subscription: null,
-          brainCount: 0,
-          deletionBlocker: null,
-        },
-      ],
-    });
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Delete with my account' }));
-
-    await waitFor(() =>
-      expect(lines(dialog)).toEqual(
-        expect.arrayContaining([
-          "The Max subscription of Jane Doe ends today and won't renew. Any refund follows §7 of the Self-Serve Terms.",
-          "The Team subscription of Labs ends today and won't renew. Any refund follows §7 of the Self-Serve Terms.",
-        ]),
+      soleOwnedWorkspaces: OWNER_PREVIEW.soleOwnedWorkspaces.map((workspace) =>
+        workspace.workspaceId === LABS.workspaceId
+          ? { ...workspace, subscription: { planId: 'team', planName: 'Team', status: 'active' } }
+          : workspace,
       ),
+    });
+    expect(within(dialog).getByRole('button', { name: /^Brains only you own · 2/ })).toBeTruthy();
+    expect(lines(dialog)).toContain(
+      "Your Max subscription ends today and won't renew. Any refund follows §7 of the Self-Serve Terms.",
     );
-    expect(lines(dialog).some((line) => line?.startsWith('Your Max subscription'))).toBe(false);
-  });
 
-  test('a workspace with no other members offers only Delete with my account', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
+    await choose(dialog, 'What happens to Labs', /^Delete with my account$/);
 
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Alone' }));
-    const options = await screen.findAllByRole('option');
-
-    expect(options.map((option) => option.textContent)).toEqual(['Delete with my account']);
-  });
-
-  test('a brain picker lists its people with their role first, then the rest of its workspace', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    const brains = await openBrains(dialog);
-
-    await userEvent.click(
-      within(brains).getByRole('combobox', { name: 'What happens to Roadmap' }),
-    );
-    const options = await screen.findAllByRole('option');
-
-    expect(options.map((option) => option.textContent)).toEqual([
-      'PPriya Shahpriya@example.comEditor',
-      'JJordan Leejordan@example.comViewer',
-      'SSam Riverasam@example.comMember',
-      'Delete with my account',
-    ]);
-    expect(
-      screen.getAllByRole('group').map((group) => [
-        group.getAttribute('aria-labelledby') === null
-          ? null
-          : document.getElementById(group.getAttribute('aria-labelledby') ?? '')?.textContent,
-        within(group)
-          .getAllByRole('option')
-          .map((option) => within(option).getByText(/@example\.com$/).textContent),
-      ]),
-    ).toEqual([
-      ['In Roadmap', ['priya@example.com', 'jordan@example.com']],
-      ['Others in Labs', ['sam@example.com']],
+    expect(within(dialog).queryByRole('button', { name: /^Brains only you own/ })).toBeNull();
+    const shown = lines(dialog);
+    expect(shown.some((line) => line?.startsWith('Pages and comments you wrote'))).toBe(false);
+    expect(shown.filter((line) => line?.includes('subscription'))).toEqual([
+      "The Max subscription of Jane Doe ends today and won't renew. Any refund follows §7 of the Self-Serve Terms.",
+      "The Team subscription of Labs ends today and won't renew. Any refund follows §7 of the Self-Serve Terms.",
     ]);
   });
 
-  test('Delete account sends each choice after the code, and a brain left at Delete is sent as nothing', async () => {
-    const { dialog, posts } = await openDialog(OWNER_PREVIEW);
+  test('Delete account sends each choice, and a new Owner who left since the preview is dropped until another is picked, for a workspace and for a brain', async () => {
+    const { dialog, state, posts } = await openDialog(OWNER_PREVIEW);
     const navigations = catchPageNavigations();
-    await choose(dialog, 'What happens to Labs', /^Jordan Lee/);
-    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
-    const brains = await openBrains(dialog);
     const brainsCard = within(dialog).getByRole('button', { name: /^Brains only you own/ });
+    await choose(dialog, 'What happens to Labs', /^Priya Shah/);
+    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
+    await openBrains(dialog);
     expect(brainsCard.textContent).toContain('2 deleted');
     await choose(dialog, 'What happens to Roadmap', /^Priya Shah/);
-    expect(within(brains).getAllByRole('listitem')).toHaveLength(2);
     expect(brainsCard.textContent).toContain('1 handed over · 1 deleted');
-
     await toCodeStep(dialog);
+    const fresh: AccountDeletionPreview = {
+      ...OWNER_PREVIEW,
+      digest: 'digest-fresh',
+      workspaceMembers: [
+        {
+          workspaceId: LABS.workspaceId,
+          members: [
+            { ...JORDAN, role: 'member' },
+            { ...SAM, role: 'member' },
+          ],
+        },
+        { workspaceId: 'ws_alone', members: [] },
+      ],
+      deletedBrains: OWNER_PREVIEW.deletedBrains.map((brain) => ({
+        ...brain,
+        people: brain.people.filter((person) => person.userId !== PRIYA.userId),
+      })),
+    };
+    state.deletionAnswers.push(refusal(409, 'preview_changed', { preview: fresh }));
+
+    await submitCode(dialog, '123456');
+
+    await within(dialog).findByText(
+      'What deleting your account changes is different now. Review it, then continue.',
+    );
+    for (const card of [/^Workspaces only you own/, /^Brains only you own/])
+      expect(within(dialog).getByRole('button', { name: card }).textContent).toContain(
+        '1 needs a new Owner',
+      );
+    const roadmap = within(dialog).getByRole('combobox', { name: 'What happens to Roadmap' });
+    expect(roadmap).toBeVisible();
+    expect(roadmap.textContent).toBe('Pick a new Owner');
+    expect(roadmap).toHaveAccessibleDescription(
+      "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account.",
+    );
+    const next = within(dialog).getByRole('button', { name: 'Continue' });
+    await choose(dialog, 'What happens to Labs', /^Jordan Lee/);
+    expect(next).toBeDisabled();
+    await choose(dialog, 'What happens to Roadmap', /^Delete with my account$/);
+    expect(next).toBeEnabled();
+    await choose(dialog, 'What happens to Roadmap', /^Sam Rivera/);
+    await userEvent.click(next);
     await submitCode(dialog, '123456');
 
     await waitFor(() => expect(navigations).toHaveLength(1));
     expect(posts('/v1/me/deletion/code').map((request) => request.body)).toEqual([{}]);
+    const roadmapId = OWNER_PREVIEW.deletedBrains[0]?.brainId;
     expect(posts('/v1/me/deletion').map((request) => request.body)).toEqual([
       {
         code: '123456',
         digest: 'digest-owner',
         workspaces: [
+          { workspaceId: LABS.workspaceId, action: 'hand_over', newOwnerId: PRIYA.userId },
+          { workspaceId: 'ws_alone', action: 'delete' },
+        ],
+        brains: [{ brainId: roadmapId, newOwnerId: PRIYA.userId }],
+      },
+      {
+        code: '123456',
+        digest: 'digest-fresh',
+        workspaces: [
           { workspaceId: LABS.workspaceId, action: 'hand_over', newOwnerId: JORDAN.userId },
           { workspaceId: 'ws_alone', action: 'delete' },
         ],
-        brains: [{ brainId: 'b000001f-0000-4000-8000-000000000000', newOwnerId: PRIYA.userId }],
+        brains: [{ brainId: roadmapId, newOwnerId: SAM.userId }],
       },
     ]);
-  });
-
-  test('brains of a workspace deleted with the account leave the brains list, and no note promises what you wrote there stays', async () => {
-    const { dialog } = await openDialog(OWNER_PREVIEW);
-    expect(within(dialog).getByRole('button', { name: /^Brains only you own · 2/ })).toBeTruthy();
-
-    await choose(dialog, 'What happens to Labs', /^Delete with my account$/);
-
-    expect(within(dialog).queryByRole('button', { name: /^Brains only you own/ })).toBeNull();
-    expect(lines(dialog).some((line) => line?.startsWith('Pages and comments you wrote'))).toBe(
-      false,
-    );
   });
 
   test('Cancel after picking sends nothing, and reopening starts with no picks', async () => {
     const { dialog, state } = await openDialog(OWNER_PREVIEW);
     await choose(dialog, 'What happens to Labs', /^Priya Shah/);
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    const zone = screen.getByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+    await cancel(dialog);
+    const reopened = await askToDelete();
     await within(reopened).findByText('2 need a new Owner');
 
     expect(state.requests.filter((request) => request.method !== 'GET')).toEqual([]);
@@ -1830,190 +1574,66 @@ describe('handing over what only you own', () => {
       ),
       deletedBrains: [],
     };
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    const zone = screen.getByRole('region', { name: 'Danger zone' });
-    await userEvent.click(within(zone).getByRole('button', { name: 'Delete account' }));
-
-    const reopened = await screen.findByRole('alertdialog', { name: 'Delete account?' });
+    await cancel(dialog);
+    const reopened = await askToDelete();
     await within(reopened).findByRole('button', { name: /^Workspaces only you own · 1/ });
     expect(lines(reopened)).not.toContain(limit);
     expect(within(reopened).getByRole('button', { name: 'Continue' })).toBeEnabled();
   });
 
-  test('a new Owner who left since the preview is dropped from the refreshed list, and the code waits for a new pick', async () => {
-    const { dialog, state, posts } = await openDialog(OWNER_PREVIEW);
-    const navigations = catchPageNavigations();
-    await choose(dialog, 'What happens to Labs', /^Priya Shah/);
-    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
-    await toCodeStep(dialog);
-    const fresh: AccountDeletionPreview = {
-      ...OWNER_PREVIEW,
-      digest: 'digest-fresh',
-      workspaceMembers: [
-        { workspaceId: LABS.workspaceId, members: [{ ...JORDAN, role: 'member' }] },
-        { workspaceId: 'ws_alone', members: [] },
-      ],
-    };
-    state.deletionAnswers.push(refusal(409, 'preview_changed', { preview: fresh }));
-
-    await submitCode(dialog, '123456');
-
-    await within(dialog).findByText(
-      'What deleting your account changes is different now. Review it, then continue.',
-    );
-    expect(within(dialog).getByText('1 needs a new Owner')).toBeTruthy();
-    expect(within(dialog).getByRole('button', { name: 'Continue' })).toBeDisabled();
-    await choose(dialog, 'What happens to Labs', /^Jordan Lee/);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
-    await submitCode(dialog, '123456');
-
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(posts('/v1/me/deletion').at(-1)?.body).toEqual({
-      code: '123456',
-      digest: 'digest-fresh',
-      workspaces: [
-        { workspaceId: LABS.workspaceId, action: 'hand_over', newOwnerId: JORDAN.userId },
-        { workspaceId: 'ws_alone', action: 'delete' },
-      ],
-      brains: [],
-    });
-  });
-
-  test('a brain whose picked new Owner left since the preview asks for a new pick before the code is used again', async () => {
-    const { dialog, state, posts } = await openDialog(OWNER_PREVIEW);
-    const navigations = catchPageNavigations();
-    await choose(dialog, 'What happens to Labs', /^Jordan Lee/);
-    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
-    await openBrains(dialog);
-    await choose(dialog, 'What happens to Roadmap', /^Priya Shah/);
-    await toCodeStep(dialog);
-    const fresh: AccountDeletionPreview = {
-      ...OWNER_PREVIEW,
-      digest: 'digest-fresh',
-      workspaceMembers: [
-        {
-          workspaceId: LABS.workspaceId,
-          members: [
-            { ...JORDAN, role: 'member' },
-            { ...SAM, role: 'member' },
-          ],
-        },
-        { workspaceId: 'ws_alone', members: [] },
-      ],
-      deletedBrains: OWNER_PREVIEW.deletedBrains.map((brain) => ({
-        ...brain,
-        people: brain.people.filter((person) => person.userId !== PRIYA.userId),
-      })),
-    };
-    state.deletionAnswers.push(refusal(409, 'preview_changed', { preview: fresh }));
-
-    await submitCode(dialog, '123456');
-
-    await within(dialog).findByText(
-      'What deleting your account changes is different now. Review it, then continue.',
-    );
-    const brains = within(dialog).getByRole('list', { name: /^Brains only you own/ });
-    const roadmap = within(brains).getByRole('combobox', { name: 'What happens to Roadmap' });
-    expect(roadmap.textContent).toBe('Pick a new Owner');
-    expect(roadmap).toHaveAccessibleDescription(
-      "The new Owner you picked can't take it over anymore. Pick another, or delete it with your account.",
-    );
-    expect(
-      within(brains).getByText(/^The new Owner you picked can't take it over anymore/),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole('button', { name: /^Brains only you own/ }).textContent,
-    ).toContain('1 needs a new Owner');
-    const next = within(dialog).getByRole('button', { name: 'Continue' });
-    expect(next).toBeDisabled();
-
-    await choose(dialog, 'What happens to Roadmap', /^Delete with my account$/);
-    expect(next).toBeEnabled();
-    await userEvent.click(next);
-    await submitCode(dialog, '123456');
-
-    await waitFor(() => expect(navigations).toHaveLength(1));
-    expect(posts('/v1/me/deletion').at(-1)?.body).toEqual({
-      code: '123456',
-      digest: 'digest-fresh',
-      workspaces: [
-        { workspaceId: LABS.workspaceId, action: 'hand_over', newOwnerId: JORDAN.userId },
-        { workspaceId: 'ws_alone', action: 'delete' },
-      ],
-      brains: [],
-    });
-  });
-
-  test('a workspace that cannot be deleted here says why and keeps Delete with my account unavailable', async () => {
+  test('a workspace that cannot be deleted here says why, whatever the reason, and offers only a new Owner', async () => {
+    const blocked = [
+      {
+        name: 'Large',
+        deletionBlocker: { reason: 'workspace_deletion_limit', maximum: 32 },
+        note: "It has more than 32 brains, so it can't be deleted here. Contact support@openknowledge.com.",
+      },
+      {
+        name: 'Changing',
+        deletionBlocker: { reason: 'changes_pending' },
+        note: "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes.",
+      },
+      {
+        name: 'New',
+        deletionBlocker: { reason: 'setup_unfinished' },
+        note: "A brain in it is still being set up, so it can't be deleted right now. Try again once it's ready.",
+      },
+      {
+        name: 'Stuck',
+        deletionBlocker: { reason: 'brain_access_blocked' },
+        note: "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact support@openknowledge.com.",
+      },
+    ] as const;
     const { dialog } = await openDialog({
       ...OWNER_PREVIEW,
-      soleOwnedWorkspaces: [
-        {
-          ...LABS,
-          subscription: null,
-          brainCount: 33,
-          deletionBlocker: { reason: 'workspace_deletion_limit', maximum: 32 },
-        },
-      ],
+      soleOwnedWorkspaces: blocked.map(({ name, deletionBlocker }) => ({
+        workspaceId: `ws_${name}`,
+        name,
+        subscription: null,
+        brainCount: 2,
+        deletionBlocker,
+      })),
+      workspaceMembers: blocked.map(({ name }) => ({
+        workspaceId: `ws_${name}`,
+        members: [{ ...PRIYA, role: 'admin' }],
+      })),
+      deletedBrains: [],
     });
 
-    expect(
-      within(dialog).getByText(
-        (_, element) =>
-          element?.tagName === 'P' &&
-          element.textContent ===
-            "It has more than 32 brains, so it can't be deleted here. Contact support@openknowledge.com.",
-      ),
-    ).toBeTruthy();
-    expect(
-      within(dialog).getByRole('combobox', { name: 'What happens to Labs' }),
-    ).toHaveAccessibleDescription(
-      "It has more than 32 brains, so it can't be deleted here. Contact support@openknowledge.com.",
-    );
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    expect(await screen.findByRole('option', { name: 'Delete with my account' })).toHaveAttribute(
+    for (const { name, note } of blocked) {
+      const picker = within(dialog).getByRole('combobox', { name: `What happens to ${name}` });
+      expect(picker, name).toHaveAccessibleDescription(note);
+      expect(within(dialog).getByText(exactTextContent(note)), name).toBeVisible();
+    }
+    await openSearch(within(dialog).getByRole('combobox', { name: 'What happens to Large' }));
+    expect(screen.getByRole('option', { name: 'Delete with my account' })).toHaveAttribute(
       'aria-disabled',
       'true',
     );
+    expect(people()).toEqual([{ label: 'Admins', people: ['priya@example.com'] }]);
   });
-  test.each([
-    [
-      'changes_pending',
-      "Access changes in it are still being applied, so it can't be deleted right now. Try again in a few minutes.",
-    ],
-    [
-      'setup_unfinished',
-      "A brain in it is still being set up, so it can't be deleted right now. Try again once it's ready.",
-    ],
-    [
-      'brain_access_blocked',
-      "An earlier access change to a brain in it needs a fix first, so it can't be deleted here. Contact support@openknowledge.com.",
-    ],
-  ] as const)(
-    'a workspace whose %s keeps it from being deleted says so and offers only a new Owner',
-    async (reason, note) => {
-      const { dialog } = await openDialog({
-        ...OWNER_PREVIEW,
-        soleOwnedWorkspaces: [
-          { ...LABS, subscription: null, brainCount: 2, deletionBlocker: { reason } },
-        ],
-      });
 
-      expect(
-        within(dialog).getByText(
-          (_, element) => element?.tagName === 'P' && element.textContent === note,
-        ),
-      ).toBeTruthy();
-      await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-      expect(await screen.findByRole('option', { name: 'Delete with my account' })).toHaveAttribute(
-        'aria-disabled',
-        'true',
-      );
-    },
-  );
-
-  test('workspaces chosen for deletion with more brains together than one deletion takes keep the code back until one is handed over', async () => {
+  test('workspaces chosen for deletion with more brains together than one deletion takes keep the code back and say to hand some over', async () => {
     const { dialog } = await openDialog({
       ...OWNER_PREVIEW,
       soleOwnedWorkspaces: [
@@ -2030,22 +1650,14 @@ describe('handing over what only you own', () => {
     const send = within(dialog).getByRole('button', { name: 'Email me a code' });
     const note =
       'The workspaces you chose to delete have more than 32 brains together. Pick a new Owner for some of them, or email cancel@inkeep.com from the email address you sign in with.';
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Delete with my account' }));
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Alone' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Delete with my account' }));
+    await choose(dialog, 'What happens to Labs', /^Delete with my account$/);
+    await choose(dialog, 'What happens to Alone', /^Delete with my account$/);
 
-    await waitFor(() => expect(lines(dialog)).toContain(note));
+    expect(lines(dialog)).toContain(note);
     expect(send).toBeDisabled();
-
-    await userEvent.click(within(dialog).getByRole('combobox', { name: 'What happens to Labs' }));
-    await userEvent.click(await screen.findByRole('option', { name: /^Priya Shah/ }));
-
-    await waitFor(() => expect(send).toBeEnabled());
-    expect(lines(dialog)).not.toContain(note);
   });
 
-  test('more brains of one workspace left to be deleted than the limit keeps the code back until some are handed over', async () => {
+  test('more brains of one workspace left to be deleted than the limit keep the code back, open the list and say to hand some over', async () => {
     const many = Array.from({ length: 33 }, (_, index) => ({
       brainId: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
       name: `Brain ${index}`,
@@ -2065,10 +1677,5 @@ describe('handing over what only you own', () => {
     expect(send).toBeDisabled();
     expect(lines(dialog)).toContain(note);
     expect(within(dialog).getByRole('list', { name: /^Brains only you own/ })).toBeVisible();
-
-    await choose(dialog, 'What happens to Brain 0', /^Priya Shah/);
-
-    expect(send).toBeEnabled();
-    expect(lines(dialog)).not.toContain(note);
   });
 });

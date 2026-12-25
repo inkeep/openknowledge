@@ -1,10 +1,10 @@
 import { openSearchPanel, search } from '@codemirror/search';
 import { EditorView } from '@codemirror/view';
-import { act, cleanup, screen, within } from '@testing-library/react';
-import { useState } from 'react';
+import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { toast } from '@/lib/toast';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { withAppStylesheet } from '../../../tests/foundation/theme-cases.test-helper';
 import {
@@ -39,41 +39,12 @@ import { BaseToaster } from './base-toast';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from './base-tooltip';
 import { Input } from './input';
 
+reduceMotionInThisFile();
+
 afterEach(() => {
   cleanup();
   toast.clearAll();
   vi.unstubAllGlobals();
-});
-
-test('closing a toast leaves a modal dialog open with its input intact', async () => {
-  renderWithI18n(
-    <>
-      <Dialog>
-        <DialogTrigger>Open</DialogTrigger>
-        <DialogContent>
-          <DialogTitle>Create theme</DialogTitle>
-          <Input aria-label="Theme name" />
-        </DialogContent>
-      </Dialog>
-      <BaseToaster />
-    </>,
-  );
-  act(() => {
-    toast.show({ title: 'Theme saved', tone: 'success', lifetime: { kind: 'until-closed' } });
-  });
-  const closeToast = await screen.findByRole('button', { name: 'Close toast' });
-  await userEvent.click(screen.getByRole('button', { name: 'Open' }));
-  const dialog = screen.getByRole('dialog', { name: 'Create theme' });
-  await userEvent.fill(within(dialog).getByRole('textbox', { name: 'Theme name' }), 'Evening');
-  const toastMessage = page.getByText('Theme saved', { exact: true });
-  await expect.element(toastMessage).toBeVisible();
-
-  await userEvent.click(closeToast);
-
-  await expect.element(toastMessage).not.toBeInTheDocument();
-  const openDialog = screen.getByRole('dialog', { name: 'Create theme' });
-  expect(openDialog).toBeVisible();
-  expect(within(openDialog).getByRole('textbox', { name: 'Theme name' })).toHaveValue('Evening');
 });
 
 test('closing a Base notice preserves the draft and typing focus in a Base dialog', async () => {
@@ -117,19 +88,14 @@ test('closing a Base notice preserves the draft and typing focus in a Base dialo
   expect(field.element()).toHaveValue('Evening sky');
 });
 
-describe('Escape with a layer open inside the dialog', () => {
-  function LetterDialog({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
-    const [letter, setLetter] = useState('alpha');
-    return (
+test('Escape closes a select, menu, context menu or tooltip open inside the dialog, and the dialog only once none is left', async () => {
+  const onOpenChange = vi.fn();
+  renderWithI18n(
+    <TooltipProvider>
       <Dialog open onOpenChange={onOpenChange}>
         <DialogContent>
-          <DialogTitle>New file</DialogTitle>
-          <Select
-            value={letter}
-            onValueChange={(next) => {
-              if (next !== null) setLetter(next);
-            }}
-          >
+          <DialogTitle>Share page</DialogTitle>
+          <Select defaultValue="alpha">
             <SelectTrigger aria-label="Brain">
               <SelectValue />
             </SelectTrigger>
@@ -138,133 +104,72 @@ describe('Escape with a layer open inside the dialog', () => {
               <SelectItem value="beta">Beta</SelectItem>
             </SelectContent>
           </Select>
-        </DialogContent>
-      </Dialog>
-    );
-  }
-
-  test('Escape in an open select closes only the select, and the next Escape closes the dialog', async () => {
-    const onOpenChange = vi.fn();
-    renderWithI18n(
-      <>
-        <LetterDialog onOpenChange={onOpenChange} />
-        <BaseToaster />
-      </>,
-    );
-    act(() => {
-      toast.show({ title: 'Saved draft', lifetime: { kind: 'until-closed' } });
-    });
-    await expect.element(page.getByRole('dialog', { name: 'Saved draft' })).toBeVisible();
-    await userEvent.click(await screen.findByRole('combobox', { name: 'Brain' }));
-    expect(await screen.findByRole('option', { name: 'Beta' })).toBeVisible();
-    const focusedOption = await vi.waitFor(() => {
-      const focused = document.activeElement;
-      expect(screen.getByRole('listbox').contains(focused)).toBe(true);
-      return focused;
-    });
-    await userEvent.keyboard('{F6}');
-    expect(document.activeElement).toBe(focusedOption);
-
-    await userEvent.keyboard('{Escape}');
-
-    await vi.waitFor(() => expect(screen.queryByRole('listbox')).toBeNull());
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'New file' })).toBeVisible();
-
-    await userEvent.keyboard('{Escape}');
-    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything()));
-  });
-
-  test('Escape in an open dropdown menu closes only the menu, and the next Escape closes the dialog', async () => {
-    const onOpenChange = vi.fn();
-    renderWithI18n(
-      <Dialog open onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogTitle>Share page</DialogTitle>
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button />}>Access</DropdownMenuTrigger>
             <DropdownMenuContent>
               <DropdownMenuItem>Anyone with the link</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
-        </DialogContent>
-      </Dialog>,
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Share page' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Access' }));
-    expect(await screen.findByRole('menuitem', { name: 'Anyone with the link' })).toBeVisible();
-    await expect.element(page.getByRole('menu')).toHaveFocus();
-
-    await userEvent.keyboard('{Escape}');
-
-    await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(dialog).toBeVisible();
-
-    await userEvent.keyboard('{Escape}');
-    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything()));
-  });
-
-  test('Escape in an open context menu closes only the menu, and the next Escape closes the dialog', async () => {
-    const onOpenChange = vi.fn();
-    renderWithI18n(
-      <Dialog open onOpenChange={onOpenChange}>
-        <DialogContent>
-          <DialogTitle>Recent brains</DialogTitle>
           <ContextMenu>
             <ContextMenuTrigger>Handbook</ContextMenuTrigger>
             <ContextMenuContent>
               <ContextMenuItem>Remove from recent brains</ContextMenuItem>
             </ContextMenuContent>
           </ContextMenu>
+          <Tooltip>
+            <TooltipTrigger render={<Button>Remove</Button>} />
+            <TooltipContent>Remove the screenshot</TooltipContent>
+          </Tooltip>
         </DialogContent>
-      </Dialog>,
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Recent brains' });
-    await userEvent.click(within(dialog).getByText('Handbook'), { button: 'right' });
-    expect(
-      await screen.findByRole('menuitem', { name: 'Remove from recent brains' }),
-    ).toBeVisible();
-    await expect.element(page.getByRole('menu')).toHaveFocus();
-
-    await userEvent.keyboard('{Escape}');
-
-    await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    expect(onOpenChange).not.toHaveBeenCalled();
-    expect(dialog).toBeVisible();
-
-    await userEvent.keyboard('{Escape}');
-    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything()));
+      </Dialog>
+      <BaseToaster />
+    </TooltipProvider>,
+  );
+  act(() => {
+    toast.show({ title: 'Saved draft', lifetime: { kind: 'until-closed' } });
   });
+  await expect.element(page.getByRole('dialog', { name: 'Saved draft' })).toBeVisible();
+  const dialog = page.getByRole('dialog', { name: 'Share page' });
 
-  test('Escape with a tooltip showing closes only the tooltip, and the next Escape closes the dialog', async () => {
-    const onOpenChange = vi.fn();
-    renderWithI18n(
-      <TooltipProvider>
-        <Dialog open onOpenChange={onOpenChange}>
-          <DialogContent>
-            <DialogTitle>Screenshot preview</DialogTitle>
-            <Tooltip>
-              <TooltipTrigger render={<Button>Remove</Button>} />
-              <TooltipContent>Remove the screenshot</TooltipContent>
-            </Tooltip>
-          </DialogContent>
-        </Dialog>
-      </TooltipProvider>,
-    );
-    const dialog = await screen.findByRole('dialog', { name: 'Screenshot preview' });
-    await userEvent.hover(within(dialog).getByRole('button', { name: 'Remove' }));
-    expect(await screen.findByRole('tooltip')).toHaveTextContent('Remove the screenshot');
-
+  const menu = page.getByRole('menu');
+  const layers = [
+    {
+      open: () => dialog.getByRole('combobox', { name: 'Brain' }).click(),
+      layer: page.getByRole('listbox'),
+    },
+    {
+      open: () => dialog.getByRole('button', { name: 'Access' }).click(),
+      layer: menu,
+    },
+    {
+      open: () => dialog.getByText('Handbook').click({ button: 'right' }),
+      layer: menu,
+    },
+    {
+      open: async () => {
+        await userEvent.tab();
+        await userEvent.tab();
+      },
+      layer: page.getByRole('tooltip'),
+    },
+  ];
+  for (const { open, layer } of layers) {
+    await open();
+    await expect.element(layer).toBeVisible();
+    if (layer === menu) await expect.element(menu).toHaveFocus();
+    if (layers[0].layer === layer) {
+      await vi.waitFor(() => expect(layer.element().contains(document.activeElement)).toBe(true));
+      const focusedOption = document.activeElement;
+      await userEvent.keyboard('{F6}');
+      expect(document.activeElement).toBe(focusedOption);
+    }
     await userEvent.keyboard('{Escape}');
-
-    await vi.waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    await expect.element(layer).not.toBeInTheDocument();
     expect(onOpenChange).not.toHaveBeenCalled();
-    expect(dialog).toBeVisible();
+  }
 
-    await userEvent.keyboard('{Escape}');
-    await vi.waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false, expect.anything()));
-  });
+  await userEvent.keyboard('{Escape}');
+  expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false, expect.anything());
 });
 
 test('on the desktop host a dialog hosting an alert dialog keeps a drag strip for each', async () => {

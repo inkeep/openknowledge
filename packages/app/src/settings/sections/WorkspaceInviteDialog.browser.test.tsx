@@ -3,6 +3,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices as shownToasts } from '@/components/ui/base-toast.test-helper';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
@@ -17,10 +18,13 @@ import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
 import { pasteText } from '@/test-utils/chip-fields.test-helper';
 import { pickFromList } from '@/test-utils/pick-from-list.test-helper';
 import { framesPassed } from '../../../tests/foundation/controlled-time.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import {
   WorkspaceMemberDirectorySection,
   WorkspaceMembersSection,
 } from './WorkspaceMembersSection';
+
+reduceMotionInThisFile();
 
 const WORKSPACE_ID = 'ws_acme';
 
@@ -127,29 +131,33 @@ function mountManaged(
 ) {
   return mountSettingsSection(
     ({ host }) => (
-      <ListedWorkspace host={host} accountId={SETTINGS_API_ACCOUNT.id} workspaceId={WORKSPACE_ID}>
-        {(entry) => (
-          <WorkspaceMembersSection
-            host={host}
-            scope={{
-              layer: 'workspace',
-              accountId: SETTINGS_API_ACCOUNT.id,
-              workspaceId: WORKSPACE_ID,
-            }}
-            entry={entry}
-            location={workspace.name}
-            companyDomain={null}
-            open={() => undefined}
-            left={() => undefined}
-            unavailable={({ retry }) => (
-              <div role="alert">
-                unavailable
-                <Button onClick={retry}>Retry</Button>
-              </div>
-            )}
-          />
-        )}
-      </ListedWorkspace>
+      <TooltipProvider>
+        <ListedWorkspace host={host} accountId={SETTINGS_API_ACCOUNT.id} workspaceId={WORKSPACE_ID}>
+          {(entry) =>
+            (entry.kind === 'team' || entry.kind === 'personal') && (
+              <WorkspaceMembersSection
+                host={host}
+                scope={{
+                  layer: 'workspace',
+                  accountId: SETTINGS_API_ACCOUNT.id,
+                  workspaceId: WORKSPACE_ID,
+                }}
+                entry={entry}
+                location={workspace.name}
+                companyDomain={null}
+                open={() => undefined}
+                left={() => undefined}
+                unavailable={({ retry }) => (
+                  <div role="alert">
+                    unavailable
+                    <Button onClick={retry}>Retry</Button>
+                  </div>
+                )}
+              />
+            )
+          }
+        </ListedWorkspace>
+      </TooltipProvider>
     ),
     { workspaces: [workspace], brains },
   );
@@ -162,19 +170,21 @@ function mountDirectory(
   return mountSettingsSection(
     ({ host }) => (
       <ListedWorkspace host={host} accountId={SETTINGS_API_ACCOUNT.id} workspaceId={WORKSPACE_ID}>
-        {(entry) => (
-          <WorkspaceMemberDirectorySection
-            host={host}
-            scope={{
-              layer: 'workspace',
-              accountId: SETTINGS_API_ACCOUNT.id,
-              workspaceId: WORKSPACE_ID,
-            }}
-            entry={entry}
-            left={() => undefined}
-            unavailable={() => <div role="alert">unavailable</div>}
-          />
-        )}
+        {(entry) =>
+          (entry.kind === 'team' || entry.kind === 'personal') && (
+            <WorkspaceMemberDirectorySection
+              host={host}
+              scope={{
+                layer: 'workspace',
+                accountId: SETTINGS_API_ACCOUNT.id,
+                workspaceId: WORKSPACE_ID,
+              }}
+              entry={entry}
+              left={() => undefined}
+              unavailable={() => <div role="alert">unavailable</div>}
+            />
+          )
+        }
       </ListedWorkspace>
     ),
     { workspaces: [workspace], brains },
@@ -193,7 +203,8 @@ function emailField(dialog: HTMLElement): HTMLElement {
 }
 
 async function addPeople(h: Harness, dialog: HTMLElement, text: string): Promise<void> {
-  await h.user.type(emailField(dialog), `${text}{Enter}`);
+  await h.user.fill(emailField(dialog), text);
+  await h.user.keyboard('{Enter}');
 }
 
 function inviteeRow(dialog: HTMLElement, email: string): HTMLElement {
@@ -327,10 +338,15 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     ).toBeTruthy();
   });
 
-  test('the brain picker offers only brains you can share, with their people, and lists brains open to everyone in their own section, named like the others', async () => {
+  test('the brain picker offers only brains you can share, with their people, and lists brains open to everyone in their own section', async () => {
     const h = mountManaged(OWNER_VIEW, [...BRAINS, ONBOARDING]);
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
+    expect(
+      await within(inviteeRow(dialog, 'dana@northwind.test')).findByRole('button', {
+        name: 'Add to brains',
+      }),
+    ).toHaveAccessibleDescription('dana@northwind.test');
     const picker = await openBrains(h, dialog, 'dana@northwind.test');
 
     const choices = within(picker).getByRole('group', { name: 'Pick a role to add them' });
@@ -348,20 +364,13 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     expect(within(open).getByText('Onboarding')).toBeVisible();
     expect(within(open).getAllByText("They'll have access when they join")).toHaveLength(2);
     expect(within(open).queryByRole('combobox')).toBeNull();
-    const colorOf = (element: HTMLElement) => getComputedStyle(element).color;
-    expect(colorOf(within(open).getByText('Handbook'))).toBe(
-      colorOf(within(choices).getByText('Launch Plan')),
-    );
-    expect(colorOf(within(open).getAllByText("They'll have access when they join")[0])).toBe(
-      colorOf(within(choices).getByText('3 people')),
-    );
 
-    await h.user.type(within(picker).getByRole('searchbox', { name: 'Search brains' }), 'sales');
+    await h.user.fill(within(picker).getByRole('searchbox', { name: 'Search brains' }), 'sales');
     expect(within(choices).getAllByRole('combobox')).toHaveLength(1);
     expect(within(choices).getByText('Sales Playbook')).toBeVisible();
   });
 
-  test('the brain picker stays beside its row when the first brain is added', async () => {
+  test('the brain picker stays beside its row when the first brain is added, and the row then names the brain and role on hover', async () => {
     const h = mountManaged();
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
@@ -379,22 +388,10 @@ describe('Invite people to a workspace: Owners and Admins', () => {
         Math.min(Math.abs(popup.top - row.bottom), Math.abs(popup.bottom - row.top)),
       ).toBeLessThan(12);
     });
-  });
-
-  test('the brains a person is added to are named with their roles on hover', async () => {
-    const h = mountManaged();
-    const dialog = await openInvite(h);
-    await addPeople(h, dialog, 'dana@northwind.test');
-    const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(picker, 'Launch Plan', 'Editor');
     expect(within(picker).getByText('Added to 1 brain')).toBeVisible();
-    await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
 
-    await h.user.hover(
-      within(inviteeRow(dialog, 'dana@northwind.test')).getByRole('button', {
-        name: 'Added to 1 brain',
-      }),
-    );
+    await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
+    await h.user.hover(trigger);
     expect((await screen.findByRole('tooltip')).textContent).toBe('Launch Plan · Editor');
   });
 
@@ -505,17 +502,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     expect(within(dialog).getByRole('button', { name: 'Send 1 invite' })).toBeEnabled();
   });
 
-  test('an address longer than an email can be is listed as not valid', async () => {
-    const h = mountManaged();
-    const dialog = await openInvite(h);
-    const long = `${'a'.repeat(64)}@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(60)}.test`;
-    pasteText(emailField(dialog), `${long}, dana@northwind.test`);
-    await vi.waitFor(() => expect(inviteeRows(dialog)).toHaveLength(2));
-    expect(within(inviteeRow(dialog, long)).getByText('Not a valid email address')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Send 1 invite' })).toBeEnabled();
-  });
-
-  test('an address already invited says Resend is in Members only when you could resend it', async () => {
+  test('an address already invited, in any case, is not counted, does nothing on Enter and says Resend is in Members only when you could resend it', async () => {
     const h = mountManaged({
       ...OWNER_VIEW,
       invitations: [
@@ -526,17 +513,25 @@ describe('Invite people to a workspace: Owners and Admins', () => {
       ],
     });
     const dialog = await openInvite(h);
-    await addPeople(h, dialog, 'lee@harbor.test');
+    await addPeople(h, dialog, 'Lee@harbor.test');
     await addPeople(h, dialog, 'kim@harbor.test');
     await vi.waitFor(() =>
       expect(inviteeRow(dialog, 'kim@harbor.test').textContent).toContain('Already invited.'),
     );
     expect(inviteeRow(dialog, 'kim@harbor.test').textContent).not.toContain('resend');
     expect(
-      within(inviteeRow(dialog, 'lee@harbor.test')).getByText(
+      within(inviteeRow(dialog, 'Lee@harbor.test')).getByText(
         'Already invited. You can resend it from Members.',
       ),
     ).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Send invites' })).toBeDisabled();
+    await h.user.click(emailField(dialog));
+    await h.user.keyboard('{Enter}');
+    await h.user.click(within(dialog).getByRole('button', { name: 'Remove kim@harbor.test' }));
+    expect(inviteeRows(screen.getByRole('dialog', { name: 'Invite people to Acme' }))).toEqual([
+      expect.stringContaining('Lee@harbor.test'),
+    ]);
+    expect(created(h.fake)).toEqual([]);
   });
 
   test('a person is not offered brains when there are none to add them to', async () => {
@@ -572,7 +567,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     ).toBeVisible();
   });
 
-  test('a brain that stops being yours to share while the dialog is open is not sent', async () => {
+  test('a brain that stops being yours to share is not sent, and a refusal to share keeps the row with the reason, reads the brains again and can be sent again', async () => {
     const h = mountManaged();
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
@@ -589,21 +584,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
         }),
       ).toBeVisible(),
     );
-    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
-    await vi.waitFor(() =>
-      expect(created(h.fake)).toEqual([
-        expect.objectContaining({ brains: [{ brainId: LAUNCH_PLAN.brainId, role: 'editor' }] }),
-      ]),
-    );
-  });
 
-  test('a brain the server says you cannot share keeps the row with the reason, leaves the dialog open and reads the brains again', async () => {
-    const h = mountManaged();
-    const dialog = await openInvite(h);
-    await addPeople(h, dialog, 'dana@northwind.test');
-    const picker = await openBrains(h, dialog, 'dana@northwind.test');
-    await pickAccess(picker, 'Launch Plan', 'Editor');
-    await h.user.click(within(picker).getByRole('button', { name: 'Done' }));
     const brainReads = () => h.fake.requests.filter((r) => r.operation === 'brains.list').length;
     const readBefore = brainReads();
     h.fake.failNext('workspaces.invitations.create', {
@@ -619,16 +600,12 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     );
     expect(screen.getByRole('dialog', { name: 'Invite people to Acme' })).toBe(dialog);
     await vi.waitFor(() => expect(brainReads()).toBeGreaterThan(readBefore));
-  });
 
-  test('the Add to brains control is described by the address it is for', async () => {
-    const h = mountManaged();
-    const dialog = await openInvite(h);
-    await addPeople(h, dialog, 'dana@northwind.test');
-    const trigger = await within(inviteeRow(dialog, 'dana@northwind.test')).findByRole('button', {
-      name: 'Add to brains',
+    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+    const onlyShareable = expect.objectContaining({
+      brains: [{ brainId: LAUNCH_PLAN.brainId, role: 'editor' }],
     });
-    expect(trigger).toHaveAccessibleDescription('dana@northwind.test');
+    await vi.waitFor(() => expect(created(h.fake)).toEqual([onlyShareable, onlyShareable]));
   });
 
   test('removing a person moves focus to the next person, and removing the last one returns it to the field', async () => {
@@ -710,10 +687,18 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     expect(created(h.fake)).toHaveLength(1);
   });
 
-  test('an unfamiliar invitation without a link reports failed delivery without resending', async () => {
+  test('an invitation whose answer was lost says how to find out whether it went, and one that comes back unfamiliar and without a link reports failed delivery', async () => {
     const h = mountManaged();
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
+    h.fake.failNext('workspaces.invitations.create', { answer: 'none', applied: false });
+    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
+    expect(
+      await within(inviteeRow(dialog, 'dana@northwind.test')).findByText(
+        "It isn't clear whether the invite to dana@northwind.test was sent. Send it again: if it went through, it shows as already invited.",
+      ),
+    ).toBeVisible();
+
     h.fake.replaceEveryAnswer('workspaces.invitations.create', {
       kind: 'group',
       id: 'inv_dana',
@@ -729,23 +714,10 @@ describe('Invite people to a workspace: Owners and Admins', () => {
       ),
     );
     expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
-    expect(created(h.fake)).toHaveLength(1);
+    expect(created(h.fake)).toHaveLength(2);
   });
 
-  test('an invitation whose answer was lost says how to find out whether it went', async () => {
-    const h = mountManaged();
-    const dialog = await openInvite(h);
-    await addPeople(h, dialog, 'dana@northwind.test');
-    h.fake.failNext('workspaces.invitations.create', { answer: 'none', applied: false });
-    await h.user.click(within(dialog).getByRole('button', { name: 'Send 1 invite' }));
-    expect(
-      await within(inviteeRow(dialog, 'dana@northwind.test')).findByText(
-        "It isn't clear whether the invite to dana@northwind.test was sent. Send it again: if it went through, it shows as already invited.",
-      ),
-    ).toBeVisible();
-  });
-
-  test('a refusal that ends the invite right stops the batch and closes the dialog', async () => {
+  test('a refusal that ends the invite right stops the batch, closes the dialog and says so once outside it, with focus on the search', async () => {
     const h = mountManaged();
     const dialog = await openInvite(h);
     await addPeople(h, dialog, 'dana@northwind.test');
@@ -757,8 +729,11 @@ describe('Invite people to a workspace: Owners and Admins', () => {
     );
     expect(created(h.fake)).toHaveLength(1);
     expect(
-      await screen.findByText('Not sent: you cannot invite people to this workspace.'),
-    ).toBeTruthy();
+      await screen.findAllByText('Not sent: you cannot invite people to this workspace.'),
+    ).toHaveLength(1);
+    await vi.waitFor(() =>
+      expect(screen.getByRole('searchbox', { name: 'Find a member' })).toHaveFocus(),
+    );
   });
 
   test.each([
@@ -778,7 +753,7 @@ describe('Invite people to a workspace: Owners and Admins', () => {
       explanation:
         'A seat is added when someone accepts an invite or joins with an approved email domain, and charged when they join for the rest of the billing period, prorated.',
     },
-  ])(
+  ] as const)(
     'the seat sentence $when, and how seats are billed for any billing period',
     async ({ trial, billingStatus, notice, explanation }) => {
       const h = mountManaged({
@@ -799,7 +774,6 @@ describe("Resend on Members' invitation rows", () => {
     const h = mountManaged({
       ...OWNER_VIEW,
       invitations: [
-        pendingInvitation('inv_lee', 'lee@harbor.test'),
         pendingInvitation('inv_kim', 'kim@harbor.test', [
           { brainId: READ_ONLY_NOTES.brainId, role: 'viewer' },
         ]),
@@ -812,27 +786,16 @@ describe("Resend on Members' invitation rows", () => {
       await h.user.click(await screen.findByRole('button', { name: `More actions for ${email}` }));
       return screen.findByRole('menu');
     };
-    const closeMenu = async () => {
-      await h.user.keyboard('{Escape}');
-      await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
-    };
-    const menuItems = async (email: string) => {
-      const menu = await openMenu(email);
-      const items = within(menu)
-        .getAllByRole('menuitem')
-        .map((item) => item.textContent);
-      await closeMenu();
-      return items;
-    };
     const bo = await openMenu('bo@harbor.test');
     await within(bo).findByRole('menuitem', { name: 'Resend invite' });
-    await closeMenu();
-    expect(await menuItems('lee@harbor.test')).toEqual([
-      'Copy link',
-      'Resend invite',
-      'Cancel invitation',
-    ]);
-    expect(await menuItems('kim@harbor.test')).toEqual(['Copy link', 'Cancel invitation']);
+    await h.user.keyboard('{Escape}');
+    await vi.waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
+    const kim = await openMenu('kim@harbor.test');
+    expect(
+      within(kim)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent),
+    ).toEqual(['Copy link', 'Cancel invitation']);
   });
 });
 

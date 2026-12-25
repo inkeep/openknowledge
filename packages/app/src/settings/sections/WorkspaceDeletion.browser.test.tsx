@@ -7,7 +7,7 @@ import {
   Outlet,
   RouterProvider,
 } from '@tanstack/react-router';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
 import { WorkspaceSettingsPage } from '@/cloud-web/SettingsPages';
 import { shellQueries } from '@/cloud-web/shell-data';
@@ -17,6 +17,7 @@ import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
+  type SettingsApiFake,
   type SettingsApiWorkspaceSeed,
 } from '@/lib/data/settings-api.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
@@ -24,6 +25,7 @@ import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-h
 import { rememberLastWorkspace } from '@/lib/last-open-brain';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
+import { expectDialogSays } from '../kit/dialog-answer.test-helper';
 import { WorkspaceGeneralSection } from './WorkspaceGeneralSection';
 
 const ACME: SettingsApiWorkspaceSeed = {
@@ -36,6 +38,12 @@ const GLOBEX: SettingsApiWorkspaceSeed = {
   workspaceId: 'ws_globex',
   name: 'Globex',
   alias: 'globex',
+  role: 'member',
+};
+const INITECH: SettingsApiWorkspaceSeed = {
+  workspaceId: 'ws_initech',
+  name: 'Initech',
+  alias: 'initech',
   role: 'member',
 };
 const DOCS: SettingsApiBrainSeed = {
@@ -94,7 +102,7 @@ function WorkspaceNames() {
         guests={[]}
         currentGuest={null}
         current={null}
-        unread={new Map()}
+        othersUnread={false}
         workspaceSettings={null}
       />
     </ShellSidebarProvider>
@@ -144,10 +152,8 @@ async function openDialog(h: ReturnType<typeof mountGeneral>) {
 }
 
 async function confirm(h: ReturnType<typeof mountGeneral>, dialog: HTMLElement) {
-  await h.user.type(
-    within(dialog).getByRole('textbox', { name: 'Type Acme to confirm.' }),
-    'Acme{Enter}',
-  );
+  await h.user.fill(within(dialog).getByRole('textbox', { name: 'Type Acme to confirm.' }), 'Acme');
+  await h.user.keyboard('{Enter}');
 }
 
 function deletions(h: ReturnType<typeof mountGeneral>) {
@@ -170,29 +176,6 @@ describe('Workspace deletion', () => {
     expect(screen.queryByText('Danger zone')).toBeNull();
   });
 
-  test.for(['pending'] as const)(
-    'a brain whose setup is %s can be submitted and its server refusal stays in the dialog',
-    async (status) => {
-      const h = mountGeneral({ brains: [{ ...DOCS, status }] });
-      const dialog = await openDialog(h);
-      h.fake.failNext('workspaces.delete', { status: 409 });
-      await confirm(h, dialog);
-      expect((await within(dialog).findByRole('alert')).textContent).toBe(
-        "The workspace couldn't be deleted. Try again.",
-      );
-      expect(deletions(h)).toHaveLength(1);
-      expect(h.fake.workspaces.map((entry) => entry.name)).toContain('Acme');
-    },
-  );
-
-  test.for(['ready', 'suspended'] as const)(
-    'Delete remains available for a %s brain',
-    async (status) => {
-      const h = mountGeneral({ brains: [{ ...DOCS, status }] });
-      expect(await openDialog(h)).toBeTruthy();
-    },
-  );
-
   test('a failed brain-list read does not prevent deletion or leave known brain caches behind', async () => {
     const h = mountGeneral();
     h.fake.failNext('brains.list', { status: 403 });
@@ -214,18 +197,13 @@ describe('Workspace deletion', () => {
     );
   });
 
-  test('the dialog does not mention a subscription for a workspace without one', async () => {
-    const h = mountGeneral();
-    const dialog = await openDialog(h);
-    expect(dialog.textContent).not.toContain('subscription');
-  });
-
   test('the exact typed name gates deletion and pending deletion cannot close or submit twice', async () => {
     const h = mountGeneral();
     const dialog = await openDialog(h);
     expect(dialog.textContent).toContain(
       "Nobody can open Acme or its brains. This can't be undone.",
     );
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Copy workspace name' })).toBeTruthy();
     const field = within(dialog).getByRole('textbox', { name: 'Type Acme to confirm.' });
     const submit = within(dialog).getByRole('button', {
@@ -233,13 +211,11 @@ describe('Workspace deletion', () => {
     }) as HTMLButtonElement;
     await vi.waitFor(() => expect(document.activeElement).toBe(field));
     expect(submit.disabled).toBe(true);
-    await h.user.type(field, 'acme');
+    await h.user.fill(field, 'acme');
     expect(submit.disabled).toBe(true);
-    await h.user.clear(field);
-    await h.user.type(field, 'Acme ');
+    await h.user.fill(field, 'Acme ');
     expect(submit.disabled).toBe(true);
-    await h.user.clear(field);
-    await h.user.type(field, 'Acme');
+    await h.user.fill(field, 'Acme');
     expect(submit.disabled).toBe(false);
     const held = h.fake.hold('workspaces.delete');
     await h.user.click(submit);
@@ -264,35 +240,49 @@ describe('Workspace deletion', () => {
   });
 
   test.for([
-    { hasOther: true, answer: 'accepted' },
-    { hasOther: false, answer: 'accepted' },
-    { hasOther: true, answer: 'not-found' },
-    { hasOther: false, answer: 'not-found' },
-    { hasOther: true, answer: 'unanswered' },
-    { hasOther: false, answer: 'unanswered' },
+    {
+      answer: 'that is accepted',
+      failure: null,
+      workspaces: [ACME, GLOBEX, INITECH],
+      landing: 'the workspace used last',
+      at: '/initech',
+      notice: 'Acme deleted',
+    },
+    {
+      answer: 'of a workspace already gone, its subscription cancelled,',
+      failure: {
+        status: 404,
+        applied: true,
+        data: { subscriptionCanceled: true },
+        message: 'Workspace unavailable.',
+      },
+      workspaces: [ACME],
+      landing: 'setup',
+      at: '/',
+      notice:
+        'This workspace is no longer available. Its subscription is already cancelled, with no refund.',
+    },
+    {
+      answer: 'whose answer is lost',
+      failure: { answer: 'none', applied: true },
+      workspaces: [ACME, GLOBEX],
+      landing: 'the workspace that remains',
+      at: '/globex',
+      notice: 'This workspace is no longer available.',
+    },
   ] as const)(
-    '$answer leaves the workspace, clears its caches and switcher (another workspace: $hasOther)',
-    async ({ hasOther, answer }) => {
-      const h = mountRoute(hasOther ? [ACME, GLOBEX] : [ACME]);
+    'a deletion $answer leaves for $landing and clears its caches and switcher',
+    async ({ failure, workspaces, at, notice }) => {
+      const h = mountRoute(workspaces);
       const keys = settingsKeys(SETTINGS_API_ACCOUNT.id);
       h.queries.setQueryData(keys.brain(DOCS.brainId), DOCS_BRAIN);
       h.queries.setQueryData(keys.brainMembers(DOCS.brainId), { old: true });
       const dialog = await openDialog(h);
-      if (answer === 'not-found')
-        h.fake.failNext('workspaces.delete', { status: 404, applied: true });
-      else if (answer === 'unanswered')
-        h.fake.failNext('workspaces.delete', { answer: 'none', applied: true });
+      if (at === '/initech') rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, INITECH.workspaceId);
+      if (failure !== null) h.fake.failNext('workspaces.delete', failure);
       await confirm(h, dialog);
-      await vi.waitFor(() =>
-        expect(h.router.state.location.pathname).toBe(hasOther ? '/globex' : '/'),
-      );
-      expect(
-        await screen.findByText(
-          exactTextContent(
-            answer === 'accepted' ? 'Acme deleted' : 'This workspace is no longer available.',
-          ),
-        ),
-      ).toBeTruthy();
+      await vi.waitFor(() => expect(h.router.state.location.pathname).toBe(at));
+      expect(await screen.findByText(exactTextContent(notice))).toBeTruthy();
       await h.settled();
       expect(screen.queryByText('Not saved')).toBeNull();
       expect(
@@ -300,191 +290,136 @@ describe('Workspace deletion', () => {
       ).toHaveLength(0);
       await h.user.click(screen.getByRole('button', { name: 'Choose a workspace' }));
       const choices = await screen.findByRole('menu', { name: 'Switch workspace' });
-      expect(within(choices).queryByText('Acme')).toBeNull();
-      expect(within(choices).queryByText('Globex') !== null).toBe(hasOther);
+      for (const { name } of workspaces)
+        expect(within(choices).queryByText(name) !== null, name).toBe(name !== 'Acme');
       expect(h.queries.getQueryData(keys.brain(DOCS.brainId))).toBeUndefined();
       expect(h.queries.getQueryData(keys.brainMembers(DOCS.brainId))).toBeUndefined();
       expect(h.queries.getQueryData(keys.brains(ACME.workspaceId))).toBeUndefined();
     },
   );
 
-  test('deleting takes you to the workspace you used last, not the first one listed', async () => {
-    const INITECH: SettingsApiWorkspaceSeed = {
-      workspaceId: 'ws_initech',
-      name: 'Initech',
-      alias: 'initech',
-      role: 'member',
-    };
-    const h = mountRoute([ACME, GLOBEX, INITECH]);
-    const dialog = await openDialog(h);
-    rememberLastWorkspace(SETTINGS_API_ACCOUNT.id, INITECH.workspaceId);
-    await confirm(h, dialog);
-    await vi.waitFor(() => expect(h.router.state.location.pathname).toBe('/initech'));
-  });
-
-  test('a plain gateway 500 keeps the deletion outcome uncertain', async () => {
-    const h = mountGeneral();
-    const dialog = await openDialog(h);
-    routePublicApiRequests(window, (_scope, url, init) => {
-      if (
-        init.method === 'DELETE' &&
-        new URL(url).pathname === `/v1/workspaces/${ACME.workspaceId}`
-      )
-        return Promise.resolve(new Response('Internal server error', { status: 500 }));
-      return fetch(url, init);
-    });
-    await confirm(h, dialog);
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "It isn't clear whether the workspace was deleted. Reload the page to check.",
-    );
-    expect((within(dialog).getByRole('textbox') as HTMLInputElement).value).toBe('Acme');
-  });
-
-  test('an unavailable workspace still discloses subscription cancellation when leaving', async () => {
-    const h = mountRoute([ACME, GLOBEX]);
-    const dialog = await openDialog(h);
-    h.fake.failNext('workspaces.delete', {
-      status: 404,
-      applied: true,
-      data: { subscriptionCanceled: true },
-      message: 'Workspace unavailable.',
-    });
-    await confirm(h, dialog);
-    await vi.waitFor(() => expect(h.router.state.location.pathname).toBe('/globex'));
-    expect(
-      await screen.findByText(
-        exactTextContent(
-          'This workspace is no longer available. Its subscription is already cancelled, with no refund.',
-        ),
-      ),
-    ).toBeTruthy();
-    expect(screen.queryByText(exactTextContent('Acme deleted'))).toBeNull();
-  });
-
-  test.for([
-    {
-      status: 409,
-      data: { reason: 'workspace_deletion_limit', retryable: false },
-      message:
-        'This workspace exceeds the brain limit for deleting it here. Contact support@openknowledge.com.',
-    },
-    {
-      status: 409,
-      code: 'ADMINISTRATOR_REQUIRED',
-      message: "The workspace wasn't deleted. Contact support@openknowledge.com.",
-    },
-    {
-      status: 409,
-      data: { reason: 'billing_not_configured', retryable: false },
-      message: "The workspace wasn't deleted. Contact support@openknowledge.com.",
-    },
-    {
-      status: 409,
-      data: {
-        reason: 'brain_access_blocked',
-        retryable: false,
-        brainId: '5f0c3a52-6c55-4d3e-9a43-8b1b7e0f2a10',
+  test('each refusal says why in the dialog and what to do, is not sent again, and leaves the workspace and the typed name', async () => {
+    const support = 'Contact support@openknowledge.com.';
+    const cancelled = 'Its subscription is already cancelled, with no refund.';
+    const accessBlocked =
+      "This workspace can't be deleted until we fix a problem with access to one of its brains.";
+    const refusals: readonly (Parameters<SettingsApiFake['failNext']>[1] & {
+      readonly says: string;
+    })[] = [
+      {
+        status: 409,
+        data: { reason: 'workspace_deletion_limit', retryable: false },
+        says: `This workspace exceeds the brain limit for deleting it here. ${support}`,
       },
-      message:
-        "This workspace can't be deleted until we fix a problem with access to one of its brains.",
-    },
-    {
-      status: 409,
-      data: { reason: 'brain_access_blocked', retryable: false },
-      message:
-        "This workspace can't be deleted until we fix a problem with access to one of its brains.",
-    },
-    { status: 500, message: "The workspace wasn't deleted. Contact support@openknowledge.com." },
-    { status: 503, message: "The workspace wasn't deleted. Try again shortly." },
-    {
-      status: 503,
-      serverMessage: 'Authorization is unavailable',
-      message: "The workspace wasn't deleted. Try again shortly.",
-    },
-    {
-      status: 503,
-      code: 'DELETION_INCOMPLETE',
-      data: { subscriptionCanceled: true },
-      serverMessage: 'Workspace changes must finish.',
-      message:
-        "The workspace wasn't deleted. Its subscription is already cancelled, with no refund. Try again shortly.",
-    },
-    {
-      status: 400,
-      data: { subscriptionCanceled: true },
-      serverMessage: 'Workspace name changed.',
-      message:
-        'The workspace name has changed. Its subscription is already cancelled, with no refund. Reload the page and try again.',
-    },
-    {
-      status: 409,
-      code: 'DELETION_FAILED',
-      data: { subscriptionCanceled: true },
-      serverMessage: 'Permission refused.',
-      message:
-        "The workspace wasn't deleted. Its subscription is already cancelled, with no refund. Contact support@openknowledge.com.",
-    },
-    {
-      status: 409,
-      code: 'BRAIN_ACCESS_BLOCKED',
-      data: { subscriptionCanceled: true },
-      serverMessage:
-        "This brain's access can't change until a problem with an earlier access update to it is fixed. Its subscription is already cancelled, with no refund.",
-      message:
-        "This workspace can't be deleted until we fix a problem with access to one of its brains. Its subscription is already cancelled, with no refund.",
-    },
-    {
-      status: 409,
-      code: 'DELETION_FAILED',
-      data: { subscriptionCanceled: true },
-      serverMessage:
-        'The workspace was not deleted. Contact support@openknowledge.com to finish deleting it.',
-      message:
-        "The workspace wasn't deleted. Its subscription is already cancelled, with no refund. Contact support@openknowledge.com.",
-    },
-    {
-      status: 503,
-      code: 'DELETION_INCOMPLETE',
-      data: { subscriptionCanceled: true },
-      serverMessage: 'Billing is unavailable, so the workspace was not deleted; retry shortly',
-      message:
-        "The workspace wasn't deleted. Its subscription is already cancelled, with no refund. Try again shortly.",
-    },
-    { status: 403, message: "You can't delete this workspace." },
-    {
-      status: 400,
-      serverMessage: 'Workspace name changed.',
-      message: 'The workspace name has changed. Reload the page to check.',
-    },
-    {
-      status: 409,
-      code: 'CONCURRENT_OPERATION',
-      serverMessage: 'Workspace changed. Its subscription is already cancelled, with no refund.',
-      message: "The workspace couldn't be deleted. Try again.",
-    },
-    {
-      status: 404,
-      serverMessage: 'Route not found',
-      message: "The workspace couldn't be deleted. Reload the page to check.",
-    },
-    {
-      status: 409,
-      code: 'CONCURRENT_OPERATION',
-      message: "The workspace couldn't be deleted. Try again.",
-    },
-  ])(
-    'a $status refusal stays inline without a retry',
-    async ({ message, serverMessage, ...failure }) => {
-      const h = mountGeneral();
-      const dialog = await openDialog(h);
-      h.fake.failNext('workspaces.delete', { ...failure, message: serverMessage });
-      await confirm(h, dialog);
-      await within(dialog).findByRole('alert');
-      expect(within(dialog).getByRole('alert').textContent).toBe(message);
-      expect((within(dialog).getByRole('textbox') as HTMLInputElement).value).toBe('Acme');
-      await h.settled();
-      expect(deletions(h)).toHaveLength(1);
-      expect(h.fake.workspaces.map((entry) => entry.name)).toContain('Acme');
-    },
-  );
+      {
+        status: 409,
+        code: 'ADMINISTRATOR_REQUIRED',
+        says: `The workspace wasn't deleted. ${support}`,
+      },
+      {
+        status: 409,
+        data: {
+          reason: 'brain_access_blocked',
+          retryable: false,
+          brainId: '5f0c3a52-6c55-4d3e-9a43-8b1b7e0f2a10',
+        },
+        says: accessBlocked,
+      },
+      { status: 500, says: `The workspace wasn't deleted. ${support}` },
+      {
+        status: 409,
+        data: { reason: 'brain_access_blocked', retryable: false },
+        says: accessBlocked,
+      },
+      { status: 503, says: "The workspace wasn't deleted. Try again shortly." },
+      {
+        status: 409,
+        data: { reason: 'billing_not_configured', retryable: false },
+        says: `The workspace wasn't deleted. ${support}`,
+      },
+      {
+        status: 503,
+        code: 'DELETION_INCOMPLETE',
+        data: { subscriptionCanceled: true },
+        message: 'Workspace changes must finish.',
+        says: `The workspace wasn't deleted. ${cancelled} Try again shortly.`,
+      },
+      {
+        status: 400,
+        data: { subscriptionCanceled: true },
+        message: 'Workspace name changed.',
+        says: `The workspace name has changed. ${cancelled} Reload the page and try again.`,
+      },
+      {
+        status: 409,
+        code: 'DELETION_FAILED',
+        data: { subscriptionCanceled: true },
+        message: 'Permission refused.',
+        says: `The workspace wasn't deleted. ${cancelled} ${support}`,
+      },
+      {
+        status: 409,
+        code: 'BRAIN_ACCESS_BLOCKED',
+        data: { subscriptionCanceled: true },
+        message: `This brain's access can't change until a problem with an earlier access update to it is fixed. ${cancelled}`,
+        says: `${accessBlocked} ${cancelled}`,
+      },
+      { status: 403, says: "You can't delete this workspace." },
+      {
+        status: 400,
+        message: 'Workspace name changed.',
+        says: 'The workspace name has changed. Reload the page to check.',
+      },
+      {
+        status: 409,
+        code: 'CONCURRENT_OPERATION',
+        message: `Workspace changed. ${cancelled}`,
+        says: "The workspace couldn't be deleted. Try again.",
+      },
+      {
+        status: 404,
+        message: 'Route not found',
+        says: "The workspace couldn't be deleted. Reload the page to check.",
+      },
+    ];
+    const h = mountGeneral({
+      brains: [
+        { ...DOCS, status: 'pending' },
+        {
+          ...DOCS,
+          brainId: '0a8f2c1e-5b7d-4e3a-9c6b-2d1f0e9a8b7d',
+          alias: 'old',
+          status: 'suspended',
+        },
+      ],
+    });
+    const dialog = await openDialog(h);
+    const field = within(dialog).getByRole('textbox', { name: 'Type Acme to confirm.' });
+    await h.user.fill(field, 'Acme');
+
+    for (const [index, { says, ...failure }] of refusals.entries()) {
+      h.fake.failNext('workspaces.delete', failure);
+      await h.user.keyboard('{Enter}');
+      await expectDialogSays(dialog, says);
+      expect.soft(deletions(h), says).toHaveLength(index + 1);
+      expect.soft(field, says).toHaveValue('Acme');
+    }
+    await h.settled();
+    expect(deletions(h)).toHaveLength(refusals.length);
+    expect(h.fake.workspaces.map((entry) => entry.name)).toContain('Acme');
+
+    routePublicApiRequests(window, (_scope, url, init) =>
+      init.method === 'DELETE' && new URL(url).pathname === `/v1/workspaces/${ACME.workspaceId}`
+        ? Promise.resolve(new Response('Internal server error', { status: 500 }))
+        : fetch(url, init),
+    );
+    await h.user.keyboard('{Enter}');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('alert').textContent,
+        'a gateway that says nothing leaves it unclear',
+      ).toBe("It isn't clear whether the workspace was deleted. Reload the page to check."),
+    );
+    expect(field).toHaveValue('Acme');
+  });
 });

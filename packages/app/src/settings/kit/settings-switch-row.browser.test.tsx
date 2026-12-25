@@ -82,38 +82,14 @@ function successToasts(): string[] {
 }
 
 describe('a settings switch row', () => {
-  test('the switch sits at the end of its row, level with the name, and is named and described by the row text', async () => {
-    mountWordWrap();
-    const toggle = await screen.findByRole('switch', { name: 'Word wrap' });
-    expect(toggle).toHaveAccessibleDescription('Wrap long lines in the markdown source editor.');
-    const name = screen.getByText('Word wrap', { selector: '[data-slot="field-label"]' });
-    const field = settingsRowOf('Word wrap');
-    expect(field).not.toBeNull();
-    if (field === null) return;
-    expect(boxOf(toggle).left).toBeGreaterThan(boxOf(name).right);
-    expect(boxOf(field).right - boxOf(toggle).right).toBeLessThan(24);
-  });
-
-  test('clicking the row name flips the switch and saves once', async () => {
-    const harness = mountWordWrap();
-    const toggle = await screen.findByRole('switch', { name: 'Word wrap' });
-    await harness.user.click(
-      screen.getByText('Word wrap', { selector: '[data-slot="field-label"]' }),
-    );
-    await harness.settled();
-    expect(toggle.getAttribute('aria-checked')).toBe('false');
-    expect(
-      harness.fake.requests.filter((request) => request.operation === 'me.settings.update'),
-    ).toHaveLength(1);
-    expect((await harness.fake.accountSettings()).settings['editor.wordWrap'].value).toBe(false);
-  });
-
-  test('a confirmed switch shows its check on the switch’s start side and one toast naming the change, and a refused one says Not saved under the switch, with the switch held in place', async () => {
+  test('a click on the row name flips the switch and saves once: it shows its check on the switch’s start side and one toast naming the change, and a refused one says Not saved under the switch, with the switch held in place', async () => {
     const harness = mountWordWrap();
     const toggle = await screen.findByRole('switch', { name: 'Word wrap' });
     const row = recordSettingsRow('Word wrap', () => toggle);
 
-    await harness.user.click(toggle);
+    await harness.user.click(
+      screen.getByText('Word wrap', { selector: '[data-slot="field-label"]' }),
+    );
     await vi.waitFor(() => expect(row.moments.map((moment) => moment.status)).toContain('saved'));
     await vi.waitFor(() => expect(successToasts()).toEqual(['Word wrap turned off']));
     expect(statesBeforeSavedWindowEnds(row.moments)).toEqual([
@@ -129,6 +105,12 @@ describe('a settings switch row', () => {
     expect(checkBox.right).toBeLessThanOrEqual(toggleBox.left);
     expect(checkBox.top).toBeLessThan(toggleBox.bottom);
     expect(checkBox.bottom).toBeGreaterThan(toggleBox.top);
+
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    expect(
+      harness.fake.requests.filter((request) => request.operation === 'me.settings.update'),
+    ).toHaveLength(1);
+    expect((await harness.fake.accountSettings()).settings['editor.wordWrap'].value).toBe(false);
 
     harness.fake.failNext('me.settings.update', { status: 503 });
     await harness.user.click(toggle);

@@ -9,7 +9,7 @@ import {
   settingsAnswerFromStore,
 } from '@inkeep/openknowledge-core/settings';
 import { I18nProvider } from '@lingui/react';
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { type BrainEntry, enterBrain } from '@/lib/brain-scope';
@@ -71,27 +71,20 @@ async function pick(option: string) {
   await userEvent.click(await screen.findByRole('option', { name: option }));
 }
 
-test('the row shows the answer the chat prompt saved for this brain', async () => {
-  await mount(cloudBrain(), { [CLOUD_ID]: 'trusted' });
-  await waitFor(async () =>
-    expect(await screen.findByRole('combobox', { name: 'Agent config files' })).toHaveTextContent(
-      'Allowed',
-    ),
-  );
-});
+test('the row shows the answer the chat prompt saved for this brain, and a pick changes it for this brain alone', async () => {
+  const device = await mount(cloudBrain(), { other: 'trusted', [CLOUD_ID]: 'trusted' });
+  const row = await screen.findByRole('combobox', { name: 'Agent config files' });
+  await waitFor(() => expect(row).toHaveTextContent('Allowed'));
 
-test('picking Not allowed saves it for this brain and keeps other brains', async () => {
-  const device = await mount(cloudBrain(), { other: 'trusted' });
   await pick('Not allowed');
   await waitFor(async () =>
     expect(await saved(device)).toEqual({ other: 'trusted', [CLOUD_ID]: 'declined' }),
   );
-});
+  await waitFor(() => expect(row).toHaveTextContent('Not allowed'));
 
-test('picking Ask first forgets the answer so the next chat asks again', async () => {
-  const device = await mount(cloudBrain(), { other: 'trusted', [CLOUD_ID]: 'declined' });
   await pick('Ask first');
   await waitFor(async () => expect(await saved(device)).toEqual({ other: 'trusted' }));
+  await waitFor(() => expect(row).toHaveTextContent('Ask first'));
 });
 
 test.each([
@@ -189,8 +182,14 @@ test('a pick keeps the last answers this window could read when it has since hea
   );
 });
 
-test('only a Team brain says teammates can change the files', async () => {
+test('only a Cloud brain warns that teammates can change the files that run commands here', async () => {
+  const warning =
+    /can run commands on this computer\. Teammates who can edit this brain can add or change them\./;
+  await mount(cloudBrain());
+  expect(await screen.findByText(warning)).toBeVisible();
+
+  cleanup();
   await mount(localBrain());
-  await screen.findByRole('combobox', { name: 'Agent config files' });
-  expect(document.body.textContent).not.toContain('Teammates');
+  expect(await screen.findByText(/can run commands on this computer\./)).toBeVisible();
+  expect(screen.queryByText(warning)).toBeNull();
 });

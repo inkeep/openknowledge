@@ -2,6 +2,7 @@ import { act, cleanup } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import {
   AlertDialog,
@@ -15,28 +16,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '.
 import { recordCloseWatchers } from './close-watcher.test-helper';
 import { ShellSidebar, ShellSidebarProvider, ShellSidebarTrigger } from './shell-sidebar';
 
+reduceMotionInThisFile();
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
-});
-
-test('a back gesture closes the open dialog and leaves the next back gesture to the browser', async () => {
-  const closeRequests = recordCloseWatchers();
-  renderWithI18n(
-    <Dialog>
-      <DialogTrigger>Open</DialogTrigger>
-      <DialogContent>
-        <DialogTitle>Rename page</DialogTitle>
-      </DialogContent>
-    </Dialog>,
-  );
-  await userEvent.click(page.getByRole('button', { name: 'Open' }));
-  await expect.element(page.getByRole('dialog', { name: 'Rename page' })).toBeVisible();
-
-  await closeRequests.sendBackGesture();
-
-  await expect.element(page.getByRole('dialog', { name: 'Rename page' })).not.toBeInTheDocument();
-  expect(closeRequests.liveWatchers()).toBe(0);
 });
 
 test('a back gesture with a select open in the dialog closes only the select, and the next one closes the dialog', async () => {
@@ -99,37 +83,29 @@ function DiscardConfirmation() {
   );
 }
 
-test('stacked dialogs share one close watcher, and back gestures close them top first', async () => {
+test('Escape and back gestures close stacked dialogs top first, and once the last is closed by hand a back gesture goes to the browser', async () => {
   const closeRequests = recordCloseWatchers();
   renderWithI18n(<DiscardConfirmation />);
-  await userEvent.click(page.getByRole('button', { name: 'Discard' }));
-  await expect.element(page.getByRole('alertdialog', { name: 'Discard changes?' })).toBeVisible();
-  expect(closeRequests.liveWatchers()).toBe(1);
+  const discard = page.getByRole('button', { name: 'Discard' });
+  const confirmation = page.getByRole('alertdialog', { name: 'Discard changes?' });
+  const editor = page.getByRole('dialog', { name: 'Edit link' });
 
-  await closeRequests.sendBackGesture();
-
-  await expect
-    .element(page.getByRole('alertdialog', { name: 'Discard changes?' }))
-    .not.toBeInTheDocument();
-  await expect.element(page.getByRole('dialog', { name: 'Edit link' })).toBeVisible();
-
-  await closeRequests.sendBackGesture();
-
-  await expect.element(page.getByRole('dialog', { name: 'Edit link' })).not.toBeInTheDocument();
-});
-
-test('one Escape press closes only the top of two stacked dialogs', async () => {
-  recordCloseWatchers();
-  renderWithI18n(<DiscardConfirmation />);
-  await userEvent.click(page.getByRole('button', { name: 'Discard' }));
-  await expect.element(page.getByRole('alertdialog', { name: 'Discard changes?' })).toBeVisible();
+  for (const close of [
+    () => userEvent.keyboard('{Escape}'),
+    () => closeRequests.sendBackGesture(),
+  ]) {
+    await userEvent.click(discard);
+    await expect.element(confirmation).toBeVisible();
+    expect(closeRequests.liveWatchers()).toBe(1);
+    await close();
+    await expect.element(confirmation).not.toBeInTheDocument();
+    await expect.element(editor).toBeVisible();
+  }
 
   await userEvent.keyboard('{Escape}');
 
-  await expect
-    .element(page.getByRole('alertdialog', { name: 'Discard changes?' }))
-    .not.toBeInTheDocument();
-  await expect.element(page.getByRole('dialog', { name: 'Edit link' })).toBeVisible();
+  await expect.element(editor).not.toBeInTheDocument();
+  expect(closeRequests.liveWatchers()).toBe(0);
 });
 
 test('a back gesture closes an alert dialog opened on its own', async () => {

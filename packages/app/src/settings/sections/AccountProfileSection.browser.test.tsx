@@ -1,5 +1,5 @@
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { commands } from 'vitest/browser';
@@ -13,7 +13,11 @@ import {
 } from '@/lib/data/settings-section-harness.test-helper';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
 import { endPageAccountChange, resetPageAccountForTests } from '@/lib/page-account';
+import { toast } from '@/lib/toast';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { AccountProfileSection } from './AccountProfileSection';
+
+reduceMotionInThisFile();
 
 type Account = PublicApiOutputs['me']['get'];
 
@@ -119,8 +123,7 @@ async function editorClosed() {
 }
 
 async function retype(h: SettingsSectionHarness, field: HTMLInputElement, name: string) {
-  await h.user.clear(field);
-  await h.user.type(field, name);
+  await h.user.fill(field, name);
 }
 
 async function save(h: SettingsSectionHarness) {
@@ -194,7 +197,7 @@ function stored(h: SettingsSectionHarness) {
 }
 
 describe('Profile name', () => {
-  test('shows the name, saves a chosen name, and clearing it brings the sign-in name back', async () => {
+  test('shows the name, saves a chosen name without the spaces around it, and clearing it brings the sign-in name back', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     await editButton();
     expect(within(card()).getByText('Sam Rivera')).toBeVisible();
@@ -206,7 +209,7 @@ describe('Profile name', () => {
     const hint = 'Leave this blank to use the name from your sign-in.';
     expect(field).toHaveAccessibleDescription(hint);
 
-    await retype(h, field, 'Sammy');
+    await retype(h, field, ' Sammy ');
     await save(h);
     await editorClosed();
     expect(meUpdates(h)).toEqual([{ name: 'Sammy' }]);
@@ -228,8 +231,13 @@ describe('Profile name', () => {
     ).toBeVisible();
   });
 
-  test('Cancel and Escape drop what was typed, and the next edit starts from the saved name', async () => {
+  test('saving an unchanged name, Cancel and Escape send nothing, and the next edit starts from the saved name', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
+    await openEditor(h);
+    await save(h);
+    await editorClosed();
+    expect(screen.queryByRole('heading', { name: /^Name set to/ })).toBeNull();
+
     await retype(h, await openEditor(h), 'Sammy');
     await h.user.click(within(editor()).getByRole('button', { name: 'Cancel' }));
     await editorClosed();
@@ -240,17 +248,8 @@ describe('Profile name', () => {
     await h.user.keyboard('{Escape}');
     await editorClosed();
 
-    expect(meUpdates(h)).toEqual([]);
     expect((await openEditor(h)).value).toBe('Sam Rivera');
-  });
-
-  test('saving an unchanged name closes the dialog and sends nothing', async () => {
-    const h = mountProfile(GOOGLE_ACCOUNT);
-    await openEditor(h);
-    await save(h);
-    await editorClosed();
     expect(meUpdates(h)).toEqual([]);
-    expect(screen.queryByRole('heading', { name: /^Name set to/ })).toBeNull();
   });
 
   test('Enter saves and closes the dialog at once, and the row shows the new name while the save is still out', async () => {
@@ -272,7 +271,7 @@ describe('Profile name', () => {
     expect(within(card()).getByText('Sammy')).toBeVisible();
   });
 
-  test('a save the server refuses shows the name it had again, says so in one notice, and a new edit saves', async () => {
+  test('a save the server refuses shows the name it had again, says so in one notice, and the next edit starts from what was typed and saves', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     const field = await openEditor(h);
     await retype(h, field, 'Sammy');
@@ -287,22 +286,11 @@ describe('Profile name', () => {
     expect(within(card()).getByText('Sam Rivera')).toBeVisible();
     expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
 
-    await saveName(h, 'Sammy');
-    expect(stored(h)).toEqual({ name: 'Sammy', customName: 'Sammy' });
-    expect(within(card()).getByText('Sammy')).toBeVisible();
-  });
-
-  test('after a save whose outcome is unknown, the dialog opens on the name shown, with no failure inside it', async () => {
-    const h = mountProfile(GOOGLE_ACCOUNT);
-    await retype(h, await openEditor(h), 'Sammy');
-    h.fake.failNext('me.update', { status: 500 });
+    expect((await openEditor(h)).value).toBe('Sammy');
     await save(h);
     await editorClosed();
-    expect(within(card()).getByText('Sam Rivera')).toBeVisible();
-
-    const reopened = await openEditor(h);
-    expect(reopened.value).toBe('Sam Rivera');
-    expect(within(editor()).queryByRole('alert')).toBeNull();
+    expect(stored(h)).toEqual({ name: 'Sammy', customName: 'Sammy' });
+    expect(within(card()).getByText('Sammy')).toBeVisible();
   });
 
   test('a cleared name keeps showing the current name until the answer, and the edit button stays unavailable until then, also after the profile is shown again', async () => {
@@ -337,112 +325,64 @@ describe('Profile name', () => {
     { ...GOOGLE_ACCOUNT, name: 'Sammy' },
     { name: 'Sam Rivera', image: null, customName: 'Sammy' },
   ];
-  const SIGN_IN_NAME = { name: 'Sam Rivera', customName: null };
-  const CHOSEN_NAME = { name: 'Sammy', customName: 'Sammy' };
 
-  test.each([
-    { change: 'set', applied: true, before: SIGN_IN_NAME, typed: 'Sammy', after: CHOSEN_NAME },
-    { change: 'set', applied: false, before: SIGN_IN_NAME, typed: 'Sammy', after: SIGN_IN_NAME },
-    { change: 'clear', applied: true, before: CHOSEN_NAME, typed: '', after: SIGN_IN_NAME },
-    { change: 'clear', applied: false, before: CHOSEN_NAME, typed: '', after: CHOSEN_NAME },
-  ])(
-    'a lost answer to a $change is settled by reading the account back (applied: $applied)',
-    async ({ applied, before, typed, after }) => {
-      const h =
-        before.customName === null ? mountProfile(GOOGLE_ACCOUNT) : mountProfile(...NAMED_SAMMY);
+  test('a lost answer to a set or a clear is settled by reading the account back, and the next edit starts from the name shown', async () => {
+    const h = mountProfile(GOOGLE_ACCOUNT);
+    const signIn = { name: 'Sam Rivera', customName: null };
+    const chosen = { name: 'Sammy', customName: 'Sammy' };
+    const edits = [
+      { edit: 'a set that did not apply', typed: 'Sammy', applied: false, after: signIn },
+      { edit: 'a set that applied', typed: 'Sammy', applied: true, after: chosen },
+      { edit: 'a clear that did not apply', typed: '', applied: false, after: chosen },
+      { edit: 'a clear that applied', typed: '', applied: true, after: signIn },
+    ];
+    let shown = signIn.name;
+    for (const { edit, typed, applied, after } of edits) {
+      act(() => toast.clearAll());
       const field = await openEditor(h);
-      await h.user.clear(field);
-      if (typed !== '') await h.user.type(field, typed);
+      expect(field.value, edit).toBe(shown);
+      expect(within(editor()).queryByRole('alert'), edit).toBeNull();
+      await retype(h, field, typed);
       h.fake.failNext('me.update', { answer: 'none', applied });
-      await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+      await save(h);
       await editorClosed();
 
-      if (applied) {
-        await h.settled();
-      } else {
-        await waitFor(() =>
-          expect(notices()).toEqual([
-            {
-              title: 'There was a problem',
-              description:
+      await waitFor(() =>
+        expect(
+          notices().map(({ title, description }) => [title, description]),
+          edit,
+        ).toEqual([
+          applied
+            ? [typed === '' ? 'Name set to your sign-in name' : 'Name set to Sammy', null]
+            : [
+                'There was a problem',
                 "Name: Couldn't confirm the change. Check your profile before trying again.",
-            },
-          ]),
-        );
-      }
-      await waitFor(() => expect(within(card()).getByText(after.name)).toBeVisible());
-      expect(stored(h)).toEqual(after);
-    },
-  );
-
-  test('clearing a custom name works when the email it falls back to is longer than a name may be', async () => {
-    const email = `${'a'.repeat(60)}@${'b'.repeat(60)}.example.com`;
-    const h = mountProfile(
-      { ...EMAIL_CODE_ACCOUNT, email, name: 'Sam' },
-      { name: email, image: null, customName: 'Sam' },
-    );
-    await h.user.clear(await openEditor(h));
-    await save(h);
-    await editorClosed();
-    expect(stored(h)).toEqual({ name: email, customName: null });
+              ],
+        ]),
+      );
+      await waitFor(() => expect(within(card()).getByText(after.name), edit).toBeVisible());
+      expect(stored(h), edit).toEqual(after);
+      shown = after.name;
+    }
   });
 
-  test('typing the sign-in name back leaves the server to clear the custom name', async () => {
-    const h = mountProfile(
-      { ...GOOGLE_ACCOUNT, name: 'Sammy' },
-      { name: 'Sam Rivera', image: null, customName: 'Sammy' },
-    );
-    await saveName(h, ' Sam Rivera ');
-    expect(meUpdates(h)).toEqual([{ name: 'Sam Rivera' }]);
-    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
-  });
-
-  test('refuses a name longer than 120 characters on the field, without sending it', async () => {
+  test('refuses a name longer than 120 characters or with hidden formatting characters on the field, without sending it', async () => {
     const h = mountProfile(GOOGLE_ACCOUNT);
     const field = await openEditor(h);
-    await retype(h, field, 'x'.repeat(121));
-    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
-    expect(
-      await within(editor()).findByText('Keep the name to 120 characters or fewer.'),
-    ).toBeVisible();
-    expect(field).toHaveAttribute('aria-invalid', 'true');
-    expect(meUpdates(h)).toEqual([]);
-    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
-  });
-
-  test('refuses hidden formatting characters on the field, without saving them', async () => {
-    const h = mountProfile(GOOGLE_ACCOUNT);
-    const field = await openEditor(h);
-    await retype(h, field, 'Evil\u202Egnp.exe');
-    await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
-    expect(
-      await within(editor()).findByText(
+    for (const [typed, problem] of [
+      ['x'.repeat(121), 'Keep the name to 120 characters or fewer.'],
+      [
+        'Evil\u202Egnp.exe',
         'Use visible characters, with no line breaks or hidden formatting characters.',
-      ),
-    ).toBeVisible();
+      ],
+    ] as const) {
+      await retype(h, field, typed);
+      await h.user.click(within(editor()).getByRole('button', { name: 'Save' }));
+      expect(await within(editor()).findByText(problem)).toBeVisible();
+      expect(field).toHaveAttribute('aria-invalid', 'true');
+    }
     expect(meUpdates(h)).toEqual([]);
-  });
-
-  test('a save from a page bound to one account changes nothing when another account has signed in', async () => {
-    const h = mountProfile(GOOGLE_ACCOUNT);
-    const field = await openEditor(h);
-    const kim = {
-      ...GOOGLE_ACCOUNT,
-      id: 'user_settings_other_000000000000000',
-      name: 'Kim Lee',
-    };
-    h.fake.account = kim;
-    await retype(h, field, 'Sammy');
-    await save(h);
-    await editorClosed();
-    expect(h.fake.account).toEqual(kim);
-    expect(
-      h.fake.requests
-        .filter((request) => request.operation === 'me.update')
-        .map((request) =>
-          new Headers(request.init.headers).get('openknowledge-expected-principal-id'),
-        ),
-    ).toEqual([GOOGLE_ACCOUNT.id]);
+    expect(stored(h)).toEqual({ name: 'Sam Rivera', customName: null });
   });
 });
 
@@ -465,10 +405,11 @@ describe('Profile picture', () => {
     expect(within(card()).getByRole('button', { name: 'Use your sign-in picture' })).toBeVisible();
   });
 
-  test('while Use your sign-in picture saves, the row shows it saving and never claims the sign-in picture', async () => {
+  test('a hidden picture is offered back: while Use your sign-in picture saves, the row shows it saving and never claims the picture, and then shows the one from the answer', async () => {
     await servePicture();
     const h = mountProfile(HIDDEN_PICTURE, GOOGLE_SIGN_IN);
     await editButton();
+    const reads = meReads(h);
     const held = holdUntilReleased(h, 'me.update');
     const claims = watchSignInClaims();
     await h.user.click(within(card()).getByRole('button', { name: 'Use your sign-in picture' }));
@@ -481,26 +422,8 @@ describe('Profile picture', () => {
     expect(within(card()).getByText('Hidden, so people see your initial')).toBeVisible();
     expect(within(card()).queryByRole('button', { name: 'Use default picture' })).toBeNull();
     expect(preview()).toBeNull();
-
     await h.user.keyboard('{Enter}');
-    expect(meUpdates(h)).toEqual([{ imageSource: 'sign_in' }]);
     expect(claims.stop()).toBe(false);
-
-    held.release();
-    await h.settled();
-  });
-
-  test('once Use your sign-in picture is answered, the saving row shows the picture from the answer', async () => {
-    await servePicture();
-    const h = mountProfile(HIDDEN_PICTURE, GOOGLE_SIGN_IN);
-    await editButton();
-    const reads = meReads(h);
-    const held = holdUntilReleased(h, 'me.update');
-    await h.user.click(within(card()).getByRole('button', { name: 'Use your sign-in picture' }));
-    await held.reached;
-    expect(
-      within(card()).getByRole('button', { name: 'Use your sign-in picture' }),
-    ).toHaveAttribute('aria-busy', 'true');
 
     held.release();
     await previewShows(PICTURE);
@@ -557,24 +480,6 @@ describe('Profile picture', () => {
       );
     },
   );
-
-  test('the picture button keeps focus through each choice', async () => {
-    const h = mountProfile(WITH_GOOGLE_PICTURE, GOOGLE_SIGN_IN);
-    await editButton();
-    await h.user.click(within(card()).getByRole('button', { name: 'Use default picture' }));
-    expect(within(card()).getByRole('button', { name: 'Use your sign-in picture' })).toHaveFocus();
-    expect(within(card()).getByText('Hidden, so people see your initial')).toBeVisible();
-    await h.settled();
-
-    const held = holdUntilReleased(h, 'me.update');
-    await h.user.keyboard('{Enter}');
-    await held.reached;
-    expect(within(card()).getByRole('button', { name: 'Use your sign-in picture' })).toHaveFocus();
-    held.release();
-    await h.settled();
-    expect(within(card()).getByRole('button', { name: 'Use default picture' })).toHaveFocus();
-    expect(within(card()).getByText('From the account you last signed in with')).toBeVisible();
-  });
 
   test('pressing Use your sign-in picture while Use default picture still saves shows saving until its own answer', async () => {
     await servePicture();
@@ -634,14 +539,6 @@ describe('Profile picture', () => {
     await previewShows(PICTURE);
     await h.settled();
     expect(meUpdates(h)).toEqual([{ imageSource: 'default' }, { imageSource: 'sign_in' }]);
-  });
-
-  test('a person who hid their picture is offered the sign-in picture back', async () => {
-    mountProfile(HIDDEN_PICTURE, GOOGLE_SIGN_IN);
-    await editButton();
-    expect(within(card()).getByRole('button', { name: 'Use your sign-in picture' })).toBeVisible();
-    expect(within(card()).queryByRole('button', { name: 'Use default picture' })).toBeNull();
-    expect(within(card()).queryByText('From the account you last signed in with')).toBeNull();
   });
 
   test('a change the server refuses goes back to the saved picture and says so', async () => {

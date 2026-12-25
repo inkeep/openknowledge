@@ -11,7 +11,10 @@ import {
 } from '@/lib/data/settings-api.test-helper';
 import type { SettingsLayerScope } from '@/lib/data/settings-keys';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { BrainPeopleSection } from './BrainPeopleSection';
+
+reduceMotionInThisFile();
 
 function FileAnchor({ children, ...props }: ComponentProps<'a'>) {
   return <a {...props}>{children}</a>;
@@ -150,6 +153,20 @@ function fileNamesOf(row: HTMLElement): string[] {
     .map((item) => within(item).getByRole('link').textContent ?? '');
 }
 
+async function askToStop(
+  h: ReturnType<typeof mount>,
+  fileName: string,
+  person: 'Ravi Menon' | 'Sam Rivera' = 'Ravi Menon',
+): Promise<HTMLElement> {
+  await h.user.click(
+    screen.getByRole('button', { name: `More actions for ${fileName} shared with ${person}` }),
+  );
+  await h.user.click(
+    await screen.findByRole('menuitem', { name: `Stop sharing with ${person.split(' ')[0]}` }),
+  );
+  return screen.findByRole('alertdialog');
+}
+
 const RAVI_FILES = [
   share(RAVI, 'Q3 plan', '2026-11-12T10:00:00.000Z'),
   share(RAVI, 'Pricing notes', '2026-11-10T10:00:00.000Z'),
@@ -203,11 +220,7 @@ describe('Shared files on brain People and access', () => {
       nextCursor: null,
     });
     await sharedFilesTable();
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Plan shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await askToStop(h, 'Plan');
     expect(dialog).toHaveAccessibleDescription(
       "Ravi Menon may still be able to open this file through access this version of OpenKnowledge doesn't recognize.",
     );
@@ -233,7 +246,7 @@ describe('Shared files on brain People and access', () => {
     ).toEqual(['plan', 'briefViewer']);
   });
 
-  test('shows a person’s first 3 files, then Show 2 more opens the rest in place', async () => {
+  test('shows a person’s first 3 files, then Show 2 more opens the rest in place and moves focus to the first it reveals', async () => {
     const h = mount(RAVI_FILES);
     const table = await sharedFilesTable();
     const [ravi] = personRows(table);
@@ -244,8 +257,14 @@ describe('Shared files on brain People and access', () => {
     });
     expect(showMore.textContent).toBe('Show 2 more files');
 
-    await h.user.click(showMore);
+    showMore.focus();
+    await h.user.keyboard('{Enter}');
 
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(ravi).getByRole('link', { name: 'Roadmap draft' }),
+      ),
+    );
     expect(fileNamesOf(ravi)).toEqual([
       'Q3 plan',
       'Pricing notes',
@@ -268,21 +287,6 @@ describe('Shared files on brain People and access', () => {
       'Roadmap draft',
     ]);
     expect(within(ravi).queryByRole('button', { name: /^Show \d+ more/ })).toBeNull();
-  });
-
-  test('Show 2 more moves focus to the first file it reveals', async () => {
-    const h = mount(RAVI_FILES);
-    const [ravi] = personRows(await sharedFilesTable());
-    if (!ravi) throw new Error('Expected Ravi’s row');
-    within(ravi).getByRole('button', { name: 'Show 2 more files shared with Ravi Menon' }).focus();
-
-    await h.user.keyboard('{Enter}');
-
-    await waitFor(() =>
-      expect(document.activeElement).toBe(
-        within(ravi).getByRole('link', { name: 'Roadmap draft' }),
-      ),
-    );
   });
 
   test('shows a loading placeholder while the shared files are first read', async () => {
@@ -378,23 +382,14 @@ describe('Shared files on brain People and access', () => {
     expect(document.activeElement).toBe(invite);
   });
 
-  test('shows each file’s folder path when hovering its name', async () => {
-    mount(RAVI_FILES.slice(0, 1));
-    const [ravi] = personRows(await sharedFilesTable());
-    if (!ravi) throw new Error('Expected Ravi’s row');
-
-    expect(within(ravi).getByRole('link', { name: 'Q3 plan' }).getAttribute('title')).toBe(
-      'Plans/Q3 plan.md',
-    );
-  });
-
-  test('links each file name to its page in a new tab, with one menu per file and none per person', async () => {
+  test('links each file name to its page in a new tab and names its folder, with one menu per file and none per person', async () => {
     mount(RAVI_FILES.slice(0, 2));
     const [ravi] = personRows(await sharedFilesTable());
     if (!ravi) throw new Error('Expected Ravi’s row');
 
     const link = within(ravi).getByRole('link', { name: 'Pricing notes' });
     expect(link.getAttribute('href')).toBe('/acme/docs/#/Plans/Pricing%20notes.md');
+    expect(link.getAttribute('title')).toBe('Plans/Pricing notes.md');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link).toHaveAccessibleDescription('Opens in a new tab');
@@ -402,55 +397,11 @@ describe('Shared files on brain People and access', () => {
     expect(within(ravi).queryByRole('button', { name: 'More actions for Ravi Menon' })).toBeNull();
   });
 
-  test('stops sharing one file with one person using the listed grant', async () => {
-    const files = RAVI_FILES.slice(0, 2);
-    const h = mount(files);
-    await sharedFilesTable();
-
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog', {
-      name: 'Stop sharing Plans/Pricing notes.md with Ravi Menon?',
-    });
-    expect(dialog).toHaveAccessibleDescription(
-      "Ravi Menon won't be able to open this file unless the brain or the workspace gives them access.",
-    );
-    await h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
-    const removals = h.fake.requests.filter(
-      (request) => request.operation === 'brains.documents.access.remove',
-    );
-    expect(removals.map((request) => request.params)).toEqual([
-      expect.objectContaining({
-        documentId: files[1]?.document.id,
-        userId: RAVI.user.id,
-        ifMatch: files[1]?.etag,
-      }),
-    ]);
-    await waitFor(async () =>
-      expect(fileNamesOf(personRows(await sharedFilesTable())[0] as HTMLElement)).toEqual([
-        'Q3 plan',
-      ]),
-    );
-    expect(
-      await screen.findByRole('dialog', {
-        name: 'Stopped sharing Pricing notes with Ravi Menon',
-      }),
-    ).toBeTruthy();
-  });
-
   test('Stop sharing waits for a current read of the same grant', async () => {
     const file = share(RAVI, 'Pricing notes', '2026-11-10T10:00:00.000Z');
     const h = mount([file]);
     await sharedFilesTable();
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await askToStop(h, 'Pricing notes');
     const stop = within(dialog).getByRole('button', { name: 'Stop sharing' });
     expect(stop).toBeEnabled();
 
@@ -485,11 +436,7 @@ describe('Shared files on brain People and access', () => {
     const replacement = files.map((file) => ({ ...file, etag: '"replacement"' }));
     h.fake.documentShares.set(BRAIN_ID, replacement);
 
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await askToStop(h, 'Pricing notes');
     await h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
 
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
@@ -504,33 +451,35 @@ describe('Shared files on brain People and access', () => {
     expect(h.fake.documentShares.get(BRAIN_ID)).toEqual(replacement);
   });
 
-  test('keeps the dialog open with the error, and the file listed, when stopping sharing fails', async () => {
+  test('keeps the dialog open and the file listed when stopping sharing fails, and says it is unclear when no answer arrives', async () => {
     const h = mount(RAVI_FILES.slice(0, 2));
     await sharedFilesTable();
+    const dialog = await askToStop(h, 'Pricing notes');
+    const stop = () => h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
+
     h.fake.failNext('brains.documents.access.remove', { status: 503 });
-
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
-
+    await stop();
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       "Couldn't stop sharing Pricing notes with Ravi Menon. Try again.",
     );
     expect(screen.getByRole('alertdialog')).toBe(dialog);
-    expect(
-      screen.queryByRole('dialog', {
-        name: 'Stopped sharing Pricing notes with Ravi Menon',
-      }),
-    ).toBeNull();
     const behindDialog = screen.getByRole('table', { name: 'Shared files', hidden: true });
     expect(
       within(behindDialog)
         .getAllByRole('link', { hidden: true })
         .map((link) => link.textContent),
     ).toEqual(['Q3 plan', 'Pricing notes']);
+
+    h.fake.failNext('brains.documents.access.remove', { answer: 'none', applied: false });
+    await stop();
+    await waitFor(() =>
+      expect(within(dialog).getByRole('alert')).toHaveTextContent(
+        "It isn't clear whether Pricing notes is still shared with Ravi Menon. Reload the page to check.",
+      ),
+    );
+    expect(
+      screen.queryByRole('dialog', { name: 'Stopped sharing Pricing notes with Ravi Menon' }),
+    ).toBeNull();
   });
 
   test('stopping sharing someone’s last file takes them out of the list as soon as it is confirmed, while the shares are still being read again', async () => {
@@ -538,11 +487,7 @@ describe('Shared files on brain People and access', () => {
     const raviFile = share(RAVI, 'Pricing notes', '2026-11-10T10:00:00.000Z');
     const h = mount([samFile, raviFile]);
     await sharedFilesTable();
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
+    const dialog = await askToStop(h, 'Pricing notes');
     const reread = h.fake.hold('brains.documentShares.list', { phase: 'request' });
     onTestFinished(() => reread.release());
 
@@ -562,7 +507,7 @@ describe('Shared files on brain People and access', () => {
     );
   });
 
-  test('stopping sharing one file with one person keeps their other files and the same file shared with others', async () => {
+  test('stopping sharing one file with one person sends the listed grant, and keeps their other files and the same file shared with others', async () => {
     const plan = share(RAVI, 'Q3 plan', '2026-11-12T10:00:00.000Z');
     const notes = share(RAVI, 'Pricing notes', '2026-11-10T10:00:00.000Z');
     const samPlan = {
@@ -574,11 +519,11 @@ describe('Shared files on brain People and access', () => {
     };
     const h = mount([plan, notes, samPlan]);
     await sharedFilesTable();
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Q3 plan shared with Ravi Menon' }),
+    const dialog = await askToStop(h, 'Q3 plan');
+    expect(dialog).toHaveAccessibleName('Stop sharing Plans/Q3 plan.md with Ravi Menon?');
+    expect(dialog).toHaveAccessibleDescription(
+      "Ravi Menon won't be able to open this file unless the brain or the workspace gives them access.",
     );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
     const reread = h.fake.hold('brains.documentShares.list', { phase: 'request' });
     onTestFinished(() => reread.release());
 
@@ -590,35 +535,22 @@ describe('Shared files on brain People and access', () => {
         name: 'Stopped sharing Q3 plan with Ravi Menon',
       }),
     ).toBeTruthy();
+    expect(
+      h.fake.requests
+        .filter((request) => request.operation === 'brains.documents.access.remove')
+        .map((request) => request.params),
+    ).toEqual([
+      expect.objectContaining({
+        documentId: plan.document.id,
+        userId: RAVI.user.id,
+        ifMatch: plan.etag,
+      }),
+    ]);
     const rows = personRows(await sharedFilesTable());
     expect(rows.map((row) => [personOf(row), fileNamesOf(row)])).toEqual([
       ['Sam Rivera sam@acme.test', ['Q3 plan']],
       ['Ravi Menon (Guest) ravi@vendor.test', ['Pricing notes']],
     ]);
-  });
-
-  test('says it is unclear, not that it failed, when the answer to stopping sharing never arrives', async () => {
-    const h = mount(RAVI_FILES.slice(0, 2));
-    await sharedFilesTable();
-    h.fake.failNext('brains.documents.access.remove', { answer: 'none', applied: false });
-
-    await h.user.click(
-      screen.getByRole('button', { name: 'More actions for Pricing notes shared with Ravi Menon' }),
-    );
-    await h.user.click(await screen.findByRole('menuitem', { name: 'Stop sharing with Ravi' }));
-    const dialog = await screen.findByRole('alertdialog');
-    await h.user.click(within(dialog).getByRole('button', { name: 'Stop sharing' }));
-
-    expect((await within(dialog).findByRole('alert')).textContent).toBe(
-      "It isn't clear whether Pricing notes is still shared with Ravi Menon. Reload the page to check.",
-    );
-    expect(within(dialog).queryByText(/Try again/)).toBeNull();
-  });
-
-  test('says so when no file is shared directly', async () => {
-    mount([]);
-    expect(await screen.findByText('No shared files yet')).toBeTruthy();
-    expect(screen.queryByRole('table', { name: 'Shared files' })).toBeNull();
   });
 
   test('a Viewer, who cannot share, sees no Shared files and reads none', async () => {

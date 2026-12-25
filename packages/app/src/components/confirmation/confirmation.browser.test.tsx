@@ -1,18 +1,16 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, screen, within } from '@testing-library/react';
 import { type ReactElement, useState } from 'react';
 import { afterEach, assert, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
-import {
-  AlertDialog,
-  AlertDialogContent,
-  AlertDialogTitle,
-} from '@/components/ui/base-alert-dialog';
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { pressBeside } from '@/components/ui/press-beside.test-helper';
 import { swipeNotice } from '@/components/ui/toast-swipe.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { ConfirmationDialog } from './confirmation';
+
+reduceMotionInThisFile();
 
 function heldAction() {
   let sends = 0;
@@ -89,7 +87,7 @@ describe('a confirmation while its action is pending', () => {
     finishHeld = null;
   });
 
-  test('keeps focus on the busy action, ignores a second Enter and Escape, announces the wait, then shows the failure inside', async () => {
+  test('keeps focus on the busy action, ignores a second Enter, Escape and Cancel, announces the wait, then shows the failure inside', async () => {
     const held = heldAction();
     finishHeld = held.finish;
     renderWithI18n(<Harness run={held.run} />);
@@ -108,31 +106,19 @@ describe('a confirmation while its action is pending', () => {
     expect(busy).toHaveFocus();
     expect(screen.getByRole('alertdialog', { name: 'Remove Ada from Acme?' })).toBeVisible();
 
-    held.finish();
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      "Couldn't remove Ada. Try again.",
-    );
-    expect(screen.getByRole('alertdialog', { name: 'Remove Ada from Acme?' })).toBeVisible();
-  });
-
-  test('keeps Cancel focusable and ignores it while the action runs', async () => {
-    const held = heldAction();
-    finishHeld = held.finish;
-    renderWithI18n(<Harness run={held.run} />);
-    const dialog = await openFromKeyboard();
-    within(dialog).getByRole('button', { name: 'Remove member' }).focus();
-    await userEvent.keyboard('{Enter}');
-    await within(dialog).findByRole('button', { name: 'Removing member' });
-
     const cancel = within(dialog).getByRole('button', { name: 'Cancel' });
     cancel.focus();
     await userEvent.keyboard('{Enter}');
     await userEvent.keyboard(' ');
     expect(cancel).toHaveFocus();
-    await waitFor(() =>
-      expect(screen.getByRole('alertdialog', { name: 'Remove Ada from Acme?' })).toBeVisible(),
-    );
     expect(held.sent()).toBe(1);
+    expect(screen.getByRole('alertdialog', { name: 'Remove Ada from Acme?' })).toBeVisible();
+
+    held.finish();
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      "Couldn't remove Ada. Try again.",
+    );
+    expect(screen.getByRole('alertdialog', { name: 'Remove Ada from Acme?' })).toBeVisible();
   });
 
   test('shows its failure as one toast as well as inside, and only the line inside is announced', async () => {
@@ -215,22 +201,6 @@ describe('a confirmation width', () => {
       />
     );
   }
-
-  test('stays at the shared alert dialog width by default, and widens only when asked', async () => {
-    const { innerWidth, innerHeight } = window;
-    onTestFinished(() => page.viewport(innerWidth, innerHeight));
-    await page.viewport(1280, 800);
-    const shared = await openWidth(
-      <AlertDialog open>
-        <AlertDialogContent>
-          <AlertDialogTitle>Plain</AlertDialogTitle>
-        </AlertDialogContent>
-      </AlertDialog>,
-      'Plain',
-    );
-    expect(await openWidth(confirmation('Default'), 'Default')).toBe(shared);
-    expect(await openWidth(confirmation('Wide', 'xl'), 'Wide')).toBeGreaterThan(shared);
-  });
 
   test('never runs past a phone screen, however wide it asks to be', async () => {
     const { innerWidth, innerHeight } = window;

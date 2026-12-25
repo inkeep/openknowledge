@@ -7,6 +7,7 @@ import {
   billingDate,
   billingSearch,
   billingState,
+  changedBilledSeats,
   isSubscribed,
   minorUnitAmount,
   onFreePlan,
@@ -16,7 +17,7 @@ import {
 
 const NOW = Date.parse('2026-11-02T09:30:00.000Z');
 const TRIAL_END = '2027-01-01T12:00:00.000Z';
-const FULL = { state: 'full', readOnlyAt: null };
+const FULL = { state: 'full', readOnlyAt: null } as const;
 const DATES = { readOnlyAt: '2027-01-31T12:00:00.000Z' };
 const RUNNING = { status: 'active', endsAt: TRIAL_END, planId: TEAMS_PRO_PLAN.id };
 const NEXT_CHARGE = { dueAt: TRIAL_END, amount: 3000, currency: 'usd' };
@@ -189,6 +190,21 @@ describe('the Stripe return parameters', () => {
         kind: 'checkout-cancelled',
         pricedSeats: null,
       });
+    },
+  );
+});
+
+describe('the seats a cancelled Checkout was priced for', () => {
+  test.each([
+    { members: 3, pricedSeats: 2, changed: 3 },
+    { members: 3, pricedSeats: 3, changed: null },
+    { members: 0, pricedSeats: 1, changed: null },
+    { members: 3, pricedSeats: null, changed: null },
+    { members: null, pricedSeats: 2, changed: null },
+  ])(
+    '$pricedSeats priced and $members in the team now asks for $changed',
+    ({ members, pricedSeats, changed }) => {
+      expect(changedBilledSeats(members, pricedSeats)).toBe(changed);
     },
   );
 });

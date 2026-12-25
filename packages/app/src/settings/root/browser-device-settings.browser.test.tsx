@@ -64,10 +64,10 @@ test('a refused first read leaves the setting unanswered and records new events 
   showSignedInCloudPage();
   const earlier = createBrowserDeviceSettings(createQueryClient());
   const stop = installLocalDiagnosticRecorder(earlier.follow);
-  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/before' });
+  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/files' });
   expect(
     (await localDiagnosticRecording.preview(5)).some(
-      (e) => e.kind === 'page' && e.route === '/before',
+      (e) => e.kind === 'page' && e.route === '/files',
     ),
   ).toBe(true);
   stop();
@@ -79,11 +79,11 @@ test('a refused first read leaves the setting unanswered and records new events 
   await expect.poll(() => handle.result.current.state).toBe('refused');
   expect(handle.result.current.answeredEntry).toBeUndefined();
   expect(handle.result.current.value).toBe(true);
-  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/after' });
+  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/assets' });
   const entries = await localDiagnosticRecording.preview(10);
   expect(entries).toEqual(
     expect.arrayContaining(
-      ['/before', '/after'].map((route) => expect.objectContaining({ kind: 'page', route })),
+      ['/files', '/assets'].map((route) => expect.objectContaining({ kind: 'page', route })),
     ),
   );
 });
@@ -106,12 +106,12 @@ test('a refused reread holds the answered Off without starting another deletion'
   const at = Date.now();
   await appendToRecording(
     database,
-    [sizedEntry({ at, kind: 'page', route: '/other-tab' })],
+    [sizedEntry({ at, kind: 'page', route: '/project' })],
     LOCAL_DIAGNOSTIC_BOUNDS,
     at,
   );
   expect(await localDiagnosticRecording.preview(10)).toContainEqual(
-    expect.objectContaining({ kind: 'page', route: '/other-tab' }),
+    expect.objectContaining({ kind: 'page', route: '/project' }),
   );
   await refuseProfileReads();
   await peerSaves('true');
@@ -120,12 +120,10 @@ test('a refused reread holds the answered Off without starting another deletion'
   expect(handle.result.current.state).toBe('last-known');
   expect(handle.result.current.answeredEntry?.value).toBe(false);
   expect(profile.effective()?.settings[name].value).toBe(false);
-  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/suppressed' });
+  recordLocalDiagnostic({ at: Date.now(), kind: 'page', route: '/login' });
   const entries = await localDiagnosticRecording.preview(10);
-  expect(entries).toContainEqual(expect.objectContaining({ kind: 'page', route: '/other-tab' }));
-  expect(entries).not.toContainEqual(
-    expect.objectContaining({ kind: 'page', route: '/suppressed' }),
-  );
+  expect(entries).toContainEqual(expect.objectContaining({ kind: 'page', route: '/project' }));
+  expect(entries).not.toContainEqual(expect.objectContaining({ kind: 'page', route: '/login' }));
 });
 
 test('a tab that could not save Off keeps it through a peer On until its own next save lands', async () => {

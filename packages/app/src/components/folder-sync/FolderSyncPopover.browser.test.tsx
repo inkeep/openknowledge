@@ -6,6 +6,7 @@ import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
 import { getFolderSync, setFolderSync } from '@/lib/folder-sync-store';
 import { BrainSettingsOpenerContext } from '@/settings/open-brain-settings';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { FolderSyncPopover } from './FolderSyncPopover';
 
@@ -102,6 +103,8 @@ async function openPopover(): Promise<HTMLElement> {
   return screen.findByRole('dialog', { name: 'Folder sync' });
 }
 
+reduceMotionInThisFile();
+
 afterEach(() => {
   cleanup();
   setFolderSync(undefined);
@@ -129,7 +132,7 @@ describe('FolderSyncPopover states', () => {
     expect(within(popover).getByRole('button', { name: 'Sync feature instead' })).toBeVisible();
   });
 
-  test.each<[string, FolderSync, string, string | null]>([
+  const REASONS: readonly [string, FolderSync, string, string | null][] = [
     [
       'a locked branch that no longer exists',
       pausedBy(
@@ -182,17 +185,23 @@ describe('FolderSyncPopover states', () => {
       'research is no longer a repositorySync was paused when its Git data was removed. Resume to sync the folder as it is now. Edits you made here are merged in.',
       'Resume sync',
     ],
-  ])('%s gives its reason and way out', async (_, folderSync, text, action) => {
+  ];
+
+  test('every kind of pause gives its reason and way out, also as one follows another in the open popover', async () => {
     renderPopover();
-    show(folderSync);
+    show(ON_FEATURE);
     const popover = await openPopover();
-    expect(popover).toMatchTextContent(text);
-    const buttons = within(popover)
-      .getAllByRole('button')
-      .map((button) => button.getAttribute('aria-label') ?? button.textContent);
-    expect(buttons.filter((name) => name !== 'Folder sync settings')).toEqual(
-      action === null ? [] : [action],
-    );
+    for (const [name, folderSync, text, action] of REASONS) {
+      show(folderSync);
+      expect(popover, name).toMatchTextContent(text);
+      const buttons = within(popover)
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label') ?? button.textContent);
+      expect(
+        buttons.filter((label) => label !== 'Folder sync settings'),
+        name,
+      ).toEqual(action === null ? [] : [action]);
+    }
   });
 
   test('a nested repository is named by its path', async () => {
@@ -296,9 +305,15 @@ describe('FolderSyncPopover with an unreadable branch record', () => {
 });
 
 describe('FolderSyncPopover switch', () => {
-  test('confirming switches to the checked-out branch, and the indicator goes once the brain syncs', async () => {
+  test('confirming switches to the checked-out branch, and once the brain syncs the indicator goes and focus moves to the next control in the header', async () => {
     rig.switch.mockResolvedValue(switched(SYNCING_FEATURE));
-    renderPopover();
+    renderWithI18n(
+      <BrainSettingsOpenerContext value={rig.openSettings}>
+        <Button>Search</Button>
+        <FolderSyncPopover />
+        <Button>Notifications</Button>
+      </BrainSettingsOpenerContext>,
+    );
     show(ON_FEATURE);
     const popover = await openPopover();
 
@@ -312,6 +327,9 @@ describe('FolderSyncPopover switch', () => {
     await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
 
     await waitFor(() => expect(screen.queryByTestId('folder-sync-indicator')).toBeNull());
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus(),
+    );
     expect(rig.switch).toHaveBeenCalledExactlyOnceWith({ branch: 'feature' });
   });
 
@@ -327,29 +345,6 @@ describe('FolderSyncPopover switch', () => {
     await waitFor(() => expect(screen.queryByTestId('folder-sync-indicator')).toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
     expect(getFolderSync()).toBeNull();
-  });
-
-  test('after the switch, focus moves to the next control in the header', async () => {
-    rig.switch.mockResolvedValue(switched(SYNCING_FEATURE));
-    renderWithI18n(
-      <BrainSettingsOpenerContext value={rig.openSettings}>
-        <div>
-          <Button>Search</Button>
-          <FolderSyncPopover />
-          <Button>Notifications</Button>
-        </div>
-      </BrainSettingsOpenerContext>,
-    );
-    show(ON_FEATURE);
-    const popover = await openPopover();
-
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
-    await waitFor(() => expect(screen.queryByTestId('folder-sync-indicator')).toBeNull());
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Notifications' })).toHaveFocus(),
-    );
   });
 
   test('resume sync confirms with the folder as it is and sends no branch', async () => {
@@ -402,39 +397,30 @@ describe('FolderSyncPopover switch', () => {
     );
   });
 
-  test('cancel returns to the reason with focus on the way out, and changes nothing', async () => {
+  test('Cancel, Escape and the end of the pause each drop the confirm step and change nothing', async () => {
     renderPopover();
     show(ON_FEATURE);
     const popover = await openPopover();
+    const wayOut = (branch: string) =>
+      within(screen.getByRole('dialog', { name: 'Folder sync' })).getByRole('button', {
+        name: `Sync ${branch} instead`,
+      });
+    const confirming = () => screen.queryByRole('button', { name: 'Cancel' }) !== null;
 
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
+    await userEvent.click(wayOut('feature'));
     await userEvent.click(within(popover).getByRole('button', { name: 'Cancel' }));
-
-    const wayOut = within(popover).getByRole('button', { name: 'Sync feature instead' });
-    expect(wayOut).toHaveFocus();
+    expect(wayOut('feature')).toHaveFocus();
     expect(popover).toMatchTextContent('Folder sync was enabled on main.');
-    expect(rig.switch).not.toHaveBeenCalled();
-  });
 
-  test('closing the popover while confirming drops the confirm step', async () => {
-    renderPopover();
-    show(ON_FEATURE);
-    const popover = await openPopover();
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
+    await userEvent.click(wayOut('feature'));
+    expect(confirming()).toBe(true);
     await userEvent.keyboard('{Escape}');
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Folder sync' })).toBeNull());
+    await openPopover();
+    expect(confirming()).toBe(false);
 
-    expect(within(await openPopover()).queryByRole('button', { name: 'Cancel' })).toBeNull();
-  });
-
-  test('a confirm step left open when the pause ends does not reopen at the next pause', async () => {
-    renderPopover();
-    show(ON_FEATURE);
-    const popover = await openPopover();
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    expect(within(popover).getByRole('button', { name: 'Cancel' })).toBeVisible();
-
+    await userEvent.click(wayOut('feature'));
+    expect(confirming()).toBe(true);
     show(SYNCING_FEATURE);
     await waitFor(() => expect(screen.queryByTestId('folder-sync-indicator')).toBeNull());
     show(
@@ -443,98 +429,53 @@ describe('FolderSyncPopover switch', () => {
         'switch',
       ),
     );
-
-    const reopened = await openPopover();
-    expect(within(reopened).getByRole('button', { name: 'Sync next instead' })).toBeVisible();
-    expect(within(reopened).queryByRole('button', { name: 'Cancel' })).toBeNull();
+    await openPopover();
+    expect(wayOut('next')).toBeVisible();
+    expect(confirming()).toBe(false);
     expect(rig.switch).not.toHaveBeenCalled();
   });
 
-  test('a refused switch shows why in the popover', async () => {
-    rig.switch.mockResolvedValue(
+  test('a refused switch shows why in the popover, where it can be sent again', async () => {
+    const paused = (...kinds: string[]) =>
       refused('FOLDER_SYNC_BLOCKED_BY_GIT', {
-        pauses: [{ kind: 'busy', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' }],
-        description: 'a merge is in progress',
-      }),
-    );
+        pauses: kinds.map((kind) => ({
+          kind,
+          path: '',
+          lockedBranch: 'main',
+          checkedOutBranch: 'feature',
+        })),
+        description: 'the server says why',
+      });
+    const merging =
+      'The folder has a Git operation in progress, such as a merge or rebase. Sync resumes when it ends.';
+    const unknown =
+      "Sync is paused for a reason this version of OpenKnowledge doesn't recognize. Update OpenKnowledge to see why.";
     renderPopover();
     show(ON_FEATURE);
     const popover = await openPopover();
 
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
-    await waitFor(() =>
-      expect(within(popover).getByRole('alert')).toHaveTextContent(
-        'Nothing changed. The folder has a Git operation in progress, such as a merge or rebase. Sync resumes when it ends.',
-      ),
-    );
-  });
-
-  test('a switch refused for a reason this version does not know asks for an update', async () => {
-    rig.switch.mockResolvedValue(
-      refused('FOLDER_SYNC_BLOCKED_BY_GIT', {
-        pauses: [
-          { kind: 'sparse-checkout', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' },
-        ],
-        description: 'the folder uses a sparse checkout',
-      }),
-    );
-    renderPopover();
-    show(ON_FEATURE);
-    const popover = await openPopover();
-
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
-    await waitFor(() =>
-      expect(within(popover).getByRole('alert').textContent?.trim()).toBe(
-        "Nothing changed. Sync is paused for a reason this version of OpenKnowledge doesn't recognize. Update OpenKnowledge to see why.",
-      ),
-    );
-  });
-
-  test('a refusal mixing known and unknown reasons names the known ones and asks once for an update', async () => {
-    rig.switch.mockResolvedValue(
-      refused('FOLDER_SYNC_BLOCKED_BY_GIT', {
-        pauses: [
-          { kind: 'sparse-checkout', path: 'docs', lockedBranch: 'main', checkedOutBranch: 'main' },
-          { kind: 'busy', path: '', lockedBranch: 'main', checkedOutBranch: 'feature' },
-          { kind: 'worktree-lock', path: 'notes', lockedBranch: 'main', checkedOutBranch: 'main' },
-        ],
-        description: 'a merge is in progress',
-      }),
-    );
-    renderPopover();
-    show(ON_FEATURE);
-    const popover = await openPopover();
-
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
-    await waitFor(() =>
-      expect(within(popover).getByRole('alert').textContent?.trim()).toBe(
-        "Nothing changed. The folder has a Git operation in progress, such as a merge or rebase. Sync resumes when it ends. Sync is paused for a reason this version of OpenKnowledge doesn't recognize. Update OpenKnowledge to see why.",
-      ),
-    );
-  });
-
-  test('a branch checked out away before the switch landed is reported', async () => {
-    rig.switch.mockResolvedValue(
-      refused('FOLDER_SYNC_NOT_CHECKED_OUT', { branch: 'feature', checkedOutBranches: ['other'] }),
-    );
-    renderPopover();
-    show(ON_FEATURE);
-    const popover = await openPopover();
-
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-    await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
-
-    await waitFor(() =>
-      expect(within(popover).getByRole('alert')).toHaveTextContent(
+    for (const [answer, message] of [
+      [paused('busy'), `Nothing changed. ${merging}`],
+      [paused('sparse-checkout'), `Nothing changed. ${unknown}`],
+      [
+        paused('sparse-checkout', 'busy', 'worktree-lock'),
+        `Nothing changed. ${merging} ${unknown}`,
+      ],
+      [
+        refused('FOLDER_SYNC_NOT_CHECKED_OUT', {
+          branch: 'feature',
+          checkedOutBranches: ['other'],
+        }),
         'Nothing changed: feature is no longer checked out.',
-      ),
-    );
+      ],
+    ] as const) {
+      rig.switch.mockResolvedValueOnce(answer);
+      await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
+      await userEvent.click(within(popover).getByRole('button', { name: 'Sync feature instead' }));
+      await waitFor(() =>
+        expect(within(popover).getByRole('alert').textContent?.trim()).toBe(message),
+      );
+    }
   });
 
   test('a switch that gets no answer says it may still finish, and a new state clears it', async () => {

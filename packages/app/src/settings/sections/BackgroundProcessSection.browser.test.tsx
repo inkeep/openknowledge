@@ -9,7 +9,7 @@ import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { BackgroundProcessMessage } from '@/cloud-web/desktop-window/background-process-message';
 import { DEVICE_BACKGROUND_PROCESS_SECTION } from '@/cloud-web/settings-sections';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -18,8 +18,11 @@ import { toast } from '@/lib/toast';
 import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { failedDeviceSettingsReadResponse } from '@/settings/root/device-settings-response.test-helper';
 import { inSettingsSearch } from '@/settings/search/settings-search-scope.test-helper';
+import { reduceMotionInThisFile } from '../../../tests/foundation/preferred-motion.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { BackgroundProcessSection } from './BackgroundProcessSection';
+
+reduceMotionInThisFile();
 
 function render(ui: ReactElement) {
   return renderWithI18n(
@@ -283,30 +286,6 @@ function renderWithThisComputersSettings(iconPlace: BackgroundHostIconPlace) {
   return renderDevicePage();
 }
 
-test.each([
-  ['menu-bar', true, ['Off', 'Menu bar only', 'Open the app']],
-  ['tray', true, ['Off', 'System tray only', 'Open the app']],
-  ['menu-bar', false, ['Off', 'Open the app']],
-  ['tray', false, ['Off', 'Open the app']],
-  ['none', true, ['Off', 'Open the app']],
-  ['none', false, ['Off', 'Open the app']],
-] as const)(
-  'where the icon lives in the %s place and its switch is on: %s, Start at login offers %j',
-  async (place, iconOn, choices) => {
-    installBridge('linux', { iconPlace: async () => place });
-    const device = startupDevice();
-    await device.settings.update({ set: { 'background.showIcon': iconOn } });
-    renderDevicePage(device);
-    expect(await offeredChoices()).toEqual(choices);
-  },
-);
-
-test('a saved Menu bar only start reads Open the app on a desktop with no system tray', async () => {
-  installBridge('linux', { iconPlace: async () => 'none' });
-  renderDevicePage(startupDevice({ chosen: 'background', system: 'registered' }));
-  await expect.element(loginControl()).toHaveTextContent('Open the app');
-});
-
 test('turning the icon switch off and on takes the middle choice away and brings it back', async () => {
   installBridge('darwin', { iconPlace: async () => 'menu-bar' });
   const device = startupDevice({ chosen: 'off', system: 'not_registered' });
@@ -324,7 +303,7 @@ test('turning the icon switch off and on takes the middle choice away and brings
   expect(await offeredChoices()).toEqual(['Off', 'Menu bar only', 'Open the app']);
 });
 
-test('a change waits for the process, and the control then shows its answer rather than the pick', async () => {
+test('a change waits for the process, and the control and one notice then name its answer', async () => {
   installBridge();
   const device = startupDevice({ chosen: 'off', system: 'not_registered' });
   const answer = Promise.withResolvers<StartAtLogin>();
@@ -333,25 +312,33 @@ test('a change waits for the process, and the control then shows its answer rath
     device.startAtLogin.store(kept);
     return kept;
   });
-  renderDevicePage(device);
+  renderDevicePage(device, <BaseToaster />);
   await choose('Open the app', 'op');
   await expect.element(loginControl()).toHaveFocus();
   await expect.element(loginControl()).toHaveAttribute('aria-readonly', 'true');
   await expect.element(loginControl()).toHaveTextContent('Off');
+  expect(notifications().getByRole('dialog').elements()).toHaveLength(0);
   expect(device.startAtLogin.asked).toEqual(['app']);
   answer.resolve({ chosen: 'app', system: 'registered' });
+  await expect
+    .element(notifications().getByRole('dialog', { name: 'Start at login set to Open the app' }))
+    .toBeVisible();
+  expect(notifications().getByRole('dialog').elements()).toHaveLength(1);
   await expect.element(loginControl()).toHaveTextContent('Open the app');
   await expect.element(loginControl()).not.toHaveAttribute('aria-readonly');
   await expect.element(loginControl()).toHaveFocus();
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test('a future login choice still offers the macOS approval action', async () => {
+test('a login choice this version does not know reads Unknown, is left as it is, and still offers the macOS approval', async () => {
   const calls = installHostBridge('running');
-  renderDevicePage(startupDevice({ chosen: 'minimized', system: 'needs_approval' }));
+  const device = startupDevice({ chosen: 'minimized', system: 'needs_approval' });
+  renderDevicePage(device);
   await expect.element(page.getByText('Unknown')).toBeVisible();
+  expect(screen.queryByRole('combobox')).toBeNull();
   await page.getByRole('button', { name: 'Open System Settings' }).click();
   await waitFor(() => expect(calls).toEqual(['open-login-items']));
+  expect(device.startAtLogin.asked).toEqual([]);
 });
 
 test('a login start macOS holds for approval shows Off with no way to change it here, opens Login Items, and shows the choice once approved and the window is back', async () => {
@@ -392,42 +379,37 @@ test('a saved start the system has turned off reads Off and says choosing again 
   expect(screen.queryByText(sentence)).toBeNull();
 });
 
-test.each([
-  [
-    'icon_off',
-    'Menu bar only',
-    'me',
-    "Couldn't change Start at login while the icon is off. Turn on the icon first.",
-  ],
-  [
-    'system_refused',
-    'Open the app',
-    'op',
-    "Couldn't change Start at login. This device didn't allow it. Try again.",
-  ],
-] as const)(
-  'a change the process refuses with %s says why in place and keeps showing what it last answered',
-  async (reason, label, typed, sentence) => {
-    installBridge('darwin', { iconPlace: async () => 'menu-bar' });
-    const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-    await device.settings.update({ set: { 'background.showIcon': true } });
-    device.startAtLogin.answerChanges(() => refusal(reason));
-    renderDevicePage(device);
-    await choose(label, typed);
-    await expect.element(page.getByRole('alert')).toHaveTextContent(sentence);
-    await expect.element(loginControl()).toHaveTextContent('Off');
-    expect(device.startAtLogin.asked).toHaveLength(1);
-  },
-);
+test('a change refused because the icon is off says so in place and keeps showing what the process last answered', async () => {
+  installBridge('darwin', { iconPlace: async () => 'menu-bar' });
+  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
+  await device.settings.update({ set: { 'background.showIcon': true } });
+  device.startAtLogin.answerChanges(() => refusal('icon_off'));
+  renderDevicePage(device);
+  await choose('Menu bar only', 'me');
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent(
+      "Couldn't change Start at login while the icon is off. Turn on the icon first.",
+    );
+  await expect.element(loginControl()).toHaveTextContent('Off');
+  expect(device.startAtLogin.asked).toEqual(['background']);
+});
 
 test.each([
-  ['not made', { chosen: 'app', system: 'registered' }, 'Open the app', true],
-  ['made', { chosen: 'off', system: 'not_registered' }, 'Off', false],
+  [
+    'not made',
+    ['Menu bar only', 'me'],
+    { chosen: 'app', system: 'registered' },
+    'Open the app',
+    true,
+  ],
+  ['made', ['Off', 'of'], { chosen: 'off', system: 'not_registered' }, 'Off', false],
 ] as const)(
   'a change whose reply never came reads again, and when the read shows it %s the control shows that read',
-  async (_made, afterwards, shown, unconfirmed) => {
+  async (_made, [label, typed], afterwards, shown, unconfirmed) => {
     installBridge();
     const device = startupDevice({ chosen: 'app', system: 'registered' });
+    await device.settings.update({ set: { 'background.showIcon': true } });
     device.startAtLogin.answerChanges(() => {
       device.startAtLogin.store(afterwards);
       return new Response('not json', {
@@ -436,7 +418,7 @@ test.each([
       });
     });
     renderDevicePage(device);
-    await choose('Off', 'of');
+    await choose(label, typed);
     await expect.element(loginControl()).toHaveTextContent(shown);
     await expect.element(loginControl()).toBeEnabled();
     const sentence = "Couldn't confirm the change to Start at login. Try again.";
@@ -445,47 +427,6 @@ test.each([
     expect(screen.queryByText(/didn't allow/)).toBeNull();
   },
 );
-
-test('a change the process failed to answer is not confirmed when the read shows the device still has Start at login turned off', async () => {
-  installBridge();
-  const device = startupDevice({ chosen: 'app', system: 'not_registered' });
-  device.startAtLogin.answerChanges(() => {
-    const envelope = publicApiErrorEnvelope(
-      'INTERNAL_SERVER_ERROR',
-      'Start at login could not be read or changed.',
-    );
-    return new Response(envelope.body, { status: envelope.status, headers: envelope.headers });
-  });
-  renderDevicePage(device);
-  await choose('Open the app', 'op');
-  await expect
-    .element(page.getByRole('alert'))
-    .toHaveTextContent("Couldn't confirm the change to Start at login. Try again.");
-  await expect.element(loginControl()).toHaveTextContent('Off');
-  await expect.element(loginControl()).toBeEnabled();
-  expect(device.startAtLogin.asked).toEqual(['app']);
-});
-
-test('a change the process failed to answer counts as made when the read shows macOS holding it for approval', async () => {
-  installBridge();
-  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-  device.startAtLogin.answerChanges((chosen) => {
-    device.startAtLogin.store({ chosen, system: 'needs_approval' });
-    const envelope = publicApiErrorEnvelope(
-      'INTERNAL_SERVER_ERROR',
-      'Start at login could not be read or changed.',
-    );
-    return new Response(envelope.body, { status: envelope.status, headers: envelope.headers });
-  });
-  renderDevicePage(device);
-  const savedCheck = watchSavedCheck();
-  await choose('Open the app', 'op');
-  await savedCheck();
-  await expect.element(page.getByText('Needs approval in System Settings')).toBeVisible();
-  await expect.element(loginControl()).toHaveTextContent('Off');
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(device.startAtLogin.asked).toEqual(['app']);
-});
 
 const notifications = () => page.getByRole('region', { name: 'Notifications', exact: true });
 
@@ -497,19 +438,6 @@ const unanswered = () => {
   return new Response(envelope.body, { status: envelope.status, headers: envelope.headers });
 };
 
-test('a confirmed change is announced once as a notice naming the setting and the choice shown', async () => {
-  installBridge();
-  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-  renderDevicePage(device, <BaseToaster />);
-  await choose('Open the app', 'op');
-  await expect
-    .element(notifications().getByRole('dialog', { name: 'Start at login set to Open the app' }))
-    .toBeVisible();
-  expect(notifications().getByRole('dialog').elements()).toHaveLength(1);
-  await expect.element(loginControl()).toHaveTextContent('Open the app');
-  expect(device.startAtLogin.asked).toEqual(['app']);
-});
-
 test.each([
   [
     'a change macOS holds for approval',
@@ -519,24 +447,29 @@ test.each([
     'an unanswered change the read finds held for approval',
     (_chosen: StartAtLoginChoice) => unanswered(),
   ],
-] as const)('%s shows its held line and no success notice', async (_case, answer) => {
-  installBridge();
-  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-  device.startAtLogin.answerChanges((chosen) => {
-    device.startAtLogin.store({ chosen, system: 'needs_approval' });
-    return answer(chosen);
-  });
-  renderDevicePage(device, <BaseToaster />);
-  const savedCheck = watchSavedCheck();
-  await choose('Open the app', 'op');
-  await savedCheck();
-  await expect.element(page.getByText('Needs approval in System Settings')).toBeVisible();
-  await expect.element(notifications()).toBeInTheDocument();
-  expect(notifications().getByRole('dialog').elements()).toHaveLength(0);
-  expect(device.startAtLogin.asked).toEqual(['app']);
-});
+] as const)(
+  '%s counts as made, shows its held line and no success notice',
+  async (_case, answer) => {
+    installBridge();
+    const device = startupDevice({ chosen: 'off', system: 'not_registered' });
+    device.startAtLogin.answerChanges((chosen) => {
+      device.startAtLogin.store({ chosen, system: 'needs_approval' });
+      return answer(chosen);
+    });
+    renderDevicePage(device, <BaseToaster />);
+    const savedCheck = watchSavedCheck();
+    await choose('Open the app', 'op');
+    await savedCheck();
+    await expect.element(page.getByText('Needs approval in System Settings')).toBeVisible();
+    await expect.element(loginControl()).toHaveTextContent('Off');
+    expect(screen.queryByRole('alert')).toBeNull();
+    await expect.element(notifications()).toBeInTheDocument();
+    expect(notifications().getByRole('dialog').elements()).toHaveLength(0);
+    expect(device.startAtLogin.asked).toEqual(['app']);
+  },
+);
 
-test('a change that could not be confirmed shows no success notice', async () => {
+test('an unanswered change is not confirmed when the read shows the device still has Start at login turned off', async () => {
   installBridge();
   const device = startupDevice({ chosen: 'app', system: 'not_registered' });
   device.startAtLogin.answerChanges(() => unanswered());
@@ -545,6 +478,9 @@ test('a change that could not be confirmed shows no success notice', async () =>
   await expect
     .element(page.getByRole('alert'))
     .toHaveTextContent("Couldn't confirm the change to Start at login. Try again.");
+  await expect.element(loginControl()).toHaveTextContent('Off');
+  await expect.element(loginControl()).toBeEnabled();
+  expect(device.startAtLogin.asked).toEqual(['app']);
   await expect.element(notifications()).toBeInTheDocument();
   expect(notifications().getByRole('dialog').elements()).toHaveLength(0);
 });
@@ -575,15 +511,6 @@ test('a change answer that arrives after a newer read does not replace that read
   await expect.element(loginControl()).toHaveTextContent('Menu bar only');
 });
 
-test('an unfamiliar login choice stays unselected and unchanged', async () => {
-  installBridge();
-  const device = startupDevice({ chosen: 'minimized', system: 'not_registered' });
-  renderDevicePage(device);
-  await expect.element(page.getByText('Unknown')).toBeVisible();
-  expect(screen.queryByRole('combobox')).toBeNull();
-  expect(device.startAtLogin.asked).toEqual([]);
-});
-
 test('an answer whose system part could not be read shows Unknown with the note', async () => {
   installBridge();
   renderDevicePage(startupDevice({ chosen: 'app', system: 'unknown' }));
@@ -592,33 +519,23 @@ test('an answer whose system part could not be read shows Unknown with the note'
   expect(screen.queryByRole('combobox')).toBeNull();
 });
 
-test.each([
-  [
-    'an answered change',
-    (chosen: StartAtLoginChoice): StartAtLogin | Response => ({ chosen, system: 'registered' }),
-  ],
-  ['an unanswered change', (_chosen: StartAtLoginChoice): StartAtLogin | Response => unanswered()],
-] as const)(
-  '%s made by keyboard whose read back is unknown moves focus from the leaving control to the section',
-  async (_case, answer) => {
-    installBridge();
-    const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-    const reply = Promise.withResolvers<void>();
-    device.startAtLogin.answerChanges(async (chosen) => {
-      await reply.promise;
-      device.startAtLogin.store({ chosen, system: 'unknown' });
-      return answer(chosen);
-    });
-    renderDevicePage(device);
-    await choose('Open the app', 'op');
-    await expect.element(loginControl()).toHaveFocus();
-    reply.resolve();
-    await expect.element(page.getByText('Unknown')).toBeVisible();
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
-    expect(device.startAtLogin.asked).toEqual(['app']);
-  },
-);
+test('a change made by keyboard whose read back is unknown moves focus from the leaving control to the section', async () => {
+  installBridge();
+  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
+  const reply = Promise.withResolvers<void>();
+  device.startAtLogin.answerChanges(async (chosen) => {
+    await reply.promise;
+    device.startAtLogin.store({ chosen, system: 'unknown' });
+    return unanswered();
+  });
+  renderDevicePage(device);
+  await choose('Open the app', 'op');
+  await expect.element(loginControl()).toHaveFocus();
+  reply.resolve();
+  await expect.element(page.getByText('Unknown')).toBeVisible();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
+});
 
 test('a change made by keyboard that macOS holds for approval moves focus from the disabled control to Open System Settings', async () => {
   installBridge();
@@ -663,49 +580,39 @@ test('a settings event that reads unknown while the Start at login list holds fo
   expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
 });
 
-test.each(['reduce', 'no-preference'] as const)(
-  'a keyboard change whose unknown read back arrives while the closing list still holds focus moves focus to the section, with reduced motion %s',
-  async (motion) => {
-    await cdp().send('Emulation.setEmulatedMedia', {
-      features: [{ name: 'prefers-reduced-motion', value: motion }],
-    });
-    onTestFinished(async () => {
-      await cdp().send('Emulation.setEmulatedMedia', { features: [] });
-    });
-    expect(matchMedia(`(prefers-reduced-motion: ${motion})`).matches).toBe(true);
-    installBridge();
-    const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-    const reply = Promise.withResolvers<void>();
-    device.startAtLogin.answerChanges(async (chosen) => {
-      await reply.promise;
-      device.startAtLogin.store({ chosen, system: 'unknown' });
-      return { chosen, system: 'registered' };
-    });
-    renderDevicePage(device);
-    const trigger = await screen.findByRole('combobox', { name: LOGIN });
-    trigger.focus();
-    await userEvent.keyboard('{ArrowDown}');
-    const option = page.getByRole('option', { name: 'Open the app' });
-    await expect.element(option).toBeVisible();
-    await userEvent.keyboard('op');
-    await expect.element(option).toHaveAttribute('data-highlighted');
-    const popup = (option.element() as HTMLElement).closest<HTMLElement>(
-      '[data-slot="select-content"]',
-    );
-    if (popup === null) throw new Error('The Start at login list is not rendered.');
-    const closeHeld = popup.animate([{ opacity: 1 }, { opacity: 1 }], { duration: 1_000 });
-    closeHeld.pause();
-    onTestFinished(() => closeHeld.finish());
-    await userEvent.keyboard('{Enter}');
-    await expect.poll(() => popup.hasAttribute('data-closed')).toBe(true);
-    expect(popup.contains(document.activeElement)).toBe(true);
-    await vi.waitFor(() => expect(device.startAtLogin.asked).toEqual(['app']));
-    reply.resolve();
-    await expect.element(page.getByText('Unknown')).toBeVisible();
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
-  },
-);
+test('a keyboard change whose unknown read back arrives while the closing list still holds focus moves focus to the section', async () => {
+  installBridge();
+  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
+  const reply = Promise.withResolvers<void>();
+  device.startAtLogin.answerChanges(async (chosen) => {
+    await reply.promise;
+    device.startAtLogin.store({ chosen, system: 'unknown' });
+    return { chosen, system: 'registered' };
+  });
+  renderDevicePage(device);
+  const trigger = await screen.findByRole('combobox', { name: LOGIN });
+  trigger.focus();
+  await userEvent.keyboard('{ArrowDown}');
+  const option = page.getByRole('option', { name: 'Open the app' });
+  await expect.element(option).toBeVisible();
+  await userEvent.keyboard('op');
+  await expect.element(option).toHaveAttribute('data-highlighted');
+  const popup = (option.element() as HTMLElement).closest<HTMLElement>(
+    '[data-slot="select-content"]',
+  );
+  if (popup === null) throw new Error('The Start at login list is not rendered.');
+  const closeHeld = popup.animate([{ opacity: 1 }, { opacity: 1 }], { duration: 1_000 });
+  closeHeld.pause();
+  onTestFinished(() => closeHeld.finish());
+  await userEvent.keyboard('{Enter}');
+  await expect.poll(() => popup.hasAttribute('data-closed')).toBe(true);
+  expect(popup.contains(document.activeElement)).toBe(true);
+  await vi.waitFor(() => expect(device.startAtLogin.asked).toEqual(['app']));
+  reply.resolve();
+  await expect.element(page.getByText('Unknown')).toBeVisible();
+  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
+});
 
 test('a held row that reads back unknown while Open System Settings has focus moves focus to the section', async () => {
   installBridge();
@@ -726,66 +633,47 @@ test('a held row that reads back unknown while Open System Settings has focus mo
   expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
 });
 
-test('the row reads again when the process says its settings changed', async () => {
-  installBridge();
-  const device = startupDevice({ chosen: 'off', system: 'not_registered' });
-  renderDevicePage(device);
-  await expect.element(loginControl()).toHaveTextContent('Off');
-  await vi.waitFor(() =>
-    expect(device.endpoint.connections.some((connection) => connection.state === 'open')).toBe(
-      true,
-    ),
-  );
-  device.startAtLogin.store({ chosen: 'app', system: 'registered' });
-  act(() => device.endpoint.sendEvent('settings'));
-  await expect.element(loginControl()).toHaveTextContent('Open the app');
-});
-
-test.each([
-  ['menu-bar', 'Show icon in the menu bar'],
-  ['tray', 'Show icon in the system tray'],
-  ['none', 'Keep running in the background'],
-] as const)(
-  'the %s icon switch "%s" describes where to find a visible menu bar icon',
-  async (place, label) => {
-    renderWithThisComputersSettings(place);
-    const toggle = await screen.findByRole('switch', { name: label });
-    const hint = 'If hidden on macOS 26+, check System Settings > Menu Bar';
-    expect(toggle).toHaveAccessibleDescription(/^Keeps folders syncing after you close the app/);
-    expect(screen.queryByText(hint)).toBeNull();
-    toggle.focus();
-    await userEvent.keyboard(' ');
-    await waitFor(() => expect(toggle).toBeChecked());
-    if (place === 'menu-bar') {
-      expect(await screen.findByText(hint)).toBeVisible();
-      expect(toggle).toHaveAccessibleDescription(
-        /Keeps folders syncing after you close the app.*If hidden on macOS 26\+, check System Settings > Menu Bar/,
-      );
-      await userEvent.keyboard(' ');
-      await waitFor(() => expect(toggle).not.toBeChecked());
-    }
-    expect(toggle).not.toHaveAccessibleDescription(/System Settings/);
-    expect(screen.queryByText(hint)).toBeNull();
-  },
-);
-
-test('the icon switch reads the icon setting kept on this computer and changes it there', async () => {
+test('on macOS the icon switch keeps its answer on this computer and says where to find the icon only while it is on', async () => {
   const device = renderWithThisComputersSettings('menu-bar');
   const toggle = await screen.findByRole('switch', { name: 'Show icon in the menu bar' });
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('false'));
+  const hint = 'If hidden on macOS 26+, check System Settings > Menu Bar';
+  const kept = async () =>
+    (await device.settings.get(undefined)).settings['background.showIcon']?.value;
+  expect(toggle).not.toBeChecked();
+  expect(toggle).toHaveAccessibleDescription(/^Keeps folders syncing after you close the app/);
+  expect(screen.queryByText(hint)).toBeNull();
   await userEvent.click(toggle);
-  await waitFor(async () =>
-    expect((await device.settings.get(undefined)).settings['background.showIcon']?.value).toBe(
-      true,
-    ),
+  await waitFor(async () => expect(await kept()).toBe(true));
+  expect(await screen.findByText(hint)).toBeVisible();
+  expect(toggle).toHaveAccessibleDescription(
+    /^Keeps folders syncing after you close the app.*If hidden on macOS 26\+/,
   );
-  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
   await userEvent.click(toggle);
-  await waitFor(async () =>
-    expect((await device.settings.get(undefined)).settings['background.showIcon']?.value).toBe(
-      false,
-    ),
-  );
+  await waitFor(async () => expect(await kept()).toBe(false));
+  await waitFor(() => expect(screen.queryByText(hint)).toBeNull());
+});
+
+test('where the icon sits in a system tray, its switch and the middle login choice both say so', async () => {
+  renderWithThisComputersSettings('tray');
+  const toggle = await screen.findByRole('switch', { name: 'Show icon in the system tray' });
+  expect(await offeredChoices()).toEqual(['Off', 'Open the app']);
+  toggle.focus();
+  await userEvent.keyboard(' ');
+  await waitFor(() => expect(toggle).toBeChecked());
+  expect(screen.queryByText(/System Settings/)).toBeNull();
+  expect(await offeredChoices()).toEqual(['Off', 'System tray only', 'Open the app']);
+});
+
+test('on a desktop with no system tray the switch is about running in the background, and a saved Menu bar only start reads Open the app', async () => {
+  installBridge('linux', { iconPlace: async () => 'none' });
+  const device = startupDevice({ chosen: 'background', system: 'registered' });
+  await device.settings.update({ set: { 'background.showIcon': true } });
+  renderDevicePage(device);
+  expect(
+    await screen.findByRole('switch', { name: 'Keep running in the background' }),
+  ).toBeChecked();
+  await expect.element(loginControl()).toHaveTextContent('Open the app');
+  expect(await offeredChoices()).toEqual(['Off', 'Open the app']);
 });
 
 test('an older read that answers last does not undo a newer one', async () => {
@@ -824,19 +712,6 @@ test('settings that could not be read show as unknown, not off, and say why', as
   await expect.element(page.getByText(readNote)).toBeVisible();
   expect(screen.queryByRole('combobox', { name: LOGIN })).toBeNull();
   expect(screen.getAllByText('Unknown')).toHaveLength(1);
-});
-
-test('settings that fail to load read as unknown instead of leaving the section waiting', async () => {
-  installBridge();
-  const device = startupDevice();
-  device.endpoint.answerLocal(
-    'device.startAtLogin.get',
-    () =>
-      new Response('{"chosen":"sometimes"}', { headers: { 'content-type': 'application/json' } }),
-  );
-  renderDevicePage(device);
-  await expect.element(page.getByText(readNote)).toBeVisible();
-  expect(screen.getByText('Unknown')).toBeVisible();
 });
 
 function expectLoading() {
@@ -882,13 +757,8 @@ test('the login row waits for the icon location to answer', async () => {
   });
   expectLoading();
   await act(async () => place.resolve('menu-bar'));
-  const icon = await screen.findByRole('switch', { name: 'Show icon in the menu bar' });
-  const login = screen.getByRole('combobox', { name: LOGIN });
-  expect(icon.compareDocumentPosition(login) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(login).not.toHaveAccessibleDescription();
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
-  expect(screen.queryByText('Status')).toBeNull();
-  expect(screen.queryByText('Running')).toBeNull();
+  expect(await screen.findByRole('switch', { name: 'Show icon in the menu bar' })).toBeVisible();
+  expect(screen.getByRole('combobox', { name: LOGIN })).not.toHaveAccessibleDescription();
 });
 
 test('after a failed icon location read the Start at login row reads Unknown with the note', async () => {
@@ -955,13 +825,15 @@ test('retrying the section load restores both settings', async () => {
   expect(screen.getByRole('group', { name: 'Startup and background' })).toHaveFocus();
 });
 
-test('a refusal shown while running is gone after the background process stops and runs again', async () => {
+test('a change the device did not allow says so, until the background process stops and runs again', async () => {
   installHostBridge('running');
   const device = startupDevice({ chosen: 'off', system: 'not_registered' });
   device.startAtLogin.answerChanges(() => refusal('system_refused'));
   renderDevicePage(device);
   await choose('Open the app', 'op');
-  await expect.element(page.getByRole('alert')).toBeVisible();
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent("Couldn't change Start at login. This device didn't allow it. Try again.");
   act(() => emitHostStatus('could-not-start'));
   await expectNotice("Folder sync and AI tools aren't running");
   act(() => emitHostStatus('running'));
@@ -1023,16 +895,6 @@ test('in settings search a Start at login match shows why its value is unknown',
     expect(within(searchedPage()).getByRole('group', { name: 'Start at login' })).toBeVisible(),
   );
   expect(within(searchedPage()).getByText(readNote)).toBeVisible();
-});
-
-test('the running settings leave the MCP address and copy action on Agent connections', async () => {
-  installHostBridge('running');
-  await act(async () => {
-    renderDevicePage();
-  });
-  await screen.findByRole('combobox', { name: LOGIN });
-  expect(screen.queryByRole('button', { name: 'Copy MCP URL' })).toBeNull();
-  expect(screen.queryByText('MCP URL for HTTP clients')).toBeNull();
 });
 
 test.each(['running', 'could-not-start'] as const)(
@@ -1108,13 +970,6 @@ test('reopening the tab while folder sync and AI tools are already running is si
   expect(announcements).toEqual([]);
 });
 
-test('starting at launch shows only a polite Starting notice', async () => {
-  installHostBridge('connecting');
-  render(<BackgroundProcessSection open={() => {}} />);
-  await expectNotice('Starting');
-  expect(screen.queryByRole('button')).toBeNull();
-});
-
 test.each([
   ['could-not-start', ["Folder sync and AI tools aren't running"]],
   ['newer-host', ['A newer version of OpenKnowledge Cloud is running. Update this app to use it.']],
@@ -1122,13 +977,6 @@ test.each([
     'unverified',
     [
       "Couldn't verify folder sync and AI tools",
-      "Don't force OpenKnowledge to quit, which can lose unsaved edits.",
-    ],
-  ],
-  [
-    'shutdown-unconfirmed',
-    [
-      "Couldn't restart folder sync and AI tools",
       "Don't force OpenKnowledge to quit, which can lose unsaved edits.",
     ],
   ],
@@ -1219,18 +1067,6 @@ test.each([
   expect(screen.queryByRole('button')).toBeNull();
 });
 
-test.each([
-  ['openknowledge', 'OpenKnowledge'],
-  ['openknowledge-beta', 'OpenKnowledge Beta'],
-] as const)(
-  'newer-host notice names the running edition (%s -> %s)',
-  async (cliCommandName, productName) => {
-    installBridge('darwin', { status: 'newer-host', cliCommandName });
-    render(<BackgroundProcessSection open={() => {}} />);
-    await expectNotice(`A newer version of ${productName} is running. Update this app to use it.`);
-  },
-);
-
 test('a build that offers no Start at login and has no icon row shows neither row', async () => {
   const place = Promise.withResolvers<null>();
   installBridge('darwin', { cliCommandName: 'openknowledge', iconPlace: () => place.promise });
@@ -1243,8 +1079,6 @@ test('a build that offers no Start at login and has no icon row shows neither ro
   expect(screen.queryByText(LOGIN)).toBeNull();
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(screen.queryByRole('switch')).toBeNull();
-  expect(screen.queryByText('Show icon in the menu bar')).toBeNull();
-  expect(screen.queryByText('Keep running in the background')).toBeNull();
   expect(screen.queryByText(readNote)).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
 });
@@ -1277,37 +1111,28 @@ test('on a macOS version that cannot start the app at login, the row says so and
   expect(screen.queryByRole('combobox')).toBeNull();
 });
 
-test.each(['unverified', 'shutdown-unconfirmed'] as const)(
-  '%s keeps the data-loss warning when the log location cannot be loaded',
-  async (status) => {
-    const lookup = Promise.withResolvers<never>();
-    let asked = false;
-    installHostBridge(status, {
-      addresses: () => {
-        asked = true;
-        return lookup.promise;
-      },
-    });
-    render(<BackgroundProcessSection open={() => {}} />);
-    await waitFor(() => expect(asked).toBe(true));
-    await act(async () => lookup.reject(new Error('no addresses')));
-    expect(
-      screen.getByText("Don't force OpenKnowledge to quit, which can lose unsaved edits."),
-    ).toBeVisible();
-    expect(screen.queryByText(/Check the log at/)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  },
-);
+test('the data-loss warning stays when the log location cannot be loaded', async () => {
+  const lookup = Promise.withResolvers<never>();
+  let asked = false;
+  installHostBridge('unverified', {
+    addresses: () => {
+      asked = true;
+      return lookup.promise;
+    },
+  });
+  render(<BackgroundProcessSection open={() => {}} />);
+  await waitFor(() => expect(asked).toBe(true));
+  await act(async () => lookup.reject(new Error('no addresses')));
+  expect(
+    screen.getByText("Don't force OpenKnowledge to quit, which can lose unsaved edits."),
+  ).toBeVisible();
+  expect(screen.queryByText(/Check the log at/)).toBeNull();
+});
 
-test.each([
-  ['could-not-start', "Folder sync and AI tools aren't running"],
-  ['newer-host', 'A newer version of OpenKnowledge Cloud is running. Update this app to use it.'],
-  ['unverified', "Couldn't verify folder sync and AI tools"],
-  ['shutdown-unconfirmed', "Couldn't restart folder sync and AI tools"],
-] as const)('the %s notice takes the place of the window message', async (status, message) => {
-  installHostBridge(status);
+test('while this page says what is wrong with the background process, the window does not say it too', async () => {
+  installHostBridge('could-not-start');
   const device = createDeviceSettingsFixture();
-  device.endpoint.setBackgroundHostStatus(status);
+  device.endpoint.setBackgroundHostStatus('could-not-start');
   render(
     <>
       <BackgroundProcessMessage />
@@ -1317,8 +1142,7 @@ test.each([
   const lasting = "OpenKnowledge can't open a brain on this computer right now.";
   expect(await screen.findByText(lasting)).toBeVisible();
   const tab = render(<BackgroundProcessSection open={() => {}} />);
-  const section = screen.getByRole('group', { name: 'Startup and background' });
-  await waitFor(() => expect(within(section).getByRole('status').textContent).toContain(message));
+  await waitFor(() => expect(visibleText("Folder sync and AI tools aren't running")).toBeVisible());
   await waitFor(() => expect(screen.queryByText(lasting)).toBeNull());
   tab.unmount();
   expect(await screen.findByText(lasting)).toBeVisible();

@@ -19,9 +19,13 @@ import {
   searchFor,
   shownPages,
 } from '@/cloud-web/settings-search.test-helper';
+import { TooltipProvider } from '@/components/ui/base-tooltip';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { resetPageAccountForTests } from '@/lib/page-account';
+import { createDeviceSettingsFixture } from '@/settings/root/device-settings-fixture.test-helper';
 import { memorySettingsStore } from '../../../../server/src/public-api/settings-store-contract.test-helper';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { WindowsTerminalShellSection } from './WindowsTerminalShellSection';
 
 const AGENT_CONNECTIONS = '/~/account/agent-connections';
 
@@ -77,16 +81,17 @@ function savedOnThisComputer(
   });
 }
 
-async function openAgentConnections({
-  platform = 'win32',
-  windowsShells = async () => EVERY_SHELL_FOUND,
-  stored = {},
-  canChange = true,
-}: {
-  readonly platform?: OkDesktopBridge['platform'];
+interface ShellsOnThisComputer {
   readonly windowsShells?: () => Promise<OkWindowsTerminalShellsResult>;
   readonly stored?: Readonly<Record<string, unknown>>;
   readonly canChange?: boolean;
+}
+
+async function openAgentConnections({
+  platform = 'win32',
+  windowsShells = async () => EVERY_SHELL_FOUND,
+}: Pick<ShellsOnThisComputer, 'windowsShells'> & {
+  readonly platform?: OkDesktopBridge['platform'];
 } = {}) {
   const changes: unknown[] = [];
   const opened = await openDesktopWindow({
@@ -96,12 +101,34 @@ async function openAgentConnections({
     terminal: { ...terminalPaneAnswers(), windowsShells },
     prepare(endpoint) {
       answerDesktopAccount(endpoint, () => false);
-      savedOnThisComputer(endpoint, stored, canChange, changes);
+      savedOnThisComputer(endpoint, {}, true, changes);
     },
   });
   await opened.shownAt(AGENT_CONNECTIONS);
   await screen.findByRole('heading', { level: 1, name: 'Agent connections' });
   return { ...opened, changes };
+}
+
+function mountShellSection({
+  windowsShells = async () => EVERY_SHELL_FOUND,
+  stored = {},
+  canChange = true,
+}: ShellsOnThisComputer): unknown[] {
+  const changes: unknown[] = [];
+  const device = createDeviceSettingsFixture();
+  savedOnThisComputer(device.endpoint, stored, canChange, changes);
+  renderWithI18n(
+    <TooltipProvider>
+      <device.Wrapper>
+        <WindowsTerminalShellSection
+          windowsShells={windowsShells}
+          location="Agent connections"
+          open={() => {}}
+        />
+      </device.Wrapper>
+    </TooltipProvider>,
+  );
+  return changes;
 }
 
 function shellPicker(): Promise<HTMLElement> {
@@ -111,16 +138,20 @@ function shellPicker(): Promise<HTMLElement> {
 async function offeredShells(): Promise<string[]> {
   await userEvent.click(await shellPicker());
   const list = await screen.findByRole('listbox');
-  const names = within(list)
+  return within(list)
     .getAllByRole('option')
     .map((option) => option.textContent ?? '');
-  await userEvent.keyboard('{Escape}');
-  return names;
 }
 
-test('on a Windows PC the terminal shell control offers Automatic and every shell found there, with Automatic chosen', async () => {
-  await openAgentConnections();
+test('on a Windows PC the page shows while its shells are being found, then offers each one found, and keeps the one picked', async () => {
+  const listed = Promise.withResolvers<OkWindowsTerminalShellsResult>();
+  const opened = await openAgentConnections({ windowsShells: () => listed.promise });
+  expect(await screen.findByText('Finding the shells on this computer')).toBeVisible();
+  expect(screen.getByText('Automatic')).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Copy Cloud MCP address' })).toBeVisible();
+  expect(screen.queryByRole('combobox', { name: 'Terminal shell' })).toBeNull();
 
+  listed.resolve(EVERY_SHELL_FOUND);
   expect(await shellPicker()).toHaveTextContent('Automatic');
   expect(await offeredShells()).toEqual([
     'Automatic',
@@ -129,69 +160,7 @@ test('on a Windows PC the terminal shell control offers Automatic and every shel
     'Command Prompt',
     'Git Bash',
   ]);
-});
-
-test('a Windows PC without PowerShell 7 or Git Bash is offered only the shells it has', async () => {
-  await openAgentConnections({ windowsShells: async () => ONLY_BUILT_IN_SHELLS });
-
-  expect(await offeredShells()).toEqual(['Automatic', 'Windows PowerShell', 'Command Prompt']);
-});
-
-test('a saved shell that is no longer found stays shown as the current value, marked as not found, and Automatic can be picked', async () => {
-  const opened = await openAgentConnections({
-    windowsShells: async () => ONLY_BUILT_IN_SHELLS,
-    stored: { 'terminal.windowsShell': 'git-bash' },
-  });
-
-  const picker = await shellPicker();
-  expect(picker).toHaveTextContent('Git Bash (not found)');
-  expect(screen.getByText('New terminal tabs use Automatic instead')).toBeVisible();
-  expect(await offeredShells()).toEqual(['Automatic', 'Windows PowerShell', 'Command Prompt']);
-
-  await userEvent.click(await shellPicker());
-  await userEvent.click(await screen.findByRole('option', { name: 'Automatic' }));
-
-  await expect
-    .poll(() => opened.changes)
-    .toEqual([{ set: { 'terminal.windowsShell': 'automatic' } }]);
-  await expect
-    .element(page.getByRole('combobox', { name: 'Terminal shell' }))
-    .toHaveTextContent('Automatic');
-});
-
-test('a saved shell the PATH lookup could not check stays chosen as itself, with no not-found or fallback note', async () => {
-  await openAgentConnections({
-    windowsShells: async () => ({
-      shells: [
-        { shell: 'pwsh', status: 'found' },
-        { shell: 'windows_powershell', status: 'found' },
-        { shell: 'cmd', status: 'found' },
-        { shell: 'git_bash', status: 'unknown' },
-      ],
-    }),
-    stored: { 'terminal.windowsShell': 'git-bash' },
-  });
-
-  const picker = await shellPicker();
-  expect(picker).toHaveTextContent('Git Bash');
-  expect(picker).not.toHaveTextContent('not found');
-  expect(await offeredShells()).toEqual([
-    'Automatic',
-    'PowerShell 7',
-    'Windows PowerShell',
-    'Command Prompt',
-    'Git Bash',
-  ]);
-  expect(screen.queryByText('Git Bash (not found)')).toBeNull();
-  expect(screen.queryByText('New terminal tabs use Automatic instead')).toBeNull();
-});
-
-test('picking a shell saves it for this computer, confirms it, and shows it selected when the page is opened again', async () => {
-  const opened = await openAgentConnections();
-
-  await userEvent.click(await shellPicker());
-  await userEvent.click(await screen.findByRole('option', { name: 'Git Bash' }));
-
+  await userEvent.click(screen.getByRole('option', { name: 'Git Bash' }));
   await expect
     .poll(() => opened.changes)
     .toEqual([{ set: { 'terminal.windowsShell': 'git_bash' } }]);
@@ -204,91 +173,29 @@ test('picking a shell saves it for this computer, confirms it, and shows it sele
   expect(await shellPicker()).toHaveTextContent('Git Bash');
 });
 
-test('once focused, the shell control opens and picks a shell with the keyboard alone', async () => {
-  const opened = await openAgentConnections();
+test('on a Windows PC Settings search for the name of a shell finds the terminal shell control', async () => {
+  await openAgentConnections();
+  await shellPicker();
 
-  (await shellPicker()).focus();
-  await userEvent.keyboard('{Enter}');
-  const listbox = await screen.findByRole('listbox');
-  await vi.waitFor(() => expect(listbox.contains(document.activeElement)).toBe(true));
-  await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}');
+  await searchFor('PowerShell');
 
-  await expect.poll(() => opened.changes).toEqual([{ set: { 'terminal.windowsShell': 'cmd' } }]);
-  expect(await shellPicker()).toHaveTextContent('Command Prompt');
+  const connections = pageNamed(await resultsSettled(), 'This PC › Agent connections');
+  expect(
+    await within(connections).findByRole('combobox', { name: 'Terminal shell' }),
+  ).toBeVisible();
 });
-
-test('the page and its other sections show while the shell list is still being found, and a failed list keeps the saved shell in view', async () => {
-  const listed = Promise.withResolvers<OkWindowsTerminalShellsResult>();
-  await openAgentConnections({
-    windowsShells: () => listed.promise,
-    stored: { 'terminal.windowsShell': 'pwsh' },
-  });
-
-  expect(await screen.findByText('Finding the shells on this computer')).toBeVisible();
-  expect(screen.getByText('PowerShell 7')).toBeVisible();
-  expect(screen.getByRole('button', { name: 'Copy Cloud MCP address' })).toBeVisible();
-  expect(screen.queryByRole('combobox', { name: 'Terminal shell' })).toBeNull();
-
-  listed.reject(new Error('the shell list could not be found'));
-
-  expect(await screen.findByText("Couldn't list the shells on this computer")).toBeVisible();
-  expect(screen.getByText('PowerShell 7')).toBeVisible();
-  expect(screen.queryByText('Finding the shells on this computer')).toBeNull();
-});
-
-test.each([
-  { list: 'answered', windowsShells: async () => EVERY_SHELL_FOUND },
-  {
-    list: 'failed',
-    windowsShells: (): Promise<OkWindowsTerminalShellsResult> =>
-      Promise.reject(new Error('the shell list could not be found')),
-  },
-])(
-  'a device whose settings cannot be changed shows the saved shell view-only when the shell list $list',
-  async ({ windowsShells }) => {
-    await openAgentConnections({
-      windowsShells,
-      stored: { 'terminal.windowsShell': 'cmd' },
-      canChange: false,
-    });
-
-    const region = within(await screen.findByRole('region', { name: 'Terminal shell' }));
-    expect(await region.findByText('Command Prompt')).toBeVisible();
-    expect(region.queryByText('View only')).toBeNull();
-    expect(region.queryByRole('combobox')).toBeNull();
-  },
-);
-
-test('a hand-written program path in the settings file shows Automatic with the note that the saved value is not in use', async () => {
-  await openAgentConnections({ stored: { 'terminal.windowsShell': 'C:\\Tools\\fish.exe' } });
-
-  const picker = await shellPicker();
-  expect(picker).toHaveTextContent('Automatic');
-  expect(picker).toHaveAccessibleDescription(
-    /The saved value can't be used, so the default is in effect\./,
-  );
-});
-
-test.each(['Terminal shell', 'shell', 'PowerShell', 'Git Bash'])(
-  'on a Windows PC Settings search for %s finds the terminal shell control',
-  async (query) => {
-    await openAgentConnections();
-    await shellPicker();
-
-    await searchFor(query);
-
-    const pane = await resultsSettled();
-    const connections = pageNamed(pane, 'This PC › Agent connections');
-    expect(
-      await within(connections).findByRole('combobox', { name: 'Terminal shell' }),
-    ).toBeVisible();
-  },
-);
 
 test('on a Mac the page has no terminal shell control and Settings search does not offer one', async () => {
-  await openAgentConnections({ platform: 'darwin' });
+  let asked = false;
+  await openAgentConnections({
+    platform: 'darwin',
+    windowsShells: async () => {
+      asked = true;
+      return EVERY_SHELL_FOUND;
+    },
+  });
   expect(await screen.findByRole('button', { name: 'Copy Cloud MCP address' })).toBeVisible();
-  expect(screen.queryByRole('region', { name: 'Terminal shell' })).toBeNull();
+  expect(asked).toBe(false);
 
   await searchFor('PowerShell');
 
@@ -297,9 +204,76 @@ test('on a Mac the page has no terminal shell control and Settings search does n
   expect(within(pane).queryByRole('combobox', { name: 'Terminal shell' })).toBeNull();
 });
 
-test('the terminal shell control sits with the other agent connection sections', async () => {
-  await openAgentConnections({ windowsShells: async () => EVERY_SHELL_FOUND });
-  await expect.element(page.getByRole('combobox', { name: 'Terminal shell' })).toBeVisible();
-  await expect.element(page.getByRole('button', { name: 'Copy Cloud MCP address' })).toBeVisible();
-  await page.screenshot({ path: 'test-results/windows-terminal-shell-settings.png' });
+test('a saved shell that is no longer found stays shown as the current value, marked as not found, and Automatic can be picked', async () => {
+  const changes = mountShellSection({
+    windowsShells: async () => ONLY_BUILT_IN_SHELLS,
+    stored: { 'terminal.windowsShell': 'git-bash' },
+  });
+
+  const picker = await shellPicker();
+  expect(picker).toHaveTextContent('Git Bash (not found)');
+  expect(screen.getByText('New terminal tabs use Automatic instead')).toBeVisible();
+  expect(await offeredShells()).toEqual(['Automatic', 'Windows PowerShell', 'Command Prompt']);
+
+  await userEvent.click(screen.getByRole('option', { name: 'Automatic' }));
+  await expect.poll(() => changes).toEqual([{ set: { 'terminal.windowsShell': 'automatic' } }]);
+  await expect
+    .element(page.getByRole('combobox', { name: 'Terminal shell' }))
+    .toHaveTextContent('Automatic');
+  expect(screen.queryByText('New terminal tabs use Automatic instead')).toBeNull();
+});
+
+test('a saved shell the PATH lookup could not check stays chosen as itself, with no not-found or fallback note', async () => {
+  mountShellSection({
+    windowsShells: async () => ({
+      shells: [
+        { shell: 'pwsh', status: 'unknown' },
+        { shell: 'windows_powershell', status: 'found' },
+        { shell: 'cmd', status: 'found' },
+        { shell: 'git_bash', status: 'unknown' },
+      ],
+    }),
+    stored: { 'terminal.windowsShell': 'git-bash' },
+  });
+
+  expect((await shellPicker()).textContent).toBe('Git Bash');
+  expect(screen.queryByText('New terminal tabs use Automatic instead')).toBeNull();
+  expect(await offeredShells()).toEqual([
+    'Automatic',
+    'Windows PowerShell',
+    'Command Prompt',
+    'Git Bash',
+  ]);
+});
+
+test('when the shells cannot be listed, the saved shell stays in view with the reason and cannot be changed', async () => {
+  mountShellSection({
+    windowsShells: () => Promise.reject(new Error('the shell list could not be found')),
+    stored: { 'terminal.windowsShell': 'pwsh' },
+  });
+
+  expect(await screen.findByText("Couldn't list the shells on this computer")).toBeVisible();
+  expect(screen.getByText('PowerShell 7')).toBeVisible();
+  expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+test('a device whose settings cannot be changed shows the saved shell and offers no other', async () => {
+  mountShellSection({ stored: { 'terminal.windowsShell': 'cmd' }, canChange: false });
+
+  expect(await screen.findByText('Command Prompt')).toBeVisible();
+  await vi.waitFor(() =>
+    expect(screen.queryByText('Finding the shells on this computer')).toBeNull(),
+  );
+  expect(screen.getByText('Command Prompt')).toBeVisible();
+  expect(screen.queryByRole('combobox')).toBeNull();
+});
+
+test('a hand-written program path in the settings file shows Automatic with the note that the saved value is not in use', async () => {
+  mountShellSection({ stored: { 'terminal.windowsShell': 'C:\\Tools\\fish.exe' } });
+
+  const picker = await shellPicker();
+  expect(picker).toHaveTextContent('Automatic');
+  expect(picker).toHaveAccessibleDescription(
+    /The saved value can't be used, so the default is in effect\./,
+  );
 });

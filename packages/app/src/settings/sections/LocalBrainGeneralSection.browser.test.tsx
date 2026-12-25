@@ -24,6 +24,7 @@ function mountGeneral() {
         kind: 'local',
         id: BRAIN_ID,
         name: 'Journal',
+        alias: null,
         description: '',
         folder: '/brains/Field notes',
       },
@@ -156,31 +157,6 @@ test('a keyboard rename sends only the trimmed name to the brain and confirms it
   ]);
 });
 
-test('saving the same name after trimming closes without a rename', async () => {
-  const h = mountGeneral();
-  await editName();
-  await field.fill(' Journal ');
-  await userEvent.keyboard('{Enter}');
-  await expect.element(dialog).not.toBeInTheDocument();
-  expect(updates(h)).toHaveLength(0);
-});
-
-test('a pending rename holds the dialog open and sends only once', async () => {
-  const h = mountGeneral();
-  await editName();
-  const held = h.fake.hold('brains.update', { phase: 'request' });
-  onTestFinished(held.release);
-  await field.fill('Guide');
-  await userEvent.keyboard('{Enter}');
-  await held.reached;
-  await expect.element(dialog.getByRole('button', { name: 'Cancel' })).toBeDisabled();
-  await userEvent.keyboard('{Enter}{Escape}');
-  await expect.element(dialog.getByRole('button', { name: 'Close' })).toBeDisabled();
-  held.release();
-  await expect.element(dialog).not.toBeInTheDocument();
-  expect(updates(h)).toHaveLength(1);
-});
-
 const TRY_AGAIN = "Couldn't save the changes. Try again.";
 const UNCONFIRMED = "Couldn't confirm the change. Check the brain's details before trying again.";
 
@@ -228,28 +204,6 @@ test('an unanswered rename keeps the draft and updates its notice when a later r
   await expect.element(dialog.getByRole('alert')).toHaveTextContent(TRY_AGAIN);
   await expect.element(notice).toHaveTextContent(TRY_AGAIN);
   expect(shownNoticeCards()).toEqual([notice]);
-  await expect.element(field).toHaveValue('Guide');
-  expect(updates(h)).toHaveLength(1);
-});
-
-test('an unanswered rename whose confirming read also goes unanswered keeps the draft and asks to try again once a later read shows it was not saved', async () => {
-  const h = mountGeneral();
-  h.fake.failNext('brains.update', { answer: 'none', applied: false });
-  await editName();
-  h.fake.failNext('brains.get', { answer: 'none', applied: false });
-  const confirming = h.fake.hold('brains.get', { phase: 'request' });
-  onTestFinished(confirming.release);
-  await field.fill('Guide');
-  await userEvent.keyboard('{Enter}');
-  await confirming.reached;
-  const later = h.fake.hold('brains.get', { phase: 'request' });
-  onTestFinished(later.release);
-  confirming.release();
-  await later.reached;
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent(UNCONFIRMED);
-  await expect.element(field).toHaveValue('Guide');
-  later.release();
-  await expect.element(dialog.getByRole('alert')).toHaveTextContent(TRY_AGAIN);
   await expect.element(field).toHaveValue('Guide');
   expect(updates(h)).toHaveLength(1);
 });

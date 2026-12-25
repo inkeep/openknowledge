@@ -96,20 +96,14 @@ test('a folder with no Git shows no Git branches row', () => {
   expect(screen.queryByText('Git branches')).toBeNull();
 });
 
-test('while syncing, the row shows the locked branch and offers nothing to switch', () => {
+test('while syncing, the row shows the locked branch with nothing to switch, and a pause that comes is announced in the same place', () => {
   renderWithI18n(<LocalFolderSyncSection />);
   show(SYNCING_MAIN);
   expect(screen.getByText('Git branches')).toBeVisible();
   expectBranchFact('Syncs from', 'main');
   expect(screen.queryByText('Checked out')).toBeNull();
   expect(screen.queryByText('Paused')).toBeNull();
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
   expect(screen.queryByRole('button')).toBeNull();
-});
-
-test('a live pause updates the existing announcement region', () => {
-  renderWithI18n(<LocalFolderSyncSection />);
-  show(SYNCING_MAIN);
   const status = screen.getByRole('status');
   expect(status).toBeEmptyDOMElement();
 
@@ -119,33 +113,7 @@ test('a live pause updates the existing announcement region', () => {
   expect(status).toMatchTextContent('The folder is on feature; this brain syncs from main.');
 });
 
-test('on another branch, the row shows the locked and checked-out branches and switches on confirm', async () => {
-  rig.switch.mockResolvedValue(switched(SYNCING_FEATURE));
-  renderWithI18n(<LocalFolderSyncSection />);
-  show(ON_FEATURE);
-  expectBranchFact('Syncs from', 'main');
-  expectBranchFact('Checked out', 'feature');
-  expect(screen.getByText('Paused')).toBeVisible();
-  expect(screen.getByRole('status')).toMatchTextContent(
-    'The folder is on feature; this brain syncs from main.',
-  );
-  expect(
-    within(screen.getByRole('status')).getByRole('button', { name: 'Sync feature instead' }),
-  ).toBeVisible();
-
-  await userEvent.click(screen.getByRole('button', { name: 'Sync feature instead' }));
-  const dialog = await screen.findByRole('alertdialog');
-  await userEvent.click(within(dialog).getByRole('button', { name: 'Sync feature instead' }));
-
-  await waitFor(() => expect(rig.switch).toHaveBeenCalledExactlyOnceWith({ branch: 'feature' }));
-  await waitFor(() => expect(screen.queryByRole('button')).toBeNull());
-  expect(screen.queryByText('Paused')).toBeNull();
-  expect(screen.getByRole('status')).toBeEmptyDOMElement();
-  expectBranchFact('Syncs from', 'feature');
-  expect(screen.queryByText('Checked out')).toBeNull();
-});
-
-test('after the switch, focus moves to the next control in settings', async () => {
+test('on another branch, the row shows both branches, switches on confirm, and focus moves to the next control in settings', async () => {
   rig.switch.mockResolvedValue(switched(SYNCING_FEATURE));
   renderWithI18n(
     <div>
@@ -154,14 +122,21 @@ test('after the switch, focus moves to the next control in settings', async () =
     </div>,
   );
   show(ON_FEATURE);
+  expectBranchFact('Syncs from', 'main');
+  expectBranchFact('Checked out', 'feature');
+  expect(screen.getByText('Paused')).toBeVisible();
 
-  await userEvent.click(screen.getByRole('button', { name: 'Sync feature instead' }));
+  await userEvent.click(
+    within(screen.getByRole('status')).getByRole('button', { name: 'Sync feature instead' }),
+  );
   const dialog = await screen.findByRole('alertdialog');
   await userEvent.click(within(dialog).getByRole('button', { name: 'Sync feature instead' }));
 
-  await waitFor(() =>
-    expect(screen.queryByRole('button', { name: 'Sync feature instead' })).toBeNull(),
-  );
+  await waitFor(() => expect(rig.switch).toHaveBeenCalledExactlyOnceWith({ branch: 'feature' }));
+  await waitFor(() => expect(screen.queryByText('Paused')).toBeNull());
+  expect(screen.getByRole('status')).toBeEmptyDOMElement();
+  expectBranchFact('Syncs from', 'feature');
+  expect(screen.queryByText('Checked out')).toBeNull();
   await waitFor(() => expect(screen.getByRole('button', { name: 'Next setting' })).toHaveFocus());
 });
 
@@ -184,20 +159,26 @@ test('a confirm step left open when the pause ends does not reopen at the next p
   expect(rig.switch).not.toHaveBeenCalled();
 });
 
-test.each(['', 'docs'])('a missing branch identifies its repository at %j', (path) => {
+test('a missing branch is told for the repository it belongs to', () => {
   renderWithI18n(<LocalFolderSyncSection />);
+  const missing = { kind: 'ref_missing', lockedBranch: 'main', checkedOutBranch: 'main' } as const;
   show({
     kind: 'paused',
     repositories: [
       { path: '', lockedBranch: 'main', checkedOutBranch: 'main' },
       { path: 'docs', lockedBranch: 'main', checkedOutBranch: 'main' },
     ],
-    pauses: [{ kind: 'ref_missing', path, lockedBranch: 'main', checkedOutBranch: 'main' }],
+    pauses: [
+      { ...missing, path: '' },
+      { ...missing, path: 'docs' },
+    ],
     action: null,
   });
-  expect(screen.getByRole('status')).toHaveTextContent(
-    `${path === '' ? 'The folder' : path}: main no longer exists.`,
-  );
+  const status = within(screen.getByRole('status'));
+  expect(status.getAllByText(/no longer exists/).map((line) => line.textContent)).toEqual([
+    'The folder: main no longer exists.',
+    'docs: main no longer exists.',
+  ]);
 });
 
 test('a detached HEAD shows the locked branch and the reason, with no switch', () => {

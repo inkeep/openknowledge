@@ -1,14 +1,25 @@
-import { describe, expect, test } from 'vitest';
+import { beforeAll, describe, expect, test } from 'vitest';
+import { i18n } from '@/lib/i18n';
 import {
+  attachmentFolderProblemText,
   attachmentFolderTextFromPath,
   attachmentModeFromPath,
   editedAttachmentFolderPathProblem,
   editedAttachmentPath,
 } from './attachment-placement';
 
+beforeAll(() => {
+  i18n.activate('en');
+});
+
 function typedOver(saved: string, typed: string) {
   const path = editedAttachmentPath(saved, attachmentModeFromPath(saved), typed);
   return { path, problem: editedAttachmentFolderPathProblem(path) };
+}
+
+function refusalOf(saved: string, typed: string) {
+  const { problem } = typedOver(saved, typed);
+  return problem === null ? null : attachmentFolderProblemText(problem);
 }
 
 describe('the Folder box of a saved attachment folder', () => {
@@ -32,7 +43,15 @@ describe('the Folder box of a saved attachment folder', () => {
     ['assets', '/ a'],
     ['assets', '/ /'],
   ])('over a saved %j, a typed %j is refused for the space beside its slash', (saved, typed) => {
-    expect(typedOver(saved, typed).problem).toEqual({ kind: 'surrounding-space' });
+    expect(refusalOf(saved, typed)).toBe('Remove the spaces at the start or end of the path.');
+  });
+
+  test.each([
+    ['./assets', 'C:/assets', /^Folder names cannot contain .*< > : /],
+    ['assets', '.openknowledge/media', /^Folder path cannot be inside .*\.openknowledge/],
+    ['assets', '../escape', /^Path cannot contain "\.\."$/],
+  ])('over a saved %j, a typed %j is refused with %s', (saved, typed, refusal) => {
+    expect(refusalOf(saved, typed)).toMatch(refusal);
   });
 
   test.each([

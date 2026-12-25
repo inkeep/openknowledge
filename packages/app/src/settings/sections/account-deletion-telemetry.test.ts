@@ -13,6 +13,8 @@ import {
   transitionTrackedAccountDeletion,
 } from './account-deletion-telemetry';
 
+const REVIEWED = { email: 'jane@example.com', digest: 'digest', workspaces: [], brains: [] };
+
 let exporter: InMemorySpanExporter;
 let provider: BasicTracerProvider;
 
@@ -75,6 +77,8 @@ test('an answer names its outcome kind and nothing it carries', async () => {
         deleteAfter: '2026-12-14T12:00:00.000Z',
         blockers: [],
         personalWorkspaces: [],
+        soleOwnedWorkspaces: [],
+        workspaceMembers: [],
         deletedBrains: [],
         leavingWorkspaces: [],
         billingContactWorkspaces: [],
@@ -95,7 +99,7 @@ test('an answer names its outcome kind and nothing it carries', async () => {
 
 test('an event that leaves the state where it was emits nothing', async () => {
   const tracker = trackAccountDeletionTransitions(clock(0, 1, 2, 3));
-  tracker.enter('entering', { kind: 'continued', reviewed: { email: 'a', digest: 'b' } });
+  tracker.enter('entering', { kind: 'continued', reviewed: REVIEWED });
 
   tracker.enter('entering', { kind: 'code-typed', value: '1' });
 
@@ -115,7 +119,7 @@ test('one opening of the dialog is one trace, and the next opening starts anothe
 
 test('leaving the page with the dialog open closes it as unmounted', async () => {
   const tracker = trackAccountDeletionTransitions(clock(0, 10, 25));
-  tracker.enter('entering', { kind: 'continued', reviewed: { email: 'a', digest: 'b' } });
+  tracker.enter('entering', { kind: 'continued', reviewed: REVIEWED });
 
   tracker.unmounted();
   tracker.unmounted();
