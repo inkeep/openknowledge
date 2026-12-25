@@ -24,6 +24,7 @@ export const ROUND_READS = {
 **Authoring rules:**
 
 - **Reuse scan roots:** a guard that walks directories should import its scan roots from its `.reads.*` module so what it scans and what it declares stay one value.
+- **Watch what loads:** a test that judges what a module loads or what a bundle holds, not what the code does, names that entry under `roots`, because an import it forbids need not touch any name it uses. The closure doesn't follow package names, so list the sources of each package the entry reaches that way under `include`.
 - **Glob syntax** ([`./read-declarations-match.ts`](./read-declarations-match.ts)): exact paths, `*`, `?`, `**`, and non-nested `{a,b}` brace alternation. Do not use negated globs, leading `/`, or `.` / `..` segments.
 - **Erasable syntax:** declaration modules are loaded through Node's type stripping, so keep them to erasable TypeScript syntax and explicit import extensions.
 

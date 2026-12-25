@@ -6,7 +6,10 @@ export type GeneratedFiles = {
   readonly outputs: readonly string[];
 };
 
-export const GENERATED_FILES: readonly GeneratedFiles[] = [
+// WARN: scripts/tests-by-name knows this function by its name and follows no path inside its call, so rename it there too.
+const namedNotOpened = <Table>(table: Table): Table => table;
+
+export const GENERATED_FILES: readonly GeneratedFiles[] = namedNotOpened([
   {
     producer: 'packages/app/scripts/compile-i18n-catalogs.ts',
     sources: [
@@ -25,7 +28,19 @@ export const GENERATED_FILES: readonly GeneratedFiles[] = [
     ],
     outputs: ['packages/app/src/routeTree.gen.ts'],
   },
-];
+  {
+    producer: 'packages/core/scripts/generate-openapi-modules.ts',
+    sources: [
+      'packages/core/openapi/public-api.v1.json',
+      'packages/core/openapi/local-api.v1.json',
+      'packages/core/scripts/generate-openapi-modules.ts',
+    ],
+    outputs: [
+      'packages/core/src/public-api-openapi.generated.ts',
+      'packages/core/src/local-api-openapi.generated.ts',
+    ],
+  },
+]);
 
 export function isGeneratedOutput(path: string): boolean {
   return GENERATED_FILES.some((entry) => declares({ include: entry.outputs }, path));
