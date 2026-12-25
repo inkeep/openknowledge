@@ -145,7 +145,7 @@
       "file": "patches/0024-awk-command-line-assignments.patch",
       "source": "this queue; awk -v sets the built-in variables too, -F and -v FS apply in the order given, -vVAR=VAL works without a space, a VAR=VAL operand is assigned when its turn among the files comes, an escaped backslash in a value stays one, a malformed -v is an error, as is assigning to a function or keyword, and the output before an input file that cannot be read is kept",
       "upstreamPr": null,
-      "dropWhen": "upstream awk applies -v and -F in order to every built-in variable, takes -vVAR=VAL, assigns VAR=VAL operands between files, reads a\\\\tb in a value as a backslash and a t refuses -v without a valid name and = and an assignment to a function or keyword, and prints what came before an input file that cannot be read"
+      "dropWhen": "upstream awk applies -v and -F in order to every built-in variable, takes -vVAR=VAL, assigns VAR=VAL operands between files, reads a\\\\tb in a value as a backslash and a t, refuses -v without a valid name and =, refuses an assignment to a function or keyword, and prints what came before an input file that cannot be read"
     },
     {
       "file": "patches/0025-awk-int-truncation-pr663.patch",
@@ -169,7 +169,7 @@
       "file": "patches/0028-awk-values-and-targets.patch",
       "source": "this queue; awk compares by number only between numbers, input that looks like one and unset variables, joins text before it compares, writes sub and gsub into the array element they name, prints every value of print(a, b), counts and loops over any array including ENVIRON, works out the index of a target once, keeps an exit status within a byte, counts a plain getline in FNR, creates an entry that is read, takes a sub or gsub pattern given as text without stripping slashes, keeps a backslash in their replacement unless it escapes &, and refuses an invalid pattern or separator, a split into what is not an array, an unknown function, a built-in function without parentheses and a break or continue outside a loop",
       "upstreamPr": null,
-      "dropWhen": "upstream awk treats an unset variable as 0 beside a number and as empty beside text, compares input that looks like a number, FILENAME included, by number and other text, keys of a for-in loop included, as text, reads $1 $2 == \"ab\" as ($1 $2) == \"ab\", counts the text 0 as true in a condition, keeps every digit of a whole number past 2^53 in text, reads 12px as 12 in printf %d, rebuilds the line on NF = NF, gives RS and CONVFMT their default values, applies sub and gsub to an array element and leaves a target without a match alone, prints every value of print(a, b), gives length of an array, loops over ENVIRON, evaluates the index in A[i++] += 5 once, reduces exit statuses to 0 to 255, advances FNR in a plain getline, creates an array entry that is read, replaces / in gsub(\"/\", \"-\"), writes \\| for the replacement \"\\\\|\" of sub and gsub, and refuses invalid patterns and separators, a split into what is not an array, unknown functions, built-in functions without parentheses and break or continue outside a loop"
+      "dropWhen": "upstream awk treats an unset variable as 0 beside a number and as empty beside text, compares input that looks like a number, FILENAME included, by number and other text, keys of a for-in loop included, as text, reads $1 $2 == \"ab\" as ($1 $2) == \"ab\", counts the text 0 as true in a condition, keeps every digit of a whole number past 2^53 in text, reads 12px as 12 in printf %d, rebuilds the line on NF = NF, applies sub and gsub to an array element and leaves a target without a match alone, prints every value of print(a, b), gives length of an array, loops over ENVIRON, evaluates the index in A[i++] += 5 once, reduces exit statuses to 0 to 255, advances FNR in a plain getline, creates an array entry that is read, replaces / in gsub(\"/\", \"-\"), writes \\| for the replacement \"\\\\|\" of sub and gsub, and refuses invalid patterns and separators, a split into what is not an array, unknown functions, built-in functions without parentheses and break or continue outside a loop"
     },
     {
       "file": "patches/0029-awk-length-and-streams-pr616.patch",
@@ -182,6 +182,24 @@
       "source": "https://github.com/vercel-labs/just-bash/pull/715, the options and --version of bash and sh, without its new wording of syntax errors, and with each option of set kept once however often it is given",
       "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/715",
       "dropWhen": "#715 is merged into the chosen base, and there a letter of set that is repeated a million times takes no more memory than one"
+    },
+    {
+      "file": "patches/0031-awk-record-separator.patch",
+      "source": "this queue; awk reads one record at a time up to RS, as RS stands at that moment: one character as it is, a longer text as a regex, an empty one as blank lines between paragraphs, where a line break also separates fields unless FS is a regex. Empty matches never end a record and count toward the same limit as for FS. Every form of getline follows RS",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk splits files, standard input and getline at RS set in BEGIN, by -v, by an operand or while it reads, takes one character literally and a longer RS as a regex that ignores empty matches but counts them toward a limit, reads paragraphs for an empty RS without the blank lines around them, and separates the fields of a paragraph at line breaks too when FS is one character"
+    },
+    {
+      "file": "patches/0032-awk-number-text.patch",
+      "source": "this queue; awk turns a number that is not whole into text by CONVFMT wherever it is joined, stored in a field, compared with text, used as an array key or given to a string function or %s, and writes a whole number with all its digits",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk gives 0.3 for 0.1+0.2 joined to text, stored in a field, used as an array key, given to a string function and printed with %s, compares it with text as 0.3, follows CONVFMT set in BEGIN and by -v, and keeps every digit of a whole number in text"
+    },
+    {
+      "file": "patches/0033-awk-length-and-signs.patch",
+      "source": "this queue; awk keeps the number of elements beside each array, so length(a) in a loop condition no longer lists every key on each pass, refuses $++length and $--length as it does ++length, and writes the sign that the + and space flags ask for in %f, %e and %g",
+      "upstreamPr": null,
+      "dropWhen": "upstream awk takes the length of an array without listing its keys, refuses ++ and -- before a function call in a field reference, and applies the + and space flags of printf to %f, %e and %g"
     }
   ]
 }
