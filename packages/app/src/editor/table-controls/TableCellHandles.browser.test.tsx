@@ -177,6 +177,78 @@ test('a dragged column keeps its values under its heading when the last two rows
   ]);
 });
 
+const MERGED_BOTH_WAYS =
+  '<table><tr><th>Region</th><th>Plan</th><th>Actual</th></tr>' +
+  '<tr><td rowspan="2">North</td><td colspan="2">not started</td></tr>' +
+  '<tr><td>p</td><td>q</td></tr></table>';
+
+const MERGED_DOWNWARDS =
+  '<table><tr><th>Region</th><th>Plan</th></tr>' +
+  '<tr><td rowspan="2">North</td><td>p</td></tr><tr><td>q</td></tr></table>';
+
+async function mountMerged(table: string): Promise<Editor> {
+  let mounted: Editor | undefined;
+  const view = renderWithI18n(
+    <TableEditor onReady={(editor) => (mounted = editor)} source="Start" />,
+  );
+  onTestFinished(() => view.unmount());
+  await expect.poll(() => mounted).toBeDefined();
+  const editor = mounted as Editor;
+  editor.commands.setContent(table);
+  return editor;
+}
+
+test.each([
+  { handleName: 'Column options', merged: 'both ways', table: MERGED_BOTH_WAYS, to: 'Region' },
+  { handleName: 'Row options', merged: 'both ways', table: MERGED_BOTH_WAYS, to: 'Region' },
+  { handleName: 'Row options', merged: 'only downwards', table: MERGED_DOWNWARDS, to: 'Region' },
+])(
+  '$handleName does not drag in a table with cells merged $merged, and still opens its menu',
+  async ({ handleName, table, to }) => {
+    const editor = await mountMerged(table);
+    const pasted = editor.getJSON();
+    await userEvent.click(page.getByText('q', { exact: true }));
+    const handle = page.getByRole('button', { name: handleName, exact: true });
+    await expect.element(handle).toBeVisible();
+    const cursors = new Set<string>();
+    const recordCursor = () => cursors.add(document.body.style.cursor);
+    document.addEventListener('pointermove', recordCursor);
+    onTestFinished(() => document.removeEventListener('pointermove', recordCursor));
+
+    await userEvent.dragAndDrop(handle, page.getByText(to, { exact: true }), {
+      targetPosition: { x: 2, y: 2 },
+      steps: 6,
+    });
+    expect([...cursors]).toEqual(['']);
+    expect(editor.getJSON()).toEqual(pasted);
+
+    await userEvent.click(handle);
+    await expect.element(page.getByRole('menu')).toBeVisible();
+  },
+);
+
+test('a quick drag in a table with merged cells opens no menu, neither before the button is released nor after', async () => {
+  await mountMerged(MERGED_BOTH_WAYS);
+  await userEvent.click(page.getByText('q', { exact: true }));
+  const handle = page.getByRole('button', { name: 'Column options', exact: true });
+  await expect.element(handle).toBeVisible();
+  const mouse = (type: string, clientX: number) => {
+    const init = { bubbles: true, cancelable: true, clientX, clientY: 0 };
+    handle.element().dispatchEvent(new PointerEvent(`pointer${type}`, init));
+    handle.element().dispatchEvent(new MouseEvent(`mouse${type}`, init));
+  };
+  const expectNoMenu = async () => {
+    for (let frame = 0; frame < 3; frame++) await nextAnimationFrame();
+    expect(page.getByRole('menu').elements()).toHaveLength(0);
+  };
+
+  mouse('down', 0);
+  mouse('move', 40);
+  await expectNoMenu();
+  mouse('up', 40);
+  await expectNoMenu();
+});
+
 describe.each(MOVES)('a table $axis dragged by its handle', ({ axis, to, moved, shortened }) => {
   const name = axis === 'column' ? 'Column options' : 'Row options';
 

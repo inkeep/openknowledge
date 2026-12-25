@@ -252,6 +252,7 @@ declare module 'mdast' {
   }
   interface TableCellData {
     sourcePadding?: { left: number; right: number };
+    column?: number;
   }
   interface DefinitionData {
     sourceLayout?: 'multiline' | 'inline';

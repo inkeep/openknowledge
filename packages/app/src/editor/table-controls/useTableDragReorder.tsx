@@ -92,6 +92,10 @@ export function useTableDragReorder({
         const dy = moveEvent.clientY - drag.startY;
         if (Math.hypot(dx, dy) < DRAG_THRESHOLD_PX) return;
         drag.isDragging = true;
+        if (isInTableWithMergedCells(anchor)) {
+          document.removeEventListener('pointermove', onMove);
+          return;
+        }
         setIsDragging(true);
         document.body.style.cursor = 'grabbing';
         document.body.style.userSelect = 'none';
@@ -128,6 +132,12 @@ export function useTableDragReorder({
   };
 
   return { onPointerDown, shouldAllowOpen, isDragging, indicator };
+}
+
+function isInTableWithMergedCells(cell: HTMLTableCellElement): boolean {
+  return Array.from(cell.closest('table')?.rows ?? []).some((row) =>
+    Array.from(row.cells).some(({ colSpan, rowSpan }) => colSpan > 1 || rowSpan > 1),
+  );
 }
 
 export function computeDragTarget(

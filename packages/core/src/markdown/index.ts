@@ -94,6 +94,7 @@ import type { SerializeBlockMemo } from './serialize-block-memo.ts';
 import { emitMdxJsxTextFromNode } from './serialize-helpers.ts';
 import { splitSourceLiteral } from './source-literal.ts';
 import { flattenCellBlocks } from './table-cell-flatten.ts';
+import { withCellsUnderTheirHeadings } from './table-merged-cells.ts';
 import { toMarkdownHandlers } from './to-markdown-handlers.ts';
 import {
   decodeInlineWhitespaceNumericCharRefRun,
@@ -1391,17 +1392,6 @@ function buildPmToMdastHandlers(
   if (n.table) {
     nodeHandlers.table = (pmNode: PmNode, _parent, state) => {
       const childrenMdast = state.all(pmNode);
-      const align: AlignType[] = [];
-      const firstRow = pmNode.firstChild;
-      if (firstRow) {
-        firstRow.forEach((cell) => {
-          const a = cell.attrs.align;
-          align.push(a === 'left' || a === 'right' || a === 'center' ? a : null);
-        });
-      }
-      const rows = childrenMdast.filter(
-        (c): c is TableRow => (c as MdastNodes).type === 'tableRow',
-      );
       const sourceDashCounts = pmNode.attrs.sourceDashCounts;
       const tableData: NonNullable<Table['data']> = {};
       if (Array.isArray(sourceDashCounts) && sourceDashCounts.length > 0) {
@@ -1424,8 +1414,10 @@ function buildPmToMdastHandlers(
         Object.keys(tableData).length > 0 ? tableData : undefined;
       const result: Table = {
         type: 'table' as const,
-        align,
-        children: rows,
+        ...withCellsUnderTheirHeadings(
+          pmNode,
+          childrenMdast.filter((c): c is TableRow => (c as MdastNodes).type === 'tableRow'),
+        ),
       };
       if (data) result.data = data;
       return result;

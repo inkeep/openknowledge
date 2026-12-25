@@ -253,7 +253,7 @@ test('Removing a lifted paragraph between matching bullets preserves CRLF on reo
 
 test.for([
   { bullets: 'matching bullets with LF', history: matchingLF, nextBlock: 'Keep' },
-  { bullets: 'different bullets with CRLF', history: mixedCRLF, nextBlock: 'Blue' },
+  { bullets: 'matching bullets with CRLF', history: matchingCRLF, nextBlock: 'Keep' },
 ])(
   'Removing a paragraph before it reaches disk persists between $bullets',
   async ({ history, nextBlock }, ctx) => {
@@ -288,21 +288,28 @@ test.for([
   },
 );
 
-test('Removing a paragraph between different bullets after a file refresh survives reopen', async (ctx) => {
-  const session = await page(ctx, 'Earlier\n');
-  const refreshed = `- Red\n\n\n* Blue${rest}`;
-  const expected = `- Red\n\n* Blue${rest}`;
-  writeFileSync(session.path, refreshed);
-  await recheckLocalFiles(session.server);
-  expect(await session.settle()).toBe(refreshed);
-  const edit = visual(ctx, session);
-  edit.editor.commands.setTextSelection(edit.editor.state.doc.child(0).nodeSize + 1);
-  expect.soft(await edit.backspace()).toBe(expected);
-  expect.soft(session.disk()).toBe(expected);
-  const fresh = await session.reopen(expected);
-  expect(fresh.child(1).type.name).toBe('list');
-  expect(fresh.child(1).textContent).toBe('Blue');
-});
+test.for([
+  { endings: 'LF', spell: (text: string) => text },
+  { endings: 'CRLF', spell: (text: string) => text.replaceAll('\n', '\r\n') },
+])(
+  'Removing a paragraph between different bullets after a file refresh with $endings survives reopen',
+  async ({ spell }, ctx) => {
+    const session = await page(ctx, 'Earlier\n');
+    const refreshed = spell(`- Red\n\n\n* Blue${rest}`);
+    const expected = spell(`- Red\n\n* Blue${rest}`);
+    writeFileSync(session.path, refreshed);
+    await recheckLocalFiles(session.server);
+    expect(await session.settle()).toBe(refreshed);
+    const edit = visual(ctx, session);
+    expect(edit.editor.state.doc.child(1).toJSON()).toEqual({ type: 'paragraph' });
+    edit.editor.commands.setTextSelection(edit.editor.state.doc.child(0).nodeSize + 1);
+    expect.soft(await edit.backspace()).toBe(expected);
+    expect.soft(session.disk()).toBe(expected);
+    const fresh = await session.reopen(expected);
+    expect(fresh.child(1).type.name).toBe('list');
+    expect(fresh.child(1).textContent).toBe('Blue');
+  },
+);
 
 async function whilePending(
   ctx: TestContext,
@@ -380,17 +387,17 @@ test('Opening a loose list and storing equivalent spacing leaves the file unchan
   await session.reopen(lifted);
 });
 
-test('Storing equivalent CRLF spacing between different bullets without a Visual edit leaves the file unchanged', async (ctx) => {
-  const session = await page(ctx, mixedCRLF.lifted);
-  const doc = yXmlFragmentToProseMirrorRootNode(session.client.fragment, schema);
-  expect(doc.child(0).type.name).toBe('list');
-  expect(doc.child(1).type.name).toBe('list');
+test('Storing equivalent CRLF spacing between matching bullets without a Visual edit leaves the file unchanged', async (ctx) => {
+  const session = await page(ctx, matchingCRLF.lifted);
+  const list = yXmlFragmentToProseMirrorRootNode(session.client.fragment, schema).child(0);
+  expect(list.type.name).toBe('list');
+  expect(list.childCount).toBe(2);
   expect(statSync(session.path).ino).toBe(session.firstInode);
   session.client.ytext.delete('- Red'.length, '\r\n'.length);
-  expect(await session.settle()).toBe(mixedCRLF.removed);
-  expect.soft(session.disk()).toBe(mixedCRLF.lifted);
+  expect(await session.settle()).toBe(matchingCRLF.removed);
+  expect.soft(session.disk()).toBe(matchingCRLF.lifted);
   expect.soft(statSync(session.path).ino).toBe(session.firstInode);
-  await session.reopen(mixedCRLF.lifted);
+  await session.reopen(matchingCRLF.lifted);
 });
 
 function editing(ctx: TestContext, session: Awaited<ReturnType<typeof page>>) {
@@ -492,12 +499,12 @@ test('An undone removal does not bring back a file deleted outside', async (ctx)
 });
 
 test('A file made again after an undone removal keeps its bytes on a source-only spacing change', async (ctx) => {
-  const session = await page(ctx, mixedCRLF.original);
+  const session = await page(ctx, matchingCRLF.original);
   const edit = editing(ctx, session);
-  expect(await edit.liftAfter('Red')).toBe(mixedCRLF.lifted);
+  expect(await edit.liftAfter('Red')).toBe(matchingCRLF.lifted);
   session.publication.hold(file);
-  expect(await edit.removeBlank()).toBe(mixedCRLF.removed);
-  expect(await edit.undo()).toBe(mixedCRLF.lifted);
+  expect(await edit.removeBlank()).toBe(matchingCRLF.removed);
+  expect(await edit.undo()).toBe(matchingCRLF.lifted);
   await session.disconnect();
   rmSync(session.path);
   await recheckLocalFiles(session.server);
@@ -505,16 +512,16 @@ test('A file made again after an undone removal keeps its bytes on a source-only
   await recheckLocalFiles(session.server);
   expect(await readListedDocumentNames(session.server.port)).toEqual([]);
 
-  writeFileSync(session.path, mixedCRLF.lifted);
+  writeFileSync(session.path, matchingCRLF.lifted);
   await recheckLocalFiles(session.server);
   expect(await readListedDocumentNames(session.server.port)).toEqual([file]);
   const { client } = await connect(ctx, session.server);
-  expect(await awaitConvergedServerText(session.server, client)).toBe(mixedCRLF.lifted);
+  expect(await awaitConvergedServerText(session.server, client)).toBe(matchingCRLF.lifted);
   client.ytext.delete('- Red'.length, '\r\n'.length);
-  expect(await awaitConvergedServerText(session.server, client)).toBe(mixedCRLF.removed);
+  expect(await awaitConvergedServerText(session.server, client)).toBe(matchingCRLF.removed);
   await recheckLocalFiles(session.server);
-  expect(await session.server.readStoredHead(file)).toBe(mixedCRLF.removed);
-  expect(session.disk()).toBe(mixedCRLF.lifted);
+  expect(await session.server.readStoredHead(file)).toBe(matchingCRLF.removed);
+  expect(session.disk()).toBe(matchingCRLF.lifted);
 });
 
 test('A page loaded again before its removal is saved still saves it', async (ctx) => {

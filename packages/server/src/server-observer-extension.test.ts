@@ -13,6 +13,11 @@ import { afterEach, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { composeAndWriteRawBody, deriveFragmentFromYtext } from './bridge-intake.ts';
 import { EMPTY_FRAGMENT_SEED_ORIGIN } from './empty-fragment-seed-origin.ts';
+import {
+  findXmlTextContaining,
+  plainTextsContaining,
+  xmlTextContaining,
+} from './fragment-text.test-helper.ts';
 import { mdManager, schema, structureMdManager } from './md-manager.ts';
 import { getMetrics } from './metrics.ts';
 import {
@@ -271,7 +276,7 @@ test('attach upgrades a stored unknown component in a blockquote and leaves a co
   expect(document.getText('source').toString()).toBe(source);
 });
 
-test('attach upgrades a stored unknown component when the source holds blank lines that the stored blocks do not', async () => {
+test('attach upgrades a stored unknown component and shows the blank lines of the source that the stored blocks do not hold', async () => {
   const stored = 'Intro.\n\n<UnknownWidget foo="bar" />\n\n| a | b |\n| - | - |\n| c | d |\n';
   const source = stored.replace('Intro.\n\n', 'Intro.\n\n\n\n');
   let storedParagraph: Y.XmlElement | undefined;
@@ -281,7 +286,13 @@ test('attach upgrades a stored unknown component when the source holds blank lin
     firstElementNamed(storedDoc, 'tableCell').setAttribute('colwidth', [120] as unknown as string);
     storedParagraph = firstElementNamed(storedDoc, 'paragraph');
   });
-  expect(blockNames(document)).toEqual(['paragraph', 'rawMdxFallback', 'table']);
+  expect(blockNames(document)).toEqual([
+    'paragraph',
+    'paragraph',
+    'paragraph',
+    'rawMdxFallback',
+    'table',
+  ]);
   expect(firstElementNamed(document, 'paragraph')).toBe(storedParagraph);
   expect(firstElementNamed(document, 'tableCell').getAttribute('colwidth')).toEqual([120]);
   expect(readBridgeAttachCheck(document)).toBe('bytes-match');
@@ -312,6 +323,87 @@ test('attach upgrades a stored unknown component and leaves the stored empty par
   ]);
   for (const index of [0, 1, 2, 4]) expect(blocks[index]).toBe(storedBlocks[index]);
   expect(readBridgeAttachCheck(document)).toBe('bytes-match');
+  expect(document.getText('source').toString()).toBe(source);
+});
+
+const blankLine = '\r\n';
+
+test.each([
+  ['above the first block', `${blankLine.repeat(2)}First.\r\n\r\nLast.\r\n`, [0, 0]],
+  ['between two blocks', `First.\r\n\r\n${blankLine.repeat(2)}Last.\r\n`, [1, 1]],
+  ['below the last block', `First.\r\n\r\nLast.\r\n${blankLine.repeat(2)}`, [2, 2]],
+  [
+    'in all three places below frontmatter',
+    `---\r\ntitle: T\r\n---\r\n\r\n${blankLine.repeat(2)}First.\r\n\r\n${blankLine}Last.\r\n${blankLine}`,
+    [0, 0, 1, 2],
+  ],
+])(
+  'a page with Windows line endings stored without its blank lines %s shows them, and typing leaves them in the file',
+  async (_place, source, blocksAbove) => {
+    const shown = [0, 1, 2].flatMap((place) => [
+      ...blocksAbove.filter((above) => above === place).map(() => ''),
+      ...['First.', 'Last.'].slice(place, place + 1),
+    ]);
+    let stored: unknown[] = [];
+    const { document, updates } = await load(
+      source,
+      'First.\n\nLast.\n',
+      'notes',
+      mdManager,
+      {},
+      (doc) => {
+        stored = doc.getXmlFragment('default').toArray();
+      },
+    );
+    const paragraphs = document.getXmlFragment('default').toArray() as Y.XmlElement[];
+    const written = () => document.getText('source').toString();
+    expect(paragraphs.map((paragraph) => plainTextsContaining(paragraph, '').join(''))).toEqual(
+      shown,
+    );
+    expect(paragraphs.filter((paragraph) => paragraph.length > 0)).toEqual(stored);
+    expect(updates).toEqual([OBSERVER_SYNC_ORIGIN]);
+    expect(written()).toBe(source);
+
+    let expected = source;
+    for (const [before, after] of [
+      ['First', 'First,'],
+      ['First,', 'First, second'],
+      ['Last', 'Last one'],
+    ]) {
+      xmlTextContaining(document.getXmlFragment('default'), before).insert(
+        before.length,
+        after.slice(before.length),
+      );
+      expected = expected.replace(before, after);
+      expect(written()).toBe(expected);
+    }
+  },
+);
+
+test('showing the blank lines of a stored Windows page keeps what its blocks hold and the source does not', async () => {
+  const source = 'Intro.\r\n\r\n\r\n\r\n| a | b |\r\n| - | - |\r\n| c | d |\r\n\r\nAfter.\r\n';
+  let stored: unknown[] = [];
+  const { document } = await load(source, source, 'notes', mdManager, {}, (doc) => {
+    const [intro, typed, , table, after] = schema.nodeFromJSON(mdManager.parse(source)).children;
+    const page = schema.node('doc', null, [intro, typed, table, typed, after]);
+    writeFragment(doc, withThread(page, 'After', 'a-thread'));
+    firstElementNamed(doc, 'tableCell').setAttribute('colwidth', [120] as unknown as string);
+    xmlTextContaining(doc.getXmlFragment('default'), 'Intro').insert('Intro.'.length, ' ');
+    stored = doc.getXmlFragment('default').toArray();
+  });
+  const blocks = document.getXmlFragment('default').toArray();
+  expect(blockNames(document)).toEqual([
+    'paragraph',
+    'paragraph',
+    'paragraph',
+    'table',
+    'paragraph',
+    'paragraph',
+  ]);
+  expect(stored.every((block) => blocks.includes(block as Y.XmlElement))).toBe(true);
+  expect(firstElementNamed(document, 'tableCell').getAttribute('colwidth')).toEqual([120]);
+  expect(threadPassages(document)).toEqual({ 'a-thread': ['After'] });
+  expect(findXmlTextContaining(document.getXmlFragment('default'), 'Intro. ')).not.toBeNull();
   expect(document.getText('source').toString()).toBe(source);
 });
 
@@ -354,6 +446,7 @@ function countingMarkdown() {
 
 test.each([
   ['the serializer reproduces', '# Log\n\n- Current entry\n', { serialize: 1, parse: 0 }],
+  ['holds blank lines, and', '# Log\n\n\n\n- Current entry\n\n', { serialize: 1, parse: 0 }],
   ['only parse equivalence accepts', '# Log\n\n-\tCurrent entry\n', { serialize: 2, parse: 1 }],
 ])(
   'attaching a stored page whose source %s renders its fragment once and parses its source at most once',
@@ -495,6 +588,15 @@ async function loadCounting(
   const loaded = await load(source, source, name, counted, extension);
   return { ...loaded, calls };
 }
+
+test('loading a Windows page that shows its blank lines reads its source as often as one without any, and writes nothing', async () => {
+  const plain = '# Log\r\n\r\n- Current entry\r\n\r\nLast.\r\n';
+  const spaced = `\r\n\r\n${plain.replace('\r\n\r\nLast', '\r\n\r\n\r\nLast')}\r\n`;
+  const without = await loadCounting(plain, {}, 'plain');
+  const { calls, updates } = await loadCounting(spaced, {}, 'spaced');
+  expect(calls.parse).toBe(without.calls.parse);
+  expect(updates).toEqual([]);
+});
 
 const RESTING_ONLY_UNDER_PARSE_EQUIVALENCE = [
   ['a character the serializer escapes', '# Log\n\n- Current entry took ~1h44m\n', 'bytes-match'],

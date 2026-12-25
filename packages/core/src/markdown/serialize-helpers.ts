@@ -7,22 +7,21 @@ import type {
 } from 'mdast-util-mdx';
 import { jsxAttributeValue } from '../registry/jsx-attribute-value.ts';
 import type { PropDef, SerializeContext } from '../registry/types.ts';
+import { authoredInlineBody } from './jsx-authored-body.ts';
 import { restoreParserSource } from './parser-reservations.ts';
 import { authoredAttribute } from './protected-fields.ts';
 
 function reconstructAttrs(
-  pmNode: PmNode,
+  { attributes, sourceRaw }: PmNode['attrs'],
+  structuredProps: Record<string, unknown>,
   props?: readonly PropDef[],
 ): Array<MdxJsxAttribute | MdxJsxExpressionAttribute> {
-  const preserved: Array<MdxJsxAttribute | MdxJsxExpressionAttribute> = Array.isArray(
-    pmNode.attrs.attributes,
-  )
-    ? pmNode.attrs.attributes.filter(
+  const preserved: Array<MdxJsxAttribute | MdxJsxExpressionAttribute> = Array.isArray(attributes)
+    ? attributes.filter(
         (a): a is MdxJsxAttribute | MdxJsxExpressionAttribute =>
           a != null && typeof a === 'object' && 'type' in a,
       )
     : [];
-  const structuredProps: Record<string, unknown> = pmNode.attrs.props ?? {};
 
   const omitDefaults = new Map<string, unknown>();
   const stringPropsOmittingEmpty = new Set<string>();
@@ -42,7 +41,7 @@ function reconstructAttrs(
     const existing = preserved[existingIdx];
     const propDef = props?.find((p) => p.name === key);
     const unchanged = existing?.type === 'mdxJsxAttribute' && readsAs(existing, value, propDef);
-    const spelling = unchanged ? authoredSpelling(existing, pmNode.attrs.sourceRaw) : undefined;
+    const spelling = unchanged ? authoredSpelling(existing, sourceRaw) : undefined;
 
     if (spelling !== undefined) {
       preserved[existingIdx] = {
@@ -146,7 +145,7 @@ export function emitMdxJsx(
   return {
     type: 'mdxJsxFlowElement',
     name: componentName,
-    attributes: reconstructAttrs(pmNode, props),
+    attributes: reconstructAttrs(pmNode.attrs, pmNode.attrs.props ?? {}, props),
     children: ctx.all(pmNode) as MdxJsxFlowElement['children'],
     data: {},
   };
@@ -157,11 +156,13 @@ export function emitMdxJsxTextFromNode(
   pmNode: PmNode,
   props?: readonly PropDef[],
 ): MdxJsxTextElement {
-  const body = (pmNode.attrs.props as Record<string, unknown> | undefined)?.children;
+  const { children: shownBody, ...tagProps }: Record<string, unknown> = pmNode.attrs.props ?? {};
+  const { sourceRaw } = pmNode.attrs;
+  const body = (typeof sourceRaw === 'string' ? authoredInlineBody(sourceRaw) : null) ?? shownBody;
   return {
     type: 'mdxJsxTextElement',
     name: componentName,
-    attributes: reconstructAttrs(pmNode, props),
+    attributes: reconstructAttrs(pmNode.attrs, tagProps, props),
     children: typeof body === 'string' && body !== '' ? [{ type: 'text', value: body }] : [],
     data: {},
   };

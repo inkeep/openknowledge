@@ -83,7 +83,7 @@ export function parsePreviewWidth(meta: string | null | undefined): string | nul
   return parseLengthToken(meta, 'w');
 }
 
-const TITLE_RE_GLOBAL = /\btitle=(?:"[^"]*"|'[^']*'|\S*)/g;
+const TITLE_RE_GLOBAL = /(?<![\w-])title=(?:"[^"]*"|'[^']*'|\S*)/g;
 
 export function getMetaTitle(meta: string | null | undefined): string | null {
   return codeFenceTitle(meta);

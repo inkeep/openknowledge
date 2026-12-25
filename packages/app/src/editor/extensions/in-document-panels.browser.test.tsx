@@ -371,3 +371,15 @@ test('in a paragraph, a tag that is no component stays its source text, and a Mi
     'See <Unregistered /> here.\n\nAsk <Mirror src="pricing" name="faq" /> now.\n',
   );
 });
+
+test('typing beside a tag that is no component keeps the line break inside it', async () => {
+  const source = 'before <Unregistered\n  kind="x" /> after\n';
+  const { editor: opened, saved } = openPropertyPage('note.md', source);
+  await expect
+    .poll(() => document.querySelector('[data-jsx-inline]')?.textContent)
+    .toContain('\n  kind');
+  opened.view.focus();
+  opened.commands.setTextSelection(opened.state.doc.content.size - 1);
+  await userEvent.keyboard('x');
+  expect(saved()).toBe(source.replace('after', 'afterx'));
+});

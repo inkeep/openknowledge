@@ -11,6 +11,7 @@ export const JsxInline = Node.create({
   inline: true,
   atom: false,
   content: 'text*',
+  whitespace: 'pre',
   isolating: false,
   selectable: true,
   priority: 60,

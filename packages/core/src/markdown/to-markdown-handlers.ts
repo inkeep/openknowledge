@@ -1,4 +1,4 @@
-import type { Definition, Image, InlineCode, Link, Nodes, Parents, Text } from 'mdast';
+import type { Definition, Image, InlineCode, Link, ListItem, Nodes, Parents, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
 import { classifyCharacter } from 'micromark-util-classify-character';
@@ -580,7 +580,12 @@ export const toMarkdownHandlers = {
         }
         indented = parts.join('\n');
       } else {
-        const itemContent = state.containerFlow(child, info);
+        const itemContent = escapeUnmeantTaskMarker(
+          child,
+          state.containerFlow(child, info),
+          state,
+          info,
+        );
         indented = state.indentLines(itemContent, (l, idx, blank) =>
           idx === 0 ? `${marker}${firstGap}${l}` : indentLine(l, blank),
         );
@@ -616,15 +621,15 @@ export const toMarkdownHandlers = {
         });
         phrasingExit();
         cellExit();
-        cells.push(value);
+        const column = cell.data?.column ?? cells.length;
+        cells[column] = value;
         const pad = cell.data?.sourcePadding;
-        cellPaddings.push(
+        cellPaddings[column] =
           pad &&
-            typeof (pad as { left?: unknown }).left === 'number' &&
-            typeof (pad as { right?: unknown }).right === 'number'
+          typeof (pad as { left?: unknown }).left === 'number' &&
+          typeof (pad as { right?: unknown }).right === 'number'
             ? { left: (pad as { left: number }).left, right: (pad as { right: number }).right }
-            : null,
-        );
+            : null;
       }
       matrix.push(cells);
       paddingMatrix.push(cellPaddings);
@@ -875,6 +880,21 @@ export const toMarkdownHandlers = {
     return written;
   },
 } satisfies Partial<MdastToMarkdownHandlers>;
+
+const TASK_MARKER = /^\[[ \txX]\](?=[ \t\r\n])/;
+
+function escapeUnmeantTaskMarker(
+  item: ListItem,
+  content: string,
+  state: State,
+  info: Info,
+): string {
+  const [opening] = item.children;
+  const marker = TASK_MARKER.exec(content)?.[0];
+  if (!marker || typeof item.checked === 'boolean' || opening?.type !== 'paragraph') return content;
+  const afterMarker = state.handle(opening, item, state, info).slice(marker.length);
+  return /[^ \t\r\n]/.test(afterMarker) ? `\\${content}` : content;
+}
 
 function serializeMdxJsxAttrs(attrs: Array<MdxJsxAttribute | MdxJsxExpressionAttribute>): string {
   const parts: string[] = [];

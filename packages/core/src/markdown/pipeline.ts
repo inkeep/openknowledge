@@ -31,6 +31,7 @@ import {
 import { detailsAccordionPromoterPlugin } from './details-accordion-promoter.ts';
 import { divAlignPromoterPlugin } from './div-align-promoter.ts';
 import {
+  carriedTrailingEmpties,
   isRecordableLeadingRun,
   materializeDocEdgeBlankRuns,
   splitDocumentHeadBom,
@@ -178,8 +179,6 @@ export function createSerializeProcessor(
   return processor as unknown as Processor;
 }
 
-const TRAILING_BOUNDARY_SHAPE = /^\n{2,}$/;
-
 function captureDocBoundary(
   root: MdastRoot,
   source: string,
@@ -198,7 +197,7 @@ function captureDocBoundary(
     const lastEnd = children[children.length - 1]?.position?.end?.offset;
     if (typeof lastEnd === 'number' && lastEnd <= source.length) {
       const gap = source.slice(lastEnd);
-      if (TRAILING_BOUNDARY_SHAPE.test(gap)) trailing = gap;
+      if (carriedTrailingEmpties(gap) > 0) trailing = gap;
     }
   }
 
@@ -223,7 +222,7 @@ function readDocBoundary(value: unknown): SourceDocBoundary | undefined {
   if (typeof v.leading === 'string' && isRecordableLeadingRun(v.leading)) {
     out.leading = v.leading;
   }
-  if (typeof v.trailing === 'string' && TRAILING_BOUNDARY_SHAPE.test(v.trailing)) {
+  if (typeof v.trailing === 'string' && carriedTrailingEmpties(v.trailing) > 0) {
     out.trailing = v.trailing;
   }
   return out.bom || out.leading || out.trailing ? out : undefined;

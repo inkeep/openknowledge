@@ -1,12 +1,10 @@
 import type { Extension } from '@hocuspocus/server';
 import {
-  carriedLeadingEmpties,
   composeWithDerivedBody,
   isParseEquivalentBridge,
   type MarkdownManager,
   normalizeBridge,
   parsedBodyOf,
-  splitDocumentHeadBom,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
@@ -28,7 +26,6 @@ import { type ParseEquivalenceMemo, watchEmbedLookups } from './parse-equivalenc
 import { getLogger } from './runtime-logger.ts';
 import {
   type AttachedFragment,
-  leadingBreakRun,
   OBSERVER_SYNC_ORIGIN,
   setupServerObservers,
 } from './server-observers.ts';
@@ -158,35 +155,23 @@ function isEmptyParagraph(node: Node): boolean {
   return node.type.name === 'paragraph' && node.childCount === 0;
 }
 
-function leadingEmptyParagraphs(fragment: Node): number {
-  let count = 0;
-  while (count < fragment.childCount) {
-    if (!isEmptyParagraph(fragment.child(count))) break;
-    count++;
-  }
-  return count;
+const BLANK_LINES_SHOWN_AS_ROWS = /(?:\r?\n){3}|^\uFEFF?(?:\r?\n){2}|(?:\r?\n){2}$/;
+
+function lineBreaksBetweenText(body: string): number[] {
+  return body.split(/^.*\S.*$/m).map((gap) => gap.split('\n').length - 1);
 }
 
-function missingStoredHead(
-  fragment: Node,
+function lacksWindowsBlankLines(
+  stored: Node,
   source: string,
-  documentName: string,
-  { mdManager, resolveEmbed, resolveSize }: FragmentSourceCheck,
+  { mdManager }: FragmentSourceCheck,
 ): boolean {
-  const run = leadingBreakRun(source);
-  if (!run?.includes('\r')) return false;
-  const count = carriedLeadingEmpties(run);
-  if (count === 0 || leadingEmptyParagraphs(fragment) >= count) return false;
+  if (!source.includes('\r')) return false;
   const body = parsedBodyOf(source);
-  if (run.length === splitDocumentHeadBom(body).source.length) return false;
-  const parsed = mdManager.parseWithFallback(
-    body,
-    resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
-  );
-  return (
-    parsed.content?.findIndex((node) => node.type !== 'paragraph' || !!node.content?.length) ===
-    count
-  );
+  if (!BLANK_LINES_SHOWN_AS_ROWS.test(body)) return false;
+  const written = lineBreaksBetweenText(body);
+  const shown = lineBreaksBetweenText(mdManager.serialize(stored.toJSON()));
+  return written.length !== shown.length || written.some((breaks, gap) => breaks > shown[gap]);
 }
 
 const componentRegistry = createRegistry();
@@ -221,42 +206,47 @@ function sourceBlockAt(stored: Node, parsed: Node): Node {
   return current ? parsed : stored;
 }
 
-function filledChildrenOf(node: Node): Node[] {
-  const filled: Node[] = [];
+function splitAtBlankLines(node: Node): { blocks: Node[]; blankLines: Node[][] } {
+  const blocks: Node[] = [];
+  const blankLines: Node[][] = [[]];
   node.forEach((child) => {
-    if (!isEmptyParagraph(child)) filled.push(child);
+    if (isEmptyParagraph(child)) blankLines[blocks.length].push(child);
+    else {
+      blocks.push(child);
+      blankLines.push([]);
+    }
   });
-  return filled;
+  return { blocks, blankLines };
 }
 
 function withParsedSourceBlocks(stored: Node, parsed: Node): Node {
-  const parsedBlocks = filledChildrenOf(parsed);
-  if (filledChildrenOf(stored).length !== parsedBlocks.length) return stored;
-  let filledIndex = 0;
-  let changed = false;
-  const children: Node[] = [];
-  stored.forEach((child) => {
-    const next = isEmptyParagraph(child)
-      ? child
-      : sourceBlockAt(child, parsedBlocks[filledIndex++]);
-    if (next !== child) changed = true;
-    children.push(next);
-  });
-  return changed ? stored.copy(Fragment.from(children)) : stored;
+  const own = splitAtBlankLines(stored);
+  const read = splitAtBlankLines(parsed);
+  if (own.blocks.length !== read.blocks.length) return stored;
+  const children = own.blankLines.flatMap((kept, index) => [
+    ...kept,
+    ...read.blankLines[index].slice(kept.length),
+    ...own.blocks.slice(index, index + 1).map((block) => sourceBlockAt(block, read.blocks[index])),
+  ]);
+  const unchanged =
+    children.length === stored.childCount &&
+    children.every((child, index) => child === stored.child(index));
+  return unchanged ? stored : stored.copy(Fragment.from(children));
 }
 
-function upgradeStoredUnknownComponents(
-  doc: Y.Doc,
-  documentName: string,
-  check: FragmentSourceCheck,
-): Node {
+function upgradeStoredReading(doc: Y.Doc, documentName: string, check: FragmentSourceCheck): Node {
   const { mdManager, schema, resolveEmbed, resolveSize } = check;
   const xmlFragment = doc.getXmlFragment('default');
   const { doc: stored, meta } = initProseMirrorDoc(xmlFragment, schema);
-  if (!holdsStructuralUnknownComponent(stored, check)) return stored;
+  const source = doc.getText('source').toString();
+  if (
+    !holdsStructuralUnknownComponent(stored, check) &&
+    !lacksWindowsBlankLines(stored, source, check)
+  )
+    return stored;
   const parsed = schema.nodeFromJSON(
     mdManager.parseWithFallback(
-      parsedBodyOf(doc.getText('source').toString()),
+      parsedBodyOf(source),
       resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
     ),
   );
@@ -281,11 +271,7 @@ function compareFragmentToSource(
     yXmlFragmentToProseMirrorRootNode(doc.getXmlFragment('default'), check.schema);
   const fragmentBody = check.mdManager.serialize(fragment.toJSON());
   const rendered = composeWithDerivedBody(frontmatter, fragmentBody).md;
-  if (
-    attach &&
-    (missingStoredHead(fragment, source, documentName, check) ||
-      holdsStructuralUnknownComponent(fragment, check))
-  )
+  if (attach && holdsStructuralUnknownComponent(fragment, check))
     return {
       matches: false,
       rebuildChangesNothing: false,
@@ -393,7 +379,7 @@ export function createServerObserverExtension(opts: ServerObserverExtensionOptio
           bridgeParseEquivalences.delete(doc);
           const memo =
             opts.parseEquivalenceMemo && recordingParseEquivalence(opts.parseEquivalenceMemo, doc);
-          const fragment = upgradeStoredUnknownComponents(doc, documentName, opts);
+          const fragment = upgradeStoredReading(doc, documentName, opts);
           const attachCheck = compareFragmentToSource(doc, documentName, opts, { memo, fragment });
           let fragmentUnchanged = true;
           if (attachCheck.matches) {

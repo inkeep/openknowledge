@@ -1,13 +1,14 @@
 import type { Root as MdastRoot, Paragraph } from 'mdast';
 
-const MIN_PRESERVED_GAP_NEWLINES = 3;
+const LINE_BREAKS_ONLY = /^(?:\r?\n)+$/;
 
-const PRESERVED_GAP_SHAPE = /^\n+$/;
+function blankLineOffsets(gap: string): number[] {
+  if (!LINE_BREAKS_ONLY.test(gap)) return [];
+  return Array.from(gap.matchAll(/\n/g), ({ index }) => index + 1).slice(1, -1);
+}
 
 export function blankLineParagraphCount(gap: string): number {
-  if (gap.length < MIN_PRESERVED_GAP_NEWLINES) return 0;
-  if (!PRESERVED_GAP_SHAPE.test(gap)) return 0;
-  return gap.length - 2;
+  return blankLineOffsets(gap).length;
 }
 
 interface InteriorBlankRun {
@@ -27,15 +28,13 @@ function findInteriorBlankRuns(root: MdastRoot, source: string): InteriorBlankRu
     const nextStart = next?.position?.start?.offset;
     if (typeof prevEnd !== 'number' || typeof nextStart !== 'number') continue;
     if (typeof prevEndLine !== 'number' || nextStart < prevEnd) continue;
-    const count = blankLineParagraphCount(source.slice(prevEnd, nextStart));
-    if (count === 0) continue;
-    const lines: number[] = [];
-    const offsets: number[] = [];
-    for (let j = 0; j < count; j++) {
-      lines.push(prevEndLine + 2 + j);
-      offsets.push(prevEnd + 2 + j);
-    }
-    runs.push({ beforeChildIndex: i, lines, offsets });
+    const offsets = blankLineOffsets(source.slice(prevEnd, nextStart));
+    if (offsets.length === 0) continue;
+    runs.push({
+      beforeChildIndex: i,
+      lines: offsets.map((_, j) => prevEndLine + 2 + j),
+      offsets: offsets.map((offset) => prevEnd + offset),
+    });
   }
   return runs;
 }

@@ -245,9 +245,15 @@ describe('getMetaTitle', () => {
   test('first occurrence wins', () => {
     expect(getMetaTitle('title="first" title="second"')).toBe('first');
   });
+  test('a title inside braces or after a comma', () => {
+    expect(getMetaTitle('{title="app.js"}')).toBe('app.js');
+    expect(getMetaTitle('{1,3},title="app.js"')).toBe('app.js');
+  });
   test('substring of other tokens does NOT match (word-boundary)', () => {
     expect(getMetaTitle('subtitle="not this"')).toBeNull();
     expect(getMetaTitle('xtitle="not this"')).toBeNull();
+    expect(getMetaTitle('data-title="not this"')).toBeNull();
+    expect(getMetaTitle('data-title=other title=mine')).toBe('mine');
   });
 });
 
@@ -263,6 +269,10 @@ describe('setMetaTitle', () => {
   test('replaces single-quoted + unquoted forms with double-quoted', () => {
     expect(setMetaTitle("title='old'", 'new')).toBe('title="new"');
     expect(setMetaTitle('title=old', 'new')).toBe('title="new"');
+  });
+  test('leaves an entry whose name only ends in title', () => {
+    expect(setMetaTitle('data-title=x', 'demo.js')).toBe('title="demo.js" data-title=x');
+    expect(setMetaTitle('title="old" data-title="a b"', null)).toBe('data-title="a b"');
   });
   test('value === null removes the title token', () => {
     expect(setMetaTitle('title="my Title"', null)).toBeNull();

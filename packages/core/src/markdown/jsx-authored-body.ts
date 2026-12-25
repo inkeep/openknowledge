@@ -25,6 +25,8 @@ const TAG_NAME_END = /[\s/>{]/;
 
 const AUTHORED_TAG_NAME = /^\s*<([A-Za-z][\w.-]*)/;
 
+const AUTHORED_CLOSING_TAG = /<\/([A-Za-z][\w.-]*)\s*>\s*$/;
+
 const AUTHORED_ELEMENT_CACHE_LIMIT = 256;
 
 function canonicalJson(value: unknown): string {
@@ -66,11 +68,18 @@ function splitAuthoredOpenTag(sourceRaw: string, name: string): AuthoredJsxBody 
     } else if (ch === '>') {
       if (sourceRaw[i - 1] === '/') return null;
       const afterOpenTag = sourceRaw.slice(i + 1);
-      if (!afterOpenTag.trimEnd().endsWith(`</${name}>`)) return null;
+      if (AUTHORED_CLOSING_TAG.exec(afterOpenTag)?.[1] !== name) return null;
       return { leading: sourceRaw.slice(0, start), afterOpenTag };
     }
   }
   return null;
+}
+
+export function authoredInlineBody(sourceRaw: string): string | null {
+  const authoredName = AUTHORED_TAG_NAME.exec(sourceRaw)?.[1];
+  if (authoredName === undefined) return null;
+  const afterOpenTag = splitAuthoredOpenTag(sourceRaw, authoredName)?.afterOpenTag;
+  return afterOpenTag?.replace(AUTHORED_CLOSING_TAG, '') ?? null;
 }
 
 function legacyAuthoredBody(sourceRaw: string, componentName: string): AuthoredJsxBody | null {
@@ -78,10 +87,10 @@ function legacyAuthoredBody(sourceRaw: string, componentName: string): AuthoredJ
   if (authoredName === undefined || authoredName === componentName) return null;
   const body = splitAuthoredOpenTag(sourceRaw, authoredName);
   if (!body) return null;
-  const closing = body.afterOpenTag.lastIndexOf(`</${authoredName}>`);
+  const closing = body.afterOpenTag.lastIndexOf(`</${authoredName}`);
   return {
     leading: body.leading,
-    afterOpenTag: `${body.afterOpenTag.slice(0, closing)}</${componentName}>${body.afterOpenTag.slice(closing + authoredName.length + 3)}`,
+    afterOpenTag: `${body.afterOpenTag.slice(0, closing)}</${componentName}${body.afterOpenTag.slice(closing + authoredName.length + 2)}`,
   };
 }
 

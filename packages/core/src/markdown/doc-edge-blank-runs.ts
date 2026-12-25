@@ -21,6 +21,8 @@ export interface UncarriedDocHead {
 
 export const LEADING_LINE_BREAKS_RE = /^(?:\r?\n)+/;
 
+export const TRAILING_LINE_BREAKS_RE = /(?<![\r\n])(?:\r?\n)+$/;
+
 export function opensWithLineBreak(text: string): boolean {
   return LEADING_LINE_BREAKS_RE.test(text);
 }
@@ -29,10 +31,19 @@ export function isRecordableLeadingRun(run: string): boolean {
   return run === '\n' || carriedLeadingEmpties(run) > 0;
 }
 
-export function carriedLeadingEmpties(run: string): number {
+function lineBreakCount(run: string): number {
   if (LEADING_LINE_BREAKS_RE.exec(run)?.[0] !== run) return 0;
-  const count = run.length - (run.match(/\r/g)?.length ?? 0);
+  return run.length - (run.match(/\r/g)?.length ?? 0);
+}
+
+export function carriedLeadingEmpties(run: string): number {
+  const count = lineBreakCount(run);
   return count >= MIN_CARRIED_LEADING_EMPTIES ? count : 0;
+}
+
+export function carriedTrailingEmpties(run: string): number {
+  const count = lineBreakCount(run) - 1;
+  return count >= MIN_CARRIED_TRAILING_EMPTIES ? count : 0;
 }
 
 export function splitUncarriedDocHead(text: string): UncarriedDocHead {
@@ -47,20 +58,14 @@ export interface DocEdgeEmpties {
   trailing: number;
 }
 
-function carriedTrailingEmpties(empties: number): number {
-  return empties >= MIN_CARRIED_TRAILING_EMPTIES ? empties : 0;
-}
-
 export function carriedEdgeEmpties(source: string): DocEdgeEmpties {
   const afterBom = source.charCodeAt(0) === 0xfeff ? source.slice(1) : source;
   const leadingRun = LEADING_LINE_BREAKS_RE.exec(afterBom)?.[0] ?? '';
   const afterHead = afterBom.slice(leadingRun.length);
-  if (afterHead.replace(/(?<!\n)\n+$/, '').length === 0) return { leading: 0, trailing: 0 };
+  if (afterHead === '') return { leading: 0, trailing: 0 };
   return {
     leading: carriedLeadingEmpties(leadingRun),
-    trailing: carriedTrailingEmpties(
-      afterHead.length - afterHead.replace(/(?<!\n)\n+$/, '').length - 1,
-    ),
+    trailing: carriedTrailingEmpties(TRAILING_LINE_BREAKS_RE.exec(afterHead)?.[0] ?? ''),
   };
 }
 
@@ -81,7 +86,7 @@ export function materializeDocEdgeBlankRuns(
   const tail =
     children.length === 0 || boundary.trailing === undefined
       ? 0
-      : carriedTrailingEmpties(boundary.trailing.length - 1);
+      : carriedTrailingEmpties(boundary.trailing);
   if (head === 0 && tail === 0) return boundary;
 
   const lastEnd = children[children.length - 1]?.position?.end;
@@ -95,9 +100,16 @@ export function materializeDocEdgeBlankRuns(
       offset = boundary.leading.indexOf('\n', offset) + 1;
     }
   }
-  if (tail > 0 && typeof lastEnd?.offset === 'number' && typeof lastEnd.line === 'number') {
+  if (
+    tail > 0 &&
+    boundary.trailing !== undefined &&
+    typeof lastEnd?.offset === 'number' &&
+    typeof lastEnd.line === 'number'
+  ) {
+    let offset = 0;
     for (let i = 0; i < tail; i++) {
-      tailParagraphs.push(blankLineParagraph(lastEnd.line + 1 + i, lastEnd.offset + 1 + i));
+      offset = boundary.trailing.indexOf('\n', offset) + 1;
+      tailParagraphs.push(blankLineParagraph(lastEnd.line + 1 + i, lastEnd.offset + offset));
     }
   }
   if (headParagraphs.length === 0 && tailParagraphs.length === 0) return boundary;

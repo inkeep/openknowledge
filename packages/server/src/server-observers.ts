@@ -400,7 +400,7 @@ interface HeadWitness {
   readonly exceptions: ReadonlyMap<Y.XmlElement, string> | undefined;
 }
 
-export function leadingBreakRun(source: string): string | undefined {
+function leadingBreakRun(source: string): string | undefined {
   return LEADING_LINE_BREAKS_RE.exec(splitDocumentHeadBom(parsedBodyOf(source)).source)?.[0];
 }
 

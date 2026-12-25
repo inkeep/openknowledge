@@ -479,12 +479,14 @@ test('a positionless recovered block starts after its two editable CRLF paragrap
   });
 });
 
-test('mixed head paragraphs have positions in the original source', () => {
-  const { children } = mdManager.parseToEditorMdast('\n\r\nIntro\r\n');
+test('mixed head and end paragraphs have positions in the original source', () => {
+  const { children } = mdManager.parseToEditorMdast('\n\r\nIntro\r\n\n\r\n');
   expect(children.map((block) => [block.type, block.position?.start])).toEqual([
     ['paragraph', { line: 1, column: 1, offset: 0 }],
     ['paragraph', { line: 2, column: 1, offset: 1 }],
     ['paragraph', { line: 3, column: 1, offset: 3 }],
+    ['paragraph', { line: 4, column: 1, offset: 10 }],
+    ['paragraph', { line: 5, column: 1, offset: 11 }],
   ]);
 });
 

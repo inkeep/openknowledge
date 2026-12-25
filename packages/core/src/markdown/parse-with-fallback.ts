@@ -6,9 +6,10 @@ import {
 } from '../metrics/parse-health.ts';
 import {
   carriedLeadingEmpties,
+  carriedTrailingEmpties,
   LEADING_LINE_BREAKS_RE,
-  MIN_CARRIED_TRAILING_EMPTIES,
   splitUncarriedDocHead,
+  TRAILING_LINE_BREAKS_RE,
   type UncarriedDocHead,
 } from './doc-edge-blank-runs.ts';
 import { findFencedRegions, isInsideFence, type SortedRegions } from './fence-regions.ts';
@@ -140,7 +141,7 @@ function recoverFromParseError(
     const brokenSrc = source.slice(region.start, region.end);
     const beforeRaw = source.slice(0, region.start);
     const afterRaw = source.slice(region.end);
-    const beforeSrc = beforeRaw.replace(/(?<!\n)\n+$/, '');
+    const beforeSrc = beforeRaw.replace(TRAILING_LINE_BREAKS_RE, '');
     const afterSrc = afterRaw.replace(/^(?:\r?\n)+/, '');
 
     const beforeContent = beforeSrc.trim()
@@ -162,7 +163,7 @@ function recoverFromParseError(
             hoistedRefDefs + hoistRefDefs(beforeSrc),
           ).content ?? []),
         ]
-      : blankParagraphs(trailingBlankParagraphCount(afterRaw));
+      : blankParagraphs(carriedTrailingEmpties(afterRaw));
 
     const fallbackNode = rawFallbackNode(brokenSrc, region.start, region.end, payload.message);
 
@@ -488,11 +489,6 @@ function splitSourceIntoBlocks(source: string): SourceBlock[] {
 
 function blankParagraphs(count: number): JSONContent[] {
   return Array.from({ length: count }, () => ({ type: 'paragraph' }));
-}
-
-function trailingBlankParagraphCount(tail: string): number {
-  const empties = tail.length - 1;
-  return /^\n+$/.test(tail) && empties >= MIN_CARRIED_TRAILING_EMPTIES ? empties : 0;
 }
 
 function tryPerBlockFallback(
