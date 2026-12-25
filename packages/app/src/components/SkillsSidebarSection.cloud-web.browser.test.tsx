@@ -225,10 +225,14 @@ describe('Skills Studio on the Cloud web app', () => {
   });
 
   test('a brain with no skills says so, and New skill and Explore open from there', async () => {
-    answer = () => rows();
+    const listing = Promise.withResolvers<Answer>();
+    answer = () => listing.promise;
     await openDockAs('editor');
+    expect(await screen.findByText('Loading skills')).toBeVisible();
+    listing.resolve(rows());
 
     const empty = await screen.findByTestId('skills-empty-state');
+    expect(screen.queryByText('Loading skills')).toBeNull();
     expect(within(empty).getByText('No skills yet.')).toBeTruthy();
     await userEvent.click(within(empty).getByRole('button', { name: 'New skill' }));
     const newSkill = await screen.findByRole('dialog', { name: 'New skill' });

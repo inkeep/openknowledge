@@ -209,12 +209,13 @@ describe('dismissing a notice', () => {
     await expectNoNotice('set-aside-project-notice');
   });
 
-  test('dismissing one notice leaves the other', async () => {
+  test('dismissing one notice leaves the other, and both stay away once each is dismissed', async () => {
     showLocalBrain(LOCAL_BRAIN);
-    act(() => {
+    const reportBoth = () => {
       setSetAsideBrainDatabase(SET_ASIDE);
       setEarlierBrainDatabases([EARLIER]);
-    });
+    };
+    act(reportBoth);
     renderNotices(
       <>
         <SetAsideBrainNotice />
@@ -225,5 +226,11 @@ describe('dismissing a notice', () => {
     await dismiss('set-aside-project-notice');
     await settleBannerToasts();
     expect(screen.getByTestId('earlier-projects-notice')).toBeTruthy();
+
+    await dismiss('earlier-projects-notice');
+    act(() => resetLocalHostUpgradeNoticesForTests());
+    act(reportBoth);
+    await expectNoNotice('set-aside-project-notice');
+    await expectNoNotice('earlier-projects-notice');
   });
 });
