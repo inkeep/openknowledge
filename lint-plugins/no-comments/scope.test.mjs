@@ -77,7 +77,7 @@ describe('scope membership', () => {
     'packages/app/src/build/app-version.ts',
     'packages/app/src/build/rejection-loop-guard-script.js',
     'packages/desktop/tests/unit/packaged-report-path.uncached.test.mjs',
-    'packages/app/tests/perf/fixtures/cache-regime-rotation/vault.ts',
+    'packages/app/tests/perf/fixtures/synthetic-doc.ts',
     'packages/core/src/markdown/fixtures/index.ts',
     'test-support/vitest.base.ts',
     'test-support/strip-comments.test-helper.mjs',

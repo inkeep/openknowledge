@@ -4,8 +4,7 @@ import type { HocuspocusProvider } from '@hocuspocus/provider';
 import type { Editor } from '@tiptap/core';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import { getCollector, getHistogramSnapshot } from '../lib/perf/collector';
-import { validatePerfMarkName } from '../lib/perf/mark';
+import { getCollector } from '../lib/perf/collector';
 import {
   __coldMountSpanCount,
   __resetColdMountSpans,
@@ -1350,73 +1349,31 @@ describe('unhandled-throw backstop — body must reject, never hang', () => {
   });
 });
 
-describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)', () => {
+describe('ok/mount/resolve mark', () => {
   beforeEach(() => {
     getCollector()?.reset();
   });
 
-  test('histogram bucket name passes validatePerfMarkName', () => {
-    expect(validatePerfMarkName('ok/mount/resolve-elapsed-ms')).toBe(true);
-  });
-
-  test('cache MISS resolve increments the histogram with the measured elapsedMs', async () => {
-    const h = makeHarness('doc-hist-miss');
-    await mountTiptapEditorPromise({
-      documentPath: h.documentPath,
-      mountId: 'hist-mid',
-      provider: h.provider,
-      construct: h.construct,
-    });
-    const snap = getHistogramSnapshot('ok/mount/resolve-elapsed-ms');
-    expect(snap).toBeDefined();
-    expect(snap?.count).toBe(1);
-    expect(snap?.max).toBeGreaterThanOrEqual(0);
-    expect(snap?.max).toBeLessThan(10_000);
-  });
-
-  test('paired mark carries documentPath, mountId, durationMs', async () => {
+  test('a cache MISS that settles emits one ok/mount/resolve mark with its duration', async () => {
     const collector = getCollector();
     if (!collector) return;
     const beforeMarks = collector.marks.toArray().length;
-    const h = makeHarness('doc-hist-pair');
+    const h = makeHarness('doc-resolve-miss');
     await mountTiptapEditorPromise({
       documentPath: h.documentPath,
-      mountId: 'hist-pair-mid',
-      provider: h.provider,
-      construct: h.construct,
-    });
-    const newMarks = collector.marks.toArray().slice(beforeMarks);
-    const histMarks = newMarks.filter(
-      (m) =>
-        m.name === 'ok/mount/resolve-elapsed-ms' && m.properties?.documentPath === 'doc-hist-pair',
-    );
-    expect(histMarks.length).toBe(1);
-    const props = histMarks[0]?.properties;
-    expect(props?.documentPath).toBe('doc-hist-pair');
-    expect(props?.mountId).toBe('hist-pair-mid');
-    expect(typeof props?.durationMs).toBe('number');
-  });
-
-  test('existing ok/mount/resolve mark is preserved alongside the histogram', async () => {
-    const collector = getCollector();
-    if (!collector) return;
-    const beforeMarks = collector.marks.toArray().length;
-    const h = makeHarness('doc-hist-coexist');
-    await mountTiptapEditorPromise({
-      documentPath: h.documentPath,
-      mountId: 'coexist-mid',
+      mountId: 'resolve-miss-mid',
       provider: h.provider,
       construct: h.construct,
     });
     const newMarks = collector.marks.toArray().slice(beforeMarks);
     const resolveMarks = newMarks.filter(
-      (m) => m.name === 'ok/mount/resolve' && m.properties?.documentPath === 'doc-hist-coexist',
+      (m) => m.name === 'ok/mount/resolve' && m.properties?.documentPath === 'doc-resolve-miss',
     );
-    expect(resolveMarks.length).toBe(1);
+    expect(resolveMarks.map((m) => m.properties?.elapsedMs)).toEqual([expect.any(Number)]);
   });
 
-  test('V2 cache HIT path does NOT increment the histogram (resolve site is MISS-only)', async () => {
-    const h = makeHarness('doc-hist-hit');
+  test('a V2 cache HIT emits no ok/mount/resolve mark', async () => {
+    const h = makeHarness('doc-resolve-hit');
     const v2container = makeNode();
     mountTiptapEditor({
       documentPath: h.documentPath,
@@ -1433,8 +1390,8 @@ describe('ok/mount/resolve-elapsed-ms histogram (cap-graduation sweep substrate)
       provider: h.provider,
       construct: h.construct,
     });
-    const snap = getHistogramSnapshot('ok/mount/resolve-elapsed-ms');
-    expect(snap).toBeUndefined();
+    const marks = getCollector()?.marks.toArray() ?? [];
+    expect(marks.filter((m) => m.name === 'ok/mount/resolve')).toEqual([]);
   });
 });
 

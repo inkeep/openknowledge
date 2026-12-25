@@ -638,13 +638,6 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
     const warmMountId = getMountId(documentPath);
     mark('ok/sync/create', { documentPath, mountId: warmMountId, warm: true });
     mark('ok/sync/resolve', { documentPath, mountId: warmMountId, elapsedMs: 0, warm: true });
-    mark.histogram(
-      'ok/sync/resolve-elapsed-ms',
-      warmMountId !== undefined
-        ? { documentPath, mountId: warmMountId, warm: true }
-        : { documentPath, warm: true },
-      0,
-    );
     const promise = Promise.resolve();
     cache.set(documentPath, makeSentinelEntry(promise, provider));
     firstContent();
@@ -670,11 +663,6 @@ function activeSyncPromise(documentPath: string, provider: HocuspocusProvider): 
       elapsedMs: elapsed,
       warm: false,
     });
-    mark.histogram(
-      'ok/sync/resolve-elapsed-ms',
-      coldMountId !== undefined ? { documentPath, mountId: coldMountId } : { documentPath },
-      elapsed,
-    );
     detach(entry);
     if (!hasPendingEntries()) uninstallVisibilityHandler();
     entry.resolve();

@@ -462,5 +462,5 @@ if (import.meta.main) {
     );
   }
 
-  process.exit(0);
+  process.exit(result.cycleHeapsMb.length < 2 ? 1 : 0);
 }

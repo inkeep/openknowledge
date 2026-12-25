@@ -397,7 +397,6 @@ async function runMountBody(params: MountBodyParams): Promise<void> {
     mountId: entry.mountId,
     elapsedMs: elapsed,
   });
-  mark.histogram('ok/mount/resolve-elapsed-ms', { documentPath, mountId: entry.mountId }, elapsed);
   resolveFn(v2MissEntry);
   const nowMs = Date.now();
   emitColdMountChild(

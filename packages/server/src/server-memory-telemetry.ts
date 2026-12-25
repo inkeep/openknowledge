@@ -1,6 +1,5 @@
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import type { ObservableGauge, ObservableResult } from '@opentelemetry/api';
-import { captureServerMemorySnapshot } from './perf-measurement.ts';
 import { getMeter, onTelemetryShutdown } from './telemetry.ts';
 
 let cachedGauge: ObservableGauge | null = null;
@@ -8,6 +7,7 @@ let cachedEventLoopGauge: ObservableGauge | null = null;
 let cachedCpuGauge: ObservableGauge | null = null;
 
 const NANOS_PER_MS = 1e6;
+const BYTES_PER_MB = 1024 * 1024;
 
 let eventLoopHistogram: ReturnType<typeof monitorEventLoopDelay> | null = null;
 
@@ -30,12 +30,12 @@ export function installServerMemoryGauge(): void {
     unit: 'MB',
   });
   gauge.addCallback((result: ObservableResult) => {
-    const { snapshot } = captureServerMemorySnapshot();
-    result.observe(snapshot.heapUsedMb, { section: 'heap_used' });
-    result.observe(snapshot.heapTotalMb, { section: 'heap_total' });
-    result.observe(snapshot.rssMb, { section: 'rss' });
-    result.observe(snapshot.externalMb, { section: 'external' });
-    result.observe(snapshot.arrayBuffersMb, { section: 'array_buffers' });
+    const usage = process.memoryUsage();
+    result.observe(usage.heapUsed / BYTES_PER_MB, { section: 'heap_used' });
+    result.observe(usage.heapTotal / BYTES_PER_MB, { section: 'heap_total' });
+    result.observe(usage.rss / BYTES_PER_MB, { section: 'rss' });
+    result.observe(usage.external / BYTES_PER_MB, { section: 'external' });
+    result.observe(usage.arrayBuffers / BYTES_PER_MB, { section: 'array_buffers' });
   });
   cachedGauge = gauge;
 }

@@ -83,8 +83,9 @@ describe('installServerMemoryGauge — registered meter', () => {
     for (const p of points) {
       expect(p.value).toBeGreaterThanOrEqual(0);
     }
-    const heapUsed = points.find((p) => p.label === 'heap_used');
-    expect(heapUsed?.value).toBeGreaterThan(0);
+    for (const section of ['heap_used', 'heap_total', 'rss']) {
+      expect(points.find((p) => p.label === section)?.value, section).toBeGreaterThan(0);
+    }
   });
 
   test('is idempotent — a second install does not duplicate the series', async () => {

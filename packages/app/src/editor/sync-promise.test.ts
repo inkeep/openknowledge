@@ -9,8 +9,7 @@ import {
 } from '@/test-utils/hocuspocus-provider.test-helper';
 import { CollaborationLifecycle } from '../lib/collaboration-lifecycle';
 import { CollaborationSession } from '../lib/collaboration-session';
-import { getCollector, getHistogramSnapshot } from '../lib/perf/collector';
-import { validatePerfMarkName } from '../lib/perf/mark';
+import { getCollector } from '../lib/perf/collector';
 import {
   __coldMountSpanCount,
   __resetColdMountSpans,
@@ -947,91 +946,23 @@ describe('mountId payload (US-006 / FR5 / AC13 — cross-namespace correlation)'
   });
 });
 
-describe('ok/sync/resolve-elapsed-ms histogram (cap-graduation sweep substrate)', () => {
+describe('ok/sync/resolve mark', () => {
   beforeEach(() => {
     getCollector()?.reset();
   });
 
-  test('histogram bucket name passes validatePerfMarkName', () => {
-    expect(validatePerfMarkName('ok/sync/resolve-elapsed-ms')).toBe(true);
-  });
-
-  test('warm-path resolve increments the histogram with elapsedMs=0', async () => {
-    setMountId('h-warm', 'h-warm-mid');
-    const p = track(makeProvider('h-warm'));
-    p.synced = true;
-    await syncPromise('h-warm', p);
-    const snap = getHistogramSnapshot('ok/sync/resolve-elapsed-ms');
-    expect(snap).toBeDefined();
-    expect(snap?.count).toBe(1);
-  });
-
-  test('warm-path paired mark carries warm:true, durationMs:0, documentPath, mountId', async () => {
+  test('a cold-path resolve emits one ok/sync/resolve mark with its duration', async () => {
     const collector = getCollector();
     if (!collector) return;
-    setMountId('h-warm-pair', 'h-warm-pair-mid');
-    const p = track(makeProvider('h-warm-pair'));
-    p.synced = true;
-    await syncPromise('h-warm-pair', p);
-    const histMarks = collector.marks
-      .toArray()
-      .filter(
-        (m) =>
-          m.name === 'ok/sync/resolve-elapsed-ms' && m.properties?.documentPath === 'h-warm-pair',
-      );
-    expect(histMarks.length).toBe(1);
-    const props = histMarks[0]?.properties;
-    expect(props?.warm).toBe(true);
-    expect(props?.durationMs).toBe(0);
-    expect(props?.mountId).toBe('h-warm-pair-mid');
-  });
-
-  test('cold-path resolve increments the histogram with the measured elapsedMs', async () => {
-    setMountId('h-cold', 'h-cold-mid');
-    const p = track(makeProvider('h-cold'));
-    const promise = syncPromise('h-cold', p);
-    queueMicrotask(() => emitProviderEvent(p, 'synced', { state: true }));
-    await promise;
-    const snap = getHistogramSnapshot('ok/sync/resolve-elapsed-ms');
-    expect(snap).toBeDefined();
-    expect(snap?.count).toBe(1);
-    expect(snap?.max).toBeGreaterThanOrEqual(0);
-    expect(snap?.max).toBeLessThan(30_000);
-  });
-
-  test('cold-path paired mark carries documentPath + mountId (no warm flag)', async () => {
-    const collector = getCollector();
-    if (!collector) return;
-    setMountId('h-cold-pair', 'h-cold-pair-mid');
-    const p = track(makeProvider('h-cold-pair'));
-    const promise = syncPromise('h-cold-pair', p);
-    queueMicrotask(() => emitProviderEvent(p, 'synced', { state: true }));
-    await promise;
-    const histMarks = collector.marks
-      .toArray()
-      .filter(
-        (m) =>
-          m.name === 'ok/sync/resolve-elapsed-ms' && m.properties?.documentPath === 'h-cold-pair',
-      );
-    expect(histMarks.length).toBe(1);
-    const props = histMarks[0]?.properties;
-    expect(props?.documentPath).toBe('h-cold-pair');
-    expect(props?.mountId).toBe('h-cold-pair-mid');
-    expect(props?.warm).toBeUndefined();
-  });
-
-  test('existing ok/sync/resolve mark is preserved alongside the histogram', async () => {
-    const collector = getCollector();
-    if (!collector) return;
-    setMountId('h-coexist', 'h-coexist-mid');
-    const p = track(makeProvider('h-coexist'));
-    const promise = syncPromise('h-coexist', p);
+    setMountId('h-resolve', 'h-resolve-mid');
+    const p = track(makeProvider('h-resolve'));
+    const promise = syncPromise('h-resolve', p);
     queueMicrotask(() => emitProviderEvent(p, 'synced', { state: true }));
     await promise;
     const resolveMarks = collector.marks
       .toArray()
-      .filter((m) => m.name === 'ok/sync/resolve' && m.properties?.documentPath === 'h-coexist');
-    expect(resolveMarks.length).toBe(1);
+      .filter((m) => m.name === 'ok/sync/resolve' && m.properties?.documentPath === 'h-resolve');
+    expect(resolveMarks.map((m) => m.properties?.elapsedMs)).toEqual([expect.any(Number)]);
   });
 });
 
