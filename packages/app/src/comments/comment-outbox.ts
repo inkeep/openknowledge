@@ -13,9 +13,13 @@ import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-
 import { offlineWithoutServer, subscribeOfflineWithoutServer } from '@/lib/server-reachability';
 import { subscribeSystemChannel, systemChannelState } from '@/lib/system-channel-liveness';
 import {
-  operationMayStartAgents,
+  agentsAskedBy,
+  holdChatsForRequest,
+  offerCommentAgentRetry,
   operationRequestsAgents,
+  type RequestBrain,
   startRequestedCommentAgents,
+  takeRequestBrain,
 } from './comment-agent-requests';
 import {
   type CommentDraftChange,
@@ -225,11 +229,23 @@ async function settle(operation: CommentOperation): Promise<Answer> {
     : { state: 'absent' };
 }
 
-async function startRequestedAgents(operation: CommentOperation, threadId: string): Promise<void> {
-  if (!canStartCommentAgents() || !(await operationMayStartAgents(operation))) return;
-  const read = await readCommentThread(threadId);
-  if (read.ok)
-    await startRequestedCommentAgents(read.value, commentOperationTarget(operation).messageId);
+async function startRequestedAgents(
+  operation: CommentOperation,
+  threadId: string,
+  brain: RequestBrain,
+): Promise<void> {
+  const agents = await agentsAskedBy(operation, brain);
+  if (agents.length === 0) return;
+  const { messageId } = commentOperationTarget(operation);
+  const letGo = holdChatsForRequest(brain);
+  try {
+    const read = await readCommentThread(threadId, brain.readBinding);
+    if (read.ok) await startRequestedCommentAgents(read.value, messageId, brain);
+    else if (agents.length === 1 || operationRequestsAgents(operation))
+      await offerCommentAgentRetry(threadId, messageId, agents, brain);
+  } finally {
+    letGo();
+  }
 }
 
 function dueEvent(): OutboxSchedulerEvent {
@@ -495,6 +511,7 @@ export function startCommentOutbox(scope: CommentDraftScope): () => void {
     enterStage: (stage: string) => void,
   ): Promise<number | null> => {
     const requestScope = takeBrainRequestScope();
+    const agentBrain = canStartCommentAgents() ? takeRequestBrain() : null;
     const session = await openCommentDraftSession(scope);
     enterStage('list');
     const records = await listCommentOutbox(session);
@@ -598,11 +615,14 @@ export function startCommentOutbox(scope: CommentDraftScope): () => void {
           shownThreads.add(answer.created.id);
           showPostedCommentThread(answer.created);
         }
-        void startRequestedAgents(item.operation, answer.threadId).catch((error: unknown) => {
-          console.warn('[comments] the agent a posted comment asked for could not be started', {
-            error,
-          });
-        });
+        if (agentBrain !== null)
+          void startRequestedAgents(item.operation, answer.threadId, agentBrain).catch(
+            (error: unknown) => {
+              console.warn('[comments] the agent a posted comment asked for could not be started', {
+                error,
+              });
+            },
+          );
         if (!active) break;
         continue;
       }

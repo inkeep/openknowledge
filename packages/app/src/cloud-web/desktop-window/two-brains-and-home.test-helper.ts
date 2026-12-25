@@ -39,6 +39,7 @@ import { localBrainHref } from '../this-computer-paths';
 import { brainDocumentSocket } from './brain-document-socket.test-helper';
 import {
   BRAIN_SERVER,
+  type BrainServerStandInOptions,
   serveBrainToThePage,
   signedOutThisComputer,
 } from './brain-server-stand-in.test-helper';
@@ -130,6 +131,7 @@ export interface TwoBrainsAndHomeOptions {
   readonly listsEveryBrain?: true;
   readonly pInCloud?: boolean;
   readonly refusePListingOnce?: boolean;
+  readonly answer?: BrainServerStandInOptions['answer'];
   readonly brainsListed?: Promise<void>;
 }
 
@@ -391,9 +393,15 @@ export async function openTwoBrainsAndHome(
   const brain = {
     agentThreads: true,
     documents: ['Q roadmap.md'],
-    WebSocket: brainDocumentSocket((documentPath) => `The text of ${documentPath}`),
+    WebSocket: brainDocumentSocket(
+      (documentPath) => `The text of ${documentPath}`,
+      undefined,
+      (documentPath) => documentItem(documentPath).id,
+    ),
     ThreadWebSocket: PlaceThreadSocket as unknown as typeof WebSocket,
-    answer: (url: URL) => {
+    answer: (url: URL, init: RequestInit | undefined) => {
+      const answered = options.answer?.(url, init);
+      if (answered !== undefined) return answered;
       if (/^\/v1\/brains\/[^/]+$/.test(url.pathname))
         return Response.json({
           kind: 'local',

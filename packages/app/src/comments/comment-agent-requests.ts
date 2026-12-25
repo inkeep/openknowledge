@@ -28,6 +28,7 @@ import { commentPassageAttachment } from '@/lib/acp/passage-attachment';
 import {
   type AgentThreadClient,
   getAgentThreadClient,
+  holdAgentThreadClient,
   ThreadChannelUnavailableError,
   ThreadCreateError,
   ThreadResumeError,
@@ -36,6 +37,7 @@ import { getBrainScopeSignal } from '@/lib/brain-scope';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { documentLinkForCloudBrain, loadCloudBrainDocumentLinkAddress } from '@/lib/document-link';
 import { pageExtensionOf } from '@/lib/listed-entry';
+import { hasAccountSessionEnded, subscribeAccountSession } from '@/lib/page-account';
 import { type BrainApiReadBinding, takeBrainApiReadBinding } from '@/lib/public-api-client';
 import { brainStorageScope } from '@/lib/storage-scope';
 import { toast } from '@/lib/toast';
@@ -57,7 +59,7 @@ type LaunchOutcome =
   | { readonly kind: 'capacity' }
   | { readonly kind: 'failed' };
 
-interface RequestBrain {
+export interface RequestBrain {
   readonly client: AgentThreadClient;
   readonly scope: ScopedStorageScope | undefined;
   readonly whileShown: AbortSignal;
@@ -76,7 +78,7 @@ const launchesByChat = new Map<string, Promise<void>>();
 
 let makingRoom: Promise<boolean> = Promise.resolve(false);
 
-function requestBrain(): RequestBrain {
+export function takeRequestBrain(): RequestBrain {
   const readBinding = takeBrainApiReadBinding();
   return {
     client: getAgentThreadClient(),
@@ -85,6 +87,19 @@ function requestBrain(): RequestBrain {
     readBinding,
     cloudBrain: readBinding.brain?.kind === 'cloud' ? readBinding.brain.brain : null,
   };
+}
+
+export function holdChatsForRequest({ client, cloudBrain }: RequestBrain): () => void {
+  const release = holdAgentThreadClient(client);
+  if (cloudBrain === null) return release;
+  const stopWatching = subscribeAccountSession(() => {
+    if (hasAccountSessionEnded()) letGo();
+  });
+  const letGo = () => {
+    stopWatching();
+    release();
+  };
+  return letGo;
 }
 
 function noticeLaunchFailure(
@@ -106,14 +121,21 @@ export function operationRequestsAgents(operation: CommentOperation): boolean {
   return mentionedAgents(operation.payload.body).length > 0;
 }
 
-export async function operationMayStartAgents(operation: CommentOperation): Promise<boolean> {
-  if (operation.kind === 'edit') return false;
-  if (operationRequestsAgents(operation)) return true;
-  if (operation.kind !== 'reply') return false;
+export async function agentsAskedBy(
+  operation: CommentOperation,
+  { scope }: RequestBrain,
+): Promise<readonly string[]> {
+  if (operation.kind === 'edit') return [];
+  const mentioned = mentionedAgents(operation.payload.body);
+  if (mentioned.length > 0 || operation.kind !== 'reply') return mentioned;
   const parts = parseCommentTokens(operation.payload.body);
-  if (parts === null || parts.some((part) => part.kind === 'mention')) return false;
+  if (parts === null || parts.some((part) => part.kind === 'mention')) return [];
   const { threadId } = operation;
-  return (await listCommentAgentLaunches()).some((row) => row.threadId === threadId);
+  const launches = await listCommentAgentLaunches(scope);
+  const askedBefore = new Set(
+    launches.filter((row) => row.threadId === threadId).map((row) => row.agentId),
+  );
+  return [...askedBefore];
 }
 
 function mentionedAgents(body: string): readonly string[] {
@@ -149,8 +171,8 @@ async function followedUpAgent(
 export async function startRequestedCommentAgents(
   thread: CommentThread,
   requestMessageId: string,
+  brain: RequestBrain,
 ): Promise<void> {
-  const brain = requestBrain();
   const request = thread.messages.find((message) => message.id === requestMessageId);
   if (request === undefined) return;
   const mentioned = mentionedAgents(request.body);
@@ -164,12 +186,25 @@ export async function startRequestedCommentAgents(
   }
 }
 
+export async function offerCommentAgentRetry(
+  threadId: string,
+  requestMessageId: string,
+  agents: readonly string[],
+  { scope }: RequestBrain,
+): Promise<void> {
+  for (const agentId of agents) {
+    const launch = { threadId, requestMessageId, agentId };
+    if (await claimCommentAgentLaunch(launch, Date.now(), scope))
+      await failCommentAgentLaunch(launch, scope);
+  }
+}
+
 export async function retryCommentAgentRequest(
   thread: CommentThread,
   requestMessageId: string,
   agentId: string,
 ): Promise<void> {
-  const brain = requestBrain();
+  const brain = takeRequestBrain();
   const request = thread.messages.find((message) => message.id === requestMessageId);
   if (request === undefined) return;
   await reopenCommentAgentLaunch(
@@ -191,7 +226,9 @@ function enqueueLaunch(
   const run = () => launchAgent(thread, request, agentId, brain, requestedAt);
   const launch = (launchesByChat.get(key) ?? Promise.resolve()).then(run, run);
   launchesByChat.set(key, launch);
+  const letGo = holdChatsForRequest(brain);
   void launch.finally(() => {
+    letGo();
     if (launchesByChat.get(key) === launch) launchesByChat.delete(key);
   });
 }

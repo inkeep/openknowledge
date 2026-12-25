@@ -14,6 +14,7 @@ import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import {
   type AgentThreadClient,
+  bindAgentThreadAddress,
   getAgentThreadClient,
   ThreadChannelUnavailableError,
   ThreadCreateError,
@@ -24,11 +25,15 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
-import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
+import {
+  bindPageAccount,
+  endPageAccountSession,
+  resetPageAccountForTests,
+} from '@/lib/page-account';
 import { toast } from '@/lib/toast';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { claimCommentAgentLaunch, listCommentAgentLaunches } from './comment-agent-launches';
-import { startRequestedCommentAgents } from './comment-agent-requests';
+import { startRequestedCommentAgents, takeRequestBrain } from './comment-agent-requests';
 import { readCommentThread } from './v1-client';
 
 vi.mock(import('./v1-client'), { spy: true });
@@ -184,7 +189,7 @@ function showLocalBrain(id = LOCAL_BRAIN): void {
 }
 
 function start(thread: CommentThread): Promise<void> {
-  return startRequestedCommentAgents(thread, thread.messages.at(-1)?.id ?? '');
+  return startRequestedCommentAgents(thread, thread.messages.at(-1)?.id ?? '', takeRequestBrain());
 }
 
 async function launches(thread: CommentThread) {
@@ -541,7 +546,11 @@ describe('what the agent is told', () => {
   });
 
   async function promptFor(thread: CommentThread, requestIndex = -1): Promise<string> {
-    await startRequestedCommentAgents(thread, thread.messages.at(requestIndex)?.id ?? '');
+    await startRequestedCommentAgents(
+      thread,
+      thread.messages.at(requestIndex)?.id ?? '',
+      takeRequestBrain(),
+    );
     await settled(thread);
     return host.created.at(-1)?.prompt ?? '';
   }
@@ -787,6 +796,78 @@ describe('a request on a Cloud brain in a Desktop window', () => {
     ]);
   });
 
+  test.each([
+    {
+      does: 'closes',
+      brain: 'a Cloud brain',
+      show: () => showCloudBrain(DOCS),
+      afterwards: null,
+    },
+    {
+      does: 'keeps',
+      brain: 'a brain on this computer',
+      show: () => showLocalBrain(),
+      afterwards: 'ws://asked',
+    },
+  ])(
+    '$does the connection to the agents of $brain when the account’s session ends',
+    async ({ show, afterwards }) => {
+      vi.stubGlobal(
+        'WebSocket',
+        class extends EventTarget {
+          close() {}
+        },
+      );
+      const thread = asking(CODEX);
+      cloud(thread);
+      const read = holdRead();
+      show();
+      const { client, created } = agentHost();
+      onTestFinished(() => client.setUrl(null));
+      bindAgentThreadAddress(client, 'ws://asked');
+      await start(thread);
+      showCloudBrain(PLANS);
+      bindAgentThreadAddress(getAgentThreadClient(), null);
+      expect(client.getThreadScope()).toBe('ws://asked');
+
+      endPageAccountSession();
+
+      expect(client.getThreadScope()).toBe(afterwards);
+
+      read.resolve();
+      await vi.waitFor(() => expect(created).toHaveLength(1), { interval: 1 });
+    },
+  );
+
+  test('closes the connection to a left brain’s working agents when the account’s session ends', async () => {
+    vi.stubGlobal(
+      'WebSocket',
+      class extends EventTarget {
+        close() {}
+      },
+    );
+    Object.assign(window, { okDesktop: { config: { cloudServer: server } } });
+    const thread = asking(CODEX);
+    cloud(thread);
+    const read = holdRead();
+    showCloudBrain(DOCS);
+    const { client, created } = agentHost();
+    vi.spyOn(client, 'getThreads').mockReturnValue([chat('working', { status: 'running' })]);
+    onTestFinished(() => client.setUrl(null));
+    bindAgentThreadAddress(client, 'ws://asked');
+    await start(thread);
+    showCloudBrain(PLANS);
+    bindAgentThreadAddress(getAgentThreadClient(), null);
+    expect(client.getThreadScope()).toBe('ws://asked');
+
+    endPageAccountSession();
+
+    expect(client.getThreadScope()).toBeNull();
+
+    read.resolve();
+    await vi.waitFor(() => expect(created).toHaveLength(1), { interval: 1 });
+  });
+
   test('is remembered for its brain and account alone', async () => {
     const launch = { threadId: 'thread-1', requestMessageId: 'message-1', agentId: 'codex-acp' };
     showCloudBrain(DOCS, 'usr_1');
@@ -820,6 +901,21 @@ describe('a request whose brain the window has left', () => {
     showLocalBrain(LOCAL_BRAIN);
     return await settled(thread);
   }
+
+  test('is asked once there, also when the connection drops', async () => {
+    const thread = asking(CODEX);
+    const { left, shown, read } = await askAndLeave(thread);
+    left.createThread.mockImplementation(() => {
+      left.chats = [chat('asked', { commentThreadId: thread.id, status: 'running' })];
+      return Promise.reject(new ThreadChannelUnavailableError('channel-dropped'));
+    });
+    read.resolve();
+
+    await vi.waitFor(() => expect(left.createThread).toHaveBeenCalledOnce(), { interval: 1 });
+    expect(await settledThere(thread)).toEqual([{ agentId: 'codex-acp', chat: 'asked' }]);
+    expect(left.createThread).toHaveBeenCalledOnce();
+    expect([left.prompted, shown.created]).toEqual([[], []]);
+  });
 
   test('makes room and tries again in that brain', async () => {
     const thread = asking(CODEX);

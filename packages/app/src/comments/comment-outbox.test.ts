@@ -11,7 +11,7 @@ import { type Span, type SpanOptions, type Tracer, trace } from '@opentelemetry/
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import { getAgentThreadClient } from '@/lib/acp/thread-client';
+import { getAgentThreadClient, heldAgentThreadClient } from '@/lib/acp/thread-client';
 import { reportAppUpdateRequired, resetAppUpdateRequiredForTests } from '@/lib/app-update-required';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
@@ -29,8 +29,9 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { beginServerExchange, noteServerAnswered } from '@/lib/server-reachability';
+import { brainStorageScope, pageBrainKey } from '@/lib/storage-scope';
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
-import { claimCommentAgentLaunch } from './comment-agent-launches';
+import { claimCommentAgentLaunch, listCommentAgentLaunches } from './comment-agent-launches';
 import {
   type CommentDraftScope,
   type CommentOutboxRecord,
@@ -224,16 +225,25 @@ function showDesktopCloudBrain() {
     }),
   );
   Object.assign(window, { okDesktop: { config: {} } });
-  enterBrain({
-    brain: {
-      host: 'cloud',
-      account: { server: cloudServer, accountId: 'me' },
-      workspaceId: 'workspace',
-      brainId: parseCloudBrainId(brainId) ?? expect.unreachable('the brain id parses'),
+  const show = (id: string) =>
+    enterBrain({
+      brain: {
+        host: 'cloud',
+        account: { server: cloudServer, accountId: 'me' },
+        workspaceId: 'workspace',
+        brainId: parseCloudBrainId(id) ?? expect.unreachable('the brain id parses'),
+      },
+      name: 'Notes',
+    });
+  show(brainId);
+  return {
+    away: endpoint.becomeUnavailable,
+    back: endpoint.serve,
+    leaveForAnotherBrain: () => {
+      switchBrainScope({ brainPath: '/workspace/another' });
+      show('22222222-2222-4222-8222-222222222222');
     },
-    name: 'Notes',
-  });
-  return { away: endpoint.becomeUnavailable, back: endpoint.serve };
+  };
 }
 
 function showCloudTab() {
@@ -1754,9 +1764,13 @@ describe('a queued comment that asks an agent', () => {
   };
 
   function runAgentsInThisWindow() {
-    showDesktopCloudBrain();
+    const { leaveForAnotherBrain } = showDesktopCloudBrain();
     Object.assign(window, { okDesktop: { config: {}, agents: {} } });
     registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
+    return { started: agentsStartedInShownBrain(), leaveForAnotherBrain };
+  }
+
+  function agentsStartedInShownBrain() {
     const client = getAgentThreadClient();
     const started: { agent: string; thread: string | undefined }[] = [];
     vi.spyOn(client, 'listThreads').mockResolvedValue([]);
@@ -1783,7 +1797,7 @@ describe('a queued comment that asks an agent', () => {
   test.each([create, reply])(
     'starts the agent when a $kind is posted, even while its list is still being read',
     async (operation) => {
-      const started = runAgentsInThisWindow();
+      const { started } = runAgentsInThisWindow();
       await openList();
       const list = server.hold('list');
       const operationId = await queue(operation, 'Codex tighten this', forCodex);
@@ -1804,7 +1818,7 @@ describe('a queued comment that asks an agent', () => {
   );
 
   test('or follows one up is posted as written, also when its first answer was lost, and is listed before the agent is looked for', async () => {
-    const started = runAgentsInThisWindow();
+    const { started } = runAgentsInThisWindow();
     server.threads.set(
       'thread',
       threadOf('thread', messageOf('thread', 'root', `${CODEX} tighten this`)),
@@ -1829,6 +1843,142 @@ describe('a queued comment that asks an agent', () => {
 
     expect(started).toEqual([{ agent: 'codex-acp', thread: 'thread' }]);
     expect(server.writes()).toEqual(['reply', 'reply']);
+  });
+
+  test('starts the agent in the brain where it was written, also when you switch brains right after', async () => {
+    const { started, leaveForAnotherBrain } = runAgentsInThisWindow();
+    const written = brainStorageScope();
+    const operationId = await queue(create, 'Codex tighten this', forCodex);
+    let startedThere: typeof started | undefined;
+    const close = startOutbox();
+    const stop = subscribeCommentDraftChanges(() => {
+      if (server.writes().length === 0) return;
+      stop();
+      close();
+      leaveForAnotherBrain();
+      startedThere = agentsStartedInShownBrain();
+    });
+    onTestFinished(stop);
+    await settle();
+
+    expect(startedThere).toEqual([]);
+    expect(started).toEqual([
+      { agent: 'codex-acp', thread: resourceIdFromUuid('commentThread', operationId) },
+    ]);
+    expect(await listCommentAgentLaunches(written)).toMatchObject([{ chat: { chatId: 'chat-1' } }]);
+    expect(await listCommentAgentLaunches()).toEqual([]);
+  });
+
+  test.each([
+    { outcome: 'starts', answer: applied },
+    { outcome: 'cannot be asked', answer: unavailable },
+    {
+      outcome: 'cannot be noted on this device',
+      answer: after(() => {
+        refusedDatabases = 1;
+      }, applied),
+    },
+  ])('keeps the connection to its agents only until the agent $outcome', async ({ answer }) => {
+    runAgentsInThisWindow();
+    const brain = pageBrainKey() ?? expect.unreachable('a brain is shown');
+    const read = server.hold('read');
+    await queue(create, 'Codex tighten this', forCodex);
+    await openWindow();
+    expect(heldAgentThreadClient(brain)).toBeDefined();
+
+    read(answer);
+    await settle();
+    expect(heldAgentThreadClient(brain)).toBeUndefined();
+  });
+
+  test('offers Retry for each agent it asks when the connection is lost', async () => {
+    const { started } = runAgentsInThisWindow();
+    server.next('read', lost);
+    await queue(create, 'Codex Claude tighten this', {
+      mentions: [
+        ...forCodex.mentions,
+        { kind: 'agent' as const, agentId: 'claude-acp', start: 6, end: 12 },
+      ],
+    });
+    await openWindow();
+
+    const offered = (await listCommentAgentLaunches()).filter(({ failed }) => failed);
+    expect(offered.map(({ agentId }) => agentId).sort()).toEqual(['claude-acp', 'codex-acp']);
+    expect(started).toEqual([]);
+  });
+
+  test.each([
+    { asks: 'an agent', text: 'Codex tighten this', options: forCodex },
+    { asks: 'the agent asked twice before', text: 'Annual, please.', options: undefined },
+  ])(
+    'offers Retry in the brain where it was written when $asks could not start',
+    async ({ text, options }) => {
+      const { started, leaveForAnotherBrain } = runAgentsInThisWindow();
+      const written = brainStorageScope();
+      const earlier = ['root', 'second'];
+      for (const requestMessageId of earlier)
+        await claimCommentAgentLaunch({
+          threadId: 'thread',
+          requestMessageId,
+          agentId: 'codex-acp',
+        });
+      const read = server.hold('read');
+      const operationId = await queue(reply, text, options);
+      const close = await openWindow();
+      close();
+      leaveForAnotherBrain();
+      read(unavailable);
+      await settle();
+
+      const asked = (await listCommentAgentLaunches(written)).filter(
+        ({ requestMessageId }) => !earlier.includes(requestMessageId),
+      );
+      expect(asked).toMatchObject([
+        {
+          agentId: 'codex-acp',
+          requestMessageId: resourceIdFromUuid('commentMessage', operationId),
+          failed: true,
+        },
+      ]);
+      expect(await listCommentAgentLaunches()).toEqual([]);
+      expect(started).toEqual([]);
+    },
+  );
+
+  test('starts the agent asked last for a plain reply when two agents were asked before', async () => {
+    const { started } = runAgentsInThisWindow();
+    server.threads.set(
+      'thread',
+      threadOf(
+        'thread',
+        messageOf('thread', 'root', 'Claude tighten this'),
+        messageOf('thread', 'second', `${CODEX} and?`),
+      ),
+    );
+    for (const [requestMessageId, agentId] of [
+      ['root', 'claude-acp'],
+      ['second', 'codex-acp'],
+    ] as const)
+      await claimCommentAgentLaunch({ threadId: 'thread', requestMessageId, agentId });
+    await queue(reply, 'Annual, please.');
+    await openWindow();
+
+    expect(started).toEqual([{ agent: 'codex-acp', thread: 'thread' }]);
+  });
+
+  test('offers no Retry for a plain reply that could not be read back when two agents were asked before', async () => {
+    const { started } = runAgentsInThisWindow();
+    for (const [requestMessageId, agentId] of [
+      ['root', 'claude-acp'],
+      ['second', 'codex-acp'],
+    ] as const)
+      await claimCommentAgentLaunch({ threadId: 'thread', requestMessageId, agentId });
+    server.next('read', unavailable);
+    await queue(reply, 'Annual, please.');
+    await openWindow();
+
+    expect((await listCommentAgentLaunches()).filter(({ failed }) => failed)).toEqual([]);
+    expect(started).toEqual([]);
   });
 
   test('is left by a window that cannot run agents to one that can, while its other comments go and start nothing', async () => {

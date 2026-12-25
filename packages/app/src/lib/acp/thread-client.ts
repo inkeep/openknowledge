@@ -2495,6 +2495,7 @@ export function holdAgentThreadClient(client: AgentThreadClient): () => void {
     heldClients.delete(client);
     client.forgetPickedChats();
     if (client !== lastBound) client.keepWhileUnfinished();
+    releaseEndedAccountClients();
     announceHeldChatsReleased((threadId) => client.getThread(threadId) !== null);
   };
 }

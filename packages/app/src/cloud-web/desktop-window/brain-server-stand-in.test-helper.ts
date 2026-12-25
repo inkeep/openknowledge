@@ -22,7 +22,10 @@ export interface BrainServerStandInOptions {
   readonly documents?: readonly string[];
   readonly files?: BrainFilesStandIn;
   readonly trashRetentionDays?: number;
-  readonly answer?: (url: URL) => Response | undefined;
+  readonly answer?: (
+    url: URL,
+    init: RequestInit | undefined,
+  ) => Response | Promise<Response> | undefined;
   readonly WebSocket?: typeof WebSocket;
   readonly ThreadWebSocket?: typeof WebSocket;
 }
@@ -31,8 +34,8 @@ function brainServerAnswer(
   url: URL,
   init: RequestInit | undefined,
   options: BrainServerStandInOptions,
-): Response {
-  const answer = options.answer?.(url) ?? options.files?.answer(url, init);
+): Response | Promise<Response> {
+  const answer = options.answer?.(url, init) ?? options.files?.answer(url, init);
   if (answer !== undefined) return answer;
   const shown = getShownBrain();
   const brainApi = shown?.kind === 'local' ? `/v1/brains/${shown.brain.brainId}` : null;
