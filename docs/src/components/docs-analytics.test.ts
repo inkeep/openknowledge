@@ -78,6 +78,10 @@ async function renderedWithAnalytics(
   vi.doMock('fumadocs-ui/layouts/docs', () => ({ DocsLayout: passthrough }));
   vi.doMock('fumadocs-ui/components/banner', () => ({ Banner: passthrough }));
   vi.doMock('@/app/docs/provider', () => ({ DocsProvider: passthrough }));
+  vi.doMock('next/font/google', () => ({
+    Inter: () => ({ style: { fontFamily: 'Inter' } }),
+    JetBrains_Mono: () => ({ style: { fontFamily: 'JetBrains Mono' } }),
+  }));
   const render = await load();
   const html = renderToStaticMarkup(await render());
   return { html, analytics: html.includes('data-docs-analytics') };

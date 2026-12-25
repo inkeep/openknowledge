@@ -1,13 +1,18 @@
 import { Banner } from 'fumadocs-ui/components/banner';
 import { DocsLayout } from 'fumadocs-ui/layouts/docs';
+import { Inter, JetBrains_Mono } from 'next/font/google';
 import { DocsSidebarCta } from '@/components/docs-sidebar-cta';
 import { DocsSidebarItem } from '@/components/docs-sidebar-item';
 import { DocsSidebarSeparator } from '@/components/docs-sidebar-separator';
+import { RootFont } from '@/components/root-font';
 import { getDocsBuildGitHubStars } from '@/lib/github-stars';
 import { baseOptions } from '@/lib/layout.shared';
 import { ISOLATED } from '@/lib/site';
 import { source } from '@/lib/source';
 import { DocsProvider } from './provider';
+
+const inter = Inter({ subsets: ['latin'], display: 'swap' });
+const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], display: 'swap' });
 
 export default async function Layout({ children }: LayoutProps<'/docs'>) {
   const stars = ISOLATED ? null : (await getDocsBuildGitHubStars()).stars;
@@ -17,6 +22,8 @@ export default async function Layout({ children }: LayoutProps<'/docs'>) {
       : { DocsAnalytics: null };
   return (
     <DocsProvider>
+      <RootFont variable="--font-inter" font={inter} />
+      <RootFont variable="--font-jetbrains-mono" font={jetbrainsMono} />
       <DocsLayout
         containerProps={{ className: 'mt-(--fd-banner-height) overflow-x-visible' }}
         tree={source.pageTree}

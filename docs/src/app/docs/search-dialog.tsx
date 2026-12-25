@@ -13,7 +13,7 @@ import {
 import { initialSearch, searchIntent } from './search-intent';
 
 const launcherClassName =
-  'fixed right-[calc(24px+var(--removed-body-scroll-bar-size,0px))] bottom-6 z-50 text-base/6 font-medium [font-family:var(--font-inter),var(--font-dm-sans),system-ui,sans-serif]';
+  'fixed right-[calc(24px+var(--removed-body-scroll-bar-size,0px))] bottom-6 z-50 text-base/6 font-medium [font-family:var(--font-inter),system-ui,sans-serif]';
 
 const askButtonClassName =
   'flex cursor-pointer touch-manipulation items-center gap-2 rounded-full border border-[#69a3ff] bg-[#d5e5ff] px-[18px] py-3 text-[#231f20] backdrop-blur-[10px] shadow-[5px_6px_18px_rgb(157_194_255/20%),0_8px_32px_rgb(0_0_0/8%)] dark:border-transparent dark:bg-[#3a3a3a] dark:text-white dark:shadow-none [@media(hover:hover)_and_(pointer:fine)]:hover:bg-[#c9dbff] [@media(hover:hover)_and_(pointer:fine)]:hover:shadow-[6px_8px_22px_rgb(157_194_255/24%),0_10px_36px_rgb(0_0_0/10%)] [@media(hover:hover)_and_(pointer:fine)]:dark:hover:bg-[#484848] [@media(hover:hover)_and_(pointer:fine)]:dark:hover:shadow-none [@media(hover:hover)_and_(pointer:fine)]:motion-safe:transition-transform [@media(hover:hover)_and_(pointer:fine)]:motion-safe:duration-200 [@media(hover:hover)_and_(pointer:fine)]:motion-safe:ease-[ease] [@media(hover:hover)_and_(pointer:fine)]:motion-safe:hover:-translate-y-px [@media(hover:hover)_and_(pointer:fine)]:motion-safe:active:scale-[0.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--slide-accent-strong) forced-colors:focus-visible:outline-[Highlight]';

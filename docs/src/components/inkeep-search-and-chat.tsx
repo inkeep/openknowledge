@@ -7,7 +7,7 @@ import { type RefObject, useEffect, useRef } from 'react';
 import { pagePrompt, type SearchRequest } from '@/app/docs/search-intent';
 import { GITHUB_URL } from '@/lib/site';
 
-const font = 'var(--font-inter), var(--font-dm-sans), system-ui, sans-serif';
+const font = 'var(--font-inter), system-ui, sans-serif';
 
 type Props = {
   apiKey: string;

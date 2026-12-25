@@ -1,15 +1,20 @@
 import { ArrowUpRight } from 'lucide-react';
 import type { Metadata } from 'next';
+import { DM_Sans, JetBrains_Mono } from 'next/font/google';
 import { DotTexture } from '@/components/dot-texture';
 import { SiteFooter } from '@/components/footer';
 import { GitHubIcon } from '@/components/icons/github';
 import { MarketingButton } from '@/components/marketing-button';
 import { OkWordmark } from '@/components/ok-wordmark';
+import { RootFont } from '@/components/root-font';
 import { type SharedGitHubFile, sharedGitHubFileFromToken } from '@/lib/legacy-share-link';
 import { ISOLATED, SITE_NAME, SITE_URL } from '@/lib/site';
 import { UpgradeHero } from './upgrade-hero';
 
 export const dynamic = 'force-static';
+
+const dmSans = DM_Sans({ subsets: ['latin'], display: 'swap' });
+const jetbrainsMono = JetBrains_Mono({ subsets: ['latin'], display: 'swap' });
 
 const DOWNLOAD_HREF = '/download?utm_content=legacy-share-link';
 const CLOUD_APP_URL = ISOLATED?.cloud ?? 'https://app.openknowledge.com';
@@ -46,7 +51,10 @@ export default async function LegacySharePage({ params }: LegacySharePageProps) 
   const file = sharedGitHubFileFromToken(encoded);
 
   return (
-    <div className="relative flex min-h-screen flex-col overflow-hidden bg-slide-bg font-[family-name:var(--font-dm-sans)]">
+    <div
+      className={`relative flex min-h-screen flex-col overflow-hidden bg-slide-bg ${dmSans.className}`}
+    >
+      <RootFont variable="--font-jetbrains-mono" font={jetbrainsMono} />
       <DotTexture variant="right" className="top-0 right-0 w-60 sm:w-[42.5rem]" />
       <DotTexture variant="left" className="bottom-0 left-0 w-40 sm:w-72 lg:w-[32.1875rem]" />
       <header className="relative z-10 px-6">

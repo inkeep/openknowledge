@@ -25,7 +25,7 @@ test('search and chat modal is configured with the docs font stack and default f
     />,
   );
 
-  const family = 'var(--font-inter), var(--font-dm-sans), system-ui, sans-serif';
+  const family = 'var(--font-inter), system-ui, sans-serif';
   expect(vi.mocked(InkeepModalSearchAndChat)).toHaveBeenCalledOnce();
   expect(vi.mocked(InkeepModalSearchAndChat).mock.calls[0]?.[0]).toMatchObject({
     defaultView: 'search',
