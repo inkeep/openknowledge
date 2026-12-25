@@ -15,6 +15,7 @@ import {
   crashReporter,
   type IpcRendererEvent,
   ipcRenderer,
+  webFrame,
   webUtils,
 } from 'electron';
 import { CLOUD_ASSET_WRITE_BYTES_MAX } from '../shared/asset-write-bytes-max.ts';
@@ -608,6 +609,13 @@ const bridge: Omit<OkDesktopBridge, 'windowKind'> = {
     openAsset: (relPath, options) => invoke('ok:shell:open-asset', relPath, options),
     openFileLink: (url: string) => invoke('ok:shell:open-file-link', url),
     saveFile: (request) => invoke('ok:shell:save-file', request),
+    savePagePdf: (title, frameId) => {
+      const frame = webFrame.getFrameForSelector(
+        `iframe[data-ok-print-frame="${CSS.escape(frameId)}"]`,
+      );
+      return invoke('ok:shell:save-page-pdf', title, frame?.frameToken);
+    },
+    revealPagePdf: (id) => invoke('ok:shell:reveal-page-pdf', id),
     revealAsset: (relPath: string) => invoke('ok:shell:reveal-asset', relPath),
     revealExternal: (absPath: string) => invoke('ok:shell:reveal-external', absPath),
     showAssetMenu: (params) => invoke('ok:shell:show-asset-menu', params),

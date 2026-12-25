@@ -3569,6 +3569,11 @@ export interface SaveFileRequest {
   readonly source: SavedFileSource;
 }
 
+export type SavePagePdfResult =
+  | { readonly status: 'saved'; readonly name: string; readonly id: string }
+  | { readonly status: 'cancelled' }
+  | { readonly status: 'failed' };
+
 export type SaveFileResult =
   | { readonly status: 'saved' }
   | { readonly status: 'cancelled' }
@@ -3856,6 +3861,8 @@ export interface OkDesktopBridge {
     openFileLink(url: string): Promise<LoneFileLinkOutcome>;
 
     saveFile(request: SaveFileRequest): Promise<SaveFileResult>;
+    savePagePdf(title: string, frameId: string): Promise<SavePagePdfResult>;
+    revealPagePdf(id: string): Promise<void>;
 
     revealAsset(relPath: string): Promise<OkAssetRevealResult>;
 

@@ -5500,6 +5500,9 @@ msgstr "تبدیلیاں محفوظ نہیں ہو سکیں۔ دوبارہ کوش
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "آپ کی نئی چیٹ کا مسودہ محفوظ نہیں ہو سکا۔ اسے اسی چیٹ میں دوبارہ شامل کریں۔"
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "PDF محفوظ نہیں ہو سکی۔ دوبارہ کوشش کریں۔"
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "{path} کا حل محفوظ نہیں ہو سکا۔"
 
@@ -11964,6 +11967,12 @@ msgstr "ادائیگی ناکام"
 
 msgid "Payment failed, ends {date}"
 msgstr "ادائیگی ناکام، {date} کو ختم ہوگا"
+
+msgid "PDF saved"
+msgstr "PDF محفوظ ہو گئی"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "{missingImages, plural, one {# تصویر} other {# تصاویر}} کے بغیر PDF محفوظ ہو گئی"
 
 msgid "Peeking at {name}. Shh."
 msgstr "{name} میں تانک جھانک۔ شش۔"

@@ -1,7 +1,7 @@
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
   CLIENT_RUNTIME_VERSION_FALLBACK,
@@ -9,6 +9,7 @@ import {
 } from '@inkeep/openknowledge-core/client-version';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { openFolderInWindow } from './_helpers/brain-window';
+import { SCREENSHOT_BYTES } from './_helpers/chat-attachments.test-helper';
 import { desktopLaunchOptions, resolveDesktopTarget } from './_helpers/launch-desktop';
 import { launchDesktopInHome } from './_helpers/launch-in-home';
 import { waitForWindowByMode } from './_helpers/launch-readiness';
@@ -35,17 +36,21 @@ test.describe('the app page in a window', () => {
   }) => {
     const tmpHome = mkdtempSync(join(tmpdir(), 'ok-app-page-home-'));
     const brainDir = mkdtempSync(join(tmpdir(), 'ok-app-page-'));
+    writeFileSync(join(brainDir, 'chart.png'), SCREENSHOT_BYTES);
     writeFileSync(
       join(brainDir, 'note.md'),
       [
         '# Note',
         '',
-        'Seed paragraph.',
+        'Seed paragraph. [Guide](https://example.com/field)',
         '',
         '```html preview',
         '<div id="probe">before</div>',
         "<script>document.getElementById('probe').textContent = 'ran';</script>",
         '```',
+        '',
+        ...Array.from({ length: 100 }, (_, i) => `Observation ${i + 1}.\n`),
+        '![Chart](/chart.png)',
         '',
       ].join('\n'),
     );
@@ -70,6 +75,48 @@ test.describe('the app page in a window', () => {
       await expect(page.frameLocator('iframe[title="HTML preview"]').locator('#probe')).toHaveText(
         'ran',
       );
+    });
+
+    await test.step('Export as PDF saves just the page, including its picture and link', async () => {
+      const target = join(tmpHome, 'Export.pdf');
+      const saved = await app.evaluateHandle(({ dialog, shell }, filePath) => {
+        const names: string[] = [];
+        const revealed: string[] = [];
+        dialog.showSaveDialog = async (
+          ...args: (Electron.BaseWindow | Electron.SaveDialogOptions)[]
+        ) => {
+          const options = args.at(-1);
+          if (options && 'defaultPath' in options && options.defaultPath)
+            names.push(options.defaultPath);
+          return { canceled: false, filePath };
+        };
+        shell.showItemInFolder = (path) => revealed.push(path);
+        return { names, revealed };
+      }, target);
+      await expect(page.locator('img[alt="Chart"]')).toBeAttached({ timeout: 15_000 });
+      await expect(page.locator('img[alt="Chart"]')).not.toBeInViewport();
+      await page.getByRole('button', { name: 'Copy page', exact: true }).click();
+      await page.getByRole('menuitem', { name: 'Export as PDF' }).click();
+      await expect(page.getByRole('heading', { name: 'PDF saved' })).toBeVisible({
+        timeout: 30_000,
+      });
+      expect((await saved.jsonValue()).names.map((name) => basename(name))).toEqual(['Note.pdf']);
+      const pdf = readFileSync(target, 'latin1');
+      expect(pdf).toMatch(/^%PDF-/);
+      expect(pdf).toContain('/Subtype /Image');
+      expect(pdf).toContain('/URI (https://example.com/field)');
+      expect(pdf).toContain('/ToUnicode');
+      expect(pdf).toContain('/StructTreeRoot');
+      expect(pdf).not.toContain('/S /Form');
+      expect(pdf).toContain('/S /H1');
+      expect(pdf).toContain('/Alt (Chart)');
+      expect(pdf.match(/\/Type \/Page\b/g)?.length).toBeGreaterThan(1);
+      await page
+        .getByRole('button', {
+          name: /Reveal in Finder|Reveal in File Explorer|Open containing folder/,
+        })
+        .click();
+      await expect.poll(async () => (await saved.jsonValue()).revealed).toEqual([target]);
     });
 
     await test.step('the page may call its brain, and an image load may not', async () => {
@@ -217,8 +264,9 @@ test.describe('the app page in a window', () => {
       );
       const editor = editorBody(page);
       await editor.getByText('Seed paragraph.').click();
-      await page.keyboard.press('7');
-      await expect(editor).toContainText('7');
+      await expect(editor).not.toContainText('q');
+      await page.keyboard.press('q');
+      await expect(editor).toContainText('q');
       await expect
         .poll(async () => {
           const seen = await throttling.jsonValue();

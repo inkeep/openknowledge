@@ -171,10 +171,9 @@ function partialPathFor(target: string): string {
   return atomicTempPath(join(dirname(target), `.ok-download.${namePrefix}`));
 }
 
-async function writeAtomically(
+export async function writeAtomically(
   target: string,
-  body: ReadableStream<Uint8Array>,
-  idle: IdleRead,
+  contents: Uint8Array | AsyncIterable<Uint8Array>,
   mark: ((path: string) => Promise<void>) | undefined,
   cleanupFailed: (error: unknown) => void,
 ): Promise<void> {
@@ -184,7 +183,7 @@ async function writeAtomically(
   const file = await open(partial, 'wx', 0o600);
   try {
     try {
-      await file.writeFile(readChunks(body, idle));
+      await file.writeFile(contents);
       await mark?.(partial);
       if (newMode !== undefined) {
         const written = await file.stat();
@@ -295,8 +294,7 @@ export function createFileSaver<W extends AppWindowHandle>(
     try {
       await writeAtomically(
         target,
-        response.body,
-        idle,
+        readChunks(response.body, idle),
         plan.kind === 'cloud' ? markCloudDownload : undefined,
         (error) => failed('cleanup', host, error, response.status),
       );

@@ -678,6 +678,7 @@ import {
 import { createRestoreSpaceCoordinator } from './restore-space-coordinator.ts';
 import { handleRevealExternal } from './reveal-external.ts';
 import { createCloudFileLinks, createFileSaver } from './save-file.ts';
+import { createPagePdfSaver } from './save-page-pdf.ts';
 import { EditorServerCapabilitiesRegistry } from './server-capabilities-registry.ts';
 import { attachServerExitObserver } from './server-exit-observer.ts';
 import { createServerExitRecorder, type ServerExitRecorder } from './server-exit-record.ts';
@@ -5082,17 +5083,39 @@ async function registerIpcHandlers() {
     ),
   );
 
+  const chooseLocation = async (
+    owner: BrowserWindow,
+    name: string,
+    filters: Electron.FileFilter[] = [],
+  ) => {
+    const chosen = await dialog.showSaveDialog(owner, {
+      defaultPath: join(app.getPath('downloads'), name),
+      filters,
+      properties: ['showOverwriteConfirmation'],
+    });
+    return chosen.canceled || !chosen.filePath ? null : chosen.filePath;
+  };
+  const pdf = createPagePdfSaver({
+    country: app.getLocaleCountryCode(),
+    chooseLocation: (owner: BrowserWindow, name) =>
+      chooseLocation(owner, name, [{ name: 'PDF', extensions: ['pdf'] }]),
+    showItemInFolder: (path) => shell.showItemInFolder(path),
+    logger: getLogger('save-page-pdf'),
+  });
+  handle('ok:shell:save-page-pdf', (event, title, token) =>
+    pdf.save(installedAppWindows().registry.windowOf(event)?.window, title, token),
+  );
+  handle('ok:shell:reveal-page-pdf', (event, id) => {
+    pdf.reveal(installedAppWindows().registry.windowOf(event)?.window, id);
+    return undefined;
+  });
+
   const saveFile = createFileSaver({
     windowOf: (event) => installedAppWindows().registry.windowOf(event),
     shownCloudBrain: shownCloudWindows.brain,
     localServerShownBy,
     account: () => accountRead?.current() ?? { status: 'unknown' },
-    chooseLocation: async (owner, name) => {
-      const chosen = await dialog.showSaveDialog(owner, {
-        defaultPath: join(app.getPath('downloads'), name),
-      });
-      return chosen.canceled || !chosen.filePath ? null : chosen.filePath;
-    },
+    chooseLocation,
     cloudLink: createCloudFileLinks(
       mainEndpointFetch(() => installedShellWindowMain().mainEndpoint.current()),
     ),

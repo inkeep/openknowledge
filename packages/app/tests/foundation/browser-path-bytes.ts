@@ -7,7 +7,7 @@ export interface PathBytes {
   readonly pathname: string;
   readonly origin?: string;
   readonly contentType: string;
-  readonly body: string | { readonly base64: string };
+  readonly body: string | { readonly base64: string } | { readonly pending: true };
   readonly status?: number;
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -26,6 +26,7 @@ interface Served {
   readonly page: Page;
   readonly matches: (url: URL) => boolean;
   readonly handler: (route: Route) => Promise<void>;
+  readonly pending: Route[];
 }
 
 const servedBySession = new Map<string, Served[]>();
@@ -57,6 +58,7 @@ async function stopServing(sessionId: string): Promise<void> {
   const served = servedBySession.get(sessionId);
   if (served === undefined) return;
   servedBySession.delete(sessionId);
+  await Promise.all(served.flatMap(({ pending }) => pending.map((route) => route.abort())));
   await Promise.all(served.map(({ page, matches, handler }) => page.unroute(matches, handler)));
 }
 
@@ -75,18 +77,22 @@ export const servePathBytes: BrowserCommand<PathResponses> = async (
       (answer.origin === undefined
         ? isLoopbackHostname(url.hostname)
         : url.origin === answer.origin);
-    const body =
-      typeof answer.body === 'string' ? answer.body : Buffer.from(answer.body.base64, 'base64');
-    const handler = (route: Route) => {
+    const pending: Route[] = [];
+    const handler = async (route: Route) => {
       requested.push(answer.pathname);
+      const { body } = answer;
+      if (typeof body !== 'string' && 'pending' in body) {
+        pending.push(route);
+        return;
+      }
       return route.fulfill({
         status: answer.status ?? 200,
         contentType: answer.contentType,
         ...(answer.headers === undefined ? {} : { headers: { ...answer.headers } }),
-        body,
+        body: typeof body === 'string' ? body : Buffer.from(body.base64, 'base64'),
       });
     };
-    served.push({ page, matches, handler });
+    served.push({ page, matches, handler, pending });
     await page.route(matches, handler);
     if (answer === INTERCEPTION_PROBE) await waitUntilIntercepted(page);
   }

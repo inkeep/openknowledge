@@ -5500,6 +5500,9 @@ msgstr "Perubahan tidak dapat disimpan. Coba lagi."
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "Draf untuk obrolan baru Anda tidak dapat disimpan. Tambahkan lagi di obrolan tersebut."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "Tidak dapat menyimpan PDF. Coba lagi."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "Penyelesaian untuk {path} tidak bisa disimpan."
 
@@ -11964,6 +11967,12 @@ msgstr "Pembayaran gagal"
 
 msgid "Payment failed, ends {date}"
 msgstr "Pembayaran gagal, berakhir {date}"
+
+msgid "PDF saved"
+msgstr "PDF disimpan"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "PDF disimpan tanpa {missingImages, plural, other {# gambar}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "Mengintip {name}. Sst."

@@ -5500,6 +5500,9 @@ msgstr "Nie udało się zapisać zmian. Spróbuj ponownie."
 msgid "Couldn't save the draft for your new chat. Add it again in that chat."
 msgstr "Nie udało się zapisać szkicu nowego czatu. Dodaj go ponownie w tym czacie."
 
+msgid "Couldn't save the PDF. Try again."
+msgstr "Nie udało się zapisać pliku PDF. Spróbuj ponownie."
+
 msgid "Couldn't save the resolution for {path}."
 msgstr "Nie udało się zapisać rozwiązania dla {path}."
 
@@ -11964,6 +11967,12 @@ msgstr "Płatność nieudana"
 
 msgid "Payment failed, ends {date}"
 msgstr "Płatność nieudana, koniec: {date}"
+
+msgid "PDF saved"
+msgstr "Zapisano PDF"
+
+msgid "PDF saved without {missingImages, plural, one {# image} other {# images}}"
+msgstr "Zapisano PDF bez {missingImages, plural, one {# obrazu} few {# obrazów} many {# obrazów} other {# obrazu}}"
 
 msgid "Peeking at {name}. Shh."
 msgstr "Zerkam na {name}. Ciii."
