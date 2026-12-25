@@ -77,6 +77,8 @@ function shown(): string[] {
     .map((option) => option.textContent ?? '');
 }
 
+const popup = () => document.querySelector('[data-suggestion-popup]');
+
 test('an answer that comes after a newer one is dropped', async () => {
   const late = Promise.withResolvers<SuggestionLookup<Fruit>>();
   await openField((query) => (query === 'a' ? late.promise : { items: [APPLE] }));
@@ -91,6 +93,22 @@ test('an answer that comes after a newer one is dropped', async () => {
   expect(shown()).toEqual(['Apple']);
 });
 
+test('a menu dismissed with Escape while its items load stays closed when they arrive', async () => {
+  const late = Promise.withResolvers<SuggestionLookup<Fruit>>();
+  const { field } = await openField(() => late.promise);
+  await userEvent.keyboard('!a');
+  await expect.poll(popup).not.toBeNull();
+
+  await userEvent.keyboard('{Escape}');
+  await expect.poll(popup).toBeNull();
+  late.resolve({ items: [APPLE] });
+  await late.promise;
+  await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+
+  expect(popup()).toBeNull();
+  expect(field.element().textContent).toBe('!a');
+});
+
 test('items that insert the same thing are offered once, and the arrow keys reach the rest', async () => {
   await openField(() => ({ items: [APPLE, { ...APPLE, name: 'Apple again' }, PEAR] }));
 
@@ -101,7 +119,7 @@ test('items that insert the same thing are offered once, and the arrow keys reac
   await expect.element(page.getByRole('option', { selected: true })).toHaveTextContent('Pear');
 });
 
-test('the field names an item only after the list is drawn, or Safari never reads it', async () => {
+test('the field names an item only after the list is drawn, or Safari never reads it, and none once the menu is closed', async () => {
   const { field } = await openField(() => ({ items: [APPLE, PEAR] }));
   const textbox = field.element();
   const namedAsItWasDrawn: boolean[] = [];
@@ -122,6 +140,10 @@ test('the field names an item only after the list is drawn, or Safari never read
 
   await userEvent.keyboard('{ArrowDown}');
   await expect.poll(named).toBe('Pear');
+
+  await userEvent.keyboard('{Escape}');
+  await expect.element(field).not.toHaveAttribute('aria-activedescendant');
+  await expect.element(field).not.toHaveAttribute('aria-controls');
 });
 
 test('Shift+Enter starts a new line and picks nothing; Enter picks', async () => {
@@ -189,7 +211,7 @@ test('an open list stays under its text when the table around it scrolls sideway
   const note = await openNote(WIDE_TABLE, 'cell 2.');
   await userEvent.keyboard(' /');
   await expect.poll(shown).toContain('Heading 1');
-  const list = document.querySelector('[data-suggestion-popup]');
+  const list = popup();
   const table = note.querySelector('.tableWrapper');
   const pane = note.closest<HTMLElement>(`.${DOCUMENT_SCROLL_HOST_CLASS}`);
   if (!list || !table || !pane) throw new Error('setup: the list, table or page did not render');

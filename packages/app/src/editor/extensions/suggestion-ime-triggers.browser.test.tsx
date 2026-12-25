@@ -127,6 +127,16 @@ const compose = (text: string) =>
   });
 const commit = (text: string) => cdp().send('Input.insertText', { text });
 
+const KEY_CODE_OF_AN_INPUT_METHOD = 229;
+
+async function pressForTheInputMethod(key: string): Promise<void> {
+  const press = { key, code: key, windowsVirtualKeyCode: KEY_CODE_OF_AN_INPUT_METHOD };
+  await cdp().send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...press });
+  await cdp().send('Input.dispatchKeyEvent', { type: 'keyUp', ...press });
+}
+
+const highlightedOption = () => page.getByRole('option', { selected: true }).query()?.textContent;
+
 function countChanges(box: Element): () => number {
   const { editor } = box as TiptapEditorHTMLElement;
   if (editor === undefined) return expect.unreachable('the box belongs to an editor');
@@ -211,7 +221,7 @@ test.each([
     becomes: ['paragraph:', '<wikiLink>'],
   },
 ])(
-  'picking $menu with an input method: no menu inside a word or while the trigger is being composed, the list follows the query as it is, and Enter replaces both in one change, so nothing can come between',
+  'picking $menu with an input method: no menu inside a word or while the trigger is being composed, the list follows the query as it is, arrows, Tab and Enter pick nothing until it is done, and Enter then replaces both in one change, so nothing can come between',
   async ({ field, glued, trigger, query, options, becomes }) => {
     serveOnePageAndOneTag();
     const { box, written } = field();
@@ -239,6 +249,13 @@ test.each([
     await compose(query);
     expect(composing).toBe(true);
     await expect.poll(() => page.getByRole('option').elements()).toHaveLength(options);
+    const highlighted = highlightedOption();
+    expect(highlighted).toBeTruthy();
+    const changesWhileComposing = countChanges(box);
+    for (const key of ['ArrowDown', 'Tab', 'Enter']) await pressForTheInputMethod(key);
+    expect(changesWhileComposing()).toBe(0);
+    expect(composing).toBe(true);
+    expect(highlightedOption()).toBe(highlighted);
     await commit(query);
     const changes = countChanges(box);
     await userEvent.keyboard('{Enter}');
