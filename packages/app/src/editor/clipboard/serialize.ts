@@ -1,5 +1,5 @@
 import type { LinkStyle } from '@inkeep/openknowledge-core/extensions/link-fidelity';
-import type { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
+import { type MarkdownManager, withoutMarkdownComments } from '@inkeep/openknowledge-core/markdown';
 import { markdownToHtml } from '@inkeep/openknowledge-core/markdown/mdast-to-html';
 import { findParentNodeClosestToPos, type JSONContent } from '@tiptap/core';
 import type { Node, ResolvedPos, Schema, Slice } from '@tiptap/pm/model';
@@ -21,6 +21,7 @@ import {
   stripClipboardOmittedFromFragment,
   stripClipboardOmittedFromNode,
 } from './comment-scrub.ts';
+import { componentsAsWords } from './components-as-words.ts';
 import { copiedFormulaMdast } from './inline-math-clipboard.ts';
 import { classifyError, logSerializeFail } from './instrument.ts';
 import { offerCopiedMarkdown } from './own-clipboard-text.ts';
@@ -394,7 +395,7 @@ class MdastClipboardSerializer extends DOMSerializer {
         }
       }
       const html = sliceToFallbackHtml(
-        stripClipboardOmitted(slice, schema),
+        stripClipboardOmitted(componentsAsWords(slice, view), schema),
         schema,
         this.mdManager,
       );
@@ -435,7 +436,7 @@ export function sliceToFallbackHtml(
   mdManager: MarkdownManager,
 ): string {
   const copied = schema.nodeFromJSON(sliceToDocJson(slice, schema));
-  const markdown = mdManager.serialize(copied.toJSON());
+  const markdown = withoutMarkdownComments(mdManager.serialize(copied.toJSON()));
   return markdownToHtml(markdown, {
     singleDollarMathFrom: copiedFormulaMdast(copied, markdown, mdManager),
   });

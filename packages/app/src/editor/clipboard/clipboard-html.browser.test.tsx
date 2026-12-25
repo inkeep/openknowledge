@@ -8,6 +8,8 @@ import { documentThread } from '@/comments/cached-comments.test-helper';
 import { V1CommentAnchorLayer } from '@/comments/v1-anchor-decorations';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { textPosition } from '../editor-rig.test-helper';
+import { getRegisteredDescriptors } from '../registry';
+import { createChildNode } from '../slash-command/component-items';
 import {
   dispatchClipboardEvent,
   markdown,
@@ -965,6 +967,147 @@ describe('lines copied out of a code block', () => {
       const pasted = await pasteInto('', take(editor), () => {});
 
       expect(pasted).toBe(`\`\`\`sh\n${CODE}\n\`\`\`\n`);
+    },
+  );
+});
+
+describe('a component in a marked part of a page', () => {
+  const FIRST = 'Read this first.';
+  const LAST = 'Then go on.';
+  const between = (body: string) => `${FIRST}\n\n${body}\n\n${LAST}\n`;
+
+  async function takePart(source: string, from: string, to: string, editable = true) {
+    const editor = await mountClipboardEditor(source);
+    editor.setEditable(editable);
+    selectSpan(editor, from, to);
+    return take(editor);
+  }
+
+  test.each(getRegisteredDescriptors().filter(({ surface }) => surface === 'canonical'))(
+    '$name brings its words to another app',
+    async ({ name, props, hasChildren }) => {
+      const isShown = (prop: (typeof props)[number]) =>
+        prop.type === 'string' &&
+        (hasChildren ? prop.shownAsText || prop.name === 'label' : prop.required);
+      const words = Object.fromEntries(
+        props.filter(isShown).map(({ name }) => [name, `${location.origin}/kumquat-${name}`]),
+      );
+      const editor = await mountClipboardEditor(`${FIRST}\n\n${LAST}\n`);
+      const inserted = createChildNode(name);
+      const body = { type: 'paragraph', content: [{ type: 'text', text: 'kumquat-body' }] };
+      editor.commands.insertContentAt(FIRST.length + 2, {
+        ...inserted,
+        attrs: { ...(inserted.attrs as object), props: words },
+        ...(hasChildren && { content: [body] }),
+      });
+      selectSpan(editor, 'this', 'go');
+
+      const html = take(editor).getData('text/html');
+
+      const expected = [...Object.values(words), ...(hasChildren ? ['kumquat-body'] : [])];
+      expect(expected).not.toEqual([]);
+      expect(expected.filter((word) => !html.includes(word))).toEqual([]);
+    },
+  );
+
+  test.each([
+    [
+      'a callout, with its formatting',
+      '<Callout type="warning" title="Ice">\n\nDrive **slowly**.\n\n- one\n- two\n\n</Callout>',
+      '<p><strong>Ice</strong></p><p>Drive <strong>slowly</strong>.</p><ul><li>one</li><li>two</li></ul>',
+    ],
+    [
+      'tabs, each under its label if it has one',
+      '<Tabs>\n<Tab label="Ice">\n\none\n\n</Tab>\n<Tab label="">\n\ntwo\n\n</Tab>\n</Tabs>',
+      '<p><strong>Ice</strong></p><p>one</p><p>two</p>',
+    ],
+    [
+      'an accordion in a callout',
+      '<Callout title="Ice">\n\none\n\n<Accordion title="Snow" description="Winter">\n\ntwo\n\n</Accordion>\n\n</Callout>',
+      '<p><strong>Ice</strong></p><p>one</p><p><strong>Snow</strong></p><p>Winter</p><p>two</p>',
+    ],
+    [
+      'an accordion in an alert',
+      '> [!NOTE]\n> one\n>\n> <Accordion title="Snow">\n>\n> two\n>\n> </Accordion>',
+      '<blockquote><p>[!NOTE]</p><p>one</p><p><strong>Snow</strong></p><p>two</p></blockquote>',
+    ],
+    [
+      'a callout in a list',
+      '- one\n\n  <Callout title="Ice">\n\n  two\n\n  </Callout>',
+      '<ul><li><p>one</p><p><strong>Ice</strong></p><p>two</p></li></ul>',
+    ],
+    ['an aligned block, without its tags', '<div align="center">\n\none\n\n</div>', '<p>one</p>'],
+  ])('%s arrives as its words', async (_what, component, arrives) => {
+    const clipboard = await takePart(between(component), FIRST, LAST);
+
+    const page = pageOf(clipboard);
+    page.querySelector('[data-pm-slice]')?.removeAttribute('data-pm-slice');
+    expect(page.innerHTML.replace(/\n/g, '')).toBe(`<p>${FIRST}</p>${arrives}<p>${LAST}</p>`);
+  });
+
+  const NESTED =
+    '<Callout title="Ice">\n\nalpha beta\n\n<Accordion title="Snow">\n\ngamma delta\n\n</Accordion>\n\n</Callout>';
+
+  test.each([
+    ['ends inside it', 'first', 'alpha', true, ['first.', 'Ice', 'alpha']],
+    ['begins inside it', 'beta', 'go', true, ['beta', 'Snow', 'gamma delta', 'Then go']],
+    ['begins inside one in it', 'delta', 'go', true, ['delta', 'Then go']],
+    ['stays inside it', 'beta', 'gamma', true, ['beta', 'Snow', 'gamma']],
+    ['stays inside it on a read-only page', 'beta', 'gamma', false, ['beta', 'Snow', 'gamma']],
+  ])(
+    'brings only what was marked when the selection %s',
+    async (_where, from, to, editable, lines) => {
+      const clipboard = await takePart(between(NESTED), from, to, editable);
+
+      expect(linesWithoutOurStyles(clipboard)).toEqual(lines);
+    },
+  );
+
+  const ALERT =
+    '> [!NOTE] Ice\n> alpha beta\n>\n> gamma\n>\n> <Accordion title="Snow">\n>\n> delta\n>\n> </Accordion>';
+
+  test.each([
+    [
+      'ends',
+      'first',
+      'alpha',
+      ['first.', '[!NOTE] Ice', 'alpha'],
+      'first.\n\n> [!NOTE] Ice\n>\n> alpha\n',
+    ],
+    ['begins', 'gamma', 'go', ['gamma', 'Snow', 'delta', 'Then go'], 'gamma\n'],
+  ])(
+    'brings only the marked part of an alert when the selection %s inside it',
+    async (_how, from, to, lines, text) => {
+      const clipboard = await takePart(between(ALERT), from, to);
+
+      expect(linesWithoutOurStyles(clipboard)).toEqual(lines);
+      expect(clipboard.getData('text/plain')).toContain(text);
+      expect(clipboard.getData('text/plain')).not.toContain('beta');
+    },
+  );
+
+  test.each([
+    ['a %% note', 'one %%hidden note%% two', ['one two']],
+    ['an HTML comment', 'one <!-- hidden note --> two', ['one two']],
+    ['a %% block', 'one\n\n%%\n\nhidden note\n\n%%\n\ntwo', ['one', 'two']],
+  ])('keeps %s in it out of another app', async (_what, body, lines) => {
+    const component = `<Callout title="Ice">\n\n${body}\n\n</Callout>`;
+
+    const clipboard = await takePart(between(component), FIRST, LAST);
+
+    expect(clipboard.getData('text/html')).not.toMatch(NOTE_BYTES);
+    expect(linesWithoutOurStyles(clipboard)).toEqual([FIRST, 'Ice', ...lines, LAST]);
+  });
+
+  test.each(['%%hidden note%%', '<!-- hidden note -->'])(
+    'keeps %s in it out of the plain text',
+    async (note) => {
+      const component = `<Callout title="Ice">\n\none ${note} two\n\n</Callout>`;
+
+      const clipboard = await takePart(between(component), FIRST, LAST);
+
+      expect(clipboard.getData('text/plain')).toContain('one  two');
+      expect(clipboard.getData('text/plain')).not.toMatch(NOTE_BYTES);
     },
   );
 });

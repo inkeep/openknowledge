@@ -13,6 +13,7 @@ import { CollaborationSession } from '@/lib/collaboration-session';
 import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import realShotUrl from '../../../tests/stress/_fixtures/real-shot.png?url';
+import { createEditorClipboard } from '../clipboard/editor-clipboard.ts';
 import { openPropertyPage } from '../extensions/property-page.test-helper';
 import { getSharedMarkdownManager } from '../utils/md-singleton.ts';
 import { disposeLiveDocPool, LIVE_DOC_SYNC_WATCHDOG_MS } from './live-doc-pool.ts';
@@ -98,6 +99,36 @@ test('a Mirror shows its source, also when Src leaves out the extension of the p
     await userEvent.keyboard(' TYPED');
     await expect.element(copy).toBeVisible();
   }
+});
+
+test('the words a Mirror shows are copied with the page around it', async () => {
+  const editor = await openPageWithSource(
+    { path: 'page.md', markdown: 'Before.\n\n<Mirror src="status" name="release" />\n\nAfter.\n' },
+    {
+      path: 'status.md',
+      markdown: block(
+        'release',
+        'Ships **today** %%hidden%% at noon.\n\n- one\n\n<Callout>\n\nBring %%hidden%% it.\n\n</Callout>',
+      ),
+    },
+  );
+  await expect.element(page.getByText('today')).toBeVisible();
+  const clipboard = createEditorClipboard({});
+  clipboard.attach(editor.view);
+  editor.view.setProps(clipboard.editorProps);
+  const last = editor.state.doc.content.size - 1;
+  editor.commands.setTextSelection({ from: 3, to: last - 2 });
+
+  const { dom } = editor.view.serializeForClipboard(editor.state.selection.content());
+
+  expect(Array.from(dom.children, ({ textContent }) => textContent?.trim())).toEqual([
+    'fore.',
+    'Ships today at noon.',
+    'one',
+    expect.stringMatching(/^<Callout>\s+Bring +it\.\s+<\/Callout>$/),
+    'Afte',
+  ]);
+  expect(dom.querySelector('strong')?.textContent).toBe('today');
 });
 
 test('a Mirror keeps its media and their settings while its page is hidden and its source loads again, and never shows an old block for a new source', async () => {

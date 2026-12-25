@@ -414,6 +414,7 @@ describe.each([
     range: 'with a following space',
     prose: `See ${bareLinkLabel} for details.`,
     callout: `> [!NOTE]\n> See ${bareLinkLabel} for details.\n`,
+    copiedCallout: `> [!NOTE]\n>\n> ${bareLinkLabel}\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkLabel} `,
     ordinaryPlain: `${bareLinkLabel}\n`,
@@ -422,6 +423,7 @@ describe.each([
     range: 'from the preceding paragraph boundary',
     prose: `${precedingParagraph}\n\n${bareLinkLabel} for details.`,
     callout: `> [!NOTE]\n> ${precedingParagraph}\n>\n> ${bareLinkLabel} for details.\n`,
+    copiedCallout: `> [!NOTE]\n>\n> ${bareLinkLabel}\n`,
     precedingBoundary: true,
     selectedText: `\n\n${bareLinkLabel}`,
     ordinaryPlain: `\n${bareLinkLabel}\n`,
@@ -431,6 +433,7 @@ describe.each([
     linkLabel: bareLinkWithPath,
     prose: `See ${bareLinkWithPath}. More follows.`,
     callout: `> [!NOTE]\n> See ${bareLinkWithPath}. More follows.\n`,
+    copiedCallout: `> [!NOTE]\n>\n> ${bareLinkWithPath}.\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath}.`,
     ordinaryPlain: `${bareLinkWithPath}.\n`,
@@ -440,6 +443,7 @@ describe.each([
     linkLabel: bareLinkWithPath,
     prose: `See (${bareLinkWithPath}) for details.`,
     callout: `> [!NOTE]\n> See (${bareLinkWithPath}) for details.\n`,
+    copiedCallout: `> [!NOTE]\n>\n> ${bareLinkWithPath})\n`,
     precedingBoundary: false,
     selectedText: `${bareLinkWithPath})`,
     ordinaryPlain: `${bareLinkWithPath})\n`,
@@ -450,13 +454,17 @@ describe.each([
     linkLabel = bareLinkLabel,
     prose,
     callout,
+    copiedCallout,
     precedingBoundary,
     selectedText,
     ordinaryPlain,
   }) => {
     const linkHref = `http://${linkLabel}`;
     test.each([
-      { outcome: 'keeps callout and HTTP (known gap)', inside: true },
+      {
+        outcome: 'brings the callout along in the plain text, and keeps HTTP (known gap)',
+        inside: true,
+      },
       { outcome: 'preserves the prose link destination', inside: false },
     ])('copy $outcome', async ({ inside }) => {
       const sender = await mountClipboardEditor(inside ? callout : prose);
@@ -478,12 +486,12 @@ describe.each([
       expect(linkBoundary.nodeAfter?.marks.some((mark) => mark.type.name === 'link')).toBe(false);
 
       const payload = performClipboardAction(sender, 'copy');
-      expect.soft(payload.plain).toBe(inside ? callout : ordinaryPlain);
+      expect.soft(payload.plain).toBe(inside ? copiedCallout : ordinaryPlain);
       const rich = new DOMParser().parseFromString(payload.html, 'text/html');
       const anchor = rich.querySelector('a');
       expect.soft(anchor?.getAttribute('href')).toBe(linkHref);
       expect.soft(anchor?.textContent).toBe(linkLabel);
-      expect.soft(rich.querySelector('blockquote') !== null).toBe(inside);
+      expect.soft(rich.querySelector('blockquote')).toBeNull();
       expect.soft(sender.state.doc.eq(before)).toBe(true);
 
       for (const mode of ['selection', 'caret'] as const) {
@@ -560,41 +568,45 @@ describe('a bare link pasted over selected words', () => {
   });
 });
 
-for (const { name, source, selection, expectedHtml, unexpectedHtml } of [
+for (const { name, source, selection, plain, expectedHtml, unexpectedHtml } of [
   {
-    name: 'known gap: copying a complete www link keeps the callout because the copy guard still predicts an HTTPS target from the plain text',
+    name: 'known gap: a complete www link brings the callout along because the copy guard still predicts an HTTPS target from the plain text',
     source: '> [!NOTE]\n> See www.example.com for details.\n',
     selection: { from: 'www.example.com', text: 'www.example.com' },
+    plain: '> [!NOTE]\n>\n> www.example.com\n',
     expectedHtml: '<a href="http://www.example.com">',
     unexpectedHtml: 'href="https://www.example.com"',
   },
   {
-    name: 'known gap: copying text in an Accordion table cell keeps the whole component to preserve table behavior',
+    name: 'known gap: a part of a table cell brings the table and the Accordion along in the plain text',
     source: tableInAccordion,
     selection: { from: 'ead', text: 'ead' },
-    expectedHtml: '<pre class="mdx-component"',
+    plain:
+      '<Accordion title="Control checklist" defaultOpen={true}>\n  | ead |\n  | --- |\n</Accordion>\n',
+    expectedHtml: '>ead</t',
     unexpectedHtml: '>ead</p>',
   },
   {
-    name: 'known gap: a clipped GFM link copies the whole callout because ordinary copy outside a component changes its target',
+    name: 'known gap: a part of a web address loses its HTTPS target in a callout, as it does elsewhere',
     source: '> [!NOTE]\n> See https://www.example.com/docs for details.\n',
     selection: {
       from: 'www.example.com/docs',
       to: ' for details',
       text: 'www.example.com/docs for details',
     },
-    expectedHtml: '<a href="https://www.example.com/docs">',
-    unexpectedHtml: 'href="http://www.example.com/docs"',
+    plain: '> [!NOTE]\n>\n> www.example.com/docs for details\n',
+    expectedHtml: '<a href="http://www.example.com/docs">',
+    unexpectedHtml: 'href="https://',
   },
 ]) {
   test(name, async () => {
     const payload = await copy(source, selection);
-    expect.soft(payload.plain).toBe(source);
+    expect.soft(payload.plain).toBe(plain);
     expect.soft(payload.html).toContain(expectedHtml);
     expect.soft(payload.html).not.toContain(unexpectedHtml);
     const receiver = await mountClipboardEditor('Before replace after.');
     pasteClipboard(receiver, payload, 'replace');
-    expect(markdown.serialize(receiver.getJSON())).toBe(`Before\n\n${source}\n&#x20;after.\n`);
+    expect(markdown.serialize(receiver.getJSON())).toBe(`Before\n\n${plain}\n&#x20;after.\n`);
   });
 }
 

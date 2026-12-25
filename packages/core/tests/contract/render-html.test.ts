@@ -59,6 +59,31 @@ describe('markdownToHtml — documented construct render contract', () => {
   });
 });
 
+describe('markdownToHtml — a component with no HTML of its own shows its source', () => {
+  test('on its own line', () => {
+    expect(
+      markdownToHtml('a\\*b\n\n<Embed src="https://example.com/a_b" title="A &amp; *c*" />'),
+    ).toBe(
+      '<p>a*b</p>\n<pre class="mdx-component"><code>&#x3C;Embed src="https://example.com/a_b" title="A &#x26;amp; *c*" /></code></pre>',
+    );
+  });
+
+  test.each([
+    ['a quote', '> <Embed title="A" />\n>\n> <Card>\n>\n> *one*\n>\n> </Card>'],
+    ['a list item', '- <Embed title="A" />\n\n  <Card>\n\n  *one*\n\n  </Card>'],
+  ])('over several lines in %s, without its marks', (_where, markdown) => {
+    expect(markdownToHtml(markdown)).toContain(
+      '<pre class="mdx-component"><code>&#x3C;Card>\n\n*one*\n\n&#x3C;/Card></code></pre>',
+    );
+  });
+
+  test('in a sentence', () => {
+    expect(markdownToHtml('One <Badge label="Hot">two *three*</Badge> four')).toBe(
+      '<p>One <span class="mdx-inline" data-jsx-inline="">&#x3C;Badge label="Hot">two *three*&#x3C;/Badge></span> four</p>',
+    );
+  });
+});
+
 describe('markdownToHtml — outbound URL-scheme sanitization', () => {
   test('javascript: href is stripped; the link element and text survive', () => {
     const html = markdownToHtml('[click](javascript:alert(1))');

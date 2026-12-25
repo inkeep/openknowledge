@@ -15,6 +15,7 @@ import { encodeBackslashEscapes, restoreBackslashEscapesPlugin } from './backsla
 import { decodeEntityRefs } from './entity-ref-guard.ts';
 import { customNodeHandlers } from './mdast-to-hast-handlers.ts';
 import { visitMdast } from './mdast-visit.ts';
+import { relativizeNestedMdxSourceRaw } from './position-slice.ts';
 import {
   makePosition,
   sliceTextWithProvenance,
@@ -279,6 +280,19 @@ function singleDollarMathPlugin(spans: readonly SingleDollarMathSpan[], source: 
   };
 }
 
+function componentSourcePlugin(source: string) {
+  return (tree: MdastRoot) => {
+    visitMdast(tree, (node) => {
+      if (node.type !== 'mdxJsxFlowElement' && node.type !== 'mdxJsxTextElement') return;
+      const start = node.position?.start.offset;
+      const end = node.position?.end.offset;
+      if (start === undefined || end === undefined) return;
+      node.data = { ...node.data, sourceRaw: source.slice(start, end) };
+    });
+    relativizeNestedMdxSourceRaw(tree, source);
+  };
+}
+
 export interface MarkdownToHtmlOptions {
   singleDollarMathFrom?: MdastRoot;
 }
@@ -298,6 +312,7 @@ export function markdownToHtml(md: string, options: MarkdownToHtmlOptions = {}):
     .use(voidBrPromoterPlugin)
     .use(restoreBackslashEscapesPlugin)
     .use(() => singleDollarMathPlugin(mathSpans, md))
+    .use(() => componentSourcePlugin(md))
     .use(remarkRehype, {
       handlers: {
         ...customNodeHandlers,

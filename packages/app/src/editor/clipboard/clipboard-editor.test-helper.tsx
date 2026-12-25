@@ -3,6 +3,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { type Editor, EditorContent, useEditor } from '@tiptap/react';
 import { useState } from 'react';
 import { expect, onTestFinished } from 'vitest';
+import { CollaborationSessionContext } from '@/lib/collaboration-session-context';
 import { renderWithPersonalSettings } from '@/test-utils/personal-settings.test-helper';
 import { setEditorPath } from '../extensions/doc-context';
 import { sharedExtensions } from '../extensions/shared';
@@ -31,7 +32,11 @@ function ClipboardEditor({
       onReady(editor);
     },
   });
-  return <EditorContent editor={editor} />;
+  return (
+    <CollaborationSessionContext value={null}>
+      <EditorContent editor={editor} />
+    </CollaborationSessionContext>
+  );
 }
 
 export async function mountClipboardEditor(source: string, documentPath: string | null = null) {

@@ -125,6 +125,7 @@ export function createEditorClipboard(deps: {
   const mdManager = new MarkdownManager({
     extensions: coreExtensions,
     unknownComponents: 'source',
+    deriveStructuralFreshness: true,
   });
   let activeCopy: { view: EditorView; slice: Slice } | undefined;
   const text = createClipboardTextSerializer({ mdManager });
