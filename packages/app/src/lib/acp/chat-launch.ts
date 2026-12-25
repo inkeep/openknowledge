@@ -2,7 +2,10 @@ import type { ThreadInfo } from '@inkeep/openknowledge-core/acp/thread-protocol'
 import { t } from '@lingui/core/macro';
 import { hashKey } from '@tanstack/react-query';
 import { preloadThreadView } from '@/components/acp/lazy-thread-view';
-import type { AgentThreadLaunchDetail } from '@/components/handoff/thread-launch-events';
+import {
+  type AgentThreadLaunchDetail,
+  requestAgentThreadLaunch,
+} from '@/components/handoff/thread-launch-events';
 import { type ChatEntryPoint, clickStamp } from '@/lib/acp/chat-open-timing';
 import { changeChatOfPlace } from '@/lib/acp/chat-places';
 import { type EnabledOverrides, getEnabledOverrides } from '@/lib/acp/enabled-agents';
@@ -32,6 +35,12 @@ import { toast } from '@/lib/toast';
 import { DEVICE_SETTINGS_KEY } from '@/settings/root/device-settings';
 
 export type ChatLaunchRequest = AgentThreadLaunchRequest & { readonly entryPoint: ChatEntryPoint };
+
+export type ChatPlace = NonNullable<AgentThreadLaunchRequest['owner']>;
+
+export function shownChatPlace(): ChatPlace {
+  return { brain: getShownBrain(), client: getAgentThreadClient() };
+}
 
 export type ChatLaunchResult =
   | { readonly kind: 'started'; readonly chat: ThreadInfo | null }
@@ -125,7 +134,7 @@ export interface ChatLaunchHost {
 }
 
 export interface ChatLaunches {
-  readonly request: (detail: AgentThreadLaunchDetail) => void;
+  readonly request: (detail: AgentThreadLaunchDetail, from?: ChatPlace) => void;
   readonly waiting: () => ThreadLaunchIntent | null;
   readonly subscribe: (listener: () => void) => () => void;
   readonly launch: (request: ChatLaunchRequest) => Promise<ChatLaunchResult>;
@@ -146,7 +155,7 @@ export function createChatLaunches({
   const listeners = new Set<() => void>();
   let begunNonce: number | null = null;
   let host: ChatLaunchHost | null = null;
-  let sentFrom: AgentThreadLaunchRequest['owner'];
+  let sentFrom: ChatPlace | undefined;
   let afterLeaving: ChatLaunchHost | null = null;
   let stopFinishing = () => {};
   let awaitedLaunch: Promise<unknown> | null = null;
@@ -244,8 +253,8 @@ export function createChatLaunches({
   });
 
   return {
-    request: (detail) => {
-      sentFrom = { brain: getShownBrain(), client: getAgentThreadClient() };
+    request: (detail, from = shownChatPlace()) => {
+      sentFrom = from;
       queue.add(detail);
     },
     waiting,
@@ -309,4 +318,12 @@ export function createChatLaunches({
       drain();
     },
   };
+}
+
+export function requestChatFrom(place: ChatPlace, detail: AgentThreadLaunchDetail): void {
+  const stillShown = place.client === getAgentThreadClient();
+  if (stillShown && requestAgentThreadLaunch(detail)) return;
+  const launches = createChatLaunches();
+  launches.request(detail, place);
+  launches.leave();
 }

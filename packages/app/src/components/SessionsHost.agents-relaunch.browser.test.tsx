@@ -424,14 +424,14 @@ describe('SessionsHost — launch notices', () => {
     await expect.element(composerOf(recovered.threadId)).toHaveFocus();
   });
 
-  test('a deduped Ask AI launch reports that the prompt was not sent', async () => {
+  test('Add to draft from Ask AI that meets a chat still starting reports that it was not added', async () => {
     launchAgentThread.mockResolvedValue('deduped');
     await mountLaunchPanel({ initialVisible: false });
 
     const onSettled = vi.fn();
     await act(async () => {
       requestActiveTerminalInput('fix this lint error', {
-        submit: true,
+        submit: false,
         target: 'agents',
         onSettled,
       });
@@ -479,7 +479,7 @@ describe('SessionsHost — launch notices', () => {
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(2));
     const [sent, staged] = launchAgentThread.mock.calls.map(([request]) => request);
     expect(sent).toMatchObject({ attachments: [card] });
-    expect(sent?.prompt).toBeUndefined();
+    expect(sent?.prompt).toBeNull();
     expect(sent?.stageDraft).toBeUndefined();
     expect(staged).toMatchObject({ stageDraft: { attachments: [card] } });
     expect(staged?.attachments).toBeUndefined();
@@ -559,16 +559,38 @@ describe('SessionsHost — launch notices', () => {
       launchAgentThread.mockImplementation(launchThroughClient);
     });
 
-    test('is reported unsent while the chat the panel opened by itself is starting', async () => {
+    test('waits for the chat the panel opened by itself, then starts its own', async () => {
       await mountLaunchPanel();
       await expect.poll(creates).toHaveLength(1);
 
       const onSettled = await ask('fix this lint error');
-
-      await expectLaunchError();
-      expect(onSettled.mock.calls).toEqual([['deduped']]);
-      expect(creates().map((create) => create.prompt)).toEqual([undefined]);
+      expect(onSettled).not.toHaveBeenCalled();
       await acceptCreate(creates()[0]);
+
+      await expect
+        .poll(() => creates().map((create) => create.prompt))
+        .toEqual([undefined, 'fix this lint error']);
+      await acceptCreate(creates()[1]);
+      await expect.poll(() => onSettled.mock.calls).toEqual([['started']]);
+      expect(shownNotices()).toEqual([]);
+    });
+
+    test('about a second passage waits for the first one and starts its own chat, also when the first is refused', async () => {
+      await mountLaunchPanel({ initialVisible: false });
+      const first = await ask('explain the first passage');
+      const second = await ask('explain the second passage');
+      await expect
+        .poll(() => creates().map((create) => create.prompt))
+        .toEqual(['explain the first passage']);
+
+      await refuseCreate(creates()[0]);
+
+      await expect
+        .poll(() => creates().map((create) => create.prompt))
+        .toEqual(['explain the first passage', 'explain the second passage']);
+      await acceptCreate(creates()[1]);
+      await expect.poll(() => second.mock.calls).toEqual([['started']]);
+      expect(first.mock.calls).toEqual([['failed']]);
     });
 
     test('is reported unsent when its chat is refused in an empty panel, and sent once Try again works', async () => {
@@ -612,7 +634,7 @@ describe('SessionsHost — launch notices', () => {
     await waitFor(() => expect(launchAgentThread).toHaveBeenCalledTimes(1));
 
     await act(async () => {
-      requestActiveTerminalInput('fix this lint error', { submit: true, target: 'agents' });
+      requestActiveTerminalInput('fix this lint error', { submit: false, target: 'agents' });
     });
 
     await expectLaunchError();

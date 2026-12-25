@@ -3153,8 +3153,8 @@ msgstr "Los adjuntos aún no están disponibles en las ventanas de notas — usa
 msgid "Attachments could not be prepared. Try again."
 msgstr "No se pudieron preparar los archivos adjuntos. Inténtalo de nuevo."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "No se pudieron preparar los archivos adjuntos. Se conservó tu borrador. Inténtalo de nuevo."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "No se pudieron preparar los archivos adjuntos. Se conservó tu texto. Inténtalo de nuevo."
 
 msgid "Attachments must total under 3 MB."
 msgstr "Los adjuntos deben sumar menos de 3 MB."
@@ -4722,6 +4722,9 @@ msgstr "No se pudo añadir la propiedad {propertyName} a {pageName}. Puedes ver 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "No se pudieron añadir habilidades desde {from}: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "No se pudo añadir este pasaje a tu borrador."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "No se pudo responder a la invitación. Inténtalo de nuevo."
 
@@ -5505,6 +5508,9 @@ msgstr "No se pudo enviar el informe"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "No se pudo enviar tu prompt; inténtalo de nuevo."
+
+msgid "Couldn't send your question."
+msgstr "No se pudo enviar tu pregunta."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "No se pudo apartar el borrador. Vuelve a intentarlo."
@@ -18668,6 +18674,9 @@ msgstr "Lo que escribes, copias o pegas, ni tus mensajes de Ask AI."
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "Lo que escribes, copias, pegas o buscas, y lo que preguntas en Preguntar a la IA."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "Lo que escribiste seguirá ahí cuando vuelvas a preguntar sobre el mismo pasaje, hasta que recargues."
 
 msgid "What's included"
 msgstr "Qué se incluye"

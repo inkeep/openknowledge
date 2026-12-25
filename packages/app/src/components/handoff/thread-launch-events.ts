@@ -68,7 +68,7 @@ export const subscribeToAgentThreadLaunchRequests = agentThreadLaunch.subscribe;
 export function requestAgentThreadLaunch(
   detail: AgentThreadLaunchDetail,
   target: EventTarget = pageTarget(),
-): void {
+): boolean {
   const action = toNoteWindowAgentThreadAction(detail);
   if (
     routeNoteWindowActionToMain(action, target, (forwarded) =>
@@ -76,7 +76,7 @@ export function requestAgentThreadLaunch(
     )
   ) {
     warnDroppedByNoteWindowChannel(detail, action);
-    return;
+    return true;
   }
-  agentThreadLaunch.emit(detail, target);
+  return agentThreadLaunch.emit(detail, target);
 }

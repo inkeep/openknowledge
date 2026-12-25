@@ -3153,8 +3153,8 @@ msgstr "Lampiran belum tersedia di jendela catatan — gunakan jendela utama unt
 msgid "Attachments could not be prepared. Try again."
 msgstr "Lampiran tidak dapat disiapkan. Coba lagi."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "Lampiran tidak dapat disiapkan. Draf Anda disimpan. Coba lagi."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "Lampiran tidak dapat disiapkan. Teks Anda disimpan. Coba lagi."
 
 msgid "Attachments must total under 3 MB."
 msgstr "Total lampiran harus di bawah 3 MB."
@@ -4722,6 +4722,9 @@ msgstr "Tidak bisa menambahkan properti {propertyName} ke {pageName}. Anda dapat
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Tidak bisa menambahkan keterampilan dari {from}: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "Bagian teks ini tidak dapat ditambahkan ke draf Anda."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "Tidak dapat menanggapi undangan. Coba lagi."
 
@@ -5505,6 +5508,9 @@ msgstr "Laporannya tidak bisa dikirim"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "Prompt Anda tidak bisa dikirim — silakan coba lagi."
+
+msgid "Couldn't send your question."
+msgstr "Pertanyaan Anda tidak dapat dikirim."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "Draf tidak dapat disisihkan. Coba lagi."
@@ -18668,6 +18674,9 @@ msgstr "Apa yang Anda ketik, salin, atau tempel, dan pesan Ask AI Anda."
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "Apa yang Anda ketik, salin, tempel, atau cari, dan apa yang Anda tanyakan di Tanya AI."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "Yang Anda tulis akan tetap ada saat Anda bertanya lagi tentang bagian teks yang sama, sampai Anda memuat ulang."
 
 msgid "What's included"
 msgstr "Yang disertakan"

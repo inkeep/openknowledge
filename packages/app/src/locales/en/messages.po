@@ -3153,8 +3153,8 @@ msgstr "Attachments aren't available in note windows yet — use the main window
 msgid "Attachments could not be prepared. Try again."
 msgstr "Attachments could not be prepared. Try again."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "Attachments could not be prepared. Your draft was kept. Try again."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "Attachments could not be prepared. Your text was kept. Try again."
 
 msgid "Attachments must total under 3 MB."
 msgstr "Attachments must total under 3 MB."
@@ -4722,6 +4722,9 @@ msgstr "Couldn't add property {propertyName} to {pageName}. You can view this pa
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Couldn't add skills from {from}: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "Couldn't add this passage to your draft."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "Couldn't answer the invitation. Try again."
 
@@ -5505,6 +5508,9 @@ msgstr "Couldn't send the report"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "Couldn't send your prompt — please try again."
+
+msgid "Couldn't send your question."
+msgstr "Couldn't send your question."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "Couldn’t set the draft aside. Try again."
@@ -18668,6 +18674,9 @@ msgstr "What you type, copy or paste, and your Ask AI messages."
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "What you type, copy, paste or search for, or ask Ask AI."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "What you wrote is there when you ask about the same passage again, until you reload."
 
 msgid "What's included"
 msgstr "What's included"

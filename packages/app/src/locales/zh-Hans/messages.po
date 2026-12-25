@@ -3153,8 +3153,8 @@ msgstr "便签窗口暂不支持附件，请在主窗口中添加文件。"
 msgid "Attachments could not be prepared. Try again."
 msgstr "无法准备附件。请重试。"
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "无法准备附件。草稿已保留。请重试。"
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "无法准备附件。你的文字已保留。请重试。"
 
 msgid "Attachments must total under 3 MB."
 msgstr "附件总大小必须小于 3 MB。"
@@ -4722,6 +4722,9 @@ msgstr "无法将属性{propertyName}添加到{pageName}。你可以查看此页
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "无法从 {from} 添加技能：{detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "无法将此段落添加到你的草稿。"
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "无法回复邀请。请重试。"
 
@@ -5505,6 +5508,9 @@ msgstr "无法发送报告"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "无法发送你的提示词——请重试。"
+
+msgid "Couldn't send your question."
+msgstr "无法发送你的问题。"
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "无法搁置草稿。请重试。"
@@ -18668,6 +18674,9 @@ msgstr "你输入、复制或粘贴的内容，以及你的 Ask AI 消息。"
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "你输入、复制、粘贴或搜索的内容，以及你在问 AI 中提出的问题。"
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "在重新加载之前，再次就同一段落提问时，你写的内容仍会在那里。"
 
 msgid "What's included"
 msgstr "包含的内容"

@@ -63,6 +63,13 @@ export const storeChannel: NonNullable<OkDesktopBridge['chatAttachments']> = {
     commands.chatAttachmentStore({ kind: 'dispatch', request: toWire(request) }),
 };
 
+export function dispatchToStoreAs(
+  owner: string,
+  request: ChatAttachmentRequest,
+): Promise<ChatAttachmentResult> {
+  return commands.chatAttachmentStore({ kind: 'dispatch', request: toWire(request), owner });
+}
+
 const DROP_TEST_PNG_BYTES = [0x89, 0x50, 0x4e, 0x47];
 export const DROP_TEST_PNG_BASE64 = btoa(String.fromCharCode(...DROP_TEST_PNG_BYTES));
 export const DROP_TEST_FILE_NAME = 'drop-me.png';

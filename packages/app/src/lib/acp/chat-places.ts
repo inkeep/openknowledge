@@ -2,7 +2,9 @@ import type { OkAgentPlace } from '@inkeep/openknowledge-core/desktop-bridge';
 import { type PlaceRef, placeOf } from '@inkeep/openknowledge-core/names';
 import type { AgentChatHost } from '@/comments/open-agent-chat';
 import type { ShownBrain } from '@/lib/brain-scope';
+import { pageAccountId } from '@/lib/page-account';
 import type { PinnedPlace } from '@/lib/pinned-place';
+import { type ChatAttachmentChannel, chatAttachmentChannel } from './chat-attachment-channel';
 import {
   type AgentThreadClient,
   getAgentThreadClient,
@@ -32,10 +34,14 @@ export async function reachChatPlace(host: AgentChatHost): Promise<ReachedChatPl
   const place = await desktop?.agents?.openPlace?.(host);
   if (place == null) throw new Error(`The chats of ${host} cannot be reached from this window`);
   const { view, folder, endpoint } = place;
+  const shown = shownBrainOf(view);
+  const account = pageAccountId();
+  if (shown?.kind === 'cloud' && account !== null && shown.brain.account.accountId !== account)
+    throw new Error(`The chats of ${host} belong to another account than this page`);
   return {
     pin: {
       view,
-      shown: shownBrainOf(view),
+      shown,
       brain:
         folder === null
           ? null
@@ -53,6 +59,30 @@ async function connectToPlace(host: AgentChatHost): Promise<AgentThreadClient> {
   client.showAt(threadUrl);
   client.stepAside();
   return client;
+}
+
+export function attachmentChannelOf(client: AgentThreadClient): ChatAttachmentChannel | undefined {
+  const { host } = client;
+  if (host === undefined || client === getAgentThreadClient())
+    return chatAttachmentChannel(undefined);
+  const channel = chatAttachmentChannel(host);
+  if (channel === undefined) return undefined;
+  return {
+    async dispatch(request) {
+      const answer = await channel.dispatch(request);
+      if (answer.ok || answer.reason !== 'not-allowed') return answer;
+      return reachChatPlace(host).then(
+        () => channel.dispatch(request),
+        (error: unknown) => {
+          console.warn(
+            '[acp-attachment] the place the prompt was sent from was not reached',
+            error,
+          );
+          return answer;
+        },
+      );
+    },
+  };
 }
 
 export async function changeChatOfPlace<Changed>(

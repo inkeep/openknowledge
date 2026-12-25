@@ -978,6 +978,19 @@ describe('SessionsHost terminal dock sessions', () => {
     expect(activePanelId()).toBe(runningId);
   });
 
+  test('a question meant for the agents panel is declined by the dock, so it is given back as unsent', async () => {
+    const view = renderDock(true, { prompt: null, cli: 'claude', nonce: 1 });
+    await waitFor(() => expect(emitTitle('pty-1', 'claude')).toBe(true));
+    const onSettled = vi.fn();
+
+    act(() =>
+      requestActiveTerminalInput('Is this needed?', { submit: true, target: 'agents', onSettled }),
+    );
+
+    expect(onSettled.mock.calls).toEqual([['failed']]);
+    expect(view.input).not.toHaveBeenCalled();
+  });
+
   test('a live CLI tab that has not enabled bracketed paste gets the labeled text with no paste frame', async () => {
     const view = renderDock(true);
     await waitFor(() => expect(emitTitle('pty-1', 'zsh')).toBe(true));

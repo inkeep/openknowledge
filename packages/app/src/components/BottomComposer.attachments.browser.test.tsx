@@ -2,10 +2,11 @@ import {
   parseThreadClientFrame,
   type ThreadInfo,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkAgentPlace, OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import { brainKey, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { commands, page, userEvent } from 'vitest/browser';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
 import {
   type AgentThreadLaunchDetail,
@@ -13,9 +14,16 @@ import {
 } from '@/components/handoff/thread-launch-events';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
-import { attachmentChipEvidence, storeChannel } from '@/editor/composer-drop.test-helper';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import {
+  attachmentChipEvidence,
+  dispatchToStoreAs,
+  storeChannel,
+} from '@/editor/composer-drop.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import { AgentThreadClient } from '@/lib/acp/thread-client';
+import { AgentThreadClient, getAgentThreadClient } from '@/lib/acp/thread-client';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.doMock('@/components/handoff/OpenInAgentMenuItem', async (importOriginal) => {
@@ -443,3 +451,203 @@ test.each(['ask', 'create'] as const)(
 );
 
 expectPageListDoublesToConform('usePageList');
+
+const deviceBrain = () => ({
+  host: 'device' as const,
+  brainId: parseDeviceBrainId(crypto.randomUUID()) ?? expect.unreachable('the brain id parses'),
+});
+
+describe('a prompt whose place is left while its files are checked', () => {
+  const show = (brain: ReturnType<typeof deviceBrain>) => {
+    switchBrainScope({ brainPath: null });
+    enterBrain({ brain, server: window.location.origin });
+  };
+
+  type Attachments = NonNullable<OkDesktopBridge['chatAttachments']>;
+
+  function mainProcess(sentFrom: ReturnType<typeof deviceBrain>) {
+    const sentHost = brainKey(sentFrom);
+    const reached = new Set<string>();
+    const answers = {
+      openPlace: async (host: string): Promise<OkAgentPlace | null> => {
+        if (host !== sentHost) return null;
+        reached.add(host);
+        return {
+          view: { kind: 'brain', brain: sentFrom, name: null },
+          folder: null,
+          endpoint: { threadUrl: 'ws://fixture/collab/thread', apiBase: '', token: '' },
+        };
+      },
+      dispatch: async (
+        ...[request, host]: Parameters<Attachments['dispatch']>
+      ): ReturnType<Attachments['dispatch']> => {
+        const shown = getAgentThreadClient().host;
+        const asked = host ?? shown;
+        return asked !== undefined && (asked === shown || reached.has(asked))
+          ? dispatchToStoreAs(asked, request)
+          : { ok: false, reason: 'not-allowed' };
+      },
+    };
+    return { sentHost, answers };
+  }
+
+  async function attach(...names: string[]) {
+    for (const name of names) {
+      dropFileOn(getInput(), new File([name], `${name}.pdf`, { type: 'application/pdf' }));
+      await expect
+        .element(page.getByRole('button', { name: `Remove ${name}.pdf` }))
+        .toBeInTheDocument();
+    }
+  }
+
+  async function openBox(surface: typeof activeSurface) {
+    activeSurface = surface;
+    const sentFrom = deviceBrain();
+    const { sentHost, answers } = mainProcess(sentFrom);
+    await commands.chatAttachmentStore({ kind: 'open' });
+    const check = Promise.withResolvers<void>();
+    onTestFinished(() => check.resolve());
+    let checking: Promise<void> | undefined;
+    const missing = new Set<string>();
+    const checkTargetExists = vi.fn(async ({ path }: { readonly path: string }) => {
+      await checking;
+      return missing.has(path) ? ('missing' as const) : ('exists' as const);
+    });
+    installDesktop({
+      getPathForFile: () => null,
+      chatAttachments: { dispatch: (request, host) => answers.dispatch(request, host) },
+      project: { checkTargetExists },
+      platform: 'darwin',
+      config: { cloudProject: null },
+      agents: { openPlace: (host) => answers.openPlace(host) },
+    });
+    vi.stubGlobal('WebSocket', LaunchSocket);
+    show(sentFrom);
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    const client = getAgentThreadClient();
+    onTestFinished(() => client.setUrl(null));
+    const created = vi.spyOn(client, 'createThread').mockReturnValue(new Promise(() => {}));
+    registerAgent({ source: 'custom', id: 'quick-agent', name: 'Scripted quick-agent' });
+    seedInstructionDraft();
+    renderWithI18n(<BaseToaster />);
+    onTestFinished(() => act(() => toast.clearAll()));
+    const composer = await renderComposer();
+    return {
+      sentHost,
+      answers,
+      missing,
+      created,
+      async sendAndLeave(leave: () => void) {
+        checking = check.promise;
+        checkTargetExists.mockClear();
+        await userEvent.click(sendButton());
+        await expect.poll(() => checkTargetExists.mock.calls.length).toBeGreaterThan(0);
+        composer.unmount();
+        act(leave);
+        await act(async () => check.resolve());
+      },
+    };
+  }
+
+  const toAnotherBrain = () => show(deviceBrain());
+  const ONE_FILE = { files: 'its file', attachFiles: () => attach('first') };
+  const ONE_REMOVED = {
+    files: 'the file that was not taken off before Send',
+    attachFiles: async () => {
+      await attach('first', 'removed');
+      await userEvent.click(page.getByRole('button', { name: 'Remove removed.pdf' }));
+    },
+  };
+  const SENT_AGAIN = {
+    files: 'its file, after it was refused once',
+    attachFiles: async () => {
+      confirmLaunches = false;
+      await attach('first');
+      await userEvent.click(sendButton());
+      await expect.poll(() => launches, { timeout: 5_000 }).toHaveLength(1);
+      await act(async () => launches.shift()?.onSettled?.(false));
+    },
+  };
+
+  test.each([
+    { surface: 'ask', leaves: 'for another brain', leave: toAnotherBrain, ...ONE_FILE },
+    { surface: 'create', leaves: 'for another brain', leave: toAnotherBrain, ...ONE_FILE },
+    { surface: 'ask', leaves: 'for another brain', leave: toAnotherBrain, ...ONE_REMOVED },
+    { surface: 'create', leaves: 'for another brain', leave: toAnotherBrain, ...ONE_REMOVED },
+    { surface: 'ask', leaves: 'for another brain', leave: toAnotherBrain, ...SENT_AGAIN },
+    {
+      surface: 'ask',
+      leaves: 'and no agents panel is there yet',
+      leave: () => unsubscribeLaunches?.(),
+      ...ONE_FILE,
+    },
+  ] as const)(
+    '$surface, left $leaves, starts its chat in the brain it was sent from with $files',
+    async ({ surface, leave, attachFiles }) => {
+      const { sentHost, answers, created, sendAndLeave } = await openBox(surface);
+      await attachFiles();
+
+      await sendAndLeave(leave);
+
+      await expect
+        .poll(
+          () => ({
+            startedWhereSent: created.mock.calls.length,
+            takenByTheShownPanel: launches.length,
+          }),
+          { timeout: 5_000 },
+        )
+        .toEqual({ startedWhereSent: 1, takenByTheShownPanel: 0 });
+      const [request] = created.mock.calls[0] ?? [];
+      expect(request?.prompt).toContain(INSTRUCTION);
+      expect(request?.attachments?.map(({ name }) => name)).toEqual(['first.pdf']);
+      const draftId = request?.attachmentDraftId ?? expect.unreachable('the files have a folder');
+      expect(await answers.dispatch({ kind: 'retain', draftId }, sentHost)).toMatchObject({
+        ok: true,
+      });
+      const staged = await commands.chatAttachmentStore({ kind: 'draft-contents', draftId });
+      expect(staged.files).toEqual([[...new TextEncoder().encode('first')]]);
+      expect(shownNotices()).toEqual([]);
+    },
+  );
+
+  test('a file found missing after the box has closed is named in a notice, and the chat starts with the others', async () => {
+    const { missing, created, sendAndLeave } = await openBox('ask');
+    await attach('first', 'gone');
+    missing.add('gone.pdf');
+
+    await sendAndLeave(toAnotherBrain);
+
+    await expect
+      .poll(() => shownNotices().map(({ title }) => title), { timeout: 5_000 })
+      .toEqual(["gone.pdf couldn't be reached, so it wasn't attached. Try adding it again."]);
+    await expect.poll(() => created.mock.calls.length, { timeout: 5_000 }).toBe(1);
+    expect(created.mock.calls[0]?.[0].attachments?.map(({ name }) => name)).toEqual(['first.pdf']);
+  });
+
+  test.each([
+    { refused: 'the brain cannot be reached any more', refuses: 'openPlace' },
+    { refused: 'a file cannot be copied', refuses: 'stage' },
+  ] as const)(
+    'when $refused after the box has closed, no chat starts and a notice says that the text was kept',
+    async ({ refuses }) => {
+      const { answers, created, sendAndLeave } = await openBox('ask');
+      await ONE_REMOVED.attachFiles();
+      const { dispatch } = answers;
+      if (refuses === 'openPlace') answers.openPlace = async () => null;
+      else
+        answers.dispatch = async (request, host) =>
+          request.kind === 'stage'
+            ? { ok: false, reason: 'storage-failed' }
+            : dispatch(request, host);
+
+      await sendAndLeave(toAnotherBrain);
+
+      await expect
+        .poll(() => shownNotices().map(({ title }) => title), { timeout: 5_000 })
+        .toEqual(['Attachments could not be prepared. Your text was kept. Try again.']);
+      expect(created).not.toHaveBeenCalled();
+      expect(launches).toEqual([]);
+    },
+  );
+});

@@ -270,7 +270,7 @@ export function launchAgentThread({
       }
       if (err instanceof ThreadAttachmentsUnavailableError) {
         console.error('[agent-threads] launch failed', { kind: 'attachments-unavailable' });
-        return fail(t`Attachments could not be prepared. Your draft was kept. Try again.`, {
+        return fail(t`Attachments could not be prepared. Your text was kept. Try again.`, {
           kind: 'attachments-unavailable',
         });
       }

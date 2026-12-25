@@ -3153,8 +3153,8 @@ msgstr "নোট উইন্ডোতে সংযুক্তি এখনো
 msgid "Attachments could not be prepared. Try again."
 msgstr "সংযুক্তিগুলি প্রস্তুত করা যায়নি। আবার চেষ্টা করুন।"
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "সংযুক্তিগুলি প্রস্তুত করা যায়নি। আপনার খসড়া রাখা হয়েছে। আবার চেষ্টা করুন।"
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "সংযুক্তিগুলি প্রস্তুত করা যায়নি। আপনার লেখা রাখা হয়েছে। আবার চেষ্টা করুন।"
 
 msgid "Attachments must total under 3 MB."
 msgstr "সংযুক্তির মোট আকার ৩ MB-র কম হতে হবে।"
@@ -4722,6 +4722,9 @@ msgstr "প্রপার্টি {propertyName} {pageName}-এ যোগ ক�
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "{from} থেকে স্কিল যোগ করা যায়নি: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "এই অংশটি আপনার খসড়ায় যোগ করা যায়নি।"
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "আমন্ত্রণের উত্তর দেওয়া যায়নি। আবার চেষ্টা করুন।"
 
@@ -5505,6 +5508,9 @@ msgstr "রিপোর্ট পাঠানো যায়নি"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "আপনার প্রম্পট পাঠানো যায়নি — অনুগ্রহ করে আবার চেষ্টা করুন।"
+
+msgid "Couldn't send your question."
+msgstr "আপনার প্রশ্ন পাঠানো যায়নি।"
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "খসড়াটি আলাদা করে রাখা যায়নি। আবার চেষ্টা করুন।"
@@ -18668,6 +18674,9 @@ msgstr "আপনি যা টাইপ, কপি বা পেস্ট ক�
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "আপনি যা টাইপ, কপি, পেস্ট বা খোঁজেন, এবং AI-কে জিজ্ঞেস করুন-এ যা জিজ্ঞেস করেন।"
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "আবার লোড না করা পর্যন্ত, একই অংশ নিয়ে আবার জিজ্ঞেস করলে আপনার লেখা সেখানেই পাবেন।"
 
 msgid "What's included"
 msgstr "যা অন্তর্ভুক্ত থাকে"

@@ -58,7 +58,7 @@ import {
 import { SLASH_COMMANDS_OFF } from '@/editor/composer-mention/composer-slash-command';
 import { useComposerAttachments } from '@/editor/use-composer-attachments';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
-import { prepareChatLaunch } from '@/lib/acp/chat-launch';
+import { prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import { enabledOverridesOnTheirWay } from '@/lib/acp/enabled-agents';
 import {
@@ -363,6 +363,7 @@ export function CreatePromptComposer({
     const clickedAt = home?.clickedAt ?? clickStamp();
     if (pendingUploads.length > 0 || submissionPending.current) return;
     submissionPending.current = true;
+    const sentFrom = shownChatPlace();
     setPendingRecipient(agent === null ? { kind: 'none' } : { kind: 'thread', agent });
     const operation = async () => {
       const carriedArrival = arrivalInInput.current;
@@ -404,6 +405,7 @@ export function CreatePromptComposer({
             : { agent: { source: agent.source, id: agent.id } }),
           clickedAt,
           entryPoint: home === undefined ? 'empty-state' : 'home',
+          sentFrom,
           onSettled: (started, message) => {
             resolve();
             if (sequence === launchSequence.current) {

@@ -3153,8 +3153,8 @@ msgstr "نوٹ ونڈوز میں منسلکات ابھی دستیاب نہیں �
 msgid "Attachments could not be prepared. Try again."
 msgstr "منسلک فائلیں تیار نہیں کی جا سکیں۔ دوبارہ کوشش کریں۔"
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "منسلک فائلیں تیار نہیں کی جا سکیں۔ آپ کا مسودہ محفوظ ہے۔ دوبارہ کوشش کریں۔"
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "منسلک فائلیں تیار نہیں کی جا سکیں۔ آپ کا متن محفوظ ہے۔ دوبارہ کوشش کریں۔"
 
 msgid "Attachments must total under 3 MB."
 msgstr "منسلکات کا مجموعی حجم 3 MB سے کم ہونا چاہیے۔"
@@ -4722,6 +4722,9 @@ msgstr "خصوصیت {propertyName} کو {pageName} میں شامل نہیں ک�
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "{from} سے مہارتیں شامل نہیں ہو سکیں: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "یہ اقتباس آپ کے مسودے میں شامل نہیں کیا جا سکا۔"
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "دعوت کا جواب نہیں دیا جا سکا۔ دوبارہ کوشش کریں۔"
 
@@ -5505,6 +5508,9 @@ msgstr "رپورٹ نہیں بھیجی جا سکی"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "آپ کا پرامپٹ نہیں بھیجا جا سکا — براہِ کرم دوبارہ کوشش کریں۔"
+
+msgid "Couldn't send your question."
+msgstr "آپ کا سوال نہیں بھیجا جا سکا۔"
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "مسودہ الگ نہیں رکھا جا سکا۔ دوبارہ کوشش کریں۔"
@@ -18668,6 +18674,9 @@ msgstr "جو آپ ٹائپ، کاپی یا پیسٹ کرتے ہیں، اور آ�
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "جو آپ ٹائپ، کاپی، پیسٹ یا تلاش کرتے ہیں، اور جو آپ AI سے پوچھیں میں پوچھتے ہیں۔"
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "جب تک آپ دوبارہ لوڈ نہیں کرتے، اسی اقتباس کے بارے میں دوبارہ پوچھنے پر آپ کا لکھا ہوا وہیں ملے گا۔"
 
 msgid "What's included"
 msgstr "کیا شامل ہے"

@@ -59,7 +59,7 @@ import { useReducedMotion } from '@/hooks/use-reduced-motion';
 import { useSelectionContext } from '@/hooks/use-selection-context';
 import { useAgentCommands } from '@/lib/acp/agent-commands';
 import { isDesktopTargetEnabled, isInAppAgentEnabled } from '@/lib/acp/agent-visibility';
-import { prepareChatLaunch } from '@/lib/acp/chat-launch';
+import { type ChatPlace, prepareChatLaunch, shownChatPlace } from '@/lib/acp/chat-launch';
 import { clickStamp } from '@/lib/acp/chat-open-timing';
 import { enabledOverridesOnTheirWay, useEnabledOverrides } from '@/lib/acp/enabled-agents';
 import {
@@ -531,6 +531,7 @@ export function BottomComposer({
     sentDraft: ReturnType<typeof sentComposerDraft>,
     attachedBefore: ReturnType<typeof getAttachments>,
     clickedAt: number,
+    sentFrom: ChatPlace,
   ): Promise<AgentSendOutcome> => {
     const clearCollapsed = () => {
       if (sentDraft.unedited()) clearSentContext(attachedBefore);
@@ -556,6 +557,7 @@ export function BottomComposer({
             : { agent: { source: defaultThreadAgent.source, id: defaultThreadAgent.id } }),
           clickedAt,
           entryPoint: 'composer',
+          sentFrom,
           onSettled: (started, message) => {
             resolve(started === true ? 'sent' : started === 'forwarded' ? 'forwarded' : 'not-sent');
             if (sequence === launchSequence.current) {
@@ -674,6 +676,7 @@ export function BottomComposer({
 
   const submit = async () => {
     const clickedAt = clickStamp();
+    const sentFrom = shownChatPlace();
     const record = (outcome: AgentSendOutcome): void =>
       recordAgentSend({ composer: 'launcher', outcome });
     if (!canSend) return record('unavailable');
@@ -698,6 +701,7 @@ export function BottomComposer({
         sentDraft,
         submission.attachments,
         clickedAt,
+        sentFrom,
       );
     };
     await operation()

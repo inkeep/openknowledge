@@ -33,6 +33,7 @@ import {
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { t } from '@lingui/core/macro';
+import { type ChatPlace, requestChatFrom } from '@/lib/acp/chat-launch';
 import { type Brain, joinBrainPath } from '@/lib/brain-paths';
 import { dispatchHandoff as defaultDispatchHandoff } from '@/lib/handoff/dispatch';
 import { KNOWN_TARGETS } from '@/lib/handoff/targets';
@@ -504,9 +505,10 @@ export function startAgentThreadForInput(
     onSettled?: (started: boolean | 'forwarded', message?: string) => void;
     clickedAt?: number;
     entryPoint?: AgentThreadLaunchDetail['entryPoint'];
+    sentFrom?: ChatPlace;
   },
 ): void {
-  requestAgentThreadLaunch({
+  const detail: AgentThreadLaunchDetail = {
     agent: opts?.agent ?? null,
     prompt: composeThreadLaunchPrompt(input),
     documentPath: documentPathFromInput(input),
@@ -518,7 +520,9 @@ export function startAgentThreadForInput(
     ...(input.attachmentDraftId === undefined
       ? {}
       : { attachmentDraftId: input.attachmentDraftId }),
-  });
+  };
+  if (opts?.sentFrom === undefined) requestAgentThreadLaunch(detail);
+  else requestChatFrom(opts.sentFrom, detail);
 }
 
 export async function runHandoffDispatch(

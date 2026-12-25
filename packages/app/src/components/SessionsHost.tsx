@@ -1359,21 +1359,20 @@ export function SessionsHost({
     }
     if (selection.kind === 'thread') {
       const agent = { source: selection.agent.source, id: selection.agent.id };
-      return submit
-        ? launchAgentForPane(
-            passageDraft === undefined
-              ? { agent, onSettled, prompt: text }
-              : { agent, onSettled, attachments: passageDraft.attachments },
-            'user',
-          )
-        : launchAgentForPane(
-            {
-              agent,
-              onSettled,
-              stageDraft: passageDraft ?? text,
-            },
-            'user',
-          );
+      if (submit) {
+        if (chatLaunches === null) return false;
+        chatLaunches.request({
+          agent,
+          prompt: passageDraft === undefined ? text : null,
+          documentPath: null,
+          titleHint: null,
+          attachments: passageDraft?.attachments ?? null,
+          entryPoint: 'sessions',
+          onSettled: (started) => onSettled?.(started === true ? 'started' : 'failed'),
+        });
+        return true;
+      }
+      return launchAgentForPane({ agent, onSettled, stageDraft: passageDraft ?? text }, 'user');
     } else if (selection.kind === 'cli') {
       const scratch = scratchText === undefined ? {} : { scratchPrompt: scratchText };
       if (delivery === 'startup') {
@@ -2502,9 +2501,7 @@ export function SessionsHost({
 
   useEffect(() => {
     if (held || (!terminalAvailable && !hostThreads)) return;
-    return subscribeToActiveTerminalInput((detail) => {
-      void dispatchAskAiRef.current(detail);
-    });
+    return subscribeToActiveTerminalInput((detail) => dispatchAskAiRef.current(detail));
   }, [held, terminalAvailable, hostThreads]);
 
   useEffect(() => {

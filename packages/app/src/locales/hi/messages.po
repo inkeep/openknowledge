@@ -3153,8 +3153,8 @@ msgstr "नोट विंडो में अनुलग्नक अभी �
 msgid "Attachments could not be prepared. Try again."
 msgstr "अटैचमेंट तैयार नहीं किए जा सके। फिर कोशिश करें।"
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "अटैचमेंट तैयार नहीं किए जा सके। आपका ड्राफ़्ट सुरक्षित रखा गया है। फिर कोशिश करें।"
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "अटैचमेंट तैयार नहीं किए जा सके। आपका लिखा हुआ पाठ सुरक्षित रखा गया है। फिर कोशिश करें।"
 
 msgid "Attachments must total under 3 MB."
 msgstr "संलग्नकों का कुल आकार 3 MB से कम होना चाहिए।"
@@ -4722,6 +4722,9 @@ msgstr "प्रॉपर्टी {propertyName} को {pageName} में �
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "{from} से स्किलें नहीं जोड़ी जा सकीं: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "यह अंश आपके ड्राफ़्ट में नहीं जोड़ा जा सका।"
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "निमंत्रण का जवाब नहीं दिया जा सका। फिर से कोशिश करें।"
 
@@ -5505,6 +5508,9 @@ msgstr "रिपोर्ट नहीं भेजी जा सकी"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "आपका प्रॉम्प्ट नहीं भेजा जा सका — कृपया फिर कोशिश करें।"
+
+msgid "Couldn't send your question."
+msgstr "आपका सवाल नहीं भेजा जा सका।"
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "ड्राफ़्ट अलग नहीं रखा जा सका। फिर से कोशिश करें।"
@@ -18668,6 +18674,9 @@ msgstr "आप जो टाइप, कॉपी या पेस्ट कर�
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "आप जो टाइप, कॉपी, पेस्ट या खोजते हैं, और AI से पूछें में जो पूछते हैं।"
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "जब तक आप फिर से लोड नहीं करते, उसी अंश के बारे में फिर से पूछने पर आपका लिखा हुआ वहीं मिलेगा।"
 
 msgid "What's included"
 msgstr "क्या शामिल है"

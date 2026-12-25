@@ -6,7 +6,7 @@ import type {
 import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
-import { chatAttachmentChannel } from '@/lib/acp/chat-attachment-channel';
+import { attachmentChannelOf } from '@/lib/acp/chat-places';
 import {
   type AttachmentRefusal,
   type AttachmentSurface,
@@ -24,9 +24,10 @@ import {
 import { FolderUnavailableError, type NewChatDraft } from '@/lib/acp/new-chat-draft';
 import { stagedCopyPath, unsentFilesOwner } from '@/lib/acp/restage-attachments';
 import { attachmentSourceRoot } from '@/lib/acp/thread-attachment-paths';
-import { useHeldChatHost } from '@/lib/acp/thread-client';
+import { useAgentThreadClient } from '@/lib/acp/thread-client';
 import { cloudBrainOf } from '@/lib/brain-capabilities';
 import { useShownBrain } from '@/lib/brain-scope';
+import { toast } from '@/lib/toast';
 
 function isAbsolutePath(path: string, separator: '/' | '\\'): boolean {
   if (separator === '/') return path.startsWith('/');
@@ -182,7 +183,7 @@ export function useComposerAttachments(
   options: UseComposerAttachmentsOptions,
 ): ComposerAttachments {
   const { t } = useLingui();
-  const heldHost = useHeldChatHost();
+  const threadClient = useAgentThreadClient();
   const ownBrain = useShownBrain();
   const [pendingAttachments, setPendingAttachments] = useState<readonly AttachmentPart[]>([]);
   const [pendingUploads, setPendingUploads] = useState<readonly ComposerPendingUpload[]>([]);
@@ -207,6 +208,8 @@ export function useComposerAttachments(
   const draftRef = useRef<Promise<string> | null>(null);
   const draftIdRef = useRef<string | undefined>(undefined);
   const transferredRef = useRef(false);
+  const checkingBeforeSend = useRef(false);
+  const boxClosed = useRef(false);
   const stagedFiles = useRef(new WeakMap<AttachmentPart, File>());
   const displacedImages = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
   const selections = useRef(new WeakMap<AttachmentPart, AttachmentPart>());
@@ -226,7 +229,7 @@ export function useComposerAttachments(
 
   const discardDraft = (threadId: string | undefined): void => {
     const draft = draftRef.current;
-    const bridge = chatAttachmentChannel(heldHost);
+    const bridge = attachmentChannelOf(threadClient);
     if (
       threadId === undefined &&
       draft !== null &&
@@ -254,10 +257,17 @@ export function useComposerAttachments(
   const releaseAtUnmount = useEffectEvent(() => {
     const draft = draftRef.current;
     if (draft === null || transferredRef.current || options.threadId !== undefined) return;
+    if (checkingBeforeSend.current) return;
     void draft.then((draftId) => releaseNewChatDraft(draftId, false)).catch(() => {});
   });
 
-  useEffect(() => () => releaseAtUnmount(), []);
+  useEffect(() => {
+    boxClosed.current = false;
+    return () => {
+      boxClosed.current = true;
+      releaseAtUnmount();
+    };
+  }, []);
 
   useEffect(() => {
     const threadId = options.threadId;
@@ -277,7 +287,7 @@ export function useComposerAttachments(
   const createFolder = async (
     request: Extract<ChatAttachmentRequest, { kind: 'create' }>,
   ): Promise<string> => {
-    const bridge = chatAttachmentChannel(heldHost);
+    const bridge = attachmentChannelOf(threadClient);
     if (bridge === undefined) throw new Error('staging-unavailable');
     const result = await bridge.dispatch(request);
     if (!result.ok) throw new AttachmentStagingRefusal(STAGING_FAILURE_OF_REFUSAL[result.reason]);
@@ -320,7 +330,7 @@ export function useComposerAttachments(
   const stage = async (
     request: Extract<ChatAttachmentRequest, { kind: 'stage' | 'stage-path' }>,
   ): Promise<string> => {
-    const bridge = chatAttachmentChannel(heldHost);
+    const bridge = attachmentChannelOf(threadClient);
     if (bridge === undefined) throw new Error('staging-unavailable');
     const result = await bridge.dispatch(request);
     if (!result.ok) throw new AttachmentStagingRefusal(STAGING_FAILURE_OF_REFUSAL[result.reason]);
@@ -656,15 +666,15 @@ export function useComposerAttachments(
 
   const reportUnprepared = (error: unknown, generation: number): null => {
     if (!(error instanceof AttachmentStagingRefusal)) throw error;
-    if (generation === generationRef.current)
-      options.onError(
-        t`Attachments could not be prepared. Your draft was kept. Try again.`,
-        'preparation',
-      );
+    if (generation !== generationRef.current) return null;
+    const message = t`Attachments could not be prepared. Your text was kept. Try again.`;
+    if (boxClosed.current) toast.show({ title: message, tone: 'error' });
+    else options.onError(message, 'preparation');
     return null;
   };
 
   const refuseUncopied = (part: AttachmentPart, error: unknown, generation: number): null => {
+    if (boxClosed.current) return reportUnprepared(error, generation);
     if (!(error instanceof AttachmentStagingRefusal)) throw error;
     if (generation !== generationRef.current) return null;
     commit(
@@ -734,6 +744,7 @@ export function useComposerAttachments(
     const missing = new Set<AttachmentPart>();
     if (probe !== undefined) {
       const separator = window.okDesktop?.platform === 'win32' ? '\\' : '/';
+      checkingBeforeSend.current = true;
       const results = await Promise.all(
         parts.map(async (part) => {
           if (!('path' in part) || part.path === undefined) return null;
@@ -758,6 +769,7 @@ export function useComposerAttachments(
           }
         }),
       );
+      checkingBeforeSend.current = false;
       if (generation !== generationRef.current) return null;
       for (const [index, part] of parts.entries()) {
         if (results[index] !== 'missing' || !stillSelected(part)) continue;
@@ -770,6 +782,11 @@ export function useComposerAttachments(
             reason: t`This file is no longer available. Attach it again.`,
           },
         ]);
+        if (boxClosed.current)
+          toast.show({
+            title: stagingFailureReason('source-unresponsive', part.name),
+            tone: 'error',
+          });
         console.warn('[acp-attachment] send refused', { kind: 'file-missing' });
       }
     }
@@ -839,7 +856,7 @@ export function useComposerAttachments(
       const live = parts.filter(stillSelected);
       if (live.length !== parts.length) {
         if (mustCopy && targetId !== undefined)
-          await chatAttachmentChannel(heldHost)?.dispatch({ kind: 'discard', draftId: targetId });
+          await attachmentChannelOf(threadClient)?.dispatch({ kind: 'discard', draftId: targetId });
         if (generation !== generationRef.current) return null;
         parts = live;
         continue;

@@ -43,6 +43,18 @@ test('an event sent to one target is heard on that target alone', () => {
   expect(onPage).toEqual([{ prompt: 'to the page' }]);
 });
 
+test('sending tells whether anybody took the event, and a subscriber that answers false did not', () => {
+  const launch = pageEvent<Launch>('openknowledge:test-launch');
+  const target = new EventTarget();
+  const send = () => launch.emit({ prompt: 'is anybody there' }, target);
+
+  expect(send()).toBe(false);
+  launch.subscribe(() => false, target);
+  expect(send()).toBe(false);
+  launch.subscribe(() => {}, target);
+  expect(send()).toBe(true);
+});
+
 test('code that knows only the event name can send and hear it', () => {
   const launch = pageEvent<Launch>('openknowledge:test-launch');
   const target = new EventTarget();

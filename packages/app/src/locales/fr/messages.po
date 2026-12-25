@@ -3153,8 +3153,8 @@ msgstr "Les pièces jointes ne sont pas encore disponibles dans les fenêtres de
 msgid "Attachments could not be prepared. Try again."
 msgstr "Les pièces jointes n’ont pas pu être préparées. Réessayez."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "Les pièces jointes n’ont pas pu être préparées. Votre brouillon a été conservé. Réessayez."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "Les pièces jointes n’ont pas pu être préparées. Votre texte a été conservé. Réessayez."
 
 msgid "Attachments must total under 3 MB."
 msgstr "Les pièces jointes doivent totaliser moins de 3 Mo."
@@ -4722,6 +4722,9 @@ msgstr "Impossible d'ajouter la propriété {propertyName} à {pageName}. Vous p
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Impossible d'ajouter des compétences depuis {from} : {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "Impossible d’ajouter ce passage à votre brouillon."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "Impossible de répondre à l’invitation. Réessayez."
 
@@ -5505,6 +5508,9 @@ msgstr "Impossible d'envoyer le rapport"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "Impossible d'envoyer votre invite — veuillez réessayer."
+
+msgid "Couldn't send your question."
+msgstr "Impossible d’envoyer votre question."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "Impossible de mettre le brouillon de côté. Réessayez."
@@ -18668,6 +18674,9 @@ msgstr "Ce que vous saisissez, copiez ou collez, ni vos messages à Ask AI."
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "Ce que vous tapez, copiez, collez ou recherchez, et ce que vous demandez dans Demander à l'IA."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "Vous retrouverez ce que vous avez écrit en posant à nouveau une question sur le même passage, jusqu’au prochain rechargement."
 
 msgid "What's included"
 msgstr "Éléments inclus"

@@ -26,7 +26,7 @@ export interface DraftContents {
 
 type StoreRequest =
   | { kind: 'open' }
-  | { kind: 'dispatch'; request: WireChatAttachmentRequest }
+  | { kind: 'dispatch'; request: WireChatAttachmentRequest; owner?: string }
   | { kind: 'write'; name: string; text: string }
   | { kind: 'draft-contents'; draftId: string }
   | { kind: 'block-uploads' }
@@ -40,6 +40,7 @@ declare module 'vitest/browser' {
       (request: {
         kind: 'dispatch';
         request: WireChatAttachmentRequest;
+        owner?: string;
       }): Promise<ChatAttachmentResult>;
       (request: { kind: 'write'; name: string; text: string }): Promise<string>;
       (request: { kind: 'draft-contents'; draftId: string }): Promise<DraftContents>;
@@ -55,7 +56,10 @@ function fromWire(request: WireChatAttachmentRequest): ChatAttachmentRequest {
   return { ...request, bytes: new Uint8Array(request.bytes) };
 }
 
-type DispatchToStore = (request: ChatAttachmentRequest) => Promise<ChatAttachmentResult>;
+type DispatchToStore = (
+  request: ChatAttachmentRequest,
+  owner: string,
+) => Promise<ChatAttachmentResult>;
 
 interface ChatAttachmentStoreSeams {
   readonly createDispatch?: (home: string) => Promise<DispatchToStore>;
@@ -68,7 +72,7 @@ async function desktopStoreDispatch(home: string): Promise<DispatchToStore> {
     import('../../../desktop/src/main/chat-attachment-source.ts'),
   ]);
   const store = createChatAttachments({ home, sources: attachmentSourcesHere });
-  return (request) => store.dispatch('project', request);
+  return (request, owner) => store.dispatch(owner, request);
 }
 
 function removeRecursively(home: string): Promise<void> {
@@ -95,11 +99,11 @@ export async function openChatAttachmentStore({
   }
   return {
     opened: { home, uploads, separator: sep } satisfies OpenedChatAttachmentStore,
-    dispatch(request: WireChatAttachmentRequest): Promise<ChatAttachmentResult> {
+    dispatch(request: WireChatAttachmentRequest, owner = 'project'): Promise<ChatAttachmentResult> {
       if (closing !== undefined) {
         return Promise.reject(new Error('The chat attachment store is closing'));
       }
-      const work = dispatchToStore(fromWire(request));
+      const work = dispatchToStore(fromWire(request), owner);
       accepted.add(work);
       const settle = () => accepted.delete(work);
       work.then(settle, settle);
@@ -163,7 +167,7 @@ export const chatAttachmentStore: BrowserCommand<[StoreRequest]> = async (
       return store.opened;
     }
     case 'dispatch':
-      return storeFor(sessionId).dispatch(request.request);
+      return storeFor(sessionId).dispatch(request.request, request.owner);
     case 'write':
       return storeFor(sessionId).write(request.name, request.text);
     case 'draft-contents':

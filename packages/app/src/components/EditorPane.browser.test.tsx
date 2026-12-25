@@ -1,5 +1,5 @@
 import { MarkdownManager, sharedExtensions, stripFrontmatter } from '@inkeep/openknowledge-core';
-import { act, cleanup, screen } from '@testing-library/react';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { Editor, isMacOS } from '@tiptap/core';
 import {
   type ComponentProps,
@@ -23,6 +23,8 @@ import {
 import { page } from 'vitest/browser';
 import * as Y from 'yjs';
 import { BrainScopeBoundary } from '@/cloud-web/BrainScopeBoundary';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { registerEditor, unregisterEditor } from '@/editor/active-editor';
 import { collectImageParts } from '@/editor/composer-drop.test-helper';
 import { dispatchTagClickEvent } from '@/editor/extensions/tag-click-plugin';
@@ -58,6 +60,7 @@ import {
   setAdvertisedServerCapabilities,
 } from '@/lib/server-capabilities-store';
 import { recordTerminalOpened } from '@/lib/terminal-telemetry';
+import { toast } from '@/lib/toast';
 import {
   IN_APP_THREAD_ID,
   loadStickyAgent,
@@ -1525,6 +1528,49 @@ describe('EditorPane session-panel wiring', () => {
     expect(dock.getAttribute('data-visible')).toBe('true');
     expect(dock.getAttribute('data-launch-nonce')).toBe('none');
   });
+
+  test.each([
+    { action: 'Send', submit: true, notice: "Couldn't send your question." },
+    {
+      action: 'Add to draft',
+      submit: false,
+      notice: "Couldn't add this passage to your draft.",
+    },
+  ])(
+    'a question from the Ask AI box that no agents panel takes goes back to the box after $action, and a notice says where it is',
+    async ({ submit, notice }) => {
+      render(<BaseToaster />);
+      onTestFinished(() => act(() => toast.clearAll()));
+      await renderEditorPane();
+      onTestFinished(subscribeToActiveTerminalInput(() => false));
+      const onSettled = vi.fn();
+
+      act(() =>
+        requestAskAiAboutSelection({
+          snapshot: {
+            surface: 'wysiwyg',
+            documentPath: TEST_DOC,
+            markdown: 'run the build',
+            charLen: 13,
+            lineCount: 1,
+          },
+          note: { text: 'Is this step still needed?', mentions: [] },
+          submit,
+          onSettled,
+        }),
+      );
+
+      expect(onSettled.mock.calls).toEqual([['failed']]);
+      await waitFor(() =>
+        expect(shownNotices()).toContainEqual({
+          type: 'error',
+          title: notice,
+          description:
+            'What you wrote is there when you ask about the same passage again, until you reload.',
+        }),
+      );
+    },
+  );
 
   test('the Ask AI box hands its passage to the agents panel as one card carrying your words and the people they name, unsent', async () => {
     await renderEditorPane();

@@ -3153,8 +3153,8 @@ msgstr "المرفقات غير متاحة بعد في نوافذ الملاحظ
 msgid "Attachments could not be prepared. Try again."
 msgstr "تعذر تجهيز المرفقات. حاول مجددًا."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "تعذر تجهيز المرفقات. تم الاحتفاظ بمسودتك. حاول مجددًا."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "تعذر تجهيز المرفقات. تم الاحتفاظ بنصك. حاول مجددًا."
 
 msgid "Attachments must total under 3 MB."
 msgstr "يجب أن يقل إجمالي المرفقات عن 3 ميغابايت."
@@ -4722,6 +4722,9 @@ msgstr "تعذّرت إضافة الخاصية {propertyName} إلى {pageName}.
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "تعذّرت إضافة المهارات من {from}: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "تعذّرت إضافة هذا المقطع إلى مسودتك."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "تعذّر الرد على الدعوة. حاول مجددًا."
 
@@ -5505,6 +5508,9 @@ msgstr "تعذّر إرسال التقرير"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "تعذّر إرسال موجّهك — يرجى المحاولة مرة أخرى."
+
+msgid "Couldn't send your question."
+msgstr "تعذّر إرسال سؤالك."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "تعذّر وضع المسودة جانبًا. حاول مرة أخرى."
@@ -18668,6 +18674,9 @@ msgstr "ما تكتبه أو تنسخه أو تلصقه، ورسائلك إلى 
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "ما تكتبه أو تنسخه أو تلصقه أو تبحث عنه، وما تسأله في اسأل الذكاء الاصطناعي."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "ستجد ما كتبته عندما تسأل عن المقطع نفسه مرة أخرى، إلى أن تعيد التحميل."
 
 msgid "What's included"
 msgstr "ما الذي يتم تضمينه"

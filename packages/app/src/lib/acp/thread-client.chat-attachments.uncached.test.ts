@@ -363,7 +363,7 @@ describe('starting a chat on Desktop', () => {
 
     expect(outcome).toBe('failed');
     expect(onFailure).toHaveBeenCalledWith(
-      'Attachments could not be prepared. Your draft was kept. Try again.',
+      'Attachments could not be prepared. Your text was kept. Try again.',
       { kind: 'attachments-unavailable' },
     );
     expect(creates()).toEqual([]);

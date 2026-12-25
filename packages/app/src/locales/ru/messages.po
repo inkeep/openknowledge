@@ -3155,8 +3155,8 @@ msgstr "В окнах заметок вложения пока недоступ�
 msgid "Attachments could not be prepared. Try again."
 msgstr "Не удалось подготовить вложения. Повторите попытку."
 
-msgid "Attachments could not be prepared. Your draft was kept. Try again."
-msgstr "Не удалось подготовить вложения. Черновик сохранён. Повторите попытку."
+msgid "Attachments could not be prepared. Your text was kept. Try again."
+msgstr "Не удалось подготовить вложения. Ваш текст сохранён. Повторите попытку."
 
 msgid "Attachments must total under 3 MB."
 msgstr "Общий размер вложений должен быть меньше 3 МБ."
@@ -4724,6 +4724,9 @@ msgstr "Не удалось добавить свойство {propertyName} в 
 msgid "Couldn't add skills from {from}: {detail}"
 msgstr "Не удалось добавить навыки из {from}: {detail}"
 
+msgid "Couldn't add this passage to your draft."
+msgstr "Не удалось добавить этот фрагмент в черновик."
+
 msgid "Couldn't answer the invitation. Try again."
 msgstr "Не удалось ответить на приглашение. Повторите попытку."
 
@@ -5507,6 +5510,9 @@ msgstr "Не удалось отправить отчёт"
 
 msgid "Couldn't send your prompt — please try again."
 msgstr "Не удалось отправить запрос. Повторите попытку."
+
+msgid "Couldn't send your question."
+msgstr "Не удалось отправить ваш вопрос."
 
 msgid "Couldn’t set the draft aside. Try again."
 msgstr "Не удалось отложить черновик. Попробуйте ещё раз."
@@ -18670,6 +18676,9 @@ msgstr "То, что вы вводите, копируете или вставл
 
 msgid "What you type, copy, paste or search for, or ask Ask AI."
 msgstr "То, что вы вводите, копируете, вставляете или ищете, и то, о чём вы спрашиваете в «Спросить ИИ»."
+
+msgid "What you wrote is there when you ask about the same passage again, until you reload."
+msgstr "Написанное вами появится, когда вы снова спросите об этом же фрагменте, пока вы не перезагрузите страницу."
 
 msgid "What's included"
 msgstr "Что будет включено"
