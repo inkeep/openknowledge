@@ -69,6 +69,7 @@ const CLOUDFLARE_ERROR_KINDS = [
   'network-connection-lost',
   'cloudflare-internal',
   'cross-request-io',
+  'ended-request-promise',
   'socket-closed',
   'request-hung',
   'rpc-method-missing',
@@ -103,6 +104,7 @@ const CLOUDFLARE_MESSAGE_KINDS: ReadonlyArray<readonly [RegExp, CloudflareErrorK
   [/^Network connection lost\b/, 'network-connection-lost'],
   [/^internal error; reference = /, 'cloudflare-internal'],
   [/^Cannot perform I\/O on behalf of a different request\b/, 'cross-request-io'],
+  [/^This promise was created by a request that has since ended\b/, 'ended-request-promise'],
   [/^The socket connection is closed or was already taken\b/, 'socket-closed'],
   [
     /^The Workers runtime canceled this request because it detected that your Worker's code had hung\b/,

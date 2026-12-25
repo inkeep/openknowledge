@@ -285,6 +285,30 @@ test('keeps at most five frames, each reduced to its caller and file:line:column
   );
 });
 
+test('marks the frames that only awaited a fault and digests its message, since none of them threw it', () => {
+  const awaited = Object.assign(new Error(SENTINEL), {
+    stack: [
+      `Error: ${SENTINEL}`,
+      '    at async hp (worker.mjs:31:17278)',
+      '    at async worker.mjs:210:17094',
+      '    at new Kd (worker.mjs:4:5)',
+      '    at Object.list [as handler] (worker.mjs:6:7)',
+      `    at async Object.${SENTINEL} notes (worker.mjs:8:9)`,
+    ].join('\n'),
+  });
+  expect(loggedCause(awaited)).toStrictEqual({
+    name: 'Error',
+    stack: [
+      'async hp (worker.mjs:31:17278)',
+      'async worker.mjs:210:17094',
+      'new Kd (worker.mjs:4:5)',
+      'Object.list [as handler] (worker.mjs:6:7)',
+      'async worker.mjs:8:9',
+    ].join('\n'),
+    messageDigest: fnv1aDigest(SENTINEL),
+  });
+});
+
 test('stops adding frames before the locator passes 512 characters', () => {
   const caller = 'c'.repeat(79);
   const directory = 'd'.repeat(100);

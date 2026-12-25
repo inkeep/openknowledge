@@ -80,6 +80,7 @@ import {
 import { authorizationRefusal } from './brain-ownership.ts';
 import { withClosedResponseEnums } from './closed-response-schema.ts';
 import { withEarlierCloudAppAnswer } from './earlier-cloud-app-answers.ts';
+import { LOCATOR_FRAME } from './locator-frame.ts';
 import { carriesPollutingKey, POLLUTING_INPUT_MESSAGE } from './polluting-input.ts';
 import { answeringOperation } from './undeclared-answers.ts';
 
@@ -174,9 +175,7 @@ const REGISTERED_CODES: ReadonlySet<string> = new Set([
 const NODE_DEFECT_CODE = /^ERR_/;
 const ERROR_CLASS_NAME = /^[A-Za-z_$][\w$]{0,63}$/;
 const MAX_CAUSE_DEPTH = 8;
-const STACK_FRAME = /^\s+at (?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/;
-const LOCATOR_CALLER = /^[\w$.<>[\] ]{1,80}$/;
-const LOCATOR_FILE = /^[\w@.+:-]{1,100}(?:\/[\w@.+:-]{1,100})?:\d+:\d+$/;
+const STACK_FRAME = /^\s+at (async )?(?:(.+?) \()?(.+?):(\d+):(\d+)\)?$/;
 const MAX_LOCATOR_FRAMES = 5;
 const MAX_LOCATOR_LENGTH = 512;
 const STACK_FRAME_LINE = /^\s+at /;
@@ -298,10 +297,12 @@ function stackFrames(error: Error, stack: string): string | undefined {
 function locatorFrame(line: string): string | undefined {
   const frame = STACK_FRAME.exec(line);
   if (frame === null) return undefined;
-  const [, caller, file = '', row, column] = frame;
+  const [, awaiting = '', caller, file = '', row, column] = frame;
   const location = `${file.split(/[\\/]/).filter(Boolean).slice(-2).join('/')}:${row}:${column}`;
-  if (!LOCATOR_FILE.test(location)) return undefined;
-  return caller !== undefined && LOCATOR_CALLER.test(caller) ? `${caller} (${location})` : location;
+  const named = `${awaiting}${caller} (${location})`;
+  if (caller !== undefined && LOCATOR_FRAME.test(named)) return named;
+  const unnamed = `${awaiting}${location}`;
+  return LOCATOR_FRAME.test(unnamed) ? unnamed : undefined;
 }
 
 function throwSite(value: unknown): string | undefined {
@@ -352,7 +353,8 @@ function locatedCause(detail: PublicApiCauseDetail, cause: unknown): PublicApiCa
   const located = stack === undefined ? detail : { ...detail, stack };
   if (detail.code !== undefined || detail.runtime !== undefined) return located;
   const fault = wrappedCause(cause);
-  if (throwSite(fault) !== undefined) return located;
+  const site = throwSite(fault);
+  if (site !== undefined && !site.startsWith('async ')) return located;
   const digest = messageDigest(fault);
   if (digest !== undefined) return { ...located, messageDigest: digest };
   const frames = frameCount(fault);
