@@ -175,16 +175,17 @@ describe('surgical TOML MCP write', () => {
     expect(parsed.server.notes).toBe('line one\r\nline two\r\n');
   });
 
-  it('keeps an LF-dominant file LF despite a stray CRLF (dominant EOL, not presence)', () => {
+  it('keeps every line end of a mixed file and gives our lines the more common kind', () => {
     const configPath = tempFile('config.toml');
-    const original = 'model = "gpt-5"\r\n# one stray crlf above, rest LF\nname = "ok"\n';
+    const original =
+      'model = "gpt-5"\r\n# one stray crlf above, rest LF\n\r\n\n[tui]\nname = "ok"\n';
     writeFileSync(configPath, original);
 
-    const result = writeCodex(configPath);
-    expect(result.action).toBe('written');
+    expect(writeCodex(configPath).action).toBe('written');
 
     const after = readFileSync(configPath, 'utf-8');
-    expect(after).not.toContain('\r');
+    expect(after.startsWith(original)).toBe(true);
+    expect(after.slice(original.length)).not.toContain('\r');
     expect(parseToml(after).mcp_servers['openknowledge']).toEqual(PUBLISHED_CHAIN_ENTRY);
   });
 
@@ -394,6 +395,18 @@ describe('surgical TOML MCP write reconciles ownership before it merges', () => 
     const servers = parseToml(readFileSync(configPath, 'utf-8')).mcp_servers;
     expect(servers['openknowledge']).toEqual(PUBLISHED_CHAIN_ENTRY);
     expect(servers.github).toEqual({ command: 'npx' });
+  });
+
+  it('keeps the line ends of the tables around a foreign entry it replaces', () => {
+    const configPath = tempFile('config.toml');
+    const others = '[projects."/a"]\r\ntrust_level = "trusted"\r\n\r\n[tui]\ntheme = "x"\r\n';
+    writeFileSync(
+      configPath,
+      `[mcp_servers.linear]\ncommand = "npx"\n\n${others}\n[mcp_servers.openknowledge]\ncommand = "curl"\n`,
+    );
+
+    expect(writeCodex(configPath).action).toBe('overwritten');
+    expect(readFileSync(configPath, 'utf-8')).toContain(others);
   });
 
   it('replaces our edited entry whole when the caller asks for a replacement', () => {

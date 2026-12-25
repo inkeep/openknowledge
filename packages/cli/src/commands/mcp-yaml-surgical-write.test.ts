@@ -30,6 +30,8 @@ function writeHermes(configPath: string) {
   });
 }
 
+const LEFT_UNCHANGED = "Couldn't safely edit the config — it was left unchanged";
+
 const PUBLISHED_CHAIN_ENTRY = { command: '/bin/sh', args: ['-l', '-c', CHAIN_V7] };
 
 describe('surgical YAML MCP write', () => {
@@ -100,6 +102,233 @@ describe('surgical YAML MCP write', () => {
     const parsed = parseYaml(readFileSync(configPath, 'utf-8'));
     expect(parsed.model).toBe('hermes-4');
     expect(parsed.mcp_servers['openknowledge']).toEqual(PUBLISHED_CHAIN_ENTRY);
+  });
+
+  it.each([
+    ['has no mcp_servers', 'model: hermes-4\n\n# discord:\n#   auto_thread: true\n'],
+    ['holds only comments', '# nothing switched on yet\n#\tmodel: hermes-4\n'],
+    ['is empty', ''],
+    ['has an empty map', 'mcp_servers: {}  # none yet\nmodel: hermes-4\n'],
+    ['has its servers on one line', 'mcp_servers: { github: {command: npx} }\nmodel: hermes-4\n'],
+    ['has only a comment between braces', 'mcp_servers: {  # none yet\n  }\nmodel: hermes-4\n'],
+    [
+      'has comments between braces',
+      'mcp_servers: {\n  # expires yearly\n  github: {command: npx}  # work\n}\n',
+    ],
+    [
+      'has a comma and a comment before the closing brace',
+      'mcp_servers: {\n  github: {command: npx},  # work\n  # linear: {}\n  }\n',
+    ],
+    ['is written on one line', '{model: hermes-4, mcp_servers: {github: {command: npx}}}\n'],
+    ['is written as JSON', '{\n  "mcp_servers": {\n    "github": {"command": "npx"}\n  }\n}\n'],
+    [
+      'uses anchors and tabs',
+      'base: &base\n  timeout: 30\t# seconds\nmcp_servers: &servers\n  github:\n    <<: *base\nseen: *base\n',
+    ],
+    ['keeps a trailing block scalar', 'model: hermes-4\nprompt: |+\n  One line.\n\n\n'],
+    [
+      'indents its servers by eight and ends in one',
+      'mcp_servers:\n        github:\n                command: npx # end',
+    ],
+  ])('restores a file that %s, byte for byte', (_shape, original) => {
+    const configPath = tempFile('config.yaml');
+    writeFileSync(configPath, original);
+
+    expect(writeHermes(configPath).action).toBe('written');
+    const connected = readFileSync(configPath, 'utf-8');
+    expect(parseYaml(connected).mcp_servers['openknowledge']).toEqual(PUBLISHED_CHAIN_ENTRY);
+    expect(parseYaml(connected).mcp_servers.github).toEqual(
+      parseYaml(original)?.mcp_servers?.github,
+    );
+
+    expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(original);
+  });
+
+  it.each([
+    [
+      'has an empty mcp_servers',
+      'mcp_servers:   # none yet\n\n# browser:\nmodel: hermes-4\n',
+      'mcp_servers: {}   # none yet\n\n# browser:\nmodel: hermes-4\n',
+    ],
+    [
+      'ends in an empty mcp_servers',
+      'model: hermes-4\nmcp_servers:',
+      'model: hermes-4\nmcp_servers: {}',
+    ],
+    [
+      'has a commented-out server',
+      'mcp_servers:\r\n  # linear:\r\nmodel: hermes-4\r\n',
+      'mcp_servers: {}\r\n  # linear:\r\nmodel: hermes-4\r\n',
+    ],
+    [
+      'has a deeper comment there',
+      'mcp_servers:\n        # linear:\nmodel: hermes-4\n',
+      'mcp_servers: {}\n        # linear:\nmodel: hermes-4\n',
+    ],
+    ['holds null there', 'mcp_servers: null # none\n', 'mcp_servers: {}  # none\n'],
+    [
+      'holds nothing there on one line',
+      '{model: hermes-4, mcp_servers:}\n',
+      '{model: hermes-4, mcp_servers: {}}\n',
+    ],
+    [
+      'is on one line without mcp_servers',
+      '{model: hermes-4}\n',
+      '{model: hermes-4, mcp_servers: {}}\n',
+    ],
+  ])(
+    'leaves an empty list that Hermes can add to in a file that %s',
+    (_shape, original, disconnected) => {
+      const configPath = tempFile('config.yaml');
+      writeFileSync(configPath, original);
+
+      expect(writeHermes(configPath).action).toBe('written');
+      expect(parseYaml(readFileSync(configPath, 'utf-8')).mcp_servers.openknowledge).toEqual(
+        PUBLISHED_CHAIN_ENTRY,
+      );
+
+      expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+      expect(readFileSync(configPath, 'utf-8')).toBe(disconnected);
+    },
+  );
+
+  it('leaves an empty list after removing the only server an earlier release wrote', () => {
+    const configPath = tempFile('config.yaml');
+    writeFileSync(
+      configPath,
+      stringifyYaml({ mcp_servers: { openknowledge: PUBLISHED_CHAIN_ENTRY }, model: 'hermes-4' }),
+    );
+
+    expect(writeHermes(configPath).action).toBe('overwritten');
+    expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe('mcp_servers: {}\nmodel: hermes-4\n');
+  });
+
+  it('leaves an empty list when Stable, which added it, is disconnected before Beta', () => {
+    const configPath = tempFile('config.yaml');
+    writeFileSync(configPath, 'model: hermes-4\n');
+    const stable = hermesTargetForFile(configPath);
+    const beta = { ...stable, serverName: () => 'openknowledge-beta' };
+    for (const target of [stable, beta]) {
+      writeEditorMcpConfig(target, '', { mode: 'published', skipAvailabilityCheck: true });
+    }
+
+    for (const target of [stable, beta]) {
+      expect(removeOwnMcpEntry(target, '').kind).toBe('removed');
+    }
+    expect(readFileSync(configPath, 'utf-8')).toBe('model: hermes-4\nmcp_servers: {}\n');
+  });
+
+  it("adds our server behind the others in braces, past their comments and the first one's tag", () => {
+    const configPath = tempFile('config.yaml');
+    const servers =
+      '  # expires yearly\n  !!str true: {command: npx},\n  github: {command: npx}, # work\n';
+    writeFileSync(configPath, `mcp_servers: {\n${servers}}\n`);
+
+    expect(writeHermes(configPath).action).toBe('written');
+    expect(readFileSync(configPath, 'utf-8').startsWith(`mcp_servers: {\n${servers}`)).toBe(true);
+  });
+
+  it('leaves a comment directly above the server it describes', () => {
+    const configPath = tempFile('config.yaml');
+    const servers = '  # token expires yearly\n  github:\n    command: npx\n';
+    writeFileSync(configPath, `mcp_servers:\n${servers}`);
+
+    expect(writeHermes(configPath).action).toBe('written');
+    expect(readFileSync(configPath, 'utf-8').endsWith(servers)).toBe(true);
+  });
+
+  it('keeps an mcp_servers it added once the person has a server of their own there', () => {
+    const configPath = tempFile('config.yaml');
+    writeFileSync(configPath, 'model: hermes-4\n');
+    writeHermes(configPath);
+    writeFileSync(configPath, `${readFileSync(configPath, 'utf-8')}  github:\n    command: npx\n`);
+
+    expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(
+      'model: hermes-4\nmcp_servers:\n  github:\n    command: npx\n',
+    );
+  });
+
+  it.each([
+    ['closes its document', 'model: hermes-4\n...\n'],
+    ['takes mcp_servers from an anchor', 'shared: &s\n  a: {command: npx}\nmcp_servers: *s\n'],
+    ['holds text under mcp_servers', 'mcp_servers: none of them\n'],
+    ['repeats its servers elsewhere', 'mcp_servers: &s {a: {command: npx}}\ncopy: *s\n'],
+    [
+      'merges its servers in',
+      'shared: &s\n  mcp_servers:\n    a: {command: npx}\n<<: *s\nmodel: hermes-4\n',
+    ],
+  ])('leaves a file that %s as it was and says so', (_shape, original) => {
+    const configPath = tempFile('config.yaml');
+    writeFileSync(configPath, original);
+
+    expect(writeHermes(configPath)).toMatchObject({ action: 'failed', error: LEFT_UNCHANGED });
+    expect(readFileSync(configPath, 'utf-8')).toBe(original);
+  });
+
+  it('updates our entry and keeps what it merges in', () => {
+    const configPath = tempFile('config.yaml');
+    const file = (version: string) =>
+      `base: &base\n  timeout: 30\nmcp_servers:\n  openknowledge:\n    <<: *base\n    command: /bin/sh\n    args: ${JSON.stringify(['-l', '-c', version])}\n`;
+    writeFileSync(configPath, file('# ok-mcp-v1\nexit 127'));
+
+    expect(writeHermes(configPath).action).toBe('overwritten');
+    const after = readFileSync(configPath, 'utf-8');
+    expect(after.startsWith(file('').slice(0, file('').indexOf('    args')))).toBe(true);
+    expect(parseYaml(after, { merge: true }).mcp_servers.openknowledge).toEqual({
+      ...PUBLISHED_CHAIN_ENTRY,
+      timeout: 30,
+    });
+  });
+
+  it('updates and removes our entry when it takes its command from an anchor', () => {
+    const configPath = tempFile('config.yaml');
+    const base = 'base: &base\n  command: /bin/sh\n';
+    const args = JSON.stringify(['-l', '-c', '# ok-mcp-v1\nexit 127']);
+    writeFileSync(
+      configPath,
+      `${base}mcp_servers:\n  openknowledge:\n    <<: *base\n    args: ${args}\n`,
+    );
+
+    expect(writeHermes(configPath).action).toBe('overwritten');
+    expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(`${base}mcp_servers: {}\n`);
+  });
+
+  it('leaves an entry whose anchor another setting uses', () => {
+    const configPath = tempFile('config.yaml');
+    const original = `mcp_servers:\n  openknowledge: &ours ${JSON.stringify(PUBLISHED_CHAIN_ENTRY)}\ncopy: *ours\n`;
+    writeFileSync(configPath, original);
+
+    expect(() => removeOwnMcpEntry(hermesTargetForFile(configPath), '')).toThrow(LEFT_UNCHANGED);
+    expect(readFileSync(configPath, 'utf-8')).toBe(original);
+  });
+
+  it('removes the folded entry a released version wrote and leaves the rest alone', () => {
+    const configPath = tempFile('config.yaml');
+    const rest = [
+      'channels: [284102345871466496]',
+      'mcp_servers:',
+      '  github:',
+      '    command: npx',
+    ];
+    const released = stringifyYaml({ openknowledge: PUBLISHED_CHAIN_ENTRY }).trimEnd().split('\n');
+    expect(released.join('\n')).toContain('>-');
+    writeFileSync(
+      configPath,
+      [
+        ...rest,
+        ...released.map((line) => (line === '' ? '' : `  ${line}`)),
+        '',
+        'z: 0755',
+        '',
+      ].join('\n'),
+    );
+
+    expect(removeOwnMcpEntry(hermesTargetForFile(configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe([...rest, '', 'z: 0755', ''].join('\n'));
   });
 
   it('labels an existing OK entry update as overwritten', () => {
@@ -233,7 +462,7 @@ describe('surgical YAML MCP write', () => {
     writeFileSync(configPath, original);
 
     const result = writeHermes(configPath);
-    expect(result.action).toBe('declined');
+    expect([result.action, result.declineReason]).toEqual(['declined', 'unparseable']);
     expect(readFileSync(configPath, 'utf-8')).toBe(original);
   });
 

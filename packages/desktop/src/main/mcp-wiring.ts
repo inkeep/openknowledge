@@ -9,6 +9,7 @@ import {
 import { dirname, join } from 'node:path';
 import {
   buildMcpConfigDeclineEvent,
+  CONFIG_LEFT_UNCHANGED,
   type EditorMcpTarget,
   editorConfigPathDisplay,
   editorEntryLocator,
@@ -496,7 +497,8 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
         }),
       });
     }
-    if (failedResults.length > 0) {
+    const worthARetry = failedResults.filter((r) => r.error !== CONFIG_LEFT_UNCHANGED);
+    if (worthARetry.length > 0) {
       logger.info('partial failure — marker not written; dialog will re-fire next boot');
       logIpcError({
         event: 'ipc.error',
@@ -504,9 +506,9 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
         reason: 'partial-write-failure',
         handler: 'mcpWiringConfirm',
         cause: {
-          failedCount: failedResults.length,
+          failedCount: worthARetry.length,
           totalCount: results.length,
-          failures: failedResults.map((r) => ({
+          failures: worthARetry.map((r) => ({
             editor: r.editorId,
             configPath: r.configPath,
             error: r.error ?? null,
@@ -515,7 +517,7 @@ export function runMcpWiringOnFirstLaunch(opts: RunMcpWiringFirstLaunchOpts): Ru
       });
       return {
         ok: false,
-        error: formatPartialFailureMessage(failedResults, results.length),
+        error: formatPartialFailureMessage(worthARetry, results.length),
       };
     }
 

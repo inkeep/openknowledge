@@ -210,6 +210,26 @@ describe('moving OpenKnowledge entries from the retired MCP server key', () => {
     );
   });
 
+  it('moves or drops only the old Hermes entry and keeps every other byte', () => {
+    const target = entryTargets().find((candidate) => candidate.id === 'hermes');
+    if (target === undefined) throw new Error('hermes target missing');
+    const args = `[ "-l",  "-c", ${JSON.stringify(TODAYS_ENTRY.args[2])} ]`;
+    const entry = (name: string, note = '') =>
+      `    ${name}:${note}\n        command: /bin/sh\n        args: ${args}\n`;
+    const head = 'channels: [284102345871466496]   # two rooms\nmcp_servers:\n';
+    const tail = '    linear:   {command: npx}\n\n# discord:\nfile_mode: 0755\n';
+
+    const moved = seed(target, `${head}${entry('"open-knowledge"', '  # note')}${tail}`);
+    writeEditorMcpConfig(target, '', SETUP, home);
+    const after = readFileSync(moved, 'utf-8');
+    expect(after.startsWith(`${head}    openknowledge:  # note\n`)).toBe(true);
+    expect(after.endsWith(tail)).toBe(true);
+
+    writeFileSync(moved, after.replace(tail, `${entry('open-knowledge')}${tail}`));
+    writeEditorMcpConfig(target, '', SETUP, home);
+    expect(readFileSync(moved, 'utf-8')).toBe(after);
+  });
+
   it.each(['claude', 'cursor', 'codex', 'opencode'] as const)(
     '%s: explicit project setup moves the legacy entry',
     (id) => {

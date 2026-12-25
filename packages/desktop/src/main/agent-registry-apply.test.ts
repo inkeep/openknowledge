@@ -215,6 +215,7 @@ function makeSurfaces(
         return editors.map((editorId) => ({
           editorId,
           action: overrides.userWriteAction ?? ('written' as const),
+          ...(overrides.userWriteAction === 'failed' ? { error: 'disk full' } : {}),
         }));
       },
       removeUserMcpEntry: (editorId) => {
@@ -391,6 +392,27 @@ describe('applyIntents on the desktop host', () => {
       errorId: 'executor-threw',
     });
     expect(actionFor(report, CLAUDE_USER_MCP)?.action).toBe('written');
+  });
+
+  test.each(['user', 'project'] as const)('logs why a %s MCP write failed', async (scope) => {
+    const satisfier = scope === 'user' ? CLAUDE_USER_MCP : CLAUDE_PROJECT_MCP;
+    const warn = vi.fn();
+    const { report } = await applyIntents(
+      { intents: [want(satisfier)] },
+      {
+        surfaces: makeSurfaces({ userWriteAction: 'failed', projectWriteAction: 'failed' }),
+        projectDir: BRAIN,
+        logger: { warn },
+        snapshot: async () => snapshotWith({ [satisfier]: 'absent' }),
+      },
+    );
+
+    expect(actionFor(report, satisfier)?.errorId).toBe('write-failed');
+    expect(warn).toHaveBeenCalledWith('MCP config write failed', {
+      channel: 'ok:integrations:dispatch',
+      editor: 'claude',
+      reason: 'disk full',
+    });
   });
 
   test.each(['user', 'project'] as const)(

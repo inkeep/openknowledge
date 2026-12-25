@@ -37,8 +37,13 @@ function missing(): ExecutedOutcome {
   return { action: 'skipped_missing', errorId: 'surface-missing' };
 }
 
-function logWriteFailure(editor: EditorId, path: string, reason: string | undefined): void {
-  getLogger('agent-integrations-apply').warn({ editor, path, reason }, 'skill write failed');
+function logWriteFailure(
+  editor: EditorId,
+  path: string,
+  reason: string | undefined,
+  written: 'skill' | 'MCP config' = 'skill',
+): void {
+  getLogger('agent-integrations-apply').warn({ editor, path, reason }, `${written} write failed`);
 }
 
 function unwritable(): ExecutedOutcome {
@@ -123,6 +128,7 @@ async function applyUserMcp(
     case 'skipped-flag':
       return unwritable();
     default:
+      logWriteFailure(editor, result.configPath, result.error, 'MCP config');
       return fail();
   }
 }
@@ -155,6 +161,7 @@ function applyProjectMcp(
     case 'skipped-flag':
       return unwritable();
     default:
+      logWriteFailure(editor, result.configPath, result.error, 'MCP config');
       return fail();
   }
 }

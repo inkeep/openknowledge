@@ -1,4 +1,4 @@
-import { closeSync, openSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, openSync, rmdirSync, statSync, unlinkSync } from 'node:fs';
 import { sleep } from '../utils/sleep.ts';
 
 export interface WithFileLockOptions {
@@ -48,9 +48,11 @@ export async function withFileLock<T>(
       if (code !== 'EEXIST') throw err;
 
       let ageMs: number | undefined;
+      let removeLock = unlinkSync;
       try {
         const st = statSync(lockPath);
         ageMs = Date.now() - st.mtimeMs;
+        if (st.isDirectory()) removeLock = rmdirSync;
       } catch {
         continue;
       }
@@ -63,7 +65,7 @@ export async function withFileLock<T>(
           staleThresholdMs,
         });
         try {
-          unlinkSync(lockPath);
+          removeLock(lockPath);
           cleared = true;
         } catch {}
       }
@@ -118,9 +120,11 @@ export function withFileLockSync<T>(
       if (code !== 'EEXIST') throw err;
 
       let ageMs: number | undefined;
+      let removeLock = unlinkSync;
       try {
         const st = statSync(lockPath);
         ageMs = Date.now() - st.mtimeMs;
+        if (st.isDirectory()) removeLock = rmdirSync;
       } catch {
         continue;
       }
@@ -133,7 +137,7 @@ export function withFileLockSync<T>(
           staleThresholdMs,
         });
         try {
-          unlinkSync(lockPath);
+          removeLock(lockPath);
           cleared = true;
         } catch {}
       }

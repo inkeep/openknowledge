@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -15,6 +15,11 @@ beforeEach(() => {
 afterEach(() => {
   if (existsSync(testDir)) rmSync(testDir, { recursive: true, force: true });
 });
+
+const LOCK_FORMS = [
+  ['lockfile', () => writeFileSync(lockPath, '', { mode: 0o600 })],
+  ['lock directory of another program', () => mkdirSync(lockPath)],
+] as const;
 
 describe('withFileLock — sequential', () => {
   test('runs fn, returns its result, removes the lockfile', async () => {
@@ -62,23 +67,26 @@ describe('withFileLock — concurrent', () => {
 });
 
 describe('withFileLock — stale-lock recovery', () => {
-  test('force-clears a lockfile whose mtime is older than 2 * timeoutMs', async () => {
-    writeFileSync(lockPath, '', { mode: 0o600 });
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(lockPath, ancient, ancient);
+  test.each(LOCK_FORMS)(
+    'force-clears a %s whose mtime is older than 2 * timeoutMs',
+    async (_form, hold) => {
+      hold();
+      const ancient = new Date('2000-01-01T00:00:00Z');
+      utimesSync(lockPath, ancient, ancient);
 
-    const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
-    const result = await withFileLock(lockPath, async () => 'acquired', {
-      timeoutMs: 200,
-      onWarn: (message, context) => warnings.push({ message, context }),
-    });
+      const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
+      const result = await withFileLock(lockPath, async () => 'acquired', {
+        timeoutMs: 60_000,
+        onWarn: (message, context) => warnings.push({ message, context }),
+      });
 
-    expect(result).toBe('acquired');
-    expect(existsSync(lockPath)).toBe(false);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toBe('cleared stale file lock');
-    expect(warnings[0]?.context.lockPath).toBe(lockPath);
-  });
+      expect(result).toBe('acquired');
+      expect(existsSync(lockPath)).toBe(false);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.message).toBe('cleared stale file lock');
+      expect(warnings[0]?.context.lockPath).toBe(lockPath);
+    },
+  );
 
   test('onWarn that throws propagates the exception (no silent swallow)', async () => {
     writeFileSync(lockPath, '', { mode: 0o600 });
@@ -164,23 +172,26 @@ describe('withFileLockSync — sequential', () => {
 });
 
 describe('withFileLockSync — stale-lock recovery', () => {
-  test('force-clears a lockfile whose mtime is older than 2 * timeoutMs', () => {
-    writeFileSync(lockPath, '', { mode: 0o600 });
-    const ancient = new Date('2000-01-01T00:00:00Z');
-    utimesSync(lockPath, ancient, ancient);
+  test.each(LOCK_FORMS)(
+    'force-clears a %s whose mtime is older than 2 * timeoutMs',
+    (_form, hold) => {
+      hold();
+      const ancient = new Date('2000-01-01T00:00:00Z');
+      utimesSync(lockPath, ancient, ancient);
 
-    const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
-    const result = withFileLockSync(lockPath, () => 'acquired', {
-      timeoutMs: 200,
-      onWarn: (message, context) => warnings.push({ message, context }),
-    });
+      const warnings: Array<{ message: string; context: Record<string, unknown> }> = [];
+      const result = withFileLockSync(lockPath, () => 'acquired', {
+        timeoutMs: 60_000,
+        onWarn: (message, context) => warnings.push({ message, context }),
+      });
 
-    expect(result).toBe('acquired');
-    expect(existsSync(lockPath)).toBe(false);
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.message).toBe('cleared stale file lock');
-    expect(warnings[0]?.context.lockPath).toBe(lockPath);
-  });
+      expect(result).toBe('acquired');
+      expect(existsSync(lockPath)).toBe(false);
+      expect(warnings).toHaveLength(1);
+      expect(warnings[0]?.message).toBe('cleared stale file lock');
+      expect(warnings[0]?.context.lockPath).toBe(lockPath);
+    },
+  );
 
   test('staleThresholdMs clears a lock younger than 2 * timeoutMs before the wait runs out', () => {
     writeFileSync(lockPath, '', { mode: 0o600 });

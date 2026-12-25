@@ -7,10 +7,9 @@ import {
   type McpLauncherDeclineReason,
   OK_CHANNEL_ENV,
 } from '@inkeep/openknowledge-core';
-import { atomicWriteFileSync, withFileLockSync } from '@inkeep/openknowledge-core/server';
-import { applyEdits as applyJsoncEdits, getNodeValue, modify as modifyJsonc } from 'jsonc-parser';
+import { atomicWriteFileSync } from '@inkeep/openknowledge-core/server';
+import { getNodeValue } from 'jsonc-parser';
 import { stringify as stringifyToml } from 'smol-toml';
-import { isCollection, parseDocument, stringify as stringifyYaml } from 'yaml';
 import { buildPiExtensionSource } from '../integrations/pi-extension.ts';
 import { assertBrainPathSafe } from '../integrations/write-brain-skill.ts';
 import { debugNativeLoadFailure } from '../native/load-native-config.ts';
@@ -22,6 +21,8 @@ import {
 } from '../native/toml-config-engine.ts';
 import { configFileDeclineReason } from '../utils/config-file-error.ts';
 import { isObject } from '../utils/is-object.ts';
+import { withConfigFileLock } from './config-lock.ts';
+import { keepLineEndings, splitBom } from './config-text.ts';
 import {
   ALL_EDITOR_IDS,
   droppedManagedKeys,
@@ -36,7 +37,7 @@ import {
   resolveEditorTargets,
   userMcpTarget,
 } from './editors.ts';
-import { detectJsonIndent, existingFileMode, isCrlfDominant } from './jsonc-surgical.ts';
+import { existingFileMode, surgicalJsonDelete, surgicalJsonSet } from './jsonc-surgical.ts';
 import { moveRetiredKeysAtPath, moveRetiredPiExtensionFiles } from './mcp-config-key-move.ts';
 import {
   classifyExistingMcpEntry,
@@ -47,6 +48,7 @@ import {
   readServerContainer,
   serverMapPath,
 } from './mcp-entry-classification.ts';
+import { parseYamlConfig, setYamlServer } from './yaml-surgical.ts';
 
 function writeJsonConfig(path: string, config: Record<string, unknown>): void {
   atomicWriteFileSync(path, `${JSON.stringify(config, null, 2)}\n`);
@@ -54,11 +56,6 @@ function writeJsonConfig(path: string, config: Record<string, unknown>): void {
 
 function writeTomlConfig(path: string, config: Record<string, unknown>): void {
   const serialized = stringifyToml(config);
-  atomicWriteFileSync(path, serialized.endsWith('\n') ? serialized : `${serialized}\n`);
-}
-
-function writeYamlConfig(path: string, config: Record<string, unknown>): void {
-  const serialized = stringifyYaml(config);
   atomicWriteFileSync(path, serialized.endsWith('\n') ? serialized : `${serialized}\n`);
 }
 
@@ -146,39 +143,21 @@ function upsertJsonMcpConfig(
     return { kind: pruneOnly ? 'unchanged' : 'overwritten' };
   }
 
-  const hasBom = raw.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? raw.slice(1) : raw;
-  const eol = body.includes('\r\n') ? '\r\n' : '\n';
-  const formattingOptions = { ...detectJsonIndent(body), eol };
   const entryPath = serverMapPath(topLevelKey, subKey, serverName);
-  let editedBody = body;
-  if (pruneOnly) {
-    const current = isObject(existing) ? existing : undefined;
-    for (const key of droppedManagedKeys(current, entry)) {
-      const edits = modifyJsonc(
-        editedBody,
-        [...entryPath, key],
-        managedEntryValue(key, current, entry),
-        { formattingOptions },
-      );
-      editedBody = applyJsoncEdits(editedBody, edits);
-    }
-  } else if (entryExists && !replaceEntry && entryCarriesOwnChain(existing)) {
-    const current = isObject(existing) ? existing : undefined;
-    for (const key of managedKeys) {
-      const edits = modifyJsonc(
-        editedBody,
-        [...entryPath, key],
-        managedEntryValue(key, current, entry),
-        { formattingOptions },
-      );
-      editedBody = applyJsoncEdits(editedBody, edits);
+  let newText = raw;
+  if (pruneOnly || (entryExists && !replaceEntry && entryCarriesOwnChain(existing))) {
+    const current = isObject(existing) ? existing : {};
+    for (const key of pruneOnly ? droppedManagedKeys(current, entry) : managedKeys) {
+      const next = managedEntryValue(key, current, entry);
+      if (jsonValueEqual(current[key], next)) continue;
+      newText =
+        next === undefined
+          ? surgicalJsonDelete(newText, [...entryPath, key]).text
+          : surgicalJsonSet(newText, [...entryPath, key], next);
     }
   } else {
-    const edits = modifyJsonc(editedBody, entryPath, entry, { formattingOptions });
-    editedBody = applyJsoncEdits(editedBody, edits);
+    newText = surgicalJsonSet(raw, entryPath, entry);
   }
-  const newText = `${hasBom ? '\uFEFF' : ''}${editedBody}`;
   if (newText !== raw) {
     atomicWriteFileSync(configPath, newText, { mode: existingFileMode(configPath) });
   }
@@ -217,12 +196,10 @@ function upsertTomlMcpConfig(
     return { kind: 'written' };
   }
 
-  const hasBom = raw.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? raw.slice(1) : raw;
-  const crlfDominant = isCrlfDominant(body);
-  const wantTrailingNewline = blank || body.endsWith('\n');
+  const { bom, body } = splitBom(raw);
 
   let result: TomlUpsertResult;
+  let source = body;
   let replacing = false;
   try {
     const existing = existingTomlEntry(engine, body, topLevelKey, serverName);
@@ -239,7 +216,8 @@ function upsertTomlMcpConfig(
     } else {
       const plan = tomlWritePlan(existing, entry, replaceEntry);
       replacing = plan.kind === 'replace';
-      let base = replacing ? engine.removeEntry(body, serverName).text : body;
+      if (replacing) source = keepLineEndings(body, engine.removeEntry(body, serverName).text);
+      let base = source;
       if (plan.kind === 'merge') {
         for (const key of plan.prune) {
           const next = managedEntryValue(key, existing, entry);
@@ -256,16 +234,7 @@ function upsertTomlMcpConfig(
     return { kind: 'declined', reason: 'unparseable' };
   }
 
-  let text = result.text;
-  if (wantTrailingNewline) {
-    if (!text.endsWith('\n')) text = `${text}\n`;
-  } else {
-    text = text.replace(/\n+$/, '');
-  }
-  if (crlfDominant) {
-    text = text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-  }
-  const newText = `${hasBom ? '\uFEFF' : ''}${text}`;
+  const newText = `${bom}${keepLineEndings(source, result.text)}`;
 
   if (newText !== raw) {
     atomicWriteFileSync(configPath, newText, { mode: existingFileMode(configPath) });
@@ -320,64 +289,30 @@ function upsertYamlMcpConfig(
       return { kind: 'declined', reason: configFileDeclineReason(err) };
     }
   }
-  if (raw.trim() === '') {
-    if (pruneOnly) return { kind: 'unchanged' };
-    writeYamlConfig(configPath, { [topLevelKey]: { [serverName]: entry } });
-    return { kind: 'written' };
-  }
   if (Buffer.byteLength(raw, 'utf-8') > JSON_CONFIG_MAX_BYTES) {
     return { kind: 'declined', reason: 'oversize' };
   }
-
-  const hasBom = raw.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? raw.slice(1) : raw;
-  const doc = parseDocument(body);
+  const doc = parseYamlConfig(splitBom(raw).body);
   if (doc.errors.length > 0) return { kind: 'declined', reason: 'unparseable' };
 
-  const path = [topLevelKey, serverName];
-  const entryExists = doc.hasIn(path);
-  if (doc.hasIn([topLevelKey]) && !isCollection(doc.getIn([topLevelKey], true))) {
-    doc.deleteIn([topLevelKey]);
-  }
-  const existingEntryNode = doc.getIn(path, true);
+  const container = doc.toJS()?.[topLevelKey];
+  const existing = isObject(container) ? container[serverName] : undefined;
+  const entryExists = existing !== undefined;
   const mergeInPlace =
-    entryExists &&
-    isCollection(existingEntryNode) &&
-    (replaceEntry
-      ? isReclaimableOwnEntry(existingEntryNode.toJSON())
-      : entryCarriesOwnChain(existingEntryNode.toJSON()));
-  if (pruneOnly) {
-    if (entryExists && isCollection(existingEntryNode)) {
-      const current = existingEntryNode.toJSON();
-      for (const key of droppedManagedKeys(current, entry)) {
-        const next = managedEntryValue(key, current, entry);
-        if (next === undefined) doc.deleteIn([...path, key]);
-        else doc.setIn([...path, key], doc.createNode(next));
-      }
-    }
-  } else if (mergeInPlace) {
-    const current = existingEntryNode.toJSON();
-    for (const key of managedEntryKeys(entry)) {
-      const next = managedEntryValue(key, current, entry);
-      if (next === undefined) doc.deleteIn([...path, key]);
-      else doc.setIn([...path, key], doc.createNode(next));
-    }
-  } else {
-    doc.setIn(path, doc.createNode(entry));
-  }
+    isObject(existing) &&
+    (pruneOnly ||
+      (replaceEntry ? isReclaimableOwnEntry(existing) : entryCarriesOwnChain(existing)));
+  if (pruneOnly && !mergeInPlace) return { kind: 'unchanged' };
 
-  let text = doc.toString();
-  const crlfDominant = isCrlfDominant(body);
-  const wantTrailingNewline = body.endsWith('\n');
-  if (wantTrailingNewline) {
-    if (!text.endsWith('\n')) text = `${text}\n`;
-  } else {
-    text = text.replace(/\n+$/, '');
+  const desired = mergeInPlace ? { ...existing } : entry;
+  if (mergeInPlace) {
+    for (const key of pruneOnly ? droppedManagedKeys(existing, entry) : managedEntryKeys(entry)) {
+      const next = managedEntryValue(key, existing, entry);
+      if (next === undefined) delete desired[key];
+      else desired[key] = next;
+    }
   }
-  if (crlfDominant) {
-    text = text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-  }
-  const newText = `${hasBom ? '\uFEFF' : ''}${text}`;
+  const newText = setYamlServer(raw, topLevelKey, serverName, desired);
 
   if (newText !== raw) {
     atomicWriteFileSync(configPath, newText, { mode: existingFileMode(configPath) });
@@ -535,76 +470,69 @@ export function writeEditorMcpConfig(
   } = { action: 'written' };
   let lockErr: Error | undefined;
   try {
-    withFileLockSync(
-      `${configPath}.lock`,
-      () => {
-        const writePath = resolveHarnessWritePaths(configPath).writePath;
-        if (!pruneOnly) mkdirSync(dirname(writePath), { recursive: true });
-        if (oss) {
-          const current = classifyExistingMcpEntry(target, cwd, home, writePath, serverName);
-          if (current.kind === 'decline') {
-            captured.action = 'declined';
-            captured.declineReason = current.reason;
-            return;
-          }
-          if (
-            current.kind === 'foreign' ||
-            (current.kind === 'present' && !isReclaimableOwnEntry(current.entry))
-          )
-            throw new Error(
-              'The openknowledge-oss entry has been changed or belongs to another installation. Move it aside before reconnecting OpenKnowledge-OSS.',
-            );
-        }
-        const moved = moveRetiredKeysAtPath(writePath, target, serverName);
-        if (moved.kind === 'declined') {
+    withConfigFileLock(configPath, () => {
+      const writePath = resolveHarnessWritePaths(configPath).writePath;
+      if (!pruneOnly) mkdirSync(dirname(writePath), { recursive: true });
+      if (oss) {
+        const current = classifyExistingMcpEntry(target, cwd, home, writePath, serverName);
+        if (current.kind === 'decline') {
           captured.action = 'declined';
-          captured.declineReason = moved.reason;
+          captured.declineReason = current.reason;
           return;
         }
-        if (target.format === 'toml') {
-          const tomlOutcome = upsertTomlMcpConfig(
-            getTomlConfigEngine(),
-            writePath,
-            target.topLevelKey,
-            serverName,
-            targetEntry,
-            installOptions.replaceEntry === true,
-            installOptions.pruneOnly === true,
+        if (
+          current.kind === 'foreign' ||
+          (current.kind === 'present' && !isReclaimableOwnEntry(current.entry))
+        )
+          throw new Error(
+            'The openknowledge-oss entry has been changed or belongs to another installation. Move it aside before reconnecting OpenKnowledge-OSS.',
           );
-          captured.action = tomlOutcome.kind;
-          if (tomlOutcome.kind === 'declined') captured.declineReason = tomlOutcome.reason;
-          return;
-        }
-        if (target.format === 'yaml') {
-          const yamlOutcome = upsertYamlMcpConfig(
-            writePath,
-            target.topLevelKey,
-            serverName,
-            targetEntry,
-            installOptions.replaceEntry === true,
-            installOptions.pruneOnly === true,
-          );
-          captured.action = yamlOutcome.kind;
-          if (yamlOutcome.kind === 'declined') captured.declineReason = yamlOutcome.reason;
-          return;
-        }
-        const outcome = upsertJsonMcpConfig(
+      }
+      const moved = moveRetiredKeysAtPath(writePath, target, serverName);
+      if (moved.kind === 'declined') {
+        captured.action = 'declined';
+        captured.declineReason = moved.reason;
+        return;
+      }
+      if (target.format === 'toml') {
+        const tomlOutcome = upsertTomlMcpConfig(
+          getTomlConfigEngine(),
           writePath,
           target.topLevelKey,
           serverName,
           targetEntry,
-          target.serverMapSubKey,
           installOptions.replaceEntry === true,
           installOptions.pruneOnly === true,
         );
-        captured.action = outcome.kind;
-        if (outcome.kind === 'declined') captured.declineReason = outcome.reason;
-      },
-      {
-        onWarn: (message, context) =>
-          process.stderr.write(`[openknowledge] ${message} ${JSON.stringify(context)}\n`),
-      },
-    );
+        captured.action = tomlOutcome.kind;
+        if (tomlOutcome.kind === 'declined') captured.declineReason = tomlOutcome.reason;
+        return;
+      }
+      if (target.format === 'yaml') {
+        const yamlOutcome = upsertYamlMcpConfig(
+          writePath,
+          target.topLevelKey,
+          serverName,
+          targetEntry,
+          installOptions.replaceEntry === true,
+          installOptions.pruneOnly === true,
+        );
+        captured.action = yamlOutcome.kind;
+        if (yamlOutcome.kind === 'declined') captured.declineReason = yamlOutcome.reason;
+        return;
+      }
+      const outcome = upsertJsonMcpConfig(
+        writePath,
+        target.topLevelKey,
+        serverName,
+        targetEntry,
+        target.serverMapSubKey,
+        installOptions.replaceEntry === true,
+        installOptions.pruneOnly === true,
+      );
+      captured.action = outcome.kind;
+      if (outcome.kind === 'declined') captured.declineReason = outcome.reason;
+    });
   } catch (err) {
     lockErr = err instanceof Error ? err : new Error(String(err));
   }
@@ -689,32 +617,25 @@ function writeManagedEditorFile(
 
   const captured: { action: 'written' | 'overwritten' } = { action: 'written' };
   try {
-    withFileLockSync(
-      `${configPath}.lock`,
-      () => {
-        moveRetiredPiExtensionFiles(configPath);
-        let existing: string | null = null;
-        try {
-          existing = readFileSync(configPath, 'utf-8');
-        } catch {
-          existing = null;
-        }
-        if (existing === desired) {
-          captured.action = 'overwritten';
-          return;
-        }
-        atomicWriteFileSync(
-          configPath,
-          desired,
-          existing !== null ? { mode: existingFileMode(configPath) } : undefined,
-        );
-        captured.action = existing === null ? 'written' : 'overwritten';
-      },
-      {
-        onWarn: (message, context) =>
-          process.stderr.write(`[openknowledge] ${message} ${JSON.stringify(context)}\n`),
-      },
-    );
+    withConfigFileLock(configPath, () => {
+      moveRetiredPiExtensionFiles(configPath);
+      let existing: string | null = null;
+      try {
+        existing = readFileSync(configPath, 'utf-8');
+      } catch {
+        existing = null;
+      }
+      if (existing === desired) {
+        captured.action = 'overwritten';
+        return;
+      }
+      atomicWriteFileSync(
+        configPath,
+        desired,
+        existing !== null ? { mode: existingFileMode(configPath) } : undefined,
+      );
+      captured.action = existing === null ? 'written' : 'overwritten';
+    });
   } catch (err) {
     return fail(err);
   }

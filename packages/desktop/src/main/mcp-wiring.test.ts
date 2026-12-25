@@ -9,6 +9,7 @@ import {
 import type { BackgroundHostIconPlace } from '@inkeep/openknowledge-core/desktop-bridge';
 import type { StartAtLogin, StartAtLoginChoice } from '@inkeep/openknowledge-core/local-api';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { CONFIG_LEFT_UNCHANGED } from '../../../cli/src/commands/config-text.ts';
 import { writeUserMcpConfigs } from '../../../cli/src/commands/mcp-config-write.ts';
 import { classifyExistingMcpEntry } from '../../../cli/src/commands/mcp-entry-classification.ts';
 import { createTomlConfigEngine } from '../../../cli/src/native/toml-config-engine.ts';
@@ -923,6 +924,42 @@ describe('runMcpWiringOnFirstLaunch — mid-session immediate dispatch', () => {
       reason: 'unparseable',
     });
     expect(decline).not.toHaveProperty('configPath');
+  });
+
+  test('a settings file that cannot be edited safely does not hold up the other tools', async () => {
+    const ipcMain = stubIpcMain();
+    const wc = fakeWebContents(11);
+    const fs = memoryFs();
+    const { cli } = buildFirstLaunchCli();
+    const editors = ['claude', 'hermes'] as McpWiringEditorId[];
+    runMcpWiringOnFirstLaunch(
+      buildWiringOpts({
+        ipcMain,
+        fs,
+        immediateDispatchTarget: wc,
+        cli: {
+          ...cli,
+          detectInstalledEditors: () => editors,
+          allEditorIds: editors,
+          editorTargets: Object.fromEntries(
+            editors.map((editor) => [editor, fakeTarget(editor)]),
+          ) as Record<McpWiringEditorId, EditorMcpTarget>,
+          writeUserMcpConfigs: async (request) =>
+            (await cli.writeUserMcpConfigs(request)).map((result) =>
+              result.editorId === 'hermes'
+                ? { ...result, action: 'failed' as const, error: CONFIG_LEFT_UNCHANGED }
+                : result,
+            ),
+        },
+      }),
+    );
+
+    const confirm = ipcMain.handlers.get('ok:mcp-wiring:confirm');
+    expect(await confirm?.({ sender: { id: 11 } }, { editorIds: editors })).toEqual({ ok: true });
+    expect(readMcpStatusMarker('/home/u', fs)).toMatchObject({
+      configured: true,
+      editors: ['claude'],
+    });
   });
 
   test('confirm from a window other than the dispatch target is rejected', async () => {

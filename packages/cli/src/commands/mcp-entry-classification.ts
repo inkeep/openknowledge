@@ -7,7 +7,6 @@ import {
   type ParseError as JsoncParseError,
   parseTree as parseJsoncTree,
 } from 'jsonc-parser';
-import { parseDocument } from 'yaml';
 import { makePiManagedFileEntry } from '../integrations/pi-extension.ts';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import {
@@ -15,7 +14,9 @@ import {
   configFileDeclineReason,
 } from '../utils/config-file-error.ts';
 import { isObject } from '../utils/is-object.ts';
+import { splitBom } from './config-text.ts';
 import type { EditorMcpTarget } from './editors.ts';
+import { parseYamlConfig } from './yaml-surgical.ts';
 
 const JSONC_PARSE_OPTIONS = { allowTrailingComma: true, disallowComments: false };
 
@@ -165,7 +166,7 @@ export function classifyExistingMcpEntry(
   }
 
   if (target.format === 'yaml') {
-    const doc = parseDocument(raw.charCodeAt(0) === 0xfeff ? raw.slice(1) : raw);
+    const doc = parseYamlConfig(splitBom(raw).body);
     if (doc.errors.length > 0) return { kind: 'decline', reason: 'unparseable' };
     const config = (doc.toJS() ?? {}) as Record<string, unknown>;
     return classifyContainer(config, target.topLevelKey, serverName, target.serverMapSubKey);

@@ -3,13 +3,13 @@ import { dirname, join } from 'node:path';
 import { currentDesktopProduct } from '@inkeep/openknowledge-core';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/server';
 import { findNodeAtLocation, getNodeValue } from 'jsonc-parser';
-import { isMap, isScalar, parseDocument } from 'yaml';
 import { isOwnPiExtensionSource } from '../integrations/pi-extension.ts';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import { configFileDeclineReason } from '../utils/config-file-error.ts';
 import { isObject } from '../utils/is-object.ts';
+import { keepLineEndings, splitBom } from './config-text.ts';
 import { type EditorMcpTarget, entryLaunchesOk } from './editors.ts';
-import { existingFileMode, isCrlfDominant, surgicalJsonDelete } from './jsonc-surgical.ts';
+import { existingFileMode, surgicalJsonDelete } from './jsonc-surgical.ts';
 import {
   hasDuplicateContainer,
   JSON_CONFIG_MAX_BYTES,
@@ -19,6 +19,7 @@ import {
   serverKeyRepeats,
   serverMapPath,
 } from './mcp-entry-classification.ts';
+import { parseYamlConfig, removeYamlServer, renameYamlServer } from './yaml-surgical.ts';
 
 interface RetiredKeyChange {
   readonly kind: 'moved' | 'dropped';
@@ -56,22 +57,6 @@ type TextMove =
   | { readonly kind: 'unchanged' }
   | { readonly kind: 'declined'; readonly reason: MoveDeclineReason };
 
-function splitBom(raw: string): { bom: string; body: string } {
-  return raw.charCodeAt(0) === 0xfeff ? { bom: '﻿', body: raw.slice(1) } : { bom: '', body: raw };
-}
-
-function keepLineEndings(source: string, edited: string): string {
-  const { body } = splitBom(source);
-  let text = edited;
-  if (body.trim() === '' || body.endsWith('\n')) {
-    if (!text.endsWith('\n')) text = `${text}\n`;
-  } else {
-    text = text.replace(/\n+$/, '');
-  }
-  if (isCrlfDominant(body)) text = text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-  return text;
-}
-
 function moveJsonKeys(raw: string, target: EntryFormatTarget, current: string): TextMove {
   const tree = parseJsoncObjectTree(raw);
   if (!tree) return { kind: 'declined', reason: 'unparseable' };
@@ -106,28 +91,19 @@ function moveJsonKeys(raw: string, target: EntryFormatTarget, current: string): 
 }
 
 function moveYamlKeys(raw: string, target: EntryFormatTarget, current: string): TextMove {
-  const { bom, body } = splitBom(raw);
-  const doc = parseDocument(body);
+  const doc = parseYamlConfig(splitBom(raw).body);
   if (doc.errors.length > 0) return { kind: 'declined', reason: 'unparseable' };
-  const servers = doc.getIn([target.topLevelKey], true);
-  if (!isMap(servers)) return { kind: 'unchanged' };
-  const changes = planRetiredKeyChanges(
-    (doc.toJS() as Record<string, unknown> | null)?.[target.topLevelKey],
-    current,
-  );
+  const changes = planRetiredKeyChanges(doc.toJS()?.[target.topLevelKey], current);
   if (changes.length === 0) return { kind: 'unchanged' };
 
+  let text = raw;
   for (const change of changes) {
-    if (change.kind === 'dropped') {
-      doc.deleteIn([target.topLevelKey, change.from]);
-      continue;
-    }
-    const pair = servers.items.find((item) => isScalar(item.key) && item.key.value === change.from);
-    if (pair === undefined || !isScalar(pair.key))
-      return { kind: 'declined', reason: 'unparseable' };
-    pair.key.value = current;
+    text =
+      change.kind === 'dropped'
+        ? removeYamlServer(text, target.topLevelKey, change.from)
+        : renameYamlServer(text, target.topLevelKey, change.from, current);
   }
-  return { kind: 'edited', text: `${bom}${keepLineEndings(raw, doc.toString())}` };
+  return { kind: 'edited', text };
 }
 
 function moveTomlKeys(raw: string, target: EntryFormatTarget, current: string): TextMove {
@@ -154,7 +130,7 @@ function moveTomlKeys(raw: string, target: EntryFormatTarget, current: string): 
   } catch {
     return { kind: 'declined', reason: 'unparseable' };
   }
-  return { kind: 'edited', text: `${bom}${keepLineEndings(raw, text)}` };
+  return { kind: 'edited', text: `${bom}${keepLineEndings(body, text)}` };
 }
 
 function moveRetiredKeysInText(raw: string, target: EntryFormatTarget, current: string): TextMove {

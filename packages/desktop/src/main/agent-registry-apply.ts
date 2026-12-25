@@ -54,8 +54,9 @@ function logWriteFailure(
   logger: AgentIntegrationsLogger,
   editor: McpWiringEditorId,
   reason: string | undefined,
+  written: 'skill' | 'MCP config' = 'skill',
 ): void {
-  logger.warn('skill write failed', { channel: CHANNEL, editor, reason: reason ?? '' });
+  logger.warn(`${written} write failed`, { channel: CHANNEL, editor, reason: reason ?? '' });
 }
 
 function logMcpRemovalFailure(
@@ -116,6 +117,7 @@ function applyUserMcp(
       case 'skipped-flag':
         return { action: 'skipped_unsupported', errorId: 'no-writer' };
       case 'failed':
+        logWriteFailure(logger, editor, result.error, 'MCP config');
         return fail('write-failed');
     }
   });
@@ -171,6 +173,7 @@ function applyProjectMcp(
     case 'declined':
       return { action: 'declined', errorId: 'write-declined' };
     case 'failed':
+      logWriteFailure(logger, editor, result.error, 'MCP config');
       return fail('write-failed');
   }
 }

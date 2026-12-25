@@ -19,6 +19,7 @@ import {
   type EditorId,
   type EditorMcpTarget,
 } from './editors.ts';
+import { removeOwnMcpEntry } from './mcp-config-removal.ts';
 import { readExistingMcpEntry, writeEditorMcpConfig } from './mcp-config-write.ts';
 import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
@@ -410,6 +411,145 @@ describe('surgical JSON MCP write', () => {
     const second = write('claude', configPath);
     expect(second.action).toBe('overwritten');
     expect(readFileSync(configPath, 'utf-8')).toBe(afterFirst);
+  });
+
+  it.each([
+    [
+      'the last server is followed by a comment and no comma',
+      '{\n  "mcpServers": {\n    "a": { "command": "x" } // disabled\n  }\n}\n',
+    ],
+    [
+      'the last server is followed by a comma and a comment',
+      '{\n  "mcpServers": {\n    "a": { "command": "x" }, /* off */\n  },\n}\n',
+    ],
+    [
+      'the comma stands on a line of its own',
+      '{\n  "mcpServers": {\n    "a": { "command": "x" } // off\n    , // odd\n  }\n}\n',
+    ],
+    [
+      'a block comment ends on the line of the closing brace',
+      '{\n  "mcpServers": {\n    /* "a": {\n         "command": "x"\n       } */ }\n}\n',
+    ],
+    ['the servers stand on one line', '{ "mcpServers": { "a": { "command": "x" } }, "z": 1 }'],
+    [
+      'the servers stand on one line with a comma at the end',
+      '{ "mcpServers": { "a": { "command": "x" }, }, }',
+    ],
+    ['the server map is empty', '{"numStartups":4,"mcpServers":{}}'],
+    ['the server map holds only a comment', '{\n\t"mcpServers": {\n\t\t// none yet\n\t}\n}\n'],
+  ])('restores the file byte for byte when %s', (_shape, original) => {
+    const configPath = tempFile('config.json');
+    writeFileSync(configPath, original);
+
+    expect(write('cursor', configPath).action).toBe('written');
+    const connected = readFileSync(configPath, 'utf-8');
+    expect(parseConfig(connected)).toEqual({
+      ...parseConfig(original),
+      mcpServers: {
+        ...(parseConfig(original).mcpServers as object),
+        openknowledge: PUBLISHED_CHAIN_ENTRY,
+      },
+    });
+    for (const comment of original.match(/^.*(?:\/\/|\/\*).*$/gm) ?? []) {
+      expect(connected.replace(' },', ' }')).toContain(comment.replace(' },', ' }'));
+    }
+
+    expect(removeOwnMcpEntry(targetForFile('cursor', configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(original);
+  });
+
+  it.each([
+    ['closes the list', '{"mcpServers": {"a": {} /* work */', '}}'],
+    ['stands before a comma at the end', '{"mcpServers": {"a": {} /* work */', ', }}'],
+    ['stands after a comma at the end', '{"mcpServers": {"a": {}, /* work */', ' }}'],
+    [
+      'shares the line of the closing brace',
+      '{\n  "mcpServers": {\n    "a": {} /* work */',
+      ' }\n}\n',
+    ],
+    [
+      'stands before the comma of the last line',
+      '{\n  "mcpServers": {\n    "a": {} /* work */,',
+      '\n  }\n}\n',
+    ],
+  ])('stays behind a comment on the last server that %s', (_place, head, tail) => {
+    const configPath = tempFile('config.json');
+    writeFileSync(configPath, head + tail);
+
+    expect(write('cursor', configPath).action).toBe('written');
+    const connected = readFileSync(configPath, 'utf-8');
+    expect(connected.startsWith(head)).toBe(true);
+    expect(parseConfig(connected)).toEqual({
+      mcpServers: { a: {}, openknowledge: PUBLISHED_CHAIN_ENTRY },
+    });
+
+    expect(removeOwnMcpEntry(targetForFile('cursor', configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(head + tail);
+  });
+
+  it.each([
+    ['a block comment', '\n  /* managed by IT */\n  ,'],
+    ['a line comment', ' // managed by IT\r,'],
+  ])('keeps %s between our entry and its comma when it is removed', (_form, between) => {
+    const configPath = tempFile('config.json');
+    const file = (own: string, comma: string) =>
+      `{"mcpServers": {${own}${between.slice(0, -1)}${comma} "work": {}}}`;
+    writeFileSync(
+      configPath,
+      file(`"openknowledge": ${JSON.stringify(PUBLISHED_CHAIN_ENTRY)}`, ','),
+    );
+
+    expect(removeOwnMcpEntry(targetForFile('cursor', configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(file('', ''));
+  });
+
+  it('writes nothing and says so when our entry would land inside a comment', () => {
+    const configPath = tempFile('config.json');
+    const original = '{"mcpServers": {"a": {} // work\r}}';
+    writeFileSync(configPath, original);
+
+    expect(write('cursor', configPath)).toMatchObject({
+      action: 'failed',
+      error: "Couldn't safely edit the config — it was left unchanged",
+    });
+    expect(readFileSync(configPath, 'utf-8')).toBe(original);
+  });
+
+  it('keeps the comments around our entry when it is removed', () => {
+    const configPath = tempFile('config.json');
+    const own = JSON.stringify(PUBLISHED_CHAIN_ENTRY);
+    writeFileSync(
+      configPath,
+      `{\n  "mcpServers": {\n    "a": {}, // first\n    // the notes\n    "openknowledge": ${own},\n    // work account\n    "b": {}\n  }\n}\n`,
+    );
+
+    expect(removeOwnMcpEntry(targetForFile('cursor', configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(
+      '{\n  "mcpServers": {\n    "a": {}, // first\n    // the notes\n    // work account\n    "b": {}\n  }\n}\n',
+    );
+  });
+
+  it('updates our entry on a line it shares without reshaping its neighbour', () => {
+    const configPath = tempFile('config.json');
+    const line = (body: string) =>
+      `{ "mcpServers": { "a": { "command": "x" }, "openknowledge": { "command": "/bin/sh", "args": ["-l", "-c", ${JSON.stringify(body)}] } } }`;
+    writeFileSync(configPath, line('# ok-mcp-v2\nexit 127'));
+
+    expect(write('cursor', configPath).action).toBe('overwritten');
+    expect(readFileSync(configPath, 'utf-8')).toBe(line(CHAIN_V7));
+  });
+
+  it('leaves a readable file when our entry was the only server and a comma followed it', () => {
+    const configPath = tempFile('config.json');
+    writeFileSync(
+      configPath,
+      `{\n  "mcpServers": {\n    "openknowledge": ${JSON.stringify(PUBLISHED_CHAIN_ENTRY)},\n  },\n  "theme": "dark"\n}\n`,
+    );
+
+    expect(removeOwnMcpEntry(targetForFile('cursor', configPath), '').kind).toBe('removed');
+    expect(readFileSync(configPath, 'utf-8')).toBe(
+      '{\n  "mcpServers": {},\n  "theme": "dark"\n}\n',
+    );
   });
 
   it('never writes a backup sidecar beside a present, parseable config', () => {

@@ -3055,7 +3055,11 @@ describe.each(['mcp', 'launch', 'shell'] as const)(
 );
 
 describe('configuration repair guidance', () => {
-  function mcpOp(dir: string, editorId: 'claude' | 'codex', configPath: string): RemovalOp {
+  function mcpOp(
+    dir: string,
+    editorId: 'claude' | 'codex' | 'hermes',
+    configPath: string,
+  ): RemovalOp {
     return {
       kind: 'mcp-entry',
       group: 'config',
@@ -3093,6 +3097,31 @@ describe('configuration repair guidance', () => {
       }
     },
   );
+
+  test.each([
+    {
+      file: 'that is broken',
+      tail: 'model: [\n',
+      detail: 'configuration left untouched (unparseable); repair it and retry cleanup',
+    },
+    {
+      file: 'that is valid but repeats our entry elsewhere',
+      tail: 'copy: *ours\n',
+      detail: "Couldn't safely edit the config — it was left unchanged",
+    },
+  ])('asks for a repair only where it helps: a file $file', async ({ tail, detail }) => {
+    const dir = mkdtempSync(join(tmpdir(), 'ok-config-remedy-'));
+    try {
+      const configPath = join(dir, 'config.yaml');
+      const raw = `mcp_servers:\n  ${MCP_SERVER_NAME}: &ours ${JSON.stringify(OWN_ENTRY)}\n${tail}`;
+      writeFileSync(configPath, raw);
+      const outcome = await runRemoval({ ops: [mcpOp(dir, 'hermes', configPath)] }, stubDeps());
+      expect(outcome.failed.map((failed) => failed.detail)).toEqual([detail]);
+      expect(readFileSync(configPath, 'utf8')).toBe(raw);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 
   test('explains the missing TOML writer and accepts manual entry removal on retry', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'ok-config-remedy-'));

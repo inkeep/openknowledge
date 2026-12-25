@@ -10,6 +10,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -29,6 +30,7 @@ import {
   PI_EXTENSION_OWNERSHIP_MARKER,
 } from './editors.ts';
 import { planOwnMcpEntryRemoval, removeOwnMcpEntry } from './mcp-config-removal.ts';
+import { writeEditorMcpConfig } from './mcp-config-write.ts';
 import { ensurePiBridge } from './pi-acp-bridge.ts';
 import { LEGACY_WIN_V6_ENTRY, SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
 
@@ -830,4 +832,88 @@ describe('removeOwnMcpEntry — symlinks', () => {
       }
     },
   );
+});
+
+describe('removeOwnMcpEntry — while the tool itself holds the lock of its file', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = tmp();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  function holdLock(lock: string, stepMs: number, onRead: (reads: number) => void = () => {}) {
+    const start = Date.now();
+    mkdirSync(lock, { recursive: true });
+    utimesSync(lock, start / 1000, start / 1000);
+    let reads = 0;
+    return vi.spyOn(Date, 'now').mockImplementation(() => {
+      reads += 1;
+      onRead(reads);
+      return start + reads * stepMs;
+    });
+  }
+
+  function connected(editorId: 'claude' | 'codex' | 'hermes') {
+    const configPath = join(dir, 'settings');
+    const target = {
+      ...EDITOR_TARGETS[editorId],
+      configPath: () => configPath,
+      detectPath: () => dir,
+    };
+    const connect = () =>
+      writeEditorMcpConfig(target, '', { mode: 'published', skipAvailabilityCheck: true });
+    expect(connect().action).toBe('written');
+    return { configPath, connect, target };
+  }
+
+  test('keeps what Claude Code saves while the removal waits', () => {
+    const { configPath, target } = connected('claude');
+    const lock = `${configPath}.lock`;
+    holdLock(lock, 1, (reads) => {
+      if (reads !== 6) return;
+      const config = JSON.parse(readFileSync(configPath, 'utf-8'));
+      config.mcpServers.linear = { command: 'npx' };
+      writeFileSync(configPath, JSON.stringify(config));
+      rmSync(lock, { recursive: true });
+    });
+
+    expect(removeOwnMcpEntry(target, '')).toEqual({ kind: 'removed' });
+
+    expect(JSON.parse(readFileSync(configPath, 'utf-8'))).toEqual({
+      mcpServers: { linear: { command: 'npx' } },
+    });
+    expect(existsSync(lock)).toBe(false);
+  });
+
+  test.each(['claude', 'codex', 'hermes'] as const)(
+    'gives up on a held %s lock with the same message as connecting, and changes nothing',
+    (editorId) => {
+      const { configPath, connect, target } = connected(editorId);
+      const before = readFileSync(configPath, 'utf-8');
+      const lock = `${configPath}.lock`;
+
+      holdLock(lock, 1000);
+      const refusal = connect().error;
+      expect(refusal).toContain(`Could not acquire file lock at ${lock}`);
+      vi.restoreAllMocks();
+      holdLock(lock, 1000);
+      expect(() => removeOwnMcpEntry(target, '')).toThrow(refusal);
+
+      expect(readFileSync(configPath, 'utf-8')).toBe(before);
+    },
+  );
+
+  test('answers without the lock when the file does not hold our entry', () => {
+    const configPath = join(dir, 'settings');
+    writeFileSync(configPath, '{"mcpServers":{}}');
+    mkdirSync(`${configPath}.lock`);
+    const target = { ...EDITOR_TARGETS.claude, configPath: () => configPath };
+
+    expect(removeOwnMcpEntry(target, '')).toEqual({ kind: 'not-present' });
+  });
 });

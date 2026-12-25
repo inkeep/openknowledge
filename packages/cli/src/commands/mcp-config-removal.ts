@@ -1,17 +1,18 @@
 import { readFileSync, rmSync } from 'node:fs';
 import { classifyMcpLauncherEntry, resolveDesktopProductName } from '@inkeep/openknowledge-core';
 import { atomicWriteFileSync } from '@inkeep/openknowledge-core/server';
-import { parseDocument } from 'yaml';
 import { isOwnPiManagedFileEntry } from '../integrations/pi-extension.ts';
 import { getTomlConfigEngine } from '../native/toml-config-engine.ts';
 import { configFileDeclineReason } from '../utils/config-file-error.ts';
+import { withConfigFileLock } from './config-lock.ts';
+import { keepLineEndings, splitBom } from './config-text.ts';
 import {
   type EditorMcpTarget,
   isEntryUpToDate,
   isOwnManagedEntry,
   isReclaimableOwnEntry,
 } from './editors.ts';
-import { existingFileMode, isCrlfDominant, surgicalJsonDelete } from './jsonc-surgical.ts';
+import { existingFileMode, surgicalJsonDelete } from './jsonc-surgical.ts';
 import {
   hasPiExtensionFiles,
   moveRetiredPiExtensionFiles,
@@ -29,6 +30,7 @@ import {
   resolveBrainRemovalFilePath,
   resolveRemovalFilePath,
 } from './removal-file-path.ts';
+import { removeYamlServer } from './yaml-surgical.ts';
 
 type McpTrustRemoval =
   | {
@@ -176,21 +178,25 @@ export function removeOwnMcpEntry(
   configPathOverride?: string,
   env?: NodeJS.ProcessEnv,
 ): McpRemoveOutcome {
-  if (target.format !== 'file') {
-    const planned = planOwnMcpEntryRemoval(target, cwd, home, configPathOverride);
-    if (planned.kind !== 'removed') return planned;
-    if (planned.text !== planned.raw) {
-      atomicWriteFileSync(planned.path, planned.text, { mode: existingFileMode(planned.path) });
-    }
-    return { kind: 'removed' };
-  }
-
   let configPath: string;
   try {
     configPath = configPathOverride ?? target.configPath(cwd, home);
   } catch {
     return { kind: 'not-present' };
   }
+
+  if (target.format !== 'file') {
+    const plan = () => planOwnMcpEntryRemoval(target, cwd, home, configPathOverride);
+    const expected = plan();
+    if (expected.kind !== 'removed') return expected;
+    return withConfigFileLock(configPath, () => {
+      const planned = plan();
+      if (planned.kind !== 'removed') return planned;
+      atomicWriteFileSync(planned.path, planned.text, { mode: existingFileMode(planned.path) });
+      return { kind: 'removed' };
+    });
+  }
+
   if (configPathOverride !== undefined && hasPiExtensionFiles(configPath)) {
     const declined = brainRemovalDecline(configPath, cwd);
     if (declined) return declined;
@@ -244,31 +250,7 @@ function jsonWithoutEntry(
 }
 
 function yamlWithoutEntry(raw: string, topLevelKey: string, serverName: string): EntryEdit {
-  const hasBom = raw.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? raw.slice(1) : raw;
-  const doc = parseDocument(body);
-  if (doc.errors.length > 0) {
-    return { kind: 'declined', reason: 'unparseable' };
-  }
-
-  const path = [topLevelKey, serverName];
-  if (!doc.hasIn(path)) {
-    return { kind: 'not-present' };
-  }
-  doc.deleteIn(path);
-
-  let text = doc.toString();
-  const crlfDominant = isCrlfDominant(body);
-  const wantTrailingNewline = body.trim() === '' || body.endsWith('\n');
-  if (wantTrailingNewline) {
-    if (!text.endsWith('\n')) text = `${text}\n`;
-  } else {
-    text = text.replace(/\n+$/, '');
-  }
-  if (crlfDominant) {
-    text = text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-  }
-  return { kind: 'edited', raw, text: `${hasBom ? '\uFEFF' : ''}${text}` };
+  return { kind: 'edited', raw, text: removeYamlServer(raw, topLevelKey, serverName) };
 }
 
 function tomlWithoutEntry(raw: string, serverName: string): EntryEdit {
@@ -277,11 +259,7 @@ function tomlWithoutEntry(raw: string, serverName: string): EntryEdit {
     return { kind: 'declined', reason: 'no-native-writer' };
   }
 
-  const hasBom = raw.charCodeAt(0) === 0xfeff;
-  const body = hasBom ? raw.slice(1) : raw;
-  const crlfDominant = isCrlfDominant(body);
-  const wantTrailingNewline = body.trim() === '' || body.endsWith('\n');
-
+  const { bom, body } = splitBom(raw);
   let result: { text: string; existed: boolean };
   try {
     result = engine.removeEntry(body, serverName);
@@ -291,15 +269,5 @@ function tomlWithoutEntry(raw: string, serverName: string): EntryEdit {
   if (!result.existed) {
     return { kind: 'not-present' };
   }
-
-  let text = result.text;
-  if (wantTrailingNewline) {
-    if (!text.endsWith('\n')) text = `${text}\n`;
-  } else {
-    text = text.replace(/\n+$/, '');
-  }
-  if (crlfDominant) {
-    text = text.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n');
-  }
-  return { kind: 'edited', raw, text: `${hasBom ? '\uFEFF' : ''}${text}` };
+  return { kind: 'edited', raw, text: `${bom}${keepLineEndings(body, result.text)}` };
 }
