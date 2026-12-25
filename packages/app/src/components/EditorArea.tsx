@@ -549,6 +549,18 @@ function useDocPanelDestinationCompletion(
   return { complete, coverOpenRef };
 }
 
+function useNavigateBackToDoc() {
+  const { openDocumentTransition } = useDocumentTransition();
+  return (prev: string) => {
+    const nextHash = hashFromDocOrArtifactName(prev);
+    if (isSameHash(currentRoute(), nextHash)) {
+      openDocumentTransition(prev);
+    } else {
+      pushRoute(nextHash);
+    }
+  };
+}
+
 function EditorAreaInner({
   ref,
   onPaneExtentChange,
@@ -589,7 +601,7 @@ function EditorAreaInner({
     focusedPaneId,
     recycleDocument,
   } = useDocumentContext();
-  const { openDocumentTransition } = useDocumentTransition();
+  const navigateBackToDoc = useNavigateBackToDoc();
   const stats = useDocumentStats(activeProvider, activePath);
   const editingSurface = useEditingSurface(activePath, activeProvider, editorMode);
   const activeDocumentShowsSource = editingSurface === 'source';
@@ -1403,15 +1415,6 @@ function EditorAreaInner({
       setPreviousPath(prior);
     }
   }, [activeDocumentHistoryName]);
-
-  function navigateBackToDoc(prev: string) {
-    const nextHash = hashFromDocOrArtifactName(prev);
-    if (isSameHash(currentRoute(), nextHash)) {
-      openDocumentTransition(prev);
-    } else {
-      pushRoute(nextHash);
-    }
-  }
 
   function renderSkillFile(
     target: Extract<

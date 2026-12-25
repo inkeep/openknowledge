@@ -55,6 +55,7 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
   const nodeType = (index: number) => nodeTypes[heap.nodes[index * nodeWidth + nodeTypeField] ?? 0];
   const nodeName = (index: number) =>
     heap.strings[heap.nodes[index * nodeWidth + nodeNameField] ?? 0];
+  const isContext = (index: number) => /^system \/ Context(?: \/|$)/.test(nodeName(index) ?? '');
   const outgoing = (index: number) => {
     const edges: Array<{ type: string | undefined; name: string | undefined; target: number }> = [];
     const count = heap.nodes[index * nodeWidth + nodeEdgeCountField] ?? 0;
@@ -226,18 +227,16 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
         maxDepth = depth;
         deepest = index;
       }
-      if (nodeName(index) === 'system / Context') contexts++;
+      if (isContext(index)) contexts++;
       for (const edge of outgoing(index)) {
         if (visited[edge.target]) continue;
         const entersContext =
           nodeType(index) === 'closure' &&
           edge.type === 'internal' &&
           edge.name === 'context' &&
-          nodeName(edge.target) === 'system / Context';
+          isContext(edge.target);
         const entersClosure =
-          nodeName(index) === 'system / Context' &&
-          edge.type === 'context' &&
-          nodeType(edge.target) === 'closure';
+          isContext(index) && edge.type === 'context' && nodeType(edge.target) === 'closure';
         if (!entersContext && !entersClosure) continue;
         visited[edge.target] = 1;
         if (parents) parents[edge.target] = index + 1;
@@ -560,6 +559,19 @@ test.describe('responsive cycles', () => {
         contentType: 'application/json',
       });
       expect(pageErrors).toEqual([]);
+      const roots = Object.entries({
+        files: before.files,
+        docPanelHandle: before.docPanelHandle,
+        editorAreaDestination: before.editorAreaDestination,
+        appMainEffect: before.appMainEffect,
+        ...before.pageHeadings.byDoc,
+      });
+      for (const [root, { contexts }] of roots)
+        expect(contexts, `the heap reader follows the callbacks of ${root}`).toBeGreaterThan(0);
+      expect(
+        Math.max(...roots.map(([, { maxDepth }]) => maxDepth)),
+        'the heap reader goes on from a scope to the callbacks in it',
+      ).toBeGreaterThan(1);
       const oneQueryPerDoc = Object.fromEntries(docs.map((doc) => [doc.name, 1]));
       expect({
         before: before.pageHeadings.queriesByDoc,
