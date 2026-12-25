@@ -1,10 +1,11 @@
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 import { ACP_LAUNCH_FAILURE_LOG, OK_CHANNEL_ENV } from '@inkeep/openknowledge-core';
 import { nativeMcpResource } from '@inkeep/openknowledge-core/cloud-auth';
 import type { CloudServer } from '@inkeep/openknowledge-core/names';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   AGENT_LAUNCH_FAILURE_STATE_FILE,
   type AgentBrainIdentity,
@@ -343,6 +344,54 @@ describe('agentBrainFor', () => {
     expect(note).toContain("read one with `open-knowledge-cloud exec 'cat <path>'`");
     expect(note).not.toMatch(/already installed|no lookup/);
   });
+
+  test
+    .skipIf(process.platform === 'win32')
+    .each<[string, NodeJS.Platform, string, string, AgentBrainIdentity]>([
+      ['a brain', 'linux', 'open-knowledge-cloud', '', CLOUD_BRAIN],
+      [
+        'Home',
+        'darwin',
+        'open-knowledge-cloud',
+        '--brain acme/wine ',
+        { kind: 'home', place: { host: 'device' } },
+      ],
+      ['a brain', 'win32', 'open-knowledge-cloud.cmd', '', CLOUD_BRAIN],
+    ])(
+    'page text sent the way the note of a chat in %s shows on %s reaches %s with every quote',
+    (_, platform, installedCommand, brainOption, project) => {
+      const here = vi.spyOn(process, 'platform', 'get').mockReturnValue(platform);
+      onTestFinished(() => here.mockRestore());
+      const { note } = agentBrainFor({
+        home: HOME,
+        cliPath: '/app/ok.sh',
+        cliCommand: '/app/open-knowledge-cloud.sh',
+        cliCommandName: 'open-knowledge-cloud',
+        name: 'Wine',
+        project,
+        syncedFolder: null,
+      });
+      here.mockRestore();
+      const bin = mkdtempSync(join(tmpdir(), 'ok-note-example-'));
+      onTestFinished(() => rmSync(bin, { recursive: true, force: true }));
+      const accepted = `${brainOption}exec -i cat > notes/page.md`;
+      writeFileSync(
+        join(bin, installedCommand),
+        `#!/bin/sh\n[ "$*" = "${accepted}" ] || { echo "refused: $*" >&2; exit 64; }\ncat\n`,
+        { mode: 0o755 },
+      );
+      const page = 'I\'ve read "Dana\'s" `note`: $HOME costs $5\n';
+
+      const example = /`([^`]* <<'(\w+)')`/.exec(note.replaceAll('<scope/name>', 'acme/wine'));
+      const { stdout, stderr } = spawnSync(
+        'bash',
+        ['--norc', '-c', `${example?.[1]}\n${page}${example?.[2]}\n`],
+        { encoding: 'utf8', env: { PATH: [bin, process.env.PATH].join(delimiter) } },
+      );
+
+      expect({ stdout, stderr }).toEqual({ stdout: page, stderr: '' });
+    },
+  );
 });
 
 describe('agentCloudResources', () => {

@@ -136,6 +136,7 @@ export interface ThreadAuthTerminalLaunch {
   args: string[];
   env: Record<string, string>;
   pathPrepend: string[];
+  cwd?: string;
 }
 
 export interface ThreadAuthMethod {

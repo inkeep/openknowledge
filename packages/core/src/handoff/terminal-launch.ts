@@ -23,6 +23,7 @@ export interface TerminalLaunchCommand {
   readonly args: readonly string[];
   readonly env?: Readonly<Record<string, string>>;
   readonly pathPrepend?: readonly string[];
+  readonly cwd?: string;
   readonly supportFile?: {
     readonly kind: 'claude-settings';
     readonly relativePath: string;

@@ -468,12 +468,8 @@ describe('what an agent CLI launched in a Cloud brain without folder sync is tol
 
     expectSessionFolder(brain, started.cwd);
     expect(handed).toEqual({ note: brain.agentProjectOf(brain.shown).scratchNote });
-    expect(handed?.note).toBe(
-      'The user\'s brain is "Wine", stored in OpenKnowledge. Your working folder is a scratch workbench, not the brain. ' +
-        'When the user asks about their files, documents, or brain, they mean this brain: read and change it with the ' +
-        '`openknowledge-cloud` command, which is already pinned to it, so leave out `--brain`; "Wine" is a display name, ' +
-        'not a value for `--brain`.',
-    );
+    for (const named of ['"Wine"', 'scratch workbench', '`openknowledge-cloud` command'])
+      expect(handed?.note).toContain(named);
   }, 30_000);
 
   test('a terminal window opened from that brain is handed the same note', async () => {

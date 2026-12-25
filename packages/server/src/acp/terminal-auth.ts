@@ -5,7 +5,7 @@ import type {
   ThreadAuthMethod,
   ThreadAuthTerminalLaunch,
 } from '@inkeep/openknowledge-core/acp/thread-protocol';
-import { allowNpxInstall, type ResolvedLaunch } from './launch.ts';
+import { allowNpxInstall, isolatedLaunchCwd, type ResolvedLaunch } from './launch.ts';
 
 export type TerminalAuthBase = ThreadAuthTerminalLaunch &
   Pick<ThreadAuthMethod, 'incompleteClaudeRuntime'>;
@@ -17,6 +17,7 @@ export function terminalAuthBaseFor(
   processEnv: NodeJS.ProcessEnv = process.env,
 ): TerminalAuthBase {
   const managedRuntime = (launch.kind === 'npx' || launch.kind === 'uvx') && isAbsolute(launch.cmd);
+  const cwd = isolatedLaunchCwd(launch);
   const env: Record<string, string> = {};
   for (const [key, value] of Object.entries(launch.env)) {
     if (key.toLowerCase() === 'path' || !isTerminalLaunchEnvName(key)) continue;
@@ -28,6 +29,7 @@ export function terminalAuthBaseFor(
     args: launch.kind === 'npx' ? allowNpxInstall(launch.args) : [...launch.args],
     env,
     pathPrepend: managedRuntime ? [dirname(launch.cmd)] : [],
+    ...(cwd === undefined ? {} : { cwd }),
   };
 }
 
@@ -70,6 +72,7 @@ function terminalLaunchFor(
     args: [...base.args, ...stringList(method.args)],
     env: { ...base.env, ...envRecord(method.env) },
     pathPrepend: [...base.pathPrepend],
+    ...(base.cwd === undefined ? {} : { cwd: base.cwd }),
   };
 }
 

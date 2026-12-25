@@ -27,7 +27,7 @@ export interface ThreadAuthOfferInput {
   readonly status: ThreadStatus;
   readonly authMethods: readonly ThreadAuthMethod[];
   readonly agentName: string;
-  readonly terminalCli: TerminalCli | null;
+  readonly terminalCli: TerminalCli | null | undefined;
   readonly terminalAvailable: boolean;
 }
 
@@ -95,7 +95,7 @@ function threadAuthTerminalOffer(
 
 function threadAuthSignedOutOffer(
   agentName: string,
-  terminalCli: TerminalCli | null,
+  terminalCli: TerminalCli | null | undefined,
 ): ThreadAuthOfferWithoutSignIn {
   if (terminalCli != null) return threadAuthTerminalOffer(agentName);
   return {
@@ -165,12 +165,12 @@ export function threadAuthOffer({
       actionLabel: t`Sign in`,
     };
   }
-  if (terminalAvailable) {
+  if (terminalCli != null) return threadAuthTerminalOffer(agentName);
+  if (terminalAvailable && terminalCli === null) {
     const method = terminalAuthMethods(authMethods)[0];
     if (method !== undefined) return threadAuthTerminalOffer(agentName, method);
   }
   if (manualAuthMethods(authMethods).length > 0) {
-    if (terminalCli != null) return threadAuthTerminalOffer(agentName);
     return { kind: 'none', headline: t`${agentName} needs you to sign in.`, actionLabel: null };
   }
   return threadAuthOfferWithoutSignInMethods({

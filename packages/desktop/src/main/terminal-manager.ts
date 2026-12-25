@@ -84,8 +84,10 @@ export type TerminalCreateFolders =
   | { readonly projectRoot: string; readonly cwd?: string }
   | { readonly projectRoot: null; readonly cwd: string };
 
-function spawnCwdOf(folders: TerminalCreateFolders): string {
-  return folders.projectRoot === null ? folders.cwd : (folders.cwd ?? folders.projectRoot);
+function spawnCwdOf(req: TerminalCreateRequest): string {
+  const commandCwd = typeof req.launchCommand === 'object' ? req.launchCommand.cwd : undefined;
+  if (commandCwd !== undefined) return commandCwd;
+  return req.projectRoot === null ? req.cwd : (req.cwd ?? req.projectRoot);
 }
 
 type TerminalCreateRequest = {

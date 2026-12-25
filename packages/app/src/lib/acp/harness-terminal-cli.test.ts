@@ -11,6 +11,14 @@ describe('harnessTerminalCli', () => {
     }
   });
 
+  test('while the machine is still being asked, only a CLI that could be the answer is unknown', () => {
+    expect(harnessTerminalCli('claude-acp', {}, true, true)).toBeUndefined();
+    expect(harnessTerminalCli('claude-acp', { claude: true }, true, true)).toBe('claude');
+    expect(harnessTerminalCli('claude-acp', { claude: false }, true, true)).toBeNull();
+    expect(harnessTerminalCli('claude-acp', {}, false, true)).toBeNull();
+    expect(harnessTerminalCli('some-agent-with-no-cli', {}, true, true)).toBeNull();
+  });
+
   test('a machine with no terminal never gets the offer, however present the CLI', () => {
     expect(harnessTerminalCli('claude-acp', { claude: true }, false)).toBeNull();
   });

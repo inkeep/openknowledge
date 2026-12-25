@@ -240,7 +240,8 @@ const request = (method, params) =>
   });
 let cancelRunning = () => {};
 async function prompt(msg) {
-  const typed = msg.params.prompt.map((block) => block.text ?? '').join('').split('\\n\\n').at(-1);
+  const said = msg.params.prompt.map((block) => block.text ?? '').filter((text) => !text.includes('--- OpenKnowledge skill:'));
+  const typed = said.join('').split('\\n\\n').at(-1);
   appendFileSync(process.env.PROMPT_LOG, JSON.stringify(typed) + '\\n');
   const end = (stopReason) => {
     cancelRunning = () => {};

@@ -1931,6 +1931,10 @@ export function ThreadView({
         startFreshThread();
         return;
       case 'terminal-sign-in': {
+        if (terminalCli != null) {
+          requestTerminalLaunch('', terminalCli, { signInThreadId: info.threadId });
+          return;
+        }
         const method =
           terminalAvailable && model !== null ? latestTerminalAuthMethod(model.items) : null;
         if (method !== null) {
@@ -1949,8 +1953,6 @@ export function ThreadView({
                 tone: 'error',
               });
             });
-        } else if (terminalCli !== null) {
-          requestTerminalLaunch('', terminalCli, { signInThreadId: info.threadId });
         }
         return;
       }

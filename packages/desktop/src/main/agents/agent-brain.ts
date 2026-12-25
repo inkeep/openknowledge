@@ -114,6 +114,21 @@ function brainAddress(brain: AgentBrainIdentity): {
   }
 }
 
+function pageTextRule(command: string, brainOption = ''): string {
+  const windows = process.platform === 'win32';
+  const write = `${command}${windows ? '.cmd' : ''} ${brainOption}exec -i 'cat > notes/page.md'`;
+  const hereDocument = `\`${write} <<'EOF'\` (another word than \`EOF\` when the text has a line with only that)`;
+  const rule =
+    'Send page text on standard input, never inside the quoted shell command, where an apostrophe ends ' +
+    'the quote and is lost';
+  return windows
+    ? `${rule}, and keep the \`.cmd\`, without which PowerShell sends no text and empties the page: in Git Bash ` +
+        `${hereDocument}, in PowerShell a single-quoted here-string with a space before every ` +
+        'line of the text, so that none can end it, piped as ' +
+        `\`$OutputEncoding = [Text.UTF8Encoding]::new(); $text -replace '(?m)^ ' | ${write}\`.`
+    : `${rule}: ${hereDocument}.`;
+}
+
 export function agentBrainFor(input: {
   readonly home: string;
   readonly cliPath: string;
@@ -131,8 +146,10 @@ export function agentBrainFor(input: {
     `The user's brain is "${input.name}", stored in OpenKnowledge. ${folder} ` +
     'When the user asks about their files, documents, or brain, they mean this ' +
     `brain: read and change it with the \`${command}\` command, which is already ` +
-    'pinned to it, so leave out `--brain`; ' +
-    `"${input.name}" is a display name, not a value for \`--brain\`.`;
+    'pinned to it, so leave out `--brain`, also where a skill says to pass it; only `brains bind_folder` ' +
+    `and \`brains delete\` need it, with the \`scope/name\` that \`${command} brains\` lists; ` +
+    `"${input.name}" is a display name, not a value for \`--brain\`. ` +
+    pageTextRule(command);
   const home = input.project.kind === 'home';
   const place = input.project.kind === 'home' ? input.project.place : null;
   const workspaceNote =
@@ -147,7 +164,8 @@ export function agentBrainFor(input: {
     `List the user's brains with \`${command} brains\`, and create one with \`${command} brains create_local\` ` +
     `(a folder on this computer) or \`${command} brains create\` (Cloud) when the user asks for a brain ` +
     'or when a migration should become one. To work in a brain, pass `--brain` its name or `scope/name` ' +
-    `as \`${command} brains\` lists it.` +
+    `as \`${command} brains\` lists it. ` +
+    pageTextRule(command, '--brain <scope/name> ') +
     workspaceNote;
   const scratchNote = home
     ? homeNote

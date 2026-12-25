@@ -173,7 +173,7 @@ Use [**Start at login**](./configuration.mdx#start-at-login) to choose what open
 | `daemon/` | Folder sync records. |
 | `threads/` | In-app agent conversations. |
 | `agents/` | Agent settings and command shortcuts. |
-| `agent-sessions/workspaces/` | Chat and terminal working folders, temporary skills, launch logs and a fingerprint of each brain's agent config files (in a Cloud brain, leaving out those in folders Cloud never syncs), used to name the ones that changed since the last chat. |
+| `agent-sessions/workspaces/` | Chat and terminal working folders, temporary skills, a copy of the discovery skill for chats in a brain's folder, launch logs and a fingerprint of each brain's agent config files (in a Cloud brain, leaving out those in folders Cloud never syncs), used to name the ones that changed since the last chat. |
 | `agent-host/after-update.json` | Brains whose stopped chats continue after an update relaunch. Removed once they start. |
 | `uploads/`, `attachment-staging/` | Local copies of files attached to chats. Attaching a file doesn't upload it to a cloud brain. |
 

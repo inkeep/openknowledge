@@ -824,6 +824,10 @@ interface AcpThreadManagerCommonOptions {
   openClock?: () => number;
   onOpenSettled?: (open: SettledOpen) => void;
   projectSkillSourceDir?: string | null;
+  attachProjectSkill?: (
+    threadId: string,
+    agent: { source: 'registry' | 'custom'; id: string },
+  ) => boolean;
   terminalAuthAvailable?: boolean;
   log: PinoLogger;
   maxThreads?: number;
@@ -2290,6 +2294,8 @@ export class AcpThreadManager {
   }
 
   private async stageProjectSkillFor(record: ThreadRecord): Promise<StagedBrainSkill | null> {
+    const attach = this.opts.attachProjectSkill?.(record.info.threadId, record.agentRef);
+    if (attach === false) return null;
     const staging = this.launches.stageProjectSkill();
     if (staging === null) return null;
     const logContext = { threadId: record.info.threadId, agentId: record.info.agent.id };
@@ -2307,7 +2313,7 @@ export class AcpThreadManager {
       );
     }
     const skillPath = join(dir, BRAIN_SKILL_ENTRY);
-    if (!deliversSkillInline(record.agentRef)) return { skillPath, inlineText: null };
+    if (!(attach ?? deliversSkillInline(record.agentRef))) return { skillPath, inlineText: null };
     try {
       return { skillPath, inlineText: await readFile(skillPath, 'utf8') };
     } catch (err) {

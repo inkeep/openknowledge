@@ -567,6 +567,24 @@ describe('createTerminalManager — create', () => {
     ]);
   });
 
+  test("a command that names its own folder runs there, not in the brain's folder", () => {
+    const h = makeManager();
+    const launchCommand = { executable: 'npx', args: ['agent', '--login'], cwd: '/private/npx' };
+    createStartedTerminal(h.mgr, {
+      windowId: 1,
+      webContents: makeWebContents(),
+      projectRoot: BRAIN,
+      cwd: `${BRAIN}/notes`,
+      launchCommand,
+      scope: null,
+      cols: 80,
+      rows: 24,
+    });
+    expect(h.forked[0]?.posted).toEqual([
+      { type: 'create', ptyId: 'pty-1', cwd: '/private/npx', cols: 80, rows: 24, launchCommand },
+    ]);
+  });
+
   test('does not mark a shell notice as PTY data received, and marks the data that follows it', () => {
     const trace = tracedRecords();
     const h = makeManager({ phaseTrace: trace.phaseTrace });

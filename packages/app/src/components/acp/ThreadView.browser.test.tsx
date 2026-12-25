@@ -1,5 +1,6 @@
 import {
   THREAD_EXIT_STDERR_WINDOW_LINES,
+  type ThreadAuthMethod,
   type ThreadAuthTerminalLaunch,
   type ThreadEvent,
   type ThreadExitDiagnosis,
@@ -4893,39 +4894,66 @@ describe('ThreadView auth-required dead ends', () => {
     }
   });
 
-  test('a harness CLI sign-in names the chat that opened the terminal', async () => {
-    const launches: unknown[] = [];
-    const onLaunch = (event: Event) => launches.push((event as CustomEvent).detail);
-    window.addEventListener('openknowledge:terminal-launch', onLaunch);
-    Object.assign(window, {
-      okDesktop: {
-        config: { ptyAvailable: true, capabilities: { localFs: true } },
-        terminal: { cliInstalledMap: () => Promise.resolve({ claude: true }) },
-      },
-    });
-    try {
-      model = makeModel({ turnActive: false, items: [] });
-      render(
-        <ThreadView
-          info={makeInfo({
-            archived: false,
-            status: 'auth_required',
-            agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
-          })}
-        />,
-      );
-      await waitFor(() =>
-        expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('terminal-sign-in'),
-      );
-      await userEvent.click(offerButton());
-      expect(launches).toEqual([
-        { kind: 'cli', prompt: '', cli: 'claude', stage: false, signInThreadId: 'thread-1' },
-      ]);
-    } finally {
-      window.removeEventListener('openknowledge:terminal-launch', onLaunch);
-      Reflect.deleteProperty(window, 'okDesktop');
-    }
-  });
+  test.each<[string, ThreadAuthMethod[]]>([
+    ['offers no sign-in of its own', []],
+    [
+      'offers its own for one kind of account at a time',
+      [
+        {
+          id: 'claude-ai-login',
+          name: 'Claude Subscription',
+          kind: 'terminal',
+          terminalLaunchAvailable: true,
+        },
+        {
+          id: 'console-login',
+          name: 'Anthropic Console',
+          kind: 'terminal',
+          terminalLaunchAvailable: true,
+        },
+      ],
+    ],
+  ])(
+    'once it is known to be installed, the harness CLI opens for a sign-in, naming the chat, when the agent %s',
+    async (_, authMethods) => {
+      const installed = Promise.withResolvers<{ claude: boolean }>();
+      const launches: unknown[] = [];
+      const onLaunch = (event: Event) => launches.push((event as CustomEvent).detail);
+      window.addEventListener('openknowledge:terminal-launch', onLaunch);
+      Object.assign(window, {
+        okDesktop: {
+          config: { ptyAvailable: true, capabilities: { localFs: true } },
+          terminal: { cliInstalledMap: () => installed.promise },
+        },
+      });
+      try {
+        model = makeModel({ turnActive: false, items: [authNotice({ authMethods })] });
+        render(
+          <ThreadView
+            info={makeInfo({
+              archived: false,
+              status: 'auth_required',
+              agent: { id: 'claude-acp', name: 'Claude Agent', source: 'registry' },
+            })}
+          />,
+        );
+        expect(authSurface().textContent).toContain('Claude needs you to sign in.');
+        expect(within(authSurface()).queryByTestId('agent-thread-auth-action')).toBeNull();
+
+        installed.resolve({ claude: true });
+        await waitFor(() =>
+          expect(offerButton().getAttribute('data-auth-offer-kind')).toBe('terminal-sign-in'),
+        );
+        await userEvent.click(offerButton());
+        expect(launches).toEqual([
+          { kind: 'cli', prompt: '', cli: 'claude', stage: false, signInThreadId: 'thread-1' },
+        ]);
+      } finally {
+        window.removeEventListener('openknowledge:terminal-launch', onLaunch);
+        Reflect.deleteProperty(window, 'okDesktop');
+      }
+    },
+  );
 
   test('closing the sign-in terminal retries the chat and re-sends the message it held back', async () => {
     retryThread.mockResolvedValueOnce(makeInfo({ status: 'ready' }));

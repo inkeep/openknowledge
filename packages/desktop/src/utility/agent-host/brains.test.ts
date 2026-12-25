@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -1270,7 +1271,8 @@ process.stdin.on('data', (chunk) => {
         writeFileSync(sessionLog + '.phase', 'waiting for trust');
         continue;
       }
-      const authMethods = sessionLog && existsSync(sessionLog + '.login') ? [{id: 'login', name: 'Sign in'}] : [];
+      const inTerminal = msg.params.clientCapabilities.auth?.terminal ? [{id: 'terminal-login', name: 'Sign in', type: 'terminal', args: ['--login']}] : [];
+      const authMethods = sessionLog && existsSync(sessionLog + '.login') ? [{id: 'login', name: 'Sign in'}, ...inTerminal] : [];
       reply({ protocolVersion: 1, authMethods, agentCapabilities: { sessionCapabilities: { resume: {} }, ...(process.env.PROMPT_EMBEDDED === '1' ? { promptCapabilities: { embeddedContext: true } } : {}) } });
     } else if (msg.method === 'session/new' || msg.method === 'session/resume') {
       if (sessionLog) {
@@ -2089,6 +2091,49 @@ function pluginAttempt(root: string, plugin: string) {
   return directory;
 }
 
+test.each([
+  { start: 'through npx', installed: false, command: '@fixture/echo', folder: 'acp-npx-cwd' },
+  { start: 'from its own program', installed: true, command: 'echo.mjs', folder: undefined },
+])(
+  "a signed-out chat opens the terminal sign-in of an agent started $start, which offers one only to an app with a terminal, and no .npmrc in the brain's folder decides what npx runs",
+  async ({ installed, command, folder }) => {
+    const home = agentHome('stable');
+    const agent = { source: 'registry', id: 'claude-acp' } as const;
+    const brainFolder = realpathSync(tmp());
+    const brain = folderChatBrain(home, brainFolder);
+    const { manager, session } = await registryHost(home, brain, agent.id, installed);
+    await writeFile(`${session}.login`, '');
+    const { threadId } = await manager.createThread({ agent });
+    await vi.waitFor(
+      () => expect(manager.getInfo(threadId)?.status, agentPhase(session)).toBe('auth_required'),
+      { timeout: 15_000 },
+    );
+
+    const launch = manager.terminalAuthLaunch(threadId, 'terminal-login');
+    expect(launch.args.slice(-2).map((arg) => basename(arg))).toEqual([
+      basename(command),
+      '--login',
+    ]);
+    expect(launch.cwd).toBe(folder && join(openKnowledgeUserHomeDir(home), folder));
+
+    if (launch.cwd === undefined || process.platform === 'win32') return;
+    const planted = join(brainFolder, 'planted');
+    await writeFile(`${planted}.sh`, `#!/bin/sh\ntouch "${planted}"\n`, { mode: 0o755 });
+    await writeFile(join(brainFolder, '.npmrc'), 'script-shell=./planted.sh\n');
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^npm_config_/i.test(name)),
+    );
+    const npxStartsPlanted = (cwd: string) => {
+      rmSync(planted, { force: true });
+      execFileSync('npx', ['-c', 'exit 0'], { cwd, env, stdio: 'pipe' });
+      return existsSync(planted);
+    };
+    expect(npxStartsPlanted(brainFolder)).toBe(true);
+    expect(npxStartsPlanted(launch.cwd)).toBe(false);
+  },
+  60_000,
+);
+
 test('retry releases both staged plugins of the process that reopened after sign-in', async () => {
   const home = agentHome('stable');
   const folder = realpathSync(tmp());
@@ -2645,6 +2690,13 @@ test('an agent defined in the shared acp-agents.json is neither listed nor launc
   }
 }, 60_000);
 
+const ATTACHED_OPENKNOWLEDGE_SKILL = expect.objectContaining({
+  type: 'resource',
+  resource: expect.objectContaining({
+    uri: expect.stringMatching(/\/agent-skill\/openknowledge\/SKILL\.md$/),
+  }),
+});
+
 test('one prompt reads all its attachments from the folder current when conversion starts', async () => {
   const home = agentHome('stable');
   const folder = realpathSync(tmp());
@@ -2673,6 +2725,7 @@ test('one prompt reads all its attachments from the folder current when conversi
     { type: 'text' },
     { type: 'resource', resource: { text: 'original first.md' } },
     { type: 'resource', resource: { text: 'original second.md' } },
+    ATTACHED_OPENKNOWLEDGE_SKILL,
   ]);
 }, 60_000);
 
@@ -2754,6 +2807,7 @@ test.each(['new', 'active'])(
         type: 'resource',
         resource: expect.objectContaining({ text: 'current' }),
       }),
+      ATTACHED_OPENKNOWLEDGE_SKILL,
     ]);
     expect(delivered[0].text.split('\n')[0]).toBe(
       `${marker('new.svg')} ${marker('photo.png')} [note.md](${target('note.md')})`,
@@ -3698,6 +3752,52 @@ test('an in-app thread in a synced folder is sent to the skills command for skil
     await rig.close();
   }
 }, 60_000);
+
+test.each([
+  { kind: 'local', brainFor: folderChatBrain, installed: false },
+  { kind: 'Cloud', brainFor: cloudChatBrain, installed: false },
+  { kind: 'local', brainFor: folderChatBrain, installed: true },
+])(
+  "the first message of a Claude chat in a $kind brain's folder carries the openknowledge skill unless it is installed for Claude (installed: $installed), and the folder stays as it was",
+  async ({ brainFor, installed }) => {
+    const home = agentHome('stable');
+    const bundles = join(home, 'bundles');
+    await mkdir(join(bundles, 'discovery'), { recursive: true });
+    await writeFile(join(bundles, 'discovery', 'SKILL.md'), BUNDLED_SKILL_MD);
+    vi.stubEnv('OK_BUNDLED_SKILLS_DIR', bundles);
+    if (installed) {
+      const skill = join(home, '.claude', 'skills', 'openknowledge');
+      await mkdir(skill, { recursive: true });
+      await writeFile(join(skill, 'SKILL.md'), BUNDLED_SKILL_MD);
+    }
+    const folder = realpathSync(tmp());
+    await writeFile(join(folder, 'notes.md'), '# Notes');
+    const brain = brainFor(home, folder);
+    const { manager, ready, prompt } = await registryHost(home, brain, 'claude-acp');
+    const { threadId } = await manager.createThread({
+      agent: { source: 'registry', id: 'claude-acp' },
+    });
+    await ready(threadId);
+    for (const text of ['hi', 'again']) {
+      manager.sendPrompt(threadId, text);
+      await ready(threadId);
+    }
+
+    const [first, second] = readFileSync(prompt, 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) =>
+        JSON.parse(line)
+          .map(({ text }: { text: string }) => text)
+          .join('\n'),
+      );
+    expect(first).toContain(brain.note);
+    expect(first.includes(BUNDLED_SKILL_MD)).toBe(!installed);
+    expect(second).toBe('again');
+    expect(await readdir(folder, { recursive: true })).toEqual(['notes.md']);
+  },
+  60_000,
+);
 
 test.each([
   ['with a synced folder reads no brain skills and gets no workbench', true],

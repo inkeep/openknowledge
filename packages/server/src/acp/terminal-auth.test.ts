@@ -1,4 +1,6 @@
+import { join } from 'node:path';
 import { composeWindowsShellLaunchArgs } from '@inkeep/openknowledge-core';
+import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { expect, test } from 'vitest';
 import { getLogger } from '../logger.ts';
 import {
@@ -36,12 +38,13 @@ const TERMINAL_METHODS = [
   { id: 'token', name: 'API token', type: 'env_var', vars: [{ name: 'AUGGIE_TOKEN' }] },
 ] as never;
 
-test('a managed-runtime launch puts its bin directory ahead of the terminal PATH', () => {
+test('a managed-runtime npx launch puts its bin directory ahead of the terminal PATH and runs in the folder npx agents start in', () => {
   expect(terminalAuthBaseFor(MANAGED_NPX, PROCESS_ENV)).toEqual({
     executable: MANAGED_NPX.cmd,
     args: ['-y', '@augmentcode/auggie@1.2.3', '--acp'],
     env: {},
     pathPrepend: ['/Users/me/.openknowledge/runtimes/cache/node/node-v24/bin'],
+    cwd: join(openKnowledgeUserHomeDir(), 'acp-npx-cwd'),
   });
 });
 

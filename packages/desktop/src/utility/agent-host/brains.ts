@@ -40,6 +40,7 @@ import {
   savedThreadInfo,
   ThreadPersistenceStore,
 } from '@inkeep/openknowledge-server';
+import { isTerminalAvailable } from '../../main/terminal-capability.ts';
 import { ensureAgentCliBinDir } from '../../shared/agent-cli-bin-dir.ts';
 import {
   type AgentBrain,
@@ -725,7 +726,10 @@ export function createAgentBrains(
         if ((trust === 'declined' ? found : fromTeammates).length === 0 && complete) return null;
         return { ...check, ...(trust === undefined ? {} : { saved: trust }) };
       },
-      projectSkillSourceDir: null,
+      attachProjectSkill: (threadId, agent) =>
+        workspaces.get(threadId)?.scratch === false &&
+        !readsGlobalSkill(agentIdOf(agent), homedir()),
+      terminalAuthAvailable: isTerminalAvailable(),
       isExcludedPath: () => false,
       isIgnoredPath: () => false,
       agentCli: {

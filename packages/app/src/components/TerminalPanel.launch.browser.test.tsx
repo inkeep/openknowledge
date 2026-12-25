@@ -7,6 +7,7 @@ import {
 } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import type {
   ClaudeReadiness,
   CliReadiness,
@@ -233,13 +234,15 @@ describe('TerminalPanel "Open in terminal" launch (baked into the PTY spawn)', (
     expect(launchInputWrites(terminal.input)).toEqual([]);
   });
 
-  test('a command launch hands the structured command to create without any CLI preflight', async () => {
+  test('a command launch hands the structured command to create without any CLI preflight, and again on Try again', async () => {
     const { bridge, terminal } = makeBridge(WIRED);
+    terminal.create.mockRejectedValueOnce(new Error('no terminal host'));
     const command: TerminalLaunchCommand = {
       executable: '/rt/bin/npx',
       args: ['-y', '@augmentcode/auggie@1.2.3', '--acp', 'login'],
       env: { AUGGIE_LOGIN_FLOW: 'terminal' },
       pathPrepend: ['/rt/bin'],
+      cwd: '/private/npx',
     };
     render(
       <TerminalPanel
@@ -251,6 +254,9 @@ describe('TerminalPanel "Open in terminal" launch (baked into the PTY spawn)', (
     await waitFor(() => expect(terminal.create).toHaveBeenCalledTimes(1));
     expect(bakedLaunch(terminal.create)).toEqual(command);
     expect(terminal.create.mock.calls[0]?.[0]).toMatchObject({ launchCli: undefined });
+    await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(terminal.create).toHaveBeenCalledTimes(2));
+    expect(terminal.create.mock.calls[1]).toEqual(terminal.create.mock.calls[0]);
     expect(terminal.claudePreflight).not.toHaveBeenCalled();
     expect(terminal.cliPreflight).not.toHaveBeenCalled();
     expect(launchInputWrites(terminal.input)).toEqual([]);

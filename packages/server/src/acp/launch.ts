@@ -23,6 +23,7 @@ import { cloudStateDirectoryMode } from '@inkeep/openknowledge-core/constants/op
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import { z } from 'zod';
 import {
+  tracedAtomicWriteFileSync,
   tracedMkdir,
   tracedMkdirSync,
   tracedMkdtemp,
@@ -30,7 +31,6 @@ import {
   tracedRename,
   tracedRm,
   tracedWriteFile,
-  tracedWriteFileSync,
 } from '../fs-traced.ts';
 import { createKeyedSerializer } from '../keyed-serializer.ts';
 import type { PinoLogger } from '../logger.ts';
@@ -3411,12 +3411,16 @@ const ACP_NPX_ISOLATED_MARKER = {
   private: true,
 } as const;
 
+export function isolatedLaunchCwd({ kind }: Pick<ResolvedLaunch, 'kind'>): string | undefined {
+  return kind === 'npx' ? acpNpxIsolatedCwd() : undefined;
+}
+
 function acpNpxIsolatedCwd(): string {
   const dir = join(openKnowledgeUserHomeDir(), 'acp-npx-cwd');
   tracedMkdirSync(dir, { recursive: true, mode: 0o700 });
   const marker = join(dir, 'package.json');
   if (!existsSync(marker)) {
-    tracedWriteFileSync(marker, `${JSON.stringify(ACP_NPX_ISOLATED_MARKER, null, 2)}\n`);
+    tracedAtomicWriteFileSync(marker, `${JSON.stringify(ACP_NPX_ISOLATED_MARKER, null, 2)}\n`);
   }
   return dir;
 }
@@ -3441,7 +3445,7 @@ function spawnLaunch(
   if (brainCwd === undefined ? launch.kind !== 'npx' : !isAbsolute(brainCwd)) {
     throw new Error(`spawnAcpAgent requires an absolute cwd, got: ${brainCwd}`);
   }
-  const cwd = launch.kind === 'npx' ? acpNpxIsolatedCwd() : brainCwd;
+  const cwd = isolatedLaunchCwd(launch) ?? brainCwd;
   const win = process.platform === 'win32';
   const resolved = win ? resolveWindowsCommand(launch.cmd, envPath(launch.env)) : launch.cmd;
   const wrap = win && /\.(cmd|bat)$/i.test(resolved);
