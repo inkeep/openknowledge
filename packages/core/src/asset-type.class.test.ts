@@ -71,6 +71,55 @@ describe('the server-chosen class of a non-empty file comes from its bytes', () 
   });
 });
 
+const SVG_ELEMENT = '<svg xmlns="http://www.w3.org/2000/svg"></svg>';
+const XML_LINE = '<?xml version="1.0" encoding="UTF-8"?>\n';
+const ENTITY_LINES = Array.from(
+  { length: 12 },
+  (_, index) => `<!ENTITY ns_${index} "http://ns.example.com/${index}/">`,
+).join('\n');
+
+describe('an SVG is recognised by the first element of its bytes, whatever comes before it', () => {
+  test.each([
+    ['a comment', `<!-- Logo by Example, MIT -->\n${SVG_ELEMENT}`],
+    ['a comment longer than 256 bytes', `<!--${' licence'.repeat(60)} -->${SVG_ELEMENT}`],
+    ['a byte order mark and a comment', `\uFEFF<!-- c -->${SVG_ELEMENT}`],
+    [
+      'a DOCTYPE without an XML line',
+      `<!DOCTYPE svg PUBLIC "-//W3C//DTD SVG 1.1//EN" "http://www.w3.org/Graphics/SVG/1.1/DTD/svg11.dtd">${SVG_ELEMENT}`,
+    ],
+    [
+      'an XML line, a comment and a DOCTYPE with entities',
+      `${XML_LINE}<!-- c -->\n<!DOCTYPE svg [\n${ENTITY_LINES}\n]>\n${SVG_ELEMENT}`,
+    ],
+    [
+      'an XML line and a stylesheet line',
+      `${XML_LINE}<?xml-stylesheet href="a.css"?>${SVG_ELEMENT}`,
+    ],
+    ['an XML line and a line for one editor', `${XML_LINE}<?editor grid="on"?>${SVG_ELEMENT}`],
+    ['a namespace prefix', `${XML_LINE}<svg:svg xmlns:svg="http://www.w3.org/2000/svg"/>`],
+    ['another prefix', '<!-- c --><ns0:svg xmlns:ns0="http://www.w3.org/2000/svg"/>'],
+  ])('after %s', async (_label, text) => {
+    expect(await assetClassOfBytes(utf8(text))).toBe('svg');
+  });
+
+  test.each([
+    ['an HTML page with an svg further down', `<!doctype html><html><body>${SVG_ELEMENT}`],
+    ['an HTML page that starts with a comment', `<!-- saved --><html><body>${SVG_ELEMENT}`],
+    ['an HTML page whose first element is an svg', `<!DOCTYPE html>${SVG_ELEMENT}`],
+    ['XHTML with an svg inside', `${XML_LINE}<html xmlns="x"><body>${SVG_ELEMENT}`],
+    ['XML that mentions an svg in a comment', `${XML_LINE}<!-- ${SVG_ELEMENT} --><plist/>`],
+    ['a PHP file that prints an svg', `<?php echo 1; ?>${SVG_ELEMENT}`],
+    ['a PHP file with a comment before it', `<!-- c --><?php echo 1; ?>${SVG_ELEMENT}`],
+    ['a component whose name starts with svg', '<svg-icon name="logo"></svg-icon>'],
+    ['a fragment with the prefix svg', '<!-- c --><svg:metadata xmlns:svg="x"/>'],
+    ['prose that quotes an svg', `Paste this: ${SVG_ELEMENT}`],
+    ['a comment that never ends', `<!-- ${SVG_ELEMENT}`],
+    ['a comment with nothing after it', '<!-- just a note -->\n'],
+  ])('and %s stays text', async (_label, text) => {
+    expect(await assetClassOfBytes(utf8(text))).toBe(TEXT_ASSET_CLASS);
+  });
+});
+
 describe('an empty file is classed by its name', () => {
   test.each([
     ['notes.txt', 'txt'],

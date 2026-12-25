@@ -2,6 +2,7 @@ import {
   cloudAssetContentType,
   SKILL_FILE_ASSET_EXT,
   storedAssetMediaKind,
+  TEXT_ASSET_CLASS,
 } from '@inkeep/openknowledge-core/asset-type';
 import { cloudAssetClassFor } from '@inkeep/openknowledge-core/asset-type-eager';
 import {
@@ -37,10 +38,6 @@ vi.mock('@/lib/brain-listing', () => ({ listBrainEntries }));
 const ICON_SVG_TEXT =
   '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><rect width="64" height="64" rx="12" fill="#e11d48"/><circle cx="32" cy="32" r="16" fill="#facc15"/></svg>';
 const ICON_SVG = new TextEncoder().encode(ICON_SVG_TEXT);
-
-const COMMENTED_SVG = new TextEncoder().encode(
-  '<!-- exported by a drawing app --><svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#e11d48"/></svg>',
-);
 
 const ICON_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
@@ -208,21 +205,15 @@ describe('an SVG opened in the asset viewer on the cloud', () => {
   test.each<[string, (item: AssetItem) => Promise<InlineAssetMediaKind | null>]>([
     ['the file tree', (item) => kindTheTreeOpensWith(item)],
     ['its name', async () => kindItsNameGives('icon.svg')],
-  ])(
-    'a stored SVG the cloud typed as text opens as text when its kind comes from %s',
-    async (_source, kindOf) => {
-      const item = await cloudItemOf('icon.svg', COMMENTED_SVG);
-      expect(item.assetClass).toBe('text');
-      listBrainEntries.mockImplementation(async () => listingOf([listedEntryOf(item)]));
+  ])('an SVG stored as text opens as text when its kind comes from %s', async (_source, kindOf) => {
+    const item = await cloudItemOf('icon.svg', ICON_SVG, TEXT_ASSET_CLASS);
+    listBrainEntries.mockImplementation(async () => listingOf([listedEntryOf(item)]));
 
-      await openInViewer('icon.svg', await kindOf(item));
+    await openInViewer('icon.svg', await kindOf(item));
 
-      await waitFor(() =>
-        expect(document.querySelector('[data-text-viewer-state]')).not.toBeNull(),
-      );
-      expect(screen.queryByRole('img', { name: 'icon.svg' })).toBeNull();
-    },
-  );
+    await waitFor(() => expect(document.querySelector('[data-text-viewer-state]')).not.toBeNull());
+    expect(screen.queryByRole('img', { name: 'icon.svg' })).toBeNull();
+  });
 
   test('a stored PNG opened from the file tree is drawn as an image', async () => {
     const item = await cloudItemOf('icon.png', ICON_PNG);

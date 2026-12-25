@@ -284,7 +284,14 @@ const SNIFF_EXT_ALIASES: ReadonlyMap<string, string> = new Map([
   ['tar.gz', 'gz'],
 ]);
 
-const SVG_PROBE_BYTES = 256;
+const BEFORE_FIRST_ELEMENT = [
+  { opens: '<?xml', closes: '?>' },
+  { opens: '<!--', closes: '-->' },
+];
+
+const INSIDE_XML = [...BEFORE_FIRST_ELEMENT, { opens: '<?', closes: '?>' }];
+
+const OPENS_AS_SVG = /^<(?:!DOCTYPE\s+)?(?:[\w.-]+:)?svg(?![\w.:-])/;
 
 const TIFF_SIGNATURES: readonly (readonly number[])[] = [
   [0x49, 0x49, 0x2a, 0x00],
@@ -294,17 +301,21 @@ const TIFF_SIGNATURES: readonly (readonly number[])[] = [
 ];
 
 /*
- * STOP: this probe is LOAD-BEARING and ports the local upload path's SVG fallback — `file-type`
- * names SVG bytes `xml`, which is not an admitted asset kind, so without it every SVG is refused
- * on the cloud. It is a bytes probe, never a trust of the client-declared extension; widening it
- * that way needs its own decision.
+ * STOP: this probe is LOAD-BEARING, here and in the local upload path — `file-type`
+ * names SVG bytes `xml`, which is not an admitted asset kind, so without it the cloud stores every
+ * SVG as text and shows no picture. It is a bytes probe, never a trust of the client-declared
+ * extension; widening it that way needs its own decision.
  */
-function sniffSvgHead(head: Uint8Array): boolean {
-  const text = new TextDecoder()
-    .decode(head.subarray(0, SVG_PROBE_BYTES))
-    .replace(/^\uFEFF/, '')
-    .trimStart();
-  return text.startsWith('<svg') || (text.startsWith('<?xml') && text.includes('<svg'));
+export function isSvgHead(head: Uint8Array): boolean {
+  let rest = new TextDecoder().decode(head.subarray(0, SNIFF_HEAD_BYTES)).trimStart();
+  const skippable = rest.startsWith('<?xml') ? INSIDE_XML : BEFORE_FIRST_ELEMENT;
+  for (;;) {
+    const skipped = skippable.find(({ opens }) => rest.startsWith(opens));
+    if (skipped === undefined) return OPENS_AS_SVG.test(rest);
+    const end = rest.indexOf(skipped.closes, skipped.opens.length);
+    if (end === -1) return false;
+    rest = rest.slice(end + skipped.closes.length).trimStart();
+  }
 }
 
 function hasTiffSignature(head: Uint8Array): boolean {
@@ -333,7 +344,7 @@ function candidateExt(detectedExt: string | undefined, head: Uint8Array): string
   if (isAvifWithGenericBrand(head)) return 'avif';
   if (detectedExt === undefined && hasTiffSignature(head)) return 'tiff';
   if (detectedExt === undefined || detectedExt === 'xml') {
-    return sniffSvgHead(head) ? 'svg' : undefined;
+    return isSvgHead(head) ? 'svg' : undefined;
   }
   return SNIFF_EXT_ALIASES.get(detectedExt) ?? detectedExt;
 }

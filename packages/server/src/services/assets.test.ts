@@ -532,6 +532,15 @@ describe('a generic clipboard name takes a pasted name only from a clipboard pas
     });
   });
 
+  test('a pasted SVG that starts with a comment is named and typed as SVG', async () => {
+    const bytes = Buffer.from('<!-- MIT --><svg xmlns="http://www.w3.org/2000/svg"></svg>');
+    expect(await store('image.png', 'clipboard_paste', bytes)).toMatchObject({
+      ok: true,
+      src: 'pasted-20261007-123456.svg',
+      mime: 'image/svg+xml',
+    });
+  });
+
   test.each([
     ['image.png', 'image.png'],
     ['upload', 'upload'],

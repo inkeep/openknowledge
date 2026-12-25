@@ -10,7 +10,7 @@ import {
 import { dirname, extname, relative, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ASSET_EXTENSIONS, INLINE_RENDERABLE_EXTENSIONS } from '@inkeep/openknowledge-core';
-import { isAvifWithGenericBrand } from '@inkeep/openknowledge-core/asset-type';
+import { isAvifWithGenericBrand, isSvgHead } from '@inkeep/openknowledge-core/asset-type';
 import type { ReadFileHead } from '@inkeep/openknowledge-core/secret-paths';
 import { filesystemIdentity, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import type { UploadIntake, UploadPlacement } from '@inkeep/openknowledge-core/uploads';
@@ -440,11 +440,7 @@ export function createAssetService(deps: AssetServiceDeps): AssetService {
      * <img>, never inline DOM. Do not remove without a compensating guard.
      */
     if (!detectedMime || (detectedMime === 'application/xml' && detectedExt === 'xml')) {
-      const headText = head.subarray(0, 256).toString('utf-8').replace(/^﻿/, '').trimStart();
-      if (
-        headText.startsWith('<svg') ||
-        (headText.startsWith('<?xml') && headText.includes('<svg'))
-      ) {
+      if (isSvgHead(head)) {
         detectedMime = 'image/svg+xml';
         detectedExt = 'svg';
       }
