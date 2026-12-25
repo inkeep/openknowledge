@@ -170,12 +170,13 @@ export function ImageViewer({
     const size = { width: picture.offsetWidth, height: picture.offsetHeight };
     if (size.width === 0 || size.height === 0) return null;
     const natural = { width: picture.naturalWidth, height: picture.naturalHeight };
+    const room = host.clientHeight - Number.parseFloat(getComputedStyle(host).paddingBottom);
     return {
       picture: size,
-      stage: { width: host.clientWidth, height: host.clientHeight },
+      stage: { width: host.clientWidth, height: room },
       offset: {
         x: picture.offsetLeft + size.width / 2 - host.clientWidth / 2,
-        y: picture.offsetTop + size.height / 2 - host.clientHeight / 2,
+        y: picture.offsetTop + size.height / 2 - room / 2,
       },
       max: maxScale(size, natural),
     };
@@ -529,6 +530,8 @@ export function ImageViewer({
           onPointerCancel={onPointerEnd}
           className={cn(
             'relative flex min-h-0 flex-1 touch-none flex-col items-center justify-center overflow-hidden px-3 pb-4 outline-none sm:px-16',
+            count > 1 &&
+              '[--page-row-inset:max(--spacing(4),env(safe-area-inset-bottom),calc(var(--ok-toast-room,0px)+--spacing(2)))] max-sm:pb-[calc(var(--page-row-inset)+--spacing(15))]',
             zoomed && 'cursor-grab active:cursor-grabbing',
           )}
         >
@@ -622,7 +625,7 @@ function PageButton({
       onClick={onClick}
       data-image-viewer-page={side}
       className={cn(
-        'absolute inset-y-0 my-auto rounded-full bg-card/80 shadow-sm backdrop-blur-sm',
+        'absolute rounded-full bg-card/80 shadow-sm backdrop-blur-sm data-disabled:pointer-events-auto data-disabled:cursor-default data-disabled:hover:bg-card/80! data-disabled:active:translate-y-0! dark:data-disabled:hover:bg-input/30! max-sm:bottom-(--page-row-inset) sm:inset-y-0 sm:my-auto',
         side === 'left' ? 'left-3' : 'right-3',
       )}
     >

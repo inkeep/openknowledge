@@ -1,7 +1,13 @@
+import { act } from '@testing-library/react';
 import { useState } from 'react';
-import { describe, expect, test, vi } from 'vitest';
-import { page, userEvent } from 'vitest/browser';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
+import { cdp, page, userEvent } from 'vitest/browser';
+import { BaseToaster } from '@/components/ui/base-toast';
+import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
+import { toast } from '@/lib/toast';
+import { tapElementCenter } from '@/test-utils/chromium-touch.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
+import { settleAnimations } from '../../../tests/foundation/theme-contrast.test-helper';
 import { ImageViewer } from './ImageViewer';
 import { type PageImages, pageFrom, type ViewerImage } from './page-images';
 
@@ -94,6 +100,39 @@ async function shownPicture(alt: string): Promise<HTMLImageElement> {
   }, LOAD_BUDGET);
 }
 
+async function setWindowSize(width: number, height: number): Promise<void> {
+  const { innerWidth, innerHeight } = window;
+  onTestFinished(() => page.viewport(innerWidth, innerHeight));
+  await page.viewport(width, height);
+}
+
+async function emulatePhone(): Promise<void> {
+  await setWindowSize(390, 844);
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
+  });
+  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
+  expect(matchMedia('(pointer: coarse)').matches).toBe(true);
+}
+
+function pageButtons(): Element[] {
+  const buttons = [...document.querySelectorAll('[data-image-viewer-page]')];
+  expect(buttons).toHaveLength(2);
+  return buttons;
+}
+
+function pageButtonBoxes(): DOMRect[] {
+  return pageButtons().map((button) => button.getBoundingClientRect());
+}
+
+function reachable(element: Element): boolean {
+  const box = element.getBoundingClientRect();
+  const y = box.top + box.height / 2;
+  return [box.left + 2, box.left + box.width / 2, box.right - 2].every((x) =>
+    element.contains(document.elementFromPoint(x, y)),
+  );
+}
+
 describe('the image viewer', () => {
   test('pages through the images with the arrow keys, Home and End, and stops at either end', async () => {
     await openViewer(THREE, 'first.png');
@@ -118,6 +157,7 @@ describe('the image viewer', () => {
   });
 
   test('the side buttons page in both directions, including a press near their top edge', async () => {
+    await setWindowSize(1024, 768);
     await openViewer(THREE, 'first.png');
 
     await page.getByRole('button', { name: 'Next image' }).click({ position: { x: 18, y: 3 } });
@@ -244,6 +284,145 @@ describe('the image viewer', () => {
     expect(await moved('{Shift>}{ArrowLeft}{/Shift}')).toEqual({ x: 1, y: 0 });
     expect(await moved('{Shift>}{ArrowRight}{/Shift}')).toEqual({ x: -1, y: 0 });
     await expect.element(viewerNamed('tall.png')).toBeVisible();
+  });
+
+  test('on a phone the paging buttons stand below the picture and its caption, and cover neither', async () => {
+    await emulatePhone();
+    const wide = picture(1600, 900, '#3b82f6');
+    const screenShaped = picture(1170, 2532, '#16a34a');
+    const threeLines =
+      'A caption long enough to wrap: the garden path in early spring, seen from the kitchen window, with the first tulips open beside the gate';
+    const images = [
+      viewerImage('wide.png', 'A wide photo', '', wide),
+      viewerImage('screen.png', 'A screenshot', '', screenShaped),
+      viewerImage('wide-captioned.png', `${threeLines}.`, '', wide),
+      viewerImage('screen-captioned.png', `${threeLines}!`, '', screenShaped),
+    ];
+    await openViewer(images, 'wide.png');
+
+    for (const { name, alt } of images) {
+      await expect.element(viewerNamed(name)).toBeVisible();
+      const shown = await shownPicture(alt);
+      const caption = page.getByText(alt, { exact: true }).element();
+      if (alt.startsWith(threeLines)) {
+        const lineHeight = Number.parseFloat(getComputedStyle(caption).lineHeight);
+        expect(caption.getBoundingClientRect().height).toBeGreaterThanOrEqual(3 * lineHeight);
+      }
+      await expect
+        .poll(
+          () => {
+            const boxes = pageButtonBoxes();
+            const rowTop = Math.min(...boxes.map((box) => box.top));
+            return {
+              coversPicture: shown.getBoundingClientRect().bottom > rowTop,
+              coversCaption: caption.getBoundingClientRect().bottom > rowTop,
+              leavesScreen: boxes.some((box) => box.bottom > window.innerHeight),
+            };
+          },
+          { message: name },
+        )
+        .toEqual({ coversPicture: false, coversCaption: false, leavesScreen: false });
+      await userEvent.keyboard('{ArrowRight}');
+    }
+  });
+
+  test('on a phone a tap on the arrow that is off at either end leaves the viewer open', async () => {
+    await emulatePhone();
+    await openViewer(THREE, 'first.png');
+
+    for (const { end, off, back } of [
+      { end: '{Home}', off: 'Previous image', back: '{ArrowRight}' },
+      { end: '{End}', off: 'Next image', back: '{ArrowLeft}' },
+    ]) {
+      await userEvent.keyboard(end);
+      const arrow = page.getByRole('button', { name: off });
+      await expect.element(arrow).toBeDisabled();
+      await tapElementCenter(arrow.element());
+      await userEvent.keyboard(back);
+      await expect.element(viewerNamed('second.png')).toBeVisible();
+      await expect.element(page.getByTestId('viewer-state')).toHaveTextContent('open');
+    }
+  });
+
+  test('on a phone the paging buttons stand above a notice for as long as it shows', async () => {
+    await emulatePhone();
+    renderWithI18n(<BaseToaster />);
+    onTestFinished(async () => {
+      await act(async () => toast.clearAll());
+      await waitForToastRemovals();
+    });
+    await openViewer(THREE, 'first.png');
+    await settleAnimations();
+    const rowAtRest = pageButtonBoxes()[0].bottom;
+
+    const notice = await act(async () =>
+      toast.show({
+        title: "Couldn't load account details.",
+        tone: 'error',
+        lifetime: { kind: 'until-cleared' },
+        actions: { main: { kind: 'retry', onSelect: () => {} } },
+      }),
+    );
+    const retry = page.getByRole('button', { name: 'Try again' });
+    await expect.element(retry).toBeVisible();
+    await expect
+      .poll(() => [...pageButtons(), retry.element()].map(reachable))
+      .toEqual([true, true, true]);
+    const shown = await shownPicture('The share page');
+    expect(shown.getBoundingClientRect().bottom).toBeLessThan(pageButtonBoxes()[0].top);
+
+    await act(async () => toast.clear(notice));
+    await expect.poll(() => pageButtonBoxes()[0].bottom).toBe(rowAtRest);
+  });
+
+  test('on a phone a tall picture zoomed one step pans to its top edge, and to its bottom edge above the paging buttons', async () => {
+    await emulatePhone();
+    await openViewer(
+      [
+        viewerImage('tall.png', '', '', picture(720, 1000, '#0891b2')),
+        viewerImage('other.png', 'Another picture'),
+      ],
+      'tall.png',
+    );
+    const shown = await shownPicture('');
+    const stage = shown.parentElement;
+    if (!stage) throw new Error('the picture has no stage');
+    await settleAnimations();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.element(page.getByRole('button', { name: 'Zoom out' })).toBeEnabled();
+    await settleAnimations();
+    expect(shown.getBoundingClientRect().height).toBeCloseTo(shown.offsetHeight * 1.5, 0);
+
+    await userEvent.keyboard('{ArrowUp>5/}');
+    await expect
+      .poll(() => shown.getBoundingClientRect().top - stage.getBoundingClientRect().top)
+      .toBeGreaterThan(-0.5);
+
+    await userEvent.keyboard('{ArrowDown>5/}');
+    await expect
+      .poll(() => shown.getBoundingClientRect().bottom)
+      .toBeLessThanOrEqual(pageButtonBoxes()[0].top);
+  });
+
+  test('in a wide window the paging buttons stand beside the picture, halfway up', async () => {
+    await setWindowSize(1024, 768);
+    await openViewer(THREE, 'first.png');
+    const shown = await shownPicture('The share page');
+    const stage = document.querySelector('[data-image-viewer-stage]');
+    if (!stage) throw new Error('the viewer has no stage');
+
+    await expect
+      .poll(() => {
+        const [left, right] = pageButtonBoxes();
+        const photo = shown.getBoundingClientRect();
+        const area = stage.getBoundingClientRect();
+        const middle = area.top + area.height / 2;
+        return {
+          beside: left.right <= photo.left && right.left >= photo.right,
+          halfwayUp: [left, right].every((box) => Math.abs(box.top + box.height / 2 - middle) <= 1),
+        };
+      })
+      .toEqual({ beside: true, halfwayUp: true });
   });
 
   test('a lone image has no counter and no paging buttons', async () => {
