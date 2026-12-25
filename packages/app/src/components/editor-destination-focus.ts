@@ -1,13 +1,19 @@
+import { TextSelection } from '@tiptap/pm/state';
 import { useLayoutEffect } from 'react';
+import { type Doc, decodeStateVector, encodeStateVector, getState } from 'yjs';
 import { getEditorForDoc, subscribeEditorRegistry } from '@/editor/active-editor';
+import type { FullPageCmHost } from '@/editor/document-scrollports';
 import {
   getFullPageCmEntryForDoc,
   subscribeFullPageCmViewRegistry,
 } from '@/editor/full-page-cm-views';
 import type { ProviderPool } from '@/editor/provider-pool';
 import { getEditorView } from '@/editor/utils/get-editor-view';
+import { positionsAt, type SelectionPlace, selectionPlace } from '@/editor/ysync-positions';
+import { getBrainScope } from '@/lib/brain-scope';
 
 const DESTINATION_FOCUS_DEADLINE_MS = 10_000;
+export const UNREAD_LETTERS_DEADLINE_MS = 2_000;
 
 export const EDITOR_SURFACES =
   '.ProseMirror[contenteditable="true"], .cm-content[contenteditable="true"]';
@@ -43,26 +49,125 @@ export function onDestinationFocusAbandoned(abandon: () => void): () => void {
   };
 }
 
-function mainEditorFocusTarget(documentPath: string, focused: Element) {
-  const visualTarget = () => {
-    const editor = getEditorForDoc(documentPath);
-    return editor ? getEditorView(editor)?.dom : undefined;
-  };
-  if (visualTarget() === focused) {
-    return { read: visualTarget, subscribe: subscribeEditorRegistry };
-  }
+interface Caret {
+  readonly anchor: number;
+  readonly head: number;
+  readonly place: SelectionPlace | null;
+}
 
-  const codeMirror = getFullPageCmEntryForDoc(documentPath);
-  if (codeMirror?.view.contentDOM !== focused || codeMirror.host === 'mermaidDocEditor') {
-    return null;
-  }
+interface PageEditor {
+  readonly element: HTMLElement;
+  readonly caret: () => Caret;
+  readonly focusAt: (caret: Caret) => void;
+}
+
+type PageEditorKind = 'visual' | FullPageCmHost;
+
+function visualEditor(documentPath: string): PageEditor | undefined {
+  const editor = getEditorForDoc(documentPath);
+  const view = editor ? getEditorView(editor) : undefined;
+  if (!view) return undefined;
   return {
-    read: () => {
-      const replacement = getFullPageCmEntryForDoc(documentPath);
-      return replacement?.host === codeMirror.host ? replacement.view.contentDOM : undefined;
+    element: view.dom,
+    caret: () => {
+      const { anchor, head } = view.state.selection;
+      return { place: selectionPlace(view.state) ?? null, anchor, head };
     },
-    subscribe: subscribeFullPageCmViewRegistry,
+    focusAt: ({ place, ...numbers }) => {
+      const { anchor, head } = (place && positionsAt(view.state, place)) ?? numbers;
+      const { doc, tr } = view.state;
+      const at = (position: number) => doc.resolve(Math.min(position, doc.content.size));
+      view.focus();
+      view.dispatch(tr.setSelection(TextSelection.between(at(anchor), at(head))).scrollIntoView());
+    },
   };
+}
+
+function codeMirrorEditor(documentPath: string, host: FullPageCmHost): PageEditor | undefined {
+  const entry = getFullPageCmEntryForDoc(documentPath);
+  if (entry?.host !== host) return undefined;
+  const { view, commands } = entry;
+  return {
+    element: view.contentDOM,
+    caret: () => {
+      const { anchor, head } = view.state.selection.main;
+      return { place: commands?.selectionPlace(view) ?? null, anchor, head };
+    },
+    focusAt: ({ place, ...numbers }) => {
+      const { anchor, head } = (place && commands?.positionsAt(view, place)) ?? numbers;
+      const { length } = view.state.doc;
+      view.focus();
+      view.dispatch({
+        selection: { anchor: Math.min(anchor, length), head: Math.min(head, length) },
+        scrollIntoView: true,
+      });
+    },
+  };
+}
+
+function pageEditor(documentPath: string, kind: PageEditorKind): PageEditor | undefined {
+  return kind === 'visual' ? visualEditor(documentPath) : codeMirrorEditor(documentPath, kind);
+}
+
+function focusedPageEditorKind(documentPath: string, focused: Element): PageEditorKind | null {
+  if (visualEditor(documentPath)?.element === focused) return 'visual';
+  const codeMirror = getFullPageCmEntryForDoc(documentPath);
+  return codeMirror?.view.contentDOM === focused && codeMirror.host !== 'mermaidDocEditor'
+    ? codeMirror.host
+    : null;
+}
+
+interface InterruptedTyping {
+  readonly brainPath: string | null;
+  readonly documentPath: string;
+  readonly kind: PageEditorKind;
+  readonly caret: Caret;
+  readonly written: Uint8Array;
+  readonly watch: AbortController;
+}
+
+// precedent #project-scope-as-one-unit app-wide: where the person typed when the brain's server ended, taken back by the window that opens the same brain on its next server.
+let interrupted: InterruptedTyping | null = null;
+
+function forgetInterruptedTyping(): void {
+  interrupted?.watch.abort();
+  interrupted = null;
+}
+
+function rememberInterruptedTyping(documentPath: string, scope: HTMLElement, page: Doc): void {
+  const focused = document.activeElement;
+  if (!document.hasFocus() || !focused?.matches(EDITOR_SURFACES) || !scope.contains(focused))
+    return;
+  const kind = focusedPageEditorKind(documentPath, focused);
+  const editor = kind === null ? undefined : pageEditor(documentPath, kind);
+  if (kind === null || editor === undefined) return;
+  forgetInterruptedTyping();
+  const watch = new AbortController();
+  const { signal } = watch;
+  for (const sign of ['focusin', 'pointerdown', 'wheel'])
+    document.addEventListener(sign, forgetInterruptedTyping, { capture: true, signal });
+  window.addEventListener('blur', forgetInterruptedTyping, { signal });
+  interrupted = {
+    brainPath: getBrainScope().brainPath,
+    documentPath,
+    kind,
+    caret: editor.caret(),
+    written: encodeStateVector(page),
+    watch,
+  };
+}
+
+function holdsAllOf(written: Uint8Array, page: Doc): boolean {
+  for (const [client, clock] of decodeStateVector(written))
+    if (getState(page.store, client) < clock) return false;
+  return true;
+}
+
+function interruptedTypingIn(documentPath: string): InterruptedTyping | null {
+  return interrupted?.documentPath === documentPath &&
+    interrupted.brainPath === getBrainScope().brainPath
+    ? interrupted
+    : null;
 }
 
 export function useEditorFocusAfterServerRestart(
@@ -73,65 +178,79 @@ export function useEditorFocusAfterServerRestart(
   useLayoutEffect(() => {
     if (!pool || !documentPath || !scope) return;
 
-    let stopWaiting: (() => void) | undefined;
-    const cancel = () => {
-      stopWaiting?.();
-      stopWaiting = undefined;
-    };
-    const unsubscribe = pool.onServerRestartRecoveryStart((documentPaths) => {
-      cancel();
-      if (!documentPaths.includes(documentPath) || !document.hasFocus()) return;
-      const focused = document.activeElement;
-      if (!focused?.matches(EDITOR_SURFACES) || !scope.contains(focused)) return;
-      const target = mainEditorFocusTarget(documentPath, focused);
-      if (!target) return;
-      const previousEntry = pool.entries.get(documentPath);
-      const focusChanges = new AbortController();
-      const restore = () => {
+    let stopWaiting = () => {};
+    const waitForEditor = (endedEntry: ReturnType<ProviderPool['peek']>) => {
+      let lettersOverdue = false;
+      let lettersTimer: ReturnType<typeof setTimeout> | undefined;
+      const resume = () => {
+        const typing = interruptedTypingIn(documentPath);
+        if (typing === null) {
+          stopWaiting();
+          return;
+        }
         const recovery = pool.getServerRestartRecoveryState();
         if (recovery.kind !== 'idle' && recovery.failedPaths.includes(documentPath)) {
-          cancel();
+          forgetInterruptedTyping();
           return;
         }
         if (recovery.kind === 'recovering' && recovery.documentPaths.includes(documentPath)) return;
-        const entry = pool.entries.get(documentPath);
-        if (entry?.kind !== 'active' || entry === previousEntry) return;
+        const entry = pool.peek(documentPath);
+        if (entry?.kind !== 'active' || entry === endedEntry) return;
         const active = document.activeElement;
         if (!document.hasFocus() || (active !== null && active !== document.body)) {
-          cancel();
+          forgetInterruptedTyping();
           return;
         }
-        const replacement = target.read();
+        const editor = pageEditor(documentPath, typing.kind);
         if (
-          replacement &&
-          replacement !== focused &&
-          focusDestinationEditor(scope, (editor) => editor === replacement)
-        ) {
-          cancel();
+          !editor?.element.matches(EDITOR_SURFACES) ||
+          !scope.contains(editor.element) ||
+          !canTakeFocus(editor.element)
+        )
+          return;
+        const lettersBack =
+          holdsAllOf(typing.written, entry.provider.document) ||
+          (entry.hasSynced && entry.persistence?.synced !== false && !pool.hasPendingReplay());
+        if (!lettersBack && !lettersOverdue) {
+          if (lettersTimer === undefined)
+            lettersTimer = setTimeout(() => {
+              lettersOverdue = true;
+              resume();
+            }, UNREAD_LETTERS_DEADLINE_MS);
+          return;
         }
+        editor.focusAt(typing.caret);
       };
-      const observer = new MutationObserver(restore);
+      const observer = new MutationObserver(resume);
       observer.observe(scope, {
         childList: true,
         subtree: true,
         attributes: true,
         attributeFilter: ['inert', 'style', 'class', 'contenteditable'],
       });
-      const unsubscribeEditor = target.subscribe(restore);
+      const unsubscribes = [
+        subscribeEditorRegistry(resume),
+        subscribeFullPageCmViewRegistry(resume),
+        pool.addUnsyncedWorkListener(resume),
+      ];
       stopWaiting = () => {
+        clearTimeout(lettersTimer);
         observer.disconnect();
-        unsubscribeEditor();
-        focusChanges.abort();
+        for (const unsubscribe of unsubscribes) unsubscribe();
       };
-      document.addEventListener('focusin', cancel, {
-        capture: true,
-        signal: focusChanges.signal,
-      });
-      window.addEventListener('blur', cancel, { signal: focusChanges.signal });
+      resume();
+    };
+    const unsubscribe = pool.onServerRestartRecoveryStart((documentPaths) => {
+      stopWaiting();
+      const ended = pool.peek(documentPath);
+      if (ended?.kind === 'active' && documentPaths.includes(documentPath))
+        rememberInterruptedTyping(documentPath, scope, ended.provider.document);
+      if (interruptedTypingIn(documentPath) !== null) waitForEditor(ended);
     });
+    if (interruptedTypingIn(documentPath) !== null) waitForEditor(null);
     return () => {
       unsubscribe();
-      cancel();
+      stopWaiting();
     };
   }, [pool, documentPath, scope]);
 }

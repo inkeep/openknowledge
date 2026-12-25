@@ -16,6 +16,11 @@ import {
 import { DESKTOP_CLOUD_SERVER } from './desktop-window.test-helper';
 
 export const BRAIN_SERVER = 'http://127.0.0.1:45123';
+export const RESTARTED_BRAIN_SERVER = 'http://127.0.0.1:45124';
+
+function isBrainServer({ host }: URL): boolean {
+  return [BRAIN_SERVER, RESTARTED_BRAIN_SERVER].some((server) => new URL(server).host === host);
+}
 
 export interface BrainServerStandInOptions {
   readonly agentThreads?: boolean;
@@ -80,7 +85,7 @@ export function serveBrainToThePage(options: BrainServerStandInOptions = {}): vo
   const PageSocket = window.WebSocket;
   window.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const target = new URL(input instanceof Request ? input.url : String(input), location.href);
-    return target.origin === BRAIN_SERVER
+    return isBrainServer(target)
       ? Promise.resolve(brainServerAnswer(target, init, options))
       : pageFetch(input, init);
   }) as typeof fetch;
@@ -89,10 +94,7 @@ export function serveBrainToThePage(options: BrainServerStandInOptions = {}): vo
       const [url, protocols] = args as ConstructorParameters<typeof WebSocket>;
       if (options.ThreadWebSocket !== undefined && new URL(url).pathname === '/collab/thread')
         return new options.ThreadWebSocket(url, protocols);
-      if (
-        options.WebSocket !== undefined &&
-        String(url).startsWith(BRAIN_SERVER.replace('http', 'ws'))
-      )
+      if (options.WebSocket !== undefined && isBrainServer(new URL(url)))
         return new options.WebSocket(url, protocols);
       socketsOpened.push(String(url));
       return new Socket(url, protocols);
@@ -118,7 +120,7 @@ export function signedOutThisComputer(
   Object.defineProperty(endpoint.inputs, 'fetch', {
     value: ((url, init) => {
       const target = new URL(url);
-      return target.origin === BRAIN_SERVER
+      return isBrainServer(target)
         ? Promise.resolve(brainServerAnswer(target, init, options))
         : transport(url, init);
     }) satisfies typeof transport,
