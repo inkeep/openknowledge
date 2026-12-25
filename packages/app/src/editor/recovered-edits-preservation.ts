@@ -559,6 +559,10 @@ export async function captureRestartEdits(
   }
 }
 
+function holdsAll(doc: Y.Doc, edits: Uint8Array): boolean {
+  return Y.snapshotContainsUpdate(Y.snapshot(doc), edits);
+}
+
 async function preserveOtherPagesQueuedEdits(
   scope: RecoveryScope,
   { branch, documentPath }: ReplayOutboxKey,
@@ -646,7 +650,7 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
           const delta = computeUnsyncedUpdate(storedDoc, Y.encodeStateVector(liveDoc));
           pending ||= hasContentChanges(storedDoc, selectionFromDelta(storedDoc, delta, liveDoc));
         }
-      } else
+      } else if (!holdsAll(liveDoc, Y.encodeStateAsUpdate(storedDoc)))
         await preserveDocument(
           scope,
           fromDocumentPath,
@@ -669,15 +673,15 @@ export async function captureRenamedEdits(input: RenameRecoveryInput): Promise<R
     for (const edits of [input.bufferedAtSource, durable?.fullState]) {
       if (edits == null) continue;
       if (belongs(edits, true)) join(edits);
-      else await preserveOtherPagesQueuedEdits(scope, source, edits);
+      else if (!holdsAll(scratch, edits)) await preserveOtherPagesQueuedEdits(scope, source, edits);
     }
     let inTheWay: Uint8Array | null = null;
     if (bufferedAtDestination != null) {
       const gatheredByThisMove = bufferedAtDestination === input.queuedBefore?.fullState;
       if (belongs(bufferedAtDestination, gatheredByThisMove)) join(bufferedAtDestination);
-      else if (gatheredByThisMove)
+      else if (!gatheredByThisMove) inTheWay = bufferedAtDestination;
+      else if (!holdsAll(scratch, bufferedAtDestination))
         await preserveOtherPagesQueuedEdits(scope, source, bufferedAtDestination);
-      else inTheWay = bufferedAtDestination;
     }
     if (!pending) {
       const isCurrent = () => !input.hasPendingEdits(confirmedSource);

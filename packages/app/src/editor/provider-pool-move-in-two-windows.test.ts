@@ -335,6 +335,50 @@ describe.each<Host>(['desktop', 'cloud'])('a page open in two windows is moved, 
     });
   });
 
+  test('a window that shows the page at the new place still counts as replaying when its move asks for a second replay', async () => {
+    const { stage, first, second } = await openInTwoWindows(host, ['first']);
+    stage.moveOnServer();
+    await first.followMove();
+    crash(first);
+    const takingIt = second.stopBefore(
+      (steps) =>
+        steps.includes('open the recovery copies') &&
+        steps.at(-1) === 'open the queue at the new place',
+    );
+    const opening = second.open(stage.to);
+    await takingIt.reached;
+    second.pool.setActive(stage.from);
+    await second.type(stage.from, 'TYPED LATE\n');
+    await second.followMove();
+    expect(second.pool.hasPendingReplay()).toBe(true);
+
+    takingIt.goOn();
+    await opening;
+    await second.open(stage.to);
+    expect(second.pool.hasPendingReplay()).toBe(false);
+    expect(linesOf(second.text(stage.to))).toEqual(pageWith('TYPED IN first', 'TYPED LATE'));
+  });
+
+  test("typing that the first window queued stays in the page when the second shows the new place before it has loaded, with an earlier page's typing in memory", async () => {
+    const { stage, first, second } = await openInTwoWindows(host, ['first', 'second']);
+    const earlierPlace = `earlier-${stage.from}`;
+    stage.serve(earlierPlace, 'earlier page\n', 'earlier page');
+    await second.open(earlierPlace);
+    await second.type(earlierPlace, 'EARLIER TYPING\n');
+    await second.followMove(earlierPlace, stage.to);
+    await first.followMove();
+    await second.open(stage.to, 'unreachable');
+    stage.moveOnServer();
+    await second.followMove();
+    crash(first, second);
+
+    expect(await whatALaterWindowFinds(stage)).toEqual({
+      page: pageWith('TYPED IN first', 'TYPED IN second'),
+      recoveryCopies: [EARLIER_PAGE_WITH_TYPING],
+      atTheOldPlace: NOTHING,
+    });
+  });
+
   test('typing queued at the old place joins the page that a window shows at the new place, though it has not loaded the old one', async () => {
     const stage = new EditorStage(host);
     const placeBefore = `before-${stage.from}`;
@@ -592,6 +636,35 @@ describe.each<Host>(['desktop', 'cloud'])('a page open in two windows is moved, 
       expect(recoveryCopies.sort()).toEqual([earlierTyping, 'TYPED BEFORE LOADING\n'].sort());
     },
   );
+
+  test('typing in a page that loads while it is being moved is in the page or offered, never both, whichever moment it loads in', async () => {
+    let timesInThePage = 0;
+    for (let step = 1; ; step += 1) {
+      const stage = stageWithPage(host);
+      const window = stage.window();
+      await window.open(stage.from, 'unreachable');
+      await window.type(stage.from, 'TYPED BEFORE LOADING\n');
+      const stop = window.stopAtStorageStep(step);
+      const followed = window.followMove().then(() => 'done');
+      if ((await Promise.race([stop.reached, followed])) === 'done') break;
+      await stage.answer(window);
+      stage.moveOnServer();
+      stop.goOn();
+      await followed;
+      await window.open(stage.to);
+      crash(window);
+
+      const { page, recoveryCopies } = await whatALaterWindowFinds(stage);
+      const where = `loaded before step ${step}: ${window.storageSteps.at(-1)}`;
+      if (page.includes('TYPED BEFORE LOADING')) timesInThePage += 1;
+      expect(
+        [page, ...recoveryCopies.map(linesOf)].flat().filter((line) => line.startsWith('TYPED')),
+        where,
+      ).toEqual(['TYPED BEFORE LOADING']);
+      stage.close();
+    }
+    expect(timesInThePage).toBeGreaterThan(0);
+  });
 
   test('typing that goes on in a page that never loaded is offered once, wherever its move has got to', async () => {
     for (let step = 1; ; step += 1) {
