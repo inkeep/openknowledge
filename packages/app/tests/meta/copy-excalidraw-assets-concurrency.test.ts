@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import {
   chmodSync,
   cpSync,
@@ -15,7 +15,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
@@ -34,14 +33,12 @@ const VENDORED_VERSION: string = JSON.parse(
 const PREDEV_WORKERS = 4;
 const COLD_ROUNDS = 3;
 const STALE_ROUNDS = 3;
-const INTERRUPT_ROUNDS = 3;
 const STALE_VERSION = '0.0.0-stale';
 const STALE_FONT_COUNT = 8;
 const PUBLISHED_DIR_MODE = 0o755;
 const PUBLISHED_FILE_MODE = 0o644;
 const STRICT_UMASK = '077';
-const POLL_MS = 1;
-const RENAME_FAULT_HOOKS = 'rename-fault-hooks.mjs';
+const FS_HOOKS = 'fs-hooks.mjs';
 const EVICT_RENAME_CALL = 1;
 const PUBLISH_RENAME_CALL = 2;
 const REINSTATE_RENAME_CALL = 3;
@@ -95,19 +92,52 @@ async function runPredevStep(root: string, umask?: string): Promise<Run> {
   return captureRun(command, args);
 }
 
-function writeRenameFaultHooks(
-  root: string,
-  failingCall: number,
-  target: RenameTarget,
-  peerPublishesBefore: number[] = [],
-): string {
-  const file = join(root, RENAME_FAULT_HOOKS);
+function writeFsHooks(root: string, moduleSource: string): string {
+  const file = join(root, FS_HOOKS);
   writeFileSync(
     file,
     `import { registerHooks } from 'node:module';
 
-const SYNTHETIC_URL = 'ok-test:fs-rename-fault';
-const SYNTHETIC_SOURCE = \`export * from 'node:fs';
+const SYNTHETIC_URL = 'ok-test:fs-hooks';
+
+registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier === 'node:fs' && context.parentURL?.endsWith('${SCRIPT_NAME}')) {
+      return { url: SYNTHETIC_URL, shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+  load(url, context, nextLoad) {
+    if (url === SYNTHETIC_URL) {
+      return { format: 'module', shortCircuit: true, source: ${JSON.stringify(moduleSource)} };
+    }
+    return nextLoad(url, context);
+  },
+});
+`,
+    'utf-8',
+  );
+  return file;
+}
+
+function runPredevStepWithFs(root: string, moduleSource: string): Promise<Run> {
+  const hooks = writeFsHooks(root, moduleSource);
+  return captureRun(process.execPath, [
+    '--import',
+    pathToFileURL(hooks).href,
+    join(root, 'scripts', SCRIPT_NAME),
+  ]);
+}
+
+function runPredevStepWithRenameFaults(
+  root: string,
+  failingCall: number,
+  target: RenameTarget,
+  peerPublishesBefore: number[] = [],
+): Promise<Run> {
+  return runPredevStepWithFs(
+    root,
+    `export * from 'node:fs';
 const fs = process.getBuiltinModule('fs');
 const FAILING_CALL = ${failingCall};
 const EXPECT_FROM = ${JSON.stringify(target.from)};
@@ -130,56 +160,21 @@ export function renameSync(from, to) {
   failure.code = 'EACCES';
   throw failure;
 }
-\`;
-
-registerHooks({
-  resolve(specifier, context, nextResolve) {
-    if (specifier === 'node:fs' && context.parentURL?.endsWith('${SCRIPT_NAME}')) {
-      return { url: SYNTHETIC_URL, shortCircuit: true };
-    }
-    return nextResolve(specifier, context);
-  },
-  load(url, context, nextLoad) {
-    if (url === SYNTHETIC_URL) {
-      return { format: 'module', shortCircuit: true, source: SYNTHETIC_SOURCE };
-    }
-    return nextLoad(url, context);
-  },
-});
 `,
-    'utf-8',
   );
-  return file;
 }
 
-async function runPredevStepWithRenameFaults(
-  root: string,
-  failingCall: number,
-  target: RenameTarget,
-  peerPublishesBefore: number[] = [],
-): Promise<Run> {
-  const hooks = writeRenameFaultHooks(root, failingCall, target, peerPublishesBefore);
-  return captureRun(process.execPath, [
-    '--import',
-    pathToFileURL(hooks).href,
-    join(root, 'scripts', SCRIPT_NAME),
-  ]);
+function runPredevStepKilledAfter(root: string, fsCall: string): Promise<Run> {
+  return runPredevStepWithFs(
+    root,
+    `export * from 'node:fs';
+const fs = process.getBuiltinModule('fs');
+export function ${fsCall}(...args) {
+  fs.${fsCall}(...args);
+  process.kill(process.pid, 'SIGKILL');
 }
-
-async function runPredevStepInterrupted(root: string, inFlight: () => boolean): Promise<boolean> {
-  const proc = spawn(process.execPath, [join(root, 'scripts', SCRIPT_NAME)], { stdio: 'ignore' });
-  const exited = new Promise<void>((resolve) => proc.once('exit', () => resolve()));
-  let interrupted = false;
-  while (proc.exitCode === null && proc.signalCode === null) {
-    if (inFlight()) {
-      proc.kill('SIGKILL');
-      interrupted = true;
-      break;
-    }
-    await wait(POLL_MS);
-  }
-  await exited;
-  return interrupted;
+`,
+  );
 }
 
 function describeFailure(run: Run): string {
@@ -216,16 +211,8 @@ function publicEntries(root: string): string[] {
   return existsSync(publicDir) ? readdirSync(publicDir).sort() : [];
 }
 
-function strayPublicEntries(root: string): string[] {
-  return publicEntries(root).filter((name) => name !== 'excalidraw-assets');
-}
-
 function strayRootEntries(root: string): string[] {
   return readdirSync(root).filter((name) => name !== 'public' && !fixtureEntries.includes(name));
-}
-
-function publishInFlight(root: string): boolean {
-  return strayRootEntries(root).length > 0 || strayPublicEntries(root).length > 0;
 }
 
 function modeOf(path: string): number {
@@ -365,20 +352,15 @@ describe('copy-excalidraw-assets predev step', () => {
     expect(strayRootEntries(root)).not.toEqual([]);
   });
 
-  test('staging happens outside public/, so a run killed mid-staging leaves nothing there', async () => {
-    for (let round = 0; round < INTERRUPT_ROUNDS; round += 1) {
-      rmSync(vendoredDir(root), { recursive: true, force: true });
-      for (const name of strayRootEntries(root)) {
-        rmSync(join(root, name), { recursive: true, force: true });
-      }
-      expect(publishInFlight(root)).toBe(false);
+  test.each(['mkdtempSync', 'cpSync', 'writeFileSync'])(
+    'staging happens outside public/, so a run killed right after its %s leaves nothing there',
+    async (fsCall) => {
+      const run = await runPredevStepKilledAfter(root, fsCall);
 
-      const interrupted = await runPredevStepInterrupted(root, () => publishInFlight(root));
-
-      expect(interrupted).toBe(true);
-      expect(strayPublicEntries(root)).toEqual([]);
-    }
-  });
+      expect(run.signal).toBe('SIGKILL');
+      expect(publicEntries(root)).toEqual([]);
+    },
+  );
 
   test('a publish that cannot land preserves the displaced tree beside public/, and says where', async () => {
     seedStaleVendoredDir(root);

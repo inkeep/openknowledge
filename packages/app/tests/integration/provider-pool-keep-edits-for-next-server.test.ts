@@ -617,6 +617,15 @@ describe('typing the next server took but had not written', () => {
       cleanups.push(() => next.shutdown());
       const after = await poolOn(next, documentPath, { hearsSaves: 'before the page opens' });
       await everythingKeptHasReachedTheServer(after);
+      await pollUntil(
+        () => {
+          const entry = after.getActive();
+          return entry?.kind === 'active' && entry.lastDiskAckedSV !== null;
+        },
+        5_000,
+        25,
+        'the window to hear what the file holds',
+      );
       expect(occurrences(shownText(after), marker)).toBe(1);
       expect(readTestDoc(next.contentDir, documentPath)).toBe(SEED_MD);
 

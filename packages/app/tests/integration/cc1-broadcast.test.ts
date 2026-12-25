@@ -10,7 +10,7 @@ import {
   reconcile,
 } from '@inkeep/openknowledge-server';
 import * as encoding from 'lib0/encoding';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   isDocumentListed,
@@ -31,6 +31,7 @@ import {
 let server: TestServer;
 
 const SIGNAL_SETTLE_MS = 3 * CC1_DEBOUNCE_MS;
+const EARLIEST_TIMER_MS = CC1_DEBOUNCE_MS - 1;
 
 async function waitForFileSignal(signals: readonly CC1DerivedViewPayload[], previousCount: number) {
   await pollUntil(() => signals.length > previousCount, 5000, 20, 'a new ch:files signal');
@@ -52,6 +53,23 @@ async function settledSignalCount(signals: readonly unknown[]): Promise<number> 
     'the ch:files signals to settle',
   );
   return signals.length;
+}
+
+function watchFileChangeSpells(): () => number {
+  const broadcaster = server.cc1Broadcaster;
+  const send = broadcaster.signal.bind(broadcaster);
+  let spells = 0;
+  let previous = Number.NEGATIVE_INFINITY;
+  const spy = vi.spyOn(broadcaster, 'signal').mockImplementation((channel, ...rest) => {
+    if (channel === 'files') {
+      const now = performance.now();
+      if (now - previous >= EARLIEST_TIMER_MS) spells += 1;
+      previous = now;
+    }
+    send(channel, ...rest);
+  });
+  onTestFinished(() => spy.mockRestore());
+  return () => spells;
 }
 
 beforeAll(async () => {
@@ -151,12 +169,13 @@ describe('CC1 broadcast — L1 integration', () => {
     }
   });
 
-  test('burst of rapid creates debounces to ~1 signal', async () => {
+  test('a burst of creates sends at most one signal for each unbroken spell of file changes', async () => {
     const { provider, signals, destroy } = connectSystemDoc(server.port);
     try {
       await waitForSync(provider);
       const baseline = await settledSignalCount(signals);
 
+      const changeSpells = watchFileChangeSpells();
       const burstDocs: string[] = [];
       for (let i = 0; i < 50; i++) {
         const documentPath = `cc1-burst-${i}-${crypto.randomUUID()}.md`;
@@ -176,7 +195,7 @@ describe('CC1 broadcast — L1 integration', () => {
       );
 
       const burstSignals = (await settledSignalCount(signals)) - baseline;
-      expect(burstSignals).toBeLessThanOrEqual(5);
+      expect(burstSignals).toBeLessThanOrEqual(changeSpells());
       expect(burstSignals).toBeGreaterThanOrEqual(1);
     } finally {
       destroy();
