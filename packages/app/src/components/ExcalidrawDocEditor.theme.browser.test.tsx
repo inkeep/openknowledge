@@ -126,7 +126,7 @@ function emptyCanvasPixel(pane: HTMLElement): number[] {
 
 const SEED_EDGE: [number, number][] = [296, 298, 300, 302, 304].map((y) => [50, y]);
 const DRAWN_MARK: [number, number][] = [98, 100, 102].flatMap((x) =>
-  [98, 100, 102].map((y): [number, number] => [x, y]),
+  [138, 140, 142].map((y): [number, number] => [x, y]),
 );
 
 function paintedEmptyPixel(pane: HTMLElement, shape: [number, number][]): number[] {
@@ -180,11 +180,9 @@ function drag(pane: HTMLElement, from: [number, number], to: [number, number]): 
       clientX: box.left + x,
       clientY: box.top + y,
     });
-  act(() => {
-    interactiveCanvas(pane).dispatchEvent(pointer('pointerdown', from));
-    interactiveCanvas(pane).dispatchEvent(pointer('pointermove', to));
-    window.dispatchEvent(pointer('pointerup', to));
-  });
+  act(() => interactiveCanvas(pane).dispatchEvent(pointer('pointerdown', from)));
+  act(() => interactiveCanvas(pane).dispatchEvent(pointer('pointermove', to)));
+  act(() => window.dispatchEvent(pointer('pointerup', to)));
 }
 
 beforeAll(async () => {

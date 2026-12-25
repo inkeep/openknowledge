@@ -48,9 +48,11 @@ export function SuggestionInput({
 
   const settle = (): boolean => {
     setDraft(null);
-    if (draft === null || draft === value) return true;
-    const accepted = acceptsText?.(draft) !== false;
-    if (accepted) onChange(draft);
+    if (draft === null) return true;
+    const text = draft.trim() === '' ? '' : draft;
+    if (text === value) return true;
+    const accepted = acceptsText?.(text) !== false;
+    if (accepted) onChange(text);
     return accepted;
   };
 

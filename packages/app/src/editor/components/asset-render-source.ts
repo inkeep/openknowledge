@@ -138,6 +138,7 @@ export function useHeldAssetLinkFor(
     attempt: 0,
     failed: false,
     unreachable: false,
+    gone: false,
     expiresAt: undefined,
     loaded: () => {},
     loadFailed: () => localCopy.fail(local),

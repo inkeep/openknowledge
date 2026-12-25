@@ -6598,6 +6598,9 @@ msgstr "ইমেইল করা হয়েছে"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "এই ব্রেইনের একটি Excalidraw বোর্ডের লাইভ স্ন্যাপশট এম্বেড করুন।"
 
+msgid "Embed a URL"
+msgstr "একটি URL এম্বেড করুন"
+
 msgid "Embed a video with playback controls."
 msgstr "প্লেব্যাক নিয়ন্ত্রণসহ একটি ভিডিও এমবেড করুন।"
 
@@ -6609,6 +6612,12 @@ msgstr "একটি বাইরের পাতা এমবেড করু�
 
 msgid "Embed an image with optional alt text."
 msgstr "ঐচ্ছিক বিকল্প-লেখাসহ একটি ছবি এমবেড করুন।"
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed শুধু অন্য অরিজিনের URL সমর্থন করে"
+
+msgid "Embedded content"
+msgstr "এম্বেড করা কনটেন্ট"
 
 msgid "Emoji"
 msgstr "ইমোজি"
@@ -7015,12 +7024,6 @@ msgstr "পৃষ্ঠা লোড করা যায়নি। আবা�
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "পৃষ্ঠা লোড করা যায়নি। আবার চেষ্টা করতে Escape চাপুন এবং আবার [[ লিখুন, অথবা অমীমাংসিত লিংক ঢোকাতে লিখতে থাকুন।"
 
-msgid "Failed to load PDF"
-msgstr "PDF লোড করতে ব্যর্থ"
-
-msgid "Failed to load PDF: {error}"
-msgstr "PDF লোড করতে ব্যর্থ: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "ব্যক্তিদের লোড করতে ব্যর্থ। <0>Esc</0> চেপে আবার খুলে চেষ্টা করুন।"
 
@@ -7047,9 +7050,6 @@ msgstr "পথের নাম বদলাতে ব্যর্থ"
 
 msgid "Failed to rename property"
 msgstr "প্রপার্টির নাম বদলাতে ব্যর্থ"
-
-msgid "Failed to render PDF"
-msgstr "PDF রেন্ডার করতে ব্যর্থ"
 
 msgid "Failed to reorder"
 msgstr "ক্রম বদলাতে ব্যর্থ"
@@ -16652,6 +16652,9 @@ msgstr "এই ফাইলটি অন্তর্নির্মিত টে
 msgid "This file is too large to upload"
 msgstr "এই ফাইলটি আপলোড করার জন্য অত্যন্ত বড়"
 
+msgid "This file isn't a valid PDF."
+msgstr "এই ফাইলটি বৈধ PDF নয়।"
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "এই ফাইলটি এই ডিভাইসের ফোল্ডারে নেই। সিঙ্ক নিজে থেকেই চেষ্টা চালিয়ে যাবে এবং ক্লাউড সাড়া দিলে হালনাগাদ হয়ে যাবে।"
 
@@ -16984,6 +16987,12 @@ msgstr "এই পথটি ফোল্ডারের বাইরে নি�
 
 msgid "This PC"
 msgstr "এই PC"
+
+msgid "This PDF couldn't be loaded."
+msgstr "এই PDF লোড করা যায়নি।"
+
+msgid "This PDF is protected by a password."
+msgstr "এই PDF পাসওয়ার্ড দিয়ে সুরক্ষিত।"
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "এটি {folder} এবং অন্যান্য AI টুল ফোল্ডারে থাকা হুবহু একই কপিগুলো স্থায়ীভাবে মুছে ফেলে।"
@@ -18179,6 +18188,9 @@ msgstr "আগে বড় হাতের অক্ষর"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL অবশ্যই http:// বা https:// দিয়ে শুরু হতে হবে"
 
 msgid "URL set to {url}"
 msgstr "URL {url} হিসেবে সেট করা হয়েছে"

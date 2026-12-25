@@ -11,6 +11,8 @@ import { useLocalRenderFile } from '@/lib/local-render';
 import { useOptionalPageList } from '../../components/PageListContext';
 import { isResolvedAssetHref } from '../extensions/link-resolution';
 import { isAuthoritativeListing, listedFileTargets } from '../listed-file-targets';
+import { mediaSrcOfAssetPath } from '../utils/media-src';
+import { useAssetRenderPath } from './asset-upload-view';
 
 export type ImageTargetExistence = 'exists' | 'missing' | 'unknown';
 
@@ -83,16 +85,15 @@ async function checkMissing(url: URL, signal: AbortSignal): Promise<boolean> {
 export function useImageTargetExistence(src: string | undefined): ImageTargetExistence {
   const access = useFileAccess();
   const pageList = useOptionalPageList();
-  const path =
-    src === undefined || src === '' ? null : resolveAssetBrainPath(src, '', { literal: false });
+  const path = useAssetRenderPath(src);
   const awaitingListing = useAssetLinkAwaitingListing(path);
   const localFile = useLocalRenderFile(path);
   if (src === undefined || src === '') return 'missing';
   if (access !== null) return 'unknown';
   if (localFile !== undefined) return 'exists';
-  if (pageList === null || !isAuthoritativeListing(pageList)) return 'unknown';
+  if (path === null || pageList === null || !isAuthoritativeListing(pageList)) return 'unknown';
   return classifyImageTargetExistence(
-    src,
+    mediaSrcOfAssetPath(path),
     '',
     pageList.assetPaths,
     listedFileTargets(pageList),

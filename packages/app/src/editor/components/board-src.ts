@@ -46,3 +46,7 @@ export function boardPathFromSrc(
 export function isLiveBoardSrc(src: unknown): boolean {
   return typeof src === 'string' && boardPathFromSrc(src) !== null;
 }
+
+export function isTypedBoardSrc(text: string): boolean {
+  return isLiveBoardSrc(text) || boardPathFromSrc(text, BRAIN_ROOT) !== null;
+}

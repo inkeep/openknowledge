@@ -88,6 +88,13 @@ function onlyCollaboratorsChanged(previous: SceneInput | null, next: SceneInput)
   );
 }
 
+function canonicalReading(source: string): string | null {
+  const reading = readBoard(excalidraw, source);
+  if (reading.kind === 'unreadable') return null;
+  const { elements, appState, files } = reading.scene;
+  return serializeScene(excalidraw, elements, appState, files);
+}
+
 interface FocusHandoff {
   current: boolean;
 }
@@ -394,17 +401,13 @@ function ExcalidrawBoard({
       nextCanonical,
     );
     if (sourcePlan === undefined) return false;
-    const candidate = readBoard(excalidraw, sourcePlan.after);
-    if (candidate.kind === 'unreadable') return false;
-    const candidateCanonical = serializeScene(
-      excalidraw,
-      candidate.scene.elements,
-      candidate.scene.appState,
-      candidate.scene.files,
-    );
+    const drawn = canonicalReading(nextCanonical);
+    const candidate = canonicalReading(sourcePlan.after);
     if (
+      drawn === null ||
+      candidate === null ||
       !excalidrawRawDeltaEqual(sourcePlan.after, lastCanonicalRef.current, nextCanonical) ||
-      !excalidrawCanonicalDeltaEqual(lastCanonicalRef.current, nextCanonical, candidateCanonical)
+      !excalidrawCanonicalDeltaEqual(lastCanonicalRef.current, drawn, candidate)
     ) {
       return false;
     }
@@ -412,15 +415,7 @@ function ExcalidrawBoard({
     lastCanonicalRef.current = nextCanonical;
     if (!applyExcalidrawSourcePlan(ytext, sourcePlan)) {
       lastSavedRef.current = ytext.toString();
-      const current = readBoard(excalidraw, lastSavedRef.current);
-      if (current.kind === 'board') {
-        lastCanonicalRef.current = serializeScene(
-          excalidraw,
-          current.scene.elements,
-          current.scene.appState,
-          current.scene.files,
-        );
-      }
+      lastCanonicalRef.current = canonicalReading(lastSavedRef.current) ?? nextCanonical;
     }
     return true;
   };

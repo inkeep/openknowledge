@@ -6598,6 +6598,9 @@ msgstr "Dikirim lewat surel"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Sematkan cuplikan langsung papan Excalidraw dari otak ini."
 
+msgid "Embed a URL"
+msgstr "Sematkan URL"
+
 msgid "Embed a video with playback controls."
 msgstr "Sematkan video dengan kontrol pemutaran."
 
@@ -6609,6 +6612,12 @@ msgstr "Sematkan halaman eksternal, seperti dokumentasi, demo, Figma, atau CodeS
 
 msgid "Embed an image with optional alt text."
 msgstr "Menyematkan gambar dengan teks alternatif opsional."
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed hanya mendukung URL dari origin lain"
+
+msgid "Embedded content"
+msgstr "Konten tersemat"
 
 msgid "Emoji"
 msgstr "Emoji"
@@ -7015,12 +7024,6 @@ msgstr "Gagal memuat halaman. Tekan Escape dan ketik [[ lagi untuk mencoba lagi,
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "Gagal memuat halaman. Tekan Escape dan ketik [[ lagi untuk mencoba lagi, atau lanjutkan mengetik untuk menyisipkan tautan yang belum terhubung."
 
-msgid "Failed to load PDF"
-msgstr "Gagal memuat PDF"
-
-msgid "Failed to load PDF: {error}"
-msgstr "Gagal memuat PDF: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "Gagal memuat orang. Tekan <0>Esc</0> lalu buka lagi untuk mencoba ulang."
 
@@ -7047,9 +7050,6 @@ msgstr "Gagal mengganti nama jalur"
 
 msgid "Failed to rename property"
 msgstr "Gagal mengganti nama properti"
-
-msgid "Failed to render PDF"
-msgstr "Gagal merender PDF"
 
 msgid "Failed to reorder"
 msgstr "Gagal menata ulang"
@@ -16652,6 +16652,9 @@ msgstr "Berkas ini terlalu besar untuk dibuka di penyunting teks bawaan (batas {
 msgid "This file is too large to upload"
 msgstr "Berkas ini terlalu besar untuk diunggah"
 
+msgid "This file isn't a valid PDF."
+msgstr "File ini bukan PDF yang valid."
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "Berkas ini tidak ada di folder pada perangkat ini. Sinkronisasi terus mencoba secara otomatis dan akan selesai saat cloud merespons."
 
@@ -16984,6 +16987,12 @@ msgstr "Jalur ini mengarah ke luar folder, jadi dibiarkan apa adanya"
 
 msgid "This PC"
 msgstr "PC ini"
+
+msgid "This PDF couldn't be loaded."
+msgstr "PDF ini tidak dapat dimuat."
+
+msgid "This PDF is protected by a password."
+msgstr "PDF ini dilindungi kata sandi."
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Tindakan ini menghapus {folder} dan semua salinan yang identik di folder alat AI lainnya secara permanen."
@@ -18179,6 +18188,9 @@ msgstr "Huruf besar terlebih dahulu"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL harus diawali dengan http:// atau https://"
 
 msgid "URL set to {url}"
 msgstr "URL diatur ke {url}"

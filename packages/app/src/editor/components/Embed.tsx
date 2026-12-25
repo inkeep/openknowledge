@@ -1,6 +1,7 @@
 import { rewriteEmbedUrl } from '@inkeep/openknowledge-core/utils/embed-url-rewrite';
 import { isLoomUrl } from '@inkeep/openknowledge-core/utils/loom-embed';
 import { parseYouTubeUrl } from '@inkeep/openknowledge-core/utils/youtube-embed';
+import { useLingui } from '@lingui/react/macro';
 import { useEffect, useRef } from 'react';
 import { useEditorTakesEdits } from '../document-access';
 import { setNodeAttrsKeepingSelection } from '../set-node-attrs.ts';
@@ -18,7 +19,6 @@ interface EmbedProps {
 }
 
 const DEFAULT_HEIGHT = '26rem';
-const DEFAULT_TITLE = 'Embedded content';
 
 const HTTP_SCHEME_RE = /^https?:\/\//i;
 
@@ -64,6 +64,7 @@ function isVideoUrl(src: string | undefined): boolean {
 }
 
 export function Embed({ src, title, width, height }: EmbedProps) {
+  const { t } = useLingui();
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const host = useJsxComponentHost();
   const takesEdits = useEditorTakesEdits(host?.editor);
@@ -82,11 +83,11 @@ export function Embed({ src, title, width, height }: EmbedProps) {
   }, [cssWidth, cssHeight]);
 
   if (!isEmbedSrcSafe(src)) {
-    let message = 'Embed a URL';
+    let message = t`Embed a URL`;
     if (typeof src === 'string' && src.length > 0) {
       message = HTTP_SCHEME_RE.test(src)
-        ? 'Embed only supports cross-origin URLs'
-        : 'URL must start with http:// or https://';
+        ? t`Embed only supports cross-origin URLs`
+        : t`URL must start with http:// or https://`;
     }
     return (
       <div className="ok-embed ok-embed--placeholder" contentEditable={false}>
@@ -134,7 +135,7 @@ export function Embed({ src, title, width, height }: EmbedProps) {
       contentEditable={false}
     >
       <iframe
-        title={title || DEFAULT_TITLE}
+        title={title || t`Embedded content`}
         src={iframeSrc}
         sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-presentation"
         referrerPolicy={referrerPolicy}

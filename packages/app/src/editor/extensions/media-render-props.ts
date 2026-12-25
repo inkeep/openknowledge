@@ -44,15 +44,21 @@ export function normalizeDocRelativeMediaRenderProps(
   sourceDocumentPath: string | null | undefined,
 ): Record<string, unknown> {
   if (!DOC_RELATIVE_SRC_COMPONENTS.has(descriptorName)) return renderProps;
-  if (!sourceDocumentPath) return renderProps;
-
   const { src, srcset, poster } = renderProps;
   const normalizedSrc =
-    typeof src === 'string' ? normalizeDocRelativeAssetUrl(src, sourceDocumentPath) : src;
+    typeof src === 'string'
+      ? normalizeDocRelativeAssetUrl(src, sourceDocumentPath ?? undefined)
+      : undefined;
+  const textSrcset = typeof srcset === 'string' ? srcset : undefined;
   const normalizedSrcset =
-    typeof srcset === 'string' ? normalizeDocRelativeSrcset(srcset, sourceDocumentPath) : srcset;
+    textSrcset !== undefined && sourceDocumentPath
+      ? normalizeDocRelativeSrcset(textSrcset, sourceDocumentPath)
+      : textSrcset;
+  const textPoster = typeof poster === 'string' ? poster : undefined;
   const normalizedPoster =
-    typeof poster === 'string' ? pageRelativePosterUrl(poster, sourceDocumentPath) : poster;
+    textPoster !== undefined && sourceDocumentPath
+      ? pageRelativePosterUrl(textPoster, sourceDocumentPath)
+      : textPoster;
   if (normalizedSrc === src && normalizedSrcset === srcset && normalizedPoster === poster) {
     return renderProps;
   }

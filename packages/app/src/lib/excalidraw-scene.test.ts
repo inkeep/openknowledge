@@ -23,6 +23,7 @@ function stubModule() {
     restoreAppState,
     serializeAsJSON,
     getNonDeletedElements,
+    isInvisiblySmallElement: () => false,
   } as unknown as StubModule;
   return { mod, restoreElements, restoreAppState, serializeAsJSON, getNonDeletedElements };
 }
@@ -120,7 +121,7 @@ describe('readBoard', () => {
     const reading = readBoard(mod, SAVED_BOARD);
 
     expect(reading).toMatchObject({ kind: 'board', source: SAVED_BOARD });
-    expect(reading.kind === 'board' && reading.scene.elements).toEqual([
+    expect(reading.kind === 'board' && reading.scene.elements).toMatchObject([
       { id: 'a', type: 'rectangle' },
     ]);
   });
@@ -140,7 +141,7 @@ describe('readBoard', () => {
 
     const reading = readBoard(mod, `﻿${SAVED_BOARD}`);
 
-    expect(reading.kind === 'board' && reading.scene.elements).toEqual([
+    expect(reading.kind === 'board' && reading.scene.elements).toMatchObject([
       { id: 'a', type: 'rectangle' },
     ]);
   });
@@ -150,6 +151,14 @@ describe('readBoard', () => {
 
     expect(readBoard(mod, '{"elements":[{"id":"a"}]}').kind).toBe('board');
     expect(readBoard(mod, '{}').kind).toBe('board');
+  });
+
+  test('opens a board that holds only shapes Excalidraw hides', () => {
+    const { mod } = stubModule();
+
+    const reading = readBoard({ ...mod, isInvisiblySmallElement: () => true }, SAVED_BOARD);
+
+    expect(reading.kind === 'board' && reading.scene.elements).toEqual([]);
   });
 
   test('opens a board whose elements, app state and files are null, as Excalidraw does', () => {

@@ -152,7 +152,7 @@ function compactMixedBoard(): string {
 }
 
 function sparseBoard(): string {
-  return '{"type":"excalidraw","elements":[{"id":"sparse","type":"rectangle"}]}';
+  return '{"type":"excalidraw","elements":[{"id":"sparse","type":"rectangle","width":40,"height":30}]}';
 }
 
 function boardHolding(text: string): { document: Y.Doc; provider: HocuspocusProvider } {

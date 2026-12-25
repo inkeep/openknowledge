@@ -196,8 +196,12 @@ async function openLinkedPdfDocument(
   return task.promise;
 }
 
+function isNamedError(err: unknown, name: string): boolean {
+  return err instanceof Error && err.name === name;
+}
+
 function isRenderingCancelledError(err: unknown): boolean {
-  return err instanceof Error && err.name === 'RenderingCancelledException';
+  return isNamedError(err, 'RenderingCancelledException');
 }
 
 function isRefusedLink(err: unknown): boolean {
@@ -293,7 +297,7 @@ function PdfSource({
   return <PdfViewer {...props} local={local} url={request.href} />;
 }
 
-function linkLoadFailureOf(err: unknown): string {
+function loadFailureOf(err: unknown): string {
   if (typeof err !== 'object' || err === null) return typeof err;
   const name = 'name' in err && typeof err.name === 'string' ? err.name : 'unknown error';
   const status = 'status' in err && typeof err.status === 'number' ? ` (status ${err.status})` : '';
@@ -400,7 +404,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
           return;
         }
         if (linked && isLinkLoadFailure(err)) {
-          console.warn(`[Pdf] linked document load failed: ${linkLoadFailureOf(err)}`);
+          console.warn(`[Pdf] linked document load failed: ${loadFailureOf(err)}`);
           linkFailed(docUrl);
           return;
         }
@@ -421,7 +425,16 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
           setError(t`This file could not be opened because access to it was refused.`);
         else if (isRefusedLink(err))
           setError(t`The link to this file expired before it finished loading.`);
-        else setError(err instanceof Error ? err.message : t`Failed to load PDF`);
+        else {
+          console.warn(`[Pdf] load failed: ${loadFailureOf(err)}`);
+          setError(
+            isNamedError(err, 'PasswordException')
+              ? t`This PDF is protected by a password.`
+              : isNamedError(err, 'InvalidPDFException')
+                ? t`This file isn't a valid PDF.`
+                : t`This PDF couldn't be loaded.`,
+          );
+        }
         setLoading(false);
       }
     })();
@@ -489,7 +502,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
       } catch (err) {
         if (cancelled || isRenderingCancelledError(err) || docRef.current !== doc) return;
         console.warn('[Pdf] page render failed:', err);
-        setError(err instanceof Error ? err.message : t`Failed to render PDF`);
+        setError(t`This PDF couldn't be loaded.`);
         setLoading(false);
       }
     })();
@@ -769,7 +782,7 @@ export function PdfViewer(props: PdfViewerProps & { fileName: string }) {
           )}
           {error && (
             <div className="ok-pdf-error" role="alert" ref={failureRef} tabIndex={-1}>
-              <Trans>Failed to load PDF: {error}</Trans>
+              {error}
               {!errorIsFinal && (
                 <Button
                   ref={retryRef}

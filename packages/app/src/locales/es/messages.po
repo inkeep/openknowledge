@@ -6598,6 +6598,9 @@ msgstr "Enviado por correo"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Inserta una instantánea en vivo de una pizarra de Excalidraw de este cerebro."
 
+msgid "Embed a URL"
+msgstr "Inserta una URL"
+
 msgid "Embed a video with playback controls."
 msgstr "Incrusta un video con controles de reproducción."
 
@@ -6609,6 +6612,12 @@ msgstr "Incrusta una página externa, como documentación, una demo, Figma o Cod
 
 msgid "Embed an image with optional alt text."
 msgstr "Incrusta una imagen con texto alternativo opcional."
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed solo admite URL de otro origen"
+
+msgid "Embedded content"
+msgstr "Contenido insertado"
 
 msgid "Emoji"
 msgstr "Emoji"
@@ -7015,12 +7024,6 @@ msgstr "No se pudieron cargar las páginas. Pulsa Esc y vuelve a escribir [[ par
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "No se pudieron cargar las páginas. Pulsa Esc y vuelve a escribir [[ para reintentar, o sigue escribiendo para insertar un enlace sin resolver."
 
-msgid "Failed to load PDF"
-msgstr "No se pudo cargar el PDF"
-
-msgid "Failed to load PDF: {error}"
-msgstr "No se pudo cargar el PDF: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "No se pudieron cargar las personas. Pulsa <0>Esc</0> y vuelve a abrirlo para reintentarlo."
 
@@ -7047,9 +7050,6 @@ msgstr "No se pudo renombrar la ruta"
 
 msgid "Failed to rename property"
 msgstr "No se pudo renombrar la propiedad"
-
-msgid "Failed to render PDF"
-msgstr "No se pudo renderizar el PDF"
 
 msgid "Failed to reorder"
 msgstr "No se pudo reordenar"
@@ -16652,6 +16652,9 @@ msgstr "Este archivo es demasiado grande para abrirlo en el editor de texto inte
 msgid "This file is too large to upload"
 msgstr "Este archivo es demasiado grande para subirlo"
 
+msgid "This file isn't a valid PDF."
+msgstr "Este archivo no es un PDF válido."
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "Este archivo no está en la carpeta de este dispositivo. La sincronización sigue intentándolo automáticamente y se pondrá al día cuando la nube responda."
 
@@ -16984,6 +16987,12 @@ msgstr "Esta ruta apunta fuera de la carpeta, así que se deja sin tocar"
 
 msgid "This PC"
 msgstr "Este equipo"
+
+msgid "This PDF couldn't be loaded."
+msgstr "No se pudo cargar este PDF."
+
+msgid "This PDF is protected by a password."
+msgstr "Este PDF está protegido con contraseña."
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Esto elimina de forma permanente {folder} y cualquier copia idéntica en otras carpetas de herramientas de IA."
@@ -18179,6 +18188,9 @@ msgstr "Mayúsculas primero"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "La URL debe empezar por http:// o https://"
 
 msgid "URL set to {url}"
 msgstr "URL cambiada a {url}"

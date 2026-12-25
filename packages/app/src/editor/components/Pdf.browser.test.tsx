@@ -207,6 +207,42 @@ test('a conflict that is not an unfinished upload is a load error', async () => 
   expect(asked).toEqual([]);
 });
 
+test.each([
+  {
+    problem: 'a server error',
+    answer: () => pdfRefusedWith(500),
+    says: "This PDF couldn't be loaded.",
+  },
+  {
+    problem: 'a damaged file',
+    answer: () => pdfAnswers(Promise.reject(invalidPdf())),
+    says: "This file isn't a valid PDF.",
+  },
+  {
+    problem: 'a file behind a password',
+    answer: () => pdfAnswers(Promise.reject(failure('PasswordException', 'No password given'))),
+    says: 'This PDF is protected by a password.',
+  },
+  {
+    problem: 'a page that cannot be drawn',
+    answer: () => {
+      const drawing = Promise.reject(failure('FormatError', 'Bad operator at xref 500'));
+      drawing.catch(() => {});
+      const broken = { ...pdfPage, render: () => ({ promise: drawing, cancel: () => {} }) };
+      pdfAnswers(Promise.resolve(documentOf(1, async () => broken)));
+    },
+    says: "This PDF couldn't be loaded.",
+  },
+])(
+  '$problem is told in a plain sentence, with no text of the library',
+  async ({ answer, says }) => {
+    answer();
+    renderWithI18n(viewer());
+
+    expect((await screen.findByRole('alert')).textContent).toBe(`${says}Retry`);
+  },
+);
+
 test('a PDF saved for offline use opens from its copy when the network fails, but never hides an upload', async () => {
   const server = parseCloudServer('https://app.openknowledge.com');
   const brainId = parseCloudBrainId(TEST_CLOUD_BRAIN_ID);
@@ -408,7 +444,7 @@ describe('a new version that fails to load replaces the pages and keeps the focu
 
     view.rerender(viewerAt('b'));
 
-    await waitFor(() => expect(view.container).toMatchTextContent('Invalid PDF structure.'));
+    await waitFor(() => expect(view.container).toMatchTextContent("This file isn't a valid PDF."));
     expect(screen.queryByRole('button', { name: 'Jump to page 2' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Retry' })).toHaveFocus();
   });

@@ -142,6 +142,7 @@ function withoutRestoreOwnedDifferences(value: JsonValue): JsonValue {
   Reflect.deleteProperty(result, 'version');
   Reflect.deleteProperty(result, 'versionNonce');
   Reflect.deleteProperty(result, 'updated');
+  Reflect.deleteProperty(result, 'index');
   if (
     result.boundElements === null ||
     (Array.isArray(result.boundElements) && result.boundElements.length === 0)
@@ -636,7 +637,21 @@ function rewriteWholeElement(
   before: JsonValue,
   next: JsonValue,
 ): boolean {
-  return rewriteWhole(plan, ['elements', index], before, next);
+  if (jsonEqual(before, next)) return true;
+  const path = ['elements', index];
+  const raw = valueAtPath(plan.text, path);
+  const base = raw !== MISSING_PATH && wasRepairedOnReading(raw, before) ? raw : before;
+  return rewriteWhole(plan, path, base, next);
+}
+
+function wasRepairedOnReading(raw: JsonValue, read: JsonValue): boolean {
+  if (!isJsonObject(raw) || !isJsonObject(read)) return false;
+  return (
+    Object.keys(raw).some((key) => !Object.hasOwn(read, key)) ||
+    Object.entries(read).some(
+      ([key, value]) => (raw[key] ?? null) !== null && !jsonEqual(raw[key], value),
+    )
+  );
 }
 
 const MEMBER_CONTAINERS = [
@@ -721,6 +736,17 @@ function applyMemberDelta(
   );
 }
 
+function holderIds(element: JsonValue): readonly (JsonValue | undefined)[] {
+  if (!isJsonObject(element)) return [];
+  const { containerId, startBinding, endBinding } = element;
+  return [
+    containerId,
+    ...[startBinding, endBinding].map((binding) =>
+      isJsonObject(binding) ? binding.elementId : undefined,
+    ),
+  ];
+}
+
 function applyElementDelta(
   plan: MutablePlan,
   before: readonly JsonValue[],
@@ -742,13 +768,19 @@ function applyElementDelta(
     return before.every((value, index) => rewriteWholeElement(plan, index, value, next[index]));
   }
 
-  if (structural) {
-    const deleted = [...beforeIds.keys()]
-      .filter((id) => !nextIds.has(id))
-      .map((id) => rawIndices.get(id))
-      .filter((index): index is number => index !== undefined)
-      .sort((left, right) => right - left);
-    for (const index of deleted) {
+  const rawOrder = current.values.filter((value) => beforeIds.has(elementId(value) ?? ''));
+  if (structural || structuralElementChange(rawOrder, before)) {
+    const erased = new Set<JsonValue | undefined>(
+      [...beforeIds.keys()].filter((id) => !nextIds.has(id)),
+    );
+    const deleted = current.values.flatMap((value, index) => {
+      const id = elementId(value) ?? '';
+      const goes = beforeIds.has(id)
+        ? erased.has(id)
+        : holderIds(value).some((holder) => erased.has(holder));
+      return goes ? [index] : [];
+    });
+    for (const index of deleted.reverse()) {
       if (!removePath(plan, ['elements', index])) return false;
     }
     const retainedBeforeIds = new Map([...beforeIds].filter(([id]) => nextIds.has(id)));
@@ -845,11 +877,11 @@ interface SourceGap {
 
 const ONLY_SEPARATORS = /^[ \t\r\n,]*$/;
 
-function elementVersion(element: JsonObject): number {
+export function elementVersion(element: { readonly version?: unknown }): number {
   return typeof element.version === 'number' && element.version !== 0 ? element.version : 1;
 }
 
-function elementVersionNonce(element: JsonObject): number {
+export function elementVersionNonce(element: { readonly versionNonce?: unknown }): number {
   return typeof element.versionNonce === 'number' ? element.versionNonce : 0;
 }
 

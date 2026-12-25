@@ -251,6 +251,17 @@ test('typing replaces the text of a field that has just taken the keyboard, and 
   expect(selected()).toBe('');
 });
 
+test.each([
+  { startsWith: 'apple.png', saved: [['']] },
+  { startsWith: '', saved: [] },
+])('a field left with only a space after "$startsWith" is empty', async ({ startsWith, saved }) => {
+  const { field, onSaved } = open(['apple.png'], startsWith);
+  await field.fill(' ');
+  await userEvent.keyboard('{Tab}');
+  await expect.element(field).toHaveValue('');
+  expect(onSaved.mock.calls).toEqual(saved);
+});
+
 test('a pressed row is taken, and the dialog around the field stays', async () => {
   const { field, onSaved, onClosed } = open(Array.from({ length: 40 }, (_, n) => `page-${n}`));
   await field.click();

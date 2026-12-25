@@ -6600,6 +6600,9 @@ msgstr "Отправлено по почте"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Встроить актуальный снимок доски Excalidraw из этого мозга."
 
+msgid "Embed a URL"
+msgstr "Встройте URL"
+
 msgid "Embed a video with playback controls."
 msgstr "Встроить видео с элементами управления воспроизведением."
 
@@ -6611,6 +6614,12 @@ msgstr "Встроить внешнюю страницу, например до�
 
 msgid "Embed an image with optional alt text."
 msgstr "Встроить изображение с необязательным альтернативным текстом."
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed поддерживает только URL из другого источника"
+
+msgid "Embedded content"
+msgstr "Встроенное содержимое"
 
 msgid "Emoji"
 msgstr "Эмодзи"
@@ -7017,12 +7026,6 @@ msgstr "Не удалось загрузить страницы. Нажмите 
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "Не удалось загрузить страницы. Нажмите Escape и снова введите [[, чтобы повторить попытку, или продолжайте ввод, чтобы вставить ссылку на несуществующую страницу."
 
-msgid "Failed to load PDF"
-msgstr "Не удалось загрузить PDF"
-
-msgid "Failed to load PDF: {error}"
-msgstr "Не удалось загрузить PDF: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "Не удалось загрузить список людей. Нажмите <0>Esc</0> и откройте палитру снова, чтобы повторить попытку."
 
@@ -7049,9 +7052,6 @@ msgstr "Не удалось переименовать элемент"
 
 msgid "Failed to rename property"
 msgstr "Не удалось переименовать свойство"
-
-msgid "Failed to render PDF"
-msgstr "Не удалось отобразить PDF"
 
 msgid "Failed to reorder"
 msgstr "Не удалось изменить порядок"
@@ -16654,6 +16654,9 @@ msgstr "Этот файл слишком большой для встроенн�
 msgid "This file is too large to upload"
 msgstr "Этот файл слишком большой для загрузки"
 
+msgid "This file isn't a valid PDF."
+msgstr "Этот файл не является корректным PDF."
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "Этого файла нет в папке на этом устройстве. Синхронизация продолжает попытки автоматически и завершится, когда облако ответит."
 
@@ -16986,6 +16989,12 @@ msgstr "Этот путь ведёт за пределы папки, поэто�
 
 msgid "This PC"
 msgstr "Этот компьютер"
+
+msgid "This PDF couldn't be loaded."
+msgstr "Не удалось загрузить этот PDF."
+
+msgid "This PDF is protected by a password."
+msgstr "Этот PDF защищён паролем."
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "{folder} и все идентичные копии в папках других инструментов ИИ будут удалены без возможности восстановления."
@@ -18181,6 +18190,9 @@ msgstr "Сначала прописные"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL должен начинаться с http:// или https://"
 
 msgid "URL set to {url}"
 msgstr "Новый URL: {url}"

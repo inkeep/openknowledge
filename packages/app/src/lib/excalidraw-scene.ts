@@ -1,4 +1,9 @@
-import { type ExcalidrawSourcePlan, parseExcalidrawSource } from './excalidraw-source.ts';
+import {
+  type ExcalidrawSourcePlan,
+  elementVersion,
+  elementVersionNonce,
+  parseExcalidrawSource,
+} from './excalidraw-source.ts';
 
 type ExcalidrawModule = typeof import('@excalidraw/excalidraw');
 
@@ -84,6 +89,41 @@ function holdsDrawableInput(data: Record<string, unknown>): boolean {
   );
 }
 
+function shownElements(
+  mod: ExcalidrawModule,
+  elements: Parameters<ExcalidrawModule['getNonDeletedElements']>[0],
+) {
+  return mod
+    .getNonDeletedElements(elements)
+    .filter(
+      (element) =>
+        !mod.isInvisiblySmallElement(element) && !(element.type === 'text' && element.text === ''),
+    );
+}
+
+function settledAsOnCanvas(
+  mod: ExcalidrawModule,
+  restored: ExcalidrawScene['elements'],
+  source: unknown,
+): ExcalidrawScene['elements'] {
+  const sourceById = new Map(
+    (Array.isArray(source) ? source.filter(isRecord) : []).map((element) => [element.id, element]),
+  );
+  const load = (elements: Parameters<ExcalidrawModule['restoreElements']>[0]) =>
+    mod.restoreElements(elements, null, { repairBindings: true, deleteInvisibleElements: true });
+  return load(load(shownElements(mod, restored))).map((element) => {
+    const saved = sourceById.get(element.id) ?? {};
+    const settled = {
+      ...element,
+      version: elementVersion(saved),
+      versionNonce: elementVersionNonce(saved),
+      updated: typeof saved.updated === 'number' ? saved.updated : 0,
+    };
+    if (element.type === 'text') Reflect.deleteProperty(settled, 'font');
+    return settled;
+  });
+}
+
 export function readBoard(
   mod: ExcalidrawModule,
   source: string,
@@ -95,8 +135,12 @@ export function readBoard(
   }
   const parsed = parseExcalidrawSource(source);
   if (parsed === undefined || !isBoardData(parsed.value)) return { kind: 'unreadable' };
-  const scene = restoreScene(mod, parsed.value, localAppState);
-  if (holdsDrawableInput(parsed.value) && !scene.elements.some(isDrawn)) {
+  const restored = restoreScene(mod, parsed.value, localAppState);
+  const scene = {
+    ...restored,
+    elements: settledAsOnCanvas(mod, restored.elements, parsed.value.elements),
+  };
+  if (holdsDrawableInput(parsed.value) && !restored.elements.some(isDrawn)) {
     return { kind: 'unreadable' };
   }
   return { kind: 'board', source, scene, repair: parsed.repair };
@@ -108,7 +152,7 @@ export function serializeScene(
   appState: Parameters<ExcalidrawModule['serializeAsJSON']>[1],
   files: Parameters<ExcalidrawModule['serializeAsJSON']>[2],
 ): string {
-  return mod.serializeAsJSON(mod.getNonDeletedElements(elements), appState, files, 'local');
+  return mod.serializeAsJSON(shownElements(mod, elements), appState, files, 'local');
 }
 
 type SceneElement = ExcalidrawScene['elements'][number];

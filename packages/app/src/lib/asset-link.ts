@@ -192,6 +192,7 @@ function firstAttempt(target: string | null): Attempt {
 
 export interface MemberAssetLinkSource extends AssetLinkSource {
   readonly unreachable: boolean;
+  readonly gone: boolean;
 }
 
 export function useAssetLinkSource(target: AssetLinkTarget | null): MemberAssetLinkSource {
@@ -209,7 +210,17 @@ export function useAssetLinkSource(target: AssetLinkTarget | null): MemberAssetL
       error: query.error,
       fetchFailureReason: query.failureReason,
     });
-  return { ...source, failed: source.failed || unreachable, unreachable };
+  return {
+    ...source,
+    failed: source.failed || unreachable,
+    unreachable,
+    gone: source.failed && saysNotFound(query.error),
+  };
+}
+
+function saysNotFound(error: Error | null): boolean {
+  const failure = classifyPublicApiError(error);
+  return failure.source === 'api' && failure.kind === 'not-found';
 }
 
 type MemberRead = Pick<

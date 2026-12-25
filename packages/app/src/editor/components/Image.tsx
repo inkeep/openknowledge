@@ -161,6 +161,8 @@ function ReadyImg(
       </span>
     );
   }
+  const isGone =
+    noSource && props.srcset === undefined && link?.gone === true && targetExistence === 'missing';
   const imageProps = {
     ...viewerImageAttributes({
       name: expandable.fileName || basenameFromUrl(props.src),
@@ -185,7 +187,7 @@ function ReadyImg(
     crossOrigin: props.crossorigin,
     referrerPolicy: props.referrerpolicy as ImgHTMLAttributes<HTMLImageElement>['referrerPolicy'],
   };
-  if (noSource) {
+  if (noSource && !isGone) {
     const retry = () => {
       setFallbackFailures({ scope: requestScope, urls: NO_FAILED_FALLBACKS });
       srcset.retry();
@@ -205,7 +207,6 @@ function ReadyImg(
     return <MediaUnavailable onRetry={retry} />;
   }
   const linkedSrc = srcset.settled ? request.href : undefined;
-  const srcsetMayStandIn = link !== null && (!srcset.settled || srcset.srcSet !== undefined);
   return (
     <LoadingImage
       {...imageProps}
@@ -255,7 +256,7 @@ function ReadyImg(
               ? srcset.srcSet
               : undefined
       }
-      targetExistence={mainFailed || srcsetMayStandIn ? 'unknown' : targetExistence}
+      targetExistence={link !== null && !isGone ? 'unknown' : targetExistence}
       selectLocalFile={selectLocalFile}
     />
   );

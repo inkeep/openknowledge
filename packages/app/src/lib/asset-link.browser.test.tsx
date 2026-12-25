@@ -682,6 +682,58 @@ test('a Cloud image with an absolute download address loads on the web', async (
   expect(image.naturalWidth).toBeGreaterThan(0);
 });
 
+describe.each([
+  { form: 'from the brain root', src: '/media/gone.png' },
+  { form: 'by a full address', src: shownBrainAddress('media/gone.png') },
+])('an image addressed $form that the listing leaves out', ({ src }) => {
+  async function readsSettled(window: CloudMediaWindow): Promise<void> {
+    await waitFor(() => {
+      expect(memberReadsOf(window, 'media/gone.png')).toBeGreaterThan(0);
+      expect(queryClient.isFetching()).toBe(0);
+    });
+  }
+
+  test('says Image not found, with no Retry, once the brain gives no link for it', async () => {
+    const window = showCloudBrainInDesktopWindow();
+    window.answerLinks(() => null);
+    listFiles(pageListDouble({ assetPaths: new Set(['media/kept.png']) }));
+    const view = renderWithI18n(<BareImg src={src} alt="Photo" />);
+
+    await readsSettled(window);
+
+    expect(await screen.findByRole('img', { name: 'Image not found: Photo' })).toBeVisible();
+    expect(view.container.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  test('is shown once its link loads', async () => {
+    const window = showCloudBrainInDesktopWindow();
+    window.answerLinks(() => PIXEL_PNG);
+    listFiles(pageListDouble({ assetPaths: new Set(['media/kept.png']) }));
+    const view = renderWithI18n(<BareImg src={src} alt="Photo" />);
+
+    const image = await imageShown(view.container, 'img');
+
+    expect(image).toBeVisible();
+    expect(screen.queryByRole('img', { name: 'Image not found: Photo' })).toBeNull();
+  });
+
+  test.each([
+    { failure: 'cannot be reached', answer: cloudUnreachable },
+    { failure: 'answers with a server error', answer: cloudRefusal('SERVICE_UNAVAILABLE') },
+  ])('offers Retry while the Cloud $failure', async ({ answer }) => {
+    const window = showCloudBrainInDesktopWindow();
+    answerMemberReadsInTurn(window, [answer]);
+    retryReadsAtOnce();
+    listFiles(pageListDouble({ assetPaths: new Set(['media/kept.png']) }));
+    const view = renderWithI18n(<BareImg src={src} alt="Photo" />);
+
+    await readsSettled(window);
+
+    await mediaUnavailable(view.container);
+    expect(retryButton(view.container)).toBeVisible();
+  });
+});
+
 describe("an image's srcset in a desktop window on a Cloud brain", () => {
   const small = `${PIXEL_PNG}#small`;
   const large = `${PIXEL_PNG}#large`;
@@ -1237,7 +1289,7 @@ function linkAnswer(
 
 const cloudUnreachable: MemberAnswer = (endpoint) => endpoint.stateAnswer('cloud_unreachable');
 
-function cloudRefusal(code: 'NOT_FOUND' | 'FORBIDDEN'): MemberAnswer {
+function cloudRefusal(code: 'NOT_FOUND' | 'FORBIDDEN' | 'SERVICE_UNAVAILABLE'): MemberAnswer {
   return () => {
     const envelope = publicApiErrorEnvelope(code, 'The Cloud refused the read.');
     return new Response(envelope.body, { status: envelope.status, headers: envelope.headers });

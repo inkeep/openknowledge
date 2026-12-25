@@ -6598,6 +6598,9 @@ msgstr "ईमेल भेजा गया"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "इस ब्रेन के किसी Excalidraw बोर्ड का लाइव स्नैपशॉट एम्बेड करें।"
 
+msgid "Embed a URL"
+msgstr "कोई URL एम्बेड करें"
+
 msgid "Embed a video with playback controls."
 msgstr "प्लेबैक नियंत्रणों के साथ वीडियो एम्बेड करें।"
 
@@ -6609,6 +6612,12 @@ msgstr "कोई बाहरी पेज एम्बेड करें, ज
 
 msgid "Embed an image with optional alt text."
 msgstr "वैकल्पिक वैकल्पिक-पाठ के साथ एक छवि एम्बेड करें।"
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed केवल किसी अन्य ऑरिजिन के URL का समर्थन करता है"
+
+msgid "Embedded content"
+msgstr "एम्बेड की गई सामग्री"
 
 msgid "Emoji"
 msgstr "इमोजी"
@@ -7015,12 +7024,6 @@ msgstr "पेज लोड नहीं हो सके। फिर कोश
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "पेज लोड नहीं हो सके। फिर कोशिश करने के लिए Escape दबाएँ और [[ दोबारा लिखें, या अनसुलझा लिंक डालने के लिए लिखते रहें।"
 
-msgid "Failed to load PDF"
-msgstr "PDF लोड करने में विफल"
-
-msgid "Failed to load PDF: {error}"
-msgstr "PDF लोड करने में विफल: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "लोगों को लोड करने में विफल। <0>Esc</0> दबाएँ और फिर कोशिश करने के लिए दोबारा खोलें।"
 
@@ -7047,9 +7050,6 @@ msgstr "पथ का नाम बदलने में विफल"
 
 msgid "Failed to rename property"
 msgstr "प्रॉपर्टी का नाम बदलने में विफल"
-
-msgid "Failed to render PDF"
-msgstr "PDF रेंडर करने में विफल"
 
 msgid "Failed to reorder"
 msgstr "क्रम बदलने में विफल"
@@ -16652,6 +16652,9 @@ msgstr "यह फ़ाइल अंतर्निहित पाठ सं�
 msgid "This file is too large to upload"
 msgstr "यह फ़ाइल अपलोड करने के लिए बहुत बड़ी है"
 
+msgid "This file isn't a valid PDF."
+msgstr "यह फ़ाइल मान्य PDF नहीं है।"
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "यह फ़ाइल इस डिवाइस के फ़ोल्डर में नहीं है। सिंक अपने आप कोशिश करता रहेगा और क्लाउड के जवाब देने पर अपडेट हो जाएगा।"
 
@@ -16984,6 +16987,12 @@ msgstr "यह पथ फ़ोल्डर के बाहर की ओर �
 
 msgid "This PC"
 msgstr "यह PC"
+
+msgid "This PDF couldn't be loaded."
+msgstr "यह PDF लोड नहीं हो सका।"
+
+msgid "This PDF is protected by a password."
+msgstr "यह PDF पासवर्ड से सुरक्षित है।"
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "इससे {folder} और दूसरे AI टूल फ़ोल्डर में मौजूद उसकी हूबहू कॉपी हमेशा के लिए हट जाती हैं।"
@@ -18179,6 +18188,9 @@ msgstr "पहले बड़े अक्षर"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL की शुरुआत http:// या https:// से होनी चाहिए"
 
 msgid "URL set to {url}"
 msgstr "URL {url} पर सेट किया गया"

@@ -6598,6 +6598,9 @@ msgstr "Emailed"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Embed a live snapshot of an Excalidraw board from this brain."
 
+msgid "Embed a URL"
+msgstr "Embed a URL"
+
 msgid "Embed a video with playback controls."
 msgstr "Embed a video with playback controls."
 
@@ -6609,6 +6612,12 @@ msgstr "Embed an external page, such as docs, a demo, Figma or CodeSandbox."
 
 msgid "Embed an image with optional alt text."
 msgstr "Embed an image with optional alt text."
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed only supports cross-origin URLs"
+
+msgid "Embedded content"
+msgstr "Embedded content"
 
 msgid "Emoji"
 msgstr "Emoji"
@@ -7015,12 +7024,6 @@ msgstr "Failed to load pages. Press Escape and type [[ again to retry, or contin
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 
-msgid "Failed to load PDF"
-msgstr "Failed to load PDF"
-
-msgid "Failed to load PDF: {error}"
-msgstr "Failed to load PDF: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "Failed to load people. Press <0>Esc</0> and re-open to retry."
 
@@ -7047,9 +7050,6 @@ msgstr "Failed to rename path"
 
 msgid "Failed to rename property"
 msgstr "Failed to rename property"
-
-msgid "Failed to render PDF"
-msgstr "Failed to render PDF"
 
 msgid "Failed to reorder"
 msgstr "Failed to reorder"
@@ -16652,6 +16652,9 @@ msgstr "This file is too large to open in the built-in text editor ({limit} limi
 msgid "This file is too large to upload"
 msgstr "This file is too large to upload"
 
+msgid "This file isn't a valid PDF."
+msgstr "This file isn't a valid PDF."
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 
@@ -16984,6 +16987,12 @@ msgstr "This path points outside the folder, so it's left alone"
 
 msgid "This PC"
 msgstr "This PC"
+
+msgid "This PDF couldn't be loaded."
+msgstr "This PDF couldn't be loaded."
+
+msgid "This PDF is protected by a password."
+msgstr "This PDF is protected by a password."
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "This permanently deletes {folder} and any identical copies in other AI tool folders."
@@ -18179,6 +18188,9 @@ msgstr "Uppercase first"
 
 msgid "URL"
 msgstr "URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL must start with http:// or https://"
 
 msgid "URL set to {url}"
 msgstr "URL set to {url}"

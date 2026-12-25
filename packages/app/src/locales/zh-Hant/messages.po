@@ -6598,6 +6598,9 @@ msgstr "已用電子郵件寄出"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "嵌入這個大腦中 Excalidraw 畫板的即時快照。"
 
+msgid "Embed a URL"
+msgstr "嵌入 URL"
+
 msgid "Embed a video with playback controls."
 msgstr "嵌入附播放控制項的影片。"
 
@@ -6609,6 +6612,12 @@ msgstr "嵌入外部頁面，例如說明文件、示範、Figma 或 CodeSandbox
 
 msgid "Embed an image with optional alt text."
 msgstr "嵌入一張圖片，可選填替代文字。"
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed 僅支援其他來源的 URL"
+
+msgid "Embedded content"
+msgstr "嵌入的內容"
 
 msgid "Emoji"
 msgstr "表情符號"
@@ -7015,12 +7024,6 @@ msgstr "載入頁面失敗。按 Esc 並重新輸入 [[ 以重試，或繼續輸
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "載入頁面失敗。按 Esc 並重新輸入 [[ 以重試，或繼續輸入以插入未解析的連結。"
 
-msgid "Failed to load PDF"
-msgstr "載入 PDF 失敗"
-
-msgid "Failed to load PDF: {error}"
-msgstr "載入 PDF 失敗：{error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "載入人員失敗。按 <0>Esc</0> 後重新開啟可再試一次。"
 
@@ -7047,9 +7050,6 @@ msgstr "重新命名路徑失敗"
 
 msgid "Failed to rename property"
 msgstr "重新命名屬性失敗"
-
-msgid "Failed to render PDF"
-msgstr "顯示 PDF 失敗"
 
 msgid "Failed to reorder"
 msgstr "重新排序失敗"
@@ -16652,6 +16652,9 @@ msgstr "這個檔案太大，無法在內建文字編輯器中開啟（上限 {l
 msgid "This file is too large to upload"
 msgstr "這個檔案太大，無法上傳"
 
+msgid "This file isn't a valid PDF."
+msgstr "此檔案不是有效的 PDF。"
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "此檔案不在這部裝置的資料夾中。同步會自動持續重試，並在雲端回應後完成同步。"
 
@@ -16984,6 +16987,12 @@ msgstr "此路徑指向資料夾之外，因此保持原樣"
 
 msgid "This PC"
 msgstr "此電腦"
+
+msgid "This PDF couldn't be loaded."
+msgstr "無法載入此 PDF。"
+
+msgid "This PDF is protected by a password."
+msgstr "此 PDF 受密碼保護。"
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "這會永久刪除 {folder} 以及其他 AI 工具資料夾中的相同副本。"
@@ -18179,6 +18188,9 @@ msgstr "大寫優先"
 
 msgid "URL"
 msgstr "網址"
+
+msgid "URL must start with http:// or https://"
+msgstr "URL 必須以 http:// 或 https:// 開頭"
 
 msgid "URL set to {url}"
 msgstr "URL 已設為 {url}"

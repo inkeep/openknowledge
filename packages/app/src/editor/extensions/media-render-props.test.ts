@@ -63,6 +63,23 @@ describe('normalizeDocRelativeMediaRenderProps', () => {
     expect(normalizeDocRelativeMediaRenderProps('img', props, null)).toBe(props);
   });
 
+  test.each(['img', 'CommonMarkImage', 'video', 'audio', 'Pdf', 'File', 'Excalidraw'])(
+    'gives %s no address when its src, srcset or poster is not text, on a page with or without a path',
+    (name) => {
+      for (const page of ['notes/today', null]) {
+        for (const value of [42, true, null, { path: 'a.png' }]) {
+          expect(
+            normalizeDocRelativeMediaRenderProps(
+              name,
+              { src: value, srcset: value, poster: value, alt: 'A' },
+              page,
+            ),
+          ).toEqual({ src: undefined, srcset: undefined, poster: undefined, alt: 'A' });
+        }
+      }
+    },
+  );
+
   test('does not rewrite non-image component props', () => {
     const props = { src: './pasted-20260520-165209.png' };
     expect(normalizeDocRelativeMediaRenderProps('Callout', props, 'notes/today')).toBe(props);

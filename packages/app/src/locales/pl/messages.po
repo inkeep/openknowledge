@@ -6598,6 +6598,9 @@ msgstr "Wysłano e-mailem"
 msgid "Embed a live snapshot of an Excalidraw board from this brain."
 msgstr "Osadź żywą migawkę tablicy Excalidraw z tego mózgu."
 
+msgid "Embed a URL"
+msgstr "Osadź adres URL"
+
 msgid "Embed a video with playback controls."
 msgstr "Osadź film z elementami sterowania odtwarzaniem."
 
@@ -6609,6 +6612,12 @@ msgstr "Osadź zewnętrzną stronę, na przykład dokumentację, demo, Figma lub
 
 msgid "Embed an image with optional alt text."
 msgstr "Osadź obraz z opcjonalnym tekstem alternatywnym."
+
+msgid "Embed only supports cross-origin URLs"
+msgstr "Embed obsługuje tylko adresy URL z innego źródła"
+
+msgid "Embedded content"
+msgstr "Osadzona treść"
 
 msgid "Emoji"
 msgstr "Emoji"
@@ -7015,12 +7024,6 @@ msgstr "Nie udało się wczytać stron. Naciśnij Escape i ponownie wpisz [[, ab
 msgid "Failed to load pages. Press Escape and type [[ again to retry, or continue typing to insert an unresolved link."
 msgstr "Nie udało się wczytać stron. Naciśnij Escape i ponownie wpisz [[, aby spróbować ponownie, albo pisz dalej, aby wstawić nierozwiązany link."
 
-msgid "Failed to load PDF"
-msgstr "Nie udało się wczytać pliku PDF"
-
-msgid "Failed to load PDF: {error}"
-msgstr "Nie udało się wczytać pliku PDF: {error}"
-
 msgid "Failed to load people. Press <0>Esc</0> and re-open to retry."
 msgstr "Nie udało się wczytać osób. Naciśnij <0>Esc</0> i otwórz ponownie, aby spróbować jeszcze raz."
 
@@ -7047,9 +7050,6 @@ msgstr "Nie udało się zmienić nazwy ścieżki"
 
 msgid "Failed to rename property"
 msgstr "Nie udało się zmienić nazwy właściwości"
-
-msgid "Failed to render PDF"
-msgstr "Nie udało się wyrenderować pliku PDF"
 
 msgid "Failed to reorder"
 msgstr "Nie udało się zmienić kolejności"
@@ -16652,6 +16652,9 @@ msgstr "Ten plik jest za duży, aby otworzyć go w wbudowanym edytorze tekstu (l
 msgid "This file is too large to upload"
 msgstr "Ten plik jest za duży, aby go wgrać"
 
+msgid "This file isn't a valid PDF."
+msgstr "Ten plik nie jest prawidłowym plikiem PDF."
+
 msgid "This file isn't in the folder on this device. Sync keeps trying on its own and catches up when the cloud answers."
 msgstr "Tego pliku nie ma w folderze na tym urządzeniu. Synchronizacja ponawia próby automatycznie i nadrobi zaległości, gdy chmura odpowie."
 
@@ -16984,6 +16987,12 @@ msgstr "Ta ścieżka wskazuje poza folder, więc została pominięta"
 
 msgid "This PC"
 msgstr "Ten komputer"
+
+msgid "This PDF couldn't be loaded."
+msgstr "Nie udało się wczytać tego pliku PDF."
+
+msgid "This PDF is protected by a password."
+msgstr "Ten plik PDF jest chroniony hasłem."
 
 msgid "This permanently deletes {folder} and any identical copies in other AI tool folders."
 msgstr "Spowoduje to trwałe usunięcie {folder} oraz wszystkich identycznych kopii w folderach innych narzędzi AI."
@@ -18179,6 +18188,9 @@ msgstr "Najpierw wielkie litery"
 
 msgid "URL"
 msgstr "Adres URL"
+
+msgid "URL must start with http:// or https://"
+msgstr "Adres URL musi zaczynać się od http:// lub https://"
 
 msgid "URL set to {url}"
 msgstr "Ustawiono adres URL: {url}"

@@ -1,5 +1,5 @@
-import { describe, expect, test } from 'vitest';
-import { boardPathFromSrc } from './board-src';
+import { afterEach, describe, expect, test, vi } from 'vitest';
+import { boardPathFromSrc, isTypedBoardSrc } from './board-src';
 
 describe('boardPathFromSrc', () => {
   test('a source from the root names the board in the brain, whatever page shows it', () => {
@@ -49,5 +49,35 @@ describe('boardPathFromSrc', () => {
     const fileBase = 'file:///Users/x/app/index.html';
     expect(boardPathFromSrc('https://cdn.example.com/x.excalidraw', fileBase)).toBeNull();
     expect(boardPathFromSrc('file:///etc/x.excalidraw', 'http://localhost:5173/')).toBeNull();
+  });
+});
+
+describe('isTypedBoardSrc', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  test.each([
+    'ok-app://localhost/',
+    'ok-app://localhost/acme/handbook/',
+    'http://localhost:5173/',
+    'https://cloud.example.com/acme/handbook/',
+  ])('takes a path from the page or the root in a window at %s, and no other site', (href) => {
+    vi.stubGlobal('window', { location: { href } });
+
+    for (const typed of [
+      './board.excalidraw',
+      '../b/board.excalidraw',
+      'boards/board.excalidraw',
+      '/boards/board.excalidraw',
+    ]) {
+      expect(isTypedBoardSrc(typed), typed).toBe(true);
+    }
+    for (const typed of [
+      'https://example.com/x.excalidraw',
+      '//example.com/x.excalidraw',
+      './notes.md',
+      'holiday photo',
+    ]) {
+      expect(isTypedBoardSrc(typed), typed).toBe(false);
+    }
   });
 });

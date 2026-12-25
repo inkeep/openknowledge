@@ -3,6 +3,7 @@ import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import { fireEvent, screen } from '@testing-library/react';
 import { type Content, Editor } from '@tiptap/core';
 import { describe, expect, onTestFinished, test } from 'vitest';
+import { dynamicActivate } from '@/lib/activate-locale';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { Embed } from './Embed';
 import { JsxComponentHostProvider } from './jsx-host-context';
@@ -144,6 +145,27 @@ describe('Embed address', () => {
     );
 
     expect(getByTitle('Live event').tagName).toBe('IFRAME');
+  });
+
+  test('an address it refuses, and a page without a title, are told in the language of the app', async () => {
+    await dynamicActivate('fr');
+    onTestFinished(() => dynamicActivate('en'));
+
+    const detached = document.createElement('div');
+    const { getByText, getByTitle } = renderWithI18n(
+      <>
+        <Embed />
+        <Embed src="board.example.invalid" />
+        <Embed src={`${window.location.origin}/notes`} />
+        <Embed src="https://board.example.invalid/harvest" />
+      </>,
+      { container: detached, baseElement: detached },
+    );
+
+    expect(getByText('Intégrez une URL')).toBeTruthy();
+    expect(getByText('L’URL doit commencer par http:// ou https://')).toBeTruthy();
+    expect(getByText('Embed n’accepte que les URL d’une autre origine')).toBeTruthy();
+    expect(getByTitle('Contenu intégré').tagName).toBe('IFRAME');
   });
 
   test('a malformed http address shows the placeholder', () => {
