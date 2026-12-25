@@ -40,7 +40,7 @@ import {
   isSubscriptionListen,
 } from './shared/protocol.ts';
 import { calledToolName } from './shared/request-body.ts';
-import { traceToolCall, UNSUPPORTED_BRAIN_CODE } from './shared/result.ts';
+import { traceToolCall, unsupportedTool } from './shared/result.ts';
 import {
   clearRunScope,
   type RunScope,
@@ -211,16 +211,8 @@ export function recordBrainToolDefinitions(): readonly BrainToolDefinition[] {
   return recorded;
 }
 
-const UNSUPPORTED_ROUTE: Readonly<Record<string, string>> = {
-  upload: 'This brain stores no uploaded files, so there is no other route to add one.',
-};
-
 export function unsupportedToolResult(tool: string) {
-  const error = {
-    code: UNSUPPORTED_BRAIN_CODE,
-    message: `\`${tool}\` is not available for this brain, so nothing ran. ${UNSUPPORTED_ROUTE[tool] ?? 'Its other tools still work; use `exec` to read and change its files.'}`,
-    retryable: false,
-  };
+  const error = unsupportedTool(tool);
   return { content: [{ type: 'text' as const, text: JSON.stringify({ error }) }], isError: true };
 }
 

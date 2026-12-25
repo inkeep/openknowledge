@@ -140,6 +140,7 @@ export const restoreTrashEntry = procedure(
       'DOCUMENT_IN_CONFLICT',
       'CONCURRENT_OPERATION',
       'GIT_OPERATION_IN_PROGRESS',
+      'STORAGE_ERROR',
     ),
   })
   .input(z.strictObject({ ...brainRef, entryId: TrashEntryIdSchema, summary: changeSummary }))

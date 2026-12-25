@@ -7,6 +7,7 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { escapeNameForDisplay } from '@inkeep/openknowledge-core/unsafe-name-characters';
 import { BrainOperationError, operationProblem } from '../brain-operation-error.ts';
+import { fileErrorOf } from '../fs-errno.ts';
 import {
   type ContentTrashKind,
   type ContentTrashStillMovingError,
@@ -41,19 +42,6 @@ export function refuseReservedDeleteTarget(path: string): void {
 }
 
 const PUT_FAILURE_TITLE = 'The trash could not keep this item, so nothing was deleted.';
-
-const OS_ERROR_CODE = /^E[A-Z0-9]+$/;
-
-function fileErrorOf(cause: unknown): string | undefined {
-  for (let error: unknown = cause; error instanceof Error; error = error.cause) {
-    if (!('code' in error) || typeof error.code !== 'string' || !OS_ERROR_CODE.test(error.code))
-      continue;
-    const { code, message } = error;
-    const place = message.indexOf(', ');
-    return message.startsWith(`${code}: `) && place !== -1 ? message.slice(0, place) : code;
-  }
-  return undefined;
-}
 
 function listed(items: readonly string[]): string {
   return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`;

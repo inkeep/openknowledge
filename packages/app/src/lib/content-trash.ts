@@ -503,7 +503,7 @@ function couldNotRestore(label: ReactNode, cause: RestoreFailureCause) {
 
 function filesMissingMessage(label: ReactNode) {
   return renderLocalizedMessage(
-    msg({ message: 'Restored {label}, but its files were no longer in the trash.' }),
+    msg({ message: "Restored {label}, but some of its files couldn't be put back." }),
     { label },
   );
 }

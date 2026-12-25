@@ -13191,8 +13191,8 @@ msgstr "已恢复 {label}，因原名称已被占用，现名为 {restoredName}"
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "已将 {label} 恢复到 {folder}，即它被删除前所在的文件夹"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "已恢复 {label}，但其文件已不在废纸篓中。"
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "已恢复 {label}，但它的部分文件无法放回原处。"
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "已恢复 {label}。部分项目恢复到了此后被移动或重命名的文件夹中。"
@@ -14491,8 +14491,8 @@ msgstr "部分链接在发布的页面上显示为纯文本。分享前请检查
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} 之后的部分消息在聊天记录中缺失。"
 
-msgid "Some of its files were no longer in the trash."
-msgstr "它的部分文件已不在废纸篓中。"
+msgid "Some of its files couldn't be put back."
+msgstr "它的部分文件无法放回原处。"
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "其中一些项目是链接，或是通过链接访问的。删除链接只会删除链接本身。删除通过链接访问的项目会删除实际项目，而不是链接。"

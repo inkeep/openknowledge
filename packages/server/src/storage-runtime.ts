@@ -90,7 +90,7 @@ export {
   type KeyedChangeRecord,
 } from './public-api/keyed-changes.ts';
 export { RecentlyRemovedDocs, type RemovalEntry } from './recently-removed-docs.ts';
-export { restoreSession } from './restore-session.ts';
+export { askingSession, restoreSession } from './restore-session.ts';
 export {
   DuplicateNameExhaustedError,
   nextAvailableDuplicateAssetPath,

@@ -35,12 +35,12 @@ export function uploadRead(
   return { path, assetId, contentType, size, etag, link, expiresAt };
 }
 
-export const AssetNotReadySchema = z.strictObject({
+export const AssetWithoutLinkSchema = z.strictObject({
   path: FILE_FIELDS.path,
   assetId: z.string().min(1),
   uploadStatus: z.string(),
 });
-export type AssetNotReady = z.infer<typeof AssetNotReadySchema>;
+export type AssetWithoutLink = z.infer<typeof AssetWithoutLinkSchema>;
 
 const AssetStatusSchema = z.object({
   id: z.string().min(1),
@@ -56,9 +56,10 @@ const CompleteAssetSchema = z.object({
   expiresAt: FILE_FIELDS.expiresAt,
 });
 
-export function fileReadAnswer(answer: Answer): UploadRead | AssetNotReady {
+export function fileReadAnswer(answer: Answer): UploadRead | AssetWithoutLink {
   const { id, path, status } = AssetStatusSchema.parse(answer);
-  if (status !== 'complete') return { path, assetId: id, uploadStatus: status };
+  if (status !== 'complete' || answer.link === null)
+    return { path, assetId: id, uploadStatus: status };
   return uploadRead({ ...CompleteAssetSchema.parse(answer), path }, id);
 }
 

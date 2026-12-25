@@ -13191,8 +13191,8 @@ msgstr "{label} {restoredName} নামে ফিরিয়ে আনা হ�
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "{label} {folder}-এ ফিরিয়ে আনা হয়েছে, যে ফোল্ডার থেকে এটি মোছা হয়েছিল"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "{label} ফিরিয়ে আনা হয়েছে, তবে এর ফাইলগুলো আর ট্র্যাশে ছিল না।"
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "{label} ফিরিয়ে আনা হয়েছে, তবে এর কিছু ফাইল আগের জায়গায় ফেরানো যায়নি।"
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "{label} ফিরিয়ে আনা হয়েছে। কিছু এমন ফোল্ডারে ফিরেছে যা পরে সরানো হয়েছে বা যার নাম বদলানো হয়েছে।"
@@ -14491,8 +14491,8 @@ msgstr "প্রকাশিত পৃষ্ঠায় কিছু লিং
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since}-এর পরের কিছু বার্তা এর ইতিহাস থেকে হারিয়ে গেছে।"
 
-msgid "Some of its files were no longer in the trash."
-msgstr "এর কিছু ফাইল আর ট্র্যাশে ছিল না।"
+msgid "Some of its files couldn't be put back."
+msgstr "এর কিছু ফাইল আগের জায়গায় ফেরানো যায়নি।"
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "এর কিছু আইটেম লিংক, বা লিংক দিয়ে পৌঁছানো। লিংক মুছলে শুধু লিংকটিই মুছবে। লিংক দিয়ে পৌঁছানো আইটেম মুছলে লিংক নয়, আসল আইটেমটি মুছবে।"

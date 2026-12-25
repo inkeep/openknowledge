@@ -13191,8 +13191,8 @@ msgstr "{label} dipulihkan sebagai {restoredName}, karena namanya sudah digunaka
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "{label} dipulihkan ke {folder}, folder tempat ia dihapus"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "{label} dipulihkan, tetapi berkasnya sudah tidak ada di Tempat Sampah."
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "{label} dipulihkan, tetapi sebagian file-nya tidak dapat dikembalikan ke tempatnya."
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "{label} dipulihkan. Beberapa kembali ke folder yang sejak itu dipindahkan atau diganti namanya."
@@ -14491,8 +14491,8 @@ msgstr "Beberapa tautan ditampilkan sebagai teks biasa di halaman yang diterbitk
 msgid "Some messages after {since} are missing from its history."
 msgstr "Sebagian pesan setelah {since} tidak ada di riwayatnya."
 
-msgid "Some of its files were no longer in the trash."
-msgstr "Sebagian file-nya sudah tidak ada di Tempat Sampah."
+msgid "Some of its files couldn't be put back."
+msgstr "Sebagian file-nya tidak dapat dikembalikan ke tempatnya."
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "Beberapa item ini adalah tautan atau dibuka melalui tautan. Menghapus tautan hanya menghapus tautannya. Menghapus item yang dibuka melalui tautan akan menghapus item asli, bukan tautannya."

@@ -573,7 +573,7 @@ function useRestore(shown: ShownEntry, rowReturns: (entryId: string) => void) {
           name: renderEntityName(name),
         }),
         tone: 'warning',
-        description: t`Some of its files were no longer in the trash.`,
+        description: t`Some of its files couldn't be put back.`,
       });
       return;
     }

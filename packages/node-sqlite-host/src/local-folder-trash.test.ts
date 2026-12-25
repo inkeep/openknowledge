@@ -746,4 +746,71 @@ describe('the OK trash in a local brain', () => {
     expect(await history('page')).not.toEqual([]);
     expect(await restore(folderDelete.body.trashEntry.id)).toMatchObject({ status: 200 });
   }, 60000);
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'a delete, move or restore that meets a folder this person may not open names it and changes nothing',
+    async () => {
+      await server?.opening;
+      const located = async (kind: PathKind, path: string) => {
+        const found = await fileActions.locate(kind, path);
+        if (found === undefined) throw new Error(`${path} was not found`);
+        return v1(`${found.segment}/${encodeURIComponent(found.id)}`);
+      };
+      await writeFile(join(folder, 'kept/old.md'), '# Old\n');
+      await server?.localBrain.files.reconcile();
+      const old = await deletePath({ kind: 'file', path: 'kept/old.md' });
+      const oldEntry = old.body.trashEntry.id as string;
+      const kept = await located('folder', 'kept');
+      const scanned = await located('asset', 'kept/scan.pdf');
+      const page = await located('file', 'kept/page.md');
+      const trip = await located('folder', 'trip');
+      const closed = [join(folder, 'kept'), join(folder, 'trip/photos')];
+      const answers: Awaited<ReturnType<typeof send>>[] = [];
+      for (const path of closed) await chmod(path, 0o000);
+      try {
+        for (const route of [kept, `${kept}?permanent=true`, scanned, page, trip])
+          answers.push(await send('DELETE', route, undefined));
+        for (const [route, path] of [
+          [kept, 'moved'],
+          [scanned, 'kept/moved.pdf'],
+          [page, 'kept/moved.md'],
+          [trip, 'moved'],
+        ])
+          answers.push(await post(`${route}/move`, { path }));
+        answers.push(await restore(oldEntry));
+      } finally {
+        for (const path of closed) await chmod(path, 0o755);
+      }
+      const refused = (path: string) => ({
+        status: 503,
+        body: {
+          code: 'STORAGE_ERROR',
+          message: `OpenKnowledge could not check ${path} (EACCES: permission denied), so nothing was changed. Try again once that error clears.`,
+          data: { committed: false },
+        },
+      });
+      expect(answers).toEqual(
+        [
+          'kept',
+          'kept',
+          'kept',
+          'kept',
+          'trip/photos',
+          'kept',
+          'kept',
+          'kept',
+          'trip/photos',
+          'kept',
+        ].map(refused),
+      );
+      expect((await readdir(join(folder, 'kept'))).sort()).toEqual(['page.md', 'scan.pdf']);
+      expect(await readdir(join(folder, 'trip/photos'))).toEqual(['beach.jpg']);
+      expect(await listTrash()).toMatchObject({ items: [{ id: oldEntry }] });
+      expect(await restore(oldEntry)).toMatchObject({
+        status: 200,
+        body: { restoredPath: 'kept/old.md' },
+      });
+    },
+    60000,
+  );
 });

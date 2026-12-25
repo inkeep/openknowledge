@@ -13191,8 +13191,8 @@ msgstr "Restored {label} as {restoredName}, because its name was taken"
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "Restored {label} to {folder}, the folder it was deleted from"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "Restored {label}, but its files were no longer in the trash."
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "Restored {label}, but some of its files couldn't be put back."
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "Restored {label}. Some came back in a folder that was moved or renamed since."
@@ -14491,8 +14491,8 @@ msgstr "Some links are shown as plain text on the published page. Review the pag
 msgid "Some messages after {since} are missing from its history."
 msgstr "Some messages after {since} are missing from its history."
 
-msgid "Some of its files were no longer in the trash."
-msgstr "Some of its files were no longer in the trash."
+msgid "Some of its files couldn't be put back."
+msgstr "Some of its files couldn't be put back."
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."

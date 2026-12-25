@@ -1,4 +1,5 @@
 import {
+  askingSession,
   type CommittedCommand,
   type DocId,
   DUPLICATE_WINDOW_MS,
@@ -29,8 +30,9 @@ function writeKey(write: RecentWrite): string {
 
 export function recordRecentWrites(tx: BrainTransaction, writes: readonly RecentWrite[]): void {
   const newestByKey = new Map<string, RecentWrite>();
-  for (const write of writes) {
-    if (isResidualEchoSession(write.session)) continue;
+  for (const { session, ...written } of writes) {
+    if (isResidualEchoSession(session)) continue;
+    const write = { ...written, session: askingSession(session) };
     const key = writeKey(write);
     const seen = newestByKey.get(key);
     if (!seen || seen.actorTimestamp < write.actorTimestamp) newestByKey.set(key, write);

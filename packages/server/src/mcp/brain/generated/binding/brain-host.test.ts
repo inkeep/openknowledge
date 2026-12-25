@@ -745,6 +745,27 @@ test.each([
   },
 );
 
+test.each([
+  ['path', { path: asset.path }],
+  ['assetId', { assetId: asset.assetId }],
+  ['path and version', { path: asset.path, version: 'aver_1' }],
+])(
+  'read_asset by %s on a brain that gives no download links points to the brain folder, and to exec over MCP for small images',
+  async (_named, named) => {
+    const { bound } = host(() => ({ ...fileRead, link: null, expiresAt: null }), bytes('png!'));
+    const read = await (await client(bound)).callTool({ name: 'read_asset', arguments: named });
+    expect(read.isError).toBe(true);
+    expect(read.structuredContent).toEqual({
+      error: {
+        code: 'unsupported-brain',
+        message:
+          "`read_asset` is not available for this brain, so nothing ran. Open the file in the brain's folder on this computer, which `brains get` names. Over MCP, `exec` with `cat` also shows small images.",
+        retryable: false,
+      },
+    });
+  },
+);
+
 test('read_asset answers with the link alone when the image bytes cannot be read, and reads no bytes for other files', async () => {
   let reads = 0;
   const failing: BrainFileReads = {

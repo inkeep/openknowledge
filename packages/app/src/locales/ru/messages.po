@@ -13193,8 +13193,8 @@ msgstr "Восстановлено: {label} под именем {restoredName}, 
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "Восстановлено: {label} в папку {folder}, из которой элемент был удалён"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "Восстановлено: {label}, но файлов в корзине уже не было."
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "Восстановлено: {label}, но некоторые файлы не удалось вернуть на место."
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "Восстановлено: {label}. Часть элементов возвращена в папку, которая с тех пор была перемещена или переименована."
@@ -14493,8 +14493,8 @@ msgstr "Некоторые ссылки на опубликованной стр
 msgid "Some messages after {since} are missing from its history."
 msgstr "В истории этого чата нет некоторых сообщений после {since}."
 
-msgid "Some of its files were no longer in the trash."
-msgstr "Некоторых файлов этого элемента уже не было в корзине."
+msgid "Some of its files couldn't be put back."
+msgstr "Некоторые файлы этого элемента не удалось вернуть на место."
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "Некоторые из этих элементов являются ссылками или открыты через ссылку. При удалении ссылки удаляется только она сама. При удалении элемента, открытого через ссылку, удаляется сам элемент, а не ссылка."

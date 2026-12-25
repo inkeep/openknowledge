@@ -47,3 +47,16 @@ export function classifyStorageFailureCode(code: string): StorageFailureClass {
     return 'busy';
   return 'error';
 }
+
+const OS_ERROR_CODE = /^E[A-Z0-9]+$/;
+
+export function fileErrorOf(cause: unknown): string | undefined {
+  for (let error: unknown = cause; error instanceof Error; error = error.cause) {
+    if (!('code' in error) || typeof error.code !== 'string' || !OS_ERROR_CODE.test(error.code))
+      continue;
+    const { code, message } = error;
+    const place = message.indexOf(', ');
+    return message.startsWith(`${code}: `) && place !== -1 ? message.slice(0, place) : code;
+  }
+  return undefined;
+}

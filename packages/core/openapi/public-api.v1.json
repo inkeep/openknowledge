@@ -63721,7 +63721,7 @@
                     },
                     "filesMissing": {
                       "type": "boolean",
-                      "description": "True when some of the entry’s files were no longer in the trash."
+                      "description": "True when some of the entry’s files could not be put back."
                     },
                     "warnings": {
                       "minItems": 1,
@@ -63870,7 +63870,7 @@
             "$ref": "#/components/responses/InternalServerError"
           },
           "503": {
-            "$ref": "#/components/responses/ServiceUnavailableResponseWithMembershipPending"
+            "$ref": "#/components/responses/ServiceUnavailableResponseWithStorageError"
           },
           "504": {
             "$ref": "#/components/responses/GatewayTimeoutOrWriteOutcomeUnknown"

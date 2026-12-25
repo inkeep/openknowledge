@@ -13191,8 +13191,8 @@ msgstr "이름이 이미 사용 중이어서 {label}을(를) {restoredName}(으)
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "{label}을(를) 삭제되기 전 폴더인 {folder}에 복원함"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "{label} 복원됨. 단, 해당 파일은 더 이상 휴지통에 없었습니다."
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "{label} 복원됨. 단, 일부 파일은 제자리로 되돌리지 못했습니다."
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "{label} 복원됨. 일부는 그 후 이동되거나 이름이 바뀐 폴더로 복원되었습니다."
@@ -14491,8 +14491,8 @@ msgstr "게시된 페이지에서 일부 링크가 일반 텍스트로 표시됩
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} 이후의 일부 메시지가 기록에서 빠져 있습니다."
 
-msgid "Some of its files were no longer in the trash."
-msgstr "일부 파일이 더 이상 휴지통에 없었습니다."
+msgid "Some of its files couldn't be put back."
+msgstr "일부 파일을 제자리로 되돌리지 못했습니다."
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "이 항목 중 일부는 링크이거나 링크를 통해 열었습니다. 링크를 삭제하면 링크만 삭제됩니다. 링크를 통해 연 항목을 삭제하면 링크가 아니라 실제 항목이 삭제됩니다."

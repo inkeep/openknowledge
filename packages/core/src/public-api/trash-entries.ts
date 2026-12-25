@@ -92,7 +92,7 @@ export const PublicTrashRestoreSchema = z.object({
       'Final path relative to the brain. It can differ from the original if a name was already taken or a parent folder changed.',
   }),
   filesMissing: z.boolean().meta({
-    description: 'True when some of the entry’s files were no longer in the trash.',
+    description: 'True when some of the entry’s files could not be put back.',
   }),
 });
 

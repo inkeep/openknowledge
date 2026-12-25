@@ -13191,8 +13191,8 @@ msgstr "{label} کو {restoredName} کے نام سے بحال کیا گیا، ک
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "{label} کو {folder} میں بحال کیا گیا، وہی فولڈر جس سے اسے حذف کیا گیا تھا"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "بحال کیا گیا: {label}، لیکن اس کی فائلیں اب ردی میں نہیں تھیں۔"
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "بحال کیا گیا: {label}، لیکن اس کی کچھ فائلیں واپس نہیں رکھی جا سکیں۔"
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "بحال کیا گیا: {label}۔ کچھ ایسے فولڈر میں واپس آئے جسے تب سے منتقل کیا گیا یا جس کا نام بدلا گیا۔"
@@ -14491,8 +14491,8 @@ msgstr "شائع شدہ صفحے پر کچھ لنکس سادہ متن کے طو�
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} کے بعد کے کچھ پیغامات اس کی سرگزشت سے غائب ہیں۔"
 
-msgid "Some of its files were no longer in the trash."
-msgstr "اس کی کچھ فائلیں اب ردی میں نہیں تھیں۔"
+msgid "Some of its files couldn't be put back."
+msgstr "اس کی کچھ فائلیں واپس نہیں رکھی جا سکیں۔"
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "ان میں سے کچھ آئٹمز لنک ہیں یا لنک کے ذریعے پہنچے گئے ہیں۔ لنک حذف کرنے سے صرف لنک حذف ہوتا ہے۔ لنک کے ذریعے پہنچے آئٹم کو حذف کرنے سے لنک نہیں بلکہ اصل آئٹم حذف ہوتا ہے۔"

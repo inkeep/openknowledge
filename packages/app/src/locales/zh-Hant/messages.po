@@ -13191,8 +13191,8 @@ msgstr "已還原 {label}，因原名稱已被使用，現名為 {restoredName}"
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "已將 {label} 還原到 {folder}，也就是它被刪除前所在的資料夾"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "已還原 {label}，但其檔案已不在垃圾桶中。"
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "已還原 {label}，但它的部分檔案無法放回原處。"
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "已還原 {label}。部分項目還原到之後被移動或重新命名的資料夾中。"
@@ -14491,8 +14491,8 @@ msgstr "部分連結在已發布的頁面上顯示為純文字。分享前請檢
 msgid "Some messages after {since} are missing from its history."
 msgstr "{since} 之後的部分訊息在聊天記錄中遺失。"
 
-msgid "Some of its files were no longer in the trash."
-msgstr "它的部分檔案已不在垃圾桶中。"
+msgid "Some of its files couldn't be put back."
+msgstr "它的部分檔案無法放回原處。"
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "其中一些項目是連結，或是透過連結開啟的。刪除連結只會刪除連結本身。刪除透過連結開啟的項目會刪除實際項目，而不是連結。"

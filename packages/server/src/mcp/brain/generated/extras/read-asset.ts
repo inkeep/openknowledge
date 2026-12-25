@@ -7,13 +7,13 @@ import { AssetVersionSchema, type UploadProblemType } from '@inkeep/openknowledg
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { getLogger } from '../../../../runtime-logger.ts';
 import type { ToolOperation } from '../../definitions/derive.ts';
-import { setToolCallAttributes } from '../../shared/result.ts';
+import { setToolCallAttributes, unsupportedTool } from '../../shared/result.ts';
 import { toolResult } from '../../shared/tool-result.ts';
 import { ATTACHABLE_IMAGE_TYPES, withImages } from '../../tools/exec-files.ts';
 import { apiOperation, type FederatedApiOperation } from '../tools/operations.ts';
 import { READ_FILE_IMAGE_MAX_BYTES } from '../tools/registry.ts';
 import {
-  AssetNotReadySchema,
+  AssetWithoutLinkSchema,
   type UploadRead,
   UploadReadSchema,
   uploadRead,
@@ -113,11 +113,13 @@ export async function runToolApiCall(
   return run(call.next(first.structuredContent));
 }
 
-function readyAsset(result: CallToolResult): CallToolResult {
+function linkedAsset(result: CallToolResult): CallToolResult {
   if (result.isError) return result;
-  const notReady = AssetNotReadySchema.safeParse(result.structuredContent);
-  if (!notReady.success) return result;
-  const uploading = notReady.data.uploadStatus !== 'incomplete';
+  const withoutLink = AssetWithoutLinkSchema.safeParse(result.structuredContent);
+  if (!withoutLink.success) return result;
+  const { uploadStatus } = withoutLink.data;
+  if (uploadStatus === 'complete') return toolResult({ error: unsupportedTool('read_asset') });
+  const uploading = uploadStatus !== 'incomplete';
   return toolResult({
     error: {
       code: problemTypeName(ASSET_NOT_READY),
@@ -181,7 +183,7 @@ export function uploadReadCall(
     };
   if (URL_DOT_SEGMENTS.has(assetId)) return { refused: NAMES_NO_FILE };
   const current = {
-    settle: readyAsset,
+    settle: linkedAsset,
     ...(assetId === undefined
       ? { op: byPath, fields: named }
       : { op: { ...READ_BY_ID, op: byPath.op }, fields: { assetId } }),

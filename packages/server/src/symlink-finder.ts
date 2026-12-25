@@ -1,6 +1,7 @@
 import { type BigIntStats, lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { filesystemIdentity } from '@inkeep/openknowledge-core/server';
+import { deniedContentRefusal } from './denied-content-refusal.ts';
 import { isClientPathErrno } from './fs-safety.ts';
 import type { DiskLinkFinder } from './symlinked-path-refusal.ts';
 
@@ -17,7 +18,7 @@ export function diskLinkFinder(contentDir: string): DiskLinkFinder {
         stat = lstatSync(probe, { bigint: true, throwIfNoEntry: false });
       } catch (error) {
         if (isClientPathErrno(error)) return undefined;
-        throw error;
+        throw deniedContentRefusal(error, contentRelativePath, [contentDir]) ?? error;
       }
       if (stat === undefined) return undefined;
       if (stat.isSymbolicLink())

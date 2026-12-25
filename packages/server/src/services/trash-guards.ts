@@ -4,6 +4,7 @@ import {
   resolveUncheckedFolderEntryPath,
 } from '../content-entry-path.ts';
 import { isLinkLoop } from '../content-scope-refusal.ts';
+import { deniedContentRefusal } from '../denied-content-refusal.ts';
 import { isContainmentRejection } from '../fs-safety.ts';
 import { getLogger } from '../logger.ts';
 import type { ContentScope } from '../server-authority.ts';
@@ -74,7 +75,11 @@ export function scopedDeleteSource(
   }, deleteSourceEscapes);
   return (path) => {
     if (canonicalTargetIsReserved(path)) throw reservedStateRefusal();
-    admitted(path);
+    try {
+      admitted(path);
+    } catch (error) {
+      throw deniedContentRefusal(error, path, [scope.path, contentDir]) ?? error;
+    }
   };
 }
 

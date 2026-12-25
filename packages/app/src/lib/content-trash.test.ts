@@ -214,7 +214,7 @@ describe('deleted items come back on undo', () => {
     await undoOrRedoFileOp('undo');
     expect(warningNotices).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Restored trip/, but its files were no longer in the trash.',
+        title: "Restored trip/, but some of its files couldn't be put back.",
       }),
     );
     expect(successNotices).not.toHaveBeenCalled();
@@ -247,7 +247,7 @@ describe('deleted items come back on undo', () => {
     expect(requestedRestores).toEqual(['t1']);
     expect(warningNotices).toHaveBeenCalledWith(
       expect.objectContaining({
-        title: 'Restored new/, but its files were no longer in the trash.',
+        title: "Restored new/, but some of its files couldn't be put back.",
       }),
     );
     expect(successNotices).not.toHaveBeenCalled();

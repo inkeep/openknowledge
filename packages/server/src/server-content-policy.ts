@@ -10,13 +10,14 @@ import {
   resolveLexicalContentEntryPath,
   resolveUncheckedFolderEntryPath,
 } from './content-entry-path.ts';
+import { contentPathOf, deniedContentRefusal } from './denied-content-refusal.ts';
 import { resolveExistingNativeAncestor } from './directory-root.ts';
 import { isProjectRoot } from './fs/find-brain-root.ts';
 import { assertNoSymlinkEscape, SymlinkLoopError } from './fs-safety.ts';
 import { normalizeFsPath } from './fs-traced.ts';
 import { errnoCode } from './http/handler-utils.ts';
 import { getLogger } from './logger.ts';
-import { isWithinDir, toPosix } from './path-utils.ts';
+import { toPosix } from './path-utils.ts';
 import { type ContentScope, contentScopeContainsPath } from './server-authority.ts';
 import { withSpanSync } from './telemetry.ts';
 
@@ -158,11 +159,6 @@ export type ContentPathAdmission = (
   extent: 'entry' | 'subtree' | 'source' | 'subtree-source' | 'target',
 ) => void;
 
-function contentPathOf(roots: readonly string[], fullPath: string): string | undefined {
-  const root = roots.find((candidate) => isWithinDir(fullPath, candidate));
-  return root === undefined ? undefined : toPosix(relative(root, fullPath));
-}
-
 function fileInTheWay(path: string): string | undefined {
   let underFile = false;
   for (let cursor = path; ; cursor = dirname(cursor)) {
@@ -277,7 +273,8 @@ export function contentPathAdmission(
           throw new Error(`Unhandled content path extent: ${String(extent satisfies never)}`);
       }
     } catch (error) {
-      if (!(error instanceof NestedBrainScopeError)) throw error;
+      if (!(error instanceof NestedBrainScopeError))
+        throw deniedContentRefusal(error, contentRelativePath, roots) ?? error;
       throw new NestedBrainScopeError(error.projectRoot, contentPathOf(roots, error.projectRoot));
     }
   };

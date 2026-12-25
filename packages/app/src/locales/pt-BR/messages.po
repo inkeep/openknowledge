@@ -13191,8 +13191,8 @@ msgstr "{label} restaurado como {restoredName}, porque o nome estava em uso"
 msgid "Restored {label} to {folder}, the folder it was deleted from"
 msgstr "{label} restaurado em {folder}, a pasta de onde foi excluído"
 
-msgid "Restored {label}, but its files were no longer in the trash."
-msgstr "Restaurado: {label}, mas os arquivos dele não estavam mais no Lixo."
+msgid "Restored {label}, but some of its files couldn't be put back."
+msgstr "Restaurado: {label}, mas não foi possível devolver alguns dos arquivos dele ao lugar."
 
 msgid "Restored {label}. Some came back in a folder that was moved or renamed since."
 msgstr "Restaurado: {label}. Alguns voltaram para uma pasta que foi movida ou renomeada desde então."
@@ -14491,8 +14491,8 @@ msgstr "Alguns links são exibidos como texto simples na página publicada. Revi
 msgid "Some messages after {since} are missing from its history."
 msgstr "Algumas mensagens depois de {since} estão faltando no histórico."
 
-msgid "Some of its files were no longer in the trash."
-msgstr "Alguns dos arquivos dele não estavam mais no Lixo."
+msgid "Some of its files couldn't be put back."
+msgstr "Não foi possível devolver alguns dos arquivos dele ao lugar."
 
 msgid "Some of these items are links or are reached through a link. Deleting a link deletes only the link. Deleting an item reached through a link deletes the real item, not the link."
 msgstr "Alguns destes itens são links ou foram alcançados por um link. Excluir um link exclui apenas o link. Excluir um item alcançado por um link exclui o item real, não o link."
