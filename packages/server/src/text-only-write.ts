@@ -1,4 +1,5 @@
 import { applyByPrefixSuffix } from '@inkeep/openknowledge-core';
+import { applyDiff } from '@inkeep/openknowledge-core/bridge/apply-diff';
 import { findNodeAtLocation, type Node, parseTree } from 'jsonc-parser';
 import * as Y from 'yjs';
 import { STAGED_SOURCE_ORIGIN } from './staged-write-origin.ts';
@@ -6,6 +7,7 @@ import { captureTransactionUpdate } from './transaction-update.ts';
 
 const BYTE_ORDER_MARK = '﻿';
 const SEPARATOR_CHARACTER = /^[ \t\r\n,]$/;
+const LINE_BREAK = /\r\n|\r|\n/;
 const BOARD_KEYS: ReadonlySet<string> = new Set([
   'type',
   'version',
@@ -204,11 +206,26 @@ function replaceChangedChildren(
   }
 }
 
+function replaceChangedLines(ytext: Y.Text, currentText: string, newText: string): void {
+  const lineBreak = LINE_BREAK.exec(newText + currentText)?.[0] ?? '\n';
+  const closed = (text: string): string =>
+    currentText === '' || /[\r\n]$/.test(text) ? text : text + lineBreak;
+  applyByPrefixSuffix(ytext, currentText, closed(currentText));
+  applyDiff(ytext, closed(currentText), closed(newText), (text, offset, removed, added) =>
+    applyByPrefixSuffix(text, removed, added, offset),
+  );
+  applyByPrefixSuffix(ytext, closed(newText), newText);
+}
+
 export function applyTextOnlySource(ytext: Y.Text, currentText: string, newText: string): void {
   if (currentText === newText) return;
   const current = boardContainers(currentText);
   const next = boardContainers(newText);
   const pairs = current === undefined || next === undefined ? [] : sharedContainers(current, next);
+  if (pairs.length === 0) {
+    replaceChangedLines(ytext, currentText, newText);
+    return;
+  }
   let state = currentText;
   const replaceOutside = (
     currentFrom: number,

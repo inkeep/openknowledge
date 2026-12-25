@@ -112,6 +112,20 @@ describe('mergeTextLines', () => {
       text: 'a\nb\nc\n',
     },
     {
+      change: 'a last line typed further here, given a line break there',
+      base: 'a\nb',
+      ours: 'a\nbc',
+      theirs: 'A\nb\n',
+      text: 'A\nbc',
+    },
+    {
+      change: 'a last line typed further there, given a line break here',
+      base: 'a\nb',
+      ours: 'A\nb\n',
+      theirs: 'a\nbc',
+      text: 'A\nbc',
+    },
+    {
       change: 'lines added by both to an empty file',
       base: '',
       ours: 'mine',
@@ -154,6 +168,13 @@ describe('mergeTextLines', () => {
       ours: 'function a() {\n  one();\n}\nm1\nm2\nm3\nm4\nn\nx = 10\n',
       theirs: 'm1\nm2\nm3\nm4\nfunction a() {\n  one();\n}\nn\nif (y) {\n}\n',
       text: 'm1\nm2\nm3\nm4\nfunction a() {\n  one();\n}\nn\nx = 10\n',
+    },
+    {
+      change: 'a last line typed further here, missing there',
+      base: 'a\nb\nc',
+      ours: 'a\nb\ncd',
+      theirs: 'A\nb\n',
+      text: 'A\nb\ncd',
     },
     {
       change: 'the only line changed here and removed there',

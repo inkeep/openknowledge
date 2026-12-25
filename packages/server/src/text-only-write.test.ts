@@ -70,6 +70,22 @@ describe.each(TEXT_BYTES_FIXTURES)('a $name text document', (fixture: TextBytesF
   });
 });
 
+test.each([
+  ['between two changed lines', 'one\ntwo\nthree\n', 'ONE\ntwo\nTHREE\n', 'ONE\ntw>o\nTHREE\n'],
+  ['that only gains its line break', 'one\ntwo', 'ONE\ntwo\n', 'ONE\ntw>o\n'],
+  ['that only gains its CRLF', 'one\r\ntwo', 'ONE\r\ntwo\r\n', 'ONE\r\ntw>o\r\n'],
+  ['that only loses its line break', 'one\ntwo\n', 'ONE\ntwo', 'ONE\ntw>o'],
+  ['that only gets a line below it', 'one\ntwo', 'ONE\ntwo\nthree', 'ONE\ntw>o\nthree'],
+])('what a peer types in a line %s stays where it was typed', (_line, before, after, both) => {
+  const [writer, remote] = replicaPair(before);
+  writer.transact(() => writeTextOnlyContent(writer, after));
+  remote.getText('source').insert(before.indexOf('two') + 2, '>');
+  deliver(writer, remote);
+  deliver(remote, writer);
+  expect(writer.getText('source').toString()).toBe(both);
+  expect(remote.getText('source').toString()).toBe(both);
+});
+
 test('a text-only write clears a stale Markdown fragment and staging keeps the source exact', () => {
   const document = new Y.Doc();
   const fragment = document.getXmlFragment('default');

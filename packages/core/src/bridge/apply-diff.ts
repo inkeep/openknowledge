@@ -21,7 +21,7 @@ export function applySourceEdits(ytext: TextEdits, before: string, after: string
   applyDiff(ytext, before, after, replaceInlineEdits);
 }
 
-function applyDiff(
+export function applyDiff(
   ytext: TextEdits,
   currentText: string,
   newText: string,
