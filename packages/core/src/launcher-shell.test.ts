@@ -8,17 +8,21 @@ describe('launcher shell', () => {
     );
   });
 
-  it('shows its first piece from the page itself, ahead of the app files that would hold it back, and names its layout and build', () => {
-    expect(
-      launcherShellHtml(
-        '<head><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><script src="/theme.js"></script></head><body><div id="root"></div><template id="other"></template><template data-ok-launcher-startup=""><p>$& first</p></template></body>',
-        'setup',
-        'abc1234',
-      ),
-    ).toBe(
-      '<head><meta name="ok-build" content="abc1234"><meta name="ok-shell" content="launcher"><script src="/theme.js"></script></head><body><div id="root" data-startup-layout="setup"><p>$& first</p></div><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><template id="other"></template></body>',
-    );
-  });
+  it.each([
+    ['launcher', 'setup', (html: string) => launcherShellHtml(html, 'setup', 'abc1234')],
+    ['cloud-web', 'app', (html: string) => cloudWebShellHtml(html, 'abc1234')],
+  ])(
+    'a %s page shows its first piece from the page itself, ahead of the app files that would hold it back, and names its layout and build',
+    (shell, layout, serve) => {
+      expect(
+        serve(
+          '<head><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><script src="/theme.js"></script></head><body><div id="root"></div><template id="other"></template><template data-ok-launcher-startup=""><p>$& first</p></template></body>',
+        ),
+      ).toBe(
+        `<head><meta name="ok-build" content="abc1234"><meta name="ok-shell" content="${shell}"><script src="/theme.js"></script></head><body><div id="root" data-startup-layout="${layout}"><p>$& first</p></div><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><template id="other"></template></body>`,
+      );
+    },
+  );
 
   it('keeps the stylesheets of a page that carries no first piece', () => {
     expect(

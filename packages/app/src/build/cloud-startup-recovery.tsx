@@ -25,19 +25,12 @@ export function renderCloudStartupRecovery(): string {
   );
 
   return renderToStaticMarkup(
-    <>
-      <template data-ok-cloud-startup-panel="">
-        <main id="ok-cloud-startup-panel">
-          <p role="status" className="text-base font-medium" />
-        </main>
-      </template>
-      <template
-        id="ok-cloud-startup-recovery"
-        data-panel-class="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center"
-        data-messages={JSON.stringify(copy)}
-      >
-        <Button type="button" variant="outline" />
-      </template>
-    </>,
+    <template
+      id="ok-cloud-startup-recovery"
+      data-panel-class="flex min-h-dvh flex-col items-center justify-center gap-3 p-6 text-center"
+      data-messages={JSON.stringify(copy)}
+    >
+      <Button type="button" variant="outline" />
+    </template>,
   );
 }

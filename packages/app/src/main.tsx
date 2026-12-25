@@ -9,7 +9,7 @@ import { brainPathPrefix } from '@inkeep/openknowledge-core/utils/asset-href';
 import { I18nProvider } from '@lingui/react';
 import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { ThemeProvider } from 'next-themes';
-import { StrictMode, Suspense } from 'react';
+import { StrictMode, Suspense, startTransition } from 'react';
 import { createRoot } from 'react-dom/client';
 import { preloadCloudHome } from '@/cloud-web/remembered-landing';
 import { installShellClients } from '@/cloud-web/shell-data';
@@ -76,6 +76,7 @@ import { installPointerPositionTracker } from '@/lib/pointer-position';
 import { installRelaunchStateBridge } from '@/lib/relaunch-store';
 import { requestStoragePersistence } from '@/lib/request-storage-persistence';
 import { routeQueryFocusToReturns } from '@/lib/return-refresh';
+import { startupLanguageReady } from '@/lib/startup-language';
 import { installThemeColorMeta } from '@/lib/theme-color-meta';
 import { installTranslatedPageTextGuard } from '@/lib/translated-page-text';
 import { installUpdateNoticesBridge } from '@/lib/update-notices-store';
@@ -85,6 +86,8 @@ import '@fontsource-variable/inter';
 import '@fontsource-variable/jetbrains-mono';
 import 'katex/dist/katex.min.css';
 import './globals.css';
+
+const LANGUAGE_WAIT_MS = 3_000;
 
 const desktopBridge = typeof window === 'undefined' ? undefined : window.okDesktop;
 const desktopKind = desktopBridge?.windowKind ?? null;
@@ -225,9 +228,7 @@ function pageRoot() {
   if (cloudWebShellPage)
     return (
       <AppErrorBoundary>
-        <Suspense fallback={null}>
-          <CloudWebRoot />
-        </Suspense>
+        <CloudWebRoot />
       </AppErrorBoundary>
     );
   if (desktopBridge === undefined || desktopKind === null)
@@ -271,4 +272,10 @@ const app = (
     </I18nProvider>
   </StrictMode>
 );
-afterBodyStylesheets(window, () => createRoot(root, sentryRootOptions).render(app));
+const languageReady = startupLanguageReady(LANGUAGE_WAIT_MS);
+afterBodyStylesheets(window, async () => {
+  await languageReady;
+  const draw = () => createRoot(root, sentryRootOptions).render(app);
+  if (cloudWebShellPage) startTransition(draw);
+  else draw();
+});

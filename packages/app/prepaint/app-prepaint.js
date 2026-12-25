@@ -92,12 +92,45 @@
   }
 })();
 (() => {
+  const files = JSON.parse(document.currentScript?.dataset.locales ?? '{}');
+  const locale = window.__OK_STARTUP_LOCALE__;
+  if (!Object.hasOwn(files, locale)) return;
+  const link = document.createElement('link');
+  link.rel = 'modulepreload';
+  link.crossOrigin = '';
+  link.href = files[locale];
+  document.head.append(link);
+})();
+(() => {
   if (window.okDesktop || !document.querySelector('meta[name="ok-shell"]')) return;
 
   const entry = document.currentScript?.dataset.entry;
   if (!entry) return;
 
   const entryUrl = new URL(entry, document.baseURI).href;
+  const RELOADED = 'ok-startup-reloaded-v1';
+  let leaving = false;
+  const onLeaving = () => {
+    leaving = true;
+  };
+  window.addEventListener('beforeunload', onLeaving);
+  const reloadOnce = () => {
+    if (leaving || !navigator.onLine) return false;
+    try {
+      if (sessionStorage.getItem(RELOADED) !== null) return false;
+      sessionStorage.setItem(RELOADED, '1');
+    } catch {
+      return false;
+    }
+    window.location.reload();
+    return true;
+  };
+  const onStarted = () => {
+    window.removeEventListener('beforeunload', onLeaving);
+    try {
+      sessionStorage.removeItem(RELOADED);
+    } catch {}
+  };
   const onStartupResult = (event) => {
     const script = event.target;
     if (
@@ -110,7 +143,10 @@
 
     document.removeEventListener('load', onStartupResult, true);
     document.removeEventListener('error', onStartupResult, true);
-    if (event.type === 'load') return;
+    if (event.type === 'load') {
+      onStarted();
+      return;
+    }
 
     const retry = document.createElement('script');
     for (const name of ['type', 'crossorigin', 'integrity', 'referrerpolicy', 'fetchpriority']) {
@@ -120,8 +156,9 @@
     retry.nonce = script.nonce;
     retry.dataset.okStartupRetry = '';
     retry.src = script.src;
+    retry.addEventListener('load', onStarted);
     retry.addEventListener('error', (retryError) => {
-      if (!retryError.isTrusted || retryError.target !== retry) return;
+      if (!retryError.isTrusted || retryError.target !== retry || reloadOnce()) return;
 
       const template = document.getElementById('ok-cloud-startup-recovery');
       const panel = document.getElementById('ok-cloud-startup-panel');

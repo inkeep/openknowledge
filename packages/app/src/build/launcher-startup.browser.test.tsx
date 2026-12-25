@@ -17,6 +17,7 @@ import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-hel
 import { withAppStylesheet } from '../../tests/foundation/theme-cases.test-helper';
 
 const ENTRY = '/launcher-startup-entry.js';
+const RELOADED = 'ok-startup-reloaded-v1';
 const RECOVERY = `<template id="ok-cloud-startup-recovery" data-panel-class="flex" data-messages='{"en":{"status":"Not started","reload":"Reload"},"fr":{"status":"Pas démarré","reload":"Recharger"},"ar":{"status":"لم يبدأ","reload":"إعادة التحميل"}}'><button type="button"></button></template>`;
 
 withAppStylesheet();
@@ -77,22 +78,56 @@ test.for([
   },
 );
 
+const FRENCH = {
+  page: 'en',
+  lang: 'fr',
+  dir: 'ltr',
+  status: 'Pas démarré',
+  reload: 'Recharger',
+};
+
 test.for([
   {
     shell: LAUNCHER_SHELL_META_CONTENT,
     visit: 'a first visit in a French browser',
     stored: null,
-    shown: { page: 'en', lang: 'fr', dir: 'ltr', status: 'Pas démarré', reload: 'Recharger' },
+    setup: '',
+    way: 'reload',
+    shown: FRENCH,
   },
   {
     shell: CLOUD_WEB_SHELL_META_CONTENT,
     visit: 'a return with Arabic stored',
     stored: { locale: 'ar', dir: 'rtl' },
+    setup: '',
+    way: 'reload',
     shown: { page: 'ar', lang: 'ar', dir: 'rtl', status: 'لم يبدأ', reload: 'إعادة التحميل' },
   },
+  ...[
+    {
+      visit: 'a visit whose browser refuses storage',
+      setup: `Object.defineProperty(window, 'sessionStorage', { get() { throw new DOMException('refused', 'SecurityError'); } })`,
+    },
+    {
+      visit: 'a visit without a connection',
+      setup: `Object.defineProperty(navigator, 'onLine', { value: false })`,
+    },
+    {
+      visit: 'a visit the person is leaving',
+      setup: `window.dispatchEvent(new Event('beforeunload'))`,
+    },
+  ].map((visit) => ({
+    ...visit,
+    shell: CLOUD_WEB_SHELL_META_CONTENT,
+    stored: null,
+    way: 'navigate',
+    shown: FRENCH,
+  })),
 ])(
-  'when the app cannot be loaded, a $shell page on $visit shows Reload in that language as soon as it is there',
-  async ({ shell, stored, shown }) => {
+  'when the app cannot be loaded, a $shell page on $visit shows Reload in its language as soon as it is there, after a $way',
+  async ({ shell, stored, setup, way, shown }) => {
+    sessionStorage.removeItem(RELOADED);
+    onTestFinished(() => sessionStorage.removeItem(RELOADED));
     onTestFinished(() => commands.stopServingPathBytes());
     await commands.servePathBytes({
       pathname: ENTRY,
@@ -105,7 +140,7 @@ test.for([
 
     const firstPiece = (await commands.launcherStartup()).replace(/<\/?template[^>]*>/g, '');
     const failure = await onceInFrame(
-      `<html lang="en"><meta name="ok-shell" content="${shell}"><script>Object.defineProperty(navigator, 'languages', { value: ['fr-CA'] })</script><script data-entry="${ENTRY}">${script}</script><body><div id="root">${firstPiece}</div>${RECOVERY}<script type="module" src="${ENTRY}"></script>`,
+      `<html lang="en"><meta name="ok-shell" content="${shell}"><script>Object.defineProperty(navigator, 'languages', { value: ['fr-CA'] })</script><script data-entry="${ENTRY}">${script}</script><script>${setup}</script><body><div id="root">${firstPiece}</div>${RECOVERY}<script type="module" src="${ENTRY}"></script>`,
       '#root button',
       (reload, page) => {
         const panel = page.document.querySelector('main');
@@ -116,10 +151,14 @@ test.for([
           status: panel?.querySelector('[role="status"]')?.textContent,
           reload: reload.textContent,
           opacity: page.getComputedStyle(reload).opacity,
+          way: page.performance
+            .getEntriesByType('navigation')
+            .map((load) => (load as PerformanceNavigationTiming).type)
+            .join(),
         };
       },
     );
 
-    expect(failure).toEqual({ ...shown, opacity: '1' });
+    expect(failure).toEqual({ ...shown, opacity: '1', way });
   },
 );

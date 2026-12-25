@@ -29,15 +29,17 @@ export interface ApplyLanguageInput {
   locale: SupportedLocale;
 }
 
+export function tagPageLanguage(locale: SupportedLocale): void {
+  const root = document.documentElement;
+  root.lang = locale;
+  root.dir = localeDirection(locale);
+}
+
 export function applyLanguageToDom({ preference, locale }: ApplyLanguageInput): void {
   if (typeof document === 'undefined') return;
 
-  const dir = localeDirection(locale);
-  const root = document.documentElement;
-  root.lang = locale;
-  root.dir = dir;
-
-  languageItem.write(JSON.stringify({ pref: preference, locale, dir }));
+  tagPageLanguage(locale);
+  languageItem.write(JSON.stringify({ pref: preference, locale, dir: localeDirection(locale) }));
 }
 
 export function narrowLanguagePreference(value: unknown): LanguagePreference | undefined {

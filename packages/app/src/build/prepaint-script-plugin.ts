@@ -20,6 +20,7 @@ const LOGO_PATH = fileURLToPath(new URL('../components/icons/ok.svg', import.met
 const SPINNER =
   '<svg data-spinner aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 const RECOVERY_TEMPLATE = '<template id="ok-cloud-startup-recovery"></template>';
+const LOCALE_CATALOG = /\/src\/locales\/([\w-]+)\/messages\.json$/;
 const DEV_STARTUP_ENTRY = /<script type="module" src="([^"]+)" data-ok-startup-entry>/;
 
 const SCRIPT_OPENING_TAG = /<script\b([^>]*)>/gi;
@@ -37,7 +38,7 @@ function prepaintSource(file: string): string {
 }
 
 export function renderLauncherStartup(): string {
-  const logo = readFileSync(LOGO_PATH, 'utf8').trim();
+  const logo = readFileSync(LOGO_PATH, 'utf8').trim().replace('<svg', '<svg aria-hidden="true"');
   return `<template data-ok-launcher-startup=""><style>${prepaintSource('launcher-startup.css')}</style><main id="ok-cloud-startup-panel"><div>${logo}<p>OpenKnowledge</p></div>${SPINNER}<p role="status" class="text-base font-medium"></p></main></template>`;
 }
 
@@ -101,10 +102,19 @@ export function prepaintScriptPlugin(): Plugin[] {
           return [prepaint];
         }
 
+        const builtUrl = (fileName: string) => `${base || './'}${fileName}`;
         const entry = ctx.server
           ? DEV_STARTUP_ENTRY.exec(html)?.[1]
-          : ctx.chunk && `${base || './'}${ctx.chunk.fileName}`;
+          : ctx.chunk && builtUrl(ctx.chunk.fileName);
         if (entry === undefined) throw new Error('The app shell has no startup module');
+
+        const locales = Object.fromEntries(
+          Object.values(ctx.bundle ?? {}).flatMap((item) => {
+            const locale =
+              item.type === 'chunk' && LOCALE_CATALOG.exec(item.facadeModuleId ?? '')?.[1];
+            return locale ? [[locale, builtUrl(item.fileName)]] : [];
+          }),
+        );
 
         recoveryRenderer ??= import('tsx/esm/api')
           .then(({ tsImport }) =>
@@ -123,7 +133,12 @@ export function prepaintScriptPlugin(): Plugin[] {
             RECOVERY_TEMPLATE,
             () => renderCloudStartupRecovery() + renderLauncherStartup(),
           ),
-          tags: [{ ...prepaint, attrs: { src, 'data-entry': entry } }],
+          tags: [
+            {
+              ...prepaint,
+              attrs: { src, 'data-entry': entry, 'data-locales': JSON.stringify(locales) },
+            },
+          ],
         };
       },
     },

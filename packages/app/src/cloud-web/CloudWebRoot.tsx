@@ -1,5 +1,5 @@
 import { RouterProvider, useRouterState } from '@tanstack/react-router';
-import { useEffect } from 'react';
+import { use, useEffect } from 'react';
 import { AppErrorBoundary } from '@/components/AppErrorBoundary';
 import { BrainAccountRecoveryDialog } from '@/components/cloud/BrainAccountRecoveryDialog';
 import { keepPageWhenAccountSessionEnds } from '@/lib/brain-session-ended';
@@ -26,8 +26,16 @@ installCloudStaleBuildPrompt();
 keepPageWhenAccountSessionEnds(recheckShellAccountSession);
 recordResolvedPages(router);
 router.subscribe('onResolved', noteCloudRouteResolved);
+router.history.subscribe(router.load);
+const firstLoad = router.load().catch(console.error);
 
 export function CloudWebRoot() {
+  const hasPageToDraw = useRouterState({ router, select: ({ matches }) => matches.length > 0 });
+  if (!hasPageToDraw) use(firstLoad);
+  return <CloudWebApp />;
+}
+
+function CloudWebApp() {
   useEffect(watchShellAccountSignOut, []);
   useEffect(watchSamePersonReturn, []);
   useEffect(watchAccountTelemetry, []);

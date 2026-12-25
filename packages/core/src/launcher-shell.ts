@@ -7,8 +7,6 @@ export const CLOUD_WEB_SHELL_META_CONTENT = 'cloud-web';
 export const CLOUD_WEB_BUILD_META_NAME = 'ok-build';
 
 const BUILD_SHA = /^[0-9a-f]{7,40}$/;
-const CLOUD_STARTUP_PANEL =
-  /(<div id="root">)<\/div>\s*<template data-ok-cloud-startup-panel="">(.*?)<\/template>/s;
 const LAUNCHER_STARTUP =
   /<div id="root"><\/div>(.*?)<template data-ok-launcher-startup="">(.*?)<\/template>/s;
 const APP_LINK = /<link rel="(?:stylesheet|modulepreload)"[^>]*>/g;
@@ -33,7 +31,7 @@ function withBuildMeta(html: string, buildSha: string | undefined): string {
     : html;
 }
 
-function withLauncherStartup(html: string, layout: 'welcome' | 'setup'): string {
+function withLauncherStartup(html: string, layout: 'app' | 'setup' | 'welcome'): string {
   if (!LAUNCHER_STARTUP.test(html)) return html;
   const appLinks = html.match(APP_LINK)?.join('') ?? '';
   return html
@@ -80,7 +78,7 @@ function withStartupRequest(html: string, brainPath: string | undefined): string
 export function cloudWebShellHtml(html: string, buildSha?: string, brainPath?: string): string {
   return withBuildMeta(
     withMeta(
-      withStartupRequest(html.replace(CLOUD_STARTUP_PANEL, '$1$2</div>'), brainPath),
+      withStartupRequest(withLauncherStartup(html, 'app'), brainPath),
       LAUNCHER_SHELL_META_NAME,
       CLOUD_WEB_SHELL_META_CONTENT,
     ),
