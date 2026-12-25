@@ -1,3 +1,4 @@
+import { Fragment, type Node as PmNode } from '@tiptap/pm/model';
 import type { Transaction } from '@tiptap/pm/state';
 
 export function listItemIntersectsSelection(
@@ -17,4 +18,22 @@ export function normalizeList(tr: Transaction, pos: number): void {
       tr.setNodeMarkup(pos + 1 + offset, undefined, { ...item.attrs, sourceOrdinal: ordinal });
     }
   });
+}
+
+export function normalizeListNode(list: PmNode): PmNode {
+  if (!list.attrs.ordered) return list;
+  const items: PmNode[] = [];
+  list.forEach((item, _offset, index) => {
+    items.push(
+      item.type.create(
+        {
+          ...item.attrs,
+          sourceOrdinal: Number(list.attrs.start) + index,
+        },
+        item.content,
+        item.marks,
+      ),
+    );
+  });
+  return list.copy(Fragment.from(items));
 }

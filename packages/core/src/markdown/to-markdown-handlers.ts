@@ -1,4 +1,4 @@
-import type { Definition, Image, Link, Nodes, Parents } from 'mdast';
+import type { Definition, Image, InlineCode, Link, Nodes, Parents, Text } from 'mdast';
 import type { MdxJsxAttribute, MdxJsxExpressionAttribute, MdxJsxFlowElement } from 'mdast-util-mdx';
 import { defaultHandlers, type Handle, type Info, type State } from 'mdast-util-to-markdown';
 import { classifyCharacter } from 'micromark-util-classify-character';
@@ -14,6 +14,7 @@ import {
 } from './autolink-void-html-guard.ts';
 import { widenFenceLength } from './code-fence.ts';
 import {
+  type EscapeProvenanceEntry,
   type RawMdxFallbackMdast,
   type UserMentionMdast,
   validateEscapeProvenance,
@@ -34,6 +35,7 @@ declare module 'mdast-util-to-markdown' {
     commentBlock: 'commentBlock';
     strikethrough: 'strikethrough';
     okAtxHeading: 'okAtxHeading';
+    okOneLineNote: 'okOneLineNote';
     okSetextHeading: 'okSetextHeading';
   }
 }
@@ -118,7 +120,7 @@ export const toMarkdownHandlers = {
     return escapeUnclosedFence(checkbox + text).slice(checkbox.length);
   },
 
-  text(node, _parent, state, info) {
+  text(node, parent, state, info) {
     if (typeof node.data?.sourceRaw === 'string') {
       const { sourceRaw } = node.data;
       if (
@@ -128,6 +130,9 @@ export const toMarkdownHandlers = {
         return sourceRaw;
       }
     }
+
+    const onOneLine = writeWithoutLineBreaks(node, parent, state, info);
+    if (onOneLine !== undefined) return onOneLine;
 
     const escapeProvenance = validateEscapeProvenance(node.data);
     if (
@@ -346,10 +351,9 @@ export const toMarkdownHandlers = {
 
   break(node, _parent, state) {
     const raw = node.data?.sourceRaw;
-    if (typeof raw === 'string' && raw.length > 0) return raw;
-    if (state.stack.includes('tableCell') || state.stack.includes('okAtxHeading')) {
-      return '<br />';
-    }
+    const lineBreak = lineBreakWithin(state);
+    if (lineBreak !== ' ' && typeof raw === 'string' && raw.length > 0) return raw;
+    if (lineBreak !== undefined) return lineBreak;
     if (node.data?.sourceStyle === 'backslash') return '\\\n';
     return '  \n';
   },
@@ -406,7 +410,10 @@ export const toMarkdownHandlers = {
       .join('\n');
   },
 
-  inlineCode(node, _parent, state) {
+  inlineCode(node, parent, state, info) {
+    const onOneLine = writeWithoutLineBreaks(node, parent, state, info);
+    if (onOneLine !== undefined) return onOneLine;
+
     let value = node.value ?? '';
     const requestedChar = node.data?.sourceFenceChar;
     const fenceChar = requestedChar === '~' ? '~' : '`';
@@ -442,7 +449,7 @@ export const toMarkdownHandlers = {
       const setextExit = state.enter('okSetextHeading');
       const content = escapeUnclosedFence(
         state.containerPhrasing(node, { ...info, before: '\n', after: '\n' }),
-      );
+      ).replace(/[\r\n]+$/, '');
       setextExit();
       const captured = node.data?.sourceUnderlineLength;
       const underlineLength =
@@ -770,7 +777,9 @@ export const toMarkdownHandlers = {
     const open = sourceForm === 'html' ? '<!-- ' : '%%';
     const close = sourceForm === 'html' ? ' -->' : '%%';
     const tracker = state.createTracker(info);
-    const exit = state.enter('comment');
+    const isReadAcrossLines =
+      sourceForm === 'html' && node.children.every(({ type }) => type === 'text');
+    const exit = state.enter(isReadAcrossLines ? 'comment' : 'okOneLineNote');
     let value = tracker.move(open);
     value += state.containerPhrasing(node as Parents, {
       before: value,
@@ -1097,6 +1106,60 @@ function finalBackslashEscapesNext(raw: string, after: string): boolean {
   return /(?<!\\)(?:\\\\)*\\$/.test(raw) && /^[!-/:-@[-`{-~]/.test(after);
 }
 
+const BLANK_LINE = /\n[\t ]*\r?\n|\r[\t ]*\r/;
+
+function standsOnOneLine({ stack }: State): boolean {
+  return stack.includes('tableCell') || stack.includes('okAtxHeading');
+}
+
+function lineBreakWithin(state: State, text = ''): ' ' | '<br />' | undefined {
+  const { stack } = state;
+  if (stack.includes('okOneLineNote')) return ' ';
+  if (standsOnOneLine(state) || (stack.includes('okSetextHeading') && BLANK_LINE.test(text))) {
+    return stack.includes('comment') ? ' ' : '<br />';
+  }
+}
+
+function writeWithoutLineBreaks(
+  node: Text | InlineCode,
+  parent: Parents | undefined,
+  state: State,
+  info: Info,
+): string | undefined {
+  const { value } = node;
+  const lineBreak = lineBreakWithin(state, value);
+  if (lineBreak === undefined || !/[\r\n]/.test(value)) return undefined;
+  const provenance = validateEscapeProvenance(node.data);
+  const escapes = provenance.kind === 'valid' ? provenance.data.escapedChars : [];
+  let nextEscape = 0;
+  let written = '';
+  let end = 0;
+  for (const part of value.split(/(\r\n?|\n)/)) {
+    const start = end;
+    end += part.length;
+    if (/[\r\n]/.test(part)) {
+      written += lineBreak;
+      continue;
+    }
+    const escapedChars: EscapeProvenanceEntry[] = [];
+    while (nextEscape < escapes.length && escapes[nextEscape].offset < end) {
+      const { offset, char } = escapes[nextEscape++];
+      escapedChars.push({ offset: offset - start, char });
+    }
+    if (!part) continue;
+    const line =
+      node.type === 'text'
+        ? { type: node.type, value: part, data: { escapedChars } }
+        : { ...node, value: part };
+    written += state.handle(line, parent, state, {
+      ...info,
+      before: start === 0 ? info.before : lineBreak.slice(-1),
+      after: end === value.length ? info.after : lineBreak.slice(0, 1),
+    });
+  }
+  return written;
+}
+
 function safeText(
   state: State,
   value: string,
@@ -1380,6 +1443,7 @@ function serializeInlineMath(
   info: Info,
 ): string {
   let value = node.value ?? '';
+  if (standsOnOneLine(state)) value = value.replace(/\r\n?|\n/g, ' ');
   const captured = node.data?.sourceDelimiter;
   let size = typeof captured === 'string' && /^\$+$/.test(captured) ? captured.length : 2;
   const isInCell = state.stack.includes('tableCell');

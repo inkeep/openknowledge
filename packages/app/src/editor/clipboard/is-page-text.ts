@@ -35,10 +35,13 @@ export function isPageText(
   source: ClipboardSource,
 ): boolean {
   const isNotion = source === 'notion';
-  if ((isNotion && isMarkdown(plain)) || /data-pm-slice/i.test(html)) return false;
+  if (isNotion && isMarkdown(plain)) return false;
+  const isFromEditor = /data-pm-slice/i.test(html);
+  if (isFromEditor && !/<pre data-pm-slice/i.test(html)) return false;
   let stage: 'htmlToMdast' | 'mdManagerParse' = 'htmlToMdast';
   try {
     const page = htmlToMdast(html);
+    if (isFromEditor) return isNothingButCode(page, plain);
     const inPage = countFormatting(page);
     if (inPage.size === 0 || isOnlyCode(page)) return false;
     stage = 'mdManagerParse';
@@ -69,6 +72,11 @@ function isOnlyCode(page: MdastRoot): boolean {
     if (isFormula(node) || (node.type === 'text' && node.value.trim())) onlyCode = false;
   });
   return onlyCode;
+}
+
+function isNothingButCode({ children: [block, ...rest] }: MdastRoot, plain: string): boolean {
+  if (block?.type !== 'code' || rest.length > 0) return false;
+  return block.value.trimEnd() === plain.replace(/\r\n?/g, '\n').trimEnd();
 }
 
 function withoutLiteralLines(plain: string, page: MdastRoot): string {

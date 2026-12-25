@@ -1,5 +1,5 @@
 import { setCommentThreadMark } from '@inkeep/openknowledge-core';
-import { type Selection, TextSelection } from '@tiptap/pm/state';
+import { NodeSelection, type Selection, TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { Editor } from '@tiptap/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -49,6 +49,14 @@ function take(editor: Editor, kind: 'copy' | 'cut' = 'copy'): DataTransfer {
   expect(editor.state.selection.empty).toBe(false);
   const clipboard = new DataTransfer();
   dispatchClipboardEvent(editor, kind, clipboard);
+  return clipboard;
+}
+
+function drag(editor: Editor, dragged = editor.state.selection): DataTransfer {
+  const { dom, text } = editor.view.serializeForClipboard(dragged.content());
+  const clipboard = new DataTransfer();
+  clipboard.setData('text/html', dom.innerHTML);
+  clipboard.setData('text/plain', text);
   return clipboard;
 }
 
@@ -164,6 +172,20 @@ test('a ticked task is copied ticked and an open one open', async () => {
   expect(Array.from(boxes, (box) => box.checked)).toEqual([true, false]);
 });
 
+test('some whole tasks and steps are copied as tasks and steps in the rich format', async () => {
+  const tasks = await mountClipboardEditor('- [ ] one\n- [x] two\n- [ ] three');
+  selectSpan(tasks, 'two', 'three');
+  const steps = await mountClipboardEditor('1. one\n2. two\n3. three');
+  selectSpan(steps, 'two', 'three');
+
+  const boxes = pageOf(take(tasks)).querySelectorAll('li input');
+  const numbered = pageOf(take(steps)).querySelector('ol');
+
+  expect(Array.from(boxes, (box) => (box as HTMLInputElement).checked)).toEqual([true, false]);
+  expect(numbered?.start).toBe(2);
+  expect(numbered?.children).toHaveLength(2);
+});
+
 test('a code block showing its live preview is copied as its source, without the preview', async () => {
   const source = '```html preview\n<h1>Hi</h1>\n<script>document.title="x"</script>\n```\n';
   const editor = await mountClipboardEditor(source);
@@ -262,6 +284,7 @@ test('a callout is copied with its icon as a character, which stays out of a pag
   expect(wordsOf(pasted)).toEqual(['warning', 'caution']);
 });
 
+const CODE_IN_NOTE = '%%\n\n```sh\nhidden note\nls\n```\n\n%%';
 const NOTE_BYTES = /hidden note|%%|<!--|&lt;!--|&#x3C;!--/;
 
 describe('a private note in copied text', () => {
@@ -270,6 +293,12 @@ describe('a private note in copied text', () => {
     ['an HTML comment', 'Prose before <!-- hidden note --> and after.', 'Prose before  and after.'],
     ['a %% block', 'Visible paragraph.\n\n%%\n\nhidden note\n\n%%', 'Visible paragraph.'],
     ['nothing but a note', '%%hidden note%%', ''],
+    ['nothing but code in a note', CODE_IN_NOTE, ''],
+    [
+      'code in a note and text above it',
+      `Visible paragraph.\n\n${CODE_IN_NOTE}`,
+      'Visible paragraph.',
+    ],
   ] as const;
 
   test.each(
@@ -303,6 +332,42 @@ describe('a private note in copied text', () => {
       expect(pasted).toBe(`${source}\n`);
     },
   );
+
+  test.each(['copy', 'cut'] as const)(
+    'one line of the code in a note reaches other apps in no format after a %s',
+    async (kind) => {
+      const editor = await mountClipboardEditor(CODE_IN_NOTE);
+      selectSpan(editor, 'hidden note', 'hidden note');
+
+      const clipboard = take(editor, kind);
+
+      for (const format of PUBLIC_FORMATS) expect(clipboard.getData(format), format).toBe('');
+      expect(clipboard.getData(PRIVATE_FORMAT)).toContain('hidden note');
+    },
+  );
+
+  test.each([
+    ['code in a note', CODE_IN_NOTE, 'hidden note', 'ls'],
+    ['a paragraph in a note', '%%\n\nhidden note\n\n%%', 'hidden', 'note'],
+    ['a note in a sentence', 'Prose before %%hidden note%% and after.', 'hidden', 'note'],
+  ])('%s reaches other apps in no format when it is dragged', async (_what, source, from, to) => {
+    const editor = await mountClipboardEditor(source);
+    selectSpan(editor, from, to);
+
+    const dragged = drag(editor);
+
+    for (const format of PUBLIC_FORMATS) expect(dragged.getData(format).trim(), format).toBe('');
+  });
+
+  test('a drag over a note carries the words around it', async () => {
+    const editor = await mountClipboardEditor('Prose before %%hidden note%% and after.');
+    editor.commands.selectAll();
+
+    const dragged = drag(editor);
+
+    expect(dragged.getData('text/plain').trim()).toBe('Prose before  and after.');
+    expect(pageOf(dragged).textContent).toBe('Prose before  and after.');
+  });
 
   test('a cut carries what a copy carries, and removes the note with its text', async () => {
     const editor = await mountClipboardEditor('Prose before %%hidden note%% and after.');
@@ -393,13 +458,6 @@ describe('a word or two copied out of a block', () => {
       pasted: 'target alpha here\n\nbetaparagraph here\n',
     },
     {
-      block: 'a code block',
-      source: '```\ncommand line\n```',
-      span: ['command', 'command'],
-      wrapper: 'pre, code',
-      pasted: 'target commandparagraph here\n',
-    },
-    {
       block: 'a table cell',
       source: '| run command now |\n| --- |',
       span: ['command', 'command'],
@@ -423,6 +481,130 @@ describe('a word or two copied out of a block', () => {
           target.commands.setTextSelection(textPosition(target, 'paragraph'));
         }),
       ).toBe(pasted);
+    },
+  );
+});
+
+test('an image dragged while code is selected is written as the image in both formats', async () => {
+  const editor = await mountClipboardEditor('```\ncode\n```\n\n![a](./x.jpg)');
+  selectSpan(editor, 'code', 'code');
+
+  const { doc } = editor.state;
+  const dragged = drag(editor, NodeSelection.create(doc, doc.child(0).nodeSize));
+
+  expect(dragged.getData('text/plain')).toBe('![a](./x.jpg)\n');
+  const page = pageOf(dragged);
+  expect(page.querySelector('img')?.alt).toBe('a');
+  expect(page.textContent).toBe('');
+});
+
+test('a formula copied on its own comes back as a formula', async () => {
+  const source = '$$\nx^2\n$$\n';
+  const editor = await mountClipboardEditor(source);
+  editor.commands.selectAll();
+
+  expect(await pasteInto('', take(editor), () => {})).toBe(source);
+});
+
+describe('lines copied out of a code block', () => {
+  const CODE = '# install {all}\n  - run: *.log';
+  const FENCE = `\`\`\`sh\n  set -e\n${CODE}\n\`\`\``;
+
+  async function takeCode(source: string, kind: 'copy' | 'cut' = 'copy') {
+    const editor = await mountClipboardEditor(source);
+    selectSpan(editor, '# install', '*.log');
+    return { editor, clipboard: take(editor, kind) };
+  }
+
+  test.each([
+    ['copy', `  set -e\n${CODE}`],
+    ['cut', '  set -e\n'],
+  ] as const)('are code with every space and line end after a %s', async (kind, left) => {
+    const { editor, clipboard } = await takeCode(FENCE, kind);
+
+    const page = pageOf(clipboard);
+    expect(page.querySelector('pre > code')?.textContent).toBe(CODE);
+    expect(page.textContent).toBe(CODE);
+    expect(clipboard.getData('text/plain')).toBe(CODE);
+    expect(editor.state.doc.textContent).toBe(left);
+  });
+
+  test.each([
+    [
+      'a sentence',
+      'target paragraph here',
+      'paragraph',
+      'paragraph',
+      `target ${CODE}paragraph here`,
+    ],
+    [
+      'the start of a sentence',
+      'target paragraph here',
+      'target',
+      'paragraph',
+      `${CODE}target paragraph here`,
+    ],
+    [
+      'the start of a sentence with bold words',
+      '**target** paragraph here',
+      'target',
+      'paragraph',
+      `${CODE}target paragraph here`,
+    ],
+    ['a code block', '```\nold\n```', 'old', 'codeBlock', `${CODE}old`],
+  ])(
+    'stay the same characters when pasted into %s',
+    async (_where, source, before, block, text) => {
+      const { clipboard } = await takeCode(FENCE);
+
+      const target = await mountClipboardEditor(source);
+      target.view.focus();
+      target.commands.setTextSelection(textPosition(target, before));
+      dispatchClipboardEvent(target, 'paste', clipboard);
+
+      expect(target.state.doc.children.map(({ type }) => type.name)).toEqual([block]);
+      expect(target.state.doc.textContent).toBe(text);
+    },
+  );
+
+  test.each([
+    ['a heading', '## Title', '## # install {all}<br />  - run: \\*.logTitle\n'],
+    [
+      'a table cell',
+      '| Title |\n| --- |',
+      '| # install {all}<br />  - run: \\*.logTitle |\n| --- |\n',
+    ],
+  ])('stay in %s, also once the page is saved', async (_where, source, saved) => {
+    const { clipboard } = await takeCode(FENCE);
+    const target = await mountClipboardEditor(source);
+    target.view.focus();
+    target.commands.setTextSelection(textPosition(target, 'Title'));
+    dispatchClipboardEvent(target, 'paste', clipboard);
+
+    const written = markdown.serialize(target.getJSON());
+    expect(written).toBe(saved);
+    const reopened = await mountClipboardEditor(written);
+    const linesOf = ({ state }: Editor) =>
+      state.doc.textBetween(0, state.doc.content.size, '|', '\n');
+    expect(linesOf(reopened)).toBe(linesOf(target));
+    expect(reopened.state.doc.childCount).toBe(1);
+  });
+
+  test.each([
+    ['the page itself', FENCE, true],
+    ['a list', `- step\n\n${FENCE.replace(/^/gm, '  ')}`, true],
+    ['a list on a read-only page', `- step\n\n${FENCE.replace(/^/gm, '  ')}`, false],
+    ['a quote', FENCE.replace(/^/gm, '> '), true],
+    ['a callout', `<Callout type="note">\n\n${FENCE}\n\n</Callout>`, true],
+  ])(
+    'out of %s are a code block of their own on an empty line',
+    async (_where, source, editable) => {
+      const { editor } = await takeCode(source);
+      editor.setEditable(editable);
+
+      const pasted = await pasteInto('', take(editor), () => {});
+
+      expect(pasted).toBe(`\`\`\`sh\n${CODE}\n\`\`\`\n`);
     },
   );
 });

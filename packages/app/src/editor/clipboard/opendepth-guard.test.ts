@@ -26,6 +26,10 @@ function textEnds(doc: PmNode, first: string, last: string): { from: number; to:
 function copiedText(source: string, first: string, last = first): string {
   const doc = schema.nodeFromJSON(mdManager.parse(source));
   const { from, to } = textEnds(doc, first, last);
+  return copiedRange(doc, from, to);
+}
+
+function copiedRange(doc: PmNode, from: number, to: number): string {
   const state = EditorState.create({
     schema,
     doc,
@@ -48,7 +52,6 @@ describe('text copied from inside a block leaves the marker of that block behind
     ['a numbered item', '1. one\n2. two\n3. three', 'wo', 'wo'],
     ['a task', '- [ ] todo item', 'todo', 'todo'],
     ['a nested bullet', NESTED, 'alph', 'alph'],
-    ['a code block', '```\ncommand line\n```', 'command', 'command'],
     ['a footnote', '[^1]: footnote body', 'body', 'body'],
   ])('%s', (_block, source, words, copied) => {
     expect(copiedText(source, words)).toBe(`${copied}\n`);
@@ -63,11 +66,76 @@ describe('text copied from inside a block leaves the marker of that block behind
   });
 });
 
+describe('text copied from inside one code block is exactly the selected characters', () => {
+  test.each([
+    ['a word', '```\ncommand line\n```', 'command', 'command'],
+    ['a line with signs of Markdown', '```sh\n# rm -f *.log\n```', '# rm', '*.log'],
+    ['indented lines', '```yaml\non:\n  - run: {a}\n    if: b\n```', '  - run', 'if: b'],
+    ['a block in a list', '- one\n\n  ```\n  # two\n    *three*\n  ```', '# two', '*three*'],
+    ['a block in a quote', '> ```\n> # two\n>   *three*\n> ```', '# two', '*three*'],
+    [
+      'a block in a callout',
+      '<Callout type="note">\n\n```\n# two\n  *three*\n```\n\n</Callout>',
+      '# two',
+      '*three*',
+    ],
+  ])('%s', (_selection, source, first, last) => {
+    const doc = schema.nodeFromJSON(mdManager.parse(source));
+    const { from, to } = textEnds(doc, first, last);
+
+    expect(copiedText(source, first, last)).toBe(doc.textBetween(from, to));
+  });
+
+  test('a selection that begins above the block keeps its fence', () => {
+    expect(copiedText('above\n\n```sh\n# one\n# two\n```', 'above', '# one')).toBe(
+      'above\n\n```sh\n# one\n```\n',
+    );
+  });
+});
+
 describe('whole blocks are copied with their markers', () => {
   test.each([
     ['one whole task', '- [ ] alpha\n- [ ] bravo\n- [ ] charlie', 'bravo', 'bravo', '- [ ] bravo'],
     ['one whole nested bullet', NESTED, 'alpha', 'alpha', '- alpha'],
     ['a whole list', '- one\n- two\n- three', 'one', 'three', '- one\n- two\n- three'],
+    ['some bullets', '- one\n- two\n- three\n- four', 'two', 'three', '- two\n- three'],
+    [
+      'some tasks, with their ticks',
+      '- [ ] one\n- [x] two\n- [ ] three\n- [x] four',
+      'two',
+      'three',
+      '- [x] two\n- [ ] three',
+    ],
+    ['some numbered items', '3. one\n4. two\n5. three', 'two', 'three', '4. two\n5. three'],
+    [
+      'numbered items that are all written as 1',
+      '1. one\n1. two\n1. three',
+      'two',
+      'three',
+      '2. two\n3. three',
+    ],
+    [
+      'numbered items and the paragraph below them',
+      '1. one\n1. two\n1. three\n\nbelow',
+      'two',
+      'below',
+      '2. two\n3. three\n\nbelow',
+    ],
+    [
+      'nested numbered items and the item after their parent',
+      '1. one\n   1. alpha\n   1. beta\n   1. gamma\n2. two',
+      'beta',
+      'two',
+      '2. beta\n3. gamma\n\ntwo',
+    ],
+    [
+      'some items with what is nested in them',
+      `- zero\n${NESTED}`,
+      'two',
+      'three',
+      '- two\n  - alpha\n  - beta\n- three',
+    ],
+    ['some bullets in a quote', '> - one\n> - two\n> - three', 'one', 'two', '- one\n- two'],
     [
       'a quote between paragraphs',
       'before\n\n> quoted line\n\nafter',
@@ -84,5 +152,13 @@ describe('whole blocks are copied with their markers', () => {
     ],
   ])('%s', (_blocks, source, first, last, copied) => {
     expect(copiedText(source, first, last)).toBe(`${copied}\n`);
+  });
+
+  test('some items, when the selection touches the items around them', () => {
+    const doc = schema.nodeFromJSON(mdManager.parse('1. one\n2. two\n3. three\n4. four'));
+    const { to: from } = textEnds(doc, 'one', 'one');
+    const { from: to } = textEnds(doc, 'four', 'four');
+
+    expect(copiedRange(doc, from, to)).toBe('2. two\n3. three\n');
   });
 });

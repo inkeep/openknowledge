@@ -206,10 +206,17 @@ function cloneAndStyle(live: Element, env: WalkerEnv): Element {
   applyWikiLinkTransform(clone);
   applyNonPortableInlineAtomReplacement(clone);
   applyUrlClassifierPostPass(live, clone, env);
+  unwrapNodeViewContent(clone);
   restoreLinks(clone);
   replaceLucideIconsWithGlyphs(clone);
   promoteSoftBreaksToBr(clone);
   return clone;
+}
+
+function unwrapNodeViewContent(root: Element): void {
+  for (const holder of root.querySelectorAll('[data-node-view-content-react]')) {
+    holder.replaceWith(...holder.childNodes);
+  }
 }
 
 function promoteSoftBreaksToBr(root: Element): void {

@@ -2,6 +2,7 @@ import { sharedExtensions as coreExtensions } from '@inkeep/openknowledge-core/e
 import { MarkdownManager } from '@inkeep/openknowledge-core/markdown';
 import type { Slice } from '@tiptap/pm/model';
 import type { EditorProps, EditorView } from '@tiptap/pm/view';
+import { sliceContainsClipboardOmitted } from './comment-scrub.ts';
 import { createCopyCutHandler } from './handle-copy.ts';
 import { createHandleDrop, createHandlePaste } from './handle-paste.ts';
 import { detectLoneTrustedUrl } from './lone-url.ts';
@@ -87,7 +88,11 @@ export function createEditorClipboard(deps: {
         // biome-ignore lint/suspicious/noExplicitAny: TipTap's clipboardTextParser expects a Slice-like return but ProseMirror Fragment works at runtime; no public type expresses the union
         return node.content as any;
       },
-      clipboardTextSerializer: (slice, view) => text(slice, view),
+      clipboardTextSerializer: (slice, view) => {
+        const written = text(slice, view);
+        // UPSTREAM(prosemirror-view@1.44.3): an empty answer makes serializeForClipboard write the slice's raw text
+        return written || (sliceContainsClipboardOmitted(slice, view.state.schema) ? '\n' : '');
+      },
       clipboardSerializer: html.serializer,
       handlePaste: paste,
       handleDrop: createHandleDrop({ mdManager }),

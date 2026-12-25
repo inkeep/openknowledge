@@ -12,7 +12,11 @@ import {
   toRelativePosition,
   ySyncPositions,
 } from '../ysync-positions.ts';
-import { listItemIntersectsSelection, normalizeList } from './list-editing-helpers.ts';
+import {
+  listItemIntersectsSelection,
+  normalizeList,
+  normalizeListNode,
+} from './list-editing-helpers.ts';
 import { positionOutsideSelfClosingComponent } from './self-closing-component-selection.ts';
 
 type DragRange = {
@@ -40,24 +44,6 @@ function selectionBoundary(doc: PmNode, pos: number, edge: 'start' | 'end'): num
     }
   }
   return $pos.depth ? (end ? $pos.after(1) : $pos.before(1)) : pos;
-}
-
-function normalizeListNode(list: PmNode): PmNode {
-  if (!list.attrs.ordered) return list;
-  const items: PmNode[] = [];
-  list.forEach((item, _offset, index) => {
-    items.push(
-      item.type.create(
-        {
-          ...item.attrs,
-          sourceOrdinal: Number(list.attrs.start) + index,
-        },
-        item.content,
-        item.marks,
-      ),
-    );
-  });
-  return list.copy(Fragment.from(items));
 }
 
 function appendListBlock(content: PmNode[], node: PmNode): void {

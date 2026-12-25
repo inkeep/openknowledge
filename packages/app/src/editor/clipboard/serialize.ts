@@ -8,6 +8,7 @@ import type { EditorState, Selection } from '@tiptap/pm/state';
 import { TextSelection } from '@tiptap/pm/state';
 import { CellSelection } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
+import { normalizeListNode } from '../extensions/list-editing-helpers.ts';
 import { isCodeTextblock } from '../literal-text-context.ts';
 import {
   type SerializeResult,
@@ -15,6 +16,7 @@ import {
   walkLiveDomToInlineStyledFragment,
 } from './clipboard-walker.ts';
 import {
+  sliceContainsClipboardOmitted,
   stripClipboardOmitted,
   stripClipboardOmittedFromFragment,
   stripClipboardOmittedFromNode,
@@ -45,6 +47,8 @@ export interface ClipboardHtmlSerializerHandle {
 export function createClipboardTextSerializer(deps: WysiwygSerializerDeps) {
   const resolveName = deps.resolveUserMentionName;
   return (rawSlice: Slice, view: EditorView): string => {
+    const code = codeOfOneBlock(rawSlice);
+    if (code) return code.textContent;
     const scrubbed = stripClipboardOmitted(rawSlice, view.state.schema);
     const slice = resolveName
       ? replaceUserMentionsWithText(scrubbed, view.state.schema, resolveName)
@@ -112,9 +116,30 @@ function cellText(cell: Node, resolveName?: UserMentionNameResolver): string {
 
 const TABLE_WRAPPER_TYPES = new Set(['table', 'tableRow', 'tableCell', 'tableHeader']);
 
-const STRIPPABLE_WRAPPER_TYPES = new Set(['blockquote', 'list', 'listItem', 'footnoteDefinition']);
+const STRIPPABLE_WRAPPER_TYPES = new Set(['blockquote', 'listItem', 'footnoteDefinition']);
 
 const GFM_AUTOLINK_STYLE = 'gfm-autolink' satisfies LinkStyle;
+
+export function codeOfOneBlock(slice: Slice): Node | undefined {
+  const { content, openStart, openEnd } = slice;
+  const { firstChild } = content;
+  if (openStart === 0 || openEnd === 0 || content.childCount !== 1 || !firstChild) return undefined;
+  if (sliceContainsClipboardOmitted(slice, firstChild.type.schema)) return undefined;
+  if (isCodeTextblock(firstChild)) return firstChild;
+  return codeOfOneBlock(new SliceCtor(firstChild.content, openStart - 1, openEnd - 1));
+}
+
+function drawCodeWithoutBlocksAround(block: Node): DocumentFragment {
+  const pre = document.createElement('pre');
+  pre.setAttribute('data-pm-slice', '1 1 []');
+  const code = pre.appendChild(document.createElement('code'));
+  if (block.attrs.language) code.className = `language-${block.attrs.language}`;
+  code.textContent = block.textContent;
+  const drawn = document.createDocumentFragment();
+  // UPSTREAM(prosemirror-view@1.44.3): a first child that is an element gets data-pm-slice with every block around the selection
+  drawn.append('', pre);
+  return drawn;
+}
 
 function isBlockJsxComponent(node: Node): boolean {
   return node.type.name === 'jsxComponent';
@@ -158,12 +183,53 @@ export function projectComponentCopySlice(selection: Selection): Slice | undefin
   return requiresOriginalSlice ? undefined : slice;
 }
 
+function hasContentBetween(doc: Node, from: number, to: number): boolean {
+  return doc.textBetween(from, to, '\n', '￼') !== '';
+}
+
 function selectionCoversAllTextOf($from: ResolvedPos, $to: ResolvedPos, depth: number): boolean {
-  const doc = $from.doc;
+  const { doc } = $from;
   return (
-    doc.textBetween($from.start(depth), $from.pos, '\n', '￼') === '' &&
-    doc.textBetween($to.pos, $to.end(depth), '\n', '￼') === ''
+    !hasContentBetween(doc, $from.start(depth), $from.pos) &&
+    !hasContentBetween(doc, $to.pos, $to.end(depth))
   );
+}
+
+function wholeItemsSelected(
+  list: Node,
+  $from: ResolvedPos,
+  $to: ResolvedPos,
+  depth: number,
+): Node | null {
+  const { doc } = $from;
+  const item = depth + 1;
+  const startsAfterText = hasContentBetween(doc, $from.start(item), $from.pos);
+  const endsBeforeText = hasContentBetween(doc, $to.pos, $to.end(item));
+  if (startsAfterText && hasContentBetween(doc, $from.pos, $from.end(item))) return null;
+  if (endsBeforeText && hasContentBetween(doc, $to.start(item), $to.pos)) return null;
+
+  const items = list.children.slice(startsAfterText ? 1 : 0, endsBeforeText ? -1 : undefined);
+  if (items.length === 0) return null;
+  return numberedAsOnPage(
+    list.copy(Fragment.from(items)),
+    $from.index(depth) + (startsAfterText ? 1 : 0),
+  );
+}
+
+function numberedAsOnPage(list: Node, itemsAbove: number): Node {
+  if (itemsAbove === 0 || !list.attrs.ordered) return list;
+  const start = Number(list.attrs.start) + itemsAbove;
+  return normalizeListNode(list.type.create({ ...list.attrs, start }, list.content));
+}
+
+function withFirstListsNumbered(content: Fragment, $from: ResolvedPos, depth: number): Fragment {
+  const { firstChild } = content;
+  if (!firstChild || depth > $from.depth || $from.node(depth).type !== firstChild.type) {
+    return content;
+  }
+  const first = firstChild.copy(withFirstListsNumbered(firstChild.content, $from, depth + 1));
+  const isList = first.type.name === 'list';
+  return content.replaceChild(0, isList ? numberedAsOnPage(first, $from.index(depth)) : first);
 }
 
 export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): Slice {
@@ -173,33 +239,25 @@ export function stripEnclosingMarkerWrappers(slice: Slice, state: EditorState): 
   let content = slice.content;
   let openStart = slice.openStart;
   let openEnd = slice.openEnd;
-  let prev: { content: Fragment; openStart: number; openEnd: number } | null = null;
   let depth = $from.depth - slice.openStart + 1;
   while (openStart > 0 && openEnd > 0) {
-    const only = content.firstChild;
-    if (content.childCount !== 1 || only === null) break;
-    if (depth < 1 || depth > $from.depth || $from.node(depth).type !== only.type) break;
-    let peel: boolean;
-    if (TABLE_WRAPPER_TYPES.has(only.type.name) || only.isTextblock) {
-      peel = true;
-    } else if (STRIPPABLE_WRAPPER_TYPES.has(only.type.name)) {
-      if (selectionCoversAllTextOf($from, $to, depth)) {
-        if (only.type.name === 'listItem' && prev !== null) {
-          ({ content, openStart, openEnd } = prev);
-        }
-        break;
-      }
-      peel = true;
-    } else {
+    const first = content.firstChild;
+    if (content.childCount !== 1 || first === null) break;
+    if (depth < 1 || depth > $from.depth || $from.node(depth).type !== first.type) break;
+    if (first.type.name === 'list') {
+      const items = wholeItemsSelected(first, $from, $to, depth);
+      if (items) return SliceCtor.maxOpen(Fragment.from(items));
+    } else if (STRIPPABLE_WRAPPER_TYPES.has(first.type.name)) {
+      if (selectionCoversAllTextOf($from, $to, depth)) break;
+    } else if (!TABLE_WRAPPER_TYPES.has(first.type.name) && !first.isTextblock) {
       break;
     }
-    if (!peel) break;
-    prev = { content, openStart, openEnd };
-    content = only.content;
+    content = first.content;
     openStart -= 1;
     openEnd -= 1;
     depth += 1;
   }
+  content = withFirstListsNumbered(content, $from, depth);
   if (content === slice.content) return slice;
   return new SliceCtor(content, openStart, openEnd);
 }
@@ -245,7 +303,15 @@ class MdastClipboardSerializer extends DOMSerializer {
     _options?: { document?: Document },
     target?: HTMLElement | DocumentFragment,
   ): HTMLElement | DocumentFragment {
-    const view = this.view;
+    const selection = this.view?.state.selection;
+    const code = selection instanceof TextSelection && codeOfOneBlock(selection.content());
+    const isOtherBlockDragged = code && !fragment.firstChild?.eq(code);
+    const view = isOtherBlockDragged ? null : this.view;
+    if (code && view) {
+      const drawn = drawCodeWithoutBlocksAround(code);
+      target?.appendChild(drawn);
+      return target ?? drawn;
+    }
     if (view && view.state.selection instanceof CellSelection) {
       try {
         const schema = fragment.firstChild?.type.schema ?? view.state.schema;

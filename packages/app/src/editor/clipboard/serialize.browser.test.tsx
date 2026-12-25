@@ -756,10 +756,6 @@ describe('a bare link pasted over selected words', () => {
   });
 });
 
-function fencedCodeCallout(code: string) {
-  return `<Callout type="info">\n\nBefore the example.\n\n\`\`\`text\n${code}\n\`\`\`\n\nAfter the example.\n\n</Callout>\n`;
-}
-
 for (const { name, source, selection, expectedHtml, unexpectedHtml } of [
   {
     name: 'known gap: copying a complete www link keeps the callout because the copy guard still predicts an HTTPS target from the plain text',
@@ -786,16 +782,6 @@ for (const { name, source, selection, expectedHtml, unexpectedHtml } of [
     expectedHtml: '<a href="https://www.example.com/docs">',
     unexpectedHtml: 'href="http://www.example.com/docs"',
   },
-  ...[
-    { line: 'notify team@example.com', rest: 'do not alter this line', kind: 'an address' },
-    { line: 'do not alter this line', rest: 'keep this other line', kind: 'a simple line' },
-  ].map(({ line, rest, kind }) => ({
-    name: `known gap: partial fenced code with ${kind} copies the whole callout because ordinary copy outside a component can link literal code`,
-    source: fencedCodeCallout(`${line}\n${rest}`),
-    selection: { from: line, text: line },
-    expectedHtml: '<pre class="mdx-component"',
-    unexpectedHtml: 'href="mailto:team@example.com"',
-  })),
 ]) {
   test(name, async () => {
     const payload = await copy(source, selection);

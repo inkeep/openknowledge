@@ -35,6 +35,7 @@ import { sourceFallbackFormFor } from './non-portable-render-source-fallback.ts'
 import { isLastCopiedMarkdown } from './own-clipboard-text.ts';
 import { notifyPasteDegraded } from './paste-failure-toast.ts';
 import { isRequestedPlainPaste } from './plain-paste-request.ts';
+import { codeOfOneBlock } from './serialize.ts';
 import { pasteShiftHeld } from './shift-tracker.ts';
 
 interface PasteDispatcherDeps {
@@ -171,7 +172,10 @@ function handleDropOrPaste(
       source,
     });
     logIfSlow(start, { op: surface, view: 'wysiwyg', branch: 'C', source });
-    return slice !== undefined && pasteWholeBlocks(view, event as ClipboardEvent, slice);
+    return (
+      slice !== undefined &&
+      (joinCopiedCode(view, slice) || pasteWholeBlocks(view, event as ClipboardEvent, slice))
+    );
   }
 
   const mdast = html ? parseClipboardHtml(html, source) : null;
@@ -409,6 +413,21 @@ function insertPlainText(view: EditorView, text: string): void {
     tr.replaceSelectionWith(schema.text(text));
   }
   view.dispatch(tr.setMeta(PREVENT_AUTOLINK_META, true).scrollIntoView());
+}
+
+function joinCopiedCode(view: EditorView, slice: Slice): boolean {
+  const { selection, tr } = view.state;
+  const { $from, $to } = selection;
+  const isTextLeft = $from.parentOffset > 0 || $to.parentOffset < $to.parent.content.size;
+  const code = codeOfOneBlock(slice);
+  if (!code || !isTextLeft || !(selection instanceof TextSelection)) return false;
+  view.dispatch(
+    tr
+      .replaceSelection(new Slice(code.content, 0, 0))
+      .setMeta(PREVENT_AUTOLINK_META, true)
+      .scrollIntoView(),
+  );
+  return true;
 }
 
 const LANG_IDENT = /^[A-Za-z0-9_+-]+$/;

@@ -5,6 +5,7 @@ import { cdp, commands, page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { Textarea } from '@/components/ui/textarea';
 import { WorkspaceStorageBanner } from '@/components/WorkspaceStorageBanner';
+import { mountClipboardEditor } from '@/editor/clipboard/clipboard-editor.test-helper';
 import { clearRecoveryFailure, reportRecoveryFailure } from '@/editor/recovery-failure';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { setControlPlaneLinks } from '@/lib/brain-capabilities';
@@ -385,4 +386,25 @@ test('copy and manual paste use the refreshed storage reading and leave See stor
   expect(banner.element()).toBe(original);
   await expect.element(storage).toBeVisible();
   expect(storage.element()).toBe(link);
+});
+
+test('a code block with colors arrives whole when pasted into a mail', async () => {
+  const code = 'def f(x): return x < 2  # comment';
+  const editor = await mountClipboardEditor(`\`\`\`python\n${code}\n\`\`\``);
+  await expect
+    .poll(() => editor.view.dom.querySelector('.hljs-keyword'), { timeout: 5_000 })
+    .not.toBeNull();
+  const mail = document.body.appendChild(document.createElement('iframe'));
+  onTestFinished(() => mail.remove());
+  const field = mail.contentDocument?.body;
+  if (!field) throw new Error('The mail field did not mount');
+  field.contentEditable = 'true';
+  editor.view.focus();
+  editor.commands.selectAll();
+
+  await userEvent.copy();
+  field.focus();
+  await userEvent.paste();
+
+  await expect.poll(() => field.querySelector('pre')?.textContent).toBe(code);
 });

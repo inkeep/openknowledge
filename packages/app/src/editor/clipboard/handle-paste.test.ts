@@ -926,15 +926,15 @@ describe('plain text with a blank line in it', () => {
   });
 
   test.each([
-    ['a heading', '## a @b', 'heading: a red fox\n\nblue jay!b'],
-    ['a code block', '```\na @b\n```', 'codeBlock: a red fox\n\nblue jay!b'],
-    ['a table cell', '| a @b |\n| --- |', 'paragraph: a red fox\n\nblue jay!b'],
-  ])('stays one piece in %s', (_where, page, block) => {
+    ['a heading', '## a @b', '## a red fox<br /><br />blue jay!b'],
+    ['a code block', '```\na @b\n```', '```\na red fox\n\nblue jay!b\n```'],
+    ['a table cell', '| a @b |\n| --- |', '| a red fox<br /><br />blue jay!b |\n| --- |'],
+  ])('stays one piece in %s, also once it is saved', (_where, page, saved) => {
     const editor = editorWith('');
     placeCaret(editor, page);
 
     expect(paste(editor, { 'text/plain': twoParagraphs })).toBe(true);
-    editor.view.dispatch(editor.state.tr.insertText('!'));
-    expect(textBlocksOf(editor)).toEqual([block]);
+    expect(typedInto(editor, '!')).toBe(saved);
+    expect(readAsMarkdown(saved)).toHaveLength(1);
   });
 });
