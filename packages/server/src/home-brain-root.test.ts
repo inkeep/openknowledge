@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -6,6 +6,7 @@ import {
   assertSafeBrainRoot,
   FilesystemRootBrainError,
   HomeBrainRootError,
+  inspectBrainForCleanup,
   isFilesystemRoot,
   isHomeDir,
   isVolumeRoot,
@@ -42,6 +43,20 @@ describe('isHomeDir', () => {
   test('a relative spelling resolves before comparing', () => {
     expect(isHomeDir(join(home, 'notes', '..'), home)).toBe(true);
   });
+});
+
+describe.skipIf(process.platform === 'win32')('home by a second macOS name', () => {
+  test.each(['/System/Volumes/Data', '/.nofollow', '/.nofollow/System/Volumes/Data'])(
+    'home under %s is home, whichever side uses that name, and uninstall leaves it alone',
+    (prefix) => {
+      const realHome = realpathSync(home);
+      const secondName = `${prefix}${realHome}`;
+      expect(isHomeDir(secondName, realHome)).toBe(true);
+      expect(isHomeDir(realHome, secondName)).toBe(true);
+      expect(isHomeDir(`${secondName}/notes`, realHome)).toBe(false);
+      expect(inspectBrainForCleanup(secondName, realHome)).toEqual({ kind: 'home' });
+    },
+  );
 });
 
 describe('assertSafeBrainRoot', () => {
