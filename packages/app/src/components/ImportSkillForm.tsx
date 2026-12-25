@@ -55,7 +55,7 @@ export function ImportSkillForm({
   onImported,
 }: {
   onOpenChange: (open: boolean) => void;
-  onImported: (imported: { scope: SkillScope; name: string }) => void;
+  onImported: (imported: { scope: SkillScope; name: string; path?: string | undefined }) => void;
 }) {
   const { t } = useLingui();
   const sourceGroupId = useId();
@@ -141,7 +141,7 @@ export function ImportSkillForm({
         return;
       }
       announceSkillImport('upload', result);
-      onImported({ scope, name: result.name });
+      onImported({ scope, name: result.name, path: result.path });
       onOpenChange(false);
       return;
     }
@@ -159,7 +159,7 @@ export function ImportSkillForm({
     if (!result.ok) {
       toast.show({
         title:
-          result.status === 409
+          result.status === 409 && !result.heldElsewhere
             ? t`A different skill with this name is already in your Global skills. Nothing was imported. Rename or delete that skill, then import again.`
             : t`Import failed: ${result.error}`,
         tone: 'error',
@@ -167,7 +167,7 @@ export function ImportSkillForm({
       return;
     }
     announceSkillImport('import', result);
-    onImported({ scope, name: result.name });
+    onImported({ scope, name: result.name, path: result.path });
     onOpenChange(false);
   }
 

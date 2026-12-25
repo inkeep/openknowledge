@@ -1,6 +1,6 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { readdir, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, relative } from 'node:path';
 import type { SkillScope } from '@inkeep/openknowledge-core';
 import { SKILLS_STORE_DIRNAME } from '@inkeep/openknowledge-core/brain-discovery';
 import { LEGACY_SKILL_STORE_ROOT } from '@inkeep/openknowledge-core/constants/cc1';
@@ -31,6 +31,7 @@ import {
   type SkillCostTiers,
 } from '@inkeep/openknowledge-core/skills-catalog/skill-cost';
 import { getLogger } from './logger.ts';
+import { escapesRoot } from './path-utils.ts';
 import { isInternalBundleSkillName, isUserGlobalOnlyBundleSkillName } from './skill-bundles.ts';
 import {
   observeSkillPlacementInputsForScan,
@@ -164,6 +165,42 @@ export function removableSkillOccurrenceDirs(
     if (parseSkillDir(dir)?.contentHash === contentHash) dirs.push(dir);
   }
   return dirs;
+}
+
+export function leavesFolder(folder: string, path: string): boolean {
+  return escapesRoot(relative(realpathSync(folder), realpathSync(path)));
+}
+
+function isSymlink(path: string): boolean {
+  try {
+    return lstatSync(path).isSymbolicLink();
+  } catch {
+    return false;
+  }
+}
+
+export function manifestLinksOut(skillDir: string): boolean {
+  const manifest = join(skillDir, 'SKILL.md');
+  try {
+    return leavesFolder(skillDir, manifest);
+  } catch {
+    return isSymlink(manifest);
+  }
+}
+
+export function isLinkedOutSkillDir(home: string, skillDir: string): boolean {
+  if (manifestLinksOut(skillDir)) return true;
+  try {
+    return leavesFolder(home, join(skillDir, 'SKILL.md'));
+  } catch {
+    return false;
+  }
+}
+
+export function linkedOutSkillDirNamed(home: string, name: string): string | undefined {
+  return knownSkillRootsFor(home, 'global')
+    .map(({ root }) => `${root}/${name}`)
+    .find((dir) => isLinkedOutSkillDir(home, join(home, dir)));
 }
 
 function bundleStamp(absDir: string): string | null {
@@ -326,7 +363,11 @@ function observeScanInputs(
   return { sourcePrefs, roots: skillRootsWithCustom(scope, customRoots), failures };
 }
 
-function scanBase(base: string, scope: SkillScope, only?: string): SkillScanObservation {
+function scanBase(
+  base: string,
+  scope: SkillScope,
+  { only, linkedOut = false }: { readonly only?: string; readonly linkedOut?: boolean } = {},
+): SkillScanObservation {
   const occurrences: ScanOccurrence[] = [];
   const { sourcePrefs, roots: allRoots, failures } = observeScanInputs(base, scope);
   const recordFailure = (error: unknown): void => {
@@ -367,6 +408,7 @@ function scanBase(base: string, scope: SkillScope, only?: string): SkillScanObse
         if (!isAbsentPath(error)) recordFailure(error);
         continue;
       }
+      if (scope === 'global' && !linkedOut && isLinkedOutSkillDir(base, absDir)) continue;
       let parsed: ReturnType<typeof parseSkillDirCached>;
       try {
         parsed = parseSkillDirCached(absDir);
@@ -465,12 +507,15 @@ export function scanGlobalInPlaceSkills(home: string): InPlaceSkill[] {
 }
 
 export function scanGlobalInPlaceSkillsNamed(home: string, name: string): InPlaceSkill[] {
-  return scanBase(home, 'global', name).skills;
+  return scanBase(home, 'global', { only: name }).skills;
 }
 
-export async function scanGlobalInPlaceSkillsAsync(home: string): Promise<InPlaceSkill[]> {
+export async function scanGlobalInPlaceSkillsAsync(
+  home: string,
+  options: { readonly linkedOut?: boolean } = {},
+): Promise<InPlaceSkill[]> {
   if (globalScanHasUnwarmedDir(home)) await warmGlobalScanCache(home);
-  return scanGlobalInPlaceSkills(home);
+  return scanBase(home, 'global', options).skills;
 }
 
 function needsWarm(absDir: string): boolean {

@@ -1,5 +1,5 @@
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
-import { t } from '@lingui/core/macro';
+import { msg, t } from '@lingui/core/macro';
 import { PageRefusal } from '@/lib/brain-call-failure';
 import { readListPages } from '@/lib/list-pages';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
@@ -28,6 +28,8 @@ export async function readEverySkill(
       return { ...first, items, nextCursor: null, etag: unchanged ? first.etag : null };
   }
 }
+
+export const ANOTHER_SKILL_COPY_IN_USE = msg`Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one.`;
 
 export function skillFileChanged(): PageRefusal {
   return new PageRefusal(

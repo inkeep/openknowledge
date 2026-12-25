@@ -1,6 +1,6 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { useQuery } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react';
+import { act, cleanup, renderHook, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
@@ -20,11 +20,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from './ui/bas
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ openTabs: [], closeTabs: () => {}, remapTabIds: () => {} }),
 }));
-vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => () => {} }));
+const openSkill = vi.fn();
+vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => openSkill }));
 
 afterEach(() => {
   toast.clearAll();
   cleanup();
+  openSkill.mockReset();
   setBrainRuntime(false);
 });
 
@@ -92,15 +94,17 @@ test.each([
       await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/new.md');
       await userEvent.click(screen.getByRole('button', { name: 'Rename' }));
     },
-    notice: 'Rename failed: Nothing changed.',
+    notice:
+      "Rename failed: Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one.",
   },
   {
     item: 'Delete',
     confirm: () => userEvent.click(screen.getByRole('button', { name: 'Delete' })),
-    notice: "Couldn't delete file: Nothing changed.",
+    notice:
+      "Couldn't delete file: Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one.",
   },
 ])(
-  '$item from the tab of a tool whose copy is no longer the listed one is refused without advice, sends no change and leaves Resolve in the menu',
+  '$item from the tab of a tool whose copy is no longer the listed one is refused with where to settle it, sends no change and leaves Resolve in the menu',
   async ({ item, confirm, notice }) => {
     serveBrain();
     let held = deviceSkill('pdf', { path: skill.path, hosts: ['claude', 'cursor'] });
@@ -135,6 +139,17 @@ test.each([
     expect(screen.queryByRole('menuitem', { name: item })).toBeNull();
   },
 );
+
+test('a duplicated Global skill opens by the path it was made at', async () => {
+  serveBrain();
+  serveDeviceSkills().answerLocal('device.skills.duplicate', () => deviceSkill('pdf-copy'));
+  const { result } = renderHook(() => useSkillActions());
+  await act(() => result.current.duplicate(skill, new Set(['pdf'])));
+
+  expect(openSkill.mock.calls).toEqual([
+    ['global', 'pdf-copy', { path: '.agents/skills/pdf-copy/SKILL.md' }],
+  ]);
+});
 
 test('a global skill file menu hides Rename where this machine’s skills cannot be reached', async () => {
   setBrainRuntime(true);

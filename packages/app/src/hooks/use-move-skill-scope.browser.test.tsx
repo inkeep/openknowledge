@@ -169,7 +169,12 @@ async function setupMoveToGlobal(
     hosts: ['agents'],
     installed: true,
   };
-  const destinationTab = skillFileTabId({ scope: 'global', name, path: 'SKILL.md' });
+  const destinationTab = skillFileTabId({
+    scope: 'global',
+    name,
+    path: 'SKILL.md',
+    host: 'agents',
+  });
   const submitted = Promise.withResolvers<unknown>();
   const outcome = Promise.withResolvers<boolean>();
   const initial = sourceListed ? [source] : [];
@@ -180,7 +185,7 @@ async function setupMoveToGlobal(
       submitted.resolve(body);
       listed = [globalSkill];
       onMoveSubmitted?.();
-      return Response.json({ path: null, droppedLocations: [], warnings: [] });
+      return Response.json({ path: `.agents/skills/${name}`, droppedLocations: [], warnings: [] });
     },
   );
   const { read, deliverCatalog } = mountMoveWorkspace(false);
@@ -282,40 +287,50 @@ test('opening the next preview replaces a skill followed by a scope move', async
   expect(read().documents.openTabs).toEqual([docTabId(next)]);
 });
 
-test('a move activates an already-open destination and preserves its permanent tab', async () => {
-  const name = 'open-destination';
-  const { promise: heldDraftFlush, resolve: releaseDraftFlush } = Promise.withResolvers<void>();
-  let unregisterDraftFlush = () => {};
-  onTestFinished(() => unregisterDraftFlush());
-  const { read, openDoc, finishMove, sourceDoc, destinationTab } = await setupMoveToGlobal(name, {
-    onMoveSubmitted: () => {
-      unregisterDraftFlush = registerCommentDraftFlush(() => heldDraftFlush);
-    },
-  });
-  const unrelated = 'notes/another-page';
-  const next = 'notes/next-preview';
-  openDoc(unrelated, 'permanent');
-  act(() =>
-    read().documents.openTarget(
-      skillFileNavigationTarget({ scope: 'global', name, path: 'SKILL.md' }),
-      { disposition: 'permanent' },
-    ),
-  );
-  openDoc(sourceDoc, 'preview');
-  expect(read().documents.openTabs).toContain(destinationTab);
-  expect(read().documents.activeTabId).toBe(docTabId(sourceDoc));
-  await finishMove(sourceDoc);
-  expect(hasCommentDraftFlushers()).toBe(true);
-  expect(read().documents.openTabs).toEqual([docTabId(unrelated), destinationTab]);
-  expect.soft(read().documents.activeTabId).toBe(destinationTab);
+test.each([
+  ['open-destination', { host: 'agents' }],
+  ['open-destination-without-tool', {}],
+])(
+  'a move activates the already-open destination %s and preserves its permanent tab',
+  async (name, tab) => {
+    const { promise: heldDraftFlush, resolve: releaseDraftFlush } = Promise.withResolvers<void>();
+    let unregisterDraftFlush = () => {};
+    onTestFinished(() => unregisterDraftFlush());
+    const destination = { scope: 'global' as const, name, path: 'SKILL.md', ...tab };
+    const destinationTab = skillFileTabId(destination);
+    const { read, openDoc, finishMove, sourceDoc } = await setupMoveToGlobal(name, {
+      onMoveSubmitted: () => {
+        unregisterDraftFlush = registerCommentDraftFlush(() => heldDraftFlush);
+      },
+    });
+    const unrelated = 'notes/another-page';
+    const next = 'notes/next-preview';
+    openDoc(unrelated, 'permanent');
+    act(() =>
+      read().documents.openTarget(skillFileNavigationTarget(destination), {
+        disposition: 'permanent',
+      }),
+    );
+    openDoc(sourceDoc, 'preview');
+    expect(read().documents.openTabs).toContain(destinationTab);
+    expect(read().documents.activeTabId).toBe(docTabId(sourceDoc));
+    await finishMove(sourceDoc);
+    expect(hasCommentDraftFlushers()).toBe(true);
+    expect(read().documents.openTabs).toEqual([docTabId(unrelated), destinationTab]);
+    expect.soft(read().documents.activeTabId).toBe(destinationTab);
 
-  unregisterDraftFlush();
-  openDoc(next, 'preview');
-  expect(read().documents.openTabs).toEqual([docTabId(unrelated), destinationTab, docTabId(next)]);
-  expect(read().documents.activeTabId).toBe(docTabId(next));
-  await act(async () => releaseDraftFlush());
-  expect(read().documents.activeTabId).toBe(docTabId(next));
-});
+    unregisterDraftFlush();
+    openDoc(next, 'preview');
+    expect(read().documents.openTabs).toEqual([
+      docTabId(unrelated),
+      destinationTab,
+      docTabId(next),
+    ]);
+    expect(read().documents.activeTabId).toBe(docTabId(next));
+    await act(async () => releaseDraftFlush());
+    expect(read().documents.activeTabId).toBe(docTabId(next));
+  },
+);
 
 const listedSkill = (scope: SkillsListEntry['scope'], name: string): SkillsListEntry => ({
   scope,
@@ -688,7 +703,7 @@ test('a Brain skill tab waits for Global to answer, then follows its skill to Gl
   await waitFor(() => expect(read().catalog.machinePending).toBe(false));
   await waitFor(() =>
     expect(read().documents.openTabs).toEqual([
-      skillFileTabId({ scope: 'global', name, path: 'SKILL.md' }),
+      skillFileTabId({ scope: 'global', name, path: 'SKILL.md', host: 'agents' }),
     ]),
   );
 });

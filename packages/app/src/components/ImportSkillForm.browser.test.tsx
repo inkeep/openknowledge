@@ -46,6 +46,39 @@ test('a taken name names only actions this form offers, not an import with repla
   expect(message).not.toContain('replace');
 });
 
+test('an imported skill is handed on with its path, so it opens without waiting for the list', async () => {
+  vi.mocked(discoverSkillsInSource).mockResolvedValue({ ok: false, error: 'none' } as never);
+  const path = '.agents/skills/writer/SKILL.md';
+  vi.mocked(importSkill).mockResolvedValue({
+    ok: true,
+    name: 'writer',
+    path,
+    alreadyImported: false,
+    warnings: [],
+  });
+  const onImported = vi.fn();
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={onImported} />);
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Remote skill source' }), 'owner/repo');
+  await userEvent.click(screen.getByTestId('skill-import-button'));
+
+  await expect
+    .poll(() => onImported.mock.calls)
+    .toEqual([[{ scope: 'global', name: 'writer', path }]]);
+});
+
+test('a name held by an unlisted SKILL.md shows the reason and no advice to rename or delete a skill', async () => {
+  vi.mocked(discoverSkillsInSource).mockResolvedValue({ ok: false, error: 'none' } as never);
+  const error = 'The name is taken by ~/.agents/skills/writer/SKILL.md.';
+  vi.mocked(importSkill).mockResolvedValue({ ok: false, status: 409, heldElsewhere: true, error });
+  render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
+
+  await userEvent.type(screen.getByRole('textbox', { name: 'Remote skill source' }), 'owner/repo');
+  await userEvent.click(screen.getByTestId('skill-import-button'));
+
+  await expect.poll(() => toastError.mock.calls).toEqual([[`Import failed: ${error}`]]);
+});
+
 test('the form names its controls and the place a skill is imported to', async () => {
   render(<ImportSkillForm onOpenChange={() => {}} onImported={() => {}} />);
 

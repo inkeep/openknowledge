@@ -2876,6 +2876,12 @@ msgstr "Другой мозг первым занял этот адрес. По�
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "В рабочем пространстве {workspace} ещё применялось другое изменение, поэтому вы пока не присоединились. Ваше приглашение остаётся в силе. Повторите попытку чуть позже."
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Сейчас используется другая копия этого навыка, поэтому эту нельзя изменить здесь. Чтобы выбрать одну из них, нажмите «Решить» в меню копии, доступной только для чтения."
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Сейчас используется другая копия этого навыка, поэтому ваши правки не сохранены. Скопируйте их, а затем, чтобы выбрать одну из копий, нажмите «Решить» в меню копии, доступной только для чтения."
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "Синхронизация папки приостановлена ещё по одной причине, требующей внимания. Устраните её и попробуйте применить проверку снова. Изменения из этого пакета не применены."
 
@@ -15924,6 +15930,9 @@ msgstr "имя нарушает правила именования Agent Skills
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "имя зарезервировано для собственного навыка OpenKnowledge"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "Имя уже занято: {path}. Этот файл ведёт в другое место, поэтому его нет в разделе «Навыки»."
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "Новое имя появится в мозге после подключения к облаку и синхронизации страниц со ссылками на этот файл."

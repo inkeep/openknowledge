@@ -11,6 +11,7 @@ import { useDocumentContext } from '@/editor/DocumentContext';
 import { flattenWorkspaceTabs, focusedPane } from '@/editor/editor-panes';
 import { parseEditorTabId } from '@/editor/editor-tabs';
 import {
+  globalSkillFileHost,
   parseSkillTabPath,
   skillRootTabId,
   tabIdsForSkill,
@@ -25,7 +26,7 @@ import {
 import { skillLivePath } from '@/lib/managed-artifact-doc-name';
 import { type BrainRequestScope, takeBrainRequestScope } from '@/lib/public-api-client';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
-import { skillCopyHost, skillScopeLabel } from '@/lib/skill-scope';
+import { globalSkillPathHost, skillCopyHost, skillScopeLabel } from '@/lib/skill-scope';
 import { SKILL_MD_PATH } from '@/lib/skill-sort';
 import {
   type MoveSkillScopeResult,
@@ -112,10 +113,14 @@ async function moveSkillScopeAndFollowTab({
   try {
     const result = await moveSkillScope(input, requestScope);
     if (result.ok && !signal.aborted) {
+      const movedTo = result.path ?? '';
+      const host = globalSkillPathHost(movedTo);
+      const openTabs = flattenWorkspaceTabs(tabs.getCommittedWorkspace());
+      const moved = { scope: result.scope, name, path: movedTo, hosts: host ? [host] : [] };
       const documentPath =
         result.scope === 'project' && result.path !== undefined
           ? `${result.path.replace(/\/+$/, '')}/${SKILL_MD_PATH}`
-          : skillLivePath(result.scope, name);
+          : skillLivePath(result.scope, name, globalSkillFileHost(openTabs, moved, SKILL_MD_PATH));
       try {
         followConfirmedMove(tabs, skill, skillRootTabId(documentPath));
       } catch (err) {

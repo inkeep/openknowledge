@@ -11,6 +11,7 @@ import { readSkillList, skillListState } from '@/lib/data/skill-lists';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { emitSkillsChanged, isOptimisticallyMoving } from '@/lib/documents-events';
 import type { MoveSkillScopeResult } from '@/lib/skills-api';
+import { toast } from '@/lib/toast';
 import { settleRequests } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -59,6 +60,7 @@ afterEach(async () => {
     expect(['alpha', 'beta'].filter((name) => isOptimisticallyMoving('project', name))).toEqual([]);
   });
   cleanup();
+  toast.clearAll();
   setBrowserBrainId(null);
 });
 
@@ -224,7 +226,7 @@ test('a skill whose move may have happened stays away until a skills read succee
 });
 
 test.each(['partially_applied', 'destination_retained'] as const)(
-  'a %s move shows recovery details and advice only in the original brain',
+  'a %s move shows recovery details only in the original brain, and a warning about Global in every brain',
   async (moveState) => {
     const previous = getBrainScope();
     onTestFinished(() => switchBrainScope(previous));
@@ -273,7 +275,8 @@ test.each(['partially_applied', 'destination_retained'] as const)(
     expect((await commands.readSystemClipboard()).text).toBe([title, recovery].join('\n'));
     switchBrainScope({ brainPath: '/ws/another-skills-project' });
 
-    await expect.element(batch).not.toBeInTheDocument();
     await expect.element(notice).not.toBeInTheDocument();
+    if (moveState === 'destination_retained') await expect.element(batch).toBeVisible();
+    else expect(batch.query()).toBeNull();
   },
 );

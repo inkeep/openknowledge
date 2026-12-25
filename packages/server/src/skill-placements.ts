@@ -1,5 +1,5 @@
 import { existsSync, lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
-import { isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import {
   isReservedConfigSegment,
   LEGACY_SKILL_STORE_ROOT,
@@ -7,10 +7,16 @@ import {
 } from '@inkeep/openknowledge-core';
 import { parseSkillDir } from '@inkeep/openknowledge-core/skills-catalog';
 import { canonicalContentPathIsRefused } from './fs-safety.ts';
-import { tracedCpSync, tracedMkdirSync, tracedRmSync } from './fs-traced.ts';
-import { type InPlaceSkill, scanInPlaceSkills } from './in-place-skills.ts';
+import { tracedCpSync, tracedMkdirSync, tracedRmSync, tracedSymlinkSync } from './fs-traced.ts';
+import {
+  type InPlaceSkill,
+  leavesFolder,
+  manifestLinksOut,
+  scanInPlaceSkills,
+} from './in-place-skills.ts';
 import { getLogger } from './logger.ts';
-import { makeManagedSkillCopyWritable } from './managed-skill-copy.ts';
+import { isSymlinkNotPermitted, makeManagedSkillCopyWritable } from './managed-skill-copy.ts';
+import { escapesRoot } from './path-utils.ts';
 import type { SkillScope } from './skill-locations.ts';
 import {
   mutateSkillPlacementsStore,
@@ -158,23 +164,66 @@ export function skillPlacementPath(brainDir: string, contentDir: string, dir: st
   return relative(brainDir, resolve(contentDir, dir)).split(sep).join('/');
 }
 
-function replaceDirContents(source: string, target: string): void {
+function linksIn(skillDir: string): string[] {
+  return readdirSync(skillDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isSymbolicLink())
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+export function linkInto(folder: string, skillDir: string): string | undefined {
+  return linksIn(skillDir).find((link) => existsSync(link) && !leavesFolder(folder, link));
+}
+
+function linkOnlyTheCopyFills(skillDir: string, copyDir: string): string | null {
+  const lost = linksIn(skillDir).find(
+    (link) => !existsSync(link) && existsSync(join(copyDir, relative(skillDir, link))),
+  );
+  return linkInto(copyDir, skillDir) ?? lost ?? null;
+}
+
+function linkInCopy(from: string, to: string, skillDir: string, copyDir: string): string {
+  const real = realpathSync(from);
+  const inSkill = relative(realpathSync(skillDir), real);
+  return escapesRoot(inSkill)
+    ? relative(realpathSync(dirname(to)), real)
+    : relative(dirname(to), join(copyDir, inSkill));
+}
+
+function replaceDirContents(
+  source: string,
+  target: string,
+  skillDir = source,
+  copyDir = target,
+): void {
   const wanted = new Set(readdirSync(source));
   for (const entry of readdirSync(target))
     if (!wanted.has(entry)) tracedRmSync(join(target, entry), { recursive: true, force: true });
   for (const entry of wanted) {
     const from = join(source, entry);
     const to = join(target, entry);
-    const existing = existsSync(to) ? lstatSync(to) : undefined;
-    if (statSync(from).isDirectory()) {
+    const held = statSync(from, { throwIfNoEntry: false });
+    if (held === undefined) continue;
+    const existing = lstatSync(to, { throwIfNoEntry: false });
+    if (held.isDirectory()) {
       if (existing && !existing.isDirectory()) tracedRmSync(to, { force: true });
       if (!existing?.isDirectory()) tracedMkdirSync(to);
-      replaceDirContents(from, to);
+      replaceDirContents(from, to, skillDir, copyDir);
       continue;
     }
-    if (existing?.isDirectory() || existing?.isSymbolicLink())
+    const linked = lstatSync(from).isSymbolicLink();
+    if (linked || existing?.isDirectory() || existing?.isSymbolicLink())
       tracedRmSync(to, { recursive: true, force: true });
-    tracedCpSync(from, to, { dereference: true });
+    if (linked) linkOrCopyFile(linkInCopy(from, to, skillDir, copyDir), from, to);
+    else tracedCpSync(from, to);
+  }
+}
+
+function linkOrCopyFile(target: string, from: string, to: string): void {
+  try {
+    tracedSymlinkSync(target, to, 'file');
+  } catch (err) {
+    if (!isSymlinkNotPermitted(err)) throw err;
+    tracedCpSync(realpathSync(from), to);
   }
 }
 
@@ -223,6 +272,7 @@ export async function resyncRecordedSkillCopies(
       let copyAbs = resolveSkillPlacementPath(brainDir, p.path);
       if (copyAbs === null) continue;
       if (copyAbs === canonicalAbs) continue;
+      if (scope === 'global' && manifestLinksOut(copyAbs)) continue;
       const current = parseSkillDir(copyAbs)?.contentHash;
       if (current === undefined) continue;
       if (current === skill.contentHash) {
@@ -237,13 +287,12 @@ export async function resyncRecordedSkillCopies(
       const refusedEntry =
         canonicalAbs === null
           ? skill.dir
-          : scope === 'project'
-            ? firstEntryLeavingFolder(canonicalAbs, contentDir)
-            : null;
+          : (linkOnlyTheCopyFills(canonicalAbs, copyAbs) ??
+            (scope === 'project' ? firstEntryLeavingFolder(canonicalAbs, contentDir) : null));
       if (canonicalAbs === null || refusedEntry !== null) {
         log.warn(
           { skill: skill.name, path: p.path, entry: refusedEntry },
-          'Recorded skill copy not refreshed: an entry in the skill resolves outside the brain folder or into its private state',
+          'Recorded skill copy not refreshed: an entry in the skill resolves outside the brain folder or into its private state, or is a link to a file that only the copy holds',
         );
         refused += 1;
         continue;

@@ -2874,6 +2874,12 @@ msgstr "Otak lain sudah lebih dulu memakai URL ini. Coba lagi untuk mendapatkan 
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "Perubahan lain pada {workspace} masih sedang diterapkan, jadi Anda belum bergabung. Undangan Anda masih berlaku. Coba lagi sebentar lagi."
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Salinan lain dari keterampilan ini sekarang digunakan, jadi salinan ini tidak dapat diubah di sini. Pilih Selesaikan di menu salinan hanya-baca untuk memilih salah satunya."
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Salinan lain dari keterampilan ini sekarang digunakan, jadi suntingan Anda tidak disimpan. Salin suntingan itu, lalu pilih Selesaikan di menu salinan hanya-baca untuk memilih salah satunya."
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "Jeda sinkronisasi folder lain memerlukan perhatian. Selesaikan masalahnya, lalu coba terapkan tinjauan. Tidak ada perubahan dalam kumpulan ini yang diterapkan."
 
@@ -15922,6 +15928,9 @@ msgstr "nama melanggar aturan penamaan Agent Skills"
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "nama dicadangkan untuk keterampilan milik OpenKnowledge sendiri"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "Nama ini sudah dipakai oleh {path}. File itu mengarah ke tempat lain, jadi tidak tercantum di Keterampilan."
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "Nama baru akan muncul di otak setelah layanan cloud dapat dijangkau dan halaman yang menaut ke sana tersinkron."

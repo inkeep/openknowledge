@@ -139,7 +139,7 @@ const putLocalDeviceSkill = procedure(
     path: skillPath,
     operationId: 'local_device_skills_replace',
     summary: 'Create or replace a Global skill',
-    description: `Replaces all frontmatter and the body of \`SKILL.md\`. Other files stay unchanged. Without \`host\`, creates a missing skill in \`~/.agents/skills\` (\`201\`). Use \`local_device_skills_update\` for partial edits.`,
+    description: `Replaces all frontmatter and the body of \`SKILL.md\`. Other files stay unchanged. Without \`host\`, creates a missing skill in \`~/.agents/skills\` (\`201\`), or answers \`409\` with \`path\` if a copy that the list leaves out, because its \`SKILL.md\` leads elsewhere, holds the name. Use \`local_device_skills_update\` for partial edits.`,
     tags,
     successResponses: {
       200: { description: 'The replacement skill.' },
@@ -176,7 +176,7 @@ const deleteLocalDeviceSkill = procedure(
     inputStructure: 'detailed',
     summary: 'Delete a Global skill for good',
     description:
-      'Permanently removes one Global skill, its links and identical copies. There is no trash. Use `host` to choose among differing copies. If another appears during deletion, even a request with `host` can return `409 SKILL_FORKED`. On `409 CONCURRENT_OVERWRITE_REFUSED`, reread the copies before retrying. A missing skill or copy returns `existed: false` without `If-Match` or `412` with it.',
+      'Permanently removes one Global skill, its links and identical copies. A copy that the list leaves out, because its `SKILL.md` leads elsewhere, stays. There is no trash. Use `host` to choose among differing copies. If another appears during deletion, even a request with `host` can return `409 SKILL_FORKED`. On `409 CONCURRENT_OVERWRITE_REFUSED`, reread the copies before retrying. A missing skill or copy returns `existed: false` without `If-Match` or `412` with it.',
     tags,
   },
   { permission: localEndpoint(), stability: 'beta', effect: 'delete', idempotent: true },
@@ -207,7 +207,7 @@ const renameLocalDeviceSkill = procedure(
     operationId: 'local_device_skills_rename',
     summary: 'Rename a Global skill',
     description:
-      'Renames the skill folder and its `name` frontmatter. Links that point into the folder follow it. A skill that does not exist answers `404`, and a name another Global skill uses answers `409`.',
+      'Renames the skill folder and its `name` frontmatter. Links that point into the folder follow it. A skill that does not exist answers `404`, and a name another Global skill uses, also a copy that the list leaves out, answers `409`.',
     tags,
   },
   { permission: localEndpoint(), stability: 'beta', effect: 'action', idempotent: false },
@@ -292,7 +292,7 @@ const importLocalDeviceSkill = procedure(
     operationId: 'local_device_skills_import',
     summary: 'Import a Global skill',
     description:
-      'Copies a skill into `~/.agents/skills` from skills.sh, a GitHub repository, or the inline `files` bundle, which is how an uploaded folder or archive is imported. A folder path on this computer is not a source and answers `400`. With `replace`, an inline bundle replaces a Global skill of the same name; without it, a name another Global skill already uses answers `409` and nothing is written. `outcome` says what happened; it is never `linked`.',
+      'Copies a skill into `~/.agents/skills` from skills.sh, a GitHub repository, or the inline `files` bundle, which is how an uploaded folder or archive is imported. A folder path on this computer is not a source and answers `400`. With `replace`, an inline bundle replaces a Global skill of the same name. Without it, a taken name answers `409`. One held by a copy the list leaves out always does. `outcome` says what happened; it is never `linked`.',
     tags,
     successResponses: {
       200: {

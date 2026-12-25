@@ -2874,6 +2874,12 @@ msgstr "另一個大腦先使用了這個 URL。請再試一次以取得新的 U
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "{workspace} 的另一項變更仍在套用中，因此你尚未加入。你的邀請仍然有效。請稍後再試。"
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "現在使用的是此技能的另一個副本，因此無法在此處變更這個副本。請在唯讀副本的選單中選擇「解決」，以選定一個副本。"
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "現在使用的是此技能的另一個副本，因此你的編輯未儲存。請複製你的編輯，然後在唯讀副本的選單中選擇「解決」，以選定一個副本。"
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "另一個資料夾同步暫停需要處理。解決後，請再次嘗試套用審查。 此批次中的變更均未套用。"
 
@@ -15922,6 +15928,9 @@ msgstr "名稱不符合 Agent Skills 命名規則"
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "該名稱保留給 OpenKnowledge 本身的技能"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "此名稱已被 {path} 使用。該檔案指向其他位置，因此未列在「技能」中。"
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "連上雲端且連到它的頁面同步後，大腦就會顯示新名稱。"

@@ -64,6 +64,7 @@ import {
 import { extractActorIdentity } from './extract-actor-identity.ts';
 import { describeFmEditError, fmEditProblemInWords } from './fm-edit-error.ts';
 import { tracedWriteFileSync } from './fs-traced.ts';
+import { linkedOutSkillDirNamed } from './in-place-skills.ts';
 import { detectedSkill } from './local-server-api/machine-skill-procedures.ts';
 import { getLogger } from './logger.ts';
 import { createMachineSkillCatalog } from './machine-skill-catalog.ts';
@@ -102,7 +103,7 @@ import {
 } from './public-api/skill-records.ts';
 import { createSkillImportService } from './services/skill-import.ts';
 import { isInternalBundleSkillName } from './skill-bundles.ts';
-import { forgetSkillCopyPlacements } from './skill-placements.ts';
+import { forgetSkillCopyPlacements, linkInto } from './skill-placements.ts';
 import {
   listSkillBundledFilePaths,
   projectInPlaceSkill,
@@ -212,6 +213,7 @@ function refusal(refused: MachineSkillRefusal): BrainOperationError {
       options: {
         ...(refused.detail === undefined ? {} : { detail: refused.detail }),
         ...(refused.link === undefined ? {} : { extensions: refused.link }),
+        ...(refused.path === undefined ? {} : { extensions: { path: refused.path } }),
       },
     },
     { cause: refused.cause },
@@ -296,7 +298,6 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
         selected && host !== undefined ? machineSkillForHost(home, row, host)?.dir : row.dir;
       if (dir === undefined) continue;
       const absDir = resolve(home, dir);
-      if (insideRealSkill(home, absDir, 'SKILL.md') === null) continue;
       const preferred = !seen.has(row.name) && row.dir === dir;
       seen.add(row.name);
       const filePaths = listSkillBundledFilePaths(absDir);
@@ -344,7 +345,9 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
       .enumerateInstalledSkillsCached({ home, scope: 'global' })
       .skills.filter(
         (skill) =>
-          catalogRawScopeToOkScope(skill.provenance.scope) === 'global' && !global.has(skill.name),
+          catalogRawScopeToOkScope(skill.provenance.scope) === 'global' &&
+          !global.has(skill.name) &&
+          linkedOutSkillDirNamed(home, skill.name) === undefined,
       )
       .map((skill) => ({ ...detectedSkill(skill), outsideBrain: true }));
   };
@@ -464,8 +467,6 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
     if (target === undefined) throw operationProblem(404, 'not-found', 'Skill is not installed.');
     const { row } = target;
     const absDir = resolve(home, row.dir);
-    if (insideRealSkill(home, absDir, 'SKILL.md') === null)
-      throw operationProblem(404, 'not-found', 'Skill not found.');
     const entry = await provenance.reimportEntry('global', name, absDir);
     if (entry === null)
       throw operationProblem(
@@ -992,6 +993,8 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
               }
               if (dir === null && isReservedSkillName(name))
                 throw operationProblem(400, 'invalid-request', 'Invalid skill name.');
+              const held = dir === null ? operations.heldByLinkedOutCopy(name) : undefined;
+              if (held !== undefined) throw refusal(held);
               const rootRel = dir === null ? AGENTS_SKILLS_ROOT : dirname(dir);
               if (!insideRealHome(home, resolve(home, rootRel)))
                 throw operationProblem(400, 'invalid-request', 'Invalid skill file path.');
@@ -1242,8 +1245,21 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
                   .toReversed()
                   .map((host) => ({ host, expectedContentHash: row.contentHash })),
               );
-            const refused = operations.agentsFolderRefusal();
+            const refused = operations.agentsFolderRefusal(
+              winner,
+              losers.map(({ host }) => host),
+            );
             if (refused !== undefined) throw refusal(refused);
+            const needed = rows
+              .filter((row) => row !== winner)
+              .flatMap((row) => [row.dir, ...row.copyDirs])
+              .find((dir) => linkInto(resolve(home, dir), resolve(home, winner.dir)) !== undefined);
+            if (needed !== undefined)
+              throw operationProblem(
+                400,
+                'invalid-request',
+                `The copy of ${name} in ~/${dirname(winner.dir)} has a link to a file in ~/${needed}, so nothing was deleted. Replace that link with the file, then try again.`,
+              );
             const gone: string[] = [];
             let keptBefore: { readonly dir: string | undefined } | undefined;
             let linked: { conflicted: readonly string[] } = { conflicted: [] };
@@ -1371,6 +1387,8 @@ export function createDeviceSkillsApi(options: DeviceSkillsApiOptions): DeviceSk
                 const name = readSkillDirMeta(pick.dir)?.name ?? pick.upstreamSkill;
                 if (!isValidAgentSkillName(name) || isReservedForSource(name, input.source))
                   throw operationProblem(400, 'invalid-request', 'Invalid skill name.');
+                const held = operations.heldByLinkedOutCopy(name);
+                if (held !== undefined) throw refusal(held);
                 const imported = await changing(() =>
                   importer.runSkillImport({
                     acquiredDir: pick.dir,

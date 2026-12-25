@@ -123,7 +123,7 @@ export function useSkillActions(): SkillActions {
     }
     const duplicateName = <EntityName>{result.name}</EntityName>;
     toast.show({ title: <Trans>Duplicated to {duplicateName}</Trans>, tone: 'success' });
-    openSkill(skill.scope, result.name);
+    openSkill(skill.scope, result.name, { path: result.path });
   }
 
   async function updateAllFromSource(input: {

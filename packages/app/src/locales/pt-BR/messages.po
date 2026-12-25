@@ -2874,6 +2874,12 @@ msgstr "Outro cérebro pegou esta URL primeiro. Tente de novo para obter uma nov
 msgid "Another change to {workspace} was still being applied, so you haven't joined yet. Your invitation still works. Try again in a moment."
 msgstr "Outra alteração em {workspace} ainda estava sendo aplicada, então você ainda não entrou. Seu convite continua válido. Tente novamente em instantes."
 
+msgid "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Outra cópia desta habilidade está em uso agora, então esta não pode ser alterada aqui. Escolha Resolver no menu da cópia somente leitura para ficar com uma delas."
+
+msgid "Another copy of this skill is in use now, so your edits were not saved. Copy them, then choose Resolve in the menu of the read-only copy to pick one."
+msgstr "Outra cópia desta habilidade está em uso agora, então suas edições não foram salvas. Copie-as e depois escolha Resolver no menu da cópia somente leitura para ficar com uma delas."
+
 msgid "Another folder sync pause needs attention. Resolve it, then try applying the review. Nothing in this batch was applied."
 msgstr "Outra pausa de sincronização da pasta precisa de atenção. Resolva-a e tente aplicar a revisão novamente. Nenhuma alteração deste lote foi aplicada."
 
@@ -15922,6 +15928,9 @@ msgstr "o nome viola as regras de nomenclatura do Agent Skills"
 
 msgid "the name is reserved for OpenKnowledge's own skill"
 msgstr "o nome é reservado para a habilidade própria do OpenKnowledge"
+
+msgid "The name is taken by {path}. That file leads to another place, so it isn't listed in Skills."
+msgstr "O nome já é usado por {path}. Esse arquivo leva a outro lugar, por isso não aparece em Habilidades."
 
 msgid "The new name reaches the brain once the cloud can be reached and pages linking to it have synced."
 msgstr "O novo nome aparecerá no cérebro quando a conexão com a nuvem voltar e as páginas que apontam para ele forem sincronizadas."

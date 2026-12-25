@@ -191,6 +191,43 @@ describe.skipIf(process.platform === 'win32')('recorded copy resync with linked 
     expect(readFileSync(join(copyDir, 'SKILL.md'), 'utf-8')).toContain('# Two');
   });
 
+  test.each([
+    ['leads into it', () => join(brainDir, '.codex/skills/guarded/guide.txt')],
+    ['has lost its target', () => join(outsideDir, 'guide.txt')],
+  ])(
+    'a copy that holds the file for which the skill has only a link that %s stays as recorded',
+    async (_what, target) => {
+      const canonicalDir = join(brainDir, '.agents/skills/guarded');
+      const copyDir = join(brainDir, '.codex/skills/guarded');
+      const guide = join(canonicalDir, 'guide.txt');
+      for (const dir of [canonicalDir, copyDir]) {
+        mkdirSync(dir, { recursive: true });
+        writeFileSync(join(dir, 'guide.txt'), 'Guide.');
+      }
+      const before = writeSkill(canonicalDir, '# One');
+      writeSkill(copyDir, '# One');
+      await recordSkillPlacement(brainDir, 'guarded', {
+        path: '.codex/skills/guarded',
+        mode: 'copy',
+        hash: before,
+      });
+      const resync = (hash: string) =>
+        resyncRecordedSkillCopies(brainDir, brainDir, [
+          { ...canonicalSkill(hash), dir: '.agents/skills/guarded' },
+        ]);
+      rmSync(guide);
+      symlinkSync(target(), guide, 'file');
+
+      expect(await resync(writeSkill(canonicalDir, '# Two'))).toEqual({ refreshed: 0, refused: 1 });
+      expect(readFileSync(join(copyDir, 'guide.txt'), 'utf-8')).toBe('Guide.');
+
+      rmSync(guide);
+      writeFileSync(guide, 'Guide, back.');
+      expect(await resync(writeSkill(canonicalDir, '# Two'))).toEqual({ refreshed: 1, refused: 0 });
+      expect(readFileSync(join(copyDir, 'guide.txt'), 'utf-8')).toBe('Guide, back.');
+    },
+  );
+
   test('the home-folder pass still copies a linked folder from outside it', async () => {
     const { copyDir, skill } = await recordedCopyWithLinkedFolder(join(outsideDir, 'shared'));
 

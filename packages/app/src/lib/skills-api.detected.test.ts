@@ -16,6 +16,9 @@ import {
 
 vi.mock('@/lib/documents-events', () => ({ emitSkillsChanged: () => {} }));
 
+const ANOTHER_COPY =
+  "Another copy of this skill is in use now, so this one can't be changed here. Choose Resolve in the menu of the read-only copy to pick one.";
+
 const skillMd = (name: string, description: string) =>
   `---\nname: ${name}\ndescription: ${description}\n---\n# ${name}\n`;
 
@@ -225,6 +228,23 @@ const change = {
     deleteSkillFile({ ...file, path: SCRIPT }),
 };
 
+test.each(['save', 'rename', 'delete'] as const)(
+  'a %s that names a removed copy is refused without sending the person to Resolve when no copy differs',
+  async (action) => {
+    const script = `.agents/skills/shared/${SCRIPT}`;
+    const folder = homeWith({
+      '.agents/skills/shared/SKILL.md': skillMd('shared', 'Ours'),
+      [script]: 'echo same\n',
+    });
+    serveDeviceSkillsFrom(folder);
+
+    expect(await change[action]({ scope: 'global', name: 'shared', host: 'claude' })).toMatchObject(
+      { ok: false, error: 'Nothing changed.' },
+    );
+    expect(readFileSync(join(folder, script), 'utf-8')).toBe('echo same\n');
+  },
+);
+
 const LARGE_FILE = 'references/large.md';
 const LARGE_TEXT = 'A line of a long reference.\n'.repeat(12_000);
 const LATIN_1_FILE = 'scripts/latin-1.sh';
@@ -306,8 +326,8 @@ describe('a file of a Global skill that .agents and Cursor hold alike, and Claud
 
     expect(await change[action]({ scope: 'global', name: 'shared', host })).toMatchObject({
       ok: false,
-      error: 'Nothing changed.',
-      ...(action === 'create' ? { noticeDescription: 'Nothing changed.' } : {}),
+      error: ANOTHER_COPY,
+      ...(action === 'create' ? { noticeDescription: ANOTHER_COPY } : {}),
     });
     expect(readFileSync(listedScript(folder), 'utf-8')).toBe('echo same\n');
     expect(skillRequests).toEqual(['GET /v1/local/device/skills/shared']);

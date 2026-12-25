@@ -87,7 +87,9 @@ export interface SkillOperations {
   readonly rename: (
     rename: SkillRename,
   ) => Promise<Pick<SkillAnswers['rename'], 'path' | 'warnings'>>;
-  readonly duplicate: (copy: SkillRename) => Promise<Pick<SkillAnswers['duplicate'], 'name'>>;
+  readonly duplicate: (
+    copy: SkillRename,
+  ) => Promise<Pick<SkillAnswers['duplicate'], 'name' | 'path'>>;
   readonly delete: (
     shown: SkillFileRef,
   ) => Promise<Pick<SkillAnswers['delete'], 'existed' | 'warnings'>>;
