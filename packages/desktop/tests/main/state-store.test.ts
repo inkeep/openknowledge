@@ -36,6 +36,7 @@ import {
   setBrainWindowBounds,
   setCloudAttachmentFolder,
   setDockStateOf,
+  setLastPickedFrom,
   setLastUsedBrainParent,
   setNoteWindowBounds,
   setNoteWindowBoundsOf,
@@ -448,6 +449,13 @@ describe('the state file keys windows and recent brains on identity', () => {
     ]) {
       expect(Object.keys(saved)).not.toContain(earlier);
     }
+  });
+
+  test('lastPickedFrom: survives a save and a load, and is null when absent or not a path', () => {
+    const saved = saveAndRead(setLastPickedFrom(emptyState(), '/Users/alice/Recipes'));
+    expect(parseAppState(saved)?.lastPickedFrom).toBe('/Users/alice/Recipes');
+    expect(parseAppState({ recentBrains: [] })?.lastPickedFrom).toBeNull();
+    expect(parseAppState({ ...saved, lastPickedFrom: 42 })?.lastPickedFrom).toBeNull();
   });
 
   test('recent brains and saved windows round-trip through a save and a load', () => {

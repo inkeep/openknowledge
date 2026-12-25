@@ -29,6 +29,7 @@ function brainWindowDeps(window: NativeMenuWindowState): MenuDeps {
     syncedFolder: false,
     dialog: {} as MenuDeps['dialog'],
     errorDialogParent: () => null,
+    lastPickedFrom: { read: () => null, write: () => {} },
     onNewWindow: noop,
     onOpenFolder: noop,
     getRecentBrains: () => [],

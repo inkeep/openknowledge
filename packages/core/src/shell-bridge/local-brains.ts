@@ -182,6 +182,7 @@ export const BrainCreateCheckAnswerSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('free') }),
   z.object({ kind: z.literal('invalid-args') }),
   z.object({ kind: z.literal('nested-project'), brain: BrainIdentitySchema, folder }),
+  z.object({ kind: z.literal('unsafe-location') }),
   z.object({ kind: z.literal('discovery-failed') }),
   z.object({ kind: z.literal('target-not-empty') }),
 ]);

@@ -132,6 +132,7 @@ describe('runBootstrap order-of-operations', () => {
         terminalCapable: false,
         dialog: {} as MenuDeps['dialog'],
         errorDialogParent: () => null,
+        lastPickedFrom: { read: () => null, write: () => {} },
         openExternalUrl() {},
         onZoom() {},
         spellCheckEnabled: settings.read('spelling.checkWhileTyping').value,

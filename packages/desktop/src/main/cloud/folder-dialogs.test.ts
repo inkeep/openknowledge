@@ -30,6 +30,7 @@ describe('Cloud folder dialog ownership', () => {
       dialog: { showOpenDialog, showMessageBox },
       showWindowFor: (brain) => windows.get(brain) ?? null,
       translate: () => translateEnglish,
+      lastPickedFrom: { read: () => null, write: () => {} },
     });
 
     expect(await dialogs.promptFolder({ projectUrl: 'invoking', defaultPath: '/start' })).toBe(
@@ -70,6 +71,7 @@ describe('Cloud folder dialog ownership', () => {
         dialog: { showOpenDialog, showMessageBox },
         showWindowFor: () => (state === 'missing' ? null : destroyed),
         translate: () => translateEnglish,
+        lastPickedFrom: { read: () => null, write: () => {} },
       });
       expect(await dialogs.promptFolder({ projectUrl: 'invoking' })).toBeNull();
       expect(
@@ -125,6 +127,7 @@ function shellRig() {
   const dialogs = createCloudFolderDialogs({
     dialog: { showOpenDialog, showMessageBox },
     translate: () => translateEnglish,
+    lastPickedFrom: { read: () => null, write: () => {} },
     showWindowFor: dialogParentFor({
       showing: (brainUrl) => seam.showing(brainUrl),
       bringToFront: (id) => {

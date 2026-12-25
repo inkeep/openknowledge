@@ -1,6 +1,6 @@
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import type { BrowserWindow, Dialog } from 'electron';
-import { promptForExistingFolder } from '../dialog-helpers.ts';
+import { type LastPickedFrom, promptForExistingFolder } from '../dialog-helpers.ts';
 import type { MenuTranslator } from '../menu-translator.ts';
 import type { ShellWindowId } from '../window-states/window-states.ts';
 
@@ -8,6 +8,7 @@ export interface BrainDialogsDeps {
   readonly dialog: Pick<Dialog, 'showOpenDialog' | 'showMessageBox' | 'showErrorBox'>;
   readonly translate: () => MenuTranslator;
   readonly parentOf: (window: ShellWindowId) => BrowserWindow | null;
+  readonly lastPickedFrom: LastPickedFrom;
 }
 
 export interface BrainDialogs {
@@ -27,6 +28,7 @@ export function createBrainDialogs(deps: BrainDialogsDeps): BrainDialogs {
         {
           errorParent: () => deps.parentOf(window),
           translate: deps.translate(),
+          lastPickedFrom: deps.lastPickedFrom,
           ...(startAt === undefined ? {} : { defaultPath: startAt }),
         },
         parent ?? undefined,

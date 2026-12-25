@@ -1,6 +1,6 @@
 import type { BrowserWindow, Dialog } from 'electron';
 import type { AppWindowId } from '../app-windows/registry.ts';
-import { promptForExistingFolder } from '../dialog-helpers.ts';
+import { type LastPickedFrom, promptForExistingFolder } from '../dialog-helpers.ts';
 import type { MenuTranslator } from '../menu-translator.ts';
 
 export interface DialogParentDeps<W> {
@@ -25,6 +25,7 @@ export function createCloudFolderDialogs(deps: {
   readonly dialog: Pick<Dialog, 'showOpenDialog' | 'showMessageBox'>;
   readonly showWindowFor: (brainUrl: string) => BrowserWindow | null;
   readonly translate: () => MenuTranslator;
+  readonly lastPickedFrom: LastPickedFrom;
 }) {
   return {
     promptFolder: async (input: { readonly projectUrl: string; readonly defaultPath?: string }) => {
@@ -36,6 +37,7 @@ export function createCloudFolderDialogs(deps: {
           ...(input.defaultPath === undefined ? {} : { defaultPath: input.defaultPath }),
           errorParent: () => parent,
           translate: deps.translate(),
+          lastPickedFrom: deps.lastPickedFrom,
         },
         parent,
       );

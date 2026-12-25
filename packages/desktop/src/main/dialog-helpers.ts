@@ -1,4 +1,5 @@
-import { isAbsolute } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { dirname, isAbsolute } from 'node:path';
 import { NATIVE_MENU_LABELS } from '@inkeep/openknowledge-core/constants/native-menu-labels';
 import type { BrowserWindow, OpenDialogOptions, OpenDialogReturnValue } from 'electron';
 import { getLogger } from './desktop-logger.ts';
@@ -28,14 +29,40 @@ function unusablePickShape(picked: string | undefined): 'none' | 'empty' | 'rela
   return null;
 }
 
+export interface LastPickedFrom {
+  read(): string | null;
+  write(folder: string): void;
+}
+
+const START_FOLDER_WAIT_MS = 1_000;
+
+let startFolderLookPending = false;
+
+async function folderStillThere(folder: string | null): Promise<string | undefined> {
+  if (folder === null || startFolderLookPending) return undefined;
+  startFolderLookPending = true;
+  const look = stat(folder)
+    .catch(() => null)
+    .finally(() => {
+      startFolderLookPending = false;
+    });
+  const timeLimit = Promise.withResolvers<null>();
+  const timer = setTimeout(() => timeLimit.resolve(null), START_FOLDER_WAIT_MS);
+  const found = await Promise.race([look, timeLimit.promise]);
+  clearTimeout(timer);
+  return found?.isDirectory() ? folder : undefined;
+}
+
 async function runPicker(
   dialogModule: DialogLike,
   target: keyof typeof NO_SELECTION_COPY,
-  options: OpenDialogOptions,
-  errorParent: () => BrowserWindow | null,
+  pickerOptions: OpenDialogOptions,
+  opts: PromptForPickerOpts,
   parent?: BrowserWindow,
 ): Promise<string | null> {
   const log = getLogger('dialog');
+  const defaultPath = opts.defaultPath ?? (await folderStillThere(opts.lastPickedFrom.read()));
+  const options = { ...pickerOptions, ...(defaultPath === undefined ? {} : { defaultPath }) };
   let result: Awaited<ReturnType<DialogLike['showOpenDialog']>>;
   try {
     result = await (parent === undefined
@@ -57,15 +84,17 @@ async function runPicker(
       'picker returned no usable path',
     );
     const copy = NO_SELECTION_COPY[target];
-    void showErrorDialog(dialogModule, errorParent(), copy.title, copy.body);
+    void showErrorDialog(dialogModule, opts.errorParent(), copy.title, copy.body);
     return null;
   }
+  opts.lastPickedFrom.write(dirname(picked));
   return picked;
 }
 
 interface PromptForPickerOpts {
   defaultPath?: string;
   errorParent: () => BrowserWindow | null;
+  lastPickedFrom: LastPickedFrom;
 }
 
 interface PromptForFolderOpts extends PromptForPickerOpts {
@@ -104,9 +133,8 @@ export async function promptForExistingFolder(
     {
       title: opts.translate(NATIVE_MENU_LABELS.chooseFolder),
       properties: ['openDirectory', 'createDirectory', 'showHiddenFiles'],
-      ...(opts.defaultPath !== undefined ? { defaultPath: opts.defaultPath } : {}),
     },
-    opts.errorParent,
+    opts,
     parent,
   );
 }
@@ -123,8 +151,7 @@ export async function promptForExistingMarkdownFile(
     {
       properties: ['openFile'],
       filters: [{ name: 'Markdown', extensions: ['md', 'mdx'] }],
-      ...(opts.defaultPath !== undefined ? { defaultPath: opts.defaultPath } : {}),
     },
-    opts.errorParent,
+    opts,
   );
 }

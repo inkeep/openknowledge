@@ -225,6 +225,7 @@ export interface AppState {
   terminalLayout: OkTerminalLayout;
   schemaVersion: number;
   lastUsedProjectParent: string | null;
+  lastPickedFrom: string | null;
   pendingWindowRestore: RestoredWindow[] | null;
   relaunchedForUpdate: boolean;
   cloudFolders: CloudFolderBinding[];
@@ -285,6 +286,7 @@ export function emptyState(): AppState {
     terminalLayout: {},
     schemaVersion: CURRENT_SCHEMA_VERSION,
     lastUsedProjectParent: null,
+    lastPickedFrom: null,
     pendingWindowRestore: null,
     relaunchedForUpdate: false,
     cloudFolders: [],
@@ -299,6 +301,10 @@ export function emptyState(): AppState {
 
 export function setLastUsedBrainParent(state: AppState, parent: string): AppState {
   return { ...state, lastUsedProjectParent: parent };
+}
+
+export function setLastPickedFrom(state: AppState, folder: string): AppState {
+  return { ...state, lastPickedFrom: folder };
 }
 
 export function setCloudFolder(state: AppState, binding: CloudFolderBinding): AppState {
@@ -1069,6 +1075,7 @@ export function parseAppState(raw: unknown): AppState | null {
   const lastUsedBrainParent =
     nonEmptyStringOrNull(obj.lastUsedBrainParent) ??
     nonEmptyStringOrNull(obj.lastUsedProjectParent);
+  const lastPickedFrom = nonEmptyStringOrNull(obj.lastPickedFrom);
   const relaunchedForUpdate = obj.relaunchedForUpdate === true;
   const recentFiles = parseRecentFiles(obj.recentFiles);
   const cloudFolders = parseCloudFolders(obj.cloudFolders);
@@ -1106,6 +1113,7 @@ export function parseAppState(raw: unknown): AppState | null {
     terminalLayout,
     schemaVersion,
     lastUsedProjectParent: lastUsedBrainParent,
+    lastPickedFrom,
     pendingWindowRestore: null,
     relaunchedForUpdate,
     cloudFolders,

@@ -97,8 +97,6 @@ export function basenamePreview(path: string): string {
   return segments.length > 0 ? (segments[segments.length - 1] ?? path) : path;
 }
 
-const UNREADABLE_LOCATION = msg`Could not finalize brain setup. Try again.`;
-
 function createBrainFailureOf(err: unknown): CreateBrainFailure {
   return err instanceof CreateBrainError ? err.failure : { kind: 'not-opened', message: null };
 }
@@ -114,7 +112,9 @@ function refusalCopy(reason: CreateNewBrainFailureReason): MessageDescriptor | n
     case 'mkdir-failed':
       return msg`Could not create the brain folder. Pick a different folder.`;
     case 'discovery-failed':
-      return UNREADABLE_LOCATION;
+      return msg`Could not finalize brain setup. Try again.`;
+    case 'unsafe-location':
+      return msg`This folder can't become a brain. Use Browse to choose another folder.`;
     case 'init-failed':
       return null;
   }
@@ -274,7 +274,10 @@ export function CreateBrainDialog({
   const nameErased = (rawName !== '' && sanitized === '') || answer?.kind === 'invalid-args';
   const nameTaken = answer?.kind === 'target-not-empty';
   const inside = answer?.kind === 'nested-project' ? answer : null;
-  const locationUnreadable = answer?.kind === 'discovery-failed';
+  const locationProblem =
+    answer?.kind === 'unsafe-location' || answer?.kind === 'discovery-failed'
+      ? refusalCopy(answer.kind)
+      : null;
   const checkedHere =
     checked.kind !== 'idle' &&
     checked.request.parent === location &&
@@ -479,14 +482,14 @@ export function CreateBrainDialog({
                     onOpen={() => onOpenInside(inside)}
                   />
                 )}
-                {locationUnreadable ? (
+                {locationProblem === null ? null : (
                   <p
                     className="rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
-                    data-testid="create-location-unreadable"
+                    data-testid="create-location-problem"
                   >
-                    {t(UNREADABLE_LOCATION)}
+                    {t(locationProblem)}
                   </p>
-                ) : null}
+                )}
               </div>
             </div>
 

@@ -40,6 +40,7 @@ function makeDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
     terminalCapable: true,
     dialog: {} as MenuDeps['dialog'],
     errorDialogParent: () => null,
+    lastPickedFrom: { read: () => null, write: () => {} },
 
     openExternalUrl: vi.fn(() => {}),
     onZoom: vi.fn(() => {}),

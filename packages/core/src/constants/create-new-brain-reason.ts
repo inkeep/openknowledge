@@ -1,6 +1,7 @@
 export type CreateNewBrainFailureReason =
   | 'invalid-args'
   | 'nested-project'
+  | 'unsafe-location'
   | 'target-not-empty'
   | 'mkdir-failed'
   | 'init-failed'
@@ -9,6 +10,7 @@ export type CreateNewBrainFailureReason =
 export const CREATE_NEW_BRAIN_FAILURE_REASONS = [
   'invalid-args',
   'nested-project',
+  'unsafe-location',
   'target-not-empty',
   'mkdir-failed',
   'init-failed',

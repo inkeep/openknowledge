@@ -435,13 +435,22 @@ describe('the location check New brain asks before Create', () => {
     expect(screen.getByTestId('create-banner-nested')).toBe(banner);
   });
 
-  test('a location the folder question cannot read says so before Create, once, with no toast', async () => {
-    await renderDialog({ check: () => Promise.resolve({ kind: 'discovery-failed' }) });
+  test.each<[string, BrainCreateCheckAnswer, string]>([
+    [
+      'the folder question cannot read',
+      { kind: 'discovery-failed' },
+      'Could not finalize brain setup. Try again.',
+    ],
+    [
+      'that no brain may be in',
+      { kind: 'unsafe-location' },
+      "This folder can't become a brain. Use Browse to choose another folder.",
+    ],
+  ])('a location %s says so before Create, once, with no toast', async (_label, answer, line) => {
+    await renderDialog({ check: () => Promise.resolve(answer) });
     typeName('Drafts');
 
-    expect((await screen.findByTestId('create-location-unreadable')).textContent).toBe(
-      'Could not finalize brain setup. Try again.',
-    );
+    expect((await screen.findByTestId('create-location-problem')).textContent).toBe(line);
     await expectCreateAvailable(false);
     expect(toastTexts()).toEqual([]);
   });

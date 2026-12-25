@@ -1,5 +1,5 @@
 import { existsSync, readdirSync } from 'node:fs';
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { BrainCreateCheckAnswer } from '@inkeep/openknowledge-core/shell-bridge';
@@ -232,6 +232,41 @@ describe('the check New brain asks before Create, asked about the same folders a
     });
     expect(readdirSync(documents)).toEqual([]);
   });
+
+  test.each([
+    ['in the Trash', async () => join(base, '.Trash'), 'Recipes'],
+    ['in a folder in the Trash', async () => join(base, '.Trash', 'Old notes'), 'Recipes'],
+    ['an empty folder already in the Trash', async () => join(base, '.Trash'), 'Old notes'],
+    [
+      'in a folder that leads into the Trash',
+      async () => {
+        const link = join(documents, 'Shortcut');
+        await symlink(join(base, '.Trash'), link, 'junction');
+        return link;
+      },
+      'Recipes',
+    ],
+    ['in a folder of keys', async () => join(base, 'home', '.ssh'), 'Recipes'],
+  ] as const)(
+    '%s: both answer that no brain may be there, and nothing is made',
+    async (_place, placeOf, name) => {
+      await mkdir(join(base, '.Trash', 'Old notes'), { recursive: true });
+      await mkdir(join(base, 'home', '.ssh'));
+      const parent = await placeOf();
+      const before = readdirSync(parent);
+      const main = installed();
+      const asked = await check(main, parent, name);
+      expect(asked).toEqual({
+        answer: { kind: 'unsafe-location' },
+        madeByTheRead: [],
+        startsAskedByTheRead: 0,
+      });
+      expect(await create(main, parent, name)).toMatchObject({
+        result: { kind: 'create-failed', reason: 'unsafe-location' },
+      });
+      expect(readdirSync(parent)).toEqual(before);
+    },
+  );
 
   test('a folder of that name already holds files: both answer that the target is taken', async () => {
     await mkdir(join(documents, 'Recipes'));

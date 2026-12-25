@@ -22,7 +22,7 @@ import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bri
 import type { BrainIdentity } from '@inkeep/openknowledge-core/names';
 import type { BrowserWindow, Dialog, MenuItemConstructorOptions, Task } from 'electron';
 import type { EditorActiveTargetSnapshot } from '../shared/ipc-channels.ts';
-import { promptForExistingMarkdownFile } from './dialog-helpers.ts';
+import { type LastPickedFrom, promptForExistingMarkdownFile } from './dialog-helpers.ts';
 import type { RoutedEditCommand } from './menu-action-target.ts';
 import { type MenuTranslator, translateEnglish } from './menu-translator.ts';
 import { NEW_WINDOW_ARGUMENT } from './url-scheme.ts';
@@ -48,6 +48,7 @@ export interface MenuDeps {
   viewMenuWindow?: ViewMenuWindow | null;
   dialog: Dialog;
   errorDialogParent(): BrowserWindow | null;
+  readonly lastPickedFrom: LastPickedFrom;
   onNewWindow?(): void;
   onOpenFolder?(): void;
   getRecentBrains?(): ReadonlyArray<RecentBrainRow>;
@@ -227,6 +228,7 @@ const MENU_BINDINGS: Record<string, MenuCommandBinding> = {
     click: (d) => async () => {
       const picked = await promptForExistingMarkdownFile(d.dialog, {
         errorParent: d.errorDialogParent,
+        lastPickedFrom: d.lastPickedFrom,
       });
       if (picked) {
         await d.openEphemeralFile?.(picked);

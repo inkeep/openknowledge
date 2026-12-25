@@ -1,5 +1,9 @@
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { BrowserWindow } from 'electron';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 const dialogLog = vi.hoisted(() => ({
   info: vi.fn(),
@@ -10,25 +14,38 @@ const dialogLog = vi.hoisted(() => ({
 vi.mock('./desktop-logger.ts', () => ({ getLogger: () => dialogLog }));
 
 import {
+  type LastPickedFrom,
   promptForExistingFolder,
   promptForExistingMarkdownFile,
   resolvePickedPathForIndex,
 } from './dialog-helpers.ts';
 import { translateEnglish } from './menu-translator.ts';
 
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof import('node:fs/promises')>();
+  return { ...real, stat: vi.fn(real.stat) };
+});
+
 type PickerHost = Parameters<typeof promptForExistingFolder>[0];
 type PickerOpts = Partial<Parameters<typeof promptForExistingFolder>[1]>;
+
+const NOTHING_PICKED: LastPickedFrom = { read: () => null, write: () => {} };
 
 function pickFolder(host: PickerHost, opts: PickerOpts = {}) {
   return promptForExistingFolder(host, {
     errorParent: () => null,
     translate: translateEnglish,
+    lastPickedFrom: NOTHING_PICKED,
     ...opts,
   });
 }
 
 function pickMarkdownFile(host: PickerHost, opts: PickerOpts = {}) {
-  return promptForExistingMarkdownFile(host, { errorParent: () => null, ...opts });
+  return promptForExistingMarkdownFile(host, {
+    errorParent: () => null,
+    lastPickedFrom: NOTHING_PICKED,
+    ...opts,
+  });
 }
 
 const ORIGINAL_SMOKE = process.env.OK_DESKTOP_E2E_SMOKE;
@@ -96,6 +113,7 @@ describe('promptForExistingFolder', () => {
     const opts = {
       errorParent: () => null,
       translate: translateEnglish,
+      lastPickedFrom: NOTHING_PICKED,
       parent: { properties: ['openFile'] },
     };
     expect(await promptForExistingFolder(picker, opts)).toBe('/picked');
@@ -322,5 +340,97 @@ describe('promptForExistingMarkdownFile', () => {
       filters: [{ name: 'Markdown', extensions: ['md', 'mdx'] }],
       defaultPath: '/notes',
     });
+  });
+});
+
+describe('where a picker starts', () => {
+  beforeEach(() => {
+    delete process.env.OK_DESKTOP_E2E_SMOKE;
+    delete process.env.OK_DESKTOP_TEST_PICKED_PATH;
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  function scratch() {
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-picker-start-')));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const letters = join(root, 'Letters');
+    const recipes = join(root, 'Recipes');
+    mkdirSync(letters);
+    mkdirSync(recipes);
+    const letter = join(letters, 'hello.md');
+    writeFileSync(letter, '# Hello\n');
+    let folder: string | null = null;
+    const lastPickedFrom: LastPickedFrom = {
+      read: () => folder,
+      write: (picked) => {
+        folder = picked;
+      },
+    };
+    const start = async (
+      pick: typeof pickFolder | typeof pickMarkdownFile,
+      picked: string | null,
+      opts: PickerOpts = {},
+    ) => {
+      const picker = pickerReturning(
+        picked === null
+          ? { canceled: true, filePaths: [] }
+          : { canceled: false, filePaths: [picked] },
+      );
+      await pick(picker, { lastPickedFrom, ...opts });
+      expect(picker.showOpenDialog).toHaveBeenCalledTimes(1);
+      const [asked] = picker.showOpenDialog.mock.calls[0] as unknown as [{ defaultPath?: string }];
+      return asked.defaultPath;
+    };
+    return { root, letters, letter, recipes, start };
+  }
+
+  test('nothing picked yet: neither picker names a folder', async () => {
+    const { start } = scratch();
+    expect(await start(pickFolder, null)).toBeUndefined();
+    expect(await start(pickMarkdownFile, null)).toBeUndefined();
+  });
+
+  test('both pickers start in the folder that holds the last pick of either', async () => {
+    const { root, letters, letter, recipes, start } = scratch();
+    await start(pickFolder, recipes);
+    expect(await start(pickMarkdownFile, letter)).toBe(root);
+    expect(await start(pickFolder, null)).toBe(letters);
+    expect(await start(pickMarkdownFile, null)).toBe(letters);
+  });
+
+  test('a picker with a place of its own starts there, and what it picks is where the next one starts', async () => {
+    const { root, letter, recipes, start } = scratch();
+    await start(pickMarkdownFile, letter);
+    expect(await start(pickFolder, recipes, { defaultPath: '/its/own' })).toBe('/its/own');
+    expect(await start(pickFolder, null)).toBe(root);
+  });
+
+  test('a folder that is gone, or is a file now, is left out', async () => {
+    const { letters, letter, start } = scratch();
+    await start(pickMarkdownFile, letter);
+    rmSync(letters, { recursive: true });
+    expect(await start(pickFolder, null)).toBeUndefined();
+    writeFileSync(letters, '');
+    expect(await start(pickMarkdownFile, null)).toBeUndefined();
+  });
+
+  test('a folder that gives no answer, as on a drive that hangs, holds no picker back and is asked only once until it answers', async () => {
+    const { letters, letter, start } = scratch();
+    await start(pickMarkdownFile, letter);
+    const answer = Promise.withResolvers<Awaited<ReturnType<typeof stat>>>();
+    vi.mocked(stat).mockClear().mockReturnValueOnce(answer.promise);
+    const first = start(pickFolder, null);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(await first).toBeUndefined();
+    expect(await start(pickFolder, null)).toBeUndefined();
+    expect(await start(pickMarkdownFile, null)).toBeUndefined();
+    expect(stat).toHaveBeenCalledTimes(1);
+    answer.reject(new Error('the drive is gone'));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(await start(pickFolder, null)).toBe(letters);
   });
 });

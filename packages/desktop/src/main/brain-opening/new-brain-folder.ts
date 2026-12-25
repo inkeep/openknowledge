@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { sanitizeFolderName } from '@inkeep/openknowledge-core';
+import { canonicalizeForCompare } from '@inkeep/openknowledge-core/brain-discovery';
 import { type BrainIdentity, parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import type {
   BrainCreateCheckAnswer,
@@ -8,7 +9,7 @@ import type {
   BrainCreateRequest,
 } from '@inkeep/openknowledge-core/shell-bridge';
 import type { FolderOwnerLookup } from '@inkeep/openknowledge-local-brain';
-import { folderState, tracedMkdirSync } from '@inkeep/openknowledge-server';
+import { folderState, tracedMkdirSync, unsafeFolderLocation } from '@inkeep/openknowledge-server';
 import type { PreparedFolder } from './brain-opener.ts';
 import { cloudBrainOf } from './cloud-brain-of.ts';
 
@@ -35,11 +36,19 @@ function nearestExisting(path: string): string {
   return at;
 }
 
+function unsafeNewFolderLocation(target: string, existing: string) {
+  return existing === target
+    ? unsafeFolderLocation(target)
+    : unsafeFolderLocation(join(canonicalizeForCompare(existing), relative(existing, target)), {
+        isVolumeRoot: () => false,
+      });
+}
+
 export type NewBrainFolderDecision =
   | { readonly kind: 'free'; readonly folder: string }
   | {
       readonly kind: 'refused';
-      readonly reason: 'invalid-args' | 'discovery-failed' | 'target-not-empty';
+      readonly reason: 'invalid-args' | 'unsafe-location' | 'discovery-failed' | 'target-not-empty';
       readonly message: string;
     }
   | {
@@ -73,7 +82,8 @@ export async function decideNewBrainFolder(
   if (name.length === 0)
     return { kind: 'refused', reason: 'invalid-args', message: 'name is empty after sanitization' };
   const target = resolve(request.parent, name);
-  const owner = await lookupFolderOwner(nearestExisting(target));
+  const existing = nearestExisting(target);
+  const owner = await lookupFolderOwner(existing);
   if (owner.kind === 'unreadable')
     return { kind: 'refused', reason: 'discovery-failed', message: owner.detail };
   if (owner.kind === 'refused')
@@ -95,6 +105,13 @@ export async function decideNewBrainFolder(
     };
   }
   if (owner.kind === 'untied') {
+    const unsafe = unsafeNewFolderLocation(target, existing);
+    if (unsafe !== null)
+      return {
+        kind: 'refused',
+        reason: 'unsafe-location',
+        message: `A brain cannot be in ${target}: ${unsafe}`,
+      };
     if (folderState(target) === 'exists-nonempty')
       return {
         kind: 'refused',

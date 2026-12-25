@@ -13,6 +13,7 @@ function makeDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
     terminalCapable: true,
     dialog: {} as Dialog,
     errorDialogParent: () => null,
+    lastPickedFrom: { read: () => null, write: () => {} },
 
     openProject: vi.fn(async () => {}),
     getRecentProjects: () => [],

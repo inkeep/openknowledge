@@ -491,7 +491,11 @@ import {
   type UninstallScreenWindowOptions,
 } from './desktop-uninstall-screens.ts';
 import { desktopChannel, desktopProtocolScheme } from './dev-channel.ts';
-import { promptForExistingFolder, promptForExistingMarkdownFile } from './dialog-helpers.ts';
+import {
+  type LastPickedFrom,
+  promptForExistingFolder,
+  promptForExistingMarkdownFile,
+} from './dialog-helpers.ts';
 import {
   type DriverUtilityLike,
   isDriverBootSmokeMode,
@@ -687,6 +691,7 @@ import {
   type SchemaIncompatibilityDiagnostic,
   saveAppStateToDir,
   setCloudAttachmentFolder,
+  setLastPickedFrom,
   setLastUsedBrainParent,
   setNoteWindowBounds,
   setSavedWindows,
@@ -982,6 +987,14 @@ function saveAppState(state: AppState): boolean {
 
 let appState: AppState = emptyState();
 
+const lastPickedFrom: LastPickedFrom = {
+  read: () => appState.lastPickedFrom,
+  write: (folder) => {
+    appState = setLastPickedFrom(appState, folder);
+    saveAppState(appState);
+  },
+};
+
 let pendingSchemaIncompatibility: SchemaIncompatibilityDiagnostic | null = null;
 export function getPendingSchemaIncompatibility(): SchemaIncompatibilityDiagnostic | null {
   return pendingSchemaIncompatibility;
@@ -1055,6 +1068,7 @@ let cloudBackgroundHost: CloudBackgroundHost | undefined;
 let cloudConvertCoordinator: CloudConvertCoordinator | null = null;
 const cloudFolderDialogs = createCloudFolderDialogs({
   dialog,
+  lastPickedFrom,
   translate: () => currentMenuTranslator(),
   showWindowFor: dialogParentFor({
     showing: (brainUrl) => shownCloudWindows.showing(brainUrl),
@@ -2140,6 +2154,7 @@ function installShellWindows(
     lookupFolderOwner,
     dialogs: createBrainDialogs({
       dialog,
+      lastPickedFrom,
       translate: currentMenuTranslator,
       parentOf: (id) => registry.window(id)?.window ?? null,
     }),
@@ -2951,6 +2966,7 @@ async function runApplicationMenuRefresh(): Promise<void> {
     viewMenuWindow,
     dialog,
     errorDialogParent: dialogParentWindow,
+    lastPickedFrom,
     ...(landing === null
       ? {}
       : {
@@ -4891,6 +4907,7 @@ async function registerIpcHandlers() {
     return promptForExistingFolder(dialog, {
       ...opts,
       errorParent: dialogParentWindow,
+      lastPickedFrom,
       translate: currentMenuTranslator(),
     });
   });
@@ -4898,6 +4915,7 @@ async function registerIpcHandlers() {
   handle('ok:brain:open-file-picker', async () => {
     const picked = await promptForExistingMarkdownFile(dialog, {
       errorParent: dialogParentWindow,
+      lastPickedFrom,
     });
     if (picked) installedLanding().routeLink({ kind: 'file', path: picked });
     return undefined;
