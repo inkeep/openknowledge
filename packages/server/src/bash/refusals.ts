@@ -70,7 +70,7 @@ export async function execSettled(
   try {
     return await bash.exec(command, options);
   } catch (error) {
-    // UPSTREAM(just-bash@3.6.5+098df8f5cc33): opening a redirect handles common path errors, but writing its contents can still reject exec with a filesystem error. After a limit, exec resolves with status 1 and that limit.
+    // UPSTREAM(just-bash@3.6.5+9d313829aa88): opening a redirect handles common path errors, but writing its contents can still reject exec with a filesystem error. After a limit, exec resolves with status 1 and that limit.
     if (!isFilesystemError(error)) throw error;
     return { stdout: '', stderr: `bash: ${error.message}\n`, exitCode: 1 };
   }

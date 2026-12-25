@@ -116,6 +116,12 @@
       "source": "this queue locks papaparse 5.7.2 for linear-time parsing of quoted CSV fields in xan and yq. The upstream ^5.6.0 range allows it.",
       "upstreamPr": null,
       "dropWhen": "the upstream build locks papaparse at 5.7.2 or later or no longer bundles it"
+    },
+    {
+      "file": "patches/0020-awk-end-after-next-pr728.patch",
+      "source": "https://github.com/vercel-labs/just-bash/pull/728",
+      "upstreamPr": "https://github.com/vercel-labs/just-bash/pull/728",
+      "dropWhen": "#728 is merged into the chosen base"
     }
   ]
 }

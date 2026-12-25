@@ -118,6 +118,8 @@ describe('shell commands behave as bash does', () => {
     ["sed 's/one/can\\x27t/' a.md | head -n 1", "can't\n"],
     ['cat <(echo a)', 'a\n'],
     ['diff <(echo a) <(echo a) && echo same', 'same\n'],
+    [`awk '$0=="four"{next} {h=h $0 "\\n"} END{x=1; printf "%s",h}' a.md`, 'one\ntwo\nthree\n'],
+    ['awk \'FNR==2{nextfile} {n++} END{print n; print "end"}\' a.md', '1\nend\n'],
   ])('%s', async (command, stdout) => {
     const result = await run(command);
     expect(result.refusal).toBeUndefined();
