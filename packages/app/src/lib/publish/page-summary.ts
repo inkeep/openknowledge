@@ -60,23 +60,35 @@ function collapse(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
 }
 
-function positionsLeftBy(text: string, patterns: readonly RegExp[]): number[] {
-  let left = Array.from({ length: text.length }, (_, at) => at);
-  for (const pattern of patterns) {
-    const joined = left.map((at) => text[at]).join('');
-    const removed = new Set<number>();
-    for (const { 0: comment, index } of joined.matchAll(pattern)) {
-      for (let at = index; at < index + comment.length; at += 1) removed.add(at);
-    }
-    left = left.filter((_, index) => !removed.has(index));
+type Reading = (text: string, left: readonly number[]) => number[];
+
+function leftBy(text: string, left: readonly number[], pattern: RegExp): number[] {
+  const joined = left.map((at) => text[at]).join('');
+  const removed = new Set<number>();
+  for (const { 0: comment, index } of joined.matchAll(pattern)) {
+    for (let at = index; at < index + comment.length; at += 1) removed.add(at);
   }
-  return left;
+  return left.filter((_, index) => !removed.has(index));
 }
 
+const readHtml: Reading = (text, left) => leftBy(text, left, HTML_COMMENT);
+const readPercent: Reading = (text, left) => leftBy(text, left, PERCENT_COMMENT);
+const readPercentFromEnd: Reading = (text, left) => readPercent(text, left.toReversed()).reverse();
+
+const READING_ORDERS: readonly (readonly Reading[])[] = [
+  [readPercent, readHtml],
+  [readPercentFromEnd, readHtml],
+  [readHtml, readPercent],
+  [readHtml, readPercentFromEnd],
+];
+
 function withoutComments(text: string): string {
-  const htmlFirst = new Set(positionsLeftBy(text, [HTML_COMMENT, PERCENT_COMMENT]));
-  return positionsLeftBy(text, [PERCENT_COMMENT, HTML_COMMENT])
-    .filter((at) => htmlFirst.has(at))
+  const all = Array.from({ length: text.length }, (_, at) => at);
+  const kept = READING_ORDERS.map(
+    (order) => new Set(order.reduce<readonly number[]>((left, read) => read(text, left), all)),
+  );
+  return all
+    .filter((at) => kept.every((left) => left.has(at)))
     .map((at) => text[at])
     .join('');
 }
@@ -109,11 +121,21 @@ function attrText(node: JSONContent, key: string): string {
   return typeof value === 'string' ? value : '';
 }
 
-function wikiLinkLabel(node: JSONContent): string {
-  const alias = attrText(node, 'alias').trim();
-  if (alias !== '') return alias;
+function wikiTargetLabel(node: JSONContent): string {
   const anchor = attrText(node, 'anchor');
   return anchor === '' ? attrText(node, 'target') : `${attrText(node, 'target')}#${anchor}`;
+}
+
+function wikiLinkLabel(node: JSONContent): string {
+  const alias = withoutComments(attrText(node, 'alias')).trim();
+  return alias === '' ? wikiTargetLabel(node) : alias;
+}
+
+function wikiEmbedLabel(node: JSONContent): string {
+  const label = withoutComments(node.text ?? '');
+  const link = node.marks?.find((mark) => mark.type === 'link');
+  if (label.trim() !== '' || link === undefined || attrText(link, 'alias') === '') return label;
+  return wikiTargetLabel(link);
 }
 
 function rawText(node: JSONContent): string {
@@ -122,8 +144,9 @@ function rawText(node: JSONContent): string {
 }
 
 function visibleText(node: JSONContent): string {
+  if (holdsWikiLabel(node)) return wikiEmbedLabel(node);
   const text = node.text ?? '';
-  return holdsWikiLabel(node) || hasMark(node, 'code') ? text : withoutHtmlTags(text);
+  return hasMark(node, 'code') ? text : withoutHtmlTags(text);
 }
 
 function componentText(node: JSONContent, nameOf: NameOf): string {
@@ -169,9 +192,8 @@ function detectionPiece(child: JSONContent): string {
   if (child.type === 'hardBreak') return '\n';
   if (child.type !== 'text') return LITERAL;
   const text = child.text ?? '';
-  return hasMark(child, 'code') || hasMark(child, 'escapeMark')
-    ? LITERAL.repeat(text.length)
-    : text;
+  if (hasMark(child, 'code') || hasMark(child, 'escapeMark')) return LITERAL.repeat(text.length);
+  return holdsWikiLabel(child) ? withoutComments(text).replaceAll('%', LITERAL) : text;
 }
 
 function opensComment(node: JSONContent): boolean {
