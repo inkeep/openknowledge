@@ -7,13 +7,10 @@ import {
   commentRangesQuoteText,
 } from '@inkeep/openknowledge-core/comments/leaf-text';
 import {
-  type CommentMention,
   type CommentTarget,
   type CommentThread,
   CommentThreadIdSchema,
   type CommentThreadStatus,
-  type CommentVisibility,
-  serializeCommentDraft,
 } from '@inkeep/openknowledge-core/comments-api';
 import {
   COMMENT_THREAD_MARK_NAME,
@@ -31,7 +28,6 @@ import type { CommentLiveAnchorStatus } from './machines/anchor-status';
 import {
   type CommentsFailure,
   type CommentsResult,
-  createCommentThread,
   deleteCommentThread,
   updateCommentThread,
 } from './v1-client';
@@ -60,25 +56,6 @@ type AnchorFailureReason =
   | 'mark-unavailable'
   | 'mark-application-failed';
 
-export type CreateAnchoredCommentResult =
-  | { readonly ok: true; readonly thread: CommentThread }
-  | {
-      readonly ok: false;
-      readonly stage: 'selection';
-      readonly reason: AnchorFailureReason;
-    }
-  | {
-      readonly ok: false;
-      readonly stage: 'thread-create';
-      readonly failure: CommentsFailure;
-    }
-  | {
-      readonly ok: false;
-      readonly stage: 'anchor';
-      readonly reason: AnchorFailureReason;
-      readonly thread: CommentThread;
-    };
-
 export type DeleteAnchoredCommentResult =
   | { readonly ok: true; readonly threadId: string }
   | {
@@ -94,12 +71,6 @@ export type DeleteAnchoredCommentResult =
     };
 
 interface CommentLifecycleApi {
-  create(request: {
-    docId: string;
-    target: CommentTextTarget;
-    visibility: CommentVisibility;
-    body: string;
-  }): Promise<CommentsResult<CommentThread>>;
   delete(threadId: string): Promise<CommentsResult<string>>;
   update(
     threadId: string,
@@ -108,14 +79,12 @@ interface CommentLifecycleApi {
 }
 
 const defaultApi: CommentLifecycleApi = {
-  create: createCommentThread,
   delete: deleteCommentThread,
   update: updateCommentThread,
 };
 
 const MAX_COMMENT_QUOTE_LENGTH = 65_536;
 
-const inFlightCreates = new WeakMap<Editor, Map<string, Promise<CreateAnchoredCommentResult>>>();
 const pendingAnchors = new Map<string, Editor>();
 
 export interface PendingCommentAnchor extends AnchoredRange {
@@ -429,44 +398,6 @@ export function reattachCommentThread(
   return failure === null ? { ok: true } : { ok: false, reason: failure };
 }
 
-export function createAnchoredCommentThread(
-  editor: Editor,
-  request: {
-    readonly docId: string;
-    readonly visibility: CommentVisibility;
-    readonly body: string;
-    readonly mentions?: readonly CommentMention[];
-    readonly selection: CapturedCommentSelection;
-  },
-  api: CommentLifecycleApi = defaultApi,
-): Promise<CreateAnchoredCommentResult> {
-  const selectionFailure = validateCapturedSelection(editor, request.selection);
-  if (selectionFailure !== null) {
-    return Promise.resolve({ ok: false, stage: 'selection', reason: selectionFailure });
-  }
-
-  const key = JSON.stringify([
-    request.docId,
-    request.visibility,
-    request.body,
-    request.mentions,
-    request.selection.from,
-    request.selection.to,
-    request.selection.text,
-  ]);
-  const active = inFlightCreates.get(editor) ?? new Map();
-  const existing = active.get(key);
-  if (existing !== undefined) return existing;
-
-  const operation = runCreate(editor, request, api).finally(() => {
-    active.delete(key);
-    if (active.size === 0) inFlightCreates.delete(editor);
-  });
-  active.set(key, operation);
-  inFlightCreates.set(editor, active);
-  return operation;
-}
-
 export async function deleteAnchoredCommentThread(
   editor: Editor,
   threadId: string,
@@ -506,38 +437,6 @@ export function setCommentThreadStatus(
   api: CommentLifecycleApi = defaultApi,
 ): Promise<CommentsResult<CommentThread>> {
   return api.update(threadId, { status });
-}
-
-async function runCreate(
-  editor: Editor,
-  request: {
-    readonly docId: string;
-    readonly visibility: CommentVisibility;
-    readonly body: string;
-    readonly mentions?: readonly CommentMention[];
-    readonly selection: CapturedCommentSelection;
-  },
-  api: CommentLifecycleApi,
-): Promise<CreateAnchoredCommentResult> {
-  const created = await api.create({
-    docId: request.docId,
-    target: commentTextTarget(editor, request.selection),
-    visibility: request.visibility,
-    body: serializeCommentDraft(request.body, request.mentions ?? []),
-  });
-  if (!created.ok) return { ok: false, stage: 'thread-create', failure: created };
-  if (isReadOnlyCommentEditor(editor) || commentRangeCannotHoldMark(editor, request.selection))
-    return { ok: true, thread: created.value };
-
-  const failure = applyCapturedMark(editor, request.selection, created.value.id);
-  if (failure === null) return { ok: true, thread: created.value };
-
-  return {
-    ok: false,
-    stage: 'anchor',
-    reason: failure,
-    thread: created.value,
-  };
 }
 
 function applyCapturedMark(

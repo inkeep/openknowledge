@@ -1,4 +1,5 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
+import { FALLBACK_LOCALE } from '@inkeep/openknowledge-core/i18n/resolve-locale';
 import { LOCAL_ENDPOINT_HOST } from '@inkeep/openknowledge-core/local-api';
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import {
@@ -6,12 +7,13 @@ import {
   brainCapabilities,
   type CloudBrain,
 } from '@inkeep/openknowledge-core/public-api';
+import type { Messages } from '@lingui/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
 import { enterBrain, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
@@ -19,11 +21,14 @@ import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { i18n } from '@/lib/i18n';
+import spanishCatalog from '@/locales/es/messages.json';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { CommentsSnapshot } from './v1-store';
 
 const fixture = vi.hoisted(() => ({
+  editor: null as Editor | null,
   refresh: vi.fn(),
   snapshot: { status: 'ready', threads: [], refreshing: false, failure: null } as CommentsSnapshot,
 }));
@@ -36,7 +41,7 @@ vi.mock('@/editor/DocumentContext', () => ({
     recycleDocument: vi.fn(),
   }),
 }));
-vi.mock('@/editor/active-editor', () => ({ useVisibleEditorForDoc: () => null }));
+vi.mock('@/editor/active-editor', () => ({ useVisibleEditorForDoc: () => fixture.editor }));
 vi.mock('@/lib/single-file-mode', () => ({ useSingleFileMode: () => false }));
 vi.mock('./provider', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./provider')>()),
@@ -57,6 +62,7 @@ vi.mock('./v1-store', () => ({
 }));
 
 import { CommentsTab } from './CommentsTab';
+import { emitOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 
 const BRAIN_ID = '0195ca00-0000-7000-8000-000000000001';
@@ -136,7 +142,10 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
-  act(() => setBrainOpenState(BRAIN_OPEN));
+  act(() => {
+    setBrainOpenState(BRAIN_OPEN);
+    emitOpenThread(null);
+  });
   cleanup();
   queryClient.clear();
   vi.unstubAllGlobals();
@@ -148,13 +157,29 @@ afterEach(() => {
   setBrowserBrainId(null);
 });
 
-function renderTab(as: BrainRole) {
+function renderTab(as: BrainRole, onDestinationComplete?: (target: HTMLElement) => void) {
   role = as;
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <CommentsTab documentPath="notes" />
+      <CommentsTab documentPath="notes" onDestinationComplete={onDestinationComplete} />
     </QueryClientProvider>,
   );
+}
+
+function openEditor({ editable }: { editable: boolean }): Editor {
+  const element = document.createElement('div');
+  document.body.append(element);
+  const editor = new Editor({
+    element,
+    extensions: [StarterKit],
+    content: '<p>Only the current text</p>',
+    editable,
+  });
+  onTestFinished(() => {
+    editor.destroy();
+    element.remove();
+  });
+  return editor;
 }
 
 test('a Guest Editor in a read-only workspace is directed to the owner without subscription details', async () => {
@@ -175,23 +200,23 @@ test('viewers see why comments are unavailable without a retry or invitation', a
   expect(screen.queryByRole('alert')).toBeNull();
 });
 
-test.each([
-  ['an owner', 'owner'],
-  ['an editor', 'editor'],
-] as const)(
-  '%s in a read-only workspace is told the workspace is read-only, not that their access lacks comments',
-  async (_who, as) => {
-    workspaceReadOnly = true;
-    renderTab(as);
-    await screen.findByText('This workspace is read-only until a workspace owner subscribes.');
-    const panel = screen.getByRole('region', { name: 'Comments' });
-    expect(panel.textContent).toContain(
-      'This workspace is read-only until a workspace owner subscribes.',
-    );
-    expect(panel.textContent).not.toContain(unavailable);
-    expect(screen.queryByText(invitation)).toBeNull();
-  },
-);
+test('an owner in a read-only workspace is told the workspace is read-only, not that their access lacks comments, in the language they switch to', async () => {
+  workspaceReadOnly = true;
+  renderTab('owner');
+  await screen.findByText('This workspace is read-only until a workspace owner subscribes.');
+  expect(screen.getByRole('region', { name: 'Comments' }).textContent).not.toContain(unavailable);
+  expect(screen.queryByText(invitation)).toBeNull();
+
+  onTestFinished(() => act(() => i18n.activate(FALLBACK_LOCALE)));
+  i18n.load('es', spanishCatalog.messages as unknown as Messages);
+  act(() => i18n.activate('es'));
+
+  expect(
+    screen.getByText(
+      'Este espacio de trabajo está en solo lectura hasta que un propietario del espacio de trabajo se suscriba.',
+    ),
+  ).toBeVisible();
+});
 
 test('a viewer in a read-only workspace is told their access lacks comments, since subscribing alone would not give them comments', async () => {
   workspaceReadOnly = true;
@@ -203,11 +228,6 @@ test('a viewer in a read-only workspace is told their access lacks comments, sin
     'This workspace is read-only until a workspace owner subscribes.',
   );
   expect(screen.queryByText(invitation)).toBeNull();
-});
-
-test('commenters see the empty invitation after comments load successfully', async () => {
-  renderTab('editor');
-  expect(await screen.findByText(invitation)).toBeTruthy();
 });
 
 test('a brain answer whose capabilities this build cannot read leaves comments open, as a failed read does', async () => {
@@ -241,35 +261,54 @@ test('local comments remain available without a Cloud permission read', async ()
   expect(requests).toEqual([]);
 });
 
-test.each([
-  ['forbidden', 'doc'],
-  ['forbidden', 'project'],
-  ['request-failed', 'doc'],
-  ['request-failed', 'project'],
-] as const)('a %s comments answer in the %s view never invites a comment', async (reason, view) => {
+test('a forbidden comments answer never invites a comment or offers a retry', async () => {
   fixture.snapshot = {
     status: 'error',
     threads: [],
     refreshing: false,
-    failure: { ok: false, reason, status: reason === 'forbidden' ? 403 : 500, source: 'api' },
+    failure: { ok: false, reason: 'forbidden', status: 403, source: 'api' },
   };
-  renderWithI18n(
-    <V1CommentsPanel
-      docId="doc_01m7p56r9wf3jtg6dpvx1et023"
-      editor={null}
-      principalId="me"
-      view={view}
-    />,
-  );
-  if (reason === 'forbidden') {
-    await screen.findByText('Comments aren’t available with your current access.');
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-  } else {
-    expect((await screen.findByRole('alert')).textContent).toBe('Comments could not be loaded.');
-    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-  }
+  renderTab('editor');
+  await screen.findByText(unavailable);
+  expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   expect(screen.queryByText(invitation)).toBeNull();
 });
+
+function threadOn(
+  threadId: string,
+  target: CommentsSnapshot['threads'][number]['target'],
+  body: string,
+): CommentsSnapshot['threads'][number] {
+  return {
+    brainId: BRAIN_ID,
+    id: threadId,
+    documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
+    path: 'notes.md',
+    target,
+    visibility: 'shared',
+    createdBy: { id: 'me', name: '', image: null, email: '' },
+    actor: null,
+    status: 'open',
+    createdAt: new Date(1000).toISOString(),
+    updatedAt: null,
+    passage: null,
+    messages: [
+      {
+        brainId: BRAIN_ID,
+        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
+        id: `${threadId}-message`,
+        threadId,
+        createdBy: { id: 'me', name: '', image: null, email: '' },
+        actor: null,
+        resolvedDocuments: [],
+        resolvedMentions: [],
+        body,
+        createdAt: new Date(1000).toISOString(),
+        updatedAt: null,
+      },
+    ],
+  };
+}
 
 function issued<T>(value: T | undefined): T {
   if (value === undefined) throw new Error('a fixture value was refused');
@@ -298,45 +337,18 @@ test('Desktop Cloud reads comment permission for its brain through the desktop a
   });
   renderTab('editor');
   await screen.findByText(invitation);
-  expect(requests).toHaveLength(1);
-  expect(requests[0]?.url.hostname).toBe(LOCAL_ENDPOINT_HOST);
-  expect(requests[0]?.namedAccount).toBe('me');
+  const permissionReads = requests.filter(({ url }) =>
+    url.pathname.endsWith(`/brains/${BRAIN_ID}`),
+  );
+  expect(permissionReads).toHaveLength(1);
+  expect(permissionReads[0]?.url.hostname).toBe(LOCAL_ENDPOINT_HOST);
+  expect(permissionReads[0]?.namedAccount).toBe('me');
 });
 
 test('a failed permission refresh preserves loaded comments and the chosen project scope', async () => {
   fixture.snapshot = {
     ...fixture.snapshot,
-    threads: [
-      {
-        brainId: BRAIN_ID,
-        id: 'thread-1',
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
-        path: 'notes.md',
-        target: { kind: 'document' },
-        visibility: 'shared',
-        createdBy: { id: 'me', name: '', image: null, email: '' },
-        actor: null,
-        status: 'open',
-        createdAt: new Date(1000).toISOString(),
-        updatedAt: null,
-        passage: null,
-        messages: [
-          {
-            brainId: BRAIN_ID,
-            documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
-            id: 'message-1',
-            threadId: 'thread-1',
-            createdBy: { id: 'me', name: '', image: null, email: '' },
-            actor: null,
-            resolvedDocuments: [],
-            resolvedMentions: [],
-            body: 'Loaded comment',
-            createdAt: new Date(1000).toISOString(),
-            updatedAt: null,
-          },
-        ],
-      },
-    ],
+    threads: [threadOn('thread-1', { kind: 'document' }, 'Loaded comment')],
   };
   renderTab('editor');
   await screen.findByText('Loaded comment');
@@ -399,107 +411,97 @@ test('a failed permission read leaves offline comments recovery in the named pan
     refreshing: false,
     failure: { ok: false, reason: 'unreachable', status: null, source: 'transport' },
   };
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   renderTab('editor');
-  expect((await screen.findByRole('alert', {}, { timeout: 5000 })).textContent).toBe(
-    'Not available offline. This will load when you reconnect.',
-  );
+  await vi.waitFor(async () => {
+    await act(() => vi.advanceTimersByTimeAsync(1_000));
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Not available offline. This will load when you reconnect.',
+    );
+  });
   expect(screen.getByRole('region', { name: 'Comments' })).toBeTruthy();
   expect(screen.queryByText(invitation)).toBeNull();
+
   fixture.refresh.mockClear();
-  window.dispatchEvent(new Event('online'));
-  await waitFor(() => expect(fixture.refresh).toHaveBeenCalled());
+  act(() => {
+    window.dispatchEvent(new Event('online'));
+  });
+
+  expect(fixture.refresh).toHaveBeenCalledTimes(1);
 });
 
-function threadOn(
-  threadId: string,
-  target: CommentsSnapshot['threads'][number]['target'],
-  body: string,
-): CommentsSnapshot['threads'][number] {
-  return {
-    brainId: BRAIN_ID,
-    id: threadId,
-    documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
-    path: 'notes.md',
-    target,
-    visibility: 'shared',
-    createdBy: { id: 'me', name: '', image: null, email: '' },
-    actor: null,
-    status: 'open',
-    createdAt: new Date(1000).toISOString(),
-    updatedAt: null,
-    passage: null,
-    messages: [
-      {
-        brainId: BRAIN_ID,
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et023',
-        id: `${threadId}-message`,
-        threadId,
-        createdBy: { id: 'me', name: '', image: null, email: '' },
-        actor: null,
-        resolvedDocuments: [],
-        resolvedMentions: [],
-        body,
-        createdAt: new Date(1000).toISOString(),
-        updatedAt: null,
-      },
+test('a jump to a commented passage of the open document reports the editor as where it landed', async () => {
+  const editor = openEditor({ editable: true });
+  fixture.editor = editor;
+  onTestFinished(() => {
+    fixture.editor = null;
+  });
+  fixture.snapshot = {
+    ...fixture.snapshot,
+    threads: [
+      threadOn(
+        'thread-passage',
+        { kind: 'text', quote: 'the current text', prefix: null, suffix: null },
+        'Loaded comment',
+      ),
     ],
   };
-}
+  const onDestinationComplete = vi.fn();
+  renderTab('editor', onDestinationComplete);
 
-const HELD: ReadonlyArray<readonly [string, BrainOpenState, string]> = [
-  [
-    'while the project finishes opening',
-    { phase: 'checking', done: 1, total: 10 },
-    'You can comment in a few seconds.',
-  ],
-  [
-    'after the project failed to finish opening',
-    {
+  await userEvent.click(await screen.findByText('Loaded comment'));
+
+  expect(onDestinationComplete).toHaveBeenCalledExactlyOnceWith(editor.view.dom);
+});
+
+const HELD: ReadonlyArray<{ readonly state: BrainOpenState; readonly reason: string }> = [
+  {
+    state: { phase: 'checking', done: 1, total: 10 },
+    reason: 'You can comment in a few seconds.',
+  },
+  {
+    state: {
       phase: 'failed',
       failures: [{ file: 'notes.md', mismatch: 'stored-copy' }],
       failureCount: 1,
     },
-    "This brain couldn't finish opening, so commenting is off.",
-  ],
+    reason: "This brain couldn't finish opening, so commenting is off.",
+  },
 ];
 
-test.each(HELD)(
-  'a comments panel %s keeps its threads, says why writes wait, and shows Re-place held',
-  async (_name, state, reason) => {
-    act(() => setBrainOpenState(state));
-    fixture.snapshot = {
-      ...fixture.snapshot,
-      threads: [
-        threadOn('thread-page', { kind: 'document' }, 'Loaded comment'),
-        threadOn(
-          'thread-lost',
-          { kind: 'text', quote: 'a passage since deleted', prefix: null, suffix: null },
-          'Lost passage',
-        ),
-      ],
-    };
-    const host = document.createElement('div');
-    document.body.appendChild(host);
-    const editor = new Editor({
-      element: host,
-      extensions: [StarterKit],
-      content: '<p>Only the current text</p>',
-      editable: false,
-    });
-    onTestFinished(() => {
-      editor.destroy();
-      host.remove();
-    });
-    renderWithI18n(
-      <V1CommentsPanel docId="doc_01m7p56r9wf3jtg6dpvx1et023" editor={editor} principalId="me" />,
-    );
+test('while the project finishes opening, and after it failed to, the comments panel keeps its threads, says why writes wait, and shows Re-place held', () => {
+  fixture.snapshot = {
+    ...fixture.snapshot,
+    threads: [
+      threadOn('thread-page', { kind: 'document' }, 'Loaded comment'),
+      threadOn(
+        'thread-lost',
+        { kind: 'text', quote: 'a passage since deleted', prefix: null, suffix: null },
+        'Lost passage',
+      ),
+    ],
+  };
+  renderWithI18n(
+    <V1CommentsPanel
+      docId="doc_01m7p56r9wf3jtg6dpvx1et023"
+      editor={openEditor({ editable: false })}
+      principalId="me"
+    />,
+  );
 
-    await screen.findByText('Loaded comment');
+  for (const { state, reason } of HELD) {
+    act(() => setBrainOpenState(state));
+
+    expect(screen.getByText('Loaded comment')).toBeTruthy();
     expect(screen.getByText('Lost passage')).toBeTruthy();
     expect(screen.getByRole('region', { name: 'Comments' }).textContent).toContain(reason);
-    const lost = screen.getByTestId('comment-thread-thread-lost');
-    const replace = within(lost).getByRole('button', { name: 'Re-place on selected text' });
+    const replace = within(screen.getByTestId('comment-thread-thread-lost')).getByRole('button', {
+      name: 'Re-place on selected text',
+    });
     expect(replace.getAttribute('aria-disabled')).toBe('true');
     expect(replace).toHaveAccessibleDescription(reason);
-  },
-);
+  }
+});

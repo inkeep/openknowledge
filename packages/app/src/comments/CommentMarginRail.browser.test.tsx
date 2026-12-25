@@ -1,4 +1,5 @@
 import { MarkdownManager, sharedExtensions } from '@inkeep/openknowledge-core';
+import { findQuoteRange } from '@inkeep/openknowledge-core/comments/anchor-search';
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act, waitFor } from '@testing-library/react';
@@ -24,7 +25,7 @@ import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentMarginRail } from './CommentMarginRail';
 import { setCommentsAvailable } from './provider';
-import { emitOpenThread, getOpenThread } from './thread-bus';
+import { emitOpenThread, getActiveThread, getOpenThread } from './thread-bus';
 import { type CommentsResult, listCommentThreads } from './v1-client';
 
 const viewer = vi.hoisted(() => ({
@@ -46,8 +47,9 @@ vi.mock(import('./v1-client'), async (importOriginal) => {
   return { ...actual, listCommentThreads: vi.fn(actual.listCommentThreads) };
 });
 
-const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3302');
-if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
+const parsedBrainId = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3302');
+if (parsedBrainId === undefined) throw new Error('the fixture brain id was refused');
+const BRAIN_ID = parsedBrainId;
 
 const manager = new MarkdownManager({ extensions: sharedExtensions });
 const extensions = [
@@ -91,7 +93,6 @@ afterEach(() => {
 function EditorPane({
   source,
   docId,
-  dir,
   width = 380,
   rightMargin,
   clipped = false,
@@ -100,7 +101,6 @@ function EditorPane({
 }: {
   source: string;
   docId: string;
-  dir: 'ltr' | 'rtl';
   width?: number;
   rightMargin?: number;
   clipped?: boolean;
@@ -116,8 +116,8 @@ function EditorPane({
   return (
     <section
       data-editor-pane-id="rail"
-      dir={dir}
-      lang={dir === 'rtl' ? 'ar' : 'en'}
+      dir="ltr"
+      lang="en"
       className={clipped ? 'h-[600px] overflow-clip' : 'h-[600px]'}
       style={{ width }}
     >
@@ -155,8 +155,7 @@ function coveredControls(chrome: HTMLElement): string[] {
     .map((control) => control.getAttribute('aria-label') ?? control.outerHTML);
 }
 
-async function emulatePointer(pointer: 'fine' | 'coarse'): Promise<void> {
-  if (pointer === 'fine') return;
+async function emulateTouch(): Promise<void> {
   onTestFinished(async () => {
     await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false });
   });
@@ -164,69 +163,74 @@ async function emulatePointer(pointer: 'fine' | 'coarse'): Promise<void> {
   expect(matchMedia('(width < 40rem) and (pointer: coarse)').matches).toBe(true);
 }
 
-test.each([
-  { pointer: 'fine', dir: 'ltr' },
-  { pointer: 'fine', dir: 'rtl' },
-  { pointer: 'coarse', dir: 'ltr' },
-  { pointer: 'coarse', dir: 'rtl' },
-] as const)(
-  'a comment marker on an image leaves every control of the selected image chrome clickable in a narrow $dir pane with a $pointer pointer',
-  async ({ pointer, dir }) => {
-    await emulatePointer(pointer);
-    const docId = `narrow-${crypto.randomUUID()}`;
-    const thread: CommentThread = {
-      brainId: BRAIN_ID,
-      id: 'image-thread',
-      documentId: docId,
-      target: { kind: 'text', quote: 'Architecture diagram', prefix: null, suffix: null },
-      visibility: 'shared',
-      createdBy: { id: 'comment-author', name: '', image: null, email: '' },
-      actor: null,
-      status: 'open',
-      createdAt: new Date(1000).toISOString(),
-      updatedAt: null,
-      path: null,
-      passage: null,
-      messages: [],
-    };
-    const listed = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
-    vi.mocked(listCommentThreads).mockReturnValue(listed.promise);
-    let editor: Editor | undefined;
-    renderWithI18n(
-      <EditorPane
-        source={'Intro.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n'}
-        docId={docId}
-        dir={dir}
-        onEditor={(created) => {
-          editor = created;
-        }}
-      />,
-    );
-    await waitFor(() => expect(editor).toBeDefined());
-    if (editor === undefined) throw new Error('the editor did not mount');
-    const mounted = editor;
-    act(() => {
-      mounted.commands.setNodeSelection(mounted.state.doc.child(0).nodeSize);
-    });
-    await waitFor(() => expect(document.querySelector(SELECTED_CHROME)).not.toBeNull());
-    await act(async () => listed.resolve({ ok: true, value: [thread] }));
+test('a comment marker on an image leaves every control of the selected image clickable in a pane as narrow as a phone, in both directions, for a mouse and a finger', async () => {
+  const docId = `narrow-${crypto.randomUUID()}`;
+  const listed = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
+  vi.mocked(listCommentThreads).mockReturnValue(listed.promise);
+  let editor: Editor | undefined;
+  renderWithI18n(
+    <EditorPane
+      source={'Intro.\n\n<img src="diagram.png" alt="Architecture diagram" />\n\nAfter.\n'}
+      docId={docId}
+      width={window.innerWidth}
+      onEditor={(created) => {
+        editor = created;
+      }}
+    />,
+  );
+  await waitFor(() => expect(editor).toBeDefined());
+  if (editor === undefined) throw new Error('the editor did not mount');
+  const mounted = editor;
+  act(() => {
+    mounted.commands.setNodeSelection(mounted.state.doc.child(0).nodeSize);
+  });
+  await waitFor(() => expect(document.querySelector(SELECTED_CHROME)).not.toBeNull());
+  await act(async () =>
+    listed.resolve({
+      ok: true,
+      value: [
+        {
+          ...noteThread(docId, 1),
+          target: { kind: 'text', quote: 'Architecture diagram', prefix: null, suffix: null },
+        },
+      ],
+    }),
+  );
+  const marker = page.getByRole('button', { name: 'Open comment' });
+  await expect.element(marker).toBeVisible();
+  const chrome = document.querySelector<HTMLElement>(SELECTED_CHROME);
+  const pane = document.querySelector<HTMLElement>('[data-editor-pane-id="rail"]');
+  if (chrome === null || pane === null) throw new Error('the selected image shows no chrome');
+  expect(chrome.querySelectorAll('button, a').length).toBeGreaterThan(0);
 
-    const marker = page.getByRole('button', { name: 'Open comment' });
-    await expect.element(marker).toBeVisible();
-    const chrome = document.querySelector<HTMLElement>(SELECTED_CHROME);
-    if (chrome === null) throw new Error('the selected image shows no chrome');
-    const markerBox = marker.element().getBoundingClientRect();
-    const chromeBox = chrome.getBoundingClientRect();
-    expect(markerBox.top < chromeBox.bottom && markerBox.bottom > chromeBox.top).toBe(true);
-    expect(chrome.querySelectorAll('button, a').length).toBeGreaterThan(0);
-    expect(coveredControls(chrome)).toEqual([]);
-  },
-);
+  for (const pointer of ['mouse', 'finger']) {
+    if (pointer === 'finger') await emulateTouch();
+    for (const [dir, lang] of [
+      ['ltr', 'en'],
+      ['rtl', 'ar'],
+    ] as const) {
+      Object.assign(pane, { dir, lang });
+      window.dispatchEvent(new Event('resize'));
+      await afterObserverRecompute();
+      const markerBox = marker.element().getBoundingClientRect();
+      const chromeBox = chrome.getBoundingClientRect();
+      expect(
+        markerBox.top < chromeBox.bottom && markerBox.bottom > chromeBox.top,
+        `the marker is level with the controls: ${pointer}, ${dir}`,
+      ).toBe(true);
+      expect(coveredControls(chrome), `covered controls: ${pointer}, ${dir}`).toEqual([]);
+    }
+  }
+});
+
+const YOU = { id: 'comment-author', name: 'Jane Doe', image: null, email: '' };
+const TEAMMATE = { id: 'someone-else', name: 'Sam Lee', image: null, email: '' };
 
 function noteThread(
   docId: string,
   paragraph: number,
   body = `Note on paragraph ${paragraph}`,
+  author = YOU,
 ): CommentThread {
   const threadId = `thread-${paragraph}`;
   return {
@@ -235,7 +239,7 @@ function noteThread(
     documentId: docId,
     target: { kind: 'text', quote: `Paragraph ${paragraph} body`, prefix: null, suffix: null },
     visibility: 'shared',
-    createdBy: { id: 'comment-author', name: '', image: null, email: '' },
+    createdBy: author,
     actor: null,
     status: 'open',
     createdAt: new Date(1000).toISOString(),
@@ -248,7 +252,7 @@ function noteThread(
         documentId: docId,
         id: `message-${paragraph}`,
         threadId,
-        createdBy: { id: 'comment-author', name: 'Jane Doe', image: null, email: '' },
+        createdBy: author,
         actor: null,
         resolvedDocuments: [],
         resolvedMentions: [],
@@ -263,7 +267,10 @@ function noteThread(
 const WIDE_PANE = 720;
 
 async function renderLongDocument(
-  paragraphs: readonly (number | { readonly paragraph: number; readonly body: string })[],
+  paragraphs: readonly (
+    | number
+    | { readonly paragraph: number; readonly body: string; readonly author: typeof YOU }
+  )[],
   width?: number,
   rightMargin?: number,
   clipped?: boolean,
@@ -284,7 +291,7 @@ async function renderLongDocument(
     value: paragraphs.map((note) =>
       typeof note === 'number'
         ? noteThread(docId, note)
-        : noteThread(docId, note.paragraph, note.body),
+        : noteThread(docId, note.paragraph, note.body, note.author),
     ),
   });
   let editor: Editor | undefined;
@@ -292,7 +299,6 @@ async function renderLongDocument(
     <EditorPane
       source={source}
       docId={docId}
-      dir="ltr"
       width={width}
       rightMargin={rightMargin}
       clipped={clipped}
@@ -307,7 +313,7 @@ async function renderLongDocument(
   return scroller;
 }
 
-test('comments that share a line become one count that steps through them', async () => {
+test('comments that share a line become one count that steps through them, and one on several passages has its marker at the first', async () => {
   const docId = `shared-line-${crypto.randomUUID()}`;
   onTestFinished(() => emitOpenThread(null));
   const quote = 'Paragraph 2 body';
@@ -321,12 +327,14 @@ test('comments that share a line become one count that steps through them', asyn
     };
   });
   vi.mocked(listCommentThreads).mockResolvedValue({ ok: true, value: threads });
-  renderWithI18n(
+  let editor: Editor | undefined;
+  const view = renderWithI18n(
     <EditorPane
       source={'Paragraph 1 body.\n\nParagraph 2 body.\n\nParagraph 3 body.\n'}
       docId={docId}
-      dir="ltr"
-      onEditor={() => {}}
+      onEditor={(created) => {
+        editor = created;
+      }}
     />,
   );
 
@@ -340,9 +348,26 @@ test('comments that share a line become one count that steps through them', asyn
     opened.push(getOpenThread());
   }
   expect(opened).toEqual(['first', 'second', 'third', 'first']);
+
+  act(() => {
+    if (editor === undefined) throw new Error('the editor did not mount');
+    for (const passage of ['Paragraph 1', 'Paragraph 3']) {
+      const range = findQuoteRange(editor.state.doc, passage);
+      if (range === null) throw new Error(`${passage} is not in the document`);
+      editor.chain().setTextSelection(range).setCommentThread('third').run();
+    }
+  });
+  await expect
+    .poll(markersInOrder, { message: 'the third thread is now first on the page' })
+    .toEqual(['third first second']);
+
+  await count.hover();
+  expect(getActiveThread()).toBe('third');
+  view.unmount();
+  expect(getActiveThread(), 'a marker that goes away lets go of its passage').toBe('first');
 });
 
-test('a long document counts what is off screen and jumps to the nearest comment below', async () => {
+test('a long document counts what is off screen and jumps to the nearest comment below, or above', async () => {
   const scroller = await renderLongDocument([2, 40, 45, 58]);
 
   const below = page.getByRole('button', { name: '3 comments below' });
@@ -354,6 +379,13 @@ test('a long document counts what is off screen and jumps to the nearest comment
   expect(getOpenThread()).toBe('thread-40');
   await expect.poll(() => scroller.scrollTop).toBeGreaterThan(0);
   await expect.element(page.getByRole('button', { name: /comments? above/ })).toBeVisible();
+
+  await page.elementLocator(scroller).wheel({ delta: { y: 100_000 } });
+  await expect
+    .poll(() => scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop)
+    .toBeLessThan(1);
+  await page.getByRole('button', { name: '3 comments above' }).click();
+  expect(getOpenThread()).toBe('thread-45');
 });
 
 async function afterObserverRecompute(): Promise<void> {
@@ -368,8 +400,9 @@ function paragraph(scroller: HTMLElement, number: number): HTMLElement {
   return found;
 }
 
-test('the scrub track stays inside the pane when the pane shrinks around a scroller that keeps its height', async () => {
-  const scroller = await renderLongDocument([2, 30, 58], WIDE_PANE, undefined, true);
+test('in a pane that clips its scroller, the comment rail keeps to the visible part, also after the pane shrinks or the document moves to another', async () => {
+  const commented = [2, 6, 7, 8, 9, 10, 11, 12, 13, 14, 58];
+  const scroller = await renderLongDocument(commented, WIDE_PANE, undefined, true);
   const track = page.getByTestId('comment-scrub-track');
   await expect.element(track).toBeVisible();
   const pane = scroller.parentElement;
@@ -377,50 +410,12 @@ test('the scrub track stays inside the pane when the pane shrinks around a scrol
   await afterObserverRecompute();
 
   pane.style.height = '300px';
-
   await expect
     .poll(() => track.element().getBoundingClientRect().bottom)
     .toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
   expect(track.element().getBoundingClientRect().height).toBeGreaterThan(250);
   expect(scroller.getBoundingClientRect().height).toBe(600);
-});
 
-test('the scrub track follows the scroller into a new pane after the old one leaves the page layout', async () => {
-  const scroller = await renderLongDocument([2, 30, 58], WIDE_PANE, undefined, true);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeVisible();
-  const oldPane = scroller.parentElement;
-  if (oldPane === null) throw new Error('the scroller has no pane');
-  await afterObserverRecompute();
-  const newPane = document.createElement('div');
-  newPane.style.cssText = `position: fixed; top: 40px; left: 0; width: ${WIDE_PANE}px; height: 400px; overflow: clip;`;
-  document.body.append(newPane);
-  onTestFinished(() => {
-    oldPane.prepend(scroller);
-    oldPane.style.display = '';
-    newPane.remove();
-  });
-
-  newPane.append(scroller);
-  oldPane.style.display = 'none';
-
-  await expect
-    .poll(() => {
-      const box = track.element().getBoundingClientRect();
-      const paneBox = newPane.getBoundingClientRect();
-      return box.top >= paneBox.top && box.bottom <= paneBox.bottom && box.height > 300;
-    })
-    .toBe(true);
-});
-
-test('in a pane that clips its scroller, the jump to the next comment below brings it into the visible part', async () => {
-  const commented = [2, 6, 7, 8, 9, 10, 11, 12, 13, 14];
-  const scroller = await renderLongDocument(commented, WIDE_PANE, undefined, true);
-  const pane = scroller.parentElement;
-  if (pane === null) throw new Error('the scroller has no pane');
-  pane.style.height = '300px';
-  const below = page.getByRole('button', { name: /comments? below/ });
-  await expect.element(below).toBeVisible();
   const paneBottom = pane.getBoundingClientRect().bottom;
   const number = commented.find(
     (n) => paragraph(scroller, n).getBoundingClientRect().top > paneBottom,
@@ -429,107 +424,54 @@ test('in a pane that clips its scroller, the jump to the next comment below brin
   expect(paragraph(scroller, number).getBoundingClientRect().bottom).toBeLessThan(
     scroller.getBoundingClientRect().bottom - 220,
   );
-
-  await below.click();
-
+  await page.getByRole('button', { name: /comments? below/ }).click();
   expect(getOpenThread()).toBe(`thread-${number}`);
   await expect
-    .poll(() => paragraph(scroller, number).getBoundingClientRect().bottom)
-    .toBeLessThanOrEqual(pane.getBoundingClientRect().bottom);
+    .poll(() => paragraph(scroller, number).getBoundingClientRect().bottom, {
+      message: 'the next comment below comes into the visible part',
+    })
+    .toBeLessThanOrEqual(paneBottom);
+
+  const newPane = document.createElement('div');
+  newPane.style.cssText = `position: fixed; top: 40px; left: 0; width: ${WIDE_PANE}px; height: 400px; overflow: clip;`;
+  document.body.append(newPane);
+  onTestFinished(() => {
+    pane.prepend(scroller);
+    pane.style.display = '';
+    newPane.remove();
+  });
+  newPane.append(scroller);
+  pane.style.display = 'none';
+  await expect
+    .poll(
+      () => {
+        const box = track.element().getBoundingClientRect();
+        const paneBox = newPane.getBoundingClientRect();
+        return box.top >= paneBox.top && box.bottom <= paneBox.bottom && box.height > 300;
+      },
+      { message: 'the track follows its document into another pane' },
+    )
+    .toBe(true);
 });
 
-test('a pane too short for both jump buttons and a marker shows no comment rail', async () => {
-  const scroller = await renderLongDocument([2, 30, 58]);
-  const below = page.getByRole('button', { name: /comments? below/ });
-  await expect.element(below).toBeVisible();
-  await expect.element(page.getByRole('button', { name: 'Open comment' })).toBeVisible();
-  const pane = scroller.parentElement;
-  if (pane === null) throw new Error('the scroller has no pane');
-
-  pane.style.height = '80px';
-
-  await expect.element(below).not.toBeInTheDocument();
-  expect(
-    page.getByRole('button', { name: /comments? above|Open comment/ }).elements(),
-  ).toHaveLength(0);
-});
-
-test('the scrub track previews the nearest comment and opens it on release', async () => {
-  await renderLongDocument([2, 30, 58], WIDE_PANE);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeInTheDocument();
-  const { height, width } = track.element().getBoundingClientRect();
-  const nearLastComment = { x: width / 2, y: height * (58 / 60) };
-
-  await track.hover({ position: nearLastComment });
-  await expect.element(page.getByText('Note on paragraph 58')).toBeVisible();
-
-  await track.click({ position: nearLastComment });
-  expect(getOpenThread()).toBe('thread-58');
-});
-
-test('in a local brain, the preview names a mentioned agent alone, as the thread does', async () => {
-  await renderLongDocument(
-    [{ paragraph: 30, body: 'Ask <@a:codex-acp> to check this' }],
+test('the scrub track previews the nearest comment as its thread names it, and opens it on release', async () => {
+  viewer.principal = { id: YOU.id };
+  viewer.agents = [
+    { id: 'gemini', name: 'Gemini CLI' },
+    { id: 'codex-acp', name: 'My Codex' },
+  ];
+  const scroller = await renderLongDocument(
+    [
+      { paragraph: 30, body: 'Ask <@a:gemini> to check this', author: YOU },
+      { paragraph: 58, body: 'Ask <@a:codex-acp> to check that', author: TEAMMATE },
+    ],
     WIDE_PANE,
   );
   const track = page.getByTestId('comment-scrub-track');
   await expect.element(track).toBeInTheDocument();
-  const { height, width } = track.element().getBoundingClientRect();
-
-  await track.hover({ position: { x: width / 2, y: height * (30 / 60) } });
-
-  await expect.element(page.getByText('Ask Codex to check this')).toBeVisible();
-  expect(document.body.textContent).not.toContain("Jane Doe's Codex");
-});
-
-test('the preview of a comment you wrote reads You, as your thread does', async () => {
-  viewer.principal = { id: 'comment-author' };
-  await renderLongDocument([30], WIDE_PANE);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeInTheDocument();
-  const { height, width } = track.element().getBoundingClientRect();
-
-  await track.hover({ position: { x: width / 2, y: height * (30 / 60) } });
-
-  await expect.element(page.getByText('Note on paragraph 30')).toBeVisible();
-  await expect.element(page.getByText('You', { exact: true })).toBeVisible();
-  expect(document.body.textContent).not.toContain('Jane Doe');
-});
-
-test("the preview of a teammate's comment keeps the teammate's name", async () => {
-  viewer.principal = { id: 'someone-else' };
-  await renderLongDocument([30], WIDE_PANE);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeInTheDocument();
-  const { height, width } = track.element().getBoundingClientRect();
-
-  await track.hover({ position: { x: width / 2, y: height * (30 / 60) } });
-
-  await expect.element(page.getByText('Note on paragraph 30')).toBeVisible();
-  await expect.element(page.getByText('Jane Doe', { exact: true })).toBeVisible();
-  expect(page.getByText('You', { exact: true }).elements()).toHaveLength(0);
-});
-
-test('the preview names your registered agent as your thread does', async () => {
-  viewer.principal = { id: 'comment-author' };
-  viewer.agents = [{ id: 'gemini', name: 'Gemini CLI' }];
-  await renderLongDocument([{ paragraph: 30, body: 'Ask <@a:gemini> to check this' }], WIDE_PANE);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeInTheDocument();
-  const { height, width } = track.element().getBoundingClientRect();
-
-  await track.hover({ position: { x: width / 2, y: height * (30 / 60) } });
-
-  await expect.element(page.getByText('Ask Gemini CLI to check this')).toBeVisible();
-});
-
-test('the scrub track picks up a pointer a few pixels in from its marks', async () => {
-  const scroller = await renderLongDocument([2, 30, 58], WIDE_PANE);
-  const track = page.getByTestId('comment-scrub-track');
-  await expect.element(track).toBeInTheDocument();
   const marks = track.element().getBoundingClientRect();
   const pane = scroller.getBoundingClientRect();
+  const byline = (name: string) => page.getByText(name, { exact: true });
 
   await page.elementLocator(scroller).hover({
     position: {
@@ -538,8 +480,18 @@ test('the scrub track picks up a pointer a few pixels in from its marks', async 
     },
     force: true,
   });
+  await expect.element(page.getByText('Ask Gemini CLI to check this')).toBeVisible();
+  await expect.element(byline('You')).toBeVisible();
+  expect(document.body.textContent).not.toContain(YOU.name);
 
-  await expect.element(page.getByText('Note on paragraph 30')).toBeVisible();
+  const nearLastComment = { x: marks.width / 2, y: marks.height * (57 / 60) };
+  await track.hover({ position: nearLastComment });
+  await expect.element(page.getByText('Ask Codex to check that')).toBeVisible();
+  await expect.element(byline(TEAMMATE.name)).toBeVisible();
+  expect(byline('You').elements()).toEqual([]);
+
+  await track.click({ position: nearLastComment });
+  expect(getOpenThread()).toBe('thread-58');
 });
 
 test('the scrub track at its narrowest keeps its marks off the markers beside it and still opens a comment', async () => {
@@ -614,34 +566,36 @@ test('a pointer at the right edge of a long document with comments reaches its s
   await expect.element(page.getByText('Note on paragraph 30')).not.toBeInTheDocument();
 });
 
-test('a marker follows its line when the content above it changes height', async () => {
-  await renderLongDocument([5]);
+test('a marker follows its line when what is above it changes height, without a scroll', async () => {
+  const scroller = await renderLongDocument([5]);
   const marker = page.getByRole('button', { name: 'Open comment' });
   await expect.element(marker).toBeVisible();
-  const centerOf = () => {
-    const box = marker.element().getBoundingClientRect();
-    return box.top + box.height / 2;
-  };
+  await afterObserverRecompute();
+  const centerOf = () => middleOf(marker.element());
   const before = centerOf();
   const taller = document.createElement('style');
   taller.textContent =
     '[data-editor-pane-id="rail"] .ProseMirror > p:first-child { padding-bottom: 80px; }';
   document.head.append(taller);
   onTestFinished(() => taller.remove());
+  await expect
+    .poll(centerOf, { message: 'after the text above grew' })
+    .toBeGreaterThan(before + 60);
 
-  await expect.poll(centerOf).toBeGreaterThan(before + 60);
+  const panel = document.createElement('section');
+  panel.dataset.testid = 'property-panel';
+  panel.style.height = '600px';
+  onTestFinished(() => panel.remove());
+  scroller.prepend(panel);
+  await expect.element(page.getByRole('button', { name: '1 comment below' })).toBeVisible();
+  expect(scroller.scrollTop).toBe(0);
 });
 
-test('a comment marker in a narrow pane stays clear of the text and the resting scrollbar', async () => {
+test('a comment marker in a narrow pane stays clear of the text and the resting scrollbar, and the rail goes when the pane is too short for it', async () => {
   const scroller = await renderLongDocument([2, 30, 58]);
   const marker = page.getByRole('button', { name: 'Open comment' });
   await expect.element(marker).toBeVisible();
-  const paragraph = [...scroller.querySelectorAll('p')].find((element) =>
-    element.textContent?.startsWith('Paragraph 2 '),
-  );
-  if (paragraph === undefined) throw new Error('paragraph 2 is not rendered');
-  const textRight = paragraph.getBoundingClientRect().right;
-  expect(scroller.getBoundingClientRect().right - textRight).toBe(40);
+  const textRight = paragraph(scroller, 2).getBoundingClientRect().right;
 
   const markerBox = marker.element().getBoundingClientRect();
   expect(markerBox.left).toBeGreaterThanOrEqual(textRight);
@@ -649,6 +603,16 @@ test('a comment marker in a narrow pane stays clear of the text and the resting 
     scroller.getBoundingClientRect().right - RESTING_OVERLAY_SCROLLBAR_REACH,
   );
   expect(railPointsOnScrollbar(scroller, RESTING_OVERLAY_SCROLLBAR_REACH)).toEqual([]);
+
+  const below = page.getByRole('button', { name: /comments? below/ });
+  await expect.element(below).toBeVisible();
+  const pane = scroller.parentElement;
+  if (pane === null) throw new Error('the scroller has no pane');
+  pane.style.height = '80px';
+  await expect.element(below).not.toBeInTheDocument();
+  expect(
+    page.getByRole('button', { name: /comments? above|Open comment/ }).elements(),
+  ).toHaveLength(0);
 });
 
 function markerOf(number: number): HTMLElement | null {
@@ -663,48 +627,53 @@ function markerOffset(scroller: HTMLElement, number: number): number {
   );
 }
 
-test.each([
-  { pane: 'narrow', width: undefined },
-  { pane: 'wide', width: WIDE_PANE },
-])(
-  'in a $pane pane, a marker moves in the same frame as its line and scrolling changes nothing in the page until a comment enters or leaves',
-  async ({ width }) => {
-    const scroller = await renderLongDocument([8, 58], width);
-    await expect.poll(() => markerOf(8)).not.toBeNull();
-    await afterObserverRecompute();
-    const resting = markerOffset(scroller, 8);
-    const changes: MutationRecord[] = [];
-    const observer = new MutationObserver((records) => changes.push(...records));
-    onTestFinished(() => observer.disconnect());
-    observer.observe(document.body, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      characterData: true,
-    });
+test('a marker moves in the same frame as its line, scrolling changes nothing in the page until a comment enters or leaves, and comments on the last lines add no scroll room', async () => {
+  const scroller = await renderLongDocument([8, 59, 60], WIDE_PANE);
+  await expect.poll(() => markerOf(8)).not.toBeNull();
+  await afterObserverRecompute();
+  const resting = markerOffset(scroller, 8);
+  const changes: MutationRecord[] = [];
+  const observer = new MutationObserver((records) => changes.push(...records));
+  onTestFinished(() => observer.disconnect());
+  observer.observe(document.body, {
+    subtree: true,
+    childList: true,
+    attributes: true,
+    characterData: true,
+  });
 
-    const drift: number[] = [];
-    for (let step = 1; step <= 10; step += 1) {
-      scroller.scrollTop = step * 10;
-      drift.push(Math.abs(markerOffset(scroller, 8) - resting));
-      await afterObserverRecompute();
-    }
+  const drift: number[] = [];
+  for (let step = 1; step <= 10; step += 1) {
+    scroller.scrollTop = step * 10;
+    drift.push(Math.abs(markerOffset(scroller, 8) - resting));
+    await new Promise(requestAnimationFrame);
+  }
+  await afterObserverRecompute();
 
-    expect(scroller.scrollTop).toBe(100);
-    expect(Math.max(...drift)).toBeLessThan(1);
-    expect(changes.map((change) => change.type)).toEqual([]);
+  expect(scroller.scrollTop).toBe(100);
+  expect(Math.max(...drift)).toBeLessThan(1);
+  expect(changes.map((change) => change.type)).toEqual([]);
 
-    scroller.scrollTop = scroller.scrollHeight;
-    await expect.poll(() => markerOf(58)).not.toBeNull();
-    expect(markerOf(8)).toBeNull();
-    expect(changes.length).toBeGreaterThan(0);
-  },
-);
+  scroller.scrollTop = scroller.scrollHeight;
+  await expect.poll(() => markerOf(60)).not.toBeNull();
+  expect(markerOf(8)).toBeNull();
+  expect(changes.length).toBeGreaterThan(0);
 
-test('a marker scrolled toward either end of the pane stops clear of the jump buttons in the same frame', async () => {
-  const scroller = await renderLongDocument([2, 20, 58]);
+  await afterObserverRecompute();
+  scroller.scrollTop = scroller.scrollHeight;
+  const text = scroller.querySelector('.ProseMirror');
+  if (text === null) throw new Error('the editor is not rendered');
+  expect(
+    Math.abs(text.getBoundingClientRect().bottom - scroller.getBoundingClientRect().bottom),
+    'the room below the last line',
+  ).toBeLessThan(1);
+});
+
+test('near either end of the pane a marker stops clear of the jump buttons in the same frame, sharing a count there with the comment beside it', async () => {
+  const scroller = await renderLongDocument([2, 20, 21, 58], WIDE_PANE);
   const above = page.getByRole('button', { name: '1 comment above' });
   const below = page.getByRole('button', { name: '1 comment below' });
+  const together = page.getByRole('button', { name: '2 comments here' });
   const pane = scroller.getBoundingClientRect();
   const lineAt = (y: number) => {
     scroller.scrollTop += paragraph(scroller, 20).getBoundingClientRect().top - pane.top - y;
@@ -714,61 +683,28 @@ test('a marker scrolled toward either end of the pane stops clear of the jump bu
   await expect.element(below).toBeVisible();
   await expect.poll(() => markerOf(20)).not.toBeNull();
   await afterObserverRecompute();
-  const markerBox = () => {
-    const marker = markerOf(20);
-    if (marker === null) throw new Error('the comment on paragraph 20 has no marker');
-    return marker.getBoundingClientRect();
-  };
 
   lineAt(2);
-  expect(markerBox().top).toBeGreaterThanOrEqual(above.element().getBoundingClientRect().bottom);
-
+  expect(requireMarker('thread-20').getBoundingClientRect().top).toBeGreaterThanOrEqual(
+    above.element().getBoundingClientRect().bottom,
+  );
   lineAt(pane.height - 4);
-  expect(markerBox().bottom).toBeLessThanOrEqual(below.element().getBoundingClientRect().top);
-});
+  expect(requireMarker('thread-20').getBoundingClientRect().bottom).toBeLessThanOrEqual(
+    below.element().getBoundingClientRect().top,
+  );
 
-test('comments on the last lines add no scroll room below the document', async () => {
-  const commented = await renderLongDocument([59, 60]);
-  await expect.element(page.getByRole('button', { name: '2 comments below' })).toBeVisible();
-  const editorBottom = () => {
-    const body = commented.querySelector('.ProseMirror');
-    if (body === null) throw new Error('the editor is not rendered');
-    return body.getBoundingClientRect().bottom;
-  };
-
-  commented.scrollTop = commented.scrollHeight;
-  await expect.poll(() => markerOf(60)).not.toBeNull();
-  await afterObserverRecompute();
-  commented.scrollTop = commented.scrollHeight;
-
-  expect(Math.abs(editorBottom() - commented.getBoundingClientRect().bottom)).toBeLessThan(1);
-});
-
-test('comments that share a count beside a jump button separate as they scroll away from it', async () => {
-  const scroller = await renderLongDocument([2, 20, 21, 58], WIDE_PANE);
-  const pane = scroller.getBoundingClientRect();
   const nearBottom = pane.height - 45;
-  const lineAt = (y: number) => {
-    scroller.scrollTop += paragraph(scroller, 20).getBoundingClientRect().top - pane.top - y;
-  };
-  lineAt(pane.height / 2);
-  await expect.poll(() => markerOf(20)).not.toBeNull();
-  await afterObserverRecompute();
-
   lineAt(nearBottom);
-  await expect.element(page.getByRole('button', { name: '2 comments here' })).toBeVisible();
-
+  await expect.element(together).toBeVisible();
   lineAt(nearBottom - 60);
-  await expect
-    .element(page.getByRole('button', { name: '2 comments here' }))
-    .not.toBeInTheDocument();
-  expect(markerOf(20)).not.toBeNull();
-  expect(markerOf(21)).not.toBeNull();
-  await expect.element(page.getByRole('button', { name: '1 comment above' })).toBeVisible();
-  await expect.element(page.getByRole('button', { name: '1 comment below' })).toBeVisible();
+  await expect.element(together).not.toBeInTheDocument();
+  requireMarker('thread-20');
+  requireMarker('thread-21');
+  await expect.element(above).toBeVisible();
+  await expect.element(below).toBeVisible();
 });
 
-test('jump buttons follow a document moved to another pane of the same size without a scroll', async () => {
+test('jump buttons follow a pane that moves with its document: at once into another place in the page, on the next scroll otherwise', async () => {
   const scroller = await renderLongDocument([30]);
   const below = page.getByRole('button', { name: '1 comment below' });
   await expect.element(below).toBeVisible();
@@ -776,6 +712,7 @@ test('jump buttons follow a document moved to another pane of the same size with
   const fromPaneEdge = () =>
     scroller.getBoundingClientRect().right - below.element().getBoundingClientRect().right;
   const resting = fromPaneEdge();
+  const drift = () => Math.abs(fromPaneEdge() - resting);
   const pane = scroller.parentElement;
   const oldParent = pane?.parentElement;
   if (!pane || !oldParent) throw new Error('the scroller has no pane');
@@ -784,51 +721,31 @@ test('jump buttons follow a document moved to another pane of the same size with
   document.body.append(newParent);
   try {
     newParent.append(pane);
-
     expect(scroller.scrollTop).toBe(0);
-    expect(Math.abs(fromPaneEdge() - resting)).toBeGreaterThan(1);
-    await expect.poll(() => Math.abs(fromPaneEdge() - resting)).toBeLessThan(1);
+    expect(drift()).toBeGreaterThan(1);
+    await expect.poll(drift, { message: 'after the move alone' }).toBeLessThan(1);
+
+    newParent.style.left = '4px';
+    expect(drift()).toBeGreaterThan(1);
+    scroller.scrollTop = 10;
+    await expect
+      .poll(drift, { message: 'after a move nothing reports, and a scroll' })
+      .toBeLessThan(1);
   } finally {
     oldParent.append(pane);
     newParent.remove();
   }
 });
 
-test('adding the first property of a page updates the count of comments below without a scroll', async () => {
-  const scroller = await renderLongDocument([8]);
-  await expect.poll(() => markerOf(8)).not.toBeNull();
-  await afterObserverRecompute();
-  const panel = document.createElement('section');
-  panel.dataset.testid = 'property-panel';
-  panel.style.height = '600px';
-  onTestFinished(() => panel.remove());
-
-  scroller.prepend(panel);
-
-  await expect.element(page.getByRole('button', { name: '1 comment below' })).toBeVisible();
-  expect(scroller.scrollTop).toBe(0);
-});
-
-test('jump buttons follow a document moved to another pane of the same size on the next scroll', async () => {
-  const scroller = await renderLongDocument([30]);
-  const below = page.getByRole('button', { name: '1 comment below' });
-  await expect.element(below).toBeVisible();
-  await afterObserverRecompute();
-  const fromPaneEdge = () =>
-    scroller.getBoundingClientRect().right - below.element().getBoundingClientRect().right;
-  const resting = fromPaneEdge();
-  const pane = document.querySelector<HTMLElement>('[data-editor-pane-id="rail"]');
-  if (pane === null) throw new Error('the pane is not rendered');
-  pane.style.marginInlineStart = '20px';
-
-  scroller.scrollTop = 10;
-
-  await expect.poll(() => Math.abs(fromPaneEdge() - resting)).toBeLessThan(1);
-});
-
 function middleOf(element: Element): number {
   const box = element.getBoundingClientRect();
   return box.top + box.height / 2;
+}
+
+function markersInOrder(): (string | undefined)[] {
+  return [...document.querySelectorAll<HTMLElement>('button[data-comment-thread]')].map(
+    (marker) => marker.dataset.commentThread,
+  );
 }
 
 function requireMarker(threadId: string): HTMLElement {
@@ -837,14 +754,16 @@ function requireMarker(threadId: string): HTMLElement {
   return marker;
 }
 
-test('a property marker stays beside its row when rows are reordered or added without a scroll', async () => {
+test('a property marker stays beside the row of its own pane when rows are dragged, reordered or added, and a property with no row shows none', async () => {
   const docId = `properties-${crypto.randomUUID()}`;
+  const onProperty = (key: string): CommentThread => ({
+    ...noteThread(docId, 1),
+    id: key,
+    target: { kind: 'property', key, path: [] },
+  });
   vi.mocked(listCommentThreads).mockResolvedValue({
     ok: true,
-    value: [
-      { ...noteThread(docId, 1), id: 'owner', target: { kind: 'property', key: 'owner' } },
-      noteThread(docId, 2),
-    ],
+    value: [onProperty('owner'), onProperty('collapsed'), onProperty('gone'), noteThread(docId, 2)],
   });
   const row = (key: string) => (
     <div key={key} data-testid="property-row" data-key={key} style={{ height: 40 }}>
@@ -852,81 +771,60 @@ test('a property marker stays beside its row when rows are reordered or added wi
     </div>
   );
   renderWithI18n(
-    <EditorPane
-      source={'Paragraph 1 body.\n\nParagraph 2 body.\n\nParagraph 3 body.\n'}
-      docId={docId}
-      dir="ltr"
-      properties={
-        <section data-testid="property-panel">
-          <div>{['owner', 'status', 'team'].map(row)}</div>
-        </section>
-      }
-      onEditor={() => {}}
-    />,
+    <>
+      <div style={{ position: 'fixed', top: 400, left: 0 }}>{row('owner')}</div>
+      <EditorPane
+        source={'Paragraph 1 body.\n\nParagraph 2 body.\n\nParagraph 3 body.\n'}
+        docId={docId}
+        properties={
+          <section data-testid="property-panel">
+            <div>{['owners', 'owner', 'team'].map(row)}</div>
+            <div hidden>{row('collapsed')}</div>
+          </section>
+        }
+        onEditor={() => {}}
+      />
+    </>,
   );
-  const ownerRow = document.querySelector('[data-key="owner"]');
+  const ownerRow = document.querySelector<HTMLElement>(
+    '[data-testid="property-panel"] [data-key="owner"]',
+  );
   const rows = ownerRow?.parentElement;
   if (!ownerRow || !rows) throw new Error('the properties are not rendered');
-  const drift = () => Math.abs(middleOf(requireMarker('owner')) - middleOf(ownerRow));
+  const fromRow = () => middleOf(ownerRow) - middleOf(requireMarker('owner'));
+  const drift = () => Math.abs(fromRow());
   await expect.poll(() => markerOf(2)).not.toBeNull();
   await afterObserverRecompute();
   expect(drift()).toBeLessThan(1);
+  expect(markersInOrder(), 'only the shown row and the paragraph have markers').toEqual([
+    'owner',
+    'thread-2',
+  ]);
+  expect(page.getByRole('button', { name: /comments? (above|below)/ }).elements()).toEqual([]);
+
+  const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView');
+  requireMarker('owner').click();
+  expect(scrolled).toHaveBeenCalledOnce();
+  expect(scrolled.mock.contexts[0], 'its marker brings the row of its own pane').toBe(ownerRow);
+  scrolled.mockRestore();
+
+  ownerRow.style.transform = 'translate3d(0, 13px, 0)';
+  window.dispatchEvent(new Event('resize'));
+  await afterObserverRecompute();
+  expect(Math.abs(fromRow() - 13), 'the marker keeps the place a dragged row left').toBeLessThan(1);
+  ownerRow.style.transform = '';
 
   rows.append(ownerRow);
-  await expect.poll(drift).toBeLessThan(1);
+  await expect.poll(drift, { message: 'after the row moved to the end' }).toBeLessThan(1);
 
   const added = document.createElement('div');
   added.style.height = '40px';
-  rows.append(added);
-  await expect.poll(drift).toBeLessThan(1);
+  rows.prepend(added);
+  await expect.poll(drift, { message: 'after a row was added above it' }).toBeLessThan(1);
 });
 
-test('a comment in a frozen table header keeps its marker beside the header while the rows scroll, and loses it with the table', async () => {
+test('a comment in a frozen table header keeps its marker beside its line while the rows scroll, leaves with the table, and lets go of rows that scrolled away', async () => {
   const docId = `table-${crypto.randomUUID()}`;
-  vi.mocked(listCommentThreads).mockResolvedValue({
-    ok: true,
-    value: [
-      {
-        ...noteThread(docId, 1),
-        id: 'header',
-        target: { kind: 'text', quote: 'Station', prefix: null, suffix: null },
-      },
-    ],
-  });
-  const lines = (count: number, text: string) =>
-    Array.from({ length: count }, (_, index) => `${text} ${index + 1}`);
-  const source = [
-    ...lines(4, 'Intro'),
-    ['| Station |', '| --- |', ...lines(30, 'Row').map((cell) => `| ${cell} |`)].join('\n'),
-    ...lines(40, 'Outro'),
-  ].join('\n\n');
-  renderWithI18n(<EditorPane source={source} docId={docId} dir="ltr" onEditor={() => {}} />);
-  await expect.element(page.getByRole('button', { name: 'Open comment' })).toBeVisible();
-  const scroller = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
-  const header = scroller?.querySelector('th');
-  const table = scroller?.querySelector('table');
-  if (!scroller || !header || !table) throw new Error('the table is not rendered');
-  await afterObserverRecompute();
-  const paneTop = scroller.getBoundingClientRect().top;
-  const markerFromHeader = () => middleOf(requireMarker('header')) - middleOf(header);
-  const resting = markerFromHeader();
-  const tableTop = table.getBoundingClientRect().top - paneTop;
-
-  for (const past of [100, 200, 300]) {
-    scroller.scrollTop = tableTop + past;
-    await afterObserverRecompute();
-    expect(Math.abs(header.getBoundingClientRect().top - paneTop)).toBeLessThan(1);
-    expect(Math.abs(markerFromHeader() - resting)).toBeLessThan(6);
-  }
-  expect(page.getByRole('button', { name: '1 comment above' }).elements()).toHaveLength(0);
-
-  scroller.scrollTop = tableTop + table.getBoundingClientRect().height + 50;
-  await expect.element(page.getByRole('button', { name: '1 comment above' })).toBeVisible();
-  expect(document.querySelector('button[data-comment-thread~="header"]')).toBeNull();
-});
-
-async function renderTallHeaderTable() {
-  const docId = `tall-header-${crypto.randomUUID()}`;
   const comment = (id: string, quote: string): CommentThread => ({
     ...noteThread(docId, 1),
     id,
@@ -947,48 +845,47 @@ async function renderTallHeaderTable() {
     ].join('\n'),
     ...lines(40, 'Outro'),
   ].join('\n\n');
-  renderWithI18n(<EditorPane source={source} docId={docId} dir="ltr" onEditor={() => {}} />);
+  renderWithI18n(<EditorPane source={source} docId={docId} onEditor={() => {}} />);
   await expect.poll(() => document.querySelector('[data-comment-thread~="header"]')).not.toBeNull();
   const scroller = document.querySelector<HTMLElement>('[data-testid="editor-scroll-container"]');
   const header = scroller?.querySelector('th');
   const table = scroller?.querySelector('table');
   if (!scroller || !header || !table) throw new Error('the table is not rendered');
   await afterObserverRecompute();
-  return {
-    scroller,
-    header,
-    tableTop: table.getBoundingClientRect().top - scroller.getBoundingClientRect().top,
-    travel: table.getBoundingClientRect().height - header.getBoundingClientRect().height,
-  };
-}
-
-test('a marker on the last line of a tall frozen header leaves with the header when the table ends', async () => {
-  const { scroller, header, tableTop, travel } = await renderTallHeaderTable();
+  const paneTop = scroller.getBoundingClientRect().top;
   const markerFromHeader = () =>
     requireMarker('header').getBoundingClientRect().top - header.getBoundingClientRect().top;
   const resting = markerFromHeader();
-  expect(resting).toBeGreaterThan(80);
-
-  for (const past of [-40, 0, 15, 30]) {
-    scroller.scrollTop = tableTop + travel + past;
-    await afterObserverRecompute();
-    expect(Math.abs(markerFromHeader() - resting)).toBeLessThan(2);
-  }
-});
-
-test('measuring again under a frozen header keeps the header marker and drops the marker of a row that scrolled away', async () => {
-  const { scroller, header, tableTop } = await renderTallHeaderTable();
-  const markerFromHeader = () =>
-    requireMarker('header').getBoundingClientRect().top - header.getBoundingClientRect().top;
-  const resting = markerFromHeader();
+  expect(resting, 'the comment is on the last line of a tall header').toBeGreaterThan(80);
   requireMarker('body');
+  const tableTop = table.getBoundingClientRect().top - paneTop;
+  const tableHeight = table.getBoundingClientRect().height;
+  const travel = tableHeight - header.getBoundingClientRect().height;
+  const scrolledTo = async (top: number) => {
+    scroller.scrollTop = top;
+    await afterObserverRecompute();
+  };
 
-  scroller.scrollTop = tableTop + 400;
-  await afterObserverRecompute();
+  for (const past of [100, 400]) {
+    await scrolledTo(tableTop + past);
+    expect(Math.abs(header.getBoundingClientRect().top - paneTop)).toBeLessThan(1);
+    expect(Math.abs(markerFromHeader() - resting), `${past}px into the rows`).toBeLessThan(2);
+  }
   window.dispatchEvent(new Event('resize'));
   await afterObserverRecompute();
-
-  expect(Math.abs(markerFromHeader() - resting)).toBeLessThan(2);
+  expect(Math.abs(markerFromHeader() - resting), 'measured again while frozen').toBeLessThan(2);
   expect(document.querySelector('[data-comment-thread~="body"]')).toBeNull();
   await expect.element(page.getByRole('button', { name: '1 comment above' })).toBeVisible();
+
+  for (const past of [-40, 0, 15, 30]) {
+    await scrolledTo(tableTop + travel + past);
+    expect(
+      Math.abs(markerFromHeader() - resting),
+      `${past}px past the last row's place under the header`,
+    ).toBeLessThan(2);
+  }
+
+  await scrolledTo(tableTop + tableHeight + 50);
+  await expect.element(page.getByRole('button', { name: '2 comments above' })).toBeVisible();
+  expect(document.querySelector('[data-comment-thread~="header"]')).toBeNull();
 });

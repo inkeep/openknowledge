@@ -1,9 +1,14 @@
 import type { CommentMessage, CommentThread } from '@inkeep/openknowledge-core/comments-api';
-import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
-import { afterEach, expect, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { useState } from 'react';
+import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { page, userEvent } from 'vitest/browser';
+import { setCommentsAvailable } from '@/comments/provider';
+import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { Command } from '@/components/ui/command';
+import { currentRoute } from '@/lib/app-route';
+import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+import { CommandPalette } from './CommandPalette';
 import { CommandPaletteCommentResults } from './CommandPaletteCommentResults';
 
 const viewer = vi.hoisted(() => ({
@@ -15,19 +20,29 @@ vi.mock('@/editor/DocumentContext', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/editor/DocumentContext')>()),
   useOptionalDocumentContext: () =>
     viewer.principal === null ? null : { principal: viewer.principal },
+  useDocumentContext: () => ({
+    activePath: 'notes.md',
+    activeTarget: { kind: 'doc', target: 'notes.md', documentPath: 'notes.md' },
+  }),
+  useOpenBlobRunner: () => null,
+}));
+vi.mock('@/components/PageListContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/PageListContext')>()),
+  usePageList: () => pageListDouble(),
+}));
+vi.mock('@/components/handoff/useHandoffDispatch', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/components/handoff/useHandoffDispatch')>()),
+  useHandoffDispatch: () => ({ dispatch: async () => {} }),
 }));
 vi.mock('@/comments/v1-store', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/comments/v1-store')>()),
-  useCommentThreads: () => ({
+  useCommentThreads: (documentId: string | null) => ({
     status: viewer.status,
-    threads: viewer.threads,
+    threads: documentId === null ? viewer.threads : [],
     refreshing: viewer.status === 'cached',
     failure: null,
   }),
 }));
-
-const BRAIN_ID = parseDeviceBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3302');
-if (BRAIN_ID === undefined) throw new Error('the fixture brain id was refused');
 
 const LOCAL_USER = { id: 'principal-me', name: 'Local User', image: null, email: '' };
 
@@ -40,7 +55,7 @@ function messageOf(
   body: string,
 ): CommentMessage {
   return {
-    brainId: BRAIN_ID,
+    brainId: FIXTURE_BRAIN_ID,
     documentId: 'doc-1',
     id,
     threadId: 'thread-1',
@@ -58,7 +73,7 @@ function threadOf(messages: CommentMessage[]): CommentThread {
   const [first] = messages;
   if (first === undefined) throw new Error('a thread needs a message');
   return {
-    brainId: BRAIN_ID,
+    brainId: FIXTURE_BRAIN_ID,
     id: 'thread-1',
     documentId: 'doc-1',
     target: { kind: 'document' },
@@ -169,4 +184,54 @@ test('a match in a reply names who wrote that reply, not who started the thread'
   expect(text).toContain('Try: keeps your team on the same page.');
   expect(text).toContain('Claude');
   expect(text).not.toContain('You');
+});
+
+function Palette() {
+  const [open, setOpen] = useState(true);
+  return <CommandPalette open={open} onOpenChange={setOpen} />;
+}
+
+test('Cmd+K searches the comments of the whole brain by a badge that comes and goes, and opens the thread it finds', async () => {
+  const address = window.location.href;
+  setCommentsAvailable(true);
+  vi.stubGlobal('fetch', async () => Response.json({ items: [], skills: [], truncated: false }));
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    setCommentsAvailable(false);
+    window.history.replaceState(null, '', address);
+  });
+  const found = threadBy(null);
+  viewer.threads = [
+    { ...found, id: 'thread-2', messages: [messageOf('message-2', LOCAL_USER, null, 'Other.')] },
+    found,
+  ];
+  renderWithI18n(<Palette />);
+  const palette = page.getByRole('dialog', { name: 'Workspace Command Palette' });
+  const input = palette.getByRole('combobox');
+  const filter = palette.getByRole('button', { name: 'In comments', exact: true });
+  const badge = palette.getByTestId('command-palette-badge-comment');
+
+  await expect.element(input).toHaveFocus();
+  await userEvent.keyboard('comment:');
+  await expect.element(badge).toBeVisible();
+  await expect.element(input).toHaveValue('');
+  await expect.element(filter).toHaveAttribute('aria-pressed', 'true');
+  await userEvent.keyboard('{Backspace}');
+  await expect.element(badge).not.toBeInTheDocument();
+  await expect.element(filter).toHaveAttribute('aria-pressed', 'false');
+
+  await filter.click();
+  await expect.element(badge).toBeVisible();
+  await expect.element(input).toHaveFocus();
+  await expect.element(input).toHaveAttribute('placeholder', 'Search comments');
+  await userEvent.keyboard('shorter');
+  await expect.element(palette.getByText('Comments matching "shorter"')).toBeVisible();
+  const row = palette.getByTestId('command-palette-comment-thread-1');
+  await expect.element(row).toMatchTextContent('Can we make this line shorter?');
+  await expect.element(row).toMatchTextContent('Product notes.md');
+  await expect.element(palette.getByTestId(/^command-palette-comment-/)).toHaveLength(1);
+
+  await userEvent.keyboard('{Enter}');
+  await expect.element(palette).not.toBeInTheDocument();
+  expect(currentRoute()).toBe('#/?thread=thread-1');
 });

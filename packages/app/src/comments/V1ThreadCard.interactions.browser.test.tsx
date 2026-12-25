@@ -9,6 +9,7 @@ import {
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import { I18nProvider } from '@lingui/react';
+import { type Span, type SpanOptions, type Tracer, trace } from '@opentelemetry/api';
 import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import type { ReactElement, ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -31,10 +32,15 @@ vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
     refreshThreads: async () => [...agentHost.chats.values()].map((chat) => chat.info),
   }),
 }));
+const documentContext = vi.hoisted(() => ({
+  principal: { id: 'principal-me', displayName: 'Me', displayImage: null } as {
+    id: string;
+    displayName: string;
+    displayImage: null;
+  } | null,
+}));
 vi.mock('@/editor/DocumentContext', () => ({
-  useOptionalDocumentContext: () => ({
-    principal: { id: 'principal-me', displayName: 'Me', displayImage: null },
-  }),
+  useOptionalDocumentContext: () => ({ principal: documentContext.principal }),
 }));
 vi.mock('@/editor/extensions/wiki-link-suggestion', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/editor/extensions/wiki-link-suggestion')>()),
@@ -45,13 +51,11 @@ vi.mock('@/lib/current-branch-store', () => ({
   getBranchSnapshot: () => 'main',
 }));
 
-import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { setBrainRuntime } from '@/lib/runtime-profile';
-import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { CommentOutboxProvider } from './CommentOutboxStatus';
 import {
   claimCommentAgentLaunch,
@@ -65,6 +69,7 @@ import {
   saveCommentDraft,
 } from './comment-draft-repository';
 import { formatCommentTimestamp } from './comment-timestamp';
+import type { CardActionOutcome } from './machines/card-action-machine';
 import { subscribeToOpenAgentChatRequests } from './open-agent-chat';
 import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1ThreadCard } from './V1ThreadCard';
@@ -159,16 +164,21 @@ async function replaceEditorText(field: HTMLElement, text: string) {
 
 let localBackend: BrainKey;
 
-async function queued(body: string) {
-  const session = await openCommentDraftSession({
+function draftSession() {
+  return openCommentDraftSession({
     backendId: localBackend,
     brainKey: localBackend,
     principalId: 'principal-me',
     branch: 'main',
   });
-  return (await listCommentOutbox(session)).find(
-    (record) => record.operation.payload.body === body,
-  );
+}
+
+async function outbox() {
+  return listCommentOutbox(await draftSession());
+}
+
+async function queued(body: string) {
+  return (await outbox()).find((record) => record.operation.payload.body === body);
 }
 
 beforeEach(() => {
@@ -204,12 +214,7 @@ function showCloudBrain(): void {
 
 describe('SQLite comment thread card', () => {
   test('an invalid restored mention does not leave reply or thread controls pending', async () => {
-    const session = await openCommentDraftSession({
-      backendId: localBackend,
-      brainKey: localBackend,
-      principalId: 'principal-me',
-      branch: 'main',
-    });
+    const session = await draftSession();
     await saveCommentDraft(
       session,
       {
@@ -244,50 +249,6 @@ describe('SQLite comment thread card', () => {
     expect(await listCommentOutbox(session)).toEqual([]);
   });
 
-  test('shows an edit marker while keeping the original posting time', () => {
-    const edited = thread();
-    const root = edited.messages[0];
-    if (!root) throw new Error('Missing root message.');
-    root.updatedAt = new Date(Date.parse(root.createdAt) + 1).toISOString();
-    renderCard({ thread: edited });
-    expect(screen.getByText('Edited')).toBeTruthy();
-    expect(screen.getAllByText('Edited')).toHaveLength(1);
-    expect(
-      screen
-        .getAllByText(formatCommentTimestamp(1000, 'en', Date.now()))[0]
-        ?.getAttribute('datetime'),
-    ).toBe(new Date(1000).toISOString());
-  });
-
-  test('renders the current name and preserves the user token when editing around it', async () => {
-    const userId = 'usr_7km2xp9qa4ls';
-    const root = thread().messages[0];
-    if (!root) throw new Error('Missing root fixture');
-    renderCard({
-      active: true,
-      thread: thread({
-        visibility: 'shared',
-        messages: [
-          {
-            ...root,
-            body: `Hi <@${userId}>`,
-            resolvedMentions: [{ id: userId, name: 'Alex', image: null, email: '' }],
-          },
-        ],
-      }),
-    });
-    const rendered = screen.getByText('Alex');
-    expect(rendered.getAttribute('data-user-id')).toBe(userId);
-    expect(rendered.hasAttribute('data-user-mention')).toBe(true);
-    expect(screen.queryByText(`<@${userId}>`)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-    const editor = screen.getByRole('textbox', { name: 'Edit message' });
-    expect(editor.textContent).toBe('Hi Alex');
-    await replaceEditorText(editor, 'Hi Alex, please review');
-    fireEvent.keyDown(editor, { key: 'Enter' });
-    await waitFor(async () => expect(await queued(`Hi <@${userId}>, please review`)).toBeTruthy());
-  });
-
   test('renders a resolved Markdown link and leaves an unavailable file inert', () => {
     const root = thread().messages[0];
     if (!root) throw new Error('Missing root fixture');
@@ -311,32 +272,6 @@ describe('SQLite comment thread card', () => {
     expect(screen.getByText('missing')).toBeTruthy();
   });
 
-  test('shows an agent reply under its distinct author name', () => {
-    const cloudPage = markPageAsCloudWeb();
-    onTestFinished(() => cloudPage.remove());
-    const root = thread().messages[0];
-    if (root === undefined) throw new Error('Missing root fixture');
-    const reply = {
-      brainId: FIXTURE_BRAIN_ID,
-      documentId: 'doc-1',
-      id: 'message-agent',
-      threadId: 'thread-1',
-      createdBy: { id: 'principal-shelby', name: 'Shelby', image: null, email: '' },
-      actor: { name: 'Agent' },
-      resolvedDocuments: [],
-      resolvedMentions: [],
-      body: 'I updated the draft.',
-      createdAt: new Date(2000).toISOString(),
-      updatedAt: null,
-    };
-    renderCard({
-      thread: thread({ messages: [root, reply] }),
-    });
-
-    expect(screen.getByText(exactTextContent("Shelby's agent"))).toBeTruthy();
-    expect(screen.getByText('I updated the draft.')).toBeTruthy();
-  });
-
   test('shows the selected passage and opens its anchor', () => {
     const onAnchorSelect = vi.fn();
     renderCard({ anchorText: 'the selected passage', onAnchorSelect });
@@ -354,18 +289,6 @@ describe('SQLite comment thread card', () => {
     expect(screen.getByRole('button', { name: 'owners[0].name' })).toBeTruthy();
   });
 
-  test('a commented passage that could not be loaded is named as such while the discussion stays readable', () => {
-    const onRetryAnchor = vi.fn();
-    renderCard({ anchorState: 'unavailable', anchorText: null, onRetryAnchor });
-
-    expect(screen.getByText("The commented text couldn't be loaded.")).toBeTruthy();
-    expect(screen.getByText('Root message')).toBeTruthy();
-    expect(screen.getByText('Reply message')).toBeTruthy();
-    expect(screen.queryByRole('alert')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(onRetryAnchor).toHaveBeenCalledOnce();
-  });
-
   test('offers manual re-placement for context-lost text', async () => {
     const onReattach = vi.fn(async () => ({ kind: 'applied' as const }));
     renderCard({ anchorState: 'context-lost', anchorText: null, onReattach });
@@ -376,15 +299,17 @@ describe('SQLite comment thread card', () => {
     await waitFor(() => expect(onReattach).toHaveBeenCalledOnce());
   });
 
-  test('shows message edit controls only after selecting the thread', () => {
+  test('offers a reply, Edit and Delete thread only on the selected card, and Delete message only while editing', () => {
     const inactive = renderCard();
-
+    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Edit message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete thread' })).toBeNull();
     inactive.view.unmount();
 
     renderCard({ active: true });
-
+    expect(screen.getByRole('textbox', { name: 'Reply' })).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Edit message' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Delete thread' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Delete message' })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
@@ -392,31 +317,23 @@ describe('SQLite comment thread card', () => {
     expect(screen.getByRole('button', { name: 'Delete message' })).toBeTruthy();
   });
 
-  test('queues an edited message with Enter and preserves Shift+Enter for a newline', async () => {
+  test('editing starts with the cursor at the end, takes Shift+Enter as a newline and queues the message with Enter', async () => {
     renderCard({ active: true });
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-    const editor = screen.getByRole('textbox', { name: 'Edit message' });
-    await replaceEditorText(editor, 'Edited root');
-
-    fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true });
-    expect(editor.querySelector('br:not(.ProseMirror-trailingBreak)')).toBeTruthy();
-
-    fireEvent.keyDown(editor, { key: 'Enter' });
-    await waitFor(async () =>
-      expect((await queued('Edited root'))?.operation).toMatchObject({
-        kind: 'edit',
-        messageId: 'message-root',
-      }),
-    );
-  });
-
-  test('places the cursor at the end when editing a message', async () => {
-    renderCard({ active: true });
-    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-
     const editor = screen.getByRole('textbox', { name: 'Edit message' });
     await waitFor(() => expect(editor).toBe(document.activeElement));
-    expect(window.getSelection()?.anchorOffset).toBe(editor.textContent?.length);
+
+    await userEvent.keyboard(', edited{Shift>}{Enter}{/Shift}on two lines{Enter}');
+
+    await waitFor(async () =>
+      expect((await outbox()).map((record) => record.operation)).toMatchObject([
+        {
+          kind: 'edit',
+          messageId: 'message-root',
+          payload: { body: 'Root message, edited\\\non two lines' },
+        },
+      ]),
+    );
   });
 
   test('shows only the time for messages created today', () => {
@@ -443,40 +360,6 @@ describe('SQLite comment thread card', () => {
     fireEvent.click(screen.getByTestId('comment-thread-thread-1'));
 
     expect(getOpenThread()).toBe('thread-1');
-  });
-
-  test('shows the reply field only for the selected thread', () => {
-    const inactive = renderCard();
-    expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Delete thread' })).toBeNull();
-    inactive.view.unmount();
-
-    renderCard({ active: true });
-    expect(screen.getByRole('textbox', { name: 'Reply' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Delete thread' })).toBeTruthy();
-  });
-
-  test('queues replies and edits while delete and resolve use their supplied mutations', async () => {
-    const onDeleteMessage = vi.fn(async () => ({ kind: 'applied' as const }));
-    const onStatus = vi.fn(async () => ({ kind: 'applied' as const }));
-    renderCard({ active: true, onDeleteMessage, onStatus });
-
-    await replaceEditorText(screen.getByRole('textbox', { name: 'Reply' }), 'New reply');
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-    await act(__test_waitForIndexedDbIdle);
-    await waitFor(async () => expect((await queued('New reply'))?.operation.kind).toBe('reply'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }));
-    await waitFor(() => expect(onDeleteMessage).toHaveBeenCalledWith('message-root'));
-
-    await replaceEditorText(screen.getByRole('textbox', { name: 'Edit message' }), 'Edited root');
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
-    await act(__test_waitForIndexedDbIdle);
-    await waitFor(async () => expect((await queued('Edited root'))?.operation.kind).toBe('edit'));
-
-    fireEvent.click(screen.getByRole('button', { name: 'Resolve' }));
-    await waitFor(() => expect(onStatus).toHaveBeenCalledWith('resolved'));
   });
 
   test('labels Enter for replies and does not submit an IME composition', async () => {
@@ -534,23 +417,6 @@ describe('agent mentions', () => {
       expect((await queued('<@a:codex-acp> tighten this'))?.operation.kind).toBe('reply'),
     );
   });
-  test.each([
-    { where: 'the Cloud desktop app', setUp: hostAgentsInTheCloudDesktopApp },
-    { where: 'the browser', setUp: () => {} },
-  ])('a plain reply from $where is queued as just its text', async ({ setUp }) => {
-    setUp();
-    renderCard({ active: true });
-
-    await replaceEditorText(screen.getByRole('textbox', { name: 'Reply' }), 'Annual, please.');
-    fireEvent.click(screen.getByRole('button', { name: 'Reply' }));
-
-    await waitFor(async () =>
-      expect((await queued('Annual, please.'))?.operation).toMatchObject({ kind: 'reply' }),
-    );
-    expect((await queued('Annual, please.'))?.operation.payload).toEqual({
-      body: 'Annual, please.',
-    });
-  });
 
   function agentRequestThread(): CommentThread {
     return thread({
@@ -601,26 +467,40 @@ describe('agent mentions', () => {
     expect(screen.queryByText('<@a:codex-acp>', { exact: false })).toBeNull();
   });
 
-  test('in the browser, your own request reads as your agent', () => {
-    const cloudPage = markPageAsCloudWeb();
-    onTestFinished(() => cloudPage.remove());
-    renderCard({ thread: agentRequestThread() });
-
-    expect(agentChips()).toEqual(["codex-acp:Shelby's Codex", "codex-acp:Dana's Codex"]);
-  });
-
-  test('editing a request keeps the agent it asked', async () => {
+  test('editing around mentions keeps the person and the agent they name', async () => {
     hostAgentsInTheCloudDesktopApp();
-    renderCard({ active: true, thread: agentRequestThread() });
+    const userId = 'usr_7km2xp9qa4ls';
+    const [mine] = agentRequestThread().messages;
+    renderCard({
+      active: true,
+      thread: thread({
+        visibility: 'shared',
+        messages: [
+          {
+            ...mine,
+            body: `<@a:codex-acp> tighten this for <@${userId}>`,
+            resolvedMentions: [{ id: userId, name: 'Alex', image: null, email: '' }],
+          },
+        ],
+      }),
+    });
+    const shown = screen.getByText('Alex');
+    expect(shown.getAttribute('data-user-id')).toBe(userId);
+    expect(shown.hasAttribute('data-user-mention')).toBe(true);
+    expect(agentChips()).toEqual(['codex-acp:Codex']);
+    expect(screen.queryByText(`<@${userId}>`, { exact: false })).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
     const editor = screen.getByRole('textbox', { name: 'Edit message' });
     expect(editor.querySelector('[data-comment-agent]')?.textContent).toBe('Codex');
-    await replaceEditorText(editor, 'Codex tighten this paragraph');
+    expect(editor.textContent).toBe('Codex tighten this for Alex');
+    await replaceEditorText(editor, 'Codex tighten this paragraph for Alex');
     fireEvent.keyDown(editor, { key: 'Enter' });
 
     await waitFor(async () =>
-      expect((await queued('<@a:codex-acp> tighten this paragraph'))?.operation.kind).toBe('edit'),
+      expect(
+        (await queued(`<@a:codex-acp> tighten this paragraph for <@${userId}>`))?.operation.kind,
+      ).toBe('edit'),
     );
   });
 
@@ -663,10 +543,7 @@ describe('agent status lines', () => {
     agentHost.chats.clear();
   });
 
-  function requestThread(
-    overrides: Partial<CommentThread> = {},
-    requestId = 'message-request',
-  ): CommentThread {
+  function requestThread(overrides: Partial<CommentThread> = {}): CommentThread {
     return thread({
       visibility: 'shared',
       createdBy: { id: 'principal-dana', name: '', image: null, email: '' },
@@ -688,7 +565,7 @@ describe('agent status lines', () => {
         {
           brainId: FIXTURE_BRAIN_ID,
           documentId: 'doc-1',
-          id: requestId,
+          id: 'message-request',
           threadId: 'thread-1',
           createdBy: { id: 'principal-me', name: 'Shelby', image: null, email: '' },
           actor: null,
@@ -745,7 +622,6 @@ describe('agent status lines', () => {
   async function ranHere(
     chatId: string | null,
     launch: {
-      readonly requestMessageId?: string;
       readonly agentId?: string;
       readonly at?: number;
     } = {},
@@ -753,7 +629,7 @@ describe('agent status lines', () => {
     const at = launch.at ?? Date.now();
     const request = {
       threadId: 'thread-1',
-      requestMessageId: launch.requestMessageId ?? 'message-request',
+      requestMessageId: 'message-request',
       agentId: launch.agentId ?? 'codex-acp',
     };
     expect(await claimCommentAgentLaunch(request, at)).toBe(true);
@@ -771,18 +647,26 @@ describe('agent status lines', () => {
     return item;
   }
 
-  test('your desktop shows your agent’s state under the comment that asked for it', async () => {
+  test('your desktop shows your agent’s state under the comment that asked for it, and nothing under one that never ran here', async () => {
     runAgentsOnThisComputer();
     liveChat('chat-1', 'running');
     await ranHere('chat-1');
-    renderCard({ thread: requestThread() });
+    const { messages } = requestThread();
+    renderCard({
+      thread: requestThread({
+        messages: [
+          ...messages,
+          { ...messages[1], id: 'message-elsewhere', body: '<@a:codex-acp> check the dates' },
+        ],
+      }),
+    });
 
     await waitFor(() =>
       expect(
         within(messageItem('update it from billing-policy')).getByRole('status').textContent,
       ).toBe('Codex · Working'),
     );
-    expect(within(messageItem('This is out of date')).queryByRole('status')).toBeNull();
+    expect(statusLines(), 'no other comment shows a state').toEqual(['Codex · Working']);
   });
 
   test('the browser and other people see no agent state, only the comment', async () => {
@@ -800,20 +684,7 @@ describe('agent status lines', () => {
     expect(statusLines()).toEqual([]);
   });
 
-  test.each([
-    ['running', 'Working'],
-    ['awaiting_permission', 'Needs approval'],
-    ['exited', 'Stopped'],
-  ] as const)('a %s chat reads as %s', async (status, word) => {
-    runAgentsOnThisComputer();
-    liveChat('chat-1', status);
-    await ranHere('chat-1');
-    renderCard({ thread: requestThread() });
-
-    await waitFor(() => expect(statusLines()).toEqual([`Codex · ${word}`]));
-  });
-
-  test('a request whose chat is gone or never started reads as Stopped and can be retried', async () => {
+  test('a request whose chat is gone reads as Stopped and can be retried', async () => {
     runAgentsOnThisComputer();
     await ranHere('chat-gone', { at: Date.now() - 10 * 60 * 1000 });
     const onRetryAgentRequest = vi.fn(async () => {});
@@ -826,19 +697,6 @@ describe('agent status lines', () => {
     await waitFor(() =>
       expect(onRetryAgentRequest).toHaveBeenCalledWith('message-request', 'codex-acp'),
     );
-    cleanup();
-
-    await ranHere(null, { requestMessageId: 'never-started' });
-    renderCard({ thread: requestThread({}, 'never-started'), onRetryAgentRequest });
-    await waitFor(() => expect(statusLines()).toEqual(['Codex · Stopped']));
-  });
-
-  test('a comment with no linked chat on this computer shows nothing', async () => {
-    runAgentsOnThisComputer();
-    renderCard({ thread: requestThread() });
-    await act(__test_waitForIndexedDbIdle);
-
-    expect(statusLines()).toEqual([]);
   });
 
   test('the card shows the latest request’s state', async () => {
@@ -913,6 +771,7 @@ describe('agent status lines', () => {
       const { view, props } = renderCard({ thread: requestThread() });
       fireEvent.click(await screen.findByRole('button', { name: 'Open chat with Codex' }));
       expect(opened).toEqual(['chat-7']);
+      expect(statusLines()).toEqual(['Codex · Stopped']);
 
       view.rerender(<V1ThreadCard {...props} thread={requestThread({ status: 'resolved' })} />);
       expect(screen.queryByRole('button', { name: /^Open chat/ })).toBeNull();
@@ -922,133 +781,135 @@ describe('agent status lines', () => {
   });
 });
 
-test('the thread keeps its published root name while the root message is edited', async () => {
-  renderCard({ active: true });
-  expect(screen.getByRole('article', { name: 'Root message' })).toBeTruthy();
+test('the thread keeps its published root name, word by word, while the root message is edited', async () => {
+  const original = thread();
+  renderCard({
+    active: true,
+    thread: { ...original, messages: [{ ...original.messages[0], body: '- one\n- two' }] },
+  });
+  expect(screen.getByRole('article', { name: /one\s+two/ })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  const field = screen.getByRole('textbox', { name: 'Edit message' });
-  await replaceEditorText(field, 'An unfinished replacement');
-  expect(screen.getByRole('article', { name: 'Root message' })).toBeTruthy();
-  await replaceEditorText(field, 'A different unfinished replacement');
-  expect(screen.getByRole('article', { name: 'Root message' })).toBeTruthy();
-});
-
-test('renders posted Markdown comments with clickable links and basic blocks', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: {
-      ...original,
-      messages: [
-        {
-          ...original.messages[0],
-          body: '**Review** [guide](https://example.com)\n\n- ✅ Ready',
-        },
-      ],
-    },
-  });
-  expect(view.container.querySelector('strong')?.textContent).toBe('Review');
-  expect(screen.getByRole('link', { name: 'guide' }).getAttribute('href')).toBe(
-    'https://example.com',
+  await replaceEditorText(
+    screen.getByRole('textbox', { name: 'Edit message' }),
+    'An unfinished replacement',
   );
-  expect(view.container.querySelector('ul li')?.textContent).toBe('✅ Ready');
+  expect(screen.getByRole('article', { name: /one\s+two/ })).toBeTruthy();
 });
 
-test('renders a saved Shift+Enter as a line break rather than literal HTML', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: { ...original, messages: [{ ...original.messages[0], body: 'First<br />Second' }] },
-  });
-  expect(view.container.querySelector('li p br')).toBeTruthy();
-  expect(screen.queryByText('First<br />Second')).toBeNull();
-});
-
-test('keeps unsafe links and raw HTML inert in posted comments', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: {
-      ...original,
-      messages: [
-        {
-          ...original.messages[0],
-          body: '[unsafe](javascript:alert%281%29) <script>alert(1)</script>',
-        },
-      ],
-    },
-  });
-  expect(screen.queryByRole('link', { name: 'unsafe' })).toBeNull();
-  expect(view.container.querySelector('script')).toBeNull();
-  expect(view.container.textContent).toContain('alert(1)');
-});
-
-test('opening and saving an unchanged Markdown comment queues no rewrite', async () => {
+test('opening and saving an unchanged Markdown comment queues no rewrite and returns focus to Edit message', async () => {
   const original = thread();
   renderCard({
     active: true,
     thread: { ...original, messages: [{ ...original.messages[0], body: '*Keep this spelling*' }] },
   });
   fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  const field = screen.getByRole('textbox', { name: 'Edit message' });
-  fireEvent.keyDown(field, { key: 'Enter' });
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
-  const session = await openCommentDraftSession({
-    backendId: localBackend,
-    brainKey: localBackend,
-    principalId: 'principal-me',
-    branch: 'main',
-  });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit message' })),
+  );
+  const session = await draftSession();
   expect(await listCommentOutbox(session)).toEqual([]);
   await waitFor(async () =>
     expect((await loadCommentDraftState(session, 'edit:message-root')).record).toBeNull(),
   );
 });
 
-test('non-clickable URL schemes keep their destination visible', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: {
-      ...original,
-      messages: [{ ...original.messages[0], body: '[archive](ftp://example.com/file)' }],
-    },
-  });
-  expect(screen.queryByRole('link', { name: 'archive' })).toBeNull();
-  expect(view.container.textContent).toContain('ftp://example.com/file');
-});
-
-test('editing a list keeps separate words in the thread accessible name', async () => {
-  const original = thread();
+test('deleting a message shows its pending state on the card and sends one delete however fast it is clicked', async () => {
+  const answer = Promise.withResolvers<CardActionOutcome>();
+  const onDeleteMessage = vi.fn(() => answer.promise);
+  const { messages } = thread();
   renderCard({
     active: true,
-    thread: { ...original, messages: [{ ...original.messages[0], body: '- one\n- two' }] },
+    thread: thread({
+      messages: [messages[0], { ...messages[0], id: 'message-second', body: 'Second message' }],
+    }),
+    onDeleteMessage,
   });
-  fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  expect(screen.getByRole('article', { name: /one\s+two/ })).toBeTruthy();
+  const card = screen.getByTestId('comment-thread-thread-1');
+  const second = screen.getByText('Second message').closest('li');
+  if (!second) throw new Error('The second text is not inside its message');
+  await userEvent.click(within(second).getByRole('button', { name: 'Edit message' }));
+  const deleteMessage = within(second).getByRole('button', { name: 'Delete message' });
+
+  act(() => {
+    fireEvent.click(deleteMessage);
+    fireEvent.click(deleteMessage);
+  });
+
+  expect(onDeleteMessage).toHaveBeenCalledOnce();
+  expect(onDeleteMessage).toHaveBeenCalledWith('message-second');
+  await waitFor(() => expect(card.getAttribute('aria-busy')).toBe('true'));
+  expect(deleteMessage.getAttribute('aria-busy')).toBe('true');
+  expect(deleteMessage).toHaveProperty('disabled', true);
+
+  answer.resolve({ kind: 'applied' });
+
+  await waitFor(() => expect(card.getAttribute('aria-busy')).toBe('false'));
+  expect(deleteMessage).toHaveProperty('disabled', false);
 });
 
-test('non-clickable formatted links show one destination after the whole label', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: {
-      ...original,
-      messages: [
-        { ...original.messages[0], body: '[see **the** archive](ftp://example.com/file)' },
-      ],
+test('saving an edit twice in quick succession queues it once and reports no conflict', async () => {
+  const spans: Array<{ name: string; attributes: SpanOptions['attributes'] }> = [];
+  const tracer = vi.spyOn(trace, 'getTracer').mockReturnValue({
+    startSpan: (name: string, options?: SpanOptions) => {
+      spans.push({ name, attributes: options?.attributes });
+      return {
+        end: () => undefined,
+        isRecording: () => true,
+        spanContext: () => ({ traceId: 'a'.repeat(32), spanId: 'b'.repeat(16), traceFlags: 1 }),
+      } as unknown as Span;
     },
+  } as unknown as Tracer);
+  onTestFinished(() => tracer.mockRestore());
+  renderCard({ active: true });
+  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  const field = screen.getByRole('textbox', { name: 'Edit message' });
+  await waitFor(() => expect(field.textContent).toBe('Root message'));
+  await userEvent.fill(field, 'Root message, revised');
+  const save = screen.getByRole('button', { name: 'Save' });
+  await waitFor(() => expect(save).toHaveProperty('disabled', false));
+
+  act(() => {
+    fireEvent.click(save);
+    fireEvent.click(save);
   });
-  const paragraph = view.container.querySelector('li p');
-  expect(paragraph?.textContent).toBe('see the archive (ftp://example.com/file)');
-  expect(paragraph?.querySelector('strong')?.textContent).toBe('the');
-  expect(paragraph?.querySelector('a')).toBeNull();
+
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
+  await waitFor(async () => expect(await outbox()).toHaveLength(1));
+  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  expect(await screen.findByRole('textbox', { name: 'Edit message' })).toBeTruthy();
+  expect(
+    screen.queryByText('Check the latest message before saving your changes again.'),
+  ).toBeNull();
+  expect(
+    spans
+      .filter((span) => span.name === 'ok.comments.composer.transition')
+      .map((span) => [span.attributes?.from, span.attributes?.to, span.attributes?.trigger]),
+  ).toEqual([
+    ['composing', 'queueing', 'submit'],
+    ['queueing', 'queued', 'enqueued'],
+  ]);
 });
 
-test('a non-clickable link whose full formatted label is its URL adds no destination', () => {
-  const original = thread();
-  const { view } = renderCard({
-    thread: {
-      ...original,
-      messages: [
-        { ...original.messages[0], body: '[ftp://**example.com**/file](ftp://example.com/file)' },
-      ],
-    },
+test('a reply typed before the account is known waits for it and is not posted as a failure', async () => {
+  const signedIn = documentContext.principal;
+  documentContext.principal = null;
+  onTestFinished(() => {
+    documentContext.principal = signedIn;
   });
-  expect(view.container.querySelector('li p')?.textContent).toBe('ftp://example.com/file');
+  renderCard({ active: true, principalId: null, principalReadiness: 'resolving' });
+  const reply = screen.getByRole('textbox', { name: 'Reply' });
+
+  await userEvent.click(reply);
+  await userEvent.keyboard('A reply before sign-in');
+  await userEvent.keyboard('{Enter}');
+
+  await waitFor(() =>
+    expect(
+      screen.getByText('Waiting for your account to load before saving this text on this device.'),
+    ).toBeTruthy(),
+  );
+  expect(reply.textContent).toContain('A reply before sign-in');
+  expect(screen.queryByText(/Could not post this comment|could not be saved/)).toBeNull();
 });

@@ -34,30 +34,30 @@ const NOTE = { account: 'me', scope: 'workspace', docId: 'doc', threadId: 'threa
 
 afterEach(() => {
   cleanup();
-  vi.useRealTimers();
   vi.clearAllMocks();
   fixture.access = { canEdit: false, canComment: true, writeHold: null };
 });
 
-test('checks a leftover highlight of a thread that still exists once, not on a timer', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+test('a leftover highlight stays, and its note is kept, while its thread still exists or cannot be read', async () => {
   fixture.access = { canEdit: true, canComment: true, writeHold: null };
-  fixture.list.mockResolvedValue([NOTE]);
-  fixture.readThread.mockResolvedValue({ ok: true, value: {} });
+  fixture.list.mockResolvedValue([NOTE, { ...NOTE, threadId: 'unread' }]);
+  const answer = Promise.withResolvers<{ ok: false; reason: 'unavailable' }>();
+  fixture.readThread.mockImplementation((threadId: string) =>
+    threadId === 'unread' ? answer.promise : Promise.resolve({ ok: true, value: {} }),
+  );
+  const unset = vi.fn(() => true);
   const editor = {
     isDestroyed: false,
     isEditable: true,
     state: { doc: { markPresent: true } },
-    commands: { unsetCommentThread: vi.fn(() => true) },
-  } as unknown as Editor;
+    commands: { unsetCommentThread: unset },
+  };
+  render(<CommentAnchorCleanupStatus docId="doc" editor={editor as unknown as Editor} />);
+  await waitFor(() => expect(fixture.readThread).toHaveBeenCalledTimes(2));
 
-  render(<CommentAnchorCleanupStatus docId="doc" editor={editor} />);
-  await act(async () => {
-    await vi.advanceTimersByTimeAsync(60_000);
-  });
+  await act(async () => answer.resolve({ ok: false, reason: 'unavailable' }));
 
-  expect(fixture.list).toHaveBeenCalledTimes(1);
-  expect(fixture.readThread).toHaveBeenCalledTimes(1);
+  expect(unset).not.toHaveBeenCalled();
   expect(fixture.clear).not.toHaveBeenCalled();
 });
 

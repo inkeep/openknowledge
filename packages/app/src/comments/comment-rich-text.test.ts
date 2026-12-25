@@ -4,16 +4,16 @@ import {
 } from '@inkeep/openknowledge-core/comments-api';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createTargetNamespace } from '@inkeep/openknowledge-core/utils/target-namespace';
-import { Editor } from '@tiptap/core';
+import { Editor, type JSONContent } from '@tiptap/core';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { documentIndexOf } from '@/editor/document-index';
 import { __resetPageListCacheForTests, setPageListCache } from '@/editor/page-list-cache';
-import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { draftFromCommentMessage } from './comment-mention-draft';
 import {
   CommentAgentMark,
   CommentFileMark,
   CommentPersonMark,
+  type CommentRichDraft,
   commentDraftFromEditor,
   commentMarkdownExtensions,
   contentFromCommentDraft,
@@ -34,39 +34,74 @@ afterEach(() => {
   __resetPageListCacheForTests();
 });
 
-function create(
-  body: string,
-  mentions: Parameters<typeof contentFromCommentDraft>[0]['mentions'] = [],
-) {
+function edit(content: JSONContent): Editor {
   const editor = new Editor({
+    element: null,
     extensions: [
       ...commentMarkdownExtensions,
       CommentAgentMark,
       CommentFileMark,
       CommentPersonMark,
     ],
-    content: contentFromCommentDraft({ body, mentions }),
+    content,
   });
   editors.push(editor);
   return editor;
 }
 
-test('round-trips Markdown formatting and basic blocks through the actual comment editor', () => {
-  const source =
-    '**Bold** *italic* ~~removed~~ `code` [guide](https://example.com)\n\n- one\n- two\n\n> quote\n\n```ts\nconst ready = true;\n```';
-  expect(contentFromCommentDraft({ body: source, mentions: [] })).toEqual(
-    getSharedMarkdownManager().parse(source),
-  );
-  const editor = create(source);
+function create(body: string, mentions: CommentRichDraft['mentions'] = []): Editor {
+  return edit(contentFromCommentDraft({ body, mentions }));
+}
+
+function save(editor: Editor): string {
   const draft = commentDraftFromEditor(editor);
-  const reopened = create(serializeCommentDraft(draft.body, draft.mentions));
-  expect(reopened.view.dom.querySelector('strong')?.textContent).toBe('Bold');
-  expect(reopened.view.dom.querySelector('em')?.textContent).toBe('italic');
-  expect(reopened.view.dom.querySelector('s')?.textContent).toBe('removed');
-  expect(reopened.view.dom.querySelector('blockquote')?.textContent).toBe('quote');
-  expect(reopened.view.dom.querySelectorAll('li')).toHaveLength(2);
-  expect(reopened.getText()).toContain('const ready = true;');
-  expect(reopened.getHTML()).toContain('href="https://example.com"');
+  return serializeCommentDraft(draft.body, draft.mentions);
+}
+
+function marked(editor: Editor, mark: string): string[] {
+  const texts: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.isText && node.marks.some(({ type }) => type.name === mark))
+      texts.push(node.text ?? '');
+  });
+  return texts;
+}
+
+function blocks(editor: Editor, type: string): string[] {
+  const texts: string[] = [];
+  editor.state.doc.descendants((node) => {
+    if (node.type.name === type) texts.push(node.textContent);
+  });
+  return texts;
+}
+
+function fileAddresses(editor: Editor): (string | undefined)[] {
+  const addresses: (string | undefined)[] = [];
+  editor.state.doc.descendants((node) => {
+    for (const mark of node.marks) {
+      if (mark.type.name !== 'commentFile') continue;
+      const drawn = mark.type.spec.toDOM?.(mark, true) as [string, { href?: string }];
+      addresses.push(drawn[1].href);
+    }
+  });
+  return addresses;
+}
+
+test('round-trips Markdown formatting and basic blocks through the comment editor', () => {
+  const body =
+    '**Bold** *italic* ~~removed~~ `code` [guide](https://example.com)\n\n- one\n- two\n\n> quote\n\n3. third\n4. fourth\n\n```ts\nconst ready = true;\n```';
+  const saved = save(create(body));
+  expect(saved).toBe(body);
+  const reopened = create(saved);
+  expect(marked(reopened, 'strong')).toEqual(['Bold']);
+  expect(marked(reopened, 'emphasis')).toEqual(['italic']);
+  expect(marked(reopened, 'strike')).toEqual(['removed']);
+  expect(marked(reopened, 'code')).toEqual(['code']);
+  expect(marked(reopened, 'link')).toEqual(['guide']);
+  expect(JSON.stringify(reopened.getJSON())).toContain('"href":"https://example.com"');
+  expect(blocks(reopened, 'listItem')).toEqual(['one', 'two', 'third', 'fourth']);
+  expect(blocks(reopened, 'blockquote')).toEqual(['quote']);
+  expect(blocks(reopened, 'codeBlock')).toEqual(['const ready = true;']);
 });
 
 test('retains formatted person and agent identities through Markdown serialization', () => {
@@ -80,10 +115,7 @@ test('retains formatted person and agent identities through Markdown serializati
       end: body.indexOf('Codex') + 5,
     },
   ]);
-  const draft = commentDraftFromEditor(editor);
-  expect(serializeCommentDraft(draft.body, draft.mentions)).toBe(
-    '**<@usr_7km2xp9qa4ls>** and *<@a:codex-acp>*',
-  );
+  expect(save(editor)).toBe('**<@usr_7km2xp9qa4ls>** and *<@a:codex-acp>*');
 });
 
 test('keeps Unicode emoji and mention offsets intact', () => {
@@ -109,18 +141,12 @@ test('does not activate literal tokens or tokens in inline and fenced code', () 
     expect(editor.getText()).toContain(
       source.includes('codex') ? '<@a:codex-acp>' : '<@usr_7km2xp9qa4ls>',
     );
-    expect(parseStored(draft)).toEqual([]);
+    expect(commentDraftFromEditor(create(draft.body, draft.mentions)).mentions).toEqual([]);
   }
 });
 
-function parseStored(draft: ReturnType<typeof commentDraftFromEditor>) {
-  const reopened = create(draft.body, draft.mentions);
-  return commentDraftFromEditor(reopened).mentions;
-}
-
 test('a code block that was never closed is still posted as code', () => {
-  const editor = create('');
-  editor.commands.setContent({
+  const editor = edit({
     type: 'doc',
     content: [
       {
@@ -143,13 +169,10 @@ test('a code block that was never closed is still posted as code', () => {
 });
 
 test('preserves file aliases, extension and anchor when formatting surrounds a file mention', () => {
-  const body = '**Plan**';
-  const editor = create(body, [
+  const editor = create('**Plan**', [
     { kind: 'file', target: 'notes/a plan.mdx', anchor: 'next', start: 2, end: 6 },
   ]);
-  const draft = commentDraftFromEditor(editor);
-  const source = serializeCommentDraft(draft.body, draft.mentions);
-  expect(source).toBe('**[Plan](/notes/a%20plan.mdx#next)**');
+  expect(save(editor)).toBe('**[Plan](/notes/a%20plan.mdx#next)**');
 });
 
 test('keeps mention identities visible when unsupported Markdown falls back to literal text', () => {
@@ -163,8 +186,8 @@ test('keeps mention identities visible when unsupported Markdown falls back to l
       end: body.indexOf('Codex') + 5,
     },
   ]);
-  expect(editor.view.dom.querySelector('[data-comment-person]')?.textContent).toBe('Alex');
-  expect(editor.view.dom.querySelector('[data-comment-agent]')?.textContent).toBe('Codex');
+  expect(marked(editor, 'commentPerson')).toEqual(['Alex']);
+  expect(marked(editor, 'commentAgent')).toEqual(['Codex']);
 });
 
 test('ignores invalid and overlapping restored mention ranges without crashing', () => {
@@ -174,7 +197,7 @@ test('ignores invalid and overlapping restored mention ranges without crashing',
     { userId: 'usr_7km2xp9qa4ls', start: 0.5, end: 4 },
   ]);
   expect(editor.getText()).toBe('Alex');
-  expect(editor.view.dom.querySelectorAll('[data-comment-person]')).toHaveLength(1);
+  expect(marked(editor, 'commentPerson')).toEqual(['Alex']);
 });
 
 test('literalizes unsupported multi-block Markdown and keeps all source visible after save and reopen', () => {
@@ -194,143 +217,99 @@ test('literalizes unsupported multi-block Markdown and keeps all source visible 
   ]) {
     const editor = create(source);
     expect(editor.getText()).toBe(source);
-    const draft = commentDraftFromEditor(editor);
-    const stored = serializeCommentDraft(draft.body, draft.mentions);
+    const stored = save(editor);
     for (const marker of ['# Heading', '| first | second |', '---']) {
       if (source.includes(marker)) expect(stored).toContain(marker);
     }
-    const reopened = create(stored);
-    expect(reopened.getText()).toBe(source);
+    expect(create(stored).getText()).toBe(source);
   }
 });
 
 test('preserves a literal div tag without literalizing supported formatting around it', () => {
-  const source = '<div>Raw HTML</div>\n\n**This stays formatted**';
-  const editor = create(source);
+  const editor = create('<div>Raw HTML</div>\n\n**This stays formatted**');
   expect(editor.getText()).toBe('<div>Raw HTML</div>\n\nThis stays formatted');
-  expect(editor.view.dom.querySelector('p')?.textContent).toBe('<div>Raw HTML</div>');
-  expect(editor.view.dom.querySelector('strong')?.textContent).toBe('This stays formatted');
-  const draft = commentDraftFromEditor(editor);
-  const stored = serializeCommentDraft(draft.body, draft.mentions);
+  expect(blocks(editor, 'paragraph')[0]).toBe('<div>Raw HTML</div>');
+  expect(marked(editor, 'strong')).toEqual(['This stays formatted']);
+  const stored = save(editor);
   expect(stored).toContain('<div>Raw HTML</div>');
   const reopened = create(stored);
   expect(reopened.getText()).toBe(editor.getText());
-  expect(reopened.view.dom.querySelector('strong')?.textContent).toBe('This stays formatted');
+  expect(marked(reopened, 'strong')).toEqual(['This stays formatted']);
 });
 
-test.each(['<br>', '<br />'])('renders %s as a line break with surrounding formatting', (tag) => {
+test.each(['<br>', '<br />'])('keeps %s as a line break with surrounding formatting', (tag) => {
   const editor = create(`**Before**${tag}After`);
-  expect(editor.view.dom.querySelector('br')).toBeTruthy();
-  expect(editor.view.dom.querySelector('strong')?.textContent).toBe('Before');
+  expect(blocks(editor, 'hardBreak')).toHaveLength(1);
+  expect(marked(editor, 'strong')).toEqual(['Before']);
   const draft = commentDraftFromEditor(editor);
   const reopened = create(draft.body, draft.mentions);
-  expect(reopened.view.dom.querySelector('br')).toBeTruthy();
-  expect(reopened.view.dom.querySelector('strong')?.textContent).toBe('Before');
+  expect(blocks(reopened, 'hardBreak')).toHaveLength(1);
+  expect(marked(reopened, 'strong')).toEqual(['Before']);
   expect(reopened.getText()).toContain('After');
 });
 
 test('does not throw or create an agent chip for malformed restored agent IDs', () => {
   const editor = create('Codex', [{ kind: 'agent', agentId: 'bad> id', start: 0, end: 5 }]);
   expect(editor.getText()).toBe('Codex');
-  expect(editor.view.dom.querySelector('[data-comment-agent]')).toBeNull();
+  expect(marked(editor, 'commentAgent')).toEqual([]);
 });
 
 test('drops only terminal hard breaks and leaves internal breaks intact', () => {
-  const editor = new Editor({
-    extensions: [
-      ...commentMarkdownExtensions,
-      CommentAgentMark,
-      CommentFileMark,
-      CommentPersonMark,
+  const editor = edit({
+    type: 'doc',
+    content: [
+      {
+        type: 'paragraph',
+        content: [
+          { type: 'text', text: 'before' },
+          { type: 'hardBreak' },
+          { type: 'text', text: 'after' },
+          { type: 'hardBreak' },
+        ],
+      },
     ],
-    content: {
-      type: 'doc',
-      content: [
-        {
-          type: 'paragraph',
-          content: [
-            { type: 'text', text: 'before' },
-            { type: 'hardBreak' },
-            { type: 'text', text: 'after' },
-            { type: 'hardBreak' },
-          ],
-        },
-      ],
-    },
   });
-  editors.push(editor);
   const draft = commentDraftFromEditor(editor);
   expect(draft.body).toBe('before\\\nafter');
   expect(serializeCommentDraft(draft.body, draft.mentions)).not.toContain('<br />');
-  const reopened = create(draft.body, draft.mentions);
-  expect(reopened.getText()).toBe('before\nafter');
+  expect(create(draft.body, draft.mentions).getText()).toBe('before\nafter');
 
-  const breaksOnly = new Editor({
-    extensions: [
-      ...commentMarkdownExtensions,
-      CommentAgentMark,
-      CommentFileMark,
-      CommentPersonMark,
-    ],
-    content: {
-      type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'hardBreak' }] }],
-    },
+  const breaksOnly = edit({
+    type: 'doc',
+    content: [{ type: 'paragraph', content: [{ type: 'hardBreak' }] }],
   });
-  editors.push(breaksOnly);
-  const empty = commentDraftFromEditor(breaksOnly);
-  expect(empty.body).toBe('');
-  expect(serializeCommentDraft(empty.body, empty.mentions)).toBe('');
+  expect(commentDraftFromEditor(breaksOnly).body).toBe('');
+  expect(save(breaksOnly)).toBe('');
 
-  const whitespace = create('   ');
-  const whitespaceDraft = commentDraftFromEditor(whitespace);
-  expect(whitespaceDraft).toEqual({ body: '', mentions: [] });
+  expect(commentDraftFromEditor(create('   '))).toEqual({ body: '', mentions: [] });
 });
 
-test.each(['__init__', '_draft_'])(
-  'keeps escaped file label %s bound through edit and save',
-  (label) => {
-    const editor = create(label, [
-      { kind: 'file', target: 'notes/file.md', start: 0, end: label.length },
-    ]);
-    expect(editor.view.dom.querySelector('[data-comment-file]')?.textContent).toBe(label);
-    const draft = commentDraftFromEditor(editor);
-    expect(draft.mentions).toMatchObject([{ kind: 'file', target: 'notes/file.md' }]);
-    expect(serializeCommentDraft(draft.body, draft.mentions)).toContain('/notes/file.md');
-  },
-);
-
-test('repeated file mentions keep their distinct literal labels', () => {
-  const body = '__init__ and _draft_';
-  const editor = create(body, [
+test('repeated file mentions keep their distinct literal labels and their file through edit and save', () => {
+  const editor = create('__init__ and _draft_', [
     { kind: 'file', target: 'notes/file.md', start: 0, end: 8 },
     { kind: 'file', target: 'notes/file.md', start: 13, end: 20 },
   ]);
-  expect(
-    [...editor.view.dom.querySelectorAll('[data-comment-file]')].map((node) => node.textContent),
-  ).toEqual(['__init__', '_draft_']);
+  expect(marked(editor, 'commentFile')).toEqual(['__init__', '_draft_']);
   const draft = commentDraftFromEditor(editor);
-  expect(draft.mentions.map((mention) => draft.body.slice(mention.start, mention.end))).toEqual([
-    '__init__',
-    '_draft_',
+  expect(
+    draft.mentions.map((mention) => [
+      draft.body.slice(mention.start, mention.end),
+      'target' in mention && mention.target,
+    ]),
+  ).toEqual([
+    ['__init__', 'notes/file.md'],
+    ['_draft_', 'notes/file.md'],
   ]);
+  expect(serializeCommentDraft(draft.body, draft.mentions).split('/notes/file.md')).toHaveLength(3);
 });
 
 test('restores each file mention label independently across target spellings and adjacent links', () => {
-  const message = {
+  const restored = draftFromCommentMessage({
     body: '[[guides/intro.mdx|__init__]][[notes/a.md|First]][[notes/a|Second]]',
-  } as CommentMessage;
-  const restored = draftFromCommentMessage(message);
+  } as CommentMessage);
   const editor = create(restored.body, restored.mentions);
-  const labels = () =>
-    [...editor.view.dom.querySelectorAll('[data-comment-file]')].map((node) => node.textContent);
-  expect(labels()).toEqual(['__init__', 'First', 'Second']);
-  expect(editor.view.dom.querySelectorAll('[data-comment-file]')).toHaveLength(3);
-  expect(
-    [...editor.view.dom.querySelectorAll('[data-comment-file]')].map((node) =>
-      node.getAttribute('href'),
-    ),
-  ).toEqual(['#/guides/intro.mdx', '#/notes/a.md', '#/notes/a.md']);
+  expect(marked(editor, 'commentFile')).toEqual(['__init__', 'First', 'Second']);
+  expect(fileAddresses(editor)).toEqual(['#/guides/intro.mdx', '#/notes/a.md', '#/notes/a.md']);
 
   const draft = commentDraftFromEditor(editor);
   const stored = serializeCommentDraft(draft.body, draft.mentions);
@@ -338,25 +317,21 @@ test('restores each file mention label independently across target spellings and
   expect(stored).not.toContain('comment-file-');
   expect(stored).not.toContain('okfilealias');
   expect(stored).not.toContain('okcommentcontrol');
-  const reopened = create(draft.body, draft.mentions);
-  expect(
-    [...reopened.view.dom.querySelectorAll('[data-comment-file]')].map((node) => node.textContent),
-  ).toEqual(['__init__', 'First', 'Second']);
-  expect(reopened.view.dom.querySelectorAll('[data-comment-file]')).toHaveLength(3);
+  expect(marked(create(draft.body, draft.mentions), 'commentFile')).toEqual([
+    '__init__',
+    'First',
+    'Second',
+  ]);
 });
 
 test('restores labels from reference-style links without taking another mention label', () => {
-  const message = {
+  const restored = draftFromCommentMessage({
     body: '[first][doc] [[notes/a|__init__]] [second][doc]\n\n[doc]: /notes/a.md',
-  } as CommentMessage;
-  const restored = draftFromCommentMessage(message);
+  } as CommentMessage);
   const editor = create(restored.body, restored.mentions);
-  const labels = [...editor.view.dom.querySelectorAll('[data-comment-file]')].map(
-    (node) => node.textContent,
-  );
-  expect(labels.filter((label) => label === '__init__')).toHaveLength(1);
-  expect(editor.view.dom.textContent).toContain('first');
-  expect(editor.view.dom.textContent).toContain('second');
+  expect(marked(editor, 'commentFile').filter((label) => label === '__init__')).toHaveLength(1);
+  expect(editor.getText()).toContain('first');
+  expect(editor.getText()).toContain('second');
   expect(editor.getText()).toContain('__init__');
   const draft = commentDraftFromEditor(editor);
   expect(draft.mentions.map((mention) => draft.body.slice(mention.start, mention.end))).toContain(
@@ -364,40 +339,19 @@ test('restores labels from reference-style links without taking another mention 
   );
 });
 
-test('round-trips a percent-encoded file anchor once and builds the navigation hash', () => {
-  const restored = draftFromCommentMessage({
-    body: '[Section](/notes/a.md#Some%20Heading)',
-  } as CommentMessage);
-  expect(restored.mentions).toMatchObject([{ kind: 'file', anchor: 'Some Heading' }]);
-  const editor = create(restored.body, restored.mentions);
-  const chip = editor.view.dom.querySelector('[data-comment-file]');
-  expect(chip?.getAttribute('href')).toBe('#/notes/a.md#Some%20Heading');
-
-  const draft = commentDraftFromEditor(editor);
-  const stored = serializeCommentDraft(draft.body, draft.mentions);
-  expect(stored).toContain('#Some%20Heading');
-  expect(stored).not.toContain('#Some%2520Heading');
-  expect(draftFromCommentMessage({ body: stored } as CommentMessage).mentions).toMatchObject([
-    { kind: 'file', anchor: 'Some Heading' },
-  ]);
-});
-
 test.each([
   ['Some%20Heading', 'Some Heading', 'Some%20Heading'],
   ['100%', '100%', '100%25'],
 ])(
-  'round-trips file anchor fragment %s without double encoding',
+  'a file mention with the anchor %s leads there and round-trips without double encoding',
   (fragment, anchor, storedFragment) => {
     const restored = draftFromCommentMessage({
       body: `[Section](/notes/a.md#${fragment})`,
     } as CommentMessage);
     expect(restored.mentions).toMatchObject([{ kind: 'file', anchor }]);
     const editor = create(restored.body, restored.mentions);
-    expect(editor.view.dom.querySelector('[data-comment-file]')?.getAttribute('href')).toBe(
-      `#/notes/a.md#${storedFragment}`,
-    );
-    const draft = commentDraftFromEditor(editor);
-    const stored = serializeCommentDraft(draft.body, draft.mentions);
+    expect(fileAddresses(editor)).toEqual([`#/notes/a.md#${storedFragment}`]);
+    const stored = save(editor);
     expect(stored).toContain(`#${storedFragment}`);
     expect(draftFromCommentMessage({ body: stored } as CommentMessage).mentions).toMatchObject([
       { kind: 'file', anchor },
@@ -412,7 +366,10 @@ test.each(['$$', '$&', `$${String.fromCharCode(96)}`, "$'"])(
     const editor = create(`${label} before`, [
       { kind: 'file', target: 'notes/file.md', start: 0, end: label.length },
     ]);
-    editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' edited');
+    editor.commands.insertContentAt(editor.state.doc.content.size - 1, {
+      type: 'text',
+      text: ' edited',
+    });
     const draft = commentDraftFromEditor(editor);
     expect(draft.body).toBe(`${label} before edited`);
     expect(draft.mentions.map((mention) => draft.body.slice(mention.start, mention.end))).toEqual([
@@ -433,10 +390,8 @@ test('keeps math blocks and footnote definitions visible and editable as literal
   expect(editor.getText()).toBe(source);
   const draft = commentDraftFromEditor(editor);
   const stored = serializeCommentDraft(draft.body, draft.mentions);
-  expect(stored).toContain('$$');
-  expect(stored).toContain('x^2 + y^2');
-  expect(stored).toContain('^1');
-  expect(stored).toContain('Keep this definition');
-  const reopened = create(draft.body, draft.mentions);
-  expect(reopened.getText()).toBe(source);
+  for (const kept of ['$$', 'x^2 + y^2', '^1', 'Keep this definition']) {
+    expect(stored).toContain(kept);
+  }
+  expect(create(draft.body, draft.mentions).getText()).toBe(source);
 });

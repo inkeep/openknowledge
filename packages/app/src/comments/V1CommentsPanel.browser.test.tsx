@@ -53,6 +53,7 @@ vi.mock('./v1-client', async (importOriginal) => ({
 import { setCommentsAvailable } from './provider';
 import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
+import { currentCommentsScope, refreshCommentThreads } from './v1-store';
 
 const HERE = { documentId: 'doc_01m7p56r9wf3jtg6dpvx1et0a1', path: 'notes/current.md' };
 const ELSEWHERE = { documentId: 'doc_01m7p56r9wf3jtg6dpvx1et0a2', path: 'guides/other.md' };
@@ -110,9 +111,11 @@ function openEditor(text: string): Editor {
 function renderPanel({
   editor = null,
   view = 'doc',
+  onDestinationComplete,
 }: {
   editor?: Editor | null;
   view?: 'doc' | 'project';
+  onDestinationComplete?: (target: HTMLElement) => void;
 } = {}) {
   return renderWithI18n(
     <V1CommentsPanel
@@ -121,6 +124,7 @@ function renderPanel({
       editor={editor}
       principalId={ME.id}
       view={view}
+      onDestinationComplete={onDestinationComplete}
     />,
   );
 }
@@ -159,12 +163,15 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
-test('comments whose text is gone sit apart from the rest, and resolved ones stay hidden', async () => {
+test('open comments are listed newest thread first whatever was replied to since, those whose text is gone sit apart, and resolved ones stay hidden', async () => {
+  const at = (time: number) => new Date(time).toISOString();
   fixture.listThreads.mockResolvedValue(
     listed([
-      thread('placed'),
-      thread('gone'),
-      thread('page', { target: { kind: 'document' } }),
+      thread('placed', {
+        messages: [message('placed', 'first', 1000), message('placed', 'a reply', 5000)],
+      }),
+      thread('gone', { createdAt: at(4000) }),
+      thread('page', { target: { kind: 'document' }, createdAt: at(3000) }),
       thread('done', { status: 'resolved' }),
     ]),
   );
@@ -173,71 +180,62 @@ test('comments whose text is gone sit apart from the rest, and resolved ones sta
 
   const lost = await screen.findByRole('region', { name: 'Context lost' });
   expect(cardsIn(lost)).toEqual(['gone']);
-  expect(cardsIn(document.body).sort()).toEqual(['gone', 'page', 'placed']);
+  expect(cardsIn(document.body)).toEqual(['page', 'placed', 'gone']);
 });
 
-test('threads keep the order they were started in when an older one gets a reply', async () => {
-  fixture.listThreads.mockResolvedValue(
-    listed([
-      thread('replied', {
-        messages: [message('replied', 'first', 1000), message('replied', 'a reply', 5000)],
-      }),
-      thread('later', { createdAt: new Date(3000).toISOString() }),
-    ]),
-  );
+const LIST_FAILURES: ReadonlyArray<readonly [CommentsFailure, string]> = [
+  [
+    { ok: false, reason: 'forbidden', status: 403, source: 'api' },
+    'You do not have access to these comments.',
+  ],
+  [
+    { ok: false, reason: 'gateway', status: 403, source: 'gateway' },
+    'Something other than the OpenKnowledge server answered. A proxy, firewall or sign-in page may be in the way. Check your network and try again.',
+  ],
+  [
+    { ok: false, reason: 'unreadable', status: null, source: 'response' },
+    "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
+  ],
+  [
+    { ok: false, reason: 'request-failed', status: 500, source: 'api' },
+    'Comments could not be loaded.',
+  ],
+];
 
-  renderPanel();
-
-  await screen.findByTestId('comment-thread-replied');
-  expect(cardsIn(document.body)).toEqual(['later', 'replied']);
-});
-
-test('while the first list is on its way the panel says it is loading, not that there is nothing', async () => {
-  const answer = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
-  fixture.listThreads.mockReturnValue(answer.promise);
+test('a list on its way says it is loading, one that fails says why, neither says there are no comments, Try again shows them once the list answers, and a later read that fails keeps them', async () => {
+  let answer = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
+  fixture.listThreads.mockReturnValueOnce(answer.promise);
 
   renderPanel();
 
   expect(await screen.findByRole('status', { name: 'Comments' })).toBeTruthy();
   expect(screen.queryByText(/No comments yet/)).toBeNull();
 
-  answer.resolve(listed([]));
-
-  expect(await screen.findByText(/No comments yet/)).toBeTruthy();
-  expect(screen.queryByRole('status', { name: 'Comments' })).toBeNull();
-});
-
-test.each<[string, CommentsFailure, string]>([
-  [
-    'no access',
-    { ok: false, reason: 'forbidden', status: 403, source: 'api' },
-    'You do not have access to these comments.',
-  ],
-  [
-    'a proxy or firewall answering instead of the server',
-    { ok: false, reason: 'gateway', status: 403, source: 'gateway' },
-    'Something other than the OpenKnowledge server answered. A proxy, firewall or sign-in page may be in the way. Check your network and try again.',
-  ],
-  [
-    'an answer this build cannot read',
-    { ok: false, reason: 'unreadable', status: null, source: 'response' },
-    "This version of OpenKnowledge cannot read the server's answer. Reload the page to get the latest version.",
-  ],
-])(
-  'a list that fails with %s says so, and Try again shows the comments',
-  async (_name, failure, text) => {
-    fixture.listThreads.mockResolvedValue(failure);
-    renderPanel();
+  for (const [failure, text] of LIST_FAILURES) {
+    answer.resolve(failure);
     await expect.element(page.getByRole('alert')).toHaveTextContent(text);
+    expect(screen.queryByRole('status', { name: 'Comments' })).toBeNull();
     expect(screen.queryByText(/No comments yet/)).toBeNull();
 
-    fixture.listThreads.mockResolvedValue(listed([thread('placed')]));
+    answer = Promise.withResolvers();
+    fixture.listThreads.mockReturnValueOnce(answer.promise);
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+  }
+  answer.resolve(listed([thread('placed')]));
 
-    await screen.findByTestId('comment-thread-placed');
-    expect(screen.queryByRole('alert')).toBeNull();
-  },
-);
+  await screen.findByTestId('comment-thread-placed');
+  expect(screen.queryByRole('alert')).toBeNull();
+
+  fixture.listThreads.mockResolvedValueOnce({
+    ok: false,
+    reason: 'unavailable',
+    status: 503,
+    source: 'api',
+  });
+  await act(() => refreshCommentThreads(currentCommentsScope(HERE.documentId)));
+  expect(screen.getByRole('alert').textContent).toBe('Comments are temporarily unavailable.');
+  expect(within(card('placed')).getByText('placed body')).toBeTruthy();
+});
 
 test('its author can delete a thread while the page has no rich-text editor open', async () => {
   fixture.listThreads.mockResolvedValue(listed([thread('mine')]));
@@ -252,7 +250,7 @@ test('its author can delete a thread while the page has no rich-text editor open
   expect(fixture.deleteThread.mock.calls).toEqual([['mine']]);
 });
 
-test('a click on the open thread, or on empty space in the panel, closes it', async () => {
+test('a click on the open thread, or on empty space in the panel, closes it, and marking its text does not', async () => {
   fixture.listThreads.mockResolvedValue(listed([thread('page', { target: { kind: 'document' } })]));
   renderPanel({ editor: openEditor('Any text.') });
 
@@ -263,13 +261,17 @@ test('a click on the open thread, or on empty space in the panel, closes it', as
 
   await userEvent.click(card('page'));
   expect(getOpenThread()).toBe('page');
+  window.getSelection()?.selectAllChildren(within(card('page')).getByText('page body'));
+  act(() => card('page').click());
+  expect(getOpenThread()).toBe('page');
+  window.getSelection()?.removeAllRanges();
   const body = card('page').closest<HTMLElement>('[data-slot="panel-body"]');
   if (body === null) throw new Error('the panel has no body');
   act(() => body.click());
   expect(getOpenThread()).toBeNull();
 });
 
-test('a comment on another page opens that page at its own passage', async () => {
+test('a comment on another page opens that page at its own passage, reports where it landed once it does, and is not offered for deletion from here', async () => {
   const quoted = {
     kind: 'text',
     quote: 'mispelled',
@@ -286,10 +288,11 @@ test('a comment on another page opens that page at its own passage', async () =>
       }),
     ]),
   );
-  renderPanel({ view: 'project' });
+  const onDestinationComplete = vi.fn();
+  renderPanel({ view: 'project', onDestinationComplete });
 
   await userEvent.click(await screen.findByTestId('comment-thread-other'));
-  expect(fixture.listThreads.mock.calls.map(([request]) => request)).toEqual([{}]);
+  for (const [request] of fixture.listThreads.mock.calls) expect(request).toEqual({});
 
   expect(fixture.reveal.mock.calls.map(([request]) => request)).toEqual([
     expect.objectContaining({
@@ -300,6 +303,19 @@ test('a comment on another page opens that page at its own passage', async () =>
       context: quoted,
     }),
   ]);
+  expect(onDestinationComplete).not.toHaveBeenCalled();
+  const landed = document.createElement('div');
+  fixture.reveal.mock.calls[0]?.[0].onDestinationComplete?.(landed);
+  expect(onDestinationComplete).toHaveBeenCalledExactlyOnceWith(landed);
+
+  const offersDelete = (id: string) => {
+    act(() => emitOpenThread(id));
+    return within(card(id)).queryByRole('button', { name: 'Delete thread' }) !== null;
+  };
+  expect({ here: offersDelete('here'), other: offersDelete('other') }).toEqual({
+    here: true,
+    other: false,
+  });
 });
 
 test('folding one page keeps the other pages open and still shows a reply that did not post', async () => {

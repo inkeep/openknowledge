@@ -6,7 +6,7 @@ import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
-import type { PrincipalState } from '@/comments/machines/principal-machine';
+import type { PrincipalReadFailure, PrincipalState } from '@/comments/machines/principal-machine';
 import { Button } from '@/components/ui/base-button';
 import type { useControlPlane } from '@/lib/brain-capabilities';
 import { queryClient } from '@/lib/data/query-client';
@@ -201,17 +201,35 @@ test('after Try again on a document that synced without an id, focus stays in th
   expect(document.activeElement?.contains(panel)).toBe(true);
 });
 
-test('after Try again on a failed read of who you are, focus stays in the comments tab through the retry and the next wait', async () => {
+test('in Cloud, a failed read of who you are says so and offers Try again, which announces the retry in place and keeps focus through it and the next wait', async () => {
   fixture.controlPlane = { kind: 'cloud', links: null };
   page.identify('doc-1');
   setContext({ kind: 'failed', failures: 1, reason: 'unreachable' });
   const { rerender } = renderWithI18n(<CommentsTab documentPath="notes" />);
+  const alert = screen.getByRole('alert');
+  expect(alert.textContent).toBe('Comments are temporarily unavailable.');
+  expect(screen.getByRole('region', { name: 'Comments' }).getAttribute('data-comments-state')).toBe(
+    'failed:identity',
+  );
+  expect(screen.queryByText('Comments for doc-1')).toBeNull();
+  const status = screen.getByRole('status');
+  expect(status.textContent).toBe('');
   const retry = screen.getByRole('button', { name: 'Try again' });
+  expect(retry.getAttribute('aria-busy')).not.toBe('true');
+
   await userEvent.click(retry);
 
+  expect(retryPrincipal).toHaveBeenCalledTimes(1);
   setContext({ kind: 'retrying', failures: 1, reason: 'unreachable' });
   rerender(<CommentsTab documentPath="notes" />);
+  expect(screen.getByRole('alert')).toBe(alert);
+  expect(screen.getByRole('status')).toBe(status);
+  expect(status.textContent).toBe('Retrying');
+  expect(screen.getByRole('button', { name: 'Try again' })).toBe(retry);
+  expect(retry.getAttribute('aria-busy')).toBe('true');
+  expect(retry.getAttribute('aria-disabled')).toBe('true');
   expect(document.activeElement).toBe(retry);
+
   setContext(known);
   rerender(<CommentsTab documentPath="notes" />);
 
@@ -260,78 +278,6 @@ test('after a Try again that failed again and focus left the page, a later recov
     'waiting:permission',
   );
   expect(document.activeElement).toBe(document.body);
-});
-
-test('a document whose id arrives before it syncs goes straight from the wait to the panel', async () => {
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-  expect(screen.queryByRole('alert')).toBeNull();
-
-  act(() => page.identify('doc-1'));
-
-  expect(await screen.findByText('Comments for doc-1')).toBeTruthy();
-});
-
-test('in Cloud, a failed read of who you are is a retryable error, not an endless loading panel', async () => {
-  fixture.controlPlane = { kind: 'cloud', links: null };
-  page.identify('doc-1');
-  setContext({ kind: 'failed', failures: 1, reason: 'unreachable' });
-
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-
-  expect(screen.getByRole('alert').textContent).toBe('Comments are temporarily unavailable.');
-  expect(screen.getByRole('region', { name: 'Comments' }).getAttribute('data-comments-state')).toBe(
-    'failed:identity',
-  );
-  expect(screen.queryByText('Comments for doc-1')).toBeNull();
-  await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
-  expect(retryPrincipal).toHaveBeenCalledTimes(1);
-});
-
-test('in Cloud, a read of who you are still in flight names the identity wait', () => {
-  fixture.controlPlane = { kind: 'cloud', links: null };
-  page.identify('doc-1');
-  setContext({ kind: 'resolving' });
-
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-
-  const waiting = screen.getByRole('region', { name: 'Comments' });
-  expect(waiting.getAttribute('aria-busy')).toBe('true');
-  expect(waiting.getAttribute('data-comments-state')).toBe('waiting:identity');
-  expect(screen.queryByRole('alert')).toBeNull();
-});
-
-test('Try again shows the identity retry is in flight without replacing the alert', () => {
-  fixture.controlPlane = { kind: 'cloud', links: null };
-  page.identify('doc-1');
-  setContext({ kind: 'failed', failures: 1, reason: 'unreachable' });
-  const { rerender } = renderWithI18n(<CommentsTab documentPath="notes" />);
-  const alert = screen.getByRole('alert');
-  expect(screen.getByRole('button', { name: 'Try again' }).getAttribute('aria-busy')).not.toBe(
-    'true',
-  );
-
-  setContext({ kind: 'retrying', failures: 1, reason: 'unreachable' });
-  rerender(<CommentsTab documentPath="notes" />);
-
-  expect(screen.getByRole('alert')).toBe(alert);
-  const button = screen.getByRole('button', { name: 'Try again' });
-  expect(button.getAttribute('aria-busy')).toBe('true');
-  expect(button.getAttribute('aria-disabled')).toBe('true');
-});
-
-test('an identity retry in flight is announced as text from a status region mounted before it', () => {
-  fixture.controlPlane = { kind: 'cloud', links: null };
-  page.identify('doc-1');
-  setContext({ kind: 'failed', failures: 1, reason: 'unreachable' });
-  const { rerender } = renderWithI18n(<CommentsTab documentPath="notes" />);
-  const status = screen.getByRole('status');
-  expect(status.textContent).toBe('');
-
-  setContext({ kind: 'retrying', failures: 1, reason: 'unreachable' });
-  rerender(<CommentsTab documentPath="notes" />);
-
-  expect(screen.getByRole('status')).toBe(status);
-  expect(status.textContent).toBe('Retrying');
 });
 
 test('the comment scope someone chose survives a page that is still connecting', async () => {
@@ -408,17 +354,18 @@ test.each([
   ['waiting:document', false],
   ['failed:document', true],
 ] as const)(
-  'in the cover during a %s jump, choosing a scope that replaces the scope switch leaves focus on the chosen scope',
+  'in the cover during a %s jump, focus follows the scope switch as each choice replaces it, and moves to the comments panel when the cover docks',
   async (state, synced) => {
     const destination = fakeProvider('destination');
     onTestFinished(() => destination.destroy());
-    await coverBrainListDuringJump(destination, synced);
+    const { rerender } = await coverBrainListDuringJump(destination, synced);
 
     const listDocScope = screen.getByRole('button', { name: 'This doc' });
     await userEvent.click(listDocScope);
 
-    const panel = screen.getByRole('region', { name: 'Comments' });
-    expect(panel.getAttribute('data-comments-state')).toBe(state);
+    expect(
+      screen.getByRole('region', { name: 'Comments' }).getAttribute('data-comments-state'),
+    ).toBe(state);
     expect(listDocScope.isConnected).toBe(false);
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'This doc', pressed: true }),
@@ -432,18 +379,7 @@ test.each([
     expect(document.activeElement).toBe(
       screen.getByRole('button', { name: 'This brain', pressed: true }),
     );
-  },
-);
 
-test.each([
-  ['waiting:document', false],
-  ['failed:document', true],
-] as const)(
-  'when the cover docks during a %s jump with focus on the scope switch, focus moves from the switch it removes to the comments panel',
-  async (state, synced) => {
-    const destination = fakeProvider('destination');
-    onTestFinished(() => destination.destroy());
-    const { rerender } = await coverBrainListDuringJump(destination, synced);
     await userEvent.click(screen.getByRole('button', { name: 'This doc' }));
     const docScope = screen.getByRole('button', { name: 'This doc', pressed: true });
     expect(document.activeElement).toBe(docScope);
@@ -474,31 +410,31 @@ test('when the cover docks during a failed:document jump in doc scope, the tab l
   expect(document.activeElement).toBe(document.body);
 });
 
-test('in Cloud, a throttled read of who you are is described as temporary and offers Try again', () => {
+const TEMPORARY = 'Comments are temporarily unavailable.';
+const LASTING = 'Comments couldn’t confirm your account.';
+const FAILED_READS: ReadonlyArray<readonly [PrincipalReadFailure, string]> = [
+  ['unreachable', TEMPORARY],
+  ['unavailable', TEMPORARY],
+  ['throttled', TEMPORARY],
+  ['refused', LASTING],
+  ['rejected', LASTING],
+  ['server-error', LASTING],
+  ['unreadable', LASTING],
+  ['internal', LASTING],
+  ['identity-refused', LASTING],
+];
+
+test('in Cloud, only a failed read of who you are that can pass by itself is called temporary, and each offers Try again', () => {
   fixture.controlPlane = { kind: 'cloud', links: null };
   page.identify('doc-1');
-  setContext({ kind: 'failed', failures: 1, reason: 'throttled' });
+  const { rerender } = renderWithI18n(<CommentsTab documentPath="notes" />);
 
-  renderWithI18n(<CommentsTab documentPath="notes" />);
+  const said = FAILED_READS.map(([reason]) => {
+    setContext({ kind: 'failed', failures: 1, reason });
+    rerender(<CommentsTab documentPath="notes" />);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+    return [reason, screen.getByRole('alert').textContent];
+  });
 
-  expect(screen.getByRole('alert').textContent).toBe('Comments are temporarily unavailable.');
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
-});
-
-test.each([
-  'refused',
-  'rejected',
-  'server-error',
-  'unreadable',
-  'internal',
-  'identity-refused',
-] as const)('in Cloud, a %s read of who you are is not described as temporary', (reason) => {
-  fixture.controlPlane = { kind: 'cloud', links: null };
-  page.identify('doc-1');
-  setContext({ kind: 'failed', failures: 1, reason });
-
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-
-  expect(screen.getByRole('alert').textContent).toBe('Comments couldn’t confirm your account.');
-  expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  expect(said).toEqual(FAILED_READS);
 });

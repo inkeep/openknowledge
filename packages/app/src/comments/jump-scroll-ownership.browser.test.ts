@@ -90,7 +90,11 @@ function longPage() {
     SCROLLER_HEIGHT,
     Array.from({ length: 200 }, (_, index) => `<p>Passage ${index + 1}.</p>`).join(''),
   );
-  onTestFinished(__resetScrollRestoreCoordination);
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    __resetScrollRestoreCoordination();
+    vi.useRealTimers();
+  });
   const topOf = (passage: string) => {
     const paragraph = [...host.querySelectorAll('p')].find((node) => node.textContent === passage);
     if (paragraph === undefined) throw new Error(`no paragraph reads ${passage}`);
@@ -102,9 +106,10 @@ function longPage() {
 const passageNamed = (text: string) => (doc: PMNode) => findQuoteRange(doc, text);
 
 async function landingEnds() {
-  await vi.waitFor(() => expect(scrollSuppressionHolder(DOC)).not.toBe('landing'), {
-    timeout: 3_000,
-  });
+  expect(scrollSuppressionHolder(DOC)).toBe('landing');
+  await new Promise((painted) => requestAnimationFrame(() => requestAnimationFrame(painted)));
+  vi.advanceTimersByTime(3_000);
+  expect(scrollSuppressionHolder(DOC)).not.toBe('landing');
 }
 
 describe('a jump to a passage more than one screen away', () => {
@@ -133,8 +138,6 @@ describe('a jump to a passage more than one screen away', () => {
 
   test('saves no scroll position after a switch to another brain', () => {
     const { editor } = longPage();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => void vi.useRealTimers());
     scrollAnchorIntoView(editor, passageNamed('Passage 150.'), DOC);
 
     switchBrainScope({ brainPath: null });

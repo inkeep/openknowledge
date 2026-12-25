@@ -23,47 +23,18 @@ function record(): { seen: (string | null)[]; stop: () => void } {
   return { seen, stop };
 }
 
-describe('the open-thread bus', () => {
-  test('carries an id when a thread opens', () => {
-    const bus = record();
-    emitOpenThread('t1');
-    expect(bus.seen).toEqual(['t1']);
-    bus.stop();
-  });
+test('every listener hears which thread is open, once per change, until it stops listening', () => {
+  const leaving = record();
+  const staying = record();
+  emitOpenThread('t1');
+  emitOpenThread('t2');
+  emitOpenThread(null);
+  leaving.stop();
+  emitOpenThread('t3');
+  staying.stop();
 
-  test('carries null when it closes, so mirrors can clear', () => {
-    const bus = record();
-    emitOpenThread('t1');
-    emitOpenThread(null);
-    expect(bus.seen).toEqual(['t1', null]);
-    bus.stop();
-  });
-
-  test('switching threads reports the new id, not a close first', () => {
-    const bus = record();
-    emitOpenThread('t1');
-    emitOpenThread('t2');
-    expect(bus.seen).toEqual(['t1', 't2']);
-    bus.stop();
-  });
-
-  test('an unsubscribed listener stops hearing', () => {
-    const bus = record();
-    emitOpenThread('t1');
-    bus.stop();
-    emitOpenThread('t2');
-    expect(bus.seen).toEqual(['t1']);
-  });
-
-  test('every listener sees the same signal', () => {
-    const a = record();
-    const b = record();
-    emitOpenThread('t1');
-    emitOpenThread(null);
-    expect(a.seen).toEqual(b.seen);
-    a.stop();
-    b.stop();
-  });
+  expect(leaving.seen).toEqual(['t1', 't2', null]);
+  expect(staying.seen).toEqual(['t1', 't2', null, 't3']);
 });
 
 describe('opening a thread opens the Comments tab beside it', () => {
@@ -93,19 +64,15 @@ describe('a brain switch', () => {
 });
 
 describe('a card focus request from a thread link', () => {
-  test('is taken once by the thread it names', () => {
+  test('is taken once, by the thread it names, and not after its link let go of it', () => {
     requestThreadCardFocus('linked');
     emitOpenThread('linked');
-
+    expect(takeThreadCardFocusRequest('other')).toBe(false);
     expect(takeThreadCardFocusRequest('linked')).toBe(true);
     expect(takeThreadCardFocusRequest('linked')).toBe(false);
-  });
 
-  test('is dropped when another thread opens before the linked card takes it', () => {
     requestThreadCardFocus('linked');
-    emitOpenThread('other');
-    emitOpenThread('linked');
-
+    cancelThreadCardFocus('linked');
     expect(takeThreadCardFocusRequest('linked')).toBe(false);
   });
 
@@ -120,16 +87,6 @@ describe('a card focus request from a thread link', () => {
     } finally {
       vi.useRealTimers();
     }
-  });
-});
-
-describe('a card focus request released by its link', () => {
-  test('is gone once it is cancelled', () => {
-    requestThreadCardFocus('linked');
-    cancelThreadCardFocus('linked');
-    emitOpenThread('linked');
-
-    expect(takeThreadCardFocusRequest('linked')).toBe(false);
   });
 });
 

@@ -1,7 +1,12 @@
-import type { BrainKey } from '@inkeep/openknowledge-core/names';
-import { describe, expect, test, vi } from 'vitest';
+import type { CommentOperation } from '@inkeep/openknowledge-core/comments-api';
+import { type BrainKey, parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { installClients } from '@/lib/data/clients/installed-clients';
+import { createWebClients } from '@/lib/data/clients/web-clients';
 import {
+  bindCommentAwaitingDocument,
   type CommentDraftInput,
   type CommentDraftScope,
   type CommentDraftSession,
@@ -14,112 +19,512 @@ import {
   loadCommentDraft,
   loadCommentDraftState,
   openCommentDraftSession,
+  purgeCommentDraftsForAccount,
   queueCommentAwaitingDocument,
   removeUnreadableCommentOutbox,
   restoreCommentOutbox,
   saveCommentDraft,
+  scopeKey,
   setAsideUnreadableCommentDraft,
+  subscribeCommentDraftChanges,
   updateCommentOutbox,
 } from './comment-draft-repository';
+import { purgeSignedOutCommentDrafts } from './comment-draft-sign-out';
 import { rewriteStoredDraft, storedDraftsForAccount } from './stored-comment-draft.test-helper';
 
-function scope(): CommentDraftScope {
-  return {
-    backendId: crypto.randomUUID(),
-    brainKey: 'workspace' as BrainKey,
-    principalId: 'alice',
-    branch: 'main',
-  };
+const SERVER =
+  parseCloudServer('https://app.openknowledge.com') ?? expect.unreachable('the server parses');
+const LOCAL_BRAIN = 'local/3f2504e0-4f89-41d3-9a0c-0305e82c3301';
+const ALEX = 'usr_7km2xp9qa4ls';
+
+function scopeOf(principalId = 'usr_1', backendId: string = SERVER): CommentDraftScope {
+  return { backendId, brainKey: 'brain' as BrainKey, principalId, branch: 'main' };
 }
-function draft(body = 'Hello'): CommentDraftInput {
+
+function draft(
+  body = 'Hello',
+  mentions: CommentDraftInput['value']['mentions'] = [],
+): CommentDraftInput {
   return {
     id: crypto.randomUUID(),
     kind: 'reply',
     docId: 'doc-id',
     threadId: 'thread',
-    value: { body, mentions: [] },
+    value: { body, mentions },
   };
 }
 
-function storedQueuedRecord(
-  session: { scope: CommentDraftScope },
-  operationId: string,
-): Promise<Record<string, unknown>> {
-  const key = JSON.stringify([
-    JSON.stringify([
-      session.scope.backendId,
-      session.scope.principalId,
-      session.scope.brainKey,
-      session.scope.branch ?? null,
-    ]),
-    operationId,
-  ]);
-  return new Promise((resolve, reject) => {
-    const open = indexedDB.open('ok-comment-drafts', 2);
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const read = db.transaction('outbox', 'readonly').objectStore('outbox').get(key);
-      read.onsuccess = () => {
-        db.close();
-        resolve(read.result);
-      };
-      read.onerror = () => {
-        db.close();
-        reject(read.error);
-      };
-    };
-  });
+function replyTo(input: CommentDraftInput, body = input.value.body): CommentOperation {
+  return {
+    kind: 'reply',
+    operationId: input.id,
+    clientCreatedAt: Date.now(),
+    threadId: 'thread',
+    payload: { body },
+  };
 }
 
-async function replaceQueuedPayload(
-  session: { scope: CommentDraftScope },
-  operationId: string,
-  payload: unknown,
+async function queueReply(
+  session: CommentDraftSession,
+  input: CommentDraftInput,
+  body?: string,
 ): Promise<void> {
-  const key = JSON.stringify([
-    JSON.stringify([
-      session.scope.backendId,
-      session.scope.principalId,
-      session.scope.brainKey,
-      session.scope.branch ?? null,
-    ]),
-    operationId,
-  ]);
-  await new Promise<void>((resolve, reject) => {
-    const open = indexedDB.open('ok-comment-drafts', 2);
-    open.onerror = () => reject(open.error);
-    open.onsuccess = () => {
-      const db = open.result;
-      const tx = db.transaction('outbox', 'readwrite');
-      const store = tx.objectStore('outbox');
-      const read = store.get(key);
-      read.onsuccess = () => {
-        const record = read.result;
-        if (record === undefined) {
-          reject(new Error('Missing queued operation'));
-          tx.abort();
-          return;
-        }
-        record.operation.payload = payload;
-        store.put(record, key);
-      };
-      tx.oncomplete = () => {
-        db.close();
-        resolve();
-      };
-      tx.onerror = () => {
-        db.close();
-        reject(tx.error);
-      };
-    };
+  const { record } = await saveCommentDraft(session, input, null);
+  await enqueueCommentOperation(session, input.id, record.revision, replyTo(input, body));
+}
+
+function settled<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
   });
 }
 
-describe('comment draft repository', () => {
-  test('a draft saved with separate file extensions keeps its mentions and revision on reopen', async () => {
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
+async function patchQueuedRecord(
+  session: CommentDraftSession,
+  operationId: string,
+  patch: (record: Record<string, unknown> & { operation: Record<string, unknown> }) => object,
+): Promise<void> {
+  const db = await settled(indexedDB.open('ok-comment-drafts', 2));
+  try {
+    const store = db.transaction('outbox', 'readwrite').objectStore('outbox');
+    const key = JSON.stringify([scopeKey(session.scope), operationId]);
+    const record = await settled(store.get(key));
+    await settled(store.put({ ...record, ...patch(record) }, key));
+  } finally {
+    db.close();
+  }
+}
+
+function queuedPayload(payload: unknown) {
+  return (record: { operation: Record<string, unknown> }) => ({
+    operation: { ...record.operation, payload },
+  });
+}
+
+async function storedVersion(session: CommentDraftSession, operationId: string): Promise<unknown> {
+  let version: unknown;
+  await patchQueuedRecord(session, operationId, (record) => {
+    version = record.schemaVersion;
+    return {};
+  });
+  return version;
+}
+
+async function bodies(scope: CommentDraftScope): Promise<string[]> {
+  const drafts = await listCommentDrafts(await openCommentDraftSession(scope));
+  return drafts.map(({ value }) => value.body);
+}
+
+beforeEach(() => {
+  installWebStorageInNode();
+});
+
+afterEach(() => {
+  switchBrainScope({ brainPath: null });
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+describe('an unsent comment', () => {
+  test('and its place in the queue survive a reload with everything it mentions', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft('Read Plan, @Alex', [
+      { kind: 'file', target: 'notes/plan.mdx', alias: 'Plan', anchor: 'next', start: 5, end: 9 },
+      { userId: ALEX, start: 11, end: 16 },
+    ]);
+    const body = `Read [Plan](/notes/plan.mdx#next), <@${ALEX}>`;
+    const saved = await saveCommentDraft(session, input, null);
+
+    const reopened = await openCommentDraftSession(scopeOf());
+    expect(await loadCommentDraft(reopened, input.id)).toEqual(saved.record);
+    expect(await listCommentDrafts(reopened)).toEqual([saved.record]);
+    expect(saved.record.value).toEqual(input.value);
+    await enqueueCommentOperation(reopened, input.id, saved.record.revision, replyTo(input, body));
+    await updateCommentOutbox(reopened, input.id, (record) => ({
+      ...record,
+      attempts: 1,
+      status: 'unknown',
+    }));
+
+    const again = await openCommentDraftSession(scopeOf());
+    expect(await loadCommentDraft(again, input.id)).toBeNull();
+    expect(await listCommentOutbox(again)).toEqual([
+      expect.objectContaining({
+        attempts: 1,
+        status: 'unknown',
+        displayDraft: input.value,
+        operation: expect.objectContaining({ operationId: input.id, payload: { body } }),
+      }),
+    ]);
+  });
+
+  test('is queued only as it was last saved, and otherwise stays a draft', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    const { record } = await saveCommentDraft(session, input, null);
+    const invalidated = { code: 'invalidated' };
+
+    await expect(
+      enqueueCommentOperation(session, input.id, 99, replyTo(input)),
+    ).rejects.toMatchObject(invalidated);
+    await expect(
+      enqueueCommentOperation(session, input.id, record.revision, replyTo(input, 'other words')),
+    ).rejects.toMatchObject(invalidated);
+
+    expect(await listCommentOutbox(session)).toEqual([]);
+    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('Hello');
+  });
+
+  test('that this build could not read back is refused, and the one saved before it stays', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    const { record } = await saveCommentDraft(session, input, null);
+    const mentions = [{ kind: 'file' as const, target: '', start: 0, end: 5 }];
+
+    await expect(
+      saveCommentDraft(session, { ...input, value: { body: 'Later', mentions } }, record.revision),
+    ).rejects.toMatchObject({ code: 'schema' });
+
+    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('Hello');
+  });
+
+  test('written in two tabs at once is kept twice', async () => {
+    const first = await openCommentDraftSession(scopeOf());
+    const second = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    const { record } = await saveCommentDraft(first, input, null);
+
+    const results = await Promise.all([
+      saveCommentDraft(
+        first,
+        { ...input, value: { body: 'tab one', mentions: [] } },
+        record.revision,
+      ),
+      saveCommentDraft(
+        second,
+        { ...input, value: { body: 'tab two', mentions: [] } },
+        record.revision,
+      ),
+    ]);
+
+    expect(results.map(({ status }) => status).sort()).toEqual(['conflict', 'saved']);
+    expect((await bodies(scopeOf())).sort()).toEqual(['tab one', 'tab two']);
+  });
+
+  test('is not removed with an older version of itself, and once removed only a composer that read that can write there again', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    const original = await saveCommentDraft(session, input, null);
+    const newer = await saveCommentDraft(
+      session,
+      { ...input, value: { body: 'new typing', mentions: [] } },
+      original.record.revision,
+    );
+
+    expect(await clearCommentDraft(session, input.id, original.record.revision)).toBe(false);
+    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('new typing');
+    expect(await clearCommentDraft(session, input.id, newer.record.revision)).toBe(true);
+    await expect(saveCommentDraft(session, input, newer.record.revision)).rejects.toMatchObject({
+      code: 'invalidated',
+    });
+    expect(await loadCommentDraft(session, input.id)).toBeNull();
+
+    const { revision } = await loadCommentDraftState(session, input.id);
+    expect(await saveCommentDraft(session, input, revision)).toMatchObject({ status: 'saved' });
+    expect(await bodies(scopeOf())).toEqual(['Hello']);
+  });
+
+  test('belongs to its server, account, brain and branch', async () => {
+    const input = draft();
+    await saveCommentDraft(await openCommentDraftSession(scopeOf()), input, null);
+
+    for (const other of [
+      scopeOf('usr_1', LOCAL_BRAIN),
+      scopeOf('usr_12'),
+      { ...scopeOf(), brainKey: 'other' as BrainKey },
+      { ...scopeOf(), branch: 'other' },
+    ])
+      expect(await loadCommentDraft(await openCommentDraftSession(other), input.id)).toBeNull();
+  });
+
+  test('tells its listeners once it is stored or removed, and at once when its account signs out', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const heard: string[] = [];
+    onTestFinished(subscribeCommentDraftChanges(({ kind }) => heard.push(kind)));
+    const input = draft();
+
+    const { record } = await saveCommentDraft(session, input, null);
+    expect(heard).toEqual(['changed']);
+    await clearCommentDraft(session, input.id, record.revision);
+    const purge = purgeCommentDraftsForAccount({ server: SERVER, accountId: 'usr_1' });
+    expect(heard).toEqual(['changed', 'changed', 'purged']);
+    await purge;
+    expect(heard.at(-1)).toBe('purged');
+  });
+});
+
+describe('a draft this build cannot read', () => {
+  const unreadable = [
+    { kind: 'file', target: 'notes/spec', extension: '.bogus', start: 4, end: 8 },
+  ];
+
+  test('is reported, neither overwritten, cleared nor sent, and hides no other draft', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft('See spec');
+    await saveCommentDraft(session, input, null);
+    await rewriteStoredDraft(session, input.id, (record) => {
+      record.value.mentions = unreadable;
+    });
+    const healthy = await saveCommentDraft(session, draft('Still readable'), null);
+    const failure = { code: 'schema' };
+
+    await expect(loadCommentDraft(session, input.id)).rejects.toMatchObject(failure);
+    await expect(saveCommentDraft(session, input, null)).rejects.toMatchObject(failure);
+    await expect(clearCommentDraft(session, input.id, 1)).rejects.toMatchObject(failure);
+    await expect(
+      enqueueCommentOperation(session, input.id, 1, replyTo(input)),
+    ).rejects.toMatchObject(failure);
+    expect(await listCommentDrafts(session)).toEqual([healthy.record]);
+  });
+
+  test('is set aside with its bytes kept, which makes room for a new draft and never touches one it can read', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const session = await openCommentDraftSession(scopeOf());
+    const input = { ...draft('Private text'), id: JSON.stringify(['text', 'private selection']) };
+    await saveCommentDraft(session, input, null);
+    await rewriteStoredDraft(session, input.id, (record) => {
+      record.value.mentions = [{ kind: 'future', secret: 'private path' }];
+    });
+    const [original] = await storedDraftsForAccount(session.scope);
+
+    expect(await listCommentDrafts(session)).toEqual([]);
+    expect(await listCommentDrafts(session)).toEqual([]);
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      '[comments] saved draft this build cannot read',
+      {
+        draftDigest: expect.stringMatching(/^[0-9a-f]{8}$/),
+        fields: expect.arrayContaining([expect.stringContaining('record.value.mentions')]),
+      },
+    );
+    switchBrainScope({ brainPath: null });
+    await listCommentDrafts(session);
+    expect(warning).toHaveBeenCalledTimes(2);
+
+    const revision = await setAsideUnreadableCommentDraft(session, input.id);
+    expect(await loadCommentDraftState(session, input.id)).toEqual({ record: null, revision });
+    const saved = await saveCommentDraft(
+      session,
+      { ...input, value: { body: 'New draft', mentions: [] } },
+      revision,
+    );
+    expect(saved.status).toBe('saved');
+    await expect(setAsideUnreadableCommentDraft(session, input.id)).resolves.toBeNull();
+    expect(await loadCommentDraft(session, input.id)).toEqual(saved.record);
+    expect(await storedDraftsForAccount(session.scope)).toContainEqual(
+      expect.objectContaining({ setAside: original }),
+    );
+  });
+});
+
+describe('signing an account out of this device', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    vi.stubGlobal('window', { location: { origin: SERVER } });
+    installClients(createWebClients({ cloudServer: SERVER, onSignedIn: () => {} }));
+  });
+
+  afterEach(() => void vi.useRealTimers());
+
+  test('removes its drafts in every brain, one set aside included, stops writers that were open, and keeps those of other accounts and local brains', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const elsewhere = { ...scopeOf(), brainKey: 'elsewhere' as BrainKey };
+    const others = [scopeOf('usr_12'), scopeOf('usr_1', LOCAL_BRAIN)];
+    const input = draft('kept?');
+    const session = await openCommentDraftSession(scopeOf());
+    for (const scope of [scopeOf(), elsewhere, ...others])
+      await saveCommentDraft(await openCommentDraftSession(scope), input, null);
+    const setAside = draft();
+    await saveCommentDraft(session, setAside, null);
+    await rewriteStoredDraft(session, setAside.id, (record) => {
+      record.value.mentions = [{ kind: 'future' }];
+    });
+    await setAsideUnreadableCommentDraft(session, setAside.id);
+    expect(await storedDraftsForAccount(scopeOf())).toHaveLength(4);
+
+    await purgeSignedOutCommentDrafts('usr_1');
+
+    expect(await storedDraftsForAccount(scopeOf())).toEqual([]);
+    await expect(saveCommentDraft(session, input, 1)).rejects.toMatchObject({
+      code: 'invalidated',
+    });
+    expect(await bodies(scopeOf())).toEqual([]);
+    for (const other of others) expect(await bodies(other)).toEqual(['kept?']);
+  });
+
+  test('drops what was never sent, keeps what may have been posted, and leaves what this build cannot read to be removed by hand', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const session = await openCommentDraftSession(scopeOf());
+    const [unsent, attempted, unreadable] = [draft('unsent'), draft('attempted'), draft('later')];
+    for (const input of [unsent, attempted, unreadable]) await queueReply(session, input);
+    await updateCommentOutbox(session, attempted.id, (record) => ({
+      ...record,
+      attempts: 1,
+      status: 'unknown',
+    }));
+    await patchQueuedRecord(session, unreadable.id, queuedPayload({ body: 42 }));
+    await queueCommentAwaitingDocument(session, waitingComment('written while connecting'));
+    const other = await openCommentDraftSession(scopeOf('usr_12'));
+    await queueCommentAwaitingDocument(other, waitingComment('of another account'));
+
+    await purgeSignedOutCommentDrafts('usr_1');
+
+    const recovered = await openCommentDraftSession(scopeOf());
+    const listed = await listCommentOutboxEntries(recovered);
+    expect(listed.records.map(({ operation }) => operation.operationId)).toEqual([attempted.id]);
+    expect(listed.unreadable).toEqual([{ key: expect.any(String), docId: 'doc-id' }]);
+    expect(await listCommentsAwaitingDocument(recovered)).toEqual([]);
+    expect(await listCommentsAwaitingDocument(other)).toHaveLength(1);
+
+    const readableKey = JSON.stringify([scopeKey(recovered.scope), attempted.id]);
+    expect(await removeUnreadableCommentOutbox(recovered, readableKey)).toBe(false);
+    for (const { key } of listed.unreadable)
+      expect(await removeUnreadableCommentOutbox(recovered, key)).toBe(true);
+    expect(await listCommentOutboxEntries(recovered)).toEqual({
+      records: listed.records,
+      unreadable: [],
+    });
+  });
+
+  test('cut off by a closed page, finishes at the next session of that account and touches nobody else’s', async () => {
+    const others = [scopeOf('usr_12'), scopeOf('usr_1', LOCAL_BRAIN)];
+    for (const scope of [scopeOf(), ...others])
+      await saveCommentDraft(await openCommentDraftSession(scope), draft('kept?'), null);
+    const purge = purgeSignedOutCommentDrafts('usr_1');
+    const left = Object.fromEntries(
+      Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index) ?? '').map(
+        (key) => [key, localStorage.getItem(key) ?? ''],
+      ),
+    );
+    await purge;
+    expect(localStorage.length).toBe(0);
+    await saveCommentDraft(await openCommentDraftSession(scopeOf()), draft('kept?'), null);
+    for (const [key, value] of Object.entries(left)) localStorage.setItem(key, value);
+
+    for (const other of others) expect(await bodies(other)).toEqual(['kept?']);
+    expect(await bodies(scopeOf())).toEqual([]);
+    expect(await bodies(scopeOf())).toEqual([]);
+  });
+});
+
+function waitingComment(body: string, mentions: CommentDraftInput['value']['mentions'] = []) {
+  return {
+    documentPath: 'notes',
+    draftId: crypto.randomUUID(),
+    operationId: crypto.randomUUID(),
+    clientCreatedAt: Date.now(),
+    displayDraft: { body, mentions, visibility: 'private' as const },
+  };
+}
+
+describe('a comment waiting for its page to connect', () => {
+  test('is neither a queued nor an unreadable record, and is queued with its mention once the page connects', async () => {
+    const warning = vi.spyOn(console, 'warn');
+    const { branch: _branch, ...withoutBranch } = scopeOf();
+    const session = await openCommentDraftSession(withoutBranch);
+    const waiting = waitingComment('Codex tighten this', [
+      { kind: 'agent', agentId: 'codex-acp', start: 0, end: 5 },
+    ]);
+    await queueCommentAwaitingDocument(session, waiting);
+    expect(await listCommentsAwaitingDocument(session)).toMatchObject([waiting]);
+    expect(await listCommentOutbox(session)).toEqual([]);
+    expect(await listCommentOutboxEntries(session)).toEqual({ records: [], unreadable: [] });
+    expect(warning).not.toHaveBeenCalled();
+    const page = {
+      documentPath: 'notes',
+      docId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
+      target: { kind: 'document' as const },
+      anchor: undefined,
+      writesMark: false,
+    };
+
+    expect(
+      await bindCommentAwaitingDocument(session, waiting.operationId, {
+        ...page,
+        documentPath: 'another page',
+      }),
+    ).toEqual({ kind: 'not-waiting' });
+    await bindCommentAwaitingDocument(session, waiting.operationId, page);
+
+    expect(await listCommentsAwaitingDocument(session)).toEqual([]);
+    expect((await listCommentOutbox(session)).map(({ operation }) => operation)).toEqual([
+      {
+        kind: 'create',
+        operationId: waiting.operationId,
+        clientCreatedAt: waiting.clientCreatedAt,
+        payload: {
+          documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
+          target: { kind: 'document' },
+          visibility: 'private',
+          body: '<@a:codex-acp> tighten this',
+        },
+      },
+    ]);
+  });
+
+  test('that could never be sent is refused when it is written, not when the page connects', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+
+    await expect(queueCommentAwaitingDocument(session, waitingComment(''))).rejects.toThrow();
+    await expect(
+      queueCommentAwaitingDocument(
+        session,
+        waitingComment('hi', [{ userId: 'u', start: 0, end: 9 }]),
+      ),
+    ).rejects.toThrow();
+    expect(await listCommentsAwaitingDocument(session)).toEqual([]);
+  });
+});
+
+describe('the order comments are sent in', () => {
+  function idsAgainstTheOrderOfWriting(count: number): string[] {
+    return Array.from({ length: count }, () => crypto.randomUUID())
+      .sort()
+      .reverse();
+  }
+
+  test('is the order they were written in, for queued ones and for ones still waiting for their page', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const queued = idsAgainstTheOrderOfWriting(3);
+    const waiting = idsAgainstTheOrderOfWriting(3);
+    for (const index of queued.keys()) {
+      const input = draft(`Written ${index}`);
+      const { record } = await saveCommentDraft(session, input, null);
+      await enqueueCommentOperation(session, input.id, record.revision, {
+        ...replyTo(input),
+        operationId: queued[index],
+        clientCreatedAt: index + 1,
+      });
+      await queueCommentAwaitingDocument(session, {
+        ...waitingComment(`Waiting ${index}`),
+        operationId: waiting[index],
+        clientCreatedAt: index + 1,
+      });
+    }
+
+    expect(
+      (await listCommentOutbox(session)).map((record) => record.operation.operationId),
+    ).toEqual(queued);
+    expect(
+      (await listCommentsAwaitingDocument(session)).map((comment) => comment.operationId),
+    ).toEqual(waiting);
+  });
+});
+
+describe('what an earlier build saved', () => {
+  test('a draft with separate file extensions keeps its mentions and revision', async () => {
+    const session = await openCommentDraftSession(scopeOf());
     const input = draft('See spec and plan');
     const saved = await saveCommentDraft(session, input, null);
     await rewriteStoredDraft(session, input.id, (record) => {
@@ -136,8 +541,6 @@ describe('comment draft repository', () => {
         { kind: 'file', target: 'plan', extension: '.md', start: 13, end: 17 },
       ];
     });
-
-    const reopened = await openCommentDraftSession(identity);
     const expected = {
       ...saved.record,
       value: {
@@ -155,555 +558,222 @@ describe('comment draft repository', () => {
         ],
       },
     };
-    expect(await loadCommentDraftState(reopened, input.id)).toEqual({
+
+    expect(await loadCommentDraftState(session, input.id)).toEqual({
       record: expected,
       revision: saved.record.revision,
     });
-    expect(await listCommentDrafts(reopened)).toEqual([expected]);
-    expect((await saveCommentDraft(reopened, input, null)).status).toBe('conflict');
-    expect(await loadCommentDraft(reopened, input.id)).toEqual(expected);
+    expect(await listCommentDrafts(session)).toEqual([expected]);
+    expect((await saveCommentDraft(session, input, null)).status).toBe('conflict');
+    expect(await loadCommentDraft(session, input.id)).toEqual(expected);
   });
 
-  test('an unreadable draft reports a schema error and cannot be overwritten or discarded', async () => {
-    const session = await openCommentDraftSession(scope());
-    const input = draft('See spec');
-    await saveCommentDraft(session, input, null);
-    await rewriteStoredDraft(session, input.id, (record) => {
-      record.value.mentions = [
-        { kind: 'file', target: 'notes/spec', extension: '.bogus', start: 4, end: 8 },
-      ];
-    });
-
-    const failure = { code: 'schema' };
-    await expect(loadCommentDraft(session, input.id)).rejects.toMatchObject(failure);
-    await expect(loadCommentDraftState(session, input.id)).rejects.toMatchObject(failure);
-    const healthy = await saveCommentDraft(session, draft('Still readable'), null);
-    expect(await listCommentDrafts(session)).toEqual([healthy.record]);
-    await expect(saveCommentDraft(session, input, null)).rejects.toMatchObject(failure);
-    await expect(clearCommentDraft(session, input.id, 1)).rejects.toMatchObject(failure);
-    await expect(
-      enqueueCommentOperation(session, input.id, 1, {
-        kind: 'reply',
-        operationId: crypto.randomUUID(),
-        clientCreatedAt: Date.now(),
-        threadId: 'thread',
-        payload: { body: input.value.body },
-      }),
-    ).rejects.toMatchObject(failure);
-  });
-  test('setting a draft aside keeps the unreadable bytes with the account and protects a later draft', async () => {
-    const session = await openCommentDraftSession(scope());
-    const input = { ...draft('Private text'), id: JSON.stringify(['text', 'private selection']) };
-    await saveCommentDraft(session, input, null);
-    await rewriteStoredDraft(session, input.id, (record) => {
-      record.value.mentions = [{ kind: 'future', secret: 'private path' }];
-    });
-    const [original] = await storedDraftsForAccount(session.scope);
-    const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    try {
-      await expect(loadCommentDraft(session, input.id)).rejects.toMatchObject({ code: 'schema' });
-      expect(await listCommentDrafts(session)).toEqual([]);
-      expect(warning).toHaveBeenCalledExactlyOnceWith(
-        '[comments] saved draft this build cannot read',
-        {
-          draftDigest: expect.stringMatching(/^[0-9a-f]{8}$/),
-          fields: expect.arrayContaining([expect.stringContaining('record.value.mentions')]),
-        },
-      );
-      switchBrainScope({ brainPath: null });
-      expect(await listCommentDrafts(session)).toEqual([]);
-      expect(warning).toHaveBeenCalledTimes(2);
-    } finally {
-      warning.mockRestore();
-    }
-    expect(await setAsideUnreadableCommentDraft(session, input.id)).toBe(2);
-    expect(await listCommentDrafts(session)).toEqual([]);
-    const fresh = await loadCommentDraftState(session, input.id);
-    expect(fresh).toEqual({ record: null, revision: 2 });
-    const saved = await saveCommentDraft(
-      session,
-      { ...input, value: { body: 'New draft', mentions: [] } },
-      fresh.revision,
-    );
-    expect(saved.status).toBe('saved');
-    await expect(setAsideUnreadableCommentDraft(session, input.id)).resolves.toBeNull();
-    expect(await loadCommentDraft(session, input.id)).toEqual(saved.record);
-    expect(await storedDraftsForAccount(session.scope)).toContainEqual(
-      expect.objectContaining({ setAside: original }),
-    );
-  });
-
-  test('transaction completion survives a fresh session and retains mention metadata', async () => {
-    const identity = scope();
-    const first = await openCommentDraftSession(identity);
-    const input = {
-      ...draft(),
-      value: {
-        body: 'Hi @Bob',
-        mentions: [{ userId: 'usr_7km2xp9qa4ls', start: 3, end: 7 }],
-      },
-    };
-    const saved = await saveCommentDraft(first, input, null);
-    const reopened = await openCommentDraftSession(identity);
-    expect(await loadCommentDraft(reopened, input.id)).toEqual(saved.record);
-    expect(saved.record.value.mentions).toEqual(input.value.mentions);
-    expect(await listCommentDrafts(reopened)).toEqual([saved.record]);
-  });
-
-  test('file ranges survive reopening and serialize into a retryable outbox operation', async () => {
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
-    const input: CommentDraftInput = {
-      ...draft('Read Plan'),
-      value: {
-        body: 'Read Plan',
-        mentions: [
-          {
-            kind: 'file',
-            target: 'notes/plan.mdx',
-            alias: 'Plan',
-            anchor: 'next',
-            start: 5,
-            end: 9,
-          },
-        ],
-      },
-    };
-    const saved = await saveCommentDraft(session, input, null);
-    const reopened = await openCommentDraftSession(identity);
-    expect((await loadCommentDraft(reopened, input.id))?.value).toEqual(input.value);
-    const operationId = crypto.randomUUID();
-    await enqueueCommentOperation(reopened, input.id, saved.record.revision, {
-      kind: 'reply',
-      operationId,
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: 'Read [Plan](/notes/plan.mdx#next)' },
-    });
-    await updateCommentOutbox(reopened, operationId, (record) => ({
-      ...record,
-      attempts: 1,
-      status: 'unknown',
-    }));
-    const again = await openCommentDraftSession(identity);
-    expect((await listCommentOutbox(again))[0]).toMatchObject({
-      attempts: 1,
-      status: 'unknown',
-      operation: { operationId, payload: { body: 'Read [Plan](/notes/plan.mdx#next)' } },
-    });
-  });
-
-  test('concurrent tabs retain both conflicting writes', async () => {
-    const identity = scope();
-    const first = await openCommentDraftSession(identity);
-    const second = await openCommentDraftSession(identity);
-    const input = draft();
-    const original = await saveCommentDraft(first, input, null);
-    const results = await Promise.all([
-      saveCommentDraft(
-        first,
-        { ...input, value: { body: 'tab one', mentions: [] } },
-        original.record.revision,
-      ),
-      saveCommentDraft(
-        second,
-        { ...input, value: { body: 'tab two', mentions: [] } },
-        original.record.revision,
-      ),
-    ]);
-    expect(results.map((result) => result.status).sort()).toEqual(['conflict', 'saved']);
-    expect((await listCommentDrafts(first)).map((record) => record.value.body).sort()).toEqual([
-      'tab one',
-      'tab two',
-    ]);
-  });
-
-  test('clearing a submitted revision cannot remove newer typing or resurrect cleared data', async () => {
-    const session = await openCommentDraftSession(scope());
-    const input = draft();
-    const original = await saveCommentDraft(session, input, null);
-    const newer = await saveCommentDraft(
-      session,
-      { ...input, value: { body: 'new typing', mentions: [] } },
-      original.record.revision,
-    );
-    expect(await clearCommentDraft(session, input.id, original.record.revision)).toBe(false);
-    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('new typing');
-    expect(await clearCommentDraft(session, input.id, newer.record.revision)).toBe(true);
-    await expect(saveCommentDraft(session, input, newer.record.revision)).rejects.toMatchObject({
-      code: 'invalidated',
-    });
-    expect(await loadCommentDraft(session, input.id)).toBeNull();
-  });
-
-  test('backend, principal, brain and branch isolate the same draft identifier', async () => {
-    const identity = scope();
-    const input = draft();
-    await saveCommentDraft(await openCommentDraftSession(identity), input, null);
-    for (const other of [
-      { ...identity, backendId: 'other' },
-      { ...identity, principalId: 'bob' },
-      { ...identity, brainKey: 'other' as BrainKey },
-      { ...identity, branch: 'other' },
-    ]) {
-      expect(await loadCommentDraft(await openCommentDraftSession(other), input.id)).toBeNull();
-    }
-  });
-
-  test('invalid serialized content fails without replacing the saved record', async () => {
-    const session = await openCommentDraftSession(scope());
-    const input = draft();
-    await saveCommentDraft(session, input, null);
-    await expect(
-      saveCommentDraft(
+  test.each([
+    ['displayDraft', 'notes/guide.md', '.mdx', 'notes/guide.md.mdx'],
+    ['payload', 'notes/guide.mdx', '.md', 'notes/guide.mdx.md'],
+  ])(
+    'a queued file mention in its %s keeps the dotted stem of %s%s',
+    async (field, target, extension, path) => {
+      const session = await openCommentDraftSession(scopeOf());
+      const mention = { kind: 'file', target: path, start: 4, end: 8 } as const;
+      const input = draft('See plan', [mention]);
+      const body = `See [plan](/${path})`;
+      await queueReply(session, input, body);
+      const legacy = { body: 'See plan', mentions: [{ ...mention, target, extension }] };
+      await patchQueuedRecord(
         session,
-        { ...input, targetContext: { unsupported: undefined } } as unknown as CommentDraftInput,
-        1,
-      ),
-    ).rejects.toMatchObject({ code: 'schema' });
-    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('Hello');
-  });
-  test('a fresh composer can intentionally save after reading the deletion tombstone', async () => {
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
-    const input = draft();
-    const saved = await saveCommentDraft(session, input, null);
-    await clearCommentDraft(session, input.id, saved.record.revision);
-    const fresh = await openCommentDraftSession(identity);
-    const state = await loadCommentDraftState(fresh, input.id);
-    expect(state.record).toBeNull();
-    const next = await saveCommentDraft(fresh, input, state.revision);
-    expect(next.status).toBe('saved');
-    expect(next.record.revision).toBe(3);
-  });
+        input.id,
+        field === 'payload' ? queuedPayload(legacy) : () => ({ displayDraft: legacy }),
+      );
 
-  test('enqueue atomically replaces only the submitted draft revision', async () => {
-    const session = await openCommentDraftSession(scope());
-    const input = draft();
-    const saved = await saveCommentDraft(session, input, null);
-    const operation = {
-      kind: 'reply' as const,
-      operationId: crypto.randomUUID(),
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: input.value.body },
-    };
-    await expect(enqueueCommentOperation(session, input.id, 99, operation)).rejects.toMatchObject({
-      code: 'invalidated',
-    });
-    expect(await listCommentOutbox(session)).toEqual([]);
-    expect((await loadCommentDraft(session, input.id))?.value.body).toBe('Hello');
-    const { record: queued } = await enqueueCommentOperation(
-      session,
-      input.id,
-      saved.record.revision,
-      operation,
-    );
-    expect(queued.status).toBe('queued');
-    expect(await loadCommentDraft(session, input.id)).toBeNull();
-    expect((await listCommentOutbox(session))[0]?.operation.operationId).toBe(
-      operation.operationId,
-    );
-  });
+      const { records, unreadable } = await listCommentOutboxEntries(session);
 
-  test('enqueue compares a selected mention with its canonical token body', async () => {
-    const session = await openCommentDraftSession(scope());
-    const userId = 'usr_7km2xp9qa4ls';
-    const input = {
-      ...draft(),
-      value: { body: 'Hi @Alex', mentions: [{ userId, start: 3, end: 8 }] },
-    };
-    const saved = await saveCommentDraft(session, input, null);
-    const operation = {
-      kind: 'reply' as const,
-      operationId: crypto.randomUUID(),
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: `Hi <@${userId}>` },
-    };
-    const { record: queued } = await enqueueCommentOperation(
-      session,
-      input.id,
-      saved.record.revision,
-      operation,
-    );
-    expect(queued.operation.payload.body).toBe(`Hi <@${userId}>`);
-    expect(queued.displayDraft).toEqual(input.value);
-    expect(await loadCommentDraft(session, input.id)).toBeNull();
-  });
+      expect(unreadable).toEqual([]);
+      expect(records[0]?.displayDraft).toEqual(input.value);
+      expect(records[0]?.operation.payload.body).toBe(body);
+    },
+  );
 
-  test('reads a queued offset payload as the same user token operation', async () => {
-    const session = await openCommentDraftSession(scope());
-    const userId = 'usr_7km2xp9qa4ls';
-    const input = {
-      ...draft(),
-      value: { body: 'Hi @Alex', mentions: [{ userId, start: 3, end: 8 }] },
-    };
-    const saved = await saveCommentDraft(session, input, null);
-    const operationId = crypto.randomUUID();
-    await enqueueCommentOperation(session, input.id, saved.record.revision, {
-      kind: 'reply',
-      operationId,
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: `Hi <@${userId}>` },
-    });
-    await replaceQueuedPayload(session, operationId, {
-      body: 'Hi @Alex',
-      mentions: input.value.mentions,
-    });
-    expect((await listCommentOutbox(session))[0]?.operation).toMatchObject({
-      operationId,
-      payload: { body: `Hi <@${userId}>` },
-    });
-  });
-
-  test('malformed older mention ranges keep the queued comment from posting', async () => {
-    const session = await openCommentDraftSession(scope());
+  test.each([
+    ['is sent as that user', { start: 3, end: 8 }, 'queued', `Hi <@${ALEX}>`],
+    ['out of range is kept but not sent', { start: 0, end: 100 }, 'failed', 'Hi @Alex'],
+  ])('a queued mention by offsets %s', async (_name, range, status, body) => {
+    const session = await openCommentDraftSession(scopeOf());
     const input = draft('Hi @Alex');
-    const saved = await saveCommentDraft(session, input, null);
-    const operationId = crypto.randomUUID();
-    await enqueueCommentOperation(session, input.id, saved.record.revision, {
-      kind: 'reply',
-      operationId,
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: input.value.body },
-    });
-    await replaceQueuedPayload(session, operationId, {
-      body: input.value.body,
-      mentions: [{ userId: 'usr_7km2xp9qa4ls', start: 0, end: 100 }],
-    });
-    const [record] = await listCommentOutbox(session);
-    expect(record).toMatchObject({
-      status: 'failed',
-      operation: { operationId, payload: { body: input.value.body } },
-    });
-  });
-
-  test('one read lists the readable and the unreadable queued records together', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
-    const readable = draft('readable');
-    const unreadable = draft('unreadable');
-    for (const input of [readable, unreadable]) {
-      const saved = await saveCommentDraft(session, input, null);
-      await enqueueCommentOperation(session, input.id, saved.record.revision, {
-        kind: 'reply',
-        operationId: input.id,
-        clientCreatedAt: Date.now(),
-        threadId: 'thread',
-        payload: { body: input.value.body },
-      });
-    }
-    await replaceQueuedPayload(session, unreadable.id, { body: 42 });
-
-    const listed = await listCommentOutboxEntries(session);
-
-    expect(listed.records.map((record) => record.operation.operationId)).toEqual([readable.id]);
-    expect(listed.unreadable).toEqual([{ key: expect.any(String), docId: 'doc-id' }]);
-  });
-
-  test('a record carrying a retry marker is stored as version 2, which a build that reads only version 1 refuses, and this build still reads it', async () => {
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
-    const input = draft('marked');
-    const saved = await saveCommentDraft(session, input, null);
-    await enqueueCommentOperation(session, input.id, saved.record.revision, {
-      kind: 'reply',
-      operationId: input.id,
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: input.value.body },
-    });
-    expect((await storedQueuedRecord(session, input.id)).schemaVersion).toBe(1);
-
-    for (const marker of [
-      { unconfirmed: 'read-back' as const },
-      { parked: 'retries' as const },
-      { claim: { holder: 'window', until: Date.now() + 1000 } },
-    ]) {
-      await updateCommentOutbox(session, input.id, (record) => ({ ...record, ...marker }));
-      expect((await storedQueuedRecord(session, input.id)).schemaVersion).toBe(2);
-      expect(await listCommentOutbox(session)).toMatchObject([marker]);
-      await updateCommentOutbox(session, input.id, (record) => {
-        const { unconfirmed: _unconfirmed, parked: _parked, claim: _claim, ...plain } = record;
-        return plain;
-      });
-      expect((await storedQueuedRecord(session, input.id)).schemaVersion).toBe(1);
-    }
-  });
-
-  test('removing an unreadable record never removes one this build can read', async () => {
-    const identity = scope();
-    const session = await openCommentDraftSession(identity);
-    const input = draft('readable');
-    const saved = await saveCommentDraft(session, input, null);
-    await enqueueCommentOperation(session, input.id, saved.record.revision, {
-      kind: 'reply',
-      operationId: input.id,
-      clientCreatedAt: Date.now(),
-      threadId: 'thread',
-      payload: { body: input.value.body },
-    });
-    const key = JSON.stringify([
-      JSON.stringify([identity.backendId, identity.principalId, identity.brainKey, 'main']),
+    await queueReply(session, input);
+    await patchQueuedRecord(
+      session,
       input.id,
+      queuedPayload({ body: 'Hi @Alex', mentions: [{ userId: ALEX, ...range }] }),
+    );
+
+    expect(await listCommentOutbox(session)).toEqual([
+      expect.objectContaining({
+        status,
+        operation: expect.objectContaining({ operationId: input.id, payload: { body } }),
+      }),
     ]);
-
-    expect(await removeUnreadableCommentOutbox(session, key)).toBe(false);
-    expect(await listCommentOutbox(session)).toHaveLength(1);
   });
 
-  describe('the order comments are sent in', () => {
-    function idsAgainstTheOrderOfWriting(count: number): string[] {
-      return Array.from({ length: count }, () => crypto.randomUUID())
-        .sort()
-        .reverse();
-    }
+  test('a queued comment refused for brain storage reads as refused for full storage', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft();
+    await queueReply(session, input);
+    await patchQueuedRecord(session, input.id, () => ({
+      status: 'unknown',
+      parked: 'retries',
+      schemaVersion: 2,
+      lastRefusal: 'brain-storage-full',
+    }));
 
-    async function queueReply(
-      session: CommentDraftSession,
-      operationId: string,
-      clientCreatedAt: number,
-    ): Promise<void> {
-      const input = draft(`Written at ${clientCreatedAt}`);
-      const saved = await saveCommentDraft(session, input, null);
-      await enqueueCommentOperation(session, input.id, saved.record.revision, {
-        kind: 'reply',
-        operationId,
-        clientCreatedAt,
-        threadId: 'thread',
-        payload: { body: input.value.body },
-      });
-    }
+    expect(await listCommentOutbox(session)).toMatchObject([
+      { status: 'unknown', parked: 'retries', lastRefusal: 'project-storage-full' },
+    ]);
+  });
 
-    test('is the order they were written in, for queued ones and for ones still waiting for their page', async () => {
-      const session = await openCommentDraftSession(scope());
-      const queued = idsAgainstTheOrderOfWriting(3);
-      const waiting = idsAgainstTheOrderOfWriting(3);
-      for (const index of queued.keys()) {
-        await queueReply(session, queued[index], index + 1);
-        await queueCommentAwaitingDocument(session, {
-          documentPath: 'notes/plan',
-          draftId: crypto.randomUUID(),
-          operationId: waiting[index],
-          clientCreatedAt: index + 1,
-          displayDraft: { body: `Waiting ${index}`, mentions: [], visibility: 'shared' },
-        });
-      }
+  test('a queued new thread from before `documentId` keeps its document', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const input = draft('saved by an earlier app');
+    await queueReply(session, input);
+    const payload = {
+      target: { kind: 'document' },
+      visibility: 'shared',
+      body: 'saved by an earlier app',
+    };
+    await patchQueuedRecord(session, input.id, () => ({
+      operation: {
+        kind: 'create',
+        operationId: input.id,
+        payload: { docId: 'doc_01m7p56r9wf3jtg6dpvx1etd73', ...payload },
+      },
+    }));
 
-      expect(
-        (await listCommentOutbox(session)).map((record) => record.operation.operationId),
-      ).toEqual(queued);
-      expect(
-        (await listCommentsAwaitingDocument(session)).map((comment) => comment.operationId),
-      ).toEqual(waiting);
+    const { records, unreadable } = await listCommentOutboxEntries(session);
+
+    expect(unreadable).toEqual([]);
+    expect(records.map(({ operation }) => operation)).toEqual([
+      {
+        kind: 'create',
+        operationId: input.id,
+        payload: { documentId: 'doc_01m7p56r9wf3jtg6dpvx1etd73', ...payload },
+      },
+    ]);
+  });
+});
+
+test('a record carrying a retry marker is stored as version 2, which a build that reads only version 1 refuses, and this build still reads it', async () => {
+  const session = await openCommentDraftSession(scopeOf());
+  const input = draft('marked');
+  await queueReply(session, input);
+  expect(await storedVersion(session, input.id)).toBe(1);
+
+  for (const marker of [
+    { unconfirmed: 'read-back' as const },
+    { parked: 'retries' as const },
+    { claim: { holder: 'window', until: Date.now() + 1000 } },
+  ]) {
+    await updateCommentOutbox(session, input.id, (record) => ({ ...record, ...marker }));
+    expect(await storedVersion(session, input.id)).toBe(2);
+    expect(await listCommentOutbox(session)).toMatchObject([marker]);
+    await updateCommentOutbox(session, input.id, (record) => {
+      const { unconfirmed: _unconfirmed, parked: _parked, claim: _claim, ...plain } = record;
+      return plain;
     });
-  });
+    expect(await storedVersion(session, input.id)).toBe(1);
+  }
+});
 
-  describe('one live edit per message', () => {
-    async function queueEdit(
-      session: Awaited<ReturnType<typeof openCommentDraftSession>>,
-      body: string,
-      { threadId = 'thread', messageId = 'message', clientCreatedAt = Date.now() } = {},
-    ) {
-      const input: CommentDraftInput = {
-        id: `edit:${crypto.randomUUID()}`,
-        kind: 'edit',
-        docId: 'doc-id',
-        threadId,
-        messageId,
-        value: { body, mentions: [] },
-      };
-      const saved = await saveCommentDraft(session, input, null);
-      return {
-        input,
-        queued: enqueueCommentOperation(session, input.id, saved.record.revision, {
-          kind: 'edit',
-          operationId: crypto.randomUUID(),
-          clientCreatedAt,
-          threadId,
-          messageId,
-          payload: { body },
-        }),
-      };
-    }
+describe('one live edit per message', () => {
+  async function saveEdit(session: CommentDraftSession, body: string, place = {}) {
+    const input: CommentDraftInput = {
+      id: `edit:${crypto.randomUUID()}`,
+      kind: 'edit',
+      docId: 'doc-id',
+      threadId: 'thread',
+      messageId: 'message',
+      value: { body, mentions: [] },
+      ...place,
+    };
+    const { record } = await saveCommentDraft(session, input, null);
+    return { input, revision: record.revision };
+  }
 
-    async function liveBodies(session: Awaited<ReturnType<typeof openCommentDraftSession>>) {
-      return (await listCommentOutbox(session)).map((record) => record.operation.payload.body);
-    }
+  async function queueEdit(
+    session: CommentDraftSession,
+    body: string,
+    place: { threadId?: string; messageId?: string } = {},
+    clientCreatedAt = Date.now(),
+  ) {
+    const { input, revision } = await saveEdit(session, body, place);
+    return await enqueueCommentOperation(session, input.id, revision, {
+      kind: 'edit',
+      operationId: crypto.randomUUID(),
+      clientCreatedAt,
+      threadId: 'thread',
+      messageId: 'message',
+      ...place,
+      payload: { body },
+    });
+  }
 
-    test.each([
-      ['queued', {}],
-      ['failed', { status: 'failed' as const, attempts: 1 }],
-      ['waiting', { status: 'unknown' as const, attempts: 1, unconfirmed: 'read-back' as const }],
-      ['posted', { status: 'confirmed' as const, attempts: 1, threadId: 'thread' }],
-    ])('a new edit replaces a %s edit of the same message in one write', async (_state, patch) => {
-      const session = await openCommentDraftSession(scope());
-      const { record: first } = await (await queueEdit(session, 'first')).queued;
+  async function liveBodies(session: CommentDraftSession) {
+    return (await listCommentOutbox(session)).map(({ operation }) => operation.payload.body).sort();
+  }
+
+  test.each([
+    ['queued', {}],
+    ['failed', { status: 'failed' as const, attempts: 1 }],
+    ['waiting', { status: 'unknown' as const, attempts: 1, unconfirmed: 'read-back' as const }],
+    ['posted', { status: 'confirmed' as const, attempts: 1, threadId: 'thread' }],
+  ])(
+    'a new edit replaces a %s edit of the same message and leaves other messages, threads and replies',
+    async (_state, patch) => {
+      const session = await openCommentDraftSession(scopeOf());
+      await queueEdit(session, 'other message', { messageId: 'other' });
+      await queueEdit(session, 'other thread', { threadId: 'other' });
+      await queueReply(session, draft('a reply'));
+      const { record: first } = await queueEdit(session, 'first');
       await updateCommentOutbox(session, first.operation.operationId, (record) => ({
         ...record,
         ...patch,
       }));
 
-      const second = await (await queueEdit(session, 'second')).queued;
-
-      expect(await liveBodies(session)).toEqual(['second']);
-      expect(second.replaced).toEqual([first.operation.operationId]);
-    });
-
-    test('a new edit leaves edits of other messages and threads, and replies, where they are', async () => {
-      const session = await openCommentDraftSession(scope());
-      await (await queueEdit(session, 'other message', { messageId: 'other' })).queued;
-      await (await queueEdit(session, 'other thread', { threadId: 'other' })).queued;
-      const input = draft('a reply');
-      const saved = await saveCommentDraft(session, input, null);
-      await enqueueCommentOperation(session, input.id, saved.record.revision, {
-        kind: 'reply',
-        operationId: crypto.randomUUID(),
-        clientCreatedAt: Date.now(),
-        threadId: 'thread',
-        payload: { body: 'a reply' },
-      });
-
-      const queued = await (await queueEdit(session, 'this message')).queued;
-
-      expect((await liveBodies(session)).sort()).toEqual(
-        ['a reply', 'other message', 'other thread', 'this message'].sort(),
-      );
-      expect(queued.replaced).toEqual([]);
-    });
-
-    test('a new edit is refused while the earlier edit of the message is being sent, and nothing changes', async () => {
-      const session = await openCommentDraftSession(scope());
-      const { record: first } = await (await queueEdit(session, 'first')).queued;
-      await updateCommentOutbox(session, first.operation.operationId, (record) => ({
-        ...record,
-        status: 'attempting',
-        attempts: 1,
-      }));
-
       const second = await queueEdit(session, 'second');
 
-      await expect(second.queued).rejects.toMatchObject({ code: 'edit-in-flight' });
-      expect(await liveBodies(session)).toEqual(['first']);
-      expect((await loadCommentDraft(session, second.input.id))?.value.body).toBe('second');
-    });
+      expect(await liveBodies(session)).toEqual([
+        'a reply',
+        'other message',
+        'other thread',
+        'second',
+      ]);
+      expect(second.replaced).toEqual([first.operation.operationId]);
+    },
+  );
 
-    test('an edit taken back by Undo is refused once a newer edit of the message is queued', async () => {
-      const session = await openCommentDraftSession(scope());
-      const { record: first } = await (
-        await queueEdit(session, 'first', { clientCreatedAt: 1_000 })
-      ).queued;
-      await updateCommentOutbox(session, first.operation.operationId, () => null);
-      await (await queueEdit(session, 'second', { clientCreatedAt: 2_000 })).queued;
+  test('a new edit is refused while the earlier one is being sent, and stays a draft', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const { record: first } = await queueEdit(session, 'first');
+    await updateCommentOutbox(session, first.operation.operationId, (record) => ({
+      ...record,
+      status: 'attempting',
+      attempts: 1,
+    }));
 
-      await expect(restoreCommentOutbox(session, first)).rejects.toMatchObject({
-        code: 'edit-replaced',
-      });
-      expect(await liveBodies(session)).toEqual(['second']);
+    await expect(queueEdit(session, 'second')).rejects.toMatchObject({ code: 'edit-in-flight' });
+
+    expect(await liveBodies(session)).toEqual(['first']);
+    expect(await bodies(scopeOf())).toEqual(['second']);
+  });
+
+  test('an edit taken back by Undo is refused once a newer edit of the message is queued', async () => {
+    const session = await openCommentDraftSession(scopeOf());
+    const { record: first } = await queueEdit(session, 'first', {}, 1_000);
+    await updateCommentOutbox(session, first.operation.operationId, () => null);
+    await queueEdit(session, 'second', {}, 2_000);
+
+    await expect(restoreCommentOutbox(session, first)).rejects.toMatchObject({
+      code: 'edit-replaced',
     });
+    expect(await liveBodies(session)).toEqual(['second']);
   });
 });

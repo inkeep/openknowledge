@@ -2,10 +2,7 @@ import type {
   CommentMessage,
   CommentMessageInput,
   CommentOperation,
-  CommentTarget,
   CommentThread,
-  CommentThreadStatus,
-  CommentVisibility,
   UpdateCommentThreadRequest,
 } from '@inkeep/openknowledge-core/comments-api';
 import {
@@ -25,17 +22,11 @@ import {
   retryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
 import { z } from 'zod';
-import {
-  BrainApiUnavailableError,
-  connectBrainApi,
-  requirePublicApiClient,
-} from '@/lib/brain-api-support';
-import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
-import {
-  type BrainApiReadBinding,
-  type BrainBrainPin,
-  type BrainRequestScope,
-  connectPublicApi,
+import { BrainApiUnavailableError, connectBrainApi } from '@/lib/brain-api-support';
+import type {
+  BrainApiReadBinding,
+  BrainBrainPin,
+  BrainRequestScope,
 } from '@/lib/public-api-client';
 import {
   answerIssueFields,
@@ -98,7 +89,6 @@ const COMMENTS_REASONS: ReadonlyMap<
 type Validation = PublicApiClientOptions['validation'];
 
 const CALLS = {
-  mentionCandidates: publicApiCall((api) => api.brains.mentionCandidates.list),
   list: publicApiCall((api) => api.brains.comments.list),
   create: publicApiCall((api) => api.brains.comments.create),
   get: publicApiCall((api) => api.brains.comments.get),
@@ -197,19 +187,6 @@ function publicCall<Procedure, Value>(
   });
 }
 
-export function listBrainMentionCandidates(brainId: string, signal?: AbortSignal) {
-  return commentsResult(CALLS.mentionCandidates, async (observe) => {
-    const api = await requirePublicApiClient(() =>
-      connectPublicApi({ validation: 'full', observe }),
-    );
-    const list = CALLS.mentionCandidates.select(api);
-    const { items } = await readEveryPage((cursor) =>
-      list({ brainId, ...nextPageQuery(cursor) }, { signal }),
-    );
-    return items;
-  });
-}
-
 const AppliedThreadSchema = readingOwnIdFrom('threadId', z.object({ id: z.string().min(1) }));
 
 const AppliedOperationSchema = z
@@ -254,10 +231,7 @@ function readableAnswer<Schema extends z.ZodType>(
 }
 
 export function listCommentThreads(
-  request: {
-    documentId?: string;
-    status?: CommentThreadStatus;
-  },
+  request: { documentId?: string },
   options: {
     readonly signal?: AbortSignal;
     readonly onPage?: (threads: readonly CommentThread[]) => void;
@@ -273,23 +247,6 @@ export function listCommentThreads(
     for await (const thread of paginate(nextPage, { brainId: brainId, ...request }))
       threads.push(thread);
     return threads;
-  });
-}
-
-export function createCommentThread(request: {
-  docId: string;
-  target: CommentTarget;
-  visibility: CommentVisibility;
-  body: string;
-}): Promise<CommentsResult<CommentThread>> {
-  return publicCall(CALLS.create, 'full', async (create, brainId) => {
-    const { docId, ...rest } = request;
-    return await create({
-      brainId: brainId,
-      documentId: docId,
-      ...rest,
-      idempotencyKey: crypto.randomUUID(),
-    });
   });
 }
 
@@ -417,19 +374,6 @@ export function replyToCommentThread(
         ...message,
         idempotencyKey: crypto.randomUUID(),
       }),
-  );
-}
-
-export function editCommentMessage(
-  threadId: string,
-  messageId: string,
-  message: CommentMessageInput,
-): Promise<CommentsResult<CommentMessage>> {
-  return publicCall(
-    CALLS.editMessage,
-    'full',
-    async (editMessage, brainId) =>
-      await editMessage({ brainId: brainId, threadId, messageId, ...message }),
   );
 }
 

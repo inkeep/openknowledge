@@ -129,7 +129,7 @@ describe('revealing a comment', () => {
     expect(captured.opened).toEqual(['t1']);
   });
 
-  test('scrolls once and then stops, for a document that stops changing', () => {
+  test('scrolls once and then stops, saying nothing, for a document that stops changing', () => {
     editor = makeEditor('press the tofu first');
 
     reveal();
@@ -138,6 +138,7 @@ describe('revealing a comment', () => {
     vi.advanceTimersByTime(REVEAL_WAIT_MS * 2);
     expect(captured.scrolled).toBe(1);
     expect(captured.opened).toEqual(['t1']);
+    expect(toasted).toEqual([]);
   });
 
   test('re-scrolls when the passage slides after landing', () => {
@@ -197,27 +198,18 @@ describe('revealing a comment', () => {
     expect(captured.opened).toEqual(['t1']);
   });
 
-  test('gives up at the deadline rather than waiting forever', () => {
+  test('gives up at the deadline and says so, rather than waiting forever or failing silently', () => {
     editor = makeEditor('');
 
     reveal();
+    expect(toasted).toEqual([]);
     vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
+    expect(toasted).toEqual([expect.stringMatching(/passage/i)]);
 
     contentArrives();
     vi.advanceTimersByTime(RETRY_MS * 4);
     expect(captured.scrolled).toBe(0);
     expect(captured.opened).toEqual([]);
-  });
-
-  test('says so when it gives up, rather than failing silently', () => {
-    editor = makeEditor('');
-
-    reveal();
-    expect(toasted).toEqual([]);
-
-    vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
-    expect(toasted).toHaveLength(1);
-    expect(toasted[0]).toMatch(/passage/i);
   });
 
   test('a found passage whose scroll stays refused says it could not be reached, not that it changed', () => {
@@ -255,45 +247,27 @@ describe('revealing a comment', () => {
     expect(toasted[0]).toMatch(/didn't open in time/i);
   });
 
-  test('stays quiet when the reveal succeeded', () => {
+  test('a thread with no body passage lands on the document itself, at once or when the document arrives', () => {
+    const revealDocumentThread = (threadId: string) =>
+      revealComment({
+        documentPath: 'recipes/stir-fry',
+        path: storedDocumentPath('recipes/stir-fry.md'),
+        quote: '',
+        threadId,
+      });
     editor = makeEditor('press the tofu first');
-
-    reveal();
-    expect(captured.scrolled).toBe(1);
-
-    vi.advanceTimersByTime(REVEAL_WAIT_MS * 2);
-    expect(toasted).toEqual([]);
-  });
-
-  test('a thread with no body passage lands on the document itself', () => {
-    editor = makeEditor('press the tofu first');
-    revealComment({
-      documentPath: 'recipes/stir-fry',
-      path: storedDocumentPath('recipes/stir-fry.md'),
-      quote: '',
-      threadId: 't1',
-    });
-
+    revealDocumentThread('t1');
     expect(captured.opened).toEqual(['t1']);
-
     vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
-    expect(toasted).toEqual([]);
-  });
 
-  test('an empty quote still waits for the document to arrive', () => {
-    editor = makeEditor('press the tofu first');
     editorVisible = false;
-    revealComment({
-      documentPath: 'recipes/stir-fry',
-      path: storedDocumentPath('recipes/stir-fry.md'),
-      quote: '',
-      threadId: 't1',
-    });
-    expect(captured.opened).toEqual([]);
-
+    revealDocumentThread('t2');
+    expect(captured.opened).toEqual(['t1']);
     editorVisible = true;
     vi.advanceTimersByTime(RETRY_MS);
-    expect(captured.opened).toEqual(['t1']);
+    expect(captured.opened).toEqual(['t1', 't2']);
+
+    vi.advanceTimersByTime(REVEAL_WAIT_MS + RETRY_MS);
     expect(toasted).toEqual([]);
   });
 

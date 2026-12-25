@@ -7,7 +7,7 @@ import {
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { cdp, page } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { directBrainMembers } from '@/lib/data/brain-member-page.test-helper';
 import {
@@ -57,12 +57,15 @@ import {
 import { claimCommentAgentLaunch, recordCommentAgentChat } from './comment-agent-launches';
 import {
   enqueueCommentOperation,
+  listCommentOutbox,
   openCommentDraftSession,
   saveCommentDraft,
+  updateCommentOutbox,
 } from './comment-draft-repository';
 import { readCachedCommentThreadList } from './comment-thread-list-cache';
 import { emitOpenThread, requestThreadCardFocus } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
+import { currentCommentsScope, refreshCommentThreads } from './v1-store';
 
 const QUEUED_REPLY = 'Queued while the list was still loading.';
 const NO_COMMENTS = 'No comments yet. Select text in the document to add one.';
@@ -137,7 +140,16 @@ function panelState(): string | null {
   );
 }
 
-async function queueReply(scope: CommentDraftScope, place: CloudPlace, threadId: string) {
+function panelIsBusy(): boolean {
+  return document.querySelector('[data-comments-state]')?.getAttribute('aria-busy') === 'true';
+}
+
+async function queueReply(
+  scope: CommentDraftScope,
+  place: CloudPlace,
+  threadId: string,
+): Promise<string> {
+  const operationId = crypto.randomUUID();
   const session = await openCommentDraftSession(scope);
   const draft = await saveCommentDraft(
     session,
@@ -152,11 +164,12 @@ async function queueReply(scope: CommentDraftScope, place: CloudPlace, threadId:
   );
   await enqueueCommentOperation(session, `reply-${threadId}`, draft.record.revision, {
     kind: 'reply',
-    operationId: crypto.randomUUID(),
+    operationId,
     clientCreatedAt: Date.now(),
     threadId,
     payload: { body: QUEUED_REPLY },
   });
+  return operationId;
 }
 
 function draftScopeOf(place: CloudPlace): CommentDraftScope {
@@ -198,7 +211,7 @@ afterEach(() => {
   localStorage.clear();
 });
 
-test('after a reload the panel shows the cached threads and a queued reply at once, and the first read replaces the threads', async () => {
+test('after a reload the panel shows the cached threads and a queued reply at once, the first read replaces the threads, and it is busy during each read', async () => {
   const place = newCloudPlace();
   const cachedThread = documentThread(place.docId, 'thread-deleted-elsewhere', 'Cached comment');
   openCloudPlace(place);
@@ -213,7 +226,7 @@ test('after a reload the panel shows the cached threads and a queued reply at on
 
   const card = await screen.findByTestId(`comment-thread-${cachedThread.id}`);
   expect(panelState()).toBe('cached:threads');
-  expect(document.querySelector('[data-comments-state]')?.getAttribute('aria-busy')).toBe('true');
+  expect(panelIsBusy()).toBe(true);
   expect(within(card).getByText('Cached comment')).toBeTruthy();
   expect(screen.queryByRole('status', { name: 'Comments' })).toBeNull();
   expect(await within(card).findByText(QUEUED_REPLY)).toBeTruthy();
@@ -223,6 +236,14 @@ test('after a reload the panel shows the cached threads and a queued reply at on
   await waitFor(() => expect(panelState()).toBe('ready'));
   expect(screen.queryByText('Cached comment')).toBeNull();
   expect(await screen.findByText(QUEUED_REPLY)).toBeTruthy();
+  expect(panelIsBusy()).toBe(false);
+
+  const nextRead = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
+  fixture.listThreads.mockReturnValue(nextRead.promise);
+  act(() => void refreshCommentThreads(currentCommentsScope(place.docId)));
+  expect([panelState(), panelIsBusy()]).toEqual(['ready', true]);
+  await act(async () => nextRead.resolve({ ok: true, value: [] }));
+  await waitFor(() => expect(panelIsBusy()).toBe(false));
 });
 
 test.each([
@@ -304,32 +325,6 @@ test('a link to a reply that is open for editing focuses that reply under its ow
   await expect.element(edited.getByRole('textbox', { name: 'Edit message' })).toBeVisible();
 });
 
-test('a first load read over several pages shows the first page at once and the rest when the read answers', async () => {
-  const place = newCloudPlace();
-  const newest = documentThread(place.docId, 'thread-newest', 'Newest comment');
-  const oldest = documentThread(place.docId, 'thread-oldest', 'Oldest comment');
-  openCloudPlace(place);
-  const read = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
-  fixture.listThreads.mockImplementation(async (_request, options) => {
-    await Promise.resolve();
-    options?.onPage?.([newest]);
-    return read.promise;
-  });
-  renderPanel(place);
-
-  expect(await screen.findByText('Newest comment')).toBeTruthy();
-  expect(panelState()).toBe('cached:threads');
-  expect(document.querySelector('[data-comments-state]')?.getAttribute('aria-busy')).toBe('true');
-  expect(screen.queryByText('Oldest comment')).toBeNull();
-  expect(screen.queryByRole('status', { name: 'Comments' })).toBeNull();
-
-  await act(async () => read.resolve({ ok: true, value: [newest, oldest] }));
-
-  await waitFor(() => expect(panelState()).toBe('ready'));
-  expect(screen.getByText('Newest comment')).toBeTruthy();
-  expect(screen.getByText('Oldest comment')).toBeTruthy();
-});
-
 test('after a reload, cached threads that are all resolved keep the loading cards until the first read', async () => {
   const place = newCloudPlace();
   const resolvedThread = {
@@ -355,6 +350,47 @@ test('after a reload, cached threads that are all resolved keep the loading card
   expect(screen.getByText(NO_COMMENTS)).toBeTruthy();
 });
 
+test('removing the last queued comment moves focus to Undo, then to the panel once the undo window closes', async () => {
+  const place = newCloudPlace();
+  openCloudPlace(place);
+  const scope = draftScopeOf(place);
+  fixture.draftScope = scope;
+  fixture.listThreads.mockResolvedValue({ ok: true, value: [] });
+  const operationId = await queueReply(scope, place, 'thread-elsewhere');
+  const session = await openCommentDraftSession(scope);
+  await updateCommentOutbox(session, operationId, (record) => ({
+    ...record,
+    status: 'failed',
+    attempts: 1,
+    lastStatus: 404,
+  }));
+  renderPanel(place);
+  const card = page.getByTestId(`comment-outbox-${operationId}`);
+  await expect.element(card).toBeVisible();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+
+  await card.getByRole('button', { name: 'Remove' }).click();
+
+  await expect.element(card).not.toBeInTheDocument();
+  expect(await listCommentOutbox(session)).toEqual([]);
+  await expect
+    .element(
+      page
+        .getByTestId(`comment-outbox-removed-${operationId}`)
+        .getByRole('button', { name: 'Undo' }),
+    )
+    .toHaveFocus();
+
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(10_000);
+  });
+
+  await expect.element(page.getByRole('region', { name: 'Comments' })).toHaveFocus();
+});
+
 test('when the first read fails while focus is in a cached card, focus moves to Try again', async () => {
   const place = newCloudPlace();
   const cachedThread = documentThread(place.docId, 'thread-cached', 'Cached comment');
@@ -370,7 +406,7 @@ test('when the first read fails while focus is in a cached card, focus moves to 
   expect(document.activeElement).toBe(card);
 
   await act(async () =>
-    read.resolve({ ok: false, reason: 'unreachable', status: null, source: 'network' }),
+    read.resolve({ ok: false, reason: 'unreachable', status: null, source: 'transport' }),
   );
 
   const retry = await screen.findByRole('button', { name: 'Try again' });
@@ -381,6 +417,12 @@ test('when the first read fails while focus is in a cached card, focus moves to 
 test('revealing another comment keeps the panel header reachable while your desktop agent is working', async ({
   signal,
 }) => {
+  onTestFinished(async () => {
+    await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+  });
+  await cdp().send('Emulation.setEmulatedMedia', {
+    features: [{ name: 'prefers-reduced-motion', value: 'reduce' }],
+  });
   const place = newCloudPlace();
   installDesktopBridgeStandIn({
     windowKind: 'main',

@@ -197,25 +197,6 @@ test('dragging out and back to the press selects nothing and opens nothing', asy
   expect(getOpenThread()).toBeNull();
 });
 
-test('deleting the thread under the pointer gives the open thread its highlight back', async () => {
-  const editor = await mountDocument();
-  const resting = highlightStyle(editor, 'beta');
-  act(() => emitOpenThread('alpha'));
-  await waitFor(() => expect(highlightStyle(editor, 'alpha')).not.toBe(resting));
-  const lit = highlightStyle(editor, 'alpha');
-
-  await userEvent.hover(card('beta'));
-  await waitFor(() => expect(highlightStyle(editor, 'alpha')).toBe(resting));
-
-  fixture.listThreads.mockResolvedValue(listed([ALPHA]));
-  act(() => {
-    void refreshCommentThreads({ workspaceId: fixture.workspace, docId: DOC_ID });
-  });
-  await waitFor(() => expect(screen.queryByTestId('comment-thread-beta')).toBeNull());
-
-  await waitFor(() => expect(highlightStyle(editor, 'alpha')).toBe(lit));
-});
-
 test('focus inside one card keeps its highlight lit after the pointer passes over another', async () => {
   const editor = await mountDocument();
   const resting = highlightStyle(editor, 'alpha');
@@ -257,21 +238,30 @@ test('a click on the open thread’s highlight closes it, as a click on its card
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull());
 });
 
-test('an open thread that leaves the list is no longer open when it comes back', async () => {
-  await mountDocument();
+function relist(threads: readonly CommentThread[]): void {
+  fixture.listThreads.mockResolvedValue(listed(threads));
+  act(() => {
+    void refreshCommentThreads({ workspaceId: fixture.workspace, docId: DOC_ID });
+  });
+}
+
+test('a thread that leaves the list lets go of the page: from under the pointer it gives the open thread its highlight back, and an open one is closed when it returns', async () => {
+  const editor = await mountDocument();
+  const resting = highlightStyle(editor, 'beta');
   act(() => emitOpenThread('alpha'));
-  await waitFor(() => expect(screen.getByRole('textbox', { name: 'Reply' })).toBeTruthy());
+  await waitFor(() => expect(highlightStyle(editor, 'alpha')).not.toBe(resting));
+  const lit = highlightStyle(editor, 'alpha');
+  await userEvent.hover(card('beta'));
+  await waitFor(() => expect(highlightStyle(editor, 'alpha')).toBe(resting));
 
-  fixture.listThreads.mockResolvedValue(listed([BETA]));
-  act(() => {
-    void refreshCommentThreads({ workspaceId: fixture.workspace, docId: DOC_ID });
-  });
+  relist([ALPHA]);
+  await waitFor(() => expect(screen.queryByTestId('comment-thread-beta')).toBeNull());
+  await waitFor(() => expect(highlightStyle(editor, 'alpha')).toBe(lit));
+  expect(screen.getByRole('textbox', { name: 'Reply' })).toBeTruthy();
+
+  relist([BETA]);
   await waitFor(() => expect(screen.queryByTestId('comment-thread-alpha')).toBeNull());
-  fixture.listThreads.mockResolvedValue(listed([ALPHA, BETA]));
-  act(() => {
-    void refreshCommentThreads({ workspaceId: fixture.workspace, docId: DOC_ID });
-  });
+  relist([ALPHA, BETA]);
   await screen.findByTestId('comment-thread-alpha');
-
   expect(screen.queryByRole('textbox', { name: 'Reply' })).toBeNull();
 });

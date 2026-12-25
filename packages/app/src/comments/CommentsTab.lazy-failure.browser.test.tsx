@@ -28,7 +28,7 @@ afterEach(() => {
   setCommentsAvailable(false);
 });
 
-test('a Comments panel whose code did not download says why inside the panel, and Try again downloads it once the connection is back', async () => {
+test('the Comments panel is busy while its code downloads; when that fails it says why inside the panel, and Try again downloads it once the connection is back', async () => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
   onTestFinished(() => {
@@ -65,6 +65,7 @@ test('a Comments panel whose code did not download says why inside the panel, an
       <CommentsTab documentPath="notes" />
     </AppErrorBoundary>,
   );
+  expect(screen.getByRole('region', { name: 'Comments' }).getAttribute('aria-busy')).toBe('true');
 
   await expect
     .element(page.getByRole('alert'))

@@ -249,7 +249,7 @@ function settleListRead(index: number, threads: readonly CommentThread[]) {
 
 function draftSession() {
   return openCommentDraftSession({
-    backendId: resolveCommentDraftBackendId(),
+    backendId: issued(resolveCommentDraftBackendId()),
     brainKey: pageBrainKey() ?? expect.unreachable('the page shows a brain'),
     principalId: ME,
     branch: 'main',
@@ -385,8 +385,9 @@ test('a new thread can be resolved, deleted and edited once its post is answered
   expect(newCardControls()).toEqual(['Resolve', 'Delete thread', 'Edit message']);
 });
 
-test('a post answer that does not carry the whole thread keeps the posted comment on screen until the list read shows it', async () => {
+test('a post answer that does not carry the whole thread keeps the posted comment on screen until the list read shows it, and the panel never says there are no comments', async () => {
   const operationId = await postNewThreadWithListReadsSlow();
+  expect(screen.queryByText(NO_COMMENTS_YET)).toBeNull();
 
   fixture.posts[0]?.resolve({ id: postedThreadId() });
   await waitFor(() => expect(fixture.listReads).toHaveLength(2));
@@ -397,24 +398,11 @@ test('a post answer that does not carry the whole thread keeps the posted commen
   );
   expect(screen.getByTestId(`comment-outbox-${operationId}`).textContent).toContain(BODY);
   expect(newCard()).toBeNull();
+  expect(screen.queryByText(NO_COMMENTS_YET)).toBeNull();
 
   settleListRead(1, [createdThread()]);
   await waitFor(() => expect(newCardControls()).toEqual(['Resolve']));
   expect(screen.queryByTestId(`comment-outbox-${operationId}`)).toBeNull();
-});
-
-test('the panel does not say there are no comments while a first comment is posting or waiting to be listed', async () => {
-  const operationId = await postNewThreadWithListReadsSlow();
-  expect(screen.queryByText(NO_COMMENTS_YET)).toBeNull();
-
-  fixture.posts[0]?.resolve({ id: postedThreadId() });
-  await waitFor(async () =>
-    expect(await listCommentOutbox(await draftSession())).toMatchObject([
-      { status: 'confirmed', threadId: postedThreadId() },
-    ]),
-  );
-  expect(screen.getByTestId(`comment-outbox-${operationId}`)).toBeTruthy();
-  expect(screen.queryByText(NO_COMMENTS_YET)).toBeNull();
 });
 
 test('the panel does not say there are no comments beside a comment waiting for its page', async () => {

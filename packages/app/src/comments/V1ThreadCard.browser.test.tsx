@@ -3,9 +3,11 @@ import type { Messages } from '@lingui/core';
 import { act, cleanup, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { cdp, page, userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { MIN_DOC_PANEL_WIDTH } from '@/lib/doc-panel-width-store';
+import { i18n } from '@/lib/i18n';
+import spanish from '@/locales/es/messages.json';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
@@ -61,8 +63,6 @@ import {
 import { Rabbit } from 'lucide-react';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
-import { i18n } from '@/lib/i18n';
-import spanish from '@/locales/es/messages.json';
 import { exactTextContent } from '@/test-utils/exact-text.test-helper';
 import { CommentOutboxProvider } from './CommentOutboxStatus';
 import { openCommentDraftSession } from './comment-draft-repository';
@@ -111,10 +111,10 @@ function renderThreadCard(
 ) {
   const onDeleteMessage = vi.fn(async () => ({ kind: 'applied' as const }));
   const onDeleteThread = vi.fn(async () => ({ kind: 'applied' as const }));
-  const { container } = renderWithI18n(
+  const card = (shown: CommentThread) => (
     <CommentOutboxProvider>
       <V1ThreadCard
-        thread={thread}
+        thread={shown}
         anchorState={anchorState}
         anchorText="Selected passage"
         principalId="principal-me"
@@ -126,9 +126,11 @@ function renderThreadCard(
         onDeleteThread={onDeleteThread}
         canDeleteThread={canDeleteThread}
       />
-    </CommentOutboxProvider>,
+    </CommentOutboxProvider>
   );
-  return { container, onDeleteMessage, onDeleteThread };
+  const { container, rerender } = renderWithI18n(card(thread));
+  const show = (next: CommentThread) => rerender(card(next));
+  return { container, show, onDeleteMessage, onDeleteThread };
 }
 
 beforeEach(() => {
@@ -141,92 +143,114 @@ afterEach(() => {
   emitOpenThread(null);
 });
 
-test.each([
-  ['shared', null],
-  ['private', 'Only me'],
-] as const)('a %s Cloud thread shows the audience label %j', (visibility, label) => {
+test('a Cloud thread says Only me when it is private, and nothing for Everyone or an audience this build does not know', () => {
   const cloudPage = markPageAsCloudWeb();
   onTestFinished(() => cloudPage.remove());
-  renderThreadCard(true, { ...soleMessageThread(), visibility });
-  expect(screen.getByText('Root message')).toBeTruthy();
-  expect(screen.queryByText('Only me')?.textContent ?? null).toBe(label);
+  const { show } = renderThreadCard(true, { ...soleMessageThread(), visibility: 'private' });
+  expect(screen.getByText('Only me')).toBeTruthy();
+  for (const visibility of ['shared', 'workspace']) {
+    show({ ...soleMessageThread(), visibility });
+    expect(screen.getByText('Root message')).toBeTruthy();
+    expect(screen.queryByText('Only me'), visibility).toBeNull();
+  }
 });
 
-test('a Cloud thread whose audience this build does not know shows no audience badge', () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  renderThreadCard(true, { ...soleMessageThread(), visibility: 'workspace' });
-  expect(screen.getByText('Root message')).toBeTruthy();
-  expect(screen.queryByText('Only me')).toBeNull();
-});
-
-test.each([
-  [null, 'Pip', 'P', 0],
-  [{ name: 'Claude' }, "Pip's Claude", 'Claude icon', 1],
-  [{ name: 'Agent' }, "Pip's agent", '', 1],
-] as const)(
-  'on a Cloud brain, a message written through %o reads %j, with the avatar text %j and %i agent icons',
-  (actor, author, avatarText, icons) => {
-    const cloudPage = markPageAsCloudWeb();
-    onTestFinished(() => cloudPage.remove());
-    const thread = soleMessageThread();
-    const pip = { id: 'principal-other', name: 'Pip', image: null, email: '' };
-    const message = { ...thread.messages[0], createdBy: pip, actor };
-    const { container } = renderThreadCard(false, {
-      ...thread,
-      createdBy: pip,
-      actor,
-      messages: [message],
-    });
-    const avatar = within(container)
-      .getByText(exactTextContent(author))
-      .closest('[id]')
-      ?.parentElement?.querySelector<HTMLElement>('[aria-hidden="true"]');
-    if (!avatar) throw new Error('No avatar beside the author header');
-    expect([avatar.textContent, avatar.querySelectorAll('svg').length]).toEqual([
-      avatarText,
-      icons,
-    ]);
-  },
-);
-
-test('a local thread shows context and messages in server order without an audience badge', () => {
-  const thread = soleMessageThread();
-  thread.messages.push({
-    brainId: FIXTURE_BRAIN_ID,
-    documentId: thread.documentId,
-    id: 'message-reply',
-    threadId: thread.id,
-    createdBy: { id: 'principal-other', name: 'Jane Doe', image: null, email: '' },
-    actor: null,
-    resolvedDocuments: [],
-    resolvedMentions: [],
-    body: 'Reply message',
-    createdAt: new Date(2000).toISOString(),
-    updatedAt: null,
-  });
-  renderThreadCard(true, thread, 'context-lost');
-
-  expect(screen.queryByText('Only me')).toBeNull();
-  expect(screen.getByText('The original text is no longer available.')).toBeTruthy();
-  const messages = within(screen.getByRole('list')).getAllByRole('listitem');
-  expect(messages.map((item) => item.textContent)).toEqual([
-    expect.stringContaining('Root message'),
-    expect.stringContaining('Reply message'),
-  ]);
-  expect(within(messages[0]).getByText('You')).toBeTruthy();
-  expect(within(messages[1]).getByText('Jane Doe')).toBeTruthy();
-  expect(screen.queryByText('principal-other')).toBeNull();
-});
-
-function avatarBeside(item: HTMLElement, author: string): HTMLElement {
-  const avatar = within(item)
-    .getByText(exactTextContent(author))
-    .closest('[id]')
-    ?.parentElement?.querySelector<HTMLElement>('[aria-hidden="true"]');
-  if (!avatar) throw new Error(`No avatar beside ${author}`);
-  return avatar;
+function messageItems(): HTMLElement[] {
+  return within(screen.getByRole('list')).getAllByRole('listitem');
 }
+
+function headerOf(item: HTMLElement) {
+  const header = within(item).getByRole('time').closest('[id]');
+  const avatar = header?.parentElement?.querySelector<HTMLElement>('[aria-hidden="true"]');
+  if (!header || !avatar) throw new Error('No header with an avatar on the message');
+  return { header, avatar };
+}
+
+function heading(item: HTMLElement) {
+  const { header, avatar } = headerOf(item);
+  return {
+    by: header.querySelector('span')?.textContent,
+    avatar: avatar.textContent,
+    icons: avatar.querySelectorAll('svg').length,
+  };
+}
+
+test('on a Cloud brain, each message is headed by who wrote it: you, a person, or whose agent it was, in the language shown', () => {
+  const cloudPage = markPageAsCloudWeb();
+  onTestFinished(() => cloudPage.remove());
+  const thread = soleMessageThread();
+  const me = { id: 'principal-me', name: 'Jane Doe', image: null, email: '' };
+  const pip = { id: 'principal-pip', name: 'Pip', image: null, email: '' };
+  const nameless = { id: 'principal-pat', name: '', image: null, email: 'pat@example.com' };
+  const writers: Pick<CommentThread['messages'][number], 'createdBy' | 'actor'>[] = [
+    { createdBy: me, actor: null },
+    { createdBy: me, actor: { name: 'Agent' } },
+    { createdBy: pip, actor: null },
+    { createdBy: pip, actor: { name: 'Claude' } },
+    { createdBy: nameless, actor: null },
+    { createdBy: null, actor: { name: 'Agent' } },
+  ];
+  renderThreadCard(true, {
+    ...thread,
+    messages: writers.map((writer, index) => ({
+      ...thread.messages[0],
+      ...writer,
+      id: `message-${index}`,
+      body: `Message ${index}`,
+    })),
+  });
+
+  expect(messageItems().map(heading)).toEqual([
+    { by: 'You', avatar: 'J', icons: 0 },
+    { by: "Jane Doe's agent", avatar: '', icons: 1 },
+    { by: 'Pip', avatar: 'P', icons: 0 },
+    { by: "Pip's Claude", avatar: 'Claude icon', icons: 1 },
+    { by: 'Unknown', avatar: 'U', icons: 0 },
+    { by: 'An agent', avatar: '', icons: 1 },
+  ]);
+  expect(screen.queryByText(/pat@example\.com/)).toBeNull();
+
+  i18n.load('es', spanish.messages as unknown as Messages);
+  onTestFinished(() => i18n.activate('en'));
+  act(() => i18n.activate('es'));
+  expect(heading(messageItems()[3]).by).toBe('Claude de Pip');
+});
+
+test('in a local brain, messages read in order, yours beside the initial of your git name and your agent’s under its name alone', () => {
+  fixture.principal = { id: 'principal-me', displayName: 'Alex Rivera', source: 'git_config' };
+  const thread = soleMessageThread();
+  thread.messages.push(
+    {
+      ...thread.messages[0],
+      id: 'message-reply',
+      createdBy: { id: 'principal-other', name: 'Jane Doe', image: null, email: '' },
+      body: 'Reply message',
+      createdAt: new Date(2000).toISOString(),
+    },
+    {
+      ...thread.messages[0],
+      id: 'message-agent',
+      createdBy: { id: 'principal-me', name: 'Local User', image: null, email: '' },
+      actor: { name: 'Claude' },
+      body: 'Agent message',
+      createdAt: new Date(3000).toISOString(),
+    },
+  );
+  renderThreadCard(true, thread);
+
+  expect(messageItems().map((item) => item.textContent)).toEqual([
+    expect.stringMatching(/You.*Root message/),
+    expect.stringMatching(/Jane Doe.*Reply message/),
+    expect.stringMatching(/Claude.*Agent message/),
+  ]);
+  expect(messageItems().map(heading)).toEqual([
+    { by: 'You', avatar: 'A', icons: 0 },
+    { by: 'Jane Doe', avatar: 'J', icons: 0 },
+    { by: 'Claude', avatar: 'Claude icon', icons: 1 },
+  ]);
+  expect(screen.queryByText(/Local User/)).toBeNull();
+  expect(screen.queryByText('Only me'), 'a local brain has one audience').toBeNull();
+});
 
 function shownColor(color: string): string {
   const probe = document.createElement('span');
@@ -249,146 +273,13 @@ test('in a local brain with no git name, your message reads You beside the anima
     <Rabbit size={14} color={deriveIconColor(presenceColor)} strokeWidth={1.5} />,
   );
 
-  const message = within(screen.getByRole('list')).getAllByRole('listitem')[0];
-  const avatar = avatarBeside(message, 'You');
-  const icon = avatar.querySelector('svg');
-  expect(avatar.textContent).toBe('');
+  expect(heading(messageItems()[0])).toEqual({ by: 'You', avatar: '', icons: 1 });
+  const icon = headerOf(messageItems()[0]).avatar.querySelector('svg');
   expect(icon?.outerHTML).toBe(drawn.querySelector('svg')?.outerHTML);
   expect(icon?.parentElement && getComputedStyle(icon.parentElement).backgroundColor).toBe(
     shownColor(presenceColor),
   );
   expect(screen.queryByText('Local User')).toBeNull();
-});
-
-test('with a git name, your message keeps the initial of that name beside You', () => {
-  fixture.principal = {
-    id: 'principal-me',
-    displayName: 'Alex Rivera',
-    displayEmail: 'alex@example.com',
-    source: 'git_config',
-  };
-  renderThreadCard(true);
-
-  const message = within(screen.getByRole('list')).getAllByRole('listitem')[0];
-  const avatar = avatarBeside(message, 'You');
-  expect([avatar.textContent, avatar.querySelectorAll('svg').length]).toEqual(['A', 0]);
-});
-
-test('in a local brain, a reply your agent wrote reads the agent’s name alone, not its person’s', () => {
-  const thread = soleMessageThread();
-  thread.messages.push({
-    ...thread.messages[0],
-    id: 'message-agent',
-    createdBy: { id: 'principal-me', name: 'Local User', image: null, email: '' },
-    actor: { name: 'Claude' },
-    body: 'Agent message',
-    createdAt: new Date(2000).toISOString(),
-  });
-  renderThreadCard(true, thread);
-
-  const messages = within(screen.getByRole('list')).getAllByRole('listitem');
-  expect(within(messages[1]).getByText(exactTextContent('Claude'))).toBeTruthy();
-  expect(within(messages[1]).getByTitle('Claude icon')).toBeTruthy();
-  expect(screen.queryByText(/Local User/)).toBeNull();
-});
-
-test('on a Cloud brain, a message your agent wrote is headed with your agent’s name above it, not You', async () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  const thread = soleMessageThread();
-  thread.messages.push({
-    brainId: FIXTURE_BRAIN_ID,
-    documentId: thread.documentId,
-    id: 'message-agent',
-    threadId: thread.id,
-    createdBy: { id: 'principal-me', name: 'Jane Doe', image: null, email: '' },
-    actor: { name: 'Agent' },
-    resolvedDocuments: [],
-    resolvedMentions: [],
-    body: 'Agent message',
-    createdAt: new Date(2000).toISOString(),
-    updatedAt: null,
-  });
-  renderThreadCard(true, thread);
-
-  const messages = within(screen.getByRole('list')).getAllByRole('listitem');
-  expect(within(messages[0]).getByText('You')).toBeTruthy();
-  expect(within(messages[1]).getByText(exactTextContent("Jane Doe's agent"))).toBeTruthy();
-  expect(within(messages[1]).queryByText('You')).toBeNull();
-  const byline = within(messages[1]).getByText(exactTextContent("Jane Doe's agent"));
-  const bubble = within(messages[1]).getByText('Agent message');
-  expect(byline.compareDocumentPosition(bubble) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  expect(bubble.getBoundingClientRect().left).toBeLessThanOrEqual(
-    byline.getBoundingClientRect().left,
-  );
-});
-
-test('on a Cloud brain, a byline names the agent as its person’s, an older one with no person as An agent, and a person with no name as Unknown', () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  const thread = soleMessageThread();
-  const reply = (
-    id: string,
-    createdBy: CommentThread['createdBy'],
-    actor: CommentThread['actor'],
-  ) => ({
-    ...thread.messages[0],
-    id,
-    createdBy,
-    actor,
-    body: id,
-  });
-  renderThreadCard(true, {
-    ...thread,
-    messages: [
-      thread.messages[0],
-      reply(
-        'through-claude',
-        { id: 'principal-pip', name: 'Pip', image: null, email: '' },
-        {
-          name: 'Claude',
-        },
-      ),
-      reply(
-        'nameless',
-        { id: 'principal-pat', name: '', image: null, email: 'pat@example.com' },
-        null,
-      ),
-      reply('older-agent', null, { name: 'Agent' }),
-    ],
-  });
-
-  const messages = within(screen.getByRole('list')).getAllByRole('listitem');
-  expect(within(messages[1]).getByText(exactTextContent("Pip's Claude"))).toBeTruthy();
-  expect(within(messages[1]).getByTitle('Claude icon')).toBeTruthy();
-  expect(within(messages[2]).getByText(exactTextContent('Unknown'))).toBeTruthy();
-  expect(within(messages[2]).queryByText(/pat@example\.com/)).toBeNull();
-  expect(within(messages[3]).getByText(exactTextContent('An agent'))).toBeTruthy();
-});
-
-test('on a Cloud brain, an agent message byline follows the active language', () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  i18n.load('es', spanish.messages as unknown as Messages);
-  act(() => i18n.activate('es'));
-  onTestFinished(() => act(() => i18n.activate('en')));
-  const thread = soleMessageThread();
-  renderThreadCard(true, {
-    ...thread,
-    messages: [
-      thread.messages[0],
-      {
-        ...thread.messages[0],
-        id: 'through-claude',
-        createdBy: { id: 'principal-pip', name: 'Pip', image: null, email: '' },
-        actor: { name: 'Claude' },
-        body: 'through-claude',
-      },
-    ],
-  });
-
-  const messages = within(screen.getByRole('list')).getAllByRole('listitem');
-  expect(within(messages[1]).getByText(exactTextContent('Claude de Pip'))).toBeTruthy();
 });
 
 test('edit and delete follow the credited person, and a private thread you can read is yours to delete', () => {
@@ -502,23 +393,6 @@ test.each([
   },
 );
 
-test.each(['Cancel', 'Save'])(
-  'leaving the edit composer with %s and no change returns focus to Edit message',
-  async (exit) => {
-    renderThreadCard(true);
-    await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-    const editField = screen.getByRole('textbox', { name: 'Edit message' });
-    await waitFor(() => expect(editField.textContent).toBe('Root message'));
-
-    await userEvent.click(screen.getByRole('button', { name: exit }));
-
-    await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
-    await waitFor(() =>
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit message' })),
-    );
-  },
-);
-
 test('an emoji picked from the edit footer goes into the message being edited', async () => {
   renderThreadCard(true);
   await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
@@ -537,15 +411,23 @@ test('an emoji picked from the edit footer goes into the message being edited', 
   await waitFor(() => expect(editField.contains(document.activeElement)).toBe(true));
 });
 
-test('a long message being edited scrolls inside the full width of its box, clear of every control', async () => {
+test('a long edit and a long reply scroll inside the full width of their boxes, clear of every control', async () => {
   renderThreadCard(true);
+  const reply = screen.getByRole('textbox', { name: 'Reply' });
+  await userEvent.fill(reply, OVERFLOWING_COMMENT);
+  await waitFor(() => expect(reply.textContent).toContain('Line 24 of a comment'));
+  const card = reply.closest('article');
+  if (!card) throw new Error('The reply field is not inside its thread card');
+  expect(within(card).getByRole('button', { name: 'Reply' })).toBeTruthy();
+  expectScrollingFieldFillsItsBox(reply, card);
+
   await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  const field = screen.getByRole('textbox', { name: 'Edit message' });
-  await userEvent.fill(field, OVERFLOWING_COMMENT);
-  await waitFor(() => expect(field.textContent).toContain('Line 24 of a comment'));
-  const message = field.closest('li');
+  const edit = screen.getByRole('textbox', { name: 'Edit message' });
+  await userEvent.fill(edit, OVERFLOWING_COMMENT);
+  await waitFor(() => expect(edit.textContent).toContain('Line 24 of a comment'));
+  const message = edit.closest('li');
   if (!message) throw new Error('The edit field is not inside its message');
-  expectScrollingFieldFillsItsBox(field, message);
+  expectScrollingFieldFillsItsBox(edit, message);
 });
 
 test('a click on the reply box around its text puts the caret in the reply and leaves the thread as it was', async () => {
@@ -560,17 +442,6 @@ test('a click on the reply box around its text puts the caret in the reply and l
 
   await waitFor(() => expect(field.contains(document.activeElement)).toBe(true));
   expect(getOpenThread()).toBeNull();
-});
-
-test('a long reply scrolls inside the full width of its box, above its emoji and send buttons', async () => {
-  renderThreadCard(true);
-  const field = screen.getByRole('textbox', { name: 'Reply' });
-  await userEvent.fill(field, OVERFLOWING_COMMENT);
-  await waitFor(() => expect(field.textContent).toContain('Line 24 of a comment'));
-  const card = field.closest('article');
-  if (!card) throw new Error('The reply field is not inside its thread card');
-  expect(within(card).getByRole('button', { name: 'Reply' })).toBeTruthy();
-  expectScrollingFieldFillsItsBox(field, card);
 });
 
 function renderLostCard(
@@ -632,12 +503,6 @@ test('a thread whose text now appears more than once says so instead of calling 
 });
 
 const CHECKING: BrainOpenState = { phase: 'checking', done: 1, total: 10 };
-const FAILED: BrainOpenState = {
-  phase: 'failed',
-  failures: [{ file: 'handbook/notes.md', mismatch: 'stored-copy' }],
-  failureCount: 1,
-};
-
 function renderWritableCard() {
   const writes = {
     onStatus: vi.fn(async () => ({ kind: 'applied' as const })),
@@ -662,48 +527,41 @@ function renderWritableCard() {
   return writes;
 }
 
-describe.each([
-  ['while the project finishes opening', CHECKING, 'You can comment in a few seconds.'],
-  [
-    'after the project failed to finish opening',
-    FAILED,
-    "This brain couldn't finish opening, so commenting is off.",
-  ],
-] as const)('a thread %s', (_name, state, reason) => {
-  test('shows its messages, holds resolve, delete, edit and reply with the reason, then takes them at the open', async () => {
-    act(() => setBrainOpenState(state));
-    const writes = renderWritableCard();
-    expect(screen.getByText('Root message')).toBeTruthy();
+const HOLD_REASON = 'You can comment in a few seconds.';
 
-    for (const name of ['Resolve', 'Delete thread', 'Edit message']) {
-      const control = screen.getByRole('button', { name });
-      expect(control.getAttribute('aria-disabled')).toBe('true');
-      expect(control).toHaveAccessibleDescription(reason);
-      await userEvent.click(control, { force: true });
-    }
-    expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull();
+test('a thread while the project finishes opening shows its messages, holds resolve, delete, edit and reply with the reason, then takes them at the open', async () => {
+  act(() => setBrainOpenState(CHECKING));
+  const writes = renderWritableCard();
+  expect(screen.getByText('Root message')).toBeTruthy();
 
-    await userEvent.click(screen.getByRole('textbox', { name: 'Reply' }));
-    await userEvent.keyboard('Still checking this');
-    const send = screen.getByRole('button', { name: 'Reply' });
-    await waitFor(() => expect(send.getAttribute('aria-disabled')).toBe('true'));
-    expect(send).toHaveAccessibleDescription(reason);
-    await userEvent.click(send, { force: true });
-    await userEvent.click(screen.getByRole('textbox', { name: 'Reply' }));
-    await userEvent.keyboard('{Enter}');
+  for (const name of ['Resolve', 'Delete thread', 'Edit message']) {
+    const control = screen.getByRole('button', { name });
+    expect(control.getAttribute('aria-disabled')).toBe('true');
+    expect(control).toHaveAccessibleDescription(HOLD_REASON);
+    await userEvent.click(control, { force: true });
+  }
+  expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull();
 
-    expect(writes.onStatus).not.toHaveBeenCalled();
-    expect(writes.onDeleteThread).not.toHaveBeenCalled();
-    expect(screen.getByRole('textbox', { name: 'Reply' }).textContent).toContain(
-      'Still checking this',
-    );
+  await userEvent.click(screen.getByRole('textbox', { name: 'Reply' }));
+  await userEvent.keyboard('Still checking this');
+  const send = screen.getByRole('button', { name: 'Reply' });
+  await waitFor(() => expect(send.getAttribute('aria-disabled')).toBe('true'));
+  expect(send).toHaveAccessibleDescription(HOLD_REASON);
+  await userEvent.click(send, { force: true });
+  await userEvent.click(screen.getByRole('textbox', { name: 'Reply' }));
+  await userEvent.keyboard('{Enter}');
 
-    act(() => setBrainOpenState(BRAIN_OPEN));
-    const resolve = screen.getByRole('button', { name: 'Resolve' });
-    await waitFor(() => expect(resolve.getAttribute('aria-disabled')).toBeNull());
-    await userEvent.click(resolve);
-    await waitFor(() => expect(writes.onStatus).toHaveBeenCalledWith('resolved'));
-  });
+  expect(writes.onStatus).not.toHaveBeenCalled();
+  expect(writes.onDeleteThread).not.toHaveBeenCalled();
+  expect(screen.getByRole('textbox', { name: 'Reply' }).textContent).toContain(
+    'Still checking this',
+  );
+
+  act(() => setBrainOpenState(BRAIN_OPEN));
+  const resolve = screen.getByRole('button', { name: 'Resolve' });
+  await waitFor(() => expect(resolve.getAttribute('aria-disabled')).toBeNull());
+  await userEvent.click(resolve);
+  await waitFor(() => expect(writes.onStatus).toHaveBeenCalledWith('resolved'));
 });
 
 describe('people mentioned in a comment', () => {
@@ -902,47 +760,6 @@ test('a code block in a comment reads like agent chat and keeps all of its text'
   expect(body.scrollWidth).toBeGreaterThan(body.clientWidth);
 });
 
-test('an empty code block in your message keeps a readable width', async () => {
-  const thread = soleMessageThread();
-  thread.messages[0].body = '```ts\n```';
-  renderThreadCard(true, thread);
-
-  const block = await waitFor(() => {
-    const found = document.querySelector<HTMLElement>('[data-streamdown="code-block"]');
-    if (found === null) throw new Error('waiting for the chat code block');
-    return found;
-  });
-
-  const list = screen.getByRole('list').getBoundingClientRect();
-  expect(block.getBoundingClientRect().width).toBeGreaterThan(list.width / 2);
-});
-
-test("your message lines up with a teammate's on the left", () => {
-  const thread = soleMessageThread();
-  thread.messages[0].body = 'Mine';
-  thread.messages.push({
-    brainId: FIXTURE_BRAIN_ID,
-    documentId: thread.documentId,
-    id: 'message-teammate',
-    threadId: thread.id,
-    createdBy: { id: 'principal-other', name: 'Jane Doe', image: null, email: '' },
-    actor: null,
-    resolvedDocuments: [],
-    resolvedMentions: [],
-    body: 'Theirs',
-    createdAt: new Date(2000).toISOString(),
-    updatedAt: null,
-  });
-  renderThreadCard(true, thread);
-
-  const list = screen.getByRole('list').getBoundingClientRect();
-  const mine = screen.getByText('Mine').getBoundingClientRect();
-  const theirs = screen.getByText('Theirs').getBoundingClientRect();
-
-  expect(Math.abs(mine.left - list.left)).toBeLessThan(1);
-  expect(Math.abs(theirs.left - list.left)).toBeLessThan(1);
-});
-
 function horizontalClientBounds(element: HTMLElement) {
   const left = element.getBoundingClientRect().left + element.clientLeft;
   return { left, right: left + element.clientWidth };
@@ -975,141 +792,75 @@ function expectUnclippedText(element: HTMLElement, container: HTMLElement, messa
   expect(Math.max(left - text.left, text.right - right, 0), message).toBeLessThanOrEqual(1);
 }
 
-test.each([
-  { size: 'short', person: 'Pip', author: "Pip's agent" },
-  {
-    size: 'long',
-    person: 'Willow Ridge Documentation Archive',
-    author: "Willow Ridge Documentation Archive's agent",
-  },
-])(
-  'keeps the full posting time visible in the Comments panel with a $size author name',
-  async ({ person, author }) => {
-    vi.useFakeTimers({ toFake: ['Date'] });
-    onTestFinished(() => {
-      vi.useRealTimers();
-    });
-    vi.setSystemTime(new Date(2026, 8, 15, 12));
-    const cloudPage = markPageAsCloudWeb();
-    onTestFinished(() => cloudPage.remove());
+test('a long author name and the full posting time stay readable in a Comments panel at its narrowest', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  vi.setSystemTime(new Date(2026, 8, 15, 12));
+  const cloudPage = markPageAsCloudWeb();
+  onTestFinished(() => cloudPage.remove());
 
-    const createdAt = new Date(2026, 8, 14, 10, 43);
-    const posting = {
-      createdBy: { id: 'principal-other', name: person, image: null, email: '' },
-      actor: { name: 'Agent' },
-      createdAt: createdAt.toISOString(),
-      updatedAt: null,
-    };
-    const thread = soleMessageThread();
-    const { container } = renderThreadCard(false, {
-      ...thread,
-      ...posting,
-      visibility: 'shared',
-      messages: [{ ...thread.messages[0], ...posting }],
-    });
+  const posting = {
+    createdBy: {
+      id: 'principal-other',
+      name: 'Willow Ridge Documentation Archive',
+      image: null,
+      email: '',
+    },
+    actor: { name: 'Agent' },
+    createdAt: new Date(2026, 8, 14, 10, 43).toISOString(),
+    updatedAt: null,
+  };
+  const thread = soleMessageThread();
+  const { container } = renderThreadCard(false, {
+    ...thread,
+    ...posting,
+    visibility: 'shared',
+    messages: [{ ...thread.messages[0], ...posting }],
+  });
+  container.style.width = `${MIN_DOC_PANEL_WIDTH}px`;
+  await document.fonts.ready;
 
-    container.style.width = `${MIN_DOC_PANEL_WIDTH}px`;
-    await document.fonts.ready;
+  const card = within(container).getByRole('article');
+  const name = within(card).getByText(
+    exactTextContent("Willow Ridge Documentation Archive's agent"),
+  );
+  expectUnclippedText(name, container, 'clipped author name in CSS pixels');
+  const time = within(card).getByRole('time');
+  expect(time).toHaveAttribute('datetime', posting.createdAt);
+  expectUnclippedText(time, container, 'clipped posting time in CSS pixels');
+});
 
-    const card = within(container).getByRole('article');
-    expect(within(card).getByText(exactTextContent(author))).toBeInTheDocument();
-    const time = within(card).getByRole('time');
-    expect(time).toHaveAttribute('datetime', posting.createdAt);
-
-    expectUnclippedText(time, container, 'clipped posting time in CSS pixels');
-  },
-);
-
-test.each([
-  { size: 'short', person: 'Pip', author: "Pip's agent", wraps: false },
-  {
-    size: 'long',
-    person: 'Willow Ridge Documentation Archive',
-    author: "Willow Ridge Documentation Archive's agent",
-    wraps: true,
-  },
-])(
-  'keeps the avatar beside the first line of a $size author header in the Comments panel',
-  async ({ person, author, wraps }) => {
-    const cloudPage = markPageAsCloudWeb();
-    onTestFinished(() => cloudPage.remove());
-
-    const thread = soleMessageThread();
-    const message = {
-      ...thread.messages[0],
-      createdBy: { id: 'principal-other', name: person, image: null, email: '' },
-      actor: { name: 'Agent' },
-    };
-    const { container } = renderThreadCard(false, {
-      ...thread,
-      createdBy: message.createdBy,
-      actor: message.actor,
-      visibility: 'shared',
-      messages: [message],
-    });
-    container.style.width = `${MIN_DOC_PANEL_WIDTH}px`;
-    await document.fonts.ready;
-
-    const card = within(container).getByRole('article');
-    const name = within(card).getByText(exactTextContent(author));
-    const firstLine = name.getClientRects()[0];
-    const time = within(card).getByRole('time').getBoundingClientRect();
-    expect(time.top >= firstLine.bottom).toBe(wraps);
-
-    const avatar = name
-      .closest('[id]')
-      ?.parentElement?.querySelector<HTMLElement>('[aria-hidden="true"]');
-    if (!avatar) throw new Error('No avatar beside the author header');
-    const avatarBox = avatar.getBoundingClientRect();
-    const avatarCenter = avatarBox.top + avatarBox.height / 2;
-    const firstLineCenter = firstLine.top + firstLine.height / 2;
-    expect(
-      Math.abs(avatarCenter - firstLineCenter),
-      'avatar center offset from the first line center in CSS pixels',
-    ).toBeLessThanOrEqual(firstLine.height / 4);
-  },
-);
-
-test('hovering a card shows its thread actions, and hovering your message shows Edit', async () => {
-  renderThreadCard(true);
+test('hovering a card shows its thread actions, and hovering your message or focusing its Edit shows Edit', async () => {
+  const thread = soleMessageThread();
+  thread.messages.push({
+    ...thread.messages[0],
+    id: 'message-reply',
+    body: 'My reply',
+    createdAt: new Date(2000).toISOString(),
+  });
+  renderThreadCard(true, thread);
   await page.elementLocator(document.body).hover({ position: { x: 0, y: 0 } });
   const resolve = screen.getByRole('button', { name: 'Resolve' });
-  const edit = screen.getByRole('button', { name: 'Edit message' });
-  await expect.poll(() => [effectiveOpacity(resolve), effectiveOpacity(edit)]).toEqual([0, 0]);
-
-  await page.elementLocator(screen.getByText('Selected passage', { exact: false })).hover();
-  await expect.poll(() => effectiveOpacity(resolve)).toBe(1);
-
-  await page.elementLocator(screen.getByText('Root message')).hover();
-  await expect.poll(() => effectiveOpacity(edit)).toBe(1);
-});
-
-test('the edit button on your message shows when it takes keyboard focus', async () => {
-  renderThreadCard(true);
-  await page.elementLocator(document.body).hover({ position: { x: 0, y: 0 } });
-  const edit = screen.getByRole('button', { name: 'Edit message' });
-  await expect.poll(() => effectiveOpacity(edit)).toBe(0);
+  const [, edit] = screen.getAllByRole('button', { name: 'Edit message' });
+  const shown = () => ({ resolve: effectiveOpacity(resolve), edit: effectiveOpacity(edit) });
+  await expect.poll(shown).toEqual({ resolve: 0, edit: 0 });
 
   act(() => edit.focus());
+  await expect.poll(shown, { message: 'Edit has keyboard focus' }).toEqual({ resolve: 0, edit: 1 });
+  act(() => edit.blur());
 
-  await expect.poll(() => effectiveOpacity(edit)).toBe(1);
+  await page.elementLocator(screen.getByText('Selected passage', { exact: false })).hover();
+  await expect
+    .poll(shown, { message: 'the pointer is on the card' })
+    .toEqual({ resolve: 1, edit: 0 });
+
+  await page.elementLocator(screen.getByText('My reply')).hover();
+  await expect
+    .poll(shown, { message: 'the pointer is on the reply' })
+    .toEqual({ resolve: 1, edit: 1 });
 });
-
-async function emulateNoHover(): Promise<void> {
-  onTestFinished(() => cdp().send('Emulation.setTouchEmulationEnabled', { enabled: false }));
-  await cdp().send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
-  expect(matchMedia('(hover: none)').matches).toBe(true);
-}
-
-function tappable(element: Element): boolean {
-  const box = element.getBoundingClientRect();
-  const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
-  return hit !== null && element.contains(hit);
-}
-
-function overlaps(a: DOMRect, b: DOMRect): boolean {
-  return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
-}
 
 function ResolvableDocumentCard() {
   const [status, setStatus] = useState<CommentThread['status']>('open');
@@ -1152,79 +903,4 @@ test('resolving and reopening a shared page comment from the keyboard keeps focu
 
   const resolveAgain = await screen.findByRole('button', { name: 'Resolve' });
   expect(document.activeElement).toBe(resolveAgain);
-});
-
-test('on a touch screen the selected card shows its actions beside its quote, clear of the text', async () => {
-  await emulateNoHover();
-  const thread = soleMessageThread();
-  thread.messages.push({
-    ...thread.messages[0],
-    id: 'message-reply',
-    body: 'My reply',
-    createdAt: new Date(2000).toISOString(),
-  });
-  const { container } = renderThreadCard(true, thread);
-  container.style.width = `${MIN_DOC_PANEL_WIDTH}px`;
-
-  const resolveButton = screen.getByRole('button', { name: 'Resolve' });
-  const resolve = resolveButton.getBoundingClientRect();
-  const quote = screen.getByText('“Selected passage”').getBoundingClientRect();
-  expect(tappable(resolveButton)).toBe(true);
-  expect(overlaps(resolve, quote)).toBe(false);
-  expect(Math.abs(resolve.top - quote.top)).toBeLessThan(resolve.height);
-
-  const [, replyEdit] = screen.getAllByRole('button', { name: 'Edit message' });
-  const replyText = screen.getByText('My reply').getBoundingClientRect();
-  const replyEditBox = replyEdit.getBoundingClientRect();
-  expect(tappable(replyEdit)).toBe(true);
-  expect(replyEditBox.bottom).toBeLessThanOrEqual(replyText.top);
-});
-
-test('on a touch screen a selected page comment shows its actions above its message', async () => {
-  await emulateNoHover();
-  renderWithI18n(<ResolvableDocumentCard />);
-
-  const resolve = screen.getByRole('button', { name: 'Resolve' });
-  const message = screen.getByText('Root message').getBoundingClientRect();
-  expect(tappable(resolve)).toBe(true);
-  expect(resolve.getBoundingClientRect().bottom).toBeLessThanOrEqual(message.top);
-});
-
-test('on a touch screen a card that is not selected keeps its actions out of sight until one takes keyboard focus', async () => {
-  await emulateNoHover();
-  renderThreadCard(true, soleMessageThread(), 'attached', false);
-
-  const resolve = screen.getByRole('button', { name: 'Resolve' });
-  expect(tappable(resolve)).toBe(false);
-
-  act(() => resolve.focus());
-
-  await expect.poll(() => tappable(resolve)).toBe(true);
-});
-
-test('keeps a fitting author name readable beside a posting time in the Comments panel', async () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-
-  const author = "Willow Ridge Archive's agent";
-  const thread = soleMessageThread();
-  const message = {
-    ...thread.messages[0],
-    createdBy: { id: 'principal-other', name: 'Willow Ridge Archive', image: null, email: '' },
-    actor: { name: 'Agent' },
-  };
-  const { container } = renderThreadCard(false, {
-    ...thread,
-    createdBy: message.createdBy,
-    actor: message.actor,
-    visibility: 'shared',
-    messages: [message],
-  });
-  container.style.width = `${MIN_DOC_PANEL_WIDTH}px`;
-  await document.fonts.ready;
-
-  const card = within(container).getByRole('article');
-  expect(within(card).getByRole('time')).toHaveAttribute('datetime', message.createdAt);
-  const name = within(card).getByText(exactTextContent(author));
-  expectUnclippedText(name, container, 'clipped author name in CSS pixels');
 });

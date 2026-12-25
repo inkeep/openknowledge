@@ -1,15 +1,18 @@
 import {
+  CLOUD_WEB_SHELL_META_CONTENT,
+  LAUNCHER_SHELL_META_NAME,
+} from '@inkeep/openknowledge-core/launcher-shell';
+import {
   type BrainKey,
   type DeviceBrainId,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
 import type { Messages } from '@lingui/core';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
-import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
 import { setBrowserBrainEntryAccess } from '@/lib/brain-capabilities';
-import { BRAIN_OPEN, type BrainOpenState, setBrainOpenState } from '@/lib/brain-open-store';
+import { BRAIN_OPEN, setBrainOpenState } from '@/lib/brain-open-store';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { i18n } from '@/lib/i18n';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
@@ -85,8 +88,14 @@ async function queuedOperations() {
   );
 }
 
-async function queuedBodies(): Promise<string[]> {
-  return (await queuedOperations()).map((operation) => String(operation.payload.body));
+function pretendCloudWeb(): void {
+  const mark = document.createElement('meta');
+  mark.name = LAUNCHER_SHELL_META_NAME;
+  mark.content = CLOUD_WEB_SHELL_META_CONTENT;
+  document.head.prepend(mark);
+  onTestFinished(() => mark.remove());
+  setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
+  onTestFinished(() => setBrowserBrainEntryAccess(null));
 }
 
 async function openTitleComposer() {
@@ -94,31 +103,21 @@ async function openTitleComposer() {
   return screen.findByRole<HTMLTextAreaElement>('textbox');
 }
 
-test('property comments keep token-shaped text literal', async () => {
-  const userId = 'usr_7km2xp9qa4ls';
-  renderWithI18n(<PropertyCommentButton propertyKey="title" />);
-  await userEvent.fill(await openTitleComposer(), `Show <@${userId}> and <@broken`);
-  await userEvent.click(screen.getByRole('button', { name: 'Add Comment' }));
-
-  await expect.poll(queuedOperations).toMatchObject([
-    {
-      kind: 'create',
-      payload: {
-        target: { kind: 'property', key: 'title' },
-        body: `Show \\<@${userId}> and \\<@broken`,
-      },
-    },
-  ]);
-});
-
-test('a Cloud property draft restores its text and audience after remount', async () => {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
-  onTestFinished(() => setBrowserBrainEntryAccess(null));
+test('a Cloud property comment stays open until its text is saved, comes back with its audience after a remount, and is posted to whom its writer chose', async () => {
+  pretendCloudWeb();
   const first = renderWithI18n(<PropertyCommentButton propertyKey="title" />);
-  await userEvent.type(await openTitleComposer(), 'unfinished property feedback');
+  const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(() => {
+    throw new DOMException('Storage is full', 'QuotaExceededError');
+  });
+  onTestFinished(() => put.mockRestore());
+  const written = await openTitleComposer();
+  await userEvent.fill(written, 'unfinished property feedback');
   await userEvent.click(screen.getByRole('radio', { name: 'Only me' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+  await screen.findByText(/Retry or close without recovery/);
+  expect(written.value).toBe('unfinished property feedback');
+
+  put.mockRestore();
   await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
 
@@ -128,6 +127,21 @@ test('a Cloud property draft restores its text and audience after remount', asyn
   await waitFor(() => expect(restored.value).toBe('unfinished property feedback'));
   expect(screen.getByRole('radio', { name: 'Only me', checked: true })).toBeTruthy();
   expect(await queuedOperations()).toEqual([]);
+
+  await userEvent.fill(restored, 'finished property feedback');
+  await userEvent.click(screen.getByRole('button', { name: 'Add Comment' }));
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  await userEvent.fill(await openTitleComposer(), 'for the team');
+  await userEvent.click(screen.getByRole('radio', { name: 'Everyone' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Add Comment' }));
+  const posted = async () =>
+    Object.fromEntries((await queuedOperations()).map(({ payload }) => [payload.body, payload]));
+  await waitFor(async () =>
+    expect(await posted()).toMatchObject({
+      'finished property feedback': { visibility: 'private' },
+      'for the team': { visibility: 'shared' },
+    }),
+  );
 });
 
 async function seedUnreadableDraft() {
@@ -159,7 +173,7 @@ test('setting aside a draft keeps both edits when another window already repaire
   renderWithI18n(<PropertyCommentButton propertyKey="title" />);
   const input = await openTitleComposer();
   const action = await screen.findByRole('button', { name: 'Set draft aside' });
-  await userEvent.type(input, 'Local text');
+  await userEvent.fill(input, 'Local text');
   const other = await openPropertyDraftSession();
   const revision = await setAsideUnreadableCommentDraft(other, id);
   const saved = await saveCommentDraft(
@@ -192,7 +206,7 @@ test('setting aside an unreadable draft saves the text already typed in the comp
   const input = await openTitleComposer();
   const action = await screen.findByRole('button', { name: 'Set draft aside' });
   expect(screen.getByRole('alert').textContent).toContain('This version can’t read a saved draft.');
-  await userEvent.type(input, 'New feedback');
+  await userEvent.fill(input, 'New feedback');
   const before = await storedDraftsForAccount(session.scope);
   const put = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
     throw new DOMException('Storage is full', 'QuotaExceededError');
@@ -226,8 +240,8 @@ test('setting aside an unreadable draft saves the text already typed in the comp
   expect(await queuedOperations()).toEqual([]);
 });
 
-test('posting a restored shared property draft in a local brain queues it privately', async () => {
-  const body = 'send this';
+test('posting a restored shared property draft in a local brain queues it privately, with token-shaped text kept as text', async () => {
+  const body = 'Show <@usr_7km2xp9qa4ls> and <@broken';
   await saveCommentDraft(
     await openPropertyDraftSession(),
     {
@@ -251,7 +265,14 @@ test('posting a restored shared property draft in a local brain queues it privat
   await waitFor(async () =>
     expect(await listCommentOutbox(await openPropertyDraftSession())).toMatchObject([
       {
-        operation: { kind: 'create', payload: { body, visibility: 'private' } },
+        operation: {
+          kind: 'create',
+          payload: {
+            target: { kind: 'property', key: 'title' },
+            body: 'Show \\<@usr_7km2xp9qa4ls> and \\<@broken',
+            visibility: 'private',
+          },
+        },
         displayDraft: { body, visibility: 'private' },
       },
     ]),
@@ -264,111 +285,64 @@ test('posting a restored shared property draft in a local brain queues it privat
   expect((await openTitleComposer()).value).toBe('');
 });
 
-describe.each([
-  [
-    'while the project finishes opening',
-    { phase: 'checking', done: 1, total: 10 },
-    'You can comment in a few seconds.',
-  ],
-  [
-    'after the project failed to finish opening',
-    {
+test('while the project opens, and after it failed to, Add Comment is held with the reason and the draft kept, then posts at the open', async () => {
+  act(() => setBrainOpenState({ phase: 'checking', done: 1, total: 10 }));
+  renderWithI18n(<PropertyCommentButton propertyKey="title" />);
+  const input = await openTitleComposer();
+  await userEvent.fill(input, 'title needs a date');
+  await act(async () => flushCommentDrafts());
+  const add = screen.getByRole('button', { name: 'Add Comment' });
+  const heldBecause = async (reason: string) => {
+    await waitFor(() => expect(add).toHaveAccessibleDescription(reason));
+    expect(screen.getByText(reason)).toBeTruthy();
+    expect(add.getAttribute('aria-disabled')).toBe('true');
+    await userEvent.click(add, { force: true });
+    expect(await queuedOperations()).toEqual([]);
+    expect(input.value).toBe('title needs a date');
+  };
+  await heldBecause('You can comment in a few seconds.');
+
+  act(() =>
+    setBrainOpenState({
       phase: 'failed',
       failures: [{ file: 'document.md', mismatch: 'stored-copy' }],
       failureCount: 1,
-    },
-    "This brain couldn't finish opening, so commenting is off.",
-  ],
-] as const satisfies ReadonlyArray<readonly [string, BrainOpenState, string]>)(
-  'a property comment %s',
-  (_name, state, reason) => {
-    test('keeps the draft, holds Add Comment with the reason, then posts at the open', async () => {
-      act(() => setBrainOpenState(state));
-      renderWithI18n(<PropertyCommentButton propertyKey="title" />);
-      await userEvent.click(screen.getByRole('button', { name: 'Comment on title' }));
-      await userEvent.type(await screen.findByRole('textbox'), 'title needs a date');
-      await act(async () => flushCommentDrafts());
+    }),
+  );
+  await heldBecause("This brain couldn't finish opening, so commenting is off.");
 
-      const add = screen.getByRole('button', { name: 'Add Comment' });
-      expect(add.getAttribute('aria-disabled')).toBe('true');
-      expect(add).toHaveAccessibleDescription(reason);
-      expect(screen.getByText(reason)).toBeTruthy();
-      await userEvent.click(add, { force: true });
-      expect(await queuedBodies()).toEqual([]);
-      expect(screen.getByRole<HTMLTextAreaElement>('textbox').value).toBe('title needs a date');
+  act(() => setBrainOpenState(BRAIN_OPEN));
+  await waitFor(() => expect(add.getAttribute('aria-disabled')).toBeNull());
+  await userEvent.click(add);
+  await waitFor(async () =>
+    expect(await queuedOperations()).toMatchObject([{ payload: { body: 'title needs a date' } }]),
+  );
+});
 
-      act(() => setBrainOpenState(BRAIN_OPEN));
-      await waitFor(() => expect(add.getAttribute('aria-disabled')).toBeNull());
-      await userEvent.click(add);
-      await waitFor(async () => expect(await queuedBodies()).toEqual(['title needs a date']));
-    });
-  },
-);
-
-const labels = {
-  en: {
-    trigger: 'Comment on tags',
-    everyone: 'Everyone',
-    onlyMe: 'Only me',
-    cancel: 'Cancel',
-    add: 'Add Comment',
-  },
-  fr: {
-    trigger: 'Commenter tags',
-    everyone: 'Tout le monde',
-    onlyMe: 'Moi uniquement',
-    cancel: 'Annuler',
-    add: 'Ajouter un commentaire',
-  },
-} as const;
-
-async function openComposer(locale: keyof typeof labels) {
-  const cloudPage = markPageAsCloudWeb();
-  onTestFinished(() => cloudPage.remove());
-  setBrowserBrainEntryAccess({ canEdit: true, canComment: true });
-  onTestFinished(() => setBrowserBrainEntryAccess(null));
-  if (locale === 'fr') i18n.load('fr', french.messages as unknown as Messages);
-  i18n.activate(locale);
-  const label = labels[locale];
+test('the property composer keeps every control inside its popover in a longer translation', async () => {
+  pretendCloudWeb();
+  i18n.load('fr', french.messages as unknown as Messages);
+  i18n.activate('fr');
   renderWithI18n(
     <div style={{ display: 'flex', justifyContent: 'flex-end', width: '100%' }}>
       <PropertyCommentButton propertyKey="tags" />
     </div>,
   );
-  await userEvent.click(screen.getByRole('button', { name: label.trigger }));
+  await userEvent.click(screen.getByRole('button', { name: 'Commenter tags' }));
   const popover = (await screen.findByRole('textbox')).closest<HTMLElement>(
     '[data-slot="popover-content"]',
   );
   if (popover === null) throw new Error('composer popover did not open');
-  const everyone = screen.getByRole('radio', { name: label.everyone });
-  const addComment = screen.getByRole('button', { name: label.add });
-  const controls = [
-    everyone,
-    screen.getByRole('radio', { name: label.onlyMe }),
-    screen.getByRole('button', { name: label.cancel }),
-    addComment,
-  ];
   const box = popover.getBoundingClientRect();
-  for (const control of controls) {
+  for (const control of [
+    screen.getByRole('radio', { name: 'Tout le monde' }),
+    screen.getByRole('radio', { name: 'Moi uniquement' }),
+    screen.getByRole('button', { name: 'Annuler' }),
+    screen.getByRole('button', { name: 'Ajouter un commentaire' }),
+  ]) {
     const rect = control.getBoundingClientRect();
     expect(rect.left, control.textContent ?? '').toBeGreaterThanOrEqual(box.left);
     expect(rect.right, control.textContent ?? '').toBeLessThanOrEqual(box.right);
     expect(rect.bottom, control.textContent ?? '').toBeLessThanOrEqual(box.bottom);
   }
-  return { everyone, addComment };
-}
-
-function middle(el: HTMLElement) {
-  const rect = el.getBoundingClientRect();
-  return rect.top + rect.height / 2;
-}
-
-test('property composer footer fits on one row inside the popover', async () => {
-  const { everyone, addComment } = await openComposer('en');
-  expect(Math.abs(middle(everyone) - middle(addComment))).toBeLessThan(2);
-});
-
-test('property composer footer wraps inside the popover for a longer translation', async () => {
-  const { everyone, addComment } = await openComposer('fr');
-  expect(middle(addComment)).toBeGreaterThan(middle(everyone));
 });

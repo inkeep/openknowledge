@@ -1,4 +1,5 @@
 import type { CommentThread } from '@inkeep/openknowledge-core/comments-api';
+import { CommentThreadMark } from '@inkeep/openknowledge-core/extensions/comment-thread-mark';
 import type { LocalApiOutputs } from '@inkeep/openknowledge-core/local-api';
 import { type Span, type SpanOptions, type Tracer, trace } from '@opentelemetry/api';
 import {
@@ -22,7 +23,7 @@ import {
   test,
   vi,
 } from 'vitest';
-import { userEvent } from 'vitest/browser';
+import { page, userEvent } from 'vitest/browser';
 import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { CommentsFailure, CommentsResult } from './v1-client';
@@ -69,24 +70,33 @@ vi.mock('./v1-client', async (importOriginal) => ({
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
 import { CommentMarginRail } from './CommentMarginRail';
 import { setCommentsAvailable } from './provider';
-import { emitOpenThread } from './thread-bus';
+import { emitOpenThread, getOpenThread } from './thread-bus';
 import { V1CommentsPanel } from './V1CommentsPanel';
 import { V1CommentAnchorLayer } from './v1-anchor-decorations';
 import { refreshCommentThreads } from './v1-store';
 
 const DOC_ID = 'doc_01m7p56r9wf3jtg6dpvx1et063';
 const TEXT = 'Alpha passage and then the beta passage close the note.';
+const QUOTES = {
+  alpha: 'Alpha passage',
+  beta: 'beta passage',
+  lost: 'a passage since deleted',
+} as const;
 
 function thread(
-  threadId: 'alpha' | 'beta',
+  threadId: keyof typeof QUOTES,
   status: CommentThread['status'] = 'open',
   replies: readonly string[] = [],
 ): CommentThread {
   const message = (messageId: string, body: string, createdAt: number) => ({
+    brainId: FIXTURE_BRAIN_ID,
+    documentId: DOC_ID,
     id: messageId,
     threadId,
     createdBy: { id: 'principal-me', name: '', image: null, email: '' },
     actor: null,
+    resolvedDocuments: [],
+    resolvedMentions: [],
     body,
     createdAt: new Date(createdAt).toISOString(),
     updatedAt: null,
@@ -95,12 +105,7 @@ function thread(
     brainId: FIXTURE_BRAIN_ID,
     id: threadId,
     documentId: DOC_ID,
-    target: {
-      kind: 'text',
-      quote: threadId === 'alpha' ? 'Alpha passage' : 'beta passage',
-      prefix: null,
-      suffix: null,
-    },
+    target: { kind: 'text', quote: QUOTES[threadId], prefix: null, suffix: null },
     visibility: 'shared',
     createdBy: { id: 'principal-me', name: '', image: null, email: '' },
     actor: null,
@@ -132,6 +137,12 @@ const NOT_AUTHOR: CommentsFailure = {
   ok: false,
   reason: 'not-author',
   status: 403,
+  source: 'api',
+};
+const OUTDATED: CommentsFailure = {
+  ok: false,
+  reason: 'client-outdated',
+  status: 409,
   source: 'api',
 };
 const UNCONFIRMED: CommentsFailure = {
@@ -190,10 +201,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-async function mountDocument(
-  threads: readonly CommentThread[],
-  view: 'doc' | 'project' = 'doc',
-): Promise<Editor> {
+async function mountDocument(threads: readonly CommentThread[]): Promise<Editor> {
   fixture.listThreads.mockResolvedValue(listed(threads));
   const frame = document.createElement('div');
   frame.style.overflowY = 'auto';
@@ -202,20 +210,24 @@ async function mountDocument(
   const host = document.createElement('div');
   frame.appendChild(host);
   document.body.appendChild(frame);
-  const editor = new Editor({ element: host, extensions: [StarterKit], content: `<p>${TEXT}</p>` });
+  const editor = new Editor({
+    element: host,
+    extensions: [StarterKit, CommentThreadMark],
+    content: `<p>${TEXT}</p>`,
+  });
   onTestFinished(() => {
     editor.destroy();
     frame.remove();
   });
   setCommentsAvailable(true);
-  renderDocument(editor, view);
+  renderDocument(editor);
   await screen.findByTestId('comment-thread-beta');
   await waitFor(() => expect(highlight(editor, 'beta')).not.toBeNull());
   await waitFor(() => expect(railMarker('beta')).not.toBeNull());
   return editor;
 }
 
-function renderDocument(editor: Editor, view: 'doc' | 'project' = 'doc'): RenderResult {
+function renderDocument(editor: Editor): RenderResult {
   return renderWithI18n(
     <>
       <V1CommentAnchorLayer editor={editor} docId={DOC_ID} />
@@ -225,7 +237,6 @@ function renderDocument(editor: Editor, view: 'doc' | 'project' = 'doc'): Render
         documentPath="notes.md"
         editor={editor}
         principalId="principal-me"
-        view={view}
       />
     </>,
   );
@@ -369,9 +380,19 @@ test('a refused resolve puts the thread back where it was, with the error that e
   );
   expect(screen.queryByRole('button', { name: 'Show resolved' })).toBeNull();
   expect(changeTransitions()).toEqual([['shown:resolve', 'closed', 'failed']]);
+
+  fixture.updateThread.mockResolvedValue(OUTDATED);
+  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Resolve' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Reload the page to keep working with this brain.',
+    ),
+  );
+  expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]);
 });
 
-test('deleting a thread removes it before the server answers, and a failed delete brings it back and drops the cleanup it saved', async () => {
+test('deleting a thread removes it before the server answers, and a refused delete brings it back, says why and drops the cleanup it saved', async () => {
   const editor = await mountDocument([thread('alpha'), thread('beta')]);
   const answer = Promise.withResolvers<CommentsResult<string>>();
   fixture.deleteThread.mockReturnValue(answer.promise);
@@ -388,6 +409,61 @@ test('deleting a thread removes it before the server answers, and a failed delet
   await waitFor(() => expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]));
   expect(screen.getByRole('alert').textContent).toBe('The thread could not be deleted. Try again.');
   expect(fixture.clearCleanup).toHaveBeenCalledWith({}, 'alpha');
+
+  fixture.deleteThread.mockResolvedValue(NOT_AUTHOR);
+  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Delete thread' }));
+
+  await waitFor(() =>
+    expect(screen.getByRole('alert').textContent).toBe(
+      'Only the person who started this thread can delete it.',
+    ),
+  );
+  expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]);
+});
+
+test('a delete the server may have applied keeps the highlight cleanup it saved', async () => {
+  await mountDocument([thread('alpha'), thread('beta')]);
+  fixture.deleteThread.mockResolvedValue(UNCONFIRMED);
+  act(() => emitOpenThread('alpha'));
+
+  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Delete thread' }));
+
+  await waitFor(() =>
+    expect(changeTransitions()).toContainEqual([
+      'shown:delete-thread',
+      'waiting:list:delete-thread',
+      'unconfirmed',
+    ]),
+  );
+  expect(screen.getByRole('alert').textContent).toBe(
+    'Could not confirm the change. Check the latest comments before trying again.',
+  );
+  expect(fixture.saveCleanup.mock.calls).toEqual([[{}, DOC_ID, 'alpha']]);
+  expect(fixture.clearCleanup).not.toHaveBeenCalled();
+});
+
+test('deleting on a page the reader cannot change keeps the highlight cleanup for a session that can, and saves none for a thread without a highlight', async () => {
+  const editor = await mountDocument([thread('alpha'), thread('beta')]);
+  act(() => {
+    editor.chain().setTextSelection({ from: 1, to: 14 }).setCommentThread('alpha').run();
+    editor.setEditable(false);
+  });
+  fixture.deleteThread.mockImplementation(async (threadId: string) => ({
+    ok: true,
+    value: threadId,
+  }));
+  fixture.listThreads.mockResolvedValue(listed([]));
+
+  for (const threadId of ['alpha', 'beta']) {
+    act(() => emitOpenThread(threadId));
+    fireEvent.click(within(card(threadId)).getByRole('button', { name: 'Delete thread' }));
+  }
+
+  await waitFor(() =>
+    expect(changeTransitions().filter(([, , trigger]) => trigger === 'applied')).toHaveLength(2),
+  );
+  expect(fixture.saveCleanup.mock.calls).toEqual([[{}, DOC_ID, 'alpha']]);
+  expect(fixture.clearCleanup).not.toHaveBeenCalled();
 });
 
 test('a list read that lands before the delete is answered does not bring the thread back', async () => {
@@ -419,7 +495,7 @@ test('a list read that lands before the delete is answered does not bring the th
   expect(fixture.clearCleanup).toHaveBeenCalledWith({}, 'alpha');
 });
 
-test('deleting a message removes it from the card before the server answers, and a refusal puts it back', async () => {
+test('deleting a message removes it from the card before the server answers, and a refusal puts it back and says only its author can change it', async () => {
   await mountDocument([thread('alpha', 'open', ['reply 1 body']), thread('beta')]);
   const answer = Promise.withResolvers<CommentsResult<CommentThread>>();
   fixture.deleteMessage.mockReturnValue(answer.promise);
@@ -434,48 +510,17 @@ test('deleting a message removes it from the card before the server answers, and
   expect(within(card('alpha')).getByText('alpha body')).toBeTruthy();
   expect(fixture.deleteMessage).toHaveBeenCalledWith('alpha', 'alpha-reply-1');
 
-  answer.resolve(REFUSED);
+  answer.resolve(NOT_AUTHOR);
 
   await waitFor(() => expect(within(card('alpha')).getByText('reply 1 body')).toBeTruthy());
   expect(screen.getByRole('alert').textContent).toBe(
-    'The comment could not be updated. Try again.',
+    'Only the person who wrote this comment can change or delete it.',
   );
 });
 
-test('a message delete refused by the author rule says only its author can change it', async () => {
-  await mountDocument([thread('alpha', 'open', ['reply 1 body']), thread('beta')]);
-  fixture.deleteMessage.mockResolvedValue(NOT_AUTHOR);
-  act(() => emitOpenThread('alpha'));
-  const reply = within(card('alpha')).getByText('reply 1 body').closest('li');
-  if (!reply) throw new Error('The reply is not inside its message');
-
-  fireEvent.click(within(reply).getByRole('button', { name: 'Edit message' }));
-  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Delete message' }));
-
-  await waitFor(() => expect(within(card('alpha')).getByText('reply 1 body')).toBeTruthy());
-  await waitFor(() =>
-    expect(screen.getByRole('alert').textContent).toBe(
-      'Only the person who wrote this comment can change or delete it.',
-    ),
-  );
-});
-
-test('a thread delete refused by the author rule says only who started it can delete it', async () => {
-  const editor = await mountDocument([thread('alpha'), thread('beta')]);
-  fixture.deleteThread.mockResolvedValue(NOT_AUTHOR);
-  act(() => emitOpenThread('alpha'));
-
-  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Delete thread' }));
-
-  await waitFor(() => expect(fixture.deleteThread).toHaveBeenCalledWith('alpha'));
-  await waitFor(() => expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]));
-  expect(screen.getByRole('alert').textContent).toBe(
-    'Only the person who started this thread can delete it.',
-  );
-});
-
-test('an unconfirmed resolve keeps the thread resolved until the list read after it shows what the server holds', async () => {
-  const editor = await mountDocument([thread('alpha'), thread('beta')]);
+test('an unconfirmed resolve keeps the thread resolved and its card held until the list read after it shows what the server holds', async () => {
+  const editor = await mountDocument([thread('alpha'), thread('beta'), thread('lost', 'resolved')]);
+  fireEvent.click(screen.getByRole('button', { name: 'Show resolved' }));
   fixture.updateThread.mockResolvedValue(UNCONFIRMED);
   const read = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
   const reads = fixture.listThreads.mock.calls.length;
@@ -487,53 +532,58 @@ test('an unconfirmed resolve keeps the thread resolved until the list read after
   expect(screen.getByRole('alert').textContent).toBe(
     'Could not confirm the change. Check the latest comments before trying again.',
   );
-  expect(shownEverywhere(editor, 'alpha')).toEqual([false, false, false]);
+  expect(shownEverywhere(editor, 'alpha')).toEqual([true, false, false]);
+  await waitFor(() =>
+    expect(card('alpha').getAttribute('data-comments-card-state')).toBe('waiting:list'),
+  );
+  expect(card('alpha').getAttribute('aria-busy')).toBe('true');
+  expect(within(card('alpha')).getByRole('button', { name: 'Reopen' })).toHaveProperty(
+    'disabled',
+    true,
+  );
 
-  read.resolve(listed([thread('alpha'), thread('beta')]));
+  read.resolve(listed([thread('alpha'), thread('beta'), thread('lost', 'resolved')]));
 
   await waitFor(() => expect(shownEverywhere(editor, 'alpha')).toEqual([true, true, true]));
+  await waitFor(() =>
+    expect(within(card('alpha')).getByRole('button', { name: 'Resolve' })).toHaveProperty(
+      'disabled',
+      false,
+    ),
+  );
   expect(fixture.listThreads).toHaveBeenCalledTimes(reads + 1);
 });
 
-test('in the brain view, a resolved thread stays out of the editor until the document list has caught up too', async () => {
-  const editor = await mountDocument([thread('alpha'), thread('beta')], 'project');
-  const answer = Promise.withResolvers<CommentsResult<CommentThread>>();
-  fixture.updateThread.mockReturnValue(answer.promise);
-  fireEvent.click(within(card('alpha')).getByRole('button', { name: 'Resolve' }));
-  await waitFor(() => expect(shownEverywhere(editor, 'alpha')).toEqual([false, false, false]));
-  const documentRead = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
-  const brainRead = Promise.withResolvers<CommentsResult<readonly CommentThread[]>>();
-  let brainListed = false;
-  fixture.listThreads.mockImplementation((request: { documentId?: string }) =>
-    request.documentId === DOC_ID
-      ? documentRead.promise
-      : brainRead.promise.then((result) => {
-          brainListed = true;
-          return result;
-        }),
-  );
+test('Re-place is offered where the page can be changed, asks for a selection when there is none, then places the thread on the selected text and opens it', async () => {
+  const editor = await mountDocument([thread('lost'), thread('beta')]);
+  const offered = () =>
+    within(card('lost')).queryByRole('button', { name: 'Re-place on selected text' });
+  const hint = 'Select text in the page, then try again.';
+  const replace = page
+    .elementLocator(card('lost'))
+    .getByRole('button', { name: 'Re-place on selected text' });
 
-  answer.resolve({ ok: true, value: thread('alpha', 'resolved') });
-  brainRead.resolve(listed([thread('alpha', 'resolved'), thread('beta')]));
+  act(() => editor.setEditable(false));
+  expect(offered()).toBeNull();
+  act(() => editor.setEditable(true));
+  expect(offered()).not.toBeNull();
 
-  await waitFor(() => expect(brainListed).toBe(true));
-  await waitFor(() =>
-    expect(fixture.listThreads.mock.calls.map(([request]) => request)).toContainEqual({
-      documentId: DOC_ID,
-    }),
-  );
-  expect(shownEverywhere(editor, 'alpha')).toEqual([false, false, false]);
-  expect(changeTransitions()).toEqual([['shown:resolve', 'waiting:list:resolve', 'applied']]);
+  await userEvent.click(replace);
 
-  documentRead.resolve(listed([thread('alpha', 'resolved'), thread('beta')]));
+  const said = await within(card('lost')).findByText(hint);
+  expect(said.closest('[role="status"]')).not.toBeNull();
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(highlight(editor, 'lost')).toBeNull();
+  expect(getOpenThread()).toBeNull();
 
-  await waitFor(() =>
-    expect(changeTransitions()).toEqual([
-      ['shown:resolve', 'waiting:list:resolve', 'applied'],
-      ['waiting:list:resolve', 'closed', 'settled'],
-    ]),
-  );
-  expect(shownEverywhere(editor, 'alpha')).toEqual([false, false, false]);
+  act(() => {
+    editor.commands.setTextSelection({ from: 1, to: 6 });
+  });
+  await userEvent.click(replace);
+
+  await waitFor(() => expect(highlight(editor, 'lost')?.textContent).toBe('Alpha'));
+  expect(within(card('lost')).queryByText(hint)).toBeNull();
+  expect(getOpenThread()).toBe('lost');
 });
 
 test('a resolve answered after the panel closed shows what the server holds when the panel opens again', async () => {

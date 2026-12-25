@@ -3,6 +3,10 @@ import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-help
 import 'fake-indexeddb/auto';
 import type { HocuspocusProvider } from '@hocuspocus/provider';
 import { LINEAGE_DOC_ID_KEY, MarkdownManager } from '@inkeep/openknowledge-core';
+import {
+  CLOUD_WEB_SHELL_META_CONTENT,
+  LAUNCHER_SHELL_META_NAME,
+} from '@inkeep/openknowledge-core/launcher-shell';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { act, cleanup, renderHook, screen, waitFor } from '@testing-library/react';
 import { Editor, isMacOS } from '@tiptap/core';
@@ -14,11 +18,19 @@ import { evictTiptapEditor, mountTiptapEditor } from '@/editor/editor-cache';
 import { setEditorDocument } from '@/editor/extensions/doc-context';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { installClients } from '@/lib/data/clients/installed-clients';
+import { createWebClients } from '@/lib/data/clients/web-clients';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { sharedExtensions } from '../editor/extensions/shared';
 import { CommentOutboxCoordinator } from './CommentOutboxCoordinator';
 import { CommentsAwaitingDocument, useAwaitingRemovals } from './CommentsAwaitingDocument';
 import { CommentsAwaitingDocumentSender } from './CommentsAwaitingDocumentSender';
+import {
+  leaveCloudPlaces,
+  newCloudPlace,
+  openCloudPlace,
+  pageCloudServer,
+} from './cached-comments.test-helper';
 import { useCommentsAwaitingDocument } from './comment-awaiting-document';
 import { openCommentDraftSession, queueCommentAwaitingDocument } from './comment-draft-repository';
 import { wakeAndSettle } from './comment-outbox-scheduler.test-helper';
@@ -101,6 +113,7 @@ interface SentComment {
   readonly path: string;
   readonly documentId: string;
   readonly target: { readonly kind: string; readonly quote?: string };
+  readonly visibility: string;
   readonly body: string;
 }
 
@@ -116,7 +129,8 @@ async function sentComments(): Promise<SentComment[]> {
     const path = new URL(String(request?.url ?? input), window.location.href).pathname;
     if (method !== 'POST' || !path.endsWith('/comments')) continue;
     const body = JSON.parse(await requestBody(input, init)) as Omit<SentComment, 'path'>;
-    sent.push({ path, documentId: body.documentId, target: body.target, body: body.body });
+    const { documentId, target, visibility, body: text } = body;
+    sent.push({ path, documentId, target, visibility, body: text });
   }
   return sent;
 }
@@ -239,19 +253,49 @@ function app(editor: Editor | null, docId: string | null) {
   );
 }
 
-async function commentOnPassage(editor: Editor, text: string): Promise<void> {
+function openCloudBrain(): void {
+  const place = newCloudPlace();
+  const shell = document.createElement('meta');
+  shell.name = LAUNCHER_SHELL_META_NAME;
+  shell.content = CLOUD_WEB_SHELL_META_CONTENT;
+  document.head.prepend(shell);
+  installClients(createWebClients({ cloudServer: pageCloudServer(), onSignedIn: () => {} }));
+  openCloudPlace(place);
+  onTestFinished(() => {
+    leaveCloudPlaces();
+    shell.remove();
+  });
+  fixture.context.principal = { ...fixture.context.principal, id: place.accountId };
+}
+
+async function commentOnPassage(
+  editor: Editor,
+  text: string,
+  audience?: 'Everyone' | 'Only me',
+): Promise<void> {
   const from = editor.state.doc.textContent.indexOf(PASSAGE) + 1;
   editor.commands.setTextSelection({ from, to: from + PASSAGE.length });
   editor.view.focus();
   const modifier = isMacOS() ? 'Meta' : 'Control';
   await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
-  await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
-  await userEvent.keyboard(text);
-  await userEvent.keyboard('{Enter}');
+  const composer = page.getByRole('textbox', { name: 'Add a comment' });
+  await expect.element(composer).toHaveFocus();
+  await userEvent.fill(composer, text);
+  if (audience !== undefined) {
+    await userEvent.click(page.getByRole('radio', { name: audience }));
+    await expect.element(composer).toHaveFocus();
+  }
+  const field = composer.element();
+  const enter = { key: 'Enter', bubbles: true, cancelable: true };
+  act(() => {
+    field.dispatchEvent(new KeyboardEvent('keydown', enter));
+    field.dispatchEvent(new KeyboardEvent('keydown', enter));
+  });
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
 }
 
-test('a comment posted before the page has a document id shows as sending, then sends once when the id arrives', async () => {
+test('a comment posted before the page has a branch or a document id shows as sending, then sends once when both have arrived', async () => {
+  fixture.branch = null;
   const { editor, connect } = openPage();
   const view = renderWithI18n(app(editor, null));
 
@@ -263,6 +307,10 @@ test('a comment posted before the page has a document id shows as sending, then 
   await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
+  act(() => {
+    fixture.branch = 'main';
+    fixture.publish();
+  });
   connect();
   view.rerender(app(editor, DOC_ID));
 
@@ -278,10 +326,11 @@ test('a comment posted before the page has a document id shows as sending, then 
   ]);
 });
 
-test('a comment posted before the document id sends once the id arrives while the page is out of view', async () => {
+test('a comment for Everyone posted before the document id sends once the id arrives while the page is out of view', async () => {
+  openCloudBrain();
   const { editor, connect, park } = openPage();
   const view = renderWithI18n(app(editor, null));
-  await commentOnPassage(editor, 'Sent from a page in the background');
+  await commentOnPassage(editor, 'Sent from a page in the background', 'Everyone');
   await screen.findByRole('article');
 
   view.rerender(app(null, null));
@@ -294,16 +343,18 @@ test('a comment posted before the document id sends once the id arrives while th
     expect.objectContaining({
       documentId: DOC_ID,
       target: expect.objectContaining({ kind: 'text', quote: PASSAGE }),
+      visibility: 'shared',
       body: 'Sent from a page in the background',
     }),
   ]);
 });
 
-test('a comment queued before the document id survives a reload and sends once when the id arrives', async () => {
+test('a comment for Only me queued before the document id survives a reload and sends once, still private, when the id arrives', async () => {
+  openCloudBrain();
   const before = openPage();
   const first = renderWithI18n(app(before.editor, null));
-  await commentOnPassage(before.editor, 'Kept across a reload');
-  await screen.findByRole('article');
+  await commentOnPassage(before.editor, 'Kept across a reload', 'Only me');
+  expect((await screen.findByRole('article')).textContent).toContain('Only me');
   first.unmount();
   evictTiptapEditor(DOC_NAME, 'closed');
 
@@ -311,6 +362,9 @@ test('a comment queued before the document id survives a reload and sends once w
   const reloaded = renderWithI18n(app(after.editor, null));
   const card = await screen.findByRole('article');
   expect(card.textContent).toContain('Kept across a reload');
+  await userEvent.click(page.getByRole('button', { name: 'Remove' }));
+  await userEvent.click(page.getByRole('button', { name: 'Undo' }));
+  await waitFor(() => expect(screen.getByRole('article').textContent).toContain('Only me'));
   await wakeAndSettle();
   expect(await sentComments()).toEqual([]);
 
@@ -323,6 +377,7 @@ test('a comment queued before the document id survives a reload and sends once w
     expect.objectContaining({
       documentId: DOC_ID,
       target: expect.objectContaining({ kind: 'text', quote: PASSAGE }),
+      visibility: 'private',
       body: 'Kept across a reload',
     }),
   ]);
@@ -351,27 +406,6 @@ test('a comment whose selected text is deleted before the document id arrives is
       target: { kind: 'document' },
       body: 'About a passage that goes away',
     }),
-  ]);
-});
-
-test('a comment posted before the branch is known still sends once the branch and the document id arrive', async () => {
-  fixture.branch = null;
-  const { editor, connect } = openPage();
-  const view = renderWithI18n(app(editor, null));
-  await commentOnPassage(editor, 'Written before the branch loaded');
-  await screen.findByRole('article');
-
-  act(() => {
-    fixture.branch = 'main';
-    fixture.publish();
-  });
-  connect();
-  view.rerender(app(editor, DOC_ID));
-
-  await waitFor(async () => expect(await sentComments()).toHaveLength(1));
-  await wakeAndSettle();
-  expect(await sentComments()).toEqual([
-    expect.objectContaining({ documentId: DOC_ID, body: 'Written before the branch loaded' }),
   ]);
 });
 

@@ -1,6 +1,7 @@
 import type { Editor, JSONContent } from '@tiptap/core';
-import { describe, expect, test } from 'vitest';
-import { mount, rederive } from './rederive.test-helper';
+import { describe, expect, onTestFinished, test } from 'vitest';
+import { commands } from 'vitest/browser';
+import { mdManager, mount, rederive } from './rederive.test-helper';
 
 function insertLiteral(editor: Editor, text: string): void {
   editor.view.dispatch(editor.state.tr.insertText(text));
@@ -69,6 +70,31 @@ describe('a comment stays marked as a comment while it is visible', () => {
     expect(container.innerText).toContain('deliberate note');
     expect(container.querySelector('[data-comment-mark]')).not.toBeNull();
   });
+});
+
+test('in the app a note in the text is on show, told apart from emphasis by color and an underline and from a quote by a dashed edge', async () => {
+  const stylesheet = document.createElement('style');
+  onTestFinished(() => stylesheet.remove());
+  stylesheet.textContent = await commands.buildAppStylesheet();
+  document.head.append(stylesheet);
+  const { editor, container } = mount();
+  container.className = 'tiptap-editor';
+  editor.commands.setContent(
+    mdManager.parseWithFallback(
+      'Some *emphasis* and %%an inline note%%.\n\n> A quote.\n\n<!-- a note of its own -->\n',
+    ),
+  );
+  const find = (selector: string) =>
+    container.querySelector(selector) ?? expect.unreachable(`${selector} is rendered`);
+  const [note, block] = [find('[data-comment-mark]'), find('[data-comment-block]')];
+
+  for (const shown of [note, block])
+    expect(shown.checkVisibility({ opacityProperty: true, visibilityProperty: true })).toBe(true);
+  const [ofNote, ofEmphasis] = [getComputedStyle(note), getComputedStyle(find('em'))];
+  expect(ofNote.color).not.toBe(ofEmphasis.color);
+  expect([ofNote.textDecorationLine, ofEmphasis.textDecorationLine]).toEqual(['underline', 'none']);
+  expect(getComputedStyle(block).borderLeftStyle).toBe('dashed');
+  expect(getComputedStyle(find('blockquote')).borderLeftStyle).not.toBe('dashed');
 });
 
 describe('comment content stays out of the clipboard', () => {

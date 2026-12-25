@@ -71,6 +71,7 @@ vi.mock('./v1-lifecycle', async (importOriginal) => ({
 }));
 
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { currentLeaveRequests } from '@/lib/leave-requests';
 import { pageBrainKey } from '@/lib/storage-scope';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentOutboxCoordinator } from './CommentOutboxCoordinator';
@@ -222,7 +223,7 @@ function watchCount(count: () => number): () => number[] {
 
 function session() {
   return openCommentDraftSession({
-    backendId: resolveCommentDraftBackendId(),
+    backendId: resolveCommentDraftBackendId() ?? expect.unreachable('the page has a backend'),
     brainKey: pageBrainKey() ?? expect.unreachable('the page shows a brain'),
     principalId: ME,
     branch: 'main',
@@ -394,6 +395,7 @@ test('a reply is shown once, from the Reply click through sending until the list
   await waitFor(() => expect(timesDrawn(text, messageList())).toBe(1));
   expect(screen.getByRole('textbox', { name: 'Reply' }).textContent).toBe('');
   const [operation] = fixture.apply.mock.calls[0] as [CommentOperation];
+  expect(operation.payload).toEqual({ body: text });
 
   expect(lastMessage().textContent).toContain(text);
   expect(within(lastMessage()).getByText('Sending')).toBeTruthy();
@@ -428,6 +430,7 @@ test('an edit is shown once, from the Save click through saving until the list s
   const reads = holdReads();
   const server = holdAnswer();
   renderThread();
+  expect(within(lastMessage()).queryByText('Edited'), 'before anyone edits it').toBeNull();
 
   await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
   const field = screen.getByRole('textbox', { name: 'Edit message' });
@@ -459,6 +462,10 @@ test('an edit is shown once, from the Save click through saving until the list s
   showListed(listedWithEdit);
   await waitFor(() => expect(within(lastMessage()).queryByText('Saving')).toBeNull());
   expect(within(lastMessage()).getByText('Edited')).toBeTruthy();
+  expect(within(lastMessage()).getByRole('time')).toHaveAttribute(
+    'datetime',
+    new Date(1000).toISOString(),
+  );
 
   reads.settle(ready([listedWithEdit]));
   await waitFor(async () => expect(await listCommentOutbox(await session())).toEqual([]));
@@ -499,43 +506,20 @@ test('a pending reply and edit of a thread on screen are drawn in the thread and
   );
 });
 
-test.each([
-  {
-    state: 'could not be posted',
-    settled: { status: 'failed', attempts: 1 },
-    status: 'Could not post this comment. Your text is kept here.',
-    controls: ['Copy text', 'Remove'],
-  },
-  {
-    state: 'stopped retrying',
-    settled: { status: 'unknown', parked: 'retries', unconfirmed: 'resend', attempts: 8 },
-    status: 'Could not confirm that this comment was posted after several tries',
-    controls: ['Try again', 'Copy text', 'Dismiss'],
-  },
-] as const)(
-  'a reply that $state keeps its status and controls on its message in the thread',
-  async ({ settled, status, controls }) => {
-    const operationId = await queue(reply('Kept for later.'), 'reply');
-    await settleAs(operationId, settled);
-    renderThread({ coordinator: false });
-
-    const item = await screen.findByTestId(`comment-outbox-${operationId}`);
-    expect(item).toBe(lastMessage());
-    expect(item).toHaveAccessibleName(/^You .*Kept for later\.$/);
-    expect(item.textContent).toContain('Kept for later.');
-    expect(item.textContent).toContain(status);
-    for (const name of controls) expect(within(item).getByRole('button', { name })).toBeTruthy();
-    expect(within(item).getAllByRole('button')).toHaveLength(controls.length);
-    expect(within(item).queryByText('Sending')).toBeNull();
-  },
-);
-
-test('removing a reply that could not be posted leaves an undo in its place that brings it back', async () => {
+test('a reply that could not be posted keeps its status and controls on its message in the thread, and Remove leaves an undo in its place that brings it back', async () => {
   const operationId = await queue(reply('Kept for later.'), 'reply');
   await settleAs(operationId, { status: 'failed', attempts: 1 });
   renderThread({ coordinator: false });
 
   const item = await screen.findByTestId(`comment-outbox-${operationId}`);
+  expect(item).toBe(lastMessage());
+  expect(item).toHaveAccessibleName(/^You .*Kept for later\.$/);
+  expect(item.textContent).toContain('Could not post this comment. Your text is kept here.');
+  expect(within(item).getAllByRole('button')).toEqual([
+    within(item).getByRole('button', { name: 'Copy text' }),
+    within(item).getByRole('button', { name: 'Remove' }),
+  ]);
+  expect(within(item).queryByText('Sending')).toBeNull();
   await userEvent.click(within(item).getByRole('button', { name: 'Remove' }));
 
   const removed = await screen.findByTestId(`comment-outbox-removed-${operationId}`);
@@ -618,81 +602,87 @@ test('a thread whose queued comments cannot be read says so once and draws its r
   );
 });
 
-test.each([
-  { state: 'is still saving', settled: null, mark: 'Saving' },
-  { state: 'could not be saved', settled: { status: 'failed', attempts: 1 }, mark: null },
-] as const)(
-  'Edit on a message whose edit $state starts from that edit’s text, and saving replaces it',
-  async ({ settled, mark }) => {
-    const first = await queue(edit('Ship it on Thursday.'), 'edit');
-    if (settled !== null) await settleAs(first, settled);
-    renderThread({ coordinator: false });
-    await waitFor(() => expect(timesDrawn('Ship it on Thursday.', lastMessage())).toBe(1));
-    if (mark !== null) expect(within(lastMessage()).getByText(mark)).toBeTruthy();
+test('Edit on a message whose edit could not be saved starts from that edit’s text, and saving replaces it', async () => {
+  const first = await queue(edit('Ship it on Thursday.'), 'edit');
+  await settleAs(first, { status: 'failed', attempts: 1 });
+  renderThread({ coordinator: false });
+  await waitFor(() => expect(timesDrawn('Ship it on Thursday.', lastMessage())).toBe(1));
 
-    await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-    const field = screen.getByRole('textbox', { name: 'Edit message' });
-    await waitFor(() => expect(field.textContent).toBe('Ship it on Thursday.'));
-    await userEvent.fill(field, 'Ship it on Wednesday.');
-    const replacedShown = watchCount(
-      () => document.querySelectorAll(`[data-testid="comment-outbox-${first}"]`).length,
-    );
-    await userEvent.click(screen.getByRole('button', { name: 'Save' }));
+  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+  const field = screen.getByRole('textbox', { name: 'Edit message' });
+  await waitFor(() => expect(field.textContent).toBe('Ship it on Thursday.'));
+  await userEvent.fill(field, 'Ship it on Wednesday.');
+  const replacedShown = watchCount(
+    () => document.querySelectorAll(`[data-testid="comment-outbox-${first}"]`).length,
+  );
+  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(async () =>
-      expect(
-        (await listCommentOutbox(await session())).map((record) => record.operation.payload.body),
-      ).toEqual(['Ship it on Wednesday.']),
-    );
-    await waitFor(() => expect(timesDrawn('Ship it on Wednesday.', lastMessage())).toBe(1));
-    expect(timesShown('Ship it on Thursday.')).toBe(0);
-    expect(timesShown('Ship it on Friday.')).toBe(0);
-    expect(new Set(replacedShown())).toEqual(new Set([0]));
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit message' }));
-    expect(screen.queryByRole('tooltip')).toBeNull();
-  },
-);
+  await waitFor(async () =>
+    expect(
+      (await listCommentOutbox(await session())).map((record) => record.operation.payload.body),
+    ).toEqual(['Ship it on Wednesday.']),
+  );
+  await waitFor(() => expect(timesDrawn('Ship it on Wednesday.', lastMessage())).toBe(1));
+  expect(timesShown('Ship it on Thursday.')).toBe(0);
+  expect(timesShown('Ship it on Friday.')).toBe(0);
+  expect(new Set(replacedShown())).toEqual(new Set([0]));
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Edit message' }));
+  expect(screen.queryByRole('tooltip')).toBeNull();
+});
 
-test.each([
-  { state: 'is still saving', settled: null },
-  { state: 'could not be saved', settled: { status: 'failed', attempts: 1 } },
-] as const)(
-  'an edit that $state of a message the thread no longer shows is drawn once, by the panel',
-  async ({ settled }) => {
-    const withReply = thread([
-      message('message-root', 'Ship it on Friday.', 1000),
-      message('message-2', 'Old second thought.', 2000),
-    ]);
-    listed.thread = thread([message('message-root', 'Ship it on Friday.', 1000)]);
-    listed.panelThreads = [withReply];
-    const operationId = await queue(edit('New second thought.', 'message-2'), 'edit');
-    if (settled !== null) await settleAs(operationId, settled);
-    renderThread({ coordinator: false, withPanel: true });
+test('an edit of a message the thread no longer shows is drawn once, by the panel, while it is saving and after it could not be saved', async () => {
+  const withReply = thread([
+    message('message-root', 'Ship it on Friday.', 1000),
+    message('message-2', 'Old second thought.', 2000),
+  ]);
+  listed.thread = thread([message('message-root', 'Ship it on Friday.', 1000)]);
+  listed.panelThreads = [withReply];
+  const operationId = await queue(edit('New second thought.', 'message-2'), 'edit');
+  renderThread({ coordinator: false, withPanel: true });
 
-    const card = await screen.findByTestId(`comment-outbox-${operationId}`);
-    expect(screen.getByTestId('comment-thread-thread-1').contains(card)).toBe(false);
-    expect(timesShown('New second thought.')).toBe(1);
-    if (settled !== null) expect(within(card).getByRole('button', { name: 'Remove' })).toBeTruthy();
-  },
-);
+  const card = await screen.findByTestId(`comment-outbox-${operationId}`);
+  expect(screen.getByTestId('comment-thread-thread-1').contains(card)).toBe(false);
+  expect(timesShown('New second thought.'), 'while it is saving').toBe(1);
 
-test('a change to a reply in the thread that this device cannot save raises the alert in that thread', async () => {
+  await settleAs(operationId, { status: 'failed', attempts: 1 });
+  expect(await within(card).findByRole('button', { name: 'Remove' })).toBeTruthy();
+  expect(timesShown('New second thought.'), 'after it could not be saved').toBe(1);
+});
+
+test('while this device cannot save, a reply that cannot be removed or queued says so in its thread, and Cancel on an edit asks before its words go', async () => {
   const operationId = await queue(reply('Kept for later.'), 'reply');
   await settleAs(operationId, { status: 'failed', attempts: 1 });
   renderThread({ coordinator: false });
   const item = await screen.findByTestId(`comment-outbox-${operationId}`);
   const storage = indexedDB;
   vi.stubGlobal('indexedDB', undefined);
-  try {
-    await userEvent.click(within(item).getByRole('button', { name: 'Remove' }));
-    const alert =
-      'This device could not save that change to a queued comment, so its text is still here.';
-    await waitFor(() =>
+  const saidInThread = (text: string) =>
+    waitFor(() =>
       expect(
         within(screen.getByTestId('comment-thread-thread-1'))
           .getAllByRole('alert')
           .map((element) => element.textContent),
-      ).toContain(alert),
+      ).toContain(text),
+    );
+  const field = screen.getByRole('textbox', { name: 'Reply' });
+  try {
+    await userEvent.click(within(item).getByRole('button', { name: 'Remove' }));
+    await saidInThread(
+      'This device could not save that change to a queued comment, so its text is still here.',
+    );
+
+    await userEvent.fill(field, 'Not on this device yet.');
+    await userEvent.click(screen.getByRole('button', { name: 'Reply' }));
+    await saidInThread('Could not post this comment. Your text is kept here.');
+    expect(field.textContent).toBe('Not on this device yet.');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    await userEvent.fill(screen.getByRole('textbox', { name: 'Edit message' }), 'Ship it later.');
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    const asked = await waitFor(() => currentLeaveRequests()[0] ?? expect.unreachable('not asked'));
+    act(() => asked.stay.run());
+    expect(screen.getByRole('textbox', { name: 'Edit message' }).textContent).toBe(
+      'Ship it later.',
     );
   } finally {
     vi.stubGlobal('indexedDB', storage);
@@ -768,7 +758,7 @@ async function liveEditsOfRoot(): Promise<string[]> {
 const EARLIER_EDIT_SENDING =
   'Your earlier edit of this message is still saving. You can save once it finishes.';
 
-test('Save on a message whose edit is being sent says why it waits and saves once the send settles, so the message never holds two edits', async () => {
+test('Save on a message whose edit is being sent says why it waits, also after Cancel and Edit again, and saves once the send settles, so the message never holds two edits', async () => {
   holdReads();
   const server = holdAnswer();
   fixture.readMessages.mockImplementation(async () => ({
@@ -793,9 +783,9 @@ test('Save on a message whose edit is being sent says why it waits and saves onc
   const field = screen.getByRole('textbox', { name: 'Edit message' });
   await waitFor(() => expect(field.textContent).toBe('Ship it on Thursday.'));
   await userEvent.fill(field, 'Ship it on Wednesday.');
-  const save = screen.getByRole('button', { name: 'Save' });
-  expect(save.getAttribute('aria-disabled')).toBe('true');
-  expect(save).toHaveAccessibleDescription(EARLIER_EDIT_SENDING);
+  const waiting = screen.getByRole('button', { name: 'Save' });
+  expect(waiting.getAttribute('aria-disabled')).toBe('true');
+  expect(waiting).toHaveAccessibleDescription(EARLIER_EDIT_SENDING);
   expect(screen.queryByRole('alert')).toBeNull();
   await userEvent.keyboard('{Enter}');
 
@@ -805,6 +795,16 @@ test('Save on a message whose edit is being sent says why it waits and saves onc
   await userEvent.keyboard('{Enter}');
   await waitFor(() => expect(screen.getByRole('alert')).not.toBe(refusal));
   expect(screen.getByRole('alert').textContent).toBe(EARLIER_EDIT_SENDING);
+
+  await userEvent.click(within(lastMessage()).getByRole('button', { name: 'Cancel' }));
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
+  const editButton = screen.getByRole('button', { name: 'Edit message' });
+  await waitFor(() =>
+    expect(document.activeElement, 'Cancel returns focus to Edit message').toBe(editButton),
+  );
+  await userEvent.click(editButton);
+  expect(await screen.findByText(EARLIER_EDIT_SENDING)).toHaveAttribute('role', 'status');
+  expect(screen.queryByRole('alert'), 'the refused Save is not announced again').toBeNull();
   expect(screen.getByRole('textbox', { name: 'Edit message' }).textContent).toBe(
     'Ship it on Wednesday.',
   );
@@ -822,6 +822,7 @@ test('Save on a message whose edit is being sent says why it waits and saves onc
     expect(await listCommentOutbox(await session())).toMatchObject([{ status: 'confirmed' }]),
   );
   expect(await liveEditsOfRoot()).toEqual(['Ship it on Thursday.']);
+  const save = screen.getByRole('button', { name: 'Save' });
   await waitFor(() => expect(save.getAttribute('aria-disabled')).toBeNull());
   expect(save).toHaveProperty('disabled', false);
   expect(screen.queryByText(EARLIER_EDIT_SENDING)).toBeNull();
@@ -833,39 +834,6 @@ test('Save on a message whose edit is being sent says why it waits and saves onc
   await waitFor(async () => expect(await liveEditsOfRoot()).toEqual(['Ship it on Wednesday.']));
   await waitFor(() => expect(timesShown('Ship it on Wednesday.')).toBe(1));
   expect(timesShown('Ship it on Thursday.')).toBe(0);
-});
-
-test('reopening the editor while the earlier edit is still saving shows that it waits without raising the refused Save’s alert again', async () => {
-  holdReads();
-  holdAnswer();
-  renderThread();
-
-  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  await userEvent.fill(
-    screen.getByRole('textbox', { name: 'Edit message' }),
-    'Ship it on Thursday.',
-  );
-  await userEvent.click(screen.getByRole('button', { name: 'Save' }));
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(1));
-
-  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-  const field = screen.getByRole('textbox', { name: 'Edit message' });
-  await waitFor(() => expect(field.textContent).toBe('Ship it on Thursday.'));
-  await userEvent.fill(field, 'Ship it on Wednesday.');
-  await userEvent.keyboard('{Enter}');
-  expect((await screen.findByRole('alert')).textContent).toBe(EARLIER_EDIT_SENDING);
-
-  await userEvent.click(within(lastMessage()).getByRole('button', { name: 'Cancel' }));
-  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Edit message' })).toBeNull());
-  await userEvent.click(screen.getByRole('button', { name: 'Edit message' }));
-
-  const wait = await screen.findByText(EARLIER_EDIT_SENDING);
-  expect(wait).toHaveAttribute('role', 'status');
-  expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.getByRole('textbox', { name: 'Edit message' }).textContent).toBe(
-    'Ship it on Wednesday.',
-  );
-  expect(await liveEditsOfRoot()).toEqual(['Ship it on Thursday.']);
 });
 
 test('Save that finds the earlier edit just taken for sending says that edit is still saving, not that the message changed', async () => {

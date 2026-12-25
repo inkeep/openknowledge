@@ -1,645 +1,210 @@
-import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
-import { FIXTURE_BRAIN_ID } from '@/test-utils/file-items.test-helper';
-import { refreshedOutboxPosts } from './comment-outbox-refresh.test-helper';
-import { drainIndexedDbAfterEachTest } from './comment-outbox-teardown.test-helper';
-import 'fake-indexeddb/auto';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
-
-const fixture = vi.hoisted(() => ({
-  scope: { backendId: '', brainKey: '' as BrainKey, principalId: '', branch: 'main' },
-  apply: vi.fn(),
-  read: vi.fn(),
-  attachAnchor: vi.fn(),
-  refresh: vi.fn(() => refreshedOutboxPosts(fixture.scope)),
-  startedChats: [] as { agentId: string; commentThreadId?: string }[],
-}));
-vi.mock('./use-comment-draft', () => ({ useCommentDraftScope: () => fixture.scope }));
-vi.mock('./v1-client', () => ({
-  applyCommentOperation: fixture.apply,
-  readCommentThread: fixture.read,
-}));
-vi.mock('@/lib/acp/thread-client', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/acp/thread-client')>()),
-  getAgentThreadClient: () => ({
-    listThreads: async () => [],
-    refreshThreads: async () => [],
-    newChat: { composerHoldsFolder: () => false, startOutsideComposer: () => null },
-    createThread: async (params: { agent: { id: string }; commentThreadId?: string }) => {
-      fixture.startedChats.push({
-        agentId: params.agent.id,
-        commentThreadId: params.commentThreadId,
-      });
-      return { threadId: `chat-${fixture.startedChats.length}` };
-    },
-  }),
-}));
-vi.mock('./v1-store', () => ({
-  showPostedCommentThread: vi.fn(),
-  forgetPostedCommentThread: vi.fn(),
-  currentCommentsScope: (docId: string | null) => ({ workspaceId: null, docId }),
-  getLoadedCommentsScopes: (workspaceId: string | null) => [{ workspaceId, docId: 'doc' }],
-  subscribeToLoadedCommentsScopes: () => () => {},
-  refreshCommentThreads: fixture.refresh,
-}));
-vi.mock('./v1-lifecycle', () => ({
-  attachPendingCommentAnchor: fixture.attachAnchor,
-  releasePendingCommentAnchor: vi.fn(),
-}));
-vi.mock(import('./machines/outbox-scheduler-machine'), async (importOriginal) => {
-  const { recordSchedulerSteps } = await import('./comment-outbox-scheduler.test-helper');
-  return recordSchedulerSteps(await importOriginal());
-});
-
-import {
-  type CommentThread,
-  type CommentTokenMention,
-  commentAgentMentionToken,
-  serializeCommentDraft,
-} from '@inkeep/openknowledge-core/comments-api';
-import {
-  type BrainKey,
-  parseCloudBrainId,
-  parseCloudServer,
-} from '@inkeep/openknowledge-core/names';
-import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
-import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
-import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
-import { setBrainRuntime } from '@/lib/runtime-profile';
-import { beginServerExchange, noteServerAnswered } from '@/lib/server-reachability';
+import type { BrainKey } from '@inkeep/openknowledge-core/names';
+import { act, cleanup, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { switchBrainScope } from '@/lib/brain-scope';
+import { bindSystemChannel } from '@/lib/system-channel-liveness';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { CommentOutboxCoordinator } from './CommentOutboxCoordinator';
 import { CommentOutboxProvider, CommentOutboxStatus } from './CommentOutboxStatus';
-import { claimCommentAgentLaunch } from './comment-agent-launches';
 import {
-  enqueueCommentOperation,
+  type CommentDraftScope,
   listCommentOutbox,
   openCommentDraftSession,
-  saveCommentDraft,
 } from './comment-draft-repository';
-import { waitForOutboxToSettle, wakeAndSettle } from './comment-outbox-scheduler.test-helper';
+import { commentServer, DOC, queueComment, refuse } from './comment-outbox.test-helper';
+import { setCommentsAvailable } from './provider';
+import { useCommentThreads } from './v1-store';
 
-drainIndexedDbAfterEachTest();
+const fixture = vi.hoisted(() => ({ account: 'me' }));
+vi.mock('@/editor/DocumentContext', () => ({
+  useOptionalDocumentContext: () => ({ principal: { id: fixture.account, displayName: 'Me' } }),
+}));
+
+const create = { kind: 'create' } as const;
+const reply = { kind: 'reply' } as const;
+
+let brain: string;
+let server: ReturnType<typeof commentServer>;
+
+function showNewBrain(): void {
+  brain = crypto.randomUUID();
+  server = commentServer(`/v1/brains/${brain}/comments`);
+  setBrowserBrainId(brain);
+}
+
+function scopeOf(principalId = 'me'): CommentDraftScope {
+  const place = `local/${brain}`;
+  return { backendId: place, brainKey: place as BrainKey, principalId };
+}
+
+async function outbox(scope = scopeOf()) {
+  return await listCommentOutbox(await openCommentDraftSession(scope));
+}
+
+async function emptied(scope = scopeOf()): Promise<void> {
+  await waitFor(async () => expect(await outbox(scope)).toEqual([]));
+}
+
+function Comments() {
+  const { threads } = useCommentThreads(DOC);
+  return (
+    <CommentOutboxProvider>
+      <CommentOutboxStatus docId={DOC} threads={threads} threadIds={threads.map(({ id }) => id)} />
+      <ul aria-label="Listed">
+        {threads.flatMap(({ messages }) =>
+          messages.map(({ id, body }) => <li key={id}>{body}</li>),
+        )}
+      </ul>
+    </CommentOutboxProvider>
+  );
+}
+
+function openApp({ anotherWindow = false } = {}) {
+  const app = () => (
+    <>
+      <CommentOutboxCoordinator />
+      {anotherWindow && <CommentOutboxCoordinator />}
+      <Comments key={brain} />
+    </>
+  );
+  const view = renderWithI18n(app());
+  return { unmount: view.unmount, showAgain: () => view.rerender(app()) };
+}
+
+function gapsIn(text: string): () => number {
+  let shown = false;
+  let gaps = 0;
+  const look = () => {
+    const now = document.body.textContent?.includes(text) === true;
+    if (shown && !now) gaps += 1;
+    shown = now;
+  };
+  const observer = new MutationObserver(look);
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  onTestFinished(() => observer.disconnect());
+  return () => {
+    look();
+    return shown ? gaps : Number.POSITIVE_INFINITY;
+  };
+}
+
+beforeEach(() => {
+  fixture.account = 'me';
+  setCommentsAvailable(true);
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  showNewBrain();
+});
 
 afterEach(() => {
   cleanup();
-  fixture.startedChats = [];
-  setBrainRuntime(false);
-  Reflect.deleteProperty(window, 'okDesktop');
   switchBrainScope({ brainPath: null });
   setBrowserBrainId(null);
-  localStorage.clear();
-  reloadRegisteredAgentsFromStorage();
-  fixture.apply.mockReset();
-  fixture.read.mockReset();
-  fixture.attachAnchor.mockReset();
-  fixture.refresh.mockReset();
+  setCommentsAvailable(false);
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
-async function queueOfflineReply(): Promise<Awaited<ReturnType<typeof openCommentDraftSession>>> {
-  fixture.scope = {
-    backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID() as BrainKey,
-    principalId: 'me',
-    branch: 'main',
+test('only the comments of the account and the brain on screen are sent, and none once the app is gone', async () => {
+  await queueComment(scopeOf(), reply, 'mine');
+  const app = openApp();
+  await emptied();
+
+  fixture.account = 'you';
+  app.showAgain();
+  await queueComment(scopeOf(), reply, 'mine, written before the switch');
+  await queueComment(scopeOf('you'), reply, 'yours');
+  await emptied(scopeOf('you'));
+  expect(server.bodies()).toEqual(['The root', 'mine', 'yours']);
+
+  const [left, leftScope] = [server, scopeOf('you')];
+  act(showNewBrain);
+  app.showAgain();
+  await queueComment(leftScope, reply, 'yours, for the brain left');
+  await queueComment(scopeOf('you'), reply, 'for the next brain');
+  await emptied(scopeOf('you'));
+  expect(server.bodies()).toEqual(['The root', 'for the next brain']);
+  expect(left.bodies()).toEqual(['The root', 'mine', 'yours']);
+
+  const opened = vi.spyOn(indexedDB, 'open');
+  const looksAtOutbox = () => {
+    opened.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    return opened.mock.calls.length > 0;
   };
-  const session = await openCommentDraftSession(fixture.scope);
-  const draft = await saveCommentDraft(
-    session,
-    {
-      id: 'offline-reply',
-      kind: 'reply',
-      docId: 'doc',
-      threadId: 'thread',
-      value: { body: 'posted after reconnect', mentions: [] },
-    },
-    null,
-  );
-  await enqueueCommentOperation(session, draft.record.id, draft.record.revision, {
-    kind: 'reply',
-    operationId: crypto.randomUUID(),
-    clientCreatedAt: Date.now() - 91 * 24 * 60 * 60 * 1000,
-    threadId: 'thread',
-    payload: { body: 'posted after reconnect' },
-  });
-  return session;
-}
-
-function browserGoesOffline() {
-  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
-  onTestFinished(() => online.mockRestore());
-  window.dispatchEvent(new Event('offline'));
-  return online;
-}
-
-async function renderHeldWhileOffline(
-  session: Awaited<ReturnType<typeof openCommentDraftSession>>,
-  online: ReturnType<typeof browserGoesOffline>,
-): Promise<void> {
-  render(<CommentOutboxCoordinator />);
-  const readsAtMount = online.mock.calls.length;
-  await waitFor(() => expect(online.mock.calls.length).toBeGreaterThan(readsAtMount));
-  expect(fixture.apply).not.toHaveBeenCalled();
-  expect(await listCommentOutbox(session)).toMatchObject([{ status: 'queued', attempts: 0 }]);
-}
-
-test('keeps a queued comment offline and posts it when connectivity returns', async () => {
-  const session = await queueOfflineReply();
-  const online = browserGoesOffline();
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: { state: 'applied', thread: { id: 'thread' } },
-  });
-
-  await renderHeldWhileOffline(session, online);
-
-  online.mockReturnValue(true);
-  window.dispatchEvent(new Event('online'));
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(1));
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.apply).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(looksAtOutbox()).toBe(true));
+  app.unmount();
+  expect(looksAtOutbox()).toBe(false);
 });
 
-test('posts a comment held by an offline reading once the server answers a request, with no online or focus event', async () => {
-  const session = await queueOfflineReply();
-  const online = browserGoesOffline();
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: { state: 'applied', thread: { id: 'thread' } },
+test('a comment posted while the connection drops never leaves the screen, and is there once when it is back', async () => {
+  const connection = { up: true };
+  const channel = bindSystemChannel(() => connection.up);
+  onTestFinished(channel.release);
+  channel.live();
+  openApp();
+  await screen.findByText('The root');
+  const gaps = gapsIn('written on the train');
+  const answerList = server.hold('list');
+  const operationId = await queueComment(scopeOf(), create, 'written on the train');
+  await waitFor(() => expect(server.requests.slice(-2)).toEqual(['create', 'list']));
+  await screen.findByText('written on the train');
+
+  act(() => {
+    connection.up = false;
+    channel.lost();
+  });
+  const dropped = () => Promise.reject(new TypeError('Failed to fetch'));
+  server.always('list', dropped);
+  answerList(dropped);
+  await waitFor(async () => expect((await outbox())[0]?.claim).toBeUndefined());
+  expect(await outbox()).toMatchObject([{ status: 'confirmed', attempts: 1 }]);
+  server.recover();
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 60_000 });
+  onTestFinished(() => void vi.useRealTimers());
+  act(() => {
+    connection.up = true;
+    channel.live();
   });
 
-  await renderHeldWhileOffline(session, online);
-
-  noteServerAnswered(beginServerExchange());
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(1));
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.apply).toHaveBeenCalledTimes(1);
-  expect(navigator.onLine).toBe(false);
+  await emptied();
+  await waitFor(() => expect(screen.getAllByText('written on the train')).toHaveLength(1));
+  expect(gaps()).toBe(0);
+  expect(server.keys).toEqual([operationId]);
 });
 
-test('attaches the selected text of a posted comment before refreshing the threads, then forgets the comment on this device', async () => {
-  fixture.scope = {
-    backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID() as BrainKey,
-    principalId: 'me',
-    branch: 'main',
-  };
-  const session = await openCommentDraftSession(fixture.scope);
-  const saved = await saveCommentDraft(
-    session,
-    {
-      id: 'anchored-comment',
-      kind: 'text',
-      docId: 'doc',
-      value: { body: 'comment', mentions: [], visibility: 'shared' },
-    },
-    null,
-  );
-  const operationId = crypto.randomUUID();
-  await enqueueCommentOperation(
-    session,
-    'anchored-comment',
-    saved.record.revision,
-    {
-      kind: 'create',
-      operationId,
-      clientCreatedAt: Date.now(),
-      payload: {
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-        target: { kind: 'text' },
-        visibility: 'shared',
-        body: 'comment',
-      },
-    },
-    { from: 1, to: 3, text: 'hi' },
-  );
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: { state: 'applied', thread: { id: 'thread' } },
-  });
-  render(<CommentOutboxCoordinator />);
-  await waitFor(() => expect(fixture.attachAnchor).toHaveBeenCalledWith(operationId, 'thread'));
-  await waitFor(() => expect(fixture.refresh).toHaveBeenCalled());
-  expect(fixture.attachAnchor.mock.invocationCallOrder[0]).toBeLessThan(
-    fixture.refresh.mock.invocationCallOrder[0],
-  );
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
+test('a comment that could not be posted is still there after a reload, and Try again posts it once', async () => {
+  server.always('create', refuse(507, 'INSUFFICIENT_STORAGE'));
+  const operationId = await queueComment(scopeOf(), create, 'must survive');
+  const app = openApp();
+  await screen.findByText(/This brain is full/);
+  app.unmount();
+  openApp();
+  await screen.findByText('must survive');
+  expect(server.writes()).toEqual(['create']);
+
+  server.recover();
+  await userEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+  await emptied();
+  expect(server.keys).toEqual([operationId, operationId]);
+  await waitFor(() => expect(screen.getAllByText('must survive')).toHaveLength(1));
 });
 
-test('a lost POST response retries the queued comment', async () => {
-  fixture.scope = {
-    backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID() as BrainKey,
-    principalId: 'me',
-    branch: 'main',
-  };
-  const session = await openCommentDraftSession(fixture.scope);
-  const draft = await saveCommentDraft(
-    session,
-    {
-      id: 'reply',
-      kind: 'reply',
-      docId: 'doc',
-      threadId: 'thread',
-      value: { body: 'hello offline', mentions: [] },
-    },
-    null,
-  );
-  const operation = {
-    kind: 'reply' as const,
-    operationId: crypto.randomUUID(),
-    clientCreatedAt: Date.now(),
-    threadId: 'thread',
-    payload: { body: 'hello offline' },
-  };
-  await enqueueCommentOperation(session, 'reply', draft.record.revision, operation);
-  fixture.apply
-    .mockResolvedValueOnce({
-      ok: false,
-      reason: 'unreachable',
-      status: null,
-      source: 'transport',
-    })
-    .mockResolvedValueOnce({
-      ok: true,
-      value: { state: 'applied', thread: { id: 'thread' } },
-    });
-  render(<CommentOutboxCoordinator />);
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(1));
-  await waitFor(async () => expect((await listCommentOutbox(session))[0]?.status).toBe('unknown'));
-  window.dispatchEvent(new Event('focus'));
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(2));
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.refresh).toHaveBeenCalled();
-});
+test('two open windows send each comment once between them', async () => {
+  const ids = [
+    await queueComment(scopeOf(), reply, 'first'),
+    await queueComment(scopeOf(), reply, 'second'),
+  ];
+  const answers = [server.hold('reply'), server.hold('reply')];
+  openApp({ anotherWindow: true });
+  await waitFor(() => expect(server.writes()).toHaveLength(2));
+  expect((await outbox()).map(({ attempts }) => attempts)).toEqual([1, 1]);
 
-test('a comment the app has no credential to send stays queued, not paused for sign-in or failed', async () => {
-  fixture.scope = {
-    backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID() as BrainKey,
-    principalId: 'me',
-    branch: 'main',
-  };
-  const session = await openCommentDraftSession(fixture.scope);
-  const draft = await saveCommentDraft(
-    session,
-    {
-      id: 'reply',
-      kind: 'reply',
-      docId: 'doc',
-      threadId: 'thread',
-      value: { body: 'waiting for sign-in', mentions: [] },
-    },
-    null,
-  );
-  await enqueueCommentOperation(session, 'reply', draft.record.revision, {
-    kind: 'reply',
-    operationId: crypto.randomUUID(),
-    clientCreatedAt: Date.now(),
-    threadId: 'thread',
-    payload: { body: 'waiting for sign-in' },
-  });
-  fixture.apply.mockResolvedValue({
-    ok: false,
-    reason: 'unavailable',
-    status: null,
-    source: 'client',
-  });
+  for (const answer of answers) answer();
+  await emptied();
 
-  renderWithI18n(
-    <CommentOutboxProvider>
-      <CommentOutboxCoordinator />
-      <CommentOutboxStatus docId="doc" />
-    </CommentOutboxProvider>,
-  );
-
-  await waitFor(async () =>
-    expect((await listCommentOutbox(session))[0]).toMatchObject({
-      status: 'unknown',
-      lastStatus: null,
-      attempts: 0,
-    }),
-  );
-  expect(await screen.findByText('Queued to post')).toBeTruthy();
-  expect(screen.queryByText('Posting paused; access or connection needs attention.')).toBeNull();
-  await waitForOutboxToSettle();
-  expect(fixture.apply).toHaveBeenCalledTimes(1);
-});
-
-async function queueAgentRequest(): Promise<{
-  session: Awaited<ReturnType<typeof openCommentDraftSession>>;
-  operationId: string;
-}> {
-  return queueReply({
-    body: 'Codex tighten this',
-    mentions: [{ kind: 'agent' as const, agentId: 'codex-acp', start: 0, end: 5 }],
-  });
-}
-
-async function queueReply(value: {
-  readonly body: string;
-  readonly mentions: readonly CommentTokenMention[];
-}): Promise<{
-  session: Awaited<ReturnType<typeof openCommentDraftSession>>;
-  operationId: string;
-}> {
-  fixture.scope = {
-    backendId: crypto.randomUUID(),
-    brainKey: crypto.randomUUID() as BrainKey,
-    principalId: 'me',
-    branch: 'main',
-  };
-  const session = await openCommentDraftSession(fixture.scope);
-  const body = serializeCommentDraft(value.body, value.mentions);
-  const draft = await saveCommentDraft(
-    session,
-    {
-      id: 'agent-reply',
-      kind: 'reply',
-      docId: 'doc',
-      threadId: 'thread',
-      value,
-    },
-    null,
-  );
-  const operationId = crypto.randomUUID();
-  await enqueueCommentOperation(session, draft.record.id, draft.record.revision, {
-    kind: 'reply',
-    operationId,
-    clientCreatedAt: Date.now(),
-    threadId: 'thread',
-    payload: { body },
-  });
-  return { session, operationId };
-}
-
-async function queueNote(
-  session: Awaited<ReturnType<typeof openCommentDraftSession>>,
-  body: string,
-): Promise<void> {
-  const note = await saveCommentDraft(
-    session,
-    {
-      id: 'plain-reply',
-      kind: 'reply',
-      docId: 'doc',
-      threadId: 'thread',
-      value: { body, mentions: [] },
-    },
-    null,
-  );
-  await enqueueCommentOperation(session, note.record.id, note.record.revision, {
-    kind: 'reply',
-    operationId: crypto.randomUUID(),
-    clientCreatedAt: Date.now(),
-    threadId: 'thread',
-    payload: { body },
-  });
-}
-
-function threadWithRequest(messageId: string): CommentThread {
-  return {
-    brainId: FIXTURE_BRAIN_ID,
-    id: 'thread',
-    documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-    path: 'notes.md',
-    target: { kind: 'document' },
-    visibility: 'shared',
-    createdBy: { id: 'me', name: '', image: null, email: '' },
-    actor: null,
-    status: 'open',
-    createdAt: new Date(1).toISOString(),
-    updatedAt: null,
-    passage: null,
-    messages: [
-      {
-        brainId: FIXTURE_BRAIN_ID,
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-        id: messageId,
-        threadId: 'thread',
-        createdBy: { id: 'me', name: 'Me', image: null, email: '' },
-        actor: null,
-        resolvedDocuments: [],
-        resolvedMentions: [],
-        body: `${commentAgentMentionToken('codex-acp')} tighten this`,
-        createdAt: new Date(1).toISOString(),
-        updatedAt: null,
-      },
-    ],
-  };
-}
-
-function runAgentsInThisWindow(): void {
-  setBrainRuntime(true);
-  (window as { okDesktop?: unknown }).okDesktop = {
-    config: {
-      mcpLauncher: 'cloud',
-      projectKind: 'cloud',
-      projectPath: '',
-      cloudProject: { projectUrl: 'https://cloud.example/projects/p-1' },
-    },
-    agents: { endpoint: async () => ({ brainId: null, endpoint: null }) },
-  };
-  const server = parseCloudServer('https://cloud.example');
-  const brainId = parseCloudBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
-  if (server === undefined || brainId === undefined) throw new Error('not a Cloud brain');
-  setBrowserBrainId(brainId);
-  enterBrain({
-    brain: { host: 'cloud', account: { server, accountId: 'me' }, workspaceId: 'wsp_1', brainId },
-    name: 'Pricing',
-  });
-  bindBrowserBrainPrincipal(brainPrincipalFor('editor', 'me'));
-  registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
-}
-
-test('a posted comment that asks one of your agents starts it once the post is confirmed', async () => {
-  runAgentsInThisWindow();
-  const { session, operationId } = await queueAgentRequest();
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: {
-      state: 'applied',
-      thread: threadWithRequest(resourceIdFromUuid('commentMessage', operationId)),
-    },
-  });
-  fixture.read.mockResolvedValue({
-    ok: true,
-    value: threadWithRequest(resourceIdFromUuid('commentMessage', operationId)),
-  });
-
-  render(<CommentOutboxCoordinator />);
-
-  await waitFor(() =>
-    expect(fixture.startedChats).toEqual([{ agentId: 'codex-acp', commentThreadId: 'thread' }]),
-  );
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-});
-
-test('a confirmed reply starts its requested agent while list reconciliation is still held', async () => {
-  runAgentsInThisWindow();
-  const { session, operationId } = await queueAgentRequest();
-  const { promise: held, resolve: release } = Promise.withResolvers<void>();
-  onTestFinished(() => release());
-  fixture.refresh.mockImplementation(async () => {
-    await held;
-    return refreshedOutboxPosts(fixture.scope);
-  });
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: {
-      state: 'applied',
-      thread: threadWithRequest(resourceIdFromUuid('commentMessage', operationId)),
-    },
-  });
-  fixture.read.mockResolvedValue({
-    ok: true,
-    value: threadWithRequest(resourceIdFromUuid('commentMessage', operationId)),
-  });
-
-  render(<CommentOutboxCoordinator />);
-
-  await waitFor(async () =>
-    expect((await listCommentOutbox(session))[0]?.status).toBe('confirmed'),
-  );
-  await waitFor(() =>
-    expect(fixture.startedChats).toEqual([{ agentId: 'codex-acp', commentThreadId: 'thread' }]),
-  );
-});
-
-function threadWithFollowUp(messageId: string): CommentThread {
-  const asked = threadWithRequest('request-1');
-  return {
-    ...asked,
-    messages: [
-      ...asked.messages,
-      {
-        brainId: FIXTURE_BRAIN_ID,
-        documentId: 'doc_01m7p56r9wf3jtg6dpvx1et013',
-        id: messageId,
-        threadId: 'thread',
-        createdBy: { id: 'me', name: 'Me', image: null, email: '' },
-        actor: null,
-        resolvedDocuments: [],
-        resolvedMentions: [],
-        body: 'Annual, please.',
-        createdAt: new Date(2).toISOString(),
-        updatedAt: null,
-      },
-    ],
-  };
-}
-
-test('your follow-up to your agent is posted as queued, also when retried, and goes to the thread’s agent once posted', async () => {
-  runAgentsInThisWindow();
-  await claimCommentAgentLaunch({
-    threadId: 'thread',
-    requestMessageId: 'request-1',
-    agentId: 'codex-acp',
-  });
-  const { session, operationId } = await queueReply({ body: 'Annual, please.', mentions: [] });
-  fixture.apply
-    .mockResolvedValueOnce({ ok: false, reason: 'unreachable', status: null, problem: null })
-    .mockResolvedValue({
-      ok: true,
-      value: {
-        state: 'applied',
-        thread: threadWithFollowUp(resourceIdFromUuid('commentMessage', operationId)),
-      },
-    });
-  fixture.read.mockResolvedValue({
-    ok: true,
-    value: threadWithFollowUp(resourceIdFromUuid('commentMessage', operationId)),
-  });
-
-  render(<CommentOutboxCoordinator />);
-  await waitFor(async () => expect((await listCommentOutbox(session))[0]?.status).toBe('unknown'));
-  window.dispatchEvent(new Event('focus'));
-
-  await waitFor(() =>
-    expect(fixture.startedChats).toEqual([{ agentId: 'codex-acp', commentThreadId: 'thread' }]),
-  );
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.apply.mock.calls.map(([operation]) => operation.payload)).toEqual([
-    { body: 'Annual, please.' },
-    { body: 'Annual, please.' },
-  ]);
-});
-
-test('your follow-up is confirmed and shown in its thread before its agent run is looked up', async () => {
-  runAgentsInThisWindow();
-  await claimCommentAgentLaunch({
-    threadId: 'thread',
-    requestMessageId: 'request-1',
-    agentId: 'codex-acp',
-  });
-  const { promise: held, resolve: threadRead } = Promise.withResolvers<void>();
-  const { session, operationId } = await queueReply({ body: 'Annual, please.', mentions: [] });
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: {
-      state: 'applied',
-      thread: threadWithFollowUp(resourceIdFromUuid('commentMessage', operationId)),
-    },
-  });
-  fixture.read.mockImplementation(async () => {
-    await held;
-    return {
-      ok: true,
-      value: threadWithFollowUp(resourceIdFromUuid('commentMessage', operationId)),
-    };
-  });
-
-  render(<CommentOutboxCoordinator />);
-
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.refresh).toHaveBeenCalled();
-  expect(fixture.startedChats).toEqual([]);
-
-  threadRead();
-  await waitFor(() =>
-    expect(fixture.startedChats).toEqual([{ agentId: 'codex-acp', commentThreadId: 'thread' }]),
-  );
-});
-
-test('a plain reply from a window that cannot run agents is posted and starts nothing', async () => {
-  registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
-  const { session } = await queueReply({ body: 'Annual, please.', mentions: [] });
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: { state: 'applied', thread: threadWithRequest('request-1') },
-  });
-
-  render(<CommentOutboxCoordinator />);
-
-  await waitFor(async () => expect(await listCommentOutbox(session)).toEqual([]));
-  expect(fixture.apply).toHaveBeenCalledTimes(1);
-  expect(fixture.read).not.toHaveBeenCalled();
-  expect(fixture.startedChats).toEqual([]);
-});
-
-test('a window that cannot run agents leaves a comment asking for one to a window that can', async () => {
-  registerAgent({ source: 'registry', id: 'codex-acp', name: 'Codex' });
-  const { session, operationId } = await queueAgentRequest();
-  await queueNote(session, 'just a note');
-  fixture.apply.mockResolvedValue({
-    ok: true,
-    value: {
-      state: 'applied',
-      thread: threadWithRequest(resourceIdFromUuid('commentMessage', operationId)),
-    },
-  });
-
-  render(<CommentOutboxCoordinator />);
-
-  await waitFor(() => expect(fixture.apply).toHaveBeenCalledTimes(1));
-  expect(fixture.apply.mock.calls[0]?.[0]).toMatchObject({ payload: { body: 'just a note' } });
-  await waitFor(async () =>
-    expect(
-      (await listCommentOutbox(session)).map((record) => record.operation.operationId),
-    ).toEqual([operationId]),
-  );
-  await wakeAndSettle();
-  expect(fixture.apply).toHaveBeenCalledTimes(1);
-  expect(fixture.startedChats).toEqual([]);
+  expect([...server.keys].sort()).toEqual(ids);
+  expect(server.bodies()).toHaveLength(3);
 });

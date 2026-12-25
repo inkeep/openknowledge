@@ -5,6 +5,7 @@ import {
   type PrincipalReadFailure,
   type PrincipalState,
   type PrincipalStateKind,
+  principalFailureIsTemporary,
   principalFailureRetries,
   principalStateLabel,
   stepPrincipal,
@@ -41,6 +42,18 @@ const EXPECTED: Record<
   },
 };
 
+const READ_FAILURES: readonly PrincipalReadFailure[] = [
+  'unreachable',
+  'unavailable',
+  'throttled',
+  'refused',
+  'rejected',
+  'server-error',
+  'unreadable',
+  'internal',
+  'identity-refused',
+];
+
 describe('principal readiness machine', () => {
   test('the table covers every event in every state', () => {
     expect(Object.keys(PRINCIPAL_TRANSITIONS).sort()).toEqual(Object.keys(EVENTS).sort());
@@ -76,18 +89,15 @@ describe('principal readiness machine', () => {
   });
 
   test('only a transport failure or an answered temporary outage retries on its own', () => {
-    const reasons: PrincipalReadFailure[] = [
+    expect(READ_FAILURES.filter(principalFailureRetries)).toEqual(['unreachable', 'unavailable']);
+  });
+
+  test('only an outage or a throttled read is called temporary', () => {
+    expect(READ_FAILURES.filter(principalFailureIsTemporary)).toEqual([
       'unreachable',
       'unavailable',
       'throttled',
-      'refused',
-      'rejected',
-      'server-error',
-      'unreadable',
-      'internal',
-      'identity-refused',
-    ];
-    expect(reasons.filter(principalFailureRetries)).toEqual(['unreachable', 'unavailable']);
+    ]);
   });
 
   test('labels name the failure reason and nothing unbounded', () => {

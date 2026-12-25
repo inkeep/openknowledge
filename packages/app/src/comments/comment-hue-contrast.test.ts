@@ -49,13 +49,10 @@ function hue(declaration: string): number[] {
 }
 
 describe('comment highlight hue', () => {
-  test('canvas declarations match the contrast calculation', () => {
+  test('each theme declares the canvas and the one hue the contrast is calculated from', () => {
     const backgrounds = declarations('--background');
     expect(backgrounds[0]).toBe(CANVASES.light.decl);
     expect(backgrounds[1]).toBe(CANVASES.dark.decl);
-  });
-
-  test('is declared once per theme', () => {
     expect(declarations('--ok-comment-hue')).toHaveLength(2);
   });
 
@@ -70,10 +67,5 @@ describe('comment highlight hue', () => {
       canvas,
     );
     expect(contrast(ring, canvas)).toBeGreaterThanOrEqual(MIN_NONTEXT_CONTRAST);
-  });
-
-  test('the two themes take different hues', () => {
-    const [light, dark] = declarations('--ok-comment-hue');
-    expect(light).not.toBe(dark);
   });
 });

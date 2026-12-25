@@ -143,6 +143,17 @@ function editBeforePassage(editor: Editor, text: string): void {
   });
 }
 
+async function commentOnPassage(editor: Editor, text: string): Promise<void> {
+  await waitFor(() => expect(fixture.listeners.size).toBeGreaterThan(0));
+  const from = editor.state.doc.textContent.indexOf(PASSAGE) + 1;
+  editor.commands.setTextSelection({ from, to: from + PASSAGE.length });
+  editor.view.focus();
+  const modifier = isMacOS() ? 'Meta' : 'Control';
+  await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
+  await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
+  await userEvent.keyboard(text);
+}
+
 async function draftSession() {
   const { result } = renderHook(() => useCommentDraftScope());
   const scope = result.current;
@@ -154,7 +165,7 @@ async function queuedComments() {
   return listCommentOutbox(await draftSession());
 }
 
-test('setting aside an unreadable selection draft returns focus to its composer', async () => {
+test('setting aside an unreadable selection draft returns focus to its composer, and Escape lets go of the passage it was about', async () => {
   setBrowserBrainId(crypto.randomUUID());
   const editor = documentWithComments();
   const from = TEXT.indexOf(PASSAGE) + 1;
@@ -173,37 +184,50 @@ test('setting aside an unreadable selection draft returns focus to its composer'
   await userEvent.keyboard('{Enter}');
   await waitFor(() => expect(action.isConnected).toBe(false));
   await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
+  expect(highlighted(editor)).toEqual({ text: PASSAGE, threads: [null] });
+
+  await userEvent.keyboard('{Escape}');
+  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
+  await waitFor(() => expect(highlighted(editor)).toEqual({ text: '', threads: [] }));
 });
 
-test('a new comment keeps its passage highlighted and anchored through later edits until its thread lists', async () => {
-  const editor = documentWithComments();
-  await waitFor(() => expect(fixture.listeners.size).toBeGreaterThan(0));
-  const from = TEXT.indexOf(PASSAGE) + 1;
-  editor.commands.setTextSelection({ from, to: from + PASSAGE.length });
-  editor.view.focus();
-  const modifier = isMacOS() ? 'Meta' : 'Control';
-  await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
-  const composer = page.getByRole('textbox', { name: 'Add a comment' });
-  await expect.element(composer).toHaveFocus();
-  await userEvent.keyboard('Please check');
+test('a new comment keeps its passage highlighted and anchored through your own and a collaborator’s edits, from composing until its thread lists', async () => {
+  const { local, peer } = collaborativeDocumentWithComments();
+  await commentOnPassage(local, 'Check');
 
-  editBeforePassage(editor, 'A collaborator typed this. ');
+  editBeforePassage(local, 'You typed this. ');
+  editBeforePassage(peer, 'A collaborator typed this. ');
+  expect(local.state.doc.textContent.startsWith('A collaborator typed this. You typed')).toBe(true);
   await userEvent.keyboard('{Enter}');
 
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
   expect(screen.queryByText('The selected text changed. Select it again and retry.')).toBeNull();
   const [queued] = await queuedComments();
   expect(queued?.anchor?.text).toBe(PASSAGE);
-  expect(highlighted(editor)).toEqual({ text: PASSAGE, threads: [null] });
+  expect(queued?.operation.payload).toMatchObject({
+    target: {
+      quote: PASSAGE,
+      prefix: expect.stringMatching(/You typed this\. Before the $/),
+      suffix: ' and after.',
+    },
+  });
+  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
 
-  editBeforePassage(editor, 'More text before. ');
-  expect(highlighted(editor)).toEqual({ text: PASSAGE, threads: [null] });
+  editBeforePassage(local, 'You again. ');
+  expect(highlighted(local), 'after your own later edit').toEqual({
+    text: PASSAGE,
+    threads: [null],
+  });
+  editBeforePassage(peer, 'Them again. ');
+  expect(highlighted(local), 'after a later edit by the collaborator').toEqual({
+    text: PASSAGE,
+    threads: [null],
+  });
 
-  const operationId = queued?.operation.operationId ?? '';
-  expect(attachPendingCommentAnchor(operationId, THREAD_ID)).toBe('marked');
-  const range = findCommentThreadRange(editor.state.doc, THREAD_ID);
-  expect(editor.state.doc.textBetween(range?.from ?? 0, range?.to ?? 0)).toBe(PASSAGE);
-  expect(highlighted(editor)).toEqual({ text: PASSAGE, threads: [null] });
+  expect(attachPendingCommentAnchor(queued?.operation.operationId ?? '', THREAD_ID)).toBe('marked');
+  const range = findCommentThreadRange(local.state.doc, THREAD_ID);
+  expect(local.state.doc.textBetween(range?.from ?? 0, range?.to ?? 0)).toBe(PASSAGE);
+  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
 
   fixture.threads = [
     {
@@ -225,52 +249,33 @@ test('a new comment keeps its passage highlighted and anchored through later edi
   act(() => {
     for (const listener of fixture.listeners) listener();
   });
-  expect(highlighted(editor)).toEqual({ text: PASSAGE, threads: [THREAD_ID] });
+  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [THREAD_ID] });
 });
 
-test('a new comment keeps its passage through a collaborator’s edits from composing until its thread lists', async () => {
+test('a comment waits with its words while a collaborator has changed its passage, and once posted the passage shrinks or clears with what the collaborator deletes, never covering text beside it', async () => {
   const { local, peer } = collaborativeDocumentWithComments();
-  await waitFor(() => expect(fixture.listeners.size).toBeGreaterThan(0));
   const from = local.state.doc.textContent.indexOf(PASSAGE) + 1;
-  local.commands.setTextSelection({ from, to: from + PASSAGE.length });
-  local.view.focus();
-  const modifier = isMacOS() ? 'Meta' : 'Control';
-  await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
-  const composer = page.getByRole('textbox', { name: 'Add a comment' });
-  await expect.element(composer).toHaveFocus();
-  await userEvent.keyboard('Please check');
-
-  editBeforePassage(peer, 'A collaborator typed this. ');
-  expect(local.state.doc.textContent.startsWith('A collaborator typed this.')).toBe(true);
+  await commentOnPassage(local, 'Check');
+  act(() => {
+    peer.commands.deleteRange({ from: from + 1, to: from + 2 });
+  });
   await userEvent.keyboard('{Enter}');
+  await expect
+    .element(page.getByRole('alert'))
+    .toHaveTextContent('The selected text changed. Select it again and retry.');
+  await expect
+    .element(page.getByRole('textbox', { name: 'Add a comment' }))
+    .toHaveTextContent('Check');
+  expect(await queuedComments()).toEqual([]);
 
-  await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
-  expect(screen.queryByText('The selected text changed. Select it again and retry.')).toBeNull();
-  const [queued] = await queuedComments();
-  expect(queued?.anchor?.text).toBe(PASSAGE);
-  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
-
-  editBeforePassage(peer, 'More text before. ');
-  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
-
-  expect(attachPendingCommentAnchor(queued?.operation.operationId ?? '', THREAD_ID)).toBe('marked');
-  const range = findCommentThreadRange(local.state.doc, THREAD_ID);
-  expect(local.state.doc.textBetween(range?.from ?? 0, range?.to ?? 0)).toBe(PASSAGE);
-  expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
-});
-
-test('a collaborator deleting the end or all of a pending passage shrinks or clears it, never covering text beside it', async () => {
-  const { local, peer } = collaborativeDocumentWithComments();
-  await waitFor(() => expect(fixture.listeners.size).toBeGreaterThan(0));
-  const from = local.state.doc.textContent.indexOf(PASSAGE) + 1;
-  local.commands.setTextSelection({ from, to: from + PASSAGE.length });
-  local.view.focus();
-  const modifier = isMacOS() ? 'Meta' : 'Control';
-  await userEvent.keyboard(`{${modifier}>}{Shift>}m{/Shift}{/${modifier}}`);
-  await expect.element(page.getByRole('textbox', { name: 'Add a comment' })).toHaveFocus();
-  await userEvent.keyboard('Please check');
+  act(() => {
+    peer.commands.insertContentAt(from + 1, PASSAGE[1] ?? '');
+  });
   await userEvent.keyboard('{Enter}');
   await waitFor(() => expect(screen.queryByRole('textbox', { name: 'Add a comment' })).toBeNull());
+  expect(await queuedComments()).toMatchObject([
+    { operation: { payload: { target: { quote: PASSAGE }, body: 'Check' } } },
+  ]);
   expect(highlighted(local)).toEqual({ text: PASSAGE, threads: [null] });
 
   const end = from + PASSAGE.length;

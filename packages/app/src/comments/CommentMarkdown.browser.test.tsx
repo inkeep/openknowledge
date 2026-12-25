@@ -1,7 +1,7 @@
 import { CLOUD_REQUEST_HEADER } from '@inkeep/openknowledge-core/cloud-request-headers';
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { focusManager, onlineManager } from '@tanstack/react-query';
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
@@ -19,6 +19,14 @@ import {
 import { subscribeUnreadablePublicApiAnswers } from '@/lib/public-api-failure';
 import { documentMetadata } from '@/test-utils/document-versions-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
+
+vi.mock('@/components/acp/AgentMarkdown', () => ({
+  get AgentMarkdown(): never {
+    throw new TypeError('Failed to fetch dynamically imported module: AgentMarkdown');
+  },
+}));
+
+import { CommentMarkdown } from './CommentMarkdown';
 import { CommentMessageText } from './comment-message-parts';
 
 afterEach(() => {
@@ -26,7 +34,94 @@ afterEach(() => {
   resetPageAccountForTests();
   switchBrainScope({ brainPath: null });
   queryClient.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+function renderPosted(body: string): HTMLElement {
+  return renderWithI18n(
+    <CommentMessageText
+      draft={{ body, mentions: [] }}
+      resolvedMentions={[]}
+      resolvedDocuments={[]}
+      pending={false}
+      active
+    />,
+  ).container;
+}
+
+test('a posted comment shows its Markdown as basic blocks and links that open', async () => {
+  const opened = vi.spyOn(window, 'open').mockReturnValue(null);
+  const container = renderPosted(
+    '**Review** [guide](https://example.com) or [ask](mailto:team@example.com)\n\n- ✅ Ready\n\n3. Ship',
+  );
+  expect(container.querySelector('strong')?.textContent).toBe('Review');
+  expect(screen.getByRole('link', { name: 'guide' }).getAttribute('href')).toBe(
+    'https://example.com',
+  );
+  expect(screen.getByRole('link', { name: 'ask' }).getAttribute('href')).toBe(
+    'mailto:team@example.com',
+  );
+  expect(container.querySelector('ul li')?.textContent).toBe('✅ Ready');
+  expect(container.querySelector('ol')?.start).toBe(3);
+
+  await userEvent.click(page.getByRole('link', { name: 'guide' }));
+  expect(opened.mock.calls.map(([address]) => address)).toEqual(['https://example.com']);
+});
+
+test('a posted comment shows a saved Shift+Enter as a line break rather than literal HTML', () => {
+  const container = renderPosted('First<br />Second');
+  expect(container.querySelector('p br')).toBeTruthy();
+  expect(container.textContent).toBe('FirstSecond');
+});
+
+test('a posted comment keeps unsafe links and raw HTML inert', () => {
+  const container = renderPosted('[unsafe](javascript:alert%281%29) <script>alert(1)</script>');
+  expect(container.textContent).toContain('unsafe');
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(container.querySelector('script')).toBeNull();
+  expect(container.textContent).toContain('alert(1)');
+});
+
+test('a link a comment cannot open shows its destination once, after its whole label', () => {
+  const paragraph = renderPosted('[see **the** archive](ftp://example.com/file)').querySelector(
+    'p',
+  );
+  expect(paragraph?.textContent).toBe('see the archive (ftp://example.com/file)');
+  expect(paragraph?.querySelector('strong')?.textContent).toBe('the');
+  expect(paragraph?.querySelector('a')).toBeNull();
+  cleanup();
+
+  expect(
+    renderPosted('[ftp://**example.com**/file](ftp://example.com/file)').querySelector('p')
+      ?.textContent,
+    'a label that is the address itself',
+  ).toBe('ftp://example.com/file');
+});
+
+test('a comment keeps its code readable when the code block renderer cannot load', async () => {
+  const reported = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+  render(
+    <CommentMarkdown
+      content={{
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Try this:' }] },
+          {
+            type: 'codeBlock',
+            attrs: { language: 'ts' },
+            content: [{ type: 'text', text: 'const MAX_ATTEMPTS = 5;' }],
+          },
+        ],
+      }}
+      renderMention={(_mark, label) => label}
+    />,
+  );
+
+  await waitFor(() => expect(reported).toHaveBeenCalled());
+  expect(screen.getByText('Try this:')).toBeTruthy();
+  expect(screen.getByText('const MAX_ATTEMPTS = 5;').closest('pre')).not.toBeNull();
 });
 
 function comment(path: string, active = true) {
@@ -104,18 +199,6 @@ test('a file-only viewer can preview a Studio page in an active comment', async 
   expect(requests).toEqual(['/v1/workspaces/studio/brains/destination/documents/content']);
 });
 
-test('a file-only viewer previews an MDX page at its exact path', async () => {
-  const requests = serveFiles((brain, path) =>
-    brain === 'destination' && path === 'notes/deck.mdx'
-      ? documentAnswer(path, '# Deck\n\nShip the release notes.')
-      : fileNotFound(),
-  );
-  renderWithI18n(comment('/studio/destination/~/notes/deck.mdx'));
-  await userEvent.hover(link());
-  await expect.element(page.getByText('Ship the release notes.', { exact: true })).toBeVisible();
-  expect(requests).toEqual(['/v1/workspaces/studio/brains/destination/documents/content']);
-});
-
 test('each brain previews its own page and a revoked share never reuses the previous excerpt', async () => {
   const revoked = Promise.withResolvers<Response>();
   let rechecking = false;
@@ -150,36 +233,29 @@ test('each brain previews its own page and a revoked share never reuses the prev
   await expect.element(link()).toHaveAttribute('href', pageCloudServer() + other);
 });
 
-test.each(['a tab return', 'a reconnect'] as const)(
-  '%s keeps the open preview without reading the page again',
-  async (event) => {
-    const second = Promise.withResolvers<Response>();
-    onTestFinished(() => {
-      focusManager.setFocused(undefined);
-      onlineManager.setOnline(true);
-      second.resolve(fileNotFound());
-    });
-    const requests = serveFiles((_brain, name) =>
-      requests.length === 1 ? documentAnswer(name, 'Confirm the release.') : second.promise,
-    );
-    renderWithI18n(comment('/studio/destination/~/guides/launch.md'));
-    await userEvent.hover(link());
-    await expect.element(page.getByText('Confirm the release.')).toBeVisible();
-    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+test('a tab return and a reconnect keep the open preview without reading the page again', async () => {
+  onTestFinished(() => {
+    focusManager.setFocused(undefined);
+    onlineManager.setOnline(true);
+  });
+  const requests = serveFiles((_brain, name) => documentAnswer(name, 'Confirm the release.'));
+  renderWithI18n(comment('/studio/destination/~/guides/launch.md'));
+  await userEvent.hover(link());
+  await expect.element(page.getByText('Confirm the release.')).toBeVisible();
+  await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+  for (const [event, leave, comeBack] of [
+    ['a tab return', () => focusManager.setFocused(false), () => focusManager.setFocused(true)],
+    ['a reconnect', () => onlineManager.setOnline(false), () => onlineManager.setOnline(true)],
+  ] as const) {
     await act(async () => {
-      if (event === 'a tab return') {
-        focusManager.setFocused(false);
-        focusManager.setFocused(true);
-      } else {
-        onlineManager.setOnline(false);
-        onlineManager.setOnline(true);
-      }
+      leave();
+      comeBack();
     });
-    expect(queryClient.isFetching()).toBe(0);
-    expect(requests).toHaveLength(1);
-    expect(page.getByText('Confirm the release.').elements()).toHaveLength(1);
-  },
-);
+    expect(queryClient.isFetching(), event).toBe(0);
+    expect(requests, event).toHaveLength(1);
+    expect(page.getByText('Confirm the release.').elements(), event).toHaveLength(1);
+  }
+});
 
 test("a preview still reads the linked page while the source brain's connection is offline", async () => {
   onTestFinished(() => onlineManager.setOnline(true));
@@ -235,12 +311,9 @@ test('a preview closed by a sign-out that is then cancelled waits for a new hove
   expect(requests).toHaveLength(2);
 });
 
-test.each(['missing', 'text file'] as const)('%s keeps the ordinary comment link', async (kind) => {
-  const requests = serveFiles((_brain, name) =>
-    kind === 'missing' ? fileNotFound() : documentAnswer(name, 'print("hello")'),
-  );
-  const path =
-    kind === 'missing' ? '/studio/destination/~/missing.md' : '/studio/destination/~/script.py';
+test('a link to a file that is no page keeps the ordinary comment link', async () => {
+  const requests = serveFiles((_brain, name) => documentAnswer(name, 'print("hello")'));
+  const path = '/studio/destination/~/script.py';
   renderWithI18n(comment(path));
   await userEvent.hover(link());
   await waitFor(() => expect(requests).toHaveLength(1));

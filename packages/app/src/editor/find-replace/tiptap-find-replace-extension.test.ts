@@ -53,7 +53,10 @@ function setOptions(
 
 function decorationAttrs(state: EditorState): Array<Record<string, string>> {
   const plugin = findReplacePluginKey.get(state);
-  const decorations = plugin?.props.decorations?.(state) as DecorationSet | null | undefined;
+  const decorations = plugin?.props.decorations?.call(plugin, state) as
+    | DecorationSet
+    | null
+    | undefined;
   return (
     decorations?.find().map((decoration) => {
       return (decoration as unknown as { type: { attrs: Record<string, string> } }).type.attrs;
@@ -184,12 +187,13 @@ describe('findNextActiveIndexAfterReplacement', () => {
     ).toBe(1);
   });
 
-  test('wraps to the first match when replacement was after the final match', () => {
+  test('wraps to the first page match, not on to a comment, after the last page match is replaced', () => {
     expect(
       findNextActiveIndexAfterReplacement(
         [
           { from: 1, to: 4, text: 'foo', target: 'text' },
           { from: 10, to: 13, text: 'foo', target: 'text' },
+          { target: 'comment', threadId: 't', messageId: 'm', occurrence: 0, text: 'foo' },
         ],
         10,
         'bar'.length,

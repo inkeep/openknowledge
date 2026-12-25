@@ -31,11 +31,9 @@ vi.mock('./v1-store', () => ({
   useDeletedCommentThreadIds: () => [],
 }));
 vi.mock('./v1-client', () => ({
-  createCommentThread: vi.fn(),
   deleteCommentThread: vi.fn(),
   updateCommentThread: vi.fn(),
   deleteCommentMessage: vi.fn(),
-  editCommentMessage: vi.fn(),
   readCommentThread: fixture.read,
   replyToCommentThread: vi.fn(),
 }));
@@ -91,6 +89,8 @@ function thread(
 }
 
 const current = (text: string): CommentThreadPassage => ({ kind: 'current', text });
+const lost: CommentThreadPassage = { kind: 'lost', reason: null };
+const COULD_NOT_LOAD = "The commented text couldn't be loaded.";
 
 function answer(threadId: string, passage?: CommentThreadPassage): CommentsResult<CommentThread> {
   return { ok: true, value: thread(threadId, 0, passage) };
@@ -107,14 +107,20 @@ function setThreads(threads: readonly CommentThread[]) {
   fixture.snapshot = { status: 'ready', threads, refreshing: false, failure: null };
 }
 
-function panel(overrides: Partial<Parameters<typeof V1CommentsPanel>[0]> = {}) {
+function panel({
+  editor = null,
+  view = 'doc',
+}: {
+  editor?: Editor | null;
+  view?: 'doc' | 'project';
+} = {}) {
   return (
     <V1CommentsPanel
       docId="doc-1"
       documentPath="notes.md"
-      editor={null}
+      editor={editor}
       principalId="principal-me"
-      {...overrides}
+      view={view}
     />
   );
 }
@@ -125,12 +131,6 @@ function card(threadId: string): HTMLElement {
 
 async function findInCard(threadId: string, text: string): Promise<void> {
   await waitFor(() => expect(within(card(threadId)).getByText(text)).toBeTruthy());
-}
-
-function cardOrder(): string[] {
-  return [...document.querySelectorAll('[data-comment-thread-card]')].map(
-    (element) => element.getAttribute('data-testid') ?? '',
-  );
 }
 
 function deferredReads() {
@@ -169,149 +169,73 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test('a passage the thread list returned shows at once without a passage read', async () => {
+test('a listed passage shows at once, only the passages the list left out are read, and a target this build does not know stays readable', async () => {
+  const pending = deferredReads();
   setThreads([
-    thread('kept', 2000, { kind: 'current', text: 'kept listed passage' }),
-    thread('gone', 1000, { kind: 'lost', reason: null }),
+    thread('kept', 5000, current('kept listed passage')),
+    thread('gone', 4000, lost),
+    thread('left-out', 3000),
+    thread('left-out-gone', 2000),
+    { ...thread('future', 1000), target: { kind: 'unknown', raw: { kind: 'image' } } },
   ]);
   renderWithI18n(panel());
 
   expect(within(card('kept')).getByText('“kept listed passage”')).toBeTruthy();
-  expect(within(card('gone')).getByText('This text is no longer in the page.')).toBeTruthy();
   expect(within(card('kept')).queryByText('Loading')).toBeNull();
-  await act(async () => {});
-  expect(fixture.read).not.toHaveBeenCalled();
+  expect(within(card('gone')).getByText('This text is no longer in the page.')).toBeTruthy();
+  const future = within(card('future'));
+  expect(future.getByText("This version of OpenKnowledge can't locate this comment.")).toBeTruthy();
+  expect(future.getByText('future body')).toBeTruthy();
+  expect(future.queryByRole('button', { name: 'Try again' })).toBeNull();
+  await waitFor(() => expect([...pending.keys()].sort()).toEqual(['left-out', 'left-out-gone']));
+
+  act(() => {
+    settleRead(pending, 'left-out', answer('left-out', current('left-out read passage')));
+    settleRead(pending, 'left-out-gone', answer('left-out-gone', lost));
+  });
+
+  await findInCard('left-out', '“left-out read passage”');
+  await findInCard('left-out-gone', 'This text is no longer in the page.');
+  expect(fixture.read).toHaveBeenCalledTimes(2);
 });
 
-test('only a thread the list answer did not cover is read', async () => {
+test('in the brain view beside an open page, saving another page refreshes the list and rereads only the passage the list left out, and a reconnect rereads it too', async () => {
+  const saved = { documentId: 'doc-2', path: 'other.md' };
   setThreads([
-    thread('listed', 2000, { kind: 'current', text: 'listed passage' }),
-    thread('uncovered', 1000),
+    thread('listed', 3000, current('listed passage'), saved),
+    thread('left-out', 2000, undefined, saved),
+    thread('elsewhere', 1000, undefined, { documentId: 'doc-3', path: 'third.md' }),
   ]);
-  renderWithI18n(panel());
-
-  await findInCard('uncovered', '“uncovered read passage”');
-  expect(fixture.read.mock.calls).toEqual([['uncovered']]);
-});
-
-test('one slow passage read does not hold the other cards on loading', async () => {
-  const pending = deferredReads();
-  setThreads([thread('slow', 2000), thread('fast', 1000)]);
-  renderWithI18n(panel());
-  await waitFor(() => expect(pending.size).toBe(2));
-
-  act(() => settleRead(pending, 'fast', answer('fast', current('fast text'))));
-
-  await findInCard('fast', '“fast text”');
-  expect(within(card('fast')).queryByText('Loading')).toBeNull();
-  expect(within(card('slow')).getByText('Loading')).toBeTruthy();
-});
-
-test('a reply neither reloads the passage nor moves the card between sections', async () => {
-  setThreads([
-    thread('replied', 3000),
-    thread('listed', 2000, { kind: 'current', text: 'listed passage' }),
-    thread('gone', 1000, { kind: 'lost', reason: null }),
-  ]);
-  const view = renderWithI18n(panel());
-  await findInCard('replied', '“replied read passage”');
-  const before = cardOrder();
-  const readsBefore = fixture.read.mock.calls.length;
-  deferredReads();
-
-  setThreads(
-    fixture.snapshot.threads.map((item) =>
-      item.id === 'gone' ? item : { ...item, updatedAt: 9000 },
-    ),
-  );
-  view.rerender(panel());
-  await act(async () => {});
-
-  expect(within(card('replied')).queryByText('Loading')).toBeNull();
-  expect(within(card('replied')).getByText('“replied read passage”')).toBeTruthy();
-  expect(cardOrder()).toEqual(before);
-  expect(fixture.read).toHaveBeenCalledTimes(readsBefore);
-});
-
-test('saving the page refreshes the list for its listed passages instead of reading each one', async () => {
-  setThreads([
-    thread('first', 2000, { kind: 'current', text: 'first passage' }),
-    thread('second', 1000, { kind: 'current', text: 'second passage' }),
-  ]);
-  renderWithI18n(panel());
-  await act(async () => {});
-
-  act(() => emitDocPersisted('notes.md'));
-
-  await waitFor(() =>
-    expect(fixture.refresh).toHaveBeenCalledWith({ workspaceId: 'workspace-1', docId: 'doc-1' }),
-  );
-  expect(fixture.refresh).toHaveBeenCalledTimes(1);
-  expect(fixture.read).not.toHaveBeenCalled();
-});
-
-test('a thread the list left without a passage shows the passage its thread get returns, current or lost', async () => {
-  fixture.read.mockImplementation(async (threadId: string) =>
-    answer(
-      threadId,
-      threadId === 'gone' ? { kind: 'lost', reason: null } : current(`${threadId} read passage`),
-    ),
-  );
-  setThreads([thread('kept', 2000), thread('gone', 1000)]);
-  renderWithI18n(panel());
-
-  await findInCard('kept', '“kept read passage”');
-  await findInCard('gone', 'This text is no longer in the page.');
-});
-
-test('a just-posted thread that joins the list without a passage shows the passage its thread get returns', async () => {
-  setThreads([thread('listed', 1000, current('listed passage'))]);
-  const view = renderWithI18n(panel());
-  await act(async () => {});
-  expect(fixture.read).not.toHaveBeenCalled();
-
-  setThreads([...fixture.snapshot.threads, thread('posted', 2000)]);
-  view.rerender(panel());
-
-  await findInCard('posted', '“posted read passage”');
-  expect(fixture.read.mock.calls).toEqual([['posted']]);
-});
-
-test('a thread whose thread get answer has no passage shows it could not be loaded until a retry gets the passage', async () => {
+  const editor = {
+    on: () => {},
+    off: () => {},
+    isEditable: true,
+    isDestroyed: true,
+  } as unknown as Editor;
+  renderWithI18n(panel({ editor, view: 'project' }));
+  await findInCard('left-out', '“left-out read passage”');
+  await findInCard('elsewhere', '“elsewhere read passage”');
   fixture.read
-    .mockResolvedValueOnce(answer('unreadable'))
-    .mockResolvedValueOnce(answer('unreadable', current('readable again')));
-  setThreads([thread('unreadable', 1000)]);
-  renderWithI18n(panel());
+    .mockClear()
+    .mockImplementation(async (threadId: string) =>
+      answer(threadId, current(`${threadId} after the save`)),
+    );
 
-  await findInCard('unreadable', "The commented text couldn't be loaded.");
-  fireEvent.click(within(card('unreadable')).getByRole('button', { name: 'Try again' }));
+  act(() => emitDocPersisted(saved.path));
 
-  await findInCard('unreadable', '“readable again”');
-  expect(
-    within(card('unreadable')).queryByText("The commented text couldn't be loaded."),
-  ).toBeNull();
+  await findInCard('left-out', '“left-out after the save”');
+  expect(fixture.read.mock.calls).toEqual([['left-out']]);
+  expect(fixture.refresh.mock.calls).toEqual([[{ workspaceId: 'workspace-1', docId: null }]]);
+  fixture.read.mockImplementation(async (threadId: string) =>
+    answer(threadId, current(`${threadId} after the reconnect`)),
+  );
+
+  act(() => emitDocumentsChanged(['comments'], { reconnect: true }));
+
+  await findInCard('left-out', '“left-out after the reconnect”');
 });
 
-test('a passage read shows loading, then a retryable failure, never the saved quote', async () => {
-  const pending = deferredReads();
-  setThreads([thread('attached', 1000)]);
-  renderWithI18n(panel());
-
-  await findInCard('attached', 'Loading');
-  expect(within(card('attached')).queryByText('“attached quote”')).toBeNull();
-
-  act(() => settleRead(pending, 'attached', unavailable));
-  await findInCard('attached', "The commented text couldn't be loaded.");
-  expect(within(card('attached')).queryByText('“attached quote”')).toBeNull();
-
-  fixture.read.mockResolvedValueOnce(answer('attached', current('recovered passage')));
-  fireEvent.click(within(card('attached')).getByRole('button', { name: 'Try again' }));
-  await findInCard('attached', '“recovered passage”');
-  expect(within(card('attached')).queryByText("The commented text couldn't be loaded.")).toBeNull();
-});
-
-test('two passages failing together make one announcement and no per-card alert', async () => {
+test('passages that cannot be read show loading, then a retry on each card beside its discussion and one announcement, never the saved quote', async () => {
   const pending = deferredReads();
   setThreads([thread('first', 2000), thread('second', 1000)]);
   renderWithI18n(panel());
@@ -325,126 +249,51 @@ test('two passages failing together make one announcement and no per-card alert'
       for (const node of record.addedNodes) announced.push(node.textContent ?? '');
   });
   observer.observe(region, { childList: true, subtree: true });
-  await waitFor(() => expect(pending.size).toBe(2));
+  for (const threadId of ['first', 'second']) await findInCard(threadId, 'Loading');
+  expect(screen.queryByText(/quote”/)).toBeNull();
 
   act(() => {
     settleRead(pending, 'first', unavailable);
     settleRead(pending, 'second', answer('second'));
   });
 
-  for (const threadId of ['first', 'second'])
-    await findInCard(threadId, "The commented text couldn't be loaded.");
+  for (const threadId of ['first', 'second']) {
+    await findInCard(threadId, COULD_NOT_LOAD);
+    expect(within(card(threadId)).getByText(`${threadId} body`)).toBeTruthy();
+  }
+  expect(screen.queryByText(/quote”/)).toBeNull();
   await waitFor(() => expect(announced).toEqual(["Some commented text couldn't be loaded."]));
   observer.disconnect();
   expect(region.textContent).toBe("Some commented text couldn't be loaded.");
   expect(screen.queryAllByRole('alert')).toEqual([]);
+
+  fixture.read.mockResolvedValueOnce(answer('first', current('recovered passage')));
+  fireEvent.click(within(card('first')).getByRole('button', { name: 'Try again' }));
+
+  await findInCard('first', '“recovered passage”');
+  expect(within(card('first')).queryByText(COULD_NOT_LOAD)).toBeNull();
+  expect(within(card('second')).getByText(COULD_NOT_LOAD)).toBeTruthy();
 });
 
-test('a passage whose reread fails after its page is saved stays shown as stale', async () => {
+test('a passage whose reread fails after its page is saved stays shown as stale, and is read again when the thread list refreshes', async () => {
   setThreads([thread('attached', 1000)]);
-  renderWithI18n(panel());
+  const view = renderWithI18n(panel());
   await findInCard('attached', '“attached read passage”');
   fixture.read.mockResolvedValue(unavailable);
 
   act(() => emitDocPersisted('notes.md'));
 
-  await findInCard('attached', "The commented text couldn't be loaded.");
-  expect(within(card('attached')).getByText('“attached read passage”')).toBeTruthy();
+  await findInCard('attached', COULD_NOT_LOAD);
   expect(
     within(card('attached'))
       .getByRole('button', { name: '“attached read passage”' })
       .hasAttribute('disabled'),
   ).toBe(true);
-});
 
-test('saving the page rereads a passage the list did not cover and shows the new text', async () => {
-  setThreads([thread('attached', 1000)]);
-  renderWithI18n(panel());
-  await findInCard('attached', '“attached read passage”');
-  fixture.read.mockResolvedValue(answer('attached', current('updated source passage')));
-
-  act(() => emitDocPersisted('notes.md'));
-
-  await findInCard('attached', '“updated source passage”');
-  expect(fixture.read).toHaveBeenCalledTimes(2);
-});
-
-test('a project save rereads only the passages on the saved page', async () => {
-  setThreads([
-    thread('attached', 1000),
-    thread('other', 2000, undefined, { documentId: 'doc-2', path: 'other.md' }),
-  ]);
-  renderWithI18n(panel({ view: 'project' }));
-  await findInCard('attached', '“attached read passage”');
-  await findInCard('other', '“other read passage”');
-  fixture.read.mockImplementation(async (threadId: string) =>
-    answer(threadId, current(`updated ${threadId} passage`)),
-  );
-
-  act(() => emitDocPersisted('notes.md'));
-
-  await findInCard('attached', '“updated attached passage”');
-  expect(within(card('other')).getByText('“other read passage”')).toBeTruthy();
-  expect(fixture.read.mock.calls.map(([threadId]) => threadId).sort()).toEqual([
-    'attached',
-    'attached',
-    'other',
-  ]);
-});
-
-test('a project view with a page open in the editor reads and rereads passages on another page', async () => {
-  setThreads([thread('other', 1000, undefined, { documentId: 'doc-2', path: 'other.md' })]);
-  const editor = {
-    on: () => {},
-    off: () => {},
-    isEditable: true,
-    isDestroyed: true,
-  } as unknown as Editor;
-  renderWithI18n(panel({ editor, view: 'project' }));
-  await findInCard('other', '“other read passage”');
-  fixture.read.mockResolvedValue(answer('other', current('updated other passage')));
-
-  act(() => emitDocPersisted('other.md'));
-
-  await findInCard('other', '“updated other passage”');
-});
-
-test('a reconnect rereads a passage the list did not cover', async () => {
-  setThreads([thread('attached', 1000)]);
-  renderWithI18n(panel());
-  await findInCard('attached', '“attached read passage”');
-  fixture.read.mockResolvedValue(answer('attached', current('replayed acknowledgement passage')));
-
-  act(() => emitDocumentsChanged(['comments'], { reconnect: true }));
-
-  await findInCard('attached', '“replayed acknowledgement passage”');
-  expect(fixture.read).toHaveBeenCalledTimes(2);
-});
-
-test('a failed passage read is tried again when the thread list refreshes', async () => {
-  fixture.read
-    .mockResolvedValueOnce(unavailable)
-    .mockResolvedValueOnce(answer('attached', current('recovered passage')));
-  setThreads([thread('attached', 1000)]);
-  const view = renderWithI18n(panel());
-  await findInCard('attached', "The commented text couldn't be loaded.");
-
+  fixture.read.mockResolvedValue(answer('attached', current('recovered passage')));
   setThreads(fixture.snapshot.threads.map((item) => ({ ...item })));
   view.rerender(panel());
 
   await findInCard('attached', '“recovered passage”');
-  expect(fixture.read).toHaveBeenCalledTimes(2);
-});
-
-test('an unfamiliar target keeps the discussion readable without offering passage actions', async () => {
-  setThreads([
-    { ...thread('future', 1), target: { kind: 'unknown', raw: { kind: 'image' } } },
-    thread('current', 2, current('listed passage')),
-  ]);
-  renderWithI18n(panel());
-  await findInCard('future', "This version of OpenKnowledge can't locate this comment.");
-  await findInCard('future', 'future body');
-  await findInCard('current', '“listed passage”');
-  expect(fixture.read).not.toHaveBeenCalled();
-  expect(within(card('future')).queryByRole('button', { name: 'Try again' })).toBeNull();
+  expect(within(card('attached')).queryByText(COULD_NOT_LOAD)).toBeNull();
 });

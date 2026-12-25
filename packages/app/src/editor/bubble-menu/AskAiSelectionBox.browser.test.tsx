@@ -23,11 +23,9 @@ vi.mock('@/comments/v1-client', async (importOriginal) => {
     });
   return {
     ...actual,
-    createCommentThread: write('createCommentThread'),
     applyCommentOperation: write('applyCommentOperation'),
     replyToCommentThread: write('replyToCommentThread'),
     updateCommentThread: write('updateCommentThread'),
-    editCommentMessage: write('editCommentMessage'),
   };
 });
 vi.mock('@/editor/extensions/wiki-link-suggestion', async (importOriginal) => ({

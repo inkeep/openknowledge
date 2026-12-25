@@ -134,7 +134,7 @@ async function removeTheWaitingComment(): Promise<HTMLElement> {
   return undo;
 }
 
-test('the Comments tab shows a comment waiting for its page as sending, before and after the page has an id', async () => {
+test('the Comments tab shows a comment waiting for its page as sending, before and after the page has an id, and keeps focus on it', async () => {
   await queueWhileConnecting();
 
   renderWithI18n(<CommentsTab documentPath="notes" />);
@@ -142,11 +142,15 @@ test('the Comments tab shows a comment waiting for its page as sending, before a
   const waiting = await screen.findByRole('article');
   expect(waiting.textContent).toContain('Sending');
   expect(waiting.textContent).toContain('Written while the page connected');
+  within(waiting).getByRole('button', { name: 'Remove' }).focus();
 
   act(() => document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'doc-notes'));
 
   await screen.findByText('Comments for doc-notes');
   expect(screen.getByRole('article').textContent).toContain('Written while the page connected');
+  await waitFor(() =>
+    expect(window.document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' })),
+  );
 });
 
 test('while the brain sets up, the Comments tab shows a comment written there as sending beside the setup notice', async () => {
@@ -162,41 +166,18 @@ test('while the brain sets up, the Comments tab shows a comment written there as
   expect(screen.getByText('Starts once setup finishes.')).toBeTruthy();
 });
 
-test('removing a comment waiting for its page can be undone, and the comment then waits again', async () => {
+test('removing a comment waiting for its page can be undone, and the comment then waits again without taking focus back when the page connects', async () => {
   await queueWhileConnecting();
   renderWithI18n(<CommentsTab documentPath="notes" />);
 
   const undo = await removeTheWaitingComment();
   expect(screen.getByText('Removed from this device.')).toBeTruthy();
-
   await userEvent.click(undo);
 
   const restored = await screen.findByRole('button', { name: 'Remove' });
   expect(screen.getByRole('article').textContent).toContain('Written while the page connected');
   expect(screen.queryByText('Removed from this device.')).toBeNull();
   await waitFor(() => expect(window.document.activeElement).toBe(restored));
-});
-
-test('when the page connects after a removal, Undo is still offered and focus stays where the person moved it', async () => {
-  await queueWhileConnecting();
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-  await removeTheWaitingComment();
-  const field = besideAnotherField();
-  field.focus();
-
-  act(() => document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'doc-notes'));
-
-  await screen.findByText('Comments for doc-notes');
-  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
-  expect(window.document.activeElement).toBe(field);
-});
-
-test('when the page connects after an undo, the restored comment does not take focus back', async () => {
-  await queueWhileConnecting();
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-  await userEvent.click(await removeTheWaitingComment());
-  const restored = await screen.findByRole('button', { name: 'Remove' });
-  await waitFor(() => expect(window.document.activeElement).toBe(restored));
   const field = besideAnotherField();
   field.focus();
 
@@ -207,19 +188,24 @@ test('when the page connects after an undo, the restored comment does not take f
   expect(window.document.activeElement).toBe(field);
 });
 
-test('a focused comment waiting for its page keeps focus when the page connects', async () => {
+test('a removed comment can still be put back after the branch arrives and the page connects, and focus stays where the person moved it', async () => {
   await queueWhileConnecting();
   renderWithI18n(<CommentsTab documentPath="notes" />);
-  within(await screen.findByRole('article'))
-    .getByRole('button', { name: 'Remove' })
-    .focus();
+  await removeTheWaitingComment();
+  const field = besideAnotherField();
+  field.focus();
 
+  publishBranch('main');
+  expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
   act(() => document.getMap('lifecycle').set(LINEAGE_DOC_ID_KEY, 'doc-notes'));
 
   await screen.findByText('Comments for doc-notes');
+  expect(window.document.activeElement).toBe(field);
+  await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   await waitFor(() =>
-    expect(window.document.activeElement).toBe(screen.getByRole('button', { name: 'Remove' })),
+    expect(screen.getByRole('article').textContent).toContain('Written while the page connected'),
   );
+  expect(screen.queryByText('Removed from this device.')).toBeNull();
 });
 
 test('a removal this device cannot save is recorded in diagnostics with its storage failure', async () => {
@@ -249,25 +235,15 @@ test('a removal this device cannot save is recorded in diagnostics with its stor
   );
 });
 
-test('a comment removed before the branch is known can still be put back once the branch arrives', async () => {
-  await queueWhileConnecting();
-  renderWithI18n(<CommentsTab documentPath="notes" />);
-  await removeTheWaitingComment();
-
-  publishBranch('main');
-
-  await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
-  await waitFor(() =>
-    expect(screen.getByRole('article').textContent).toContain('Written while the page connected'),
-  );
-  expect(screen.queryByText('Removed from this device.')).toBeNull();
-});
-
-test('a removal is not offered for undo in another brain, nor again after coming back', async () => {
+test('a comment waiting for its page is not shown in another brain, and its removal is not offered for undo there, nor again after coming back', async () => {
   const brain = crypto.randomUUID();
   setBrowserBrainId(brain);
   await queueWhileConnecting();
   renderWithI18n(<CommentsTab documentPath="notes" />);
+  await screen.findByRole('article');
+  act(() => setBrowserBrainId(crypto.randomUUID()));
+  expect(screen.queryByRole('article')).toBeNull();
+  act(() => setBrowserBrainId(brain));
   await removeTheWaitingComment();
 
   act(() => setBrowserBrainId(crypto.randomUUID()));

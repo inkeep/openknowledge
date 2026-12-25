@@ -16,17 +16,6 @@ beforeEach(() => {
 });
 
 describe('active thread', () => {
-  it('starts on nothing', () => {
-    expect(getActiveThread()).toBeNull();
-  });
-
-  it('follows the pointer', () => {
-    pointAtThread('hover', 'a');
-    expect(getActiveThread()).toBe('a');
-    releaseThread('hover', 'a');
-    expect(getActiveThread()).toBeNull();
-  });
-
   it('ignores a stale leave from the card the pointer already left', () => {
     pointAtThread('hover', 'a');
     pointAtThread('hover', 'b');
@@ -34,7 +23,8 @@ describe('active thread', () => {
     expect(getActiveThread()).toBe('b');
   });
 
-  it('keeps the open thread active underneath the pointer', () => {
+  it('follows the pointer, and otherwise the open thread', () => {
+    expect(getActiveThread()).toBeNull();
     emitOpenThread('p');
     expect(getActiveThread()).toBe('p');
     pointAtThread('hover', 'a');
