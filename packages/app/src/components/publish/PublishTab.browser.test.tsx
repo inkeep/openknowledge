@@ -15,10 +15,10 @@ import { shownNotices } from '@/components/ui/base-toast.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { getBrainScope, initializeBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { invalidateResource } from '@/lib/data/resource';
 import type { SiteFailureReason, SitePage, SiteResult, SiteSnapshot } from '@/lib/publish/site-api';
-import { loadShareBrain, shareBrain } from '@/lib/share/share-reads';
+import { loadShareBrain, shareBrainReadOptions } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, type ToastId, toast } from '@/lib/toast';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
@@ -251,6 +251,13 @@ afterEach(() => {
   setBrowserBrainId(null);
   initializeBrainScope({ brainPath: null });
 });
+
+function readShownBrainAgain() {
+  return queryClient.invalidateQueries({
+    queryKey: shareBrainReadOptions(pageBrainReadScope(), { includeUsage: false }).queryKey,
+    exact: true,
+  });
+}
 
 function Wrap({ children }: { children: ReactNode }) {
   return (
@@ -1161,7 +1168,7 @@ describe('a member who is not a brain Owner', () => {
       'fetch',
       vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
     );
-    await invalidateResource(shareBrain);
+    await readShownBrainAgain();
     expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({
         delete: { allowed: false, reasons: ['insufficient_role'] },
@@ -1208,7 +1215,7 @@ describe('a member who is not a brain Owner', () => {
       'fetch',
       vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
     );
-    await invalidateResource(shareBrain);
+    await readShownBrainAgain();
     expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({
         delete: { allowed: false, reasons: ['insufficient_role'] },
@@ -1229,7 +1236,7 @@ describe('a member who is not a brain Owner', () => {
       'fetch',
       vi.fn(fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch),
     );
-    await invalidateResource(shareBrain);
+    await readShownBrainAgain();
     expect(await screen.findByRole('button', { name: 'Publish changes' })).toBeVisible();
     expect(screen.queryByTestId('unpublish-confirm')).toBeNull();
     expect(writes.unpublishPage).not.toHaveBeenCalled();
@@ -1254,7 +1261,7 @@ describe('a member who is not a brain Owner', () => {
         vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
       );
       await act(async () => {
-        await invalidateResource(shareBrain);
+        await readShownBrainAgain();
       });
       expect(await loadShareBrain()).toMatchObject({
         capabilities: expect.objectContaining({
@@ -1288,9 +1295,7 @@ describe('a member who is not a brain Owner', () => {
       'fetch',
       vi.fn(fakeShareApi({ role: 'editor', audience: 'restricted', access: [] }).fetch),
     );
-    await act(async () => {
-      await invalidateResource(shareBrain);
-    });
+    await readShownBrainAgain();
     expect(await loadShareBrain()).toMatchObject({
       capabilities: expect.objectContaining({
         delete: { allowed: false, reasons: ['insufficient_role'] },
@@ -1323,7 +1328,7 @@ describe('a member who is not a brain Owner', () => {
       'fetch',
       vi.fn(fakeShareApi({ role: 'owner', audience: 'restricted', access: [] }).fetch),
     );
-    await invalidateResource(shareBrain);
+    await readShownBrainAgain();
 
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'Publish changes' })).toHaveAttribute(
@@ -1554,7 +1559,7 @@ describe('the page the tab reads', () => {
       expect(await screen.findByRole('button', { name: 'Copy link' })).toBeVisible();
       expect(screen.queryByTestId('share-control')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Publish changes' })).toBeNull();
-      await invalidateResource(shareBrain);
+      await readShownBrainAgain();
       await openPublishTab();
 
       if (role === 'owner') {

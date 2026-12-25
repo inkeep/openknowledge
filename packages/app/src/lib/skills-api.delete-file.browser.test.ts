@@ -12,6 +12,7 @@ test('a Global file delete names the skill and the file to the device route', as
   const result = await deleteSkillFile({
     scope: 'global',
     name: 'demo',
+    host: undefined,
     path: 'references/new.md',
   });
 

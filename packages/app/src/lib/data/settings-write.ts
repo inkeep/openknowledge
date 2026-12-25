@@ -665,8 +665,6 @@ export function settingsWriteOptions<TScope extends SettingsScope, TIntent, TAns
   return {
     mutationKey: settingsWriteKey(write, scope),
     scope: { id: hashKey(resource) },
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads,
       failureReads: (error) =>

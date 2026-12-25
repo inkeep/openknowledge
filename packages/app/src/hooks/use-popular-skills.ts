@@ -1,7 +1,9 @@
 import type { SkillSearchResult } from '@inkeep/openknowledge-core/skills-catalog/schema';
 import { ownerOf } from '@inkeep/openknowledge-core/skills-catalog/source-fields';
-import { useResourceQuery } from '@/lib/data/resource';
-import { popularSkills } from '@/lib/data/resources/popular-skills';
+import { useQuery } from '@tanstack/react-query';
+import { useAccountReadRoot } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
+import { popularSkillsReadOptions } from '@/lib/data/skill-registry-reads';
 
 const POPULAR_SKILLS_LIMIT = 24;
 
@@ -11,10 +13,9 @@ export function usePopularSkills(): {
   readonly failed: boolean;
   readonly retry: () => void;
 } {
-  const { data, isPending, isError, refetch } = useResourceQuery(
-    popularSkills,
-    {},
-    POPULAR_SKILLS_LIMIT,
+  const { data, isPending, isError, refetch } = useQuery(
+    popularSkillsReadOptions(useAccountReadRoot(), POPULAR_SKILLS_LIMIT),
+    queryClient,
   );
 
   return {

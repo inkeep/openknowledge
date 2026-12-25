@@ -26,15 +26,7 @@ import {
   Minimize2,
   X,
 } from 'lucide-react';
-import {
-  useEffect,
-  useEffectEvent,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useRef, useState } from 'react';
 import { GraphLegend } from '@/components/GraphLegend';
 import { GraphView } from '@/components/GraphView';
 import { filterGraphSkillNodes, type GraphSkillVisibility } from '@/components/graph-skill-filter';
@@ -61,7 +53,6 @@ import {
 } from '@/components/ui/panel';
 import { Spinner } from '@/components/ui/spinner';
 import { pushRoute } from '@/lib/app-route';
-import { brainDirectoryScope, subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { cloudLoadErrorMessage, isCloudNetworkError } from '@/lib/cloud-network-error';
 import {
@@ -70,16 +61,12 @@ import {
   showCreatePageFailure,
 } from '@/lib/create-page';
 import { useBrainReadScope } from '@/lib/data/brain-read-scope';
-import { fullGraphReadOptions } from '@/lib/data/graph-reads';
+import { hubsReadOptions, linkGraphReadOptions, orphansReadOptions } from '@/lib/data/graph-reads';
 import { queryClient } from '@/lib/data/query-client';
-import { useResourceQuery } from '@/lib/data/resource';
-import { hubs as hubsResource } from '@/lib/data/resources/hubs';
-import { orphans as orphansResource } from '@/lib/data/resources/orphans';
 import { hashFromDocOrArtifactName, hashFromDocPath } from '@/lib/doc-hash';
-import { useLinkIndexBuilding } from '@/lib/link-index-building';
+import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isOverlayLayerOpen } from '@/lib/overlay-layers';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
-import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 import { cn } from '@/lib/utils';
 import { useDeviceChoice } from '@/settings/root/device-choices';
 
@@ -190,19 +177,13 @@ function useFullscreenSkillFilter({
   entries: readonly { documentPath: string }[];
 }) {
   const scope = useBrainReadScope();
-  const directoryScope = useSyncExternalStore(
-    subscribeBrainDirectoryScope,
-    brainDirectoryScope,
-    brainDirectoryScope,
-  );
   const enabled =
     visibility === 'hide-builtins' && entries.some((entry) => isSkillPath(entry.documentPath));
-  const options = fullGraphReadOptions({ ...scope, directoryScope });
+  const options = linkGraphReadOptions(scope, null);
   const queryHash = hashKey(options.queryKey);
   const graph = useQuery({ ...options, enabled }, queryClient);
   const error = enabled ? graph.error : null;
-  useCloudOfflineRetry(error, () => void graph.refetch(), directoryScope);
-  const building = useLinkIndexBuilding(error, () => void graph.refetch());
+  const building = isLinkIndexBuilding(error);
   const ready = !enabled || graph.data !== undefined;
   const [lastFailure, setLastFailure] = useState<SkillReadFailure | null>(null);
   const failure: SkillReadFailure | null =
@@ -388,15 +369,13 @@ function FullscreenOrphansView({
   onFailureLeave: () => void;
 }) {
   const { t } = useLingui();
-  const list = useResourceQuery(orphansResource, {}, mode);
+  const list = useQuery(orphansReadOptions(useBrainReadScope(), mode), queryClient);
   const entries = (list.data?.items ?? []).map(orphanEntry);
   const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
   const orphans = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
   const error = list.error;
-  const refetch = () => void list.refetch();
-  useCloudOfflineRetry(error, refetch);
-  const building = useLinkIndexBuilding(error, refetch);
+  const building = isLinkIndexBuilding(error);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -477,15 +456,13 @@ function FullscreenHubsView({
   onFailureLeave: () => void;
 }) {
   const { t } = useLingui();
-  const list = useResourceQuery(hubsResource, {}, FULLSCREEN_HUB_LIMIT);
+  const list = useQuery(hubsReadOptions(useBrainReadScope(), FULLSCREEN_HUB_LIMIT), queryClient);
   const entries = knownRows(list.data?.items ?? []).map(hubEntry);
   const skills = useFullscreenSkillFilter({ visibility: skillVisibility, entries });
   const hubs = entries.filter(skills.includes);
   const isLoading = list.isLoading || skills.isLoading;
   const error = list.error;
-  const refetch = () => void list.refetch();
-  useCloudOfflineRetry(error, refetch);
-  const building = useLinkIndexBuilding(error, refetch);
+  const building = isLinkIndexBuilding(error);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">

@@ -48,6 +48,7 @@ import {
   isAgentThreadCapabilityPending,
   setOpeningAgentThreads,
 } from './server-capabilities-store';
+import { keepOpeningServer } from './server-info-read';
 import { setServerSkillMoves } from './server-skill-moves';
 
 interface ApiConfig {
@@ -326,6 +327,7 @@ async function readShownCloudBrainConfig(
   }
   signal?.throwIfAborted();
   assertShownCloudBrain(shown);
+  keepOpeningServer(facts);
   const config = cloudBrainConfig(shown, facts);
   const applied = await applyApiConfigBody(
     config,

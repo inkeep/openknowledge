@@ -5,11 +5,11 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
-import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
+import { reconnectQueries } from '@/lib/data/reconnect-queries.test-helper';
 import { documentMetadataAnswer } from '@/test-utils/document-versions-fetch.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -45,8 +45,8 @@ afterEach(() => {
   Reflect.deleteProperty(window, 'okDesktop');
 });
 
-test('outline on Cloud Desktop records a heading failure with its document and cause once, not once per reconnect retry', async () => {
-  const errorLog = vi.spyOn(console, 'error').mockImplementation(() => {});
+test('outline on Cloud Desktop records a heading failure with its cause once, not once per reconnect retry', async () => {
+  const errorLog = vi.spyOn(console, 'warn').mockImplementation(() => {});
   onTestFinished(() => errorLog.mockRestore());
   Object.defineProperty(window, 'okDesktop', { configurable: true, value: {} });
   const server = issued(parseCloudServer('https://cloud.example.com'));
@@ -87,7 +87,7 @@ test('outline on Cloud Desktop records a heading failure with its document and c
   setBrowserBrainId(BRAIN_ID);
   publishListedDocuments(['notes.md']);
   const outlineRecords = () =>
-    errorLog.mock.calls.filter(([message]) => message === '[outline] heading request failed');
+    errorLog.mock.calls.filter(([message]) => message === '[page-headings] read failed');
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onTestFinished(() => client.clear());
 
@@ -99,21 +99,15 @@ test('outline on Cloud Desktop records a heading failure with its document and c
   await screen.findByText(OFFLINE, {}, { timeout: 4_000 });
   expect(outlineRecords()).toEqual([
     [
-      '[outline] heading request failed',
-      {
-        documentPath: 'notes.md',
-        error: expect.objectContaining({
-          name: 'ResourceError',
-          cause: expect.objectContaining({ name: 'TypeError', message: 'Failed to fetch' }),
-        }),
-      },
+      '[page-headings] read failed',
+      expect.objectContaining({ name: 'TypeError', message: 'Failed to fetch' }),
     ],
   ]);
 
   const retry = Promise.withResolvers<never>();
   held = retry;
   const readsBeforeReconnect = headingReads;
-  act(() => notifyConnectionRecovered());
+  act(() => reconnectQueries());
   await waitFor(() => expect(headingReads).toBeGreaterThan(readsBeforeReconnect));
   await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
   held = null;

@@ -47,11 +47,6 @@ vi.doMock('@hocuspocus/provider', async (importOriginal) => {
   return { ...actual, HocuspocusProvider: FakeHocuspocusProvider };
 });
 
-vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainSkills: (operation: string) => fetch(`brain:${operation}`),
-}));
-
 vi.doMock('@/lib/managed-collaboration-provider', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/managed-collaboration-provider')>();
   const { HocuspocusProvider } = await import('@hocuspocus/provider');
@@ -104,28 +99,10 @@ interface ServerSkills {
   serverInfo: 'ok' | 'down';
 }
 
-function skillsBody(server: ServerSkills) {
-  return {
-    skills: server.names.map((name) => ({
-      scope: 'project',
-      name,
-      path: `.agents/skills/${name}/SKILL.md`,
-      installed: false,
-      hosts: [],
-    })),
-    truncated: false,
-    ...(server.revision === undefined ? {} : { revision: server.revision }),
-  };
-}
-
-const jsonResponse = (body: unknown) =>
-  new Response(JSON.stringify(body), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  });
-
 async function mountTab(server: ServerSkills) {
   const { brainServerReadAnswer } = await import('@/test-utils/brain-server-reads.test-helper');
+  const { brainApiRoute } = await import('@/test-utils/brain-api-fetch.test-helper');
+  const { brainSkill, skillsPage } = await import('@/test-utils/brain-stand-in.test-helper');
   const requests: string[] = [];
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
@@ -137,7 +114,13 @@ async function mountTab(server: ServerSkills) {
       if (server.serverInfo === 'down') throw new TypeError('Failed to fetch');
       return serverRead;
     }
-    if (url === 'brain:list') return jsonResponse(skillsBody(server));
+    if (brainApiRoute(input) === 'skills')
+      return Response.json(
+        skillsPage(
+          server.names.map((name) => brainSkill(name)),
+          server.revision,
+        ),
+      );
     throw new Error(`unexpected request ${url}`);
   }) as unknown as typeof fetch;
 
@@ -177,9 +160,10 @@ async function mountTab(server: ServerSkills) {
     expect(screen.getByTestId('skills').textContent).toBe(server.names.join(',')),
   );
 
-  const count = (path: string) => requests.filter((url) => url.endsWith(path)).length;
+  const count = (path: string) =>
+    requests.filter((url) => new URL(url, location.href).pathname.endsWith(path)).length;
   return {
-    skillsReads: () => count('brain:list'),
+    skillsReads: () => count('/skills'),
     serverInfoReads: () => count('/server/status'),
     async reconnect() {
       act(() => provider?.dropConnection());

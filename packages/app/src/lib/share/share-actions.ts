@@ -11,13 +11,16 @@ import {
 import { CancelledError } from '@tanstack/react-query';
 import { connectBrainApi } from '@/lib/brain-api-support';
 import { getBrainScopeGeneration } from '@/lib/brain-scope';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient, queryReadInFlight } from '@/lib/data/query-client';
-import { invalidateResource, loadResource, resourceFamilyKey } from '@/lib/data/resource';
-import { ResourceError } from '@/lib/data/resource-error';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
 import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { connectPublicApi } from '@/lib/public-api-client';
-import { documentAccess, documentInvitations, type GeneralAccess } from './share-reads';
+import {
+  documentAccessReadOptions,
+  documentInvitationsKey,
+  type GeneralAccess,
+} from './share-reads';
 
 export type ShareActionFailure =
   | { readonly kind: 'signed-out' }
@@ -106,11 +109,14 @@ const UNSETTLED: ReadonlySet<ShareActionFailure['kind']> = new Set([
 ]);
 
 async function refreshSharing(documentId: string, confirmationScope?: number): Promise<boolean> {
+  const scope = pageBrainReadScope();
   const [confirmed] = await Promise.all([
     confirmationScope === undefined
-      ? invalidateResource(documentAccess, documentId).then(() => false)
+      ? queryClient
+          .invalidateQueries({ queryKey: documentAccessReadOptions(scope, documentId).queryKey })
+          .then(() => false)
       : confirmAccessRead(documentId, confirmationScope),
-    invalidateResource(documentInvitations, documentId),
+    queryClient.invalidateQueries({ queryKey: documentInvitationsKey(scope, documentId) }),
   ]);
   return confirmed;
 }
@@ -118,17 +124,18 @@ async function refreshSharing(documentId: string, confirmationScope?: number): P
 async function confirmAccessRead(documentId: string, brainScope: number): Promise<boolean> {
   const sameBrain = () => getBrainScopeGeneration() === brainScope;
   if (!sameBrain()) return false;
-  const queryKey = [...resourceFamilyKey(documentAccess), documentAccess.version, documentId];
+  const access = documentAccessReadOptions(pageBrainReadScope(), documentId);
+  const { queryKey } = access;
   const filters = { queryKey, exact: true };
   await queryClient.cancelQueries(filters);
   if (!sameBrain()) return false;
   void queryClient.invalidateQueries({ ...filters, refetchType: 'none' });
   while (sameBrain()) {
     try {
-      const load = loadResource(documentAccess, { revalidate: true }, documentId);
+      const load = queryClient.query({ ...access, staleTime: 0 });
       const read = queryReadInFlight(queryKey);
-      const [access] = await Promise.all([load, read]);
-      return read !== undefined && access !== undefined && sameBrain();
+      await Promise.all([load, read]);
+      return read !== undefined && sameBrain();
     } catch (error) {
       if (!(error instanceof CancelledError)) return false;
     }
@@ -178,8 +185,7 @@ export function isBlockedAccessRead(error: unknown): boolean {
 }
 
 function readFailureOf(error: unknown): ShareActionFailure {
-  const cause = error instanceof ResourceError && error.cause !== undefined ? error.cause : error;
-  const failure = shareFailureOf(cause);
+  const failure = shareFailureOf(error);
   return failure.kind === 'unanswered' ? { kind: 'failed' } : failure;
 }
 

@@ -19,13 +19,12 @@ import {
 } from '@tanstack/react-query';
 import { type ActionFailure, classifyActionFailure } from '@/lib/data/action-failure';
 import { patchCachedReads } from '@/lib/data/cached-reads';
+import { forgetMentionPeople } from '@/lib/data/mention-people';
 import {
   type KeptFailures,
   type PendingActionSource,
   requireReadAfterEveryOutcome,
 } from '@/lib/data/pending-action-inputs';
-import { resourceFamilyKey } from '@/lib/data/resource';
-import { forgetMentionPeople } from '@/lib/data/resources/mention-people';
 import { type BrainAction, settingsAccessReads } from '@/lib/data/settings-access';
 import {
   readKey,
@@ -47,7 +46,6 @@ import type { SettingsWriteClients } from '@/lib/data/settings-write';
 import { classifyInvitationEmail, type InvitationEmail } from '@/lib/invitation-email-state';
 import { clearInvitationLinkToast } from '@/lib/invitation-email-toast';
 import { unpublishOutcomeOf } from '@/lib/publish/unpublish-outcome';
-import { documentAccess, shareBrain, shareBrainWithUsage } from '@/lib/share/share-reads';
 
 type BrainScope = SettingsLayerScope<'project'>;
 type SitePages = PublicApiOutputs['brains']['site']['pages'];
@@ -408,13 +406,7 @@ export const brainMemberRemoval: BrainActionDefinition<BrainMemberTarget> = {
 const guestChange = {
   staleReads: ({ accountId, brainId }: BrainScope) => {
     const keys = settingsKeys(accountId);
-    return [
-      keys.myBrainAccess(brainId),
-      keys.brain(brainId),
-      keys.discoveredBrains(),
-      resourceFamilyKey(shareBrain),
-      resourceFamilyKey(shareBrainWithUsage),
-    ];
+    return [keys.myBrainAccess(brainId), keys.brain(brainId), keys.discoveredBrains()];
   },
   refreshesOnFailure: true,
   storeLanded: async () => forgetMentionPeople(),
@@ -466,9 +458,7 @@ export const brainAudienceChange: BrainActionDefinition<BrainAudienceChange> = {
   ...PEOPLE_ACTION,
   staleReads: (scope) => [
     ...brainPeopleReads(scope),
-    resourceFamilyKey(documentAccess),
-    resourceFamilyKey(shareBrain),
-    resourceFamilyKey(shareBrainWithUsage),
+    settingsKeys(scope.accountId).documentAccess(scope.brainId),
   ],
   landed: async (reads, { audience }) => (await reads.brain())?.audience === audience,
 };
@@ -891,8 +881,6 @@ export function brainMakePrivateOptions(
   const staleReads = [...brainAudienceChange.staleReads(scope), ...workspaceReads(scope.accountId)];
   return {
     mutationKey: [...brainActionKey(brainAudienceChange, scope), 'make-private'],
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads,
       failureReads: (error) =>
@@ -918,8 +906,6 @@ export function brainActionOptions<TInput, TResult>(
 ): UseMutationOptions<TResult | undefined, Error, TInput> {
   return {
     mutationKey: brainActionKey(definition, scope),
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads: definition.staleReads(scope),
       failureReads: (error) =>

@@ -1,5 +1,6 @@
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import type { Notice } from '@/lib/toast';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -7,40 +8,26 @@ import { renderWithI18n as render } from '../../tests/foundation/render-with-i18
 const state = vi.hoisted(() => ({
   skills: {} as Record<string, unknown>,
   saved: [] as string[],
-  listCalls: [] as string[],
-  listed: [] as unknown[],
   toastError: [] as string[],
 }));
 
 vi.mock('@/hooks/use-skills', () => ({ useSkills: () => state.skills }));
 vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => () => {} }));
-vi.mock('@/lib/toast', () => ({
+vi.mock('@/lib/toast', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/toast')>()),
   toast: {
     show: ({ title, tone }: Notice) => {
       if (tone === 'error') state.toastError.push(renderedMessageText(title));
     },
   },
 }));
-vi.mock('@/lib/skills-api', () => ({
-  saveSkill: async (input: { name: string }) => {
-    state.saved.push(input.name);
-    return { ok: true as const, warnings: [], path: `${input.name}/SKILL.md` };
-  },
-  listSkills: async (scope: string) => {
-    state.listCalls.push(scope);
-    return { ok: true as const, skills: state.listed };
-  },
-}));
-
 const { useCreateBlankSkill } = await import('./use-create-blank-skill');
 
-const globalSkill = (name: string) => ({
-  name,
-  scope: 'global',
-  path: `.agents/skills/${name}/SKILL.md`,
-  installed: true,
-  hosts: ['agents'],
-});
+let endpoint: ReturnType<typeof serveDeviceSkills>;
+const listReads = () =>
+  endpoint.requests.filter(
+    ({ method, url }) => method === 'GET' && url.pathname.endsWith('/skills'),
+  );
 
 let createBlank: ReturnType<typeof useCreateBlankSkill>['createBlank'];
 function Harness() {
@@ -50,9 +37,13 @@ function Harness() {
 
 beforeEach(() => {
   state.saved.length = 0;
-  state.listCalls.length = 0;
   state.toastError.length = 0;
-  state.listed = [globalSkill('reviewer')];
+  endpoint = serveDeviceSkills([deviceSkill('reviewer')]);
+  endpoint.answerLocal('device.skills.replace', (request) => {
+    const name = new URL(request.url).pathname.split('/').at(-1) ?? '';
+    state.saved.push(name);
+    return deviceSkill(name);
+  });
 });
 
 afterEach(cleanup);
@@ -72,7 +63,7 @@ test.each([
     });
 
     expect(created).toBe(false);
-    expect(state.listCalls).toEqual(['global']);
+    expect(listReads()).toHaveLength(1);
     expect(state.saved).toEqual([]);
     expect(state.toastError).toEqual(['A skill named reviewer already exists here']);
   },
@@ -88,6 +79,6 @@ test('a free Global name is created once a fresh list confirms it is free', asyn
   });
 
   expect(created).toBe(true);
-  expect(state.listCalls).toEqual(['global']);
+  expect(listReads()).toHaveLength(1);
   expect(state.saved).toEqual(['writer']);
 });

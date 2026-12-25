@@ -147,7 +147,6 @@ export function accountDeletionPreviewOptions(session: AccountDeletionSession) {
         );
       return preview;
     },
-    networkMode: 'offlineFirst',
     staleTime: 0,
     gcTime: 0,
     retry: false,

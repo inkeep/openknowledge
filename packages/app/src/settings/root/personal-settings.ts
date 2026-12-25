@@ -3,7 +3,6 @@ import {
   accountSettingsPollDelayMs,
 } from '@inkeep/openknowledge-core/settings';
 import { type QueryKey, queryOptions } from '@tanstack/react-query';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { pageAccountChangeNoted } from '@/lib/page-account';
 import { pollWhileActive } from '@/lib/page-polling';
 import type { SettingsSnapshot } from './setting-place';
@@ -22,9 +21,7 @@ export function personalSettingsReadOptions(place: PersonalSettingsPlace | null)
       return place.client.read(signal);
     },
     enabled: () => place !== null && (place.person === 'device' || !pageAccountChangeNoted()),
-    networkMode: 'offlineFirst',
     staleTime: place?.client.host === 'web' ? ACCOUNT_SETTINGS_POLL_MS : 10_000,
-    retry: retryTransientOnceWhileOnline,
     refetchInterval: pollWhileActive((query) =>
       place?.client.host === 'web'
         ? accountSettingsPollDelayMs(

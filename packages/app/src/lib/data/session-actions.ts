@@ -23,8 +23,6 @@ export function endAccountSessionsOptions(
   const key = settingsKeys(accountId).sessions();
   return mutationOptions({
     mutationKey: ['end-sessions', accountId],
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: { staleReads: [key], failureReads: () => [key] },
     mutationFn: async (sessions: readonly AccountSession[], { client }) => {
       const results = await Promise.allSettled(

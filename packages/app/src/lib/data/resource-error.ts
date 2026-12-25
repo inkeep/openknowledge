@@ -1,6 +1,7 @@
 import {
   classifyPublicApiError,
   type PublicApiErrorSource,
+  publicApiRefusalRetryAfterMs,
 } from '@inkeep/openknowledge-core/public-api';
 import { type DefaultError, onlineManager } from '@tanstack/react-query';
 
@@ -15,8 +16,17 @@ export function isTransientFailure(failure: {
     : TRANSIENT_STATUSES.has(failure.status);
 }
 
+const RETRY_WAIT_MS = 1_000;
+const RETRY_WAIT_LIMIT_MS = 5_000;
+
+export function retryWaitMs(_failureCount: number, error: DefaultError): number {
+  const refusal = error instanceof ResourceError ? error.cause : error;
+  return publicApiRefusalRetryAfterMs(refusal, Date.now()) ?? RETRY_WAIT_MS;
+}
+
 export function retryTransientOnceWhileOnline(failureCount: number, error: DefaultError): boolean {
   if (failureCount >= 1 || !onlineManager.isOnline()) return false;
+  if (retryWaitMs(failureCount, error) > RETRY_WAIT_LIMIT_MS) return false;
   const { status, source } = error instanceof ResourceError ? error : classifyPublicApiError(error);
   return status !== 429 && isTransientFailure({ status: status ?? null, source });
 }
@@ -25,14 +35,12 @@ export class ResourceError extends Error {
   readonly status: number | null;
   readonly source: PublicApiErrorSource;
   readonly transient: boolean;
-  readonly retryAfterMs: number | undefined;
 
   constructor(
     message: string,
     failure: {
       readonly status: number | null;
       readonly source: PublicApiErrorSource;
-      readonly retryAfterMs?: number;
     },
     options?: ErrorOptions,
   ) {
@@ -41,6 +49,5 @@ export class ResourceError extends Error {
     this.status = failure.status;
     this.source = failure.source;
     this.transient = isTransientFailure(failure);
-    this.retryAfterMs = failure.retryAfterMs;
   }
 }

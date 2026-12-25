@@ -1,6 +1,6 @@
 import type { PublicApiClient, PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 import { siteAddress } from '@/lib/app-route';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { type GuestLimit, guestLimitOf, invitationHoldUp } from '@/lib/invitation-hold-up';
 import type { PublicApiFailure } from '@/lib/public-api-failure-data';
 

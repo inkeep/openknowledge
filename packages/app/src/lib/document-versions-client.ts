@@ -13,7 +13,9 @@ import { queryOptions } from '@tanstack/react-query';
 import type { z } from 'zod';
 import { getPageListCache } from '@/editor/page-list-cache';
 import { type BrainApiConnection, callBrainApi, connectBrainApi } from '@/lib/brain-api-support';
+import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
+import { LOST_CONNECTION_POLL_MS } from '@/lib/data/query-client';
 import { rereadWhenListChanged } from '@/lib/data/reread-changed-list';
 import { refusesHistory } from '@/lib/history-refusal';
 import { nextPageQuery, readEveryPage } from '@/lib/list-pages';
@@ -168,12 +170,11 @@ export function documentVersionsOptions(scope: BrainReadScope, documentPath: str
         throw error;
       }
     },
-    networkMode: 'offlineFirst',
-    refetchInterval: pollWhileActive((query) =>
-      query.state.status === 'error' || query.state.data?.refused
-        ? TIMELINE_POLL_MS * 2
-        : TIMELINE_POLL_MS,
-    ),
+    retry: false,
+    refetchInterval: pollWhileActive(({ state: { status, error, data } }) => {
+      if (isCloudNetworkError(error)) return LOST_CONNECTION_POLL_MS;
+      return status === 'error' || data?.refused ? TIMELINE_POLL_MS * 2 : TIMELINE_POLL_MS;
+    }),
   });
 }
 

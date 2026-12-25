@@ -1,6 +1,14 @@
 import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import type { Notice } from '@/lib/toast';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+  skillsPage,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 let skillsState: { status: string; data?: unknown[] } = { status: 'ready', data: [] };
@@ -27,35 +35,19 @@ vi.mock('@/lib/toast', async (importOriginal) => {
   };
 });
 
-const saved: Array<{ name: string }> = [];
-let saveResult: { ok: boolean; error?: string } | null = null;
-let listResult: { ok: boolean; skills?: unknown[]; error?: string } = { ok: true, skills: [] };
-const listCalls: unknown[] = [];
-vi.mock('@/lib/skills-api', () => ({
-  saveSkill: async (input: { name: string }) => {
-    saved.push(input);
-    return (
-      saveResult ?? {
-        ok: true as const,
-        warnings: [],
-        path: `.openknowledge/skills/${input.name}`,
-      }
-    );
-  },
-  listSkills: async (scope: string) => {
-    listCalls.push(scope);
-    return listResult;
-  },
-}));
+let brain: BrainStandIn;
+let endpoint: ReturnType<typeof serveDeviceSkills>;
+const saved = () =>
+  brain.sent('brains.skills.replace').map(({ url }) => url.pathname.split('/').at(-1));
 
 const { useCreateBlankSkill } = await import('./use-create-blank-skill');
 
-const entry = (name: string, scope = 'project') => ({
+const entry = (name: string) => ({
   name,
-  scope,
-  path: `${name}/SKILL.md`,
-  installed: false,
-  hosts: [],
+  scope: 'project',
+  path: `.agents/skills/${name}/SKILL.md`,
+  installed: true,
+  hosts: ['agents'],
 });
 
 let createBlank: ReturnType<typeof useCreateBlankSkill>['createBlank'];
@@ -66,28 +58,29 @@ function Harness() {
 }
 
 beforeEach(() => {
-  saved.length = 0;
   opened.length = 0;
-  listCalls.length = 0;
   toastError.mockClear();
   skillsState = { status: 'ready', data: [] };
-  saveResult = null;
-  listResult = { ok: true, skills: [] };
+  brain = serveBrain();
+  brain.answer('brains.skills.replace', (request) =>
+    brainSkill(new URL(request.url).pathname.split('/').at(-1) ?? ''),
+  );
+  endpoint = serveDeviceSkills();
 });
 
 afterEach(cleanup);
 
 test('an unresolved list is resolved before naming, not assumed empty', async () => {
   skillsState = { status: 'loading' };
-  listResult = { ok: true, skills: [entry('new-skill'), entry('new-skill-2')] };
+  brain.answerSkills([brainSkill('new-skill'), brainSkill('new-skill-2')]);
   render(<Harness />);
 
   await act(async () => {
     await createBlank('project');
   });
 
-  expect(listCalls).toEqual(['project']);
-  expect(saved.map((s) => s.name)).toEqual(['new-skill-3']);
+  expect(brain.sent('brains.skills.list')).toHaveLength(1);
+  expect(saved()).toEqual(['new-skill-3']);
 });
 
 test('a ready list is trusted without a second round trip', async () => {
@@ -98,22 +91,22 @@ test('a ready list is trusted without a second round trip', async () => {
     await createBlank('project');
   });
 
-  expect(listCalls).toEqual([]);
-  expect(saved.map((s) => s.name)).toEqual(['new-skill-2']);
+  expect(brain.sent('brains.skills.list')).toEqual([]);
+  expect(saved()).toEqual(['new-skill-2']);
 });
 
 test('a list that cannot be read refuses to create rather than guessing a name', async () => {
   skillsState = { status: 'loading' };
-  listResult = { ok: false, error: 'offline' };
+  brain.answer('brains.skills.list', () => refuse('INTERNAL_SERVER_ERROR', 'Broken.'));
   render(<Harness />);
 
   await act(async () => {
     await createBlank('project');
   });
 
-  expect(saved).toEqual([]);
+  expect(saved()).toEqual([]);
   expect(opened).toEqual([]);
-  expect(toastError).toHaveBeenCalled();
+  expect(toastError).toHaveBeenCalledWith("Couldn't create skill: Broken.");
 });
 
 test('the created skill is opened', async () => {
@@ -126,19 +119,24 @@ test('the created skill is opened', async () => {
 
 test('the scope being created for is the scope that gets listed', async () => {
   skillsState = { status: 'loading' };
-  listResult = { ok: true, skills: [entry('new-skill', 'global')] };
+  const created: unknown[] = [];
+  endpoint.answerLocal('device.skills.list', () => skillsPage([deviceSkill('new-skill')]));
+  endpoint.answerLocal('device.skills.replace', async (request) => {
+    created.push(new URL(request.url).pathname.split('/').at(-1));
+    return deviceSkill('new-skill-2');
+  });
   render(<Harness />);
 
   await act(async () => {
     await createBlank('global');
   });
 
-  expect(listCalls).toEqual(['global']);
-  expect(saved.map((s) => s.name)).toEqual(['new-skill-2']);
+  expect(brain.sent('brains.skills.list')).toEqual([]);
+  expect(created).toEqual(['new-skill-2']);
 });
 
 test('a failed save never opens a tab for the skill that was not created', async () => {
-  saveResult = { ok: false, error: 'disk full' };
+  brain.answer('brains.skills.replace', () => refuse('STORAGE_FULL', 'disk full'));
   render(<Harness />);
 
   await act(async () => {

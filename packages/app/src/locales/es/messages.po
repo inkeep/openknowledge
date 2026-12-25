@@ -13690,17 +13690,8 @@ msgstr "El servidor no puede abrir documentos"
 msgid "Server error (HTTP {status})"
 msgstr "Error del servidor (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "El servidor devolvió una respuesta de duplicación con formato incorrecto."
-
-msgid "Server returned a malformed import response."
-msgstr "El servidor devolvió una respuesta de importación con formato incorrecto."
-
 msgid "Server returned a malformed response."
 msgstr "El servidor devolvió una respuesta con formato incorrecto."
-
-msgid "Server returned a malformed update response."
-msgstr "El servidor devolvió una respuesta de actualización con formato incorrecto."
 
 msgid "Server returned an incomplete skills response."
 msgstr "El servidor devolvió una respuesta de habilidades incompleta."
@@ -15905,9 +15896,6 @@ msgstr "El servidor se detuvo antes de que terminara la importación."
 msgid "The shell for this session was never started."
 msgstr "El shell de esta sesión nunca se inició."
 
-msgid "The skills list did not match its schema."
-msgstr "La lista de habilidades no coincide con su esquema."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "La descarga de Slidev no terminó. Comprueba tu conexión a internet y vuelve a intentarlo."
 
@@ -17090,9 +17078,6 @@ msgstr "Esta habilidad ya no se detecta."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "Esta habilidad se editó o la instaló otra app de OpenKnowledge, así que OpenKnowledge la dejó en su lugar. Si ya no la quieres, elimina tú mismo su carpeta."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "Este origen incluye varias habilidades: elige una y luego pulsa Importar."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "Este origen incluye varias habilidades: elige cuál importar."

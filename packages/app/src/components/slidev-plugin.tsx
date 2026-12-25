@@ -26,7 +26,6 @@ export function useSlidevPluginReport(enabled = true) {
     queryKey: SLIDEV_PLUGIN_STATUS_KEY,
     enabled: enabled && isSlidesHost(),
     queryFn: () => desktopSlides().pluginStatus(),
-    networkMode: 'always',
     refetchInterval: (query) =>
       query.state.data?.status.state === 'installing' ? INSTALLING_POLL_MS : false,
     meta: { diagnostic: 'slidev-plugin-status' },
@@ -41,7 +40,6 @@ export function useInstallSlidevPlugin(): () => void {
   const client = useQueryClient();
   const { mutate } = useMutation({
     mutationFn: () => desktopSlides().installPlugin(),
-    networkMode: 'always',
     onSuccess: (report) => client.setQueryData(SLIDEV_PLUGIN_STATUS_KEY, report),
     meta: {
       failureReads: () => [SLIDEV_PLUGIN_STATUS_KEY],

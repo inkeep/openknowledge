@@ -17,9 +17,13 @@ import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { docNavigationTarget, hashFromDocNavigationTarget } from '@/components/navigation-targets';
 import { requestSkillsDockExpanded } from '@/components/skills-dock-expanded-store';
 import { pushRoute } from '@/lib/app-route';
-import { hashFromDocPath, hashFromSkillFile, hashFromSkillPreview } from '@/lib/doc-hash';
+import { hashFromDocPath, hashFromSkillFile } from '@/lib/doc-hash';
 import { skillEntryFileLivePath, skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
-import { getSkillNameSnapshot, skillRefNavHashForHit } from '@/lib/skill-name-set';
+import {
+  getSkillNameSnapshot,
+  skillRefNavHashForHit,
+  subscribeSkillNames,
+} from '@/lib/skill-name-set';
 import { resolveSkillRef } from '@/lib/skills-api';
 import { isStudioDoc } from '@/lib/studio-doc-views';
 
@@ -107,6 +111,7 @@ function buildDecorations(doc: PMNode): DecorationSet {
 }
 
 const key = new PluginKey<DecorationSet>('okSkillPathLinks');
+const NAMES_CHANGED = 'names-changed';
 
 export const SkillPathLinks = Extension.create<{
   documentPath: string;
@@ -129,8 +134,15 @@ export const SkillPathLinks = Extension.create<{
         state: {
           init: (_config, state) => buildDecorations(state.doc),
           apply: (tr, decos) =>
-            tr.docChanged ? buildDecorations(tr.doc) : decos.map(tr.mapping, tr.doc),
+            tr.docChanged || tr.getMeta(key) === NAMES_CHANGED
+              ? buildDecorations(tr.doc)
+              : decos.map(tr.mapping, tr.doc),
         },
+        view: (view) => ({
+          destroy: subscribeSkillNames(() =>
+            view.dispatch(view.state.tr.setMeta(key, NAMES_CHANGED)),
+          ),
+        }),
         props: {
           decorations(state) {
             return key.getState(state);
@@ -146,36 +158,24 @@ export const SkillPathLinks = Extension.create<{
               if (hit !== undefined) {
                 pushRoute(skillRefNavHashForHit(slug, hit, view));
               } else {
-                void resolveSkillRef({ ref: slug, scope: target.scope, from: target.name }).then(
-                  (r) => {
-                    if (r.ok && r.kind === 'local' && r.scope && r.name) {
-                      pushRoute(
-                        hashFromDocNavigationTarget(
-                          docNavigationTarget(
-                            skillEntryLivePath({
-                              scope: r.scope,
-                              name: r.name,
-                              path: r.dir !== undefined ? `${r.dir}/SKILL.md` : '',
-                            }),
-                            view,
-                          ),
+                void resolveSkillRef({ ref: slug, scope: target.scope }).then((r) => {
+                  if (r.ok && r.kind === 'local') {
+                    pushRoute(
+                      hashFromDocNavigationTarget(
+                        docNavigationTarget(
+                          skillEntryLivePath({
+                            scope: r.scope,
+                            name: r.name,
+                            path: `${r.dir}/SKILL.md`,
+                          }),
+                          view,
                         ),
-                      );
-                    } else if (r.ok && r.kind === 'import' && r.source && r.ref) {
-                      pushRoute(
-                        hashFromSkillPreview({
-                          flavor: 'explore',
-                          source: r.source,
-                          name: r.ref,
-                          subtitle: r.source,
-                          level: target.scope,
-                        }),
-                      );
-                    } else {
-                      requestSkillsDockExpanded();
-                    }
-                  },
-                );
+                      ),
+                    );
+                  } else {
+                    requestSkillsDockExpanded();
+                  }
+                });
               }
               return true;
             }

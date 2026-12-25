@@ -11,7 +11,6 @@ import {
   CancelledError,
   type DefaultError,
   hashKey,
-  type NetworkMode,
   onlineManager,
   type QueryExecuteOptions,
   type QueryKey,
@@ -40,10 +39,10 @@ import {
   pageCloudServer,
   type SignedInProfile,
 } from '@/lib/data/clients/web-clients';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { accountQueryPrefix, queryClient } from '@/lib/data/query-client';
 import { type SessionAnswerAtSignOut, SIGNED_IN_SESSION_KEY } from '@/lib/data/query-roots';
 import { readAgain } from '@/lib/data/read-again';
-import { endAccountSession } from '@/lib/data/resource';
 import { isTransientFailure, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import type { BrainBytesSort } from '@/lib/data/settings-keys';
 import {
@@ -414,18 +413,13 @@ export function signedInSessionQueryOptions() {
       clients().kind === 'device'
         ? skipToken
         : async ({ signal }) => settleSessionAnswer(await configuredClients().session.read(signal)),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
     staleTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
   });
 }
 
 export function signedInAccountQueryOptions(accountId: string) {
-  return accountUtils(accountId).me.get.queryOptions({
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
-  });
+  return accountUtils(accountId).me.get.queryOptions();
 }
 
 export function showSignedInProfile(account: CloudAccountRef, profile: SignedInAccount): void {
@@ -452,7 +446,6 @@ export function showSignedInAccount(account: SignedInAccount): void {
 export interface SignedInAccountReadOptions {
   readonly staleTime?: number;
   readonly retry?: false;
-  readonly networkMode?: NetworkMode;
 }
 
 export async function readSignedInAccount(
@@ -646,7 +639,6 @@ export function shellQueries(accountId: string) {
       const queryKey = notificationKeys(accountId).arrivals;
       return queryOptions({
         queryKey,
-        networkMode: 'offlineFirst',
         retry: (failureCount, error) => {
           const state = queryClient.getQueryState(queryKey);
           const firstRead = state?.dataUpdateCount === 0 && state.errorUpdateCount === 0;

@@ -39,8 +39,6 @@ export function WindowsTerminalShellSection({
     meta: { diagnostic: 'windows-terminal-shells' },
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
-    networkMode: 'always',
-    retry: false,
   });
   if (settings.failed)
     return (

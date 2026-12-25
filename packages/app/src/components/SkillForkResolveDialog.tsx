@@ -15,6 +15,7 @@ import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { skillDir } from '@/lib/skill-scope';
 import { resolveGlobalSkillFork } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 interface Props {
   skill: SkillsListEntry | null;
@@ -51,6 +52,11 @@ export function SkillForkResolveDialog({ skill, onOpenChange }: Props) {
     const result = await resolveGlobalSkillFork({ name, keep: kept.host });
     setResolving(false);
     const skillName = <EntityName>{name}</EntityName>;
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange(name);
+      close();
+      return;
+    }
     if (!result.ok) {
       const message = msg({ message: "Couldn't settle the copies of {name}. {detail}" });
       setFailure({

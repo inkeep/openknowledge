@@ -14,7 +14,6 @@ import { getShownBrain, type ShownBrain, useShownBrain } from '@/lib/brain-scope
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { queryClient } from '@/lib/data/query-client';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { readKey } from '@/lib/data/settings-keys';
 import { msUntil } from '@/lib/time';
 
@@ -133,8 +132,6 @@ function freshFor(read: LinkedRead | undefined, readAt: number): number {
 }
 
 const LINK_READ_POLICY = {
-  networkMode: 'offlineFirst',
-  retry: retryTransientOnceWhileOnline,
   refetchOnWindowFocus: false,
   refetchOnReconnect: false,
   meta: { diagnostic: 'asset-link' },

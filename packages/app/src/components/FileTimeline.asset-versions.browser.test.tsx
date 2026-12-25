@@ -9,8 +9,7 @@ import { FILE_HISTORY_POLL_BASE_MS, FileTimeline } from '@/components/FileTimeli
 import { FileVersionPreviewHost } from '@/components/FileVersionPreviewHost';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
-import { removeResource } from '@/lib/data/resource';
-import { mentionPeople } from '@/lib/data/resources/mention-people';
+import { __resetMentionPeopleForTests } from '@/lib/data/mention-people';
 import { resetPageActivity } from '@/lib/input-modality';
 import {
   assetIdOf,
@@ -178,7 +177,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCommentsAvailable(false);
-  removeResource(mentionPeople);
+  __resetMentionPeopleForTests();
   vi.useRealTimers();
   resetPageActivity();
   vi.unstubAllGlobals();

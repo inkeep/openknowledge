@@ -21,7 +21,7 @@ import {
   useShownBrain,
 } from './brain-scope';
 import { configuredClients } from './data/clients/installed-clients';
-import { endAccountSession } from './data/resource';
+import { endAccountSession } from './data/end-account-session';
 import {
   beginDeviceReplayNotice,
   DeviceReplayPending,

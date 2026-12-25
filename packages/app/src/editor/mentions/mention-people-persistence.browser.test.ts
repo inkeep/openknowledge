@@ -10,7 +10,10 @@ import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { endAccountSession } from '@/lib/data/end-account-session';
+import { knownMentionPeople } from '@/lib/data/mention-people';
 import { queryClient } from '@/lib/data/query-client';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { UserMention } from '../extensions/user-mention';
 import {
@@ -256,4 +259,52 @@ test("loading people removes another account's copy of this brain and lists othe
   expect(Object.keys(localStorage).sort()).toEqual(
     [peopleName('usr_1', BRAIN), anotherAccountsOtherBrain].sort(),
   );
+});
+
+test('a sign-out removes the people from memory and from this browser', async () => {
+  showCloudBrain('usr_1');
+  await loadMentionPeople();
+  expect(knownMentionPeople()?.people).toEqual(named([shelby]));
+  expect(Object.keys(localStorage)).toEqual([peopleName('usr_1', BRAIN)]);
+
+  await endAccountSession();
+
+  expect(knownMentionPeople()).toBeUndefined();
+  expect(Object.keys(localStorage)).toEqual([]);
+});
+
+test('people still being read when the account signs out are neither kept nor stored', async () => {
+  showCloudBrain('usr_1');
+  const members = Promise.withResolvers<Response>();
+  const requested = Promise.withResolvers<void>();
+  vi.stubGlobal('fetch', () => {
+    requested.resolve();
+    return members.promise;
+  });
+  const pending = loadMentionPeople().catch((error: unknown) => error);
+  await requested.promise;
+
+  const ended = endAccountSession();
+  members.resolve(Response.json(brainMemberPage([shelby])));
+  await Promise.all([pending, ended]);
+
+  expect(knownMentionPeople()).toBeUndefined();
+  expect(Object.keys(localStorage)).toEqual([]);
+});
+
+test('a read that fails as the brain changes is not tried again in the next brain, nor stored there', async () => {
+  retryReadsAtOnce();
+  showCloudBrain('usr_1');
+  const fetchMembers = vi.fn(async (): Promise<Response> => {
+    if (fetchMembers.mock.calls.length > 1) return Response.json(brainMemberPage([shelby]));
+    showCloudBrain('usr_1', OTHER_BRAIN);
+    throw new TypeError('Failed to fetch');
+  });
+  vi.stubGlobal('fetch', fetchMembers);
+
+  await expect(loadMentionNamingList()).resolves.toBeUndefined();
+
+  expect(fetchMembers).toHaveBeenCalledTimes(1);
+  expect(Object.keys(localStorage)).toEqual([]);
+  expect(knownMentionPeople()).toBeUndefined();
 });

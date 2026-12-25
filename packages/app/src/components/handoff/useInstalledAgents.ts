@@ -1,42 +1,46 @@
 import type { HandoffTarget, InstallState } from '@inkeep/openknowledge-core/handoff';
-import { useEffect, useRef, useState } from 'react';
+import { noop, queryOptions, skipToken, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
 import { isCloudHost } from '@/lib/brain-capabilities';
+import { queryClient } from '@/lib/data/query-client';
+import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import {
-  createProbeCoordinator,
-  initialTargetStates,
-  type ProbeDeps,
-  type ProbeHandle,
+  type InstalledApps,
+  installedAppsAfter,
   probeViaElectron,
   probeViaLocalApi,
   type SchemeStates,
+  schemeStatesToTargetStates,
 } from '@/lib/handoff/install-detect';
 import { localServerOrigin } from '@/lib/local-api-client';
 import '@/lib/desktop-bridge-types';
 
-export function isElectronHostDefault(
-  windowLike: { okDesktop?: unknown } | undefined = typeof window !== 'undefined'
-    ? window
-    : undefined,
-): boolean {
-  return windowLike?.okDesktop != null;
+type AppCheck = () => Promise<SchemeStates>;
+
+function thisHostsAppCheck(): AppCheck | null {
+  const bridge = window.okDesktop;
+  if (bridge)
+    return () =>
+      probeViaElectron({ detectProtocol: (scheme) => bridge.shell.detectProtocol(scheme) });
+  return isCloudHost() || localServerOrigin() === undefined ? null : () => probeViaLocalApi();
 }
 
-export function defaultProbeDeps(): ProbeDeps | null {
-  const bridge = typeof window !== 'undefined' ? window.okDesktop : undefined;
-  if (bridge) {
-    const detector = (scheme: string) => bridge.shell.detectProtocol(scheme);
-    return {
-      probe: (): Promise<SchemeStates> => probeViaElectron({ detectProtocol: detector }),
-      isElectronHost: () => true,
-      now: Date.now,
-    };
-  }
-  if (isCloudHost() || localServerOrigin() === undefined) return null;
-  return {
-    probe: (): Promise<SchemeStates> => probeViaLocalApi(),
-    isElectronHost: () => false,
-    now: Date.now,
-  };
+const INSTALLED_APPS_KEY = [DEVICE_ROOT, 'installed-apps'] as const;
+const INSTALLED_APPS_FRESH_MS = 10_000;
+
+function installedAppsReadOptions(check: AppCheck | null) {
+  return queryOptions<InstalledApps, Error, InstalledApps, typeof INSTALLED_APPS_KEY>({
+    queryKey: INSTALLED_APPS_KEY,
+    queryFn:
+      check === null
+        ? skipToken
+        : async ({ client }) =>
+            installedAppsAfter(
+              client.getQueryData<InstalledApps>(INSTALLED_APPS_KEY),
+              await check(),
+            ),
+    staleTime: ({ state }) => (state.data?.complete === true ? INSTALLED_APPS_FRESH_MS : 0),
+  });
 }
 
 interface UseInstalledAgentsResult {
@@ -46,33 +50,14 @@ interface UseInstalledAgentsResult {
 }
 
 export function useInstalledAgents(): UseInstalledAgentsResult {
-  const [states, setStates] = useState<Record<HandoffTarget, InstallState>>(() =>
-    initialTargetStates({ isElectronHost: isElectronHostDefault(), now: Date.now }),
-  );
-  const [probeDeps] = useState(defaultProbeDeps);
-  const handleRef = useRef<ProbeHandle | null>(null);
-
-  useEffect(() => {
-    if (probeDeps === null) return;
-    const handle = createProbeCoordinator(probeDeps);
-    handleRef.current = handle;
-    const unsub = handle.subscribe(setStates);
-    void handle.probe();
-    const onFocus = () => {
-      void handle.probe();
-    };
-    window.addEventListener('focus', onFocus);
-    return () => {
-      window.removeEventListener('focus', onFocus);
-      unsub();
-      handle.cancel();
-      handleRef.current = null;
-    };
-  }, [probeDeps]);
-
+  const [check] = useState(() => thisHostsAppCheck());
+  const options = installedAppsReadOptions(check);
+  const { data } = useQuery(options, queryClient);
   return {
-    states,
-    detects: probeDeps !== null,
-    refresh: () => handleRef.current?.probe() ?? Promise.resolve(),
+    states: schemeStatesToTargetStates(data?.states ?? {}),
+    detects: check !== null,
+    refresh: async () => {
+      if (check !== null) await queryClient.query(options).catch(noop);
+    },
   };
 }

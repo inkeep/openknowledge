@@ -26,14 +26,14 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/base-po
 import { insertEmojiAtCaret } from '@/editor/components/EmojiInsertPopover';
 import { SuggestionCompositionEnd } from '@/editor/extensions/suggestion-ime';
 import { ARRIVED_WHOLE_META } from '@/editor/suggestion-menu/suggestion-trigger';
-import { readResource, useResourceQuery } from '@/lib/data/resource';
 import {
-  currentMentionPeople,
   knownMentionCandidates,
+  knownMentionPeople,
+  knownWorkspaceMentionIds,
   needsWorkspaceCandidates,
-  useCurrentMentionPeople,
-  workspaceMentionIds,
-} from '@/lib/data/resources/mention-people';
+  useMentionPeople,
+  useWorkspaceMentionIds,
+} from '@/lib/data/mention-people';
 import { cn } from '@/lib/utils';
 import { commentAudience } from './comment-audience';
 import {
@@ -86,10 +86,7 @@ type CommentMentionInputLayout =
   | { variant: 'reply'; actions: ReactNode };
 
 function commentMentionNames() {
-  const candidates = knownMentionCandidates(
-    readResource(currentMentionPeople()),
-    readResource(workspaceMentionIds),
-  );
+  const candidates = knownMentionCandidates(knownMentionPeople(), knownWorkspaceMentionIds());
   return new Map(candidates.map(({ userId, displayName }) => [userId, displayName]));
 }
 
@@ -233,10 +230,8 @@ export function CommentMentionInput({
   const onAltEnterRef = useRef(onAltEnter);
   const onEscapeRef = useRef(onEscape);
   const editorRef = useRef<ReturnType<typeof useEditor>>(null);
-  const people = useResourceQuery(useCurrentMentionPeople(), { enabled: allowMentions });
-  useResourceQuery(workspaceMentionIds, {
-    enabled: allowMentions && needsWorkspaceCandidates(people.data),
-  });
+  const people = useMentionPeople({ enabled: allowMentions });
+  useWorkspaceMentionIds({ enabled: allowMentions && needsWorkspaceCandidates(people.data) });
   const portalSlotRef = useRef<HTMLDivElement | null>(null);
   const [portalTarget, setPortalTarget] = useState<HTMLDivElement | null>(null);
   useEffect(() => {

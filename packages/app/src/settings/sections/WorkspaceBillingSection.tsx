@@ -472,7 +472,6 @@ function useStripeSessions(host: SettingsWriteHost, scope: SettingsLayerScope<'w
         return portal(null);
       }
     },
-    retry: false,
   });
 }
 

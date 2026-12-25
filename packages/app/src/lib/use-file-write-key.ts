@@ -1,11 +1,11 @@
 import { useRef } from 'react';
-import type { SkillFileAttempt } from './brain-api-fetch';
 import { getBrainScopeSignal } from './brain-scope';
 import { createKeyStillRemembered } from './new-page-create';
 import {
   unconfirmedFileChangeGuidance,
   unconfirmedSkillChangeGuidance,
 } from './public-api-guidance';
+import type { SkillFileAttempt } from './skill-operations';
 import { showUnconfirmedChange } from './unconfirmed-change-toast';
 
 type WriteAttempt = Pick<SkillFileAttempt, 'idempotencyKey' | 'retry'>;

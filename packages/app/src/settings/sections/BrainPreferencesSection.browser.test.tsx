@@ -8,7 +8,7 @@ import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { CloudWebSettingsRoot } from '@/cloud-web/CloudWebSettingsRoot';
 import { Button } from '@/components/ui/base-button';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
@@ -275,7 +275,7 @@ function errorToasts(): { readonly title: string; readonly description: string }
 
 async function readAfterSignal(h: SettingsSectionHarness, brain: BrainIdentity) {
   const before = reads(h.fake).length;
-  act(() => invalidateChannelResources(['settings']));
+  act(() => refreshChannelReads(['settings']));
   await vi.waitFor(() => expect(reads(h.fake)).toHaveLength(before + 1));
   await vi.waitFor(() =>
     expect(h.queries.isFetching({ queryKey: brainSettingsKey(fakeSettingsPlace(brain)) })).toBe(0),
@@ -525,7 +525,7 @@ describe('Files and links, bound by setting name', () => {
 
     const background = h.fake.hold('brains.settings.get');
     onTestFinished(background.release);
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     const inFlight = await background.reached;
     const readsBeforeReply = reads(h.fake).length;
     h.fake.failNext('brains.settings.get', { status: 500 });
@@ -997,7 +997,7 @@ describe('Who may change the settings', () => {
 
     row.blur();
     h.fake.changeBrainSettings(DOCS.brainId, { set: { [LINKS]: 'off' } });
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     expect(await within(row).findByText("Don't show")).toBeTruthy();
     expect(document.activeElement).not.toBe(row);
   });
@@ -1014,7 +1014,7 @@ describe('Who may change the settings', () => {
     expect(writes(h.fake)).toEqual([]);
 
     h.fake.setBrainRole(DOCS.brainId, 'viewer');
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     const row = await screen.findByRole('group', { name: 'Broken internal links' });
     expect(screen.queryByRole('combobox')).toBeNull();
     expect(within(row).getByText("Don't show")).toBeTruthy();
@@ -1030,7 +1030,7 @@ describe('Who may change the settings', () => {
     await h.user.clear(folder);
     await h.user.type(folder, 'uploads');
     h.fake.setBrainRole(DOCS.brainId, 'viewer');
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     await vi.waitFor(() =>
       expect(screen.queryAllByRole('combobox', { hidden: true })).toHaveLength(0),
     );
@@ -1145,7 +1145,7 @@ describe('A settings file that cannot be read', () => {
         },
       },
     });
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     const row = await screen.findByRole('group', { name: 'Broken internal links' });
     expect(row).toHaveAccessibleDescription(
       "Don't show To change this setting, fix line 4, column 1 of .openknowledge/config.yml.",
@@ -1213,7 +1213,7 @@ describe('A settings file that cannot be read', () => {
     expect(screen.queryByRole('combobox')).toBeNull();
 
     h.fake.setBrainSettingsUnreadable(brainIdOnWire(FOLDER), null);
-    act(() => invalidateChannelResources(['settings']));
+    act(() => refreshChannelReads(['settings']));
     expect(await brokenLinks()).toBeTruthy();
     expect(screen.queryByText(UNREADABLE_TITLE)).toBeNull();
     await pick(h, "Don't show");

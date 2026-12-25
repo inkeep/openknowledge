@@ -13,35 +13,22 @@ interface SchemeProbeResult {
 
 export type SchemeStates = Readonly<Record<string, SchemeProbeResult>>;
 
-export const DEFAULT_THROTTLE_MS = 10_000;
-
 export function schemeStatesToTargetStates(
   schemeStates: SchemeStates,
-  opts: { isElectronHost: boolean; now?: () => number },
 ): Record<HandoffTarget, InstallState> {
-  const now = opts.now?.() ?? Date.now();
   const out = {} as Record<HandoffTarget, InstallState>;
   for (const target of KNOWN_TARGETS) {
     const scheme = target.schemes[0];
     const probed = scheme !== undefined ? schemeStates[scheme] : undefined;
-    if (!probed) {
-      out[target.id] = { installed: null };
-      continue;
-    }
-    out[target.id] = {
-      installed: probed.installed,
-      ...(probed.displayName !== undefined ? { displayName: probed.displayName } : {}),
-      lastChecked: now,
-    };
+    out[target.id] =
+      probed === undefined
+        ? { installed: null }
+        : {
+            installed: probed.installed,
+            ...(probed.displayName !== undefined ? { displayName: probed.displayName } : {}),
+          };
   }
   return out;
-}
-
-export function initialTargetStates(opts: {
-  isElectronHost: boolean;
-  now?: () => number;
-}): Record<HandoffTarget, InstallState> {
-  return schemeStatesToTargetStates({}, opts);
 }
 
 export async function probeViaElectron(deps: {
@@ -64,10 +51,6 @@ export async function probeViaElectron(deps: {
   return Object.fromEntries(answers.flat());
 }
 
-const NOT_INSTALLED: SchemeStates = Object.fromEntries(
-  UNIQUE_SCHEMES.map((s) => [s, { installed: false } as SchemeProbeResult]),
-);
-
 export async function probeViaLocalApi(
   deps: { readonly signal?: AbortSignal } = {},
 ): Promise<SchemeStates> {
@@ -89,97 +72,21 @@ export async function probeViaLocalApi(
   return out;
 }
 
-export interface ProbeDeps {
-  probe: () => Promise<SchemeStates>;
-  isElectronHost: () => boolean;
-  now: () => number;
-  throttleMs?: number;
+const NOT_INSTALLED: SchemeStates = Object.fromEntries(
+  UNIQUE_SCHEMES.map((scheme) => [scheme, { installed: false }]),
+);
+
+export interface InstalledApps {
+  readonly states: SchemeStates;
+  readonly complete: boolean;
 }
 
-export interface ProbeHandle {
-  probe(): Promise<void>;
-  getTargetStates(): Record<HandoffTarget, InstallState>;
-  subscribe(cb: (states: Record<HandoffTarget, InstallState>) => void): () => void;
-  cancel(): void;
-}
-
-function schemeStatesEqual(a: SchemeStates, b: SchemeStates): boolean {
-  const aKeys = Object.keys(a);
-  const bKeys = Object.keys(b);
-  if (aKeys.length !== bKeys.length) return false;
-  for (const k of aKeys) {
-    const av = a[k];
-    const bv = b[k];
-    if (!av || !bv) return false;
-    if (av.installed !== bv.installed) return false;
-    if (av.displayName !== bv.displayName) return false;
-  }
-  return true;
-}
-
-export function createProbeCoordinator(deps: ProbeDeps): ProbeHandle {
-  const throttleMs = deps.throttleMs ?? DEFAULT_THROTTLE_MS;
-  let cancelled = false;
-  let lastProbedAt: number | null = null;
-  let inflight: Promise<void> | null = null;
-  let schemeStates: SchemeStates = {};
-  let cachedTargetStates: Record<HandoffTarget, InstallState> = initialTargetStates({
-    isElectronHost: deps.isElectronHost(),
-    now: deps.now,
-  });
-  const subscribers = new Set<(s: Record<HandoffTarget, InstallState>) => void>();
-
-  const notifyAll = (): void => {
-    if (cancelled) return;
-    for (const cb of subscribers) cb(cachedTargetStates);
-  };
-
-  const refreshCachedSnapshot = (): void => {
-    cachedTargetStates = schemeStatesToTargetStates(schemeStates, {
-      isElectronHost: deps.isElectronHost(),
-      now: deps.now,
-    });
-  };
-
-  const probe = async (): Promise<void> => {
-    if (cancelled) return;
-    if (inflight) return inflight;
-    if (lastProbedAt !== null && deps.now() - lastProbedAt < throttleMs) {
-      return;
-    }
-    const run = (async () => {
-      try {
-        const answered = await deps.probe();
-        if (cancelled) return;
-        const next = { ...NOT_INSTALLED, ...schemeStates, ...answered };
-        const changed = !schemeStatesEqual(schemeStates, next);
-        schemeStates = next;
-        if (changed) {
-          refreshCachedSnapshot();
-          notifyAll();
-        }
-        if (UNIQUE_SCHEMES.every((scheme) => scheme in answered)) lastProbedAt = deps.now();
-      } catch {
-      } finally {
-        inflight = null;
-      }
-    })();
-    inflight = run;
-    return run;
-  };
-
+export function installedAppsAfter(
+  known: InstalledApps | undefined,
+  answered: SchemeStates,
+): InstalledApps {
   return {
-    probe,
-    getTargetStates: () => cachedTargetStates,
-    subscribe: (cb) => {
-      subscribers.add(cb);
-      return () => {
-        subscribers.delete(cb);
-      };
-    },
-    cancel: () => {
-      cancelled = true;
-      subscribers.clear();
-    },
+    states: { ...NOT_INSTALLED, ...known?.states, ...answered },
+    complete: UNIQUE_SCHEMES.every((scheme) => scheme in answered),
   };
 }

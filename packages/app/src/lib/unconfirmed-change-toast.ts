@@ -1,4 +1,6 @@
 import { plural, t } from '@lingui/core/macro';
+import { renderEntityName } from '@/components/entity-name';
+import { unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
 import { renderOnLocaleChange } from '@/lib/render-localized-message';
 import { type Notice, type NoticeGroup, toast } from '@/lib/toast';
 
@@ -22,4 +24,11 @@ export function showUnconfirmedChange(
     lifetime: { kind: 'until-closed' },
     description,
   });
+}
+
+export function showUnconfirmedSkillChange(name?: string): void {
+  showUnconfirmedChange(
+    unconfirmedSkillChangeGuidance(),
+    name === undefined ? undefined : renderEntityName(name),
+  );
 }

@@ -321,8 +321,6 @@ export function settingWriteRun(
     options: (report) => ({
       mutationKey: track.mutationKey,
       scope: { id: hashKey(track.resource) },
-      networkMode: 'offlineFirst',
-      retry: false,
       meta: {
         failureReads: (error) =>
           error instanceof SettingsWriteError && error.failure.kind !== 'superseded'

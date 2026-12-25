@@ -7,6 +7,7 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import axe from 'axe-core';
 import { afterAll, afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
+import { refuse, serveBrain, skillRecord } from '@/test-utils/brain-stand-in.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -16,10 +17,6 @@ cloudWebMark.content = CLOUD_WEB_SHELL_META_CONTENT;
 document.head.prepend(cloudWebMark);
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('@/lib/brain-api-fetch', () => ({
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string) => fetch(`brain:${operation}`),
-}));
 vi.mock('./handoff/useInstalledAgents', () => ({ useInstalledAgents: () => ({ states: {} }) }));
 vi.mock('./handoff/useHandoffDispatch', () => ({
   buildSkillHandoffInput: () => null,
@@ -71,25 +68,20 @@ const claudeSkill: SkillsListEntry = {
   hosts: ['claude'],
 };
 
-const originalFetch = globalThis.fetch;
-let answerInstall: () => Promise<Response> = async () => Response.json({});
+let answerInstall: () => Promise<Response>;
 
 beforeEach(() => {
   expect(brainCapabilities().textDocuments).toBe('catalog');
   installClients({ cloudServer: 'https://cloud.example' } as unknown as Clients);
   switchBrainScope({ brainPath: '/acme/handbook' });
-  setBrowserBrainId('11111111-2222-4333-8444-555555555555');
+  serveBrain([agentsSkill, claudeSkill].map(skillRecord)).answer('brains.skills.moveToAgents', () =>
+    answerInstall(),
+  );
   bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    if (url === 'brain:moveToAgents') return answerInstall();
-    return Response.json({ skills: [agentsSkill, claudeSkill], truncated: false });
-  }) as typeof fetch;
 });
 
 afterEach(() => {
   cleanup();
-  globalThis.fetch = originalFetch;
   localStorage.removeItem('ok-skills-dock-expanded-v1');
   setBrowserBrainId(null);
   switchBrainScope({ brainPath: null });
@@ -180,12 +172,7 @@ describe('Skills Studio on the Cloud web app meets WCAG 2.1 AA', () => {
     await screen.findByRole('button', { name: /Moving to \.agents/ });
     expect(await seriousViolations(toolbar)).toEqual([]);
 
-    install.resolve(
-      Response.json(
-        { type: 'urn:openknowledge:error:document-already-exists', title: 'taken' },
-        { status: 409 },
-      ),
-    );
+    install.resolve(refuse('DOCUMENT_ALREADY_EXISTS', 'taken'));
     expect(
       await screen.findByRole('button', { name: "Couldn't move" }),
     ).toHaveAccessibleDescription(

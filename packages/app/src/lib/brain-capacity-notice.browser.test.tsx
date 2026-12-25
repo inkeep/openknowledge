@@ -3,6 +3,7 @@ import {
   LAUNCHER_SHELL_META_NAME,
 } from '@inkeep/openknowledge-core/launcher-shell';
 import type { PrincipalSuccess as Principal } from '@inkeep/openknowledge-core/schemas/api';
+import { skipToken } from '@tanstack/react-query';
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from './brain-capabilities';
@@ -10,9 +11,9 @@ import { useBrainCapacityNotice } from './brain-capacity-notice';
 import { brainPrincipalFor } from './brain-role-principal.test-helper';
 import { markDocRefusedForStorage, resetBrainStorageStoreForTests } from './brain-storage-store';
 
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
-  useResource: () => undefined,
+vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/share/share-reads')>()),
+  shareBrainReadOptions: () => ({ queryKey: ['no-brain-usage'], queryFn: skipToken }),
 }));
 
 const PERSON = 'principal-capacity-reader';

@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import { pageHeadingsReadOptions } from '@/lib/data/page-headings';
 import { queryClient } from '@/lib/data/query-client';
-import { invalidateResource } from '@/lib/data/resource';
-import { pageHeadings } from '@/lib/data/resources/page-headings';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentHeadingsAnswer,
@@ -92,7 +92,9 @@ describe('OutlinePanel does not present a result it can no longer refresh', () =
 
     respondNotFound = true;
     await act(async () => {
-      await invalidateResource(pageHeadings, DOC_PATH).catch(() => {});
+      await queryClient.invalidateQueries({
+        queryKey: pageHeadingsReadOptions(pageBrainReadScope(), DOC_PATH).queryKey,
+      });
     });
 
     await screen.findByText('Failed to load headings');
@@ -149,7 +151,9 @@ describe('OutlinePanel does not present a result it can no longer refresh', () =
 
     respondNotFound = true;
     await act(async () => {
-      await invalidateResource(pageHeadings, DOC_PATH).catch(() => {});
+      await queryClient.invalidateQueries({
+        queryKey: pageHeadingsReadOptions(pageBrainReadScope(), DOC_PATH).queryKey,
+      });
     });
     await screen.findByText('Failed to load headings');
     expect(errorText()).toBe('Failed to load headings');

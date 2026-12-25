@@ -9,11 +9,10 @@ import { EntityName } from '@/components/entity-name';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { tabIdsForSkillFile } from '@/hooks/use-reconcile-skill-tabs';
 import { useDeleteUndo } from '@/lib/content-trash';
-import { unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
 import { skillCopyHost, skillDir } from '@/lib/skill-scope';
 import { deleteSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
-import { showUnconfirmedChange } from '@/lib/unconfirmed-change-toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 export interface SkillFileDeleteTarget {
   skill: SkillsListEntry;
@@ -38,14 +37,14 @@ export function SkillFileDeleteDialog({
     const result = await deleteSkillFile({
       scope: skill.scope,
       name: skill.name,
-      ...(host !== undefined ? { host } : {}),
+      host,
       path: filePath,
     });
     setDeleting(false);
     if (!result.ok) {
       if (result.unconfirmed) {
         onOpenChange(false);
-        showUnconfirmedChange(unconfirmedSkillChangeGuidance());
+        showUnconfirmedSkillChange(skill.name);
         return;
       }
       toast.show({ title: t`Couldn't delete file: ${result.error}`, tone: 'error' });

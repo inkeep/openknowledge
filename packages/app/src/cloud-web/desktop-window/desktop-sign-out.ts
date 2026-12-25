@@ -2,7 +2,7 @@ import type { CloudSignOutPendingChoice } from '@inkeep/openknowledge-core/deskt
 import { useRef, useState } from 'react';
 import type { SignOutOutcome } from '@/components/launcher/use-sign-out';
 import { leaveDocument, navigateAfterBrainSave } from '@/lib/brain-session-ended';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { showBackgroundProcessMessage } from './background-process-message';
 import { noteKeptFilesForNextPage, showKeptFilesNotice } from './kept-files-notice';
 import { accountBridge } from './window-bridge';

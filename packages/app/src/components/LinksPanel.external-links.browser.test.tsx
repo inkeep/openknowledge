@@ -9,6 +9,7 @@ import { consumePendingSourceNavigation } from '@/editor/source-editor-navigatio
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -47,10 +48,7 @@ beforeEach(() => {
       const route = brainApiRoute(input);
       const failure = failing.get(route ?? '');
       if (failure !== undefined)
-        return Response.json(
-          { code: 'SERVICE_UNAVAILABLE', message: failure },
-          { status: 503, headers: { 'Retry-After': '0' } },
-        );
+        return Response.json({ code: 'SERVICE_UNAVAILABLE', message: failure }, { status: 503 });
       switch (route) {
         case 'links/forward':
           return Response.json({
@@ -376,6 +374,7 @@ test.each([
 ])(
   'when $route cannot be read, $failed say so with no count, and the other sections keep theirs',
   async ({ route, failed, counted }) => {
+    retryReadsAtOnce();
     failing = new Map([[route, 'The link index is not ready']]);
     renderWithI18n(<LinksPanel documentPath="notes.md" />);
 

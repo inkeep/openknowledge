@@ -31,8 +31,7 @@ import {
   resetBrainStorageStoreForTests,
 } from '@/lib/brain-storage-store';
 import { brainUsageAt } from '@/lib/brain-usage.test-helper';
-import { createQueryClient, queryClient } from '@/lib/data/query-client';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { createQueryClient, queryClient, refreshChannelReads } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { TEAMS_PRO_PLAN } from '@/lib/plan-offers.test-helper';
@@ -420,7 +419,7 @@ describe('the over-limit banner in a cloud brain', () => {
     });
     const banner = renderBanner();
     await settleBannerToasts();
-    act(() => invalidateChannelResources(['capacity']));
+    act(() => refreshChannelReads(['capacity']));
     await settleBannerToasts();
     banner.unmount();
     expect(storageReadsOf(WORKSPACE_ID)).toBe(0);
@@ -498,7 +497,7 @@ describe('the over-limit banner in a cloud brain', () => {
     await waitFor(() => expect(screen.queryByTestId('workspace-storage-banner')).toBeNull());
 
     control.space = brainRead(7_000_000_000);
-    act(() => invalidateChannelResources(['capacity']));
+    act(() => refreshChannelReads(['capacity']));
 
     expect(await screen.findByTestId('workspace-storage-banner')).toBeTruthy();
     expect(usageReads()).toBe(2);

@@ -13690,17 +13690,8 @@ msgstr "لا يستطيع الخادم فتح المستندات"
 msgid "Server error (HTTP {status})"
 msgstr "خطأ في الخادم (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "أعاد الخادم استجابة نسخ مشوّهة."
-
-msgid "Server returned a malformed import response."
-msgstr "أعاد الخادم استجابة استيراد مشوّهة."
-
 msgid "Server returned a malformed response."
 msgstr "أعاد الخادم استجابة مشوّهة."
-
-msgid "Server returned a malformed update response."
-msgstr "أعاد الخادم استجابة تحديث غير صالحة."
 
 msgid "Server returned an incomplete skills response."
 msgstr "أعاد الخادم استجابة مهارات غير مكتملة."
@@ -15905,9 +15896,6 @@ msgstr "توقّف الخادم قبل انتهاء الاستيراد."
 msgid "The shell for this session was never started."
 msgstr "لم تبدأ الصدفة الخاصة بهذه الجلسة مطلقًا."
 
-msgid "The skills list did not match its schema."
-msgstr "لا تطابق قائمة المهارات مخططها."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "لم يكتمل تنزيل Slidev. تحقّق من اتصالك بالإنترنت، ثم أعد المحاولة."
 
@@ -17090,9 +17078,6 @@ msgstr "لم تعد هذه المهارة مكتشفة."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "عُدّلت هذه المهارة أو ثبّتها تطبيق OpenKnowledge آخر، لذا تركها OpenKnowledge في مكانها. احذف مجلدها بنفسك إذا لم تعد تريدها."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "يحزم هذا المصدر عدة مهارات — اختر واحدة، ثم استورد."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "يحزم هذا المصدر عدة مهارات — اختر ما تريد استيراده."

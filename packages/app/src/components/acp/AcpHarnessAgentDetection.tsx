@@ -3,10 +3,10 @@ import { subscribeWindowReportTaken } from '@/lib/acp/agent-host';
 import { detectedHarnessAgents, useHydrateRegisteredAgentMeta } from '@/lib/acp/catalog';
 import { setDetectedRegisteredAgentSuggestions } from '@/lib/acp/registered-agents';
 import { isDesktopPage } from '@/lib/brain-capabilities';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
-import { resourceFamilyKey } from '@/lib/data/resource';
-import { agentCatalog } from '@/lib/data/resources/agent-catalog';
 import {
   isAgentThreadCapabilityPending,
   subscribeToServerCapabilities,
@@ -27,7 +27,10 @@ function AgentCatalogObserver() {
   useEffect(
     () =>
       subscribeWindowReportTaken(
-        () => void readAgain(queryClient, { queryKey: resourceFamilyKey(agentCatalog) }),
+        () =>
+          void readAgain(queryClient, {
+            queryKey: agentCatalogReadOptions(pageBrainReadScope()).queryKey,
+          }),
       ),
     [],
   );

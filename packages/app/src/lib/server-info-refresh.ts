@@ -1,4 +1,4 @@
-import type { BrainServerStatus } from '@inkeep/openknowledge-core/public-api';
+import type { BrainServer, BrainServerStatus } from '@inkeep/openknowledge-core/public-api';
 import { ALL_FILE_OPS_CAPABILITIES } from '@inkeep/openknowledge-core/schemas/api';
 import { brainServerUploadLimits } from '@inkeep/openknowledge-core/uploads';
 import type { ProviderPool } from '../editor/provider-pool';
@@ -28,6 +28,7 @@ import {
   readServerStatus,
   type ServerRead,
   settleServerRead,
+  takeOpeningServer,
   takeOpeningServerStatus,
 } from './server-info-read';
 import { setObservedProtocolVersion } from './server-protocol-store';
@@ -57,22 +58,39 @@ function base64ToBytes(base64: string): Uint8Array {
 
 type ServerInfoOutcome = ServerRead<unknown>['outcome'];
 
+interface ServerInfoReads {
+  readonly server: () => Promise<ServerRead<BrainServer>>;
+  readonly status: () => Promise<ServerRead<BrainServerStatus>>;
+}
+
+const OPENING_READS: ServerInfoReads = {
+  server: takeOpeningServer,
+  status: takeOpeningServerStatus,
+};
+
+function freshReads(signal: AbortSignal | undefined): ServerInfoReads {
+  return {
+    server: () => settleServerRead(() => readShownBrainServer(signal), signal),
+    status: () => readServerStatus(signal),
+  };
+}
+
 export function refreshServerInfo(
   pool: ProviderPool,
   signal?: AbortSignal,
 ): Promise<ServerInfoOutcome> {
-  return applyServerInfoRead(pool, () => readServerStatus(signal), signal);
+  return applyServerInfoRead(pool, freshReads(signal), signal);
 }
 
 async function applyServerInfoRead(
   pool: ProviderPool,
-  readStatus: () => Promise<ServerRead<BrainServerStatus>>,
+  reads: ServerInfoReads,
   signal?: AbortSignal,
 ): Promise<ServerInfoOutcome> {
   const reportSkillsRevision = startServerSkillsRevisionRead();
   let skillsRevision: string | undefined;
   try {
-    const applied = await applyShownBrainServer(pool, readStatus, signal);
+    const applied = await applyShownBrainServer(pool, reads, signal);
     if (signal?.aborted) return 'stopped';
     if (applied.outcome === 'answered')
       skillsRevision = applied.answer?.skillsRevision ?? undefined;
@@ -94,9 +112,8 @@ export function startServerInfoRefresh(
   const stopController = new AbortController();
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const attempt = (failures: number): void => {
-    const readStatus =
-      failures === 0 ? takeOpeningServerStatus : () => readServerStatus(stopController.signal);
-    void applyServerInfoRead(pool, readStatus, stopController.signal).then((outcome) => {
+    const reads = failures === 0 ? OPENING_READS : freshReads(stopController.signal);
+    void applyServerInfoRead(pool, reads, stopController.signal).then((outcome) => {
       if (stopController.signal.aborted) return;
       if (outcome === 'rejected') markServerInfoRefused();
       if (outcome !== 'unavailable') return;
@@ -133,13 +150,13 @@ function applyLiveServerValues(pool: ProviderPool, status: BrainServerStatus): v
 
 async function applyShownBrainServer(
   pool: ProviderPool,
-  readStatus: () => Promise<ServerRead<BrainServerStatus>>,
+  reads: ServerInfoReads,
   signal?: AbortSignal,
 ): Promise<ServerRead<BrainServerStatus | null>> {
   const onDesktop = isDesktopPage();
   const [server, status] = await Promise.all([
-    settleServerRead(() => readShownBrainServer(signal), signal),
-    onDesktop && getShownBrain()?.kind === 'cloud' ? null : readStatus(),
+    reads.server(),
+    onDesktop && getShownBrain()?.kind === 'cloud' ? null : reads.status(),
   ]);
   if (signal?.aborted) return { outcome: 'stopped' };
   for (const read of [server, status])

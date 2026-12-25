@@ -1,16 +1,7 @@
-import { stripFrontmatter } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
 
 type SkillOutputs = PublicApiOutputs['brains']['skills'];
-type BrainSkill = SkillOutputs['get'];
-type SkillWarnings = SkillOutputs['rename']['warnings'];
-
-export function storedWarnings(warnings: SkillWarnings = []) {
-  return {
-    warnings: warnings.map(({ detail }) => detail),
-    warningCodes: warnings.map(({ code }) => code.replaceAll('_', '-')),
-  };
-}
+type ListedSkill = SkillOutputs['list']['items'][number];
 
 function withoutNulls<T extends object>(value: T) {
   return Object.fromEntries(Object.entries(value).filter(([, field]) => field !== null));
@@ -19,7 +10,7 @@ function withoutNulls<T extends object>(value: T) {
 type StoredScope = 'project' | 'global';
 
 function storedSkill(
-  skill: BrainSkill,
+  skill: ListedSkill,
   hostAliases: Readonly<Record<string, string>>,
   scope: StoredScope,
 ) {
@@ -51,7 +42,7 @@ function storedSkill(
 
 export function storedSkillsList(
   { items, etag, hostAliases }: SkillOutputs['list'],
-  scope: StoredScope = 'project',
+  scope: StoredScope,
 ) {
   return {
     skills: items.flatMap((skill) => [
@@ -74,44 +65,8 @@ export function storedSkillsList(
   };
 }
 
-export function storedSkillContent(skill: BrainSkill, scope: StoredScope = 'project') {
-  const files = skill.files ?? [];
-  const skillMd = files.find((file) => file.path === 'SKILL.md')?.text ?? '';
-  return {
-    skill: {
-      name: skill.name,
-      scope,
-      path: skill.path,
-      ...(skill.managed ? { managed: true } : {}),
-      frontmatter: { name: skill.name, description: skill.description ?? '' },
-      body: stripFrontmatter(skillMd).body,
-      files: files.filter((file) => file.path !== 'SKILL.md'),
-    },
-  };
-}
+export type StoredSkillsList = ReturnType<typeof storedSkillsList>;
 
-export function storedSkillPut({
-  path,
-  warnings,
-}: Pick<SkillOutputs['replace'], 'path' | 'warnings'>) {
-  return { path, ...storedWarnings(warnings) };
-}
-
-export function storedSkillImport(
-  {
-    name,
-    path,
-    outcome,
-    warnings,
-  }: Pick<SkillOutputs['import'], 'name' | 'path' | 'outcome' | 'warnings'>,
-  source: unknown,
-) {
-  return {
-    name,
-    path,
-    created: outcome === 'created',
-    alreadyImported: outcome === 'unchanged',
-    provenance: { source: typeof source === 'string' ? source : '', contentHash: '' },
-    ...storedWarnings(warnings),
-  };
+export function skillFolder(skillMdPath: string): string {
+  return skillMdPath.replace(/\/SKILL\.md$/u, '');
 }

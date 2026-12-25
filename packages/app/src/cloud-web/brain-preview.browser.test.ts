@@ -6,6 +6,7 @@ import type { PreviewBlock } from '@/components/home/preview-blocks';
 import { editorTabSessionItem, folderTabId, writeEditorTabSession } from '@/editor/editor-tabs';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
 import { cloudBrainAnswer } from '@/lib/data/clients/cloud-answers.test-helper';
+import { createQueryClient } from '@/lib/data/query-client';
 import { cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { documentMetadata } from '@/test-utils/document-versions-fetch.test-helper';
@@ -585,7 +586,7 @@ describe('brainPreviewQuery', () => {
   test('loads while Query reads the browser as offline, since that reading can be wrong', async () => {
     const asked = stubPages({ 'README.md': '# Handbook' });
     onlineManager.setOnline(false);
-    const client = new QueryClient();
+    const client = createQueryClient();
     const options = brainPreviewQuery({
       accountId: 'u1',
       brainId,

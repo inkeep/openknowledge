@@ -1,8 +1,11 @@
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { queryClient } from '@/lib/data/query-client';
+import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -49,10 +52,13 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
+
+routeQueryFocusToReturns(focusManager);
 
 describe('the link graph when the tab is resumed', () => {
   test('while the system socket stays live, tab switches never refetch the graph', async ({
@@ -73,10 +79,11 @@ describe('the link graph when the tab is resumed', () => {
     expect(graphRequests()).toBe(1);
   });
 
-  test('without a system socket one tab switch refetches the graph once, not once per event', async () => {
+  test('without a system socket one tab switch refetches an older graph once, not once per event', async () => {
     await mountLoaded();
 
     vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(Date.now() + 60_000);
     await act(async () => {
       returnToTab();
       await vi.advanceTimersByTimeAsync(20);

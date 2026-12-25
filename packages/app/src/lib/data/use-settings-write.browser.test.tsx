@@ -15,8 +15,8 @@ import { installClientFetchWrapper } from '@/lib/client-fetch';
 import { i18n } from '@/lib/i18n';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { toast } from '@/lib/toast';
+import { endAccountSession } from './end-account-session';
 import { createQueryClient, queryClient } from './query-client';
-import { endAccountSession } from './resource';
 import {
   installSettingsApi,
   SETTINGS_API_ACCOUNT,

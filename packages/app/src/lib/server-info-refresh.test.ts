@@ -12,6 +12,7 @@ import {
 } from '@/test-utils/brain-server-reads.test-helper';
 import type { ProviderPool } from '../editor/provider-pool';
 import { enterLoneFile, switchBrainScope } from './brain-scope';
+import { queryClient } from './data/query-client';
 import { getFolderSync, setFolderSync } from './folder-sync-store';
 import {
   getLegacyConflictNoticeSnapshot,
@@ -32,7 +33,7 @@ import {
   isServerInfoRefused,
   subscribeToServerCapabilities,
 } from './server-capabilities-store';
-import { forgetOpeningServerStatus, readOpeningServerStatus } from './server-info-read';
+import { readOpeningServerStatus } from './server-info-read';
 import {
   createSyncedReconnectGate,
   refreshServerInfo,
@@ -328,7 +329,7 @@ describe('startServerInfoRefresh keeps asking until the host answers', () => {
     vi.restoreAllMocks();
     leaveBrowserBrain();
     __resetServerCapabilitiesStoreForTests();
-    forgetOpeningServerStatus();
+    queryClient.clear();
   });
 
   test('the first read takes the opening read another reader started, and later reads ask again', async () => {

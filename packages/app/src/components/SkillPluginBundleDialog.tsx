@@ -23,6 +23,7 @@ import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { discoverSkillsInSource, importSkillsBulk } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 export interface SkillBundleDisclosure {
   plugin: string | null;
@@ -108,9 +109,11 @@ function OpenSkillPluginBundleDialog({
       return;
     }
     const { imported, failed } = result;
+    const unconfirmed = result.results.filter(({ status }) => status === 'unconfirmed');
+    for (const { requested } of unconfirmed) showUnconfirmedSkillChange(requested);
     if (failed > 0) {
       const failedNames = result.results
-        .filter((r) => r.status === 'failed' || r.status === 'not-found')
+        .filter((r) => r.status === 'failed')
         .map(({ requested }, index) => (
           <Fragment key={requested}>
             <span>{index === 0 ? '' : ', '}</span>
@@ -126,9 +129,9 @@ function OpenSkillPluginBundleDialog({
         ),
         tone: 'error',
       });
-    } else if (imported === 0) {
+    } else if (imported === 0 && unconfirmed.length === 0) {
       toast.show({ title: t`Nothing new to add. Those skills are already here.`, tone: 'info' });
-    } else {
+    } else if (imported > 0) {
       toast.show({
         title: renderLocalizedMessage(
           msg({

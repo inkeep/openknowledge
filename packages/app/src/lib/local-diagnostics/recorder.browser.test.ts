@@ -15,7 +15,7 @@ import {
   installBrowserRecorder,
 } from '@/settings/root/browser-device-settings.test-helper';
 import { enterBrain, getBrainScopeGeneration, switchBrainScope } from '../brain-scope';
-import { endAccountSession } from '../data/resource';
+import { endAccountSession } from '../data/end-account-session';
 import { mark } from '../perf/mark';
 import { cloudAccountRef } from '../storage-scope';
 import {

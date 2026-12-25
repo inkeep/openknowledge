@@ -450,8 +450,6 @@ function BrainDeletionDialog({
   const deletion = useMutation(brainActionOptions(host, brainDeletion, scope));
   const sequence = useMutation({
     mutationKey: [...brainActionKey(brainDeletion, scope), 'sequence'],
-    networkMode: 'offlineFirst',
-    retry: false,
     mutationFn: async (chosen: FolderChoice | null): Promise<DeletionOutcome> => {
       const folderTarget = desktop !== null && chosen !== null ? { desktop, chosen } : null;
       if (folderTarget !== null) {

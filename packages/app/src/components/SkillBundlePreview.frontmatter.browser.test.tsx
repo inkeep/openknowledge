@@ -1,13 +1,9 @@
 import { cleanup, screen, within } from '@testing-library/react';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { commands, page } from 'vitest/browser';
+import { registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillBundlePreview } from './SkillBundlePreview';
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  readSkillRegistry: (read: string) => fetch(`/registry/${read}`),
-}));
 
 const SKILL_MD = `---
 name: deploy-helper
@@ -36,25 +32,17 @@ beforeAll(async () => {
 afterAll(() => stylesheet.remove());
 
 beforeEach(() => {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL) =>
-      new URL(String(input), window.location.href).pathname === '/registry/content'
-        ? Response.json({
-            name: 'deploy-helper',
-            description: 'Deploys the current branch to staging.',
-            skillMd: SKILL_MD,
-            files: [],
-          })
-        : Response.json({ message: 'Not in this fixture' }, { status: 404 }),
-    ),
+  serveBrain().answer('skillRegistry.get', () =>
+    registryListing({
+      name: 'deploy-helper',
+      description: 'Deploys the current branch to staging.',
+      skillMd: SKILL_MD,
+      files: [],
+    }),
   );
 });
 
-afterEach(() => {
-  cleanup();
-  vi.unstubAllGlobals();
-});
+afterEach(cleanup);
 
 describe('previewing a skill before it is imported', () => {
   test("shows the SKILL.md's frontmatter, including allowed-tools and hooks", async () => {

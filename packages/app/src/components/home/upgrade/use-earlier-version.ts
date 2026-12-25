@@ -36,7 +36,6 @@ export function useEarlierVersionContent(): boolean | 'checking' {
   const found = useQuery({
     queryKey: [DEVICE_ROOT, 'earlier-version-content'],
     queryFn: hasEarlierVersionContent,
-    networkMode: 'always',
     staleTime: Number.POSITIVE_INFINITY,
     enabled: desktop,
   });

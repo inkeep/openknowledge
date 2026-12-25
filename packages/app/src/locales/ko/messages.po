@@ -13690,17 +13690,8 @@ msgstr "서버에서 문서를 열 수 없습니다"
 msgid "Server error (HTTP {status})"
 msgstr "서버 오류 (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "서버에서 잘못된 중복 응답을 반환했습니다."
-
-msgid "Server returned a malformed import response."
-msgstr "서버에서 잘못된 가져오기 응답을 반환했습니다."
-
 msgid "Server returned a malformed response."
 msgstr "서버에서 잘못된 응답을 반환했습니다."
-
-msgid "Server returned a malformed update response."
-msgstr "서버가 잘못된 형식의 업데이트 응답을 반환했습니다."
 
 msgid "Server returned an incomplete skills response."
 msgstr "서버에서 불완전한 스킬 응답을 반환했습니다."
@@ -15905,9 +15896,6 @@ msgstr "가져오기가 끝나기 전에 서버가 중지되었습니다."
 msgid "The shell for this session was never started."
 msgstr "이 세션의 셸이 시작된 적이 없습니다."
 
-msgid "The skills list did not match its schema."
-msgstr "스킬 목록이 스키마와 일치하지 않습니다."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Slidev 다운로드가 완료되지 않았습니다. 인터넷 연결을 확인한 후 다시 시도하세요."
 
@@ -17090,9 +17078,6 @@ msgstr "이 스킬은 더 이상 감지되지 않습니다."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "이 스킬은 편집되었거나 다른 OpenKnowledge 앱이 설치했으므로 OpenKnowledge가 그대로 두었습니다. 더 이상 필요하지 않으면 해당 폴더를 직접 삭제하세요."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "이 소스에는 여러 스킬이 들어 있습니다. 하나를 선택한 후 가져오기를 누르세요."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "이 소스에는 여러 스킬이 들어 있습니다. 가져올 항목을 선택하세요."

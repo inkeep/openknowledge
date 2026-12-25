@@ -37,8 +37,10 @@ import { HomeComposer, type HomeComposerBrain } from '@/components/home/composer
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { DROP_TEST_FILE_NAME, makeImageFile } from '@/editor/composer-drop.test-helper';
+import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
 import { MAX_EMBEDDED_FILE_BYTES } from '@/lib/acp/image-attachment';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
+import { queryClient } from '@/lib/data/query-client';
 import { peekHomeAsk, rememberHomeAsk } from '@/lib/home-ask';
 import { saveStickyAgent } from '@/lib/unified-agent-store';
 
@@ -208,6 +210,7 @@ afterEach(() => {
   stopListening();
   vi.restoreAllMocks();
   cleanup();
+  queryClient.clear();
   query.clear();
   delete window.okDesktop;
   localStorage.clear();
@@ -361,9 +364,7 @@ describe('Home composer', () => {
     if (!terminal) throw new Error('expected the installed desktop fixture');
     const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
     try {
-      await act(() => {
-        window.dispatchEvent(new FocusEvent('focus'));
-      });
+      await act(() => recheckInstalledClis());
       expect(probe).toHaveBeenCalled();
       await page.getByTestId('create-with-agent').click();
       expect(peekHomeAsk(`/this-device/${brain.id}/`)?.agent).toBe('terminal-cli:codex');
@@ -401,9 +402,7 @@ describe('Home composer', () => {
     if (!terminal) throw new Error('expected the installed desktop fixture');
     const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await act(() => {
-      window.dispatchEvent(new FocusEvent('focus'));
-    });
+    await act(() => recheckInstalledClis());
     expect(probe).toHaveBeenCalled();
     await act(async () => {
       settle(refresh);
@@ -434,9 +433,7 @@ describe('Home composer', () => {
     const terminal = window.okDesktop?.terminal;
     if (!terminal) throw new Error('expected the installed desktop fixture');
     const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
-    await act(() => {
-      window.dispatchEvent(new FocusEvent('focus'));
-    });
+    await act(() => recheckInstalledClis());
     expect(probe).toHaveBeenCalled();
     await act(async () => {
       refresh.resolve({});
@@ -464,9 +461,7 @@ describe('Home composer', () => {
     const terminal = window.okDesktop?.terminal;
     if (!terminal) throw new Error('expected the installed desktop fixture');
     const probe = vi.spyOn(terminal, 'cliInstalledMap').mockReturnValue(refresh.promise);
-    await act(() => {
-      window.dispatchEvent(new FocusEvent('focus'));
-    });
+    await act(() => recheckInstalledClis());
     expect(probe).toHaveBeenCalled();
     await act(async () => {
       refresh.resolve({ codex: false });

@@ -18,7 +18,6 @@ function thisComputerAccountReadOptions() {
       if (thisComputer === null) throw new Error('This page has no clients for this computer.');
       return thisComputer.api.account.get(undefined, { signal });
     },
-    networkMode: 'always',
   });
 }
 

@@ -10,8 +10,8 @@ import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 
 const { endAccountSession } = vi.hoisted(() => ({ endAccountSession: vi.fn() }));
 
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
+vi.mock('@/lib/data/end-account-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/data/end-account-session')>()),
   endAccountSession,
 }));
 

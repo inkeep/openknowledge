@@ -55,6 +55,7 @@ vi.mock(import('@/hooks/use-skills'), async (load) => ({
     generation: 0,
     machineError: null,
     machinePending: false,
+    machineUnread: false,
     refresh: () => {},
   }),
 }));

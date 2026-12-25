@@ -8,8 +8,8 @@ import { queryOptions, experimental_streamedQuery as streamedQuery } from '@tans
 import { type PreviewBlock, previewBlocks } from '@/components/home/preview-blocks';
 import { savedActiveTab } from '@/editor/editor-tabs';
 import { isUnauthorized } from '@/lib/cloud-brain-catalog';
+import { PENDING_MENTION_NAME } from '@/lib/data/mention-people';
 import { accountQueryPrefix } from '@/lib/data/query-client';
-import { PENDING_MENTION_NAME } from '@/lib/data/resources/mention-people';
 import { readEveryoneWithBrainAccess } from '@/lib/data/settings-reads';
 import { isPagePath } from '@/lib/listed-entry';
 import { cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
@@ -49,7 +49,6 @@ export function brainPreviewQuery({
   return queryOptions({
     queryKey: [accountQueryPrefix(accountId), 'project-preview', brainId, lastPath, unknownName],
     staleTime: BRAIN_PREVIEW_STALE_MS,
-    networkMode: 'offlineFirst',
     retry: false,
     queryFn: streamedQuery<PreviewBlock[], PreviewBlock[]>({
       initialValue: [],

@@ -17,7 +17,7 @@ import {
 import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
-import { queryClient } from './data/query-client';
+import { queryClient, refreshChannelReads } from './data/query-client';
 import { documentLink, loadDocumentLinkAddress } from './document-link';
 
 const BRAIN_ID = '11111111-1111-4111-8111-111111111111';
@@ -239,4 +239,37 @@ describe('document links', () => {
     });
     expect(documentLink('note.mdx')).toBe('http://127.0.0.1:4242/#/note.mdx');
   });
+});
+
+test('copying a link survives an access change announced while its address is being read', async () => {
+  vi.stubGlobal('window', { location: FILE_RENDERER, okDesktop: {} });
+  const endpoint = createLocalEndpointStandIn();
+  installClients(
+    createDesktopClients({
+      cloudServer: issued(parseCloudServer('https://cloud.example.com')),
+      ...endpoint.inputs,
+      backgroundHost: { status: async () => null, onStatus: () => () => {} },
+    }),
+  );
+  const asked = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  endpoint.answerCloud('brains.get', async () => {
+    asked.resolve();
+    await answer.promise;
+    return Response.json(
+      cloudBrainAnswer({ brainId: BRAIN_ID, workspaceId: 'workspace', alias: 'docs' }),
+    );
+  });
+  endpoint.answerCloud('workspaces.list', () =>
+    Response.json(cloudWorkspaceListAnswer([{ workspaceId: 'workspace', alias: 'acme' }])),
+  );
+  enterCloudBrain('https://cloud.example.com');
+  const address = loadDocumentLinkAddress();
+  await asked.promise;
+
+  refreshChannelReads(['project-authorization']);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  answer.resolve();
+
+  await expect(address).resolves.toEqual({ workspace: 'acme', brain: 'docs' });
 });

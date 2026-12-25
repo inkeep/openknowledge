@@ -213,9 +213,9 @@ vi.doMock('./TerminalGate', () => ({
 let catalogLoading = false;
 let catalogError: Error | null = null;
 const refetchCatalog = vi.fn(() => Promise.resolve());
-vi.doMock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
-  useResourceQuery: () => ({
+vi.doMock('@/lib/acp/catalog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/acp/catalog')>()),
+  useAgentCatalogQuery: () => ({
     data: undefined,
     isLoading: catalogLoading,
     isError: catalogError !== null,

@@ -1,23 +1,15 @@
 import type { SkillPreview } from '@inkeep/openknowledge-core';
 import { cleanup, screen } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, describe, expect, test } from 'vitest';
+import { refuse, registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillBundlePreview } from './SkillBundlePreview';
-
-const { readSkillRegistry } = vi.hoisted(() => ({
-  readSkillRegistry: vi.fn<typeof import('@/lib/brain-api-fetch').readSkillRegistry>(),
-}));
-vi.mock(import('@/lib/brain-api-fetch'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  readSkillRegistry,
-}));
 
 type PreviewResult = ({ ok: true } & SkillPreview) | { ok: false; error: string };
 
 afterEach(() => {
   cleanup();
-  readSkillRegistry.mockReset();
 });
 
 let sourceCounter = 0;
@@ -25,8 +17,8 @@ function renderPreview(
   result: PreviewResult,
   props: Partial<Parameters<typeof SkillBundlePreview>[0]> = {},
 ) {
-  readSkillRegistry.mockResolvedValueOnce(
-    result.ok ? Response.json(result) : Response.json({ title: result.error }, { status: 503 }),
+  serveBrain().answer('skillRegistry.get', () =>
+    result.ok ? registryListing(result) : refuse('SERVICE_UNAVAILABLE', result.error),
   );
   return renderWithI18n(
     <SkillBundlePreview

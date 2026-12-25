@@ -22,6 +22,7 @@ import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
 import { skillCopyHost } from '@/lib/skill-scope';
 import { writeSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 import { useFileWriteKey } from '@/lib/use-file-write-key';
 import { usePageActionPopup } from './page-action-interaction';
 
@@ -92,7 +93,7 @@ export function SkillFileCreateDialog({
       scope: target.skill.scope,
       ...(fileAttempt === undefined ? {} : { fileAttempt }),
       name: target.skill.name,
-      ...(host !== undefined ? { host } : {}),
+      host,
       path: effective,
       content: isMd ? `# ${fileNameTitle(effective.split('/').pop() ?? '')}\n` : '',
       createOnly: true,
@@ -102,6 +103,10 @@ export function SkillFileCreateDialog({
     if (!result.ok && result.exists) {
       setTaken(effective);
       inputRef.current?.focus();
+      return;
+    }
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange(target.skill.name);
       return;
     }
     if (!result.ok) {

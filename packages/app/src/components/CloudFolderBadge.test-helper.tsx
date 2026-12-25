@@ -16,7 +16,7 @@ import {
   parseCloudServer,
   parseDeviceBrainId,
 } from '@inkeep/openknowledge-core/names';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider } from '@tanstack/react-query';
 import {
   type AnyRouter,
   createMemoryHistory,
@@ -43,6 +43,7 @@ import { _resetAssetUploadStatus } from '@/lib/asset-upload-status';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { BRAIN_SETTINGS_SEARCH_KEY, brainSettingsSearch } from '@/lib/brain-settings-address';
 import { _resetCloudFolderState } from '@/lib/cloud-folder-state';
+import { createQueryClient } from '@/lib/data/query-client';
 import { takeReportBugPrefill } from '@/lib/report-bug-prefill';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { Route as StartupRoute } from '@/routes/~/account_.background-process';
@@ -335,7 +336,7 @@ export function renderFolderSync({
   readonly history?: RouterHistory;
   readonly search?: string;
 } = {}) {
-  const client = device?.client ?? new QueryClient();
+  const client = device?.client ?? createQueryClient();
   const SettingsHost = device === undefined ? Fragment : DeviceSettingsHost;
   const root = createRootRoute({
     component: () => (

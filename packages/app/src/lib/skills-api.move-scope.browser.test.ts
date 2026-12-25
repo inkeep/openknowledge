@@ -424,6 +424,7 @@ describe('moveSkillScope transport', () => {
     changed.stop();
 
     expect(result).toEqual({
+      unconfirmed: true,
       ok: false,
       error: 'network down',
       outcome: { kind: 'coherent' },
@@ -813,12 +814,18 @@ describe('the retained batch summary drains through the per-skill success chokep
     respondOk({ existed: true, warnings: [] });
     vi.mocked(toast.clear).mockClear();
 
-    await deleteSkill('project', 'alpha', { path: '.agents/skills/alpha/SKILL.md' });
+    await deleteSkill('project', 'alpha', {
+      host: undefined,
+      path: '.agents/skills/alpha/SKILL.md',
+    });
 
     expect(dismissed()).not.toContain(toastId('skill-move-retained-batch:project'));
     await expect.element(warning).toHaveAccessibleDescription(/for: beta\. Each original/);
 
-    await deleteSkill('project', 'beta', { path: '.agents/skills/beta/SKILL.md' });
+    await deleteSkill('project', 'beta', {
+      host: undefined,
+      path: '.agents/skills/beta/SKILL.md',
+    });
 
     expect(dismissed()).toContain(toastId('skill-move-retained-batch:project'));
   });
@@ -849,7 +856,12 @@ describe('the retained batch summary drains through the per-skill success chokep
     );
     vi.mocked(toast.clear).mockClear();
 
-    expect(await deleteSkill('project', 'alpha', { host: 'claude' })).toMatchObject({ ok: true });
+    expect(
+      await deleteSkill('project', 'alpha', {
+        host: 'claude',
+        path: '.claude/skills/alpha/SKILL.md',
+      }),
+    ).toMatchObject({ ok: true });
 
     expect(dismissed()).toEqual([]);
   });
@@ -888,12 +900,10 @@ describe('a brain skill move refused for a link', () => {
       ),
     );
 
-    expect(await installSkill({ scope: 'project', name: 'alpha', source: 'agents' })).toMatchObject(
-      {
-        ok: false,
-        error,
-      },
-    );
+    expect(await installSkill({ scope: 'project', name: 'alpha' })).toMatchObject({
+      ok: false,
+      error,
+    });
   });
 
   test('a move refused because the name is taken keeps the server message about where the other copy is', async () => {
@@ -905,8 +915,10 @@ describe('a brain skill move refused for a link', () => {
         Response.json({ code: 'DOCUMENT_ALREADY_EXISTS', message, data: {} }, { status: 409 }),
       );
 
-    expect(await installSkill({ scope: 'project', name: 'alpha', source: 'agents' })).toMatchObject(
-      { ok: false, error: message, reason: 'name-taken' },
-    );
+    expect(await installSkill({ scope: 'project', name: 'alpha' })).toMatchObject({
+      ok: false,
+      error: message,
+      reason: 'name-taken',
+    });
   });
 });

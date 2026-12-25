@@ -1,25 +1,23 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
-import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import * as actualLinguiMacro from '@lingui/react/macro';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { toast } from '@/lib/toast';
+import { localApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+  skillRecord,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderLinguiTemplate } from '@/test-utils/lingui-mock';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import { renderedMessageText } from '@/test-utils/rendered-message.test-helper';
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  callDeviceSkills: (await importOriginal<typeof import('@/lib/brain-api-fetch')>())
-    .callDeviceSkills,
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string, { body }: { body?: unknown } = {}) =>
-    fetch(`brain:${operation}`, { body: JSON.stringify(body) }),
-  readSkillRegistry: (read: string) => fetch(`registry:${read}`),
-}));
 
 type Decoration = { text?: string; title?: string } | null;
 interface CapturedTree {
@@ -51,7 +49,9 @@ vi.doMock('@pierre/trees/react', async (importOriginal) => {
   return {
     ...actual,
     useFileTree: (options: Parameters<typeof actual.useFileTree>[0] & CapturedTree) => {
-      tree = options;
+      useEffect(() => {
+        tree = options;
+      });
       return actual.useFileTree(options);
     },
   };
@@ -112,8 +112,6 @@ const { setServerSkillMoves } = await import('@/lib/server-skill-moves');
 const { SkillsSidebarSection } = await import('./SkillsSidebarSection');
 const { hashFromStudioPath } = await import('@/lib/doc-hash');
 
-const originalFetch = globalThis.fetch;
-
 const skills: SkillsListEntry[] = [
   {
     name: 'pdf',
@@ -153,13 +151,15 @@ const skills: SkillsListEntry[] = [
   },
 ];
 
-const requested: string[] = [];
+let brain: BrainStandIn;
 let brainListNumber = 0;
 let pdfReference: string;
 
 beforeEach(() => {
   pdfReference = `references/list-${++brainListNumber}.md`;
 });
+
+const listing = (...rows: SkillsListEntry[]) => rows.map(skillRecord);
 
 function brainSkillsForCase(): SkillsListEntry[] {
   return skills.map((skill) =>
@@ -184,18 +184,12 @@ describe('Skills dock on the text-only runtime', () => {
     previewTabsEnabled = true;
     dispositions.length = 0;
     contextMenuPath = 'Brain/';
-    requested.length = 0;
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      requested.push(url);
-      return Response.json({ skills: brainSkillsForCase(), truncated: false });
-    }) as typeof fetch;
+    brain = serveBrain(listing(...brainSkillsForCase()));
   });
 
   afterEach(() => {
     cleanup();
     switchBrainScope({ brainPath: null });
-    globalThis.fetch = originalFetch;
     setBrainRuntime(false);
   });
 
@@ -204,15 +198,13 @@ describe('Skills dock on the text-only runtime', () => {
     expect(paths).toContain('Brain/');
     expect(paths.some((p) => p.startsWith('Brain/odd'))).toBe(true);
     expect(paths.filter((p) => p.startsWith('Global'))).toEqual([]);
-    expect(requested).toContain('brain:list');
-    expect(requested.filter((url) => url.includes('detected'))).toEqual([]);
+    expect([...new Set(brain.requests.map(({ operation }) => operation))]).toEqual([
+      'brains.skills.list',
+    ]);
   });
 
   test('an empty cloud brain offers visible create and explore actions', async () => {
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      requested.push(String(input));
-      return Response.json({ skills: [], truncated: false });
-    }) as typeof fetch;
+    brain.answerSkills([]);
     setBrainRuntime(true);
     render(
       <PersonalSettingsTestProvider settings={{ 'editor.previewTabs': previewTabsEnabled }}>
@@ -221,7 +213,7 @@ describe('Skills dock on the text-only runtime', () => {
     );
 
     await waitFor(() => expect(screen.queryByTestId('skills-loading')).toBeNull());
-    expect(requested).toContain('brain:list');
+    expect(brain.sent('brains.skills.list')).not.toEqual([]);
     expect(await screen.findByText('No skills yet.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'New skill' }));
     expect(screen.getByRole('dialog', { name: 'New skill' })).toBeTruthy();
@@ -238,15 +230,7 @@ describe('Skills dock on the text-only runtime', () => {
   });
 
   test('a New skill the server refuses to save keeps the dialog open with what was typed', async () => {
-    const listing = globalThis.fetch;
-    const saves: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === 'brain:replace') {
-        saves.push(String(init?.body));
-        return Response.json({ error: 'Disk is full' }, { status: 500 });
-      }
-      return listing(input, init);
-    }) as typeof fetch;
+    brain.answer('brains.skills.replace', () => refuse('STORAGE_FULL', 'Disk is full'));
     const notices = vi.spyOn(toast, 'show');
     onTestFinished(() => {
       notices.mockRestore();
@@ -265,25 +249,14 @@ describe('Skills dock on the text-only runtime', () => {
     await waitFor(() =>
       expect(notices).toHaveBeenCalledWith(expect.objectContaining({ tone: 'error' })),
     );
-    expect(saves).toHaveLength(1);
+    expect(brain.sent('brains.skills.replace')).toHaveLength(1);
     expect(screen.getByRole('dialog', { name: 'New skill' })).toBe(dialog);
     expect(screen.getByLabelText<HTMLInputElement>('Name').value).toBe('drafted');
     expect(screen.getByLabelText<HTMLTextAreaElement>('Description').value).toBe('Typed by hand.');
   });
 
   test('a New skill the server saves closes the dialog', async () => {
-    const listing = globalThis.fetch;
-    const saves: string[] = [];
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      if (String(input) === 'brain:replace') {
-        saves.push(String(init?.body));
-        return Response.json({
-          warnings: [],
-          path: '.agents/skills/drafted/SKILL.md',
-        });
-      }
-      return listing(input, init);
-    }) as typeof fetch;
+    brain.answer('brains.skills.replace', () => brainSkill('drafted'));
     await renderDock();
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'New skill' }));
@@ -291,7 +264,7 @@ describe('Skills dock on the text-only runtime', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Create' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'New skill' })).toBeNull());
-    expect(saves).toHaveLength(1);
+    expect(brain.sent('brains.skills.replace')).toHaveLength(1);
     expect(opened.at(-1)).toMatchObject({ target: '.agents/skills/drafted/SKILL.md' });
   });
 
@@ -306,10 +279,7 @@ describe('Skills dock on the text-only runtime', () => {
       hubOffered: true,
       managed: true,
     };
-    globalThis.fetch = (async (input: RequestInfo | URL) => {
-      requested.push(String(input));
-      return Response.json({ skills: [...brainSkillsForCase(), behavior], truncated: false });
-    }) as typeof fetch;
+    brain.answerSkills(listing(...brainSkillsForCase(), behavior));
     await renderDock();
     await waitFor(() => expect(tree?.paths).toContain('Brain/openknowledge/SKILL.md'));
 
@@ -416,39 +386,36 @@ describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
     let endpoint: LocalEndpointStandIn | null = null;
     let editableDoc = '__extskill__/handy';
     let editRefusal: string | null = null;
+    const localRequests: string[] = [];
 
     beforeEach(() => {
       tree = null;
       previewTabsEnabled = true;
       dispositions.length = 0;
       contextMenuPath = 'Global/';
-      requested.length = 0;
+      localRequests.length = 0;
       editableDoc = '__extskill__/handy';
       editRefusal = null;
       endpoint = onStoreBrain(host);
-      globalThis.fetch = (async (input: RequestInfo | URL) => {
-        const url = String(input);
-        requested.push(url);
-        if (url.includes('/v1/local/skills/open-external'))
-          return editRefusal === null
-            ? Response.json(
-                editableDoc.startsWith('__extskill__/')
-                  ? { path: '/Users/pat/.claude/skills/handy/SKILL.md', id: null }
-                  : { path: editableDoc, id: 'doc_01m84fxabffy585zndgfaen1a8' },
-              )
-            : Response.json({ code: 'EXCLUDED_FROM_BRAIN', message: editRefusal }, { status: 400 });
-        if (url.includes('/v1/local/detected-skills'))
-          return Response.json({ items: [], nextCursor: null });
-        if (url.startsWith('registry:'))
-          return Response.json({ title: 'No skill at that source.' }, { status: 404 });
-        return Response.json({ skills: brainSkillsForCase(), truncated: false });
-      }) as typeof fetch;
+      brain = serveBrain(listing(...brainSkillsForCase()));
+      const beneath = globalThis.fetch;
+      vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+        const route = localApiRoute(input);
+        if (route === null) return beneath(input, init);
+        localRequests.push(route);
+        if (route !== 'skills/open-external') return Response.json({ items: [], nextCursor: null });
+        if (editRefusal !== null) return refuse('EXCLUDED_FROM_BRAIN', editRefusal);
+        return Response.json(
+          editableDoc.startsWith('__extskill__/')
+            ? { path: '/Users/pat/.claude/skills/handy/SKILL.md', id: null }
+            : { path: editableDoc, id: 'doc_01m84fxabffy585zndgfaen1a8' },
+        );
+      });
     });
 
     afterEach(() => {
       cleanup();
       switchBrainScope({ brainPath: null });
-      globalThis.fetch = originalFetch;
       setServerSkillMoves(false);
       setBrainRuntime(false);
     });
@@ -457,7 +424,7 @@ describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
       test('hides the Global group and asks this machine for nothing', async () => {
         await renderDock();
         await waitFor(() => expect(tree?.paths.filter((p) => p.startsWith('Global'))).toEqual([]));
-        expect(requested.filter((url) => url.includes('/v1/local/device'))).toEqual([]);
+        expect(localRequests.filter((route) => route.startsWith('device'))).toEqual([]);
       });
       return;
     }
@@ -477,11 +444,7 @@ describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
       const writes: unknown[] = [];
       endpoint?.answerLocal('device.skills.replace', async (request) => {
         writes.push(await request.json());
-        const { body, status, headers } = publicApiErrorEnvelope(
-          'DOCUMENT_ALREADY_EXISTS',
-          'Taken',
-        );
-        return new Response(body, { status, headers });
+        return refuse('DOCUMENT_ALREADY_EXISTS', 'Taken');
       });
       const notices = vi.spyOn(toast, 'show');
       onTestFinished(() => {
@@ -565,7 +528,7 @@ describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
         await waitFor(() =>
           expect(opened.at(-1)).toMatchObject({ kind: 'doc', target: '__extskill__/handy' }),
         );
-        expect(requested.some((url) => url.includes('/v1/local/skills/open-external'))).toBe(true);
+        expect(localRequests).toContain('skills/open-external');
         expect(opened.some((target) => target.kind === 'skill-preview')).toBe(false);
       });
 
@@ -634,7 +597,7 @@ describe.each(['sqlite', 'cloud-in-electron', 'cloud-in-browser'] as const)(
         opened.length = 0;
         act(() => tree?.onSelectionChange(['Global/handy/SKILL.md']));
         expect(opened.at(-1)).toMatchObject({ kind: 'skill-preview', flavor: 'detected' });
-        expect(requested.some((url) => url.includes('/v1/local/skills/open-external'))).toBe(false);
+        expect(localRequests).not.toContain('skills/open-external');
       });
     }
 

@@ -15,7 +15,7 @@ import {
   type PaletteBrainSwitch,
 } from '@/components/palette-brain-switch';
 import { orderByRecent } from '@/lib/cloud-brain-catalog';
-import { readGuestMentions, readMentionPeople } from '@/lib/data/resources/mention-people';
+import { readGuestMentions, readMentionPeople } from '@/lib/data/mention-people';
 import { hashFromAssetPath, hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { nextPageQuery, readListPages } from '@/lib/list-pages';
 import { BrainAudienceIcon } from './BrainAudienceIcon';

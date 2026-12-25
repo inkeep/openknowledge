@@ -7,6 +7,13 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+  skillRecord,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const tabs = vi.hoisted(() => ({
@@ -14,12 +21,6 @@ const tabs = vi.hoisted(() => ({
   retargeted: [] as Array<[string, string]>,
 }));
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string, { body }: { body?: unknown } = {}) =>
-    fetch(`brain:${operation}`, { body: JSON.stringify(body) }),
-}));
 vi.mock('@/hooks/use-open-skill', () => ({ useOpenSkill: () => () => {} }));
 vi.mock('./handoff/useInstalledAgents', () => ({ useInstalledAgents: () => ({ states: {} }) }));
 vi.mock('./handoff/useHandoffDispatch', () => ({
@@ -79,56 +80,53 @@ const identicalCopies: SkillsListEntry = {
   hosts: ['agents', 'claude'],
 };
 
-interface InstallCall {
-  readonly url: string;
-  readonly body: Record<string, unknown>;
+let listed: SkillsListEntry[] = [];
+let brain: BrainStandIn;
+let answerInstall: () => Moved | Promise<Moved>;
+type Moved = Response | ReturnType<typeof installed>;
+const installs = () => brain.sent('brains.skills.moveToAgents').map(({ url }) => url.pathname);
+const BRAIN_MOVE = expect.stringMatching(/\/skills\/release-notes\/move-to-agents$/);
+
+function installed(hosts: string[]) {
+  return {
+    ...brainSkill('release-notes', { symlinkedHosts: hosts.filter((host) => host !== 'agents') }),
+    moved: true,
+  };
 }
 
-const originalFetch = globalThis.fetch;
-let listed: SkillsListEntry[] = [];
-let answerInstall: () => Promise<Response> = async () => Response.json({});
-const installs: InstallCall[] = [];
-
-function installed(hosts: string[]): Response {
-  return Response.json({
-    name: 'release-notes',
-    hosts,
-    scripts: false,
-    warnings: [],
-    warningCodes: [],
-  });
+function serveListed() {
+  brain.answer('brains.skills.list', () => ({
+    items: listed.map(skillRecord),
+    nextCursor: null,
+    etag: null,
+    hostAliases: {},
+  }));
 }
 
 beforeEach(() => {
   listed = [claudeSkill];
-  installs.length = 0;
   tabs.open = [];
   tabs.retargeted = [];
   answerInstall = async () => installed(['agents', 'claude']);
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = String(input);
-    if (url === 'brain:moveToAgents') {
-      installs.push({ url, body: JSON.parse(String(init?.body)) as Record<string, unknown> });
-      return answerInstall();
-    }
-    return Response.json({ skills: listed, truncated: false });
-  }) as typeof fetch;
+  brain = serveBrain();
+  serveListed();
+  brain.answer('brains.skills.moveToAgents', () => answerInstall());
 });
 
 afterEach(() => {
   cleanup();
-  globalThis.fetch = originalFetch;
   setBrowserBrainId(null);
   switchBrainScope({ brainPath: null });
 });
 
 function renderToolbarAs(
   role: 'viewer' | 'editor',
-  skill: Pick<SkillsListEntry, 'scope' | 'name'>,
+  skill: Pick<SkillsListEntry, 'scope' | 'name' | 'hostQualifier'> & { path?: string },
 ) {
   setBrowserBrainId('11111111-2222-4333-8444-555555555555');
   bindBrowserBrainPrincipal(brainPrincipalFor(role));
-  renderWithI18n(<SkillEditorActions scope={skill.scope} name={skill.name} />);
+  const path = skill.hostQualifier === undefined ? undefined : skill.path;
+  renderWithI18n(<SkillEditorActions scope={skill.scope} name={skill.name} path={path} />);
 }
 
 const globalSkill: SkillsListEntry = { ...claudeSkill, scope: 'global' };
@@ -167,9 +165,9 @@ function escaped(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
-function deferred(): { promise: Promise<Response>; settle: (answer: Response | Error) => void } {
-  let settle: (answer: Response | Error) => void = () => {};
-  const promise = new Promise<Response>((resolve, reject) => {
+function deferred(): { promise: Promise<Moved>; settle: (answer: Moved | Error) => void } {
+  let settle: (answer: Moved | Error) => void = () => {};
+  const promise = new Promise<Moved>((resolve, reject) => {
     settle = (answer) => (answer instanceof Error ? reject(answer) : resolve(answer));
   });
   return { promise, settle };
@@ -186,12 +184,7 @@ describe('Move to .agents in the skill toolbar', () => {
 
     const moving = await screen.findByRole('button', { name: /Moving to \.agents/ });
     expect(moving).toHaveAttribute('aria-disabled', 'true');
-    expect(installs).toEqual([
-      {
-        url: 'brain:moveToAgents',
-        body: { scope: 'project', name: 'release-notes', source: 'agents' },
-      },
-    ]);
+    await waitFor(() => expect(installs()).toEqual([BRAIN_MOVE]));
 
     listed = [movedSkill];
     pending.settle(installed(['agents', 'claude']));
@@ -200,7 +193,7 @@ describe('Move to .agents in the skill toolbar', () => {
       await screen.findByRole('img', { name: 'In .agents/skills, .claude/skills' }),
     ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Move.* to \.agents/ })).toBeNull();
-    expect(installs).toHaveLength(1);
+    expect(installs()).toHaveLength(1);
     await waitFor(() =>
       expect(screen.getByRole('button', { name: 'New file in this skill' })).toHaveFocus(),
     );
@@ -209,46 +202,40 @@ describe('Move to .agents in the skill toolbar', () => {
   test.each([
     {
       refusal: 'a different skill already holds the name in .agents',
-      status: 409,
-      problem: { type: 'urn:openknowledge:error:document-already-exists', title: 'taken' },
+      answer: () => refuse('DOCUMENT_ALREADY_EXISTS', 'taken'),
       cause: 'Something else named release-notes is already in .agents/skills.',
       retry: false,
     },
     {
       refusal: '.agents or .agents/skills is itself a link, as a brain answers over /v1',
-      status: 409,
-      problem: {
-        type: 'urn:openknowledge:error:skill-folder-linked',
-        title: 'linked',
-        link: '.agents/skills',
-        target: '../shared-skills',
-      },
+      answer: () =>
+        refuse('SKILL_FOLDER_LINKED', 'linked', undefined, {
+          link: '.agents/skills',
+          target: '../shared-skills',
+        }),
       cause:
         '.agents or .agents/skills is a link to another folder. Remove that link from a terminal or ask your agent, then try again.',
     },
     {
       refusal: 'the skill changed during the move',
-      status: 409,
-      problem: { type: 'urn:openknowledge:error:concurrent-operation', title: 'changed' },
+      answer: () => refuse('CONCURRENT_OPERATION', 'changed'),
       cause: 'It changed while it was moving. Try again.',
     },
     {
       refusal: 'the move was refused for a cause the app has no words for',
-      status: 400,
-      problem: { type: 'urn:openknowledge:error:invalid-request', title: 'refused' },
+      answer: () => refuse('BAD_REQUEST', 'refused'),
       cause: 'Try again.',
     },
     {
       refusal: 'the person may not change skills',
-      status: 403,
-      problem: { type: 'urn:openknowledge:error:forbidden', title: 'Forbidden' },
+      answer: () => refuse('FORBIDDEN', 'Forbidden'),
       cause: "You don't have permission to change skills here.",
       retry: false,
     },
   ])(
     'says why it could not move when $refusal, and the skill stays put',
-    async ({ status, problem, cause, retry = true }) => {
-      answerInstall = async () => Response.json(problem, { status });
+    async ({ answer, cause, retry = true }) => {
+      answerInstall = answer;
       renderToolbarAs('editor', claudeSkill);
 
       await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -266,15 +253,10 @@ describe('Move to .agents in the skill toolbar', () => {
   );
 
   test('a skill with differing copies says to rename or delete one, without the server detail', async () => {
-    answerInstall = async () =>
-      Response.json(
-        {
-          type: 'urn:openknowledge:error:skill-forked',
-          title: 'taken',
-          detail: 'Settle the copies with brains_skills_resolveFork.',
-        },
-        { status: 409 },
-      );
+    answerInstall = () =>
+      refuse('SKILL_FORKED', 'taken Settle the copies with brains_skills_resolveFork.', undefined, {
+        copies: [],
+      });
     renderToolbarAs('editor', claudeSkill);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -289,11 +271,7 @@ describe('Move to .agents in the skill toolbar', () => {
   test('a name taken in .agents offers Move to .agents again once the other skill is gone', async () => {
     const conflicted: SkillsListEntry = { ...claudeSkill, conflictHosts: ['agents'] };
     listed = [conflicted];
-    answerInstall = async () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:document-already-exists', title: 'taken' },
-        { status: 409 },
-      );
+    answerInstall = () => refuse('DOCUMENT_ALREADY_EXISTS', 'taken');
     renderToolbarAs('editor', conflicted);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -304,15 +282,11 @@ describe('Move to .agents in the skill toolbar', () => {
     act(() => emitSkillsChanged());
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
-    await waitFor(() => expect(installs).toHaveLength(2));
+    await waitFor(() => expect(installs()).toHaveLength(2));
   });
 
   test("pointing at Couldn't move shows why the move was refused", async () => {
-    answerInstall = async () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:document-already-exists', title: 'taken' },
-        { status: 409 },
-      );
+    answerInstall = () => refuse('DOCUMENT_ALREADY_EXISTS', 'taken');
     renderToolbarAs('editor', claudeSkill);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -333,11 +307,7 @@ describe('Move to .agents in the skill toolbar', () => {
   });
 
   test('a name taken in .agents by something that is not a listed skill offers Move to .agents again once the files change', async () => {
-    answerInstall = async () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:document-already-exists', title: 'taken' },
-        { status: 409 },
-      );
+    answerInstall = () => refuse('DOCUMENT_ALREADY_EXISTS', 'taken');
     renderToolbarAs('editor', claudeSkill);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -347,7 +317,7 @@ describe('Move to .agents in the skill toolbar', () => {
     act(() => emitDocumentsChanged(['files']));
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
-    await waitFor(() => expect(installs).toHaveLength(2));
+    await waitFor(() => expect(installs()).toHaveLength(2));
   });
 
   test('a Global skill whose name is taken in ~/.agents offers Try again, which moves it once the name is free', async () => {
@@ -376,17 +346,18 @@ describe('Move to .agents in the skill toolbar', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
   });
 
-  test('a move that never answers stays Moving, then fails, and Try again after it applied ends moved', async () => {
+  test('a move that never answers stays Moving, then says it could not be confirmed, and Try again after it applied ends moved', async () => {
     const lost = deferred();
     answerInstall = () => lost.promise;
     renderToolbarAs('editor', claudeSkill);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
     expect(await screen.findByRole('button', { name: /Moving to \.agents/ })).toBeTruthy();
+    await waitFor(() => expect(installs()).toHaveLength(1));
 
     lost.settle(new TypeError('Failed to fetch'));
     expect(await screen.findByRole('button', { name: 'Try again' })).toHaveAccessibleDescription(
-      /^Couldn't move release-notes to \.agents\/skills\. Try again\./,
+      'Could not confirm the change. Check Skills before trying again.',
     );
 
     answerInstall = async () => installed(['agents', 'claude']);
@@ -395,7 +366,7 @@ describe('Move to .agents in the skill toolbar', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
     expect(screen.queryByRole('button', { name: "Couldn't move" })).toBeNull();
     expect(screen.queryByRole('button', { name: /Move.* to \.agents/ })).toBeNull();
-    expect(installs).toHaveLength(2);
+    await waitFor(() => expect(installs()).toHaveLength(2));
   });
 
   test('identical copies the server no longer holds as one skill say they could not move, not Moved', async () => {
@@ -411,12 +382,7 @@ describe('Move to .agents in the skill toolbar', () => {
     expect(await screen.findByRole('button', { name: 'Try again' })).toHaveAccessibleDescription(
       /^Couldn't move release-notes to \.agents\/skills\. /,
     );
-    expect(installs).toEqual([
-      {
-        url: 'brain:moveToAgents',
-        body: { scope: 'project', name: 'release-notes', source: 'agents' },
-      },
-    ]);
+    expect(installs()).toEqual([BRAIN_MOVE]);
   });
 
   test('identical copies end moved when the server links the .claude copy to the .agents folder', async () => {
@@ -430,7 +396,7 @@ describe('Move to .agents in the skill toolbar', () => {
       expect(screen.queryByRole('button', { name: /Move.* to \.agents/ })).toBeNull(),
     );
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
-    expect(installs).toHaveLength(1);
+    await waitFor(() => expect(installs()).toHaveLength(1));
   });
 
   test.each([
@@ -469,7 +435,13 @@ describe('Move to .agents in the skill toolbar', () => {
       why: 'it is the second skill of that name',
     },
   ])('Move to .agents is offered=$offered when $why', async ({ skill, folders, offered }) => {
-    listed = [skill];
+    if (skill.scope === 'global')
+      serveDeviceSkills([
+        deviceSkill(skill.name, {
+          forks: [{ host: 'claude', path: skill.path, description: null }],
+        }),
+      ]);
+    listed = skill.scope === 'global' ? [] : [skill];
     renderToolbarAs('editor', skill);
 
     expect(await screen.findByRole('img', { name: folders })).toBeTruthy();
@@ -539,11 +511,7 @@ describe('Move to .agents in the skill toolbar', () => {
   });
 
   test('a move the server committed before a later step failed ends moved, not failed', async () => {
-    answerInstall = async () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:storage-error', title: 'cleanup failed', committed: true },
-        { status: 500 },
-      );
+    answerInstall = () => refuse('STORAGE_ERROR', 'cleanup failed', undefined, { committed: true });
     renderToolbarAs('editor', claudeSkill);
 
     await userEvent.click(await screen.findByRole('button', { name: 'Move to .agents' }));
@@ -596,7 +564,7 @@ describe('the skill toolbar beside Move to .agents', () => {
   });
 
   test('a toolbar for a brain skill never offers to move a Global skill of the same name', async () => {
-    listed = [{ ...claudeSkill, scope: 'global' }];
+    serveGlobalSkill();
     setBrowserBrainId('11111111-2222-4333-8444-555555555555');
     bindBrowserBrainPrincipal(brainPrincipalFor('editor'));
     renderWithI18n(
@@ -649,12 +617,7 @@ describe('Move to .agents in the skill row menu', () => {
     expect(items).toEqual(expect.arrayContaining(['Duplicate', 'Move to .agents', 'Delete']));
 
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Move to .agents' }));
-    await waitFor(() => expect(installs).toHaveLength(1));
-    expect(installs[0]?.body).toEqual({
-      scope: 'project',
-      name: 'release-notes',
-      source: 'agents',
-    });
+    await waitFor(() => expect(installs()).toHaveLength(1));
   });
 });
 

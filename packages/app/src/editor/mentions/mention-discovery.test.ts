@@ -3,6 +3,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import { setCommentsAvailable } from '@/comments/provider';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
 import { __resetPageListCacheForTests, setPageListCache } from '../page-list-cache';
 import {
@@ -23,7 +24,6 @@ const CACHED_PEOPLE_B_ID = '0a0b0c0d-0000-4000-8000-000000000003';
 const DISPLAY_CACHE_A_ID = '0a0b0c0d-0000-4000-8000-000000000004';
 const DISPLAY_CACHE_B_ID = '0a0b0c0d-0000-4000-8000-000000000005';
 const LONG_SESSION_ID = '0a0b0c0d-0000-4000-8000-000000000006';
-const OVERLOADED_BRAIN_ID = '0a0b0c0d-0000-4000-8000-000000000007';
 const PREVIOUS_BRAIN_A_ID = '0a0b0c0d-0000-4000-8000-000000000008';
 const PREVIOUS_BRAIN_B_ID = '0a0b0c0d-0000-4000-8000-000000000009';
 const BRAIN_A_ID = '0a0b0c0d-0000-4000-8000-000000000010';
@@ -61,7 +61,8 @@ function browserTab(pathname = '/'): void {
 }
 
 function unavailable(status: number, retryAfter?: string): Response {
-  return new Response(JSON.stringify({ code: 'SERVICE_UNAVAILABLE', message: 'busy' }), {
+  const code = status === 429 ? 'TOO_MANY_REQUESTS' : 'SERVICE_UNAVAILABLE';
+  return new Response(JSON.stringify({ code, message: 'busy' }), {
     status,
     headers: {
       'content-type': 'application/json',
@@ -252,7 +253,7 @@ describe('mention discovery', () => {
       .fn<() => Promise<Response>>()
       .mockResolvedValueOnce(directory())
       .mockResolvedValueOnce(mentionPage([people[0]], 'remaining'))
-      .mockResolvedValueOnce(unavailable(503, '30'));
+      .mockResolvedValueOnce(unavailable(429, '30'));
     vi.stubGlobal('fetch', fetchMock);
     expect(await loadMentionPeople()).toEqual(people);
     await expect(loadMentionPeople({ revalidate: true })).rejects.toThrow();
@@ -312,36 +313,22 @@ describe('mention discovery', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  test('retries one overloaded people read after the server-provided delay', async () => {
-    cloudBrainTab();
-    setBrowserBrainId(OVERLOADED_BRAIN_ID);
-    const fetchMock = vi
-      .fn<() => Promise<Response>>()
-      .mockResolvedValueOnce(unavailable(503, '0'))
-      .mockResolvedValueOnce(directory());
-    vi.stubGlobal('fetch', fetchMock);
-
-    expect(await loadMentionPeople()).toEqual(people);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-  });
-
-  test('stops after one retry and does not retry refusals or long server pauses', async () => {
+  test.each([
+    { answer: 'a server briefly unavailable', status: 503, retryAfter: '1', requests: 2 },
+    { answer: 'a server away for longer', status: 503, retryAfter: '30', requests: 1 },
+    { answer: 'a rate limit', status: 429, retryAfter: '1', requests: 1 },
+    { answer: 'a refusal', status: 403, retryAfter: '1', requests: 1 },
+  ])('$answer is asked for people $requests time(s)', async ({ status, retryAfter, requests }) => {
+    retryReadsAtOnce();
     cloudBrainTab();
     setBrowserBrainId(REFUSED_BRAIN_ID);
-    const fetchMock = vi.fn(async () => unavailable(429, '0'));
+    const fetchMock = vi.fn(async () =>
+      status === 403 ? new Response('{}', { status }) : unavailable(status, retryAfter),
+    );
     vi.stubGlobal('fetch', fetchMock);
-    await expect(loadMentionPeople()).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(2);
 
-    fetchMock.mockClear();
-    fetchMock.mockImplementation(async () => unavailable(503, '30'));
     await expect(loadMentionPeople()).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    fetchMock.mockClear();
-    fetchMock.mockImplementation(async () => new Response('{}', { status: 403 }));
-    await expect(loadMentionPeople()).rejects.toThrow();
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(requests);
   });
 
   test('keeps the people list in memory however long the window stays open', async () => {

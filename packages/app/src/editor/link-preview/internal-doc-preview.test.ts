@@ -7,7 +7,6 @@ import {
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { resolveLinkTargetIntent } from '@/components/link-target-intent';
-import { onServerWithoutBrainApi, resetBrainApiReportsForTests } from '@/lib/brain-api-support';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import {
   brainScopeFromPath,
@@ -15,27 +14,24 @@ import {
   initializeBrainScope,
   switchBrainScope,
 } from '@/lib/brain-scope';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { createDesktopClients, type LocalEndpointFetch } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import {
   createLocalEndpointStandIn,
   type LocalEndpointStandIn,
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
+import { queryClient } from '@/lib/data/query-client';
 import { routePublicApiRequests } from '@/lib/public-api-client';
 import { setBrainRuntime } from '@/lib/runtime-profile';
-import {
-  __resetServerCapabilitiesStoreForTests,
-  setAdvertisedServerCapabilities,
-} from '@/lib/server-capabilities-store';
+import { __resetServerCapabilitiesStoreForTests } from '@/lib/server-capabilities-store';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
 import { documentMetadata } from '@/test-utils/document-versions-fetch.test-helper';
 import {
-  CONTENT_CACHE_MAX_ENTRIES,
   deriveContentFields,
   deriveFolderPath,
   extractDocTags,
-  loadBacklinkCount,
-  loadDocContent,
+  previewTextReadOptions,
 } from './internal-doc-preview.ts';
 
 describe('deriveFolderPath', () => {
@@ -100,7 +96,7 @@ describe('deriveContentFields', () => {
 });
 
 const BRAIN_ID = 'project-1';
-const DOCUMENT_ROUTE = /^\/v1\/brains\/([^/]+)\/documents\/content$/;
+const DOCUMENT_ROUTE = /\/v1\/brains\/([^/]+)\/documents\/content$/;
 
 beforeEach(() => {
   setBrainRuntime(false);
@@ -109,10 +105,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  queryClient.clear();
   switchBrainScope({ brainPath: null });
   setBrowserBrainId(null);
   __resetServerCapabilitiesStoreForTests();
-  resetBrainApiReportsForTests();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -184,127 +180,42 @@ function documentContent(path: string, content: unknown) {
 }
 
 function countingFetch(): {
-  docCalls: string[];
-  backlinkCalls: string[];
   requests: DocRequest[];
   urls: string[];
 } {
-  const docCalls: string[] = [];
-  const backlinkCalls: string[] = [];
   const requests: DocRequest[] = [];
   const urls: string[] = [];
   vi.stubGlobal(
     'fetch',
-    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    vi.fn((input: RequestInfo | URL) => {
       urls.push(String(input));
       const request = documentRequest(input);
       if (request) {
         const path = request.documentPath;
-        docCalls.push(path);
         requests.push(request);
         return Promise.resolve(jsonResponse(documentContent(path, `body of ${path}`)));
       }
-      const url = new URL(String(input), 'http://local');
-      if (url.pathname !== `/v1/brains/${BRAIN_ID}/links/backlink-counts`)
-        return Promise.resolve(jsonResponse({}, 404));
-      const { paths } = JSON.parse(String(init?.body)) as { paths: string[] };
-      backlinkCalls.push(...paths);
-      return Promise.resolve(
-        jsonResponse({ counts: Object.fromEntries(paths.map((path) => [path, 0])) }),
-      );
+      return Promise.resolve(jsonResponse({}, 404));
     }),
   );
-  return { docCalls, backlinkCalls, requests, urls };
-}
-
-function failingFetch(failure: () => Promise<Response>): { attempts: string[] } {
-  const attempts: string[] = [];
-  vi.stubGlobal(
-    'fetch',
-    vi.fn((input: RequestInfo | URL) => {
-      const request = documentRequest(input);
-      attempts.push(request === null ? String(input) : request.documentPath);
-      return failure();
-    }),
-  );
-  return { attempts };
+  return { requests, urls };
 }
 
 let docSeq = 0;
 function uniqueDoc(): string {
   docSeq += 1;
-  return `evict-doc-${docSeq}.md`;
+  return `doc-${docSeq}.md`;
 }
 
-describe('loadDocContent — bounded LRU content cache', () => {
-  test('an entry older than the cap is evicted and re-fetched', async () => {
-    const { docCalls } = countingFetch();
-    const victim = uniqueDoc();
-    await loadDocContent(victim);
-    for (let i = 0; i < CONTENT_CACHE_MAX_ENTRIES; i += 1) {
-      await loadDocContent(uniqueDoc());
-    }
-    await loadDocContent(victim);
-    expect(docCalls.filter((d) => d === victim)).toHaveLength(2);
-  });
+function readPreviewText(documentPath: string): Promise<string | null> {
+  return queryClient.query(previewTextReadOptions(pageBrainReadScope(), documentPath));
+}
 
-  test('a cache hit bumps recency, so a re-read doc survives later inserts', async () => {
-    const { docCalls } = countingFetch();
-    const survivor = uniqueDoc();
-    await loadDocContent(survivor);
-    for (let i = 0; i < CONTENT_CACHE_MAX_ENTRIES - 1; i += 1) {
-      await loadDocContent(uniqueDoc());
-    }
-    await loadDocContent(survivor);
-    for (let i = 0; i < CONTENT_CACHE_MAX_ENTRIES - 1; i += 1) {
-      await loadDocContent(uniqueDoc());
-    }
-    await loadDocContent(survivor);
-    expect(docCalls.filter((d) => d === survivor)).toHaveLength(1);
-  });
-});
-
-describe('loadBacklinkCount — bounded LRU count cache', () => {
-  test('an entry older than the cap is evicted and re-fetched', async () => {
-    const { backlinkCalls } = countingFetch();
-    const victim = uniqueDoc();
-    await loadBacklinkCount(victim);
-    for (let i = 0; i < CONTENT_CACHE_MAX_ENTRIES; i += 1) {
-      await loadBacklinkCount(uniqueDoc());
-    }
-    await loadBacklinkCount(victim);
-    expect(backlinkCalls.filter((path) => path === victim)).toHaveLength(2);
-  });
-
-  test('a document the counts leave out has no count, and is asked about again', async () => {
-    const asked: string[] = [];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn((_input: RequestInfo | URL, init?: RequestInit) => {
-        asked.push(...(JSON.parse(String(init?.body)) as { paths: string[] }).paths);
-        return Promise.resolve(jsonResponse({ counts: {} }));
-      }),
-    );
-    const deleted = uniqueDoc();
-
-    await expect(loadBacklinkCount(deleted)).resolves.toBeNull();
-    await expect(loadBacklinkCount(deleted)).resolves.toBeNull();
-    expect(asked).toEqual([deleted, deleted]);
-  });
-
-  test('a server without a link graph is not asked for a count', async () => {
-    const { backlinkCalls } = countingFetch();
-    setAdvertisedServerCapabilities({ linkGraph: false });
-    await expect(loadBacklinkCount(uniqueDoc())).resolves.toBeNull();
-    expect(backlinkCalls).toEqual([]);
-  });
-});
-
-describe('loadDocContent: brain API read', () => {
+describe('the preview text read: brain API read', () => {
   test('reads the target through the brain documents API, never the legacy route', async () => {
     const { requests, urls } = countingFetch();
     const documentPath = uniqueDoc();
-    await expect(loadDocContent(documentPath)).resolves.toBe(`body of ${documentPath}`);
+    await expect(readPreviewText(documentPath)).resolves.toBe(`body of ${documentPath}`);
     expect(requests).toEqual([
       {
         route: `/v1/brains/${BRAIN_ID}/documents/content`,
@@ -318,22 +229,8 @@ describe('loadDocContent: brain API read', () => {
   test('a local window that has not published its brain id reads the local brain', async () => {
     setBrowserBrainId(null);
     const { requests } = countingFetch();
-    await loadDocContent(uniqueDoc());
+    await readPreviewText(uniqueDoc());
     expect(requests.map((request) => request.brainId)).toEqual(['local']);
-  });
-
-  test('a cloud tab without a brain id makes no request, shows no excerpt and logs it once', async () => {
-    setBrowserBrainId(null);
-    vi.stubGlobal('window', { location: new URL('http://cloud.example/acme/handbook/') });
-    initializeBrainScope(brainScopeFromPath('/acme/handbook/'));
-    const { urls } = countingFetch();
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(loadDocContent(uniqueDoc())).resolves.toBe(null);
-    await expect(loadDocContent(uniqueDoc())).resolves.toBe(null);
-    expect(urls).toEqual([]);
-    expect(warn).toHaveBeenCalledExactlyOnceWith(
-      JSON.stringify({ event: 'brain-api-unavailable', reason: 'no-project-id' }),
-    );
   });
 
   test('a cloud tab reads through its brain path', async () => {
@@ -341,7 +238,7 @@ describe('loadDocContent: brain API read', () => {
     initializeBrainScope(brainScopeFromPath('/acme/handbook/'));
     const { urls } = countingFetch();
     const documentPath = uniqueDoc();
-    await loadDocContent(documentPath);
+    await readPreviewText(documentPath);
     expect(urls.map((url) => new URL(url).pathname)).toEqual([
       `/acme/handbook/v1/brains/${BRAIN_ID}/documents/content`,
     ]);
@@ -350,7 +247,7 @@ describe('loadDocContent: brain API read', () => {
   test('a Desktop local window without a brain id reads the local brain at its API origin', async () => {
     desktopLocalWindow();
     const { urls } = countingFetch();
-    await loadDocContent(uniqueDoc());
+    await readPreviewText(uniqueDoc());
     expect(urls.map((url) => `${new URL(url).origin}${new URL(url).pathname}`)).toEqual([
       `http://127.0.0.1:3210/v1/brains/${LOCAL_BRAIN_ID}/documents/content`,
     ]);
@@ -372,7 +269,7 @@ describe('loadDocContent: brain API read', () => {
     });
     const { urls } = countingFetch();
 
-    await expect(loadDocContent(uniqueDoc())).resolves.toBe('cloud body');
+    await expect(readPreviewText(uniqueDoc())).resolves.toBe('cloud body');
 
     expect(
       endpoint.requests.map((request) => [
@@ -390,7 +287,7 @@ describe('loadDocContent: brain API read', () => {
       sent.push({ scope, path: new URL(String(url)).pathname });
       return fetch(url, init);
     });
-    await loadDocContent(uniqueDoc());
+    await readPreviewText(uniqueDoc());
     expect(sent).toEqual([{ scope: 'project', path: `/v1/brains/${BRAIN_ID}/documents/content` }]);
   });
 
@@ -402,7 +299,7 @@ describe('loadDocContent: brain API read', () => {
     const previewPath = intent.kind === 'navigate' ? intent.hashPath : null;
     expect(previewPath).toBe(alias);
     countingFetch();
-    await expect(loadDocContent(alias)).resolves.toBe(`body of ${alias}`);
+    await expect(readPreviewText(alias)).resolves.toBe(`body of ${alias}`);
   });
 
   test('a newer server answer still previews the text it carries', async () => {
@@ -414,158 +311,28 @@ describe('loadDocContent: brain API read', () => {
         ),
       ),
     );
-    await expect(loadDocContent(uniqueDoc())).resolves.toBe('newer body');
+    await expect(readPreviewText(uniqueDoc())).resolves.toBe('newer body');
   });
 });
 
-describe('loadDocContent: failures keep the preview without an excerpt', () => {
-  const failures: Array<[string, () => Promise<Response>, string, number | string]> = [
-    [
-      'a missing document',
-      () =>
-        Promise.resolve(jsonResponse({ code: 'NOT_FOUND', message: 'Document not found' }, 404)),
-      'not-found',
-      404,
-    ],
-    [
-      'an auth failure',
-      () => Promise.resolve(jsonResponse({ code: 'UNAUTHORIZED', message: 'Sign in' }, 401)),
-      'unauthorized',
-      401,
-    ],
-    [
-      'a gateway outage page',
-      () => Promise.resolve(new Response('<html>Bad gateway</html>', { status: 502 })),
-      'network',
-      502,
-    ],
-    [
-      'an unreachable server',
-      () => Promise.reject(new TypeError('fetch failed')),
-      'network',
-      'fetch failed',
-    ],
-  ];
-
+describe('the preview text read: an answer without readable text', () => {
   test.each([
     ['text that is not a string', documentContent('x.md', 42)],
     ['no text at all', documentContent('x.md', undefined)],
-  ])(
-    'an answer with %s is reported as an answer this build cannot read and is retried next time',
-    async (_label, answer) => {
-      const { attempts } = failingFetch(() => Promise.resolve(jsonResponse(answer)));
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const documentPath = uniqueDoc();
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      expect(attempts).toEqual([documentPath, documentPath]);
-      expect(warn).toHaveBeenCalledTimes(2);
-      expect(warn).toHaveBeenCalledWith(
-        '[link-preview] public API response this build cannot read',
-        {
-          procedure: 'brains.documents.content.lookup',
-          status: null,
-          fields: ['content'],
-        },
-      );
-    },
-  );
-
-  test.each(failures)(
-    '%s resolves to null, warns, and is retried next time',
-    async (_label, failure, kind, detail) => {
-      const { attempts } = failingFetch(failure);
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const documentPath = uniqueDoc();
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      expect(attempts).toEqual([documentPath, documentPath]);
-      expect(warn).toHaveBeenCalledWith('[link-preview] internal doc read failed:', kind, detail);
-    },
-  );
-
-  test.each([
-    [
-      'its web app shell',
-      () =>
-        Promise.resolve(
-          new Response('<!doctype html><div id="root"></div>', {
-            status: 200,
-            headers: { 'content-type': 'text/html; charset=utf-8' },
-          }),
-        ),
-      200,
-    ],
-    [
-      'its own not-found problem',
-      () =>
-        Promise.resolve(
-          new Response(
-            JSON.stringify({ type: 'urn:ok:error:not-found', title: 'Not found.', status: 404 }),
-            { status: 404, headers: { 'content-type': 'application/problem+json' } },
-          ),
-        ),
-      404,
-    ],
-  ])(
-    'a local server without the /v1 brain routes that answers with %s is reported as needing a restart',
-    async (_label, failure, status) => {
-      desktopLocalWindow();
-      const { attempts } = failingFetch(failure);
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const reported = vi.fn();
-      const stop = onServerWithoutBrainApi(reported);
-      const documentPath = uniqueDoc();
-
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      await expect(loadDocContent(documentPath)).resolves.toBe(null);
-      stop();
-
-      expect(attempts).toEqual([documentPath, documentPath]);
-      expect(reported).toHaveBeenCalledOnce();
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        JSON.stringify({
-          event: 'brain-api-server-outdated',
-          procedure: 'brains.documents.content.lookup',
-          source: 'gateway',
-          status,
-        }),
-      );
-    },
-  );
-
-  test.each([500, 502, 503, 429, 401, 403])(
-    'a local server answering with a %i page is an ordinary failure, not an outdated server',
-    async (status) => {
-      desktopLocalWindow();
-      failingFetch(() =>
-        Promise.resolve(
-          new Response('<!doctype html><title>page</title>', {
-            status,
-            headers: { 'content-type': 'text/html; charset=utf-8' },
-          }),
-        ),
-      );
-      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      const reported = vi.fn();
-      const stop = onServerWithoutBrainApi(reported);
-
-      await expect(loadDocContent(uniqueDoc())).resolves.toBe(null);
-      stop();
-
-      expect(reported).not.toHaveBeenCalled();
-      expect(warn).toHaveBeenCalledExactlyOnceWith(
-        '[link-preview] internal doc read failed:',
-        expect.any(String),
-        status,
-      );
-    },
-  );
-
-  test('an aborted read resolves to null without a warning', async () => {
-    failingFetch(() => Promise.reject(new DOMException('aborted', 'AbortError')));
+  ])('%s has nothing to preview, and is reported as unreadable', async (_label, answer) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => jsonResponse(answer)),
+    );
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await expect(loadDocContent(uniqueDoc())).resolves.toBe(null);
-    expect(warn).not.toHaveBeenCalled();
+    await expect(readPreviewText(uniqueDoc())).resolves.toBe(null);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      '[link-preview] public API response this build cannot read',
+      {
+        procedure: 'brains.documents.content.lookup',
+        status: null,
+        fields: ['content'],
+      },
+    );
   });
 });

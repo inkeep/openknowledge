@@ -13,7 +13,7 @@ import {
 import { installWebStorageInNode } from '@/editor/stored-names.test-helper';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients } from '@/lib/data/clients/web-clients';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { notePageAccountChanged } from '@/lib/page-account';
 import { cloudAccountRef } from '@/lib/storage-scope';
 import {

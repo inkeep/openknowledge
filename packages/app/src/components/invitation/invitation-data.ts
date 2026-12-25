@@ -3,7 +3,7 @@ import { isUnauthorized } from '@/components/launcher/web-launcher-data';
 import { SETUP_PATH, type SetupNotice } from '@/components/setup/setup-workspace';
 import { siteAddress } from '@/lib/app-route';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import {
   type ClassifiedAnswerFailure,
   classifyInvitationAnswerFailure,

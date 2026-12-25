@@ -186,19 +186,10 @@ function retainedContextDepth(path: string, documentPaths: string[]) {
   );
   expect(appMainEffectCallbacks).toHaveLength(1);
 
-  const headingsQueryPath = (hash: string | undefined): string | undefined => {
-    if (!hash?.includes('"ok","page-headings",')) return undefined;
-    const key: unknown = JSON.parse(hash);
-    if (!Array.isArray(key)) return undefined;
-    const family = key.findIndex(
-      (part, index) => part === 'ok' && key[index + 1] === 'page-headings',
-    );
-    if (family < 1) return undefined;
-    const documentPath = key.at(-1);
-    return typeof documentPath === 'string' && documentPaths.includes(documentPath)
-      ? documentPath
+  const headingsQueryPath = (hash: string | undefined): string | undefined =>
+    hash?.includes('"documents","headings","list"')
+      ? documentPaths.find((path) => hash.includes(`"path":${JSON.stringify(path)}`))
       : undefined;
-  };
   const queryRoots = new Map<string, number[]>();
   for (let index = 0; index < nodeCount; index++) {
     if (nodeType(index) !== 'object') continue;

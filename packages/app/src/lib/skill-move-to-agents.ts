@@ -18,11 +18,13 @@ import {
   subscribeToSkillsChanged,
 } from '@/lib/documents-events';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
+import { unconfirmedSkillChangeGuidance } from '@/lib/public-api-guidance';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { SKILL_NAME_TAKEN } from '@/lib/skill-install-messages';
 import { skillHostRootDir } from '@/lib/skill-scope';
 import { installSkill, type SkillInstallRefusalReason } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 type SkillMoveState =
   | { readonly kind: 'idle' }
@@ -166,16 +168,9 @@ export async function moveSkillToAgents(skill: SkillsListEntry): Promise<void> {
     root: renderFilePath(root),
   };
   const moving = hostsToMove(skill);
-  const host =
-    skill.scope === 'project' && skill.conflictHosts?.length
-      ? locateServedSkillPath(skill.path)?.host
-      : undefined;
   setState(key, MOVING);
   beginSkillRelocation(skill.scope, name);
-  const result = await installSkill(
-    { scope: skill.scope, name, ...(host === undefined ? {} : { host }), source: 'agents' },
-    requestScope,
-  );
+  const result = await installSkill({ scope: skill.scope, name }, requestScope);
   const relocated =
     !requestScope.signal.aborted &&
     (result.ok
@@ -223,6 +218,17 @@ export async function moveSkillToAgents(skill: SkillsListEntry): Promise<void> {
       detail: [result.error, result.detail].filter(Boolean).join(' '),
       retryable: false,
     });
+    return;
+  }
+  if (!result.ok && result.unconfirmed) {
+    setState(key, {
+      kind: 'failed',
+      sentences: [msg`Could not confirm the change. Check Skills before trying again.`],
+      content: unconfirmedSkillChangeGuidance(),
+      retryable: true,
+      from: moveSignature(skill),
+    });
+    showUnconfirmedSkillChange(name);
     return;
   }
   const reason = result.ok ? 'changed' : result.reason;

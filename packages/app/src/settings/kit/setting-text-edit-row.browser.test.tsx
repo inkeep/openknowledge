@@ -2,7 +2,7 @@ import { brainIdOnWire } from '@inkeep/openknowledge-core/names';
 import { act, screen } from '@testing-library/react';
 import { expect, test } from 'vitest';
 import { z } from 'zod';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import type { SettingsApiBrainSettingsSeed } from '@/lib/data/settings-api.test-helper';
 import {
   deviceBrainIdentity,
@@ -96,7 +96,7 @@ test('a text setting under a scalar group shows the repair without an edit or re
       },
     },
   });
-  act(() => invalidateChannelResources(['settings']));
+  act(() => refreshChannelReads(['settings']));
   const row = await screen.findByRole('group', { name: 'Folder' });
   expect(row).toHaveAccessibleDescription(
     "./{{filename}}.assets The saved value can't be used, so the default is in effect. To change this setting, fix line 2, column 1 of config.yml.",

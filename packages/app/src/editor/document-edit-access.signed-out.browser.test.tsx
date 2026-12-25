@@ -1,11 +1,12 @@
+import { skipToken } from '@tanstack/react-query';
 import { act } from '@testing-library/react';
 import { beforeAll, describe, expect, test, vi } from 'vitest';
 import { endPageAccountSession } from '@/lib/page-account';
 import { enter, resetEditAccessInputsAround, STATES } from './document-edit-access.test-helper';
 
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
-  useResource: () => undefined,
+vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/share/share-reads')>()),
+  shareBrainReadOptions: () => ({ queryKey: ['no-brain-usage'], queryFn: skipToken }),
 }));
 
 resetEditAccessInputsAround();

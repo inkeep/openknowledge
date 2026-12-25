@@ -20,14 +20,13 @@ import { mentionPersonMatches } from '@/editor/mentions/mention-discovery';
 import { brainDirectoryScope, subscribeBrainDirectoryScope } from '@/lib/brain-directory-scope';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
-import { queryClient } from '@/lib/data/query-client';
-import { useResourceQuery } from '@/lib/data/resource';
 import {
   candidatesWithWorkspaceAccess,
   needsWorkspaceCandidates,
-  useCurrentMentionPeople,
-  workspaceMentionIds,
-} from '@/lib/data/resources/mention-people';
+  useMentionPeople,
+  useWorkspaceMentionIds,
+} from '@/lib/data/mention-people';
+import { queryClient } from '@/lib/data/query-client';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
 
 export function CommandPaletteMentionResults({
@@ -42,9 +41,9 @@ export function CommandPaletteMentionResults({
   onOpenDoc: (entry: BrainSearchEntry) => void;
 }) {
   const { t } = useLingui();
-  const people = useResourceQuery(useCurrentMentionPeople(), {});
+  const people = useMentionPeople();
   const needsWorkspace = needsWorkspaceCandidates(people.data);
-  const workspace = useResourceQuery(workspaceMentionIds, { enabled: needsWorkspace });
+  const workspace = useWorkspaceMentionIds({ enabled: needsWorkspace });
   const candidates =
     people.data === undefined ? [] : candidatesWithWorkspaceAccess(people.data, workspace.data);
   const filter = picked === null ? null : pickedValueFilter(query, mentionPersonQuery(picked));

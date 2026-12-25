@@ -1,5 +1,7 @@
 import { HocuspocusProvider } from '@hocuspocus/provider';
+import { canonicalCloudBrainPath } from '@inkeep/openknowledge-core/cloud-brain-url';
 import { LINEAGE_DOC_ID_KEY } from '@inkeep/openknowledge-core/constants/doc-lifecycle';
+import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import { brainCapabilities } from '@inkeep/openknowledge-core/public-api';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
@@ -20,7 +22,8 @@ import {
   SARAH,
 } from '@/components/share/share-api.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
-import { initializeBrainScope } from '@/lib/brain-scope';
+import { enterBrain, initializeBrainScope } from '@/lib/brain-scope';
+import { pageCloudServer } from '@/lib/data/clients/web-clients';
 import { loadShareBrain, shareAccountClients } from '@/lib/share/share-reads';
 import { UNCONNECTED_SOCKET } from '@/test-utils/hocuspocus-provider.test-helper';
 import { brainActionOptions, brainAudienceChange } from './brain-actions';
@@ -43,6 +46,11 @@ const scope: SettingsLayerScope<'project'> = {
   brainId: BRAIN_ID,
   brainPath: BRAIN_PATH,
 };
+
+function issued<T>(value: T | undefined): T {
+  if (value === undefined) throw new Error('the fixture value was refused');
+  return value;
+}
 
 interface Scenario {
   readonly name: string;
@@ -85,6 +93,15 @@ beforeEach(() => {
   i18n.loadAndActivate({ locale: 'en', messages: {} });
   queryClient.clear();
   initializeBrainScope({ brainPath: BRAIN_PATH });
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server: pageCloudServer(), accountId: SARAH.userId },
+      workspaceId: 'ws_inkeep',
+      brainId: issued(parseCloudBrainId(BRAIN_ID)),
+    },
+    name: 'Launch',
+  });
   setBrowserBrainId(BRAIN_ID);
   bindBrowserBrainPrincipal({
     id: SARAH.userId,
@@ -147,7 +164,11 @@ for (const scenario of scenarios) {
         audience = target;
         return Response.json({ brainId: BRAIN_ID, audience: target });
       }
-      return replies[audience].fetch(request);
+      const address = new URL(request.url);
+      const served = `${canonicalCloudBrainPath(BRAIN_ID)}/v1/`;
+      if (address.pathname.startsWith(served))
+        address.pathname = address.pathname.replace(served, `${BRAIN_PATH}/v1/`);
+      return replies[audience].fetch(new Request(address, request));
     });
     const document = new Y.Doc();
     onTestFinished(() => document.destroy());

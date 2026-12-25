@@ -15,12 +15,12 @@ import {
   shownCollaborationAddress,
   useShownBrain,
 } from '@/lib/brain-scope';
-import { readShownBrainServer } from '@/lib/brain-server-facts';
 import { defaultCollabWsUrl } from '@/lib/cc1';
 import { CLOUD_CREATION_SETTLES_WITHIN_MS } from '@/lib/cloud-creation-window';
 import { getCollaborationLiveness } from '@/lib/collaboration-liveness-runtime';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { readEndpointReleaseFloor } from '@/lib/release-floor-recheck';
+import { readOpeningServer } from '@/lib/server-info-read';
 import { setServerSkillMoves } from '@/lib/server-skill-moves';
 import '@/lib/desktop-bridge-types';
 
@@ -309,7 +309,7 @@ interface LiveCloudCollabUrl {
 }
 
 function applyServedBrainFacts(signal: AbortSignal): void {
-  readShownBrainServer(signal).then(
+  readOpeningServer().then(
     (facts) => {
       if (signal.aborted) return;
       setCommentsAvailable(facts.serves.comments);

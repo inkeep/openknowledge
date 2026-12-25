@@ -1209,7 +1209,7 @@ export async function fetchSkillsList(server: TestServer): Promise<Response> {
   if (!brain.ok) return brain;
   const global = await globalSkills(server);
   if (!global.ok) return global;
-  const brainListed = storedSkillsList(await brain.json());
+  const brainListed = storedSkillsList(await brain.json(), 'project');
   return Response.json({
     ...brainListed,
     skills: [...brainListed.skills, ...storedSkillsList(await global.json(), 'global').skills],

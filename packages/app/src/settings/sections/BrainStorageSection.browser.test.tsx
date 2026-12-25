@@ -9,7 +9,7 @@ import {
   markDocRefusedForStorage,
   resetBrainStorageStoreForTests,
 } from '@/lib/brain-storage-store';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainOnlyBytes,
@@ -720,7 +720,7 @@ describe('largest items', () => {
     await region('Brain capacity');
     const brainReads = sent(h.fake, 'brains.get').length;
     const workspaceReads = sent(h.fake, 'workspaces.get').length;
-    act(() => invalidateChannelResources(['capacity']));
+    act(() => refreshChannelReads(['capacity']));
     await vi.waitFor(() => {
       expect(sent(h.fake, 'brains.get').length).toBeGreaterThan(brainReads);
       expect(sent(h.fake, 'workspaces.get').length).toBeGreaterThan(workspaceReads);

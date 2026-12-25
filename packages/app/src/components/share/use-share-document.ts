@@ -7,8 +7,8 @@ import { useCommentDocumentId } from '@/comments/document-id';
 import { usePublishDocument } from '@/components/publish/PublishSite';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { brainCan } from '@/lib/brain-capabilities';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { useResourceQuery } from '@/lib/data/resource';
 import {
   brainMembersReadOptions,
   workspaceActiveMembersReadOptions,
@@ -27,10 +27,10 @@ import type { ShareTarget } from '@/lib/share/share-actions';
 import { shareMode } from '@/lib/share/share-mode';
 import {
   type DirectoryMember,
-  documentAccess,
-  documentInvitations,
+  documentAccessReadOptions,
+  documentInvitationsReadOptions,
   shareAccountClients,
-  shareWorkspaces,
+  shareWorkspacesReadOptions,
   useShareBrain,
 } from '@/lib/share/share-reads';
 import { useStudioPaths } from '@/lib/studio-doc-views';
@@ -97,9 +97,25 @@ export function useShareDocument(documentPath: string | null, provider: Hocuspoc
     return () => markHidden(documentPath);
   }, [publishShown, documentPath]);
   const sharing = mode === 'share' && documentId !== null;
-  const access = useResourceQuery(documentAccess, { enabled: sharing }, documentId ?? '');
-  const invitations = useResourceQuery(documentInvitations, { enabled: sharing }, documentId ?? '');
-  const workspaces = useResourceQuery(shareWorkspaces, { enabled: mode === 'share' });
+  const scope = useBrainReadScope();
+  const access = useQuery(
+    { ...documentAccessReadOptions(scope, documentId ?? ''), enabled: sharing },
+    queryClient,
+  );
+  const invitations = useQuery(
+    {
+      ...documentInvitationsReadOptions(scope, {
+        workspaceId: brain.data?.workspaceId ?? '',
+        documentId: documentId ?? '',
+      }),
+      enabled: sharing,
+    },
+    queryClient,
+  );
+  const workspaces = useQuery(
+    { ...shareWorkspacesReadOptions(scope), enabled: mode === 'share' },
+    queryClient,
+  );
   const workspace = workspaces.data?.find((entry) => entry.id === brain.data?.workspaceId);
   const workspaceKind =
     workspace === undefined ? null : (knownWorkspaceKind(workspace.kind) ?? null);

@@ -20,14 +20,15 @@ import { machineSkillsHidden } from '@/lib/device-skills';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { subscribeToReturn } from '@/lib/return-refresh';
 import { useCanChangeSkillsIn } from '@/lib/skill-change-access';
+import type { StoredSkillFile } from '@/lib/skill-operations';
 import {
   checkSkillFileText,
   loadSkillFileText,
   type SkillFileCheck,
-  type StoredSkillFile,
   writeSkillFile,
 } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 import { useFileWriteKey } from '@/lib/use-file-write-key';
 
 const MARKDOWN_EXTENSIONS = new Set(['md', 'mdx']);
@@ -241,6 +242,11 @@ export function SkillFileViewer({
       if (result.conflict === true) {
         setSaveFailed(false);
         setDraft((current) => (current === null ? current : { ...current, stale: true }));
+        return;
+      }
+      if (result.unconfirmed) {
+        setSaveFailed(false);
+        showUnconfirmedSkillChange(name);
         return;
       }
       const file = <EntityName>{fileName}</EntityName>;

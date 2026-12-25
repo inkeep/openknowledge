@@ -1,19 +1,21 @@
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import type { DeviceSkill } from '@/lib/device-skills.test-helper';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import * as api from '@/lib/skills-api';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+  skillsPage,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { useCreateBlankSkill } from './use-create-blank-skill';
 import { useOpenSkill } from './use-open-skill';
 import { useReconcileSkillTabs } from './use-reconcile-skill-tabs';
 import { useSkills } from './use-skills';
-
-const brain = vi.hoisted(() => ({ callBrainSkills: vi.fn() }));
-
-vi.mock('@/lib/brain-api-fetch', () => ({
-  callBrainSkills: brain.callBrainSkills,
-}));
 
 const openTarget = vi.fn();
 const closeDocument = vi.fn();
@@ -28,77 +30,37 @@ vi.mock('@/editor/DocumentContext', () => ({
   }),
 }));
 
-interface Entry {
-  name: string;
-  scope: 'project';
-  path: string;
-  installed: true;
-  hosts: string[];
-  hubOffered: true;
-}
+const entry = (name: string, hosts: string[] = ['claude']): DeviceSkill =>
+  brainSkill(name, { path: `.claude/skills/${name}/SKILL.md`, hosts });
 
-const entry = (name: string, hosts: string[] = ['claude']): Entry => ({
-  name,
-  scope: 'project',
-  path: `.claude/skills/${name}/SKILL.md`,
-  installed: true,
-  hosts,
-  hubOffered: true,
-});
+let listed: DeviceSkill[] = [];
+let refusal: (() => Response) | null = null;
+let brain: BrainStandIn;
 
-let listed: Entry[] = [];
-let listStatus = 200;
-interface BrainRequest {
-  operation: string;
-  query?: Record<string, string>;
-  body?: Record<string, unknown>;
-}
-
-const requests: BrainRequest[] = [];
-
-function brainServer() {
-  brain.callBrainSkills.mockImplementation(
-    async (operation: string, { query, body }: Omit<BrainRequest, 'operation'> = {}) => {
-      requests.push({ operation, query, body });
-      if (operation === 'list') {
-        if (listStatus !== 200)
-          return Response.json(
-            { type: 'about:blank', title: 'Feature disabled', status: listStatus },
-            { status: listStatus },
-          );
-        return Response.json({ skills: listed, truncated: false });
-      }
-      if (operation === 'replace' && body !== undefined) {
-        listed = [...listed, entry(String(body.name))];
-        return Response.json({
-          warnings: [],
-          path: `.claude/skills/${body.name}/SKILL.md`,
-        });
-      }
-      if (operation === 'moveToAgents' && body !== undefined) {
-        listed = listed.map((e) =>
-          e.name === body.name ? { ...e, hosts: body.targets as string[] } : e,
-        );
-        return Response.json({ hosts: body.targets, scripts: false, warnings: [] });
-      }
-      if (operation === 'delete') {
-        const name = query?.name;
-        listed = listed.filter((e) => e.name !== name);
-        return Response.json({ existed: true, path: `.claude/skills/${name}`, warnings: [] });
-      }
-      if (operation === 'import' && body !== undefined) {
-        listed = [...listed, entry(String(body.skill))];
-        return Response.json({
-          name: body.skill,
-          scope: 'project',
-          path: `.claude/skills/${body.skill}/SKILL.md`,
-          hosts: ['claude'],
-          warnings: [],
-        });
-      }
-      return new Response(null, { status: 404 });
-    },
-  );
+function brainServer(): void {
+  brain = serveBrain();
+  brain.answer('brains.skills.list', () => refusal?.() ?? skillsPage(listed));
+  brain.answer('brains.skills.replace', (request) => {
+    const created = entry(new URL(request.url).pathname.split('/').at(-1) ?? '');
+    listed = [...listed, created];
+    return created;
+  });
+  brain.answer('brains.skills.moveToAgents', () => {
+    const [moved, ...rest] = listed;
+    if (moved === undefined) return refuse('NOT_FOUND', 'Skill not found.');
+    const linked = { ...moved, hosts: ['agents', 'claude'], symlinkedHosts: ['claude'] };
+    listed = [linked, ...rest];
+    return { ...linked, moved: true };
+  });
+  brain.answer('brains.skills.import', async (request) => {
+    const { skill }: { skill: string } = await request.json();
+    listed = [...listed, entry(skill)];
+    return { ...entry(skill), outcome: 'created' };
+  });
+  brain.answer('brains.skills.delete', () => {
+    listed = listed.filter(({ name }) => name !== 'pdf');
+    return { existed: true, skill: null, trashEntry: null };
+  });
 }
 
 function Probe() {
@@ -121,8 +83,7 @@ describe('Skills Studio data on the text-only runtime', () => {
     switchBrainScope(getBrainScope());
     setBrainRuntime(true);
     listed = [entry('pdf')];
-    listStatus = 200;
-    requests.length = 0;
+    refusal = null;
     openTarget.mockClear();
     closeDocument.mockClear();
     openTabs = [];
@@ -133,23 +94,22 @@ describe('Skills Studio data on the text-only runtime', () => {
     cleanup();
     setBrainRuntime(false);
     switchBrainScope(getBrainScope());
-    brain.callBrainSkills.mockReset();
   });
 
   test('the skills list loads from the project server instead of staying switched off', async () => {
     renderWithI18n(<Probe />);
     await waitFor(() => expect(shown()).toBe('ready:pdf@claude'));
-    expect(requests.filter((r) => r.operation === 'list')).toHaveLength(1);
+    expect(brain.sent('brains.skills.list')).toHaveLength(1);
   });
 
   test('a server without skill routes (501) reads as no skills, not as a broken response', async () => {
-    listStatus = 501;
+    refusal = () => refuse('NOT_IMPLEMENTED', 'Feature disabled');
     renderWithI18n(<Probe />);
     await waitFor(() => expect(shown()).toBe('ready:'));
   });
 
   test('a server error other than 501 still surfaces as an error', async () => {
-    listStatus = 500;
+    refusal = () => refuse('INTERNAL_SERVER_ERROR', 'Broken');
     renderWithI18n(<Probe />);
     await waitFor(() => expect(shown()?.startsWith('error:')).toBe(true));
   });
@@ -170,16 +130,13 @@ describe('Skills Studio data on the text-only runtime', () => {
     await act(async () => {
       await create?.('project', { name: 'notes', description: 'Take notes.' });
     });
-    expect(requests.find((r) => r.operation === 'replace')).toEqual({
-      operation: 'replace',
-      body: {
-        scope: 'project',
-        name: 'notes',
+    expect(brain.sent('brains.skills.replace').map(({ body }) => body)).toEqual([
+      {
         createOnly: true,
         frontmatter: { name: 'notes', description: 'Take notes.' },
         body: '',
       },
-    });
+    ]);
     await waitFor(() => expect(shown()).toBe('ready:pdf@claude,notes@claude'));
     expect(openTarget).toHaveBeenCalledWith(
       {
@@ -228,44 +185,31 @@ describe('Skills Studio data on the text-only runtime', () => {
     expect(closeDocument).not.toHaveBeenCalledWith('.claude/skills/pdf/SKILL.md');
   });
 
-  test('install as copy, import and delete call the project-server routes and the list follows each write', async () => {
+  test("a move to .agents, an import and a delete reach the brain's server and the list follows each write", async () => {
     renderWithI18n(<Probe />);
     await waitFor(() => expect(shown()).toBe('ready:pdf@claude'));
 
     await act(async () => {
-      expect(
-        (
-          await api.installSkill({
-            scope: 'project',
-            name: 'pdf',
-            targets: ['claude', 'cursor', 'agents'],
-          })
-        ).ok,
-      ).toBe(true);
+      expect((await api.installSkill({ scope: 'project', name: 'pdf' })).ok).toBe(true);
     });
-    expect(requests.find((request) => request.operation === 'moveToAgents')).toMatchObject({
-      operation: 'moveToAgents',
-      body: { scope: 'project', name: 'pdf', targets: ['claude', 'cursor', 'agents'] },
-    });
-    await waitFor(() => expect(shown()).toBe('ready:pdf@claude+cursor+agents'));
+    expect(brain.sent('brains.skills.moveToAgents')).toHaveLength(1);
+    await waitFor(() => expect(shown()).toBe('ready:pdf@agents+claude'));
 
     await act(async () => {
       expect(
         (await api.importSkill({ source: 'acme/skills', skill: 'lint', scope: 'project' })).ok,
       ).toBe(true);
     });
-    expect(requests.find((r) => r.operation === 'import')).toMatchObject({
-      body: { source: 'acme/skills', skill: 'lint', scope: 'project' },
-    });
-    await waitFor(() => expect(shown()).toBe('ready:pdf@claude+cursor+agents,lint@claude'));
+    expect(brain.sent('brains.skills.import').map(({ body }) => body)).toEqual([
+      { source: 'acme/skills', skill: 'lint' },
+    ]);
+    await waitFor(() => expect(shown()).toBe('ready:pdf@agents+claude,lint@claude'));
 
     await act(async () => {
-      expect((await api.deleteSkill('project', 'pdf', {})).ok).toBe(true);
+      const copy = { host: undefined, path: '.claude/skills/pdf/SKILL.md' };
+      expect((await api.deleteSkill('project', 'pdf', copy)).ok).toBe(true);
     });
-    expect(requests.find((r) => r.operation === 'delete')?.query).toEqual({
-      name: 'pdf',
-      scope: 'project',
-    });
+    expect(brain.sent('brains.skills.delete')).toHaveLength(1);
     await waitFor(() => expect(shown()).toBe('ready:lint@claude'));
   });
 });

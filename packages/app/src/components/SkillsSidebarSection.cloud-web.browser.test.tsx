@@ -16,6 +16,14 @@ import {
 } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+  skillRecord,
+  skillsPage,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { PersonalSettingsTestProvider } from '@/test-utils/personal-settings.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -25,10 +33,6 @@ cloudWebMark.content = CLOUD_WEB_SHELL_META_CONTENT;
 document.head.prepend(cloudWebMark);
 
 vi.mock('next-themes', () => ({ useTheme: () => ({ resolvedTheme: 'light' }) }));
-vi.mock('@/lib/brain-api-fetch', () => ({
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string) => fetch(`brain:${operation}`),
-}));
 let activePath: string | null = null;
 vi.mock('@/editor/DocumentContext', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/editor/DocumentContext')>();
@@ -70,24 +74,20 @@ const claudeSkill: SkillsListEntry = {
   hosts: ['claude'],
 };
 
-const originalFetch = globalThis.fetch;
-const requested: string[] = [];
-let answer: () => Response = () => Response.json({ skills: [], truncated: false });
+let brain: BrainStandIn;
+type Answer = Response | ReturnType<typeof skillsPage>;
+let answer: () => Answer | Promise<Answer>;
+const rows = (...skills: SkillsListEntry[]) => skillsPage(skills.map(skillRecord));
 
 beforeEach(() => {
   activePath = null;
-  requested.length = 0;
-  answer = () => Response.json({ skills: [agentsSkill, claudeSkill], truncated: false });
-  globalThis.fetch = (async (input: RequestInfo | URL) => {
-    const url = String(input);
-    requested.push(url);
-    return answer();
-  }) as typeof fetch;
+  answer = () => rows(agentsSkill, claudeSkill);
+  brain = serveBrain();
+  brain.answer('brains.skills.list', () => answer());
 });
 
 afterEach(() => {
   cleanup();
-  globalThis.fetch = originalFetch;
   localStorage.removeItem('ok-skills-dock-expanded-v1');
   setBrowserBrainId(null);
   switchBrainScope({ brainPath: null });
@@ -178,7 +178,7 @@ describe('Skills Studio on the Cloud web app', () => {
         hosts: ['agents'],
       };
     });
-    answer = () => Response.json({ skills: many, truncated: false });
+    answer = () => rows(...many);
     await openDockAs('editor');
     await waitFor(() => expect(shownRow('Brain/skill-00/')).not.toBeNull());
 
@@ -216,8 +216,9 @@ describe('Skills Studio on the Cloud web app', () => {
     await openDockAs('editor');
     await waitFor(() => expect(shownRow('Brain/release-notes/')).not.toBeNull());
 
-    expect(requested.length).toBeGreaterThan(0);
-    expect(requested.filter((url) => url !== 'brain:list')).toEqual([]);
+    expect([...new Set(brain.requests.map(({ operation }) => operation))]).toEqual([
+      'brains.skills.list',
+    ]);
   });
 
   test('a viewer sees the skills but no way to create or add one', async () => {
@@ -229,7 +230,7 @@ describe('Skills Studio on the Cloud web app', () => {
   });
 
   test('a brain with no skills says so and offers New skill and Explore', async () => {
-    answer = () => Response.json({ skills: [], truncated: false });
+    answer = () => rows();
     await openDockAs('editor');
 
     const empty = await screen.findByTestId('skills-empty-state');
@@ -242,7 +243,7 @@ describe('Skills Studio on the Cloud web app', () => {
     await openDockAs('editor');
     await waitFor(() => expect(shownRow('Brain/release-notes/')).not.toBeNull());
 
-    answer = () => Response.json({ skills: [agentsSkill], truncated: false });
+    answer = () => rows(agentsSkill);
     emitDocumentsChanged(['files'], { dirs: ['.claude/skills/release-notes'] });
 
     await waitFor(() => expect(shownRow('Brain/release-notes/')).toBeNull());
@@ -268,8 +269,7 @@ describe('Skills Studio on the Cloud web app', () => {
     await waitFor(() => expect(shownRow(menuRow)).not.toBeNull());
     expect(shownRow(openRow)).toBeNull();
 
-    answer = () =>
-      Response.json({ skills: [agentsSkill, claudeSkill, newSkill], truncated: false });
+    answer = () => rows(agentsSkill, claudeSkill, newSkill);
     emitDocumentsChanged(['files'], { dirs: ['.agents/skills/new-skill'] });
     await waitFor(() => expect(selectedPaths()).toEqual([openRow]));
 
@@ -280,8 +280,7 @@ describe('Skills Studio on the Cloud web app', () => {
     await waitFor(() => expect(selectedPaths()).toEqual(expect.arrayContaining(bulkRows)));
 
     const unservableSkill: SkillsListEntry = { ...claudeSkill, unservableReason: 'name_missing' };
-    answer = () =>
-      Response.json({ skills: [agentsSkill, unservableSkill, newSkill], truncated: false });
+    answer = () => rows(agentsSkill, unservableSkill, newSkill);
     emitDocumentsChanged(['files'], { dirs: ['.claude/skills/release-notes'] });
     await waitFor(() => expect(shownRow(menuRow)?.textContent).toContain('Not on MCP'));
     expect(selectedPaths()).toEqual(expect.arrayContaining(bulkRows));
@@ -302,8 +301,7 @@ describe('Skills Studio on the Cloud web app', () => {
     move.focus();
     expect(document.activeElement).toBe(move);
 
-    answer = () =>
-      Response.json({ skills: [agentsSkill, claudeSkill, newSkill], truncated: false });
+    answer = () => rows(agentsSkill, claudeSkill, newSkill);
     emitDocumentsChanged(['files'], { dirs: ['.claude/skills/release-notes'] });
     await waitFor(() => {
       const refreshed = shownRow(menuRow) ?? expect.unreachable('Missing refreshed skill row');
@@ -315,19 +313,14 @@ describe('Skills Studio on the Cloud web app', () => {
   });
 
   test('a skill whose name another agent folder also holds opens its own copy from its row', async () => {
-    const copyIn = (host: 'agents' | 'claude', other: 'agents' | 'claude'): SkillsListEntry => ({
-      name: 'tidy-notes',
-      scope: 'project',
-      path: `.${host}/skills/tidy-notes/SKILL.md`,
-      installed: true,
-      hosts: [host],
-      conflictHosts: [other],
-    });
     answer = () =>
-      Response.json({
-        skills: [copyIn('agents', 'claude'), copyIn('claude', 'agents')],
-        truncated: false,
-      });
+      skillsPage([
+        brainSkill('tidy-notes', {
+          forks: [
+            { host: 'claude', path: '.claude/skills/tidy-notes/SKILL.md', description: null },
+          ],
+        }),
+      ]);
     const startUrl = `${window.location.pathname}${window.location.search}`;
     onTestFinished(() => window.history.replaceState(null, '', startUrl));
     await openDockAs('editor');
@@ -342,14 +335,16 @@ describe('Skills Studio on the Cloud web app', () => {
   });
 
   test('a skills list that fails to load says so and lists the skills after Retry', async () => {
-    answer = () => Response.json({ message: 'Brain unavailable.' }, { status: 500 });
+    answer = () => refuse('INTERNAL_SERVER_ERROR', 'Brain unavailable.');
     await openDockAs('editor');
 
     const alert = await screen.findByRole('alert');
     expect(within(alert).getByText("Couldn't load skills.")).toBeTruthy();
 
-    answer = () => Response.json({ skills: [claudeSkill], truncated: false });
+    const readAgain = Promise.withResolvers<Answer>();
+    answer = () => readAgain.promise;
     await userEvent.click(within(alert).getByRole('button', { name: 'Retry' }));
+    readAgain.resolve(rows(claudeSkill));
     await waitFor(() => expect(shownRow('Brain/release-notes/')).not.toBeNull());
     expect(screen.queryByRole('alert')).toBeNull();
   });

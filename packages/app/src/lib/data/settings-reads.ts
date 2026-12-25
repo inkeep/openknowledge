@@ -56,7 +56,7 @@ import { pickablePeoplePage } from './workspace-people';
 
 type AccountClients = Pick<SettingsWriteClients, 'accountApi'>;
 
-const AUTHORIZED_LIST_FRESH_MS = 60_000;
+export const AUTHORIZED_LIST_FRESH_MS = 60_000;
 const PLAN_OFFERS_FRESH_MS = 300_000;
 
 function unreadableSettings(procedure: string, fields: readonly string[] = ['settings']): never {
@@ -171,9 +171,7 @@ export function workspaceListReadOptions(
   return queryOptions({
     queryKey: settingsKeys(scope.accountId).workspaces(),
     queryFn: ({ signal }) => readWorkspaces(clients, signal),
-    networkMode: 'offlineFirst',
     staleTime: AUTHORIZED_LIST_FRESH_MS,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -187,8 +185,6 @@ export function workspaceReadOptions(
       clients.accountApi.workspaces
         .get({ workspaceId: scope.workspaceId }, { signal })
         .then(knownWorkspace),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -203,8 +199,6 @@ export function workspaceUsageReadOptions(
         .get({ workspaceId: scope.workspaceId, includeUsage: true }, { signal })
         .then(knownWorkspace),
     meta: { channels: ['capacity'] },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -243,9 +237,7 @@ export function lastOpenedReadyBrainReadOptions(
         cursor = page.nextCursor;
       }
     },
-    networkMode: 'offlineFirst',
     staleTime: AUTHORIZED_LIST_FRESH_MS,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -279,8 +271,6 @@ export function largestBrainsReadOptions(
       }
     },
     getNextPageParam: (last) => last.nextCursor ?? undefined,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -297,8 +287,6 @@ export function workspaceRosterReadOptions(
           status: 'all' as const,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -325,8 +313,6 @@ export function workspaceActiveMembersReadOptions(
       );
     },
     enabled: accountId !== null,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -367,8 +353,6 @@ export function brainGuestInvitationsReadOptions(
   return queryOptions({
     queryKey: settingsKeys(scope.accountId).guestInvitations(scope.workspaceId, scope.brainId),
     queryFn: ({ signal }) => readBrainGuestInvitations(host, scope, signal),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -385,8 +369,6 @@ export function workspaceInvitationsReadOptions(
           kind: 'workspace' as const,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -405,8 +387,6 @@ export function workspaceSentInvitationsReadOptions(
           status: 'pending' as const,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -424,8 +404,6 @@ export function brainInvitationsReadOptions(
           kind: 'workspace' as const,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -441,8 +419,6 @@ export function workspaceCompanyDomainsReadOptions(
           workspaceId: scope.workspaceId,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -456,8 +432,6 @@ export function brainReadOptions(
       clients.accountApi.brains
         .get({ brainId: scope.brainId }, { signal })
         .then((brain) => onlyCloudBrain(brain)),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -479,9 +453,7 @@ export function planOffersReadOptions(
   return queryOptions({
     queryKey: settingsKeys(scope.accountId).planOffers(),
     queryFn: ({ signal }) => readPlanOffers(clients, signal),
-    networkMode: 'offlineFirst',
     staleTime: PLAN_OFFERS_FRESH_MS,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -493,9 +465,7 @@ export function planReadOptions(
   return queryOptions({
     queryKey: settingsKeys(scope.accountId).plan(planId),
     queryFn: ({ signal }) => clients.accountApi.plans.get({ planId }, { signal }),
-    networkMode: 'offlineFirst',
     staleTime: PLAN_OFFERS_FRESH_MS,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -506,8 +476,6 @@ export function invitationsForYouReadOptions(
   return queryOptions({
     queryKey: settingsKeys(scope.accountId).invitationsForYou(),
     queryFn: ({ signal }) => readInvitationsForYou(clients, signal),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -532,8 +500,6 @@ export function brainOffersReadOptions({ accountApi }: AccountClients, accountId
         .filter((item) => item.kind === 'brain')
         .filter((offer) => offer.status === 'pending');
     },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -550,8 +516,6 @@ export function fileInvitationsForYouReadOptions(
       );
       return { ...page, items: page.items.filter(isFileInvitationForYou) };
     },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -567,8 +531,6 @@ export function companyWorkspacesReadOptions(
           limit: PAGE_LIMIT_MAX,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -579,8 +541,6 @@ export function myBrainAccessReadOptions(
   return queryOptions({
     queryKey: settingsKeys(accountId).myBrainAccess(brainId),
     queryFn: ({ signal }) => accountApi.brains.myAccess.get({ brainId }, { signal }),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -593,8 +553,6 @@ export function sharedFilesReadOptions({ accountApi }: AccountClients, accountId
       );
       return { items };
     },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -609,10 +567,8 @@ export function discoveredBrainsReadOptions({ accountApi }: AccountClients, acco
           limit: PAGE_LIMIT_MAX,
         } as const),
       ),
-    networkMode: 'offlineFirst',
     staleTime: AUTHORIZED_LIST_FRESH_MS,
     refetchOnWindowFocus: 'always',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -633,10 +589,8 @@ export function workspaceBrainsReadOptions(
       noteBrainStatusChanges(client.getQueryData<typeof read>(queryKey)?.items, read.items);
       return read;
     },
-    networkMode: 'offlineFirst',
     staleTime: AUTHORIZED_LIST_FRESH_MS,
     refetchOnWindowFocus: 'always',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -655,8 +609,6 @@ export function brainUsageReadOptions(
           return brain.usage ?? null;
         }),
     meta: { channels: ['capacity'] },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -736,9 +688,7 @@ export function brainMembersReadOptions(
       return readBrainMembers(await connect(), brainId, signal);
     },
     enabled: accountId !== null,
-    networkMode: 'offlineFirst',
     staleTime: 0,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -750,9 +700,7 @@ export function brainAudienceReadOptions(
     queryKey: settingsKeys(scope.accountId).brainAudience(scope.brainId),
     queryFn: ({ signal }) =>
       clients.accountApi.brains.audience.get({ brainId: scope.brainId }, { signal }),
-    networkMode: 'offlineFirst',
     staleTime: 0,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -779,9 +727,7 @@ export function brainTransferPreviewReadOptions(
       );
     },
     enabled: target !== null,
-    networkMode: 'offlineFirst',
     staleTime: 0,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -798,8 +744,6 @@ export function brainSitePagesReadOptions(
           limit: PAGE_LIMIT_MAX,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -888,9 +832,7 @@ export function largestFilesOptions(
   return queryOptions({
     queryKey: largestFilesOfKindKey(scope, kind),
     queryFn: ({ signal }) => readLargestFiles(clients, scope, kind, signal),
-    networkMode: 'offlineFirst',
     staleTime: 0,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -906,7 +848,6 @@ export function accountSessionsReadOptions(clients: AccountClients, accountId: s
       if (!walk.complete) throw new SessionListIncomplete(knownRows(items), { cause: walk.cause });
       return { items, nextCursor: null };
     },
-    networkMode: 'offlineFirst',
     retry: retryIncompleteOnceWhileOnline,
   });
 }

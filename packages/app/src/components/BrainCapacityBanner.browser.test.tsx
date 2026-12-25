@@ -38,8 +38,7 @@ import {
   resetBrainStorageStoreForTests,
 } from '@/lib/brain-storage-store';
 import { brainUsageAt } from '@/lib/brain-usage.test-helper';
-import { queryClient } from '@/lib/data/query-client';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
 import { loadShareBrain, useShareBrain } from '@/lib/share/share-reads';
 import { bindSystemChannel, type SystemChannelBinding } from '@/lib/system-channel-liveness';
 import { BrainSettingsOpenerContext, type OpenBrainSettings } from '@/settings/open-brain-settings';
@@ -171,7 +170,7 @@ function renderBanner(banner: ReactElement = <BrainCapacityBanner />) {
 }
 
 function signalCapacity(): void {
-  act(() => invalidateChannelResources(['capacity']));
+  act(() => refreshChannelReads(['capacity']));
 }
 
 const dismissals = () =>
@@ -573,7 +572,7 @@ describe('keeping the banner current', () => {
     const readsOnOpen = fetchMock.mock.calls.length;
 
     serve(brainRead(9.6 * GB));
-    act(() => invalidateChannelResources(['capacity', 'project-authorization']));
+    act(() => refreshChannelReads(['capacity', 'project-authorization']));
     await screen.findByTestId(FULL);
     await settleQueries();
     expect([readsOnOpen, fetchMock.mock.calls.length - readsOnOpen]).toEqual([1, 1]);
@@ -607,7 +606,7 @@ describe('keeping the banner current', () => {
     await screen.findByTestId(WARNING);
 
     serve(brainRead(9.6 * GB));
-    act(() => invalidateChannelResources(['files', 'graph']));
+    act(() => refreshChannelReads(['files', 'graph']));
     await settleQueries();
     expect(usageReads()).toBe(1);
 

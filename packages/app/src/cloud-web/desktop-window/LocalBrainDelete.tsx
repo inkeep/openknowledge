@@ -197,8 +197,6 @@ function LocalBrainDeletion({
 
   const deletion = useMutation({
     mutationKey: deletionKey(brainId),
-    networkMode: 'always',
-    retry: false,
     onError: (error) => {
       console.warn('[local-brain-delete] could not confirm deletion', error);
     },
@@ -261,8 +259,6 @@ function LocalBrainDeletion({
   });
 
   const check = useMutation({
-    networkMode: 'always',
-    retry: false,
     mutationFn: () => localBrainsBridge().checkBrainDeletion({ brainId }),
     onSuccess: (answer) => {
       if (answer.kind === 'absent') {

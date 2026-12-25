@@ -1,6 +1,7 @@
 import { isCloudBrainPath, parseCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
 import type { DocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { t } from '@lingui/core/macro';
+import { useQuery } from '@tanstack/react-query';
 import type { BrainAccessClassification } from '@/cloud-web/brain-access';
 import { presentedBrainAccessAt, usePresentedBrainAccessAt } from '@/cloud-web/file-access';
 import { toast } from '@/lib/toast';
@@ -8,13 +9,14 @@ import { brainAddressOfRoute } from './app-route';
 import { getCloudBrain, getControlPlane } from './brain-capabilities';
 import { getBrainScope, shownServerOrigin } from './brain-scope';
 import { copyLinkWithToast } from './copy-text-with-toast';
+import { pageBrainReadScope, useBrainReadScope } from './data/brain-read-scope';
 import type { CloudBrainRef } from './data/clients/clients';
-import { loadResource, useResource, useResourceQuery } from './data/resource';
+import { queryClient } from './data/query-client';
 import { hashFromDocOrArtifactName, hashFromDocPath } from './doc-hash';
 import {
   loadCloudBrainShareAddress,
   loadShareBrain,
-  shareWorkspaces,
+  shareWorkspacesReadOptions,
   useShareBrain,
 } from './share/share-reads';
 
@@ -46,10 +48,15 @@ function browserBrainAddress(
   return { workspace, brain: access?.kind === 'member' ? access.brain.alias : brain };
 }
 
+function useShareWorkspaces(enabled: boolean) {
+  const scope = useBrainReadScope();
+  return useQuery({ ...shareWorkspacesReadOptions(scope), enabled }, queryClient);
+}
+
 export function useDocumentLinkAddress(): BrainAddress | null {
   const desktop = desktopCloudBrain() !== null;
   const brain = useShareBrain({ enabled: desktop }).data;
-  const workspaces = useResource(shareWorkspaces, { enabled: desktop });
+  const workspaces = useShareWorkspaces(desktop).data;
   const path = getBrainScope().brainPath;
   const access = usePresentedBrainAccessAt(path);
   return desktop ? brainAddressOf(brain, workspaces) : browserBrainAddress(path, access);
@@ -58,7 +65,7 @@ export function useDocumentLinkAddress(): BrainAddress | null {
 export function useDocumentLinkAddressPending(): boolean {
   const desktop = desktopCloudBrain() !== null;
   const brain = useShareBrain({ enabled: desktop });
-  const workspaces = useResourceQuery(shareWorkspaces, { enabled: desktop });
+  const workspaces = useShareWorkspaces(desktop);
   return desktop && (brain.isPending || workspaces.isPending);
 }
 
@@ -67,7 +74,7 @@ export async function loadDocumentLinkAddress(): Promise<BrainAddress | null> {
   try {
     const [brain, workspaces] = await Promise.all([
       loadShareBrain(),
-      loadResource(shareWorkspaces, {}),
+      queryClient.query(shareWorkspacesReadOptions(pageBrainReadScope())),
     ]);
     return brainAddressOf(brain, workspaces);
   } catch {

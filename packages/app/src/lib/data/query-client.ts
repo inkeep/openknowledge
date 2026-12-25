@@ -1,26 +1,36 @@
 import type { AccountKey } from '@inkeep/openknowledge-core/names';
+import {
+  classifyPublicApiError,
+  publicApiResponseIssueFields,
+} from '@inkeep/openknowledge-core/public-api';
+import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import type { DerivedViewChannel } from '@inkeep/openknowledge-core/schemas/cc1';
 import {
   type DefaultError,
   type Mutation,
   MutationCache,
   type MutationFunctionContext,
-  type NetworkMode,
   partialMatchKey,
   type Query,
   QueryCache,
   QueryClient,
   type QueryKey,
 } from '@tanstack/react-query';
+import { isCloudNetworkError } from '@/lib/cloud-network-error';
 import { linkIndexBuildingWaitMs } from '@/lib/link-index-building';
-import { resumePollingQueries, subscribeToPollingResume } from '@/lib/page-polling';
+import {
+  pollWhileActive,
+  resumePollingQueries,
+  subscribeToPollingResume,
+} from '@/lib/page-polling';
+import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { refetchOnReturn } from '@/lib/return-refresh';
 import { thisPageCloudServer } from '@/lib/storage-scope';
 import type { DeviceBrainSettingsPlace } from './clients/device-brain-settings-client';
 import type { DeviceSettingsPlace } from './clients/device-settings-client';
 import type { PersonalSettingsPlace } from './clients/personal-settings-client';
 import { accountRoot } from './query-roots';
-import { retryTransientOnceWhileOnline } from './resource-error';
+import { retryTransientOnceWhileOnline, retryWaitMs } from './resource-error';
 
 type OkMutationMeta = {
   readonly staleReads?: readonly QueryKey[];
@@ -34,6 +44,7 @@ interface OkQueryMeta extends Record<string, unknown> {
   readonly personalSettingsPlace?: PersonalSettingsPlace | null;
   readonly diagnostic?: string;
   readonly channels?: readonly DerivedViewChannel[];
+  readonly skillList?: SkillScope;
 }
 
 declare module '@tanstack/react-query' {
@@ -50,14 +61,24 @@ function retryChannelRead(failureCount: number, error: DefaultError): boolean {
   );
 }
 
+export const LOST_CONNECTION_POLL_MS = 5_000;
+
+export const readFailedAgain = pollWhileActive(
+  ({ state: { error } }: { readonly state: { readonly error: Error | null } }) => {
+    if (error === null) return false;
+    return (
+      linkIndexBuildingWaitMs(error) ??
+      (isCloudNetworkError(error) ? LOST_CONNECTION_POLL_MS : false)
+    );
+  },
+);
+
 export function channelReadPolicy(
   channels: readonly DerivedViewChannel[],
   meta: Pick<OkQueryMeta, 'diagnostic'> = {},
 ) {
-  const networkMode: NetworkMode = 'offlineFirst';
   return {
     meta: { ...meta, channels },
-    networkMode,
     refetchOnWindowFocus: refetchOnReturn,
     retry: retryChannelRead,
   };
@@ -106,6 +127,46 @@ export function queryFailureAt(
   return recorded?.errorUpdatedAt === errorUpdatedAt ? recorded.error : undefined;
 }
 
+export function heldReadFailure(
+  read: {
+    readonly error: Error | null;
+    readonly isPending: boolean;
+    readonly errorUpdatedAt: number;
+  },
+  queryKey: QueryKey,
+): unknown {
+  if (read.error !== null || !read.isPending) return read.error ?? undefined;
+  return queryFailureAt(queryClient, queryKey, read.errorUpdatedAt);
+}
+
+function failedAnew(
+  query: Query<unknown, unknown>,
+  previous: RecordedQueryFailure,
+  error: unknown,
+): boolean {
+  return (
+    query.state.dataUpdatedAt > previous.errorUpdatedAt || String(previous.error) !== String(error)
+  );
+}
+
+function operationName(queryKey: QueryKey): string {
+  const operation = queryKey.find((part) => Array.isArray(part));
+  return operation === undefined ? String(queryKey[1]) : operation.join('.');
+}
+
+function reportReadFailure({ meta, queryKey }: Query<unknown, unknown>, error: unknown): void {
+  const { kind, status } = classifyPublicApiError(error);
+  if (kind === 'malformed-response')
+    warnUnreadablePublicApiResponse(
+      'reads',
+      operationName(queryKey),
+      status ?? null,
+      publicApiResponseIssueFields(error),
+    );
+  if (typeof meta?.diagnostic === 'string' && linkIndexBuildingWaitMs(error) === undefined)
+    console.warn(`[${meta.diagnostic}] read failed`, error);
+}
+
 export type ServerReadOrder = number & { readonly __brand: 'ServerReadOrder' };
 
 // precedent #project-scope-as-one-unit app-wide: a running count of server reads landed in any query, compared only with itself and never read as data.
@@ -148,15 +209,21 @@ function followServerReads(cache: QueryCache): QueryCache {
 export function createQueryClient(): QueryClient {
   return new QueryClient({
     defaultOptions: {
-      queries: { retry: false, staleTime: 10_000 },
+      queries: {
+        networkMode: 'offlineFirst',
+        retry: retryTransientOnceWhileOnline,
+        retryDelay: retryWaitMs,
+        staleTime: 10_000,
+      },
+      mutations: { networkMode: 'offlineFirst' },
     },
     queryCache: followServerReads(
       new QueryCache({
         onError: (error, query) => {
+          const previous = recordedQueryFailures.get(query);
           recordedQueryFailures.set(query, { errorUpdatedAt: query.state.errorUpdatedAt, error });
-          const diagnostic = query.meta?.diagnostic;
-          if (typeof diagnostic === 'string' && linkIndexBuildingWaitMs(error) === undefined)
-            console.warn(`[${diagnostic}] read failed`, error);
+          if (previous === undefined || failedAnew(query, previous, error))
+            reportReadFailure(query, error);
         },
       }),
     ),
@@ -179,19 +246,44 @@ queryClient.mount();
 if (typeof document !== 'undefined')
   subscribeToPollingResume(() => resumePollingQueries(queryClient));
 
-export interface QueryAnswer<T> {
-  readonly data: T;
-  readonly answeredAt: number;
+function isFirstRead({ state }: Query): boolean {
+  return (
+    state.fetchStatus === 'fetching' &&
+    state.data === undefined &&
+    state.errorUpdateCount + state.fetchFailureCount === 0
+  );
 }
 
-export function recentQueryAnswer<T>(
-  queryKey: QueryKey,
-  maxAgeMs: number,
-): QueryAnswer<T> | undefined {
-  const state = queryClient.getQueryState<T>(queryKey);
-  if (state?.data === undefined || state.isInvalidated) return undefined;
-  if (Date.now() - state.dataUpdatedAt >= maxAgeMs) return undefined;
-  return { data: state.data, answeredAt: state.dataUpdatedAt };
+// precedent #project-scope-as-one-unit app-wide: keyed by the Query, whose key carries its own scope, so an entry leaves with its query.
+const overtakenFirstReads = new WeakSet<Query>();
+
+function readAgainOnceSettled(query: Query): void {
+  if (overtakenFirstReads.has(query)) return;
+  overtakenFirstReads.add(query);
+  const readAgain = () => {
+    overtakenFirstReads.delete(query);
+    void queryClient.invalidateQueries({ queryKey: query.queryKey, exact: true });
+  };
+  void query.promise?.then(readAgain, readAgain);
+}
+
+export function refreshChannelReads(
+  channels: readonly DerivedViewChannel[],
+  runningReads: 'repeat' | 'keep' = 'repeat',
+): void {
+  const announced = {
+    predicate: (query: Query) =>
+      query.meta?.channels?.some((channel) => channels.includes(channel)) === true,
+  };
+  if (runningReads === 'keep') {
+    void queryClient.invalidateQueries(announced);
+    return;
+  }
+  const reads = queryClient.getQueryCache().findAll(announced);
+  for (const read of reads) if (isFirstRead(read)) readAgainOnceSettled(read);
+  const answered = new Set(reads.filter((read) => !isFirstRead(read)));
+  const filters = { predicate: (query: Query) => answered.has(query) };
+  void queryClient.cancelQueries(filters).then(() => queryClient.invalidateQueries(filters));
 }
 
 export function queryReadInFlight<T>(queryKey: QueryKey): Promise<T> | undefined {

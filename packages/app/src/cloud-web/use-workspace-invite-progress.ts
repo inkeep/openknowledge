@@ -1,5 +1,4 @@
 import { type QueryKey, queryOptions, useQuery } from '@tanstack/react-query';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { deriveMembersScreen } from '@/lib/data/settings-access';
 import { readKey } from '@/lib/data/settings-keys';
 import type { SettingsWriteHost } from '@/lib/data/settings-write';
@@ -20,8 +19,6 @@ function firstPageOptions<TPage>(
     staleTime: Number.POSITIVE_INFINITY,
     gcTime: Number.POSITIVE_INFINITY,
     refetchOnWindowFocus: false,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 

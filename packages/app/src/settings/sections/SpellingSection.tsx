@@ -104,8 +104,6 @@ function SpellcheckLanguagesRow({
     meta: { diagnostic: 'spelling-languages' },
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
-    networkMode: 'always',
-    retry: false,
   });
 
   const section = useSettingsSection();

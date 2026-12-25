@@ -12,9 +12,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vite
 import { testAuthorityRegistryPath } from '../../../../test-support/server-authority-registry.test-helper.ts';
 import { getBrowserBrainPrincipal } from '../../src/lib/brain-capabilities';
 import { queryClient } from '../../src/lib/data/query-client';
-import { loadResource } from '../../src/lib/data/resource';
-import { discoveredSkills } from '../../src/lib/data/resources/discovered-skills';
-import { popularSkills } from '../../src/lib/data/resources/popular-skills';
+import {
+  discoveredSkillsReadOptions,
+  popularSkillsReadOptions,
+} from '../../src/lib/data/skill-registry-reads';
 import { setBrainRuntime } from '../../src/lib/runtime-profile';
 
 const REGISTRY_ORIGIN = 'https://www.skills.sh';
@@ -133,8 +134,8 @@ describe("a signed-out folder host window's Explore skills lists", () => {
     setBrainRuntime(true);
     expect(getBrowserBrainPrincipal()).toBeNull();
 
-    const popular = await loadResource(popularSkills, {}, 24);
-    const discovered = await loadResource(discoveredSkills, {});
+    const popular = await queryClient.query(popularSkillsReadOptions(['no-account'], 24));
+    const discovered = await queryClient.query(discoveredSkillsReadOptions(['no-account']));
 
     expect(popular).toMatchObject({
       items: [

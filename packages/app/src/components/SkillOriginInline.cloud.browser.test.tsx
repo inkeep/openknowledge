@@ -1,10 +1,11 @@
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
 import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
-import { type QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, type QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
+import { recordNoticeAttachments } from '@/components/ui/base-toast.test-helper';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { deviceSkill } from '@/lib/device-skills.test-helper';
@@ -90,6 +91,7 @@ const rig = {
   calls: [] as Call[],
   upstreamChanged: true,
   updateFails: false,
+  answerLost: false,
   blockedByLocalFile: false,
   sourceGone: false,
   forbidden: false,
@@ -154,6 +156,8 @@ async function serve(input: RequestInfo | URL, init?: RequestInit): Promise<Resp
       upstreamBody: null,
     });
   if (/\/skills\/[^/]+\/reimport$/.test(url.pathname)) {
+    if (rig.answerLost)
+      return Response.json({ code: 'GATEWAY_TIMEOUT', message: 'No answer.' }, { status: 504 });
     if (rig.updateFails)
       return Response.json(
         { code: 'SERVICE_UNAVAILABLE', message: 'Source unreachable.' },
@@ -272,6 +276,7 @@ describe('imported skill updates in a Cloud brain', () => {
     rig.calls = [];
     rig.upstreamChanged = true;
     rig.updateFails = false;
+    rig.answerLost = false;
     rig.blockedByLocalFile = false;
     rig.sourceGone = false;
     rig.forbidden = false;
@@ -286,6 +291,7 @@ describe('imported skill updates in a Cloud brain', () => {
   });
 
   afterEach(async () => {
+    onlineManager.setOnline(true);
     for (const release of rig.releases) release();
     const client = rig.client;
     if (client !== null)
@@ -395,6 +401,27 @@ describe('imported skill updates in a Cloud brain', () => {
     ).toEqual([]);
   });
 
+  test('a Take upstream whose answer is lost says only that it could not be confirmed', async () => {
+    rig.answerLost = true;
+    listing.entries = [imported('trip-log', { modified: true })];
+    renderSkills('trip-log');
+    const attached = recordNoticeAttachments();
+
+    await userEvent.click(await actions().findByRole('button', { name: 'Update' }));
+    const asked = await screen.findByRole('alertdialog');
+    await userEvent.click(within(asked).getByRole('button', { name: 'Take upstream' }));
+
+    await expect
+      .element(
+        page.getByRole('dialog', {
+          name: 'Could not confirm the change. Check Skills before trying again.',
+        }),
+      )
+      .toBeVisible();
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(attached()).toHaveLength(1);
+  });
+
   test('a failed Update of an unedited skill says so once, in the viewer-specific words when refused', async () => {
     rig.forbidden = true;
     listing.entries = [imported('trip-log', { modified: false })];
@@ -491,6 +518,35 @@ describe('imported skill updates in a Cloud brain', () => {
     await waitFor(() => expect(actions().queryByRole('button', { name: 'Revert' })).toBeNull());
     await waitFor(() => expectFocusKeptIn(toolbar()));
   });
+
+  test.each([
+    {
+      press: 'Update',
+      modified: false,
+      action: 'reimport',
+      outcome: 'Updated trip-log from acme/skills',
+    },
+    {
+      press: 'Revert',
+      modified: true,
+      action: 'revert',
+      outcome: 'Reverted trip-log to the installed version',
+    },
+  ] as const)(
+    '$press reaches a brain that answers while this window has lost the Cloud',
+    async ({ press, modified, action, outcome }) => {
+      listing.entries = [imported('trip-log', { modified })];
+      renderSkills('trip-log');
+      const button = await actions().findByRole('button', { name: press });
+      onlineManager.setOnline(false);
+
+      await userEvent.click(button);
+
+      const notice = page.getByRole('dialog', { name: outcome });
+      await expect.element(notice).toBeVisible();
+      expect(sent('trip-log', action)).toHaveLength(1);
+    },
+  );
 
   test('a second copy of an imported skill offers no Update or Revert and shows no source, while the copy the brain writes keeps them', async () => {
     const written = imported('trip-log', { modified: true });
@@ -661,8 +717,7 @@ describe('imported skill updates in a Cloud brain', () => {
     expect(result).toMatchObject({
       ok: true,
       updated: 1,
-      failed: 0,
-      results: [{ requested: 'trip-log', status: 'updated', source: 'acme/skills' }],
+      results: [{ requested: 'trip-log', status: 'updated' }],
     });
   });
 });

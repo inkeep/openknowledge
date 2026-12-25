@@ -6,8 +6,16 @@ import {
 import type { BrainServer } from '@inkeep/openknowledge-core/public-api';
 import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeAll, expect, test, vi } from 'vitest';
+import { afterEach, beforeAll, expect, onTestFinished, test, vi } from 'vitest';
+import type { ProviderPool } from '@/editor/provider-pool';
+import { queryClient } from '@/lib/data/query-client';
+import {
+  __resetServerCapabilitiesStoreForTests,
+  getAdvertisedServerCapabilities,
+} from '@/lib/server-capabilities-store';
+import { refreshServerInfo, startServerInfoRefresh } from '@/lib/server-info-refresh';
 import { enterListedBrain } from '@/lib/shown-brain-listing.test-helper';
+import { BRAIN_SERVER_STATUS } from '@/test-utils/brain-server-reads.test-helper';
 import { commentsAvailable, setCommentsAvailable } from '../comments/provider';
 import { fetchApiConfig } from './api-config';
 import { isAppUpdateRequired, resetAppUpdateRequiredForTests } from './app-update-required';
@@ -150,6 +158,8 @@ function showLocalBrain(server: string, brainId: string): void {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
+  __resetServerCapabilitiesStoreForTests();
   Object.defineProperty(window, 'okDesktop', { value: undefined, configurable: true });
   vi.unstubAllGlobals();
   vi.useRealTimers();
@@ -335,4 +345,50 @@ test('Desktop checks its release floor once at a time when a brain access answer
   await Promise.all([first, second]);
   expect(isAppUpdateRequired()).toBe(true);
   expect(floorReads).toBe(1);
+});
+
+const pool = {
+  setExpectedServerInstanceId: () => {},
+  setRecoveryDocumentCreation: () => {},
+  observeDiskAckBatch: () => {},
+} as unknown as ProviderPool;
+
+test('opening a Cloud brain on the desktop asks its server about itself once', async () => {
+  const { endpoint } = desktopWindow();
+  showCloudBrain();
+  endpoint.answerCloud('brains.server.get', () => brainServer({ search: true }));
+  answerAccount(endpoint);
+  endpoint.answerCloud('brains.get', () => brainRead);
+  const { result } = renderHook(useCollabUrl);
+  await waitFor(() => expect(result.current.collabUrl).toBe(CLOUD_COLLAB_URL));
+
+  onTestFinished(startServerInfoRefresh(pool));
+
+  await waitFor(() => expect(getAdvertisedServerCapabilities()?.search).toEqual({ query: true }));
+  expect(endpoint.requests.filter(({ url }) => url.pathname.endsWith('/server'))).toHaveLength(1);
+});
+
+test('opening a brain on this computer asks its server about itself once, and again after a reconnect', async () => {
+  const { answerLocalServer, localRequests } = desktopWindow();
+  let answers = 0;
+  answerLocalServer((url) => {
+    if (!url.pathname.endsWith('/server')) return Response.json(BRAIN_SERVER_STATUS);
+    answers += 1;
+    return Response.json(brainServer({ comments: true, search: answers > 1 }));
+  });
+  const factsAsked = () => localRequests.filter(({ pathname }) => pathname.endsWith('/server'));
+  showLocalBrain(LOCAL_SERVER, '75e978c7-33c9-4ec9-836d-4f890f4c12dd');
+  setBrainRuntime(true);
+  renderHook(useCollabUrl);
+
+  onTestFinished(startServerInfoRefresh(pool));
+
+  await waitFor(() => expect(commentsAvailable()).toBe(true));
+  await waitFor(() => expect(getAdvertisedServerCapabilities()?.search).toEqual({ query: false }));
+  expect(factsAsked()).toHaveLength(1);
+
+  await refreshServerInfo(pool);
+
+  expect(getAdvertisedServerCapabilities()?.search).toEqual({ query: true });
+  expect(factsAsked()).toHaveLength(2);
 });

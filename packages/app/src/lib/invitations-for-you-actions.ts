@@ -267,8 +267,6 @@ export function useSentOrJoinedWorkspaceJoins(accountId: string): readonly Works
 async function sendWorkspaceJoin(api: PublicApiClient, accountId: string, join: WorkspaceJoin) {
   const observer = new MutationObserver(queryClient, {
     mutationKey: workspaceJoinKey(accountId),
-    networkMode: 'offlineFirst',
-    retry: false,
     mutationFn: async ({ id, sentOffline }: WorkspaceJoin) => {
       const accepted = await api.me.invitations
         .accept({ invitationId: id })

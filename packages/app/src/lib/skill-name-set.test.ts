@@ -4,17 +4,18 @@ import { setImmediate } from 'node:timers/promises';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { hashFromSkillPreview } from '@/lib/doc-hash';
+import { brainSkill, refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { getBrainScope, switchBrainScope } from './brain-scope';
+import { retryReadsAtOnce } from './data/retry-reads-at-once.test-helper';
+import { readSkillList } from './data/skill-lists';
 import { serveDeviceSkills } from './device-skills.test-helper';
-import { getSkillNameSnapshot, skillRefNavHashForHit } from './skill-name-set';
-
-const brain = vi.hoisted(() => ({ callBrainSkills: vi.fn() }));
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainSkills: brain.callBrainSkills,
-}));
+import {
+  getSkillNameSnapshot,
+  getSkillNamesForScope,
+  skillRefNavHashForHit,
+  subscribeSkillNames,
+} from './skill-name-set';
 
 const managedHit = {
   scope: 'global' as const,
@@ -63,20 +64,15 @@ describe('skillRefNavHashForHit', () => {
   });
 });
 
-function skillListResponse(...names: string[]): Response {
-  return Response.json({
-    skills: names.map((name) => ({
-      name,
-      scope: 'project',
-      path: `.claude/skills/${name}/SKILL.md`,
-      installed: true,
-      hosts: ['claude'],
-    })),
-    truncated: false,
-  });
+function skillPage(name: string) {
+  return { ...NO_GLOBAL_SKILLS, items: [brainSkill(name)] };
 }
 
 const NO_GLOBAL_SKILLS = { items: [], nextCursor: null, etag: null, hostAliases: {} };
+
+async function settle() {
+  for (let turn = 0; turn < 20; turn += 1) await setImmediate();
+}
 
 test('a late skill read leaves the current brain loading until its own response arrives', async () => {
   const initialScope = getBrainScope();
@@ -84,18 +80,17 @@ test('a late skill read leaves the current brain loading until its own response 
   const previousGlobalReadStarted = Promise.withResolvers<void>();
   const previousGlobalRead = Promise.withResolvers<typeof NO_GLOBAL_SKILLS>();
   const currentBrainReadStarted = Promise.withResolvers<void>();
-  const currentBrainRead = Promise.withResolvers<Response>();
+  const currentBrainRead = Promise.withResolvers<ReturnType<typeof skillPage>>();
   const readCurrentBrain = vi
-    .fn(async () => skillListResponse('current-brain-skill'))
+    .fn(async () => skillPage('current-brain-skill'))
     .mockImplementationOnce(() => {
       currentBrainReadStarted.resolve();
       return currentBrainRead.promise;
     });
 
-  vi.stubGlobal('window', new EventTarget());
-  brain.callBrainSkills.mockImplementation(async () =>
+  serveBrain().answer('brains.skills.list', async () =>
     getBrainScope().brainPath === previousBrain.brainPath
-      ? skillListResponse('previous-brain-skill')
+      ? skillPage('previous-brain-skill')
       : readCurrentBrain(),
   );
   const endpoint = serveDeviceSkills();
@@ -106,29 +101,82 @@ test('a late skill read leaves the current brain loading until its own response 
   });
   onTestFinished(async () => {
     previousGlobalRead.resolve(NO_GLOBAL_SKILLS);
-    currentBrainRead.resolve(skillListResponse('current-brain-skill'));
-    await setImmediate();
+    currentBrainRead.resolve(skillPage('current-brain-skill'));
+    await settle();
     switchBrainScope(initialScope);
-    vi.unstubAllGlobals();
-    brain.callBrainSkills.mockReset();
   });
 
   switchBrainScope(previousBrain);
-  getSkillNameSnapshot();
+  getSkillNamesForScope('project');
   await previousGlobalReadStarted.promise;
 
   switchBrainScope({ brainPath: '/projects/current-brain' });
-  getSkillNameSnapshot();
+  getSkillNamesForScope('project');
   await currentBrainReadStarted.promise;
 
   previousGlobalRead.resolve(NO_GLOBAL_SKILLS);
-  await setImmediate();
+  await settle();
   expect(getSkillNameSnapshot(), 'the previous brain published a snapshot').toBeNull();
 
-  await setImmediate();
+  await settle();
   expect(getSkillNameSnapshot(), 'a second reader bypassed the pending response').toBeNull();
 
-  currentBrainRead.resolve(skillListResponse('current-brain-skill'));
-  await setImmediate();
+  currentBrainRead.resolve(skillPage('current-brain-skill'));
+  await settle();
   expect(Array.from(getSkillNameSnapshot()?.keys() ?? [])).toEqual(['current-brain-skill']);
+});
+
+test('a first skills read that fails is tried again the next time the names are asked for', async () => {
+  const brain = serveBrain();
+  serveDeviceSkills();
+  brain.answer('brains.skills.list', () => refuse('INTERNAL_SERVER_ERROR', 'Still starting.'));
+  expect(getSkillNamesForScope('project')).toBeNull();
+  await settle();
+
+  brain.answerSkills([brainSkill('triage')]);
+  expect(getSkillNamesForScope('project')).toBeNull();
+  await settle();
+
+  expect([...(getSkillNamesForScope('project')?.keys() ?? [])]).toEqual(['triage']);
+  expect(brain.sent('brains.skills.list')).toHaveLength(2);
+});
+
+test('a Global list that fails after the brain list arrived makes the names known, and reading it again keeps them', async () => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  serveBrain([brainSkill('triage')]);
+  const endpoint = serveDeviceSkills();
+  const unreadable = Promise.withResolvers<Response>();
+  endpoint.answerLocal('device.skills.list', () => unreadable.promise);
+  const heard = vi.fn();
+  onTestFinished(subscribeSkillNames(heard));
+  getSkillNamesForScope('project');
+  await settle();
+  expect(getSkillNameSnapshot()).toBeNull();
+  heard.mockClear();
+
+  unreadable.resolve(refuse('INTERNAL_SERVER_ERROR', 'Unreadable.'));
+  await vi.waitFor(() => expect(heard).toHaveBeenCalled());
+  expect([...(getSkillNameSnapshot()?.keys() ?? [])]).toEqual(['triage']);
+
+  const readAgain = Promise.withResolvers<void>();
+  endpoint.answerLocal('device.skills.list', () => {
+    readAgain.resolve();
+    return new Promise<never>(() => {});
+  });
+  getSkillNamesForScope('global');
+  await readAgain.promise;
+  expect([...(getSkillNameSnapshot()?.keys() ?? [])]).toEqual(['triage']);
+});
+
+test('a skills list that timed out is not asked for a second time by itself', async () => {
+  const brain = serveBrain();
+  serveDeviceSkills();
+  brain.answer('brains.skills.list', () => {
+    throw new DOMException('The operation timed out.', 'TimeoutError');
+  });
+  retryReadsAtOnce();
+
+  await expect(readSkillList('project')).rejects.toThrow();
+
+  expect(brain.sent('brains.skills.list')).toHaveLength(1);
 });

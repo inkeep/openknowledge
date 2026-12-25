@@ -9,7 +9,15 @@ import {
 } from '@inkeep/openknowledge-core/utils/heading-scan';
 import type { HeadingEntry } from '@inkeep/openknowledge-core/utils/slug';
 import { Trans, useLingui } from '@lingui/react/macro';
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import {
+  useEffect,
+  useEffectEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { useFileAccess } from '@/cloud-web/file-access';
 import { CopyButton } from '@/components/copy/CopyButton';
 import { usePageList } from '@/components/PageListContext';
@@ -31,12 +39,11 @@ import { rememberPendingSourceNavigation } from '@/editor/source-editor-navigati
 import { getSharedMarkdownManager } from '@/editor/utils/md-singleton';
 import { useMentionName } from '@/hooks/use-mention-name';
 import { type HeldHeading, useActiveHeading } from '@/hooks/useActiveHeading';
-import { BrainApiUnavailableError } from '@/lib/brain-api-support';
 import { cloudUnavailableOfflineCopy } from '@/lib/cloud-connection-copy';
 import { isCloudNetworkError } from '@/lib/cloud-network-error';
-import { resetObservedResource, useResourceQuery } from '@/lib/data/resource';
-import { ResourceError } from '@/lib/data/resource-error';
-import { pageHeadings } from '@/lib/data/resources/page-headings';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { pageHeadingsReadOptions } from '@/lib/data/page-headings';
+import { queryClient } from '@/lib/data/query-client';
 import { emitDiagnosticBreadcrumb } from '@/lib/diagnostic-breadcrumb';
 import {
   hashFromDocOrArtifactName,
@@ -47,7 +54,6 @@ import { documentLink, useDocumentLinkAddress } from '@/lib/document-link';
 import { pageEvent } from '@/lib/page-event';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { ProfilerBoundary } from '@/lib/perf';
-import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 import { cn } from '@/lib/utils';
 
 const OUTLINE_LOCAL_DERIVE_DEBOUNCE_MS = 300;
@@ -101,16 +107,8 @@ function useLocalHeadings(
   return provider !== null && local?.provider === provider ? local.headings : null;
 }
 
-function offlineCause(error: Error | null): Error | string | null {
-  return error instanceof ResourceError &&
-    error.cause instanceof BrainApiUnavailableError &&
-    error.cause.reason === 'no-client'
-    ? cloudUnavailableOfflineCopy()
-    : error;
-}
-
 function isPageNotOnServer(error: Error | null): boolean {
-  return error instanceof ResourceError && publicApiNotFoundResource(error.cause) === 'document';
+  return publicApiNotFoundResource(error) === 'document';
 }
 
 function subscribeToSynced(provider: HocuspocusProvider | null, onChange: () => void) {
@@ -218,9 +216,10 @@ function OutlinePanelInner({
   if (canResolve && resolvedDoc !== documentPath) setResolvedDoc(documentPath);
   const isUnresolvable =
     !loading && pageListError === null && !isKnownPage && resolvedDoc === documentPath;
-  const remote = useResourceQuery(
-    pageHeadings,
+  const scope = useBrainReadScope();
+  const remote = useQuery(
     {
+      ...pageHeadingsReadOptions(scope, documentPath),
       enabled:
         canResolve &&
         hasOutline &&
@@ -230,9 +229,9 @@ function OutlinePanelInner({
         !hasLocalHeadings &&
         !isManagedArtifactRoom(documentPath),
     },
-    documentPath,
+    queryClient,
   );
-  const { isLoading, status, refetch } = remote;
+  const { isLoading } = remote;
   const [openPageWaitEndedFor, setOpenPageWaitEndedFor] = useState<string | null>(null);
   const awaitsOpenPage =
     localProvider !== null &&
@@ -249,18 +248,6 @@ function OutlinePanelInner({
       getSharedMarkdownManager().readHeadingLabel(heading.level, heading.text, mentionName) ??
       resolveHeadingMentions(heading.text, mentionName),
   );
-  useCloudOfflineRetry(offlineCause(error), () => void refetch());
-  const recordedFailure = useRef<string | null>(null);
-
-  useEffect(() => {
-    if (status === 'success') recordedFailure.current = null;
-    if (error === null) return;
-    const failure = `${documentPath}\n${String(error)}`;
-    if (recordedFailure.current === failure) return;
-    recordedFailure.current = failure;
-    console.error('[outline] heading request failed', { documentPath, error });
-  }, [error, status, documentPath]);
-
   useEffect(() => {
     if (!awaitsOpenPage) return;
     const timer = setTimeout(
@@ -270,8 +257,15 @@ function OutlinePanelInner({
     return () => clearTimeout(timer);
   }, [awaitsOpenPage, documentPath]);
 
+  const forgetHeadings = useEffectEvent((path: string) =>
+    queryClient.resetQueries({
+      queryKey: pageHeadingsReadOptions(scope, path).queryKey,
+      exact: true,
+      predicate: (query) => query.getObserversCount() > 0,
+    }),
+  );
   useEffect(() => {
-    if (isUnresolvable || hasLocalHeadings) void resetObservedResource(pageHeadings, documentPath);
+    if (isUnresolvable || hasLocalHeadings) void forgetHeadings(documentPath);
   }, [isUnresolvable, hasLocalHeadings, documentPath]);
 
   const isResolving =

@@ -1,7 +1,6 @@
 import { type PublicApiOutputs, paginate } from '@inkeep/openknowledge-core/public-api';
 import { queryOptions } from '@tanstack/react-query';
 import { patchCachedReads } from './cached-reads';
-import { retryTransientOnceWhileOnline } from './resource-error';
 import { type SettingsLayerScope, settingsKeys } from './settings-keys';
 import { readAllPages } from './settings-reads';
 import type { SettingsWriteClients } from './settings-write';
@@ -19,8 +18,6 @@ export function guestsReadOptions(host: SettingsWriteClients, { accountId, works
           workspaceId,
         }),
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 export function guestReadOptions(
@@ -35,8 +32,6 @@ export function guestReadOptions(
         { workspaceId, userId, includeGrants: true },
         { signal },
       ),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 export function guestPageReadOptions(
@@ -49,8 +44,6 @@ export function guestPageReadOptions(
     queryKey: settingsKeys(accountId).guestPage(brainId, documentId),
     queryFn: ({ signal }) =>
       host.accountApi.brains.documents.get({ brainId, documentId }, { signal }),
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
   });
 }
 

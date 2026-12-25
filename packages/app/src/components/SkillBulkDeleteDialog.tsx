@@ -12,6 +12,7 @@ import { brainNameOf } from '@/lib/shown-brain-listing';
 import { skillCopyHost } from '@/lib/skill-scope';
 import { deleteSkill } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 interface Props {
   skills: readonly SkillsListEntry[] | null;
@@ -48,6 +49,10 @@ export function SkillBulkDeleteDialog({ skills, onOpenChange, onDeleted }: Props
         if (signal.aborted) {
           unconfirmed = result.cut === 'in-flight';
           break;
+        }
+        if (result.unconfirmed) {
+          showUnconfirmedSkillChange(target.name);
+          continue;
         }
         const { error } = result;
         const skillName = <EntityName>{target.name}</EntityName>;

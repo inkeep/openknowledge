@@ -33,6 +33,7 @@ import {
   skillMoveRetainedCopyToast,
 } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 type SkillMoveSource = Pick<SkillsListEntry, 'scope' | 'name'> | SkillsListEntry;
 
@@ -180,6 +181,10 @@ export function useMoveSkillScope(): (
     const result = await moveAndFollowTab(skill, toScope, requestScope);
     if (requestScope.signal.aborted) return false;
     if (!result.ok) {
+      if (result.unconfirmed) {
+        showUnconfirmedSkillChange(skill.name);
+        return false;
+      }
       toast.show({
         title: renderLocalizedMessage(msg({ message: "Couldn't move skill: {0}" }), {
           0: createElement(Fragment, null, result.error),

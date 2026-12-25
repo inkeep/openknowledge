@@ -5,9 +5,9 @@ import { act, cleanup } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
-import { callDeviceSkills } from '@/lib/brain-api-fetch';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
+import { loadSkillFileText } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { advanceTime, useControlledTime } from '../../tests/foundation/controlled-time.test-helper';
@@ -96,8 +96,8 @@ function serveSkill(path: string, text: string) {
       answerSave = answer;
     },
     async read() {
-      const response = await callDeviceSkills('fileGet', { query: { name: 'pdf', path } });
-      expect(response.ok).toBe(true);
+      const file = { scope: 'global', name: 'pdf', host: undefined, path } as const;
+      expect(await loadSkillFileText(file)).toMatchObject({ ok: true });
     },
   };
 }

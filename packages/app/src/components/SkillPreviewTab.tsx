@@ -2,7 +2,6 @@ import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core/sch
 import type {
   PluginBundleMetadata,
   PluginSourceMetadata,
-  SkillDetail,
 } from '@inkeep/openknowledge-core/skills-catalog/schema';
 import { skillsShSkillLinks } from '@inkeep/openknowledge-core/skills-catalog/source-fields';
 import { Trans } from '@lingui/react/macro';
@@ -36,7 +35,7 @@ import { hashFromSkillFile, hashFromSkillPreview, type SkillPreviewFlavor } from
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import { openManagedArtifactTab } from '@/lib/open-managed-artifact-tab';
 import { useSkillScopeLabels } from '@/lib/skill-scope';
-import { discoverSkillsInSource, fetchSkillDetail } from '@/lib/skills-api';
+import { discoverSkillsInSource, fetchSkillDetail, type SkillCard } from '@/lib/skills-api';
 import { cn } from '@/lib/utils';
 
 interface Props {
@@ -105,7 +104,7 @@ export function SkillPreviewTab({ flavor, source, name, subtitle, level, path }:
   const selectedPath = path ?? SKILL_MD;
   const scopeLabels = useSkillScopeLabels();
   const openSkill = useOpenSkill();
-  const [detail, setDetail] = useState<SkillDetail | null>(null);
+  const [detail, setDetail] = useState<SkillCard | null>(null);
   const [imageOk, setImageOk] = useState(true);
 
   useEffect(() => {
@@ -123,11 +122,8 @@ export function SkillPreviewTab({ flavor, source, name, subtitle, level, path }:
   const [pluginInfo, setPluginInfo] = useState<PluginSourceMetadata | null>(null);
   const [pluginBundle, setPluginBundle] = useState<PluginBundleMetadata | null>(null);
   const marketplaceLinks = flavor === 'explore' ? skillsShSkillLinks(source, name) : null;
-  const sourceUrl =
-    flavor === 'explore'
-      ? (detail?.sourceUrl ?? marketplaceLinks?.sourceUrl)
-      : pluginInfo?.repositoryUrl;
-  const sourceKind = detail?.sourceKind ?? marketplaceLinks?.sourceKind;
+  const sourceUrl = flavor === 'explore' ? marketplaceLinks?.sourceUrl : pluginInfo?.repositoryUrl;
+  const sourceKind = marketplaceLinks?.sourceKind;
   const [siteSiblings, setSiteSiblings] = useState<readonly string[] | null>(null);
   useEffect(() => {
     setSiteSiblings(null);

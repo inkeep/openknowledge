@@ -27,11 +27,10 @@ import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
 import { useRecordFirstOpen } from '@/lib/data/opened-brains';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
-import { resourceFamilyKey } from '@/lib/data/resource';
+import { settingsKeys } from '@/lib/data/settings-keys';
 import { offlineRouteEntry } from '@/lib/offline-routes';
 import { pageAccountId } from '@/lib/page-account';
 import { presentPendingBrain } from '@/lib/pending-brain-presentation';
-import { documentAccess, shareBrain, shareBrainWithUsage } from '@/lib/share/share-reads';
 import { BrainSkeleton } from './BrainSkeleton';
 import { type BrainAccessClassification, brainAccessPermissions } from './brain-access';
 import { startBrainData } from './brain-entry';
@@ -202,19 +201,17 @@ function BrainEntryBoundary({ access, brainPath, children }: BoundaryProps) {
     if (presented === null) return;
     const last = previous.current;
     setNotice((current) => accessChangeNotice(current, last, presented));
-    const permissionReads = [
-      resourceFamilyKey(shareBrain),
-      resourceFamilyKey(shareBrainWithUsage),
-      resourceFamilyKey(documentAccess),
-    ];
-    if (last?.kind === 'pending' && presented.kind === 'member')
-      for (const queryKey of permissionReads) void queryClient.resetQueries({ queryKey });
-    if (
-      last?.kind === 'member' &&
-      presented.kind === 'member' &&
-      JSON.stringify(last.brain) !== JSON.stringify(presented.brain)
-    )
-      refreshReads(queryClient, permissionReads);
+    if (presented.kind === 'member') {
+      const keys = settingsKeys(presented.principalId);
+      const permissionReads = [
+        keys.brain(presented.brain.id),
+        keys.documentAccess(presented.brain.id),
+      ];
+      if (last?.kind === 'pending')
+        for (const queryKey of permissionReads) void queryClient.resetQueries({ queryKey });
+      if (last?.kind === 'member' && JSON.stringify(last.brain) !== JSON.stringify(presented.brain))
+        refreshReads(queryClient, permissionReads);
+    }
     previous.current = presented;
   }, [presented]);
   return (

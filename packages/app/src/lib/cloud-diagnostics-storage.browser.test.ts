@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'vitest';
 import { installCloudDiagnosticsAccountReset } from './cloud-diagnostics-storage';
-import { endAccountSession } from './data/resource';
+import { endAccountSession } from './data/end-account-session';
 
 const RING = JSON.stringify([{ level: 'warn', at: Date.now(), message: 'notes/plan failed' }]);
 

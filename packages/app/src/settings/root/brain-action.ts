@@ -195,8 +195,6 @@ export function brainActionOptions<TInput, TResult, TRead>(
   const staleReads = definition.staleReads(place);
   return {
     mutationKey: brainActionKey(place, definition),
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads,
       failureReads: (error) =>

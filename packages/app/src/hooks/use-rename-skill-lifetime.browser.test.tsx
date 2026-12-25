@@ -127,7 +127,7 @@ interface HeldRequest {
   readonly answer: (signal: AbortSignal | null) => Promise<Response>;
 }
 
-function renameFixture() {
+function renameFixture(alsoFaked: ('setTimeout' | 'clearTimeout')[] = []) {
   expect(holds()).toEqual(released);
   const originalUrl = window.location.href;
   const server = pageCloudServer();
@@ -142,7 +142,7 @@ function renameFixture() {
   editor.remapTabIds.mockImplementation((remap) => {
     tab = remap(tab);
   });
-  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+  vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval', ...alsoFaked] });
   onTestFinished(async () => {
     try {
       cleanup();
@@ -213,10 +213,7 @@ function renameFixture() {
 
   function renameFrom(host?: string) {
     const hook = renderHook(useRenameSkill, { wrapper: Locale });
-    const result = hook.result.current(
-      { scope: 'project', name: SOURCE, ...(host === undefined ? {} : { host }) },
-      DESTINATION,
-    );
+    const result = hook.result.current({ scope: 'project', name: SOURCE, host }, DESTINATION);
     outstanding.add(result);
     return {
       result,
@@ -562,7 +559,9 @@ test('a list wait ended by leaving the brain cannot release a same-name rename s
 test.for([{ ending: 'the new name is listed' }, { ending: 'its wait runs out' }] as const)(
   'a same-brain rename stops reading the list once $ending',
   async ({ ending }, { signal }) => {
-    const fixture = renameFixture();
+    const fixture = renameFixture(
+      ending === 'its wait runs out' ? ['setTimeout', 'clearTimeout'] : [],
+    );
     fixture.show(FIRST_BRAIN, [SOURCE]);
     const first = await fixture.startRename(FIRST_BRAIN);
     expect(await first.finish()).toMatchObject({ ok: true, committed: true });

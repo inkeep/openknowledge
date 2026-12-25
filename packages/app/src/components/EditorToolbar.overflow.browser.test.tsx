@@ -474,8 +474,5 @@ test('a successful Move chosen in the overflow menu keeps focus in the toolbar',
   await focusAfterOverflowMove({
     ok: true,
     hosts: ['agents', 'claude', 'codex', 'cursor'],
-    scripts: false,
-    warnings: [],
-    warningCodes: [],
   });
 });

@@ -31,6 +31,7 @@ import { announceSkillImport } from '@/lib/skill-import-toast';
 import { useSkillScopeLabels } from '@/lib/skill-scope';
 import { discoverSkillsInSource, importSkill, uploadSkill } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 import { cn } from '@/lib/utils';
 
 type SkillSource = 'remote' | 'zip' | 'folder';
@@ -131,6 +132,10 @@ export function ImportSkillForm({
     if (isUpload && files !== null) {
       const result = await uploadSkill(Array.from(files), scope);
       setBusy(false);
+      if (!result.ok && result.unconfirmed) {
+        showUnconfirmedSkillChange();
+        return;
+      }
       if (!result.ok) {
         toast.show({ title: t`Upload failed: ${result.error}`, tone: 'error' });
         return;
@@ -147,16 +152,11 @@ export function ImportSkillForm({
       scope,
     });
     setBusy(false);
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange();
+      return;
+    }
     if (!result.ok) {
-      if (result.skills && result.skills.length > 1) {
-        setDiscovered(result.skills.map((name) => ({ name, description: null })));
-        setSkill(result.skills[0]);
-        toast.show({
-          title: t`This source bundles several skills — choose one, then Import.`,
-          tone: 'info',
-        });
-        return;
-      }
       toast.show({
         title:
           result.status === 409

@@ -27,6 +27,7 @@ import {
 } from '@/lib/acp/thread-client';
 import { _resetAppliedWindowView } from '@/lib/applied-window-report';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { queryClient as sharedQueries } from '@/lib/data/query-client';
 import {
   __resetLocalMenuActionBusForTests,
   emitLocalMenuAction,
@@ -87,11 +88,11 @@ vi.doMock('@/lib/acp/registered-agents', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/lib/data/resource', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/data/resource')>();
+vi.doMock('@/lib/acp/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/acp/catalog')>();
   return {
     ...actual,
-    useResourceQuery: () => ({
+    useAgentCatalogQuery: () => ({
       data: undefined,
       isLoading: false,
       isError: false,
@@ -316,6 +317,7 @@ function visibleChatTabs(): Array<{ tab: string; selected: boolean }> {
 
 function loadPageAgain(): void {
   cleanup();
+  sharedQueries.clear();
   getAgentThreadClient().setUrl(null);
   sentFrames = [];
   getAgentThreadClient().setUrl('ws://home-agents-dock.test/collab/thread');
@@ -385,6 +387,7 @@ describe('Home agents dock in a desktop window', () => {
 
   afterEach(() => {
     cleanup();
+    sharedQueries.clear();
     homeThreadClient().setUrl(null);
     globalThis.WebSocket = realWebSocket;
     vi.unstubAllGlobals();
@@ -811,6 +814,7 @@ describe('Home agents dock', () => {
 
   afterEach(() => {
     cleanup();
+    sharedQueries.clear();
     homeThreadClient().setUrl(null);
     globalThis.WebSocket = realWebSocket;
     vi.unstubAllGlobals();
@@ -1449,6 +1453,7 @@ describe('Home terminal dock', () => {
 
   afterEach(() => {
     cleanup();
+    sharedQueries.clear();
     homeThreadClient().setUrl(null);
     globalThis.WebSocket = realWebSocket;
     vi.unstubAllGlobals();

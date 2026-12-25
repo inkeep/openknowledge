@@ -4,7 +4,7 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
-import { readMentionPeople } from '@/lib/data/resources/mention-people';
+import { readMentionPeople } from '@/lib/data/mention-people';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,

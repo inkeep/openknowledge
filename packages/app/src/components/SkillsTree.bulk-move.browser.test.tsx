@@ -4,13 +4,14 @@ import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
 import { commands, page } from 'vitest/browser';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { createEmptyEditorWorkspace } from '@/editor/editor-panes';
-import { readSkillsAfterNow } from '@/hooks/use-skills';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
+import { readSkillList } from '@/lib/data/skill-lists';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
-import { isOptimisticallyMoving } from '@/lib/documents-events';
+import { emitSkillsChanged, isOptimisticallyMoving } from '@/lib/documents-events';
 import type { MoveSkillScopeResult } from '@/lib/skills-api';
+import { settleRequests } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 const answers: { name: string; settle: (result: MoveSkillScopeResult) => void }[] = [];
@@ -182,7 +183,7 @@ test('a skill whose move may have happened stays away until a skills read succee
   answers[0]?.settle(moved());
   await expect.poll(() => answers).toHaveLength(2);
   const skillReads: PromiseWithResolvers<Response>[] = [];
-  let readsSucceed = false;
+  let readsSucceed = true;
   const listed = () => Response.json({ items: [], nextCursor: null, etag: null, hostAliases: {} });
   vi.stubGlobal(
     'fetch',
@@ -200,27 +201,23 @@ test('a skill whose move may have happened stays away until a skills read succee
     vi.unstubAllGlobals();
   });
 
+  await Promise.all([readSkillList('project'), readSkillList('global')]);
+  readsSucceed = false;
+
   answers[1]?.settle(unanswered());
 
-  await expect.poll(() => skillReads).toHaveLength(1);
+  await expect.poll(() => skillReads).toHaveLength(2);
   expect(isOptimisticallyMoving('project', 'beta')).toBe(true);
   await expect
     .element(page.getByText('Could not confirm moving beta. Check Skills before trying again.'))
     .toBeVisible();
 
-  skillReads[0]?.resolve(Response.json({ error: 'not served here' }, { status: 503 }));
-  const laterReader = new AbortController();
-  onTestFinished(() => laterReader.abort());
-  await expect
-    .poll(() => {
-      void readSkillsAfterNow(laterReader.signal);
-      return skillReads.length;
-    })
-    .toBe(2);
+  skillReads[1]?.resolve(Response.json({ error: 'not served here' }, { status: 500 }));
+  await settleRequests();
   expect(isOptimisticallyMoving('project', 'beta')).toBe(true);
 
   readsSucceed = true;
-  for (const read of skillReads.slice(1)) read.resolve(listed());
+  emitSkillsChanged();
 
   await expect.poll(() => isOptimisticallyMoving('project', 'beta')).toBe(false);
 });

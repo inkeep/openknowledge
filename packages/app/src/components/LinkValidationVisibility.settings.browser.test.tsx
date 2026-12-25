@@ -4,7 +4,7 @@ import {
   isLinkValidationVisible,
   resetLinkValidationPolicyForTest,
 } from '@/editor/link-validation-policy';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import { mountSettingsSection } from '@/lib/data/settings-section-harness.test-helper';
 import { BrainPreferencesSection } from '@/settings/sections/BrainPreferencesSection';
 import { LinkValidationVisibility } from './LinkValidationVisibility';
@@ -55,7 +55,7 @@ describe('device brain settings control and editor policy share the settings ser
       });
 
       h.fake.changeBrainSettings('local', { set: { 'validation.links': saved } });
-      act(() => invalidateChannelResources(['settings']));
+      act(() => refreshChannelReads(['settings']));
 
       await expectPolicy(savedLabel, savedVisible);
     },

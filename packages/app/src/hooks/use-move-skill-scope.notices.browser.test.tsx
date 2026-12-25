@@ -136,6 +136,27 @@ describe('a move that finished with warnings', () => {
   });
 });
 
+test('a move whose answer is lost says to check, not that it failed', async () => {
+  toastError.mockClear();
+  const api = await import('@/lib/skills-api');
+  vi.mocked(api.moveSkillScope).mockResolvedValueOnce({
+    ok: false,
+    error: 'Failed to fetch',
+    unconfirmed: true,
+    outcome: { kind: 'coherent' },
+    droppedLocations: [],
+  });
+  const { result } = renderHook(() => useMoveSkillScope(), { wrapper: Locale });
+
+  expect(await result.current({ scope: 'project', name: 'trip-log' }, 'global')).toBe(false);
+
+  expect(
+    toastError.mock.calls.map(([{ title, description }]) =>
+      [title, description].map(renderedMessageText),
+    ),
+  ).toEqual([['Could not confirm the change. Check Skills before trying again.', 'trip-log']]);
+});
+
 describe('the write flag is always released', () => {
   test('a FAILED move releases it too', async () => {
     const api = await import('@/lib/skills-api');

@@ -142,7 +142,6 @@ function brainMembershipQueryOptions(
     staleTime: (query: Query<BrainMembership>) =>
       reuseFor(reuse && query.state.data?.kind === 'member'),
     retry: false,
-    networkMode: 'always',
     queryFn: ({ signal }) =>
       readBrainMembership(api, { workspaceId, brainId, principalId }, signal),
   });
@@ -178,7 +177,6 @@ function brainAccessQueryOptions(
     ],
     staleTime: 0,
     retry: false,
-    networkMode: 'always',
     queryFn: async ({ signal, queryKey }) => {
       const membership = brainMembershipQueryOptions(api, workspaceId, brainId, principalId, reuse);
       const access = (readMembership: () => Promise<BrainMembership>) =>
@@ -299,7 +297,7 @@ export async function checkBeforeLeaving(
 }
 
 export async function brainIdAt(brainPath: string): Promise<string | null> {
-  const account = await readSignedInAccount({ retry: false, networkMode: 'always' });
+  const account = await readSignedInAccount({ retry: false });
   const access = await readShellQuery(brainAccessQueryOptions(brainPath, '', account.id, false));
   return access.kind === 'member' ? access.brain.id : null;
 }
@@ -478,7 +476,6 @@ async function checkEntryOnce(
     const account = await readSignedInAccount({
       retry: false,
       staleTime: reuseFor(reuse),
-      networkMode: 'always',
     });
     const afterAccount = entryInterruption(revision, account.id);
     if (afterAccount !== null) return interruptedEntry(afterAccount, { after: 'account-read' });

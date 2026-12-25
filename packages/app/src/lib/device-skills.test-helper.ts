@@ -8,6 +8,7 @@ import {
   type LocalEndpointStandIn,
 } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { createWebClients } from '@/lib/data/clients/web-clients';
+import { queryClient } from '@/lib/data/query-client';
 
 const SERVER = CloudServerSchema.parse('https://cloud.test');
 
@@ -42,7 +43,10 @@ export function hideDeviceSkills(): void {
 export function serveDeviceSkills(skills: readonly DeviceSkill[] = []): LocalEndpointStandIn {
   const endpoint = createLocalEndpointStandIn();
   installClients(createDesktopClients({ cloudServer: SERVER, ...endpoint.inputs }));
-  onTestFinished(hideDeviceSkills);
+  onTestFinished(() => {
+    hideDeviceSkills();
+    queryClient.clear();
+  });
   endpoint.answerLocal('device.skills.list', () => ({
     items: [...skills],
     nextCursor: null,

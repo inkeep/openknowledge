@@ -1,4 +1,3 @@
-import { fnv1aDigest } from '@inkeep/openknowledge-core/bridge';
 import { ACCOUNT_BASES_REMOVED_AT_SIGN_OUT } from '@inkeep/openknowledge-core/cloud-constants';
 import {
   type CloudAccountRef,
@@ -14,9 +13,6 @@ import { localItem, type StoredItem } from '../browser-storage/web-storage';
 import { brainStorageScope, pageAccountForStorage } from '../storage-scope';
 
 const CACHE_BASE = ACCOUNT_BASES_REMOVED_AT_SIGN_OUT.cache;
-
-export type PersistableScope = 'account' | 'project';
-export type PersistedParam = string | number | boolean | null;
 
 export interface PersistedEntry {
   readonly name: string;
@@ -40,37 +36,10 @@ function signedInAccount(): CloudAccountRef | undefined {
   return account?.signedIn === true ? account.account : undefined;
 }
 
-function cacheScope(scope: PersistableScope): ScopedStorageScope | undefined {
-  switch (scope) {
-    case 'account': {
-      const account = signedInAccount();
-      return account === undefined ? undefined : { per: 'account', account };
-    }
-    case 'project':
-      return getBrowserBrainPrincipal() === null ? undefined : brainStorageScope();
-    default:
-      return scope satisfies never;
-  }
-}
-
-function cacheTail(
-  resource: string,
-  version: number,
-  params: readonly PersistedParam[],
-): readonly string[] {
-  const tail = [resource, String(version)];
-  return params.length === 0 ? tail : [...tail, fnv1aDigest(JSON.stringify(params))];
-}
-
-export function persistedEntry(
-  scope: PersistableScope,
-  resource: string,
-  version: number,
-  params: readonly PersistedParam[],
-): PersistedEntry | undefined {
-  const storageScope = cacheScope(scope);
+export function persistedEntry(resource: string, version: number): PersistedEntry | undefined {
+  const storageScope = getBrowserBrainPrincipal() === null ? undefined : brainStorageScope();
   if (storageScope === undefined) return undefined;
-  const base = baseWithTail(CACHE_BASE, cacheTail(resource, version, params));
+  const base = baseWithTail(CACHE_BASE, [resource, String(version)]);
   const name = storageName(base, storageScope);
   const item = localItem(base, storageScope);
   return name === undefined || item === undefined ? undefined : { name, item };

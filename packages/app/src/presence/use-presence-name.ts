@@ -12,7 +12,6 @@ import {
 import { getBrainScope } from '@/lib/brain-scope';
 import { channelReadPolicy, queryClient } from '@/lib/data/query-client';
 import { readKey } from '@/lib/data/settings-keys';
-import { v1LoadFailure } from '@/lib/data/sources';
 import { i18n } from '@/lib/i18n';
 import { connectPublicApi } from '@/lib/public-api-client';
 
@@ -43,11 +42,7 @@ function memberOptions(user: PresenceIdentity, access: BrainAccessClassification
       const api = await connectPublicApi({ validation: 'full' });
       signal.throwIfAborted();
       if (!api) return null;
-      try {
-        return await api.brains.members.get(input, { signal });
-      } catch (error) {
-        throw v1LoadFailure({ signal }, 'brains.members.get', error);
-      }
+      return api.brains.members.get(input, { signal });
     },
   });
 }

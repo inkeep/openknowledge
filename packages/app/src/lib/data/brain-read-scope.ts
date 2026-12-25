@@ -8,7 +8,13 @@ import {
 import type { QueryKey } from '@tanstack/react-query';
 import { useSyncExternalStore } from 'react';
 import { publicApiBrainId } from '@/lib/brain-capabilities';
-import { type PageBrain, pageBrain, subscribePageBrain } from '@/lib/storage-scope';
+import { endedScopeRefusal } from '@/lib/public-api-client';
+import {
+  type PageBrain,
+  pageAccountForStorage,
+  pageBrain,
+  subscribePageBrain,
+} from '@/lib/storage-scope';
 import { operationQueryKey } from './operation-key';
 import { accountRoot, DEVICE_ROOT } from './query-roots';
 
@@ -50,6 +56,16 @@ function pageReadRoot(): BrainReadRoot {
   return shownRoot;
 }
 
+export function pageBrainReadScope(): BrainReadScope {
+  return { root: pageReadRoot(), brainId: publicApiBrainId() };
+}
+
+export function refuseAnotherBrain(scope: BrainReadScope): void {
+  const shown = pageBrainReadScope();
+  if (scope.brainId !== shown.brainId || !sameRoot(scope.root, shown.root))
+    throw endedScopeRefusal();
+}
+
 export function useBrainReadScope(): BrainReadScope {
   const root = useSyncExternalStore(subscribePageBrain, pageReadRoot, pageReadRoot);
   const brainId = useSyncExternalStore(subscribePageBrain, publicApiBrainId, publicApiBrainId);
@@ -62,4 +78,14 @@ export function brainReadKey(
   input: unknown,
 ): QueryKey {
   return [...scope.root, ...operationQueryKey(path, input)];
+}
+
+function pageAccountRoot(): AccountKey | null {
+  const account = pageAccountForStorage();
+  return account?.signedIn === true ? accountRoot(account.account) : null;
+}
+
+export function useAccountReadRoot(): QueryKey {
+  const root = useSyncExternalStore(subscribePageBrain, pageAccountRoot, pageAccountRoot);
+  return root === null ? [DEVICE_ROOT, 'no-account'] : [root];
 }

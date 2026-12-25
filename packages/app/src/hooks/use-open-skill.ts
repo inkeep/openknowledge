@@ -1,5 +1,6 @@
 import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { msg } from '@lingui/core/macro';
+import { CancelledError } from '@tanstack/react-query';
 import { createElement, Fragment } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import {
@@ -11,6 +12,7 @@ import {
 import { useDocumentContext } from '@/editor/DocumentContext';
 import type { TabOpenDisposition } from '@/editor/editor-panes';
 import { useSkills, whenSkillsListContains } from '@/hooks/use-skills';
+import { readSkillList } from '@/lib/data/skill-lists';
 import {
   hashFromSkillFile,
   pushHashWithoutNavigation,
@@ -21,7 +23,7 @@ import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
 import { openSkillPreviewTab } from '@/lib/open-managed-artifact-tab';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { SKILL_MD_PATH } from '@/lib/skill-sort';
-import { listSkills } from '@/lib/skills-api';
+import { readFailureText } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
 
 export function useOpenSkill(): (
@@ -113,18 +115,8 @@ export function useOpenSkill(): (
     if (scope === 'project' && opts?.path) return open(opts.path);
     void (async () => {
       try {
-        const res = await listSkills('project');
-        if (!res.ok) {
-          toast.show({
-            title: renderLocalizedMessage(msg({ message: "Couldn't open {name}: {0}" }), {
-              name: skillName,
-              0: createElement(Fragment, null, res.error),
-            }),
-            tone: 'error',
-          });
-          return;
-        }
-        const fresh = res.skills.find((sk) => sk.scope === scope && sk.name === name);
+        const { skills } = await readSkillList('project', { fresh: true });
+        const fresh = skills.find((sk) => sk.scope === scope && sk.name === name);
         if (!fresh) {
           toast.show({
             title: renderLocalizedMessage(
@@ -137,10 +129,11 @@ export function useOpenSkill(): (
         }
         open(skillEntryLivePath(fresh));
       } catch (err) {
+        if (err instanceof CancelledError) return;
         toast.show({
           title: renderLocalizedMessage(msg({ message: "Couldn't open {name}: {0}" }), {
             name: skillName,
-            0: createElement(Fragment, null, err instanceof Error ? err.message : String(err)),
+            0: createElement(Fragment, null, readFailureText(err)),
           }),
           tone: 'error',
         });

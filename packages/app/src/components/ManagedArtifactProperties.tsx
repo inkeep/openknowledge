@@ -27,6 +27,7 @@ import { skillCopyHost, skillEntryFor } from '@/lib/skill-scope';
 import { SKILL_MD_PATH } from '@/lib/skill-sort';
 import { moveSkill } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 export function ManagedArtifactProperties({
   documentPath,
@@ -105,7 +106,7 @@ export function useSkillFileTabRetarget(): (
 }
 
 export function useRenameSkill(): (
-  skill: { scope: SkillScope; name: string; host?: string },
+  skill: { scope: SkillScope; name: string; host: string | undefined },
   next: string,
 ) => Promise<Awaited<ReturnType<typeof moveSkill>>> {
   const retarget = useManagedArtifactRetarget();
@@ -138,7 +139,7 @@ export function useRenameSkill(): (
           scope: skill.scope,
           fromName: skill.name,
           toName: next,
-          ...(skill.host === undefined ? {} : { host: skill.host }),
+          host: skill.host,
         },
         requestScope,
       );
@@ -149,6 +150,10 @@ export function useRenameSkill(): (
     if (signal?.aborted) return result;
     if (!result.ok) {
       release();
+      if (result.unconfirmed) {
+        showUnconfirmedSkillChange(skill.name);
+        return result;
+      }
       toast.show({
         title: result.noticeTitle,
         description: result.noticeDescription,
@@ -219,10 +224,7 @@ function SkillPropertiesPanel({
       path,
     );
     const host = scope === 'project' && entry !== undefined ? skillCopyHost(entry) : undefined;
-    const result = await renameSkill(
-      { scope, name, ...(host === undefined ? {} : { host }) },
-      next,
-    );
+    const result = await renameSkill({ scope, name, host }, next);
     if (!result.ok) setRenameError(result.error);
   }
 

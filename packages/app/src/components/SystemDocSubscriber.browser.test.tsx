@@ -1,12 +1,15 @@
 import { type HocuspocusProvider, HocuspocusProviderWebsocket } from '@hocuspocus/provider';
 import { DerivedViewChannelSchema } from '@inkeep/openknowledge-core';
+import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { bindPendingBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { CollaborationLifecycle } from '@/lib/collaboration-lifecycle';
 import { CollaborationSession } from '@/lib/collaboration-session';
+import { queryClient, readFailedAgain } from '@/lib/data/query-client';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { pollWhileActive } from '@/lib/page-polling';
 
 function bindAccount() {
   setBrowserBrainId('p1');
@@ -96,6 +99,80 @@ test('every system sync refreshes every derived view', () => {
 
   const everyChannel = [...DerivedViewChannelSchema.options];
   expect(emittedChannels).toEqual([everyChannel, everyChannel]);
+});
+
+function loseLiveConnection(): () => void {
+  const address = window.location.href;
+  window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+  onTestFinished(() => {
+    queryClient.clear();
+    window.history.replaceState(null, '', address);
+  });
+  render(<SystemDocSubscriber />);
+  const connection = provider ?? expect.unreachable('system provider missing');
+  act(() => {
+    connection.synced = true;
+    connection.synced = false;
+  });
+  return () =>
+    act(() => {
+      connection.synced = true;
+    });
+}
+
+test('a panel that lost its answer to an outage asks again as soon as the live connection is back', async () => {
+  const headings = vi
+    .fn(async () => 'headings')
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const reconnect = loseLiveConnection();
+  const panel = new QueryObserver(queryClient, {
+    queryKey: ['headings'],
+    queryFn: headings,
+    retry: false,
+    refetchInterval: readFailedAgain,
+  });
+  onTestFinished(panel.subscribe(() => {}));
+  await vi.waitFor(() => expect(panel.getCurrentResult().isError).toBe(true));
+
+  reconnect();
+
+  await vi.waitFor(() => expect(panel.getCurrentResult().data).toBe('headings'));
+});
+
+test('a reconnect asks once for links that lost their answer, and leaves a refused lookup to its own wait', async () => {
+  const links = vi
+    .fn(async () => 'links now')
+    .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  const lookup = vi.fn(async () => {
+    throw new Error('Too many requests');
+  });
+  const reconnect = loseLiveConnection();
+  queryClient.setQueryData(['links'], 'links before', { updatedAt: 1 });
+  const linksPanel = new QueryObserver(queryClient, {
+    queryKey: ['links'],
+    queryFn: links,
+    retry: false,
+    refetchInterval: readFailedAgain,
+    meta: { channels: ['backlinks'] },
+  });
+  const inbox = new QueryObserver(queryClient, {
+    queryKey: ['lookup'],
+    queryFn: lookup,
+    retry: false,
+    refetchInterval: pollWhileActive(30_000),
+  });
+  onTestFinished(linksPanel.subscribe(() => {}));
+  onTestFinished(inbox.subscribe(() => {}));
+  await vi.waitFor(() => {
+    expect(linksPanel.getCurrentResult().isError).toBe(true);
+    expect(inbox.getCurrentResult().isError).toBe(true);
+  });
+
+  reconnect();
+
+  await vi.waitFor(() => expect(linksPanel.getCurrentResult().data).toBe('links now'));
+  expect(links).toHaveBeenCalledTimes(2);
+  expect(lookup).toHaveBeenCalledTimes(1);
 });
 
 test('cloud system channel binds the account without an ephemeral server claim', () => {

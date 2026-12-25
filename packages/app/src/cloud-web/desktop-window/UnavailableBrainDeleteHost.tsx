@@ -202,8 +202,6 @@ function Review({ request }: { request: Request }) {
     else gone();
   };
   const deletion = useMutation({
-    networkMode: 'always',
-    retry: false,
     mutationFn: (target: Eligible) =>
       localBrainsBridge().deleteUnavailableBrain({ brainId, expectedCause: target.cause }),
     onSettled: (answer, _, target) => {

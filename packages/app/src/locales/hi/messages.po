@@ -13690,17 +13690,8 @@ msgstr "सर्वर दस्तावेज़ नहीं खोल स�
 msgid "Server error (HTTP {status})"
 msgstr "सर्वर त्रुटि (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "सर्वर ने गलत प्रारूप वाली डुप्लिकेट प्रतिक्रिया लौटाई।"
-
-msgid "Server returned a malformed import response."
-msgstr "सर्वर ने गलत प्रारूप वाली इंपोर्ट प्रतिक्रिया लौटाई।"
-
 msgid "Server returned a malformed response."
 msgstr "सर्वर ने गलत प्रारूप वाली प्रतिक्रिया लौटाई।"
-
-msgid "Server returned a malformed update response."
-msgstr "सर्वर ने विकृत अपडेट प्रतिक्रिया लौटाई।"
 
 msgid "Server returned an incomplete skills response."
 msgstr "सर्वर ने अधूरी स्किल प्रतिक्रिया लौटाई।"
@@ -15905,9 +15896,6 @@ msgstr "आयात पूरा होने से पहले सर्व�
 msgid "The shell for this session was never started."
 msgstr "इस सत्र का शेल कभी शुरू नहीं हुआ।"
 
-msgid "The skills list did not match its schema."
-msgstr "स्किल सूची अपने स्कीमा से मेल नहीं खाती।"
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Slidev का डाउनलोड पूरा नहीं हुआ। अपना इंटरनेट कनेक्शन जाँचें, फिर दोबारा कोशिश करें।"
 
@@ -17090,9 +17078,6 @@ msgstr "यह स्किल अब डिटेक्ट नहीं हो 
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "इस स्किल को संपादित किया गया था या किसी दूसरे OpenKnowledge ऐप ने इंस्टॉल किया था, इसलिए OpenKnowledge ने इसे जस का तस छोड़ दिया। अगर अब आपको इसकी ज़रूरत नहीं है, तो इसका फ़ोल्डर खुद हटाएँ।"
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "इस स्रोत में कई स्किल हैं — एक चुनें, फिर Import करें।"
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "इस स्रोत में कई स्किल हैं — आयात करने के लिए एक चुनें।"

@@ -1,4 +1,5 @@
 import { documentCapabilities } from '@inkeep/openknowledge-core/public-api';
+import { skipToken } from '@tanstack/react-query';
 import { describe, expect, test, vi } from 'vitest';
 import {
   enter,
@@ -7,9 +8,9 @@ import {
   STATES,
 } from './document-edit-access.test-helper';
 
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
-  useResource: () => undefined,
+vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/share/share-reads')>()),
+  shareBrainReadOptions: () => ({ queryKey: ['no-brain-usage'], queryFn: skipToken }),
 }));
 
 resetEditAccessInputsAround();

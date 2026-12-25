@@ -12,6 +12,7 @@ import { HOME_BLOB_SIZE } from '@/components/home/blob/home-blob-size';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { subscribeToCreateTopLevelFile } from '@/lib/create-file-events';
+import { queryClient } from '@/lib/data/query-client';
 
 vi.mock('@/lib/use-brain', () => ({
   useBrain: () => ({ contentDir: '/tmp/field-notes', pathSeparator: '/' }),
@@ -81,6 +82,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   query.clear();
   delete window.okDesktop;
   localStorage.clear();

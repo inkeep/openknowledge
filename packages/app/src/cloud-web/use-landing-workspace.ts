@@ -13,6 +13,7 @@ function landingWorkspaceQuery(accountId: string | null, workspaces: readonly Sh
     ],
     queryFn: accountId === null ? skipToken : () => findLandingWorkspace(accountId, workspaces),
     staleTime: 0,
+    retry: false,
   });
 }
 

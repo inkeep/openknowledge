@@ -13690,17 +13690,8 @@ msgstr "سرور دستاویزات نہیں کھول سکتا"
 msgid "Server error (HTTP {status})"
 msgstr "سرور کی خرابی (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "سرور نے بگڑا ہوا ڈپلیکیٹ جواب لوٹایا۔"
-
-msgid "Server returned a malformed import response."
-msgstr "سرور نے بگڑا ہوا امپورٹ جواب لوٹایا۔"
-
 msgid "Server returned a malformed response."
 msgstr "سرور نے بگڑا ہوا جواب لوٹایا۔"
-
-msgid "Server returned a malformed update response."
-msgstr "سرور نے غلط شکل کا اپ ڈیٹ جواب واپس کیا۔"
 
 msgid "Server returned an incomplete skills response."
 msgstr "سرور نے نامکمل اسکلز جواب لوٹایا۔"
@@ -15905,9 +15896,6 @@ msgstr "درآمد مکمل ہونے سے پہلے سرور رک گیا۔"
 msgid "The shell for this session was never started."
 msgstr "اس سیشن کا شیل کبھی شروع نہیں ہوا۔"
 
-msgid "The skills list did not match its schema."
-msgstr "اسکلز کی فہرست اپنے اسکیما سے مطابقت نہیں رکھتی۔"
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Slidev کا ڈاؤن لوڈ مکمل نہیں ہوا۔ اپنا انٹرنیٹ کنکشن چیک کریں، پھر دوبارہ کوشش کریں۔"
 
@@ -17090,9 +17078,6 @@ msgstr "یہ مہارت اب شناخت نہیں ہو رہی۔"
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "اس مہارت میں ترمیم کی گئی تھی یا اسے کسی دوسری OpenKnowledge ایپ نے انسٹال کیا تھا، اس لیے OpenKnowledge نے اسے اپنی جگہ رہنے دیا۔ اگر اب آپ کو اس کی ضرورت نہیں تو اس کا فولڈر خود حذف کریں۔"
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "یہ ماخذ کئی مہارتیں سمیٹے ہوئے ہے — ایک منتخب کریں، پھر درآمد کریں۔"
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "یہ ماخذ کئی مہارتیں سمیٹے ہوئے ہے — درآمد کے لیے ایک منتخب کریں۔"

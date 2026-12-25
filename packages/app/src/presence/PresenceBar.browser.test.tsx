@@ -11,8 +11,7 @@ import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainAnswerFor, brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
 import { setBrainDataPath, switchBrainScope } from '@/lib/brain-scope';
 import { brainMemberPage } from '@/lib/data/brain-member-page.test-helper';
-import { queryClient } from '@/lib/data/query-client';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
 import { readKey } from '@/lib/data/settings-keys';
 import { subscribeBoardCollaborators } from '@/lib/excalidraw-presence';
 import { i18n } from '@/lib/i18n';
@@ -172,13 +171,13 @@ test('avatars, follow status and cursors share a fresh email until the viewer be
     </>,
   );
   await expect.poll(() => read.mock.calls.length).toBe(1);
-  act(() => invalidateChannelResources(['project-authorization']));
-  await expect.poll(() => read.mock.calls.length).toBe(2);
+  act(() => refreshChannelReads(['project-authorization']));
   first.resolve(
     Response.json(
       brainMemberPage([{ userId, displayName: '', email: 'old@example.test' }]).items[0],
     ),
   );
+  await expect.poll(() => read.mock.calls.length).toBe(2);
   const avatar = await screen.findByRole('button', { name: `Follow ${email}` });
   expect(queryClient.getQueryData(memberKey)).toEqual(member);
   expect(caret).toHaveTextContent(email);

@@ -30,9 +30,11 @@ import {
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
+import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { sessionItem } from '@/lib/browser-storage/web-storage';
+import { queryClient } from '@/lib/data/query-client';
 import {
   peekHomeAsk,
   queueHomeArrival,
@@ -209,6 +211,7 @@ afterEach(() => {
   brainFolder.set(brainFolder.known);
   stopListening();
   cleanup();
+  queryClient.clear();
   query.clear();
   const kept = peekHomeAsk();
   if (kept !== null) settleHomeAsk(kept.id);
@@ -488,9 +491,7 @@ describe('a prompt sent from Home', () => {
         first.resolve({ codex: true });
         await new Promise((drained) => setTimeout(drained, 0));
       });
-      await act(() => {
-        window.dispatchEvent(new FocusEvent('focus'));
-      });
+      await act(() => recheckInstalledClis());
       expect(cliInstalledMap).toHaveBeenCalledTimes(2);
       await act(async () => {
         settle(recheck);
@@ -550,10 +551,7 @@ describe('a prompt sent from Home', () => {
     cleanup();
     renderComposer({ launchInTerminal, installedClis: { codex: true } });
     expect(await screen.findByRole('button', { name: 'Open ChatGPT Desktop' })).toBeVisible();
-    await act(async () => {
-      await new Promise((drained) => setTimeout(drained, 0));
-    });
-    expect(cliInstalledMap).toHaveBeenCalledTimes(2);
+    expect(cliInstalledMap).toHaveBeenCalledTimes(1);
     await act(async () => {
       probe.resolve({ codex: true });
       await new Promise((drained) => setTimeout(drained, 0));

@@ -1,4 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import { useTheme } from 'next-themes';
 import {
   type FocusEvent,
@@ -6,6 +7,7 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
 } from 'react';
@@ -21,14 +23,13 @@ import { Spinner } from '@/components/ui/spinner';
 import type { DocumentIndex } from '@/editor/document-index';
 import { prefersReducedMotion, useReducedMotion } from '@/hooks/use-reduced-motion';
 import { pushRoute } from '@/lib/app-route';
-import { cloudLoadErrorMessage, isCloudNetworkError } from '@/lib/cloud-network-error';
-import { createConnectivityRetry } from '@/lib/connectivity-retry';
-import { subscribeToDocumentsChanged } from '@/lib/documents-events';
+import { cloudLoadErrorMessage } from '@/lib/cloud-network-error';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { linkGraphReadOptions } from '@/lib/data/graph-reads';
+import { heldReadFailure, queryClient } from '@/lib/data/query-client';
 import { asksForNewWindow } from '@/lib/external-link';
-import { readLinkGraph } from '@/lib/link-graph-client';
-import { linkIndexBuildingWaitMs } from '@/lib/link-index-building';
+import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
-import { BRAIN_CHANGES, createFreshness, refreshOnReturn, stampFetch } from '@/lib/return-refresh';
 import { cn } from '@/lib/utils';
 import { clusterColor } from './graph-colors';
 import { graphKeyboardOrder, graphKeyStep, graphNodeAfter } from './graph-keyboard';
@@ -64,6 +65,7 @@ import {
 import { openWebNode } from './graph-web-node';
 import { resolveTargetNavigationIntent } from './target-navigation-intent';
 
+const FOCUS_DEGREES = 2;
 const FOCUS_ANIMATION_MS = 350;
 const FOCUS_RETRY_INTERVAL_MS = 120;
 const FOCUS_RETRY_DISTANCE_PX = 18;
@@ -552,7 +554,6 @@ function isTapPointer(event: { isPrimary: boolean; button: number }): boolean {
   return event.isPrimary && (event.button === 0 || event.button === MIDDLE_BUTTON);
 }
 
-type GraphFailure = { kind: 'building' } | { kind: 'error'; message: string };
 type GraphDocumentMetadata = Pick<
   Extract<GraphNode, { kind: 'doc' }>,
   'cluster' | 'category' | 'tags'
@@ -594,8 +595,6 @@ export function GraphView({
     () => new Map<string, GraphDocumentMetadata>(),
   );
   const lastSigRef = useRef({ nodes: '', links: '', metadata: '' });
-  const [loading, setLoading] = useState(true);
-  const [failure, setFailure] = useState<GraphFailure | null>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const [keyboardNodeId, setKeyboardNodeId] = useState<string | null>(selectedNodeId);
   const [followedSelection, setFollowedSelection] = useState(selectedNodeId);
@@ -640,103 +639,55 @@ export function GraphView({
         ? linkedFilePath(activePath, { documentIndex, assetPaths })
         : undefined;
 
-  useEffect(() => {
-    if (focusPath === undefined) {
-      setLoading(true);
-      return;
-    }
-    const focus = focusPath === null ? null : { path: focusPath, degrees: 2 };
-    let cancelled = false;
-    let latestRequestId = 0;
-    let retryTimer: number | undefined;
-    const freshness = createFreshness(BRAIN_CHANGES);
-    const recovery = createConnectivityRetry(() => void load());
+  const scope = useBrainReadScope();
+  const graphRead = linkGraphReadOptions(
+    scope,
+    focusPath == null ? null : { path: focusPath, degrees: FOCUS_DEGREES },
+  );
+  const graph = useQuery({ ...graphRead, enabled: focusPath !== undefined }, queryClient);
+  const readFailure = heldReadFailure(graph, graphRead.queryKey);
+  const building = isLinkIndexBuilding(readFailure);
+  const answer = focusPath === undefined ? undefined : graph.data;
+  const [drawnAnswer, setDrawnAnswer] = useState<typeof answer>();
+  const awaitsFirstDraw =
+    answer !== undefined && answer !== drawnAnswer && graphData.nodes.length === 0;
+  const loading =
+    building ||
+    awaitsFirstDraw ||
+    focusPath === undefined ||
+    (graph.isPending && readFailure === undefined);
 
-    async function load() {
-      window.clearTimeout(retryTimer);
-      const requestId = latestRequestId + 1;
-      latestRequestId = requestId;
-      const stamp = stampFetch();
-      try {
-        const graph = await readLinkGraph(focus);
-        if (cancelled || requestId !== latestRequestId) return;
-        const nextNodes = graph.nodes;
-        const nextLinks = graph.links;
-        const metadata = nextNodes.flatMap((node) => {
-          if (node.kind !== 'doc') return [];
-          const { id, cluster, category, tags } = node;
-          return [[id, { cluster, category, tags }]] as const;
-        });
-        const nextSignatures = {
-          nodes: buildGraphNodeSignature(nextNodes),
-          links: buildGraphLinkSignature(nextLinks),
-          metadata: JSON.stringify(metadata),
-        };
-        const previousSignatures = lastSigRef.current;
-        lastSigRef.current = nextSignatures;
-        if (nextSignatures.metadata !== previousSignatures.metadata) {
-          setDocumentMetadataById(new Map(metadata));
-        }
-        if (
-          nextSignatures.nodes !== previousSignatures.nodes ||
-          nextSignatures.links !== previousSignatures.links
-        ) {
-          const layoutNodes = nextNodes.map((node) => {
-            if (node.kind !== 'doc') return node;
-            const { cluster: _cluster, category: _category, tags: _tags, ...layoutNode } = node;
-            return layoutNode;
-          });
-          setGraphData((previous) =>
-            reconcileGraphData(
-              previous,
-              {
-                nodes: layoutNodes,
-                links: nextLinks,
-              },
-              Date.now(),
-            ),
-          );
-        }
-        freshness.confirm(stamp);
-        recovery.succeeded();
-        setFailure(null);
-        setLoading(false);
-      } catch (err) {
-        if (cancelled || requestId !== latestRequestId) return;
-        freshness.invalidate();
-        const buildingWaitMs = linkIndexBuildingWaitMs(err);
-        if (buildingWaitMs === undefined) {
-          if (isCloudNetworkError(err)) recovery.failed();
-          setFailure({
-            kind: 'error',
-            message: cloudLoadErrorMessage(err, t`Failed to load graph`),
-          });
-          setLoading(false);
-        } else {
-          retryTimer = window.setTimeout(() => void load(), buildingWaitMs);
-          setFailure({ kind: 'building' });
-          setLoading(true);
-        }
-      }
-    }
-
-    setLoading(true);
-    void load();
-    const unsubscribeReturn = refreshOnReturn(freshness, () => void load());
-    const unsubscribe = subscribeToDocumentsChanged((channels) => {
-      if (channels.includes('files') || channels.includes('graph')) {
-        void load();
-      }
+  useLayoutEffect(() => {
+    if (answer === undefined) return;
+    setDrawnAnswer(answer);
+    const metadata = answer.nodes.flatMap((node) => {
+      if (node.kind !== 'doc') return [];
+      const { id, cluster, category, tags } = node;
+      return [[id, { cluster, category, tags }]] as const;
     });
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(retryTimer);
-      recovery.dispose();
-      unsubscribeReturn();
-      unsubscribe();
+    const nextSignatures = {
+      nodes: buildGraphNodeSignature(answer.nodes),
+      links: buildGraphLinkSignature(answer.links),
+      metadata: JSON.stringify(metadata),
     };
-  }, [focusPath, t]);
+    const previousSignatures = lastSigRef.current;
+    lastSigRef.current = nextSignatures;
+    if (nextSignatures.metadata !== previousSignatures.metadata)
+      setDocumentMetadataById(new Map(metadata));
+    if (
+      nextSignatures.nodes === previousSignatures.nodes &&
+      nextSignatures.links === previousSignatures.links
+    )
+      return;
+    const nodes = answer.nodes.map((node) => {
+      if (node.kind !== 'doc') return node;
+      const { cluster: _cluster, category: _category, tags: _tags, ...layoutNode } = node;
+      return layoutNode;
+    });
+    setGraphData((previous) =>
+      reconcileGraphData(previous, { nodes, links: answer.links }, Date.now()),
+    );
+  }, [answer]);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -1223,9 +1174,11 @@ export function GraphView({
         });
       }}
     >
-      {failure?.kind === 'error' ? (
-        <p className="p-4 text-sm text-destructive">{failure.message}</p>
-      ) : failure?.kind === 'building' ? (
+      {readFailure !== undefined && !building ? (
+        <p className="p-4 text-sm text-destructive">
+          {cloudLoadErrorMessage(readFailure, t`Failed to load graph`)}
+        </p>
+      ) : building ? (
         <p role="status" className="flex items-center gap-2 p-4 text-sm text-muted-foreground">
           <Spinner aria-hidden="true" className="size-4" />
           <Trans>Preparing graph</Trans>

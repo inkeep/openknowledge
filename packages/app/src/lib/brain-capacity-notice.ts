@@ -1,10 +1,12 @@
 import type { MeasureUsage } from '@inkeep/openknowledge-core/public-api';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
-import { publicApiBrainId, useIsKnownCloudEditor } from '@/lib/brain-capabilities';
+import { useIsKnownCloudEditor } from '@/lib/brain-capabilities';
 import { forgetBrainCapacityWarningDismissal } from '@/lib/brain-capacity-dismissal';
 import { useBrainStorageFull } from '@/lib/brain-storage-store';
-import { useResource } from '@/lib/data/resource';
-import { shareBrainWithUsage } from '@/lib/share/share-reads';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
+import { shareBrainReadOptions } from '@/lib/share/share-reads';
 
 export type CapacityNotice =
   | { readonly kind: 'warning'; readonly percent: number }
@@ -28,10 +30,15 @@ export function capacityNotice(
 export function useBrainCapacityNotice(): CapacityNotice | null {
   const editor = useIsKnownCloudEditor();
   const refusedForStorage = useBrainStorageFull();
-  const brain = useResource(shareBrainWithUsage, {
-    enabled: editor && publicApiBrainId() !== null,
-  });
-  const database = brain?.kind === 'cloud' ? brain.usage?.databaseStorage : undefined;
+  const scope = useBrainReadScope();
+  const { data: brain } = useQuery(
+    {
+      ...shareBrainReadOptions(scope, { includeUsage: true }),
+      enabled: editor && scope.brainId !== null,
+    },
+    queryClient,
+  );
+  const database = brain?.usage?.databaseStorage;
   const answered = editor ? database?.status : undefined;
   useEffect(() => {
     if (answered === 'within' || answered === 'over') forgetBrainCapacityWarningDismissal();

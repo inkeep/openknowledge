@@ -1,14 +1,19 @@
 import type { SkillSearchResult } from '@inkeep/openknowledge-core/skills-catalog/schema';
 import { ownerOf } from '@inkeep/openknowledge-core/skills-catalog/source-fields';
-import { useResourceQuery } from '@/lib/data/resource';
-import { discoveredSkills } from '@/lib/data/resources/discovered-skills';
+import { useQuery } from '@tanstack/react-query';
+import { useAccountReadRoot } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
+import { discoveredSkillsReadOptions } from '@/lib/data/skill-registry-reads';
 
 export function useOpenKnowledgeSkills(enabled = true): {
   readonly skills: readonly SkillSearchResult[];
   readonly isPending: boolean;
   readonly failed: boolean;
 } {
-  const listed = useResourceQuery(discoveredSkills, { enabled });
+  const listed = useQuery(
+    { ...discoveredSkillsReadOptions(useAccountReadRoot()), enabled },
+    queryClient,
+  );
   const skills = (listed.data?.items ?? [])
     .map((skill) => ({
       id: `${skill.source}/${skill.name}`,

@@ -14,7 +14,7 @@ import {
   leaveDocument,
   navigateAfterBrainSave,
 } from '@/lib/brain-session-ended';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { launcherAfterSignOut, signOutOutcome } from '@/lib/launcher-url';
 import { toast } from '@/lib/toast';
 

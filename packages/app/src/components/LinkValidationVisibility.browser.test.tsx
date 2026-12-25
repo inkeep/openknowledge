@@ -11,7 +11,7 @@ import {
   resetLinkValidationPolicyForTest,
 } from '@/editor/link-validation-policy';
 import { buildPagesBySlugIndex, type PageListCacheSnapshot } from '@/editor/page-list-cache';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import type { SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import {
   cloudBrainIdentity,
@@ -171,7 +171,7 @@ describe('before the brain’s level is read', () => {
       expect(renderedReadStatus()).toHaveAttribute('data-failed', 'true');
 
       const held = h.fake.hold('brains.settings.get');
-      act(() => invalidateChannelResources(['settings']));
+      act(() => refreshChannelReads(['settings']));
       await held.reached;
       expect(reads(h.fake)).toHaveLength(2);
       await vi.waitFor(() => expect(renderedReadStatus()).toHaveAttribute('data-failed', 'false'));
@@ -206,7 +206,7 @@ describe('broken-link marks follow the brain’s level, read by its name', () =>
         await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(!visible));
 
         h.fake.changeBrainSettings(brainIdOnWire(brain), { set: { [LINKS]: after } });
-        act(() => invalidateChannelResources(['settings']));
+        act(() => refreshChannelReads(['settings']));
         await readSettled(h, brain, 2, 'current');
         await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(visible));
       },
@@ -221,7 +221,7 @@ describe('broken-link marks follow the brain’s level, read by its name', () =>
       await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(false));
 
       h.fake.changeBrainSettings(brainIdOnWire(brain), { reset: [LINKS] });
-      act(() => invalidateChannelResources(['settings']));
+      act(() => refreshChannelReads(['settings']));
       await readSettled(h, brain, 2, 'current');
       await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(true));
     },
@@ -235,7 +235,7 @@ describe('broken-link marks follow the brain’s level, read by its name', () =>
       await readSettled(h, brain, 1, 'refused');
       expect(isLinkValidationVisible()).toBe(true);
 
-      act(() => invalidateChannelResources(['settings']));
+      act(() => refreshChannelReads(['settings']));
       await readSettled(h, brain, 2, 'current');
       expect(
         h.queries.getQueryState(brainSettingsKey(fakeSettingsPlace(brain)))?.errorUpdateCount,
@@ -253,7 +253,7 @@ describe('broken-link marks follow the brain’s level, read by its name', () =>
       expect(isLinkValidationVisible()).toBe(false);
 
       h.fake.failNext('brains.settings.get', { status: 403 });
-      act(() => invalidateChannelResources(['settings']));
+      act(() => refreshChannelReads(['settings']));
       await readSettled(h, brain, 2, 'last-known');
       expect(h.queries.getQueryData(brainSettingsKey(fakeSettingsPlace(brain)))).toBeDefined();
 
@@ -269,7 +269,7 @@ describe('broken-link marks follow the brain’s level, read by its name', () =>
       await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(true));
 
       h.fake.changeBrainSettings(brainIdOnWire(brain), { set: { [LINKS]: 'off' } });
-      act(() => invalidateChannelResources(DerivedViewChannelSchema.options));
+      act(() => refreshChannelReads(DerivedViewChannelSchema.options));
       await readSettled(h, brain, 2, 'current');
       await vi.waitFor(() => expect(isLinkValidationVisible()).toBe(false));
     },

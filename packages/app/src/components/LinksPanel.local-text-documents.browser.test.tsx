@@ -2,8 +2,7 @@ import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { __resetPageListCacheForTests } from '@/editor/page-list-cache';
 import { __resetBrainListingForTests } from '@/lib/brain-listing';
-import { queryClient } from '@/lib/data/query-client';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
 import { emitDocumentsChanged, subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { __resetDocumentListInflightForTests } from '@/lib/documents-fetch';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
@@ -85,9 +84,7 @@ function movedLinksTab() {
 }
 
 function stopListingAndPush(path: string) {
-  const unsubscribe = subscribeToDocumentsChanged((channels) =>
-    invalidateChannelResources(channels),
-  );
+  const unsubscribe = subscribeToDocumentsChanged((channels) => refreshChannelReads(channels));
   onTestFinished(unsubscribe);
   servedItems = RECORDED_FILE_ITEMS.filter((item) => item.path !== path);
   expect(servedItems).toHaveLength(RECORDED_FILE_ITEMS.length - 1);

@@ -75,7 +75,7 @@ vi.doMock('@/lib/skills-api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/skills-api')>();
   return {
     ...actual,
-    saveSkill: (input: { scope: string; name: string }) =>
+    createSkill: (input: { scope: string; name: string }) =>
       skills.pendingSave(input.scope, input.name),
   };
 });

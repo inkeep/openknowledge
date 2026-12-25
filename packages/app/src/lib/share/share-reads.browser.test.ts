@@ -8,15 +8,17 @@ import {
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
-import { loadResource } from '@/lib/data/resource';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import { settingsKeys } from '@/lib/data/settings-keys';
 import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
-import { documentAccess, loadShareBrain } from './share-reads';
+import { documentAccessReadOptions, loadShareBrain } from './share-reads';
 
 const BRAIN_ID = '12345678-1234-4234-8234-123456789012';
+const OTHER_BRAIN_ID = '87654321-1234-4234-8234-123456789012';
 const ACCOUNT_ID = 'account-ada';
 const DOCUMENT_ID = 'doc_01jd4m0n9p8q7r6s5t4v3w2x1y';
 
@@ -158,7 +160,9 @@ describe('the file access the share dialog shows', () => {
         return Response.json(brain('editor'));
       });
 
-      expect(await loadResource(documentAccess, {}, DOCUMENT_ID)).toEqual({
+      expect(
+        await queryClient.query(documentAccessReadOptions(pageBrainReadScope(), DOCUMENT_ID)),
+      ).toEqual({
         audience: shownAudience,
         generalAccess: shownGeneralAccess,
         generalAccessEtag: '"setting-1"',
@@ -166,4 +170,21 @@ describe('the file access the share dialog shows', () => {
       });
     },
   );
+
+  it('is not asked for again in the next brain when it fails as the brain changes', async () => {
+    retryReadsAtOnce();
+    const asked: string[] = [];
+    fetchMock.mockImplementation(async (input) => {
+      const address = input instanceof Request ? input.url : String(input);
+      asked.push(new URL(address, window.location.origin).pathname);
+      setBrowserBrainId(OTHER_BRAIN_ID);
+      throw new TypeError('Failed to fetch');
+    });
+
+    await expect(
+      queryClient.query(documentAccessReadOptions(pageBrainReadScope(), DOCUMENT_ID)),
+    ).rejects.toBeDefined();
+
+    expect(asked).toEqual([`/v1/brains/${BRAIN_ID}/documents/${DOCUMENT_ID}/access`]);
+  });
 });

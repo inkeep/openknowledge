@@ -50,9 +50,9 @@ vi.mock('@/lib/brain-capabilities', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/brain-capabilities')>()),
   useControlPlane: () => ({ kind: 'cloud', links: null }),
 }));
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
-  useResourceQuery: (_resource: unknown, { enabled }: { readonly enabled: boolean }) =>
+vi.mock('@/lib/share/share-reads', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/share/share-reads')>()),
+  useShareBrain: ({ enabled }: { readonly enabled: boolean }) =>
     enabled
       ? {
           isPending: false,

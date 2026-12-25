@@ -1,4 +1,5 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
+import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { commands, page, userEvent } from 'vitest/browser';
@@ -9,17 +10,11 @@ import {
   shownNotices,
 } from '@/components/ui/base-toast.test-helper';
 import { setDeleteUndo } from '@/lib/content-trash';
+import type { AnswerAt } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { toast } from '@/lib/toast';
+import { refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-
-const brain = vi.hoisted(() => ({ callBrainSkills: vi.fn() }));
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: brain.callBrainSkills,
-}));
 
 const closeTabs = vi.fn();
 let openTabs: string[] = [];
@@ -31,33 +26,33 @@ const { SkillDeleteDialog } = await import('./SkillDeleteDialog');
 const { SkillBulkDeleteDialog } = await import('./SkillBulkDeleteDialog');
 
 let deletes: string[] = [];
-let answerDelete: () => Response | Promise<Response>;
+type Deleted = AnswerAt<PublicApiClient, 'brains.skills.delete'>;
+let answerDelete: () => Deleted | Response | Promise<Deleted>;
+
+const deleted = (warnings: string[] = []): Deleted => ({
+  existed: true,
+  skill: null,
+  trashEntry: null,
+  warnings: warnings.map((detail) => ({ code: 'skill_copy_kept', detail })),
+});
 
 beforeEach(() => {
   deletes = [];
   openTabs = [];
   closeTabs.mockClear();
-  answerDelete = () => Response.json({ existed: true, path: '.agents/skills/alpha' });
-  brain.callBrainSkills.mockImplementation(
-    async (operation: string, { query }: { query?: Record<string, string> } = {}) => {
-      if (operation !== 'delete')
-        return Response.json({ title: 'Not in this fixture' }, { status: 404 });
-      deletes.push(`brain:delete?${new URLSearchParams(query).toString()}`);
-      return answerDelete();
-    },
-  );
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async () => Response.json({ title: 'Not in this fixture' }, { status: 404 })),
-  );
+  answerDelete = () => deleted();
+  const brain = serveBrain();
+  brain.answer('brains.skills.delete', (request) => {
+    const folder = brain.sent('brains.folders.lookup').at(-1)?.url.searchParams.get('path');
+    deletes.push(`${new URL(request.url).pathname.split('/').at(-1)} in ${folder}`);
+    return answerDelete();
+  });
 });
 
 afterEach(() => {
   cleanup();
   toast.clearAll();
   setDeleteUndo(false);
-  vi.unstubAllGlobals();
-  brain.callBrainSkills.mockReset();
 });
 
 function skill(overrides: Partial<SkillsListEntry> = {}): SkillsListEntry {
@@ -169,8 +164,7 @@ describe('the skill delete dialog', () => {
   });
 
   test('a delete that fails says it could not delete the skill and why, and keeps the skill', async () => {
-    answerDelete = () =>
-      Response.json({ title: 'Skill files changed during the delete.' }, { status: 409 });
+    answerDelete = () => refuse('CONFLICT', 'Skill files changed during the delete.');
     const { onDeleted, onOpenChange } = renderDialog(skill());
 
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
@@ -200,7 +194,7 @@ describe('the skill delete dialog', () => {
     const reply = Promise.withResolvers<void>();
     answerDelete = async () => {
       await reply.promise;
-      return Response.json({ existed: true, path: '.agents/skills/alpha', warnings: [warning] });
+      return deleted([warning]);
     };
     const { onDeleted } = renderDialog(skill());
 
@@ -218,9 +212,7 @@ describe('the skill delete dialog', () => {
     await expect.element(card).toHaveAccessibleDescription(warning);
     expect(onDeleted).toHaveBeenCalled();
     expect(closeTabs).toHaveBeenCalled();
-    expect(deletes).toEqual([
-      'brain:delete?name=alpha&scope=project&path=.agents%2Fskills%2Falpha%2FSKILL.md',
-    ]);
+    expect(deletes).toEqual(['alpha in .agents/skills/alpha']);
     expect(shownNotices()).toEqual([
       { type: 'warning', title: 'Skill alpha deleted', description: warning },
     ]);
@@ -244,18 +236,14 @@ test.for([true, false])(
       'Could not remove an earlier copy of alpha.',
       'Could not remove an earlier copy of gamma.',
     ];
-    let deleted = 0;
+    let answered = 0;
     const reply = Promise.withResolvers<void>();
     answerDelete = async () => {
       await reply.promise;
       const names = ['alpha', 'beta', 'gamma'];
-      const name = names[deleted++];
+      const name = names[answered++];
       const warning = name === 'alpha' ? warnings[0] : name === 'gamma' ? warnings[1] : undefined;
-      return Response.json({
-        existed: true,
-        path: `.agents/skills/${name}`,
-        warnings: warned && warning ? [warning] : [],
-      });
+      return deleted(warned && warning ? [warning] : []);
     };
     render(
       <>
@@ -345,9 +333,7 @@ describe('a brain skill whose name a different skill in another agent folder als
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
-    expect(deletes).toEqual([
-      'brain:delete?name=alpha&scope=project&host=claude&path=.claude%2Fskills%2Falpha%2FSKILL.md',
-    ]);
+    expect(deletes).toEqual(['alpha in .claude/skills/alpha']);
   });
 
   test('Delete closes only the tabs of its own copy', async () => {
@@ -373,9 +359,7 @@ describe('a brain skill whose name a different skill in another agent folder als
     await userEvent.click(await screen.findByRole('button', { name: 'Delete' }));
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalled());
-    expect(deletes).toEqual([
-      'brain:delete?name=alpha&scope=project&host=claude&path=.claude%2Fskills%2Falpha%2FSKILL.md',
-    ]);
+    expect(deletes).toEqual(['alpha in .claude/skills/alpha']);
     expect(closeTabs).toHaveBeenCalledWith(tabsOfClaudeCopy, { force: true });
   });
 });

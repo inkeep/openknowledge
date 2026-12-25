@@ -13690,17 +13690,8 @@ msgstr "伺服器無法開啟文件"
 msgid "Server error (HTTP {status})"
 msgstr "伺服器錯誤（HTTP {status}）"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "伺服器回傳的複本回應格式錯誤。"
-
-msgid "Server returned a malformed import response."
-msgstr "伺服器回傳的匯入回應格式錯誤。"
-
 msgid "Server returned a malformed response."
 msgstr "伺服器回傳的回應格式錯誤。"
-
-msgid "Server returned a malformed update response."
-msgstr "伺服器傳回的更新回應格式無效。"
 
 msgid "Server returned an incomplete skills response."
 msgstr "伺服器回傳的技能回應不完整。"
@@ -15905,9 +15896,6 @@ msgstr "匯入完成前伺服器已停止。"
 msgid "The shell for this session was never started."
 msgstr "此工作階段的 shell 從未啟動。"
 
-msgid "The skills list did not match its schema."
-msgstr "技能清單與其結構定義不符。"
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Slidev 下載未完成。請檢查網路連線，然後重試。"
 
@@ -17090,9 +17078,6 @@ msgstr "已偵測不到此技能。"
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "這個技能已被編輯，或由另一個 OpenKnowledge 應用程式安裝，因此 OpenKnowledge 保留了它。如果不再需要，請自行刪除它的資料夾。"
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "這個來源包含好幾個技能——先選一個，再匯入。"
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "這個來源包含好幾個技能——請選要匯入的那一個。"

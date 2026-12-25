@@ -31,8 +31,8 @@ vi.mock('@/components/launcher/web-launcher-data', async (importOriginal) => ({
   signOutBrowser,
 }));
 
-vi.mock('@/lib/data/resource', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/data/resource')>()),
+vi.mock('@/lib/data/end-account-session', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/data/end-account-session')>()),
   endAccountSession,
 }));
 

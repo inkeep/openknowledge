@@ -1,12 +1,13 @@
 import type { PublicApiOutputs } from '@inkeep/openknowledge-core/public-api';
+import { QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
-import { queryClient } from '@/lib/data/query-client';
+import { channelReadPolicy, LOST_CONNECTION_POLL_MS, queryClient } from '@/lib/data/query-client';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import {
   documentHeadingsAnswer,
@@ -84,6 +85,31 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test('a read no panel shows as offline is left alone while the connection is gone', async () => {
+  window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const settings = vi.fn(() => Promise.reject(new TypeError('Failed to fetch')));
+  onTestFinished(
+    new QueryObserver(queryClient, {
+      ...channelReadPolicy(['settings']),
+      queryKey: ['settings'],
+      queryFn: settings,
+    }).subscribe(() => {}),
+  );
+  renderWithI18n(<LinksPanel documentPath="notes.md" />);
+  await act(() => vi.advanceTimersByTimeAsync(2_000));
+  await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY);
+  const asked = { settings: settings.mock.calls.length, links: vi.mocked(fetch).mock.calls.length };
+
+  await act(() => vi.advanceTimersByTimeAsync(2 * LOST_CONNECTION_POLL_MS));
+
+  expect(vi.mocked(fetch).mock.calls.length).toBeGreaterThan(asked.links);
+  expect(settings).toHaveBeenCalledTimes(asked.settings);
+});
+
 const surfaces = [
   {
     name: 'outline',
@@ -113,11 +139,17 @@ describe.each(surfaces)('$name offline loading', ({ ui, empty, name }) => {
   }
   test('cloud network failure shows plain copy and reloads on reconnect', async () => {
     window.history.replaceState(null, '', '/projects/0195ca00-0000-7000-8000-000000000001/');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     mount();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
     expect((await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     failure = null;
     act(() => notifyConnectionRecovered());
+    await act(() => vi.advanceTimersByTimeAsync(LOST_CONNECTION_POLL_MS));
     expect(
       await screen.findByText(name === 'history' ? /No.*history|No.*versions/ : empty),
     ).toBeTruthy();

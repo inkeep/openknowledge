@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest'
 import { fallbackGraphPalette } from '@/components/graph-theme';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { type PageList, pageListDouble } from '@/components/page-list-double.test-helper';
+import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { GraphNode } from './graph-view-utils';
 
@@ -107,6 +108,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   vi.unstubAllGlobals();
   forceGraph.drawNode = undefined;
   forceGraph.nodes = [];

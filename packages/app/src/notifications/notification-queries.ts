@@ -23,7 +23,6 @@ import { useEffect } from 'react';
 import { tabSessionId } from '@/editor/tab-identity';
 import { accountQueryPrefix } from '@/lib/data/query-client';
 import { readAgain } from '@/lib/data/read-again';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import { subscribeToDocumentsChanged } from '@/lib/documents-events';
 import { pagePollingState, pollWhileActive, subscribeToPollingResume } from '@/lib/page-polling';
 import { type InboxEntry, inboxEntries } from './inbox-entries';
@@ -125,8 +124,6 @@ export function unreadCountOptions(source: NotificationsSource | null, workspace
       return readUnreadCount(await source.connect(), workspaceId, signal);
     },
     enabled: source !== null,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
     refetchInterval: notificationRefetchInterval,
     meta: { diagnostic: 'notification count' },
   });
@@ -152,8 +149,6 @@ export function unreadCountsOptions(
       ]);
       return { total, workspace };
     },
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
     refetchInterval: notificationRefetchInterval,
     meta: { diagnostic: 'notification counts' },
   });
@@ -204,8 +199,6 @@ export function inboxListOptions(source: NotificationsSource, filter: InboxFilte
     },
     initialPageParam: null as string | null,
     getNextPageParam: (last) => last.nextCursor,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
     meta: { diagnostic: 'notification list' },
     select: (data) => {
       const notifications = data.pages.flatMap((page) => page.items);
@@ -234,7 +227,6 @@ export function brainWorkspaceOptions(accountId: string | null, brainId: string)
         .workspaceId;
     },
     enabled: accountId !== null,
-    networkMode: 'offlineFirst',
     retry: lookupRetry,
     refetchInterval: pollWhileActive(lookupRecoveryInterval),
     refetchOnReconnect: lookupRefetchOnReconnect,
@@ -263,7 +255,6 @@ export function workspaceBrainsOptions(accountId: string, workspaceId: string) {
         found.push({ brainId: brain.id, name: brain.name });
       return found;
     },
-    networkMode: 'offlineFirst',
     retry: lookupRetry,
     refetchInterval: pollWhileActive(lookupRecoveryInterval),
     refetchOnReconnect: lookupRefetchOnReconnect,
@@ -742,8 +733,6 @@ export function markReadMutationOptions(
         }
       }
     },
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: { reportFailure: reportMarkReadFailure },
     onSettled: () => {
       const burst = accountBursts.get(accountId);

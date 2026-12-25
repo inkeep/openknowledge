@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { cleanup, screen, waitFor, within } from '@testing-library/react';
 import { Activity } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { setControlPlaneLinks } from '@/lib/brain-capabilities';
+import { queryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import {
   BannerToaster,
@@ -55,6 +56,8 @@ const runnerUrl = location.href;
 
 afterEach(async () => {
   await closeBannerToasts();
+  cleanup();
+  queryClient.clear();
   setControlPlaneLinks(null);
   history.replaceState(history.state, '', runnerUrl);
 });

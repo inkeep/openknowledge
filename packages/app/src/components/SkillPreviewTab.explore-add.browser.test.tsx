@@ -1,25 +1,21 @@
 import type { SkillsListEntry } from '@inkeep/openknowledge-core';
+import type { PublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { cleanup, screen, within } from '@testing-library/react';
 import { type ReactNode, useEffect, useReducer } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
+import type { AnswerAt } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { deviceSkill, serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { emitSkillsChanged, subscribeToSkillsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  serveBrain,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  callDeviceSkills: (await importOriginal<typeof import('@/lib/brain-api-fetch')>())
-    .callDeviceSkills,
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string, { body }: { body?: unknown } = {}) =>
-    fetch(`/brain/${operation}`, {
-      method: body === undefined ? 'GET' : 'POST',
-      body: JSON.stringify(body),
-    }),
-  readSkillRegistry: (read: string) => fetch(`/registry/${read}`),
-}));
 
 vi.mock('@/components/SkillBundlePreview', () => ({
   SkillBundlePreview: ({
@@ -59,60 +55,38 @@ const { SkillPreviewTab } = await import('./SkillPreviewTab');
 const SOURCE = 'acme/skills';
 const NAME = 'grill-me';
 
-interface SeenRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly body: Record<string, unknown> | null;
+type Imported = AnswerAt<PublicApiClient, 'brains.skills.import'>;
+type Imports = Response | Imported | Promise<Response | Imported>;
+
+let brain: BrainStandIn;
+let answerImport: () => Imports;
+
+function landed(warnings: string[] = []): Imported {
+  return {
+    ...brainSkill(NAME),
+    outcome: 'created',
+    warnings: warnings.map((detail) => ({ code: 'skill_file_not_imported', detail })),
+  };
 }
 
-let requests: SeenRequest[] = [];
-let answerImport: (seen: SeenRequest) => Promise<Response> | Response;
-let skillDetail: object | null = null;
-
-function landed(path = `.agents/skills/${NAME}/SKILL.md`, warnings: string[] = []): Response {
-  return Response.json(
-    { name: NAME, path, created: true, alreadyImported: false, warnings },
-    { status: 201 },
-  );
-}
+const imports = () => brain.sent('brains.skills.import').map(({ body }) => body);
 
 beforeEach(() => {
-  requests = [];
   skillsState = { status: 'ready', data: [] };
   openTarget.mockClear();
   answerImport = () => landed();
-  skillDetail = null;
   setBrainRuntime(true);
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = new URL(String(input), 'http://store.test');
-      const text = typeof init?.body === 'string' ? init.body : '';
-      const seen: SeenRequest = {
-        method: init?.method ?? 'GET',
-        path: url.pathname,
-        body: text === '' ? null : (JSON.parse(text) as Record<string, unknown>),
-      };
-      requests.push(seen);
-      if (seen.method === 'POST' && seen.path === '/brain/import') return answerImport(seen);
-      if (seen.path === '/registry/card' && skillDetail !== null) return Response.json(skillDetail);
-      return Response.json({ title: 'Not in this fixture' }, { status: 404 });
-    }),
-  );
+  brain = serveBrain();
+  brain.answer('brains.skills.import', () => answerImport());
 });
 
 afterEach(() => {
   cleanup();
   setBrainRuntime(false);
-  vi.unstubAllGlobals();
 });
 
 function renderPreview(source = SOURCE, name = NAME) {
   render(<SkillPreviewTab flavor="explore" source={source} name={name} subtitle={source} />);
-}
-
-function writes(): SeenRequest[] {
-  return requests.filter((r) => r.method !== 'GET');
 }
 
 function onTheCloudWebApp() {
@@ -131,7 +105,7 @@ describe('adding an Explore skill', () => {
 
   test('Add to brain makes one import and no install call, shows Adding, then Added with Open', async () => {
     onTheCloudWebApp();
-    const answered = Promise.withResolvers<Response>();
+    const answered = Promise.withResolvers<Imported>();
     answerImport = () => answered.promise;
     renderPreview();
 
@@ -141,20 +115,15 @@ describe('adding an Explore skill', () => {
     expect(pending).toHaveFocus();
     answered.resolve(landed());
 
-    const brain = await screen.findByRole('group', { name: 'Brain' });
-    expect(within(brain).getByText('Added')).toBeVisible();
-    const open = within(brain).getByRole('button', { name: 'Open' });
+    const added = await screen.findByRole('group', { name: 'Brain' });
+    expect(within(added).getByText('Added')).toBeVisible();
+    const open = within(added).getByRole('button', { name: 'Open' });
     await vi.waitFor(() => expect(open).toHaveFocus());
     expect(open).toHaveAccessibleDescription('Added');
-    expect(writes()).toEqual([
-      {
-        method: 'POST',
-        path: '/brain/import',
-        body: { source: SOURCE, skill: NAME, scope: 'project' },
-      },
-    ]);
+    expect(imports()).toEqual([{ source: SOURCE, skill: NAME }]);
+    expect(brain.sent('brains.skills.moveToAgents')).toEqual([]);
 
-    await userEvent.click(within(brain).getByRole('button', { name: 'Open' }));
+    await userEvent.click(within(added).getByRole('button', { name: 'Open' }));
     expect(openTarget).toHaveBeenCalledWith(
       expect.objectContaining({ documentPath: `.agents/skills/${NAME}/SKILL.md`, view: 'studio' }),
       expect.anything(),
@@ -167,7 +136,7 @@ describe('adding an Explore skill', () => {
     await userEvent.dblClick(await screen.findByRole('button', { name: 'Add to brain' }));
 
     await screen.findByRole('group', { name: 'Brain' });
-    expect(writes()).toHaveLength(1);
+    expect(imports()).toHaveLength(1);
   });
 
   test('a name taken by a skill the list gains during the add shows a warning naming the cause and adds nothing', async () => {
@@ -186,13 +155,9 @@ describe('adding an Explore skill', () => {
         ],
       };
       emitSkillsChanged();
-      return Response.json(
-        {
-          type: 'urn:openknowledge:error:document-already-exists',
-          title: `A different skill named ${NAME} already exists. Nothing was written.`,
-          status: 409,
-        },
-        { status: 409 },
+      return refuse(
+        'DOCUMENT_ALREADY_EXISTS',
+        `A different skill named ${NAME} already exists. Nothing was written.`,
       );
     };
     renderPreview();
@@ -208,11 +173,7 @@ describe('adding an Explore skill', () => {
 
   test("a folder that blocks the add without holding a skill shows the server's cause", async () => {
     const title = `.agents/skills/${NAME} already holds files but no SKILL.md.`;
-    answerImport = () =>
-      Response.json(
-        { type: 'urn:openknowledge:error:document-already-exists', title, status: 409 },
-        { status: 409 },
-      );
+    answerImport = () => refuse('DOCUMENT_ALREADY_EXISTS', title);
     renderPreview();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
@@ -221,11 +182,7 @@ describe('adding an Explore skill', () => {
   });
 
   test("a source that cannot be fetched shows Couldn't add with the server's cause", async () => {
-    answerImport = () =>
-      Response.json(
-        { title: `Couldn't fetch ${SOURCE} from GitHub.`, status: 502 },
-        { status: 502 },
-      );
+    answerImport = () => refuse('URL_NOT_ALLOWED', `Couldn't fetch ${SOURCE} from GitHub.`);
     renderPreview();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
@@ -238,7 +195,7 @@ describe('adding an Explore skill', () => {
 
   test('an add that refused some files shows Added with those warnings', async () => {
     const refused = 'Skipped bin/tool: binary files are not imported.';
-    answerImport = () => landed(undefined, [refused]);
+    answerImport = () => landed([refused]);
     renderPreview();
 
     await userEvent.click(await screen.findByRole('button', { name: 'Add to brain' }));
@@ -250,9 +207,9 @@ describe('adding an Explore skill', () => {
 
 describe('adding an Explore skill on a computer with Global skills', () => {
   test('after Add to brain, Add to Global stays available and lands in the Global skills', async () => {
+    const globalImports: unknown[] = [];
     serveDeviceSkills().answerLocal('device.skills.import', async (request) => {
-      const body = (await request.json()) as Record<string, unknown>;
-      requests.push({ method: request.method, path: new URL(request.url).pathname, body });
+      globalImports.push(await request.json());
       return { ...deviceSkill(NAME), outcome: 'created' };
     });
     renderPreview();
@@ -262,18 +219,8 @@ describe('adding an Explore skill on a computer with Global skills', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Add to Global' }));
 
     await screen.findByRole('group', { name: 'Global' });
-    expect(writes()).toEqual([
-      {
-        method: 'POST',
-        path: '/brain/import',
-        body: { source: SOURCE, skill: NAME, scope: 'project' },
-      },
-      {
-        method: 'POST',
-        path: '/v1/local/device/skills/import',
-        body: { source: SOURCE, skill: NAME },
-      },
-    ]);
+    expect(imports()).toEqual([{ source: SOURCE, skill: NAME }]);
+    expect(globalImports).toEqual([{ source: SOURCE, skill: NAME }]);
   });
 
   test('a skill already in the Global skills opens as Added there and still offers Add to brain', async () => {
@@ -301,14 +248,12 @@ describe('adding an Explore skill on a computer with Global skills', () => {
 
 describe('Explore preview links', () => {
   test('labels a website publisher as a source without inventing a GitHub repository', async () => {
-    skillDetail = {
+    brain.answer('skillRegistry.get', () => ({
       title: 'lark-attendance',
       description: 'Attendance tools',
       image: null,
       listingUrl: 'https://www.skills.sh/site/open.feishu.cn/lark-attendance',
-      sourceKind: 'site',
-      sourceUrl: 'https://open.feishu.cn',
-    };
+    }));
     renderPreview('open.feishu.cn', 'lark-attendance');
 
     expect(await screen.findByRole('link', { name: 'skills.sh' })).toHaveAttribute(

@@ -13692,17 +13692,8 @@ msgstr "Сервер не может открывать документы"
 msgid "Server error (HTTP {status})"
 msgstr "Ошибка сервера (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "Сервер вернул некорректный ответ при дублировании."
-
-msgid "Server returned a malformed import response."
-msgstr "Сервер вернул некорректный ответ при импорте."
-
 msgid "Server returned a malformed response."
 msgstr "Сервер вернул некорректный ответ."
-
-msgid "Server returned a malformed update response."
-msgstr "Сервер вернул некорректный ответ при обновлении."
 
 msgid "Server returned an incomplete skills response."
 msgstr "Сервер вернул неполный ответ о навыках."
@@ -15907,9 +15898,6 @@ msgstr "Сервер остановлен до завершения импорт
 msgid "The shell for this session was never started."
 msgstr "Оболочка для этого сеанса не была запущена."
 
-msgid "The skills list did not match its schema."
-msgstr "Список навыков не соответствует своей схеме."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Скачивание Slidev не завершено. Проверьте подключение к интернету и повторите попытку."
 
@@ -17092,9 +17080,6 @@ msgstr "Этот навык больше не обнаруживается."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "Этот навык был изменён или установлен другим приложением OpenKnowledge, поэтому OpenKnowledge оставил его на месте. Если он вам больше не нужен, удалите его папку вручную."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "Этот источник содержит несколько навыков — выберите один и нажмите «Импортировать»."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "Этот источник содержит несколько навыков — выберите, какой импортировать."

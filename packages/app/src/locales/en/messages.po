@@ -13690,17 +13690,8 @@ msgstr "Server can't open documents"
 msgid "Server error (HTTP {status})"
 msgstr "Server error (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "Server returned a malformed duplicate response."
-
-msgid "Server returned a malformed import response."
-msgstr "Server returned a malformed import response."
-
 msgid "Server returned a malformed response."
 msgstr "Server returned a malformed response."
-
-msgid "Server returned a malformed update response."
-msgstr "Server returned a malformed update response."
 
 msgid "Server returned an incomplete skills response."
 msgstr "Server returned an incomplete skills response."
@@ -15905,9 +15896,6 @@ msgstr "The server stopped before the import finished."
 msgid "The shell for this session was never started."
 msgstr "The shell for this session was never started."
 
-msgid "The skills list did not match its schema."
-msgstr "The skills list did not match its schema."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "The Slidev download didn't finish. Check your internet connection, then retry."
 
@@ -17090,9 +17078,6 @@ msgstr "This skill is no longer detected."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "This source bundles several skills — choose one, then Import."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "This source bundles several skills — choose the one to import."

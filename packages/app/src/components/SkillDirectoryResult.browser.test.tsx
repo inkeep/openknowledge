@@ -6,25 +6,15 @@ import { SkillDirectoryResult } from '@/components/SkillDirectoryResult';
 import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-profile';
 import { clearSkillCardCostCache } from '@/lib/skill-card-cost';
 
+import { refuse, registryListing, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-
-vi.mock(import('@/lib/brain-api-fetch'), async (importOriginal) => ({
-  ...(await importOriginal()),
-  readSkillRegistry: (read, query, signal) =>
-    fetch(`/registry/${read}?${new URLSearchParams(query)}`, { signal }),
-}));
 
 let sourceCounter = 0;
 
-function answerRegistry(
-  registry: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>,
-): void {
-  const beneath = globalThis.fetch;
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
-    new URL(String(input), location.href).pathname.startsWith('/registry/')
-      ? registry(input, init)
-      : beneath(input, init),
-  );
+type RegistryAnswer = () => Promise<ReturnType<typeof registryListing> | Response>;
+
+function answerRegistry(registry: RegistryAnswer): void {
+  serveBrain().answer('skillRegistry.get', registry);
 }
 
 function result(): SkillSearchResult {
@@ -39,12 +29,12 @@ function result(): SkillSearchResult {
 }
 
 function previewOk() {
-  return {
+  return registryListing({
     name: 'writer',
     description: 'd'.repeat(200),
     skillMd: `---\nname: writer\ndescription: ${'d'.repeat(200)}\n---\n\nBody`,
     files: [{ relPath: 'references/details.txt', content: 'Explicit bundle contents' }],
-  };
+  });
 }
 
 function renderCard(skill: SkillSearchResult) {
@@ -75,12 +65,11 @@ afterEach(() => {
   cleanup();
   clearSkillCardCostCache();
   __resetBrainRuntimeForTests();
-  vi.unstubAllGlobals();
 });
 
 describe('SkillDirectoryResult context cost', () => {
   test('browsing cards with a pointer or keyboard spends no preview requests', () => {
-    const fetch = vi.fn(async () => Response.json(previewOk()));
+    const fetch = vi.fn(async () => previewOk());
     answerRegistry(fetch);
     const onOpen = vi.fn();
     const skills = Array.from({ length: 8 }, (_, index) => ({
@@ -109,7 +98,7 @@ describe('SkillDirectoryResult context cost', () => {
   });
 
   test('a successful explicit preview supplies the exact badge without a hover fetch', async () => {
-    const fetch = vi.fn(async () => Response.json(previewOk()));
+    const fetch = vi.fn(async () => previewOk());
     answerRegistry(fetch);
     const skill = result();
     const card = renderCard(skill);
@@ -130,16 +119,10 @@ describe('SkillDirectoryResult context cost', () => {
   test.each(['rate-limited', 'network'] as const)(
     'a %s explicit preview does not prevent a later successful preview and badge',
     async (failure) => {
-      const fetch = vi.fn<typeof globalThis.fetch>();
+      const fetch = vi.fn<RegistryAnswer>();
       if (failure === 'network') fetch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-      else
-        fetch.mockResolvedValueOnce(
-          Response.json(
-            { type: 'urn:openknowledge:error:rate-limited', title: 'Registry limit reached.' },
-            { status: 429, headers: { 'Retry-After': '17' } },
-          ),
-        );
-      fetch.mockImplementation(async () => Response.json(previewOk()));
+      else fetch.mockResolvedValueOnce(refuse('TOO_MANY_REQUESTS', 'Registry limit reached.'));
+      fetch.mockImplementation(async () => previewOk());
       answerRegistry(fetch);
       const skill = result();
       const first = renderPreview(skill);

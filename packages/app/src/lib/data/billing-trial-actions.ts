@@ -25,8 +25,6 @@ export function billingTrialChangeOptions(
   const reads = workspaceReads(scope.accountId);
   return {
     mutationKey: [...settingsScopeKey(scope), 'billing-trial', change],
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: { failureReads: () => reads },
     mutationFn: async (_variables, { client }) => {
       const trial = await host.accountApi.workspaces.trial.update({

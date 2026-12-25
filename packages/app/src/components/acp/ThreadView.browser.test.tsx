@@ -36,6 +36,7 @@ import type {
   ThreadRenderModel,
 } from '@/lib/acp/thread-event-model';
 import { createBugReportController } from '@/lib/bug-report-capture';
+import { queryClient } from '@/lib/data/query-client';
 import { installPointerPositionTracker } from '@/lib/pointer-position';
 import { toast } from '@/lib/toast';
 import { textWithoutIcons } from '@/test-utils/exact-text.test-helper';
@@ -593,6 +594,7 @@ async function observeToastWrites(title = 'Known thread error') {
 afterEach(() => {
   act(() => toast.clearAll());
   cleanup();
+  queryClient.clear();
   i18n.activate('en');
   localStorage.clear();
   vi.useRealTimers();

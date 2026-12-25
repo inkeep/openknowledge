@@ -21,6 +21,7 @@ import {
   registerAgent,
   reloadRegisteredAgentsFromStorage,
 } from '@/lib/acp/registered-agents';
+import { queryClient } from '@/lib/data/query-client';
 import { VISIBLE_TARGETS } from '@/lib/handoff/targets';
 import { matchesKeyboardShortcut } from '@/lib/keyboard-shortcuts';
 import {
@@ -408,6 +409,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   consoleErrorSpy.mockRestore();
   delete window.okDesktop;
 });

@@ -34,8 +34,8 @@ export function localBrainRecordReadOptions(place: BrainSettingsPlace) {
   return queryOptions({
     queryKey: [...settingsPlaceKey(place), 'brain-record'],
     queryFn: async ({ signal }) => readRecord(await connectSettingsPlace(place), signal),
-    networkMode: 'always',
     staleTime: 0,
+    retry: false,
   });
 }
 
@@ -74,8 +74,6 @@ export function localBrainDetailsRun(
     options: (report) => ({
       mutationKey: track.mutationKey,
       scope: { id: hashKey(resource) },
-      networkMode: 'offlineFirst',
-      retry: false,
       meta: {
         staleReads,
         failureReads: (error) =>

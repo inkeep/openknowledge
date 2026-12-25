@@ -1,13 +1,33 @@
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import { queryClient } from '@/lib/data/query-client';
+import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { useInstalledCliProbe, useInstalledClis } from './use-installed-clis';
 
 afterEach(() => {
   cleanup();
+  queryClient.clear();
   vi.unstubAllGlobals();
 });
 
 describe('useInstalledClis', () => {
+  test('a terminal agent installed while the person was away for a moment is offered when they come back', async () => {
+    routeQueryFocusToReturns(focusManager);
+    const cliInstalledMap = vi.fn(async () => ({ claude: false }));
+    vi.stubGlobal('okDesktop', { terminal: { cliInstalledMap } });
+    const { result } = renderHook(() => useInstalledClis());
+    await vi.waitFor(() => expect(result.current).toEqual({ claude: false }));
+
+    cliInstalledMap.mockResolvedValue({ claude: true });
+    act(() => {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+    });
+
+    await vi.waitFor(() => expect(result.current).toEqual({ claude: true }));
+  });
+
   test('capability guard: no terminal surface → empty map, never throws', () => {
     vi.stubGlobal('okDesktop', {});
     const { result } = renderHook(() => useInstalledCliProbe());
@@ -32,7 +52,7 @@ describe('useInstalledClis', () => {
 
     await act(async () => probe.resolve(installed));
 
-    expect(result.current).toEqual(installed);
+    await vi.waitFor(() => expect(result.current).toEqual(installed));
   });
 
   test('degradation: a rejected probe leaves the map empty and warns', async ({
@@ -48,8 +68,9 @@ describe('useInstalledClis', () => {
     const failure = new Error('probe failed');
     await act(async () => probe.reject(failure));
 
-    expect(result.current.pending).toBe(false);
+    await vi.waitFor(() => expect(result.current.pending).toBe(false));
+    expect(result.current.confirmed).toBe(false);
     expect(result.current.installedClis).toEqual({});
-    expect(warn.mock.calls).toEqual([['[terminal] cliInstalledMap probe failed:', failure]]);
+    expect(warn.mock.calls).toEqual([['[installed-clis] read failed', failure]]);
   });
 });

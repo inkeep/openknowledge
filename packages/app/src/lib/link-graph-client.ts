@@ -1,3 +1,4 @@
+import type { OrphanMode } from '@inkeep/openknowledge-core/constants/graph';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { isPublicApiAnswerObject } from '@inkeep/openknowledge-core/public-api';
 import { graphDataOf } from '@/components/graph-view-utils';
@@ -9,6 +10,8 @@ import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';
 const LIST_BACKLINKS = publicApiCall((api) => api.brains.links.backlinks.list);
 const COUNT_BACKLINKS = publicApiCall((api) => api.brains.links.backlinkCounts.get);
 const LIST_FORWARD_LINKS = publicApiCall((api) => api.brains.links.forward.list);
+const LIST_HUBS = publicApiCall((api) => api.brains.links.hubs.list);
+const LIST_ORPHANS = publicApiCall((api) => api.brains.links.orphans.list);
 const READ_LINK_GRAPH = publicApiCall((api) => api.brains.links.graph.get);
 const LIST_TAGS = publicApiCall((api) => api.brains.tags.list);
 const LIST_TAGGED_DOCUMENTS = publicApiCall((api) => api.brains.tags.documents.list);
@@ -36,14 +39,14 @@ function readable<T>(
   return answer;
 }
 
-export async function listBacklinks(documentPath: string) {
+export async function listBacklinks(documentPath: string, signal?: AbortSignal) {
   const path = storedDocumentPath(documentPath);
   const brain = await connectBrainApi('except-outputs');
   const answer = await readEveryPage(async (cursor) =>
     readable(
       LIST_BACKLINKS.procedure,
       await callBrainApi(LIST_BACKLINKS, brain, (list, brainId) =>
-        list({ brainId, path, ...nextPageQuery(cursor) }),
+        list({ brainId, path, ...nextPageQuery(cursor) }, { signal }),
       ),
       { items: 'array' },
     ),
@@ -53,11 +56,12 @@ export async function listBacklinks(documentPath: string) {
 
 export async function countBacklinks(
   documentPaths: readonly string[],
+  signal?: AbortSignal,
 ): Promise<Map<string, number>> {
   if (documentPaths.length === 0) return new Map();
   const brain = await connectBrainApi('except-outputs');
   const answer = await callBrainApi(COUNT_BACKLINKS, brain, (count, brainId) =>
-    count({ brainId, paths: documentPaths.map(storedDocumentPath) }),
+    count({ brainId, paths: documentPaths.map(storedDocumentPath) }, { signal }),
   );
   const { counts } = readable(COUNT_BACKLINKS.procedure, answer, { counts: 'object' });
   return new Map(
@@ -68,18 +72,41 @@ export async function countBacklinks(
   );
 }
 
-export async function listForwardLinks(documentPath: string) {
+export async function listForwardLinks(documentPath: string, signal?: AbortSignal) {
   const path = storedDocumentPath(documentPath);
   const brain = await connectBrainApi('except-outputs');
   return readEveryPage(async (cursor) =>
     readable(
       LIST_FORWARD_LINKS.procedure,
       await callBrainApi(LIST_FORWARD_LINKS, brain, (list, brainId) =>
-        list({ brainId, path, ...nextPageQuery(cursor) }),
+        list({ brainId, path, ...nextPageQuery(cursor) }, { signal }),
       ),
       { items: 'array' },
     ),
   );
+}
+
+export async function listHubs(limit: number, signal?: AbortSignal) {
+  const brain = await connectBrainApi('except-outputs');
+  return readable(
+    LIST_HUBS.procedure,
+    await callBrainApi(LIST_HUBS, brain, (list, brainId) => list({ brainId, limit }, { signal })),
+    { items: 'array' },
+  );
+}
+
+export async function listOrphans(mode: OrphanMode, signal?: AbortSignal) {
+  const brain = await connectBrainApi('except-outputs');
+  const answer = await readEveryPage(async (cursor) =>
+    readable(
+      LIST_ORPHANS.procedure,
+      await callBrainApi(LIST_ORPHANS, brain, (list, brainId) =>
+        list({ brainId, mode, ...nextPageQuery(cursor) }, { signal }),
+      ),
+      { items: 'array' },
+    ),
+  );
+  return { ...answer, items: answer.items.toSorted((a, b) => a.path.localeCompare(b.path)) };
 }
 
 export async function readLinkGraph(

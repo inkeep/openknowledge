@@ -4,9 +4,9 @@ import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/
 import { createSettingsService, DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
-import { notifyManager } from '@tanstack/react-query';
+import { notifyManager, onlineManager } from '@tanstack/react-query';
 import { cleanup, render } from '@testing-library/react';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { BottomComposer } from '@/components/BottomComposer';
 import { setComposerDraftDoc } from '@/components/composer-draft-store';
@@ -274,6 +274,29 @@ test('only agents found on this device get a switch until Show more, in-app ones
   expect(page.getByRole('switch', { name: 'Goose' }).query()).toBeNull();
   expect(terminal.getByText('External app').query()).toBeNull();
   expect(page.getByRole('switch').elements()).toHaveLength(2);
+});
+
+test('a window that has lost its connection lists the agents saved on this computer', async () => {
+  onTestFinished(() => onlineManager.setOnline(true));
+  onlineManager.setOnline(false);
+  const catalog = window.okDesktop?.agents?.catalog;
+  if (catalog === undefined) throw new Error('the fixture has no agent catalog');
+  vi.spyOn(window.okDesktop.agents, 'catalog').mockImplementation(async () => {
+    const answer = await catalog();
+    return answer === null ? null : { ...answer, stale: true };
+  });
+
+  renderMenusBesideTheirReaders();
+
+  const inApp = page.getByRole('group', { name: 'In OpenKnowledge' });
+  await expect.element(inApp.getByRole('switch', { name: 'Claude' })).toBeChecked();
+  await expect
+    .element(
+      inApp.getByText(
+        "Couldn't reach the agent registry. Showing the agents saved on this computer.",
+      ),
+    )
+    .toBeVisible();
 });
 
 test('registry agents not found on this device wait under Show more, each with a switch that turns it on', async () => {

@@ -14,8 +14,8 @@ import {
 import { WORKSPACE_KINDS, type WorkspaceKind } from '@inkeep/openknowledge-core/public-api-values';
 import { isUnauthorized } from '@/components/launcher/web-launcher-data';
 import type { WorkspacePlan } from '@/components/workspace-plan/plan';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { queryClient } from '@/lib/data/query-client';
-import { endAccountSession } from '@/lib/data/resource';
 import {
   brainOffersReadOptions,
   fileInvitationsForYouReadOptions,

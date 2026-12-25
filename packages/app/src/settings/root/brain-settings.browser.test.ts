@@ -3,8 +3,8 @@ import {
   DeviceBrainIdentitySchema,
 } from '@inkeep/openknowledge-core/names';
 import { expect, onTestFinished, test } from 'vitest';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { queryClient } from '@/lib/data/query-client';
-import { endAccountSession } from '@/lib/data/resource';
 import { installSettingsApi, SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { connectThroughSettingsFake } from '@/lib/data/settings-section-harness.test-helper';
 import { unreadableAnswerGuidance } from '@/lib/public-api-guidance';

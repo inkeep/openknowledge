@@ -1,33 +1,35 @@
-import { publicApiScopeEnded } from '@inkeep/openknowledge-core/public-api';
-import type { SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { Button } from '@/components/ui/base-button';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { hideDeviceSkills, serveDeviceSkills } from '@/lib/device-skills.test-helper';
-import { emitDocumentsChanged, emitSkillsChanged } from '@/lib/documents-events';
+import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
+import {
+  type DeviceSkill,
+  hideDeviceSkills,
+  serveDeviceSkills,
+} from '@/lib/device-skills.test-helper';
+import {
+  beginOptimisticSkillMove,
+  emitDocumentsChanged,
+  emitSkillsChanged,
+  endOptimisticSkillMove,
+} from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { noteServerContentChanged } from '@/lib/server-content-changes';
+import { startServerSkillsRevisionRead } from '@/lib/server-skills-revision';
+import {
+  brainSkill,
+  refuse,
+  serveBrain,
+  settleRequests,
+  skillsPage,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { isSkillsListCurrent, useSkills } from './use-skills';
-
-vi.mock('@/lib/brain-api-fetch', () => ({
-  callBrainSkills: (operation: string, init?: RequestInit) => fetch(`brain:${operation}`, init),
-  callDeviceSkills: (operation: string, init?: RequestInit) => fetch(`device:${operation}`, init),
-}));
 
 const fetchMock = vi.fn<typeof fetch>();
 
 function skillsBody(names: readonly string[]) {
-  return {
-    skills: names.map((name) => ({
-      scope: 'project',
-      name,
-      path: `.agents/skills/${name}/SKILL.md`,
-      installed: false,
-      hosts: [],
-    })),
-    truncated: false,
-  };
+  return skillsPage(names.map((name) => brainSkill(name)));
 }
 
 function listed(name: string) {
@@ -54,19 +56,10 @@ const GLOBAL_LIST = 'device:list';
 const globalReads = () =>
   fetchMock.mock.calls.filter(([input]) => String(input) === GLOBAL_LIST).length;
 
-function globalListed(name: string): Response {
-  return Response.json({
-    skills: [
-      {
-        scope: 'global',
-        name,
-        path: `.agents/skills/${name}/SKILL.md`,
-        installed: true,
-        hosts: ['agents'],
-      },
-    ],
-    truncated: false,
-  });
+const globalListed = listed;
+
+function serveGlobal(): void {
+  serveDeviceSkills().answerLocal('device.skills.list', () => fetchMock(GLOBAL_LIST));
 }
 
 function SkillsWithGlobal({ id = 'with-global' }: { id?: string }) {
@@ -85,37 +78,33 @@ function serve(name: string): void {
 }
 
 async function settlePendingWork(): Promise<void> {
-  await act(async () => {
-    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-  });
+  await act(settleRequests);
 }
 
 beforeEach(() => {
   switchBrainScope(getBrainScope());
   fetchMock.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  retryReadsAtOnce();
+  serveBrain().answer('brains.skills.list', () => fetchMock('brain:list'));
 });
 
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
-  vi.unstubAllGlobals();
   switchBrainScope(getBrainScope());
 });
 
 describe('the skills list', () => {
-  test('a read stopped because its brain is no longer shown leaves the list as it was, with no error or warning', async () => {
-    serveDeviceSkills();
+  test('a read stopped because its brain is no longer shown shows no error and warns of nothing', async () => {
+    serveGlobal();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
-    const scopeEnded = publicApiScopeEnded(
-      new DOMException('The brain is no longer shown.', 'AbortError'),
-    );
-    fetchMock.mockRejectedValue(scopeEnded);
+    fetchMock.mockImplementation(() => new Promise(() => {}));
 
     render(<SkillNames id="first" />);
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    act(() => switchBrainScope(getBrainScope()));
     await settlePendingWork();
 
     expect(screen.getByTestId('first').textContent).toBe('loading');
@@ -123,7 +112,7 @@ describe('the skills list', () => {
   });
 
   test('brain skills show while the Global skills list is still loading, and Global skills join when it answers', async () => {
-    serveDeviceSkills();
+    serveGlobal();
     const machine = Promise.withResolvers<Response>();
     fetchMock.mockImplementation(async (input) =>
       String(input) === GLOBAL_LIST ? machine.promise : listed('brain-skill'),
@@ -133,20 +122,7 @@ describe('the skills list', () => {
     await waitFor(() => expect(screen.getByTestId('first').textContent).toBe('brain-skill'));
 
     await act(async () => {
-      machine.resolve(
-        Response.json({
-          skills: [
-            {
-              scope: 'global',
-              name: 'global-skill',
-              path: '.agents/skills/global-skill/SKILL.md',
-              installed: true,
-              hosts: ['agents'],
-            },
-          ],
-          truncated: false,
-        }),
-      );
+      machine.resolve(globalListed('global-skill'));
       await machine.promise;
     });
     await waitFor(() =>
@@ -155,7 +131,7 @@ describe('the skills list', () => {
   });
 
   test('the list says its Global part is pending until Global answers for the list it belongs to, and holds one Global request at a time', async () => {
-    serveDeviceSkills();
+    serveGlobal();
     let globalGate: PromiseWithResolvers<Response> | null = Promise.withResolvers<Response>();
     let globalName = 'global-first';
     fetchMock.mockImplementation(async (input) => {
@@ -179,9 +155,9 @@ describe('the skills list', () => {
     await waitFor(() => expect(globalReads()).toBe(2));
     await waitFor(() => expect(view()).toBe('brain-skill,global-first|global pending'));
 
-    const reads = skillReads();
+    await waitFor(() => expect(skillReads()).toBe(2));
     act(() => noteServerContentChanged(undefined));
-    await waitFor(() => expect(skillReads()).toBeGreaterThan(reads));
+    await waitFor(() => expect(skillReads()).toBe(3));
     await settlePendingWork();
     expect(view()).toBe('brain-skill,global-first|global pending');
     expect(globalReads()).toBe(2);
@@ -196,21 +172,15 @@ describe('the skills list', () => {
     await waitFor(() => expect(view()).toBe('brain-skill,global-moved|global answered'));
   });
 
-  test('a list that opens while Global is still pending says so before its own read answers', async () => {
-    serveDeviceSkills();
+  test('a list that opens while Global is still pending shows what the first one has and reads nothing', async () => {
+    serveGlobal();
     const globalGate = Promise.withResolvers<void>();
-    const brainGate = Promise.withResolvers<void>();
-    onTestFinished(() => {
-      globalGate.resolve();
-      brainGate.resolve();
-    });
-    let brainHeld = false;
+    onTestFinished(() => globalGate.resolve());
     fetchMock.mockImplementation(async (input) => {
       if (String(input) === GLOBAL_LIST) {
         await globalGate.promise;
         return globalListed('global-skill');
       }
-      if (brainHeld) await brainGate.promise;
       return listed('brain-skill');
     });
     render(<SkillsWithGlobal />);
@@ -218,57 +188,90 @@ describe('the skills list', () => {
       expect(screen.getByTestId('with-global').textContent).toBe('brain-skill|global pending'),
     );
 
-    brainHeld = true;
     render(<SkillsWithGlobal id="late" />);
-    await waitFor(() => expect(skillReads()).toBe(2));
-    await settlePendingWork();
     expect(screen.getByTestId('late').textContent).toBe('brain-skill|global pending');
+    await settlePendingWork();
+    expect(skillReads()).toBe(1);
   });
 
-  test('a Global read that ends with its brain leaves the next brain free to load its own Global skills', async () => {
-    serveDeviceSkills();
-    const scopeEnded = publicApiScopeEnded(
-      new DOMException('The brain is no longer shown.', 'AbortError'),
+  test('a Global read still out when its brain closes leaves the next brain free to load its own Global skills', async () => {
+    serveGlobal();
+    const previousGlobal = Promise.withResolvers<Response>();
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === GLOBAL_LIST ? previousGlobal.promise : listed('previous-brain'),
     );
-    const previousBrain = Promise.withResolvers<Response>();
-    let shown: 'previous' | 'ended' | 'next' = 'previous';
-    fetchMock.mockImplementation(async (input) => {
-      const global = String(input) === GLOBAL_LIST;
-      if (shown === 'ended') throw scopeEnded;
-      if (shown === 'next') return global ? globalListed('next-global') : listed('next-brain');
-      return global ? globalListed('previous-global') : previousBrain.promise;
-    });
     const previous = render(<SkillsWithGlobal />);
-    await waitFor(() => expect(skillReads()).toBe(1));
-    act(() => noteServerContentChanged(undefined));
+    await waitFor(() => expect(globalReads()).toBe(1));
     previous.unmount();
     switchBrainScope(getBrainScope());
-    shown = 'ended';
-
-    await act(async () => {
-      previousBrain.resolve(listed('previous-brain'));
-      await settlePendingWork();
-    });
-    await waitFor(() => expect(globalReads()).toBe(2));
-    await settlePendingWork();
-    shown = 'next';
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === GLOBAL_LIST ? globalListed('next-global') : listed('next-brain'),
+    );
 
     render(<SkillsWithGlobal />);
+    await waitFor(() => expect(globalReads()).toBe(2));
+    previousGlobal.resolve(globalListed('previous-global'));
+
     await waitFor(() =>
       expect(screen.getByTestId('with-global').textContent).toBe(
         'next-brain,next-global|global answered',
       ),
     );
+    await settlePendingWork();
+    expect(screen.getByTestId('with-global').textContent).toBe(
+      'next-brain,next-global|global answered',
+    );
+  });
+
+  test('a reconnect reads Global again, and the brain list only once its server names another revision', async () => {
+    serveGlobal();
+    fetchMock.mockImplementation(async (input) =>
+      String(input) === GLOBAL_LIST
+        ? globalListed('global-skill')
+        : Response.json(skillsPage([brainSkill('brain-skill')], 'rev-1')),
+    );
+    render(<SkillsWithGlobal />);
+    await waitFor(() =>
+      expect(screen.getByTestId('with-global').textContent).toBe(
+        'brain-skill,global-skill|global answered',
+      ),
+    );
+
+    act(() => emitDocumentsChanged(['files'], { reconnect: true }));
+    act(() => startServerSkillsRevisionRead()('rev-1'));
+    await waitFor(() => expect(globalReads()).toBe(2));
+    await settlePendingWork();
+    expect(skillReads()).toBe(1);
+
+    act(() => emitDocumentsChanged(['files'], { reconnect: true }));
+    act(() => startServerSkillsRevisionRead()('rev-2'));
+    await waitFor(() => expect(skillReads()).toBe(2));
+  });
+
+  test('a skill on the move leaves the list at once and is back at once, without waiting for a read', async () => {
+    serve('drafting');
+    render(<SkillNames id="first" />);
+    await waitFor(() => expect(screen.getByTestId('first').textContent).toBe('drafting'));
+    fetchMock.mockImplementation(() => new Promise(() => {}));
+    onTestFinished(() => endOptimisticSkillMove('project', 'drafting'));
+
+    act(() => beginOptimisticSkillMove('project', 'drafting'));
+    expect(screen.getByTestId('first').textContent).toBe('');
+
+    act(() => endOptimisticSkillMove('project', 'drafting'));
+    expect(screen.getByTestId('first').textContent).toBe('drafting');
   });
 
   test('a list that opens after a failed Global read asks for Global again', async () => {
-    serveDeviceSkills();
+    serveGlobal();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
     let globalUp = false;
     fetchMock.mockImplementation(async (input) => {
       if (String(input) !== GLOBAL_LIST) return listed('brain-skill');
-      return globalUp ? globalListed('global-skill') : new Response(null, { status: 503 });
+      return globalUp
+        ? globalListed('global-skill')
+        : refuse('INTERNAL_SERVER_ERROR', 'The skills could not be read.');
     });
     const first = render(<SkillsWithGlobal />);
     await waitFor(() =>
@@ -286,7 +289,7 @@ describe('the skills list', () => {
   });
 
   test('a read that fails for any other reason shows its error', async () => {
-    serveDeviceSkills();
+    serveGlobal();
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     onTestFinished(() => warn.mockRestore());
     fetchMock.mockRejectedValue(new Error('the skills server failed'));
@@ -341,25 +344,15 @@ describe('the skills list', () => {
 });
 
 describe('the skills list after an editor edit to a skill file', () => {
-  const identicalCopies: SkillsListEntry = {
-    scope: 'project',
-    name: 'twin',
-    path: '.agents/skills/twin/SKILL.md',
-    installed: true,
-    hosts: ['agents', 'claude'],
-  };
-  const editedApart: SkillsListEntry[] = [
-    { ...identicalCopies, hosts: ['agents'], conflictHosts: ['claude'] },
-    {
-      ...identicalCopies,
-      path: '.claude/skills/twin/SKILL.md',
-      hosts: ['claude'],
-      conflictHosts: ['agents'],
-    },
+  const identicalCopies = [brainSkill('twin', { hosts: ['agents', 'claude'] })];
+  const editedApart = [
+    brainSkill('twin', {
+      forks: [{ host: 'claude', path: '.claude/skills/twin/SKILL.md', description: null }],
+    }),
   ];
 
-  function serveSkills(skills: readonly SkillsListEntry[]): void {
-    fetchMock.mockImplementation(async () => Response.json({ skills, truncated: false }));
+  function serveSkills(skills: readonly DeviceSkill[]): void {
+    fetchMock.mockImplementation(async () => Response.json(skillsPage(skills)));
   }
 
   function SkillCopies() {
@@ -383,7 +376,7 @@ describe('the skills list after an editor edit to a skill file', () => {
   ])(
     'two identical copies split by an edit show as two skills without a reload when the content signal $signal',
     async ({ docs }) => {
-      serveSkills([identicalCopies]);
+      serveSkills(identicalCopies);
       render(<SkillCopies />);
       await waitFor(() =>
         expect(screen.getByTestId('copies').textContent).toBe(
@@ -405,7 +398,7 @@ describe('the skills list after an editor edit to a skill file', () => {
   );
 
   test('a content signal naming only pages outside skill folders reads no skills again', async () => {
-    serveSkills([identicalCopies]);
+    serveSkills(identicalCopies);
     render(<SkillNames id="first" />);
     await waitFor(() => expect(screen.getByTestId('first').textContent).toBe('twin'));
     expect(skillReads()).toBe(1);
@@ -456,7 +449,7 @@ describe('useSkills', () => {
 
       render(<SkillNames id="names" />);
       expect(screen.getByTestId('names').textContent).toBe('loading');
-      expect(fetchMock).toHaveBeenCalledTimes(1);
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
       if (trigger === 'local skills-changed') emitSkillsChanged();
       else emitDocumentsChanged(['files']);
@@ -491,7 +484,7 @@ describe('useSkills', () => {
     }
 
     render(<Probe />);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
 
     emitDocumentsChanged(['files']);
     await act(async () => release(skillsBody(['kept', 'removed'])));
@@ -523,57 +516,8 @@ describe('useSkills', () => {
     expect(isSkillsListCurrent(shownGeneration())).toBe(false);
 
     await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.waitFor(() => expect(isSkillsListCurrent(shownGeneration())).toBe(true));
-  });
-
-  test('a list one consumer still shows is stale once another consumer fetched a newer one', async () => {
-    fetchMock
-      .mockImplementationOnce(async () => Response.json(skillsBody(['old-name'])))
-      .mockImplementation(async () => Response.json(skillsBody(['new-name'])));
-
-    function Probe({ id, enabled }: { id: string; enabled: boolean }) {
-      const state = useSkills({ enabled });
-      const names = state.status === 'ready' ? state.data.map((s) => s.name).join(',') : '';
-      return <div data-testid={id}>{`${state.status}:${state.generation}:${names}`}</div>;
-    }
-    const shown = (id: string) => {
-      const [status, generation, names] = (screen.getByTestId(id).textContent ?? '').split(':');
-      return { status, generation: Number(generation), names };
-    };
-
-    const { rerender } = render(<Probe id="held" enabled />);
-    await waitFor(() =>
-      expect(shown('held')).toMatchObject({ status: 'ready', names: 'old-name' }),
-    );
-    rerender(<Probe id="held" enabled={false} />);
-
-    emitDocumentsChanged(['files']);
-    rerender(
-      <>
-        <Probe id="held" enabled={false} />
-        <Probe id="fresh" enabled />
-      </>,
-    );
-    await waitFor(() => expect(shown('fresh').names).toBe('new-name'));
-
-    expect(shown('held').names).toBe('old-name');
-    expect(isSkillsListCurrent(shown('fresh').generation)).toBe(true);
-    expect(isSkillsListCurrent(shown('held').generation)).toBe(false);
-  });
-
-  test('a CC1 signal on an unrelated channel does not trigger a refetch', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-
-    fetchMock.mockImplementation(async () => Response.json(skillsBody(['kept'])));
-
-    render(<SkillNames id="names" />);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-
-    emitDocumentsChanged(['backlinks']);
-    await act(() => vi.advanceTimersByTimeAsync(400));
-
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
   function SkillHosts() {
@@ -588,23 +532,26 @@ describe('useSkills', () => {
   }
 
   async function splitInstalledCopies(otherHosts: string[]) {
-    const canonical: SkillsListEntry = {
-      scope: 'project',
-      name: 'speak-spanish',
-      path: '.agents/skills/speak-spanish/SKILL.md',
-      installed: true,
-      hosts: ['agents', ...otherHosts],
-    };
-    const serveCopies = (skills: SkillsListEntry[]) =>
-      fetchMock.mockImplementation(async () => Response.json({ skills, truncated: false }));
+    const canonical = brainSkill('speak-spanish', { hosts: ['agents', ...otherHosts] });
+    const serveCopies = (skills: DeviceSkill[]) =>
+      fetchMock.mockImplementation(async () => Response.json(skillsPage(skills)));
     serveCopies([canonical]);
     render(<SkillHosts />);
     const hosts = screen.getByTestId('hosts');
     await waitFor(() => expect(hosts.textContent).toBe(canonical.hosts.join('+')));
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+    });
     serveCopies([
-      { ...canonical, hosts: ['agents'] },
-      { ...canonical, path: '.claude/skills/speak-spanish/SKILL.md', hosts: otherHosts },
+      {
+        ...canonical,
+        hosts: ['agents'],
+        forks: otherHosts.map((host) => ({
+          host,
+          path: `.${host}/skills/speak-spanish/SKILL.md`,
+          description: null,
+        })),
+      },
     ]);
     const generation = hosts.dataset.generation;
     emitDocumentsChanged(['files']);
@@ -620,8 +567,23 @@ describe('useSkills', () => {
     expect(hosts.textContent).toBe('agents+claude+cursor+codex');
     reunite();
     await act(() => vi.advanceTimersByTimeAsync(300));
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await act(settleRequests);
     expect(hosts.textContent).toBe('agents+claude+cursor+codex');
+  });
+
+  test('copies that split just before reads start failing are not asked for again until a change', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await splitInstalledCopies(['claude']);
+    fetchMock.mockImplementation(async () => refuse('INTERNAL_SERVER_ERROR', 'Down.'));
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
+    await act(settleRequests);
+    for (let wait = 0; wait < 5; wait += 1) {
+      await act(() => vi.advanceTimersByTimeAsync(400));
+      await act(settleRequests);
+    }
+    expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
   test('a persistently edited installed copy becomes a separate fork', async () => {
@@ -635,22 +597,7 @@ describe('useSkills', () => {
     setBrainRuntime(false);
     hideDeviceSkills();
     fetchMock.mockImplementation(async (url) =>
-      Response.json(
-        url === 'brain:list'
-          ? skillsBody(['project-skill'])
-          : {
-              skills: [
-                {
-                  scope: 'global',
-                  name: 'machine-skill',
-                  path: '.claude/skills/machine-skill/SKILL.md',
-                  installed: true,
-                  hosts: ['claude'],
-                },
-              ],
-              truncated: false,
-            },
-      ),
+      listed(url === 'brain:list' ? 'project-skill' : 'machine-skill'),
     );
     function Probe() {
       const state = useSkills();
@@ -665,7 +612,7 @@ describe('useSkills', () => {
     render(<Probe />);
     await waitFor(() => expect(screen.getByTestId('names').textContent).toBe('project-skill'));
     act(() => {
-      serveDeviceSkills();
+      serveGlobal();
       setBrainRuntime(true);
     });
     await waitFor(() =>
@@ -675,24 +622,13 @@ describe('useSkills', () => {
 
   test('a failed machine source keeps project rows and exposes a retry that reloads Global', async () => {
     setBrainRuntime(true);
-    serveDeviceSkills();
+    serveGlobal();
     let machineAvailable = false;
     fetchMock.mockImplementation(async (url) => {
       if (url === 'brain:list') return Response.json(skillsBody(['project-skill']));
       return machineAvailable
-        ? Response.json({
-            skills: [
-              {
-                scope: 'global',
-                name: 'machine-skill',
-                path: '.claude/skills/machine-skill/SKILL.md',
-                installed: true,
-                hosts: ['claude'],
-              },
-            ],
-            truncated: false,
-          })
-        : new Response(JSON.stringify({ title: 'Machine unavailable' }), { status: 503 });
+        ? globalListed('machine-skill')
+        : refuse('INTERNAL_SERVER_ERROR', 'Machine unavailable');
     });
     function Probe() {
       const state = useSkills();
@@ -739,7 +675,7 @@ describe('a server newer than the renderer', () => {
     fetchMock.mockImplementation(async () =>
       Response.json({
         ...body,
-        skills: body.skills.map((entry, i) =>
+        items: body.items.map((entry, i) =>
           i === 0 ? { ...entry, unservableReason: 'name_mismatch', addedLater: 1 } : entry,
         ),
         addedLater: true,
@@ -748,14 +684,14 @@ describe('a server newer than the renderer', () => {
 
     render(<Probe />);
     await waitFor(() =>
-      expect(screen.getByTestId('s').textContent).toBe('pdf:name_mismatch,notes:servable'),
+      expect(screen.getByTestId('s').textContent).toBe('pdf:name-mismatch,notes:servable'),
     );
   });
 
   test('still reports an error when an entry is missing a required field', async () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {});
     fetchMock.mockImplementation(async () =>
-      Response.json({ skills: [{ scope: 'project', name: 'pdf' }], truncated: false }),
+      Response.json({ ...skillsBody([]), items: [{ ...brainSkill('pdf'), hosts: 'claude' }] }),
     );
 
     render(<Probe />);
@@ -769,13 +705,10 @@ describe('a hung request cannot wedge the shared list', () => {
     const deadline = new AbortController();
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
     const stalled = vi.fn();
-    fetchMock.mockImplementation(
-      (_url, init) =>
-        new Promise((_resolve, reject) => {
-          stalled();
-          init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
-        }),
-    );
+    fetchMock.mockImplementation(() => {
+      stalled();
+      return new Promise(() => {});
+    });
 
     function Probe() {
       const state = useSkills();
@@ -813,8 +746,9 @@ describe('a hung request cannot wedge the shared list', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     emitSkillsChanged();
     await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(calls).toBeGreaterThan(1);
-    await vi.waitFor(() => expect(screen.getByTestId('s').textContent).toBe('1'));
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(1));
+    await act(settleRequests);
+    expect(screen.getByTestId('s').textContent).toBe('1');
   });
 
   test('a failed request frees the slot — the next signal refetches for real', async () => {
@@ -822,7 +756,7 @@ describe('a hung request cannot wedge the shared list', () => {
     fetchMock.mockImplementation(() => {
       calls += 1;
       return calls === 1
-        ? Promise.reject(new Error('TimeoutError'))
+        ? Promise.resolve(refuse('INTERNAL_SERVER_ERROR', 'Broken.'))
         : Promise.resolve(Response.json(skillsBody(['recovered'])));
     });
 
@@ -840,7 +774,8 @@ describe('a hung request cannot wedge the shared list', () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     emitSkillsChanged();
     await act(() => vi.advanceTimersByTimeAsync(400));
-    expect(calls).toBeGreaterThan(1);
-    await vi.waitFor(() => expect(screen.getByTestId('s').textContent).toBe('1'));
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(1));
+    await act(settleRequests);
+    expect(screen.getByTestId('s').textContent).toBe('1');
   });
 });

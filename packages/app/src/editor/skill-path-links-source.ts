@@ -1,5 +1,5 @@
 import { syntaxTree } from '@codemirror/language';
-import type { EditorState, Extension, Range } from '@codemirror/state';
+import { type EditorState, type Extension, type Range, StateEffect } from '@codemirror/state';
 import {
   Decoration,
   type DecorationSet,
@@ -9,7 +9,11 @@ import {
 } from '@codemirror/view';
 import { requestSkillsDockExpanded } from '@/components/skills-dock-expanded-store';
 import { pushRoute } from '@/lib/app-route';
-import { getSkillNameSnapshot, skillRefNavHashForHit } from '@/lib/skill-name-set';
+import {
+  getSkillNameSnapshot,
+  skillRefNavHashForHit,
+  subscribeSkillNames,
+} from '@/lib/skill-name-set';
 import { isStudioDoc } from '@/lib/studio-doc-views';
 import {
   BUNDLE_PATH_RE,
@@ -18,6 +22,8 @@ import {
   skillBundlePathNavHash,
   skillDocTarget,
 } from './extensions/skill-path-links';
+
+const namesChanged = StateEffect.define<null>();
 
 function namesAsSet(): ReadonlySet<string> | null {
   const snapshot = getSkillNameSnapshot();
@@ -112,14 +118,19 @@ export function createSkillPathLinksSourceExtension(documentPath: string): Exten
   const plugin = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
+      readonly destroy: () => void;
       constructor(view: EditorView) {
         this.decorations = buildSkillPathDecorations(view.state, view.visibleRanges, namesAsSet());
+        this.destroy = subscribeSkillNames(() => view.dispatch({ effects: namesChanged.of(null) }));
       }
       update(update: ViewUpdate) {
         if (
           update.docChanged ||
           update.viewportChanged ||
-          syntaxTree(update.startState) !== syntaxTree(update.state)
+          syntaxTree(update.startState) !== syntaxTree(update.state) ||
+          update.transactions.some(({ effects }) =>
+            effects.some((effect) => effect.is(namesChanged)),
+          )
         ) {
           this.decorations = buildSkillPathDecorations(
             update.view.state,

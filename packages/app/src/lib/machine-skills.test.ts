@@ -2,7 +2,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { callDeviceSkills } from './brain-api-fetch';
+import { brainSkill, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
+import { readSkillList } from './data/skill-lists';
 import { machineSkillsHidden } from './device-skills';
 import { hideDeviceSkills, serveDeviceSkills } from './device-skills.test-helper';
 import { serveDeviceSkillsFrom } from './device-skills-home.test-helper';
@@ -14,28 +15,15 @@ import {
   fetchSkillPreview,
   installSkill,
   listDetectedSkills,
-  listSkills,
   moveSkill,
   renameSkillFile,
-  saveSkill,
   uploadSkill,
 } from './skills-api';
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const stand = (head: string, query?: Record<string, string>) =>
-    fetch(query === undefined ? head : `${head}?${new URLSearchParams(query).toString()}`);
-  return {
-    callDeviceSkills: (await importOriginal<typeof import('@/lib/brain-api-fetch')>())
-      .callDeviceSkills,
-    brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-    callBrainSkills: (operation: string, request?: { query?: Record<string, string> }) =>
-      stand(`brain:${operation}`, request?.query),
-    readSkillRegistry: (read: string, query: Record<string, string>) =>
-      stand(`registry:${read}`, query),
-  };
-});
-
-vi.mock('@/lib/documents-events', () => ({ emitSkillsChanged: () => {} }));
+vi.mock('@/lib/documents-events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/documents-events')>()),
+  emitSkillsChanged: () => {},
+}));
 
 const originalFetch = globalThis.fetch;
 const requested: string[] = [];
@@ -59,19 +47,26 @@ function picked(path: string, body: string): File {
 
 async function globalCalls(): Promise<boolean[]> {
   requested.length = 0;
+  const listed = { scope: 'global', host: undefined } as const;
   const answered = [
-    await listSkills('global'),
+    await readSkillList('global', { fresh: true }).then(
+      () => ({ ok: true }),
+      () => ({ ok: false }),
+    ),
     await listDetectedSkills(),
-    await installSkill({ scope: 'global', name: 'notes', targets: ['codex'] }),
+    await installSkill({ scope: 'global', name: 'notes' }),
     await uploadSkill(
       [picked('uploaded/SKILL.md', SKILL.replace('name: notes', 'name: uploaded'))],
       'global',
     ),
     await fetchSkillPreview({ source: '/home/u/.codex/skills/handy', name: 'handy' }),
-    await duplicateSkill({ scope: 'global', name: 'notes', existingNames: new Set(['notes']) }),
-    await moveSkill({ scope: 'global', fromName: 'notes', toName: 'jots' }),
-    await renameSkillFile({ scope: 'global', name: 'jots', from: 'a.md', to: 'b.md' }),
-    await deleteSkill('global', 'jots', {}),
+    await duplicateSkill({ ...listed, name: 'notes', existingNames: new Set(['notes']) }),
+    await moveSkill({ ...listed, fromName: 'notes', toName: 'jots' }),
+    await renameSkillFile({ ...listed, name: 'jots', from: 'a.md', to: 'b.md' }),
+    await deleteSkill('global', 'jots', {
+      host: undefined,
+      path: '.agents/skills/jots/SKILL.md',
+    }),
   ];
   return answered.map(({ ok }) => ok);
 }
@@ -110,7 +105,7 @@ describe('machine skills routing', () => {
     expect(requested).toEqual([]);
   });
 
-  test('reading, editing, copying and renaming a Global skill use the selected host', async () => {
+  test('copying and renaming a Global skill use the selected host', async () => {
     setBrainRuntime(true);
     const home = homeWithNotesSkill();
     const folder = join(home, '.claude/skills/notes');
@@ -119,20 +114,12 @@ describe('machine skills routing', () => {
     serveDeviceSkillsFrom(home);
 
     const copy = { scope: 'global', name: 'notes', host: 'claude' } as const;
-    const read = await callDeviceSkills('get', { query: copy });
-    expect(await read.json()).toMatchObject({ skill: { body: '# Notes\nClaude copy.\n' } });
-    const saved = await saveSkill({
-      ...copy,
-      frontmatter: { name: 'notes', description: 'Notes.' },
-      body: 'Updated fork.\n',
-    });
-    expect(saved).toMatchObject({ ok: true, path: '.claude/skills/notes/SKILL.md' });
     expect(await duplicateSkill({ ...copy, existingNames: new Set(['notes']) })).toMatchObject({
       ok: true,
       name: 'notes-copy',
     });
     expect(readFileSync(join(home, '.agents/skills/notes-copy/SKILL.md'), 'utf8')).toContain(
-      'Updated fork.',
+      'Claude copy.',
     );
     expect(
       await moveSkill({ scope: 'global', host: 'claude', fromName: 'notes', toName: 'jots' }),
@@ -156,12 +143,18 @@ describe('machine skills routing', () => {
     }
     serveDeviceSkillsFrom(home);
 
-    const claude = await deleteSkill('global', 'notes', { path: '.claude/skills/notes/SKILL.md' });
+    const claude = await deleteSkill('global', 'notes', {
+      host: undefined,
+      path: '.claude/skills/notes/SKILL.md',
+    });
     expect(claude).toMatchObject({ ok: true, existed: true });
     expect(existsSync(join(home, '.claude/skills/notes'))).toBe(false);
     expect(existsSync(join(home, '.agents/skills/notes'))).toBe(true);
 
-    const agents = await deleteSkill('global', 'notes', { path: '.agents/skills/notes/SKILL.md' });
+    const agents = await deleteSkill('global', 'notes', {
+      host: undefined,
+      path: '.agents/skills/notes/SKILL.md',
+    });
     expect(agents).toMatchObject({ ok: true, existed: true });
     expect(existsSync(join(home, '.agents/skills/notes'))).toBe(false);
   });
@@ -180,6 +173,7 @@ describe('machine skills routing', () => {
     serveDeviceSkillsFrom(home);
 
     const copilot = await deleteSkill('global', 'notes', {
+      host: undefined,
       path: '.copilot/skills/notes/SKILL.md',
     });
     expect(copilot).toMatchObject({ ok: true, existed: true });
@@ -195,7 +189,12 @@ describe('machine skills routing', () => {
     writeFileSync(join(home, '.agents/skills/notes/SKILL.md'), `${SKILL}Agents copy.\n`);
     serveDeviceSkillsFrom(home);
 
-    expect(await deleteSkill('global', 'notes', { host: 'agnets' })).toMatchObject({ ok: false });
+    expect(
+      await deleteSkill('global', 'notes', {
+        host: 'agnets',
+        path: '.agents/skills/notes/SKILL.md',
+      }),
+    ).toMatchObject({ ok: false });
     expect(existsSync(join(home, '.agents/skills/notes'))).toBe(true);
   });
 
@@ -221,14 +220,14 @@ describe('machine skills routing', () => {
   test('project-scope calls on a store project stay on the project server', async () => {
     setBrainRuntime(true);
     const endpoint = serveDeviceSkillsFrom(homeWithNotesSkill());
-    requested.length = 0;
-    await installSkill({ scope: 'project', name: 'pdf', targets: ['codex'] });
-    await listSkills('project');
+    const brain = serveBrain([brainSkill('pdf')]);
+    await installSkill({ scope: 'project', name: 'pdf' });
+    await readSkillList('project');
     await fetchSkillPreview({ source: 'acme/kit', name: 'alpha' });
-    expect(requested).toEqual([
-      'brain:moveToAgents',
-      'brain:list?scope=project',
-      'registry:content?source=acme%2Fkit&name=alpha',
+    expect(brain.requests.map(({ operation }) => operation)).toEqual([
+      'brains.skills.moveToAgents',
+      'brains.skills.list',
+      'skillRegistry.get',
     ]);
     expect(endpoint.skillRequests).toEqual([]);
   });

@@ -67,7 +67,7 @@ export function thisComputerBrainsReadOptions() {
   return queryOptions({
     queryKey: THIS_COMPUTER_BRAINS_KEY,
     queryFn: listThisComputersBrains,
-    networkMode: 'always',
+    retry: false,
     refetchOnWindowFocus: 'always',
     gcTime: Number.POSITIVE_INFINITY,
   });

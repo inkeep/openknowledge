@@ -3,14 +3,17 @@
 import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
 import { msg } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
+import { CancelledError } from '@tanstack/react-query';
 import { useState } from 'react';
 import { renderEntityName } from '@/components/entity-name';
 import { useOpenSkill } from '@/hooks/use-open-skill';
 import { useSkills } from '@/hooks/use-skills';
+import { readSkillList } from '@/lib/data/skill-lists';
 import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { skillNameSetsByScope } from '@/lib/skill-scope';
-import { listSkills, saveSkill } from '@/lib/skills-api';
+import { createSkill, readFailureText } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 export const DEFAULT_NEW_SKILL_DESCRIPTION = 'Describe what this skill does and when to use it.';
 
@@ -41,13 +44,17 @@ export function useCreateBlankSkill() {
       !(scope === 'global' && (skillsState.machinePending || skillsState.machineError !== null));
     let taken = skillNameSetsByScope(skillsState.status === 'ready' ? skillsState.data : [])[scope];
     if (!listKnown) {
-      const listed = await listSkills(scope);
-      if (!listed.ok) {
+      try {
+        taken = skillNameSetsByScope((await readSkillList(scope)).skills)[scope];
+      } catch (error) {
         setCreating(false);
-        toast.show({ title: t`Couldn't create skill: ${listed.error}`, tone: 'error' });
+        if (error instanceof CancelledError) return false;
+        toast.show({
+          title: t`Couldn't create skill: ${readFailureText(error)}`,
+          tone: 'error',
+        });
         return false;
       }
-      taken = skillNameSetsByScope(listed.skills)[scope];
     }
     if (opts?.name) {
       if (taken.has(name)) {
@@ -59,16 +66,11 @@ export function useCreateBlankSkill() {
       for (let i = 2; taken.has(name); i++) name = `new-skill-${i}`;
     }
     const description = opts?.description?.trim() || DEFAULT_NEW_SKILL_DESCRIPTION;
-    const result = await saveSkill({
-      scope,
-      name,
-      createOnly: true,
-      frontmatter: { name, description },
-      body: '',
-    });
+    const result = await createSkill({ scope, name, description });
     setCreating(false);
     if (!result.ok) {
-      if (result.exists) showNameTaken(name);
+      if (result.unconfirmed) showUnconfirmedSkillChange(name);
+      else if (result.exists) showNameTaken(name);
       else toast.show({ title: t`Couldn't create skill: ${result.error}`, tone: 'error' });
       return false;
     }
@@ -78,7 +80,7 @@ export function useCreateBlankSkill() {
       }),
       tone: 'success',
     });
-    const openOptions = result.path !== undefined ? { path: result.path } : undefined;
+    const openOptions = { path: result.path };
     openSkill(
       scope,
       name,

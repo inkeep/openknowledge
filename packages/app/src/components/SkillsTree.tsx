@@ -94,7 +94,7 @@ import { asDirectoryHandle } from '@/components/use-selection-mirror';
 import { useDocumentAccess } from '@/editor/document-access';
 import { useMoveSkillScopeAndFollowTab } from '@/hooks/use-move-skill-scope';
 import { useOpenSkill } from '@/hooks/use-open-skill';
-import { readSkillsAfterNow } from '@/hooks/use-skills';
+import { whenSkillListsCatchUp } from '@/hooks/use-skills';
 import { cutShortDescription, cutShortShape } from '@/lib/content-trash';
 import { copyFullPathWithToast } from '@/lib/copy-text-with-toast';
 import { machineSkillsHidden } from '@/lib/device-skills';
@@ -124,6 +124,7 @@ import { skillUnservableBadge } from '@/lib/skill-unservable-reason';
 import { importSkill, skillMoveMayHaveApplied } from '@/lib/skills-api';
 import { EMPTY_SCOPE_SENTINEL } from '@/lib/skills-tree-paths';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 const AGENT_EDITORS = SkillUserTargetEditorSchema.options;
 
@@ -648,9 +649,12 @@ export function SkillsTree({
       source: skillDir(d.files.skillMd),
       skill: d.name,
       scope: toScope,
-      install: false,
     });
     if (!res.ok) {
+      if (res.unconfirmed) {
+        showUnconfirmedSkillChange(d.name);
+        return;
+      }
       const detail = res.error;
       toast.show({ title: t`Couldn't copy: ${detail}`, tone: 'error' });
       return;
@@ -686,7 +690,7 @@ export function SkillsTree({
       const name = s.name;
       const unconfirmed = skillMoveMayHaveApplied(r);
       if (unconfirmed) {
-        void readSkillsAfterNow(requestScope.signal).then(() =>
+        void whenSkillListsCatchUp(requestScope.signal).then(() =>
           endOptimisticSkillMove(s.scope, name),
         );
       } else {

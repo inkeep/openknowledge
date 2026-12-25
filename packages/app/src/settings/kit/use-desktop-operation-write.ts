@@ -46,8 +46,6 @@ export function useDesktopOperationWrite<TIntent, TReason>(
   const inFlight = useRef(false);
   const mutation = useMutation({
     mutationFn: run,
-    networkMode: 'always',
-    retry: false,
     onError: (error) => {
       console.warn('[desktop-operation-write]', error);
     },

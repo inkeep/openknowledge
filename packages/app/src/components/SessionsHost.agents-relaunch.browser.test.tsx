@@ -90,11 +90,11 @@ vi.doMock('@/lib/acp/launch-agent-thread', async (importOriginal) => {
   };
 });
 
-vi.doMock('@/lib/data/resource', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/data/resource')>();
+vi.doMock('@/lib/acp/catalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/acp/catalog')>();
   return {
     ...actual,
-    useResourceQuery: () => ({
+    useAgentCatalogQuery: () => ({
       data: undefined,
       isLoading: false,
       isError: false,

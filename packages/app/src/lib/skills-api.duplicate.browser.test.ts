@@ -14,6 +14,7 @@ describe('duplicateSkill', () => {
     const result = await duplicateSkill({
       scope: 'global',
       name: 'example',
+      host: undefined,
       existingNames: new Set(['example', 'example-copy']),
     });
 

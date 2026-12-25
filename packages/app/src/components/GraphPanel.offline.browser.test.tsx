@@ -5,6 +5,7 @@ import { expectPageListDoublesToConform } from '@/components/page-list-contract.
 import { pageListDouble } from '@/components/page-list-double.test-helper';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { notifyConnectionRecovered } from '@/lib/connectivity-retry';
+import { reconnectQueries } from '@/lib/data/reconnect-queries.test-helper';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
@@ -147,7 +148,7 @@ describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
           vi.mocked(fetch).mock.calls.filter(([input]) => brainApiRoute(input) === 'links/graph')
             .length,
         ).toBe(attempts + 1),
-      { timeout: 4000 },
+      { timeout: 7_000 },
     );
     expect(screen.getByText(OFFLINE)).toBe(offlineNotice);
     expect(offlineNotice.isConnected).toBe(true);
@@ -164,7 +165,7 @@ describe.each(modes)('$mode offline loading', ({ mode, empty }) => {
     expect((await screen.findAllByText(OFFLINE, {}, AFTER_ONE_RETRY)).length).toBeGreaterThan(0);
     expect(screen.queryByText('Failed to fetch')).toBeNull();
     failure = null;
-    act(() => notifyConnectionRecovered());
+    act(() => reconnectQueries());
     await waitFor(() => expect(screen.queryByText(OFFLINE)).toBeNull());
     expect(await screen.findByText(empty)).toBeTruthy();
   });

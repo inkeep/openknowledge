@@ -60,8 +60,8 @@ describe('useAgentCatalogQuery', () => {
   test('a failed catalog read is logged once however many instances observe the shared query', async ({
     onTestFinished,
   }) => {
-    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
-    onTestFinished(() => consoleError.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
     vi.stubGlobal('fetch', async () => new Response('{}', { status: 500 }));
 
     const { result } = renderHook(() => ({
@@ -75,9 +75,7 @@ describe('useAgentCatalogQuery', () => {
       expect(passiveObserver.error).toBe(fetchingObserver.error);
     });
     expect(
-      consoleError.mock.calls.filter(
-        ([message]) => message === '[acp-catalog] agent catalog request failed',
-      ),
+      logged.mock.calls.filter(([message]) => message === '[acp-catalog] read failed'),
     ).toHaveLength(1);
   });
 });

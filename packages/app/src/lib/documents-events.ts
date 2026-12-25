@@ -35,22 +35,28 @@ export const { emit: emitSkillsChanged, subscribe: subscribeToSkillsChanged } = 
   'openknowledge:skills-changed',
 );
 
-const hiddenMovingSkills = new Set<string>();
+let movingSkills: ReadonlySet<string> = new Set();
 const movingSkillKey = (scope: SkillScope, name: string) => `${scope}\u0000${name}`;
 
 export function beginOptimisticSkillMove(fromScope: SkillScope, name: string): void {
-  hiddenMovingSkills.add(movingSkillKey(fromScope, name));
+  movingSkills = new Set(movingSkills).add(movingSkillKey(fromScope, name));
   emitSkillsChanged();
 }
 
 export function endOptimisticSkillMove(fromScope: SkillScope, name: string): void {
-  if (hiddenMovingSkills.delete(movingSkillKey(fromScope, name))) emitSkillsChanged();
+  const ended = movingSkillKey(fromScope, name);
+  if (!movingSkills.has(ended)) return;
+  movingSkills = new Set([...movingSkills].filter((key) => key !== ended));
+  emitSkillsChanged();
 }
 
 const pendingSkillWrites = new Map<string, number>();
 const pendingSkillRelocations = new Map<string, number>();
 
-registerBrainScopeReset(() => pendingSkillRelocations.clear());
+registerBrainScopeReset(() => {
+  movingSkills = new Set();
+  pendingSkillRelocations.clear();
+});
 
 function holdSkill(holds: Map<string, number>, key: string): void {
   holds.set(key, (holds.get(key) ?? 0) + 1);
@@ -96,12 +102,17 @@ export function pendingSkillWritesKey(): string {
 }
 
 export function isOptimisticallyMoving(scope: SkillScope, name: string): boolean {
-  return hiddenMovingSkills.has(movingSkillKey(scope, name));
+  return movingSkills.has(movingSkillKey(scope, name));
+}
+
+export function optimisticSkillMoves(): ReadonlySet<string> {
+  return movingSkills;
 }
 
 export function applyOptimisticSkillMoves<T extends { scope: SkillScope; name: string }>(
   skills: readonly T[],
+  moving: ReadonlySet<string>,
 ): readonly T[] {
-  if (hiddenMovingSkills.size === 0) return skills;
-  return skills.filter((s) => !hiddenMovingSkills.has(movingSkillKey(s.scope, s.name)));
+  if (moving.size === 0) return skills;
+  return skills.filter((s) => !moving.has(movingSkillKey(s.scope, s.name)));
 }

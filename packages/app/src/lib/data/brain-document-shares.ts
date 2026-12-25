@@ -6,13 +6,10 @@ import {
 } from '@inkeep/openknowledge-core/public-api';
 import { type QueryKey, queryOptions, type UseMutationOptions } from '@tanstack/react-query';
 import { patchCachedReads } from '@/lib/data/cached-reads';
-import { resourceFamilyKey } from '@/lib/data/resource';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
-import { readKey, type SettingsLayerScope } from '@/lib/data/settings-keys';
+import { readKey, type SettingsLayerScope, settingsKeys } from '@/lib/data/settings-keys';
 import { readPagesRestartingWhenChanged } from '@/lib/data/settings-reads';
 import type { SettingsWriteClients } from '@/lib/data/settings-write';
 import { pageTitleOf } from '@/lib/listed-entry';
-import { documentAccess } from '@/lib/share/share-reads';
 import { compareTimes } from '@/lib/time';
 
 type BrainScope = SettingsLayerScope<'project'>;
@@ -57,9 +54,7 @@ export function brainDocumentSharesReadOptions(
       );
       return { items };
     },
-    networkMode: 'offlineFirst',
     staleTime: 0,
-    retry: retryTransientOnceWhileOnline,
   });
 }
 
@@ -103,11 +98,12 @@ export function stopSharingOptions(
   host: Pick<SettingsWriteClients, 'brainApi'>,
   scope: BrainScope,
 ): UseMutationOptions<void, Error, StopSharing> {
-  const staleReads = [brainDocumentSharesKey(scope), resourceFamilyKey(documentAccess)];
+  const staleReads = [
+    brainDocumentSharesKey(scope),
+    settingsKeys(scope.accountId).documentAccess(scope.brainId),
+  ];
   return {
     mutationKey: ['ok-brain-document-shares', 'stop-sharing', scope.accountId, scope.brainId],
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: { staleReads, failureReads: () => staleReads },
     mutationFn: async ({ userId, documentId, grantEtag }, { client }) => {
       await host.brainApi(scope).brains.documents.access.remove({

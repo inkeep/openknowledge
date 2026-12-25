@@ -1,6 +1,7 @@
 import {
   blockedOnlyBy,
   can,
+  classifyPublicApiError,
   readBrainCapabilities,
   whyNot,
 } from '@inkeep/openknowledge-core/public-api';
@@ -22,7 +23,6 @@ import { useVisibleEditorForDoc } from '@/editor/active-editor';
 import { useDocumentContext } from '@/editor/DocumentContext';
 import { useControlPlane } from '@/lib/brain-capabilities';
 import { BRAIN_SETUP_STARTS_MESSAGE } from '@/lib/cloud-connection-copy';
-import { ResourceError } from '@/lib/data/resource-error';
 import { lazyWithPreload } from '@/lib/lazy-with-preload';
 import { usePresentedPendingBrain } from '@/lib/pending-brain-presentation';
 import { type ShareBrainRead, useShareBrain } from '@/lib/share/share-reads';
@@ -179,12 +179,8 @@ function CommentsPanelHidden({
 
 function commentsAccess(access: UseQueryResult<ShareBrainRead>): CommentsAccess {
   if (access.isPending) return 'pending';
-  if (
-    access.error instanceof ResourceError &&
-    access.error.source === 'api' &&
-    access.error.status === 403
-  )
-    return 'no-access';
+  const { source, status } = classifyPublicApiError(access.error);
+  if (source === 'api' && status === 403) return 'no-access';
   if (access.data?.capabilities === null) return 'unconfirmed';
   const capabilities =
     access.data === undefined ? undefined : readBrainCapabilities(access.data.capabilities);

@@ -12,7 +12,7 @@ import { openDesktopWindow } from '@/cloud-web/desktop-window/desktop-window.tes
 import { HANDBOOK_ID, handbook } from '@/cloud-web/settings-search.test-helper';
 import { TooltipProvider } from '@/components/ui/base-tooltip';
 import { getBrainScope, switchBrainScope } from '@/lib/brain-scope';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import { hashFromDocPath } from '@/lib/doc-hash';
 import { startPageSessionAfresh } from '@/lib/page-session.test-helper';
 import { routePublicApiRequests } from '@/lib/public-api-client';
@@ -234,7 +234,7 @@ test('open tabs stay in place when a Cloud permission refresh removes Share', as
   expect(scroll.scrollLeft).toBeGreaterThan(0);
 
   fake.setBrainRole(HANDBOOK_ID, 'viewer');
-  invalidateChannelResources(['project-authorization']);
+  refreshChannelReads(['project-authorization']);
   await expect.element(share).not.toBeInTheDocument();
   await expect.element(download).toBeVisible();
   await afterLayout();

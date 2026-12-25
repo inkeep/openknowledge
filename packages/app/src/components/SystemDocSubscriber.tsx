@@ -11,7 +11,8 @@ import { getBrowserBrainPrincipal } from '@/lib/brain-capabilities';
 import { brainOpenStateOf, setBrainOpenState } from '@/lib/brain-open-store';
 import { registerBrainSessionRestore, reportBrainAccountChanged } from '@/lib/brain-session-ended';
 import { dispatchCC1Stateless, SYSTEM_DOC_NAME } from '@/lib/cc1';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { isCloudNetworkError } from '@/lib/cloud-network-error';
+import { queryClient, refreshChannelReads } from '@/lib/data/query-client';
 import { createDerivedViewSignalThrottle } from '@/lib/derived-view-signal-throttle';
 import {
   emitDocPersisted,
@@ -23,6 +24,7 @@ import {
   createCollaborationProvider,
   manageCollaborationProvider,
 } from '@/lib/managed-collaboration-provider';
+import { resumePollingQueries } from '@/lib/page-polling';
 import { noteServerContentChanged } from '@/lib/server-content-changes';
 import { createSyncedReconnectGate } from '@/lib/server-info-refresh';
 import { bindSystemChannel } from '@/lib/system-channel-liveness';
@@ -133,7 +135,7 @@ export function SystemDocSubscriber() {
     });
     let opening = false;
     const unsubscribe = subscribeToDocumentsChanged((channels) => {
-      invalidateChannelResources(channels, opening ? 'keep' : 'repeat');
+      refreshChannelReads(channels, opening ? 'keep' : 'repeat');
     });
 
     const onReconnectSynced = createSyncedReconnectGate(() => {
@@ -150,6 +152,11 @@ export function SystemDocSubscriber() {
         resyncedBefore ? { reconnect: true } : undefined,
       );
       opening = false;
+      if (resyncedBefore)
+        resumePollingQueries(
+          queryClient,
+          ({ state, meta }) => isCloudNetworkError(state.error) && meta?.channels === undefined,
+        );
       void recheckBrainAccess(resyncedBefore ? 'immediate' : 'passive');
       resyncedBefore = true;
       onReconnectSynced();

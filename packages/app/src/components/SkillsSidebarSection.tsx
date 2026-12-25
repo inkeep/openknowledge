@@ -412,7 +412,7 @@ export function SkillsSidebarSection({ dockExpanded = false }: { dockExpanded?: 
         />
         {state.status === 'ready' &&
         skills.length === 0 &&
-        (machineHidden || (detected?.length === 0 && !state.machinePending)) ? (
+        (machineHidden || (detected?.length === 0 && !state.machineUnread)) ? (
           <div
             className="flex flex-col items-center gap-3 px-3 py-6"
             data-testid="skills-empty-state"

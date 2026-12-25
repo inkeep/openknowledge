@@ -9,8 +9,10 @@ import {
   revertSkill,
   skillUpdateAvailable,
   skillUpdateBlockedCopy,
+  skillWriteMayHaveApplied,
 } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 function skillUpdateCheck(scope: BrainReadScope, name: string) {
   return queryOptions({
@@ -49,6 +51,10 @@ export function useSkillUpdate({ name, imported }: { name: string; imported: boo
         tone: 'success',
       }),
     onError: (error, { confirmed }) => {
+      if (skillWriteMayHaveApplied(error)) {
+        showUnconfirmedSkillChange(name);
+        return;
+      }
       if (confirmed) return;
       toast.show({
         title:
@@ -72,7 +78,11 @@ export function useSkillUpdate({ name, imported }: { name: string; imported: boo
         ),
         tone: 'success',
       }),
-    onError: (error) =>
+    onError: (error) => {
+      if (skillWriteMayHaveApplied(error)) {
+        showUnconfirmedSkillChange(name);
+        return;
+      }
       toast.show({
         title:
           brainRefusalCopy(error) ??
@@ -80,7 +90,8 @@ export function useSkillUpdate({ name, imported }: { name: string; imported: boo
             name: skillName,
           }),
         tone: 'error',
-      }),
+      });
+    },
   });
   const updating = useIsMutating({ mutationKey: updateKey }) > 0;
   const reverting = useIsMutating({ mutationKey: revertKey }) > 0;

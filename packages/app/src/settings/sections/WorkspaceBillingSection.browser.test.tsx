@@ -1,4 +1,5 @@
 import { refusalData } from '@inkeep/openknowledge-core/public-api';
+import { onlineManager } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { type ReactNode, useState } from 'react';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
@@ -1358,6 +1359,24 @@ describe('Workspace Billing', () => {
     await vi.waitFor(() => expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(2));
     expect(screen.getByRole('dialog', { name: 'Change plan' })).toBeTruthy();
     expect(within(card).queryByRole('alert', { hidden: true })).toBeNull();
+    expect(h.leave).not.toHaveBeenCalled();
+  });
+
+  test('opening Stripe with no connection says so at once, and the page stays put once it is back', async () => {
+    const h = mountBilling({ kind: 'personal', billing: MAX_PAID });
+    const card = await screen.findByTestId('billing-plan-card');
+    const manage = within(card).getByRole('button', { name: 'Manage billing' });
+    act(() => onlineManager.setOnline(false));
+    h.fake.failNext('workspaces.billing.openPortal', { answer: 'none', applied: false });
+
+    await h.user.click(manage);
+
+    expect((await within(card).findByRole('alert')).textContent).toBe(
+      "Couldn't open Stripe. Try again.",
+    );
+    act(() => onlineManager.setOnline(true));
+    await h.settled();
+    expect(calls(h.fake, 'workspaces.billing.openPortal')).toBe(1);
     expect(h.leave).not.toHaveBeenCalled();
   });
 

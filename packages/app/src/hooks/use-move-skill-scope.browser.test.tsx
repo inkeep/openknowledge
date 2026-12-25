@@ -23,28 +23,15 @@ import {
 import { fakeCollabSockets } from '@/lib/fake-collab-socket.test-helper';
 import { setBrainRuntime } from '@/lib/runtime-profile';
 import { setServerSkillMoves } from '@/lib/server-skill-moves';
-import { fetchBrainFixture } from '@/test-utils/brain-api-fetch.test-helper';
+import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { serveLocalBrainBootstrap } from '@/test-utils/brain-server-reads.test-helper';
+import { skillRecord, skillsPage } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { useMoveSkillScope } from './use-move-skill-scope';
 import { useReconcileSkillTabs } from './use-reconcile-skill-tabs';
 import { isSkillsListCurrent, useSkills } from './use-skills';
 
 vi.mock('./use-skills', { spy: true });
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  return {
-    ...actual,
-    callBrainSkills: (
-      operation: Parameters<typeof actual.callBrainSkills>[0],
-      request: Parameters<typeof actual.callBrainSkills>[1] = {},
-    ) =>
-      operation === 'list'
-        ? fetchBrainFixture('/brain/list', { signal: request.signal, scope: request.scope })
-        : actual.callBrainSkills(operation, request),
-  };
-});
 
 vi.mock('@/lib/use-collab-url', () => ({
   useCollabUrl: () => ({
@@ -112,15 +99,14 @@ function serveMove(
   const onDevice = typeof backend !== 'function';
   setBrainRuntime(onDevice);
   setServerSkillMoves(!onDevice);
+  const rows = async (scope: SkillsListEntry['scope']) =>
+    (await getList()).filter((row) => row.scope === scope).map(skillRecord);
+  const endpoint = serveDeviceSkills();
+  endpoint.answerLocal('device.skills.list', async () =>
+    skillsPage(onDevice ? await backend.global() : await rows('global')),
+  );
   if (onDevice) {
-    const { global, moveScope } = backend;
-    const endpoint = serveDeviceSkills();
-    endpoint.answerLocal('device.skills.list', async () => ({
-      items: [...(await global())],
-      etag: null,
-      hostAliases: {},
-      nextCursor: null,
-    }));
+    const { moveScope } = backend;
     if (moveScope)
       endpoint.answerLocal('device.skills.moveScope', async (request) =>
         moveScope({
@@ -132,8 +118,7 @@ function serveMove(
   vi.stubGlobal('WebSocket', fakeCollabSockets().Socket);
   vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href);
-    if (url.pathname === '/brain/list')
-      return Response.json({ skills: await getList(), truncated: false });
+    if (brainApiRoute(input) === 'skills') return Response.json(skillsPage(await rows('project')));
     if (!onDevice && url.pathname === '/v1/local/skills/move-scope')
       return backend(await new Request(input instanceof Request ? input : url, init).json());
     return fetchOther(input, init);
@@ -176,9 +161,9 @@ async function setupMoveToGlobal(
   const globalSkill: SkillsListEntry = {
     scope: 'global',
     name,
-    path: `.openknowledge/skills/${name}/SKILL.md`,
-    hosts: [],
-    installed: false,
+    path: `.agents/skills/${name}/SKILL.md`,
+    hosts: ['agents'],
+    installed: true,
   };
   const destinationTab = skillFileTabId({ scope: 'global', name, path: 'SKILL.md' });
   const submitted = Promise.withResolvers<unknown>();
@@ -474,6 +459,14 @@ async function verifyMoveToBrain(name: string, path: string, holdCatalog: boolea
   expect(read().documents.openTabs).toEqual([...otherTabs, skillFileTabId(sourceFile)]);
   expect(read().documents.activeTabId).toBe(skillFileTabId(sourceFile));
   const skillsHook = vi.mocked(useSkills);
+  if (holdCatalog)
+    await waitFor(() => {
+      const read = skillsHook.mock.calls.findLastIndex(([options]) => options?.enabled);
+      expect(skillsHook.mock.results[read]?.value).toMatchObject({
+        status: 'ready',
+        data: catalog(source),
+      });
+    });
   skillsHook.mockClear();
   await act(async () => {
     expect(await read().move({ scope: 'global', name }, 'project')).toBe(true);
@@ -654,32 +647,23 @@ test('a Brain skill tab waits for Global to answer, then follows its skill to Gl
   const brainDoc = `.agents/skills/${name}/SKILL.md`;
   const globalAnswer = Promise.withResolvers<void>();
   onTestFinished(() => globalAnswer.resolve());
-  let brainReads = 0;
-  serveMove(
-    () => {
-      brainReads += 1;
-      return [];
+  serveMove(() => [], {
+    global: async () => {
+      await globalAnswer.promise;
+      return [deviceSkill(name)];
     },
-    {
-      global: async () => {
-        await globalAnswer.promise;
-        return [deviceSkill(name)];
-      },
-    },
-  );
+  });
   const { read } = mountMoveWorkspace(true);
   await waitFor(() => {
     expect(read().documents.tabSessionLoaded).toBe(true);
     expect(read().catalog).toMatchObject({ status: 'ready', data: [], machinePending: true });
   });
   act(() => read().documents.closeTabs(read().documents.openTabs, { force: true }));
-  const readsBeforeTab = brainReads;
   act(() =>
     read().documents.openTarget(docNavigationTarget(brainDoc, 'plain'), {
       disposition: 'permanent',
     }),
   );
-  await waitFor(() => expect(brainReads).toBeGreaterThan(readsBeforeTab));
   await act(async () => {
     for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
   });

@@ -13,7 +13,7 @@ import { useSkillOrigin } from '@/hooks/use-skill-origin';
 import { useSkillUpdate } from '@/hooks/use-skill-update';
 import { brainRefusalCopy } from '@/lib/brain-refusal-copy';
 import { namedMessage } from '@/lib/named-message';
-import { skillUpdateBlockedCopy } from '@/lib/skills-api';
+import { skillUpdateBlockedCopy, skillWriteMayHaveApplied } from '@/lib/skills-api';
 import { foldOrder, type PageAction } from './page-action-fold';
 import { usePageActionPopup } from './page-action-interaction';
 
@@ -180,9 +180,21 @@ export function useSkillUpdateActions(
         pendingAction={t`Updating`}
         destructive={false}
         pending={updating}
-        failure={update.isError ? updateFailed(update.error) : null}
+        failure={
+          update.isError && !skillWriteMayHaveApplied(update.error)
+            ? updateFailed(update.error)
+            : null
+        }
         onConfirm={() =>
-          update.mutate({ confirmed: true }, { onSuccess: () => setConfirming(false) })
+          update.mutate(
+            { confirmed: true },
+            {
+              onSuccess: () => setConfirming(false),
+              onError: (error) => {
+                if (skillWriteMayHaveApplied(error)) setConfirming(false);
+              },
+            },
+          )
         }
       />
     ),

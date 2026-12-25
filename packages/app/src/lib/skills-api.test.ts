@@ -1,86 +1,80 @@
 import { parseCloudBrainId, parseCloudServer } from '@inkeep/openknowledge-core/names';
-import { publicApiCallNotSent } from '@inkeep/openknowledge-core/public-api';
-import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-handler';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
+import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { brainSkill, refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { enterBrain, switchBrainScope } from './brain-scope';
 import { createDesktopClients } from './data/clients/desktop-clients';
 import { installClients } from './data/clients/installed-clients';
 import { createLocalEndpointStandIn } from './data/clients/local-endpoint-stand-in.test-helper';
+import { readSkillList } from './data/skill-lists';
 import { deviceSkill, hideDeviceSkills, serveDeviceSkills } from './device-skills.test-helper';
+import { subscribeToSkillsChanged } from './documents-events';
+import { i18n } from './i18n';
 import { setServerSkillMoves } from './server-skill-moves';
-import answers from './skill-write-answers.json';
 import {
+  createSkill,
+  deleteSkill,
   deleteSkillFile,
+  duplicateSkill,
+  importSkill,
+  importSkillsBulk,
+  installSkill,
   loadSkillFileText,
+  moveSkill,
   moveSkillScope,
+  reimportSkill,
   reimportSkillsBulk,
   renameSkillFile,
+  resolveGlobalSkillFork,
   resolveSkillRef,
+  revertSkill,
   SkillsListResponseSchema,
   skillMoveMayHaveApplied,
+  skillWriteMayHaveApplied,
   writeSkillFile,
 } from './skills-api';
 
-const brain = vi.hoisted(() => ({ callBrainSkills: vi.fn() }));
 const local = vi.hoisted(() => ({ connectLocalApi: vi.fn() }));
+
+const uploads = vi.hoisted(() => ({ runUpload: vi.fn() }));
+
+vi.mock('@inkeep/openknowledge-core/uploads', async (importOriginal) => {
+  const original = await importOriginal<typeof import('@inkeep/openknowledge-core/uploads')>();
+  uploads.runUpload.mockImplementation(original.runUpload);
+  return { ...original, runUpload: uploads.runUpload };
+});
 
 vi.mock('@/lib/local-api-client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/local-api-client')>()),
   connectLocalApi: local.connectLocalApi,
 }));
 
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainSkills: brain.callBrainSkills,
-}));
+const documentAt = (path: string) => ({
+  kind: 'document' as const,
+  id: generateResourceId('document'),
+  brainId: generateResourceId('brain'),
+  path,
+  title: null,
+  documentType: 'markdown' as const,
+  size: 3,
+  version: 'e1.1',
+  executable: false,
+  createdAt: '2026-12-06T00:00:00.000Z',
+  updatedAt: '2026-12-06T00:00:00.000Z',
+});
 
 const BRAIN_ID = parseCloudBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
 const CLOUD_SERVER = parseCloudServer('https://cloud.test');
 
-const COMPANION = {
-  size: 6,
-  digest: 'sha256:abc',
-  downloadPath: '/.agents/skills/demo/assets/logo.svg',
-};
+const DEMO = { scope: 'project', name: 'demo', host: undefined } as const;
 
 afterEach(() => {
   vi.unstubAllGlobals();
-  brain.callBrainSkills.mockReset();
   local.connectLocalApi.mockReset();
 });
 
-function serverAnswers(body: object, status = 200) {
-  vi.stubGlobal(
-    'fetch',
-    vi.fn(() => Promise.resolve(Response.json(body, { status }))),
-  );
-  brain.callBrainSkills.mockImplementation(() => Promise.resolve(Response.json(body, { status })));
-}
-
-function read(path: string) {
-  return loadSkillFileText({ scope: 'project', name: 'demo', path });
-}
-
-function brainHasSkillNamed(name: string, sent: string[]) {
-  brain.callBrainSkills.mockImplementation(
-    async (operation: string, { query }: { query?: Record<string, string> } = {}) => {
-      sent.push(`brain ${operation}`);
-      if (operation === 'resolveRef' && query?.ref === name)
-        return Response.json({
-          kind: 'local',
-          scope: 'project',
-          name,
-          dir: `.agents/skills/${name}`,
-        });
-      return Response.json({ results: [], updated: 0, upToDate: 0, failed: 0 });
-    },
-  );
-}
-
 test('updating Global skills from their source updates the Global skill, not the brain skill of the same name', async () => {
-  vi.stubGlobal('window', new EventTarget());
-  const sent: string[] = [];
-  brainHasSkillNamed('notes', sent);
+  const brain = serveBrain([brainSkill('notes')]);
   const endpoint = serveDeviceSkills();
   endpoint.answerLocal('device.skills.reimport', () => ({
     ...deviceSkill('notes', {
@@ -100,53 +94,48 @@ test('updating Global skills from their source updates the Global skill, not the
   expect(await reimportSkillsBulk({ names: ['notes'], scope: 'global' })).toMatchObject({
     ok: true,
     updated: 1,
-    results: [{ requested: 'notes', status: 'updated', source: 'owner/repo' }],
+    results: [{ requested: 'notes', status: 'updated' }],
   });
   expect(endpoint.requests.map(({ method, url }) => `${method} ${url.pathname}`)).toEqual([
     'POST /v1/local/device/skills/notes/reimport',
   ]);
-  expect(sent).toEqual([]);
+  expect(brain.requests).toEqual([]);
 });
 
 test('updating Global skills with no local server refuses instead of touching the brain', async () => {
-  vi.stubGlobal('window', new EventTarget());
-  const sent: string[] = [];
-  brainHasSkillNamed('notes', sent);
+  const brain = serveBrain([brainSkill('notes')]);
   local.connectLocalApi.mockResolvedValue(undefined);
 
   expect(await reimportSkillsBulk({ names: ['notes'], scope: 'global' })).toEqual({
     ok: false,
     error: 'This action is unavailable on this server',
   });
-  expect(sent).toEqual([]);
+  expect(brain.requests).toEqual([]);
 });
 
 test('a link inside a Global skill resolves to the Global skill before a brain skill of the same name', async () => {
-  const sent: string[] = [];
-  brainHasSkillNamed('notes', sent);
+  const brain = serveBrain([brainSkill('notes')]);
   serveDeviceSkills().answerLocal('device.skills.get', () =>
     deviceSkill('notes', { path: '.claude/skills/notes/SKILL.md' }),
   );
 
-  expect(await resolveSkillRef({ ref: 'notes', scope: 'global', from: 'other' })).toEqual({
+  expect(await resolveSkillRef({ ref: 'notes', scope: 'global' })).toEqual({
     ok: true,
     kind: 'local',
     scope: 'global',
     name: 'notes',
     dir: '.claude/skills/notes',
   });
-  expect(sent).toEqual([]);
+  expect(brain.requests).toEqual([]);
 });
 
 test('a link inside a Global skill to a name only the brain has resolves to the brain skill', async () => {
-  const sent: string[] = [];
-  brainHasSkillNamed('notes', sent);
-  serveDeviceSkills().answerLocal('device.skills.get', () => {
-    const refusal = publicApiErrorEnvelope('NOT_FOUND', 'Skill not found.');
-    return new Response(refusal.body, { status: refusal.status, headers: refusal.headers });
-  });
+  serveBrain([brainSkill('notes')]);
+  serveDeviceSkills().answerLocal('device.skills.get', () =>
+    refuse('NOT_FOUND', 'Skill not found.'),
+  );
 
-  expect(await resolveSkillRef({ ref: 'notes', scope: 'global', from: 'other' })).toEqual({
+  expect(await resolveSkillRef({ ref: 'notes', scope: 'global' })).toEqual({
     ok: true,
     kind: 'local',
     scope: 'project',
@@ -155,150 +144,270 @@ test('a link inside a Global skill to a name only the brain has resolves to the 
   });
 });
 
-test('a stored companion returned with its text is not withheld', async () => {
-  serverAnswers({ path: 'assets/logo.svg', kind: 'file', text: '<svg/>', asset: COMPANION });
+describe('a file the brain keeps as bytes rather than as a document', () => {
+  function serveStoredFile(path: string, bytes: BodyInit) {
+    const brain = serveBrain([brainSkill('demo')]);
+    brain.answer('brains.documents.content.lookup', () => refuse('NOT_FOUND', 'Not a document.'));
+    brain.serveFile(`.agents/skills/demo/${path}`, bytes);
+    return loadSkillFileText({ ...DEMO, path });
+  }
 
-  expect(await read('assets/logo.svg')).toEqual({ ok: true, text: '<svg/>' });
-});
+  test('opens as text when it is text', async () => {
+    expect(await serveStoredFile('assets/logo.svg', '<svg/>')).toEqual({
+      ok: true,
+      text: '<svg/>',
+    });
+  });
 
-test('a stored companion returned without its text is withheld', async () => {
-  serverAnswers({ path: 'assets/logo.svg', kind: 'file', text: '', asset: COMPANION });
+  test('opens as empty text when it is empty', async () => {
+    expect(await serveStoredFile('assets/logo.svg', '')).toEqual({ ok: true, text: '' });
+  });
 
-  expect(await read('assets/logo.svg')).toEqual({
-    ok: true,
-    text: '',
-    storedFile: { assetPath: '.agents/skills/demo/assets/logo.svg' },
+  test('opens by its brain path when it is not text, whatever its name encodes to', async () => {
+    expect(await serveStoredFile('assets/my logo.png', new Uint8Array([0xff, 0xfe, 0]))).toEqual({
+      ok: true,
+      text: '',
+      storedFile: { assetPath: '.agents/skills/demo/assets/my logo.png' },
+    });
   });
 });
 
-test('a withheld companion whose name the server encodes keeps its brain path', async () => {
-  serverAnswers({
-    path: 'assets/my logo.png',
-    kind: 'file',
-    text: '',
-    asset: { ...COMPANION, downloadPath: '/.agents/skills/demo/assets/my%20logo.png' },
-  });
+function serveSkillFile() {
+  const brain = serveBrain([brainSkill('demo')]);
+  brain.answer('brains.documents.lookup', () => documentAt('.agents/skills/demo/a.md'));
+  brain.answer('brains.documents.content.lookup', () => ({
+    document: documentAt('.agents/skills/demo/a.md'),
+    content: 'one',
+    etag: '"one"',
+  }));
+  return brain;
+}
 
-  expect(await read('assets/my logo.png')).toEqual({
-    ok: true,
-    text: '',
-    storedFile: { assetPath: '.agents/skills/demo/assets/my logo.png' },
-  });
-});
-
-test('an empty stored companion opens as empty text, not as a stored file', async () => {
-  serverAnswers({
-    path: 'assets/logo.svg',
-    kind: 'file',
-    text: '',
-    asset: {
-      ...COMPANION,
-      size: 0,
-      digest: 'sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
-    },
-  });
-
-  expect(await read('assets/logo.svg')).toEqual({ ok: true, text: '' });
-});
-
-test('an empty file that is not a stored companion is not withheld', async () => {
-  serverAnswers({ path: 'references/notes.md', kind: 'reference', text: '' });
-
-  expect(await read('references/notes.md')).toEqual({ ok: true, text: '' });
-});
-
-test.each([408, 409, 502, 504])(
-  'skill file deletion reports an uncertain outcome only for a lost answer (%i)',
-  async (status) => {
-    brain.callBrainSkills.mockResolvedValueOnce(Response.json({}, { status }));
-    expect(await deleteSkillFile({ scope: 'project', name: 'demo', path: 'a.md' })).toMatchObject({
+test.each([
+  ['TIMEOUT', true],
+  ['CONFLICT', false],
+  ['BAD_GATEWAY', true],
+  ['GATEWAY_TIMEOUT', true],
+] as const)(
+  'skill file deletion reports an uncertain outcome only for a lost answer (%s)',
+  async (code, unconfirmed) => {
+    serveSkillFile().answer('brains.documents.delete', () => refuse(code, 'No answer.'));
+    expect(await deleteSkillFile({ ...DEMO, path: 'a.md' })).toEqual({
       ok: false,
-      unconfirmed: status !== 409,
+      error: 'No answer.',
+      ...(unconfirmed ? { unconfirmed } : {}),
     });
   },
 );
 
 test('a delete that committed before its receipt failed still removes the file', async () => {
-  vi.stubGlobal('window', new EventTarget());
-  serverAnswers({ committed: true }, 503);
-  expect(await deleteSkillFile({ scope: 'project', name: 'demo', path: 'a.md' })).toMatchObject({
+  serveSkillFile().answer('brains.documents.delete', () =>
+    refuse('STORAGE_ERROR', 'A later step failed.', undefined, { committed: true }),
+  );
+  expect(await deleteSkillFile({ ...DEMO, path: 'a.md' })).toMatchObject({
     ok: true,
     existed: true,
   });
 });
 
-test('a dropped connection leaves a skill file delete unconfirmed', async () => {
-  brain.callBrainSkills.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-  expect(await deleteSkillFile({ scope: 'project', name: 'demo', path: 'a.md' })).toMatchObject({
+beforeAll(() => i18n.activate('en'));
+
+const DEMO_PATH = '.agents/skills/demo/SKILL.md';
+
+const SKILL_WRITES = [
+  {
+    write: 'creating a skill',
+    operation: 'brains.skills.replace',
+    send: () => createSkill({ scope: 'project', name: 'demo', description: '' }),
+  },
+  {
+    write: 'importing a skill',
+    operation: 'brains.skills.import',
+    send: () => importSkill({ scope: 'project', source: 'acme/skills', skill: 'demo' }),
+  },
+  {
+    write: 'duplicating a skill',
+    operation: 'brains.skills.duplicate',
+    send: () => duplicateSkill({ ...DEMO, existingNames: new Set() }),
+  },
+  {
+    write: 'renaming a skill',
+    operation: 'brains.skills.rename',
+    send: () => moveSkill({ ...DEMO, fromName: 'demo', toName: 'show' }),
+  },
+  {
+    write: 'deleting a skill',
+    operation: 'brains.skills.delete',
+    send: () => deleteSkill('project', 'demo', { host: undefined, path: DEMO_PATH }),
+  },
+  {
+    write: 'moving a skill to .agents',
+    operation: 'brains.skills.moveToAgents',
+    send: () => installSkill(DEMO),
+  },
+  { write: 'saving a skill file', operation: 'brains.documents.content.write', send: save },
+  {
+    write: 'renaming a skill file',
+    operation: 'brains.documents.move',
+    send: () => renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' }),
+  },
+  {
+    write: 'deleting a skill file',
+    operation: 'brains.documents.delete',
+    send: () => deleteSkillFile({ ...DEMO, path: 'a.md' }),
+  },
+] as const;
+
+function countSkillReads() {
+  const reread = vi.fn();
+  subscribeToSkillsChanged(reread);
+  return reread;
+}
+
+const droppedConnection = () => Promise.reject(new TypeError('Failed to fetch'));
+
+describe.each(SKILL_WRITES)('$write', ({ operation, send }) => {
+  test.each([
+    ['the connection drops', droppedConnection],
+    ['a proxy gives up waiting', () => refuse('GATEWAY_TIMEOUT', 'No answer.')],
+  ])('is unconfirmed and reads the skills again when %s', async (_cause, answer) => {
+    serveSkillFile().answer(operation, answer);
+    const reread = countSkillReads();
+
+    expect(await send()).toMatchObject({ ok: false, unconfirmed: true });
+    expect(reread).toHaveBeenCalled();
+  });
+
+  test('is refused, not unconfirmed, when the server says no', async () => {
+    serveSkillFile().answer(operation, () => refuse('FORBIDDEN', 'You can only read here.'));
+    const reread = countSkillReads();
+
+    const refused = await send();
+    expect(refused).toMatchObject({ ok: false });
+    expect(refused).not.toHaveProperty('unconfirmed');
+    expect(reread).not.toHaveBeenCalled();
+  });
+});
+
+test.each([
+  ['updating', 'brains.skills.reimport', reimportSkill],
+  ['reverting', 'brains.skills.revert', revertSkill],
+] as const)(
+  '%s a skill reads the skills again only when it may have applied',
+  async (_write, operation, send) => {
+    const brain = serveBrain([brainSkill('demo')]);
+    const reread = countSkillReads();
+    brain.answer(operation, () => refuse('FORBIDDEN', 'You can only read here.'));
+    await expect(send({ name: 'demo' })).rejects.toThrow();
+    expect(reread).not.toHaveBeenCalled();
+
+    brain.answer(operation, droppedConnection);
+    const lost = await send({ name: 'demo' }).catch((error: unknown) => error);
+    expect(skillWriteMayHaveApplied(lost)).toBe(true);
+    expect(reread).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('settling the copies of a Global skill is unconfirmed when the answer is lost', async () => {
+  vi.stubGlobal('window', new EventTarget());
+  serveDeviceSkills([deviceSkill('demo')]).answerLocal(
+    'device.skills.resolveFork',
+    droppedConnection,
+  );
+  const reread = countSkillReads();
+
+  expect(await resolveGlobalSkillFork({ name: 'demo', keep: 'agents' })).toMatchObject({
     ok: false,
     unconfirmed: true,
   });
+  expect(reread).toHaveBeenCalled();
 });
 
-test('a save that did not reach the transport reports it was unsent', async () => {
-  brain.callBrainSkills.mockRejectedValueOnce(publicApiCallNotSent(new Error('Offline')));
-  expect(await save()).toMatchObject({ ok: false, unsent: true });
+test('a delete that removed only some copies says so and reads the skills again', async () => {
+  serveBrain([brainSkill('demo')]).answer('brains.skills.delete', () =>
+    refuse('STORAGE_ERROR', 'The copy in .claude/skills was already deleted.', undefined, {
+      committed: true,
+    }),
+  );
+  const reread = countSkillReads();
+
+  expect(await deleteSkill('project', 'demo', { host: undefined, path: DEMO_PATH })).toEqual({
+    ok: false,
+    error: 'The copy in .claude/skills was already deleted.',
+  });
+  expect(reread).toHaveBeenCalled();
 });
 
-test('a rename that did not reach the transport reports it was unsent', async () => {
-  brain.callBrainSkills.mockRejectedValueOnce(publicApiCallNotSent(new Error('Offline')));
+test('a delete whose folder lookup lost its connection sent nothing, so it is not unconfirmed', async () => {
+  const brain = serveBrain([brainSkill('demo')]);
+  brain.answer('brains.folders.lookup', droppedConnection);
+
+  const failed = await deleteSkill('project', 'demo', { host: undefined, path: DEMO_PATH });
+
+  expect(failed).toMatchObject({ ok: false });
+  expect(failed).not.toHaveProperty('unconfirmed');
+  expect(brain.sent('brains.skills.delete')).toEqual([]);
+});
+
+test('adding several skills stops at a lost answer without calling that skill failed', async () => {
+  const brain = serveBrain();
+  brain.answer('brains.skills.import', async (request) => {
+    const { skill }: { skill: string } = await request.json();
+    if (skill === 'b') return refuse('GATEWAY_TIMEOUT', 'No answer.');
+    return skill === 'c' ? droppedConnection() : { ...brainSkill(skill), outcome: 'created' };
+  });
+
   expect(
-    await renameSkillFile({ scope: 'project', name: 'demo', from: 'a.md', to: 'b.md' }),
-  ).toMatchObject({ ok: false, unsent: true });
+    await importSkillsBulk({
+      source: 'acme/skills',
+      skills: ['a', 'b', 'c', 'd'],
+      scope: 'project',
+    }),
+  ).toMatchObject({
+    ok: true,
+    imported: 1,
+    failed: 1,
+    results: [
+      { requested: 'a', status: 'imported' },
+      { requested: 'b', status: 'unconfirmed' },
+      { requested: 'c', status: 'unconfirmed' },
+      { requested: 'd', status: 'failed', error: undefined },
+    ],
+  });
+});
+
+test('a save and a rename that did not reach the transport report they were unsent', async () => {
+  serveBrain().answer('brains.skills.get', () => {
+    throw new TypeError('Failed to fetch');
+  });
+  expect(await save()).toMatchObject({ ok: false, unsent: true });
+  expect(await renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' })).toMatchObject({
+    ok: false,
+    unsent: true,
+  });
 });
 
 function save() {
-  return writeSkillFile({
-    scope: 'project',
-    name: 'demo',
-    path: 'scripts/capture.mjs',
-    content: 'console.log("two");\n',
-    base: 'console.log("one");\n',
-  });
+  return writeSkillFile({ ...DEMO, path: 'a.md', content: 'two', base: 'one' });
 }
-
-test('a save refused because the file changed reports a conflict', async () => {
-  serverAnswers(answers.conflict.body, answers.conflict.status);
-
-  expect(await save()).toEqual({
-    ok: false,
-    error: answers.conflict.body.title,
-    conflict: true,
-  });
-});
-
-test('a project create refused because the file exists reports it exists', async () => {
-  serverAnswers(answers.exists.body, answers.exists.status);
-
-  expect(
-    await writeSkillFile({
-      scope: 'project',
-      name: 'demo',
-      path: 'references/notes.md',
-      content: '# notes\n',
-      createOnly: true,
-    }),
-  ).toEqual({ ok: false, error: answers.exists.body.title, exists: true });
-});
 
 test('a global create refused because the file exists reports it exists', async () => {
   const endpoint = serveDeviceSkills();
   const sent: unknown[] = [];
   endpoint.answerLocal('device.skills.files.replace', async (request) => {
     sent.push(await request.json());
-    const refusal = publicApiErrorEnvelope(
+    return refuse(
       'PRECONDITION_FAILED',
       'The file already exists, so nothing was written.',
       undefined,
       { etag: '"sha256-there"' },
     );
-    return new Response(refusal.body, { status: refusal.status, headers: refusal.headers });
   });
 
   expect(
     await writeSkillFile({
+      ...DEMO,
       scope: 'global',
-      name: 'demo',
       path: 'references/notes.md',
       content: '# notes\n',
       createOnly: true,
@@ -311,8 +420,12 @@ test('a global create refused because the file exists reports it exists', async 
   expect(sent).toEqual([{ text: '# notes\n', ifNoneMatch: '*' }]);
 });
 
-test('the same problem type at a retryable status is not a conflict', async () => {
-  serverAnswers({ type: 'urn:openknowledge:error:concurrent-operation', title: 'busy' }, 503);
+test('a save refused while the file is busy is not a conflict', async () => {
+  serveSkillFile().answer('brains.documents.content.write', () =>
+    refuse('SERVICE_UNAVAILABLE', 'busy', undefined, {
+      type: 'urn:openknowledge:error:concurrent-operation',
+    }),
+  );
 
   expect(await save()).toEqual({ ok: false, error: 'busy' });
 });
@@ -367,6 +480,31 @@ test('a skill move to Global that is out when the brain changes reads as possibl
   expect(skillMoveMayHaveApplied(result)).toBe(true);
 });
 
+test('a move to Global whose answer is lost is unconfirmed', async () => {
+  vi.stubGlobal(
+    'window',
+    Object.assign(new EventTarget(), {
+      location: { origin: 'http://localhost:5173', protocol: 'http:', pathname: '/' },
+    }),
+  );
+  vi.stubGlobal('requestAnimationFrame', (run: () => void) => setTimeout(run, 0));
+  serveDeviceSkills().answerLocal('device.skills.moveScope', droppedConnection);
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server: CLOUD_SERVER, accountId: 'account-a' },
+      workspaceId: 'workspace-1',
+      brainId: BRAIN_ID,
+    },
+    name: 'Field notes',
+  });
+  onTestFinished(() => switchBrainScope({ brainPath: null }));
+
+  expect(
+    await moveSkillScope({ name: 'demo', fromScope: 'project', toScope: 'global' }),
+  ).toMatchObject({ ok: false, unconfirmed: true });
+});
+
 test('a server skill move whose brain changes while its client loads sends nothing to either brain', async () => {
   setServerSkillMoves(true);
   const actual =
@@ -402,6 +540,47 @@ test('a server skill move whose brain changes while its client loads sends nothi
   expect(result.ok).toBe(false);
 });
 
+describe('the skills list', () => {
+  test('ignores what a newer server adds to the list and to each skill', async () => {
+    const listed = {
+      ...brainSkill('pdf', { unservableReason: 'too_large', size: null }),
+      fieldFromTheFuture: { nested: true },
+    };
+    serveBrain().answer('brains.skills.list', () =>
+      Response.json({
+        items: [{ ...listed, unservableReason: 'reason_from_the_future' }],
+        nextCursor: null,
+        etag: 'v1',
+        hostAliases: {},
+        fieldFromTheFuture: 'next',
+      }),
+    );
+
+    const answered = await readSkillList('project');
+
+    expect(answered).toMatchObject({
+      revision: 'v1',
+      skills: [{ scope: 'project', name: 'pdf', unservableReason: 'reason-from-the-future' }],
+    });
+    expect(JSON.stringify(answered)).not.toContain('fieldFromTheFuture');
+  });
+
+  test('refuses a list that no longer fits its schema', async () => {
+    serveBrain().answer('brains.skills.list', () =>
+      Response.json({
+        items: [{ ...brainSkill('pdf'), hosts: 'claude' }],
+        nextCursor: null,
+        etag: null,
+        hostAliases: {},
+      }),
+    );
+
+    await expect(readSkillList('project')).rejects.toThrow(
+      'Server returned an incomplete skills response.',
+    );
+  });
+});
+
 test('a listed skill from a server that leaves unrecorded origin and plugin keys out reads them as null', () => {
   const listed = (entry: object) =>
     SkillsListResponseSchema.parse({
@@ -430,4 +609,90 @@ test('a listed skill from a server that leaves unrecorded origin and plugin keys
   expect(
     listed({ plugin: { name: 'tools', marketplace: 'market', provider: 'claude' } })?.plugin,
   ).toEqual({ name: 'tools', marketplace: 'market', provider: 'claude', url: null });
+});
+
+describe('saving a stored skill file', () => {
+  const LOGO = '.agents/skills/demo/assets/logo.svg';
+  const gatewayAnswer = { ok: false, kind: 'unexpected', status: 502, body: '' };
+
+  function serveLogo() {
+    const brain = serveBrain([brainSkill('demo')]);
+    brain.answer('brains.documents.content.lookup', () => refuse('NOT_FOUND', 'Not a document.'));
+    brain.answer('brains.assets.lookup', () => ({
+      kind: 'asset',
+      id: generateResourceId('asset'),
+      brainId: generateResourceId('brain'),
+      path: LOGO,
+      name: 'logo.svg',
+      size: 6,
+      etag: '"sha256-a"',
+      createdAt: '2026-12-06T00:00:00.000Z',
+      updatedAt: '2026-12-06T00:00:00.000Z',
+    }));
+    return brain;
+  }
+
+  const saveLogo = (base?: string, fileAttempt = { idempotencyKey: crypto.randomUUID() }) =>
+    writeSkillFile({
+      scope: 'project',
+      name: 'demo',
+      host: undefined,
+      path: 'assets/logo.svg',
+      content: '<svg/>',
+      ...(base === undefined ? {} : { base }),
+      fileAttempt,
+    });
+
+  test.each([
+    { phase: 'complete', failure: { ok: false, kind: 'network', error: new TypeError('Lost') } },
+    { phase: 'complete', failure: gatewayAnswer },
+  ])('is unconfirmed when the $failure.kind answer to its last step is lost', async (refusal) => {
+    serveLogo();
+    uploads.runUpload.mockResolvedValueOnce({ kind: 'refused', ...refusal });
+
+    expect(await saveLogo()).toMatchObject({ ok: false, unconfirmed: true });
+  });
+
+  test.each(['create', 'part'])('failed when a gateway answers its %s step', async (phase) => {
+    serveLogo();
+    uploads.runUpload.mockResolvedValueOnce({ kind: 'refused', phase, failure: gatewayAnswer });
+
+    expect(await saveLogo()).toEqual({ ok: false, error: 'HTTP 502', unsent: true });
+  });
+
+  test('stays unconfirmed when a repeat of a lost save fails before its last step', async () => {
+    serveLogo();
+    const lost = { ok: false, kind: 'network', error: new TypeError('Lost') };
+    uploads.runUpload
+      .mockResolvedValueOnce({ kind: 'refused', phase: 'complete', failure: lost })
+      .mockResolvedValueOnce({ kind: 'refused', phase: 'create', failure: gatewayAnswer });
+    const attempt = { idempotencyKey: crypto.randomUUID() };
+    await saveLogo(undefined, attempt);
+
+    const repeated = await saveLogo(undefined, attempt);
+
+    expect(repeated).toMatchObject({ ok: false, unconfirmed: true });
+    expect(repeated).not.toHaveProperty('unsent');
+  });
+
+  test('failed when a gateway answers for the bytes it compares first', async () => {
+    serveLogo().answer(`GET /${LOGO}`, () => new Response(null, { status: 502 }));
+
+    expect(await saveLogo('<svg></svg>')).toEqual({ ok: false, error: 'HTTP 502', unsent: true });
+  });
+});
+
+test('a file opened from a copy that has since become the same as the listed one still opens', async () => {
+  const brain = serveBrain([
+    brainSkill('demo', { hosts: ['agents', 'claude'], symlinkedHosts: ['claude'] }),
+  ]);
+  brain.answer('brains.documents.content.lookup', (request) => ({
+    document: documentAt('.agents/skills/demo/scripts/run.sh'),
+    content: new URL(request.url).searchParams.get('path') ?? '',
+    etag: 'e',
+  }));
+
+  await expect(
+    loadSkillFileText({ scope: 'project', name: 'demo', host: 'claude', path: 'scripts/run.sh' }),
+  ).resolves.toEqual({ ok: true, text: '.agents/skills/demo/scripts/run.sh' });
 });

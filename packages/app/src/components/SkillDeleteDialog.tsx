@@ -13,6 +13,7 @@ import { renderLocalizedMessage } from '@/lib/render-localized-message';
 import { isBrainBehaviorSkill, skillCopyHost, skillFolderRoots } from '@/lib/skill-scope';
 import { deleteSkill } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 interface Props {
   skill: SkillsListEntry | null;
@@ -41,6 +42,11 @@ export function SkillDeleteDialog({ skill, onOpenChange, onDeleted }: Props) {
     const result = await deleteSkill(target.scope, target.name, { host, path: target.path });
     setDeleting(false);
     const skillName = <EntityName>{target.name}</EntityName>;
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange(target.name);
+      onOpenChange(false);
+      return;
+    }
     if (!result.ok) {
       const message = msg({ message: "Couldn't delete {name}. {detail}" });
       setFailure({

@@ -1,37 +1,20 @@
+import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { emitSkillsChanged } from '@/lib/documents-events';
-import { fetchBrainFixture } from '@/test-utils/brain-api-fetch.test-helper';
+import {
+  brainSkill,
+  serveBrain,
+  settleRequests,
+  skillsPage,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { useSkills } from './use-skills';
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  return {
-    ...actual,
-    callBrainSkills: (
-      operation: string,
-      { signal, scope }: Parameters<typeof actual.callBrainSkills>[1] = {},
-    ) => fetchBrainFixture(`/brain/${operation}`, { signal, scope }),
-  };
-});
 
 const fetchMock = vi.fn<typeof fetch>();
 
-function listed(name: string): Response {
-  return Response.json({
-    skills: [
-      {
-        scope: 'project',
-        name,
-        path: `.agents/skills/${name}/SKILL.md`,
-        installed: false,
-        hosts: [],
-      },
-    ],
-    truncated: false,
-  });
-}
+const listed = (name: string) => Response.json(skillsPage([brainSkill(name)]));
 
 function SkillNames() {
   const skills = useSkills();
@@ -46,20 +29,17 @@ const skillReads = () =>
   fetchMock.mock.calls.filter(([input]) => String(input) === '/brain/list').length;
 
 async function settlePendingWork(): Promise<void> {
-  await act(async () => {
-    for (let turn = 0; turn < 10; turn += 1) await Promise.resolve();
-  });
+  await act(settleRequests);
 }
 
 beforeEach(() => {
   switchBrainScope({ brainPath: '/projects/atlas' });
   fetchMock.mockReset();
-  vi.stubGlobal('fetch', fetchMock);
+  serveBrain().answer('brains.skills.list', () => fetchMock('/brain/list'));
 });
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
   switchBrainScope({ brainPath: null });
 });
 
@@ -85,13 +65,10 @@ test('a skills read whose skills change in the same brain asks again', async () 
   const firstRead = Promise.withResolvers<Response>();
   fetchMock.mockImplementationOnce(() => firstRead.promise);
   fetchMock.mockImplementation(async () => listed('atlas-skill'));
-  const view = render(<SkillNames />);
+  render(<SkillNames />);
   await waitFor(() => expect(skillReads()).toBe(1));
 
-  act(() => {
-    view.unmount();
-    emitSkillsChanged();
-  });
+  act(() => emitSkillsChanged());
   firstRead.resolve(listed('atlas-skill'));
 
   await waitFor(() => expect(skillReads()).toBe(2));
@@ -108,4 +85,28 @@ test('a skills list opened in the next brain does not start from the earlier bra
   render(<SkillNames />);
 
   expect(screen.getByTestId('skills').textContent).not.toBe('atlas-skill');
+});
+
+test('a brain opened again after another reads its skills again, since it may have missed changes', async () => {
+  const atlas = parseCloudBrainId('b1058f9d-ef68-4ce4-88f1-02eab6d09ae4');
+  const binder = parseCloudBrainId('c2169a0e-0f79-4df5-99a2-13fbc7ea1bf5');
+  const open = (brainId: string = expect.unreachable('the brain ids parse')) =>
+    act(() => {
+      switchBrainScope({ brainPath: `/projects/${brainId}` });
+      setBrowserBrainId(brainId);
+    });
+  fetchMock.mockImplementation(async () => listed('atlas-skill'));
+  open(atlas);
+  render(<SkillNames />);
+  await waitFor(() => expect(screen.getByTestId('skills').textContent).toBe('atlas-skill'));
+
+  fetchMock.mockImplementation(async () => listed('binder-skill'));
+  open(binder);
+  await waitFor(() => expect(screen.getByTestId('skills').textContent).toBe('binder-skill'));
+
+  fetchMock.mockImplementation(async () => listed('atlas-skill-added-since'));
+  open(atlas);
+  await waitFor(() =>
+    expect(screen.getByTestId('skills').textContent).toBe('atlas-skill-added-since'),
+  );
 });

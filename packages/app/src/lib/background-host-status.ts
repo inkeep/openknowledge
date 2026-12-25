@@ -156,7 +156,6 @@ export function useStartAtLogin(computer: ThisComputerClients): StartAtLoginRead
     queryFn: ({ signal }) => computer.api.device.startAtLogin.get(undefined, { signal }),
     refetchOnMount: 'always',
     refetchOnWindowFocus: 'always',
-    networkMode: 'always',
     retry: false,
   });
   useEffect(

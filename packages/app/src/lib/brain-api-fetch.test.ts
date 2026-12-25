@@ -22,7 +22,7 @@ import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-st
 import { serverActionRefusal } from '@/test-utils/brain-action-refusal.test-helper';
 import { linkedAssetItem } from '@/test-utils/file-items.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
-import type { BrainFileOperation, BrainSkillOperation } from './brain-api-fetch';
+import type { BrainFileOperation } from './brain-api-fetch';
 import { thrownWriteMayHaveApplied } from './public-api-failure';
 import { RenamePathReceiptSchema } from './rename-path-receipt';
 
@@ -53,7 +53,6 @@ const brains = {
     get: vi.fn(),
     content: { lookup: vi.fn(), write: vi.fn() },
     lookup: vi.fn(async ({ path }: { path: string }) => planMetadata(path)),
-    undo: vi.fn(),
     versions: { restore: vi.fn() },
     move: vi.fn(),
     duplicate: vi.fn(),
@@ -157,10 +156,32 @@ vi.mock('@/editor/image-upload/cloud-upload-queue', () => ({ cloudUploadClient: 
 const runtime = vi.hoisted(() => ({ brainRuntime: true }));
 vi.mock('@/lib/runtime-profile', () => ({ hasBrainRuntime: () => runtime.brainRuntime }));
 
-const { callBrainFiles, callBrainSkills, readSkillRegistry } = await import('./brain-api-fetch');
+const { callBrainFiles } = await import('./brain-api-fetch');
 const { restoreOutcomeOf } = await import('./history-restore');
-const { renameSkillFile, SkillsListResponseSchema, writeSkillFile } = await import('./skills-api');
+const {
+  createSkill,
+  deleteSkill,
+  deleteSkillFile,
+  discoverSkillsInSource,
+  duplicateSkill,
+  fetchInstalledSkillPreview,
+  fetchSkillDetail,
+  fetchSkillPreview,
+  importSkill,
+  importSkillsBulk,
+  installSkill,
+  loadSkillFileText,
+  moveSkill,
+  reimportSkillsBulk,
+  renameSkillFile,
+  resolveSkillRef,
+  searchSkills,
+  writeSkillFile,
+} = await import('./skills-api');
+const { readSkillList } = await import('./data/skill-lists');
+const { queryClient } = await import('./data/query-client');
 const { subscribeToDocumentsChanged } = await import('./documents-events');
+const { i18n } = await import('./i18n');
 const { parseServerResponse } = await import('./parse-server-response');
 const { restoreFailureOf } = await import('./history-refusal');
 const { BrainApiUnavailableError, resetBrainApiReportsForTests } = await import(
@@ -169,7 +190,7 @@ const { BrainApiUnavailableError, resetBrainApiReportsForTests } = await import(
 const { BRAIN_OPEN, setBrainOpenState } = await import('./brain-open-store');
 const { presentPendingBrain } = await import('./pending-brain-presentation');
 const { enterBrain, switchBrainScope } = await import('./brain-scope');
-const { cutInFlight, takeBrainRequestScope } = await import('./public-api-client');
+const { takeBrainRequestScope } = await import('./public-api-client');
 
 const procedures = listPublicApiProcedures(publicApiContract);
 const contractInputs = new Map(procedures.map(({ path, input }) => [path.join('.'), input]));
@@ -264,8 +285,6 @@ function takeCalls(): string[] {
   return calls.map(([operation]) => operation);
 }
 
-const UNDO_LAST = { connectionId: 'c1', documentPath: 'plan.md', scope: 'last', agentId: 'c1' };
-
 const FILE_REQUESTS: Readonly<
   Record<
     BrainFileOperation,
@@ -290,7 +309,6 @@ const FILE_REQUESTS: Readonly<
     { documentPath: 'plan.md', version: 'v1' },
     ['brains_documents_lookup', 'brains_documents_versions_restore'],
   ],
-  undoAgentEdits: [UNDO_LAST, ['brains_documents_lookup', 'brains_documents_undo']],
 };
 
 const callFile = (operation: BrainFileOperation) =>
@@ -300,102 +318,68 @@ const callFileAction = (action: BrainFileOperation) => callFile(action);
 const sendFileAction = (action: BrainFileOperation, body: Readonly<Record<string, unknown>>) =>
   callBrainFiles(action, { body });
 
+const DEMO = { scope: 'project', name: 'demo', host: undefined } as const;
+
 const SKILL_REQUESTS: Readonly<
-  Record<BrainSkillOperation, readonly [send: () => Promise<Response>, reaches: readonly string[]]>
+  Record<
+    string,
+    readonly [send: () => Promise<{ readonly ok: boolean }>, reaches: readonly string[]]
+  >
 > = {
-  list: [() => callBrainSkills('list', { query: { scope: 'project' } }), ['brains_skills_list']],
-  get: [
-    () => callBrainSkills('get', { query: { name: 'demo', scope: 'project' } }),
+  list: [() => listedSkills().then(() => ({ ok: true })), ['brains_skills_list']],
+  preview: [
+    () => fetchInstalledSkillPreview({ scope: 'project', name: 'demo' }),
     ['brains_skills_get'],
   ],
-  replace: [
-    () =>
-      callBrainSkills('replace', {
-        body: {
-          scope: 'project',
-          name: 'demo',
-          frontmatter: { name: 'demo', description: 'Demo skill.' },
-          body: 'Do the demo.',
-        },
-      }),
+  create: [
+    () => createSkill({ scope: 'project', name: 'demo', description: 'Demo skill.' }),
     ['brains_skills_replace'],
   ],
-  update: [
-    () => callBrainSkills('update', { body: { scope: 'project', name: 'demo', body: 'New text' } }),
-    ['brains_skills_update'],
-  ],
-  move: [
-    () =>
-      callBrainSkills('move', { body: { scope: 'project', fromName: 'demo', toName: 'demo-2' } }),
+  rename: [
+    () => moveSkill({ scope: 'project', fromName: 'demo', toName: 'demo-2', host: undefined }),
     ['brains_skills_rename'],
   ],
   delete: [
-    () => callBrainSkills('delete', { query: { name: 'demo', scope: 'project' } }),
-    ['brains_skills_get', 'brains_folders_lookup', 'brains_skills_delete'],
+    () => deleteSkill('project', 'demo', { host: undefined, path: '.agents/skills/demo/SKILL.md' }),
+    ['brains_folders_lookup', 'brains_skills_delete'],
   ],
-  fileGet: [
-    () =>
-      callBrainSkills('fileGet', { query: { scope: 'project', name: 'demo', path: 'notes.md' } }),
+  readFile: [
+    () => loadSkillFileText({ ...DEMO, path: 'notes.md' }),
     ['brains_documents_content_lookup', 'brains_skills_get'],
   ],
-  filePut: [
-    () =>
-      callBrainSkills('filePut', {
-        body: { scope: 'project', name: 'demo', path: 'notes.md', content: 'Notes.' },
-      }),
+  saveFile: [
+    () => writeSkillFile({ ...DEMO, path: 'notes.md', content: 'Notes.' }),
     ['brains_documents_content_lookup', 'brains_documents_content_write', 'brains_skills_get'],
   ],
-  fileDelete: [
-    () =>
-      callBrainSkills('fileDelete', {
-        query: { scope: 'project', name: 'demo', path: 'notes.md' },
-      }),
+  deleteFile: [
+    () => deleteSkillFile({ ...DEMO, path: 'notes.md' }),
     ['brains_documents_lookup', 'brains_documents_delete', 'brains_skills_get'],
   ],
-  fileMove: [
-    () =>
-      callBrainSkills('fileMove', {
-        body: { scope: 'project', name: 'demo', from: 'a.md', to: 'b.md' },
-      }),
+  moveFile: [
+    () => renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' }),
     ['brains_documents_lookup', 'brains_documents_move', 'brains_skills_get'],
   ],
   moveToAgents: [
-    () =>
-      callBrainSkills('moveToAgents', {
-        body: { scope: 'project', name: 'demo', source: 'agents' },
-      }),
+    () => installSkill({ scope: 'project', name: 'demo' }),
     ['brains_skills_moveToAgents'],
   ],
   duplicate: [
-    () =>
-      callBrainSkills('duplicate', {
-        body: { scope: 'project', name: 'demo', toName: 'demo-copy-1' },
-      }),
+    () => duplicateSkill({ ...DEMO, existingNames: new Set(['demo']) }),
     ['brains_skills_duplicate'],
   ],
   import: [
-    () =>
-      callBrainSkills('import', {
-        body: { scope: 'project', source: 'acme/tools', skill: 'demo' },
-      }),
+    () => importSkill({ scope: 'project', source: 'acme/tools', skill: 'demo' }),
     ['brains_skills_import'],
   ],
-  importEach: [
-    () =>
-      callBrainSkills('importEach', {
-        body: { scope: 'project', source: 'acme/tools', skills: ['demo'] },
-      }),
+  importSeveral: [
+    () => importSkillsBulk({ scope: 'project', source: 'acme/tools', skills: ['demo'] }),
     ['brains_skills_import'],
   ],
-  reimportEach: [
-    () => callBrainSkills('reimportEach', { body: { scope: 'project', names: ['demo'] } }),
+  updateSeveral: [
+    () => reimportSkillsBulk({ scope: 'project', names: ['demo'] }),
     ['brains_skills_reimport'],
   ],
-  resolveRef: [
-    () =>
-      callBrainSkills('resolveRef', { query: { ref: 'demo', scope: 'project', from: 'other' } }),
-    ['brains_skills_get'],
-  ],
+  followLink: [() => resolveSkillRef({ ref: 'demo', scope: 'project' }), ['brains_skills_get']],
 };
 
 const FOUND = {
@@ -406,12 +390,15 @@ const CARD = { title: 'Demo', description: null, image: null, listingUrl: null }
 const QUOTED_SKILL_MD =
   '---\nname: "pdf"\ndescription: >-\n  Fills PDF\n  forms.\n---\nname: body-line\n';
 
+const listedSkills = () => readSkillList('project', { fresh: true });
+
 describe('brain API operations', () => {
   const fetchSpy = vi.fn<typeof fetch>(async () => Response.json({}));
 
   beforeEach(() => {
     runtime.brainRuntime = true;
     vi.stubGlobal('fetch', fetchSpy);
+    vi.stubGlobal('window', new EventTarget());
     publishListedDocuments([
       'plan.md',
       'a.md',
@@ -423,6 +410,7 @@ describe('brain API operations', () => {
   });
 
   afterEach(() => {
+    queryClient.clear();
     __resetPageListCacheForTests();
     presentPendingBrain(null);
     vi.unstubAllGlobals();
@@ -488,8 +476,7 @@ describe('brain API operations', () => {
     answerEveryOperation();
     const reached: Record<string, (string | undefined)[]> = {};
     for (const [operation, [send]] of Object.entries(SKILL_REQUESTS)) {
-      const response = await send();
-      expect(response.ok, operation).toBe(true);
+      expect(await send(), operation).toMatchObject({ ok: true });
       expect(fetchSpy, operation).not.toHaveBeenCalled();
       reached[operation] = takeCalls()
         .map((called) => operationIds.get(called))
@@ -508,7 +495,7 @@ describe('brain API operations', () => {
   it.each([
     [
       'search',
-      { q: 'demo' },
+      () => searchSkills('demo'),
       '/v1/skill-registry/search?query=demo&limit=30',
       FOUND,
       {
@@ -528,26 +515,21 @@ describe('brain API operations', () => {
     ],
     [
       'card',
-      { source: 'acme/tools', name: 'demo' },
+      () => fetchSkillDetail({ source: 'acme/tools', name: 'demo' }),
       '/v1/skill-registry/skill?source=acme%2Ftools&name=demo',
       CARD,
-      {
-        ...CARD,
-        description: '',
-        sourceKind: 'github',
-        sourceUrl: 'https://github.com/acme/tools',
-      },
+      CARD,
     ],
     [
       'content',
-      { source: 'acme/tools', name: 'demo' },
+      () => fetchSkillPreview({ source: 'acme/tools', name: 'demo' }),
       '/v1/skill-registry/skill?source=acme%2Ftools&name=demo&includeContent=true',
       { ...CARD, files: [{ path: 'SKILL.md', text: '---\nname: demo\n---\n' }] },
       { name: 'demo', description: null, skillMd: '---\nname: demo\n---\n', files: [] },
     ],
     [
       'search',
-      { q: 'docs' },
+      () => searchSkills('docs'),
       '/v1/skill-registry/search?query=docs&limit=30',
       {
         items: [{ name: 'guide', source: 'docs.example.com', description: null, installs: null }],
@@ -570,7 +552,7 @@ describe('brain API operations', () => {
     ],
     [
       'content',
-      { source: 'acme/tools', name: 'pdf' },
+      () => fetchSkillPreview({ source: 'acme/tools', name: 'pdf' }),
       '/v1/skill-registry/skill?source=acme%2Ftools&name=pdf&includeContent=true',
       {
         ...CARD,
@@ -589,24 +571,21 @@ describe('brain API operations', () => {
     ],
     [
       'discover',
-      { source: 'acme/tools' },
+      () => discoverSkillsInSource('acme/tools'),
       '/v1/skill-registry/discover?source=acme%2Ftools',
       { items: [] },
       { skills: [] },
     ],
   ] as const)(
     'browses the registry %s read with account authentication without opening a brain',
-    async (read, query, expected, reply, answer) => {
+    async (_read, send, expected, reply, answer) => {
       accountConnection.real = true;
       vi.stubGlobal('window', {
         location: { origin: 'https://cloud.test', protocol: 'https:', pathname: '/projects/p1/' },
       });
       connection.failure = new BrainApiUnavailableError('no-project-id');
       fetchSpy.mockResolvedValueOnce(Response.json(reply));
-      const response = await readSkillRegistry(read, query);
-
-      expect(response.ok).toBe(true);
-      expect(await response.json()).toEqual(answer);
+      expect(await send()).toEqual({ ok: true, ...answer });
       expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
         `https://cloud.test${expected}`,
         expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
@@ -644,9 +623,7 @@ describe('brain API operations', () => {
     });
     onTestFinished(() => switchBrainScope({ brainPath: null }));
     fetchSpy.mockResolvedValueOnce(Response.json(FOUND));
-    const response = await readSkillRegistry('search', { q: 'demo' });
-
-    expect(response.ok).toBe(true);
+    expect(await searchSkills('demo')).toMatchObject({ ok: true });
     expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
       `${endpoint.address?.origin}/v1/skill-registry/search?query=demo&limit=30`,
       expect.objectContaining({ credentials: 'omit', headers: expect.any(Headers) }),
@@ -663,9 +640,7 @@ describe('brain API operations', () => {
       location: { origin: 'http://localhost:5173', protocol: 'http:', pathname: '/' },
     });
     fetchSpy.mockResolvedValueOnce(Response.json(FOUND));
-    const response = await readSkillRegistry('search', { q: 'demo' });
-
-    expect(response.ok).toBe(true);
+    expect(await searchSkills('demo')).toMatchObject({ ok: true });
     expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
       'http://localhost:5173/v1/skill-registry/search?query=demo&limit=30',
       expect.objectContaining({ method: 'GET', credentials: 'same-origin' }),
@@ -681,12 +656,9 @@ describe('brain API operations', () => {
     });
 
     for (let attempt = 0; attempt < 2; attempt++) {
-      const failure = await readSkillRegistry('search', { q: 'demo' }).catch(
-        (error: unknown) => error,
-      );
-      expect(failure).toMatchObject({
-        message: "You're offline or can't reach the cloud. Reconnect and try again.",
-        cause: { name: 'ProjectApiUnavailableError', reason: 'no-client' },
+      expect(await searchSkills('demo')).toEqual({
+        ok: false,
+        error: "You're offline or can't reach the cloud. Reconnect and try again.",
       });
     }
     expect(warn).toHaveBeenCalledExactlyOnceWith(
@@ -699,88 +671,26 @@ describe('brain API operations', () => {
     vi.stubGlobal('window', {
       location: { origin: 'https://cloud.test', protocol: 'https:', pathname: '/projects/p1/' },
     });
-    const failure = new RangeError('A client implementation defect');
-    accountConnection.failure = failure;
-    await expect(readSkillRegistry('search', { q: 'demo' })).rejects.toBe(failure);
+    accountConnection.failure = new RangeError('A client implementation defect');
+    expect(await searchSkills('demo')).toEqual({
+      ok: false,
+      error: 'A client implementation defect',
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('keeps an account authorization refusal on registry browsing', async () => {
+  it.each([
+    ['UNAUTHORIZED', 401, 'Sign in required.'],
+    ['TOO_MANY_REQUESTS', 429, 'Skill registry read limit reached. Retry shortly.'],
+  ])('shows the words of a registry refusal (%s) and asks once', async (code, status, message) => {
     accountConnection.real = true;
     vi.stubGlobal('window', {
       location: { origin: 'https://cloud.test', protocol: 'https:', pathname: '/projects/p1/' },
     });
-    fetchSpy.mockResolvedValueOnce(
-      Response.json({ code: 'UNAUTHORIZED', message: 'Sign in required.' }, { status: 401 }),
-    );
+    fetchSpy.mockResolvedValueOnce(Response.json({ code, message }, { status }));
 
-    const response = await readSkillRegistry('search', { q: 'demo' });
-
-    expect(response.status).toBe(401);
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:auth-failed',
-      title: 'Sign in required.',
-    });
+    expect(await searchSkills('demo')).toEqual({ ok: false, error: message });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps account registry rate-limit metadata on the response', async () => {
-    accountConnection.real = true;
-    vi.stubGlobal('window', {
-      location: { origin: 'https://cloud.test', protocol: 'https:', pathname: '/projects/p1/' },
-    });
-    fetchSpy.mockResolvedValueOnce(
-      Response.json(
-        {
-          code: 'TOO_MANY_REQUESTS',
-          message: 'Skill registry read limit reached. Retry shortly.',
-        },
-        { status: 429, headers: { 'Retry-After': '17' } },
-      ),
-    );
-
-    const response = await readSkillRegistry('content', { source: 'acme/tools', name: 'demo' });
-
-    expect(response.status).toBe(429);
-    expect(response.headers.get('Retry-After')).toBe('17');
-    expect(await response.json()).toMatchObject({
-      type: 'urn:openknowledge:error:rate-limited',
-      title: 'Skill registry read limit reached. Retry shortly.',
-      status: 429,
-    });
-    expect(fetchSpy).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps retry guidance local to concurrent account registry requests', async () => {
-    accountConnection.real = true;
-    vi.stubGlobal('window', {
-      location: { origin: 'https://cloud.test', protocol: 'https:', pathname: '/projects/p1/' },
-    });
-    const first = Promise.withResolvers<Response>();
-    const second = Promise.withResolvers<Response>();
-    const firstStarted = Promise.withResolvers<void>();
-    const secondStarted = Promise.withResolvers<void>();
-    fetchSpy
-      .mockImplementationOnce(() => {
-        firstStarted.resolve();
-        return first.promise;
-      })
-      .mockImplementationOnce(() => {
-        secondStarted.resolve();
-        return second.promise;
-      });
-
-    const firstRequest = readSkillRegistry('search', { q: 'first' });
-    const secondRequest = readSkillRegistry('search', { q: 'second' });
-    await Promise.all([firstStarted.promise, secondStarted.promise]);
-    const body = { code: 'TOO_MANY_REQUESTS', message: 'Registry limit reached.' };
-    first.resolve(Response.json(body, { status: 429, headers: { 'Retry-After': '17' } }));
-    second.resolve(Response.json(body, { status: 429, headers: { 'Retry-After': '42' } }));
-    const responses = await Promise.all([firstRequest, secondRequest]);
-
-    expect(responses.map((response) => response.status)).toEqual([429, 429]);
-    expect(responses.map((response) => response.headers.get('Retry-After'))).toEqual(['17', '42']);
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 
   it('calls the /v1 operation without the agent identity fields', async () => {
@@ -796,31 +706,21 @@ describe('brain API operations', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('preserves the create-only condition when creating a blank brain skill', async () => {
+  it('creates a blank brain skill only where the name is free', async () => {
     brains.skills.replace.mockResolvedValueOnce(brainSkill('demo'));
-    const body = {
-      name: 'demo',
-      createOnly: true,
-      frontmatter: { name: 'demo', description: 'Demo skill.' },
-      body: '',
-    };
-    const response = await callBrainSkills('replace', { body });
-    expect(response.ok).toBe(true);
-    expect(brains.skills.replace).toHaveBeenCalledWith({ brainId: 'p1', ...body }, {});
+    const skill = { name: 'demo', description: 'Demo skill.' };
+
+    expect(await createSkill({ scope: 'project', ...skill })).toEqual({
+      ok: true,
+      path: '.agents/skills/demo/SKILL.md',
+    });
+    expect(brains.skills.replace).toHaveBeenCalledWith(
+      { brainId: 'p1', name: 'demo', createOnly: true, frontmatter: skill, body: '' },
+      {},
+    );
   });
 
-  it.each([
-    { body: '' },
-    { frontmatter: { description: 'New' } },
-    { body: 'New text', frontmatter: { description: 'New' } },
-  ])('sends a partial brain skill edit through PATCH with %j', async (edit) => {
-    brains.skills.update.mockResolvedValueOnce(brainSkill('demo'));
-    const response = await callBrainSkills('update', { body: { name: 'demo', ...edit } });
-    expect(response.ok).toBe(true);
-    expect(brains.skills.update).toHaveBeenCalledWith({ brainId: 'p1', name: 'demo', ...edit }, {});
-  });
-
-  it('lists each brain skill and each of its forks at the internal project level, and reads one from its raw SKILL.md', async () => {
+  it('lists each brain skill and each of its forks at the internal project level, and previews one from its raw SKILL.md', async () => {
     brains.skills.list.mockResolvedValue({
       items: [
         brainSkill('demo'),
@@ -837,6 +737,7 @@ describe('brain API operations', () => {
         description: 'Demo skill',
         files: [
           { path: 'SKILL.md', text: '---\nname: demo\ndescription: Demo skill\n---\nUse it.' },
+          { path: 'guide.md', text: 'Guide.' },
         ],
       }),
     );
@@ -845,22 +746,18 @@ describe('brain API operations', () => {
       brains.skills.get.mockReset();
     });
 
-    const listed = SkillsListResponseSchema.parse(await (await callBrainSkills('list')).json());
+    const listed = await listedSkills();
     expect(listed.skills.map(({ name, scope, path }) => [name, scope, path])).toEqual([
       ['demo', 'project', '.agents/skills/demo/SKILL.md'],
       ['forked', 'project', '.agents/skills/forked/SKILL.md'],
       ['forked', 'project', '.claude/skills/forked/SKILL.md'],
     ]);
-    const read = await (await callBrainSkills('get', { query: { name: 'demo' } })).json();
-    expect(read).toEqual({
-      skill: {
-        name: 'demo',
-        scope: 'project',
-        path: '.agents/skills/demo/SKILL.md',
-        frontmatter: { name: 'demo', description: 'Demo skill' },
-        body: 'Use it.',
-        files: [],
-      },
+    expect(await fetchInstalledSkillPreview({ scope: 'project', name: 'demo' })).toEqual({
+      ok: true,
+      name: 'demo',
+      description: 'Demo skill',
+      skillMd: '---\nname: demo\ndescription: Demo skill\n---\nUse it.',
+      files: [{ relPath: 'guide.md', content: 'Guide.' }],
     });
     expect(brains.skills.get).toHaveBeenCalledWith(
       { brainId: 'p1', name: 'demo', includeContent: true },
@@ -884,7 +781,7 @@ describe('brain API operations', () => {
       brains.skills.list.mockReset();
     });
 
-    const listed = SkillsListResponseSchema.parse(await (await callBrainSkills('list')).json());
+    const listed = await listedSkills();
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta', 'gamma']);
     expect(listed.revision).toBe('v2');
     expect(brains.skills.list.mock.calls.map(([input]) => input)).toEqual([
@@ -911,7 +808,7 @@ describe('brain API operations', () => {
       brains.skills.list.mockReset();
     });
 
-    const listed = SkillsListResponseSchema.parse(await (await callBrainSkills('list')).json());
+    const listed = await listedSkills();
     expect(listed.skills.map(({ name }) => name)).toEqual(['alpha', 'beta']);
     expect(listed.revision).toBeUndefined();
   });
@@ -926,7 +823,7 @@ describe('brain API operations', () => {
       brains.skills.list.mockReset();
     });
 
-    await expect(callBrainSkills('list')).rejects.toThrow(
+    await expect(listedSkills()).rejects.toThrow(
       "This version of OpenKnowledge cannot read the server's answer.",
     );
   });
@@ -1296,11 +1193,6 @@ describe('brain API operations', () => {
   });
 
   it('reports a file change whose read before the write failed as never sent, with nothing written', async () => {
-    const settled = (answer: Promise<Response>) =>
-      answer.then(
-        (response) => ({ response }),
-        (error: unknown) => ({ error }),
-      );
     onTestFinished(() => {
       brains.files.list.mockReset();
       brains.skills.get.mockReset();
@@ -1308,19 +1200,19 @@ describe('brain API operations', () => {
       brains.documents.lookup.mockImplementation(async ({ path }) => planMetadata(path));
     });
     brains.folders.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const folderDelete = await settled(
-      callBrainFiles('deleteItem', { body: { kind: 'folder', path: 'notes' } }),
+    const folderDelete = await callBrainFiles('deleteItem', {
+      body: { kind: 'folder', path: 'notes' },
+    }).then(
+      () => expect.unreachable('the change answered'),
+      (error: unknown) => error,
     );
     brains.skills.get.mockResolvedValue(brainSkill('demo'));
     brains.documents.lookup.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const skillFileDelete = await settled(
-      callBrainSkills('fileDelete', { query: { scope: 'project', name: 'demo', path: 'a.md' } }),
-    );
+    const skillFileDelete = await deleteSkillFile({ ...DEMO, path: 'a.md' });
 
-    for (const sent of [folderDelete, skillFileDelete]) {
-      if (!('error' in sent)) expect.unreachable('the change answered');
-      expect(thrownWriteMayHaveApplied(sent.error)).toBe(false);
-    }
+    expect(thrownWriteMayHaveApplied(folderDelete)).toBe(false);
+    expect(skillFileDelete).toMatchObject({ ok: false });
+    expect(skillFileDelete).not.toHaveProperty('unconfirmed');
     expect(brains.folders.delete).not.toHaveBeenCalled();
     expect(brains.documents.delete).not.toHaveBeenCalled();
     expect(brains.assets.delete).not.toHaveBeenCalled();
@@ -1341,12 +1233,10 @@ describe('brain API operations', () => {
       await refused(404, 'Folder not found', { resource: 'folder' }),
     );
 
-    const response = await callBrainSkills('fileDelete', {
-      query: { scope: 'project', name: 'demo', path: 'gone/a.md' },
+    expect(await deleteSkillFile({ ...DEMO, path: 'gone/a.md' })).toEqual({
+      ok: true,
+      existed: false,
     });
-
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ existed: false });
     expect(brains.documents.delete).not.toHaveBeenCalled();
     expect(brains.assets.delete).not.toHaveBeenCalled();
   });
@@ -1366,11 +1256,10 @@ describe('brain API operations', () => {
       await refused(404, 'Brain not found', { resource: 'brain' }),
     );
 
-    const response = await callBrainSkills('fileDelete', {
-      query: { scope: 'project', name: 'demo', path: 'gone/a.md' },
+    expect(await deleteSkillFile({ ...DEMO, path: 'gone/a.md' })).toEqual({
+      ok: false,
+      error: 'Brain not found',
     });
-
-    expect(response.status).toBe(404);
     expect(brains.documents.delete).not.toHaveBeenCalled();
     expect(brains.assets.delete).not.toHaveBeenCalled();
   });
@@ -1391,20 +1280,14 @@ describe('brain API operations', () => {
     brains.documents.lookup.mockRejectedValueOnce(
       await refused(404, 'Document not found.', { resource: 'document' }),
     );
-    const skillFileMove = await callBrainSkills('fileMove', {
-      body: { scope: 'project', name: 'demo', from: 'a.md', to: 'b.md' },
-    });
+    const skillFileMove = await renameSkillFile({ ...DEMO, from: 'a.md', to: 'b.md' });
 
     expect(attachmentDelete.status).toBe(404);
     expect(await attachmentDelete.json()).toMatchObject({
       type: 'urn:openknowledge:error:not-found',
       title: 'notes/x.png is no longer in this brain.',
     });
-    expect(skillFileMove.status).toBe(404);
-    expect(await skillFileMove.json()).toMatchObject({
-      type: 'urn:openknowledge:error:not-found',
-      title: 'a.md is no longer in this skill',
-    });
+    expect(skillFileMove).toEqual({ ok: false, error: 'a.md is no longer in this skill' });
     expect(brains.assets.delete).not.toHaveBeenCalled();
     expect(brains.documents.move).not.toHaveBeenCalled();
     expect(brains.assets.move).not.toHaveBeenCalled();
@@ -1712,13 +1595,10 @@ describe('brain API operations', () => {
     },
   );
 
-  it.each([
-    ['restoreVersion', brains.documents.versions.restore],
-    ['undoAgentEdits', brains.documents.undo],
-  ] as const)('types a %s timeout as a gateway timeout', async (route, operation) => {
-    operation.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
+  it('types a restore timeout as a gateway timeout', async () => {
+    brains.documents.versions.restore.mockRejectedValueOnce(await failed(504, 'Gateway Timeout'));
 
-    const response = await callFile(route);
+    const response = await callFile('restoreVersion');
 
     expect(response.status).toBe(504);
     expect(await response.json()).toMatchObject({
@@ -1896,14 +1776,12 @@ describe('brain API operations', () => {
     );
   });
 
-  it.each([
-    ['restoreVersion', { documentPath: 'beta.md.md', version: 'v1' }],
-    ['undoAgentEdits', { ...UNDO_LAST, documentPath: 'beta.md.md' }],
-  ] as const)('looks up the exact file whose path ends in .md.md (%s)', async (operation, body) => {
+  it('looks up the exact file whose path ends in .md.md', async () => {
     publishListedDocuments(['beta.md', 'beta.md.md']);
     answerEveryOperation();
 
-    expect((await callBrainFiles(operation, { body })).ok).toBe(true);
+    const body = { documentPath: 'beta.md.md', version: 'v1' };
+    expect((await callBrainFiles('restoreVersion', { body })).ok).toBe(true);
 
     expect(brains.documents.lookup).toHaveBeenCalledWith({ brainId: 'p1', path: 'beta.md.md' }, {});
     expect(brains.documents.lookup).not.toHaveBeenCalledWith(
@@ -1983,7 +1861,7 @@ describe('brain API operations', () => {
     });
   });
 
-  it('sends a move to .agents to moveToAgents and refuses every other install', async () => {
+  it('moves a skill into .agents by its name alone', async () => {
     brains.skills.moveToAgents.mockResolvedValue({
       path: '.agents/skills/demo',
       moved: true,
@@ -1992,23 +1870,10 @@ describe('brain API operations', () => {
     onTestFinished(() => {
       brains.skills.moveToAgents.mockReset();
     });
-    const moved = await callBrainSkills('moveToAgents', {
-      body: { scope: 'project', name: 'demo', host: 'claude', source: 'agents' },
-    });
-    expect(await moved.json()).toMatchObject({
+    expect(await installSkill({ scope: 'project', name: 'demo' })).toEqual({
+      ok: true,
       hosts: ['agents', 'claude'],
-      sourceMovedTo: '.agents/skills/demo',
     });
-    for (const request of [
-      { linkMode: true, add: ['claude'] },
-      { convert: { target: 'claude', mode: 'copy' } },
-      { setSource: 'claude' },
-    ]) {
-      const refusedInstall = await callBrainSkills('moveToAgents', {
-        body: { scope: 'project', name: 'demo', ...request },
-      });
-      expect(refusedInstall.status).toBe(400);
-    }
     expect(brains.skills.moveToAgents.mock.calls).toEqual([[{ brainId: 'p1', name: 'demo' }, {}]]);
   });
 
@@ -2016,6 +1881,7 @@ describe('brain API operations', () => {
     const forked = brainSkill('demo', {
       forks: [{ host: 'claude', path: '.claude/skills/demo/SKILL.md', description: null }],
     });
+    const SHOWN = { host: undefined, path: '.agents/skills/demo/SKILL.md' };
 
     afterEach(() => {
       brains.skills.get.mockReset();
@@ -2031,53 +1897,6 @@ describe('brain API operations', () => {
       brains.documents.delete.mockReset();
     });
 
-    it('reads a selected skill folder with its files', async () => {
-      brains.skills.get.mockResolvedValue(
-        brainSkill('demo', { path: '.claude/skills/demo/SKILL.md', files: [] }),
-      );
-      await callBrainSkills('get', { query: { name: 'demo', folderId: FOLDER_ID } });
-      expect(brains.skills.get).toHaveBeenCalledWith(
-        { brainId: 'p1', name: 'demo', folderId: FOLDER_ID, includeContent: true },
-        {},
-      );
-    });
-
-    it('refuses to delete a differing copy, with no delete sent', async () => {
-      brains.skills.get.mockResolvedValue(forked);
-
-      const refusedDelete = await callBrainSkills('delete', {
-        query: { name: 'demo', scope: 'project', host: 'claude' },
-      });
-
-      expect(refusedDelete.status).toBe(409);
-      expect(await refusedDelete.json()).toMatchObject({
-        title:
-          'This skill has a different copy in .agents/skills. Rename or delete that copy first.',
-      });
-      expect(brains.skills.delete).not.toHaveBeenCalled();
-    });
-
-    it('refuses to delete a copy that is gone while another folder now holds the name, with no delete sent', async () => {
-      brains.skills.get.mockResolvedValue(
-        brainSkill('demo', { path: '.claude/skills/demo/SKILL.md', hosts: ['claude'] }),
-      );
-      brains.skills.delete.mockResolvedValue({
-        existed: true,
-        skill: null,
-        trashEntry: null,
-      });
-
-      const refusedDelete = await callBrainSkills('delete', {
-        query: { name: 'demo', scope: 'project', host: 'agents' },
-      });
-
-      expect(refusedDelete.status).toBe(409);
-      expect(await refusedDelete.json()).toMatchObject({
-        title: 'That copy changed or is gone, so nothing was changed. Refresh and try again.',
-      });
-      expect(brains.skills.delete).not.toHaveBeenCalled();
-    });
-
     it('deletes a differing copy the caller names by its path', async () => {
       brains.skills.get.mockResolvedValue(forked);
       brains.folders.lookup.mockResolvedValueOnce({
@@ -2087,16 +1906,12 @@ describe('brain API operations', () => {
       });
       brains.skills.delete.mockResolvedValue({ existed: true, skill: null, trashEntry: null });
 
-      const deleted = await callBrainSkills('delete', {
-        query: {
-          name: 'demo',
-          scope: 'project',
-          host: 'claude',
-          path: '.claude/skills/demo/SKILL.md',
-        },
+      const deleted = await deleteSkill('project', 'demo', {
+        host: 'claude',
+        path: '.claude/skills/demo/SKILL.md',
       });
 
-      expect(deleted.status).toBe(200);
+      expect(deleted).toMatchObject({ ok: true, existed: true });
       expect(brains.folders.lookup.mock.calls.map(([input]) => input)).toEqual([
         { brainId: 'p1', path: '.claude/skills/demo' },
       ]);
@@ -2112,11 +1927,12 @@ describe('brain API operations', () => {
         path: '.agents/skills/demo',
       });
 
-      const answered = await callBrainSkills('delete', {
-        query: { name: 'demo', scope: 'project', path: '.claude/skills/demo/SKILL.md' },
+      const answered = await deleteSkill('project', 'demo', {
+        host: undefined,
+        path: '.claude/skills/demo/SKILL.md',
       });
 
-      expect(await answered.json()).toMatchObject({ existed: false });
+      expect(answered).toMatchObject({ ok: true, existed: false });
       expect(brains.skills.delete).not.toHaveBeenCalled();
     });
 
@@ -2125,11 +1941,9 @@ describe('brain API operations', () => {
         await refused(404, 'Brain not found', { resource: 'brain' }),
       );
 
-      const answered = await callBrainSkills('delete', {
-        query: { name: 'demo', scope: 'project', path: '.agents/skills/demo/SKILL.md' },
-      });
+      const answered = await deleteSkill('project', 'demo', SHOWN);
 
-      expect(answered.status).toBe(404);
+      expect(answered).toEqual({ ok: false, error: 'Brain not found' });
       expect(brains.skills.delete).not.toHaveBeenCalled();
     });
 
@@ -2145,18 +1959,17 @@ describe('brain API operations', () => {
         skill: brainSkill('demo'),
         trashEntry: null,
       });
-      const named = { name: 'demo', scope: 'project', path: '.agents/skills/demo/SKILL.md' };
 
-      const first = await callBrainSkills('delete', { query: named });
+      const first = await deleteSkill('project', 'demo', SHOWN);
       brains.skills.get.mockResolvedValue(
         brainSkill('demo', { path: '.claude/skills/demo/SKILL.md' }),
       );
       brains.folders.lookup.mockRejectedValueOnce(
         await refused(404, 'Folder not found', { resource: 'folder' }),
       );
-      const resent = await callBrainSkills('delete', { query: named });
+      const resent = await deleteSkill('project', 'demo', SHOWN);
 
-      expect([(await first.json()).existed, (await resent.json()).existed]).toEqual([true, false]);
+      expect([first, resent]).toMatchObject([{ existed: true }, { existed: false }]);
       expect(brains.folders.lookup.mock.calls.map(([input]) => input)).toEqual([
         { brainId: 'p1', path: '.agents/skills/demo' },
         { brainId: 'p1', path: '.agents/skills/demo' },
@@ -2164,7 +1977,7 @@ describe('brain API operations', () => {
       expect(brains.skills.delete).toHaveBeenCalledTimes(1);
     });
 
-    it('deletes the copy it read by its folder ID when the folder holds no differing copy, and passes on what the server kept', async () => {
+    it('deletes the copy it shows by its folder ID, and passes on what the server kept', async () => {
       brains.skills.get.mockResolvedValue(forked);
       brains.folders.lookup.mockResolvedValue({
         kind: 'folder',
@@ -2178,15 +1991,10 @@ describe('brain API operations', () => {
         warnings: [{ code: 'skill_copy_kept', detail: 'The copy in .claude/skills was kept.' }],
       });
 
-      const deleted = await callBrainSkills('delete', {
-        query: { name: 'demo', scope: 'project', host: 'agents' },
-      });
-
-      expect(await deleted.json()).toEqual({
+      expect(await deleteSkill('project', 'demo', { ...SHOWN, host: 'agents' })).toEqual({
+        ok: true,
         existed: true,
-        path: '.agents/skills/demo',
         warnings: ['The copy in .claude/skills was kept.'],
-        warningCodes: ['skill-copy-kept'],
       });
       expect(brains.folders.lookup.mock.calls).toEqual([
         [{ brainId: 'p1', path: '.agents/skills/demo' }, {}],
@@ -2207,11 +2015,14 @@ describe('brain API operations', () => {
         brainSkill('demo-2', { path: '.claude/skills/demo-2/SKILL.md' }),
       );
 
-      const renamed = await callBrainSkills('move', {
-        body: { scope: 'project', host: 'claude', fromName: 'demo', toName: 'demo-2' },
+      const renamed = await moveSkill({
+        scope: 'project',
+        host: 'claude',
+        fromName: 'demo',
+        toName: 'demo-2',
       });
 
-      expect(renamed.status).toBe(200);
+      expect(renamed).toMatchObject({ ok: true, to: '.claude/skills/demo-2' });
       expect(brains.folders.lookup.mock.calls).toEqual([
         [{ brainId: 'p1', path: '.claude/skills/demo' }, {}],
       ]);
@@ -2228,49 +2039,55 @@ describe('brain API operations', () => {
         path: '.claude/skills/demo',
       });
       brains.skills.duplicate.mockResolvedValue(
-        brainSkill('demo-copy-1', { path: '.agents/skills/demo-copy-1/SKILL.md' }),
+        brainSkill('demo-copy', { path: '.agents/skills/demo-copy/SKILL.md' }),
       );
 
-      const duplicated = await callBrainSkills('duplicate', {
-        body: { scope: 'project', host: 'claude', name: 'demo', toName: 'demo-copy-1' },
+      const duplicated = await duplicateSkill({
+        ...DEMO,
+        host: 'claude',
+        existingNames: new Set(['demo']),
       });
 
-      expect(duplicated.ok).toBe(true);
+      expect(duplicated).toEqual({ ok: true, name: 'demo-copy' });
       expect(brains.folders.lookup.mock.calls).toEqual([
         [{ brainId: 'p1', path: '.claude/skills/demo' }, {}],
       ]);
       expect(brains.skills.duplicate.mock.calls).toEqual([
-        [{ brainId: 'p1', name: 'demo', toName: 'demo-copy-1', folderId: FOLDER_ID }, {}],
+        [{ brainId: 'p1', name: 'demo', toName: 'demo-copy', folderId: FOLDER_ID }, {}],
       ]);
     });
 
     it('refuses a rename for a tool folder that holds no copy, with no rename sent', async () => {
+      i18n.activate('en');
       brains.skills.get.mockResolvedValue(forked);
 
-      const refusedRename = await callBrainSkills('move', {
-        body: { scope: 'project', host: 'cursor', fromName: 'demo', toName: 'demo-2' },
+      const refusedRename = await moveSkill({
+        scope: 'project',
+        host: 'cursor',
+        fromName: 'demo',
+        toName: 'demo-2',
       });
 
-      expect(refusedRename.status).toBe(409);
+      expect(refusedRename).toMatchObject({
+        ok: false,
+        error: "Couldn't rename demo to demo-2.",
+      });
       expect(brains.skills.rename).not.toHaveBeenCalled();
     });
 
     it('refuses to change a file in a differing copy, with no write sent', async () => {
       brains.skills.get.mockResolvedValue(forked);
 
-      const responses = [
-        await callBrainSkills('filePut', {
-          body: { scope: 'project', host: 'claude', name: 'demo', path: 'a.md', content: '' },
-        }),
-        await callBrainSkills('fileMove', {
-          body: { scope: 'project', host: 'claude', name: 'demo', from: 'a.md', to: 'b.md' },
-        }),
-        await callBrainSkills('fileDelete', {
-          query: { scope: 'project', host: 'claude', name: 'demo', path: 'a.md' },
-        }),
+      const copy = { ...DEMO, host: 'claude' };
+      const answers = [
+        await writeSkillFile({ ...copy, path: 'a.md', content: '' }),
+        await renameSkillFile({ ...copy, from: 'a.md', to: 'b.md' }),
+        await deleteSkillFile({ ...copy, path: 'a.md' }),
       ];
 
-      expect(responses.map((response) => response.status)).toEqual([409, 409, 409]);
+      const error =
+        'This skill has a different copy in .agents/skills. Rename or delete that copy first.';
+      expect(answers).toMatchObject(Array(3).fill({ ok: false, error }));
       expect(brains.documents.create).not.toHaveBeenCalled();
       expect(brains.documents.content.write).not.toHaveBeenCalled();
       expect(brains.documents.move).not.toHaveBeenCalled();
@@ -2279,12 +2096,29 @@ describe('brain API operations', () => {
       expect(brains.assets.delete).not.toHaveBeenCalled();
     });
 
+    it('opens a file from the copy the screen shows, not from the listed one', async () => {
+      brains.skills.get.mockResolvedValue(forked);
+      brains.documents.content.lookup.mockImplementation(async ({ path }) => ({ content: path }));
+
+      const opened = await Promise.all(
+        [undefined, 'agents', 'claude', 'cursor'].map((host) =>
+          loadSkillFileText({ ...DEMO, host, path: 'a.md' }),
+        ),
+      );
+
+      expect(opened).toEqual([
+        { ok: true, text: '.agents/skills/demo/a.md' },
+        { ok: true, text: '.agents/skills/demo/a.md' },
+        { ok: true, text: '.claude/skills/demo/a.md' },
+        { ok: false, status: 409 },
+      ]);
+    });
+
     it('reports a failed skill or target lookup as unsent and checks the copy again', async () => {
       const fileAttempt = { idempotencyKey: crypto.randomUUID() };
       const input = {
-        scope: 'project' as const,
+        ...DEMO,
         host: 'agents',
-        name: 'demo',
         path: 'a.md',
         content: 'two',
         base: 'one',
@@ -2308,17 +2142,16 @@ describe('brain API operations', () => {
       brains.documents.create.mockRejectedValueOnce(
         await refused(503, 'Busy.', { reason: 'busy', committed: false }),
       );
-      const body = {
-        scope: 'project',
-        name: 'demo',
+      const input = {
+        ...DEMO,
         path: 'a.md',
         content: '',
-        createOnly: true,
+        createOnly: true as const,
         fileAttempt: { idempotencyKey: crypto.randomUUID() },
       };
-      expect((await callBrainSkills('filePut', { body })).status).toBe(503);
+      expect(await writeSkillFile(input)).toMatchObject({ ok: false, error: 'Busy.' });
       brains.skills.get.mockRejectedValue(await refused(404, 'Skill not found.'));
-      expect((await callBrainSkills('filePut', { body })).status).toBe(404);
+      expect(await writeSkillFile(input)).toMatchObject({ ok: false, error: 'Skill not found.' });
       expect(brains.documents.create).toHaveBeenCalledTimes(1);
     });
 
@@ -2332,8 +2165,7 @@ describe('brain API operations', () => {
         await refused(503, 'Busy.', { reason: 'busy', committed: false }),
       );
       const input = {
-        scope: 'project' as const,
-        name: 'demo',
+        ...DEMO,
         path: 'a.md',
         base: 'one',
         content: 'two',
@@ -2356,17 +2188,18 @@ describe('brain API operations', () => {
         await refused(503, 'Busy.', { reason: 'busy', committed: false }),
       );
       const input = {
-        scope: 'project' as const,
-        name: 'demo',
+        ...DEMO,
         from: 'a.md',
         to: 'b.md',
         fileAttempt: { idempotencyKey: crypto.randomUUID() },
       };
       expect(await renameSkillFile(input)).toMatchObject({ ok: false });
       expect(await renameSkillFile(input)).toMatchObject({ ok: false, unsent: true });
-      expect(await renameSkillFile(input)).toMatchObject({ ok: false });
+      expect(await renameSkillFile(input)).toEqual({
+        ok: false,
+        error: expect.stringMatching(/^This file changed since the edit started/),
+      });
       expect(brains.documents.move).toHaveBeenCalledTimes(1);
-      vi.stubGlobal('window', new EventTarget());
       expect(await renameSkillFile(input)).toMatchObject({ ok: true });
       expect(brains.documents.move.mock.calls).toEqual(
         Array(2).fill([
@@ -2396,17 +2229,16 @@ describe('brain API operations', () => {
         })
         .mockResolvedValueOnce({});
       const fileAttempt = { idempotencyKey: crypto.randomUUID() };
-      const body = {
-        scope: 'project',
+      const input = {
+        ...DEMO,
         host: 'agents',
-        name: 'demo',
         from: 'a.md',
         to: 'b.md',
         fileAttempt,
       };
-      await expect(callBrainSkills('fileMove', { body })).rejects.toThrow();
+      expect(await renameSkillFile(input)).toMatchObject({ ok: false });
       brains.skills.get.mockRejectedValue(await refused(404, 'Skill not found.'));
-      expect((await callBrainSkills('fileMove', { body: { ...body } })).ok).toBe(true);
+      expect(await renameSkillFile({ ...input })).toMatchObject({ ok: true });
       expect(brains.documents.move.mock.calls).toEqual(
         Array(2).fill([
           {
@@ -2434,18 +2266,17 @@ describe('brain API operations', () => {
         })
         .mockResolvedValueOnce({});
       const fileAttempt = { idempotencyKey: crypto.randomUUID() };
-      const body = {
-        scope: 'project',
+      const input = {
+        ...DEMO,
         host: 'agents',
-        name: 'demo',
         path: 'a.md',
         content: 'two',
         base: 'one',
         fileAttempt,
       };
-      await expect(callBrainSkills('filePut', { body })).rejects.toThrow();
+      expect(await writeSkillFile(input)).toMatchObject({ ok: false });
       brains.skills.get.mockRejectedValue(await refused(404, 'Skill not found.'));
-      expect((await callBrainSkills('filePut', { body: { ...body } })).ok).toBe(true);
+      expect(await writeSkillFile({ ...input })).toMatchObject({ ok: true });
       expect(brains.documents.content.write.mock.calls).toEqual(
         Array(2).fill([
           {
@@ -2476,23 +2307,27 @@ describe('brain API operations', () => {
       const createKey = crypto.randomUUID();
       const saveKey = crypto.randomUUID();
       const moveKey = crypto.randomUUID();
-      const file = { scope: 'project', host: 'agents', name: 'demo', path: 'a.md' };
+      const copy = { ...DEMO, host: 'agents' };
 
-      await callBrainSkills('filePut', {
-        body: { ...file, content: '', createOnly: true, idempotencyKey: createKey },
+      await writeSkillFile({
+        ...copy,
+        path: 'a.md',
+        content: '',
+        createOnly: true,
+        fileAttempt: { idempotencyKey: createKey },
       });
-      await callBrainSkills('filePut', {
-        body: { ...file, content: 'two', base: '', idempotencyKey: saveKey },
+      await writeSkillFile({
+        ...copy,
+        path: 'a.md',
+        content: 'two',
+        base: '',
+        fileAttempt: { idempotencyKey: saveKey },
       });
-      await callBrainSkills('fileMove', {
-        body: {
-          scope: 'project',
-          host: 'agents',
-          name: 'demo',
-          from: 'a.md',
-          to: 'b.md',
-          idempotencyKey: moveKey,
-        },
+      await renameSkillFile({
+        ...copy,
+        from: 'a.md',
+        to: 'b.md',
+        fileAttempt: { idempotencyKey: moveKey },
       });
 
       expect(brains.documents.create.mock.calls).toEqual([
@@ -2536,17 +2371,6 @@ describe('brain API operations', () => {
     });
   });
 
-  it('imports without the desktop-only install and marketplace flags', async () => {
-    brains.skills.import.mockResolvedValue(imported('demo'));
-    await callBrainSkills('import', {
-      body: { scope: 'project', source: 'acme/tools', skill: 'demo', install: false },
-    });
-    expect(brains.skills.import).toHaveBeenCalledWith(
-      { brainId: 'p1', source: 'acme/tools', skill: 'demo' },
-      {},
-    );
-  });
-
   describe('a file inside a skill folder', () => {
     const file = (path: string) => `.agents/skills/demo/${path}`;
     const ETAG = `"sha256-${'a'.repeat(64)}"`;
@@ -2561,17 +2385,13 @@ describe('brain API operations', () => {
 
     it('is created through the document create, which refuses a path already taken', async () => {
       brains.documents.create.mockResolvedValueOnce({ documentPath: file('scripts/run.sh') });
-      const created = await callBrainSkills('filePut', {
-        body: {
-          scope: 'project',
-          name: 'demo',
-          path: 'scripts/run.sh',
-          content: '',
-          createOnly: true,
-        },
+      const created = await writeSkillFile({
+        ...DEMO,
+        path: 'scripts/run.sh',
+        content: '',
+        createOnly: true,
       });
-      expect(created.status).toBe(200);
-      expect(await created.json()).toEqual({ path: 'scripts/run.sh', created: true });
+      expect(created).toEqual({ ok: true, path: 'scripts/run.sh' });
       expect(brains.documents.create).toHaveBeenCalledWith(
         { brainId: 'p1', path: file('scripts/run.sh'), content: '' },
         {},
@@ -2588,18 +2408,16 @@ describe('brain API operations', () => {
           }),
         ),
       );
-      const taken = await callBrainSkills('filePut', {
-        body: {
-          scope: 'project',
-          name: 'demo',
-          path: 'references/guide.md',
-          content: '',
-          createOnly: true,
-        },
+      const taken = await writeSkillFile({
+        ...DEMO,
+        path: 'references/guide.md',
+        content: '',
+        createOnly: true,
       });
-      expect(taken.status).toBe(409);
-      expect(await taken.json()).toMatchObject({
-        type: 'urn:openknowledge:error:document-already-exists',
+      expect(taken).toEqual({
+        ok: false,
+        error: 'A file named references/guide.md already exists in this skill.',
+        exists: true,
       });
     });
 
@@ -2613,16 +2431,13 @@ describe('brain API operations', () => {
       );
       stored.runUpload.mockResolvedValueOnce({ kind: 'completed' });
       const idempotencyKey = crypto.randomUUID();
-      const saved = await callBrainSkills('filePut', {
-        body: {
-          idempotencyKey,
-          scope: 'project',
-          name: 'demo',
-          path: 'assets/logo.svg',
-          content: '<svg/>\n',
-        },
+      const saved = await writeSkillFile({
+        ...DEMO,
+        fileAttempt: { idempotencyKey },
+        path: 'assets/logo.svg',
+        content: '<svg/>\n',
       });
-      expect(saved.status).toBe(200);
+      expect(saved).toEqual({ ok: true, path: 'assets/logo.svg' });
       expect(brains.assets.lookup).toHaveBeenCalledWith(
         { brainId: 'p1', path: file('assets/logo.svg'), includeDownloadLink: false },
         {},
@@ -2658,16 +2473,15 @@ describe('brain API operations', () => {
           problem: { type: 'urn:openknowledge:error:brain-busy' },
         },
       });
-      const body = {
-        scope: 'project',
-        name: 'demo',
+      const input = {
+        ...DEMO,
         path: 'assets/logo.svg',
         content: '<svg/>',
         fileAttempt: { idempotencyKey: crypto.randomUUID() },
       };
-      expect((await callBrainSkills('filePut', { body })).status).toBe(503);
+      expect(await writeSkillFile(input)).toMatchObject({ ok: false, error: 'HTTP 503' });
       brains.skills.get.mockRejectedValueOnce(await refused(404, 'Skill not found.'));
-      expect((await callBrainSkills('filePut', { body })).status).toBe(404);
+      expect(await writeSkillFile(input)).toMatchObject({ ok: false, error: 'Skill not found.' });
       expect(stored.runUpload).toHaveBeenCalledTimes(1);
     });
 
@@ -2689,14 +2503,12 @@ describe('brain API operations', () => {
           problem: { type: 'urn:openknowledge:error:sync-not-active' },
         },
       });
-      const saved = await callBrainSkills('filePut', {
-        body: { scope: 'project', name: 'demo', path: 'assets/logo.svg', content: '<svg/>\n' },
+      const saved = await writeSkillFile({
+        ...DEMO,
+        path: 'assets/logo.svg',
+        content: '<svg/>\n',
       });
-      expect(saved.status).toBe(409);
-      expect(await saved.json()).toMatchObject({
-        type: 'urn:openknowledge:error:sync-not-active',
-        title: 'Folder sync is paused.',
-      });
+      expect(saved).toEqual({ ok: false, error: 'Folder sync is paused.' });
     });
 
     it('kept as a stored file stops its replacement when the window shows another brain', async () => {
@@ -2715,14 +2527,14 @@ describe('brain API operations', () => {
         );
       });
       const ended = new AbortController();
-      const saving = callBrainSkills('filePut', {
-        body: { scope: 'project', name: 'demo', path: 'assets/logo.svg', content: '<svg/>\n' },
-        scope: { ...takeBrainRequestScope(), signal: ended.signal },
-      });
+      const saving = writeSkillFile(
+        { ...DEMO, path: 'assets/logo.svg', content: '<svg/>\n' },
+        { ...takeBrainRequestScope(), signal: ended.signal },
+      );
       const signal = await sending.promise;
       expect(signal.aborted).toBe(false);
       ended.abort();
-      await expect(saving).rejects.toSatisfy(cutInFlight);
+      expect(await saving).toMatchObject({ ok: false, cut: 'in-flight' });
       expect(signal.aborted).toBe(true);
     });
 
@@ -2735,47 +2547,35 @@ describe('brain API operations', () => {
             etag: ETAG,
           }),
         );
-        return callBrainSkills('filePut', {
-          body: {
-            scope: 'project',
-            name: 'demo',
-            path: 'assets/logo.svg',
-            content: '<svg/>\n',
-            base: '<svg>one</svg>\n',
-          },
+        return writeSkillFile({
+          ...DEMO,
+          path: 'assets/logo.svg',
+          content: '<svg/>\n',
+          base: '<svg>one</svg>\n',
         });
       };
 
       fetchSpy.mockResolvedValueOnce(new Response('<svg>one</svg>\n'));
       stored.runUpload.mockResolvedValueOnce({ kind: 'completed' });
-      expect((await save()).status).toBe(200);
+      expect(await save()).toMatchObject({ ok: true });
       expect(fetchSpy).toHaveBeenCalledWith('/.agents/skills/demo/assets/logo.svg', {});
       expect(stored.runUpload).toHaveBeenCalledTimes(1);
 
       fetchSpy.mockResolvedValueOnce(new Response('<svg>other</svg>\n'));
-      const stale = await save();
-      expect(stale.status).toBe(409);
-      expect(await stale.json()).toMatchObject({
-        type: 'urn:openknowledge:error:concurrent-operation',
-      });
+      expect(await save()).toMatchObject({ ok: false, conflict: true });
 
       fetchSpy.mockResolvedValueOnce(new Response(null, { status: 404 }));
-      const gone = await save();
-      expect(gone.status).toBe(404);
-      expect(await gone.json()).toMatchObject({ type: 'urn:openknowledge:error:not-found' });
+      expect(await save()).toEqual({ ok: false, error: 'HTTP 404' });
       expect(stored.runUpload).toHaveBeenCalledTimes(1);
     });
 
     it('is saved only when it still holds the text the edit started from', async () => {
       const save = () =>
-        callBrainSkills('filePut', {
-          body: {
-            scope: 'project',
-            name: 'demo',
-            path: 'scripts/run.sh',
-            content: 'echo two\n',
-            base: 'echo one\n',
-          },
+        writeSkillFile({
+          ...DEMO,
+          path: 'scripts/run.sh',
+          content: 'echo two\n',
+          base: 'echo one\n',
         });
       brains.documents.content.lookup.mockResolvedValueOnce({
         document: { id: PLAN_ID },
@@ -2783,7 +2583,7 @@ describe('brain API operations', () => {
         etag: ETAG,
       });
       brains.documents.content.write.mockResolvedValueOnce({});
-      expect((await save()).status).toBe(200);
+      expect(await save()).toMatchObject({ ok: true });
       expect(brains.documents.content.write).toHaveBeenCalledWith(
         {
           brainId: 'p1',
@@ -2805,21 +2605,15 @@ describe('brain API operations', () => {
         content: 'echo other\n',
         etag: 'e2',
       });
-      const stale = await save();
-      expect(stale.status).toBe(409);
-      expect(await stale.json()).toMatchObject({
-        type: 'urn:openknowledge:error:concurrent-operation',
-      });
+      expect(await save()).toMatchObject({ ok: false, conflict: true });
       expect(brains.documents.content.write).not.toHaveBeenCalled();
     });
 
     it('a renamed markdown reference reports the documents its open tabs move between', async () => {
-      vi.stubGlobal('window', new EventTarget());
       brains.documents.move.mockResolvedValueOnce({});
 
       const renamed = await renameSkillFile({
-        scope: 'project',
-        name: 'demo',
+        ...DEMO,
         from: 'references/a.md',
         to: 'references/b.md',
       });
@@ -2831,6 +2625,18 @@ describe('brain API operations', () => {
         fromDocumentPath: file('references/a.md'),
         toDocumentPath: file('references/b.md'),
       });
+    });
+
+    it('a file renamed on Cloud reports no documents to move open tabs between', async () => {
+      stored.cloud = true;
+      onTestFinished(() => {
+        stored.cloud = false;
+      });
+      brains.documents.move.mockResolvedValueOnce({});
+
+      expect(
+        await renameSkillFile({ ...DEMO, from: 'references/a.md', to: 'references/b.md' }),
+      ).toEqual({ ok: true, from: 'references/a.md', to: 'references/b.md' });
     });
 
     it('reports a replace another writer refused as a changed file, the same as a stale etag', async () => {
@@ -2854,39 +2660,31 @@ describe('brain API operations', () => {
           etag: ETAG,
         });
         brains.documents.content.write.mockRejectedValueOnce(refusal);
-        const response = await callBrainSkills('filePut', {
-          body: {
-            scope: 'project',
-            name: 'demo',
+        outcomes.push(
+          await writeSkillFile({
+            ...DEMO,
             path: 'scripts/run.sh',
             content: 'echo two\n',
             base: 'echo one\n',
-          },
-        });
-        outcomes.push({ status: response.status, type: (await response.json()).type });
+          }),
+        );
       }
-      expect(outcomes).toEqual([
-        { status: 409, type: 'urn:openknowledge:error:concurrent-operation' },
-        { status: 409, type: 'urn:openknowledge:error:concurrent-operation' },
-      ]);
+      expect(outcomes).toMatchObject(Array(2).fill({ ok: false, conflict: true }));
     });
 
     it('is read as a document, and as a stored file when no document holds it', async () => {
       brains.documents.content.lookup.mockResolvedValueOnce({ content: '# Guide\n', etag: 'e1' });
-      const text = await callBrainSkills('fileGet', {
-        query: { name: 'demo', scope: 'project', path: 'guide.md' },
+      expect(await loadSkillFileText({ ...DEMO, path: 'guide.md' })).toEqual({
+        ok: true,
+        text: '# Guide\n',
       });
-      expect(await text.json()).toEqual({ path: 'guide.md', text: '# Guide\n' });
 
       brains.documents.content.lookup.mockRejectedValueOnce(await missing('logo.bin'));
       fetchSpy.mockResolvedValueOnce(new Response(new Uint8Array([0xff, 0xfe, 0x00])));
-      const stored = await callBrainSkills('fileGet', {
-        query: { name: 'demo', scope: 'project', path: 'logo.bin' },
-      });
-      expect(await stored.json()).toMatchObject({
-        path: 'logo.bin',
+      expect(await loadSkillFileText({ ...DEMO, path: 'logo.bin' })).toEqual({
+        ok: true,
         text: '',
-        asset: { size: 3, downloadPath: '/.agents/skills/demo/logo.bin' },
+        storedFile: { assetPath: file('logo.bin') },
       });
       expect(fetchSpy).toHaveBeenCalledWith('/.agents/skills/demo/logo.bin', {});
     });
@@ -2896,10 +2694,8 @@ describe('brain API operations', () => {
         document: planMetadata(file('guide.md')),
         trashEntry: null,
       });
-      const deleted = await callBrainSkills('fileDelete', {
-        query: { name: 'demo', scope: 'project', path: 'guide.md' },
-      });
-      expect(await deleted.json()).toEqual({ existed: true });
+      const deleted = await deleteSkillFile({ ...DEMO, path: 'guide.md' });
+      expect(deleted).toEqual({ ok: true, existed: true });
       expect(brains.documents.lookup).toHaveBeenCalledWith(
         { brainId: 'p1', path: file('guide.md') },
         {},
@@ -2910,10 +2706,13 @@ describe('brain API operations', () => {
       );
 
       brains.documents.move.mockResolvedValueOnce({});
-      const moved = await callBrainSkills('fileMove', {
-        body: { scope: 'project', name: 'demo', from: 'guide.md', to: 'references/guide.md' },
+      const moved = await renameSkillFile({
+        ...DEMO,
+        from: 'guide.md',
+        to: 'references/guide.md',
       });
-      expect(await moved.json()).toEqual({
+      expect(moved).toEqual({
+        ok: true,
         from: 'guide.md',
         to: 'references/guide.md',
         toDocumentPath: file('references/guide.md'),
@@ -2948,10 +2747,12 @@ describe('brain API operations', () => {
         }),
       );
       stored.runUpload.mockResolvedValueOnce({ kind: 'completed' });
-      const saved = await callBrainSkills('filePut', {
-        body: { scope: 'project', name: 'demo', path: 'scripts/run.sh', content: 'echo hi\n' },
+      const saved = await writeSkillFile({
+        ...DEMO,
+        path: 'scripts/run.sh',
+        content: 'echo hi\n',
       });
-      expect(saved.status).toBe(200);
+      expect(saved).toEqual({ ok: true, path: 'scripts/run.sh' });
       expect(stored.runUpload).toHaveBeenCalledWith(
         expect.objectContaining({
           request: {
@@ -2966,62 +2767,18 @@ describe('brain API operations', () => {
     });
   });
 
-  it.each([
-    [{ scope: 'last' }, 1],
-    [{}, 1],
-    [{ scope: 'count', count: 3 }, 3],
-    [{ scope: 'file' }, 'all'],
-    [{ scope: 'session' }, 'all'],
-  ] as const)(
-    'undoes %j as %j steps of the session under the document ID its path looks up',
-    async (selection, steps) => {
-      const idempotencyKey = crypto.randomUUID();
-      onTestFinished(() => {
-        brains.documents.undo.mockReset();
-      });
-      brains.documents.undo.mockResolvedValueOnce({
-        undoneSteps: 1,
-        undone: true,
-        outcome: 'projection_held',
-        saved: false,
-        nextStep: 're_read',
-        detail: null,
-      });
-
-      const response = await callBrainFiles('undoAgentEdits', {
-        body: {
-          documentPath: 'plan.md',
-          connectionId: 'c1',
-          agentId: 'c1',
-          idempotencyKey,
-          ...selection,
-        },
-      });
-
-      expect(await response.json()).toMatchObject({
-        undone: true,
-        outcome: 'projection-held',
-        saved: false,
-        nextStep: 're-read',
-      });
-      expect(brains.documents.lookup).toHaveBeenCalledWith({ brainId: 'p1', path: 'plan.md' }, {});
-      expect(brains.documents.undo).toHaveBeenCalledWith(
-        { brainId: 'p1', documentId: PLAN_ID, sessionId: 'c1', steps, idempotencyKey },
-        {},
-      );
-    },
-  );
-
-  it('answers resolve-ref from getSkill, and none when the skill is missing', async () => {
+  it('follows a skill link to the skill, and nowhere when the skill is missing', async () => {
     brains.skills.get.mockResolvedValueOnce(brainSkill('x'));
-    expect(await (await callBrainSkills('resolveRef', { query: { ref: 'x' } })).json()).toEqual({
+    expect(await resolveSkillRef({ ref: 'x', scope: 'project' })).toEqual({
+      ok: true,
       kind: 'local',
       scope: 'project',
       name: 'x',
       dir: '.agents/skills/x',
     });
     brains.skills.get.mockRejectedValueOnce(await refused(404, 'Skill not found.'));
-    expect(await (await callBrainSkills('resolveRef', { query: { ref: 'y' } })).json()).toEqual({
+    expect(await resolveSkillRef({ ref: 'y', scope: 'project' })).toEqual({
+      ok: true,
       kind: 'none',
     });
   });
@@ -3031,23 +2788,19 @@ describe('brain API operations', () => {
       .mockResolvedValueOnce(imported('a'))
       .mockRejectedValueOnce(await refused(404, 'Not in source.'))
       .mockResolvedValueOnce(imported('c'));
-    const response = await callBrainSkills('importEach', {
-      body: { scope: 'project', source: 'o/r', skills: ['a', 'b', 'c'] },
+    const added = await importSkillsBulk({
+      scope: 'project',
+      source: 'o/r',
+      skills: ['a', 'b', 'c'],
     });
-    expect(await response.json()).toEqual({
+    expect(added).toEqual({
+      ok: true,
       imported: 2,
-      alreadyImported: 0,
       failed: 1,
       results: [
-        { requested: 'a', status: 'imported', name: 'a', warnings: [], warningCodes: [] },
-        {
-          requested: 'b',
-          status: 'failed',
-          error: 'Not in source.',
-          warnings: [],
-          warningCodes: [],
-        },
-        { requested: 'c', status: 'imported', name: 'c', warnings: [], warningCodes: [] },
+        { requested: 'a', status: 'imported', warnings: [] },
+        { requested: 'b', status: 'failed', error: 'Not in source.', warnings: [] },
+        { requested: 'c', status: 'imported', warnings: [] },
       ],
     });
   });
@@ -3073,7 +2826,6 @@ describe('brain API operations', () => {
         }),
       'Reload the page to keep working with this brain.',
     ],
-    ['a transport failure', async () => new TypeError('Failed to fetch'), 'Failed to fetch'],
   ])(
     'stops a bulk import at %s and says why each later skill did not run',
     async (_label, failure, reason) => {
@@ -3081,16 +2833,18 @@ describe('brain API operations', () => {
         .mockResolvedValueOnce(imported('a'))
         .mockRejectedValueOnce(await failure())
         .mockResolvedValue(imported('unexpected'));
-      const response = await callBrainSkills('importEach', {
-        body: { scope: 'project', source: 'o/r', skills: ['a', 'b', 'c', 'd'] },
+      const added = await importSkillsBulk({
+        scope: 'project',
+        source: 'o/r',
+        skills: ['a', 'b', 'c', 'd'],
       });
       expect(brains.skills.import).toHaveBeenCalledTimes(2);
       const skipped = `Not attempted after b failed: ${reason}`;
-      expect(await response.json()).toMatchObject({
+      expect(added).toMatchObject({
         imported: 1,
         failed: 3,
         results: [
-          { requested: 'a', status: 'imported', name: 'a' },
+          { requested: 'a', status: 'imported' },
           { requested: 'b', status: 'failed', error: reason },
           { requested: 'c', status: 'failed', error: skipped },
           { requested: 'd', status: 'failed', error: skipped },
@@ -3098,27 +2852,6 @@ describe('brain API operations', () => {
       });
     },
   );
-
-  it('rejects an aborted bulk import once its started import settles', async () => {
-    const controller = new AbortController();
-    brains.skills.import.mockImplementation(
-      (_input: unknown, { signal }: { signal: AbortSignal }) =>
-        new Promise((_resolve, reject) => {
-          signal.addEventListener('abort', () => reject(signal.reason));
-        }),
-    );
-    onTestFinished(() => {
-      brains.skills.import.mockReset();
-    });
-    const response = callBrainSkills('importEach', {
-      body: { scope: 'project', source: 'o/r', skills: ['a', 'b'] },
-      signal: controller.signal,
-    });
-    await vi.waitFor(() => expect(brains.skills.import).toHaveBeenCalledTimes(1));
-    controller.abort();
-    await expect(response).rejects.toMatchObject({ name: 'AbortError' });
-    expect(brains.skills.import).toHaveBeenCalledTimes(1);
-  });
 
   it('updates each named skill through the brain API and counts the missing and source-gone ones as not found', async () => {
     const reimport = brains.skills.reimport;
@@ -3151,36 +2884,30 @@ describe('brain API operations', () => {
         }),
       )
       .mockResolvedValueOnce(reimported('f', 'x/y', { updated: true }));
-    const response = await callBrainSkills('reimportEach', {
-      body: { scope: 'project', names: ['a', 'b', 'c', 'd', 'e', 'a', 'f'] },
+    const updated = await reimportSkillsBulk({
+      scope: 'project',
+      names: ['a', 'b', 'c', 'd', 'e', 'a', 'f'],
     });
     expect(reimport.mock.calls.map(([input]) => input)).toEqual(
       ['a', 'b', 'c', 'd', 'e', 'f'].map((name) => ({ params: { brainId: 'p1', name } })),
     );
     expect(fetchSpy).not.toHaveBeenCalled();
-    expect(await response.json()).toEqual({
+    expect(updated).toEqual({
+      ok: true,
       updated: 2,
       upToDate: 1,
-      failed: 3,
       results: [
-        {
-          requested: 'a',
-          status: 'updated',
-          source: 'o/r',
-          warnings: ['w'],
-          warningCodes: ['skill-body-too-long'],
-        },
-        { requested: 'b', status: 'up-to-date', source: 'o/r', warnings: [], warningCodes: [] },
+        { requested: 'a', status: 'updated', warnings: ['w'] },
+        { requested: 'b', status: 'up-to-date', warnings: [] },
         {
           requested: 'c',
           status: 'failed',
           error: 'This skill has no recorded import source to update from.',
           warnings: [],
-          warningCodes: [],
         },
-        { requested: 'd', status: 'not-found', warnings: [], warningCodes: [] },
-        { requested: 'e', status: 'not-found', warnings: [], warningCodes: [] },
-        { requested: 'f', status: 'updated', source: 'x/y', warnings: [], warningCodes: [] },
+        { requested: 'd', status: 'not-found', warnings: [] },
+        { requested: 'e', status: 'not-found', warnings: [] },
+        { requested: 'f', status: 'updated', warnings: [] },
       ],
     });
   });
@@ -3201,29 +2928,14 @@ describe('brain API operations', () => {
         await reimportRefused(400, 'Invalid skill name.', { reason: 'invalid_request' }),
       );
 
-    const response = await callBrainSkills('reimportEach', {
-      body: { scope: 'project', names: ['moved-away', 'bad'] },
-    });
-
-    expect(await response.json()).toEqual({
+    expect(
+      await reimportSkillsBulk({ scope: 'project', names: ['moved-away', 'bad'] }),
+    ).toMatchObject({
       updated: 0,
       upToDate: 0,
-      failed: 2,
       results: [
-        {
-          requested: 'moved-away',
-          status: 'failed',
-          error: 'Could not fetch source.',
-          warnings: [],
-          warningCodes: [],
-        },
-        {
-          requested: 'bad',
-          status: 'failed',
-          error: 'Invalid skill name.',
-          warnings: [],
-          warningCodes: [],
-        },
+        { requested: 'moved-away', status: 'failed', error: 'Could not fetch source.' },
+        { requested: 'bad', status: 'failed', error: 'Invalid skill name.' },
       ],
     });
   });
@@ -3237,14 +2949,11 @@ describe('brain API operations', () => {
       .mockResolvedValueOnce(reimported('a', 'o/r', { updated: true }))
       .mockRejectedValueOnce(await serverRefused('permission', { permission: 'can_edit' }))
       .mockResolvedValue(reimported('unexpected', 'o/r', { updated: true }));
-    const response = await callBrainSkills('reimportEach', {
-      body: { scope: 'project', names: ['a', 'b', 'c'] },
-    });
+    const updated = await reimportSkillsBulk({ scope: 'project', names: ['a', 'b', 'c'] });
     expect(reimport).toHaveBeenCalledTimes(2);
-    expect(await response.json()).toMatchObject({
+    expect(updated).toMatchObject({
       updated: 1,
       upToDate: 0,
-      failed: 2,
       results: [
         { requested: 'a', status: 'updated' },
         { requested: 'b', status: 'failed', error: EDIT_ACCESS_COPY },

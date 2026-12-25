@@ -1,12 +1,11 @@
 import type { CommentMentionCandidate } from '@inkeep/openknowledge-core/comments-api';
 import { t } from '@lingui/core/macro';
-import { readResource } from '@/lib/data/resource';
 import {
-  currentMentionPeople,
   knownMentionCandidates,
+  knownMentionPeople,
+  knownWorkspaceMentionIds,
   needsWorkspaceCandidates,
-  workspaceMentionIds,
-} from '@/lib/data/resources/mention-people';
+} from '@/lib/data/mention-people';
 import type { PageItem } from '../extensions/wiki-link-suggestion';
 import { subscribePageListCache } from '../page-list-cache';
 import type { SuggestionLookup } from '../suggestion-menu/suggestion-menu';
@@ -78,8 +77,8 @@ export function openMentionDirectory({
       const pages = documentsOnly
         ? known?.filter(({ kind }) => kind === undefined || kind === 'page')
         : known;
-      const directory = withPeople ? readResource(currentMentionPeople()) : undefined;
-      const workspaceIds = withPeople ? readResource(workspaceMentionIds) : undefined;
+      const directory = withPeople ? knownMentionPeople() : undefined;
+      const workspaceIds = withPeople ? knownWorkspaceMentionIds() : undefined;
       const people = knownMentionCandidates(directory, workspaceIds);
       const matching = (somePages: PageItem[], somePeople: readonly CommentMentionCandidate[]) =>
         filterMentionSuggestions(somePages, somePeople, query);

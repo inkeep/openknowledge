@@ -23,6 +23,7 @@ import { isValidBundleFilePath } from '@/lib/skill-bundle-paths';
 import { skillCopyHost } from '@/lib/skill-scope';
 import { renameSkillFile } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 import { useFileWriteKey } from '@/lib/use-file-write-key';
 
 export interface SkillFileRenameTarget {
@@ -69,12 +70,16 @@ export function SkillFileRenameDialog({
       scope: target.skill.scope,
       ...(fileAttempt === undefined ? {} : { fileAttempt }),
       name: target.skill.name,
-      ...(host === undefined ? {} : { host }),
+      host,
       from: target.filePath,
       to: trimmed,
     });
     setSaving(false);
     if (fileAttempt !== undefined) write.settleSkillWrite(fileAttempt, result);
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange(target.skill.name);
+      return;
+    }
     if (!result.ok) {
       toast.show({ title: t`Rename failed: ${result.error}`, tone: 'error' });
       return;

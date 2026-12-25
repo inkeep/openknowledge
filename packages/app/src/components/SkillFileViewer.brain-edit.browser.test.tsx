@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { bindBrowserBrainPrincipal, setBrowserBrainId } from '@/lib/brain-capabilities';
 import { brainPrincipalFor } from '@/lib/brain-role-principal.test-helper';
-import type { StoredSkillFile } from '@/lib/skills-api';
+import type { StoredSkillFile } from '@/lib/skill-operations';
 import { toast } from '@/lib/toast';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import type { SkillFileDraft } from './SkillFileViewer';
@@ -130,16 +130,26 @@ describe('a script in a project skill opened in Skills Studio', () => {
     );
   });
 
-  test('returning to the submitted text reuses the save even after an offline retry', async () => {
+  test('returning to the submitted text reuses the save even after an offline retry', async ({
+    onTestFinished,
+  }) => {
     writeSkillFile
-      .mockResolvedValueOnce({ ok: false, error: 'Lost reply' })
+      .mockResolvedValueOnce({ ok: false, error: 'Lost reply', unconfirmed: true })
       .mockResolvedValueOnce({ ok: false, error: 'Offline', unsent: true });
+    const notices = vi.spyOn(toast, 'show');
+    onTestFinished(() => notices.mockRestore());
     renderScriptAs('editor');
     await editAndSave('two');
-    await screen.findByText('Not saved. Your edits stay here until you click Save.');
+    await waitFor(() =>
+      expect(notices.mock.calls.map(([{ title }]) => title)).toEqual([
+        'Could not confirm the change. Check Skills before trying again.',
+      ]),
+    );
+    expect(screen.queryByText(/^Not saved\./)).toBeNull();
     const source = screen.getByRole('textbox', { name: 'Script source' });
     fireEvent.change(source, { target: { value: 'three' } });
     const save = await editAndSave('two');
+    await screen.findByText('Not saved. Your edits stay here until you click Save.');
     await waitFor(() => expect(save).toBeEnabled());
     fireEvent.click(save);
     const attempts = writeSkillFile.mock.calls.map(([input]) => input.fileAttempt);

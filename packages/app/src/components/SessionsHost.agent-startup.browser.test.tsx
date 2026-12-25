@@ -14,9 +14,9 @@ import { agentHostUnavailable } from '@/lib/acp/agent-host';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import { _resetAppliedWindowView, noteAppliedReport } from '@/lib/applied-window-report';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { loadResource } from '@/lib/data/resource';
-import { agentCatalog } from '@/lib/data/resources/agent-catalog';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SessionsHost } from './SessionsHost';
 
@@ -148,7 +148,7 @@ test.each(['a Cloud brain', 'a brain on this computer', 'Home'] as const)(
 
     failStart();
     start();
-    const catalog = await loadResource(agentCatalog, {});
+    const catalog = await queryClient.query(agentCatalogReadOptions(pageBrainReadScope()));
     expect(catalog).toMatchObject({ agents: [] });
     expect(catalog).not.toHaveProperty('unavailable', true);
     await expect.element(pane.getByRole('heading', { name: DID_NOT_START })).toBeVisible();

@@ -33,9 +33,9 @@ import {
   executeBrainAction,
 } from './brain-actions';
 import { patchCachedReads } from './cached-reads';
+import { forgetMentionPeople } from './mention-people';
 import { isPublicApiResourceMissing } from './public-api-resource';
 import { accountQueryPrefix, serverReadsLanded } from './query-client';
-import { forgetMentionPeople } from './resources/mention-people';
 import { settingsAccessReads, type WorkspaceAction } from './settings-access';
 import {
   type SettingsLayerScope,
@@ -168,8 +168,6 @@ export function workspaceDeletionOptions(
   const keys = settingsKeys(scope.accountId);
   return {
     mutationKey: workspaceDeletionKey(scope),
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads: [...workspaceReads(scope.accountId), keys.discoveredBrains()],
       failureReads: () => [...workspaceReads(scope.accountId), keys.brains(scope.workspaceId)],
@@ -698,8 +696,6 @@ export function workspaceActionOptions<TVariables, TResult>(
 ): UseMutationOptions<TResult, Error, TVariables> {
   return {
     mutationKey: workspaceActionKey(definition, scope),
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads: definition.staleReads(scope),
       failureReads: (error) =>
@@ -833,8 +829,6 @@ export function workspaceLeaveOptions(
   ];
   return {
     mutationKey: ['ok-workspace-action', 'workspaces.leave', scope.accountId, scope.workspaceId],
-    networkMode: 'offlineFirst',
-    retry: false,
     meta: {
       staleReads: listReads,
       reportFailure: (error) => {

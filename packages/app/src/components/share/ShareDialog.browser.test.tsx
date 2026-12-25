@@ -34,10 +34,10 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { setBrowserBrainId } from '@/lib/brain-capabilities';
 import { initializeBrainScope } from '@/lib/brain-scope';
 import { brainSettingsSearch } from '@/lib/brain-settings-address';
-import { queryClient, refreshReads } from '@/lib/data/query-client';
-import { invalidateChannelResources, resourceFamilyKey } from '@/lib/data/resource';
+import { brainReadKey, pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import { queryClient, refreshChannelReads, refreshReads } from '@/lib/data/query-client';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
-import { documentAccess, useShareBrain } from '@/lib/share/share-reads';
+import { useShareBrain } from '@/lib/share/share-reads';
 import { type Notice, type NoticeTone, toast } from '@/lib/toast';
 import spanishCatalog from '@/locales/es/messages.json';
 import { publicApiError } from '@/test-utils/brain-api-fetch.test-helper';
@@ -337,7 +337,7 @@ async function sendFromPageLeft(
   const pageAccess = () =>
     queryClient
       .getQueryCache()
-      .findAll({ queryKey: resourceFamilyKey(documentAccess) })
+      .findAll({ queryKey: shownAccessKey() })
       .filter((query) => JSON.stringify(query.queryKey).includes(DOCUMENT_ID));
   const { rerender } = render(onPage('launch-plan', launchPlan));
   const dialog = await openDialog();
@@ -415,6 +415,13 @@ function switchToSpanish() {
   i18n.load('es', spanishCatalog.messages as unknown as Messages);
   onTestFinished(() => act(() => i18n.activate(FALLBACK_LOCALE)));
   act(() => i18n.activate('es'));
+}
+
+function shownAccessKey() {
+  const scope = pageBrainReadScope();
+  return brainReadKey(scope, ['brains', 'documents', 'access', 'list'], {
+    brainId: scope.brainId,
+  });
 }
 
 async function tabTo(target: HTMLElement) {
@@ -816,11 +823,11 @@ describe('when access changes while Share is open', () => {
     await renderShare(fake);
     await openDialog();
     fake.setRole('viewer');
-    act(() => invalidateChannelResources(['project-authorization']));
+    act(() => refreshChannelReads(['project-authorization']));
     await waitFor(() => expect(screen.queryByTestId('share-control')).toBeNull());
     await waitFor(() => expect(screen.queryByTestId('share-dialog')).toBeNull());
     fake.setRole('editor');
-    act(() => invalidateChannelResources(['project-authorization']));
+    act(() => refreshChannelReads(['project-authorization']));
     await screen.findByTestId('share-control');
     expect(screen.queryByTestId('share-dialog')).toBeNull();
   });
@@ -892,7 +899,7 @@ describe('when access changes while Share is open', () => {
     await within(dialog).findByText('Sarah');
     fake.access.push({ ...MAYA, role: 'viewer', accessFrom: 'document' });
     fake.invitations.push({ invitationId: 'inv_lee', email: 'lee@northwind.com' });
-    act(() => invalidateChannelResources(['project-authorization']));
+    act(() => refreshChannelReads(['project-authorization']));
     expect(await within(dialog).findByText('Maya Chen')).toBeVisible();
     expect(await within(dialog).findByText('lee@northwind.com')).toBeVisible();
   });
@@ -2262,7 +2269,7 @@ describe('sharing from the dialog', () => {
         const cancelled = await reads[replaced].promise;
         signal.throwIfAborted();
         await act(async () => {
-          refreshReads(queryClient, [resourceFamilyKey(documentAccess)]);
+          refreshReads(queryClient, [shownAccessKey()]);
           await reads[replaced + 1].promise;
         });
         expect(cancelled?.aborted).toBe(true);
@@ -2340,7 +2347,7 @@ describe('sharing from the dialog', () => {
       signal.throwIfAborted();
       inRefresh = true;
       await act(async () => {
-        refreshReads(queryClient, [resourceFamilyKey(documentAccess)]);
+        refreshReads(queryClient, [shownAccessKey()]);
         await otherPageRefreshing.promise;
       });
       expect(cancelled?.aborted).toBe(true);
@@ -3299,7 +3306,7 @@ describe('general access on a file in a Private brain', () => {
       await within(dialog).findByText('Could not load who has access.');
       expect(fault.statuses).toEqual([200, 503, 503]);
       otherAccess = true;
-      act(() => refreshReads(queryClient, [resourceFamilyKey(documentAccess)]));
+      act(() => refreshReads(queryClient, [shownAccessKey()]));
       await waitFor(() =>
         expect(within(dialog).queryByText('Could not load who has access.')).toBeNull(),
       );
@@ -3803,7 +3810,7 @@ describe('managing brain roles from Share', () => {
       await renderShareInShell({
         fetch: async (input, init) =>
           new URL(new Request(input, init).url).pathname === '/v1/workspaces'
-            ? Response.json({ items: [] })
+            ? Response.json({ items: [], nextCursor: null })
             : fake.fetch(input, init),
       });
       const dialog = await openDialog();

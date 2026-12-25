@@ -571,7 +571,6 @@ export function TimelineContent({ documentPath, onScreen }: TimelineContentProps
   const pendingRowMissing =
     pendingFocus?.kind === 'row' &&
     !entries.some((entry) => entry.version === pendingFocus.version);
-  useCloudOfflineRetry(error, () => void versions.refetch());
   const titleRef = useRef<HTMLHeadingElement | null>(null);
   useEffect(() => {
     if (pendingFocus?.kind === 'title') titleRef.current?.focus();

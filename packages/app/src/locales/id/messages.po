@@ -13690,17 +13690,8 @@ msgstr "Server tidak bisa membuka dokumen"
 msgid "Server error (HTTP {status})"
 msgstr "Galat server (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "Server mengembalikan respons duplikasi yang salah bentuk."
-
-msgid "Server returned a malformed import response."
-msgstr "Server mengembalikan respons impor yang salah bentuk."
-
 msgid "Server returned a malformed response."
 msgstr "Server mengembalikan respons yang salah bentuk."
-
-msgid "Server returned a malformed update response."
-msgstr "Server mengembalikan respons pembaruan yang tidak valid."
 
 msgid "Server returned an incomplete skills response."
 msgstr "Server mengembalikan respons skill yang tidak lengkap."
@@ -15905,9 +15896,6 @@ msgstr "Server berhenti sebelum impor selesai."
 msgid "The shell for this session was never started."
 msgstr "Shell untuk sesi ini tidak pernah dimulai."
 
-msgid "The skills list did not match its schema."
-msgstr "Daftar skill tidak cocok dengan skemanya."
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Unduhan Slidev tidak selesai. Periksa koneksi internet Anda, lalu coba lagi."
 
@@ -17090,9 +17078,6 @@ msgstr "Keterampilan ini tidak lagi terdeteksi."
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "Keterampilan ini telah diedit atau dipasang oleh aplikasi OpenKnowledge lain, jadi OpenKnowledge membiarkannya tetap di tempatnya. Hapus sendiri foldernya jika Anda tidak lagi menginginkannya."
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "Sumber ini memuat beberapa keterampilan — pilih satu, lalu Impor."
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "Sumber ini memuat beberapa keterampilan — pilih yang akan diimpor."

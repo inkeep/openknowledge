@@ -6,6 +6,7 @@ import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { knownRows } from '@inkeep/openknowledge-core/public-api';
 import type { ForwardLinkAssetReference } from '@inkeep/openknowledge-core/schemas/api';
 import { Trans, useLingui } from '@lingui/react/macro';
+import { useQuery } from '@tanstack/react-query';
 import {
   ArrowUpRight,
   ChevronDown,
@@ -51,9 +52,9 @@ import {
   showCreatePageFailure,
   writeCreatedPageHash,
 } from '@/lib/create-page';
-import { useResourceQuery } from '@/lib/data/resource';
-import { backlinks as backlinksResource } from '@/lib/data/resources/backlinks';
-import { forwardLinks } from '@/lib/data/resources/forward-links';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { backlinksReadOptions, forwardLinksReadOptions } from '@/lib/data/graph-reads';
+import { queryClient } from '@/lib/data/query-client';
 import { hashFromDocPath, hashFromFolderPath } from '@/lib/doc-hash';
 import { missingTargetDialogSeed } from '@/lib/doc-paths';
 import {
@@ -61,9 +62,8 @@ import {
   isAllowedExternalLink,
   isPageSchemeAddress,
 } from '@/lib/external-link';
-import { useLinkIndexBuilding } from '@/lib/link-index-building';
+import { isLinkIndexBuilding } from '@/lib/link-index-building';
 import { isShownBrainFileAddress } from '@/lib/own-link-hand-off';
-import { useCloudOfflineRetry } from '@/lib/use-cloud-offline-retry';
 import { cn } from '@/lib/utils';
 
 const INITIAL_VISIBLE = 5;
@@ -260,20 +260,21 @@ function BacklinksSection({
   } = usePageList();
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
+  const scope = useBrainReadScope();
   const {
     data,
     isLoading: fetching,
     error,
-    refetch,
-  } = useResourceQuery(
-    backlinksResource,
-    { enabled: !loading && known && linkedPath !== undefined },
-    linkedPath ?? '',
+  } = useQuery(
+    {
+      ...backlinksReadOptions(scope, linkedPath ?? ''),
+      enabled: !loading && known && linkedPath !== undefined,
+    },
+    queryClient,
   );
   const listingError = linkedPath === undefined ? pageListError : null;
   const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  useCloudOfflineRetry(error, () => void refetch());
-  const building = useLinkIndexBuilding(error, () => void refetch());
+  const building = isLinkIndexBuilding(error);
   const backlinks = data?.items ?? [];
   const isUnresolvable = !loading && pageListError === null && !known && data !== undefined;
   const [expanded, setExpanded] = useState(false);
@@ -374,20 +375,21 @@ function ForwardLinksSection({
   } = usePageList();
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
+  const scope = useBrainReadScope();
   const {
     data,
     isLoading: fetching,
     error,
-    refetch,
-  } = useResourceQuery(
-    forwardLinks,
-    { enabled: !pagesLoading && known && linkedPath !== undefined },
-    linkedPath ?? '',
+  } = useQuery(
+    {
+      ...forwardLinksReadOptions(scope, linkedPath ?? ''),
+      enabled: !pagesLoading && known && linkedPath !== undefined,
+    },
+    queryClient,
   );
   const listingError = linkedPath === undefined ? pageListError : null;
   const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  useCloudOfflineRetry(error, () => void refetch());
-  const building = useLinkIndexBuilding(error, () => void refetch());
+  const building = isLinkIndexBuilding(error);
   const items = data?.items ?? [];
   const links = knownRows(items);
   const hasOnlyUnsupportedLinks = items.length > 0 && links.length === 0;
@@ -626,20 +628,21 @@ function LocalFilesSection({
   } = usePageList();
   const known = isKnownPageOrTextPath({ pages, filePaths, assetPaths }, documentPath);
   const linkedPath = useLinkedFilePath(documentPath, { documentIndex, assetPaths });
+  const scope = useBrainReadScope();
   const {
     data,
     isLoading: fetching,
     error,
-    refetch,
-  } = useResourceQuery(
-    forwardLinks,
-    { enabled: !pagesLoading && known && linkedPath !== undefined },
-    linkedPath ?? '',
+  } = useQuery(
+    {
+      ...forwardLinksReadOptions(scope, linkedPath ?? ''),
+      enabled: !pagesLoading && known && linkedPath !== undefined,
+    },
+    queryClient,
   );
   const listingError = linkedPath === undefined ? pageListError : null;
   const isLoading = fetching || (known && linkedPath === undefined && listingError === null);
-  useCloudOfflineRetry(error, () => void refetch());
-  const building = useLinkIndexBuilding(error, () => void refetch());
+  const building = isLinkIndexBuilding(error);
   const isUnresolvable = !pagesLoading && pageListError === null && !known && data !== undefined;
   const [expanded, setExpanded] = useState(false);
   const [prevPath, setPrevPath] = useState(documentPath);

@@ -121,6 +121,8 @@ export function settingsKeys(accountId: string) {
         targetWorkspaceId,
         audience,
       }),
+    documentAccess: (brainId: string) =>
+      readKey(accountId, ['brains', 'documents', 'access', 'list'], { brainId }),
     brainUsage: (brainId: string) =>
       readKey(accountId, ['brains', 'get'], { brainId, includeUsage: true }),
     planOffers: () => readKey(accountId, ['plans', 'list'], {}),

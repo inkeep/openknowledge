@@ -1,8 +1,10 @@
 import type { AcpCatalogSuccess } from '@inkeep/openknowledge-core/schemas/api';
+import { useQuery } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { useServerServesAgentThreads } from '@/lib/brain-capabilities';
-import { useResourceQuery } from '@/lib/data/resource';
-import { agentCatalog } from '@/lib/data/resources/agent-catalog';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { useBrainReadScope } from '@/lib/data/brain-read-scope';
+import { queryClient } from '@/lib/data/query-client';
 import { desktopHostsAgents } from './agent-host';
 import type { CatalogAgent } from './agent-source';
 import { forgetUnlistedCustomAgents, hydrateRegisteredAgentMeta } from './registered-agents';
@@ -31,17 +33,9 @@ export interface AgentCatalog extends Omit<AcpCatalogSuccess, 'agents'> {
   readonly unavailable?: boolean;
 }
 
-let lastLoggedCatalogError: unknown = null;
-
 export function useAgentCatalogQuery(enabled = true) {
-  const query = useResourceQuery(agentCatalog, { enabled });
-  const { error } = query;
-  useEffect(() => {
-    if (error == null || error === lastLoggedCatalogError) return;
-    lastLoggedCatalogError = error;
-    console.error('[acp-catalog] agent catalog request failed', error);
-  }, [error]);
-  return query;
+  const scope = useBrainReadScope();
+  return useQuery({ ...agentCatalogReadOptions(scope), enabled }, queryClient);
 }
 
 export function useAgentCatalogEnabled(): boolean {

@@ -3,7 +3,7 @@ import { beginCommentDraftSignOut } from '@/comments/comment-draft-lifecycle';
 import { purgeSignedOutCommentDrafts } from '@/comments/comment-draft-sign-out';
 import { signOutBrowser } from '@/components/launcher/web-launcher-data';
 import { accountDeletedWelcomeHref } from '@/components/welcome/welcome';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import type { AccountDeletionPlace } from '@/settings/sections/AccountDeletionSection';
 import { ACCOUNT_WORKSPACES_PATH, accountReturnState, useAccountReturn } from './account-return';
 import { findListedBrain, openBrainPeople } from './brain-people-link';

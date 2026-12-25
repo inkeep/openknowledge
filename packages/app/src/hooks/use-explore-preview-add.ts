@@ -4,6 +4,7 @@ import { findImportedSkill } from '@/hooks/use-skill-directory';
 import { useSkills } from '@/hooks/use-skills';
 import { takeBrainRequestScope } from '@/lib/public-api-client';
 import { importSkill } from '@/lib/skills-api';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 
 export type ExploreAddState =
   | { readonly kind: 'not-added' }
@@ -78,6 +79,11 @@ export function useExplorePreviewAdd({
         ...(res.path === undefined ? {} : { path: res.path }),
         warnings: res.warnings,
       });
+      return;
+    }
+    if (res.unconfirmed) {
+      settle(undefined);
+      showUnconfirmedSkillChange(name);
       return;
     }
     settle({

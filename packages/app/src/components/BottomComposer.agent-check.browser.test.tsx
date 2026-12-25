@@ -22,6 +22,7 @@ import { SettingsPageOpenerContext } from '@/components/settings/settings-page-o
 import { reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
+import { queryClient } from '@/lib/data/query-client';
 
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ systemProvider: null, activePath: null }),
@@ -135,6 +136,7 @@ afterEach(() => {
   releaseDetection?.();
   releaseDetection = undefined;
   cleanup();
+  queryClient.clear();
   query.clear();
   delete window.okDesktop;
   switchBrainScope({ brainPath: null });

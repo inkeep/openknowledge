@@ -1,9 +1,4 @@
-import {
-  SkillDeleteSuccessSchema,
-  SkillFileGetSuccessSchema,
-  SkillGetSuccessSchema,
-  type SkillsListEntry,
-} from '@inkeep/openknowledge-core';
+import type { SkillsListEntry } from '@inkeep/openknowledge-core';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import { useEffect, useReducer } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -12,15 +7,14 @@ import { skillPreviewTabId } from '@/editor/editor-tabs';
 import { dynamicActivate } from '@/lib/activate-locale';
 import { emitSkillsChanged, subscribeToSkillsChanged } from '@/lib/documents-events';
 import { setBrainRuntime } from '@/lib/runtime-profile';
+import {
+  type BrainStandIn,
+  brainSkill,
+  refuse,
+  STAND_IN_FOLDER_ID,
+  serveBrain,
+} from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
-
-vi.mock('@/lib/brain-api-fetch', () => ({
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string, { query }: { query?: Record<string, string> } = {}) =>
-    fetch(`/brain/${operation}?${new URLSearchParams(query).toString()}`, {
-      method: operation === 'delete' ? 'DELETE' : 'GET',
-    }),
-}));
 
 vi.mock('@/components/SkillMarkdownViewer', () => ({
   SkillMarkdownViewer: ({ fileName, text }: { fileName: string; text: string }) => (
@@ -96,14 +90,8 @@ const BRAIN_FILES: Record<string, string> = {
     '---\nname: grill-me\ndescription: Ask hard questions.\n---\nGrill the plan.\n',
 };
 
-interface StoreRequest {
-  readonly method: string;
-  readonly path: string;
-  readonly query: Record<string, string>;
-}
-
 let files: Record<string, string> = {};
-let requests: StoreRequest[] = [];
+let brain: BrainStandIn;
 
 async function refreshList(): Promise<void> {
   skillsState = {
@@ -124,53 +112,32 @@ async function refreshList(): Promise<void> {
   };
 }
 
-function storeRoutes() {
-  return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(String(input), 'http://store.test');
-    const method = init?.method ?? 'GET';
-    const query = Object.fromEntries(url.searchParams);
-    requests.push({ method, path: url.pathname, query });
-    const name = query.name ?? '';
-    const scope = query.scope ?? '';
-    const root = `.claude/skills/${name}`;
-    if (method === 'GET' && url.pathname === '/brain/get')
-      return Response.json(
-        SkillGetSuccessSchema.parse({
-          skill: {
-            name,
-            scope,
-            path: `${root}/SKILL.md`,
-            managed: true,
-            frontmatter: { name, description: 'How to read and write OpenKnowledge projects.' },
-            body: 'Pick the project first.',
-            files: Object.entries(files)
-              .filter(([path]) => path.startsWith(`${root}/`) && !path.endsWith('/SKILL.md'))
-              .map(([path, text]) => ({ path: path.slice(root.length + 1), text })),
-          },
-        }),
-      );
-    if (method === 'GET' && url.pathname === '/brain/fileGet')
-      return Response.json(
-        SkillFileGetSuccessSchema.parse({
-          path: query.path,
-          kind: 'reference',
-          text: files[`${root}/${query.path}`],
-        }),
-      );
-    if (method === 'DELETE' && url.pathname === '/brain/delete') {
-      const folder = (query.path ?? `${root}/SKILL.md`).replace(/SKILL\.md$/, '');
-      const removed = Object.keys(files).filter((path) => path.startsWith(folder));
-      files = Object.fromEntries(Object.entries(files).filter(([path]) => !removed.includes(path)));
-      await refreshList();
-      return Response.json(
-        SkillDeleteSuccessSchema.parse({
-          existed: removed.length > 0,
-          path: `${folder}SKILL.md`,
-          warnings: [],
-        }),
-      );
-    }
-    return Response.json({ title: 'Not served by a project store' }, { status: 404 });
+function readsBehaviorSkill() {
+  const root = '.claude/skills/openknowledge';
+  if (files[`${root}/SKILL.md`] === undefined) return refuse('NOT_FOUND', 'Skill not found.');
+  return {
+    ...brainSkill('openknowledge', {
+      path: `${root}/SKILL.md`,
+      hosts: ['claude'],
+      managed: true,
+      description: 'How to read and write OpenKnowledge projects.',
+    }),
+    files: Object.entries(files)
+      .filter(([path]) => path.startsWith(`${root}/`))
+      .map(([path, text]) => ({ path: path.slice(root.length + 1), text })),
+  };
+}
+
+function serveStore(): void {
+  brain = serveBrain();
+  brain.answer('brains.skills.get', readsBehaviorSkill);
+  brain.answer('brains.skills.delete', async () => {
+    const named = brain.sent('brains.folders.lookup').at(-1)?.url.searchParams.get('path');
+    const kept = Object.entries(files).filter(([path]) => !path.startsWith(`${named}/`));
+    const existed = kept.length < Object.keys(files).length;
+    files = Object.fromEntries(kept);
+    await refreshList();
+    return { existed, skill: null, trashEntry: null };
   });
 }
 
@@ -194,15 +161,13 @@ function viewerText(): string {
 beforeEach(async () => {
   setBrainRuntime(true);
   files = { ...BRAIN_FILES };
-  requests = [];
   openTabs = [PREVIEW_TAB];
   await refreshList();
-  vi.stubGlobal('fetch', storeRoutes());
+  serveStore();
 });
 
 afterEach(() => {
   cleanup();
-  vi.unstubAllGlobals();
   Reflect.deleteProperty(window as object, 'okDesktop');
   closeTab.mockReset();
   closeTabs.mockReset();
@@ -229,7 +194,7 @@ test('a foreign skill preview displays its literal source path in RTL prose and 
   expect(path.innerText).toBe(source);
   expect(getComputedStyle(path).direction).toBe('ltr');
   expect(getComputedStyle(path).unicodeBidi).toBe('isolate');
-  expect(requests.some((request) => request.query.source === source)).toBe(false);
+  expect(brain.requests).toEqual([]);
 });
 
 describe('the behavior skill installed in a store-backed brain', () => {
@@ -243,9 +208,9 @@ describe('the behavior skill installed in a store-backed brain', () => {
     expect(document.body.textContent).toContain('a built-in skill shipped with OpenKnowledge');
     expect(document.body.textContent).toContain("It's read-only.");
     expect(screen.getByText('How to read and write OpenKnowledge projects.')).toBeTruthy();
-    expect(requests.every((r) => r.path === '/brain/get' || r.path === '/brain/fileGet')).toBe(
-      true,
-    );
+    expect([...new Set(brain.requests.map(({ operation }) => operation))]).toEqual([
+      'brains.skills.get',
+    ]);
   });
 
   test('shows the new copy after the project skills change, such as after Update', async () => {
@@ -264,9 +229,8 @@ describe('the behavior skill installed in a store-backed brain', () => {
   });
 
   test('a copy the store cannot read says so instead of showing an empty preview', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ title: 'The skill store is offline.' }, { status: 503 })),
+    brain.answer('brains.skills.get', () =>
+      refuse('SERVICE_UNAVAILABLE', 'The skill store is offline.'),
     );
     renderPreview(undefined, '.codex/skills/openknowledge');
 
@@ -280,10 +244,7 @@ describe('the behavior skill installed in a store-backed brain', () => {
       expect(viewerText()).toBe(BEHAVIOR_SKILL_MD);
     });
 
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => Response.json({ title: 'The skill was removed.' }, { status: 404 })),
-    );
+    brain.answer('brains.skills.get', () => refuse('NOT_FOUND', 'The skill was removed.'));
     act(() => emitSkillsChanged());
 
     expect((await screen.findByRole('alert')).textContent).toContain('The skill was removed.');
@@ -328,17 +289,12 @@ describe('the behavior skill installed in a store-backed brain', () => {
     await waitFor(() => {
       expect(closeTabs.mock.calls.flatMap(([ids]) => ids)).toContain(PREVIEW_TAB);
     });
-    expect(requests.filter((request) => request.method !== 'GET')).toEqual([
-      {
-        method: 'DELETE',
-        path: '/brain/delete',
-        query: {
-          name: 'openknowledge',
-          scope: 'project',
-          path: '.claude/skills/openknowledge/SKILL.md',
-        },
-      },
-    ]);
+    expect(
+      brain.sent('brains.folders.lookup').map(({ url }) => url.searchParams.get('path')),
+    ).toEqual(['.claude/skills/openknowledge']);
+    expect(
+      brain.sent('brains.skills.delete').map(({ url }) => url.searchParams.get('folderId')),
+    ).toEqual([STAND_IN_FOLDER_ID]);
     expect(Object.keys(files).filter((path) => path.includes('openknowledge'))).toEqual([
       '.agents/skills/openknowledge/SKILL.md',
     ]);
@@ -400,14 +356,8 @@ describe('the behavior skill installed in a store-backed brain', () => {
     await waitFor(() => {
       expect(viewerText()).toContain('Pick the project first.');
     });
-    const routes = storeRoutes();
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
-        init?.method === 'DELETE'
-          ? Response.json({ title: 'This project does not admit you.' }, { status: 403 })
-          : routes(input, init),
-      ),
+    brain.answer('brains.skills.delete', () =>
+      refuse('FORBIDDEN', 'This project does not admit you.'),
     );
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove' }));

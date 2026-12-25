@@ -39,7 +39,7 @@ test("the app's Move to .agents for a Global skill reaches the device route and 
   mkdirSync(join(home, '.claude/skills/roamer'));
   writeFileSync(join(home, '.claude/skills/roamer/SKILL.md'), skillMd);
 
-  const result = await installSkill({ scope: 'global', name: 'roamer', source: 'agents' });
+  const result = await installSkill({ scope: 'global', name: 'roamer' });
 
   expect(requested).toEqual(['POST /v1/local/device/skills/roamer/move-to-agents']);
   expect(result).toMatchObject({ ok: true, hosts: ['agents', 'claude'] });
@@ -59,7 +59,7 @@ test('a Global move refused by the device route reaches the app with the reason 
   mkdirSync(join(home, '.agents/skills/twin'), { recursive: true });
   writeFileSync(join(home, '.agents/skills/twin/notes.md'), 'Not a skill.\n');
 
-  const taken = await installSkill({ scope: 'global', name: 'twin', source: 'agents' });
+  const taken = await installSkill({ scope: 'global', name: 'twin' });
 
   expect(taken).toMatchObject({ ok: false, reason: 'name-taken' });
 
@@ -67,7 +67,7 @@ test('a Global move refused by the device route reaches the app with the reason 
   mkdirSync(join(fixtureRoot, 'dotfiles/skills'), { recursive: true });
   symlinkSync(join(fixtureRoot, 'dotfiles'), join(home, '.agents'));
 
-  const linked = await installSkill({ scope: 'global', name: 'twin', source: 'agents' });
+  const linked = await installSkill({ scope: 'global', name: 'twin' });
 
   expect(linked).toMatchObject({ ok: false, reason: 'folder-linked' });
   expect(lstatSync(join(home, '.claude/skills/twin')).isDirectory()).toBe(true);

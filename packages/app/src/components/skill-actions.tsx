@@ -63,6 +63,7 @@ import {
 } from '@/lib/skill-scope';
 import { duplicateSkill, reimportSkillsBulk } from '@/lib/skills-api';
 import { toast } from '@/lib/toast';
+import { showUnconfirmedSkillChange } from '@/lib/unconfirmed-change-toast';
 import { useBrain } from '@/lib/use-brain';
 
 export interface SkillActions {
@@ -100,9 +101,13 @@ export function useSkillActions(): SkillActions {
     const result = await duplicateSkill({
       scope: skill.scope,
       name: skill.name,
-      ...(host === undefined ? {} : { host }),
+      host,
       existingNames,
     });
+    if (!result.ok && result.unconfirmed) {
+      showUnconfirmedSkillChange(skill.name);
+      return;
+    }
     if (!result.ok) {
       const skillName = <EntityName>{skill.name}</EntityName>;
       const detail = <>{result.error}</>;
@@ -147,6 +152,8 @@ export function useSkillActions(): SkillActions {
     const failures = result.results.filter(
       (r) => r.status === 'failed' || r.status === 'not-found',
     );
+    const unconfirmed = result.results.filter(({ status }) => status === 'unconfirmed');
+    for (const { requested } of unconfirmed) showUnconfirmedSkillChange(requested);
     const updated = result.updated;
     const upToDate = result.upToDate;
     if (failures.length > 0) {
@@ -170,7 +177,7 @@ export function useSkillActions(): SkillActions {
         ),
         tone: 'warning',
       });
-    } else {
+    } else if (updated > 0 || unconfirmed.length === 0) {
       toast.show({
         title:
           updated > 0 ? (

@@ -213,8 +213,6 @@
     "src/lib/collaboration-lifecycle.test.ts",
     "src/lib/color-themes.test.ts",
     "src/lib/command-menu-parity.uncached.test.ts",
-    "src/lib/data/resource-rules.test.ts",
-    "src/lib/data/resources/page-headings.test.ts",
     "src/lib/data/use-settings-write.browser.test.tsx",
     "src/lib/document-link.test.ts",
     "src/lib/document-versions-client.test.ts",

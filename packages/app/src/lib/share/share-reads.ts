@@ -13,32 +13,24 @@ import {
   type UnknownVariant,
   workspaceIdentity,
 } from '@inkeep/openknowledge-core/public-api';
-import type { QueryKey } from '@tanstack/react-query';
-import { connectBrainApi } from '@/lib/brain-api-support';
-import {
-  getBrowserBrainPrincipal,
-  isKnownCloudEditor,
-  publicApiBrainId,
-  useIsKnownCloudEditor,
-} from '@/lib/brain-capabilities';
+import { type QueryKey, queryOptions, useQuery } from '@tanstack/react-query';
+import { connectBrainApi, requirePublicApiClient } from '@/lib/brain-api-support';
+import { isKnownCloudEditor, useIsKnownCloudEditor } from '@/lib/brain-capabilities';
 import { APP_CONNECTION_TYPE } from '@/lib/client-version';
+import {
+  type BrainReadScope,
+  brainReadKey,
+  pageBrainReadScope,
+  refuseAnotherBrain,
+  useBrainReadScope,
+} from '@/lib/data/brain-read-scope';
 import type { CloudBrainRef } from '@/lib/data/clients/clients';
 import { configuredClients } from '@/lib/data/clients/installed-clients';
-import { type QueryAnswer, recentQueryAnswer } from '@/lib/data/query-client';
-import { OLDEST_WORKSPACES_FIRST, settingsKeys } from '@/lib/data/settings-keys';
-import { readAllPages, type readWorkspaces } from '@/lib/data/settings-reads';
-import { retryAfterOf, v1Failure } from '@/lib/data/sources';
-import { pageAccountId } from '@/lib/page-account';
+import { channelReadPolicy, queryClient } from '@/lib/data/query-client';
+import { OLDEST_WORKSPACES_FIRST } from '@/lib/data/settings-keys';
+import { readAllPages, readWorkspaces } from '@/lib/data/settings-reads';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
-import {
-  defineResource,
-  loadResource,
-  type ResourceFetchContext,
-  seconds,
-  useResourceQuery,
-} from '../data/resource';
-import { ResourceError } from '../data/resource-error';
 
 type DocumentAccessRead = PublicApiOutputs['brains']['documents']['access']['list'];
 export type DocumentAccessPerson = Exclude<DocumentAccessRead['items'][number], UnknownVariant>;
@@ -61,56 +53,15 @@ export interface DocumentAccess {
 }
 
 const PAGE_LIMIT = 100;
-const SHARE_WORKSPACES_FRESH_MS = seconds(300);
 const CURSOR_RESTARTS = 5;
 
-async function accountRead<T>(
-  context: ResourceFetchContext,
-  procedure: string,
-  read: (api: PublicApiClient, signal: AbortSignal) => Promise<T>,
-): Promise<T> {
-  let retryAfter: number | undefined;
-  const api = await connectPublicApi({
-    validation: 'except-outputs',
-    observe: (response) => {
-      retryAfter = retryAfterOf(response);
-    },
-  });
-  if (api === undefined)
-    throw new ResourceError('No public API client is available in this window', {
-      status: null,
-      source: 'client',
-    });
-  try {
-    return await read(api, context.signal);
-  } catch (error) {
-    if (context.signal.aborted) throw error;
-    throw v1Failure(procedure, error, retryAfter);
-  }
-}
-
-function pageAccountAnswer<T>(
-  keyOf: (accountId: string) => QueryKey,
-  maxAgeMs: number,
-): QueryAnswer<T> | undefined {
-  const accountId = pageAccountId();
-  if (accountId === null || getBrowserBrainPrincipal()?.id !== accountId) return undefined;
-  return recentQueryAnswer<T>(keyOf(accountId), maxAgeMs);
-}
-
-function currentBrainId(): string {
-  const brainId = publicApiBrainId();
-  if (brainId === null)
-    throw new ResourceError('No Cloud brain is open', { status: null, source: 'client' });
-  return brainId;
+function accountApi(): Promise<PublicApiClient> {
+  return requirePublicApiClient(() => connectPublicApi({ validation: 'except-outputs' }));
 }
 
 function restartsFromFirstPage(error: unknown): boolean {
-  const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
-  return classifyPublicApiError(cause).cause === 'LISTING_CHANGED';
+  return classifyPublicApiError(error).cause === 'LISTING_CHANGED';
 }
-
-const ACCESS_LIST_PROCEDURE = 'brains.documents.access.list';
 
 function knownAudience(audience: string): BrainAudience | null {
   return audience === 'team' || audience === 'restricted' ? audience : null;
@@ -123,93 +74,102 @@ function knownGeneralAccess(generalAccess: string): DocumentAccess['generalAcces
 }
 
 async function readAllAccess(
-  context: ResourceFetchContext,
+  scope: BrainReadScope,
   documentId: string,
+  signal: AbortSignal,
 ): Promise<DocumentAccess> {
-  let retryAfter: number | undefined;
-  const { brainId, api } = await connectBrainApi('except-outputs', {
-    observe: (response) => {
-      retryAfter = retryAfterOf(response);
-    },
-  }).catch((error: unknown) => {
-    throw v1Failure(ACCESS_LIST_PROCEDURE, error, undefined);
-  });
-  try {
-    const people: DocumentAccessPerson[] = [];
-    const otherGrants: UnknownVariant[] = [];
-    let first: DocumentAccessRead | null = null;
-    let cursor: string | null = null;
-    do {
-      const page: DocumentAccessRead = await api.brains.documents.access.list(
-        {
-          brainId,
-          documentId,
-          limit: PAGE_LIMIT,
-          ...(cursor === null ? {} : { cursor }),
-        },
-        { signal: context.signal },
-      );
-      if (first === null) first = page;
-      for (const entry of page.items) {
-        if (entry.kind === 'unknown') otherGrants.push(entry);
-        else people.push(entry);
-      }
-      cursor = page.nextCursor;
-    } while (cursor !== null);
-    const generalAccess = knownGeneralAccess(first.generalAccess);
-    return {
-      audience:
-        knownAudience(first.brain.audience) ??
-        (generalAccess === 'workspace' ? 'team' : 'restricted'),
-      generalAccess,
-      generalAccessEtag: first.etag,
-      people,
-      ...(otherGrants.length > 0 ? { otherGrants } : {}),
-    };
-  } catch (error) {
-    if (context.signal.aborted) throw error;
-    throw v1Failure(ACCESS_LIST_PROCEDURE, error, retryAfter);
-  }
+  refuseAnotherBrain(scope);
+  const { brainId, api } = await connectBrainApi('except-outputs');
+  const people: DocumentAccessPerson[] = [];
+  const otherGrants: UnknownVariant[] = [];
+  let first: DocumentAccessRead | null = null;
+  let cursor: string | null = null;
+  do {
+    const page: DocumentAccessRead = await api.brains.documents.access.list(
+      {
+        brainId,
+        documentId,
+        limit: PAGE_LIMIT,
+        ...(cursor === null ? {} : { cursor }),
+      },
+      { signal },
+    );
+    if (first === null) first = page;
+    for (const entry of page.items) {
+      if (entry.kind === 'unknown') otherGrants.push(entry);
+      else people.push(entry);
+    }
+    cursor = page.nextCursor;
+  } while (cursor !== null);
+  const generalAccess = knownGeneralAccess(first.generalAccess);
+  return {
+    audience:
+      knownAudience(first.brain.audience) ??
+      (generalAccess === 'workspace' ? 'team' : 'restricted'),
+    generalAccess,
+    generalAccessEtag: first.etag,
+    people,
+    ...(otherGrants.length > 0 ? { otherGrants } : {}),
+  };
 }
 
 async function currentAccess(
-  context: ResourceFetchContext,
+  scope: BrainReadScope,
   documentId: string,
+  signal: AbortSignal,
 ): Promise<DocumentAccess> {
   for (let restart = 0; ; restart += 1) {
     try {
-      return await readAllAccess(context, documentId);
+      return await readAllAccess(scope, documentId, signal);
     } catch (error) {
-      if (restart === CURSOR_RESTARTS || !restartsFromFirstPage(error) || context.signal.aborted)
+      if (restart === CURSOR_RESTARTS || !restartsFromFirstPage(error) || signal.aborted)
         throw error;
     }
   }
 }
 
-export const documentAccess = defineResource({
-  name: 'document-access',
-  version: 1,
-  scope: 'project',
-  fresh: seconds(30),
-  channels: ['project-authorization'],
-  fetch: (context, documentId: string) => currentAccess(context, documentId),
-});
+export function documentAccessReadOptions(scope: BrainReadScope, documentId: string) {
+  return queryOptions({
+    ...channelReadPolicy(['project-authorization']),
+    queryKey: brainReadKey(scope, ['brains', 'documents', 'access', 'list'], {
+      brainId: scope.brainId,
+      documentId,
+    }),
+    queryFn: ({ signal }) => currentAccess(scope, documentId, signal),
+    staleTime: 30_000,
+  });
+}
 
-export const documentInvitations = defineResource({
-  name: 'document-invitations',
-  version: 1,
-  scope: 'project',
-  fresh: seconds(30),
-  channels: ['project-authorization'],
-  fetch: async (context, documentId: string): Promise<readonly PendingFileInvitation[]> => {
-    const brainId = currentBrainId();
-    const brain = await loadShareBrain();
-    if (brain === undefined)
-      throw new ResourceError('No Cloud brain is open', { status: null, source: 'client' });
-    return accountRead(context, 'workspaces.invitations.list', async (api, signal) => {
+const INVITATIONS_LIST = ['workspaces', 'invitations', 'list'];
+
+export function documentInvitationsKey(scope: BrainReadScope, documentId: string): QueryKey {
+  return brainReadKey(scope, INVITATIONS_LIST, {
+    brainId: scope.brainId,
+    kind: 'document',
+    documentId,
+  });
+}
+
+export function documentInvitationsReadOptions(
+  scope: BrainReadScope,
+  { workspaceId, documentId }: { readonly workspaceId: string; readonly documentId: string },
+) {
+  const { brainId } = scope;
+  return queryOptions({
+    ...channelReadPolicy(['project-authorization']),
+    queryKey: brainReadKey(scope, INVITATIONS_LIST, {
+      workspaceId,
+      brainId,
+      kind: 'document',
+      status: 'pending',
+      documentId,
+    }),
+    queryFn: async ({ signal }): Promise<readonly PendingFileInvitation[]> => {
+      if (brainId === null) throw new Error('No Cloud brain is open');
+      const api = await accountApi();
       const { items } = await readAllPages(
         paginate((input) => api.workspaces.invitations.list(input, { signal }), {
-          workspaceId: brain.workspaceId,
+          workspaceId,
           brainId,
           kind: 'document' as const,
           status: 'pending' as const,
@@ -218,46 +178,45 @@ export const documentInvitations = defineResource({
         }),
       );
       return items.filter((item): item is PendingFileInvitation => item.kind === 'document');
-    });
-  },
-});
-
-function readShareBrain(
-  context: ResourceFetchContext,
-  includeUsage: boolean,
-): Promise<ShareBrainRead> {
-  const brainId = currentBrainId();
-  return accountRead(context, 'brains.get', (api, signal) =>
-    api.brains
-      .get(includeUsage ? { brainId, includeUsage } : { brainId }, { signal })
-      .then((brain) => decodedShareBrain(onlyCloudBrain(brain))),
-  );
+    },
+    staleTime: 30_000,
+  });
 }
 
-export const shareBrain = defineResource({
-  name: 'share-project',
-  version: 1,
-  scope: 'project',
-  fresh: seconds(60),
-  channels: ['project-authorization'],
-  fetch: (context) => readShareBrain(context, false),
-});
-
-export const shareBrainWithUsage = defineResource({
-  name: 'share-project-with-usage',
-  version: 1,
-  scope: 'project',
-  fresh: seconds(60),
-  channels: ['project-authorization', 'capacity'],
-  fetch: (context) => readShareBrain(context, true),
-});
+export function shareBrainReadOptions(
+  scope: BrainReadScope,
+  { includeUsage }: { readonly includeUsage: boolean },
+) {
+  const { brainId } = scope;
+  return queryOptions({
+    ...channelReadPolicy(
+      includeUsage ? ['project-authorization', 'capacity'] : ['project-authorization'],
+    ),
+    queryKey: brainReadKey(scope, ['brains', 'get'], {
+      brainId,
+      ...(includeUsage ? { includeUsage } : {}),
+      unreadableCapabilities: 'kept',
+    }),
+    queryFn: async ({ signal }): Promise<ShareBrainRead> => {
+      if (brainId === null) throw new Error('No Cloud brain is open');
+      const api = await accountApi();
+      const input = includeUsage ? { brainId, includeUsage } : { brainId };
+      return decodedShareBrain(onlyCloudBrain(await api.brains.get(input, { signal })));
+    },
+    staleTime: 60_000,
+  });
+}
 
 export function useShareBrain({ enabled }: { readonly enabled: boolean }) {
-  return useResourceQuery(useIsKnownCloudEditor() ? shareBrainWithUsage : shareBrain, { enabled });
+  const scope = useBrainReadScope();
+  const includeUsage = useIsKnownCloudEditor();
+  return useQuery({ ...shareBrainReadOptions(scope, { includeUsage }), enabled }, queryClient);
 }
 
-export function loadShareBrain() {
-  return loadResource(isKnownCloudEditor() ? shareBrainWithUsage : shareBrain, {});
+export function loadShareBrain(): Promise<ShareBrainRead> {
+  return queryClient.query(
+    shareBrainReadOptions(pageBrainReadScope(), { includeUsage: isKnownCloudEditor() }),
+  );
 }
 
 function decodedShareBrain(brain: CloudBrain): ShareBrainRead {
@@ -305,41 +264,29 @@ export async function loadCloudBrainShareAddress(
   return { brain: brainRead, workspaces: shareWorkspaceEntries(workspaces.items) };
 }
 
-export const shareWorkspaces = defineResource({
-  name: 'share-workspaces',
-  version: 1,
-  scope: 'account',
-  fresh: SHARE_WORKSPACES_FRESH_MS,
-  initial: () => {
-    const answer = pageAccountAnswer<Awaited<ReturnType<typeof readWorkspaces>>>(
-      (accountId) => settingsKeys(accountId).workspaces(),
-      SHARE_WORKSPACES_FRESH_MS,
-    );
-    if (answer === undefined) return undefined;
-    const { items, otherWorkspaces = [] } = answer.data;
-    return {
-      data: shareWorkspaceEntries([...items, ...otherWorkspaces]),
-      answeredAt: answer.answeredAt,
-    };
-  },
-  fetch: (context): Promise<readonly WorkspaceEntry[]> =>
-    accountRead(context, 'workspaces.list', async (api, signal) => {
-      const { items } = await readAllPages(
-        paginate((input) => api.workspaces.list(input, { signal }), {
-          limit: PAGE_LIMIT,
-          ...OLDEST_WORKSPACES_FIRST,
-        }),
-      );
-      return shareWorkspaceEntries(items);
-    }),
-});
+type WorkspaceList = Awaited<ReturnType<typeof readWorkspaces>>;
+
+function shownShareWorkspaces({ items, otherWorkspaces = [] }: WorkspaceList) {
+  return shareWorkspaceEntries([...items, ...otherWorkspaces]);
+}
+
+export function shareWorkspacesReadOptions(scope: BrainReadScope) {
+  return queryOptions({
+    queryKey: brainReadKey(scope, ['workspaces', 'list'], {}),
+    queryFn: async ({ signal }) =>
+      readWorkspaces(
+        {
+          accountApi: await requirePublicApiClient(() =>
+            connectPublicApi({ validation: 'full', cache: 'no-store' }),
+          ),
+        },
+        signal,
+      ),
+    select: shownShareWorkspaces,
+    staleTime: 300_000,
+  });
+}
 
 export async function shareAccountClients(): Promise<{ readonly accountApi: PublicApiClient }> {
-  const accountApi = await connectPublicApi({ validation: 'except-outputs' });
-  if (accountApi === undefined)
-    throw new ResourceError('No public API client is available in this window', {
-      status: null,
-      source: 'client',
-    });
-  return { accountApi };
+  return { accountApi: await accountApi() };
 }

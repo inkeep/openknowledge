@@ -3,12 +3,9 @@ import {
   unwrapFrontmatterFences,
 } from '@inkeep/openknowledge-core/extensions/frontmatter';
 import { extractFrontmatterTags } from '@inkeep/openknowledge-core/frontmatter/tags';
-import { classifyPublicApiError } from '@inkeep/openknowledge-core/public-api';
-import { BrainApiUnavailableError } from '@/lib/brain-api-support';
-import { hasLinkGraph } from '@/lib/brain-capabilities';
-import { getBrainScopeGeneration, registerBrainScopeReset } from '@/lib/brain-scope';
+import { queryOptions, skipToken } from '@tanstack/react-query';
+import { type BrainReadScope, brainReadKey } from '@/lib/data/brain-read-scope';
 import { readDocumentContent } from '@/lib/document-content-client';
-import { countBacklinks } from '@/lib/link-graph-client';
 import { isPagePath } from '@/lib/listed-entry';
 import { extractDocExcerpt, extractSourceExcerpt } from './doc-excerpt.ts';
 
@@ -22,7 +19,7 @@ export interface InternalDocPreview {
   excerpt?: string;
 }
 
-export interface InternalDocContentFields {
+interface InternalDocContentFields {
   tags: string[];
   excerpt: string;
 }
@@ -52,102 +49,16 @@ export function deriveContentFields(
   };
 }
 
-export const CONTENT_CACHE_MAX_ENTRIES = 128;
-
-const contentCache = new Map<string, string>();
-const backlinkCountCache = new Map<string, number>();
-const inflightContent = new Map<string, Promise<string | null>>();
-const inflightBacklink = new Map<string, Promise<number | null>>();
-
-registerBrainScopeReset(() => {
-  contentCache.clear();
-  backlinkCountCache.clear();
-  inflightContent.clear();
-  inflightBacklink.clear();
-});
-
-function fetchDocContent(documentPath: string): Promise<string | null> {
-  return readDocumentContent(documentPath, 'link-preview');
-}
-
-async function fetchBacklinkCount(documentPath: string): Promise<number | null> {
-  return (await countBacklinks([documentPath])).get(documentPath) ?? null;
-}
-
-export function loadDocContent(documentPath: string): Promise<string | null> {
-  const cached = contentCache.get(documentPath);
-  if (cached !== undefined) {
-    contentCache.delete(documentPath);
-    contentCache.set(documentPath, cached);
-    return Promise.resolve(cached);
-  }
-  const existing = inflightContent.get(documentPath);
-  if (existing) return existing;
-  const scopeGeneration = getBrainScopeGeneration();
-  const promise = (async () => {
-    try {
-      const content = await fetchDocContent(documentPath);
-      if (content === null || scopeGeneration !== getBrainScopeGeneration()) return null;
-      contentCache.set(documentPath, content);
-      while (contentCache.size > CONTENT_CACHE_MAX_ENTRIES) {
-        const oldest = contentCache.keys().next().value;
-        if (oldest === undefined) break;
-        contentCache.delete(oldest);
-      }
-      return content;
-    } catch (err) {
-      if (err instanceof BrainApiUnavailableError) return null;
-      const failure = classifyPublicApiError(err);
-      if (failure.kind !== 'aborted') {
-        console.warn(
-          '[link-preview] internal doc read failed:',
-          failure.kind,
-          failure.status ?? (err instanceof Error ? err.message : String(err)),
-        );
-      }
-      return null;
-    } finally {
-      inflightContent.delete(documentPath);
-    }
-  })();
-  inflightContent.set(documentPath, promise);
-  return promise;
-}
-
-export function loadBacklinkCount(documentPath: string): Promise<number | null> {
-  if (!hasLinkGraph()) return Promise.resolve(null);
-  const cached = backlinkCountCache.get(documentPath);
-  if (cached !== undefined) {
-    backlinkCountCache.delete(documentPath);
-    backlinkCountCache.set(documentPath, cached);
-    return Promise.resolve(cached);
-  }
-  const existing = inflightBacklink.get(documentPath);
-  if (existing) return existing;
-  const scopeGeneration = getBrainScopeGeneration();
-  const promise = (async () => {
-    try {
-      const count = await fetchBacklinkCount(documentPath);
-      if (count === null || scopeGeneration !== getBrainScopeGeneration()) return null;
-      backlinkCountCache.set(documentPath, count);
-      while (backlinkCountCache.size > CONTENT_CACHE_MAX_ENTRIES) {
-        const oldest = backlinkCountCache.keys().next().value;
-        if (oldest === undefined) break;
-        backlinkCountCache.delete(oldest);
-      }
-      return count;
-    } catch (err) {
-      if (!(err instanceof Error) || err.name !== 'AbortError') {
-        console.warn(
-          '[link-preview] backlink-count read failed:',
-          err instanceof Error ? err.message : String(err),
-        );
-      }
-      return null;
-    } finally {
-      inflightBacklink.delete(documentPath);
-    }
-  })();
-  inflightBacklink.set(documentPath, promise);
-  return promise;
+export function previewTextReadOptions(scope: BrainReadScope, documentPath: string | null) {
+  return queryOptions({
+    queryKey: brainReadKey(scope, ['brains', 'documents', 'content', 'lookup'], {
+      brainId: scope.brainId,
+      path: documentPath,
+    }),
+    queryFn:
+      documentPath === null
+        ? skipToken
+        : ({ signal }) => readDocumentContent(documentPath, 'link-preview', { signal }),
+    meta: { diagnostic: 'link-preview' },
+  });
 }

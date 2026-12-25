@@ -1,8 +1,9 @@
-import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { onlineManager, QueryClientProvider } from '@tanstack/react-query';
 import { act, screen, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Button } from '@/components/ui/base-button';
+import { createQueryClient } from '@/lib/data/query-client';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { SettingsActionRow } from './settings-action-row';
 import { SettingsSavedCheck, SettingsStatusLine } from './settings-row';
@@ -47,7 +48,7 @@ function mount(
     );
   }
   renderWithI18n(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={createQueryClient()}>
       <Row label="First operation" />
       <Row label="Second operation" />
     </QueryClientProvider>,

@@ -3,8 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { expectPageListDoublesToConform } from '@/components/page-list-contract.test-helper';
 import { pageListDouble } from '@/components/page-list-double.test-helper';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
+import { linkGraphReadOptions } from '@/lib/data/graph-reads';
 import { readLinkGraph } from '@/lib/link-graph-client';
-import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { brainApiQuery, brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
 vi.mock('@/components/PageListContext', () => {
@@ -16,7 +18,7 @@ vi.mock(import('@/lib/link-graph-client'), { spy: true });
 
 const { GraphPanel } = await import('./GraphPanel');
 const { queryClient } = await import('@/lib/data/query-client');
-const { invalidateChannelResources } = await import('@/lib/data/resource');
+const { refreshChannelReads } = await import('@/lib/data/query-client');
 
 let builtinReferenced = true;
 let graphFailure: Error | null = null;
@@ -158,6 +160,25 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
   });
 
+  test('opening the list from the expanded graph uses the whole graph already read', async () => {
+    renderWithI18n(<GraphPanel activePath="docs/Active.md" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Expand graph' }));
+    const wholeGraphReads = () =>
+      vi
+        .mocked(fetch)
+        .mock.calls.filter(
+          ([input]) =>
+            brainApiRoute(input) === 'links/graph' && brainApiQuery(input).get('path') === null,
+        ).length;
+    await vi.waitFor(() => expect(wholeGraphReads()).toBe(1));
+    await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
+
+    await userEvent.click(screen.getByRole('button', { name: mode }));
+
+    await screen.findByRole('button', { name: /Team guide/ });
+    expect(wholeGraphReads()).toBe(1);
+  });
+
   test('keeps an empty list empty without a skill failure notice', async () => {
     listEntries = [];
     graphFailure = new Error('Graph classification unavailable');
@@ -183,11 +204,12 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         { status: 500 },
       ),
     );
-    invalidateChannelResources(['graph']);
+    refreshChannelReads(['graph']);
     await vi.waitFor(() =>
       expect(
         queryClient.getQueryCache().findAll({
-          predicate: (query) => query.meta?.diagnostic === 'fullscreen-graph-skills',
+          queryKey: linkGraphReadOptions(pageBrainReadScope(), null).queryKey,
+          exact: true,
         })[0]?.state.status,
       ).toBe('error'),
     );
@@ -254,13 +276,13 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
     expect(screen.getByRole('button', { name: /Destination/ })).toBeTruthy();
 
     builtinReferenced = false;
-    invalidateChannelResources(['graph']);
+    refreshChannelReads(['graph']);
     await waitFor(() => {
       expect(screen.queryByRole('button', { name: /Referenced builtin/ })).toBeNull();
     });
 
     builtinReferenced = true;
-    invalidateChannelResources(['files']);
+    refreshChannelReads(['files']);
     await screen.findByRole('button', { name: /Referenced builtin/ });
   });
 
@@ -334,7 +356,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       if (
         event.type !== 'updated' ||
         event.action.type !== 'error' ||
-        event.query.meta?.diagnostic !== 'fullscreen-graph-skills'
+        event.query.meta?.diagnostic !== 'link-graph'
       )
         return;
       unsubscribe();
@@ -349,7 +371,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
         ),
       );
       await act(async () => {
-        invalidateChannelResources(['graph']);
+        refreshChannelReads(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBefore + 2));
       });
       expect(screen.getByRole('button', { name: 'Retrying' })).toBe(document.activeElement);
@@ -393,7 +415,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       graphResponse = background.promise;
       screen.getByRole('button', { name: 'Try again' }).focus();
       await act(async () => {
-        invalidateChannelResources(['graph']);
+        refreshChannelReads(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeBackground + 1));
       });
       const backgroundRetry = screen.getByRole('button', { name: 'Try again' });
@@ -417,7 +439,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       const requestsBeforeManual = graphRequestCount();
       if (joinBackground) {
         await act(async () => {
-          invalidateChannelResources(['graph']);
+          refreshChannelReads(['graph']);
           await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeManual + 1));
         });
       }
@@ -433,7 +455,7 @@ describe.each(['Hubs', 'Orphans'])('fullscreen %s', (mode) => {
       graphResponse = replacement.promise;
       const requestsBeforeReplacement = graphRequestCount();
       await act(async () => {
-        invalidateChannelResources(['graph']);
+        refreshChannelReads(['graph']);
         await vi.waitFor(() => expect(graphRequestCount()).toBe(requestsBeforeReplacement + 1));
       });
       expect(screen.getByRole('button', { name: 'Retrying' })).toBe(retrying);

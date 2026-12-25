@@ -18,7 +18,7 @@ import {
   parseCloudSignInMethods,
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { isUnauthorized } from '@/components/launcher/web-launcher-data';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { connectPublicApi } from '@/lib/public-api-client';
 import { parseEmailAddress } from './email-code-state';
 import { parseResumeTarget, type ResumeLocation, resumeHref } from './resume-target-state';

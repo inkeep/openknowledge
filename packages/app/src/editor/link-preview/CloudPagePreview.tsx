@@ -1,10 +1,6 @@
 import type { CloudAccountRef } from '@inkeep/openknowledge-core/names';
 import { extractPageTitle } from '@inkeep/openknowledge-core/page-title';
-import {
-  classifyPublicApiError,
-  createPublicApiClient,
-  publicApiResponseIssueFields,
-} from '@inkeep/openknowledge-core/public-api';
+import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { type ReactElement, useId, useState, useSyncExternalStore } from 'react';
 import { Tooltip, TooltipTrigger } from '@/components/ui/base-tooltip';
@@ -15,29 +11,11 @@ import { queryClient } from '@/lib/data/query-client';
 import { accountRoot } from '@/lib/data/query-roots';
 import { isPagePath } from '@/lib/listed-entry';
 import { useActivePageAccountId } from '@/lib/page-account';
-import { publicApiCall, warnUnreadablePublicApiResponse } from '@/lib/public-api-failure';
 import { cloudPageLinkTarget } from './cloud-page-link-target';
 import { InternalDocPreviewCard, InternalDocPreviewTooltipContent } from './InternalDocPreviewCard';
 import { deriveContentFields, deriveFolderPath } from './internal-doc-preview';
 
-const READ_DOCUMENT = publicApiCall((api) => api.brains.documents.content.lookup);
-
 type CloudPageTarget = NonNullable<ReturnType<typeof cloudPageLinkTarget>>;
-
-function reportUnreadable(procedure: string) {
-  return (error: unknown): never => {
-    const { kind, status } = classifyPublicApiError(error);
-    if (kind === 'malformed-response') {
-      warnUnreadablePublicApiResponse(
-        'link-preview',
-        procedure,
-        status ?? null,
-        publicApiResponseIssueFields(error),
-      );
-    }
-    throw error;
-  };
-}
 
 function linkedPagePreviewOptions({
   account,
@@ -63,7 +41,6 @@ function linkedPagePreviewOptions({
     ],
     gcTime: 0,
     staleTime: 'static',
-    networkMode: 'offlineFirst',
     retry: false,
     queryFn: async ({ signal }) => {
       const transport = configuredClients().account(account).transport;
@@ -75,10 +52,10 @@ function linkedPagePreviewOptions({
         fetch: (url, init) => transport.fetch(url, { ...init, cache: 'no-store' }),
       });
       const lifetime = AbortSignal.any([signal, openedIn]);
-      const doc = await READ_DOCUMENT.select(api)(
+      const doc = await api.brains.documents.content.lookup(
         { brainId: brain, path },
         { signal: lifetime },
-      ).catch(reportUnreadable(READ_DOCUMENT.procedure));
+      );
       lifetime.throwIfAborted();
       const { document } = doc;
       if (!isPagePath(document.path)) return null;

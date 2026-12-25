@@ -20,7 +20,7 @@ import {
   setDeleteUndo,
   type TrashedItem,
 } from '@/lib/content-trash';
-import { invalidateChannelResources } from '@/lib/data/resource';
+import { refreshChannelReads } from '@/lib/data/query-client';
 import {
   SETTINGS_API_ACCOUNT,
   type SettingsApiBrainSeed,
@@ -356,12 +356,12 @@ describe('the trash page', () => {
     expect(await screen.findByRole('alertdialog', { name: 'Empty the trash?' })).toBeVisible();
 
     items = [EXPLAINERS, { kind: 'bundle', path: 'other' }];
-    act(() => invalidateChannelResources(['files']));
+    act(() => refreshChannelReads(['files']));
     expect(await screen.findByText(/cannot read the server's answer/)).toBeVisible();
     await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
     items = [EXPLAINERS, LIMIT_WARNINGS];
-    act(() => invalidateChannelResources(['files']));
+    act(() => refreshChannelReads(['files']));
     expect(await screen.findByText('limit-warnings')).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog')).toBeNull();
 
@@ -393,7 +393,7 @@ describe('the trash page', () => {
     await sent.promise;
 
     items = [EXPLAINERS, { kind: 'bundle', path: 'other' }];
-    act(() => invalidateChannelResources(['files']));
+    act(() => refreshChannelReads(['files']));
     expect(await screen.findByText(/cannot read the server's answer/)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog', { name: 'Empty the trash?' })).toBe(dialog);
 
@@ -418,7 +418,7 @@ describe('the trash page', () => {
     expect(await within(dialog).findByText(failed)).toBeVisible();
 
     items = [EXPLAINERS, { kind: 'bundle', path: 'other' }];
-    act(() => invalidateChannelResources(['files']));
+    act(() => refreshChannelReads(['files']));
     expect(await screen.findByText(/cannot read the server's answer/)).toBeInTheDocument();
     expect(screen.queryByRole('alertdialog', { name: 'Empty the trash?' })).toBe(dialog);
     expect(within(dialog).getByText(failed)).toBeVisible();
@@ -475,7 +475,7 @@ describe('the trash page', () => {
     expect(await rowNames()).toEqual(['explainers · 6 itemsFolder · from research/']);
 
     trashOf(h.fake, FOLDER).entries.push(LIMIT_WARNINGS);
-    act(() => invalidateChannelResources(['files']));
+    act(() => refreshChannelReads(['files']));
 
     await vi.waitFor(async () =>
       expect(await rowNames()).toEqual([

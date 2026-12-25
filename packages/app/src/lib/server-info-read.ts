@@ -1,10 +1,16 @@
 import {
+  type BrainServer,
   type BrainServerStatus,
   classifyPublicApiError,
   type PublicApiErrorClassification,
 } from '@inkeep/openknowledge-core/public-api';
-import { registerBrainScopeReset } from './brain-scope';
-import { readShownBrainServerStatus } from './brain-server-facts';
+import { queryOptions } from '@tanstack/react-query';
+import { readShownBrainServer, readShownBrainServerStatus } from './brain-server-facts';
+import { type BrainReadScope, brainReadKey, pageBrainReadScope } from './data/brain-read-scope';
+import { queryClient } from './data/query-client';
+
+const STATUS_TIMEOUT_MS = 5_000;
+const OPENING_READ_REUSE_MS = 5_000;
 
 interface ServerInfoProblem {
   readonly event: 'ok-server-info-unavailable';
@@ -54,54 +60,55 @@ export function readServerStatus(signal?: AbortSignal): Promise<ServerRead<Brain
   return settleServerRead(
     () =>
       readShownBrainServerStatus(
-        AbortSignal.any([AbortSignal.timeout(5000), ...(signal ? [signal] : [])]),
+        AbortSignal.any([AbortSignal.timeout(STATUS_TIMEOUT_MS), ...(signal ? [signal] : [])]),
       ),
     signal,
   );
 }
 
-const OPENING_READ_REUSE_MS = 5_000;
-
-interface OpeningRead {
-  readonly answer: Promise<ServerRead<BrainServerStatus>>;
-  answeredAt: number | null;
+export function brainServerReadOptions(scope: BrainReadScope) {
+  return queryOptions({
+    queryKey: brainReadKey(scope, ['brains', 'server', 'get'], { brainId: scope.brainId }),
+    queryFn: ({ signal }) => readShownBrainServer(signal),
+    staleTime: OPENING_READ_REUSE_MS,
+    retry: false,
+  });
 }
 
-let opening: OpeningRead | null = null;
-
-function openingRead(): OpeningRead {
-  if (
-    opening !== null &&
-    (opening.answeredAt === null || Date.now() - opening.answeredAt < OPENING_READ_REUSE_MS)
-  )
-    return opening;
-  const read: OpeningRead = {
-    answer: readServerStatus().then((answer) => {
-      if (opening !== read) return answer;
-      if (answer.outcome === 'answered') read.answeredAt = Date.now();
-      else opening = null;
-      return answer;
+export function brainServerStatusReadOptions(scope: BrainReadScope) {
+  return queryOptions({
+    queryKey: brainReadKey(scope, ['brains', 'server', 'status', 'get'], {
+      brainId: scope.brainId,
     }),
-    answeredAt: null,
-  };
-  opening = read;
-  return read;
+    queryFn: () => readShownBrainServerStatus(AbortSignal.timeout(STATUS_TIMEOUT_MS)),
+    staleTime: OPENING_READ_REUSE_MS,
+    retry: false,
+  });
+}
+
+export function readOpeningServer(): Promise<BrainServer> {
+  return queryClient.query(brainServerReadOptions(pageBrainReadScope()));
+}
+
+export function keepOpeningServer(facts: BrainServer): void {
+  queryClient.setQueryData(brainServerReadOptions(pageBrainReadScope()).queryKey, facts);
 }
 
 export function readOpeningServerStatus(): Promise<ServerRead<BrainServerStatus>> {
-  return openingRead().answer;
+  const options = brainServerStatusReadOptions(pageBrainReadScope());
+  return settleServerRead(() => queryClient.query(options));
 }
 
-export function takeOpeningServerStatus(): Promise<ServerRead<BrainServerStatus>> {
-  const read = openingRead();
-  void read.answer.then(() => {
-    if (opening === read) opening = null;
-  });
-  return read.answer;
+export async function takeOpeningServer(): Promise<ServerRead<BrainServer>> {
+  const options = brainServerReadOptions(pageBrainReadScope());
+  const read = await settleServerRead(() => queryClient.query(options));
+  queryClient.removeQueries({ queryKey: options.queryKey, exact: true });
+  return read;
 }
 
-export function forgetOpeningServerStatus(): void {
-  opening = null;
+export async function takeOpeningServerStatus(): Promise<ServerRead<BrainServerStatus>> {
+  const options = brainServerStatusReadOptions(pageBrainReadScope());
+  const read = await settleServerRead(() => queryClient.query(options));
+  queryClient.removeQueries({ queryKey: options.queryKey, exact: true });
+  return read;
 }
-
-registerBrainScopeReset(forgetOpeningServerStatus);

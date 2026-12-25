@@ -25,6 +25,7 @@ import { __resetBrainRuntimeForTests, setBrainRuntime } from '@/lib/runtime-prof
 import answers from '@/lib/skill-write-answers.json';
 import { toast } from '@/lib/toast';
 import { brainApiRoute } from '@/test-utils/brain-api-fetch.test-helper';
+import { refuse } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n as render } from '../../tests/foundation/render-with-i18n.test-helper';
 
 function workspaceWith(
@@ -78,20 +79,6 @@ vi.doMock('@/hooks/use-skills', () => ({
   useSkills: () => ({ status: 'loading' }),
   whenSkillsListContains,
 }));
-let answersAsProblems = false;
-vi.doMock('@/lib/brain-api-fetch', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/brain-api-fetch')>();
-  return {
-    ...actual,
-    callBrainSkills: (
-      operation: Parameters<typeof actual.callBrainSkills>[0],
-      request: Parameters<typeof actual.callBrainSkills>[1] = {},
-    ) =>
-      answersAsProblems
-        ? fetch(`brain:${operation}`, { method: 'POST', body: JSON.stringify(request.body) })
-        : actual.callBrainSkills(operation, request),
-  };
-});
 
 const { useRenameSkill } = await import('@/components/ManagedArtifactProperties');
 const { SkillFileRenameDialog } = await import('@/components/SkillFileRenameDialog');
@@ -112,8 +99,10 @@ function resetSpies() {
 }
 
 describe('useRenameSkill busy-mark bracketing', () => {
-  const refusal = (status: number, problem: Record<string, string | boolean | string[]>) => () =>
-    Promise.resolve(Response.json({ ...problem, title: 'storage diagnostic' }, { status }));
+  const refusal =
+    (...refused: Parameters<typeof refuse>) =>
+    () =>
+      Promise.resolve(refuse(...refused));
   const recorded = (reply: { status: number; body: object }) => () =>
     Promise.resolve(Response.json(reply.body, { status: reply.status }));
   const deviceRefused = (message: string) =>
@@ -136,7 +125,6 @@ describe('useRenameSkill busy-mark bracketing', () => {
   });
   const deviceRename = 'POST /v1/local/device/skills/old-name/rename';
   const cloudPage = '/projects/12345678-1234-4234-8234-123456789012#/docs/note';
-  const unanswered = () => Promise.reject(new TypeError('Failed to fetch'));
   const notRenamed = "Couldn't rename old-name to new-name.";
   const laterStep = "old-name was renamed to new-name, but a later step didn't finish.";
 
@@ -153,15 +141,14 @@ describe('useRenameSkill busy-mark bracketing', () => {
     moveSkill.mockImplementation(actual.moveSkill);
     const send = vi.fn<typeof fetch>(answer);
     vi.stubGlobal('fetch', send);
-    answersAsProblems = transport === undefined && page === undefined;
     const previousUrl = window.location.href;
     if (page !== undefined) window.history.replaceState(null, '', page);
     if (transport !== undefined) setBrainRuntime(true);
     const device = transport === 'machine' ? serveDeviceSkills() : undefined;
     device?.answerLocal('device.skills.rename', answer);
-    if (transport === 'project') setBrowserBrainId('12345678-1234-4234-8234-123456789012');
+    if (transport === undefined || transport === 'project')
+      setBrowserBrainId('12345678-1234-4234-8234-123456789012');
     onTestFinished(() => {
-      answersAsProblems = false;
       setBrowserBrainId(null);
       __resetBrainRuntimeForTests();
       window.history.replaceState(null, '', previousUrl);
@@ -176,18 +163,12 @@ describe('useRenameSkill busy-mark bracketing', () => {
   test.each([
     {
       cause: 'a taken name',
-      answer: refusal(409, { type: 'urn:openknowledge:error:document-already-exists' }),
+      answer: refusal('DOCUMENT_ALREADY_EXISTS', 'storage diagnostic'),
       title: 'The name new-name is already taken, so choose another name for old-name.',
       description: '',
     },
     {
-      cause: 'raw route folders kept',
-      answer: recorded(answers.rawKept),
-      title: 'Only some copies of old-name were renamed to new-name. The others kept the old name.',
-      description: '',
-    },
-    {
-      cause: 'public API folders kept',
+      cause: 'folders that kept the old name',
       transport: 'project',
       page: cloudPage,
       answer: recorded(answers.publicKept),
@@ -196,20 +177,24 @@ describe('useRenameSkill busy-mark bracketing', () => {
     },
     {
       cause: 'an unexplained refusal',
-      answer: refusal(500, { type: 'urn:openknowledge:error:internal' }),
+      answer: refusal('INTERNAL_SERVER_ERROR', 'storage diagnostic'),
       title: notRenamed,
       description: 'Try again.',
     },
     {
       cause: 'an outdated app',
-      answer: refusal(409, { type: 'urn:openknowledge:error:client-outdated' }),
+      answer: refusal('CONFLICT', 'Update required.', undefined, {
+        reason: 'client-outdated',
+        minAppVersion: '2.0.0',
+        appVersion: '1.0.0',
+      }),
       title: notRenamed,
       description: 'Reload the page to keep working with this brain.',
     },
     {
       cause: 'a reserved local name',
       toName: 'open-knowledge',
-      answer: refusal(400, { type: 'urn:openknowledge:error:reserved-document-name' }),
+      answer: refusal('RESERVED_DOCUMENT_NAME', 'storage diagnostic'),
       title: "Couldn't rename old-name to open-knowledge.",
       description: 'That name is reserved. Choose another.',
     },
@@ -263,14 +248,6 @@ describe('useRenameSkill busy-mark bracketing', () => {
       title: notRenamed,
       description: "You're offline or can't reach the cloud. Reconnect and try again.",
     },
-    { cause: 'no answer', answer: unanswered, title: notRenamed, description: 'Try again.' },
-    {
-      cause: 'no answer from the cloud',
-      page: cloudPage,
-      answer: unanswered,
-      title: notRenamed,
-      description: "You're offline or can't reach the cloud. Reconnect and try again.",
-    },
   ])(
     'a rename refused for $cause explains why and releases both marks',
     async ({ answer, title, description, page, transport, toName = 'new-name' }) => {
@@ -280,7 +257,9 @@ describe('useRenameSkill busy-mark bracketing', () => {
       render(<BaseToaster />);
       const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-      const failure = await act(() => result.current({ scope, name: 'old-name' }, toName));
+      const failure = await act(() =>
+        result.current({ scope, name: 'old-name', host: undefined }, toName),
+      );
       if (transport === 'project')
         expect(send.mock.calls.map(([url]) => brainApiRoute(url))).toEqual([
           'skills/old-name/rename',
@@ -308,16 +287,39 @@ describe('useRenameSkill busy-mark bracketing', () => {
 
   test.each([
     {
+      cause: 'the connection dropped',
+      answer: () => Promise.reject(new TypeError('Failed to fetch')),
+    },
+    { cause: 'a proxy gave up waiting', answer: refusal('GATEWAY_TIMEOUT', 'storage diagnostic') },
+  ])(
+    'a rename whose answer never came because $cause is unconfirmed, not failed, and releases both marks',
+    async ({ answer }) => {
+      resetSpies();
+      await answerRenamesWith({ answer, page: cloudPage });
+      render(<BaseToaster />);
+      const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
+
+      const outcome = await act(() =>
+        result.current({ scope: 'project', name: 'old-name', host: undefined }, 'new-name'),
+      );
+
+      const unconfirmed = 'Could not confirm the change. Check Skills before trying again.';
+      expect(outcome).toEqual({ ok: false, unconfirmed: true, error: unconfirmed });
+      const card = await screen.findByRole('dialog', { name: unconfirmed });
+      expect(card).toHaveAccessibleDescription('old-name');
+      expect(emitSkillsChanged).toHaveBeenCalled();
+      expect(endSkillRelocation.mock.calls).toEqual([['project', 'old-name']]);
+      expect(endSkillWrite.mock.calls).toEqual([['project', 'new-name']]);
+      expect(openTarget).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    {
       cause: 'a later step after all folders moved',
       transport: 'project',
       page: cloudPage,
       answer: recorded(answers.placement),
-      opened: '.agents/skills/new-name/SKILL.md',
-      title: laterStep,
-    },
-    {
-      cause: 'a later step on the raw route',
-      answer: recorded(answers.rawPlacement),
       opened: '.agents/skills/new-name/SKILL.md',
       title: laterStep,
     },
@@ -342,7 +344,9 @@ describe('useRenameSkill busy-mark bracketing', () => {
       render(<BaseToaster />);
       const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-      const renamed = await act(() => result.current({ scope, name: 'old-name' }, 'new-name'));
+      const renamed = await act(() =>
+        result.current({ scope, name: 'old-name', host: undefined }, 'new-name'),
+      );
 
       expect(send).toHaveBeenCalledTimes(1);
       expect(renamed).toMatchObject({ ok: true });
@@ -420,7 +424,9 @@ describe('useRenameSkill busy-mark bracketing', () => {
     render(<BaseToaster />);
     const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-    const renamed = await act(() => result.current({ scope, name: 'old-name' }, 'new-name'));
+    const renamed = await act(() =>
+      result.current({ scope, name: 'old-name', host: undefined }, 'new-name'),
+    );
 
     expect([send.mock.calls.map(([url]) => brainApiRoute(url)), deviceRequests()]).toEqual(
       transport === 'project' ? [['skills/old-name/rename'], []] : [[], [deviceRename]],
@@ -446,7 +452,7 @@ describe('useRenameSkill busy-mark bracketing', () => {
     const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
     await expect(
-      result.current({ scope: 'project', name: 'old-name' }, 'new-name'),
+      result.current({ scope: 'project', name: 'old-name', host: undefined }, 'new-name'),
     ).rejects.toThrow('network down');
     expect(endSkillRelocation.mock.calls).toEqual([['project', 'old-name']]);
     expect(endSkillWrite.mock.calls).toEqual([['project', 'new-name']]);
@@ -460,7 +466,10 @@ describe('useRenameSkill busy-mark bracketing', () => {
     });
     const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-    const out = await result.current({ scope: 'project', name: 'old-name' }, 'new-name');
+    const out = await result.current(
+      { scope: 'project', name: 'old-name', host: undefined },
+      'new-name',
+    );
     expect(out.ok).toBe(true);
     await waitFor(() => {
       expect(endSkillRelocation.mock.calls).toEqual([['project', 'old-name']]);
@@ -488,7 +497,7 @@ describe('useRenameSkill busy-mark bracketing', () => {
     moveSkill.mockResolvedValue(completedRename);
     const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-    await result.current({ scope: 'project', name: 'old-name' }, 'new-name');
+    await result.current({ scope: 'project', name: 'old-name', host: undefined }, 'new-name');
 
     expect(openTarget).toHaveBeenCalledWith(
       {
@@ -525,7 +534,7 @@ describe('skill file tabs after a rename', () => {
     moveSkill.mockResolvedValue(completedRename);
     const { result } = renderHook(() => useRenameSkill(), { wrapper: Locale });
 
-    await result.current({ scope: 'global', name: 'old-name' }, 'new-name');
+    await result.current({ scope: 'global', name: 'old-name', host: undefined }, 'new-name');
 
     const renamedPinned = skillFileTabId({
       scope: 'global',

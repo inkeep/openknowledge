@@ -23,7 +23,7 @@ vi.mock('@/components/GraphView', () => ({
 
 const { GraphPanel } = await import('./GraphPanel');
 const { queryClient } = await import('@/lib/data/query-client');
-const { invalidateChannelResources } = await import('@/lib/data/resource');
+const { refreshChannelReads } = await import('@/lib/data/query-client');
 
 const SKILL_DOC = '.claude/skills/team-guide/SKILL';
 
@@ -81,8 +81,8 @@ async function graphSettled(): Promise<void> {
     expect(
       queryClient
         .getQueryCache()
-        .findAll({ predicate: (query) => query.meta?.diagnostic === 'fullscreen-graph-skills' })[0]
-        ?.state.status,
+        .findAll({ predicate: (query) => query.meta?.diagnostic === 'link-graph' })[0]?.state
+        .status,
     ).toBe('error'),
   );
   await vi.waitFor(() => expect(queryClient.isFetching()).toBe(0));
@@ -138,7 +138,7 @@ describe('the expanded graph orphans view while the link index is building', () 
       expect(screen.getAllByText('Preparing links')).toHaveLength(1);
       expect(graphRequests).toBe(1);
       expect(warn).not.toHaveBeenCalled();
-      invalidateChannelResources(['graph']);
+      refreshChannelReads(['graph']);
       await vi.waitFor(() => expect(orphanRequests).toBe(2));
       await graphSettled();
       expect(screen.getAllByText('Preparing links')).toHaveLength(1);
@@ -151,7 +151,7 @@ describe('the expanded graph orphans view while the link index is building', () 
             { status: 500 },
           ),
       ];
-      invalidateChannelResources(['graph']);
+      refreshChannelReads(['graph']);
       await vi.waitFor(() => expect(warn).toHaveBeenCalledTimes(1));
     } finally {
       warn.mockRestore();

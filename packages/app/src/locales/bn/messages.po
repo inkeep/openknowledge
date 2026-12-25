@@ -13690,17 +13690,8 @@ msgstr "সার্ভার নথি খুলতে পারছে না"
 msgid "Server error (HTTP {status})"
 msgstr "সার্ভার ত্রুটি (HTTP {status})"
 
-msgid "Server returned a malformed duplicate response."
-msgstr "সার্ভার একটি ত্রুটিপূর্ণ গঠনের ডুপ্লিকেট প্রতিক্রিয়া ফেরত দিয়েছে।"
-
-msgid "Server returned a malformed import response."
-msgstr "সার্ভার একটি ত্রুটিপূর্ণ গঠনের ইমপোর্ট প্রতিক্রিয়া ফেরত দিয়েছে।"
-
 msgid "Server returned a malformed response."
 msgstr "সার্ভার একটি ত্রুটিপূর্ণ গঠনের প্রতিক্রিয়া ফেরত দিয়েছে।"
-
-msgid "Server returned a malformed update response."
-msgstr "সার্ভার একটি ত্রুটিপূর্ণ আপডেট প্রতিক্রিয়া ফেরত দিয়েছে।"
 
 msgid "Server returned an incomplete skills response."
 msgstr "সার্ভার একটি অসম্পূর্ণ স্কিল প্রতিক্রিয়া ফেরত দিয়েছে।"
@@ -15905,9 +15896,6 @@ msgstr "আমদানি শেষ হওয়ার আগেই সার�
 msgid "The shell for this session was never started."
 msgstr "এই সেশনের শেল কখনও চালু করা হয়নি।"
 
-msgid "The skills list did not match its schema."
-msgstr "স্কিল তালিকা তার স্কিমার সাথে মেলেনি।"
-
 msgid "The Slidev download didn't finish. Check your internet connection, then retry."
 msgstr "Slidev ডাউনলোড শেষ হয়নি। আপনার ইন্টারনেট সংযোগ পরীক্ষা করুন, তারপর আবার চেষ্টা করুন।"
 
@@ -17090,9 +17078,6 @@ msgstr "এই স্কিলটি আর শনাক্ত হচ্ছে �
 
 msgid "This skill was edited or installed by another OpenKnowledge app, so OpenKnowledge left it in place. Delete its folder yourself if you no longer want it."
 msgstr "এই স্কিলটি সম্পাদনা করা হয়েছে বা অন্য একটি OpenKnowledge অ্যাপ এটি ইনস্টল করেছে, তাই OpenKnowledge এটি যেমন ছিল তেমনই রেখে দিয়েছে। আর দরকার না হলে এর ফোল্ডারটি নিজে মুছুন।"
-
-msgid "This source bundles several skills — choose one, then Import."
-msgstr "এই উৎসে কয়েকটি স্কিল আছে — একটি বাছুন, তারপর Import করুন।"
 
 msgid "This source bundles several skills — choose the one to import."
 msgstr "এই উৎসে কয়েকটি স্কিল আছে — আমদানি করার জন্য একটি বাছুন।"

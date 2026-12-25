@@ -6,14 +6,13 @@ import {
   workspaceMemberAnswers,
   workspaceMemberDue,
 } from '@/editor/mentions/mention-discovery';
-import { useResourceQuery } from '@/lib/data/resource';
 import {
   mentionNamePending,
   mentionPeopleAvailability,
   PENDING_MENTION_NAME,
   subscribeMentionPeopleAvailability,
-  useCurrentMentionPeople,
-} from '@/lib/data/resources/mention-people';
+  useMentionPeople,
+} from '@/lib/data/mention-people';
 
 export interface MentionNames {
   readonly nameOf: (userId: string) => string | undefined;
@@ -27,7 +26,7 @@ export function useMentionNames(enabled: boolean): MentionNames {
     mentionPeopleAvailability,
     mentionPeopleAvailability,
   );
-  const { data, fetchStatus } = useResourceQuery(useCurrentMentionPeople(), { enabled });
+  const { data, fetchStatus } = useMentionPeople({ enabled });
   const members = useSyncExternalStore(
     subscribeWorkspaceMemberAnswers,
     workspaceMemberAnswers,

@@ -23,8 +23,8 @@ import { Button, buttonVariants } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
 import { catalogBrainPath } from '@/lib/cloud-brain-catalog';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { queryClient, refreshReads } from '@/lib/data/query-client';
-import { endAccountSession } from '@/lib/data/resource';
 import { brainOffersReadOptions, discoveredBrainsReadOptions } from '@/lib/data/settings-reads';
 import { inviterLabel } from '@/lib/invitations-for-you';
 import { messageContent, namedMessage } from '@/lib/named-message';
@@ -359,8 +359,6 @@ export function BrainInvitation({
         offer.id,
         offer.etag,
       ],
-      networkMode: 'offlineFirst',
-      retry: false,
       mutationFn: async (action: 'accept' | 'decline'): Promise<BrainAnswerOutcome> => {
         if (action === 'accept' && asksName) {
           const saved = await saveName(name.trim());

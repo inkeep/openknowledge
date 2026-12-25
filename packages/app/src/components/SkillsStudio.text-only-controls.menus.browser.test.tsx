@@ -4,15 +4,6 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 
-vi.mock('@/lib/brain-api-fetch', () => ({
-  brainApiFetch: (url: string, init?: RequestInit) => fetch(url, init),
-  callBrainSkills: (operation: string, { body }: { body?: unknown } = {}) =>
-    fetch(`brain:${operation}`, {
-      method: body === undefined ? 'GET' : 'POST',
-      body: JSON.stringify(body),
-    }),
-}));
-
 vi.doMock('@/lib/use-brain', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/use-brain')>();
   return {

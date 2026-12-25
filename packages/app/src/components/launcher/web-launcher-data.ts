@@ -20,7 +20,7 @@ import { baseWithTail } from '@/lib/browser-storage/scoped-names';
 import { type StoredItem, sessionItem } from '@/lib/browser-storage/web-storage';
 import type { CatalogWorkspace } from '@/lib/cloud-brain-catalog';
 import { CLOUD_CREATION_SETTLES_WITHIN_MS } from '@/lib/cloud-creation-window';
-import { endAccountSession } from '@/lib/data/resource';
+import { endAccountSession } from '@/lib/data/end-account-session';
 import { launcherAfterSignOut, signOutOutcome } from '@/lib/launcher-url';
 import { pageAccountId } from '@/lib/page-account';
 import { schedulePagePoll } from '@/lib/page-polling';

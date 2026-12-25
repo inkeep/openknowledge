@@ -1,18 +1,19 @@
-import type { SkillScope } from '@inkeep/openknowledge-core/schemas/api';
+import type { SkillScope, SkillsListEntry } from '@inkeep/openknowledge-core/schemas/api';
+import type { QueryState } from '@tanstack/react-query';
 import {
   type DocumentView,
   docNavigationTarget,
   hashFromDocNavigationTarget,
 } from '@/components/navigation-targets';
 import {
-  getBrainScopeGeneration,
-  getBrainScopeSignal,
-  registerBrainScopeReset,
-} from '@/lib/brain-scope';
+  readSkillList,
+  type SkillList,
+  shownSkillScopes,
+  skillListState,
+  watchSkillLists,
+} from '@/lib/data/skill-lists';
 import { hashFromSkillPreview } from '@/lib/doc-hash';
-import { subscribeToSkillsChanged } from '@/lib/documents-events';
 import { skillEntryLivePath } from '@/lib/managed-artifact-doc-name';
-import { listSkills } from '@/lib/skills-api';
 
 interface SkillNameInfo {
   scope: SkillScope;
@@ -21,68 +22,44 @@ interface SkillNameInfo {
   managed?: boolean;
   absolutePath?: string;
 }
-let merged: Map<string, SkillNameInfo> | null = null;
-let byScope: Record<SkillScope, Map<string, SkillNameInfo>> | null = null;
-let fetching = false;
-let refreshPending = false;
-let subscribed = false;
 
-registerBrainScopeReset(() => {
-  merged = null;
-  byScope = null;
-  fetching = false;
-  refreshPending = false;
-});
-
-async function refresh(): Promise<void> {
-  if (fetching) return;
-  fetching = true;
-  refreshPending = false;
-  const generation = getBrainScopeGeneration();
-  const signal = getBrainScopeSignal();
-  try {
-    const scoped: Record<SkillScope, Map<string, SkillNameInfo>> = {
-      project: new Map(),
-      global: new Map(),
-    };
-    const out = new Map<string, SkillNameInfo>();
-    for (const scope of ['project', 'global'] as const) {
-      const res = await listSkills(scope, signal);
-      if (generation !== getBrainScopeGeneration()) return;
-      if (!res.ok) continue;
-      for (const sk of res.skills) {
-        const info: SkillNameInfo = {
-          scope: sk.scope,
-          path: sk.path,
-          ...(sk.description !== undefined && sk.description.trim() !== ''
-            ? { description: sk.description }
-            : {}),
-          ...(sk.managed === true ? { managed: true } : {}),
-          ...(sk.absolutePath !== undefined ? { absolutePath: sk.absolutePath } : {}),
-        };
-        scoped[scope].set(sk.name, info);
-        if (!out.has(sk.name)) out.set(sk.name, info);
-      }
-    }
-    merged = out;
-    byScope = scoped;
-  } catch {
-  } finally {
-    if (!signal.aborted) {
-      fetching = false;
-      if (refreshPending) void refresh();
-    }
-  }
-}
-
-function ensureSubscribed(): void {
-  if (!subscribed) {
-    subscribed = true;
-    subscribeToSkillsChanged(() => {
-      refreshPending = true;
-      void refresh();
+function namesIn(skills: readonly SkillsListEntry[]): Map<string, SkillNameInfo> {
+  const names = new Map<string, SkillNameInfo>();
+  for (const { name, scope, path, description, managed, absolutePath } of skills) {
+    if (names.has(name)) continue;
+    names.set(name, {
+      scope,
+      path,
+      ...(description !== undefined && description.trim() !== '' ? { description } : {}),
+      ...(managed === true ? { managed } : {}),
+      ...(absolutePath !== undefined ? { absolutePath } : {}),
     });
   }
+  return names;
+}
+
+function askForSkillLists(): void {
+  for (const scope of shownSkillScopes()) void readSkillList(scope).catch(() => {});
+}
+
+function awaitsFirstAnswer({ status, errorUpdateCount }: QueryState<SkillList>): boolean {
+  return status === 'pending' && errorUpdateCount === 0;
+}
+
+export function subscribeSkillNames(onChange: () => void): () => void {
+  const listed = () =>
+    shownSkillScopes().map((scope) => {
+      const list = skillListState(scope);
+      return list?.data?.skills ?? (list === undefined || awaitsFirstAnswer(list));
+    });
+  let seen = listed();
+  return watchSkillLists(() => {
+    const next = listed();
+    if (next.length === seen.length && next.every((skills, index) => skills === seen[index]))
+      return;
+    seen = next;
+    onChange();
+  });
 }
 
 export function skillRefNavHashForHit(
@@ -106,16 +83,13 @@ export function skillRefNavHashForHit(
 }
 
 export function getSkillNameSnapshot(): Map<string, SkillNameInfo> | null {
-  ensureSubscribed();
-  if (merged === null) void refresh();
-  return merged;
+  const lists = shownSkillScopes().map((scope) => skillListState(scope));
+  if (lists.some((list) => list === undefined || awaitsFirstAnswer(list))) return null;
+  return namesIn(lists.flatMap((list) => list?.data?.skills ?? []));
 }
 
 export function getSkillNamesForScope(scope: SkillScope): Map<string, SkillNameInfo> | null {
-  ensureSubscribed();
-  if (byScope === null) {
-    void refresh();
-    return null;
-  }
-  return byScope[scope];
+  askForSkillLists();
+  const list = skillListState(scope)?.data;
+  return list === undefined ? null : namesIn(list.skills);
 }

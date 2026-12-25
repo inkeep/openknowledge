@@ -18,7 +18,7 @@ import { readRootOf } from '@/lib/data/brain-read-scope';
 import type { DeviceBrainRef } from '@/lib/data/clients/clients';
 import { operationQueryKey } from '@/lib/data/operation-key';
 import { queryClient } from '@/lib/data/query-client';
-import { ResourceError, retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
+import { ResourceError } from '@/lib/data/resource-error';
 import { startDocumentListRequest } from '@/lib/document-list-requests';
 import { nameLocalBrainRequest } from '@/lib/local-brain-request';
 import { useActivePageAccountId } from '@/lib/page-account';
@@ -117,8 +117,6 @@ function placePagesReadOptions(shown: ListableBrain | null, lastStopAt: number) 
       lastStopAt > 0 && state.status === 'success' && state.dataUpdateCount === 1
         ? FOLDER_SYNC_FOLLOW_UP_MS
         : false,
-    networkMode: 'offlineFirst',
-    retry: retryTransientOnceWhileOnline,
     meta: { diagnostic: 'held-place-pages' },
   });
 }

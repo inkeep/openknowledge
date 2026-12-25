@@ -1,6 +1,5 @@
 import { queryOptions } from '@tanstack/react-query';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
-import { retryTransientOnceWhileOnline } from '@/lib/data/resource-error';
 import type { SettingsSnapshot } from './setting-place';
 import type { DeviceSettingsPlace } from './settings-root';
 
@@ -15,8 +14,6 @@ export function deviceSettingsReadOptions(place: DeviceSettingsPlace | null) {
       if (place === null) throw new Error('This window has no device settings client.');
       return place.client.read(signal);
     },
-    networkMode: 'offlineFirst',
     staleTime: Infinity,
-    retry: retryTransientOnceWhileOnline,
   });
 }

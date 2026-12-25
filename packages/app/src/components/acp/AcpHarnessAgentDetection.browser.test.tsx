@@ -3,9 +3,9 @@ import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 import { getRegisteredAgentOptions } from '@/lib/acp/registered-agents';
 import { enterLoneFile, switchBrainScope } from '@/lib/brain-scope';
+import { agentCatalogReadOptions } from '@/lib/data/agent-catalog';
+import { pageBrainReadScope } from '@/lib/data/brain-read-scope';
 import { queryClient } from '@/lib/data/query-client';
-import { readResource, resourceFamilyKey } from '@/lib/data/resource';
-import { agentCatalog } from '@/lib/data/resources/agent-catalog';
 import {
   markServerInfoFailed,
   setAdvertisedServerCapabilities,
@@ -44,8 +44,12 @@ function openPage() {
   return request;
 }
 
+function shownCatalogKey() {
+  return agentCatalogReadOptions(pageBrainReadScope()).queryKey;
+}
+
 function catalogReads() {
-  return queryClient.isFetching({ queryKey: resourceFamilyKey(agentCatalog) });
+  return queryClient.isFetching({ queryKey: shownCatalogKey() });
 }
 
 test('a browser waits for the server before checking the catalog and follows later changes', async () => {
@@ -71,7 +75,9 @@ test.each([
   const request = openPage();
   expect(catalogReads()).toBe(0);
   act(answer);
-  await waitFor(() => expect(readResource(agentCatalog)).toMatchObject({ maxThreads: 8 }));
+  await waitFor(() =>
+    expect(queryClient.getQueryData(shownCatalogKey())).toMatchObject({ maxThreads: 8 }),
+  );
   expect(request).toHaveBeenCalledTimes(1);
 });
 

@@ -1,25 +1,20 @@
 import type { Editor } from '@tiptap/core';
-import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { markPageAsCloudWeb } from '@/cloud-web/cloud-web-shell.test-helper';
+import { serveDeviceSkills } from '@/lib/device-skills.test-helper';
 import { hashFromSkillFile } from '@/lib/doc-hash';
-import { emitSkillsChanged } from '@/lib/documents-events';
+import { emitDocumentsChanged } from '@/lib/documents-events';
 import { getSkillNameSnapshot } from '@/lib/skill-name-set';
 import { publishStudioPaths } from '@/lib/studio-doc-views';
+import { brainSkill, serveBrain, settleRequests } from '@/test-utils/brain-stand-in.test-helper';
 import { publishListedDocuments } from '@/test-utils/listed-documents.test-helper';
 import { mountLightEditor } from '../editor-rig.test-helper.ts';
 import { __resetPageListCacheForTests } from '../page-list-cache';
+import { getSkillReferenceItems } from '../slash-command/skill-reference-items';
 import { SkillPathLinks } from './skill-path-links.ts';
 
 const SKILL_DOC = '.claude/skills/foo/SKILL.md';
-
-const brain = vi.hoisted(() => ({ readSkills: async (): Promise<Response> => new Response() }));
-
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainSkills: (operation: string) =>
-    operation === 'list' ? brain.readSkills() : fetch(`/brain/${operation}`),
-}));
 
 let editor: Editor | null = null;
 let startHref = '';
@@ -49,28 +44,21 @@ function linkedPaths(): string[] {
   );
 }
 
-function emptySkillList(): Response {
-  return Response.json({ skills: [], truncated: false });
-}
+const linkedSkill = (name: string) =>
+  brainSkill(name, { path: `.claude/skills/${name}/SKILL.md`, hosts: ['claude'] });
 
-function stubSkillLists(readBrainSkills: () => Promise<Response>): void {
-  const beneath = globalThis.fetch;
-  brain.readSkills = readBrainSkills;
-  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
-    const url = new URL(input instanceof Request ? input.url : input, window.location.href);
-    if (url.pathname !== '/api/skills') return beneath(input, init);
-    return Promise.resolve(emptySkillList());
+const skillLink = (name: string) =>
+  vi.waitFor(() => {
+    const link = document.querySelector<HTMLElement>(`.ProseMirror [data-skill-ref="${name}"]`);
+    assert(link, 'the skill name is linked');
+    return link;
   });
-  onTestFinished(() => {
-    vi.stubGlobal('fetch', beneath);
-  });
-}
 
 describe('SkillPathLinks on the Cloud web app', () => {
   test('a script path opens the skill file viewer and an editable reference opens its doc', async () => {
     const marker = markPageAsCloudWeb();
     onTestFinished(() => marker.remove());
-    stubSkillLists(async () => emptySkillList());
+    serveBrain();
     const mounted = mountLightEditor({
       content: '<p><code>scripts/run.sh</code> then <code>references/guide.md</code></p>',
       extensions: [SkillPathLinks.configure({ documentPath: SKILL_DOC })],
@@ -102,35 +90,7 @@ describe('A skill name link in a skill document', () => {
   ])(
     'followed from the $view view opens the named skill in the same view',
     async ({ studio, name, hash }) => {
-      let readBrainSkills = async () => emptySkillList();
-      stubSkillLists(() => readBrainSkills());
-      await vi.waitFor(() => expect(getSkillNameSnapshot()).not.toBeNull());
-
-      const previousRead = Promise.withResolvers<Response>();
-      const previousReadStarted = Promise.withResolvers<void>();
-      readBrainSkills = () => {
-        previousReadStarted.resolve();
-        return previousRead.promise;
-      };
-      emitSkillsChanged();
-      await previousReadStarted.promise;
-
-      readBrainSkills = async () =>
-        Response.json({
-          skills: [
-            {
-              name,
-              scope: 'project',
-              path: `.claude/skills/${name}/SKILL.md`,
-              installed: true,
-              hosts: ['claude'],
-            },
-          ],
-          truncated: false,
-        });
-      emitSkillsChanged();
-      previousRead.resolve(emptySkillList());
-      await vi.waitFor(() => expect(getSkillNameSnapshot()?.has(name)).toBe(true));
+      serveBrain([linkedSkill(name)]);
       publishListedDocuments([`.claude/skills/${name}/SKILL.md`]);
       onTestFinished(() => __resetPageListCacheForTests());
       publishStudioPaths(new Set(studio ? [SKILL_DOC] : []));
@@ -140,11 +100,39 @@ describe('A skill name link in a skill document', () => {
         extensions: [SkillPathLinks.configure({ documentPath: SKILL_DOC })],
       });
 
-      const ref = document.querySelector<HTMLElement>(`.ProseMirror [data-skill-ref="${name}"]`);
-      if (ref === null) throw new Error('the skill name is not linked');
-      await userEvent.click(ref);
+      await userEvent.click(await skillLink(name));
 
       expect(window.location.hash).toBe(hash);
     },
   );
+
+  test('a skill an agent adds reaches the links and the slash menu of an open page with one read per list', async () => {
+    const endpoint = serveDeviceSkills();
+    const brain = serveBrain();
+    const reads = () => [
+      brain.sent('brains.skills.list').length,
+      endpoint.requests.filter(({ url }) => url.pathname.endsWith('/device/skills')).length,
+    ];
+    const mounted = mountLightEditor({
+      content: '<p>Hand off to /triage when stuck</p>',
+      extensions: [SkillPathLinks.configure({ documentPath: SKILL_DOC })],
+    });
+    editor = mounted;
+    const offered = () => getSkillReferenceItems({ editor: mounted }).map(({ label }) => label);
+    await vi.waitFor(async () =>
+      expect(await skillLink('triage')).toHaveClass('ok-skill-ref-missing'),
+    );
+    expect(offered()).toEqual([]);
+    expect(reads()).toEqual([1, 1]);
+
+    brain.answerSkills([linkedSkill('triage')]);
+    emitDocumentsChanged(['files']);
+
+    await vi.waitFor(async () =>
+      expect(await skillLink('triage')).not.toHaveClass('ok-skill-ref-missing'),
+    );
+    expect(offered()).toEqual(['triage']);
+    await settleRequests();
+    expect(reads()).toEqual([2, 2]);
+  });
 });

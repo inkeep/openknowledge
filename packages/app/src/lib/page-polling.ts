@@ -74,12 +74,16 @@ export function pollWhileActive<Q>(
   );
 }
 
-export function resumePollingQueries(client: QueryClient): void {
+export function resumePollingQueries(
+  client: QueryClient,
+  concerns: (query: Query) => boolean = () => true,
+): void {
   updatePollTimers(client);
   void client.refetchQueries(
     {
       type: 'active',
       predicate: (query) =>
+        concerns(query) &&
         query.observers.some((observer) => {
           const interval = observer.options.refetchInterval;
           if (!isActivityPoll(interval) || !observer.getCurrentResult().isEnabled) return false;

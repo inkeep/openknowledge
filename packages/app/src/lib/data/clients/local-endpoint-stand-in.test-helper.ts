@@ -69,7 +69,7 @@ type OperationAt<Client, Path extends string> = Path extends `${infer Head}.${in
     ? Client[Path]
     : never;
 
-type AnswerAt<Client, Path extends string> = Awaited<
+export type AnswerAt<Client, Path extends string> = Awaited<
   ReturnType<Extract<OperationAt<Client, Path>, (...args: never[]) => unknown>>
 >;
 
@@ -212,7 +212,7 @@ const WORKSPACE_BRAIN_ROUTE = /^\/v1\/workspaces\/[^/]+(?<brainRoute>\/brains\/[
 
 let endpointRoutes: readonly StandInRoute[] | undefined;
 
-function routeFor(method: string, pathname: string): StandInRoute | undefined {
+export function routeFor(method: string, pathname: string): StandInRoute | undefined {
   endpointRoutes ??= [
     ...listPublicApiProcedures(localEndpointContract).map((p) => routeOf('local', p)),
     ...listPublicApiProcedures(publicApiContract).map((p) => routeOf('cloud', p)),

@@ -1,11 +1,11 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import type { ResolvedNavigationTarget } from '@/components/navigation-targets';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
-import answers from '@/lib/skill-write-answers.json';
 import { toast } from '@/lib/toast';
+import { brainSkill, refuse, serveBrain } from '@/test-utils/brain-stand-in.test-helper';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { SkillFileCreateDialog, type SkillFileCreateTarget } from './SkillFileCreateDialog';
 
@@ -18,15 +18,11 @@ const { openTarget, writeSkillFile } = vi.hoisted(() => ({
   })),
 }));
 vi.mock('@/lib/skills-api', () => ({ writeSkillFile }));
-vi.mock('@/lib/brain-api-fetch', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/brain-api-fetch')>()),
-  callBrainSkills: (operation: string) => fetch(`brain:${operation}`),
-}));
 vi.mock('@/editor/DocumentContext', () => ({
   useDocumentContext: () => ({ openTarget }),
 }));
 
-function brainSkill(name: string): SkillFileCreateTarget {
+function skillTarget(name: string): SkillFileCreateTarget {
   return {
     skill: {
       scope: 'project',
@@ -133,29 +129,28 @@ test.each([
   {
     cause: 'a temporary failure',
     path: 'references/other.md',
-    status: 500,
-    body: { type: 'urn:openknowledge:error:internal', title: 'storage diagnostic' },
+    refusal: () => refuse('SERVICE_UNAVAILABLE', 'storage diagnostic'),
     description: 'Try again.',
   },
   {
     cause: 'a missing skill',
     path: 'references/other.md',
-    ...answers.missingSkill,
+    refusal: () => refuse('NOT_FOUND', 'Skill not found.'),
     description: '',
   },
   {
     cause: 'a refused file name',
     path: 'references/.md',
-    ...answers.invalidFile,
+    refusal: () => refuse('BAD_REQUEST', 'Skill file needs a name before its ".md" suffix.'),
     description: '',
   },
 ])(
   'creating a skill file keeps its path after a taken name and $cause',
-  async ({ path, status, body, description }) => {
+  async ({ path, refusal, description }) => {
     const onOpenChange = vi.fn();
     renderWithI18n(
       <>
-        <SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={onOpenChange} />
+        <SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={onOpenChange} />
         <BaseToaster />
       </>,
     );
@@ -179,10 +174,7 @@ test.each([
     expect(screen.queryByText(/already exists in this skill/)).toBeNull();
     const actual = await vi.importActual<typeof import('@/lib/skills-api')>('@/lib/skills-api');
     writeSkillFile.mockImplementationOnce(actual.writeSkillFile);
-    vi.stubGlobal('fetch', () => Promise.resolve(Response.json(body, { status })));
-    onTestFinished(() => {
-      vi.unstubAllGlobals();
-    });
+    serveBrain([brainSkill('demo')]).answer('brains.documents.create', refusal);
     await userEvent.click(screen.getByRole('button', { name: 'Create' }));
     await waitFor(() => expect(shownNoticeCards()).toHaveLength(1));
     const [notice] = shownNoticeCards();
@@ -200,7 +192,7 @@ test('a create retry keeps its key and changing the path starts a new action', a
     .mockResolvedValueOnce(failure)
     .mockResolvedValueOnce(failure)
     .mockResolvedValueOnce(failure);
-  renderWithI18n(<SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={vi.fn()} />);
+  renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
   const input = screen.getByRole('textbox', { name: 'Path' });
   const submit = screen.getByRole('button', { name: 'Create' });
   await userEvent.fill(input, 'references/notes.md');
@@ -214,7 +206,7 @@ test('a create retry keeps its key and changing the path starts a new action', a
 });
 
 test('the refusal moves focus to the path and is tied to it', async () => {
-  renderWithI18n(<SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={vi.fn()} />);
+  renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
   const input = screen.getByRole('textbox', { name: 'Path' });
 
   await userEvent.fill(input, 'references/notes.md');
@@ -231,7 +223,7 @@ test.each([
   ['clicking Create', () => userEvent.click(screen.getByRole('button', { name: 'Create' }))],
   ['pressing Enter', () => userEvent.keyboard('{Enter}')],
 ])('a taken name is announced through a status region mounted before %s', async (_, submit) => {
-  renderWithI18n(<SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={vi.fn()} />);
+  renderWithI18n(<SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />);
   await userEvent.fill(screen.getByRole('textbox', { name: 'Path' }), 'references/notes.md');
   const status = screen.getByRole('status');
   expect(status).toBeEmptyDOMElement();
@@ -248,7 +240,7 @@ test.each([
   ['another skill', 'other'],
 ])('a refusal does not carry over after the dialog closes and reopens for %s', async (_, name) => {
   const { rerender } = renderWithI18n(
-    <SkillFileCreateDialog target={brainSkill('demo')} onOpenChange={vi.fn()} />,
+    <SkillFileCreateDialog target={skillTarget('demo')} onOpenChange={vi.fn()} />,
   );
   fireEvent.change(screen.getByRole('textbox', { name: 'Path' }), {
     target: { value: 'references/notes.md' },
@@ -257,7 +249,7 @@ test.each([
   await screen.findByText('A file named references/notes.md already exists in this skill.');
 
   rerender(<SkillFileCreateDialog target={null} onOpenChange={vi.fn()} />);
-  rerender(<SkillFileCreateDialog target={brainSkill(name)} onOpenChange={vi.fn()} />);
+  rerender(<SkillFileCreateDialog target={skillTarget(name)} onOpenChange={vi.fn()} />);
   fireEvent.change(screen.getByRole('textbox', { name: 'Path' }), {
     target: { value: 'references/notes.md' },
   });

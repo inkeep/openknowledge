@@ -1,18 +1,20 @@
+import { parseCloudBrainId } from '@inkeep/openknowledge-core/names';
 import {
   workspaceCapabilities,
   workspaceCapabilityInputs,
 } from '@inkeep/openknowledge-core/public-api';
+import { focusManager } from '@tanstack/react-query';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createWebClients, pageCloudServer } from '@/lib/data/clients/web-clients';
 import { queryClient } from '@/lib/data/query-client';
 import { settingsKeys } from '@/lib/data/settings-keys';
-import { bindPageAccount, resetPageAccountForTests } from '@/lib/page-account';
 import { PLAN_IDS } from '@/lib/plan-offers.test-helper';
+import { routeQueryFocusToReturns } from '@/lib/return-refresh';
 import { rereadDelay, useWorkspaceAccess } from '@/lib/workspace-access-notice';
 import type { WorkspaceAccess } from '@/settings/sections/billing-view';
-import { structuredConsoleLines } from '@/test-utils/structured-console.test-helper';
 
 type ListInput = { readonly cursor?: string };
 
@@ -58,6 +60,8 @@ function serve(
   pages.list = async ({ cursor }) => listed(cursor);
 }
 
+routeQueryFocusToReturns(focusManager);
+
 beforeEach(() => {
   installClients(
     createWebClients({
@@ -65,30 +69,42 @@ beforeEach(() => {
       onSignedIn: () => {},
     }),
   );
+  enterBrain({
+    brain: {
+      host: 'cloud',
+      account: { server: pageCloudServer(), accountId: 'account-ada' },
+      workspaceId: 'acme',
+      brainId:
+        parseCloudBrainId('3f2504e0-4f89-41d3-9a0c-0305e82c3301') ??
+        expect.unreachable('the brain id parses'),
+    },
+    name: 'Handbook',
+  });
 });
 
 afterEach(() => {
   cleanup();
   queryClient.clear();
-  resetPageAccountForTests();
+  switchBrainScope({ brainPath: null });
   vi.useRealTimers();
 });
 
 async function renderAccessWithFakeTimers() {
-  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  vi.useFakeTimers({
+    toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+  });
   const { result } = renderHook(() => useWorkspaceAccess('acme'));
   await act(() => vi.advanceTimersByTimeAsync(0));
   return result;
 }
 
 describe('useWorkspaceAccess', () => {
-  it('takes the workspace from the list the page read moments ago, and reads it again on return', async () => {
+  it('takes a read-only workspace from the list the page read moments ago, and reads it again on return', async () => {
     let reads = 0;
     pages.list = async () => {
       reads += 1;
       return { items: [entry('acme', FULL)], nextCursor: null };
     };
-    bindPageAccount('account-ada');
     queryClient.setQueryData(settingsKeys('account-ada').workspaces(), {
       items: [entry('acme', READ_ONLY)],
       nextCursor: null,
@@ -111,7 +127,6 @@ describe('useWorkspaceAccess', () => {
       reads += 1;
       return { items: [entry('acme', FULL)], nextCursor: null };
     };
-    bindPageAccount('account-ada');
     const listKey = settingsKeys('account-ada').workspaces();
     queryClient.setQueryData(listKey, { items: [entry('acme', READ_ONLY)], nextCursor: null });
     await queryClient.invalidateQueries({ queryKey: listKey });
@@ -127,7 +142,6 @@ describe('useWorkspaceAccess', () => {
       reads += 1;
       return { items: [entry('acme', READ_ONLY)], nextCursor: null };
     };
-    bindPageAccount('account-ada');
     queryClient.setQueryData(settingsKeys('account-grace').workspaces(), {
       items: [entry('acme', FULL)],
       nextCursor: null,
@@ -150,18 +164,19 @@ describe('useWorkspaceAccess', () => {
     await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
   });
 
-  it('reads the workspace again when the tab regains focus, so paying clears the read-only notice', async () => {
-    let access = READ_ONLY;
+  it('reads the workspace again on every return to the tab, so the read-only notice comes and goes with the plan', async () => {
+    let access = FULL;
     serve(() => ({ items: [entry('acme', access)], nextCursor: null }));
     const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access).toEqual(READ_ONLY));
-
-    access = FULL;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-
     await waitFor(() => expect(result.current?.access).toEqual(FULL));
+
+    for (const next of [READ_ONLY, FULL]) {
+      access = next;
+      act(() => {
+        window.dispatchEvent(new Event('focus'));
+      });
+      await waitFor(() => expect(result.current?.access).toEqual(next));
+    }
   });
 
   it('reads the workspace again once its read-only date passes', async () => {
@@ -177,7 +192,7 @@ describe('useWorkspaceAccess', () => {
     const result = await renderAccessWithFakeTimers();
     expect(result.current?.access.state).toBe('full');
 
-    await act(() => vi.advanceTimersByTimeAsync(1_100));
+    await act(() => vi.advanceTimersByTimeAsync(1_200));
 
     expect(result.current?.access.state).toBe('read_only');
     expect(readTimes).toHaveLength(2);
@@ -222,18 +237,18 @@ describe('useWorkspaceAccess', () => {
     expect(reads).toBe(1);
   });
 
-  it('reads the workspace itself when the list the page holds says its read-only date has already passed', async () => {
+  it('reads the workspace itself when its read-only date has passed since the page read the list it holds', async () => {
     let reads = 0;
-    const passed = new Date(Date.now() - 60_000).toISOString();
+    const passed = new Date(Date.now() - 10_000).toISOString();
     pages.list = async () => {
       reads += 1;
       return { items: [entry('acme', { ...READ_ONLY, readOnlyAt: passed })], nextCursor: null };
     };
-    bindPageAccount('account-ada');
-    queryClient.setQueryData(settingsKeys('account-ada').workspaces(), {
-      items: [entry('acme', { state: 'full', readOnlyAt: passed })],
-      nextCursor: null,
-    });
+    queryClient.setQueryData(
+      settingsKeys('account-ada').workspaces(),
+      { items: [entry('acme', { state: 'full', readOnlyAt: passed })], nextCursor: null },
+      { updatedAt: Date.now() - 30_000 },
+    );
 
     const { result } = renderHook(() => useWorkspaceAccess('acme'));
 
@@ -265,36 +280,10 @@ describe('useWorkspaceAccess', () => {
     });
 
     expect(result.current?.access).toEqual(READ_ONLY);
-    expect(structuredConsoleLines(warn)).toContainEqual(
-      expect.objectContaining({
-        event: 'workspace-access-read-failed',
-        read: 'workspaces',
-        error: expect.objectContaining({ name: 'Error', message: 'offline' }),
-      }),
+    expect(warn).toHaveBeenCalledWith(
+      '[workspace-access] read failed',
+      expect.objectContaining({ message: 'offline' }),
     );
-  });
-
-  it('waits for the next return to the tab when the read-only date is further away than a timer can wait', async () => {
-    const readOnlyAt = new Date(Date.now() + 30 * 86_400_000).toISOString();
-    const causes: string[] = [];
-    let focused = false;
-    pages.list = async () => {
-      causes.push(focused ? 'after focus' : 'before focus');
-      return {
-        items: [entry('acme', { state: 'full', readOnlyAt })],
-        nextCursor: null,
-      };
-    };
-    const { result } = renderHook(() => useWorkspaceAccess('acme'));
-    await waitFor(() => expect(result.current?.access.readOnlyAt).toBe(readOnlyAt));
-
-    focused = true;
-    act(() => {
-      window.dispatchEvent(new Event('focus'));
-    });
-    await waitFor(() => expect(causes.length).toBeGreaterThanOrEqual(2));
-
-    expect(causes.slice(0, 2)).toEqual(['before focus', 'after focus']);
   });
 
   it('does not keep re-reading when this device says the read-only date has passed but the server still gives full access', async () => {

@@ -231,7 +231,7 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
 
   test('an open page that never syncs stops waiting after 30 seconds and shows the heading failure', async () => {
     vi.useFakeTimers();
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       setBrowserBrainId(SHARED_FILE.brainId);
       publishListedDocuments([DOC_PATH]);
@@ -259,8 +259,8 @@ describe('OutlinePanel on a shared file page in Cloud web', () => {
       });
       await vi.waitFor(() => expect(screen.getByText('Failed to load headings')).toBeTruthy());
       expect(logged).toHaveBeenCalledWith(
-        '[outline] heading request failed',
-        expect.objectContaining({ documentPath: DOC_PATH }),
+        '[page-headings] read failed',
+        expect.objectContaining({ code: 'NOT_FOUND' }),
       );
     } finally {
       logged.mockRestore();

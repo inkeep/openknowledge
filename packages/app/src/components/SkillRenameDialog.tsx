@@ -47,10 +47,7 @@ export function SkillRenameDialog({ skill, existingNames, onOpenChange, onRename
     if (!skill || !canSave) return;
     setSaving(true);
     const host = skill.scope === 'project' ? skillCopyHost(skill) : undefined;
-    const result = await renameSkill(
-      { scope: skill.scope, name: skill.name, ...(host === undefined ? {} : { host }) },
-      trimmed,
-    );
+    const result = await renameSkill({ scope: skill.scope, name: skill.name, host }, trimmed);
     setSaving(false);
     if (!result.ok) return;
     onRenamed?.(trimmed);

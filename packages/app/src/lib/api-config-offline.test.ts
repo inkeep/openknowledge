@@ -35,7 +35,7 @@ import { keepPageWhenAccountSessionEnds, reportBrainAccountChanged } from './bra
 import { getCollaborationLifecycle } from './collaboration-lifecycle';
 import { installClients } from './data/clients/installed-clients';
 import { createWebClients } from './data/clients/web-clients';
-import { endAccountSession } from './data/resource';
+import { endAccountSession } from './data/end-account-session';
 import { readOfflineBootstrap } from './offline-bootstrap';
 import { offlineRouteEntry } from './offline-routes';
 import { bindPageAccount, pageAccountId, resetPageAccountForTests } from './page-account';
