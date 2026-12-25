@@ -4,7 +4,7 @@ import { evictStaleEntries } from '@inkeep/openknowledge-core';
 import type { ScopedStorageScope } from '@inkeep/openknowledge-core/names';
 import { ySyncPluginKey } from '@tiptap/y-tiptap';
 import { createDecoder, readVarString, readVarUint } from 'lib0/decoding';
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import {
   agentWriteMdRequest,
@@ -16,8 +16,11 @@ import {
   type TestServer,
 } from '../../tests/integration/test-harness';
 import type { WebStorageItem } from '../lib/browser-storage/web-storage';
+import { peekStoredLineageEpoch } from './client-persistence';
 import { DRAIN_TIMEOUT_MS, PENDING_LEASE_MS } from './pending-document-sync';
 import { ProviderPool, TAB_REPLAY_ORIGIN } from './provider-pool.test-helper';
+import { readRecoveredEdits } from './recovered-edits';
+import { editsAreBeingKept, editsBeingKeptSettled } from './recovery-failure';
 import { cloudBrainScope } from './stored-names.test-helper';
 
 vi.mock('./pending-document-sync', async (importOriginal) => {
@@ -52,6 +55,13 @@ interface SyncFrame {
   readonly documentPath: string;
 }
 
+function isUnwantedAcknowledgement(event: Event): boolean {
+  if (!(event instanceof MessageEvent) || !(event.data instanceof ArrayBuffer)) return false;
+  const decoder = createDecoder(new Uint8Array(event.data));
+  const [documentPath = ''] = readVarString(decoder).split('\u0000');
+  return readVarUint(decoder) === MessageType.SyncStatus && unacknowledgedPaths.has(documentPath);
+}
+
 const SCENARIO_BUDGET_MS = 25_000;
 const NativeWebSocket = globalThis.WebSocket;
 const sockets = new Set<WebSocket>();
@@ -60,6 +70,8 @@ const tabs: Tab[] = [];
 const tabOfScope = new WeakMap<ScopedStorageScope, Tab>();
 const syncFrames: SyncFrame[] = [];
 const unansweredPaths = new Set<string>();
+const unacknowledgedPaths = new Set<string>();
+let droppedAcknowledgements = 0;
 const heldFrames: (() => void)[] = [];
 let heldFramesOf: SyncFrame | undefined;
 let onSyncFrame: ((frame: SyncFrame) => void) | undefined;
@@ -72,6 +84,8 @@ beforeEach(async () => {
   offline = false;
   syncFrames.length = 0;
   unansweredPaths.clear();
+  unacknowledgedPaths.clear();
+  droppedAcknowledgements = 0;
   heldFrames.length = 0;
   heldFramesOf = undefined;
   onSyncFrame = undefined;
@@ -87,6 +101,25 @@ beforeEach(async () => {
         super(offline ? 'ws://127.0.0.1:1' : address, protocols);
         this.tab = tab;
         sockets.add(this);
+      }
+
+      override addEventListener(
+        type: string,
+        listener: EventListenerOrEventListenerObject,
+        options?: boolean | AddEventListenerOptions,
+      ): void {
+        if (type !== 'message' || typeof listener !== 'function') {
+          super.addEventListener(type, listener, options);
+          return;
+        }
+        super.addEventListener(
+          type,
+          (event) => {
+            if (isUnwantedAcknowledgement(event)) droppedAcknowledgements += 1;
+            else listener(event);
+          },
+          options,
+        );
       }
 
       override send(data: string | ArrayBufferLike | Blob | ArrayBufferView): void {
@@ -237,7 +270,11 @@ function revisionsIntroduced(writes: readonly PendingWrite[], documentPath: stri
   return introduced;
 }
 
-async function openTab(name: string, storage: SharedLocalStorage): Promise<ProviderPool> {
+async function openTab(
+  name: string,
+  storage: SharedLocalStorage,
+  storedCopyLookup: Promise<void> = Promise.resolve(),
+): Promise<ProviderPool> {
   const tab: Tab = { name, storageListeners: [], watchers: [], records: storage };
   tabs.push(tab);
   const storageScope = cloudBrainScope(account);
@@ -250,6 +287,8 @@ async function openTab(name: string, storage: SharedLocalStorage): Promise<Provi
       storageNamespace: `cloud-project:${server.port}`,
       storageScope,
       backgroundSync: true,
+      clearDataTimeoutMs: SCENARIO_BUDGET_MS,
+      peekStoredLineageEpoch: (args) => storedCopyLookup.then(() => peekStoredLineageEpoch(args)),
     });
   } finally {
     constructingTab = undefined;
@@ -1093,3 +1132,147 @@ test('only edits made here count as waiting to sync, not a resync request the se
   expect(untouched.provider.unsyncedChanges).toBeGreaterThan(0);
   expect(pool.documentPathsWithPendingEdits()).toEqual([editedName]);
 });
+
+const typeInSourceMode = (doc: Y.Doc) => doc.getText('source').insert(0, 'typed here\n');
+
+function cutTheConnection(): void {
+  offline = true;
+  for (const socket of sockets) socket.close();
+}
+
+test('a page downloaded in the background is let go although the server never acknowledges its sync, and opens from its copy with no server', async () => {
+  const documentPath = await createPage('# Downloaded\n');
+  const pool = await openTab('A', sharedLocalStorage());
+  unacknowledgedPaths.add(documentPath);
+
+  const downloading = pool.cacheDocumentForOffline(documentPath);
+  const downloaded = pool.peek(documentPath);
+
+  expect(await downloading).toBe('cached');
+
+  expect(downloaded?.provider.unsyncedChanges, 'nothing was acknowledged').toBeGreaterThan(0);
+  expect(pool.has(documentPath), 'the page is still held in memory').toBe(false);
+  expect(editsAreBeingKept(), 'the page is saved again as if it held unsent edits').toBe(false);
+  cutTheConnection();
+  const opened = pool.open(documentPath);
+  if (opened?.kind !== 'active') throw new Error('expected an active entry');
+  await expect(opened.persistence?.whenSynced).resolves.toBe('loaded');
+  expect(opened.hasSynced).toBe(false);
+  expect(opened.provider.document.getText('source').toString()).toContain('# Downloaded');
+});
+
+test('a page nobody typed in makes no recovery copy when its download fails with the copy not stored and the server’s acknowledgement missing', async () => {
+  const documentPath = await createPage('# Not downloaded\n');
+  const pool = await openTab('A', sharedLocalStorage(), new Promise(() => {}));
+  unacknowledgedPaths.add(documentPath);
+  const downloading = pool.cacheDocumentForOffline(documentPath);
+  await expect.poll(() => droppedAcknowledgements, within(undefined)).toBeGreaterThan(0);
+  const pastTheDeadline = Date.now() + 60_000;
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(pastTheDeadline);
+  onTestFinished(() => clock.mockRestore());
+
+  expect(await downloading).toBe('failed');
+
+  await editsBeingKeptSettled();
+  const offered = await readRecoveredEdits({
+    namespace: `cloud-project:${server.port}`,
+    accountId: account,
+    storageScope: cloudBrainScope(account),
+  });
+  expect(offered.map((edit) => edit.markdown)).toEqual([]);
+});
+
+type DownloadingEntry = Extract<ReturnType<ProviderPool['peek']>, { kind: 'active' }>;
+
+async function answeredFirstSync(entry: DownloadingEntry): Promise<void> {
+  await expect.poll(() => entry.hasSynced, within(undefined)).toBe(true);
+}
+
+async function leaveResyncUnanswered(documentPath: string, entry: DownloadingEntry): Promise<void> {
+  await answeredFirstSync(entry);
+  await expect.poll(() => entry.provider.unsyncedChanges, within(undefined)).toBe(0);
+  unansweredPaths.add(documentPath);
+  entry.provider.forceSync();
+  expect(entry.provider.unsyncedChanges, 'the resync is outstanding').toBeGreaterThan(0);
+}
+
+const typeInSource = {
+  edit: 'typed in source mode',
+  apply: typeInSourceMode,
+  isIn: (text: string) => text.includes('typed here'),
+};
+
+test.each([
+  {
+    ...typeInSource,
+    when: 'before the server answers the first sync',
+    reach: async (documentPath: string) => {
+      let sent = 0;
+      onSyncFrame = (frame) => {
+        if (frame.documentPath !== documentPath) return;
+        sent += 1;
+        if (sent === 2) unansweredPaths.add(documentPath);
+      };
+    },
+  },
+  { ...typeInSource, when: 'while a later resync is unanswered', reach: leaveResyncUnanswered },
+  {
+    edit: 'typed in the rich text editor',
+    apply: (doc: Y.Doc) =>
+      doc.transact(() => {
+        const paragraph = new Y.XmlElement('paragraph');
+        paragraph.insert(0, [new Y.XmlText('typed here')]);
+        doc.getXmlFragment('default').insert(0, [paragraph]);
+      }, ySyncPluginKey),
+    isIn: typeInSource.isIn,
+    when: 'while a later resync is unanswered',
+    reach: leaveResyncUnanswered,
+  },
+  {
+    edit: 'deleted',
+    apply: (doc: Y.Doc) => doc.getText('source').delete(0, '# Downloaded'.length),
+    isIn: (text: string) => !text.includes('# Downloaded'),
+    when: 'while a later resync is unanswered',
+    reach: leaveResyncUnanswered,
+  },
+  {
+    ...typeInSource,
+    when: 'just before the connection drops',
+    reach: async (documentPath: string, entry: DownloadingEntry) => {
+      await answeredFirstSync(entry);
+      unansweredPaths.add(documentPath);
+    },
+    afterwards: cutTheConnection,
+  },
+])(
+  'text $edit $when keeps a downloading page, is there when the app starts again and reaches the server',
+  async ({ apply, isIn, reach, afterwards = () => {} }) => {
+    const storage = sharedLocalStorage();
+    const documentPath = await createPage('# Downloaded\n');
+    const storedCopyLookup = Promise.withResolvers<void>();
+    const before = await openTab('A', storage, storedCopyLookup.promise);
+    const downloading = before.cacheDocumentForOffline(documentPath);
+    const entry = before.peek(documentPath);
+    if (entry?.kind !== 'active') throw new Error('expected an active entry');
+
+    await reach(documentPath, entry);
+    apply(entry.provider.document);
+    afterwards();
+    await answeredFirstSync(entry);
+    storedCopyLookup.resolve();
+
+    expect(await downloading).toBe('cached');
+    expect(before.has(documentPath), 'the page with unsent text is kept').toBe(true);
+    expect(before.documentPathsWithPendingEdits()).toEqual([documentPath]);
+    expect(isIn(serverText(documentPath)), 'the server has not got the edit').toBe(false);
+    closeTab(before);
+    await editsBeingKeptSettled();
+    offline = false;
+    unansweredPaths.clear();
+    onSyncFrame = undefined;
+
+    const after = await openTab('A', storage);
+    await expect.poll(() => isIn(serverText(documentPath)), within(undefined)).toBe(true);
+    await expect.poll(() => after.hasAnyUnsyncedWork(), within(undefined)).toBe(false);
+  },
+);

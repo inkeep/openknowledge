@@ -3504,14 +3504,22 @@ export class ProviderPool {
       this.releaseOfflineCacheEntry(documentPath, entry);
       return 'failed';
     }
-    this.releaseOfflineCacheEntry(documentPath, entry);
+    this.releaseOfflineCacheEntry(documentPath, entry, true);
     return 'cached';
   }
 
-  private releaseOfflineCacheEntry(documentPath: string, entry: PoolEntry): void {
+  private releaseOfflineCacheEntry(
+    documentPath: string,
+    entry: PoolEntry,
+    copyIsStored = false,
+  ): void {
     if (this._entries.get(documentPath) !== entry || entry.kind !== 'active') return;
     if (!entry.backgroundOnly || this.isProtected(documentPath)) return;
-    if (this.hasPendingEdits(entry) || this.pendingDocumentSync?.isDraining(documentPath)) return;
+    const holdsUnsentEdits = copyIsStored
+      ? !this.serverHoldsDocumentContent(entry)
+      : this.hasPendingEdits(entry);
+    if (holdsUnsentEdits || this.pendingDocumentSync?.isDraining(documentPath)) return;
+    if (copyIsStored) this.departuresWithoutLocalSave.add(entry);
     this.close(documentPath);
   }
 
