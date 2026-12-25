@@ -1,5 +1,5 @@
 diff --git a/dist/index.cjs b/dist/index.cjs
-index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56ffd35f4e 100644
+index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..5b4588336988c88585348cb4e96c1f3903f5f4bd 100644
 --- a/dist/index.cjs
 +++ b/dist/index.cjs
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -68,7 +68,54 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  		}
  		return new CellSelection($anchorCell, $headCell);
  	}
-@@ -1313,12 +1320,30 @@ function selectedRect(state) {
+@@ -781,16 +788,25 @@ function changedDescendants(old, cur, offset, f) {
+ *
+ * @public
+ */
+-function fixTables(state, oldState) {
++function fixTables(state, oldState, transactions) {
+ 	let tr;
++	const cellBefore = (pos) => {
++		if (!transactions) return null;
++		for (let i = transactions.length - 1; i >= 0; i--) {
++			const before = transactions[i].mapping.invert().mapResult(pos);
++			if (before.deletedAcross) return null;
++			pos = before.pos;
++		}
++		return cellAround(oldState.doc.resolve(pos));
++	};
+ 	const check = (node, pos) => {
+-		if (node.type.spec.tableRole == "table") tr = fixTable(state, node, pos, tr);
++		if (node.type.spec.tableRole == "table") tr = fixTable(state, node, pos, tr, cellBefore);
+ 	};
+ 	if (!oldState) state.doc.descendants(check);
+ 	else if (oldState.doc != state.doc) changedDescendants(oldState.doc, state.doc, 0, check);
+ 	return tr;
+ }
+-function fixTable(state, table, tablePos, tr) {
++function fixTable(state, table, tablePos, tr, cellBefore) {
+ 	const map = TableMap.get(table);
+ 	if (!map.problems) return tr;
+ 	if (!tr) tr = state.tr;
+@@ -841,8 +857,15 @@ function fixTable(state, table, tablePos, tr) {
+ 				const node = tableNodeTypes(state.schema)[role].createAndFill();
+ 				if (node) nodes.push(node);
+ 			}
+-			const side = (i == 0 || first == i - 1) && last == i ? pos + 1 : end - 1;
+-			tr.insert(tr.mapping.map(side), nodes);
++			const $before = cellBefore(pos + 3) || cellBefore(pos + 2);
++			if ($before && !TableMap.get($before.node(-1)).problems) {
++				const side = (i == 0 || first == i - 1) && last == i ? pos + 1 : end - 1;
++				tr.insert(tr.mapping.map(side), nodes);
++			} else {
++				const cut = $before ? $before.index() : 0;
++				tr.insert(tr.mapping.map(pos + 1), nodes.slice(0, cut));
++				tr.insert(tr.mapping.map(end - 1), nodes.slice(cut));
++			}
+ 		}
+ 		pos = end;
+ 	}
+@@ -1313,12 +1336,30 @@ function selectedRect(state) {
  		table
  	};
  }
@@ -100,7 +147,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  	let refColumn = col > 0 ? -1 : 0;
  	if (columnIsHeader(map, table, col + refColumn)) refColumn = col == 0 || col == map.width ? null : 0;
  	for (let row = 0; row < map.height; row++) {
-@@ -1326,12 +1351,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
+@@ -1326,12 +1367,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
  		if (col > 0 && col < map.width && map.map[index - 1] == map.map[index]) {
  			const pos = map.map[index];
  			const cell = table.nodeAt(pos);
@@ -115,7 +162,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  		}
  	}
  	return tr;
-@@ -1365,7 +1390,8 @@ function addColumnAfter(state, dispatch) {
+@@ -1365,7 +1406,8 @@ function addColumnAfter(state, dispatch) {
  /**
  * @public
  */
@@ -125,7 +172,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  	const mapStart = tr.mapping.maps.length;
  	for (let row = 0; row < map.height;) {
  		const index = row * map.width + col;
-@@ -1415,7 +1441,8 @@ function rowIsHeader(map, table, row) {
+@@ -1415,7 +1457,8 @@ function rowIsHeader(map, table, row) {
  /**
  * @public
  */
@@ -135,7 +182,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  	let rowPos = tableStart;
  	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
  	const cells = [];
-@@ -1467,7 +1494,8 @@ function addRowAfter(state, dispatch) {
+@@ -1467,7 +1510,8 @@ function addRowAfter(state, dispatch) {
  /**
  * @public
  */
@@ -145,7 +192,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  	let rowPos = 0;
  	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
  	const nextRow = rowPos + table.child(row).nodeSize;
-@@ -2087,7 +2115,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
+@@ -2087,7 +2131,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
  	const { top, left } = rect;
  	const right = left + cells.width, bottom = top + cells.height;
  	const tr = state.tr;
@@ -155,7 +202,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  	function recomp() {
  		table = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
  		if (!table) throw new Error("No table found");
-@@ -2164,7 +2193,7 @@ function shiftArrow(axis, dir) {
+@@ -2164,7 +2209,7 @@ function shiftArrow(axis, dir) {
  			cellSel = new CellSelection(state.doc.resolve(end));
  		}
  		const $head = nextCell(cellSel.$headCell, axis, dir);
@@ -164,7 +211,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
  	};
  }
-@@ -2214,7 +2243,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2214,7 +2259,7 @@ function handleMouseDown$1(view, startEvent) {
  		startEvent.preventDefault();
  	} else if (!startDOMCell) return;
  	function setCellSelection($anchor$1, event) {
@@ -173,7 +220,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  		const starting = tableEditingKey.getState(view.state) == null;
  		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
  		else return;
-@@ -2233,11 +2262,12 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2233,11 +2278,12 @@ function handleMouseDown$1(view, startEvent) {
  	}
  	function move(_event) {
  		const event = _event;
@@ -187,7 +234,7 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2294,58 @@ function domInCell(view, dom) {
+@@ -2264,6 +2310,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }
@@ -246,8 +293,19 @@ index 6c65eb7d57e207a8cd1f2a2ae3bb99507c405cef..2761d14dfecabbe9ffebd3afa89a5e56
  function cellUnderMouse(view, event) {
  	const mousePos = view.posAtCoords({
  		left: event.clientX,
+@@ -2615,8 +2713,8 @@ function tableEditing({ allowTableNodeSelection = false } = {}) {
+ 			handleKeyDown,
+ 			handlePaste
+ 		},
+-		appendTransaction(_, oldState, state) {
+-			return normalizeSelection(state, fixTables(state, oldState), allowTableNodeSelection);
++		appendTransaction(transactions, oldState, state) {
++			return normalizeSelection(state, fixTables(state, oldState, transactions), allowTableNodeSelection);
+ 		}
+ 	});
+ }
 diff --git a/dist/index.js b/dist/index.js
-index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff82f21794 100644
+index 5b4ac25594ba5722409332b1e5c812f108c9bf11..7a66899d4055087546d9fcdea9d5bce087ca468d 100644
 --- a/dist/index.js
 +++ b/dist/index.js
 @@ -69,10 +69,13 @@ var TableMap = class {
@@ -316,7 +374,54 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  		}
  		return new CellSelection($anchorCell, $headCell);
  	}
-@@ -1313,12 +1320,30 @@ function selectedRect(state) {
+@@ -781,16 +788,25 @@ function changedDescendants(old, cur, offset, f) {
+ *
+ * @public
+ */
+-function fixTables(state, oldState) {
++function fixTables(state, oldState, transactions) {
+ 	let tr;
++	const cellBefore = (pos) => {
++		if (!transactions) return null;
++		for (let i = transactions.length - 1; i >= 0; i--) {
++			const before = transactions[i].mapping.invert().mapResult(pos);
++			if (before.deletedAcross) return null;
++			pos = before.pos;
++		}
++		return cellAround(oldState.doc.resolve(pos));
++	};
+ 	const check = (node, pos) => {
+-		if (node.type.spec.tableRole == "table") tr = fixTable(state, node, pos, tr);
++		if (node.type.spec.tableRole == "table") tr = fixTable(state, node, pos, tr, cellBefore);
+ 	};
+ 	if (!oldState) state.doc.descendants(check);
+ 	else if (oldState.doc != state.doc) changedDescendants(oldState.doc, state.doc, 0, check);
+ 	return tr;
+ }
+-function fixTable(state, table, tablePos, tr) {
++function fixTable(state, table, tablePos, tr, cellBefore) {
+ 	const map = TableMap.get(table);
+ 	if (!map.problems) return tr;
+ 	if (!tr) tr = state.tr;
+@@ -841,8 +857,15 @@ function fixTable(state, table, tablePos, tr) {
+ 				const node = tableNodeTypes(state.schema)[role].createAndFill();
+ 				if (node) nodes.push(node);
+ 			}
+-			const side = (i == 0 || first == i - 1) && last == i ? pos + 1 : end - 1;
+-			tr.insert(tr.mapping.map(side), nodes);
++			const $before = cellBefore(pos + 3) || cellBefore(pos + 2);
++			if ($before && !TableMap.get($before.node(-1)).problems) {
++				const side = (i == 0 || first == i - 1) && last == i ? pos + 1 : end - 1;
++				tr.insert(tr.mapping.map(side), nodes);
++			} else {
++				const cut = $before ? $before.index() : 0;
++				tr.insert(tr.mapping.map(pos + 1), nodes.slice(0, cut));
++				tr.insert(tr.mapping.map(end - 1), nodes.slice(cut));
++			}
+ 		}
+ 		pos = end;
+ 	}
+@@ -1313,12 +1336,30 @@ function selectedRect(state) {
  		table
  	};
  }
@@ -348,7 +453,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  	let refColumn = col > 0 ? -1 : 0;
  	if (columnIsHeader(map, table, col + refColumn)) refColumn = col == 0 || col == map.width ? null : 0;
  	for (let row = 0; row < map.height; row++) {
-@@ -1326,12 +1351,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
+@@ -1326,12 +1367,12 @@ function addColumn(tr, { map, tableStart, table }, col) {
  		if (col > 0 && col < map.width && map.map[index - 1] == map.map[index]) {
  			const pos = map.map[index];
  			const cell = table.nodeAt(pos);
@@ -363,7 +468,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  		}
  	}
  	return tr;
-@@ -1365,7 +1390,8 @@ function addColumnAfter(state, dispatch) {
+@@ -1365,7 +1406,8 @@ function addColumnAfter(state, dispatch) {
  /**
  * @public
  */
@@ -373,7 +478,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  	const mapStart = tr.mapping.maps.length;
  	for (let row = 0; row < map.height;) {
  		const index = row * map.width + col;
-@@ -1415,7 +1441,8 @@ function rowIsHeader(map, table, row) {
+@@ -1415,7 +1457,8 @@ function rowIsHeader(map, table, row) {
  /**
  * @public
  */
@@ -383,7 +488,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  	let rowPos = tableStart;
  	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
  	const cells = [];
-@@ -1467,7 +1494,8 @@ function addRowAfter(state, dispatch) {
+@@ -1467,7 +1510,8 @@ function addRowAfter(state, dispatch) {
  /**
  * @public
  */
@@ -393,7 +498,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  	let rowPos = 0;
  	for (let i = 0; i < row; i++) rowPos += table.child(i).nodeSize;
  	const nextRow = rowPos + table.child(row).nodeSize;
-@@ -2087,7 +2115,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
+@@ -2087,7 +2131,8 @@ function insertCells(state, dispatch, tableStart, rect, cells) {
  	const { top, left } = rect;
  	const right = left + cells.width, bottom = top + cells.height;
  	const tr = state.tr;
@@ -403,7 +508,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  	function recomp() {
  		table = tableStart ? tr.doc.nodeAt(tableStart - 1) : tr.doc;
  		if (!table) throw new Error("No table found");
-@@ -2164,7 +2193,7 @@ function shiftArrow(axis, dir) {
+@@ -2164,7 +2209,7 @@ function shiftArrow(axis, dir) {
  			cellSel = new CellSelection(state.doc.resolve(end));
  		}
  		const $head = nextCell(cellSel.$headCell, axis, dir);
@@ -412,7 +517,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  		return maybeSetSelection(state, dispatch, new CellSelection(cellSel.$anchorCell, $head));
  	};
  }
-@@ -2214,7 +2243,7 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2214,7 +2259,7 @@ function handleMouseDown$1(view, startEvent) {
  		startEvent.preventDefault();
  	} else if (!startDOMCell) return;
  	function setCellSelection($anchor$1, event) {
@@ -421,7 +526,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  		const starting = tableEditingKey.getState(view.state) == null;
  		if (!$head || !inSameTable($anchor$1, $head)) if (starting) $head = $anchor$1;
  		else return;
-@@ -2233,11 +2262,12 @@ function handleMouseDown$1(view, startEvent) {
+@@ -2233,11 +2278,12 @@ function handleMouseDown$1(view, startEvent) {
  	}
  	function move(_event) {
  		const event = _event;
@@ -435,7 +540,7 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  			if (!$anchor$1) return stop();
  		}
  		if ($anchor$1) setCellSelection($anchor$1, event);
-@@ -2264,6 +2294,58 @@ function domInCell(view, dom) {
+@@ -2264,6 +2310,58 @@ function domInCell(view, dom) {
  	for (; dom && dom != view.dom; dom = dom.parentNode) if (dom.nodeName == "TD" || dom.nodeName == "TH") return dom;
  	return null;
  }
@@ -494,3 +599,14 @@ index 5b4ac25594ba5722409332b1e5c812f108c9bf11..c7ecfb62a01e8b443d046b92aca759ff
  function cellUnderMouse(view, event) {
  	const mousePos = view.posAtCoords({
  		left: event.clientX,
+@@ -2615,8 +2713,8 @@ function tableEditing({ allowTableNodeSelection = false } = {}) {
+ 			handleKeyDown,
+ 			handlePaste
+ 		},
+-		appendTransaction(_, oldState, state) {
+-			return normalizeSelection(state, fixTables(state, oldState), allowTableNodeSelection);
++		appendTransaction(transactions, oldState, state) {
++			return normalizeSelection(state, fixTables(state, oldState, transactions), allowTableNodeSelection);
+ 		}
+ 	});
+ }

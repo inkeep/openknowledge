@@ -168,7 +168,7 @@ patchedDependencies:
   next-validate-link@1.6.6: 74039de54759626e6366f9125eee767e987d242eaeb5a2ed9a14d71f3372368a
   node-liblzma@2.2.0: a27a622da94585da501345b6f56485a222878c2ac441c9facff6778d75559cc0
   pdfjs-dist@6.2.108: dddd36346ef1a550f425f370705b493e2ba196388f28ac9ac0af4ea26704449c
-  prosemirror-tables@1.8.5: ce338d23d04532c373e656ad617d9c3a1dd652a74aaaa1a93cbdfb6c9368b07c
+  prosemirror-tables@1.8.5: 4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8
   prosemirror-view@1.44.3: 88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3
   react-resizable-panels@4.12.1: bd17d922d19720e50c1805aeb59f56599bf2b15eefbb6e93fc84f7a548793f77
   signal-exit@3.0.7: 40543eecdb89f7b4311661b1031cf07c79f1fbf3e82ab326bb3f0be186859ab2
@@ -25546,7 +25546,7 @@ snapshots:
       prosemirror-model: 1.25.12
       prosemirror-schema-list: 1.5.1
       prosemirror-state: 1.4.4
-      prosemirror-tables: 1.8.5(patch_hash=ce338d23d04532c373e656ad617d9c3a1dd652a74aaaa1a93cbdfb6c9368b07c)
+      prosemirror-tables: 1.8.5(patch_hash=4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8)
       prosemirror-transform: 1.12.0
       prosemirror-view: 1.44.3(patch_hash=88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3)
 
@@ -32581,7 +32581,7 @@ snapshots:
       prosemirror-transform: 1.12.0
       prosemirror-view: 1.44.3(patch_hash=88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3)
 
-  prosemirror-tables@1.8.5(patch_hash=ce338d23d04532c373e656ad617d9c3a1dd652a74aaaa1a93cbdfb6c9368b07c):
+  prosemirror-tables@1.8.5(patch_hash=4546e3f9791d902c98cf86dd48e18ae11e3a53fd0c166749eddd3127b0e8fba8):
     dependencies:
       prosemirror-keymap: 1.2.3
       prosemirror-model: 1.25.12

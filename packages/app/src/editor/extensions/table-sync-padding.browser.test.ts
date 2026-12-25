@@ -9,6 +9,9 @@ import {
 import { afterEach, expect, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import * as Y from 'yjs';
+import { mountClipboardEditor } from '../clipboard/clipboard-editor.test-helper';
+import { dispatchPaste } from '../clipboard/paste-event.test-helper';
+import { mountAppEditor, pressEditorKey, textPosition } from '../editor-rig.test-helper';
 import { sharedExtensions } from './shared';
 
 const mdManager = new MarkdownManager({ extensions: coreExtensions });
@@ -69,6 +72,12 @@ function rowCellCounts(doc: PmNode): number[] {
     return false;
   });
   return counts;
+}
+
+function tableText(doc: PmNode): string[][] {
+  const table = doc.children.find((node) => node.type.name === 'table');
+  if (!table) throw new Error('The page has no table');
+  return table.children.map((row) => row.children.map((cell) => cell.textContent));
 }
 
 function storedRows(server: Y.Doc): number[] {
@@ -141,4 +150,123 @@ test('a row another writer lengthens stays as written while the pointer rests on
   expect(rowCellCounts(editor.state.doc)).toEqual([2, 3]);
   editor.view.dispatch(editor.state.tr.setMeta(PEER, 'flush'));
   expect(storedRows(server)).toEqual([2, 3]);
+});
+
+test.each([
+  {
+    short: 'two neighboring rows that stop early',
+    markdown: '| Task | Owner | Status |\n| - | - | - |\n| Prep | Ada |\n| Draft |\n',
+    cellsBefore: [3, 2, 1],
+    rows: [
+      ['Task', 'Owner', 'Status'],
+      ['Preps', 'Ada', ''],
+      ['Draft', '', ''],
+    ],
+  },
+  {
+    short: 'only its heading row shorter than another row',
+    markdown: '| Task | Owner |\n| - | - |\n| Prep | Ada | Late |\n',
+    cellsBefore: [2, 3],
+    rows: [
+      ['Task', 'Owner', ''],
+      ['Preps', 'Ada', 'Late'],
+    ],
+  },
+])(
+  'typing in a table with $short leaves every value in its column',
+  ({ markdown, cellsBefore, rows }) => {
+    const editor = mountAppEditor(mdManager.parse(markdown));
+    editors.push(editor);
+    expect(rowCellCounts(editor.state.doc)).toEqual(cellsBefore);
+
+    editor.commands.insertContentAt(textPosition(editor, 'Prep') + 'Prep'.length, 's');
+
+    expect(tableText(editor.state.doc)).toEqual(rows);
+  },
+);
+
+test.each([
+  {
+    selection: 'the whole paragraph above a table',
+    from: 0,
+    markdown: 'Intro\n\n| Task | Owner | Status |\n| - | - | - |\n| Prep | Ada | Late |\n',
+    rows: [
+      ['', 'ner', 'Status'],
+      ['Prep', 'Ada', 'Late'],
+    ],
+  },
+  {
+    selection: 'the end of the paragraph above a table whose next row is short',
+    from: 2,
+    markdown:
+      'Intro\n\n| Task | Owner | Status |\n| - | - | - |\n| Prep | Ada |\n| Plan | Dima | Early |\n',
+    rows: [
+      ['', '', 'Status'],
+      ['Prep', 'Ada', ''],
+      ['Plan', 'Dima', 'Early'],
+    ],
+  },
+  {
+    selection: 'the whole paragraph above a table whose heading row is short',
+    from: 0,
+    markdown: 'Intro\n\n| Task | Owner |\n| - | - |\n| Prep | Ada | Late |\n',
+    rows: [
+      ['', 'ner', ''],
+      ['Prep', 'Ada', 'Late'],
+    ],
+  },
+])(
+  'deleting $selection and part of its headings leaves the other headings in their columns',
+  ({ from, markdown, rows }) => {
+    const editor = mountAppEditor(mdManager.parse(markdown));
+    editors.push(editor);
+    editor.commands.setTextSelection({
+      from: textPosition(editor, 'Intro') + from,
+      to: textPosition(editor, 'Owner') + 'Ow'.length,
+    });
+
+    pressEditorKey(editor, 'Delete');
+
+    expect(tableText(editor.state.doc)).toEqual(rows);
+  },
+);
+
+test('a pasted table keeps its values in their columns when it replaces headings of a table with a short row', async () => {
+  const editor = await mountClipboardEditor(
+    'Intro\n\n| Task | Owner | Status |\n| - | - | - |\n| Prep | Ada |\n',
+  );
+  expect(rowCellCounts(editor.state.doc)).toEqual([3, 2]);
+  editor.commands.setTextSelection({
+    from: textPosition(editor, 'Intro'),
+    to: textPosition(editor, 'Owner') + 'Ow'.length,
+  });
+
+  dispatchPaste(
+    editor,
+    { 'text/plain': '| Day | Room | Host |\n| - | - | - |\n| Monday | Blue |\n| Friday |\n' },
+    [],
+  );
+
+  expect(tableText(editor.state.doc)).toEqual([
+    ['Day', 'Room', 'Host'],
+    ['Monday', 'Blue', ''],
+    ['Friday', '', ''],
+  ]);
+});
+
+test('two blocks pasted over two headings of a complete table leave the next heading over its values', async () => {
+  const editor = await mountClipboardEditor(
+    '| Task | Owner | Status |\n| - | - | - |\n| Prep | Ada | Late |\n',
+  );
+  editor.commands.setTextSelection({
+    from: textPosition(editor, 'Task'),
+    to: textPosition(editor, 'Owner') + 'Owner'.length,
+  });
+
+  dispatchPaste(editor, { 'text/plain': 'first line\n\n- second line' }, []);
+
+  expect(tableText(editor.state.doc)).toEqual([
+    ['', 'first linesecond line', 'Status'],
+    ['Prep', 'Ada', 'Late'],
+  ]);
 });
