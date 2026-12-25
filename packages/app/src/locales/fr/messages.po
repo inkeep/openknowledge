@@ -13528,6 +13528,9 @@ msgstr "Section <0>(ancre de titre, facultatif)</0>"
 msgid "Security"
 msgstr "Sécurité"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "Échec du contrôle de sécurité. Ouvrez cette page dans un autre navigateur, désactivez votre bloqueur de publicités pour cette page, essayez un autre réseau ou rechargez la page."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "Voir <0>#design-docs</0> pour les dernières spécifications."
 

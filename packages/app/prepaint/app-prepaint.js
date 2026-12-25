@@ -74,8 +74,10 @@
   } catch {}
 })();
 (() => {
-  if (window.okDesktop || !document.querySelector('meta[name="ok-shell"][content="cloud-web"]'))
-    return;
+  const shell = document.querySelector('meta[name="ok-shell"]')?.content;
+  const recovers =
+    shell === 'cloud-web' || (shell === 'launcher' && window.location.pathname === '/welcome');
+  if (window.okDesktop || !recovers) return;
 
   const entry = document.currentScript?.dataset.entry;
   if (!entry) return;

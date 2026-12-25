@@ -1,11 +1,34 @@
 import { describe, expect, it } from 'vitest';
-import { CLOUD_STARTUP_GLOBAL, cloudWebShellHtml, launcherShellHtml } from './launcher-shell.ts';
+import {
+  CLOUD_STARTUP_GLOBAL,
+  cloudWebShellHtml,
+  launcherShellHtml,
+  welcomeShellHtml,
+} from './launcher-shell.ts';
 
 describe('launcher shell marker', () => {
   it('adds the marker as the first element of <head>', () => {
     expect(launcherShellHtml('<html><head lang="en"><title>x</title></head></html>')).toBe(
       '<html><head lang="en"><meta name="ok-shell" content="launcher"><title>x</title></head></html>',
     );
+  });
+});
+
+describe('welcome shell', () => {
+  it('shows its first piece from the page itself, ahead of the app files that would hold it back, and names its build', () => {
+    expect(
+      welcomeShellHtml(
+        '<head><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><script src="/theme.js"></script></head><body><div id="root"></div><template id="other"></template><template data-ok-welcome-startup=""><p>$& first</p></template></body>',
+        'abc1234',
+      ),
+    ).toBe(
+      '<head><meta name="ok-build" content="abc1234"><meta name="ok-shell" content="launcher"><script src="/theme.js"></script></head><body><div id="root"><p>$& first</p></div><link rel="modulepreload" href="/a.js"><link rel="stylesheet" href="/b.css"><template id="other"></template></body>',
+    );
+  });
+
+  it('keeps the stylesheets of a page that carries no first piece', () => {
+    const html = '<head><link rel="stylesheet" href="/a.css"></head><div id="root"></div>';
+    expect(welcomeShellHtml(html)).toBe(launcherShellHtml(html));
   });
 });
 

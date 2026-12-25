@@ -164,6 +164,13 @@ export function readWelcomeQuery(search: string): WelcomeQuery {
   };
 }
 
+export function welcomeArrivalAddress(href: string): string {
+  const address = new URL(href);
+  for (const outcome of ['error', 'error_description', NOTICE_PARAM])
+    address.searchParams.delete(outcome);
+  return address.href;
+}
+
 export function welcomeMethodHref(
   location: Pick<Location, 'pathname' | 'search' | 'hash'>,
   method: 'email' | null,

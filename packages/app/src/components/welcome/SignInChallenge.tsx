@@ -5,6 +5,8 @@ import {
 } from '@inkeep/openknowledge-core/cloud-constants';
 import { Trans, useLingui } from '@lingui/react/macro';
 import { type Ref, type RefObject, useEffect, useReducer, useRef, useState } from 'react';
+import { CopyLabelButton } from '@/components/copy/CopyLabelButton';
+import { useCopyAction } from '@/components/copy/use-copy';
 import { Button } from '@/components/ui/base-button';
 import { cn } from '@/lib/utils';
 import {
@@ -129,8 +131,8 @@ export function useSignInChallenge(
   };
 }
 
-export function SignInChallenge({
-  ref,
+export function SignInChallengeStatus({
+  arrivalAddress,
   status,
   retrying,
   retryButtonRef,
@@ -138,7 +140,7 @@ export function SignInChallenge({
   suppressFailure,
   onRetry,
 }: {
-  ref: Ref<HTMLDivElement>;
+  arrivalAddress: string;
   status: ChallengeStatus;
   retrying: boolean;
   retryButtonRef: Ref<HTMLButtonElement>;
@@ -148,10 +150,10 @@ export function SignInChallenge({
 }) {
   const { t } = useLingui();
   const statusRef = useRef<HTMLParagraphElement>(null);
+  const copyAddress = useCopyAction(arrivalAddress);
   const failed = status === 'failed' && !suppressFailure;
   return (
-    <div className="flex w-full flex-col items-center gap-2">
-      <div ref={ref} hidden={status !== 'pending'} />
+    <div className={failed ? 'flex w-full flex-col items-center gap-2' : 'contents'}>
       <p
         ref={statusRef}
         tabIndex={-1}
@@ -162,7 +164,7 @@ export function SignInChallenge({
         )}
       >
         {failed
-          ? t`Couldn't sign in. Try again or reload.`
+          ? t`Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload.`
           : suppressPendingStatus || !retrying || status === 'failed'
             ? ''
             : status === 'pending'
@@ -170,17 +172,20 @@ export function SignInChallenge({
               : t`Ready`}
       </p>
       {failed ? (
-        <Button
-          ref={retryButtonRef}
-          type="button"
-          variant="outline"
-          onClick={() => {
-            statusRef.current?.focus();
-            onRetry();
-          }}
-        >
-          <Trans>Try again</Trans>
-        </Button>
+        <div className="flex flex-wrap justify-center gap-2">
+          <CopyLabelButton action={copyAddress} label={t`Copy link`} size="default" glyph="link" />
+          <Button
+            ref={retryButtonRef}
+            type="button"
+            variant="outline"
+            onClick={() => {
+              statusRef.current?.focus();
+              onRetry();
+            }}
+          >
+            <Trans>Try again</Trans>
+          </Button>
+        </div>
       ) : null}
     </div>
   );

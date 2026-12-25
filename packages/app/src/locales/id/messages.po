@@ -13528,6 +13528,9 @@ msgstr "Bagian <0>(jangkar judul opsional)</0>"
 msgid "Security"
 msgstr "Keamanan"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "Pemeriksaan keamanan gagal. Buka halaman ini di browser lain, matikan pemblokir iklan untuk halaman ini, coba jaringan lain, atau muat ulang."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "Lihat <0>#design-docs</0> untuk spesifikasi terbaru."
 

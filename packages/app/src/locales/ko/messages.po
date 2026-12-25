@@ -13528,6 +13528,9 @@ msgstr "섹션 <0>(선택적 제목 앵커)</0>"
 msgid "Security"
 msgstr "보안"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "보안 확인에 실패했습니다. 다른 브라우저에서 이 페이지를 열거나, 이 페이지에서 광고 차단기를 끄거나, 다른 네트워크를 사용하거나, 새로고침해 보세요."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "최신 사양은 <0>#design-docs</0>에서 확인하세요."
 

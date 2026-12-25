@@ -244,7 +244,7 @@ function pageRoot() {
 
 startDisplayLockCrashKeyReporter({ root: document });
 
-createRoot(root, sentryRootOptions).render(
+const app = (
   <StrictMode>
     <I18nProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
@@ -264,5 +264,10 @@ createRoot(root, sentryRootOptions).render(
         </ThemeProvider>
       </QueryClientProvider>
     </I18nProvider>
-  </StrictMode>,
+  </StrictMode>
 );
+const startApp = () => createRoot(root, sentryRootOptions).render(app);
+const bodyStylesheets = document.querySelectorAll<HTMLLinkElement>('body link[rel="stylesheet"]');
+if (document.readyState === 'complete' || Array.from(bodyStylesheets).every(({ sheet }) => sheet))
+  startApp();
+else window.addEventListener('load', startApp, { once: true });

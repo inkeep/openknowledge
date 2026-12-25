@@ -13528,6 +13528,9 @@ msgstr "القسم <0>(مرساة عنوان اختيارية)</0>"
 msgid "Security"
 msgstr "الأمان"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "فشل التحقق الأمني. افتح هذه الصفحة في متصفح آخر، أو أوقف مانع الإعلانات فيها، أو جرّب شبكة أخرى، أو أعد تحميل الصفحة."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "راجع <0>#design-docs</0> لأحدث المواصفات."
 

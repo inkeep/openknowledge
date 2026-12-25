@@ -13528,6 +13528,9 @@ msgstr "Section <0>(optional heading anchor)</0>"
 msgid "Security"
 msgstr "Security"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "See <0>#design-docs</0> for the latest specs."
 

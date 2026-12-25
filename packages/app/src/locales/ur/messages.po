@@ -13528,6 +13528,9 @@ msgstr "سیکشن <0>(اختیاری عنوان اینکر)</0>"
 msgid "Security"
 msgstr "سیکیورٹی"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "سیکیورٹی جانچ ناکام ہو گئی۔ یہ صفحہ کسی دوسرے براؤزر میں کھولیں، اس کے لیے ایڈ بلاکر بند کریں، کوئی دوسرا نیٹ ورک آزمائیں، یا صفحہ دوبارہ لوڈ کریں۔"
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "تازہ ترین اسپیکس کے لیے <0>#design-docs</0> دیکھیں۔"
 

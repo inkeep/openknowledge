@@ -819,7 +819,8 @@ function enteredCode() {
 }
 
 const protectedMethods = { ...allMethods, emailCode: true, turnstileSiteKey: 'site-key' };
-const signInFailure = "Couldn't sign in. Try again or reload.";
+const securityCheckFailure =
+  'Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload.';
 const providerUrl = 'https://idp.example.test/authorize';
 const continuing = 'Continuing with Google…';
 const takingLonger = 'Taking longer than usual.';
@@ -875,6 +876,12 @@ async function settleLateSuccess(reply: PromiseWithResolvers<Response>) {
     reply.resolve(response);
     await vi.waitFor(() => expect(read.mock.settledResults[0]?.type).toBe('fulfilled'));
   });
+}
+
+function expectBetween(element: HTMLElement, above: HTMLElement, below: HTMLElement) {
+  const { top, bottom } = element.getBoundingClientRect();
+  expect(top).toBeGreaterThanOrEqual(above.getBoundingClientRect().bottom);
+  expect(bottom).toBeLessThanOrEqual(below.getBoundingClientRect().top);
 }
 
 function enabledGoogle() {
@@ -960,12 +967,12 @@ describe('WelcomeApp social sign-in', () => {
     await userEvent.click(enabledGoogle());
     expect(posts).toHaveLength(1);
     act(() => challenge['error-callback']('110200'));
-    expect(screen.queryByText(signInFailure)).toBeNull();
+    expect(screen.queryByText(securityCheckFailure)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     await act(async () => {
       reply.resolve(Response.json({ code: 'PROVIDER_UNAVAILABLE' }, { status: 503 }));
     });
-    expect(await screen.findByText(signInFailure)).toBeTruthy();
+    expect(await screen.findByText(securityCheckFailure)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
   });
 
@@ -976,12 +983,35 @@ describe('WelcomeApp social sign-in', () => {
     await userEvent.click(enabledGoogle());
     expect(posts).toHaveLength(1);
     act(() => challenge['error-callback']('110200'));
-    expect(screen.queryByText(signInFailure)).toBeNull();
+    expect(screen.queryByText(securityCheckFailure)).toBeNull();
     await act(async () => {
       reply.resolve(Response.json({ url: providerUrl }));
     });
     await waitFor(() => expect(navigations.urls()).toEqual([providerUrl]));
-    expect(screen.queryByText(signInFailure)).toBeNull();
+    expect(screen.queryByText(securityCheckFailure)).toBeNull();
+  });
+
+  test('explains a failed security check under the button it keeps gray, with the arrival address to copy but not how an earlier try ended', async () => {
+    const arrival = resolvedHref('/welcome?invitation=inv-1&next=%2Facme%2Fwiki#/notes/plan');
+    visit(
+      '?invitation=inv-1&next=%2Facme%2Fwiki&error=access_denied&error_description=denied&notice=account-deleted',
+      '#/notes/plan',
+    );
+    const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue();
+    const { challenge } = await openProtectedChooser();
+    await userEvent.click(screen.getByTestId('welcome-email-code'));
+    await userEvent.fill(await screen.findByTestId('welcome-email-address'), 'ada@example.test');
+    act(() => challenge['error-callback']('200500'));
+    const send = screen.getByTestId('welcome-send-code');
+    expect(send.hasAttribute('disabled')).toBe(true);
+    expectBetween(
+      screen.getByText(securityCheckFailure),
+      send,
+      screen.getByTestId('welcome-other-options'),
+    );
+    expect(location.href).not.toBe(arrival);
+    await userEvent.click(screen.getByRole('button', { name: 'Copy link' }));
+    expect(copy).toHaveBeenCalledExactlyOnceWith(arrival);
   });
 
   test('tells our server once a page view about each kind of security check failure, with nothing about the person', async () => {
@@ -995,7 +1025,7 @@ describe('WelcomeApp social sign-in', () => {
       const widget = render.mock.calls[attempt - 1]?.[1];
       if (!widget) throw new Error('Missing sign-in widget');
       act(() => fail(widget));
-      expect(screen.getByText(signInFailure)).toBeTruthy();
+      expect(screen.getByText(securityCheckFailure)).toBeTruthy();
     };
     await failNextWidget((widget) => widget['error-callback']('600010'), 1);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
@@ -1014,6 +1044,18 @@ describe('WelcomeApp social sign-in', () => {
       expect(method).toBe('POST');
       expect(new Headers(headers).get('content-type')).toBe('application/reports+json');
     }
+  });
+
+  test('explains a failed security check under the providers offered after an email lockout', async () => {
+    const { challenge } = await openProtectedChooser();
+    await lockEmail(challenge);
+    act(() => challenge['error-callback']('200500'));
+    expect(screen.getByTestId('welcome-google').getAttribute('aria-disabled')).toBe('true');
+    expectBetween(
+      screen.getByText(securityCheckFailure),
+      screen.getByTestId('welcome-locked-providers'),
+      screen.getByTestId('welcome-different-email'),
+    );
   });
 
   test.each(['click', 'Enter', 'Space'])(
@@ -1142,7 +1184,9 @@ describe('WelcomeApp social sign-in', () => {
       control.focus();
       expect(document.activeElement).toBe(control);
       act(() => challenge['error-callback']('110200'));
-      expect(screen.getByText(signInFailure).getBoundingClientRect().height).toBeGreaterThan(1);
+      expect(screen.getByText(securityCheckFailure).getBoundingClientRect().height).toBeGreaterThan(
+        1,
+      );
       const recovery = screen.getByRole('button', { name: 'Try again' });
       expect(recovery).not.toBe(retry);
       expect(document.activeElement).toBe(recovery);
@@ -1384,7 +1428,9 @@ describe('WelcomeApp social sign-in', () => {
         act(() => challenge.callback('proof'));
         await userEvent.click(enabledGoogle());
       }
-      expect((await screen.findByRole('alert')).textContent).toBe(signInFailure);
+      expect((await screen.findByRole('alert')).textContent).toBe(
+        "Couldn't sign in. Try again or reload.",
+      );
     },
   );
 });
@@ -1445,7 +1491,7 @@ describe('WelcomeApp email code', () => {
     await waitFor(() => expect(scripts).toHaveLength(1));
     act(() => scripts[0]?.dispatchEvent(new Event('error')));
 
-    const status = await screen.findByText(signInFailure);
+    const status = await screen.findByText(securityCheckFailure);
     const retry = screen.getByRole('button', { name: 'Try again' });
     retry.focus();
     await userEvent.keyboard('{Enter}');
@@ -1570,9 +1616,12 @@ describe('WelcomeApp email code', () => {
     expect(resend.hasAttribute('disabled')).toBe(true);
     const form = resend.closest('form');
     if (!form) throw new Error('Missing code form');
-    const resendStatus = within(form).getByRole('status');
-    expect(resendStatus.textContent).toBe('');
-    expect(resendStatus.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+    const statuses = within(form).getAllByRole('status');
+    expect(statuses).toContain(within(form).getByTestId('welcome-resend-status'));
+    for (const status of statuses) {
+      expect(status.textContent).toBe('');
+      expect(status.getBoundingClientRect().height).toBeLessThanOrEqual(1);
+    }
     await pasteCode('123456');
     expect(verify.textContent).toBe('Verify');
     expect(verify.getAttribute('aria-busy')).toBe('true');
@@ -1584,6 +1633,7 @@ describe('WelcomeApp email code', () => {
     });
     expect(top(digit)).toBeCloseTo(digitTop, 0);
     expect(top(verify)).toBeCloseTo(verifyTop, 0);
+    expectBetween(screen.getByText(securityCheckFailure), verify, resend);
     await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(renderWidget).toHaveBeenCalledTimes(2));
     expect(top(digit)).toBeCloseTo(digitTop, 0);

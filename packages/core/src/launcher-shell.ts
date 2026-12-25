@@ -9,6 +9,9 @@ export const CLOUD_WEB_BUILD_META_NAME = 'ok-build';
 const BUILD_SHA = /^[0-9a-f]{7,40}$/;
 const CLOUD_STARTUP_PANEL =
   /(<div id="root">)<\/div>\s*<template data-ok-cloud-startup-panel="">(.*?)<\/template>/s;
+const WELCOME_STARTUP =
+  /(<div id="root">)<\/div>(.*?)<template data-ok-welcome-startup="">(.*?)<\/template>/s;
+const APP_LINK = /<link rel="(?:stylesheet|modulepreload)"[^>]*>/g;
 
 function withMeta(html: string, name: string, content: string): string {
   const meta = `<meta name="${name}" content="${content}">`;
@@ -33,6 +36,21 @@ function withBuildMeta(html: string, buildSha: string | undefined): string {
 export function launcherShellHtml(html: string, buildSha?: string): string {
   return withBuildMeta(
     withMeta(html, LAUNCHER_SHELL_META_NAME, LAUNCHER_SHELL_META_CONTENT),
+    buildSha,
+  );
+}
+
+export function welcomeShellHtml(html: string, buildSha?: string): string {
+  if (!WELCOME_STARTUP.test(html)) return launcherShellHtml(html, buildSha);
+  const appLinks = html.match(APP_LINK)?.join('') ?? '';
+  return launcherShellHtml(
+    html
+      .replace(APP_LINK, '')
+      .replace(
+        WELCOME_STARTUP,
+        (_, root: string, between: string, startup: string) =>
+          `${root}${startup}</div>${appLinks}${between}`,
+      ),
     buildSha,
   );
 }

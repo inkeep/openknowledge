@@ -13528,6 +13528,9 @@ msgstr "अनुभाग <0>(वैकल्पिक शीर्षक ए�
 msgid "Security"
 msgstr "सुरक्षा"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "सुरक्षा जाँच विफल रही। यह पेज किसी दूसरे ब्राउज़र में खोलें, इसके लिए ऐड ब्लॉकर बंद करें, कोई दूसरा नेटवर्क आज़माएँ, या पेज दोबारा लोड करें।"
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "नवीनतम स्पेक के लिए <0>#design-docs</0> देखें।"
 

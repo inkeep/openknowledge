@@ -38,7 +38,7 @@ import {
 import { cn } from '@/lib/utils';
 import { EmailCodeSignIn } from './EmailCodeSignIn';
 import { forgetPendingEmailCode } from './pending-email-code';
-import { SignInChallenge, useSignInChallenge } from './SignInChallenge';
+import { SignInChallengeStatus, useSignInChallenge } from './SignInChallenge';
 import {
   loadSignInMethods,
   readWelcomeQuery,
@@ -47,6 +47,7 @@ import {
   startSocialSignIn,
   type WelcomeError,
   type WelcomeQuery,
+  welcomeArrivalAddress,
   welcomeMethodHref,
 } from './welcome';
 import {
@@ -134,6 +135,7 @@ function SignInOption({
 export function WelcomeApp() {
   const { t } = useLingui();
   const [query] = useState(() => readWelcomeQuery(window.location.search));
+  const [arrivalAddress] = useState(() => welcomeArrivalAddress(window.location.href));
   const [emailCodeRequested, setEmailCodeRequested] = useState(query.emailCode);
   const [lastLoginMethod, setLastLoginMethod] = useState(() => readLastLoginMethod(query));
   const [state, dispatch] = useReducer(transitionWelcome, query, initialWelcomeState);
@@ -360,6 +362,19 @@ export function WelcomeApp() {
     </div>
   );
 
+  const challengeStatus =
+    challengeSiteKey === undefined ? null : (
+      <SignInChallengeStatus
+        arrivalAddress={arrivalAddress}
+        status={challenge.status}
+        retrying={challenge.retrying}
+        onRetry={challenge.retry}
+        retryButtonRef={challengeRetryRef}
+        suppressPendingStatus={busy}
+        suppressFailure={busy && waiting === null}
+      />
+    );
+
   const failureMessage = (error: WelcomeError, provider: CloudSocialProvider | null): string => {
     const name = provider === null ? null : SOCIAL_PROVIDER_NAMES[provider];
     switch (error) {
@@ -490,6 +505,7 @@ export function WelcomeApp() {
             socialProviders={providers}
             providerButtons={providerButtons}
             providerStatus={providerStatus}
+            challengeStatus={challengeStatus}
             onDifferentEmail={() => {
               abortSocialAttempt(activeSocialAttemptRef);
               dispatch({ kind: 'start-aborted' });
@@ -545,17 +561,10 @@ export function WelcomeApp() {
         )}
         <div className="flex w-full flex-col items-center gap-4">
           {challengeSiteKey === undefined ? null : (
-            <div className="w-full">
+            <div className="flex w-full flex-col items-center">
               {emailCodeStep ? null : providerStatus}
-              <SignInChallenge
-                ref={challengeContainerRef}
-                status={challenge.status}
-                retrying={challenge.retrying}
-                onRetry={challenge.retry}
-                retryButtonRef={challengeRetryRef}
-                suppressPendingStatus={busy}
-                suppressFailure={busy && waiting === null}
-              />
+              <div ref={challengeContainerRef} hidden={challenge.status !== 'pending'} />
+              {emailCodeStep ? null : challengeStatus}
             </div>
           )}
           <p className="text-center text-muted-foreground text-xs" data-testid="welcome-terms">

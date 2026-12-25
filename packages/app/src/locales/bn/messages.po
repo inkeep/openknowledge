@@ -13528,6 +13528,9 @@ msgstr "বিভাগ <0>(ঐচ্ছিক শিরোনাম অ্য�
 msgid "Security"
 msgstr "নিরাপত্তা"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "নিরাপত্তা যাচাই ব্যর্থ হয়েছে। এই পৃষ্ঠাটি অন্য একটি ব্রাউজারে খুলুন, এটির জন্য বিজ্ঞাপন ব্লকার বন্ধ করুন, অন্য নেটওয়ার্ক ব্যবহার করে দেখুন, অথবা আবার লোড করুন।"
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "সর্বশেষ স্পেকের জন্য <0>#design-docs</0> দেখুন।"
 

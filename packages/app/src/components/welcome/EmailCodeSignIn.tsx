@@ -48,6 +48,7 @@ export function EmailCodeSignIn({
   socialProviders,
   providerButtons,
   providerStatus,
+  challengeStatus,
   challengePending,
   challengeReady,
   consumeChallenge,
@@ -59,6 +60,7 @@ export function EmailCodeSignIn({
   socialProviders: readonly CloudSocialProvider[];
   providerButtons: ReactNode;
   providerStatus: ReactNode;
+  challengeStatus: ReactNode;
   challengePending: boolean;
   challengeReady: boolean;
   consumeChallenge: ConsumeSignInChallenge;
@@ -269,6 +271,7 @@ export function EmailCodeSignIn({
             <Trans>Send code</Trans>
           </span>
         </Button>
+        {challengeStatus}
         {alert}
         <Button
           type="button"
@@ -358,10 +361,12 @@ export function EmailCodeSignIn({
           <Trans>Verify</Trans>
         </span>
       </Button>
+      {locked ? null : challengeStatus}
       {alert}
       <p
         role="status"
         className={resendStatus ? 'text-center text-muted-foreground text-sm' : 'sr-only'}
+        data-testid="welcome-resend-status"
       >
         {resendStatus}
       </p>
@@ -371,6 +376,7 @@ export function EmailCodeSignIn({
             {providerButtons}
           </div>
           {providerStatus}
+          {challengeStatus}
         </>
       ) : null}
       <div className="flex flex-col items-center gap-2 text-muted-foreground text-sm">

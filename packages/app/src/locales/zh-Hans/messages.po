@@ -13528,6 +13528,9 @@ msgstr "章节 <0>（可选的标题锚点）</0>"
 msgid "Security"
 msgstr "安全"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "安全检查失败。请在其他浏览器中打开此页面、为此页面关闭广告拦截器、换用其他网络，或刷新页面。"
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "最新的规格见 <0>#design-docs</0>。"
 

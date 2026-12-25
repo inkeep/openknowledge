@@ -13530,6 +13530,9 @@ msgstr "Раздел <0>(необязательный якорь заголов�
 msgid "Security"
 msgstr "Безопасность"
 
+msgid "Security check failed. Open this page in another browser, turn off your ad blocker for it, try another network, or reload."
+msgstr "Проверка безопасности не пройдена. Откройте эту страницу в другом браузере, отключите для неё блокировщик рекламы, попробуйте другую сеть или обновите страницу."
+
 msgid "See <0>#design-docs</0> for the latest specs."
 msgstr "Актуальные спецификации см. в <0>#design-docs</0>."
 

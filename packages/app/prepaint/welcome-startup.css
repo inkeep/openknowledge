@@ -1,0 +1,63 @@
+#ok-cloud-startup-panel {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 2rem;
+  padding: clamp(3rem, 14svh, 8rem) 1.5rem 3rem;
+  background: var(--primary-foreground, __OK_SIDEBAR_BG_LIGHT__);
+  color: var(--foreground, #0a0a0a);
+}
+.dark #ok-cloud-startup-panel {
+  background: var(--background, __OK_CANVAS_BG_DARK__);
+  color: var(--foreground, #fafafa);
+}
+#ok-cloud-startup-panel > * {
+  animation: ok-welcome-appear 200ms ease-out 500ms backwards;
+}
+#ok-cloud-startup-panel > div {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1rem;
+}
+#ok-cloud-startup-panel [role="img"] {
+  width: 3rem;
+  height: 3rem;
+}
+#ok-cloud-startup-panel div p {
+  margin: 0;
+  font:
+    500 1.5rem / 2rem ui-sans-serif,
+    system-ui,
+    sans-serif;
+  letter-spacing: -0.025em;
+}
+#ok-cloud-startup-panel [data-spinner] {
+  width: 1.25rem;
+  height: 1.25rem;
+  animation:
+    ok-welcome-appear 200ms ease-out 500ms backwards,
+    ok-welcome-spin 1s linear infinite;
+}
+#ok-cloud-startup-panel[class] [data-spinner] {
+  display: none;
+}
+@keyframes ok-welcome-appear {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes ok-welcome-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #ok-cloud-startup-panel [data-spinner] {
+    animation: ok-welcome-appear 0s 500ms backwards;
+  }
+}

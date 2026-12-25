@@ -16,6 +16,9 @@ export const PREPAINT_SCRIPTS = {
 } as const satisfies Record<RendererHtmlFile, string>;
 
 const DEV_PATH = '__ok-prepaint/';
+const LOGO_PATH = fileURLToPath(new URL('../components/icons/ok.svg', import.meta.url));
+const SPINNER =
+  '<svg data-spinner aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>';
 const RECOVERY_TEMPLATE = '<template id="ok-cloud-startup-recovery"></template>';
 const DEV_STARTUP_ENTRY = /<script type="module" src="([^"]+)" data-ok-startup-entry>/;
 
@@ -31,6 +34,11 @@ export function inlineScriptTags(html: string): string[] {
 
 function prepaintSource(file: string): string {
   return fillChromeTokens(readFileSync(resolve(PREPAINT_DIR, file), 'utf8'), GLOBALS_CSS_PATH);
+}
+
+function renderWelcomeStartup(): string {
+  const logo = readFileSync(LOGO_PATH, 'utf8').trim();
+  return `<template data-ok-welcome-startup=""><style>${prepaintSource('welcome-startup.css')}</style><main id="ok-cloud-startup-panel"><div>${logo}<p>OpenKnowledge</p></div>${SPINNER}<p role="status" class="text-base font-medium"></p></main></template>`;
 }
 
 function prepaintFileFor(root: string, htmlFile: string): string | undefined {
@@ -111,7 +119,10 @@ export function prepaintScriptPlugin(): Plugin[] {
           });
         const { renderCloudStartupRecovery } = await recoveryRenderer;
         return {
-          html: html.replace(RECOVERY_TEMPLATE, renderCloudStartupRecovery),
+          html: html.replace(
+            RECOVERY_TEMPLATE,
+            () => renderCloudStartupRecovery() + renderWelcomeStartup(),
+          ),
           tags: [{ ...prepaint, attrs: { src, 'data-entry': entry } }],
         };
       },
