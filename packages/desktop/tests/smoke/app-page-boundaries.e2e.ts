@@ -1,5 +1,5 @@
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -77,7 +77,8 @@ test.describe('the app page in a window', () => {
       );
     });
 
-    await test.step('Export as PDF saves just the page, including its picture and link', async () => {
+    await test.step('Export as PDF saves just the page, including its picture and link, in a home without a Downloads folder', async () => {
+      expect(existsSync(join(tmpHome, 'Downloads'))).toBe(false);
       const target = join(tmpHome, 'Export.pdf');
       const saved = await app.evaluateHandle(({ dialog, shell }, filePath) => {
         const names: string[] = [];
