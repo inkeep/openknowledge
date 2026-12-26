@@ -5,7 +5,14 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DISPLACED_VERSION_TTL_MS } from '@inkeep/openknowledge-core';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { getLogger, stageFileContent } from '@inkeep/openknowledge-server';
+import { daemonFsAdapter } from '@inkeep/openknowledge-daemon';
+import {
+  getLogger,
+  keepStoredPage,
+  OBSERVER_SYNC_ORIGIN,
+  setupServerObservers,
+  stageFileContent,
+} from '@inkeep/openknowledge-server';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { ARCHIVE_OFF } from '@inkeep/openknowledge-sqlite-storage/archive/archive-mode';
 import {
@@ -20,9 +27,14 @@ import {
   storedLogHeads,
 } from '@inkeep/openknowledge-sqlite-storage/doclog/log-heads.test-helper';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { insertKeyframe } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocState } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
+import { readTextAuthorshipInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/text-authorship';
+import { RESIDUAL_DERIVE_SESSION } from '@inkeep/openknowledge-sqlite-storage/writer-sessions';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
+import { xmlTextContaining } from '../../server/src/fragment-text.test-helper.ts';
+import { mdManager, schema } from '../../server/src/md-manager.ts';
 import { insertUpdateFixture } from '../../sqlite-storage/src/doclog/append.test-helper.ts';
 import {
   KEPT_VERSION_NOTICE_REASON,
@@ -279,6 +291,411 @@ test('a closed page keeps a link its file never got when the file is changed els
   expect(stored.getXmlFragment('default').toString()).toMatch(
     /<link [^>]*href="https:\/\/example\.com\/a"[^>]*>Site<\/link>/,
   );
+});
+
+describe('a line that an earlier version spelled so that today it reads otherwise', () => {
+  const AS_SAVED = 'wo**[site](https://example.com/a)**rds';
+  const AS_NOW = 'wo[**site**](https://example.com/a)rds';
+  const NAMES = ['Alpha', 'Beta', 'Gamma', 'Delta', 'Row', 'Next'];
+  const BROWSER = { connectionType: 'browser', session: 'ws-1' };
+  const SERVER = { connectionType: 'system', session: RESIDUAL_DERIVE_SESSION };
+  const PLACES = ['Alpha', 'Gamma', 'Row'];
+  const LINE_ENDS = ['\n', '\r\n'];
+  const IN_EACH_PLACE = PLACES.flatMap((name) =>
+    LINE_ENDS.map((lineEnd) => [name, JSON.stringify(lineEnd), lineEnd] as const),
+  );
+
+  const pageWith = (words: (name: string) => string, last = 'Last paragraph.'): string => {
+    const line = (name: string): string => `${name} ${words(name)} here.`;
+    return `# Plan
+
+${line('Alpha')}
+
+${line('Beta')}
+
+- one item
+- ${line('Gamma')}
+- ${line('Delta')}
+
+| a | b |
+| --- | --- |
+| ${line('Row')} | c |
+| ${line('Next')} | d |
+
+${last}
+`;
+  };
+
+  const savedPage = pageWith(() => AS_SAVED);
+
+  const textOn = (page: Y.Doc, words: string): Y.XmlText =>
+    xmlTextContaining(page.getXmlFragment('default'), words);
+
+  async function save(by: typeof BROWSER, bytes: Uint8Array): Promise<void> {
+    const seq = proposal.expectedHead.seq + 1;
+    await db.transaction((tx) =>
+      insertUpdateFixture(tx, {
+        docId: proposal.docId,
+        epoch: proposal.expectedHead.epoch,
+        seq,
+        bytes,
+        principal: 'user',
+        session: by.session,
+        brainId,
+        actorTimestamp: Date.now(),
+        attribution: {
+          principalId: 'user',
+          actorClientId: null,
+          actorConnectionType: by.connectionType,
+          actorSessionId: null,
+          actorSessionName: null,
+        },
+      }),
+    );
+    proposal = { ...proposal, expectedHead: { ...proposal.expectedHead, seq } };
+  }
+
+  async function change(
+    by: typeof BROWSER,
+    page: Y.Doc,
+    edit: (page: Y.Doc) => void,
+  ): Promise<void> {
+    const before = Y.encodeStateVector(page);
+    page.transact(() => edit(page));
+    await save(by, Y.encodeStateAsUpdate(page, before));
+  }
+
+  async function storedPage(): Promise<Y.Doc> {
+    const page = new Y.Doc();
+    await replayDocState(db, page, proposal.docId, proposal.expectedHead.epoch);
+    return page;
+  }
+
+  const fileText = (): Promise<string> => readFile(join(folder, 'note.md'), 'utf8');
+
+  async function savedByEarlierVersion(
+    lineEnd: string,
+    written: Readonly<Record<string, string>> = {},
+  ): Promise<void> {
+    const plain = pageWith(() => 'words').replaceAll('\n', lineEnd);
+    expect(await ingest(plain)).toMatchObject({ kind: 'accepted' });
+    proposal = { ...proposal, expectedHead: { ...proposal.expectedHead, seq: 2 } };
+    const page = await storedPage();
+    await change(BROWSER, page, () => {
+      for (const name of NAMES)
+        textOn(page, `${name} words`).insert(`${name} wo`.length, 'site', {
+          strong: {},
+          link: { href: 'https://example.com/a' },
+        });
+    });
+    const text = page.getText('source');
+    await change(SERVER, page, () => {
+      for (const name of NAMES)
+        text.insert(
+          text.toString().indexOf(`${name} words`) + `${name} wo`.length,
+          written[name] ?? '**[site](https://example.com/a)**',
+        );
+    });
+    await projector.drain();
+    const saved = pageWith((name) => (name in written ? `wo${written[name]}rds` : AS_SAVED));
+    expect(await fileText()).toBe(saved.replaceAll('\n', lineEnd));
+  }
+
+  async function editInApp(edit: (page: Y.Doc) => void): Promise<void> {
+    const page = await storedPage();
+    const { docId, expectedHead } = proposal;
+    const authorship = await db.transaction((tx) =>
+      readTextAuthorshipInTransaction(tx, docId, expectedHead.epoch),
+    );
+    keepStoredPage(page, undefined, () => authorship);
+    const stop = setupServerObservers({
+      doc: page,
+      xmlFragment: page.getXmlFragment('default'),
+      ytext: page.getText('source'),
+      mdManager,
+      schema,
+      documentPath: 'note.md',
+    });
+    const written: [typeof BROWSER, Uint8Array][] = [];
+    page.on('update', (update: Uint8Array, origin: unknown) => {
+      written.push([origin === OBSERVER_SYNC_ORIGIN ? SERVER : BROWSER, update]);
+    });
+    page.transact(() => edit(page));
+    stop();
+    for (const [by, update] of written) await save(by, update);
+  }
+
+  const typeBelow = (page: Y.Doc): void => textOn(page, 'Last paragraph').insert(0, 'X');
+
+  const changedOutside = (name: string, lineEnd: string): string =>
+    savedPage
+      .replace(`${name} ${AS_SAVED} here.`, `${name} ${AS_SAVED} there.`)
+      .replaceAll('\n', lineEnd);
+
+  test.each(IN_EACH_PLACE)(
+    'stands once, as changed outside, and every other line keeps its new form: %s, line ends %s',
+    async (name, _shown, lineEnd) => {
+      await savedByEarlierVersion(lineEnd);
+      await editInApp(typeBelow);
+      expect(await ingest(changedOutside(name, lineEnd))).toMatchObject({
+        kind: 'accepted',
+        kept: { mergeOutcome: 'merged' },
+      });
+      await projector.drain();
+      expect(await fileText()).toBe(
+        pageWith((at) => (at === name ? AS_SAVED : AS_NOW), 'XLast paragraph.')
+          .replace(`${name} ${AS_SAVED} here.`, `${name} ${AS_SAVED} there.`)
+          .replaceAll('\n', lineEnd),
+      );
+    },
+  );
+
+  test.each(IN_EACH_PLACE)(
+    'stands in both versions when somebody made a word in it bold: %s, line ends %s',
+    async (name, _shown, lineEnd) => {
+      await savedByEarlierVersion(lineEnd);
+      await editInApp((page) => textOn(page, `${name} wo`).format(0, name.length, { strong: {} }));
+      expect(await ingest(changedOutside(name, lineEnd))).toMatchObject({
+        kind: 'accepted',
+        kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } },
+      });
+      await projector.drain();
+      const text = await fileText();
+      expect(text).toContain(`**${name}** ${AS_NOW} here.`);
+      expect(text).toContain(`${name} ${AS_SAVED} there.`);
+    },
+  );
+
+  test.each([
+    ['a link', 'site'],
+    ['bold', '[site](https://example.com/a)'],
+  ])(
+    'stands in both versions when the earlier version never wrote %s that the page holds',
+    async (_what, written) => {
+      await savedByEarlierVersion('\n', { Beta: written });
+      await editInApp(typeBelow);
+      const outside = pageWith((name) => (name === 'Beta' ? `wo${written}rds` : AS_SAVED)).replace(
+        `Beta wo${written}rds here.`,
+        `Beta wo${written}rds there.`,
+      );
+      expect(await ingest(outside)).toMatchObject({
+        kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } },
+      });
+      await projector.drain();
+      const text = await fileText();
+      expect(text).toContain(`Beta ${AS_NOW} here.`);
+      expect(text).toContain(`Beta wo${written}rds there.`);
+    },
+  );
+
+  test('stands as another program wrote it where that put it into a code block', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp(typeBelow);
+    const inCode = `\`\`\`md\nBeta ${AS_SAVED} here.\n\`\`\``;
+    const outside = changedOutside('Alpha', '\n').replace(`Beta ${AS_SAVED} here.`, inCode);
+    expect(await ingest(outside)).toMatchObject({ kept: { mergeOutcome: 'merged' } });
+    await projector.drain();
+    expect(await fileText()).toBe(
+      pageWith(() => AS_NOW, 'XLast paragraph.')
+        .replace(`Alpha ${AS_NOW} here.`, `Alpha ${AS_SAVED} there.`)
+        .replace(`Beta ${AS_NOW} here.`, inCode),
+    );
+  });
+
+  test('keeps its new form when the other program changed another line and every line end', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp(typeBelow);
+    expect(await ingest(changedOutside('Alpha', '\r\n'))).toMatchObject({ kind: 'accepted' });
+    await projector.drain();
+    const text = await fileText();
+    for (const name of NAMES) expect(text).toContain(`${name} ${AS_NOW} here.`);
+    expect(text).toContain(`Alpha ${AS_SAVED} there.`);
+  });
+
+  test('stands in both versions when the page of the last sync is damaged', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp(typeBelow);
+    const { docId, expectedHead } = proposal;
+    const page = Buffer.from(Y.encodeStateAsUpdate(await storedPage()));
+    await db.transaction((tx) => {
+      const keyframe = { docId, epoch: expectedHead.epoch };
+      insertKeyframe(tx, { ...keyframe, uptoSeq: expectedHead.seq, bytes: page });
+      insertKeyframe(tx, { ...keyframe, uptoSeq: 1, bytes: Buffer.alloc(3, 255) });
+    });
+    expect(await ingest(changedOutside('Alpha', '\n'))).toMatchObject({
+      kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } },
+    });
+  });
+
+  test('stands as changed outside while it still waits here for its new form', async () => {
+    await savedByEarlierVersion('\n');
+    await change({ connectionType: 'cli', session: 'agent' }, await storedPage(), (page) => {
+      const by = ', by an agent';
+      textOn(page, 'Last paragraph').insert('Last paragraph'.length, by);
+      const text = page.getText('source');
+      text.insert(text.toString().indexOf('Last paragraph') + 'Last paragraph'.length, by);
+    });
+    const outside = changedOutside('Alpha', '\n').replace(
+      'Last paragraph',
+      'Last paragraph, outside',
+    );
+    expect(await ingest(outside)).toMatchObject({
+      kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } },
+    });
+    await projector.drain();
+    const text = await fileText();
+    expect(text.match(/^Alpha .*/gm)).toEqual([`Alpha ${AS_SAVED} there.`]);
+    expect(text).toContain('Last paragraph, by an agent.');
+    expect(text).toContain('Last paragraph, outside.');
+  });
+
+  test('stays deleted when it was deleted outside', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp(typeBelow);
+    expect(await ingest(savedPage.replace(`Beta ${AS_SAVED} here.\n\n`, ''))).toMatchObject({
+      kept: { mergeOutcome: 'merged' },
+    });
+    await projector.drain();
+    expect(await fileText()).toBe(
+      pageWith(() => AS_NOW, 'XLast paragraph.').replace(`Beta ${AS_NOW} here.\n\n`, ''),
+    );
+  });
+
+  test('stands as somebody changed it here when the other side only spelled it as today', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp((page) => textOn(page, 'Alpha wo').format(0, 'Alpha'.length, { strong: {} }));
+    const fromUpdatedApp = savedPage.replace(`Alpha ${AS_SAVED}`, `Alpha ${AS_NOW}`);
+    expect(await ingest(fromUpdatedApp)).toMatchObject({ kind: 'accepted' });
+    await projector.drain();
+    expect(await fileText()).toBe(pageWith(() => AS_NOW).replace('Alpha', '**Alpha**'));
+  });
+
+  test.each<[string, Readonly<Record<string, string>>]>([
+    ['', {}],
+    [' and it holds a link that the earlier version never wrote', { Beta: 'site' }],
+  ])(
+    'does not keep an outside change out when the other side spelled another line as today%s',
+    async (_what, written) => {
+      await savedByEarlierVersion('\n', written);
+      await editInApp(typeBelow);
+      const fromUpdatedApp = pageWith((name) => (name === 'Beta' ? AS_NOW : AS_SAVED)).replace(
+        `Alpha ${AS_SAVED} here.\n\n`,
+        '',
+      );
+      expect(await ingest(fromUpdatedApp)).toMatchObject({ kept: { mergeOutcome: 'merged' } });
+      await projector.drain();
+      expect(await fileText()).toBe(
+        pageWith(() => AS_NOW, 'XLast paragraph.').replace(`Alpha ${AS_NOW} here.\n\n`, ''),
+      );
+    },
+  );
+
+  describe('and one written by hand that no longer reads as the page', () => {
+    const BY_HAND = '\\<u>words\\</u>';
+    const byHand = savedPage.replace(`Beta ${AS_SAVED}`, `Beta ${BY_HAND}`);
+    const outside = byHand.replace(`Beta ${BY_HAND} here.`, `Beta ${BY_HAND} there.`);
+
+    async function savedByHand(): Promise<void> {
+      await savedByEarlierVersion('\n');
+      expect(await ingest(byHand)).toMatchObject({ kind: 'accepted' });
+      proposal = {
+        ...proposal,
+        expectedHead: { ...proposal.expectedHead, seq: proposal.expectedHead.seq + 1 },
+      };
+      await projector.drain();
+      await change({ connectionType: 'cli', session: 'agent' }, await storedPage(), (page) => {
+        const words = textOn(page, 'Beta');
+        words.delete(0, words.length);
+        words.insert(0, 'Beta ');
+        words.insert(5, 'words', { underline: {} });
+        words.insert(10, ' here.', { underline: null });
+      });
+      await projector.drain();
+    }
+
+    test('each stand as changed outside', async () => {
+      await savedByHand();
+      await editInApp(typeBelow);
+      expect(
+        await ingest(outside.replace(`Alpha ${AS_SAVED} here.`, `Alpha ${AS_SAVED} there.`)),
+      ).toMatchObject({ kept: { mergeOutcome: 'merged' } });
+      await projector.drain();
+      expect(await fileText()).toBe(
+        pageWith(() => AS_NOW, 'XLast paragraph.')
+          .replace(`Alpha ${AS_NOW} here.`, `Alpha ${AS_SAVED} there.`)
+          .replace(`Beta ${AS_NOW} here.`, `Beta ${BY_HAND} there.`),
+      );
+    });
+
+    test('the latter stands in both versions when somebody repaired it here', async () => {
+      await savedByHand();
+      await change(SERVER, await storedPage(), (page) => {
+        const text = page.getText('source');
+        const at = text.toString().indexOf(BY_HAND);
+        text.delete(at, BY_HAND.length);
+        text.insert(at, '<u>words</u>');
+      });
+      expect(await ingest(outside)).toMatchObject({
+        kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } },
+      });
+      await projector.drain();
+      const text = await fileText();
+      expect(text).toContain('Beta <u>words</u> here.');
+      expect(text).toContain(`Beta ${BY_HAND} there.`);
+    });
+  });
+
+  test('stands once when another program writes it while the app saves the page', async () => {
+    await savedByEarlierVersion('\n');
+    await editInApp(typeBelow);
+    const outside = changedOutside('Alpha', '\n');
+    let isWritten = false;
+    const saving = new LocalProjector({
+      db,
+      folder,
+      bindingId: proposal.bindingId,
+      fsAdapter: {
+        ...daemonFsAdapter,
+        writeFile: async (...args) => {
+          await daemonFsAdapter.writeFile(...args);
+          if (!isWritten) await writeFile(join(folder, 'note.md'), outside);
+          isWritten = true;
+        },
+      },
+    });
+    expect((await saving.drain()).settled).toBe(0);
+    expect(await fileText()).toBe(outside);
+    expect(await ingest(outside)).toMatchObject({ kept: { mergeOutcome: 'merged' } });
+    await projector.drain();
+    expect(await fileText()).toBe(
+      pageWith(() => AS_NOW, 'XLast paragraph.').replace(
+        `Alpha ${AS_NOW} here.`,
+        `Alpha ${AS_SAVED} there.`,
+      ),
+    );
+  });
+
+  test('stands in both versions when the bold word reached the page but not yet its text at the last sync', async () => {
+    await savedByEarlierVersion('\n');
+    const page = await storedPage();
+    await change(BROWSER, page, () =>
+      textOn(page, 'Last paragraph').format(0, 'Last'.length, { strong: {} }),
+    );
+    expect((await projector.drain()).settled).toBe(1);
+    const text = page.getText('source');
+    await change(SERVER, page, () => {
+      const at = text.toString().indexOf('Last');
+      text.insert(at + 'Last'.length, '**');
+      text.insert(at, '**');
+    });
+    expect(
+      await ingest(savedPage.replace('Last paragraph.', 'Last paragraph, changed outside.')),
+    ).toMatchObject({ kept: { mergeOutcome: 'both-kept', keptBlocks: { duplicated: 1 } } });
+    await projector.drain();
+    const saved = await fileText();
+    expect(saved).toContain('**Last** paragraph.');
+    expect(saved).toContain('Last paragraph, changed outside.');
+  });
 });
 
 test('local import, file intake, file sync and namespace intake each keep the stored head at the highest seq', async () => {

@@ -229,6 +229,7 @@ export {
 export {
   type BlockConflict,
   evaluateMerge,
+  type KeepBothInput,
   type KeepBothOutcome,
   mergeKeepingBoth,
   type ReconcileInput,

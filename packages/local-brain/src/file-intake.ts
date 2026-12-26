@@ -1,10 +1,15 @@
+import { BROWSER_CONNECTION_TYPES } from '@inkeep/openknowledge-core/client-version';
 import {
   bringsConflictMarkers,
   CustodyStore,
   type DocMapping,
+  type KeepBothInput,
+  type KeepBothOutcome,
   mergeKeepingBoth,
 } from '@inkeep/openknowledge-daemon';
 import {
+  getLogger,
+  inTodaysSpelling,
   keepStoredPage,
   type MarkdownParseEmbedResolver,
   seedEmptyFragment,
@@ -21,6 +26,7 @@ import type { BrainTransaction } from '@inkeep/openknowledge-sqlite-storage/db/c
 import { appendLogUpdate } from '@inkeep/openknowledge-sqlite-storage/doclog/append';
 import { readLogHead } from '@inkeep/openknowledge-sqlite-storage/doclog/log-state';
 import { LocalProjectionJournal } from '@inkeep/openknowledge-sqlite-storage/local-projection/journal';
+import { StoredPayloadIntegrityError } from '@inkeep/openknowledge-sqlite-storage/persistence/payloads';
 import { replayDocStateInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/replay';
 import { readTextAuthorshipInTransaction } from '@inkeep/openknowledge-sqlite-storage/persistence/text-authorship';
 import { portablePathKey } from '@inkeep/openknowledge-sqlite-storage/registry/catalog/portable-name';
@@ -30,6 +36,8 @@ import { isDisplacedVersion } from './displaced-versions.ts';
 import { documentPathOfFile, lexicalDocClass } from './document-class.ts';
 import { recordedBirth } from './inventory.ts';
 import { type KeptVersionSite, type KeptVersions, noticeKeptVersions } from './kept-versions.ts';
+
+const log = getLogger('local-file-intake');
 
 export interface LocalFileProposal {
   readonly bindingId: string;
@@ -139,6 +147,52 @@ function stageMarkdownInto(
   return seed === undefined ? staged : Y.mergeUpdates([seed, staged]);
 }
 
+const SYNCED_PAGE_SEQ = `SELECT u.seq FROM local_projection_obligations o
+  JOIN doc_updates u ON u.doc_id = o.doc_id AND u.epoch = o.epoch AND u.seq <= o.seq
+  WHERE o.operation_id = ? AND o.doc_id = ? AND o.epoch = ?
+    AND u.actor_connection_type NOT IN (${BROWSER_CONNECTION_TYPES.map(() => '?').join(', ')})
+  ORDER BY u.seq DESC LIMIT 1`;
+
+function mergeFile(
+  tx: BrainTransaction,
+  input: KeepBothInput,
+  synced: { readonly operationId: number; readonly docId: DocId; readonly epoch: string },
+  embedResolver: MarkdownParseEmbedResolver | undefined,
+): KeepBothOutcome {
+  const merged = mergeKeepingBoth(input);
+  const isDisputed =
+    merged.kind === 'kept-live' || (merged.kind === 'merged' && merged.kept.length > 0);
+  if (!isDisputed) return merged;
+  const { operationId, docId, epoch } = synced;
+  const seq = tx.query<{ seq: number }>(SYNCED_PAGE_SEQ, [
+    operationId,
+    docId,
+    epoch,
+    ...BROWSER_CONNECTION_TYPES,
+  ]).rows[0]?.seq;
+  if (seq === undefined) return merged;
+  const page = new Y.Doc();
+  try {
+    const authorship = readTextAuthorshipInTransaction(tx, docId, epoch, seq);
+    if (authorship === undefined) return merged;
+    replayDocStateInTransaction(tx, page, docId, epoch, seq);
+    const today = inTodaysSpelling(input, { page, authorship }, embedResolver);
+    if (today === undefined) return merged;
+    const again = mergeKeepingBoth({ ...input, ...today });
+    if (again.kind === 'noop') return { kind: 'clean', newContent: input.ours };
+    return again.kind === 'kept-live' ? merged : again;
+  } catch (err) {
+    if (!(err instanceof StoredPayloadIntegrityError)) throw err;
+    log.warn(
+      { docId, err },
+      'The page of the last sync is damaged, so a line the server spelled anew counts as an edit',
+    );
+    return merged;
+  } finally {
+    page.destroy();
+  }
+}
+
 function proposalBirth(mapping: DocMapping, proposal: LocalFileProposal): string | null {
   if (proposal.fileIdentity === undefined) return null;
   return recordedBirth(
@@ -233,7 +287,12 @@ export function reconcileLocalFile(
       return { kind: 'conflict', reason: 'conflict-markers' };
     const result = olderCopy
       ? ({ kind: 'older-copy', newContent: ours } as const)
-      : mergeKeepingBoth({ relPath: proposal.relPath, base: synced, ours, theirs });
+      : mergeFile(
+          tx,
+          { relPath: proposal.relPath, base: synced, ours, theirs },
+          { operationId: base.seq, docId: proposal.docId, epoch: doc.current_epoch },
+          embedResolverFor(embeds, proposal.relPath),
+        );
     if (result.kind === 'noop') return { kind: 'unchanged' };
     const seq =
       result.newContent === ours

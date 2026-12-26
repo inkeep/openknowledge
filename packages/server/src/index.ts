@@ -969,6 +969,7 @@ export {
 } from './telemetry-file-sink.ts';
 export { createOtelLogStream } from './telemetry-logs.ts';
 export { recordHistoryRead } from './timeline-telemetry.ts';
+export { inTodaysSpelling } from './todays-spelling.ts';
 export {
   initToleranceTelemetryWriter,
   isToleranceTelemetryEnabled,
