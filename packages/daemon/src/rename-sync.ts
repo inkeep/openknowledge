@@ -249,7 +249,9 @@ export class RenameSync {
     const baseBytes = encoder.encode(intent.content);
     const unedited = await this.#holdsBytes(fromAbs, baseBytes);
     const source = await this.#statHints(fromAbs);
-    const hints = unedited ? source : NO_STAT_HINTS;
+    const known = source.inode === null ? this.#custody.readMapping(intent.key) : source;
+    const identity = { inode: known?.inode ?? null, fileBirth: known?.fileBirth ?? null };
+    const hints = unedited ? source : { ...NO_STAT_HINTS, ...identity };
     const assertAdmitted = intent.assertAdmitted ?? this.#assertAdmitted;
     const assertPathsAdmitted = () => {
       assertAdmitted?.(intent.fromRelPath);
@@ -271,8 +273,7 @@ export class RenameSync {
         : {
             fromRelPath: intent.fromRelPath,
             toRelPath: intent.toRelPath,
-            inode: source.inode,
-            fileBirth: source.fileBirth,
+            ...identity,
           };
     crossWith(permit, () =>
       this.#custody.commitReplicaPhase({
