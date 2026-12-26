@@ -16366,6 +16366,9 @@ msgstr "Думает…"
 msgid "Third-party notices"
 msgstr "Уведомления о стороннем ПО"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "Сейчас этим аккаунтом нельзя пользоваться. Напишите на support@openknowledge.com."
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "Этот аккаунт не может вносить изменения в этот мозг. Войдите снова или запросите доступ на редактирование у владельца или редактора мозга."
 

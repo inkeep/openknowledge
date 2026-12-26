@@ -9,6 +9,7 @@ type EmailProblem =
   | { readonly kind: 'invalid-email' }
   | { readonly kind: 'sign-up-failed' }
   | { readonly kind: 'sign-up-closed' }
+  | { readonly kind: 'account-unavailable' }
   | { readonly kind: 'too-many-codes'; readonly retryAt: number }
   | { readonly kind: 'send-rate-limited' }
   | { readonly kind: 'code-not-sent' }
@@ -145,6 +146,7 @@ export function verifyEndsCode(result: EmailCodeVerifyResult): boolean {
     case 'address-locked':
     case 'sign-up-failed':
     case 'sign-up-closed':
+    case 'account-unavailable':
     case 'expired':
     case 'too-many-attempts':
       return true;
@@ -262,6 +264,7 @@ function answeredVerify(
       return { kind: 'locked', email, digits, focus: { target: 'problem' } };
     case 'sign-up-failed':
     case 'sign-up-closed':
+    case 'account-unavailable':
       return {
         kind: 'entering-email',
         email,
@@ -368,7 +371,8 @@ export function transitionEmailCode(state: EmailCodeState, event: EmailCodeEvent
           problem:
             state.problem?.kind === 'invalid-email' ||
             state.problem?.kind === 'sign-up-failed' ||
-            state.problem?.kind === 'sign-up-closed'
+            state.problem?.kind === 'sign-up-closed' ||
+            state.problem?.kind === 'account-unavailable'
               ? null
               : state.problem,
           focus: null,

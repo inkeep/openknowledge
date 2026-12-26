@@ -1,4 +1,5 @@
 import {
+  CLOUD_ACCOUNT_UNAVAILABLE,
   CLOUD_EMAIL_CODE_LIMIT_REACHED,
   CLOUD_EMAIL_CODE_NOT_SENT,
   CLOUD_EMAIL_CODE_SEND_LIMIT_REACHED,
@@ -37,6 +38,7 @@ export type WelcomeError =
   | 'unverified-email'
   | 'sign-up-closed'
   | 'sign-up-failed'
+  | 'account-unavailable'
   | 'provider-unavailable'
   | 'session-expired'
   | SignInChallengeRefusal
@@ -77,6 +79,7 @@ export type EmailCodeVerifyResult =
         | 'address-locked'
         | 'sign-up-closed'
         | 'sign-up-failed'
+        | 'account-unavailable'
         | 'rate-limited'
         | SignInChallengeRefusal
         | 'failed';
@@ -96,6 +99,7 @@ const EMAIL_CODE_REFUSALS: ReadonlyMap<
   [CLOUD_EMAIL_CODE_LIMIT_REACHED, 'address-locked'],
   [CLOUD_SIGN_UP_CLOSED, 'sign-up-closed'],
   [CLOUD_SIGN_UP_FAILED, 'sign-up-failed'],
+  [CLOUD_ACCOUNT_UNAVAILABLE, 'account-unavailable'],
 ]);
 
 const ADMIN_CONSENT_ERRORS = new Set(['consent_required', 'admin_consent_required']);
@@ -139,6 +143,7 @@ function welcomeError(
   if (UNVERIFIED_ERRORS.has(error)) return 'unverified-email';
   if (error === CLOUD_SIGN_UP_CLOSED) return 'sign-up-closed';
   if (error === CLOUD_SIGN_UP_FAILED) return 'sign-up-failed';
+  if (error === CLOUD_ACCOUNT_UNAVAILABLE) return 'account-unavailable';
   if (EXPIRED_ERRORS.has(error)) return 'session-expired';
   if (UNAVAILABLE_ERRORS.has(error)) return 'provider-unavailable';
   console.warn('[welcome] unrecognized sign-in error', { error, description, provider });

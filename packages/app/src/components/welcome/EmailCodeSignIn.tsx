@@ -144,6 +144,8 @@ export function EmailCodeSignIn({
       }
       case 'sign-up-closed':
         return t`New accounts are paused right now. Please try again later.`;
+      case 'account-unavailable':
+        return t`This account can't be used right now. Contact support@openknowledge.com.`;
       case 'rate-limited':
         return t`Too many requests. Wait a minute, then try again.`;
       case 'challenge-rejected':

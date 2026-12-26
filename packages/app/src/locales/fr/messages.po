@@ -16364,6 +16364,9 @@ msgstr "Réflexion…"
 msgid "Third-party notices"
 msgstr "Mentions tierces"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "Ce compte ne peut pas être utilisé pour le moment. Contactez support@openknowledge.com."
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "Ce compte ne peut pas apporter de modifications à ce cerveau. Reconnectez-vous ou demandez le droit de modification à un propriétaire ou un éditeur du cerveau."
 

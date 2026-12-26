@@ -16364,6 +16364,9 @@ msgstr "Myślenie…"
 msgid "Third-party notices"
 msgstr "Informacje o stronach trzecich"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "Tego konta nie można teraz używać. Napisz na support@openknowledge.com."
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "To konto nie może wprowadzać zmian w tym mózgu. Zaloguj się ponownie lub poproś właściciela lub edytora mózgu o dostęp do edycji."
 

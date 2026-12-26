@@ -16364,6 +16364,9 @@ msgstr "正在思考…"
 msgid "Third-party notices"
 msgstr "第三方声明"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "此账号目前无法使用。请联系 support@openknowledge.com。"
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "此账户无法在此大脑中进行更改。请重新登录，或向大脑所有者或编辑者申请编辑权限。"
 
