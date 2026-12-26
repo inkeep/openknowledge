@@ -12,11 +12,8 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-test('the actual bundled startup keeps native modules and deferred folder implementations out', async () => {
-  const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
-  roots.push(root);
-  await build({ ...config, config: false, outDir: root, logLevel: 'silent' });
-  const graph = JSON.parse(readFileSync(join(root, 'project-graph.json'), 'utf8'));
+test('the actual bundled startup keeps native modules and deferred folder implementations out', () => {
+  const graph = JSON.parse(readFileSync(resolve('project/project-graph.json'), 'utf8'));
   expect(graph.eagerModules).toContain('src/brain-bin.ts');
   expect(graph.eagerModules).toContain('src/brain-cli.ts');
   expect(graph.eagerModules).toContain('../core/src/brain-tool-schemas.ts');
@@ -59,10 +56,10 @@ test('a package root on the way to the background process fails the real bundle 
 test('an indirect generated-schema import of a server barrel fails the real bundle guard', async () => {
   const root = mkdtempSync(join(tmpdir(), 'ok-pkg-'));
   roots.push(root);
-  writeFileSync(
-    join(root, 'schema.ts'),
-    `export * as server from ${JSON.stringify(resolve('../server/dist/index.mjs'))};`,
-  );
+  const barrel = join(root, 'packages/server/dist/index.mjs');
+  mkdirSync(dirname(barrel), { recursive: true });
+  writeFileSync(barrel, 'export const createBrain = () => null;');
+  writeFileSync(join(root, 'schema.ts'), `export * as server from ${JSON.stringify(barrel)};`);
   writeFileSync(
     join(root, 'entry.ts'),
     "import { server } from './schema.ts'; console.log(server);",

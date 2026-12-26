@@ -666,16 +666,14 @@ test('the reported download includes Node.js only while the managed copy is miss
 test('the download size stays the same for a whole install after Node.js arrives', async () => {
   const npmRun = Promise.withResolvers<CommandResult>();
   let nodeMissing = true;
-  const { plugin, npmCalls, binDir } = harness({
+  const { plugin, npmCalls } = harness({
     runtimeDownloadMB: async () => (nodeMissing ? 45 : 0),
-    ensureRuntime: async () => {
-      nodeMissing = false;
-      return { binDir };
-    },
     npm: () => npmRun.promise,
   });
   await plugin.requestInstall();
-  await expect(plugin.size()).resolves.toEqual({ downloadMB: 164, installedMB: 531 });
+  const askedWhileNodeArrives = plugin.size();
+  nodeMissing = false;
+  await expect(askedWhileNodeArrives).resolves.toEqual({ downloadMB: 164, installedMB: 531 });
   await vi.waitFor(() => expect(npmCalls()).toHaveLength(1));
   await expect(plugin.size()).resolves.toEqual({ downloadMB: 164, installedMB: 531 });
   npmRun.resolve(PASS);
