@@ -10014,8 +10014,8 @@ msgstr "新的 {agentName} 對話以 {summary} 開始。"
 msgid "New {agentName} chats will start with this too."
 msgstr "新的 {agentName} 聊天也將以此開始。"
 
-msgid "New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you."
-msgstr "尚未開放新帳戶註冊。如果你已受到邀請，請使用收到邀請的電子郵件地址登入。否則，請向工作區管理員索取邀請。"
+msgid "New accounts are paused right now. Please try again later."
+msgstr "目前暫停建立新帳號。請稍後再試。"
 
 msgid "New activity"
 msgstr "有新動態"

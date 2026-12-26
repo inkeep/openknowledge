@@ -10014,8 +10014,8 @@ msgstr "Nowe czaty z {agentName} zaczynają się z: {summary}."
 msgid "New {agentName} chats will start with this too."
 msgstr "Nowe czaty z {agentName} też zaczną się od tego."
 
-msgid "New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you."
-msgstr "Tworzenie nowych kont nie jest jeszcze dostępne. Jeśli masz zaproszenie, zaloguj się adresem e-mail, na który je wysłano. W przeciwnym razie poproś administratora obszaru roboczego o zaproszenie."
+msgid "New accounts are paused right now. Please try again later."
+msgstr "Tworzenie nowych kont jest teraz wstrzymane. Spróbuj ponownie później."
 
 msgid "New activity"
 msgstr "Nowa aktywność"

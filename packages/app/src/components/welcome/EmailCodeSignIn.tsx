@@ -143,7 +143,7 @@ export function EmailCodeSignIn({
         return t`Too many attempts for this email. Try again in about an hour, or continue with ${providers}.`;
       }
       case 'sign-up-closed':
-        return t`New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.`;
+        return t`New accounts are paused right now. Please try again later.`;
       case 'rate-limited':
         return t`Too many requests. Wait a minute, then try again.`;
       case 'challenge-rejected':

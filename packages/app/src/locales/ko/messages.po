@@ -10014,8 +10014,8 @@ msgstr "새 {agentName} 채팅은 {summary}(으)로 시작합니다."
 msgid "New {agentName} chats will start with this too."
 msgstr "새 {agentName} 채팅도 이 설정으로 시작됩니다."
 
-msgid "New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you."
-msgstr "아직 새 계정을 만들 수 없습니다. 초대를 받았다면 초대가 전송된 이메일 주소로 로그인하세요. 그렇지 않다면 워크스페이스 관리자에게 초대를 요청하세요."
+msgid "New accounts are paused right now. Please try again later."
+msgstr "현재 새 계정 만들기가 일시 중지되었습니다. 나중에 다시 시도하세요."
 
 msgid "New activity"
 msgstr "새 활동"

@@ -269,7 +269,6 @@ describe('verifying a code', () => {
   });
 
   test.each([
-    'sign-up-closed',
     'rate-limited',
     'challenge-rejected',
     'challenge-unavailable',
@@ -353,10 +352,10 @@ describe('which answers end the code that was sent', () => {
     },
     'address-locked': { result: { status: 'address-locked' }, ends: true },
     'sign-up-failed': { result: { status: 'sign-up-failed' }, ends: true },
+    'sign-up-closed': { result: { status: 'sign-up-closed' }, ends: true },
     expired: { result: { status: 'expired' }, ends: true },
     'too-many-attempts': { result: { status: 'too-many-attempts' }, ends: true },
     'wrong-code': { result: { status: 'wrong-code' }, ends: false },
-    'sign-up-closed': { result: { status: 'sign-up-closed' }, ends: false },
     'rate-limited': { result: { status: 'rate-limited' }, ends: false },
     'challenge-rejected': { result: { status: 'challenge-rejected' }, ends: false },
     'challenge-unavailable': { result: { status: 'challenge-unavailable' }, ends: false },

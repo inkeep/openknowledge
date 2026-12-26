@@ -391,7 +391,7 @@ export function WelcomeApp() {
       case 'sign-up-failed':
         return t`We couldn't create your account.`;
       case 'sign-up-closed':
-        return t`New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you.`;
+        return t`New accounts are paused right now. Please try again later.`;
       case 'provider-unavailable':
         return name === null
           ? t`Sign-in is unavailable right now. Try again in a moment.`

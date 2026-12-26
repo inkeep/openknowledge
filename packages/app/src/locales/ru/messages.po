@@ -10016,8 +10016,8 @@ msgstr "Новые чаты с агентом {agentName} начинаются �
 msgid "New {agentName} chats will start with this too."
 msgstr "Новые чаты с {agentName} тоже будут начинаться с этого."
 
-msgid "New accounts are not open yet. If you were invited, sign in with the email address the invitation was sent to. Otherwise, ask a workspace administrator to invite you."
-msgstr "Регистрация новых аккаунтов пока закрыта. Если вас пригласили, войдите с адресом электронной почты, на который пришло приглашение. Если приглашения нет, попросите администратора рабочего пространства пригласить вас."
+msgid "New accounts are paused right now. Please try again later."
+msgstr "Создание новых аккаунтов сейчас приостановлено. Повторите попытку позже."
 
 msgid "New activity"
 msgstr "Новая активность"
