@@ -117,8 +117,10 @@ const CANCEL_AFTER_COLLECTION = `
     );
     await arrived;
     const unreferenced = new WeakRef({});
-    await setImmediate();
-    gc();
+    for (let pass = 0; pass < 10 && unreferenced.deref(); pass += 1) {
+      await setImmediate();
+      gc();
+    }
     if (unreferenced.deref()) throw new Error('Nothing was collected');
     controller.abort();
     await setImmediate();
@@ -138,7 +140,11 @@ test('cancelling a pending folder call still works after a garbage collection', 
       '--eval',
       CANCEL_AFTER_COLLECTION,
     ],
-    { cwd: fileURLToPath(new URL('.', import.meta.url)), signal },
+    {
+      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      env: { ...process.env, NO_PROXY: '127.0.0.1', no_proxy: '127.0.0.1' },
+      signal,
+    },
   );
   expect(JSON.parse(stdout)).toEqual({ relay: 'AbortError', command: 'AbortError' });
 });

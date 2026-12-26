@@ -17,7 +17,12 @@ import { createQueryClient, queryClient } from '@/lib/data/query-client';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
-import { BRAIN_SERVER, serveBrainToThePage } from './brain-server-stand-in.test-helper';
+import { brainDocumentSocket } from './brain-document-socket.test-helper';
+import {
+  BRAIN_SERVER,
+  serveBrainToThePage,
+  signedOutThisComputer,
+} from './brain-server-stand-in.test-helper';
 import {
   answerDesktopAccount,
   DESKTOP_CLOUD_SERVER,
@@ -151,11 +156,13 @@ async function openThroughDoorway() {
   onTestFinished(() => localStorage.clear());
   onTestFinished(() => landing.resolve());
   onTestFinished(() => queryClient.clear());
-  serveBrainToThePage();
+  const brainServer = { WebSocket: brainDocumentSocket('A note in this brain.') };
+  serveBrainToThePage(brainServer);
   const desktop = await openDesktopWindow({
     windowKind: 'main',
     answers: { open: async () => ({ kind: 'ready', origin: BRAIN_SERVER }) },
     prepare: (endpoint) => {
+      signedOutThisComputer(endpoint, brainServer);
       answerDesktopAccount(endpoint, () => true);
       endpoint.answerLocal('account.get', () => ({
         kind: 'signed_in',
@@ -194,6 +201,7 @@ async function openThroughDoorway() {
     showBrain: async () => {
       landing.resolve();
       await desktop.shownAt(`/this-device/${brainId}/`);
+      await expect.element(page.getByRole('treeitem', { name: 'note.md' })).toBeVisible();
       await settleBannerToasts();
     },
   };
