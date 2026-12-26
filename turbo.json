@@ -817,16 +817,12 @@
     "test:e2e": {
       "dependsOn": ["^build", "build"],
       "cache": false,
-      "passThroughEnv": ["OK_E2E_COVERAGE_DIR", "OK_E2E_TRACE_SNAPSHOTS"]
+      "passThroughEnv": ["OK_E2E_TRACE_SNAPSHOTS"]
     },
     "@inkeep/openknowledge-app#test:e2e": {
       "dependsOn": ["^build", "build", "@inkeep/openknowledge#build"],
       "cache": false,
-      "passThroughEnv": [
-        "OK_E2E_COVERAGE_DIR",
-        "OK_E2E_TRACE_SNAPSHOTS",
-        "OK_PLAYWRIGHT_REJECTED_CASES_FILE"
-      ]
+      "passThroughEnv": ["OK_E2E_TRACE_SNAPSHOTS"]
     },
     "test:perf": {
       "dependsOn": [],
