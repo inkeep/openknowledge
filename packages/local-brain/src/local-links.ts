@@ -45,10 +45,32 @@ const STORED_UNDER = `SELECT m.rel_path, b.base_bytes AS bytes, NULL AS sha256 F
   SELECT rel_path, NULL, sha256 FROM asset_custody
     WHERE workspace_id = ? AND substr(rel_path, 1, length(?)) = ?`;
 
-interface StoredBytes {
+export interface StoredBytes {
   readonly rel_path: string;
   readonly bytes: Uint8Array | null;
   readonly sha256: string | null;
+}
+
+export function storedUnder(
+  tx: BrainTransaction,
+  workspaceId: string,
+  path: string,
+): readonly StoredBytes[] {
+  const prefix = `${path}/`;
+  return tx.query<StoredBytes>(STORED_UNDER, [
+    workspaceId,
+    prefix,
+    prefix,
+    workspaceId,
+    prefix,
+    prefix,
+  ]).rows;
+}
+
+export function holdsStoredBytes(held: StoredBytes, bytes: Uint8Array): boolean {
+  return held.bytes === null
+    ? held.sha256 === createHash('sha256').update(bytes).digest('hex')
+    : equalPublicationBytes(held.bytes, bytes);
 }
 
 export interface LocalLinkProjection {
@@ -153,7 +175,7 @@ export async function loadManagedCopies(
   paths.replace(snapshot?.custody ?? []);
 }
 
-function linkSnapshot({
+export function linkSnapshot({
   transact,
   bindingId,
 }: Pick<LocalLinkProjection, 'transact' | 'bindingId'>) {
@@ -220,19 +242,7 @@ async function withLinks(
   const stored =
     trash === undefined || covered.length === 0
       ? []
-      : await transact((tx) =>
-          covered.flatMap((path) => {
-            const prefix = `${path}/`;
-            return tx.query<StoredBytes>(STORED_UNDER, [
-              workspaceId,
-              prefix,
-              prefix,
-              workspaceId,
-              prefix,
-              prefix,
-            ]).rows;
-          }),
-        );
+      : await transact((tx) => covered.flatMap((path) => storedUnder(tx, workspaceId, path)));
   try {
     await run(
       {
@@ -250,13 +260,7 @@ async function withLinks(
         removed: () => undefined,
         failed: projection.failed,
         backedUp: (relPath, bytes) =>
-          stored.some(
-            (held) =>
-              held.rel_path === relPath &&
-              (held.bytes === null
-                ? held.sha256 === createHash('sha256').update(bytes).digest('hex')
-                : equalPublicationBytes(held.bytes, bytes)),
-          ),
+          stored.some((held) => held.rel_path === relPath && holdsStoredBytes(held, bytes)),
         trash: async (relPath) => {
           if (trash === undefined) return;
           const trashedTo = await trash.recover(relPath, join(folder, relPath));
