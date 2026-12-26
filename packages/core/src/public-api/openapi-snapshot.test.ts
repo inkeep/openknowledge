@@ -233,6 +233,28 @@ async function freshPublicApiDocument() {
   return structuredClone(await publishedDocument);
 }
 
+function compiler(
+  document: PublicApiDocument,
+  options: { allErrors?: boolean; problemTypes?: boolean },
+) {
+  const base = 'https://openknowledge.invalid/public-api.v1.json';
+  const ajv = new Ajv2020({ strict: false, allErrors: options.allErrors });
+  addFormats.default(ajv);
+  if (options.problemTypes) ajv.addFormat('starts_with', /^urn:openknowledge:error:/);
+  ajv.addSchema({ $id: base, components: document.components });
+  const compiled = new Map<string, ReturnType<typeof ajv.compile>>();
+  return (schema: unknown) => {
+    const key = JSON.stringify(schema);
+    const previous = compiled.get(key);
+    if (previous) return previous;
+    const validate = ajv.compile(
+      JSON.parse(key.replaceAll('"#/components/', `"${base}#/components/`)),
+    );
+    compiled.set(key, validate);
+    return validate;
+  };
+}
+
 describe('public API OpenAPI snapshot', () => {
   it('matches the committed document', async () => {
     expect(
@@ -1293,8 +1315,9 @@ describe('public API OpenAPI snapshot', () => {
       const [inputSchema] = procedure['~orpc'].inputSchemas ?? [];
       const [outputSchema] = procedure['~orpc'].outputSchemas ?? [];
       if (input !== undefined) {
-        const parsed = await inputSchema?.['~standard'].validate(input);
-        expect(parsed?.issues, `${operationId} input`).toBeUndefined();
+        assert.isDefined(inputSchema, `${operationId} input schema`);
+        const parsed = await inputSchema['~standard'].validate(input);
+        expect(parsed.issues, `${operationId} input`).toBeUndefined();
       }
       if (output !== undefined) {
         const parsed = await outputSchema?.['~standard'].validate(output);
@@ -1340,15 +1363,9 @@ describe('public API OpenAPI snapshot', () => {
 
   it('publishes every example where the document schema accepts it', async () => {
     const document = await freshPublicApiDocument();
-    const base = 'https://openknowledge.invalid/public-api.v1.json';
-    const ajv = new Ajv2020({ strict: false, allErrors: true });
-    addFormats.default(ajv);
-    ajv.addSchema({ $id: base, components: document.components });
+    const compile = compiler(document, { allErrors: true });
     const check = (schema: unknown, value: unknown, where: string) => {
-      const absolute = JSON.parse(
-        JSON.stringify(schema).replaceAll('"#/components/', `"${base}#/components/`),
-      );
-      const validate = ajv.compile(absolute);
+      const validate = compile(schema);
       expect(validate(value) ? [] : validate.errors, where).toEqual([]);
     };
     type Media = { schema?: unknown; examples?: Record<string, { value: unknown }> };
@@ -1357,7 +1374,7 @@ describe('public API OpenAPI snapshot', () => {
         for (const [name, example] of Object.entries(media.examples ?? {}))
           check(media.schema, example.value, `${where} ${type} ${name}`);
     };
-    let examples = 0;
+    const published = new Map<string, unknown>();
     for (const operation of documentOperations(document)) {
       const { operationId, parameters, requestBody, responses } = operation as {
         operationId: string;
@@ -1370,20 +1387,26 @@ describe('public API OpenAPI snapshot', () => {
           check(parameter.schema, parameter.example, `${operationId} ${parameter.name}`);
       checkContent(requestBody?.content, `${operationId} request`);
       for (const [status, response] of Object.entries(responses ?? {})) {
-        examples += Object.keys(response.content?.['application/json']?.examples ?? {}).length;
+        const example = response.content?.['application/json']?.examples?.default;
+        if (example)
+          published.set(
+            `${operationId} ${status.startsWith('2') ? 'success' : status}`,
+            example.value,
+          );
         checkContent(response.content, `${operationId} ${status}`);
       }
     }
-    expect(examples).toBeGreaterThanOrEqual(PUBLIC_API_OPERATION_EXAMPLES.length);
+    for (const { procedure, output, errors } of PUBLIC_API_OPERATION_EXAMPLES) {
+      const id = getOpenAPIMeta(procedure)?.operationId;
+      if (output !== undefined) expect(published.get(`${id} success`), id).toEqual(output);
+      for (const [status, { value }] of Object.entries(errors ?? {}))
+        expect(published.get(`${id} ${status}`), `${id} ${status}`).toEqual(value);
+    }
   });
 
   it('publishes the connection-type refusal on every signed-in account route', async () => {
     const document = await freshPublicApiDocument();
-    const base = 'https://openknowledge.invalid/public-api.v1.json';
-    const ajv = new Ajv2020({ strict: false });
-    addFormats.default(ajv);
-    ajv.addFormat('starts_with', /^urn:openknowledge:error:/);
-    ajv.addSchema({ $id: base, components: document.components });
+    const compile = compiler(document, { problemTypes: true });
     const brainIds = new Set<string>(BRAIN_PUBLIC_API_ROUTES.map(({ operationId }) => operationId));
     const accounts = new Set(
       PUBLISHED_PROCEDURES.filter(
@@ -1398,9 +1421,7 @@ describe('public API OpenAPI snapshot', () => {
       };
       if (!accounts.delete(operationId)) continue;
       const schema = responses['400'].content['application/json'].schema;
-      const validate = ajv.compile(
-        JSON.parse(JSON.stringify(schema).replaceAll('"#/components/', `"${base}#/components/`)),
-      );
+      const validate = compile(schema);
       const refusal = {
         code: 'AGENT_HEADER_INVALID',
         message: 'Unlisted connection type',
@@ -1413,11 +1434,7 @@ describe('public API OpenAPI snapshot', () => {
 
   it('accepts the agent header refusal on every operation whose 400 lists it, beside the other refusals there', async () => {
     const document = await freshPublicApiDocument();
-    const base = 'https://openknowledge.invalid/public-api.v1.json';
-    const ajv = new Ajv2020({ strict: false });
-    addFormats.default(ajv);
-    ajv.addFormat('starts_with', /^urn:openknowledge:error:/);
-    ajv.addSchema({ $id: base, components: document.components });
+    const compile = compiler(document, { problemTypes: true });
     const schemas = (document.components?.schemas ?? {}) as Record<string, unknown>;
     const listsAgentHeaderRefusal = (schema: unknown, seen: Set<string>): boolean =>
       [...JSON.stringify(schema ?? null).matchAll(/"#\/components\/schemas\/([^"]+)"/g)].some(
@@ -1443,9 +1460,7 @@ describe('public API OpenAPI snapshot', () => {
       const schema = responses['400']?.content?.['application/json']?.schema;
       if (!listsAgentHeaderRefusal(schema, new Set())) continue;
       listed += 1;
-      const validate = ajv.compile(
-        JSON.parse(JSON.stringify(schema).replaceAll('"#/components/', `"${base}#/components/`)),
-      );
+      const validate = compile(schema);
       if (!validate(refusal)) refused[operationId] = validate.errors;
     }
     expect(listed).toBeGreaterThan(0);
@@ -1454,11 +1469,7 @@ describe('public API OpenAPI snapshot', () => {
 
   it('accepts a missing-brain NOT_FOUND on every brain operation, including asset downloads and imports, and no other NOT_FOUND data where the operation types it', async () => {
     const document = await freshPublicApiDocument();
-    const base = 'https://openknowledge.invalid/public-api.v1.json';
-    const ajv = new Ajv2020({ strict: false });
-    addFormats.default(ajv);
-    ajv.addFormat('starts_with', /^urn:openknowledge:error:/);
-    ajv.addSchema({ $id: base, components: document.components });
+    const compile = compiler(document, { problemTypes: true });
     const refusal = {
       code: 'NOT_FOUND',
       message: 'Project not found',
@@ -1487,9 +1498,7 @@ describe('public API OpenAPI snapshot', () => {
           continue;
         checked.add(operation.operationId);
         const schema = operation.responses['404']?.content?.['application/json']?.schema;
-        const validate = ajv.compile(
-          JSON.parse(JSON.stringify(schema).replaceAll('"#/components/', `"${base}#/components/`)),
-        );
+        const validate = compile(schema);
         if (!validate(refusal)) refused[operation.operationId] = validate.errors;
         if (TYPED_NOT_FOUND_OPERATIONS.includes(operation.operationId))
           for (const stray of strays)
@@ -1513,10 +1522,7 @@ describe('public API OpenAPI snapshot', () => {
 
   it('validates the client-outdated refusal against the 409 of every operation that lists it', async () => {
     const document = await freshPublicApiDocument();
-    const base = 'https://openknowledge.invalid/public-api.v1.json';
-    const ajv = new Ajv2020({ strict: false, allErrors: true });
-    addFormats.default(ajv);
-    ajv.addSchema({ $id: base, components: document.components });
+    const compile = compiler(document, { allErrors: true });
     const refusal = {
       code: 'CONFLICT',
       message: 'Update OpenKnowledge to restore Cloud actions.',
@@ -1539,9 +1545,7 @@ describe('public API OpenAPI snapshot', () => {
     });
     expect(listing.length).toBeGreaterThan(0);
     for (const { operationId, schema } of listing) {
-      const validate = ajv.compile(
-        JSON.parse(JSON.stringify(schema).replaceAll('"#/components/', `"${base}#/components/`)),
-      );
+      const validate = compile(schema);
       expect(validate(refusal) ? [] : validate.errors, operationId).toEqual([]);
     }
   });

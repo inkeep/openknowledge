@@ -73,7 +73,8 @@ describe('removed-docs journal — round trip', () => {
     const path = removedDocsJournalPath(brainDir);
     mkdirSync(dirname(path), { recursive: true });
 
-    writeFileSync(path, JSON.stringify({ version: 99, entries: [] }), 'utf-8');
+    const valid = { docName: 'ok-entry.md', kind: 'deleted', addedAt: 5 };
+    writeFileSync(path, JSON.stringify({ version: 99, entries: [valid] }), 'utf-8');
     expect(loadRemovedDocsJournal(brainDir)).toEqual([]);
 
     writeFileSync(
@@ -81,7 +82,7 @@ describe('removed-docs journal — round trip', () => {
       JSON.stringify({
         version: 2,
         entries: [
-          { docName: 'ok-entry.md', kind: 'deleted', addedAt: 5 },
+          valid,
           { docName: '', kind: 'deleted', addedAt: 5 },
           { docName: 'no-kind.md', addedAt: 5 },
           { docName: 'renamed-no-target.md', kind: 'renamed', addedAt: 5 },

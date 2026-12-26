@@ -1,6 +1,6 @@
 import type { SpawnSyncReturns } from 'node:child_process';
 import { isAbsolute } from 'node:path';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, describe, expect, test, vi } from 'vitest';
 
 const spawnSyncMock = vi.hoisted(() => vi.fn());
 const existsSyncMock = vi.hoisted(() => vi.fn<typeof import('node:fs')['existsSync']>(() => false));
@@ -63,23 +63,19 @@ describe('detectGit probe reasons with a stubbed spawn', () => {
     expect(probeOfMissingGit()).toEqual({ path: 'timeout', fallback: null });
   });
 
-  test('a timed-out fallback probe is recorded as a timeout, not as a missing git', (ctx) => {
+  test('a timed-out fallback probe is recorded as a timeout, not as a missing git', () => {
     const [candidate] = fallbackPaths(process.platform);
-    ctx.skip(candidate === undefined, 'this platform has no fallback git candidates');
+    assert.isDefined(candidate);
     existsSyncMock.mockImplementation((path) => path === candidate);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockReturnValue(timedOut());
     expect(probeOfMissingGit()).toEqual({ path: 'enoent', fallback: 'timeout' });
   });
 
-  test('timeout evidence survives a later fallback failure', (ctx) => {
-    const candidates = fallbackPaths(process.platform);
-    const first = candidates[0];
-    const second = candidates[1];
-    ctx.skip(
-      first === undefined || second === undefined,
-      'this platform has too few fallback candidates',
-    );
+  test('timeout evidence survives a later fallback failure', () => {
+    const [first, second] = fallbackPaths(process.platform);
+    assert.isDefined(first);
+    assert.isDefined(second);
     existsSyncMock.mockImplementation((path) => path === first || path === second);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockImplementation((command: string) =>
@@ -88,9 +84,9 @@ describe('detectGit probe reasons with a stubbed spawn', () => {
     expect(probeOfMissingGit()).toEqual({ path: 'enoent', fallback: 'timeout' });
   });
 
-  test('a failing fallback candidate records its own reason', (ctx) => {
+  test('a failing fallback candidate records its own reason', () => {
     const [candidate] = fallbackPaths(process.platform);
-    ctx.skip(candidate === undefined, 'this platform has no fallback git candidates');
+    assert.isDefined(candidate);
     existsSyncMock.mockImplementation((path) => path === candidate);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockReturnValue(exited(1, ''));

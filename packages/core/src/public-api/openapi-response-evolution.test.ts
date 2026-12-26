@@ -110,10 +110,17 @@ function compiler(document: Document) {
   addFormats.default(ajv);
   ajv.addFormat('starts_with', /^urn:openknowledge:error:/);
   ajv.addSchema({ $id: BASE, components: document.components });
-  return (schema: unknown) =>
-    ajv.compile(
-      JSON.parse(JSON.stringify(schema).replaceAll('"#/components/', `"${BASE}#/components/`)),
+  const compiled = new Map<string, ReturnType<typeof ajv.compile>>();
+  return (schema: unknown) => {
+    const key = JSON.stringify(schema);
+    const previous = compiled.get(key);
+    if (previous) return previous;
+    const validate = ajv.compile(
+      JSON.parse(key.replaceAll('"#/components/', `"${BASE}#/components/`)),
     );
+    compiled.set(key, validate);
+    return validate;
+  };
 }
 
 function operationsOf(document: Document): Operation[] {
@@ -288,16 +295,14 @@ describe.each(DOCUMENTS)(
       const refused: string[] = [];
       let checked = 0;
       for (const { operationId, responses = {} } of operationsOf(document)) {
-        const unlisted = ['418', '422', '502', '507'].find((status) => !(status in responses));
         const listed = Object.keys(responses).filter((status) => /^[45]\d\d$/.test(status));
         const answersJson = listed.some(
           (status) => responses[status]?.content?.['application/json'] !== undefined,
         );
-        for (const status of unlisted === undefined ? listed : [...listed, unlisted]) {
-          const response = responses[status] ?? responses[`${status.charAt(0)}XX`];
-          const schema = response?.content?.['application/json']?.schema;
+        for (const status of [...listed, '4XX', '5XX']) {
+          const schema = responses[status]?.content?.['application/json']?.schema;
           if (schema === undefined) {
-            if (status === unlisted && answersJson) refused.push(`${operationId} ${status}`);
+            if (status.endsWith('XX') && answersJson) refused.push(`${operationId} ${status}`);
             continue;
           }
           checked += 1;

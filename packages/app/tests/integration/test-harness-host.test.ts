@@ -124,19 +124,17 @@ describe('the integration harness boots the store-backed host', () => {
     );
   });
 
-  test('refuses an agent write field the store-backed host cannot carry', async () => {
-    const server = await boot();
-    expect(() => agentWriteMdRequest(server, { markdown: 'x', summary: 'why' })).toThrow(
+  test('refuses an agent write field the store-backed host cannot carry', () => {
+    expect(() => agentWriteMdRequest('', { markdown: 'x', summary: 'why' })).toThrow(
       'agentWriteMdRequest cannot send summary',
     );
   });
 
-  test('names an agent id the store-backed host cannot take instead of deferring it to a port task', async () => {
-    const server = await boot();
-    expect(() => agentWriteMdRequest(server, { markdown: 'x', agentId: 'not an id!' })).toThrow(
+  test('names an agent id the store-backed host cannot take instead of deferring it to a port task', () => {
+    expect(() => agentWriteMdRequest('', { markdown: 'x', agentId: 'not an id!' })).toThrow(
       '"not an id!"',
     );
-    expect(() => agentWriteMdRequest(server, { markdown: 'x', agentName: 'Reset probe' })).toThrow(
+    expect(() => agentWriteMdRequest('', { markdown: 'x', agentName: 'Reset probe' })).toThrow(
       '"Reset probe"',
     );
   });
