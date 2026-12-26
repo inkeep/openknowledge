@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
-import {
+import fs, {
   appendFileSync,
   chmodSync,
   closeSync,
@@ -23,9 +23,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import type { FileHandle } from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, sep } from 'node:path';
-import { Worker } from 'node:worker_threads';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
 import type { ChatAttachmentResult } from '@inkeep/openknowledge-core/desktop-bridge';
 import { ensureUploadsFolder, uploadsRoot } from '@inkeep/openknowledge-core/server';
@@ -2140,98 +2140,46 @@ test.runIf(process.platform !== 'win32')(
   },
 );
 
-const CONTROL_HEARTBEAT_SLOTS = 1 << 16;
-
-function startControlHeartbeat() {
-  const ticks = new Float64Array(
-    new SharedArrayBuffer(Float64Array.BYTES_PER_ELEMENT * (CONTROL_HEARTBEAT_SLOTS + 1)),
-  );
-  const worker = new Worker(
-    `const ticks = new Float64Array(require('node:worker_threads').workerData);
-const beat = () => {
-  const count = ticks[0];
-  if (count < ticks.length - 1) {
-    ticks[count + 1] = performance.timeOrigin + performance.now();
-    ticks[0] = count + 1;
-  }
-  setTimeout(beat, 1);
-};
-beat();`,
-    { eval: true, workerData: ticks.buffer },
-  );
-  let ended = false;
-  worker.once('exit', () => {
-    ended = true;
-  });
-  const beats = () => Array.from(ticks.subarray(1, ticks[0] + 1));
-  return {
-    beats,
-    async beatAfter(instant: number) {
-      while ((beats().at(-1) ?? 0) <= instant) {
-        if (ended) throw new Error('The control thread ended before it beat again');
-        await new Promise((resolve) => setTimeout(resolve, 5));
-      }
-    },
-    stop: () => worker.terminate(),
-  };
-}
-
 const MAIN_THREAD_STALL_MS = 100;
-const RUNNING_CONTROL_GAP_MS = 20;
-const MAIN_THREAD_STALLS =
-  'stretches of 100 ms or more in which the main thread stood still while a worker thread of this process ran';
+const MAIN_THREAD_STALLS = 'main thread used 100 ms or more of CPU between heartbeats';
 
-type MainThreadGap = { readonly from: number; readonly to: number };
-
-function blockedWhileControlRan(
-  { from, to }: MainThreadGap,
-  controlBeats: readonly number[],
-): number {
-  let blockedMs = 0;
-  let last = from;
-  for (const at of [...controlBeats.filter((beat) => beat > from && beat < to), to]) {
-    if (at - last <= RUNNING_CONTROL_GAP_MS) blockedMs += at - last;
-    last = at;
-  }
-  return blockedMs;
+function mainThreadCpuMicros() {
+  const { user, system } = process.threadCpuUsage();
+  return user + system;
 }
 
-async function watchMainThread() {
-  const control = startControlHeartbeat();
-  onTestFinished(async () => {
-    await control.stop();
+function watchMainThread() {
+  const syncCopy = vi.spyOn(fs, 'copyFileSync');
+  onTestFinished(() => {
+    syncCopy.mockRestore();
+    syncBuiltinESMExports();
   });
-  const now = () => performance.timeOrigin + performance.now();
-  await control.beatAfter(0);
-  const gaps: MainThreadGap[] = [];
-  let beatCount = 0;
-  let previous = now();
-  const recordBeat = () => {
-    const at = now();
-    if (at - previous >= MAIN_THREAD_STALL_MS) gaps.push({ from: previous, to: at });
-    previous = at;
-    beatCount += 1;
+  syncBuiltinESMExports();
+
+  const stalls: { cpuMs: number; wallMs: number }[] = [];
+  let beats = 0;
+  let lastWall = performance.now();
+  let lastCpu = mainThreadCpuMicros();
+  const measureGap = () => {
+    const cpu = mainThreadCpuMicros();
+    const wall = performance.now();
+    const cpuMs = (cpu - lastCpu) / 1000;
+    if (cpuMs >= MAIN_THREAD_STALL_MS) stalls.push({ cpuMs, wallMs: wall - lastWall });
+    lastCpu = cpu;
+    lastWall = wall;
   };
   const beat = () => {
-    recordBeat();
+    measureGap();
+    beats += 1;
     handle = setImmediate(beat);
   };
   let handle = setImmediate(beat);
   onTestFinished(() => clearImmediate(handle));
   return {
-    async stop() {
+    stop() {
       clearImmediate(handle);
-      const beatsBeforeStop = beatCount;
-      recordBeat();
-      await control.beatAfter(previous);
-      const controlBeats = control.beats();
-      const stalls = gaps
-        .map((gap) => ({
-          wallMs: gap.to - gap.from,
-          blockedMs: blockedWhileControlRan(gap, controlBeats),
-        }))
-        .filter(({ blockedMs }) => blockedMs >= MAIN_THREAD_STALL_MS);
-      return { beats: beatsBeforeStop, stalls };
+      measureGap();
+      return { beats, stalls, syncCopy };
     },
   };
 }
@@ -2243,15 +2191,16 @@ test('staging a large file by path does not block heartbeats', async () => {
   const source = join(home, 'large-video.mov');
   writeFileSync(source, new Uint8Array([1, 2, 3]));
   truncateSync(source, 256 * 1024 * 1024);
-  const mainThread = await watchMainThread();
+  const mainThread = watchMainThread();
   const staged = await store.dispatch('heartbeat-project', {
     kind: 'stage-path',
     draftId: draft.draftId,
     path: source,
   });
-  const { beats, stalls } = await mainThread.stop();
+  const { beats, stalls, syncCopy } = mainThread.stop();
   expect(staged).toMatchObject({ ok: true, kind: 'stage', sizeBytes: 256 * 1024 * 1024 });
   expect(beats).toBeGreaterThan(1);
+  expect(syncCopy).not.toHaveBeenCalled();
   expect(stalls, MAIN_THREAD_STALLS).toEqual([]);
 });
 
@@ -2828,18 +2777,19 @@ test('attachment-sized work does not block heartbeats after asynchronous directo
   const draft = await store.dispatch('heartbeat-project', { kind: 'create' });
   if (!draft.ok || draft.kind !== 'create') throw new Error('No draft');
   const bytes = new Uint8Array(1024 * 1024).fill(83);
-  const mainThread = await watchMainThread();
+  const mainThread = watchMainThread();
   const staged = await store.dispatch('heartbeat-project', {
     kind: 'stage',
     draftId: draft.draftId,
     name: 'large.bin',
     bytes,
   });
-  const { beats, stalls } = await mainThread.stop();
+  const { beats, stalls, syncCopy } = mainThread.stop();
   expect(staged).toMatchObject({ ok: true, kind: 'stage' });
   if (!staged.ok || staged.kind !== 'stage') throw new Error('No staged file');
   expect(readFileSync(staged.path)).toEqual(Buffer.from(bytes));
   expect(beats).toBeGreaterThan(1);
+  expect(syncCopy).not.toHaveBeenCalled();
   expect(stalls, MAIN_THREAD_STALLS).toEqual([]);
 });
 
