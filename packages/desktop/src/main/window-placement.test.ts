@@ -179,9 +179,9 @@ describe('sortWindowsByFocusSequence', () => {
 const CURSOR = { x: 4480, y: 0, width: 1600, height: 1000 };
 
 function placementRig(platform: NodeJS.Platform = 'darwin') {
-  const primary = { id: 1, workArea: PRIMARY };
-  const secondary = { id: 2, workArea: SECONDARY_RIGHT };
-  const cursor = { id: 3, workArea: CURSOR };
+  const primary = { id: 1, bounds: PRIMARY, workArea: PRIMARY };
+  const secondary = { id: 2, bounds: SECONDARY_RIGHT, workArea: SECONDARY_RIGHT };
+  const cursor = { id: 3, bounds: CURSOR, workArea: CURSOR };
   const shown = new Set<object>();
   const elsewhere = new Set<object>();
   const moves: string[] = [];
@@ -229,6 +229,9 @@ function placementRig(platform: NodeJS.Platform = 'darwin') {
       frame: { x: 0, y: 25, width: 1280, height: 800 },
       fullscreen: false,
       webContents: new EventEmitter(),
+      getNativeWindowHandle: () => Buffer.alloc(8),
+      focus: vi.fn(),
+      maximize: vi.fn(),
       getBounds: () => win.frame,
       getNormalBounds: () => win.frame,
       setBounds: (rect: typeof win.frame) => {
@@ -448,6 +451,16 @@ function windowsDesktop(...initial: [WindowsScreen, ...WindowsScreen[]]) {
       let scale = screens[0].scaleFactor;
       const win = Object.assign(new EventEmitter(), {
         pixels: { x: 0, y: 0, width: 0, height: 0 },
+        webContents: new EventEmitter(),
+        getNativeWindowHandle: () => Buffer.alloc(8),
+        focus: vi.fn(),
+        isVisible: () => !win.closed && !win.minimized,
+        setFullScreen(value: boolean) {
+          win.fullScreen = value;
+        },
+        maximize() {
+          win.maximized = true;
+        },
         minimized: false,
         maximized: false,
         fullScreen: false,

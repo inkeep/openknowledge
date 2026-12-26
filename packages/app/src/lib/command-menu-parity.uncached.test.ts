@@ -57,6 +57,7 @@ function makeFullDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
     showDevToolsMenu: true,
     dialog: {} as MenuDeps['dialog'],
     errorDialogParent: () => null,
+    lastPickedFrom: { read: () => null, write: noop },
     openEphemeralFile: () => Promise.resolve(),
     openExternalUrl: noop,
     reconfigureMcpWiring: noop,

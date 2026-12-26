@@ -88,6 +88,7 @@ test.for([
   { log: 'has no folder', arrange: noLogsFolder, drops: 0 },
 ])(
   'a process whose log $log goes on, keeps no more than a bounded backlog, and still flushes and exits',
+  { timeout: 30_000 },
   ({ arrange, drops }, { skip }) => {
     skip(arrange === logOnAFullDisk && !existsSync('/dev/full'), 'needs /dev/full');
     const home = mkdtempSync(join(tmpdir(), 'ok-desktop-logs-unwritable-'));
@@ -135,7 +136,6 @@ test.for([
       rmSync(home, { recursive: true, force: true });
     }
   },
-  30_000,
 );
 
 test('the log goes on once a full disk has space again', async () => {

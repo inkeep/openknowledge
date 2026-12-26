@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { on, once } from 'node:events';
@@ -104,7 +105,7 @@ test.each(['../outside.md', './inside.md', '/inside.md'])(
     );
     expect(unrestricted.slides.map(({ title }) => title)).toEqual(['First', 'Imported']);
     const loaded = await loadStagedDeck(parser, options, entry, content);
-    expect(loaded.slides.map(({ title }) => title)).toEqual(['First']);
+    expect(loaded.slides).toMatchObject([{ title: 'First' }]);
     expect(Object.keys(loaded.markdownFiles)).toEqual([loaded.entry.filepath]);
   },
 );
@@ -234,6 +235,7 @@ test.for<[string, string, number]>([
   ['an unapproved slide field', '---\nrouteAlias: second\n---\n# Second\n', 1],
 ])(
   'the real compiler refuses a live edit that adds %s and keeps the deck it had',
+  { timeout: 90_000 },
   async ([_name, added, sourceIndex], { signal }) => {
     const { child, entry, listening, output } = await launch(signal, taggedDeck);
     const exited = once(child, 'exit').then(() => {
@@ -242,8 +244,9 @@ test.for<[string, string, number]>([
     await Promise.race([listening, exited]);
     const checks = on(child, 'message', { signal });
     const nextCheck = async () => {
-      const { value } = await Promise.race([checks.next(), exited]);
-      return value[0];
+      const check = await Promise.race([checks.next(), exited]);
+      assert(!check.done, 'Compiler message stream ended before reporting the deck check');
+      return check.value[0];
     };
     const edited = `${taggedDeck}\n${added}`;
     await writeFile(`${entry}.next`, edited);
@@ -260,5 +263,4 @@ test.for<[string, string, number]>([
       refusal: null,
     });
   },
-  90_000,
 );

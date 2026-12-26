@@ -123,11 +123,11 @@ async function throughBackgroundHost(hostAuth: FrontDoorAuth): Promise<RoutedAcc
     hello: () => ({ pid: process.pid, port: 0, version: 'test', host: 'app' }),
     onConnectionClosed: (connection) => relayed.connectionClosed(connection.id),
     handlers: {
-      'front-door': async (params, connection) => {
+      'front-door': async (params, connection, progress) => {
         const answer = await serveMethodRelay(
           relayed.forConnection(connection.id),
           RELAYED_ACCOUNT_AUTH_METHODS,
-        )(params, connection);
+        )(params, connection, progress);
         if (params.method === 'cancel') cancelReachedHost.resolve();
         return answer;
       },

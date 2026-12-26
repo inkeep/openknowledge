@@ -66,12 +66,11 @@ function install(commands: Record<string, boolean>, schemeHandler: Record<string
 const cli: McpWiringCliSurface = {
   detectEditors: () => detectEditorsForSetup(probeEditorPresence),
   writeUserMcpConfigs: (writeOpts) => writeUserMcpConfigs(writeOpts),
-  readExistingMcpEntry: (editorId, home) =>
-    readExistingMcpEntry(userMcpTarget(editorId, 'cloud'), '', home),
+  readExistingMcpEntry: (editorId, home) => readExistingMcpEntry(userMcpTarget(editorId), '', home),
   classifyExistingMcpEntry: (editorId, home) =>
-    classifyExistingMcpEntry(userMcpTarget(editorId, 'cloud'), '', home),
+    classifyExistingMcpEntry(userMcpTarget(editorId), '', home),
   allEditorIds: ALL_EDITOR_IDS,
-  editorTargets: { ...EDITOR_TARGETS, pi: userMcpTarget('pi', 'cloud') },
+  editorTargets: { ...EDITOR_TARGETS, pi: userMcpTarget('pi') },
 };
 
 let root: string;
@@ -498,7 +497,7 @@ describe('Cloud first-run Finish', () => {
 
     expect(result).toMatchObject({ ok: false, notSetUp: ['cursor'] });
     expect(result.error).toContain(cursorConfig);
-    expect(readExistingMcpEntry(userMcpTarget('claude', 'cloud'), '', home)).not.toBeNull();
+    expect(readExistingMcpEntry(userMcpTarget('claude'), '', home)).not.toBeNull();
     expect(readFileSync(dirname(cursorConfig), 'utf8')).toBe('occupied');
     expect(readMcpStatusMarker(home)).toBeNull();
 
@@ -507,7 +506,7 @@ describe('Cloud first-run Finish', () => {
     expect(await confirm({ editorIds: ['claude', 'cursor'], pathInstall: false })).toEqual({
       ok: true,
     });
-    expect(readExistingMcpEntry(userMcpTarget('cursor', 'cloud'), '', home)).not.toBeNull();
+    expect(readExistingMcpEntry(userMcpTarget('cursor'), '', home)).not.toBeNull();
     expect(readMcpStatusMarker(home)).toMatchObject({
       configured: true,
       editors: ['claude', 'cursor'],

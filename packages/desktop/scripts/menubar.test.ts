@@ -61,6 +61,7 @@ test("the launcher is a per-channel, background-only bundle that names the icon'
     userHomeDirName: '.openknowledge-cloud',
     retiredUserHomeDirName: '.open-knowledge-cloud',
     version: '0.84.0',
+    channel: 'cloud',
   });
   expect(value(plist, 'CFBundleIdentifier')).toBe('com.inkeep.open-knowledge.cloud.launcher');
   expect(value(plist, 'CFBundleName')).toBe('OpenKnowledge Cloud Launcher');
@@ -92,6 +93,7 @@ test.skipIf(process.platform === 'win32')(
         productName: 'OpenKnowledge Beta',
         appId: 'com.inkeep.open-knowledge.beta',
         userHomeDirName: '.openknowledge-beta',
+        retiredUserHomeDirName: '.open-knowledge-beta',
         version: '0.84.0',
         channel: 'beta',
       });

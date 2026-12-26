@@ -761,7 +761,7 @@ function createRig(options: RigOptions = {}) {
   if (initial) markers.set(deviceId, initial);
   const host = (): ConvertHostClient => ({
     closed: false,
-    async request(request) {
+    async request(request: ConvertHostRequest) {
       hostRequests.push(request);
       calls.push(`host:${request.kind}${request.kind === 'mark' ? `:${request.state}` : ''}`);
       switch (request.kind) {
@@ -1138,29 +1138,43 @@ describe('cloud convert coordinator', () => {
     );
   });
 
-  test.each([
+  test.each<[string | undefined, CloudFolderBindResult, string]>([
     [
       'unreadable',
-      'SYNTHETIC_PRIVATE_DETAIL /personal/notes',
+      {
+        ok: false,
+        reason: 'error',
+        policyRootFailure: 'unreadable',
+        message: 'SYNTHETIC_PRIVATE_DETAIL /personal/notes',
+      },
       'The cloud brain is ready, but the folder could not start syncing. The brain root could not be checked. Restore access to the brain folder and try again.',
     ],
     [
       undefined,
-      'The brain root could not be checked. Restore access to the brain folder and try again.',
+      {
+        ok: false,
+        reason: 'error',
+        message:
+          'The brain root could not be checked. Restore access to the brain folder and try again.',
+      },
       'The cloud brain is ready, but the folder could not start syncing (error).',
     ],
     [
       'future-reason',
-      'SYNTHETIC_PRIVATE_DETAIL /personal/notes',
+      {
+        ok: false,
+        reason: 'error',
+        message: 'SYNTHETIC_PRIVATE_DETAIL /personal/notes',
+        // @ts-expect-error The typed contract excludes the newer host's unrecognized reason.
+        policyRootFailure: 'future-reason',
+      },
       'The cloud brain is ready, but the folder could not start syncing (error).',
     ],
   ])(
     'a prepared binding refusal selects local guidance by policy reason: %s',
-    async (policyRootFailure, message, expected) => {
+    async (_policyRootFailure, refusal, expected) => {
       const rig = createRig();
-      const refusal = { ok: false as const, reason: 'error' as const, message };
-      Reflect.set(refusal, 'policyRootFailure', policyRootFailure);
-      rig.deps.bindPrepared = async () => refusal;
+      vi.spyOn(rig.deps, 'bindPrepared').mockResolvedValue(refusal);
       await rig.coordinator.start(rig.event, INPUT);
       expect(await rig.settle()).toMatchObject({
         stage: 'needs-attention',
@@ -2580,9 +2594,9 @@ describe('cloud convert coordinator', () => {
 
   test('stopping during a retry wait ends the attempt without another request', async () => {
     const rig = createRig({ accountStatusSequence: [503, 503, 503, 503, 503, 503] });
-    rig.deps.sleep = async () => {
+    vi.spyOn(rig.deps, 'sleep').mockImplementation(async () => {
       await rig.coordinator.stop(rig.event, rig.attemptId);
-    };
+    });
     await rig.coordinator.start(rig.event, INPUT);
     expect(await rig.settle()).toMatchObject({ stage: 'stopped' });
     expect(rig.cloud.log.filter((entry) => entry === 'GET /v1/me')).toHaveLength(1);
@@ -2700,9 +2714,9 @@ describe('cloud convert coordinator', () => {
 
   test('stopping during a provisioning rate limit keeps the creation pending without another read', async () => {
     const rig = createRig({ brainRetryAfterSeconds: [60] });
-    rig.deps.sleep = async () => {
+    vi.spyOn(rig.deps, 'sleep').mockImplementation(async () => {
       await rig.coordinator.stop(rig.event, rig.attemptId);
-    };
+    });
     await rig.coordinator.start(rig.event, INPUT);
     expect(await rig.settle()).toMatchObject({ stage: 'stopped' });
     expect(rig.cloud.log.filter((entry) => entry === `GET /v1/brains/${BRAIN_ID}`)).toHaveLength(1);
@@ -5825,7 +5839,7 @@ describe('cloud convert coordinator', () => {
   });
 
   test('deletion retires a kept export immediately and Close still reopens its local window', async () => {
-    const rig = createRig({ opens: [{ ok: false, reason: 'error', message: 'No window' }] });
+    const rig = createRig({ opens: [{ ok: false, reason: 'setting-up', message: 'No window' }] });
     await rig.coordinator.start(rig.event, INPUT);
     const kept = await rig.settle();
     expect(kept).toMatchObject({ canResume: true, projectUrl: BRAIN_URL });
@@ -5874,7 +5888,7 @@ describe('cloud convert coordinator', () => {
   });
 
   test('Close and deletion share the clear even while the export is being removed', async () => {
-    const rig = createRig({ opens: [{ ok: false, reason: 'error', message: 'No window' }] });
+    const rig = createRig({ opens: [{ ok: false, reason: 'setting-up', message: 'No window' }] });
     await rig.coordinator.start(rig.event, INPUT);
     const kept = await rig.settle();
     const removing = Promise.withResolvers<void>();
@@ -5918,7 +5932,7 @@ describe('cloud convert coordinator', () => {
   test.each(['entry', 'metadata', 'id'])(
     'deletion retires the live handoff even with a damaged %s',
     async (damage) => {
-      const rig = createRig({ opens: [{ ok: false, reason: 'error', message: 'No window' }] });
+      const rig = createRig({ opens: [{ ok: false, reason: 'setting-up', message: 'No window' }] });
       await rig.coordinator.start(rig.event, INPUT);
       const { attemptId } = await rig.settle();
       const original = JSON.parse(rig.journalText ?? 'null');
@@ -6231,7 +6245,7 @@ describe('cloud convert coordinator', () => {
     const gate = Promise.withResolvers<void>();
     onTestFinished(() => gate.resolve());
     const rig = createRig({
-      opens: [{ ok: false, reason: 'error', message: 'No window' }],
+      opens: [{ ok: false, reason: 'setting-up', message: 'No window' }],
     });
     const window = rig.deps.windowProject(WINDOW);
     if (!window) throw new Error('Expected a device brain');
@@ -6654,13 +6668,13 @@ describe('attachments moving to the cloud', () => {
         },
       });
       const advanceClock = rig.deps.sleep;
-      rig.deps.sleep = async (ms) => {
+      vi.spyOn(rig.deps, 'sleep').mockImplementation(async (ms) => {
         inBackoff = true;
         backoffEntered.resolve();
         await backoffEnds.promise;
         inBackoff = false;
         await advanceClock(ms);
-      };
+      });
       await rig.coordinator.start(rig.event, INPUT);
 
       await vi.waitFor(() => {

@@ -103,8 +103,11 @@ describe('createServerExitObserver', () => {
 
 describe('attachServerExitObserver', () => {
   class FakeChild extends EventEmitter {
-    constructor(public pid: number | undefined) {
+    pid: number | undefined;
+
+    constructor(pid: number | undefined) {
       super();
+      this.pid = pid;
     }
   }
 

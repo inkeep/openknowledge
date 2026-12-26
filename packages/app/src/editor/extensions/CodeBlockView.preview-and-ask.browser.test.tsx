@@ -58,9 +58,6 @@ describe('HTML preview links', () => {
 
   async function preview(href: string) {
     const messages: unknown[] = [];
-    const onMessage = (e: MessageEvent) => {
-      if (e.source === frame.contentWindow) messages.push(e.data);
-    };
     const html = `<a style="display:grid;place-items:center;height:130px" href="${href}"><span>Read the guide</span></a>
       <div style="height:1000px"></div><div id="end">End</div>
       <script>
@@ -75,6 +72,9 @@ describe('HTML preview links', () => {
     );
     const frame = view.container.querySelector('iframe');
     if (!frame) throw new Error('Expected preview');
+    const onMessage = (e: MessageEvent) => {
+      if (e.source === frame.contentWindow) messages.push(e.data);
+    };
     window.addEventListener('message', onMessage);
     try {
       await expect.poll(() => messages, { timeout: 5_000 }).toContain('ready');

@@ -1,4 +1,4 @@
-import { homeKey } from '@inkeep/openknowledge-core/names';
+import { CloudPlaceRefSchema, homeKey } from '@inkeep/openknowledge-core/names';
 import { expect, test } from 'vitest';
 import { brainOfAgentKey, cloudAgentBrainKey, folderAgentBrainKey } from './agent-host.ts';
 
@@ -12,11 +12,11 @@ test('each agent brain reports its chats under its own place, Home chats include
     kind: 'home',
     place: { host: 'device' },
   });
-  const workspace = {
+  const workspace = CloudPlaceRefSchema.parse({
     host: 'cloud',
     account: { server: 'https://app.example', accountId: 'acct-1' },
     workspaceId: 'ws-1',
-  } as const;
+  });
   expect(brainOfAgentKey(homeKey(workspace))).toEqual({
     kind: 'home',
     place: workspace,

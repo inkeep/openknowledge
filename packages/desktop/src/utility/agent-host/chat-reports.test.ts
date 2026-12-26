@@ -82,7 +82,7 @@ test('a window hears every chat, sees one ask for approval, loses the list with 
     const brains = createAgentBrains(
       globalDir,
       undefined,
-      async () => ({ buildSha: null, minAppVersion: null }),
+      async () => ({ buildSha: null, minAppVersion: null, appMajor: null }),
       {},
       agentsFile,
       () => reports?.soon(),

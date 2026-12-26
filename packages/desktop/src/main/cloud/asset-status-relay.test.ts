@@ -57,10 +57,15 @@ describe('daemon file events reach only their own brain windows', () => {
   test("brain A's file status reaches A's window and never B's window or a local window", () => {
     const { relay, receivedBy } = rig();
 
-    relay.observe(BRAIN_A, waiting('notes/shot.png'));
+    relay.observe(BRAIN_A, waiting('notes/shot.png'), 'folder');
 
     expect(receivedBy(WINDOW_A)).toEqual([
-      { kind: 'status', relPath: 'notes/shot.png', status: { kind: 'waiting-for-connection' } },
+      {
+        kind: 'status',
+        root: 'folder',
+        relPath: 'notes/shot.png',
+        status: { kind: 'waiting-for-connection' },
+      },
     ]);
     expect(receivedBy(WINDOW_B)).toEqual([]);
     expect(receivedBy(LOCAL_WINDOW)).toEqual([]);
@@ -70,7 +75,7 @@ describe('daemon file events reach only their own brain windows', () => {
     const { relay, open, receivedBy } = rig();
     open.push(SECOND_WINDOW_A);
 
-    relay.observe(BRAIN_A, waiting('shot.png'));
+    relay.observe(BRAIN_A, waiting('shot.png'), 'folder');
 
     expect(receivedBy(WINDOW_A)).toHaveLength(1);
     expect(receivedBy(SECOND_WINDOW_A)).toEqual(receivedBy(WINDOW_A));
@@ -112,29 +117,38 @@ describe('daemon file events reach only their own brain windows', () => {
       { kind: 'upload-status', relPath: 'b.png', status: { kind: 'gone' } },
     ];
 
-    for (const event of events) relay.observe(BRAIN_A, event);
+    for (const event of events) relay.observe(BRAIN_A, event, 'folder');
 
     expect(receivedBy(WINDOW_A)).toEqual([
-      { kind: 'status', relPath: 'a.png', status: { kind: 'settling' } },
-      { kind: 'status', relPath: 'a.png', status: { kind: 'retrying' } },
-      { kind: 'status', relPath: 'a.png', status: { kind: 'leg-paused', cause: 'storage-full' } },
+      { kind: 'status', root: 'folder', relPath: 'a.png', status: { kind: 'settling' } },
+      { kind: 'status', root: 'folder', relPath: 'a.png', status: { kind: 'retrying' } },
       {
         kind: 'status',
+        root: 'folder',
+        relPath: 'a.png',
+        status: { kind: 'leg-paused', cause: 'storage-full' },
+      },
+      {
+        kind: 'status',
+        root: 'folder',
         relPath: 'b.png',
         status: { kind: 'held', reason: 'cloud-removed-by-member' },
       },
       {
         kind: 'status',
+        root: 'folder',
         relPath: 'c.png',
         status: { kind: 'held', reason: 'cloud-rejected', cloudCopyKept: true },
       },
       {
         kind: 'status',
+        root: 'folder',
         relPath: 'd.png',
         status: { kind: 'held', reason: 'lost-access', ownsListedUpload: true },
       },
       {
         kind: 'created',
+        root: 'folder',
         relPath: 'a.png',
         reservedPath: 'a-1.png',
         uploadId: 'up-1',
@@ -148,13 +162,22 @@ describe('daemon file events reach only their own brain windows', () => {
   test('daemon events about documents, renames and reachability are not forwarded', () => {
     const { relay, receivedBy } = rig();
 
-    relay.observe(BRAIN_A, { kind: 'created', documentPath: 'page', relPath: 'page.md' });
-    relay.observe(BRAIN_A, { kind: 'renamed', from: 'a.png', to: 'b.png', direction: 'remote' });
-    relay.observe(BRAIN_A, { kind: 'reachability', reachable: false, detail: null });
-    relay.observe(BRAIN_A, waiting('c.png'));
+    relay.observe(BRAIN_A, { kind: 'created', documentPath: 'page', relPath: 'page.md' }, 'folder');
+    relay.observe(
+      BRAIN_A,
+      { kind: 'renamed', from: 'a.png', to: 'b.png', direction: 'remote' },
+      'folder',
+    );
+    relay.observe(BRAIN_A, { kind: 'reachability', reachable: false, detail: null }, 'folder');
+    relay.observe(BRAIN_A, waiting('c.png'), 'folder');
 
     expect(receivedBy(WINDOW_A)).toEqual([
-      { kind: 'status', relPath: 'c.png', status: { kind: 'waiting-for-connection' } },
+      {
+        kind: 'status',
+        root: 'folder',
+        relPath: 'c.png',
+        status: { kind: 'waiting-for-connection' },
+      },
     ]);
   });
 });
@@ -177,70 +200,101 @@ describe('the status seed for a reopened or reloaded window', () => {
 
   test("answers only the asked brain's files, and nothing for a window with no brain", () => {
     const { relay } = rig();
-    relay.observe(BRAIN_A, waiting('a.png'));
-    relay.observe(BRAIN_B, waiting('b.png'));
+    relay.observe(BRAIN_A, waiting('a.png'), 'folder');
+    relay.observe(BRAIN_B, waiting('b.png'), 'folder');
 
     expect(relay.seed(BRAIN_A)).toEqual([
-      { kind: 'status', relPath: 'a.png', status: { kind: 'waiting-for-connection' } },
+      {
+        kind: 'status',
+        root: 'folder',
+        relPath: 'a.png',
+        status: { kind: 'waiting-for-connection' },
+      },
     ]);
     expect(relay.seed(BRAIN_B)).toEqual([
-      { kind: 'status', relPath: 'b.png', status: { kind: 'waiting-for-connection' } },
+      {
+        kind: 'status',
+        root: 'folder',
+        relPath: 'b.png',
+        status: { kind: 'waiting-for-connection' },
+      },
     ]);
     expect(relay.seed(null)).toEqual([]);
   });
 
   test('keeps the latest state per file, ordered by path', () => {
     const { relay } = rig();
-    relay.observe(BRAIN_A, waiting('z.png'));
-    relay.observe(BRAIN_A, waiting('a.png'));
-    relay.observe(BRAIN_A, {
-      kind: 'upload-status',
-      relPath: 'z.png',
-      status: { kind: 'retrying' },
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'a.png',
-      reservedPath: 'pasted-20261005-120000.png',
-      uploadId: 'up-1',
-      deduped: false,
-    });
-
-    expect(relay.seed(BRAIN_A)).toEqual([
+    relay.observe(BRAIN_A, waiting('z.png'), 'folder');
+    relay.observe(BRAIN_A, waiting('a.png'), 'folder');
+    relay.observe(
+      BRAIN_A,
       {
-        kind: 'created',
+        kind: 'upload-status',
+        relPath: 'z.png',
+        status: { kind: 'retrying' },
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
         relPath: 'a.png',
         reservedPath: 'pasted-20261005-120000.png',
         uploadId: 'up-1',
         deduped: false,
       },
-      { kind: 'status', relPath: 'z.png', status: { kind: 'retrying' } },
+      'folder',
+    );
+
+    expect(relay.seed(BRAIN_A)).toEqual([
+      {
+        kind: 'created',
+        root: 'folder',
+        relPath: 'a.png',
+        reservedPath: 'pasted-20261005-120000.png',
+        uploadId: 'up-1',
+        deduped: false,
+      },
+      { kind: 'status', root: 'folder', relPath: 'z.png', status: { kind: 'retrying' } },
     ]);
   });
 
   test('a file leaves the seed when it settles, leaves the folder, or is deduped at create', () => {
     const { relay } = rig();
     for (const relPath of ['settled.png', 'gone.png', 'deduped.png', 'kept.png']) {
-      relay.observe(BRAIN_A, waiting(relPath));
+      relay.observe(BRAIN_A, waiting(relPath), 'folder');
     }
 
-    relay.observe(BRAIN_A, {
-      kind: 'upload-settled',
-      relPath: 'settled.png',
-      finalPath: 'settled.png',
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-status',
-      relPath: 'gone.png',
-      status: { kind: 'gone' },
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'deduped.png',
-      reservedPath: 'deduped.png',
-      uploadId: null,
-      deduped: true,
-    });
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-settled',
+        relPath: 'settled.png',
+        finalPath: 'settled.png',
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-status',
+        relPath: 'gone.png',
+        status: { kind: 'gone' },
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'deduped.png',
+        reservedPath: 'deduped.png',
+        uploadId: null,
+        deduped: true,
+      },
+      'folder',
+    );
 
     expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual(['kept.png']);
   });
@@ -326,32 +380,48 @@ describe('the status seed for a reopened or reloaded window', () => {
 
   test('tracks a file only while the daemon reports it waiting, uploading or held in that brain', () => {
     const { relay } = rig();
-    relay.observe(BRAIN_A, waiting('waiting.png'));
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'uploading.png',
-      reservedPath: 'uploading.png',
-      uploadId: 'up-1',
-      deduped: false,
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-status',
-      relPath: 'held.png',
-      status: { kind: 'held', reason: 'too-large' },
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'deduped.png',
-      reservedPath: 'deduped.png',
-      uploadId: null,
-      deduped: true,
-    });
-    relay.observe(BRAIN_A, waiting('settled.png'));
-    relay.observe(BRAIN_A, {
-      kind: 'upload-settled',
-      relPath: 'settled.png',
-      finalPath: 'settled.png',
-    });
+    relay.observe(BRAIN_A, waiting('waiting.png'), 'folder');
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'uploading.png',
+        reservedPath: 'uploading.png',
+        uploadId: 'up-1',
+        deduped: false,
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-status',
+        relPath: 'held.png',
+        status: { kind: 'held', reason: 'too-large' },
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'deduped.png',
+        reservedPath: 'deduped.png',
+        uploadId: null,
+        deduped: true,
+      },
+      'folder',
+    );
+    relay.observe(BRAIN_A, waiting('settled.png'), 'folder');
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-settled',
+        relPath: 'settled.png',
+        finalPath: 'settled.png',
+      },
+      'folder',
+    );
 
     expect(
       ['waiting.png', 'uploading.png', 'held.png', 'deduped.png', 'settled.png'].filter((relPath) =>
@@ -377,8 +447,8 @@ describe('telling the write-to-link timer that a window got the reserved path', 
       onCreatedDelivered: (brainUrl, relPath) => delivered.push(`${brainUrl}|${relPath}`),
     });
 
-    relay.observe(BRAIN_A, created('a.png'));
-    relay.observe(BRAIN_A, waiting('b.png'));
+    relay.observe(BRAIN_A, created('a.png'), 'folder');
+    relay.observe(BRAIN_A, waiting('b.png'), 'folder');
 
     expect(delivered).toEqual([`${BRAIN_A}|a.png`]);
   });
@@ -405,7 +475,7 @@ describe('telling the write-to-link timer that a window got the reserved path', 
     });
     open.splice(open.indexOf(WINDOW_A), 1);
 
-    relay.observe(BRAIN_A, created('a.png'));
+    relay.observe(BRAIN_A, created('a.png'), 'folder');
 
     expect(delivered).toEqual([]);
     expect(relay.seed(BRAIN_A).map((entry) => entry.relPath)).toEqual(['a.png']);
@@ -415,26 +485,38 @@ describe('telling the write-to-link timer that a window got the reserved path', 
 describe('the files main still shows, for a restarted daemon to answer for', () => {
   test('lists every file the brain tracks, ordered by path, and none of a file that left or of another brain', () => {
     const { relay } = rig();
-    relay.observe(BRAIN_A, waiting('z.png'));
-    relay.observe(BRAIN_A, {
-      kind: 'upload-status',
-      relPath: 'held.png',
-      status: { kind: 'held', reason: 'too-large' },
-    });
-    relay.observe(BRAIN_A, {
-      kind: 'upload-created',
-      relPath: 'uploading.png',
-      reservedPath: 'uploading.png',
-      uploadId: 'up-1',
-      deduped: false,
-    });
-    relay.observe(BRAIN_A, waiting('gone.png'));
-    relay.observe(BRAIN_A, {
-      kind: 'upload-status',
-      relPath: 'gone.png',
-      status: { kind: 'gone' },
-    });
-    relay.observe(BRAIN_B, waiting('b.png'));
+    relay.observe(BRAIN_A, waiting('z.png'), 'folder');
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-status',
+        relPath: 'held.png',
+        status: { kind: 'held', reason: 'too-large' },
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-created',
+        relPath: 'uploading.png',
+        reservedPath: 'uploading.png',
+        uploadId: 'up-1',
+        deduped: false,
+      },
+      'folder',
+    );
+    relay.observe(BRAIN_A, waiting('gone.png'), 'folder');
+    relay.observe(
+      BRAIN_A,
+      {
+        kind: 'upload-status',
+        relPath: 'gone.png',
+        status: { kind: 'gone' },
+      },
+      'folder',
+    );
+    relay.observe(BRAIN_B, waiting('b.png'), 'folder');
 
     expect(relay.trackedPaths(BRAIN_A)).toEqual(['held.png', 'uploading.png', 'z.png']);
     expect(relay.trackedPaths(BRAIN_B)).toEqual(['b.png']);

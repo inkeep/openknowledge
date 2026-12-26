@@ -12,10 +12,9 @@ async function snapshotOfAnEmptyMachine(): Promise<HostSnapshot> {
   };
 }
 
-function captureLog(): {
-  log: { info: ReturnType<typeof vi.fn>; warn: ReturnType<typeof vi.fn> };
-} {
-  return { log: { info: vi.fn(), warn: vi.fn() } };
+function captureLog() {
+  type Logger = Parameters<typeof observeTerminalLaunch>[0]['log'];
+  return { log: { info: vi.fn<Logger['info']>(), warn: vi.fn<Logger['warn']>() } };
 }
 
 describe('observing a docked-terminal launch', () => {

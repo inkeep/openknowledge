@@ -27,7 +27,7 @@ import {
   type CloudTokenResult,
   readCloudSignInFile,
 } from '@inkeep/openknowledge-core/cloud-token-client';
-import { parseCloudServer } from '@inkeep/openknowledge-core/names';
+import { CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import { openKnowledgeUserHomeDir } from '@inkeep/openknowledge-core/server';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import {
@@ -197,7 +197,7 @@ async function agentCliRig(shown: AgentWindowBrain, options: RigOptions = {}) {
 
 type CloudBrain = Awaited<ReturnType<typeof agentCliRig>>;
 
-const CLOUD_SERVER = parseCloudServer('https://app.example.com');
+const CLOUD_SERVER = CloudServerSchema.parse('https://app.example.com');
 const ACCOUNT_ID = 'acct_01jd8x9k2m3n4p5q6r7s8t9v3c';
 const SIGNED_IN: SignedInAccount = {
   status: 'signed-in',
@@ -440,9 +440,11 @@ describe('a terminal window opened from a Cloud brain without folder sync', () =
     });
     if (opened === undefined) throw new Error('New Terminal Window found no project');
     registerTerminalWindow(TERMINAL_WINDOW_ID, opened);
+    const identity = brain.shown.identity;
+    if (identity.kind !== 'cloud') throw new Error('expected a Cloud brain to move from');
     source.shows = {
       ...brain.shown,
-      identity: { ...brain.shown.identity, projectId: OTHER_BRAIN_ID },
+      identity: { ...identity, projectId: OTHER_BRAIN_ID },
     };
     const { launch, warnings } = launcher(brain, {}, { terminalWindow: TERMINAL_WINDOW_ID });
 
@@ -824,7 +826,9 @@ describe('terminals that get no sign-in file', () => {
     },
     {
       terminal: "a local brain's agent CLI terminal",
-      where: () => ({ editor: { shows: null, root: { kind: 'brain-folder', folder: '/brain' } } }),
+      where: (): { editor: EditorWindowStandIn } => ({
+        editor: { shows: null, root: { kind: 'brain-folder', folder: '/brain' } },
+      }),
       cli: 'codex' as const,
     },
     {
@@ -832,7 +836,7 @@ describe('terminals that get no sign-in file', () => {
       where: (brain: CloudBrain) => ({
         editor: {
           shows: { ...brain.shown, folder: '/brain' },
-          root: { kind: 'brain-folder', folder: '/brain' },
+          root: { kind: 'brain-folder' as const, folder: '/brain' },
         },
       }),
       cli: 'codex' as const,
@@ -863,11 +867,17 @@ describe('terminals that get no sign-in file', () => {
   }, 30_000);
 });
 
-async function plantLeftoverSession(brain: CloudBrain, name = randomUUID()): Promise<string> {
+async function plantLeftoverSession(
+  brain: CloudBrain,
+  name: string = randomUUID(),
+): Promise<string> {
   return plantLeftoverSessionIn(brain.project.stateDir, name);
 }
 
-async function plantLeftoverSessionIn(stateDir: string, name = randomUUID()): Promise<string> {
+async function plantLeftoverSessionIn(
+  stateDir: string,
+  name: string = randomUUID(),
+): Promise<string> {
   const folder = join(stateDir, 'terminal-sessions', name);
   await mkdir(join(folder, 'scratch'), { recursive: true });
   await writeFile(join(folder, 'scratch', 'notes.md'), 'left by an earlier app run');

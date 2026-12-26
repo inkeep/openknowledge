@@ -1,7 +1,11 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "module": "ESNext"
+    "module": "ESNext",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@inkeep/openknowledge": ["../cli/src/index.ts"]
+    }
   },
   "files": [
     "../../test-support/test-home-observation.fixture.ts",
@@ -17,22 +21,5 @@
     "scripts/compile-i18n-catalogs.ts",
     "scripts/generate-route-tree.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "dist",
-    "src/components/DiffViewBoundary.focus.browser.test.tsx",
-    "src/components/FileSidebar.menu-action.browser.test.tsx",
-    "src/components/FileTree.drag-expansion.browser.test.tsx",
-    "src/components/LinkValidationVisibility.settings.browser.test.tsx",
-    "src/components/RenameLinkWarning.browser.test.tsx",
-    "src/editor/components/Mermaid.browser.test.tsx",
-    "src/editor/extensions/CodeBlockView.preview-and-ask.browser.test.tsx",
-    "src/editor/extensions/RawMdxFallbackCMView.browser.test.tsx",
-    "src/editor/link-preview/internal-doc-preview.test.ts",
-    "src/hooks/use-skills.reconnect.browser.test.tsx",
-    "src/lib/acp/thread-client.chat-attachments.uncached.test.ts",
-    "src/lib/command-menu-parity.uncached.test.ts",
-    "src/lib/data/use-settings-write.browser.test.tsx",
-    "tests/integration/new-page-typed-before-create.test.ts"
-  ]
+  "exclude": ["node_modules", "dist"]
 }

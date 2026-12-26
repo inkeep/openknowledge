@@ -24,7 +24,11 @@ class FakeWindow {
   private destroyed = false;
   private readonly closedListeners: Array<() => void> = [];
 
-  constructor(private readonly closesWhenAsked: boolean) {}
+  private readonly closesWhenAsked: boolean;
+
+  constructor(closesWhenAsked: boolean) {
+    this.closesWhenAsked = closesWhenAsked;
+  }
 
   close(): void {
     this.calls.push('close');

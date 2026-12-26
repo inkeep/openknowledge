@@ -1,3 +1,4 @@
+import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   createDesktopNotifications,
@@ -7,15 +8,15 @@ import { localBrain } from '../main/landing/references.test-helper.ts';
 import { translateEnglish } from '../main/menu-translator.ts';
 import { windowKindArg } from '../shared/window-kind-arg.ts';
 
-const exposed = new Map<string, Record<string, unknown>>();
+const exposed = new Map<string, OkDesktopBridge>();
 const invocations: Array<{ readonly channel: string; readonly args: unknown[] }> = [];
 
 vi.mock('./window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
 
 vi.mock('electron', () => ({
   contextBridge: {
-    exposeInMainWorld: (key: string, value: Record<string, unknown>) => {
-      exposed.set(key, value);
+    exposeInMainWorld: (key: string, value: OkDesktopBridge) => {
+      if (key === 'okDesktop') exposed.set(key, value);
     },
   },
   ipcRenderer: {
@@ -30,19 +31,7 @@ vi.mock('electron', () => ({
   webUtils: { getPathForFile: () => '' },
 }));
 
-type NotificationsBridge = {
-  notifications: {
-    show(request: {
-      subject: string;
-      content:
-        | { kind: 'agent-session'; state: 'needs-input' | 'stopped-waiting'; session: string }
-        | { kind: 'agent-reply'; agentName: string | null; title: string | null; thread: string };
-    }): Promise<void>;
-    withdraw(subject: string): Promise<void>;
-  };
-};
-
-async function loadBridge(): Promise<NotificationsBridge> {
+async function loadBridge(): Promise<OkDesktopBridge> {
   exposed.clear();
   vi.resetModules();
   const argv = process.argv;
@@ -54,7 +43,7 @@ async function loadBridge(): Promise<NotificationsBridge> {
   }
   const bridge = exposed.get('okDesktop');
   if (bridge === undefined) throw new Error('preload did not expose okDesktop');
-  return bridge as unknown as NotificationsBridge;
+  return bridge;
 }
 
 function mainService() {
@@ -80,7 +69,9 @@ function mainService() {
   return { notifications, ops };
 }
 
-const ROADMAP = { brain: localBrain(1), brainName: 'Roadmap' };
+const ROADMAP = { kind: 'brain', brain: localBrain(1), brainName: 'Roadmap' } satisfies NonNullable<
+  Parameters<typeof dispatchShellWindowNotification>[1]
+>;
 
 function deliverToMain(notifications: ReturnType<typeof mainService>['notifications']): void {
   for (const { channel, args } of invocations.splice(0)) {

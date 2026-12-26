@@ -101,7 +101,16 @@ function createScenario(
   const output = socket();
   const input = socket();
   let receive = (_data: string) => {};
-  const agent = {
+  const agent: {
+    _conoutSocketWorker: { _worker: typeof worker; _isDisposed: boolean };
+    _outSocket: typeof output;
+    _inSocket: typeof input;
+    _pendingPtyInfo: object | undefined;
+    innerPid: number;
+    exitCode: undefined;
+    _completePtyConnection(): void;
+    _$onProcessExit(): void;
+  } = {
     _conoutSocketWorker: { _worker: worker, _isDisposed: false },
     _outSocket: output,
     _inSocket: input,

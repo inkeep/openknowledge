@@ -1,3 +1,4 @@
+import { CloudAccountRefSchema } from '@inkeep/openknowledge-core/names';
 import {
   type MenuAction,
   type MenuHost,
@@ -59,7 +60,12 @@ const cloud = (name: string, sync: Sync | null = null) => ({
 const model = (overrides: Partial<MenuModel> = {}): MenuModel => {
   const built = {
     product: PRODUCT,
-    mcp: { state: 'ready' as const, localUrl: 'http://127.0.0.1:24819/mcp', port: 24819 },
+    mcp: {
+      state: 'ready' as const,
+      localUrl: 'http://127.0.0.1:24819/mcp',
+      port: 24819,
+      connections: 0,
+    },
     agents: [
       agent('Claude Code', now, { projectName: 'notes' }),
       agent('OpenKnowledge chat', now, {
@@ -199,7 +205,10 @@ describe('trayMenuTemplate', () => {
   });
 
   test('a Home chat row names Home and its place, and a brain chat row names its brain', () => {
-    const account = { server: 'https://app.example', accountId: 'acct-1' };
+    const account = CloudAccountRefSchema.parse({
+      server: 'https://app.example',
+      accountId: 'acct-1',
+    });
     const workspace = (workspaceId: string) => ({ host: 'cloud' as const, account, workspaceId });
     const chat = (name: string, minutesAgo: number, extra: Partial<MenuModel['agents'][number]>) =>
       agent(name, now - minutesAgo * 60_000, {
@@ -216,7 +225,7 @@ describe('trayMenuTemplate', () => {
       chat('Sketch ideas', 3, { home: workspace('ws-3') }),
       chat('Summarize meeting', 4, { projectId: 'p1', projectName: 'Wine' }),
     ];
-    const chatRows = (platform: string) =>
+    const chatRows = (platform: MenuLayoutOptions['platform']) =>
       shape(template(running(model({ agents }), platform), { platform }).items).filter((label) =>
         agents.some((row) => label.startsWith(`${row.name} · `)),
       );
@@ -378,7 +387,13 @@ describe('trayMenuTemplate', () => {
         () => null,
       );
       expect(items.map((item) => item.label ?? '---')).toEqual(
-        layout.items.map((item) => (item.kind === 'separator' ? '---' : item.label)),
+        layout.items.map((item) => {
+          if (item.kind === 'separator') return '---';
+          if (item.kind === 'agent' || item.kind === 'project') {
+            throw new Error(`A stopped host should have no ${item.kind} rows.`);
+          }
+          return item.label;
+        }),
       );
       expect(items.some((item) => item.submenu !== undefined)).toBe(false);
     }

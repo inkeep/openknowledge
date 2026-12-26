@@ -42,6 +42,8 @@ import { DEVICE_SETTINGS } from '@inkeep/openknowledge-core/settings';
 import { PROTOCOL_VERSION, RUNTIME_VERSION, settingsFileStore } from '@inkeep/openknowledge-server';
 import { afterEach, assert, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createDeviceSettings } from '../../../../../cli/src/background-host/endpoint/device-settings.ts';
+import { NO_SETTINGS_CALLS } from '../../../../../cli/src/background-host/endpoint/me-settings.test-helper.ts';
+import type { MySettingsRead } from '../../../../../cli/src/background-host/endpoint/me-settings.ts';
 import { watchBackgroundRuns } from '../../brain-opening/background-runs.ts';
 import { createStartWaits } from '../../brain-opening/start-waits.ts';
 import { createDesktopPersonalSettings } from '../../desktop-personal-settings.ts';
@@ -222,20 +224,22 @@ function servedProcessExit(): () => void {
 function openingClient(
   launch: BackgroundHostClientDeps['launch'],
   answers: Partial<Parameters<typeof createBackgroundHostClient>[0]['answers']> = {},
-  callbacks: Pick<
-    BackgroundHostClientDeps,
-    | 'onAccountChange'
-    | 'onQuit'
-    | 'appEnding'
-    | 'now'
-    | 'platform'
-    | 'reconnectMs'
-    | 'startWaitMs'
-    | 'expectation'
-    | 'mirrorBindings'
-    | 'appBindings'
-    | 'replaceOtherVersion'
-    | 'logger'
+  callbacks: Partial<
+    Pick<
+      BackgroundHostClientDeps,
+      | 'onAccountChange'
+      | 'onQuit'
+      | 'appEnding'
+      | 'now'
+      | 'platform'
+      | 'reconnectMs'
+      | 'startWaitMs'
+      | 'expectation'
+      | 'mirrorBindings'
+      | 'appBindings'
+      | 'replaceOtherVersion'
+      | 'logger'
+    >
   > & { version?: string } = {},
 ) {
   const host = createBackgroundHostClient({
@@ -1063,8 +1067,8 @@ describe('opening a brain through the background process', () => {
       },
     });
 
-    await host.folderBindings.unbind(brain, '/work/notes');
-    expect(relayed).toEqual([[earlier, '/work/notes']]);
+    await host.folderBindings.unbind(brain);
+    expect(relayed).toEqual([[earlier]]);
     await host.ask('test-folder-dialogs', {});
     expect(seen).toEqual([
       { projectUrl: brain },
@@ -1314,13 +1318,15 @@ describe('main’s read of the background process’s endpoint', () => {
     const answering = await startAnsweringEndpoint(
       async () => SIGNED_OUT,
       {
+        ...NO_SETTINGS_CALLS,
         read: async () => {
           reads += 1;
           activeReads += 1;
           maximumActiveReads = Math.max(maximumActiveReads, activeReads);
-          const captured = {
+          const captured: MySettingsRead = {
             kind: 'settings',
             settings: {
+              savedThemesInUse: [],
               settings: {
                 'appearance.theme': {
                   value: theme,
@@ -1334,7 +1340,7 @@ describe('main’s read of the background process’s endpoint', () => {
                 },
               },
             },
-          } as const;
+          };
           const wait = gate;
           started();
           await wait;
@@ -1554,6 +1560,7 @@ describe('main’s read of the background process’s endpoint', () => {
       canViewInSource: false,
       actions: {
         setSpellCheckEnabled: (target) => clicked.resolve(settings.setSpelling(target)),
+        pasteWithoutFormatting: vi.fn(),
         replaceMisspelling: vi.fn(),
         addToDictionary: vi.fn(),
         lookUp: vi.fn(),
@@ -1794,6 +1801,7 @@ test('main exchanges requests, events, and open windows with a replacement backg
       agentName: 'Claude Code',
       brain: { kind: 'cloud', brainId: 'brain-1' },
       state: 'working',
+      lastActivityAt: 0,
     },
   ];
   host.reportChats(chats);
@@ -2199,7 +2207,9 @@ test('the configured host receives every saved binding at import and mirroring r
 
 test('an OSS app whose first attach meets a discovery record it cannot read yet tries again on its reconnect', async () => {
   vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   mkdirSync(dirname(paths.discoveryPath), { recursive: true, mode: 0o700 });
   writeFileSync(paths.discoveryPath, '', { mode: 0o600 });
   const { host } = openingClient(
@@ -2215,7 +2225,9 @@ test('an OSS app whose first attach meets a discovery record it cannot read yet 
 
 test('an OSS app whose first attach meets a discovery record it cannot read yet starts the host once the record clears', async () => {
   vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   mkdirSync(dirname(paths.discoveryPath), { recursive: true, mode: 0o700 });
   writeFileSync(paths.discoveryPath, '', { mode: 0o600 });
   const launches: AppLaunchTrigger[] = [];
@@ -2234,7 +2246,9 @@ test('an OSS app whose first attach meets a discovery record it cannot read yet 
 
 test('an OSS app whose discovery record stays unreadable warns once each time it enters that state, not on every reconnect', async () => {
   vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   mkdirSync(dirname(paths.discoveryPath), { recursive: true, mode: 0o700 });
   writeFileSync(paths.discoveryPath, '', { mode: 0o600 });
   const unverifiedWarnings: unknown[] = [];

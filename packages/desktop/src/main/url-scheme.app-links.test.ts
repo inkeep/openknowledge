@@ -309,6 +309,9 @@ function linkHandler(
       removeAsDefaultProtocolClient: () => true,
     },
     cursorDisplayId: () => cursor,
+    confirmLinkDestination() {
+      throw new Error('The test link should not require destination confirmation.');
+    },
     routeLink: (link, origin) => {
       displays.push(origin?.preferredDisplayId);
       routed.push(link);

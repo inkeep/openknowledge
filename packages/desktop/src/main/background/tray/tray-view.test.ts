@@ -21,7 +21,7 @@ const hostView = (homeChats: readonly MenuAgent[] = []) =>
   menuView(
     buildMenuModel({
       product: 'OpenKnowledge Cloud',
-      mcp: { state: 'port-in-use', localUrl: null, port: 24819 },
+      mcp: { state: 'port-in-use', localUrl: null, port: 24819, connections: 0 },
       cloudMcpUrl: 'https://app.openknowledge.com/mcp',
       activity: {
         agents: () => [

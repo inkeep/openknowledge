@@ -1179,12 +1179,15 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
   test('Duplicate on an asset follows assetDuplicate, not duplicate', () => {
     const duplicateEnabled = (
       kind: 'asset' | 'doc',
-      fileOps: typeof ALL_FILE_OPS_CAPABILITIES,
+      fileOps: NonNullable<MenuDeps['fileOps']>,
     ): boolean | undefined =>
       findByLabel(
         buildMenuTemplate(
           makeDeps({
-            activeTarget: { kind, identifier: kind === 'asset' ? 'media/diagram.png' : 'notes/a' },
+            activeTarget:
+              kind === 'asset'
+                ? { kind, identifier: 'media/diagram.png' }
+                : { kind, identifier: storedDocumentPath('notes/a.md') },
             fileOps,
             onDuplicate: vi.fn(() => {}),
           }),
@@ -1203,12 +1206,15 @@ describe('buildMenuTemplate — File menu state-aware items (US-020 / FR16 + FR1
     const enabled = (
       label: string,
       kind: 'asset' | 'doc',
-      fileOps: typeof ALL_FILE_OPS_CAPABILITIES,
+      fileOps: NonNullable<MenuDeps['fileOps']>,
     ): boolean | undefined =>
       findByLabel(
         buildMenuTemplate(
           makeDeps({
-            activeTarget: { kind, identifier: kind === 'asset' ? 'media/diagram.png' : 'notes/a' },
+            activeTarget:
+              kind === 'asset'
+                ? { kind, identifier: 'media/diagram.png' }
+                : { kind, identifier: storedDocumentPath('notes/a.md') },
             fileOps,
             onRename: vi.fn(() => {}),
             onMoveToTrash: vi.fn(() => {}),
@@ -2281,8 +2287,8 @@ describe('Window → Open in New Window', () => {
     for (const activeTarget of [
       { kind: 'folder' as const, identifier: 'notes' },
       { kind: 'asset' as const, identifier: 'images/cat.png' },
-      { kind: null as const },
-    ]) {
+      { kind: null },
+    ] satisfies NonNullable<MenuDeps['activeTarget']>[]) {
       const template = buildMenuTemplate(
         makeDeps({ activeTarget, onOpenInNewWindow: vi.fn(() => {}) }),
       );
@@ -2331,7 +2337,7 @@ describe('project capability gating', () => {
 
   function localOnlyDeps(overrides: Partial<MenuDeps> = {}): MenuDeps {
     return makeDeps({
-      activeTarget: { kind: 'doc', path: 'notes/plan.md' },
+      activeTarget: { kind: 'doc', identifier: storedDocumentPath('notes/plan.md') },
       onRevealInFinder: vi.fn(() => {}),
       onSendToAi: vi.fn(() => {}),
       onCopyFullPath: vi.fn(() => {}),

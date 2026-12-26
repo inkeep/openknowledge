@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, type Mock, test, vi } from 'vitest';
 import {
   type BrowserWindowLike,
   createShowGateRegistry,
@@ -13,8 +13,8 @@ interface CapturedTimer {
 }
 
 interface MockWindow extends BrowserWindowLike {
-  show: ReturnType<typeof vi.fn>;
-  showInactive: ReturnType<typeof vi.fn>;
+  show: Mock<() => void>;
+  showInactive: Mock<() => void>;
   fireReadyToShow: () => void;
   markDestroyed: () => void;
   markVisible: () => void;
@@ -35,10 +35,10 @@ function makeWindow(): MockWindow {
     showInactive,
     isDestroyed: vi.fn(() => destroyed),
     isVisible: vi.fn(() => visible),
-    on: vi.fn(() => {}) as BrowserWindowLike['on'],
+    on: vi.fn<BrowserWindowLike['on']>(),
     once: vi.fn((event: 'ready-to-show', cb: () => void) => {
       if (event === 'ready-to-show') readyToShowCb = cb;
-    }) as BrowserWindowLike['once'],
+    }),
     focus: vi.fn(() => {}),
     isMinimized: vi.fn(() => false),
     restore: vi.fn(() => {}),
@@ -46,7 +46,8 @@ function makeWindow(): MockWindow {
       send: vi.fn(() => {}),
       once: vi.fn(() => {}),
       setWindowOpenHandler: vi.fn(() => {}),
-      on: vi.fn(() => {}) as BrowserWindowLike['webContents']['on'],
+      on: vi.fn<BrowserWindowLike['webContents']['on']>(),
+      executeJavaScript: vi.fn(async () => undefined),
     },
     loadURL: vi.fn(() => Promise.resolve()),
     fireReadyToShow: () => readyToShowCb?.(),
@@ -63,7 +64,7 @@ interface TestEnv {
   timers: CapturedTimer[];
   cleared: unknown[];
   warns: Array<{ obj: object; msg: string }>;
-  onShown: ReturnType<typeof vi.fn>;
+  onShown: Mock<NonNullable<Parameters<typeof createShowGateRegistry>[0]['onShown']>>;
   registry: ShowGateController;
 }
 
@@ -71,7 +72,7 @@ function buildEnv(opts?: { timeoutMs?: number; shouldRevealInactive?: () => bool
   const timers: CapturedTimer[] = [];
   const cleared: unknown[] = [];
   const warns: Array<{ obj: object; msg: string }> = [];
-  const onShown = vi.fn();
+  const onShown = vi.fn<NonNullable<Parameters<typeof createShowGateRegistry>[0]['onShown']>>();
   const registry = createShowGateRegistry({
     log: {
       warn: (obj, msg) => {

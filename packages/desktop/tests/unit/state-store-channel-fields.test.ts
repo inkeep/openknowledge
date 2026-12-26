@@ -13,7 +13,7 @@ describe('AppState schema-version field — defaults', () => {
   });
 
   test('emptyState has no updateChannel field', () => {
-    expect((emptyState() as Record<string, unknown>).updateChannel).toBeUndefined();
+    expect(emptyState()).not.toHaveProperty('updateChannel');
   });
 
   test('CURRENT_SCHEMA_VERSION === MAX_SUPPORTED_SCHEMA_VERSION today', () => {

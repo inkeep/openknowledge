@@ -29,6 +29,9 @@ function makeHandler(
       setAsDefaultProtocolClient: () => true,
       removeAsDefaultProtocolClient: () => true,
     },
+    confirmLinkDestination() {
+      throw new Error('The test link should not require destination confirmation.');
+    },
     routeLink: (link) => {
       routed.push(link);
     },

@@ -225,12 +225,13 @@ describe('buildViewMenuStateDeps — snapshot → menu-deps wiring', () => {
       dispatched.push(action);
     });
 
-    deps.onToggleShowHiddenFiles?.();
-    deps.onToggleSidebar?.();
-    deps.onToggleDocPanel?.();
-    deps.onToggleTerminal?.();
+    const origin = { launcherBorne: false };
+    deps.onToggleShowHiddenFiles?.(origin);
+    deps.onToggleSidebar?.(origin);
+    deps.onToggleDocPanel?.(origin);
+    deps.onToggleTerminal?.(origin);
     deps.onMoveTerminal?.();
-    deps.onToggleAgentPanel?.();
+    deps.onToggleAgentPanel?.(origin);
     deps.onNewTerminal?.();
     deps.onKillTerminal?.();
     deps.onExpandAll?.();

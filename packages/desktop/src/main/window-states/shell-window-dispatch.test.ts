@@ -1,4 +1,3 @@
-import type { IpcMainInvokeEvent } from 'electron';
 import { describe, expect, test } from 'vitest';
 import { createAppWindowRegistry } from '../app-windows/registry.ts';
 import { cloudBrainRef } from '../landing/references.test-helper.ts';
@@ -26,7 +25,7 @@ function rig(kind: 'main' | 'note' | 'terminal' | 'lone-file' = 'main') {
   const event = {
     sender: { id: 101, mainFrame: frame },
     senderFrame: frame,
-  } as unknown as IpcMainInvokeEvent;
+  };
   const dispatch = shellWindowDispatch({
     registry: writer.registry,
     states,
@@ -63,6 +62,7 @@ describe('a registered app window local endpoint request', () => {
   test('refuses a renderer request to establish main-process Cloud credentials', () => {
     const r = rig();
     expect(() =>
+      // @ts-expect-error The shell IPC parser must reject this retired request kind at runtime.
       r.dispatch(r.event, { kind: 'connect-cloud-brain', brain: cloudBrainRef(1) }),
     ).toThrow();
   });

@@ -300,7 +300,12 @@ describe('the synced folder condition over the folder state the background host 
         ],
         currentPrincipal: () => 'principal-a',
         stagingRoots: {
-          locate: () => '/tmp/staging',
+          locate: (projectUrl, account) => ({
+            projectUrl,
+            account,
+            root: '/tmp/staging',
+            folder: '/tmp/staging/files',
+          }),
           record: () => undefined,
           recorded: () => false,
           forget: () => undefined,

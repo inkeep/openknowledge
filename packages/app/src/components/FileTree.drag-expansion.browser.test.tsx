@@ -19,7 +19,6 @@ function page(path: string): FileEntry {
     kind: 'document',
     documentPath: path,
     docExt: '.md',
-    path,
     size: 1,
     modified: MODIFIED,
   };
@@ -153,7 +152,11 @@ async function answer(input: RequestInfo | URL, init?: RequestInit): Promise<Res
   return countedWhenRead(
     namespaceListingResponse(
       listing,
-      scenario.project.map((entry) => DocumentListEntrySchema.parse(entry)),
+      scenario.project.map((entry) =>
+        DocumentListEntrySchema.parse(
+          entry.kind === 'document' ? { ...entry, path: entry.documentPath } : entry,
+        ),
+      ),
       { revision: 1 },
     ),
   );

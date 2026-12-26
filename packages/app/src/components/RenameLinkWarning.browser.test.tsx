@@ -3,6 +3,7 @@ import { afterEach, assert, expect, onTestFinished, test } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { switchBrainScope } from '@/lib/brain-scope';
 import { dismissRenameLinkRepair, recordRenameLinkRepair } from '@/lib/rename-link-repair';
+import { RenamePathReceiptSchema } from '@/lib/rename-path-receipt';
 import { renderWithI18n } from '../../tests/foundation/render-with-i18n.test-helper';
 import { RenameLinkWarning } from './RenameLinkWarning';
 
@@ -22,7 +23,7 @@ test('a clean move stays silent; an incomplete search names the old path and cle
     recordRenameLinkRepair({
       fromPath: 'Inbox/clean',
       toPath: 'Archive/clean',
-      result: { renamed: [], renamedAssets: [] },
+      result: RenamePathReceiptSchema.parse({ renamed: [], renamedAssets: [] }),
     });
   });
   expect(status).toBeEmptyDOMElement();
@@ -30,14 +31,14 @@ test('a clean move stays silent; an incomplete search names the old path and cle
     recordRenameLinkRepair({
       fromPath: 'Inbox/note',
       toPath: 'Archive/note',
-      result: {
+      result: RenamePathReceiptSchema.parse({
         renamed: [],
         renamedAssets: [],
         linksNotRewritten: {
           reason: 'too_many_linking_documents',
           detail: 'Not user-facing raw server detail.',
         },
-      },
+      }),
     });
   });
   expect(screen.getByRole('status')).toBe(status);
@@ -64,11 +65,11 @@ test('accumulated repairs update the short live summary and retain navigable det
     recordRenameLinkRepair({
       fromPath: 'Inbox/first',
       toPath: 'Archive/first',
-      result: {
+      result: RenamePathReceiptSchema.parse({
         renamed: [],
         renamedAssets: [],
         skippedDocs: [{ path: 'First referrer.md', reason: 'rewrite_failed' }],
-      },
+      }),
     });
   });
   const status = screen.getByRole('status');
@@ -80,11 +81,11 @@ test('accumulated repairs update the short live summary and retain navigable det
     recordRenameLinkRepair({
       fromPath: 'Inbox/second',
       toPath: 'Archive/second',
-      result: {
+      result: RenamePathReceiptSchema.parse({
         renamed: [],
         renamedAssets: [],
         skippedDocs: [{ path: 'Second referrer.mdx', reason: 'rewrite_failed' }],
-      },
+      }),
     });
   });
   expect(

@@ -8,19 +8,22 @@ import {
   createAgentSignIn,
   launcherAccountOrigin,
 } from './agent-sign-in.ts';
+import { harness } from './front-door-auth.test-helper.ts';
 
 const homes: string[] = [];
 
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true });
 });
 
 function rig(options: { externalAgentConnected?: boolean } = {}) {
   const home = mkdtempSync(join(tmpdir(), 'ok-agent-sign-in-'));
   homes.push(home);
-  const ensure = vi.fn(async (_origin: string, _options: { interactive: boolean }) => true);
+  const { auth: frontDoor } = harness();
+  const ensure = vi.spyOn(frontDoor, 'ensure').mockResolvedValue(true);
   const signIn = createAgentSignIn({
-    frontDoor: { ensure, close: () => {} },
+    frontDoor,
     home: () => home,
     externalAgentConnected: () => options.externalAgentConnected ?? false,
     configuredOrigin: 'https://cloud.example',

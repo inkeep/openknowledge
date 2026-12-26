@@ -4,8 +4,10 @@
     "noEmit": true,
     "allowImportingTsExtensions": true,
     "lib": ["ES2024", "DOM"],
-    "types": ["node"]
+    "types": ["node"],
+    "module": "ESNext",
+    "allowJs": true
   },
   "include": ["src", "tests", "scripts/**/*.ts", "*.ts"],
-  "exclude": ["node_modules", "out", "dist-desktop", "**/*.test.ts"]
+  "exclude": ["node_modules", "out", "dist-desktop"]
 }

@@ -2,6 +2,7 @@
   "seedBeforeRestart": [
     {
       "kind": "status",
+      "root": "folder",
       "relPath": "gone.png",
       "status": { "kind": "waiting-for-connection" }
     }

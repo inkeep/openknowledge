@@ -2703,7 +2703,7 @@ describe('buildShellArgs', () => {
     },
   );
 
-  test.each([{}, { EXPAND_ENV_VARS: '1' }] as const)(
+  test.each<Record<string, string>>([{}, { EXPAND_ENV_VARS: '1' }])(
     'leaves Xonsh startup expansion as set and gives Xonsh no variable to expand, with env %j',
     (env) => {
       const shell = '/usr/bin/xonsh';

@@ -12,9 +12,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ALL_FILE_OPS_CAPABILITIES } from '@inkeep/openknowledge-core';
 import { parseCloudBrainUrl } from '@inkeep/openknowledge-core/cloud-brain-url';
-import type { OkDeepLinkPayload, OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type {
+  CloudAssetStatusEntry,
+  CloudAssetWriteTarget,
+  CloudFolderReviewRefusal,
+  OkDeepLinkPayload,
+  OkDesktopBridge,
+} from '@inkeep/openknowledge-core/desktop-bridge';
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import {
+  CloudServerSchema,
   parseCloudBrainId,
   parseCloudServer,
   parseDeviceBrainId,
@@ -51,8 +58,10 @@ import {
 } from '../shared/ok-desktop-argv.ts';
 import { windowKindArg } from '../shared/window-kind-arg.ts';
 
-const invokeMock = vi.fn(() => Promise.resolve({ ok: true }));
-const exposed = new Map<string, Record<string, unknown>>();
+const invokeMock = vi.fn<(channel: string, ...args: unknown[]) => Promise<unknown>>(async () => ({
+  ok: true,
+}));
+const exposed = new Map<string, OkDesktopBridge>();
 const eventListeners = new Map<string, ((...args: unknown[]) => void)[]>();
 const osPathOfFile = new WeakMap<object, string>();
 const mainHandlers = new Map<string, (event: unknown, ...args: unknown[]) => unknown>();
@@ -80,12 +89,12 @@ vi.mock('./window-zoom.ts', () => ({ publishWindowZoom: () => {} }));
 
 vi.mock('electron', () => ({
   contextBridge: {
-    exposeInMainWorld: (key: string, value: Record<string, unknown>) => {
-      exposed.set(key, value);
+    exposeInMainWorld: (key: string, value: OkDesktopBridge) => {
+      if (key === 'okDesktop') exposed.set(key, value);
     },
   },
   ipcRenderer: {
-    invoke: (...args: unknown[]) => invokeMock(...(args as [])),
+    invoke: (channel: string, ...args: unknown[]) => invokeMock(channel, ...args),
     on: (channel: string, listener: (...args: unknown[]) => void) => {
       const existing = eventListeners.get(channel) ?? [];
       existing.push(listener);
@@ -113,162 +122,14 @@ vi.mock('electron', () => ({
   },
 }));
 
-type ShellWindowMembers = Required<
-  Pick<OkDesktopBridge, 'localBrains' | 'shellWindow' | 'landing' | 'account' | 'loneFile'>
->;
-
-type BridgeProbe = ShellWindowMembers & {
-  readonly runsFromTemporaryPlace?: boolean;
-  screenLock: NonNullable<OkDesktopBridge['screenLock']>;
-  agents: Required<NonNullable<OkDesktopBridge['agents']>>;
-  spellcheck: OkDesktopBridge['spellcheck'];
-  onDeepLink(cb: (payload: OkDeepLinkPayload) => void): () => void;
-  windowKind?: string;
-  mcpServerName: string | null;
-  cliCommandName: string | null;
-  state: { query(): Promise<unknown> };
-  update: {
-    relaunchNow(): Promise<
-      import('@inkeep/openknowledge-core/desktop-bridge').OkUpdateRelaunchResult
-    >;
-    checkNow(
-      options: import('@inkeep/openknowledge-core/desktop-bridge').OkUpdateCheckNowOptions,
-    ): Promise<void>;
-    dismissWhatsNew(version: string): Promise<void>;
-    dismissDownloaded(version: string): Promise<void>;
-  };
-  config: {
-    languagePreference?: string;
-    themePreference?: string;
-    capabilities: { localFs: boolean };
-  };
-  bugReport: {
-    send(request: {
-      zipPath: string;
-      metadata: Record<string, unknown>;
-      includeScreenshot?: boolean;
-      includeAttachments?: boolean;
-    }): Promise<unknown>;
-    create(request: Record<string, unknown>): Promise<unknown>;
-  };
-  assetUpload: {
-    uploadImage(request: {
-      contentType: string;
-      bytes: Uint8Array;
-      filename: string;
-    }): Promise<unknown>;
-  };
-  terminal: {
-    setDockState: OkDesktopBridge['terminal']['setDockState'];
-    setLayout(write: {
-      intent: 'choice' | 'seed';
-      layout: { placement?: 'bottom' | 'right'; rightWidth?: number };
-    }): Promise<{ ok: true } | { ok: false; reason: string }>;
-    windowsShells: OkDesktopBridge['terminal']['windowsShells'];
-  };
-  editor: {
-    notifyViewMenuStateChanged(state: {
-      terminalVisible?: boolean;
-      terminalPlacement?: 'bottom' | 'right';
-    }): void;
-    notifyServerCapabilitiesChanged(capabilities: {
-      fileOps: typeof ALL_FILE_OPS_CAPABILITIES;
-    }): void;
-  };
-  cloud: {
-    open(input: { url: string; thread?: string }): Promise<unknown>;
-    account: {
-      signOut(input?: { pending?: 'keep' | 'discard' }): Promise<unknown>;
-      signOutPending(): Promise<unknown>;
-    };
-    suggestFolder(input: { projectUrl: string }): Promise<unknown>;
-    bindFolder(input: { projectUrl: string; folder?: string }): Promise<unknown>;
-    removeFolder: OkDesktopBridge['cloud']['removeFolder'];
-    unbindFolder: OkDesktopBridge['cloud']['unbindFolder'];
-    openFolder(input: { projectUrl: string }): Promise<unknown>;
-    getFolderState(input: { projectUrl: string }): Promise<unknown>;
-    onFolderState(listener: (event: unknown) => void): () => void;
-    backgroundHost: {
-      onStatus(listener: (status: unknown) => void): () => void;
-      showLog(...pageArguments: unknown[]): Promise<void>;
-      openLoginItemsSettings?(): Promise<void>;
-      readonly startAtLoginNeedsNewerMacOS?: boolean;
-      iconPlace(): Promise<unknown>;
-    };
-    retryFolderDoc(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
-    recheckFolderUpload(input: { projectUrl: string; relPath: string }): Promise<unknown>;
-    repairFolderDoc(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
-    resolveFolderDoc(input: {
-      projectUrl: string;
-      documentPath: string;
-      resolution:
-        | { strategy: 'mine' | 'cloud' | 'both' }
-        | { strategy: 'content'; content: string };
-      revision?: string;
-    }): Promise<unknown>;
-    folderConflictContent(input: { projectUrl: string; documentPath: string }): Promise<unknown>;
-    folderHistory(input: { projectUrl: string }): Promise<unknown>;
-    repairFolder(input: { projectUrl: string }): Promise<unknown>;
-    retryFolder(input: { projectUrl: string }): Promise<void>;
-    markFolderSeen(input: { projectUrl: string }): Promise<void>;
-    dismissFolderActivity(input: { projectUrl: string; rowId: string }): Promise<void>;
-    folderSafetyStatus(input: { projectUrl: string }): Promise<unknown>;
-    reconnectFolder(input: {
-      projectUrl: string;
-      bindingId: string;
-      generation: number;
-    }): Promise<unknown>;
-    confirmFolderReplacement(input: {
-      projectUrl: string;
-      bindingId: string;
-      generation: number;
-    }): Promise<unknown>;
-    reenableFolder(input: {
-      projectUrl: string;
-      bindingId: string;
-      generation: number;
-    }): Promise<unknown>;
-    retiredFolders(input: { projectUrl: string }): Promise<unknown>;
-    folderGitCoverage(input: { projectUrl: string }): Promise<unknown>;
-    confirmFolderBranches(input: {
-      projectUrl: string;
-      bindingId: string;
-      generation: number;
-      coverageRevision: string;
-      selections: readonly { coverageRoot: string; branchRef: string }[];
-    }): Promise<unknown>;
-    onFolderBranchRequest(listener: (request: unknown) => void): () => void;
-    answerFolderBranchRequest(input: {
-      requestId: string;
-      selections: readonly { coverageRoot: string; branchRef: string }[] | null;
-    }): Promise<void>;
-    folderReviewStatus(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewPage(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewRefresh(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewKeepPaused(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewResume(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewApprove(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewReject(input: Record<string, unknown>): Promise<unknown>;
-    folderReviewItemContent(input: Record<string, unknown>): Promise<unknown>;
-    stageFolderConflictChoice(input: Record<string, unknown>): Promise<unknown>;
-    unstageFolderConflictChoice(input: Record<string, unknown>): Promise<unknown>;
-    writeAsset(file: unknown, target: Record<string, unknown>): Promise<unknown>;
-    removeAsset(input: Record<string, unknown>): Promise<unknown>;
-    revealAsset(input: Record<string, unknown>): Promise<unknown>;
-    revealSyncedItem(item: Record<string, unknown>): Promise<unknown>;
-    openSyncedFile(item: Record<string, unknown>): Promise<unknown>;
-    leaseAssetLink(input: Record<string, unknown>): Promise<unknown>;
-  };
-};
-
-async function loadBridge(): Promise<BridgeProbe> {
+async function loadBridge(): Promise<OkDesktopBridge> {
   exposed.clear();
   eventListeners.clear();
   vi.resetModules();
   await import('./index.ts');
   const bridge = exposed.get('okDesktop');
   if (bridge === undefined) throw new Error('preload did not expose okDesktop');
-  return bridge as unknown as BridgeProbe;
+  return bridge;
 }
 
 function dispatchedPayload(channel: string): Record<string, unknown> {
@@ -288,8 +149,7 @@ beforeEach(() => {
 });
 
 const processArgv = process.argv;
-const windowCloudServer = parseCloudServer('https://openknowledge.example.test');
-if (windowCloudServer === undefined) throw new Error('The test Cloud server does not parse.');
+const windowCloudServer = CloudServerSchema.parse('https://openknowledge.example.test');
 const originalArgv = [
   ...processArgv,
   cloudServerArg(windowCloudServer),
@@ -308,7 +168,7 @@ afterEach(() => {
 
 describe('preload argv config', () => {
   it('remembers a screen lock before the renderer mounts and delivers changes until unsubscribed', async () => {
-    const { screenLock } = await loadBridge();
+    const screenLock = issued((await loadBridge()).screenLock);
     emit('ok:screen-lock', true);
     expect(screenLock.isLocked()).toBe(true);
     const changes: boolean[] = [];
@@ -344,7 +204,7 @@ describe('preload argv config', () => {
     const bridge = await loadBridge();
     const payload: OkDeepLinkPayload = {
       kind: 'doc',
-      doc: 'projects/atlas/launch-tracker',
+      path: storedDocumentPath('projects/atlas/launch-tracker.md'),
       anchor: 'launch-gates',
       cloudProjectUrl:
         'https://app.openknowledge.com/projects/11111111-2222-3333-4444-555555555555',
@@ -356,13 +216,13 @@ describe('preload argv config', () => {
     const stop = bridge.onDeepLink(receive);
     expect(receive).toHaveBeenCalledExactlyOnceWith(payload);
     stop();
-    const next = { ...payload, doc: 'second' };
+    const next = { ...payload, path: storedDocumentPath('second.md') };
     for (const listener of listeners ?? []) listener({}, next);
     expect(receive).toHaveBeenCalledTimes(1);
     bridge.onDeepLink(receive);
     expect(receive).toHaveBeenCalledTimes(2);
     expect(receive).toHaveBeenLastCalledWith(next);
-    const live = { ...payload, doc: 'third' };
+    const live = { ...payload, path: storedDocumentPath('third.md') };
     for (const listener of listeners ?? []) listener({}, live);
     expect(receive).toHaveBeenCalledTimes(3);
     expect(receive).toHaveBeenLastCalledWith(live);
@@ -507,7 +367,7 @@ describe('preload argv config', () => {
 
       const bridge = await loadBridge();
 
-      expect(bridge.cloud.backgroundHost.startAtLoginNeedsNewerMacOS).toBe(
+      expect(issued(bridge.cloud.backgroundHost).startAtLoginNeedsNewerMacOS).toBe(
         args.includes(START_AT_LOGIN_NEEDS_NEWER_MACOS_ARG),
       );
       expect(bridge.runsFromTemporaryPlace).toBe(args.includes(RUNS_FROM_TEMPORARY_PLACE_ARG));
@@ -532,13 +392,13 @@ describe('preload argv config', () => {
 describe('spelling command feedback', () => {
   it('returns the applied native choice and distinguishes a refusal from a lost reply', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ status: 'applied', enabled: false } as never);
+    invokeMock.mockResolvedValueOnce({ status: 'applied', enabled: false });
     expect(await bridge.spellcheck.toggle()).toBe(false);
     for (const [status, message] of [
       ['refused', 'Could not change spelling'],
       ['unconfirmed', 'Could not confirm spelling'],
     ]) {
-      invokeMock.mockResolvedValueOnce({ status, message } as never);
+      invokeMock.mockResolvedValueOnce({ status, message });
       await expect(bridge.spellcheck.toggle()).rejects.toThrow(message);
     }
     expect(invokeMock.mock.calls.map((call) => call[0])).toEqual(
@@ -557,7 +417,7 @@ describe('preload state query marshalling', () => {
     };
     const bridge = await loadBridge();
     const snapshot = { channel: 'latest', schemaIncompatibility: null, about };
-    invokeMock.mockResolvedValueOnce(snapshot as never);
+    invokeMock.mockResolvedValueOnce(snapshot);
 
     const result = await bridge.state.query();
 
@@ -573,11 +433,13 @@ describe('preload editor view-menu state marshalling', () => {
     bridge.editor.notifyViewMenuStateChanged({
       terminalVisible: true,
       terminalPlacement: 'right',
+      wideIntent: { terminalVisible: true },
     });
 
     expect(dispatchedPayload('ok:editor:view-menu-state-changed')).toEqual({
       terminalVisible: true,
       terminalPlacement: 'right',
+      wideIntent: { terminalVisible: true },
     });
   });
 });
@@ -588,7 +450,7 @@ describe('preload bugReport.send marshalling', () => {
 
     await bridge.bugReport.send({
       zipPath: '/tmp/report.zip',
-      metadata: { level: 'standard' },
+      metadata: { level: 'standard', systemWide: false, projectSlug: null },
       includeScreenshot: true,
     });
 
@@ -604,7 +466,7 @@ describe('preload bugReport.send marshalling', () => {
 
     await bridge.bugReport.send({
       zipPath: '/tmp/report.zip',
-      metadata: { level: 'standard' },
+      metadata: { level: 'standard', systemWide: false, projectSlug: null },
       includeScreenshot: false,
     });
 
@@ -616,7 +478,7 @@ describe('preload bugReport.send marshalling', () => {
 
     await bridge.bugReport.send({
       zipPath: '/tmp/report.zip',
-      metadata: { level: 'standard' },
+      metadata: { level: 'standard', systemWide: false, projectSlug: null },
     });
 
     const payload = dispatchedPayload('ok:bug-report:dispatch');
@@ -627,10 +489,10 @@ describe('preload bugReport.send marshalling', () => {
     const bridge = await loadBridge();
     const request = {
       zipPath: '/tmp/report.zip',
-      metadata: { level: 'full', systemWide: false, email: 'me@example.com' },
+      metadata: { level: 'full', systemWide: false, projectSlug: null, email: 'me@example.com' },
       includeScreenshot: true,
       includeAttachments: true,
-    };
+    } satisfies Parameters<OkDesktopBridge['bugReport']['send']>[0];
 
     await bridge.bugReport.send(request);
 
@@ -649,7 +511,7 @@ describe('preload bugReport.create marshalling', () => {
       attachments: [{ contentType: 'image/png', bytes: new Uint8Array([1, 2, 3]) }],
       recording: { contentType: 'video/webm', bytes: new Uint8Array([4, 5, 6]) },
       crashEventId: 'boot:dump:1751871600000',
-    };
+    } satisfies Parameters<OkDesktopBridge['bugReport']['create']>[0];
 
     await bridge.bugReport.create(request);
 
@@ -860,7 +722,7 @@ describe('preload terminal windows shells', () => {
         { shell: 'git_bash', status: 'found' },
       ],
     };
-    invokeMock.mockResolvedValueOnce(answer as never);
+    invokeMock.mockResolvedValueOnce(answer);
     const bridge = await loadBridge();
 
     await expect(bridge.terminal.windowsShells()).resolves.toEqual(answer);
@@ -887,7 +749,7 @@ describe('preload move to cloud marshalling', () => {
     const bridge = await loadBridge();
     for (const input of [{ interactive: false }, { interactive: true, retryOf: 'attempt-1' }]) {
       const refusal = { ok: false, reason: 'converting' } as const;
-      invokeMock.mockResolvedValueOnce({ kind: 'convert-preview', result: refusal } as never);
+      invokeMock.mockResolvedValueOnce({ kind: 'convert-preview', result: refusal });
       expect(await bridge.cloud.convertPreview(input)).toEqual(refusal);
       expect(lastDispatched('ok:cloud:dispatch')).toEqual({
         kind: 'convert-preview',
@@ -903,7 +765,7 @@ describe('preload cloud local-folder marshalling', () => {
   it('returns the removal result and forwards the confirmed folder', async () => {
     const bridge = await loadBridge();
     const refusal = { ok: false, reason: 'trash-refused', message: 'Access denied' } as const;
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-remove', result: refusal } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-remove', result: refusal });
     expect(
       await bridge.cloud.removeFolder({ projectUrl: BRAIN, confirmedFolder: '/chosen' }),
     ).toEqual(refusal);
@@ -931,7 +793,7 @@ describe('preload cloud local-folder marshalling', () => {
     invokeMock.mockResolvedValueOnce({
       kind: 'bind-folder',
       result: { ok: true, folder: '/Users/me/Notes' },
-    } as never);
+    });
     await expect(bridge.cloud.bindFolder({ projectUrl: BRAIN })).resolves.toEqual({
       ok: true,
       folder: '/Users/me/Notes',
@@ -943,7 +805,7 @@ describe('preload cloud local-folder marshalling', () => {
 
     invokeMock.mockClear();
     const refusal = { ok: false, reason: 'stop-refused', message: 'Restore storage access.' };
-    invokeMock.mockResolvedValueOnce({ kind: 'unbind-folder', result: refusal } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'unbind-folder', result: refusal });
     await expect(bridge.cloud.unbindFolder({ projectUrl: BRAIN })).resolves.toEqual(refusal);
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'unbind-folder',
@@ -951,13 +813,13 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'open-folder', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'open-folder', result: { ok: true } });
     await expect(bridge.cloud.openFolder({ projectUrl: BRAIN })).resolves.toEqual({
       ok: true,
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'get-folder-state', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'get-folder-state', result: null });
     await expect(bridge.cloud.getFolderState({ projectUrl: BRAIN })).resolves.toBeNull();
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'get-folder-state',
@@ -967,7 +829,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('refuses a result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'account-state', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'account-state', result: null });
 
     await expect(bridge.cloud.bindFolder({ projectUrl: BRAIN })).rejects.toThrow(
       'expected bind-folder',
@@ -977,7 +839,7 @@ describe('preload cloud local-folder marshalling', () => {
   it('dispatches every recovery command under its own discriminant', async () => {
     const bridge = await loadBridge();
 
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry-doc', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry-doc', result: { ok: true } });
     await expect(
       bridge.cloud.retryFolderDoc({ projectUrl: BRAIN, documentPath: 'a.md' }),
     ).resolves.toEqual({ ok: true });
@@ -991,7 +853,7 @@ describe('preload cloud local-folder marshalling', () => {
     invokeMock.mockResolvedValueOnce({
       kind: 'folder-recheck-upload',
       result: { ok: true, result: 'compare' },
-    } as never);
+    });
     await expect(
       bridge.cloud.recheckFolderUpload({ projectUrl: BRAIN, relPath: 'notes/a.md' }),
     ).resolves.toEqual({ ok: true, result: 'compare' });
@@ -1002,7 +864,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-repair-doc', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-repair-doc', result: { ok: true } });
     await bridge.cloud.repairFolderDoc({ projectUrl: BRAIN, documentPath: 'a.md' });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'folder-repair-doc',
@@ -1011,7 +873,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-resolve-doc', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-resolve-doc', result: { ok: true } });
     await bridge.cloud.resolveFolderDoc({
       projectUrl: BRAIN,
       documentPath: 'plan.md',
@@ -1025,7 +887,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-resolve-doc', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-resolve-doc', result: { ok: true } });
     await bridge.cloud.resolveFolderDoc({
       projectUrl: BRAIN,
       documentPath: 'plan.md',
@@ -1041,7 +903,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-conflict-content', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-conflict-content', result: null });
     await expect(
       bridge.cloud.folderConflictContent({ projectUrl: BRAIN, documentPath: 'plan.md' }),
     ).resolves.toBeNull();
@@ -1052,17 +914,17 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-history', result: [] } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-history', result: [] });
     await expect(bridge.cloud.folderHistory({ projectUrl: BRAIN })).resolves.toEqual([]);
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-repair', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-repair', result: { ok: true } });
     await expect(bridge.cloud.repairFolder({ projectUrl: BRAIN })).resolves.toEqual({
       ok: true,
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry', result: null });
     await bridge.cloud.retryFolder({ projectUrl: BRAIN });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'folder-retry',
@@ -1070,7 +932,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-mark-seen', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-mark-seen', result: null });
     await bridge.cloud.markFolderSeen({ projectUrl: BRAIN });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'folder-mark-seen',
@@ -1078,7 +940,7 @@ describe('preload cloud local-folder marshalling', () => {
     });
 
     invokeMock.mockClear();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-dismiss-activity', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-dismiss-activity', result: null });
     await bridge.cloud.dismissFolderActivity({ projectUrl: BRAIN, rowId: 'a7' });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'folder-dismiss-activity',
@@ -1089,12 +951,12 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('refuses a recovery result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-history', result: [] } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-history', result: [] });
 
     await expect(
       bridge.cloud.retryFolderDoc({ projectUrl: BRAIN, documentPath: 'a' }),
     ).rejects.toThrow('expected folder-retry-doc');
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry-doc', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-retry-doc', result: { ok: true } });
     await expect(
       bridge.cloud.recheckFolderUpload({ projectUrl: BRAIN, relPath: 'a.md' }),
     ).rejects.toThrow('expected folder-recheck-upload');
@@ -1102,24 +964,25 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('forwards the chosen outcome for pending uploads with a launcher sign-out, and asks main how many are pending', async () => {
     const bridge = await loadBridge();
+    const account = issued(bridge.cloud.account);
     const signedOut = { account: { origin: null }, outcome: 'complete' };
-    invokeMock.mockResolvedValueOnce({ kind: 'account-sign-out', result: signedOut } as never);
-    await expect(bridge.cloud.account.signOut({ pending: 'keep' })).resolves.toEqual(signedOut);
+    invokeMock.mockResolvedValueOnce({ kind: 'account-sign-out', result: signedOut });
+    await expect(account.signOut({ pending: 'keep' })).resolves.toEqual(signedOut);
     expect(lastDispatched('ok:cloud:dispatch')).toEqual({
       kind: 'account-sign-out',
       pending: 'keep',
     });
 
-    invokeMock.mockResolvedValueOnce({ kind: 'account-sign-out', result: signedOut } as never);
-    await bridge.cloud.account.signOut();
+    invokeMock.mockResolvedValueOnce({ kind: 'account-sign-out', result: signedOut });
+    await account.signOut();
     expect(lastDispatched('ok:cloud:dispatch')).toEqual({ kind: 'account-sign-out' });
 
     const pending = { pending: 0, uploading: 0, online: false };
     invokeMock.mockResolvedValueOnce({
       kind: 'account-sign-out-pending',
       result: pending,
-    } as never);
-    await expect(bridge.cloud.account.signOutPending()).resolves.toEqual(pending);
+    });
+    await expect(issued(account.signOutPending)()).resolves.toEqual(pending);
     expect(lastDispatched('ok:cloud:dispatch')).toEqual({ kind: 'account-sign-out-pending' });
   });
 
@@ -1175,7 +1038,7 @@ describe('preload cloud local-folder marshalling', () => {
     ];
     for (const [call, payload, result] of cases) {
       invokeMock.mockClear();
-      invokeMock.mockResolvedValueOnce({ kind: payload.kind, result: result ?? null } as never);
+      invokeMock.mockResolvedValueOnce({ kind: payload.kind, result: result ?? null });
       const answered = await call();
       expect(dispatchedPayload('ok:cloud:dispatch')).toEqual(payload);
       if (result !== undefined) expect(answered).toEqual(result);
@@ -1187,6 +1050,8 @@ describe('preload cloud local-folder marshalling', () => {
     const revision = 'e'.repeat(64);
     const expect4 = { projectUrl: BRAIN, bindingId: 'binding-1', generation: 4 };
     const exact = { ...expect4, reviewId: 'review-1', revision };
+    const approvalFromPage = { ...exact, approveAll: true };
+    const rejectionFromPage = { ...exact, rejectAll: true };
     const sent4 = { brainUrl: BRAIN, bindingId: 'binding-1', generation: 4 };
     const sentExact = { ...sent4, reviewId: 'review-1', revision };
     const cases: [() => Promise<unknown>, Record<string, unknown>][] = [
@@ -1209,11 +1074,11 @@ describe('preload cloud local-folder marshalling', () => {
         { kind: 'folder-review-resume', ...sentExact },
       ],
       [
-        () => bridge.cloud.folderReviewApprove({ ...exact, approveAll: true }),
+        () => bridge.cloud.folderReviewApprove(approvalFromPage),
         { kind: 'folder-review-approve', ...sentExact },
       ],
       [
-        () => bridge.cloud.folderReviewReject({ ...exact, rejectAll: true }),
+        () => bridge.cloud.folderReviewReject(rejectionFromPage),
         { kind: 'folder-review-reject', ...sentExact },
       ],
       [
@@ -1241,17 +1106,26 @@ describe('preload cloud local-folder marshalling', () => {
         { kind: 'folder-unstage-choice', ...sent4, conflictId: 'notes/plan' },
       ],
     ];
+    const refused: CloudFolderReviewRefusal = {
+      ok: false,
+      reason: 'stale',
+      message: 'The folder changed.',
+      status: null,
+      review: null,
+      staleReasons: [],
+      missingVariants: [],
+    };
     for (const [call, payload] of cases) {
       invokeMock.mockClear();
-      invokeMock.mockResolvedValueOnce({ kind: payload.kind, result: { ok: true } } as never);
-      await expect(call()).resolves.toEqual({ ok: true });
+      invokeMock.mockResolvedValueOnce({ kind: payload.kind, result: refused });
+      await expect(call()).resolves.toEqual(refused);
       expect(dispatchedPayload('ok:cloud:dispatch')).toEqual(payload);
     }
   });
 
   it('refuses a review result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-review-status', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-review-status', result: null });
 
     await expect(
       bridge.cloud.folderReviewApprove({
@@ -1266,7 +1140,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('refuses a safety result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'folder-retired', result: [] } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'folder-retired', result: [] });
 
     await expect(
       bridge.cloud.reconnectFolder({ projectUrl: BRAIN, bindingId: 'binding-1', generation: 4 }),
@@ -1292,7 +1166,7 @@ describe('preload cloud local-folder marshalling', () => {
   it('all live windows hear that the shared chat host stopped without receiving IPC details', async () => {
     const bridge = await loadBridge();
     const seen: unknown[][] = [];
-    const unsubscribe = bridge.agents.onStopped((...args) => seen.push(args));
+    const unsubscribe = issued(issued(bridge.agents).onStopped)((...args) => seen.push(args));
     const delivered: number[] = [];
     const windows = [1, 2, 3].map((id) => ({
       webContents: {
@@ -1315,7 +1189,9 @@ describe('preload cloud local-folder marshalling', () => {
   it('a chat list change reaches the window without the raw IPC event object, until it unsubscribes', async () => {
     const bridge = await loadBridge();
     const seen: unknown[][] = [];
-    const unsubscribe = bridge.agents.chatList.onChange((...args) => seen.push(args));
+    const unsubscribe = issued(issued(bridge.agents).chatList).onChange((...args) =>
+      seen.push(args),
+    );
     const chatList = createAgentChatList({
       windows: () => [
         {
@@ -1337,7 +1213,7 @@ describe('preload cloud local-folder marshalling', () => {
     expect(seen).toEqual([[[]], [null]]);
 
     invokeMock.mockResolvedValueOnce({ kind: 'agents-chat-list', result: chatList.read() });
-    expect(await bridge.agents.chatList.read()).toEqual([]);
+    expect(await issued(issued(bridge.agents).chatList).read()).toEqual([]);
     expect(invokeMock).toHaveBeenLastCalledWith('ok:cloud:dispatch', { kind: 'agents-chat-list' });
   });
 
@@ -1360,7 +1236,7 @@ describe('preload cloud local-folder marshalling', () => {
     const bridge = await loadBridge();
     const seen: unknown[] = [];
 
-    const unsubscribe = bridge.cloud.backgroundHost.onStatus((status) => seen.push(status));
+    const unsubscribe = issued(bridge.cloud.backgroundHost).onStatus((status) => seen.push(status));
     const listener = eventListeners.get('ok:cloud:background-host-status')?.[0];
     expect(listener).toBeDefined();
 
@@ -1373,7 +1249,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('forwards the setup-only icon and startup choice', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ ok: true } as never);
+    invokeMock.mockResolvedValueOnce({ ok: true });
     await expect(
       bridge.mcpWiring.confirm({ editorIds: [], showIconAndStartAtLogin: true }),
     ).resolves.toEqual({ ok: true });
@@ -1385,7 +1261,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('asks main which AI tools setup can connect', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce(null as never);
+    invokeMock.mockResolvedValueOnce(null);
     await expect(bridge.mcpWiring.detectedEditors()).resolves.toBeNull();
     expect(invokeMock).toHaveBeenLastCalledWith('ok:mcp-wiring:detected-editors');
   });
@@ -1424,8 +1300,10 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('asks for the status seed with no brain of its own and returns the answer', async () => {
     const bridge = await loadBridge();
-    const seed = [{ kind: 'status', relPath: 'shot.png', status: { kind: 'retrying' } }] as const;
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: seed } as never);
+    const seed: readonly CloudAssetStatusEntry[] = [
+      { kind: 'status', relPath: 'shot.png', root: 'folder', status: { kind: 'retrying' } },
+    ];
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: seed });
 
     await expect(bridge.cloud.assetStatusSeed()).resolves.toEqual(seed);
     expect(invokeMock).toHaveBeenLastCalledWith('ok:cloud:dispatch', { kind: 'asset-status-seed' });
@@ -1433,7 +1311,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('refuses a status seed answer of a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-reveal', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-reveal', result: { ok: true } });
 
     await expect(bridge.cloud.assetStatusSeed()).rejects.toThrow('expected asset-status-seed');
   });
@@ -1446,12 +1324,12 @@ describe('preload cloud local-folder marshalling', () => {
         { path: 'a.png', root: 'folder', url: `ok-local-asset://${'e'.repeat(32)}/folder/a.png` },
       ],
     } as const;
-    invokeMock.mockResolvedValueOnce({ kind: 'local-render', result: render } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'local-render', result: render });
 
     await expect(bridge.cloud.localRender()).resolves.toEqual(render);
     expect(invokeMock).toHaveBeenLastCalledWith('ok:cloud:dispatch', { kind: 'local-render' });
 
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: [] } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: [] });
     await expect(bridge.cloud.localRender()).rejects.toThrow('expected local-render');
   });
 
@@ -1472,7 +1350,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('sends only the close decision, never a window of the page choosing', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'close-decision', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'close-decision', result: { ok: true } });
 
     const input = { decision: 'leave', windowId: 42 } as { decision: 'leave' };
     await expect(bridge.cloud.decideClose(input)).resolves.toEqual({ ok: true });
@@ -1484,7 +1362,7 @@ describe('preload cloud local-folder marshalling', () => {
 
   it('refuses a close decision answer of a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: [] } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-status-seed', result: [] });
 
     await expect(bridge.cloud.decideClose({ decision: 'stay' })).rejects.toThrow(
       'expected close-decision',
@@ -1493,32 +1371,36 @@ describe('preload cloud local-folder marshalling', () => {
 });
 
 describe('preload cloud asset write', () => {
+  const assetTarget: CloudAssetWriteTarget = {
+    projectUrl: 'https://cloud.example/projects/3f2504e0-4f89-41d3-9a0c-0305e82c3301',
+    parentPath: 'notes/page',
+    linksPage: true,
+    uploadLimits: CLOUD_UPLOAD_LIMITS,
+  };
   const WRITTEN = { ok: true, path: 'notes/photo.jpg', deduped: false } as const;
 
   it('sends a dropped file by the path the OS gave it, never its bytes', async () => {
     const bridge = await loadBridge();
     const dropped = new File([new Uint8Array([1, 2, 3])], 'photo.png');
     osPathOfFile.set(dropped, '/Users/me/Desktop/photo.png');
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
-    await expect(
-      bridge.cloud.writeAsset(dropped, { parentPath: 'notes/page', linksPage: true }),
-    ).resolves.toEqual(WRITTEN);
+    await expect(bridge.cloud.writeAsset(dropped, assetTarget)).resolves.toEqual(WRITTEN);
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'asset-write',
       name: 'photo.png',
       source: { kind: 'path', path: '/Users/me/Desktop/photo.png' },
-      target: { parentPath: 'notes/page', linksPage: true },
+      target: assetTarget,
     });
   });
 
   it('sends a file built in the page as bytes with no path', async () => {
     const bridge = await loadBridge();
     const pasted = new File([new Uint8Array([9, 8, 7])], 'image.png');
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
     await bridge.cloud.writeAsset(pasted, {
-      parentPath: 'notes/page',
+      ...assetTarget,
       linksPage: false,
       placement: 'parent_dir',
       folder: 'notes',
@@ -1528,7 +1410,7 @@ describe('preload cloud asset write', () => {
       name: 'image.png',
       source: { kind: 'bytes', bytes: new Uint8Array([9, 8, 7]) },
       target: {
-        parentPath: 'notes/page',
+        ...assetTarget,
         linksPage: false,
         placement: 'parent_dir',
         folder: 'notes',
@@ -1542,9 +1424,11 @@ describe('preload cloud asset write', () => {
     Object.defineProperty(pasted, 'size', { value: CLOUD_ASSET_WRITE_BYTES_MAX + 1 });
     const read = vi.spyOn(pasted, 'arrayBuffer');
 
-    await expect(
-      bridge.cloud.writeAsset(pasted, { parentPath: 'notes/page', linksPage: true }),
-    ).resolves.toEqual({ ok: false, reason: 'too-large', maxSize: CLOUD_ASSET_WRITE_BYTES_MAX });
+    await expect(bridge.cloud.writeAsset(pasted, assetTarget)).resolves.toEqual({
+      ok: false,
+      reason: 'too-large',
+      maxSize: CLOUD_ASSET_WRITE_BYTES_MAX,
+    });
     expect(read).not.toHaveBeenCalled();
     expect(invokeMock).not.toHaveBeenCalled();
   });
@@ -1553,11 +1437,9 @@ describe('preload cloud asset write', () => {
     const bridge = await loadBridge();
     const pasted = new File([new Uint8Array([9, 8, 7])], 'image.png');
     Object.defineProperty(pasted, 'size', { value: CLOUD_ASSET_WRITE_BYTES_MAX });
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
-    await expect(
-      bridge.cloud.writeAsset(pasted, { parentPath: 'notes/page', linksPage: true }),
-    ).resolves.toEqual(WRITTEN);
+    await expect(bridge.cloud.writeAsset(pasted, assetTarget)).resolves.toEqual(WRITTEN);
     expect(dispatchedPayload('ok:cloud:dispatch').source).toEqual({
       kind: 'bytes',
       bytes: new Uint8Array([9, 8, 7]),
@@ -1569,11 +1451,9 @@ describe('preload cloud asset write', () => {
     const dropped = new File([new Uint8Array([1, 2, 3])], 'clip.mp4');
     Object.defineProperty(dropped, 'size', { value: CLOUD_ASSET_WRITE_BYTES_MAX + 1 });
     osPathOfFile.set(dropped, '/Users/me/Desktop/clip.mp4');
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
-    await expect(
-      bridge.cloud.writeAsset(dropped, { parentPath: 'notes/page', linksPage: true }),
-    ).resolves.toEqual(WRITTEN);
+    await expect(bridge.cloud.writeAsset(dropped, assetTarget)).resolves.toEqual(WRITTEN);
     expect(dispatchedPayload('ok:cloud:dispatch').source).toEqual({
       kind: 'path',
       path: '/Users/me/Desktop/clip.mp4',
@@ -1588,7 +1468,7 @@ describe('preload cloud asset write', () => {
       partSize: 256,
       maxConcurrentParts: 2,
     };
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
     const attachmentFolder = 'media';
     await bridge.cloud.writeAsset(new File([new Uint8Array([1])], 'diagram.png'), {
@@ -1611,19 +1491,15 @@ describe('preload cloud asset write', () => {
 
   it("forwards only the path and digest of each file in the window's listing", async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
+    const listedAsset = { path: 'diagram.png', sha256: 'b'.repeat(64), assetId: 'a-1' };
     await bridge.cloud.writeAsset(new File([new Uint8Array([1])], 'diagram.png'), {
-      parentPath: 'notes/page',
-      linksPage: true,
-      listedAssets: [
-        { path: 'diagram.png', sha256: 'b'.repeat(64), assetId: 'a-1' },
-        { path: 'notes/uploading.png' },
-      ] as never,
+      ...assetTarget,
+      listedAssets: [listedAsset, { path: 'notes/uploading.png' }],
     });
     expect(dispatchedPayload('ok:cloud:dispatch').target).toEqual({
-      parentPath: 'notes/page',
-      linksPage: true,
+      ...assetTarget,
       listedAssets: [
         { path: 'diagram.png', sha256: 'b'.repeat(64) },
         { path: 'notes/uploading.png' },
@@ -1634,15 +1510,10 @@ describe('preload cloud asset write', () => {
   it('never forwards a path the page adds to the target', async () => {
     const bridge = await loadBridge();
     const pasted = new File([new Uint8Array([1])], 'image.png');
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: WRITTEN });
 
-    await bridge.cloud.writeAsset(pasted, {
-      projectUrl: 'https://cloud.example/projects/w1',
-      parentPath: 'notes/page',
-      linksPage: true,
-      uploadLimits: CLOUD_UPLOAD_LIMITS,
-      path: '/Users/me/.ssh/id_rsa',
-    });
+    const targetFromPage = { ...assetTarget, path: '/Users/me/.ssh/id_rsa' };
+    await bridge.cloud.writeAsset(pasted, targetFromPage);
     expect(Object.keys(dispatchedPayload('ok:cloud:dispatch').target as object).sort()).toEqual([
       'linksPage',
       'parentPath',
@@ -1655,22 +1526,20 @@ describe('preload cloud asset write', () => {
     const bridge = await loadBridge();
 
     await expect(
-      bridge.cloud.writeAsset('/Users/me/.ssh/id_rsa', {
-        parentPath: 'notes/page',
-        linksPage: true,
-      }),
+      // @ts-expect-error A page can pass a path string in place of a File.
+      bridge.cloud.writeAsset('/Users/me/.ssh/id_rsa', assetTarget),
     ).rejects.toThrow();
     expect(invokeMock).not.toHaveBeenCalled();
   });
 
   it('refuses a result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'account-state', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'account-state', result: null });
 
     await expect(
       bridge.cloud.writeAsset(new File([new Uint8Array([1])], 'a.png'), {
+        ...assetTarget,
         parentPath: 'p',
-        linksPage: true,
       }),
     ).rejects.toThrow('expected asset-write');
   });
@@ -1700,7 +1569,7 @@ describe('preload asset write payload reaching the main-process writer', () => {
     intake?: 'clipboard_paste',
   ): Promise<unknown> {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: false } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: false } });
     await bridge.cloud.writeAsset(file, {
       projectUrl: BRAIN,
       parentPath: 'notes/page',
@@ -1783,7 +1652,7 @@ describe('preload asset write payload reaching the main-process writer', () => {
 
   it("a staged drop named like a file in the window's listing lands under the next free name", async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: false } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: false } });
     mkdirSync(join(root, 'staged', 'notes'), { recursive: true });
     await bridge.cloud.writeAsset(new File([JPEG], 'shot.jpg'), {
       projectUrl: BRAIN,
@@ -1795,6 +1664,7 @@ describe('preload asset write payload reaching the main-process writer', () => {
     const writer = createAssetWriter({
       signedInAccountOn: () => 'account-one',
       accountKnown: async () => true,
+      isBound: () => false,
       writeRoot: () => ({
         kind: 'staging',
         folder: join(root, 'staged'),
@@ -1828,15 +1698,14 @@ describe('preload cloud asset remove and reveal', () => {
     async (method) => {
       const bridge = await loadBridge();
       const kind = method === 'removeAsset' ? 'asset-remove' : 'asset-reveal';
-      invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } } as never);
+      invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } });
 
-      await expect(
-        bridge.cloud[method]({
-          relPath: 'notes/photo.png',
-          projectUrl: 'https://cloud.example/projects/other',
-          path: '/Users/me/.ssh/id_rsa',
-        }),
-      ).resolves.toEqual({ ok: true });
+      const requestFromPage = {
+        relPath: 'notes/photo.png',
+        projectUrl: 'https://cloud.example/projects/other',
+        path: '/Users/me/.ssh/id_rsa',
+      };
+      await expect(bridge.cloud[method](requestFromPage)).resolves.toEqual({ ok: true });
       expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({ kind, relPath: 'notes/photo.png' });
     },
   );
@@ -1845,7 +1714,7 @@ describe('preload cloud asset remove and reveal', () => {
     '%s refuses a result that answers a different discriminant',
     async (method) => {
       const bridge = await loadBridge();
-      invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: true } } as never);
+      invokeMock.mockResolvedValueOnce({ kind: 'asset-write', result: { ok: true } });
 
       await expect(bridge.cloud[method]({ relPath: 'notes/photo.png' })).rejects.toThrow(
         method === 'removeAsset' ? 'expected asset-remove' : 'expected asset-reveal',
@@ -1877,11 +1746,15 @@ describe('preload cloud synced reveal and open', () => {
     ],
   ] as const)(
     '%s forwards only the item fields of its kind under %s',
-    async (method, kind, item, forwarded) => {
+    async (...[method, kind, item, forwarded]) => {
       const bridge = await loadBridge();
-      invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } } as never);
+      invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } });
 
-      await expect(bridge.cloud[method](item)).resolves.toEqual({ ok: true });
+      const result =
+        method === 'openSyncedFile'
+          ? bridge.cloud.openSyncedFile(item)
+          : bridge.cloud.revealSyncedItem(item);
+      await expect(result).resolves.toEqual({ ok: true });
       expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({ kind, item: forwarded });
     },
   );
@@ -1893,7 +1766,7 @@ describe('preload cloud synced reveal and open', () => {
     '%s refuses a result that answers a different discriminant',
     async (method, error) => {
       const bridge = await loadBridge();
-      invokeMock.mockResolvedValueOnce({ kind: 'asset-reveal', result: { ok: true } } as never);
+      invokeMock.mockResolvedValueOnce({ kind: 'asset-reveal', result: { ok: true } });
 
       await expect(bridge.cloud[method]({ kind: 'asset', relPath: 'shot.png' })).rejects.toThrow(
         error,
@@ -1908,14 +1781,17 @@ describe('preload cloud asset retry', () => {
     invokeMock.mockResolvedValueOnce({
       kind: 'asset-retry',
       result: { ok: false, reason: 'not-stuck', message: 'This file is not held.' },
-    } as never);
+    });
 
-    await expect(
-      bridge.cloud.retryAsset({
-        relPath: 'notes/photo.png',
-        projectUrl: 'https://cloud.example/projects/other',
-      } as never),
-    ).resolves.toEqual({ ok: false, reason: 'not-stuck', message: 'This file is not held.' });
+    const requestFromPage = {
+      relPath: 'notes/photo.png',
+      projectUrl: 'https://cloud.example/projects/other',
+    };
+    await expect(bridge.cloud.retryAsset(requestFromPage)).resolves.toEqual({
+      ok: false,
+      reason: 'not-stuck',
+      message: 'This file is not held.',
+    });
     expect(dispatchedPayload('ok:cloud:dispatch')).toEqual({
       kind: 'asset-retry',
       relPath: 'notes/photo.png',
@@ -1924,7 +1800,7 @@ describe('preload cloud asset retry', () => {
 
   it('refuses a result that answers a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-remove', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-remove', result: { ok: true } });
 
     await expect(bridge.cloud.retryAsset({ relPath: 'notes/photo.png' })).rejects.toThrow(
       'expected asset-retry',
@@ -1935,17 +1811,16 @@ describe('preload cloud asset retry', () => {
 describe('preload cloud asset link lease', () => {
   it('forwards only the brain, the action, the relative path and the page, and main takes that payload as a lease', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-link-lease', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-link-lease', result: { ok: true } });
 
-    await expect(
-      bridge.cloud.leaseAssetLink({
-        projectUrl: 'https://cloud.example/projects/w1',
-        action: 'take',
-        relPath: 'notes/photo.png',
-        parentPath: 'notes.md',
-        path: '/Users/me/.ssh/id_rsa',
-      }),
-    ).resolves.toEqual({ ok: true });
+    const requestFromPage = {
+      projectUrl: 'https://cloud.example/projects/w1',
+      action: 'take',
+      relPath: 'notes/photo.png',
+      parentPath: 'notes.md',
+      path: '/Users/me/.ssh/id_rsa',
+    } as const;
+    await expect(bridge.cloud.leaseAssetLink(requestFromPage)).resolves.toEqual({ ok: true });
     const payload = dispatchedPayload('ok:cloud:dispatch');
     expect(payload).toEqual({
       kind: 'asset-link-lease',
@@ -1970,10 +1845,11 @@ describe('preload cloud asset link lease', () => {
 
   it('refuses a lease answer of a different discriminant', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'asset-remove', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'asset-remove', result: { ok: true } });
 
     await expect(
       bridge.cloud.leaseAssetLink({
+        projectUrl: 'https://cloud.example/projects/w1',
         action: 'release',
         relPath: 'notes/photo.png',
         parentPath: 'notes.md',
@@ -2008,7 +1884,7 @@ describe('preload asset remove and reveal payloads reaching the main-process act
   ): Promise<Record<string, unknown>> {
     const bridge = await loadBridge();
     const kind = method === 'removeAsset' ? 'asset-remove' : 'asset-reveal';
-    invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind, result: { ok: true } });
     await bridge.cloud[method]({ relPath: 'notes/photo.png' });
     return dispatchedPayload('ok:cloud:dispatch');
   }
@@ -2107,10 +1983,10 @@ describe('preload synced reveal and open payloads reaching the main-process acti
 
   it("a reveal and an open from the page act on the document's synced copy", async () => {
     const bridge = await loadBridge();
-    const roadmap = { kind: 'document', documentPath: 'plans/roadmap' };
-    invokeMock.mockResolvedValueOnce({ kind: 'synced-reveal', result: { ok: true } } as never);
+    const roadmap = { kind: 'document', documentPath: 'plans/roadmap' } as const;
+    invokeMock.mockResolvedValueOnce({ kind: 'synced-reveal', result: { ok: true } });
     await bridge.cloud.revealSyncedItem(roadmap);
-    invokeMock.mockResolvedValueOnce({ kind: 'synced-open', result: { ok: true } } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'synced-open', result: { ok: true } });
     await bridge.cloud.openSyncedFile(roadmap);
     const [revealPayload, openPayload] = invokeMock.mock.calls
       .filter((c) => c[0] === 'ok:cloud:dispatch')
@@ -2132,7 +2008,6 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
     revealSyncedItem: { request: 'synced-reveal', handler: 'syncedReveal' },
     openSyncedFile: { request: 'synced-open', handler: 'syncedOpen' },
   } as const;
-  type PageCall = (item: unknown) => Promise<unknown>;
   let root: string;
   let bound: string;
   let asked: SyncedItem[];
@@ -2170,7 +2045,7 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
     return { kind: 'not-in-folder' };
   }
 
-  async function pageCloud(): Promise<Record<keyof typeof DISPATCH, PageCall>> {
+  async function pageCloud(): Promise<Pick<OkDesktopBridge['cloud'], keyof typeof DISPATCH>> {
     const bridge = await loadBridge();
     const syncedFiles = createSyncedFileActions({
       resolver: createSyncedItemResolver({
@@ -2219,11 +2094,11 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
       invokeMock.mockReset();
       invokeMock.mockImplementation(() => Promise.resolve({ ok: true }));
     });
-    invokeMock.mockImplementation((async (channel: string, ...args: unknown[]) => {
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
       const handler = mainHandlers.get(channel);
       if (handler === undefined) throw new Error(`main does not handle ${channel}`);
       return structuredClone(await handler({ sender: { id: WINDOW } }, ...structuredClone(args)));
-    }) as never);
+    });
     logged.length = 0;
     return bridge.cloud;
   }
@@ -2269,6 +2144,7 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
     async (method, _label, item, fields) => {
       const cloud = await pageCloud();
 
+      // @ts-expect-error These inputs deliberately violate the synced item contract.
       await expect(cloud[method](item)).resolves.toEqual({ ok: false, reason: 'invalid-request' });
       expect(asked).toEqual([]);
       expect(revealed).toEqual([]);
@@ -2292,26 +2168,26 @@ describe("preload synced reveal and open reaching main's dispatch handler", () =
   it('a reveal and an open from the page that carry fields of other kinds act on the synced copy, and main asks the agent with only their own fields', async () => {
     const cloud = await pageCloud();
 
-    await expect(
-      cloud.revealSyncedItem({
-        kind: 'document',
-        documentPath: 'plans/roadmap',
-        folder: '/Users/me/.ssh',
-      }),
-    ).resolves.toEqual({ ok: true });
-    await expect(
-      cloud.revealSyncedItem({
-        kind: 'folder',
-        relPath: 'plans',
-        projectUrl: 'https://cloud.example/projects/other',
-      }),
-    ).resolves.toEqual({ ok: true });
-    await expect(cloud.revealSyncedItem({ kind: 'root', path: '/' })).resolves.toEqual({
-      ok: true,
-    });
-    await expect(
-      cloud.openSyncedFile({ kind: 'asset', relPath: 'plans/brief.docx', documentPath: 'other' }),
-    ).resolves.toEqual({ ok: true });
+    const pageDocument = {
+      kind: 'document',
+      documentPath: 'plans/roadmap',
+      folder: '/Users/me/.ssh',
+    } as const;
+    await expect(cloud.revealSyncedItem(pageDocument)).resolves.toEqual({ ok: true });
+    const pageFolder = {
+      kind: 'folder',
+      relPath: 'plans',
+      projectUrl: 'https://cloud.example/projects/other',
+    } as const;
+    await expect(cloud.revealSyncedItem(pageFolder)).resolves.toEqual({ ok: true });
+    const pageRoot = { kind: 'root', path: '/' } as const;
+    await expect(cloud.revealSyncedItem(pageRoot)).resolves.toEqual({ ok: true });
+    const pageAsset = {
+      kind: 'asset',
+      relPath: 'plans/brief.docx',
+      documentPath: 'other',
+    } as const;
+    await expect(cloud.openSyncedFile(pageAsset)).resolves.toEqual({ ok: true });
     expect(asked).toEqual([
       { kind: 'document', documentPath: 'plans/roadmap' },
       { kind: 'folder', relPath: 'plans' },
@@ -2330,7 +2206,7 @@ describe('preload update dispatch marshalling', () => {
 
   it('sends each update method as its own dispatch kind', async () => {
     const bridge = await loadBridge();
-    for (let i = 0; i < 7; i++) invokeMock.mockImplementationOnce(echoKind as never);
+    for (let i = 0; i < 7; i++) invokeMock.mockImplementationOnce(echoKind);
 
     await bridge.update.relaunchNow();
     await bridge.update.relaunchNow({ agents: 'stop' });
@@ -2353,7 +2229,7 @@ describe('preload update dispatch marshalling', () => {
 
   it('rejects a reply whose kind does not match the request', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'check-now' } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'check-now' });
 
     await expect(bridge.update.relaunchNow()).rejects.toThrow(
       'ok:update:dispatch: expected relaunch-now, got check-now',
@@ -2366,7 +2242,7 @@ describe('preload update dispatch marshalling', () => {
       kind: 'relaunch-now',
       ok: false,
       reason: 'cloud-recovery-held',
-    } as never);
+    });
     await expect(bridge.update.relaunchNow()).resolves.toEqual({
       ok: false,
       reason: 'cloud-recovery-held',
@@ -2385,7 +2261,7 @@ it('folder suggestions and explicit destinations use the existing cloud dispatch
   invokeMock.mockResolvedValueOnce({
     kind: 'suggest-folder',
     result: { ok: true, folder: '/home/test/OpenKnowledge/Team/Notes', source: 'default' },
-  } as never);
+  });
   await expect(
     bridge.cloud.suggestFolder({ projectUrl: 'https://cloud.example/projects/w1' }),
   ).resolves.toMatchObject({ source: 'default' });
@@ -2396,7 +2272,7 @@ it('folder suggestions and explicit destinations use the existing cloud dispatch
   invokeMock.mockResolvedValueOnce({
     kind: 'bind-folder',
     result: { ok: true, folder: '/home/test/OpenKnowledge/Team/Notes' },
-  } as never);
+  });
   await bridge.cloud.bindFolder({
     projectUrl: 'https://cloud.example/projects/w1',
     folder: '/home/test/OpenKnowledge/Team/Notes',
@@ -2412,7 +2288,7 @@ it.each([undefined, { kind: 'get-folder-state', result: null }])(
   'a malformed suggestion dispatch reply rejects instead of posing as host skew: %j',
   async (reply) => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce(reply as never);
+    invokeMock.mockResolvedValueOnce(reply);
     await expect(
       bridge.cloud.suggestFolder({ projectUrl: 'https://cloud.example/projects/w1' }),
     ).rejects.toThrow('expected suggest-folder');
@@ -2424,7 +2300,7 @@ it('a typed unavailable host suggestion reaches the legacy picker flow unchanged
   invokeMock.mockResolvedValueOnce({
     kind: 'suggest-folder',
     result: { ok: false, reason: 'unavailable' },
-  } as never);
+  });
   await expect(
     bridge.cloud.suggestFolder({ projectUrl: 'https://cloud.example/projects/w1' }),
   ).resolves.toEqual({ ok: false, reason: 'unavailable' });
@@ -2457,18 +2333,19 @@ describe('preload members of shell windows reach their channels', () => {
     kind: 'brain',
     brain: cloudBrain,
     destination: { kind: 'thread', thread: 't1' },
-  };
+  } satisfies Parameters<NonNullable<OkDesktopBridge['landing']>['land']>[0];
 
   it.each<{
     readonly member: string;
-    readonly call: (bridge: BridgeProbe) => Promise<unknown>;
+    readonly call: (bridge: OkDesktopBridge) => Promise<unknown>;
     readonly sent: readonly unknown[];
     readonly answer: unknown;
     readonly returns: unknown;
   }>([
     {
       member: 'localBrains.open',
-      call: (bridge) => bridge.localBrains.open({ waiterId: 'w1', brainId, stopHolder: true }),
+      call: (bridge) =>
+        issued(bridge.localBrains).open({ waiterId: 'w1', brainId, stopHolder: true }),
       sent: [
         'ok:local-brains:dispatch',
         { kind: 'open', waiterId: 'w1', brainId: BRAIN_ID, stopHolder: true },
@@ -2478,14 +2355,14 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'localBrains.leave',
-      call: (bridge) => bridge.localBrains.leave({ waiterId: 'w1' }),
+      call: (bridge) => issued(bridge.localBrains).leave({ waiterId: 'w1' }),
       sent: ['ok:local-brains:dispatch', { kind: 'leave', waiterId: 'w1' }],
       answer: { kind: 'leave', result: null },
       returns: undefined,
     },
     {
       member: 'localBrains.cancel',
-      call: (bridge) => bridge.localBrains.cancel({ waiterId: 'w1' }),
+      call: (bridge) => issued(bridge.localBrains).cancel({ waiterId: 'w1' }),
       sent: ['ok:local-brains:dispatch', { kind: 'cancel', waiterId: 'w1' }],
       answer: { kind: 'cancel', result: null },
       returns: undefined,
@@ -2493,7 +2370,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.openFolder',
       call: (bridge) =>
-        bridge.localBrains.openFolder({ waiterId: 'w2', startAt: '/Users/someone/x' }),
+        issued(bridge.localBrains).openFolder({ waiterId: 'w2', startAt: '/Users/someone/x' }),
       sent: [
         'ok:local-brains:dispatch',
         { kind: 'open-folder', waiterId: 'w2', startAt: '/Users/someone/x' },
@@ -2504,7 +2381,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.createFromFolder',
       call: (bridge) =>
-        bridge.localBrains.createFromFolder({
+        issued(bridge.localBrains).createFromFolder({
           waiterId: 'w4',
           selection: { id: 'pick-1' },
           name: 'Notes',
@@ -2528,7 +2405,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.create',
       call: (bridge) =>
-        bridge.localBrains.create({
+        issued(bridge.localBrains).create({
           waiterId: 'w3',
           parent: '/Users/someone',
           name: 'Notes',
@@ -2551,7 +2428,8 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'localBrains.checkCreate',
-      call: (bridge) => bridge.localBrains.checkCreate({ parent: '/Users/someone', name: 'Notes' }),
+      call: (bridge) =>
+        issued(bridge.localBrains).checkCreate({ parent: '/Users/someone', name: 'Notes' }),
       sent: [
         'ok:local-brains:dispatch',
         { kind: 'check-create', parent: '/Users/someone', name: 'Notes' },
@@ -2561,7 +2439,7 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'localBrains.revealFolder',
-      call: (bridge) => bridge.localBrains.revealFolder({ brainId }),
+      call: (bridge) => issued(bridge.localBrains).revealFolder({ brainId }),
       sent: ['ok:local-brains:dispatch', { kind: 'reveal-folder', brainId: BRAIN_ID }],
       answer: { kind: 'reveal-folder', result: 'not-found' },
       returns: 'not-found',
@@ -2569,7 +2447,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.deleteOpenBrain',
       call: (bridge) =>
-        bridge.localBrains.deleteOpenBrain({
+        issued(bridge.localBrains).deleteOpenBrain({
           brainId,
           moveFolderToTrash: true,
           confirmedFolder: '/notes',
@@ -2605,14 +2483,15 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'localBrains.focusOtherWindow',
-      call: (bridge) => bridge.localBrains.focusOtherWindow({ brainId }),
+      call: (bridge) => issued(bridge.localBrains).focusOtherWindow({ brainId }),
       sent: ['ok:local-brains:dispatch', { kind: 'focus-other-window', brainId: BRAIN_ID }],
       answer: { kind: 'focus-other-window', result: null },
       returns: undefined,
     },
     {
       member: 'localBrains.checkBrainDeletion',
-      call: (bridge) => bridge.localBrains.checkBrainDeletion({ brainId, hintCause: 'damaged' }),
+      call: (bridge) =>
+        issued(bridge.localBrains).checkBrainDeletion({ brainId, hintCause: 'damaged' }),
       sent: [
         'ok:local-brains:dispatch',
         { kind: 'check-deletion', brainId: BRAIN_ID, hintCause: 'damaged' },
@@ -2623,7 +2502,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.deleteUnavailableBrain',
       call: (bridge) =>
-        bridge.localBrains.deleteUnavailableBrain({ brainId, expectedCause: 'damaged' }),
+        issued(bridge.localBrains).deleteUnavailableBrain({ brainId, expectedCause: 'damaged' }),
       sent: [
         'ok:local-brains:dispatch',
         { kind: 'delete-unavailable', brainId: BRAIN_ID, expectedCause: 'damaged' },
@@ -2634,7 +2513,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'shellWindow.report',
       call: (bridge) =>
-        bridge.shellWindow.report({
+        issued(bridge.shellWindow).report({
           view: { kind: 'brain', brain: { host: 'device', brainId }, name: 'Notes' },
           toasts: null,
         }),
@@ -2651,7 +2530,7 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'landing.takeStartTarget',
-      call: (bridge) => bridge.landing.takeStartTarget(),
+      call: (bridge) => issued(bridge.landing).takeStartTarget(),
       sent: ['ok:landing:dispatch', { kind: 'take-target' }],
       answer: { kind: 'take-target', result: target },
       returns: target,
@@ -2659,7 +2538,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'landing.openWindow',
       call: (bridge) =>
-        bridge.landing.openWindow({
+        issued(bridge.landing).openWindow({
           kind: 'brain',
           brain: cloudBrain,
           destination: { kind: 'doc', path: storedDocumentPath('plans.md') },
@@ -2680,14 +2559,14 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'landing.targetNotFollowed',
-      call: (bridge) => bridge.landing.targetNotFollowed(4),
+      call: (bridge) => issued(bridge.landing).targetNotFollowed(4),
       sent: ['ok:landing:dispatch', { kind: 'target-not-followed', delivery: 4 }],
       answer: { kind: 'target-not-followed', result: null },
       returns: undefined,
     },
     {
       member: 'landing.recentBrains',
-      call: (bridge) => bridge.landing.recentBrains(),
+      call: (bridge) => issued(bridge.landing).recentBrains(),
       sent: ['ok:landing:dispatch', { kind: 'recent-brains' }],
       answer: {
         kind: 'recent-brains',
@@ -2697,7 +2576,7 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'landing.forgetRecent',
-      call: (bridge) => bridge.landing.forgetRecent({ brain: { host: 'device', brainId } }),
+      call: (bridge) => issued(bridge.landing).forgetRecent({ brain: { host: 'device', brainId } }),
       sent: [
         'ok:landing:dispatch',
         { kind: 'forget-recent', brain: { host: 'device', brainId: BRAIN_ID } },
@@ -2708,7 +2587,7 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'landing.nameRecents',
       call: (bridge) =>
-        bridge.landing.nameRecents({ brains: [{ brain: cloudBrain, name: 'Wiki' }] }),
+        issued(bridge.landing).nameRecents({ brains: [{ brain: cloudBrain, name: 'Wiki' }] }),
       sent: [
         'ok:landing:dispatch',
         { kind: 'name-recents', brains: [{ brain: cloudBrain, name: 'Wiki' }] },
@@ -2718,42 +2597,42 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'landing.land',
-      call: (bridge) => bridge.landing.land(target),
+      call: (bridge) => issued(bridge.landing).land(target),
       sent: ['ok:landing:dispatch', { kind: 'land', target }],
       answer: { kind: 'land', result: null },
       returns: undefined,
     },
     {
       member: 'account.signIn',
-      call: (bridge) => bridge.account.signIn({ signInId: 's1' }),
+      call: (bridge) => issued(bridge.account).signIn({ signInId: 's1' }),
       sent: ['ok:account:dispatch', { kind: 'sign-in', signInId: 's1' }],
       answer: { kind: 'sign-in', result: { kind: 'refused', refusal: 'account-deactivated' } },
       returns: { kind: 'refused', refusal: 'account-deactivated' },
     },
     {
       member: 'account.stopWaitingForSignIn',
-      call: (bridge) => bridge.account.stopWaitingForSignIn({ signInId: 's1' }),
+      call: (bridge) => issued(bridge.account).stopWaitingForSignIn({ signInId: 's1' }),
       sent: ['ok:account:dispatch', { kind: 'stop-waiting-for-sign-in', signInId: 's1' }],
       answer: { kind: 'stop-waiting-for-sign-in', result: null },
       returns: undefined,
     },
     {
       member: 'account.signOut',
-      call: (bridge) => bridge.account.signOut({ pending: 'discard' }),
+      call: (bridge) => issued(bridge.account).signOut({ pending: 'discard' }),
       sent: ['ok:account:dispatch', { kind: 'sign-out', pending: 'discard' }],
       answer: { kind: 'sign-out', result: { kind: 'signed-out', serverConfirmed: false } },
       returns: { kind: 'signed-out', serverConfirmed: false },
     },
     {
       member: 'account.signOutPending',
-      call: (bridge) => bridge.account.signOutPending(),
+      call: (bridge) => issued(bridge.account).signOutPending(),
       sent: ['ok:account:dispatch', { kind: 'sign-out-pending' }],
       answer: { kind: 'sign-out-pending', result: { pending: 2, uploading: 1, online: true } },
       returns: { pending: 2, uploading: 1, online: true },
     },
     {
       member: 'loneFile.session',
-      call: (bridge) => bridge.loneFile.session(),
+      call: (bridge) => issued(bridge.loneFile).session(),
       sent: ['ok:lone-file:session'],
       answer: null,
       returns: null,
@@ -2771,7 +2650,8 @@ describe('preload members of shell windows reach their channels', () => {
     },
     {
       member: 'loneFile.openLink',
-      call: (bridge) => bridge.loneFile.openLink({ text: '../budget.md', kind: 'markdown' }),
+      call: (bridge) =>
+        issued(bridge.loneFile).openLink({ text: '../budget.md', kind: 'markdown' }),
       sent: ['ok:lone-file:open-link', { text: '../budget.md', kind: 'markdown' }],
       answer: 'not-found',
       returns: 'not-found',
@@ -2780,7 +2660,7 @@ describe('preload members of shell windows reach their channels', () => {
     '$member sends its request and answers what main answers',
     async ({ call, sent, answer, returns }) => {
       const bridge = await loadBridge();
-      invokeMock.mockResolvedValueOnce(answer as never);
+      invokeMock.mockResolvedValueOnce(answer);
 
       await expect(call(bridge)).resolves.toEqual(returns);
       expect(invokeMock.mock.lastCall).toEqual(sent);
@@ -2789,9 +2669,9 @@ describe('preload members of shell windows reach their channels', () => {
 
   it('an answer for another request is refused, not passed on as this one’s', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockResolvedValueOnce({ kind: 'cancel', result: null } as never);
+    invokeMock.mockResolvedValueOnce({ kind: 'cancel', result: null });
 
-    await expect(bridge.localBrains.open({ waiterId: 'w1', brainId })).rejects.toThrow(
+    await expect(issued(bridge.localBrains).open({ waiterId: 'w1', brainId })).rejects.toThrow(
       'ok:local-brains:dispatch: expected open, got cancel',
     );
   });
@@ -2800,22 +2680,22 @@ describe('preload members of shell windows reach their channels', () => {
     {
       member: 'localBrains.onBrainDeleted',
       channel: 'ok:local-brains:deleted',
-      subscribe: (bridge: BridgeProbe, listener: (payload: unknown) => void) =>
-        bridge.localBrains.onBrainDeleted(listener),
+      subscribe: (bridge: OkDesktopBridge, listener: (payload: unknown) => void) =>
+        issued(bridge.localBrains).onBrainDeleted(listener),
       payload: { kind: 'brain-deleted', brainId: BRAIN_ID },
     },
     {
       member: 'localBrains.onOpenEvent',
       channel: 'ok:local-brains:open-event',
-      subscribe: (bridge: BridgeProbe, listener: (payload: unknown) => void) =>
-        bridge.localBrains.onOpenEvent(listener),
+      subscribe: (bridge: OkDesktopBridge, listener: (payload: unknown) => void) =>
+        issued(bridge.localBrains).onOpenEvent(listener),
       payload: { kind: 'identified', waiterId: 'w2', brainId: BRAIN_ID },
     },
     {
       member: 'landing.onTarget',
       channel: 'ok:landing:target',
-      subscribe: (bridge: BridgeProbe, listener: (payload: unknown) => void) =>
-        bridge.landing.onTarget(listener),
+      subscribe: (bridge: OkDesktopBridge, listener: (payload: unknown) => void) =>
+        issued(bridge.landing).onTarget(listener),
       payload: { target, delivery: 1 },
     },
   ])(
@@ -2856,7 +2736,7 @@ describe('the local endpoint’s value in a window', () => {
     const bridge = await loadBridge();
     const read = Promise.withResolvers<unknown>();
     invokeMock.mockReturnValueOnce(read.promise as never);
-    const source = bridge.shellWindow.localEndpoint;
+    const source = issued(bridge.shellWindow).localEndpoint;
     const notified = vi.fn();
 
     source.subscribe(notified);
@@ -2876,7 +2756,7 @@ describe('the local endpoint’s value in a window', () => {
     const bridge = await loadBridge();
     const read = Promise.withResolvers<unknown>();
     invokeMock.mockReturnValueOnce(read.promise as never);
-    const source = bridge.shellWindow.localEndpoint;
+    const source = issued(bridge.shellWindow).localEndpoint;
     const notified = vi.fn();
     source.subscribe(notified);
 
@@ -2890,8 +2770,8 @@ describe('the local endpoint’s value in a window', () => {
 
   it('passes each later push to subscribers until they unsubscribe', async () => {
     const bridge = await loadBridge();
-    invokeMock.mockReturnValueOnce(new Promise(() => {}) as never);
-    const source = bridge.shellWindow.localEndpoint;
+    invokeMock.mockReturnValueOnce(new Promise(() => {}));
+    const source = issued(bridge.shellWindow).localEndpoint;
     const notified = vi.fn();
     const stop = source.subscribe(notified);
 
@@ -2959,12 +2839,12 @@ describe('preload background-host window actions reaching the app main process',
       invokeMock.mockReset();
       invokeMock.mockImplementation(() => Promise.resolve({ ok: true }));
     });
-    invokeMock.mockImplementation((async (channel: string, ...args: unknown[]) => {
+    invokeMock.mockImplementation(async (channel: string, ...args: unknown[]) => {
       const handler = mainHandlers.get(channel);
       if (handler === undefined) throw new Error(`main does not handle ${channel}`);
       return structuredClone(await handler({ sender: { id: 7 } }, ...structuredClone(args)));
-    }) as never);
-    return { backgroundHost: bridge.cloud.backgroundHost, launches, revealed, ran, home };
+    });
+    return { backgroundHost: issued(bridge.cloud.backgroundHost), launches, revealed, ran, home };
   }
 
   it('Show log from a page reveals the log file the background process writes to, whatever path the page passes', async () => {
@@ -2973,6 +2853,7 @@ describe('preload background-host window actions reaching the app main process',
     if (launch === undefined) throw new Error('the app never started its background process');
 
     await expect(
+      // @ts-expect-error A page can pass a path even though showLog accepts no arguments.
       backgroundHost.showLog(join(tmpdir(), 'somewhere-else', 'notes.md')),
     ).resolves.toBeUndefined();
 

@@ -336,9 +336,9 @@ describe("Pi's native global MCP from Settings on the Cloud desktop", () => {
       ...surfaces,
       global: {
         ...surfaces.global,
-        allEditorIds: ALL_EDITOR_IDS.filter((id) => userMcpTarget(id, 'cloud').scope === 'global'),
+        allEditorIds: ALL_EDITOR_IDS.filter((id) => userMcpTarget(id).scope === 'global'),
         writeUserMcpConfigs: (opts) => writeUserMcpConfigs({ ...opts, home, replaceEntry: true }),
-        removeUserMcpEntry: (id) => removeOwnMcpEntry(userMcpTarget(id, 'cloud'), '', home),
+        removeUserMcpEntry: (id) => removeOwnMcpEntry(userMcpTarget(id), '', home),
       },
     };
   }

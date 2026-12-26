@@ -229,11 +229,11 @@ function scenarioSpawn(scenario: Scenario): SpawnPty {
 
 async function createThroughPtyHost(scenario: Scenario): Promise<CreateOutcome> {
   const posted: PtyHostOutgoingMessage[] = [];
-  let handler: ((event: { data: unknown }) => void) | null = null;
+  const handlers: ((event: { data: unknown }) => void)[] = [];
   const host = setupPtyHost({
     parentPort: {
       on(_event, h) {
-        handler = h;
+        handlers.push(h);
       },
       postMessage(message) {
         posted.push(message);
@@ -247,7 +247,9 @@ async function createThroughPtyHost(scenario: Scenario): Promise<CreateOutcome> 
   });
   const isTerminal = (message: PtyHostOutgoingMessage) =>
     message.ptyId === PTY_ID && (message.type === 'exit' || message.type === 'spawn-error');
-  handler?.({
+  const [handler] = handlers;
+  if (handler === undefined) throw new Error('the PTY host did not register its message handler');
+  handler({
     data: { type: 'create', ptyId: PTY_ID, cwd: scenario.dir, cols: 80, rows: 24 },
   });
 

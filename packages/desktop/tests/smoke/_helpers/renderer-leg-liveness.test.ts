@@ -78,7 +78,7 @@ function launchFixture(
     pages = next;
   };
   const wait = (options: Omit<WaitForWindowOptions, 'home'> = {}) =>
-    waitForWindowByMode(app, 'editor', { home, ...options }).then(
+    waitForWindowByMode(app, 'main', { home, ...options }).then(
       (page) => ({ kind: 'ready' as const, page }),
       (error: Error) => ({ kind: 'gave-up' as const, message: error.message }),
     );
@@ -124,7 +124,7 @@ describe('renderer activity during first-window readiness', () => {
     fixture.at(stageAt, () => fixture.setPages([editor]));
     fixture.at(firstRendererEventAt, () => editor.reportActivity());
     fixture.at(firstRendererEventAt + BOOT_LOG_POLL_MS * 2, () => editor.reportActivity());
-    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('editor'));
+    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('main'));
 
     const pending = fixture.wait();
     await vi.runAllTimersAsync();
@@ -157,7 +157,7 @@ describe('page-owned renderer activity', () => {
     const navigator = new ConsolePage();
     const editor = new ConsolePage();
     navigator.mode.resolve('navigator');
-    editor.mode.resolve('editor');
+    editor.mode.resolve('main');
     fixture.setPages([navigator]);
     fixture.at(firstRendererEventAt, () => navigator.reportActivity());
     fixture.at(firstRendererEventAt + BOOT_LOG_POLL_MS * 2, () => navigator.reportActivity());
@@ -180,7 +180,7 @@ describe('page-owned renderer activity', () => {
       );
     }
     fixture.at(BOOT_LOG_CAP_MS - BOOT_LOG_POLL_MS, () => editor.reportActivity());
-    fixture.at(modeAnswersAt, () => editor.mode.resolve('editor'));
+    fixture.at(modeAnswersAt, () => editor.mode.resolve('main'));
 
     const pending = fixture.wait();
     await vi.runAllTimersAsync();
@@ -217,7 +217,7 @@ describe('renderer observation bounds and lifetime', () => {
       listenersDuringWait = editor.listenerCount('console');
       editor.reportActivity();
     });
-    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('editor'));
+    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('main'));
 
     const pending = fixture.wait({ liveness: 'none' });
     await vi.runAllTimersAsync();
@@ -235,7 +235,7 @@ describe('renderer observation bounds and lifetime', () => {
       registered = editor.listenerCount('console');
     });
     fixture.at(firstRendererEventAt, () => editor.reportActivity());
-    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('editor'));
+    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('main'));
 
     const first = fixture.wait();
     await vi.runAllTimersAsync();
@@ -245,7 +245,7 @@ describe('renderer observation bounds and lifetime', () => {
 
     editor.resetMode();
     const second = fixture.wait();
-    setTimeout(() => editor.mode.resolve('editor'), BOOT_LOG_CAP_MS + BOOT_LOG_HEARTBEAT_MS);
+    setTimeout(() => editor.mode.resolve('main'), BOOT_LOG_CAP_MS + BOOT_LOG_HEARTBEAT_MS);
     await vi.runAllTimersAsync();
     expect(await second).toMatchObject({ kind: 'gave-up' });
     expect(editor.listenerCount('console')).toBe(0);
@@ -263,7 +263,7 @@ describe('renderer observation bounds and lifetime', () => {
     fixture.at(firstRendererEventAt + BOOT_LOG_POLL_MS, () =>
       fixture.write({ event: DESKTOP_BOOT_EVENT }),
     );
-    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('editor'));
+    fixture.at(lateModeAnswerAt, () => editor.mode.resolve('main'));
 
     const pending = fixture.wait();
     await vi.runAllTimersAsync();

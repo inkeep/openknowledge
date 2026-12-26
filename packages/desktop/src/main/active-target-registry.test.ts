@@ -1,3 +1,5 @@
+import type { OkEditorActiveTargetSnapshot } from '@inkeep/openknowledge-core/desktop-bridge';
+import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test } from 'vitest';
 import {
   createEmptyActiveTarget,
@@ -8,8 +10,8 @@ import {
 const WIN_A = 1;
 const WIN_B = 2;
 
-function doc(identifier: string) {
-  return { kind: 'doc' as const, identifier };
+function doc(identifier: string): OkEditorActiveTargetSnapshot {
+  return { kind: 'doc', identifier: DocumentPathSchema.parse(identifier) };
 }
 
 describe('EditorActiveTargetRegistry', () => {
@@ -89,6 +91,7 @@ describe('documentPathFromActiveTarget', () => {
   });
 
   test('is null for an empty identifier, which names no page', () => {
-    expect(documentPathFromActiveTarget(doc(''))).toBeNull();
+    // @ts-expect-error The empty identifier lacks the DocumentPath brand and deliberately exercises the runtime guard.
+    expect(documentPathFromActiveTarget({ kind: 'doc', identifier: '' })).toBeNull();
   });
 });

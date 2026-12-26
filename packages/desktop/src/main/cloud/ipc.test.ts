@@ -213,7 +213,14 @@ function makeRig(
       throw new Error('branch answers are not under test');
     },
   },
-  localOnlyFiles?: LocalOnlyFiles,
+  localOnlyFiles: LocalOnlyFiles = {
+    list: async () => {
+      throw new Error('local-only-list is not under test here');
+    },
+    open: async () => {
+      throw new Error('local-only-open is not under test here');
+    },
+  },
   windowStatus: CloudIpcDeps['windowStatus'] = null,
   cloudOrigin: string | null = ACCOUNT.origin,
 ): Rig {
@@ -232,10 +239,10 @@ function makeRig(
       calls.push(`bind:${boundUrl}:${name}`);
       return { ok: true, folder: '/Users/me/Notes' } as const;
     },
-    remove: async (url, _requestId, confirmedFolder) => {
+    remove: (async (url, _requestId, confirmedFolder) => {
       calls.push(`remove:${url}:${confirmedFolder}`);
       return { ok: true };
-    },
+    }) satisfies FolderBindingManager['remove'],
     turnOff: async () => {
       calls.push('unbind');
       return { ok: true };
@@ -405,8 +412,11 @@ function makeRig(
     windowStatus,
     broadcastBackgroundHost: (status) => broadcasts.push(status),
     folderBranchRequests,
-    ...(localOnlyFiles ? { localOnlyFiles } : {}),
+    localOnlyFiles,
     convert: {
+      aliasPreview: async () => {
+        throw new Error('convert-alias-preview is not under test here');
+      },
       preview: async (event, interactive, retryOf) => {
         calls.push(`convert-preview:${event.sender.id}:${interactive}:${retryOf}`);
         return { ok: false, reason: 'converting' };
@@ -565,7 +575,7 @@ describe('ok:cloud:dispatch folder kinds', () => {
       });
       const replacement = Object.assign(new EventEmitter(), {
         postMessage: vi.fn(),
-        kill: () => true,
+        kill: (): boolean => true,
       });
       const fork = vi.fn(() => replacement).mockReturnValueOnce(child);
       const reports: (readonly unknown[])[] = [];
@@ -869,71 +879,75 @@ describe('ok:cloud:dispatch folder review and staging kinds', () => {
     missingVariants: [],
   };
 
-  test.each([
-    'convert-release',
-    'bind-folder',
-    'unbind-folder',
-    'folder-remove',
-    'open-folder',
-    'get-folder-state',
-    'folder-retry-doc',
-    'folder-recheck-upload',
-    'folder-repair-doc',
-    'folder-resolve-doc',
-    'folder-conflict-content',
-    'folder-history',
-    'folder-repair',
-    'folder-retry',
-    'folder-change',
-    'folder-mark-seen',
-    'folder-dismiss-activity',
-    'folder-safety-status',
-    'folder-retired',
-    'folder-git-coverage',
-    'folder-reconnect',
-    'folder-confirm-replacement',
-    'folder-reenable',
-    'folder-confirm-branches',
-    'folder-review-status',
-    'folder-review-page',
-    'folder-review-refresh',
-    'folder-review-keep-paused',
-    'folder-review-resume',
-    'folder-review-approve',
-    'folder-review-reject',
-    'folder-review-item',
-    'folder-stage-choice',
-    'folder-unstage-choice',
-  ] as const)('%s refuses another brain and a window without a brain', async (kind) => {
-    const rig = makeRig();
-    const fields = {
-      ...EXACT,
-      confirmedFolder: '/chosen',
-      issuer: 'https://issuer.example',
-      cursor: null,
-      itemKey: 'op-1',
-      conflictId: 'notes/plan',
-      conflictRevision: 'r3',
+  test.for([
+    { kind: 'convert-release', brainUrl: BRAIN },
+    { kind: 'bind-folder', brainUrl: BRAIN },
+    { kind: 'unbind-folder', brainUrl: BRAIN },
+    { kind: 'folder-remove', brainUrl: BRAIN, confirmedFolder: '/chosen' },
+    { kind: 'open-folder', brainUrl: BRAIN },
+    { kind: 'get-folder-state', brainUrl: BRAIN },
+    { kind: 'folder-retry-doc', brainUrl: BRAIN, path: 'plan.md' },
+    { kind: 'folder-recheck-upload', brainUrl: BRAIN, path: 'plan.md' },
+    { kind: 'folder-repair-doc', brainUrl: BRAIN, path: 'plan.md' },
+    {
+      kind: 'folder-resolve-doc',
+      brainUrl: BRAIN,
       path: 'plan.md',
-      rowId: 'a7',
-      resolution: { strategy: 'mine' as const },
-      strategy: 'mine' as const,
+      resolution: { strategy: 'mine' },
+      revision: REVISION,
+    },
+    { kind: 'folder-conflict-content', brainUrl: BRAIN, path: 'plan.md' },
+    { kind: 'folder-history', brainUrl: BRAIN },
+    { kind: 'folder-repair', brainUrl: BRAIN },
+    { kind: 'folder-retry', brainUrl: BRAIN },
+    { kind: 'folder-change', brainUrl: BRAIN },
+    { kind: 'folder-mark-seen', brainUrl: BRAIN },
+    { kind: 'folder-dismiss-activity', brainUrl: BRAIN, rowId: 'a7' },
+    { kind: 'folder-safety-status', brainUrl: BRAIN },
+    { kind: 'folder-retired', brainUrl: BRAIN },
+    { kind: 'folder-git-coverage', brainUrl: BRAIN },
+    { kind: 'folder-reconnect', ...EXPECTATION },
+    { kind: 'folder-confirm-replacement', ...EXPECTATION },
+    { kind: 'folder-reenable', ...EXPECTATION },
+    {
+      kind: 'folder-confirm-branches',
+      ...EXPECTATION,
       coverageRevision: COVERAGE_REVISION,
       selections: [],
-      kind,
-    };
-    await expect(
-      rig.dispatch({
-        ...fields,
-        brainUrl: 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222',
-      }),
-    ).rejects.toThrow('only access');
-    await expect(rig.dispatch(fields, LOCAL_WINDOW)).rejects.toThrow('only access');
-    await expect(rig.dispatch(fields, HOME_WINDOW)).rejects.toThrow('only access');
-    expect(rig.calls).toEqual([]);
-    await expect(rig.dispatch(fields)).resolves.toHaveProperty('kind', kind);
-    expect(rig.calls).toHaveLength(1);
-  });
+    },
+    { kind: 'folder-review-status', ...EXPECTATION },
+    { kind: 'folder-review-page', ...EXPECTATION, revision: REVISION, cursor: null },
+    { kind: 'folder-review-refresh', ...EXPECTATION },
+    { kind: 'folder-review-keep-paused', ...EXPECTATION },
+    { kind: 'folder-review-resume', ...EXACT },
+    { kind: 'folder-review-approve', ...EXACT },
+    { kind: 'folder-review-reject', ...EXACT },
+    { kind: 'folder-review-item', ...EXACT, itemKey: 'op-1' },
+    {
+      kind: 'folder-stage-choice',
+      ...EXPECTATION,
+      conflictId: 'notes/plan',
+      conflictRevision: 'r3',
+      strategy: 'mine',
+    },
+    { kind: 'folder-unstage-choice', ...EXPECTATION, conflictId: 'notes/plan' },
+  ] satisfies readonly CloudDispatchRequest[])(
+    '$kind refuses another brain and a window without a brain',
+    async (fields) => {
+      const rig = makeRig();
+      await expect(
+        rig.dispatch({
+          ...fields,
+          brainUrl: 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222',
+        }),
+      ).rejects.toThrow('only access');
+      await expect(rig.dispatch(fields, LOCAL_WINDOW)).rejects.toThrow('only access');
+      await expect(rig.dispatch(fields, HOME_WINDOW)).rejects.toThrow('only access');
+      expect(rig.calls).toEqual([]);
+      await expect(rig.dispatch(fields)).resolves.toHaveProperty('kind', fields.kind);
+      expect(rig.calls).toHaveLength(1);
+    },
+  );
 
   test('each review and staging kind reaches its manager method with exactly the validated fields', async () => {
     const rig = makeRig();
@@ -1613,6 +1627,7 @@ test('window status reads and broadcasts follow the running host’s endpoint', 
       origin: 'https://127.0.0.1:43123',
       capability: 'a'.repeat(43),
       fingerprint256: Array(32).fill('AB').join(':'),
+      offersStartAtLogin: false,
     },
   });
   expect({ unavailable, available }).toEqual({
@@ -3307,11 +3322,15 @@ describe('ok:cloud:dispatch asset-status-seed', () => {
       { kind: 'upload-status', relPath: 'mine.png', status: { kind: 'waiting-for-connection' } },
       'staging',
     );
-    relay.observe(OTHER_BRAIN, {
-      kind: 'upload-status',
-      relPath: 'theirs.png',
-      status: { kind: 'retrying' },
-    });
+    relay.observe(
+      OTHER_BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'theirs.png',
+        status: { kind: 'retrying' },
+      },
+      'staging',
+    );
     return { relay, sent };
   }
 
@@ -3451,7 +3470,7 @@ describe('ok:cloud:dispatch asset-link-lease', () => {
 
   test.each([
     ['another brain', brainView(2)],
-    ['Home', { kind: 'home', place: null } satisfies WindowView],
+    ['Home', { kind: 'home', place: { host: 'device' } } satisfies WindowView],
   ])(
     'a lease taken while a window shows a brain is released after that window shows %s',
     async (_label, next) => {
@@ -3493,14 +3512,18 @@ describe('ok:cloud:dispatch close-decision', () => {
     const hooks: {
       created?: (window: CloseGuardWindow) => void;
       close?: () => void;
-      unload?: (event: { preventDefault(): void }) => void;
     } = {};
+    const contents = new EventEmitter<{
+      'will-prevent-unload': [event: { preventDefault(): void }];
+    }>();
     const guard = installCloudCloseGuard({
       onWindowCreated: (listener) => {
         hooks.created = listener;
       },
       onBeforeQuit: () => {},
       canAsk: () => true,
+      holdsUnload: async () => true,
+      bringForward: () => {},
       signal: () => {},
       quit: () => {},
     });
@@ -3510,16 +3533,7 @@ describe('ok:cloud:dispatch close-decision', () => {
         navigationHistory: { getActiveIndex: () => 0, goToIndex: () => {} },
         reload: () => {},
         reloadIgnoringCache: () => {},
-        on: (
-          event:
-            | 'will-prevent-unload'
-            | 'did-start-navigation'
-            | 'did-frame-navigate'
-            | 'did-navigate-in-page',
-          listener,
-        ) => {
-          if (event === 'will-prevent-unload') hooks.unload = listener;
-        },
+        on: contents.on.bind(contents),
       },
       on: (event: 'close' | 'closed', listener: () => void) => {
         if (event === 'close') hooks.close = listener;
@@ -3529,7 +3543,7 @@ describe('ok:cloud:dispatch close-decision', () => {
       },
     });
     hooks.close?.();
-    hooks.unload?.({ preventDefault: () => {} });
+    contents.emit('will-prevent-unload', { preventDefault: () => {} });
     return { guard, closes };
   }
 
@@ -3602,7 +3616,18 @@ test('an unsupported host method becomes a typed unavailable suggestion before E
   const rig = makeRig();
   const unsupported = serveMethodRelay({}, []);
   rig.folderBindings.suggestFolder = async () => {
-    await unsupported({ method: 'suggestFolder', args: [] }, {} as never);
+    await unsupported(
+      { method: 'suggestFolder', args: [] },
+      {
+        id: 1,
+        client: 'app',
+        topics: new Set(),
+        ask: async () => {
+          throw new Error('No nested request expected');
+        },
+      },
+      () => {},
+    );
     throw new Error('The older host unexpectedly answered');
   };
   await expect(rig.dispatch({ kind: 'suggest-folder', brainUrl: BRAIN })).resolves.toEqual({

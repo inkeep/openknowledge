@@ -348,7 +348,11 @@ export function requestThroughHost(
     relayed.push(params.method);
     const serve = served.get(kind);
     if (serve === undefined) throw new ControlError('unsupported', `Unknown request ${kind}.`);
-    const answer = await serve(readFolderRequest(JSON.parse(JSON.stringify(params))), connection);
+    const answer = await serve(
+      readFolderRequest(JSON.parse(JSON.stringify(params))),
+      connection,
+      () => {},
+    );
     return writeFolderMessage(JSON.parse(JSON.stringify(answer)));
   };
 }

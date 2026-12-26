@@ -978,7 +978,7 @@ function stranger(): number {
   return process_.pid;
 }
 
-function anEarlierProcessAt(app: RecordedProcess): RecordedProcess {
+function anEarlierProcessAt(app: ReturnType<typeof recorded>): RecordedProcess {
   return { ...app, startedAt: app.startedAt - 1_000 };
 }
 

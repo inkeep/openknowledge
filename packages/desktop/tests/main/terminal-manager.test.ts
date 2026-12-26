@@ -1288,6 +1288,7 @@ describe('createTerminalManager — exit + crash surfacing', () => {
       windowId: 1,
       webContents: makeWebContents(),
       projectRoot: BRAIN,
+      scope: null,
       cols: 80,
       rows: 24,
     });
@@ -2514,7 +2515,11 @@ describe('createTerminalManager — lifecycle reap', () => {
 
 class ThrowingUtility {
   killAttempts = 0;
-  constructor(private readonly throwsOnKill: boolean) {}
+  private readonly throwsOnKill: boolean;
+
+  constructor(throwsOnKill: boolean) {
+    this.throwsOnKill = throwsOnKill;
+  }
   postMessage(): void {}
   on(): void {}
   kill(): boolean {
@@ -2606,8 +2611,22 @@ describe('createTerminalManager — telemetry', () => {
     const h = makeTelemetryManager();
     const wc = makeWebContents();
     h.start(1);
-    h.mgr.create({ windowId: 1, webContents: wc, projectRoot: BRAIN, cols: 80, rows: 24 });
-    h.mgr.create({ windowId: 1, webContents: wc, projectRoot: BRAIN, cols: 80, rows: 24 });
+    h.mgr.create({
+      windowId: 1,
+      webContents: wc,
+      projectRoot: BRAIN,
+      scope: null,
+      cols: 80,
+      rows: 24,
+    });
+    h.mgr.create({
+      windowId: 1,
+      webContents: wc,
+      projectRoot: BRAIN,
+      scope: null,
+      cols: 80,
+      rows: 24,
+    });
     expect(
       h.mgr.adoptSession({ windowId: 1, ptyId: 'pty-2', webContents: wc, start: true }).ok,
     ).toBe(true);

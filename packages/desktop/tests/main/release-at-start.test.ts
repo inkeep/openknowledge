@@ -118,7 +118,9 @@ describe.skipIf(process.platform === 'win32')(
     }
 
     function stampCli(entry: string, { onTestFinished }: Pick<TestContext, 'onTestFinished'>) {
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       vi.stubEnv('OK_RELEASE_VERSION', undefined);
       vi.stubEnv('OK_LOCAL_DEV_PROFILE', undefined);
       exportReleaseVersion(process.env, entry);

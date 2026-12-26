@@ -23,6 +23,9 @@ function routedFrom(args: readonly string[], delivery: string, isPackaged = true
       setAsDefaultProtocolClient: () => true,
       removeAsDefaultProtocolClient: () => true,
     },
+    confirmLinkDestination() {
+      throw new Error('The test link should not require destination confirmation.');
+    },
     routeLink: (link) => {
       routed.push(link);
     },

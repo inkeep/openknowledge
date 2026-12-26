@@ -1,7 +1,6 @@
 import { type ChildProcess, spawn } from 'node:child_process';
 import type { EventEmitter } from 'node:events';
 import type { Readable, Writable } from 'node:stream';
-// @ts-expect-error untyped ESM script module
 import { relayToHeldGroup } from '../scripts/run-in-own-process-group.mjs';
 
 const RUN_IN_OWN_GROUP_WHILE_OWNER_LIVES = [

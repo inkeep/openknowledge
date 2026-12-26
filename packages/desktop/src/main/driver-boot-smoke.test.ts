@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import {
   type DriverUtilityLike,
   isDriverBootSmokeMode,
@@ -56,19 +56,20 @@ describe('runDriverBootSmoke (US-006 AC8 regression)', () => {
 
   test('quit is idempotent when both exit and safety timeout fire', () => {
     let quitCount = 0;
-    let safetyTimer: (() => void) | null = null;
+    const schedule = vi.fn<Parameters<typeof runDriverBootSmoke>[0]['setTimeout']>();
     const fake = makeFakeUtility();
     runDriverBootSmoke({
       fork: () => fake.util,
       quit: () => {
         quitCount += 1;
       },
-      setTimeout: (fn) => {
-        safetyTimer = fn;
-      },
+      setTimeout: schedule,
       utilityEntryPath: '/ignored.js',
     });
-    safetyTimer?.();
+    const scheduled = schedule.mock.calls.at(0);
+    assert.isDefined(scheduled);
+    const [onTimeout] = scheduled;
+    onTimeout();
     expect(quitCount).toBe(1);
     fake.emitExit();
     expect(quitCount).toBe(1);

@@ -1,4 +1,4 @@
-import { brainKey } from '@inkeep/openknowledge-core/names';
+import { brainKey, CloudPlaceRefSchema } from '@inkeep/openknowledge-core/names';
 import { describe, expect, test, vi } from 'vitest';
 import { MENU_CATALOG_DIR, recordingNotificationApi } from './desktop-notifications.test-helper.ts';
 import {
@@ -731,11 +731,11 @@ describe('banners a Home window asks for', () => {
 
   test("a workspace Home's banner names the workspace beside Home", () => {
     const { notifications, calls } = rig('darwin');
-    const workspace = {
+    const workspace = CloudPlaceRefSchema.parse({
       host: 'cloud',
       account: { server: CLOUD_SERVER, accountId: 'acct-1' },
       workspaceId: 'ws-1',
-    } as const;
+    });
     dispatchShellWindowNotification(
       notifications,
       { kind: 'home', place: workspace, homeName: 'Home', placeName: 'Acme' },
@@ -749,11 +749,11 @@ describe('banners a Home window asks for', () => {
 
   test('two Homes asking with one subject keep separate banners, apart from a brain', () => {
     const { notifications, calls } = rig('linux');
-    const workspace = {
+    const workspace = CloudPlaceRefSchema.parse({
       host: 'cloud',
       account: { server: CLOUD_SERVER, accountId: 'acct-1' },
       workspaceId: 'ws-1',
-    } as const;
+    });
     dispatchShellWindowNotification(
       notifications,
       { kind: 'home', place: { host: 'device' }, homeName: 'Home' },

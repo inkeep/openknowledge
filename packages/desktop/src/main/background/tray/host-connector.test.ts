@@ -2,13 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
-import { backgroundHostPaths } from '@inkeep/openknowledge-core/server';
+import { backgroundHostPaths, type HostStopReason } from '@inkeep/openknowledge-core/server';
 import { afterEach, expect, test } from 'vitest';
 import { BACKGROUND_START_TRIES } from '../start-tries.ts';
 import {
   closeActionFor,
   createTrayHostConnector,
-  type HostStopReason,
   parseHostStopReason,
   type TrayLaunchOutcome,
   type TrayLaunchTrigger,

@@ -3,8 +3,8 @@ import {
   ShellWindowRequestSchema,
   type ShellWindowResult,
 } from '@inkeep/openknowledge-core/shell-bridge';
-import type { IpcMainInvokeEvent } from 'electron';
 import type { RequestChannels } from '../../shared/ipc-channels.ts';
+import type { AppWindowSender } from '../app-windows/registry.ts';
 import { type ShellWindowRegistry, senderWindow } from './registry.ts';
 import type { ShellWindowStateStore } from './window-states.ts';
 
@@ -18,10 +18,7 @@ export interface ShellWindowDispatchDeps {
 
 export function shellWindowDispatch(
   deps: ShellWindowDispatchDeps,
-): (
-  event: IpcMainInvokeEvent,
-  ...args: RequestChannels[typeof CHANNEL]['args']
-) => ShellWindowResult {
+): (event: AppWindowSender, ...args: RequestChannels[typeof CHANNEL]['args']) => ShellWindowResult {
   return (event, raw) => {
     const window = senderWindow(deps.registry, event, CHANNEL);
     const request = ShellWindowRequestSchema.parse(raw);

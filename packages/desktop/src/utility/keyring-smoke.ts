@@ -9,8 +9,10 @@ export interface KeyringSmokeResult {
   timestamp: string;
 }
 
+type KeyringModule = Pick<typeof import('@napi-rs/keyring'), 'Entry'>;
+
 interface RunKeyringSmokeDeps {
-  loadKeyring?: () => Promise<typeof import('@napi-rs/keyring')>;
+  loadKeyring?: () => Promise<KeyringModule>;
   now?: () => number;
 }
 
@@ -19,7 +21,7 @@ export async function runKeyringSmoke(deps: RunKeyringSmokeDeps = {}): Promise<K
   const now = deps.now ?? Date.now;
   const start = now();
 
-  let mod: typeof import('@napi-rs/keyring');
+  let mod: KeyringModule;
   try {
     mod = await loadKeyring();
   } catch (err) {

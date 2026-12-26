@@ -1,6 +1,6 @@
 import type { OkDesktopWindowKind } from '@inkeep/openknowledge-core/desktop-bridge';
-import type { IpcMainInvokeEvent } from 'electron';
 import type { EventChannels } from '../../shared/ipc-events.ts';
+import type { AppWindowSender } from '../app-windows/registry.ts';
 import type { ShellWindowId } from './window-states.ts';
 
 export interface RegisteredWindow {
@@ -9,7 +9,7 @@ export interface RegisteredWindow {
 }
 
 export interface ShellWindowRegistry {
-  windowOf(event: IpcMainInvokeEvent): RegisteredWindow | undefined;
+  windowOf(event: AppWindowSender): RegisteredWindow | undefined;
   windows(): readonly RegisteredWindow[];
   send<K extends keyof EventChannels>(
     id: ShellWindowId,
@@ -29,7 +29,7 @@ class NotAShellWindowError extends Error {
 
 export function senderWindow(
   registry: Pick<ShellWindowRegistry, 'windowOf'>,
-  event: IpcMainInvokeEvent,
+  event: AppWindowSender,
   channel: string,
 ): RegisteredWindow {
   const window = registry.windowOf(event);

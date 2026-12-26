@@ -191,7 +191,7 @@ test('a quit hands the build to the installer after Cloud sync stops and before 
     defer: (callback) => later.push(callback),
     quit,
   });
-  gate.beforeQuit({ defaultPrevented: false, preventDefault() {} });
+  gate.beforeQuit({ preventDefault() {} });
   await vi.waitFor(() => expect(later).toHaveLength(1));
   later[0]?.();
   expect(order).toEqual(['prepare', 'hand-off', 'quit']);
@@ -211,7 +211,7 @@ test('a failed installer handoff still lets the app quit', async () => {
     defer: (callback) => later.push(callback),
     quit,
   });
-  gate.beforeQuit({ defaultPrevented: false, preventDefault() {} });
+  gate.beforeQuit({ preventDefault() {} });
   await vi.waitFor(() => expect(later).toHaveLength(1));
   later[0]?.();
   expect(quit).toHaveBeenCalledOnce();

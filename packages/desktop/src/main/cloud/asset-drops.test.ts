@@ -481,11 +481,15 @@ describe('createAssetDropRegistry', () => {
     });
     const gate = assetRemoveGate({ relay, drops, signedInAccountOn: () => ALICE });
     drops.written(written('offline/first.png'));
-    relay.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'offline/first.png',
-      status: { kind: 'waiting-for-connection' },
-    });
+    relay.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'offline/first.png',
+        status: { kind: 'waiting-for-connection' },
+      },
+      'folder',
+    );
 
     for (let index = 0; index <= ASSET_DROPS_KEPT_PER_ACCOUNT; index += 1) {
       clock += 1;
@@ -527,16 +531,24 @@ describe('assetRemoveGate', () => {
 
     expect(gate(BRAIN, 'shot.png')).toEqual({ kind: 'refused', reason: 'not-pending' });
 
-    relay.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'shot.png',
-      status: { kind: 'retrying' },
-    });
-    relay.observe(BRAIN, {
-      kind: 'upload-status',
-      relPath: 'finder.png',
-      status: { kind: 'retrying' },
-    });
+    relay.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'shot.png',
+        status: { kind: 'retrying' },
+      },
+      'folder',
+    );
+    relay.observe(
+      BRAIN,
+      {
+        kind: 'upload-status',
+        relPath: 'finder.png',
+        status: { kind: 'retrying' },
+      },
+      'folder',
+    );
 
     expect(gate(BRAIN, 'shot.png')).toEqual({
       kind: 'drop',

@@ -69,7 +69,7 @@ function openerAsking(
   };
   const brainServers: Pick<BrainServerClient, 'start' | 'leave' | 'cancel' | 'locate'> = {
     start: unused,
-    leave: async () => undefined,
+    leave: async () => ({ kind: 'not-waiting' }),
     cancel: unused,
     locate: unused,
   };

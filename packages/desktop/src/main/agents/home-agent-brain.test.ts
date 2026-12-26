@@ -1,5 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
-import { brainKey } from '@inkeep/openknowledge-core/names';
+import { brainKey, CloudServerSchema } from '@inkeep/openknowledge-core/names';
 import type { WindowView } from '@inkeep/openknowledge-core/shell-bridge';
 import { describe, expect, test } from 'vitest';
 import { brainOfAgentKey } from '../../shared/agent-host.ts';
@@ -8,15 +8,15 @@ import { localBrain } from '../landing/references.test-helper.ts';
 import { agentBrainFor } from './agent-brain.ts';
 import { brainWindowAgentOwner, homeAgentWindowBrain } from './home-agent-brain.ts';
 
-function cloudHome(accountId: string, workspaceId: string): WindowView {
+function cloudHome(accountId: string, workspaceId: string): Extract<WindowView, { kind: 'home' }> {
   return {
     kind: 'home',
     place: {
       host: 'cloud',
-      account: { server: 'https://cloud.example', accountId },
+      account: { server: CloudServerSchema.parse('https://cloud.example'), accountId },
       workspaceId,
     },
-  } as WindowView;
+  };
 }
 
 function signedIn(accountId: string, cloudOrigin = 'https://cloud.example'): SignedInAccount {
@@ -62,14 +62,14 @@ describe('Home agent chats follow the Home they started on', () => {
   });
 
   test("a Home chat's brain carries the Cloud workspace's name its window reported, and This Mac's carries none", () => {
-    const named = { ...cloudHome('acct-1', 'ws-1'), name: 'Acme' } as WindowView;
+    const named = { ...cloudHome('acct-1', 'ws-1'), name: 'Acme' };
     const cloud = homeChatBrainFor(named);
     const unnamed = homeChatBrainFor(cloudHome('acct-1', 'ws-2'));
     const device = homeChatBrainFor({ kind: 'home', place: { host: 'device' } } as WindowView);
 
     expect(brainOfAgentKey(cloud.key, cloud.homeName)).toEqual({
       kind: 'home',
-      place: (named as Extract<WindowView, { kind: 'home' }>).place,
+      place: named.place,
       name: 'Acme',
     });
     expect(brainOfAgentKey(unnamed.key, unnamed.homeName)).not.toHaveProperty('name');
@@ -104,14 +104,7 @@ describe('homeAgentWindowBrain', () => {
   });
 
   test('Cloud workspace Home signs its agents in to that workspace server', () => {
-    const view = {
-      kind: 'home',
-      place: {
-        host: 'cloud',
-        account: { server: 'https://cloud.example', accountId: 'acct-1' },
-        workspaceId: 'ws-1',
-      },
-    } as WindowView;
+    const view = cloudHome('acct-1', 'ws-1');
     expect(homeAgentWindowBrain(view, signedIn('acct-1'))?.cloudOrigin).toBe(
       'https://cloud.example',
     );

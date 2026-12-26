@@ -42,6 +42,7 @@ describe('packaged helper resolution and platform launchers', () => {
           postRemovePath: 'deb-postrm.sh',
           postTransactionPath: 'rpm-posttrans.sh',
           localEntitlementsPath: 'entitlements.mac.local.plist',
+          signedEntitlementsPath: 'entitlements.mac.signed.plist',
           helperInfoPath: 'helper-Info.plist',
           profileAvailable: false,
         },

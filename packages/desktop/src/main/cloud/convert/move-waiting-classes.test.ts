@@ -123,6 +123,7 @@ describe('a move hands each held page to folder sync by what is at its path, thr
     ).filter(({ arrange }) => arrange !== 'read-only-folder' || MODE_BITS_BIND),
   )(
     'a regular file at the page path: $arrange is held as $cause against the page text, the file left as it is',
+    { timeout: CASE_MS },
     async ({ arrange, cause }) => {
       const { moved, seeded } = await moveAndSeed(arrange);
       expect(moved.exported.waiting).toEqual([{ cause, paths: pagePaths(moved) }]);
@@ -134,7 +135,6 @@ describe('a move hands each held page to folder sync by what is at its path, thr
       expect(seeded.result.stranded).toEqual([]);
       expect(seeded.holds).toEqual(carriedHolds(moved, cause, 'both-modified'));
     },
-    CASE_MS,
   );
 
   test(
@@ -252,6 +252,7 @@ describe('a move leaves every page without a hold to sync as it always has, thro
     { arrange: 'folder-at-path', cause: 'not-a-file', stillWaiting: false },
   ] as const)(
     'something other than a regular file at the page path: $arrange is listed in the review as $cause, and the move takes the change in as the local brain always has, leaving the page out and listing a link it refuses',
+    { timeout: CASE_MS },
     async ({ arrange, cause, stillWaiting }) => {
       const { moved, seeded } = await moveAndSeed(arrange);
       expect(moved.inventory.waiting).toEqual([{ cause, paths: pagePaths(moved) }]);
@@ -262,7 +263,6 @@ describe('a move leaves every page without a hold to sync as it always has, thro
       expect(seeded.result.held).toEqual([]);
       expect(seeded.holds).toEqual([]);
     },
-    CASE_MS,
   );
 
   test.for(
@@ -276,6 +276,7 @@ describe('a move leaves every page without a hold to sync as it always has, thro
     ).filter(({ arrange }) => arrange !== 'unportable-name-beside' || BACKSLASH_IS_A_NAME),
   )(
     'a cause that names no page: $arrange lists only a file it names, while every page is seeded as usual and nothing is held',
+    { timeout: CASE_MS },
     async ({ arrange, waiting }) => {
       const { moved, seeded } = await moveAndSeed(arrange);
       expect(moved.exported.waiting).toEqual(waiting);
@@ -283,7 +284,6 @@ describe('a move leaves every page without a hold to sync as it always has, thro
       expect(seeded.result.held).toEqual([]);
       expect(seeded.holds).toEqual([]);
     },
-    CASE_MS,
   );
 });
 
@@ -293,6 +293,7 @@ describe('a move refuses while Git is busy in the folder, through the real local
     { marker: 'index.lock', refusal: 'LocalFilesUnsettledError' },
   ] as const satisfies readonly { marker: GitMarker; refusal: string }[])(
     'held pages with $marker in .git, a lock still there past the short wait: the export refuses, and nothing in the folder changes',
+    { timeout: CASE_MS },
     async ({ marker, refusal }) => {
       const brain = await waitingPagesBrain('changed-file', PAGES);
       onTestFinished(() => brain.close());
@@ -308,6 +309,5 @@ describe('a move refuses while Git is busy in the folder, through the real local
       });
       expect(diskChanges(before, await diskEntries(brain.folder))).toEqual(NO_FOLDER_CHANGES);
     },
-    CASE_MS,
   );
 });

@@ -94,7 +94,7 @@ async function setUp(queries: QueryClient = createQueryClient()) {
 }
 
 function place(setting: string, location: string) {
-  return { setting, location, open: vi.fn() } satisfies SettingsWritePlace;
+  return { setting, location, open: vi.fn(() => {}) } satisfies SettingsWritePlace;
 }
 
 async function settled(queries: QueryClient): Promise<void> {

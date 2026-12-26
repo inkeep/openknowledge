@@ -1,13 +1,15 @@
+import type { OkDocumentDeepLinkPayload } from '@inkeep/openknowledge-core/desktop-bridge';
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { describe, expect, test, vi } from 'vitest';
 import { createDeepLinkDelivery } from './deep-link-delivery.ts';
 
-const first = {
-  kind: 'doc' as const,
-  doc: 'first',
-  cloudProjectUrl: 'https://cloud/projects/a',
+const first: OkDocumentDeepLinkPayload = {
+  kind: 'doc',
+  path: storedDocumentPath('first.md'),
+  cloudProjectUrl: 'https://cloud.example/projects/3f2504e0-4f89-41d3-9a0c-0305e82c3301',
   anchor: 'heading',
 };
-const second = { ...first, doc: 'second', anchor: 'other' };
+const second = { ...first, path: storedDocumentPath('second.md'), anchor: 'other' };
 
 describe('Cloud deep-link renderer readiness', () => {
   test('buffers before mounting, keeps latest intent and drains exactly once', () => {
@@ -26,7 +28,7 @@ describe('Cloud deep-link renderer readiness', () => {
 
   test('does not buffer legacy local-share delivery', () => {
     const delivery = createDeepLinkDelivery();
-    delivery.receive({ doc: 'local', kind: 'doc' });
+    delivery.receive({ path: storedDocumentPath('local.md'), kind: 'doc' });
     const subscriber = vi.fn();
     delivery.subscribe(subscriber);
     expect(subscriber).not.toHaveBeenCalled();

@@ -11,6 +11,9 @@ import fs, {
   mkdirSync,
   mkdtempSync,
   openSync,
+  type ReadOptions,
+  type ReadOptionsWithBuffer,
+  type ReadPosition,
   readdirSync,
   readFileSync,
   realpathSync,
@@ -164,7 +167,10 @@ function oversizeRecord(valid: string): string {
   return `${valid}${' '.repeat(16 * 1024 * 1024)}`;
 }
 
-function holdFs(operation: keyof typeof fsHolds, path: string | ((target: string) => boolean)) {
+function holdFs(
+  operation: 'copy' | 'lstat' | 'open' | 'realpath',
+  path: string | ((target: string) => boolean),
+) {
   const released = Promise.withResolvers<void>();
   const engaged = Promise.withResolvers<void>();
   const matches = typeof path === 'string' ? (target: string) => target === path : path;
@@ -1399,7 +1405,7 @@ test.each(['missing', 'unbound'] as const)(
   async (state) => {
     let clock = Date.UTC(2026, 0, 1);
     const store = createChatAttachments({ home, now: () => clock });
-    let draftId = randomUUID();
+    let draftId: string = randomUUID();
     if (state === 'unbound') {
       const draft = await store.dispatch('project-a', { kind: 'create' });
       if (!draft.ok || draft.kind !== 'create') throw new Error('draft not created');
@@ -2472,7 +2478,9 @@ function asWindows(): () => void {
   const platform = Object.getOwnPropertyDescriptor(process, 'platform');
   if (platform === undefined) throw new Error('process.platform has no descriptor');
   Object.defineProperty(process, 'platform', { ...platform, value: 'win32' });
-  const restore = () => Object.defineProperty(process, 'platform', platform);
+  const restore = () => {
+    Object.defineProperty(process, 'platform', platform);
+  };
   onTestFinished(restore);
   return restore;
 }
@@ -2913,6 +2921,30 @@ function whenCopied(directory: string, name: string, then: () => void | Promise<
   };
 }
 
+function observeSourceReads(
+  handle: FileHandle,
+  before: (position: ReadPosition | null | undefined) => void | Promise<void>,
+  after?: (position: ReadPosition | null | undefined) => void,
+) {
+  const read = handle.read.bind(handle);
+  handle.read = async <T extends NodeJS.ArrayBufferView>(
+    bufferOrOptions?: T | ReadOptionsWithBuffer<T>,
+    offsetOrOptions?: number | null | ReadOptions,
+    length?: number | null,
+    position?: ReadPosition | null,
+  ) => {
+    if (!ArrayBuffer.isView(bufferOrOptions)) return read(bufferOrOptions);
+    if (typeof offsetOrOptions === 'object' && offsetOrOptions !== null) {
+      return read(bufferOrOptions, offsetOrOptions);
+    }
+    const pending = before(position);
+    if (pending !== undefined) await pending;
+    const result = await read(bufferOrOptions, offsetOrOptions, length, position);
+    after?.(position);
+    return result;
+  };
+}
+
 function holdSourceReadAfterCopy(
   source: string,
   directory: string,
@@ -2923,14 +2955,12 @@ function holdSourceReadAfterCopy(
   let copied = false;
   fsHolds.onHandle = (path, handle) => {
     if (path !== source) return;
-    const read = handle.read.bind(handle);
-    handle.read = (async (...args: Parameters<typeof read>) => {
-      if (copied && holds(typeof args[3] === 'number' ? args[3] : -1)) {
+    observeSourceReads(handle, (position) => {
+      if (copied && holds(typeof position === 'number' ? position : -1)) {
         engaged.resolve();
-        await released.promise;
+        return released.promise;
       }
-      return read(...args);
-    }) as typeof handle.read;
+    });
   };
   whenCopied(directory, basename(source), () => {
     copied = true;
@@ -3245,15 +3275,13 @@ function holdSourceReadAt(source: string, position: number) {
   let readsAfterRelease = 0;
   fsHolds.onHandle = (path, handle) => {
     if (path !== source) return;
-    const read = handle.read.bind(handle);
-    handle.read = (async (...args: Parameters<typeof read>) => {
+    observeSourceReads(handle, (readPosition) => {
       if (isReleased) readsAfterRelease += 1;
-      if (args[3] === position) {
+      if (readPosition === position) {
         engaged.resolve();
-        await released.promise;
+        return released.promise;
       }
-      return read(...args);
-    }) as typeof handle.read;
+    });
   };
   return {
     engaged: engaged.promise,
@@ -3384,14 +3412,12 @@ test('a copy from another volume whose source fails mid-copy is refused as unrea
   let failedAt: number | undefined;
   fsHolds.onHandle = (path, handle) => {
     if (path !== source) return;
-    const read = handle.read.bind(handle);
-    handle.read = (async (...args: Parameters<typeof read>) => {
-      if (args[3] === 128 * 1024) {
-        failedAt = args[3];
+    observeSourceReads(handle, (position) => {
+      if (position === 128 * 1024) {
+        failedAt = position;
         throw Object.assign(new Error('socket is not connected'), { code: 'ENOTCONN' });
       }
-      return read(...args);
-    }) as typeof handle.read;
+    });
   };
 
   const staged = await store.dispatch('project-a', { kind: 'stage-path', draftId, path: source });
@@ -3413,16 +3439,19 @@ test('a chunked copy whose staged copy fails partway publishes nothing and a ret
   fsHolds.onHandle = (path, handle) => {
     if (!path.startsWith(stagingOf(directory))) return;
     const write = handle.write.bind(handle);
-    handle.write = (async (
-      buffer: Uint8Array,
-      offset: number,
-      length: number,
-      position: number,
+    handle.write = async (
+      buffer: NodeJS.ArrayBufferView | string,
+      offset?: number | null | { offset?: number; length?: number; position?: number },
+      length?: number | BufferEncoding | null,
+      position?: number | null,
     ) => {
+      if (typeof buffer === 'string' || typeof offset !== 'number' || typeof length !== 'number') {
+        throw new Error('Expected a positional write of a chunk');
+      }
       await write(buffer, offset, Math.min(length, 1024), position);
       written = (await handle.stat()).size;
       throw Object.assign(new Error('no space left on device'), { code: 'ENOSPC' });
-    }) as typeof handle.write;
+    };
   };
 
   const refused = await store.dispatch('project-a', { kind: 'stage-path', draftId, path: source });
@@ -3533,15 +3562,16 @@ test.runIf(process.platform === 'darwin')(
     let replaced = false;
     fsHolds.onHandle = (path, handle) => {
       if (path !== source) return;
-      const read = handle.read.bind(handle);
-      handle.read = (async (...args: Parameters<typeof read>) => {
-        const result = await read(...args);
-        if (!replaced && args[3] === 64 * 1024) {
-          replaced = true;
-          renameSync(replacement, source);
-        }
-        return result;
-      }) as typeof handle.read;
+      observeSourceReads(
+        handle,
+        () => undefined,
+        (position) => {
+          if (!replaced && position === 64 * 1024) {
+            replaced = true;
+            renameSync(replacement, source);
+          }
+        },
+      );
     };
 
     const result = await store.dispatch('project-a', { kind: 'stage-path', draftId, path: source });

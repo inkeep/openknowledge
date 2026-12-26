@@ -1,4 +1,4 @@
-import type { OkAssetOpenResult } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkAssetOpenAttempt } from '@inkeep/openknowledge-core/desktop-bridge';
 import { describe, expect, it } from 'vitest';
 import {
   attachWindowRule,
@@ -55,7 +55,7 @@ function rig(shows: WindowShows | undefined, windowUrl = 'ok-app://localhost/bra
   };
   attachWindowRule(contents, {
     shows: (webContentsId) => (webContentsId === 5 ? shows : undefined),
-    openFile: async (folder, relPath): Promise<OkAssetOpenResult> => {
+    openFile: async (folder, relPath): Promise<OkAssetOpenAttempt> => {
       recorded.opened.push({ folder, relPath });
       return { ok: true };
     },

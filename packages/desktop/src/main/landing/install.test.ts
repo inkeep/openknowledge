@@ -302,7 +302,10 @@ function remembered(state: AppState, brain: BrainIdentity, name: string): AppSta
   return recordRecentBrain(state, { brain, name, openedAt: NOW.toISOString() });
 }
 
-const brainTarget = (brain: BrainIdentity): WindowTarget => ({ kind: 'brain', brain });
+const brainTarget = (brain: BrainIdentity): Extract<WindowTarget, { kind: 'brain' }> => ({
+  kind: 'brain',
+  brain,
+});
 
 describe("the landing and account requests answer only a registered window's own page", () => {
   test('a sender that is no registered window is refused on both channels, and nothing changes', async () => {
@@ -564,6 +567,7 @@ describe('the start', () => {
       isDestroyed: () => false,
       isMinimized: () => false,
       getNativeWindowHandle: () => Buffer.alloc(8),
+      setFullScreen: vi.fn(),
       focus() {
         focused.push(1);
       },
@@ -1520,6 +1524,9 @@ describe('a link a second running instance hands over', () => {
         registerWithOperatingSystem: false,
         protocolScheme: CLOUD_DESKTOP.protocolScheme,
         cloudProjects: true,
+        confirmLinkDestination() {
+          throw new Error('The test link should not require destination confirmation.');
+        },
         routeLink: (link) => r.landing.routeLink(link),
         getInitialArgv: () => ['OpenKnowledge.exe'],
         platform,

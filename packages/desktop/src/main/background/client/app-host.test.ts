@@ -631,7 +631,7 @@ test('OSS keeps a default for launching separate from an explicit override when 
     explicitOrigin: '',
   });
   expect(pinnedDevice.expectation?.explicitOrigin).toBeNull();
-  expect(directHostSpawnArgs(pinnedDevice, 'menu').env.OK_CLOUD_ORIGIN).toBe('');
+  expect(directHostSpawnArgs(pinnedDevice, 'menu').env).toHaveProperty('OK_CLOUD_ORIGIN', '');
   expect(() =>
     appHostLaunchFor({
       ...base,

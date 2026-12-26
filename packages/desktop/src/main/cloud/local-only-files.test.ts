@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { OkAssetOpenResult } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkAssetOpenAttempt } from '@inkeep/openknowledge-core/desktop-bridge';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createLocalOnlyFiles } from './local-only-files.ts';
 
@@ -18,7 +18,7 @@ const BRAIN = 'https://app.example.test/acme/handbook';
 let folder: string;
 let opened: string[];
 let revealed: string[];
-let openAnswer: OkAssetOpenResult;
+let openAnswer: OkAssetOpenAttempt;
 
 function write(relPath: string, body = 'x'): void {
   const absolute = join(folder, relPath);

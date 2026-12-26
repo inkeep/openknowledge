@@ -83,7 +83,9 @@ describe('classifyClaudeMcpScopes: only an entry OK itself wrote in the project 
     onTestFinished,
   }) => {
     vi.stubEnv('SystemRoot', 'C:\\Windows');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const current = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
     for (const command of [
       'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
