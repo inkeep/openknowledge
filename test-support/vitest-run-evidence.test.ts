@@ -696,9 +696,8 @@ async function runShare(
   signal: AbortSignal,
   root: string,
   share: string,
-  filters: string[] = [],
 ): Promise<{ split: unknown; ran: string[] }> {
-  const run = await runVitest(signal, root, ['run', `--shard=${share}`, ...filters], {
+  const run = await runVitest(signal, root, ['run', `--shard=${share}`], {
     npm_lifecycle_event: 'test:share',
     OK_TEST_SHARE: share,
     OK_TEST_TIMES: join(root, timesFileName(TIMES_DIGEST)),
@@ -717,7 +716,7 @@ async function runShare(
 
 describe('the provenance of a sharded run records how the suite was split', () => {
   test(
-    'the shares of a suite have no file in common and add up to what the runner found, each naming the files it ran',
+    'the shares of a suite have no file in common and add up to it, each naming the files it ran',
     async ({ signal }) => {
       const root = timedSuite();
       const everyFile = SUITE.map((file) => inWorkspace(root, file));
@@ -727,28 +726,11 @@ describe('the provenance of a sharded run records how the suite was split', () =
         expect(ranHere.split).toEqual({
           share,
           times: TIMES_DIGEST,
-          found: SUITE.length,
           files: ranHere.ran,
         });
         ran.push(...ranHere.ran);
       }
       expect(ran.sort()).toEqual(everyFile);
-    },
-    BOUNDED_BY_CHILD_SILENCE,
-  );
-
-  test(
-    'shares narrowed by a file filter still name the size of the whole suite, so they cannot add up to it',
-    async ({ signal }) => {
-      const root = timedSuite();
-      const { split, ran } = await runShare(signal, root, '1/1', ['large']);
-      expect(ran).toEqual([inWorkspace(root, 'large.fixture.test.mjs')]);
-      expect(split).toEqual({
-        share: '1/1',
-        times: TIMES_DIGEST,
-        found: SUITE.length,
-        files: ran,
-      });
     },
     BOUNDED_BY_CHILD_SILENCE,
   );

@@ -44,11 +44,9 @@ export function durationSequence(
       const isMine = (path: string) => shareOf(path) === shard.index;
       const paths = [...new Set(files.map(pathOf))];
       const mine = paths.filter(isMine).sort();
-      const suite = new Set((await this.ctx.globTestSpecifications()).map(pathOf));
       recordShardSplit(this.ctx, {
         share: `${shard.index}/${shard.count}`,
         times: digest,
-        found: suite.size,
         files: mine.map((path) => posix.join(packageDir, path)),
       });
       const total = loads.reduce((sum, load) => sum + load, 0);

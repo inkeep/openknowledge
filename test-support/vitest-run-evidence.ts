@@ -30,7 +30,7 @@ export const VITEST_RUN_EVIDENCE_OWNER_ENV = 'OK_VITEST_RUN_EVIDENCE_OWNER';
 
 type Vitest = VitestPluginContext['vitest'];
 
-type ShardSplit = { share: string; times: string | null; found: number; files: string[] };
+type ShardSplit = { share: string; times: string | null; files: string[] };
 
 type RunIdentity = {
   package: string | null;
