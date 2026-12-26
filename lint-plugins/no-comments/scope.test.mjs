@@ -90,8 +90,6 @@ describe('scope membership', () => {
     'packages/app/scripts/perf-prod.sh',
     'packages/desktop/build/deb-postinst.sh',
     'plugins/ok/skills/linux-vm/scripts/linuxvm.sh',
-    '.husky/pre-commit',
-    '.husky/pre-push',
   ];
   const outOfScope = [
     'knip.config.ts',

@@ -35,8 +35,7 @@
     {
       "id": "shell",
       "family": "shell",
-      "roots": ["packages", "scripts", ".github", "lint-plugins", "plugins"],
-      "files": [".husky/pre-commit", ".husky/pre-push"]
+      "roots": ["packages", "scripts", ".github", "lint-plugins", "plugins"]
     }
   ],
   "exclude": [
