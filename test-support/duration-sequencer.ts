@@ -63,11 +63,13 @@ export function durationSequence(
       const { digest, seconds } = readShareTimes(process.env);
       const rank = digest === null ? placeInCommand() : longestFirst(seconds);
       const projects = [...new Set(ordered.map((spec) => spec.project))];
-      return ordered.toSorted(
-        (a, b) =>
-          projects.indexOf(a.project) - projects.indexOf(b.project) ||
-          rank(pathOf(a)) - rank(pathOf(b)),
-      );
+      const ranked = ordered.toSorted((a, b) => rank(pathOf(a)) - rank(pathOf(b)));
+      return [
+        ...ranked.slice(0, 1),
+        ...ranked
+          .slice(1)
+          .toSorted((a, b) => projects.indexOf(a.project) - projects.indexOf(b.project)),
+      ];
     }
   }
 
