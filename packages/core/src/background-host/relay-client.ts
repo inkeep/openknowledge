@@ -1,3 +1,5 @@
+import { recordOf } from '../cloud-token-protocol.ts';
+
 export { agentConnectionType, CONNECTION_TYPE_HEADER } from '../client-version.ts';
 export { chatGatewayBearer } from '../cloud-token-client.ts';
 export { compareAppVersions } from '../constants/cloud.ts';
@@ -24,3 +26,18 @@ export {
   GATEWAY_BRAIN_ID_HEADER,
   GATEWAY_CLIENT_CWD_HEADER,
 } from './paths.ts';
+
+export function gatewayToolFetch(tool: unknown, args: unknown): typeof fetch {
+  if (tool !== 'brains' || !recordOf(args) || !recordOf(args.op)) return fetch;
+  const { kind } = args.op;
+  if (kind !== 'create_from_folder' && kind !== 'bind_folder' && kind !== 'sync_folder')
+    return fetch;
+  return async (input, init) => {
+    const { getGlobalDispatcher } = await import('undici');
+    const dispatcher = getGlobalDispatcher().compose(
+      (dispatch) => (options, handler) => dispatch({ ...options, headersTimeout: 0 }, handler),
+    );
+    const request = { ...init, dispatcher };
+    return fetch(input, request);
+  };
+}

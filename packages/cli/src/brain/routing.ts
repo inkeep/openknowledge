@@ -61,6 +61,7 @@ import { type AgentEnvironment, resolveAgentIdentity } from './identity.ts';
 import { brainCliProduct, brainCliProductName, DEVICE_ADVICE } from './running-product.ts';
 import { object } from './schema.ts';
 import { notSignedIn } from './sign-in-advice.ts';
+import { uncheckedCloudName } from './unchecked-cloud-name.ts';
 
 export interface BrainRoutingOptions {
   readonly startupCwd: string;
@@ -86,7 +87,7 @@ function localBrainsRoot(options: BrainRoutingOptions, home = options.home ?? ho
 
 function realpathOrSelf(path: string): string {
   try {
-    return realpathSync(path);
+    return realpathSync.native(path);
   } catch {
     return path;
   }
@@ -277,6 +278,21 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
     get unknownProjectHint() {
       return !cloud ? DEVICE_ADVICE : cloud.configured() ? undefined : notSignedIn();
     },
+    async resolve(selector) {
+      if (!cloud?.configured() || selector === undefined || selector.includes('/'))
+        return undefined;
+      const folders = await openedFolders();
+      await folders.list();
+      if (!folders.mayHide(selector)) return undefined;
+      const resolved = await resolveFederated({ ...brains, resolve: undefined }, selector, {
+        fresh: true,
+      });
+      if (!resolved.ok) return resolved;
+      const brain = resolved.project;
+      return cloud.owns(brain) && brain.name === selector && brain.projectId !== selector
+        ? uncheckedCloudName(brain)
+        : resolved;
+    },
     async qualified(selector) {
       const invalid = selectorError(selector);
       if (invalid) return { ok: false, error: invalid };
@@ -314,14 +330,16 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       const retired = retiredPinError(env);
       if (retired) return { ok: false, error: retired };
       const binding = startupBinding(options.startupCwd, stateRoot, env);
-      const folder = await (await openedFolders()).startupContextFor(options.startupCwd);
+      const folders = await openedFolders();
+      const cwd = realpathOrSelf(options.startupCwd);
+      const folder = await folders.startupContextAt(cwd);
       if (
         folder !== undefined &&
         'brain' in folder &&
         (!binding || folder.depth > realpathOrSelf(binding.folder).length)
       )
         return { ok: true, project: folder.brain };
-      if (!binding) return required();
+      if (!binding || (await folders.mayHideNearer(cwd, binding.folder))) return required();
       const brain = await cloud?.bound(binding.projectId);
       return brain ? { ok: true, project: { ...brain, folder: binding.folder } } : missingPin();
     },

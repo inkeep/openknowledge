@@ -1,4 +1,5 @@
 import { basename, dirname, resolve } from 'node:path';
+import { gatewayToolFetch } from '@inkeep/openknowledge-core/background-host/relay-client';
 import {
   agentConnectionType,
   CONNECTION_TYPE_HEADER,
@@ -61,7 +62,6 @@ export function createGatewayRoute(options: {
   readonly deviceSettings?: FederatedDeviceSettings;
   readonly env?: NodeJS.ProcessEnv;
 }): BrainGatewayRoute {
-  const send = options.fetch ?? fetch;
   const interrupted = (call: ForwardedToolCall) =>
     call.tool === 'settings' && options.deviceSettings?.handles(call.arguments)
       ? deviceRequestInterrupted(call.readOnly)
@@ -79,7 +79,7 @@ export function createGatewayRoute(options: {
     brainId: string | undefined,
   ) =>
     forwardToolCall(
-      send,
+      options.fetch ?? gatewayToolFetch(call.tool, call.arguments),
       new URL('/mcp', gateway.url).toString(),
       {
         authorization: `Bearer ${chatGatewayBearer(gateway.token, options.env)}`,

@@ -50,6 +50,7 @@ import {
   type HostProcess,
   startHostProcess,
 } from '../testing/host-process.test-helper.ts';
+import { createLocalFolderBrain } from '../testing/local-folder-brain.test-helper.ts';
 import { BUNDLE_POLL_MS } from './bundle-watch.ts';
 import type { SteadyClock } from './holds.ts';
 import { type BackgroundHost, runBackgroundHost } from './run-host.ts';
@@ -268,6 +269,16 @@ function linkFolder(signedIn: readonly ('app' | 'cli')[] = ['app']): {
   return { projectUrl: brainUrl, folder };
 }
 
+function listCloudBrain(): void {
+  writeFileSync(
+    join(hostHome.paths.dataDir, 'brain-index.json'),
+    JSON.stringify({
+      catalogAccount: `${issuer()}|${nativeMcpResource(cloud.origin)}|${PRINCIPAL}`,
+      projects: [{ id: BRAIN, name: 'Notes', qualifiedName: 'acme/notes' }],
+    }),
+  );
+}
+
 async function startedByACall(kind: 'app' | 'cli' = 'app'): Promise<{
   readonly ps: ControlClient;
   readonly call: (folder?: string) => Promise<readonly unknown[]>;
@@ -475,13 +486,7 @@ test.each(['qualified brain name', 'synced working folder'] as const)(
   'with the app signed in, a call from the standalone CLI using the %s explains that folder sync needs the app',
   async (selector) => {
     const { folder } = linkFolder(['app', 'cli']);
-    writeFileSync(
-      join(hostHome.paths.dataDir, 'brain-index.json'),
-      JSON.stringify({
-        catalogAccount: `${issuer()}|${nativeMcpResource(cloud.origin)}|${PRINCIPAL}`,
-        projects: [{ id: BRAIN, name: 'Notes', qualifiedName: 'acme/notes' }],
-      }),
-    );
+    listCloudBrain();
     const { call } = await startedByACall('cli');
 
     const answer = await call(selector === 'synced working folder' ? folder : undefined);
@@ -492,6 +497,22 @@ test.each(['qualified brain name', 'synced working folder'] as const)(
   },
   90_000,
 );
+
+test('a call from inside a damaged local brain gets no default from the synced folder around it', async () => {
+  const { folder } = linkFolder(['app', 'cli']);
+  listCloudBrain();
+  const { call } = await startedByACall('cli');
+  const local = await createLocalFolderBrain('drafts', {
+    stateRoot: hostHome.paths.stateRoot,
+    folder: join(folder, 'drafts'),
+  });
+  const nested = join(local.contentRoot, 'nested');
+  mkdirSync(nested);
+  writeFileSync(local.databasePath, 'damaged database');
+
+  expect(JSON.stringify(await call(folder))).toContain('is not being kept in step');
+  expect(JSON.stringify(await call(nested))).toContain('brain-required');
+}, 90_000);
 
 async function ps(...args: string[]): Promise<string> {
   let out = '';

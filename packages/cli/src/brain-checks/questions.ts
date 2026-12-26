@@ -92,6 +92,7 @@ export type FolderPlace =
       readonly projectRoot: string;
       readonly lockDir: string;
       readonly brainId?: string | undefined;
+      readonly insideBrain?: true | undefined;
       readonly unreadable?: true | undefined;
     }
   | { readonly kind: 'failed'; readonly missing: boolean; readonly detail: string };
@@ -156,6 +157,7 @@ const PlaceSchema = z.discriminatedUnion('kind', [
     projectRoot: z.string(),
     lockDir: z.string(),
     brainId: z.string().optional(),
+    insideBrain: z.literal(true).optional(),
     unreadable: z.literal(true).optional(),
   }),
   z.object({ kind: z.literal('failed'), missing: z.boolean(), detail: z.string() }),

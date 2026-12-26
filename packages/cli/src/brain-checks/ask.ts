@@ -68,6 +68,12 @@ export type BrainCheckOutcome<Answer> =
   | { readonly kind: 'unanswered' }
   | { readonly kind: 'aborted' };
 
+export function mayBelongToLocalBrain(asked: BrainCheckOutcome<FolderPlace>): boolean {
+  if (asked.kind !== 'answered' || asked.value.kind === 'failed') return true;
+  const { brainId, insideBrain, unreadable } = asked.value;
+  return brainId !== undefined || insideBrain === true || unreadable === true;
+}
+
 type NoAnswerCause =
   | { readonly cause: 'failed'; readonly code: string }
   | { readonly cause: 'invalid-answer' | 'listing-limit' };

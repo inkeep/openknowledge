@@ -1,8 +1,8 @@
-import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { rm } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
-import { brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
+import { brainLocatorFileNames, DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { brainLockDir, brainStateRoot } from '@inkeep/openknowledge-core/brain-discovery';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import {
   discoverLocalBrains,
@@ -97,6 +97,18 @@ export async function createLocalFolderBrain(
       return found;
     },
   );
+}
+
+export function refuseBrainRecords(folder: string, stateRoot: string): void {
+  const imports = join(stateRoot, 'imports');
+  for (const record of [
+    join(brainLockDir(folder), brainLocatorFileNames()[0]),
+    ...readdirSync(imports).map((name) => join(imports, name)),
+  ])
+    writeFileSync(
+      record,
+      JSON.stringify({ ...JSON.parse(readFileSync(record, 'utf8')), projectId: 'legacy/brain' }),
+    );
 }
 
 export async function startFolderBrainHost(

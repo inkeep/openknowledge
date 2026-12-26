@@ -127,6 +127,7 @@ interface Rig {
   previewGate: Promise<void> | null;
   previewAnswers: CloudCall<string>[];
   duringBind?: () => void;
+  duringLocalBrainCheck?: () => void;
   readonly credentialReads: (string | undefined)[];
   readonly openedFor: string[];
   opening: Promise<BrainSetupOutcome>;
@@ -199,7 +200,10 @@ function rig(now = Date.now, pollMs: (waitedMs: number) => number = () => 1) {
   };
   const manager: FolderSyncManager = {
     folderAnswered: (_folder, asked) => r.folderAnswered(asked),
-    localBrainAt: async () => r.localBrain,
+    localBrainAt: async () => {
+      r.duringLocalBrainCheck?.();
+      return r.localBrain;
+    },
     preflightFolder: async () => r.preflight,
     branchProposal: async () => r.branches?.proposal ?? null,
     bind: async (brainUrl, _name, bound, answers) => {
@@ -384,10 +388,12 @@ describe('the folder of a local brain', () => {
     expect(r.created).toEqual([]);
 
     const { approvalId } = question;
-    expect(reportOf(await service({ ...create(true), approvalId }, signal))).toMatchObject({
-      result: 'synced',
-      created: true,
-    });
+    const made = reportOf(await service({ ...create(true), approvalId }, signal));
+    expect(made).toMatchObject({ result: 'synced', created: true });
+    expect(made.next).toMatch(
+      /^The folder is already the local brain “Field\\u001b\[2J notes” on this computer\. .* stop syncing the folder\. Synced\./,
+    );
+    expect(made.next).not.toContain('Move to cloud');
   });
 
   test('the upload question for an existing cloud brain names a brain that is moving, and the yes links the folder', async () => {
@@ -399,8 +405,57 @@ describe('the folder of a local brain', () => {
         /“Field notes”.* is moving to the cloud\. .*Wait for the move to finish in the OpenKnowledge app, or stop the move there\.$/,
       ),
     });
-    expect(reportOf(await service(bind(true), signal))).toMatchObject({ result: 'synced' });
+    expect(reportOf(await service(bind(true), signal))).toMatchObject({
+      result: 'synced',
+      next: expect.stringContaining(
+        '“Field notes” on this computer, which is moving to the cloud.',
+      ),
+    });
   });
+
+  test.each(['create_from_folder', 'bind_folder'] as const)(
+    '%s warns even when the link needs no upload question',
+    async (kind) => {
+      const { r, service } = rig();
+      r.localBrain = { name: 'Field notes' };
+      r.preflight = { ok: true, folder, populated: false };
+      r.brainHoldsFiles = true;
+      r.duringBind = () => {
+        r.localBrain = 'none';
+      };
+      const request = kind === 'create_from_folder' ? create(false) : bind(false);
+      const linked = reportOf(await service(request, signal));
+      expect(linked.result).toBe('synced');
+      expect(linked.next).toContain('The folder is already the local brain “Field notes”');
+      expect(linked.next).toContain('two brains write to the same files');
+      expect(linked.next).toContain('Synced.');
+    },
+  );
+
+  test.each([
+    {
+      call: 'bind_folder',
+      request: () => bind(true),
+      reply: { kind: 'refused', code: 'cloud-unavailable', retryable: true },
+    },
+    {
+      call: 'create_from_folder',
+      request: () => create(true),
+      reply: {
+        kind: 'report',
+        report: { result: 'created-not-synced', failure: { code: 'cloud-unavailable' } },
+      },
+    },
+  ])(
+    '$call links nothing once the caller cancels while the folder is checked for a local brain',
+    async ({ request, reply }) => {
+      const { r, service } = rig();
+      const caller = new AbortController();
+      r.duringLocalBrainCheck = () => caller.abort();
+      expect(await service(request(), caller.signal)).toMatchObject(reply);
+      expect(r.binds).toEqual([]);
+    },
+  );
 
   test('a retry of a brain that was made but not linked links the folder without a second question', async () => {
     const { r, service } = rig();

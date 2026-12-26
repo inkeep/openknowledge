@@ -108,6 +108,32 @@ describe.skipIf(process.platform === 'win32')('ok.sh wrapper', () => {
     );
   });
 
+  test.each(['ok.sh', 'openknowledge.sh'])(
+    '%s drains stderr after the reader closes',
+    async (name) => {
+      const fixture = bundle(
+        [
+          "printf 'ready\\n' >&2",
+          'read -r answer',
+          `exec /usr/bin/perl -e 'print STDERR "warning\\n" x 131072 or exit 1; close STDERR or exit 1'`,
+        ].join('\n'),
+      );
+      const cli = dirname(dirname(fixture.cli));
+      const wrapper = join(cli, 'bin', name);
+      mkdirSync(dirname(wrapper));
+      copyFileSync(join(dirname(WRAPPER), name), wrapper);
+      mkdirSync(join(cli, 'project'));
+      writeFileSync(join(cli, 'project', 'openknowledge.mjs'), '');
+      const child = spawn(wrapper, [], { env: fixture.env });
+      const launcher = watchLauncher(child);
+      await launcher.until((stderr) => stderr.includes('ready\n'));
+      const exit = once(child, 'exit');
+      child.stderr.destroy();
+      child.stdin.end('continue\n');
+      expect(await exit).toEqual([0, null]);
+    },
+  );
+
   test("the caller's Perl settings do not reach the filter", () => {
     const fixture = bundle("printf 'error: unknown option\\n' >&2\nexit 1");
     const result = spawnSync(WRAPPER, ['--bogus'], {
