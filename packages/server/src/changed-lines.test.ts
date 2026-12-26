@@ -42,6 +42,11 @@ test.each([
   ['the two halves of a hidden note', '%%ask\n\npay%%\n', '<!--ask\n\npay-->\n'],
   ['words for the two halves', '<!--ask\n\npay-->\n', '&lt;!--ask\n\npay--&gt;\n'],
   ['another vowel sign', 'कि\n', 'का\n'],
+  [
+    'a formula in place of a price',
+    'Pay $12, the old one was 18$ now\n',
+    'Pay $$12, the old one was 18$$ now\n',
+  ],
   ['a line in place of a table row', '| a | b |\n', 'ab\n'],
   ['a dash in place of a number', '3. one\n', '- \\[ ] one\n'],
   ['a code block around words in backticks', '\\`\\`\\`\nx\n', '```\nx\n'],
@@ -51,6 +56,12 @@ test.each([
 
 test.each([
   ['a blank written as a sign', '** one**\n', '&#x20;**one**\n'],
+  ['a formula that reads as italics between single dollars', '$a*b*c$ now\n', '$$a*b*c$$ now\n'],
+  [
+    'a price that is a formula in the text as well',
+    'Pay ** $$12, the old one was 18$$**\n',
+    'Pay &#x20;**$$12, the old one was 18$$**\n',
+  ],
   ['a bar in a formula', '| $$x\\|y$$ |\n', '| $$x\\vert y$$ |\n'],
   ['a line break inside a cell', '| one\ntwo |\n', '| one<br />two |\n'],
   ['a word below an item with code', '- ```\n  one\n- two\n', '- ```\n  one\n- **two**\n'],

@@ -1,4 +1,5 @@
 import { documentBodyLineEnding, spellLineEndings } from '@inkeep/openknowledge-core';
+import { isProseAfterAmount } from '@inkeep/openknowledge-core/markdown';
 import {
   type ChangedLines,
   changedLines,
@@ -61,6 +62,11 @@ function holdsAllOf(now: readonly string[], old: readonly string[]): boolean {
   for (const sign of signsOf(now)) if (sign === signs[met]) met += 1;
   return met === signs.length;
 }
+
+const pricesAsFormulasIn = (lines: readonly string[]): number =>
+  Array.from(lines.join('').matchAll(/\$\$([^$\n]+)\$\$/g)).filter(([, formula]) =>
+    isProseAfterAmount(formula),
+  ).length;
 
 const isOneLineWithMore = (old: readonly string[], now: readonly string[]): boolean =>
   old.length === 1 &&
@@ -173,6 +179,7 @@ export function newFormsFor(
       const isTaken =
         old.length > 0 &&
         (signsOf(old) === signsOf(now) || (mayHoldMore && isOneLineWithMore(old, now))) &&
+        pricesAsFormulasIn(now) <= pricesAsFormulasIn(old) &&
         !isLiteral.slice(from, to).includes(true) &&
         !now.some((line) => FENCE.test(line)) &&
         ![old, now].some(holdsHalfANote) &&

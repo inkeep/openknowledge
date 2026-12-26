@@ -6,6 +6,7 @@ import {
   LINEAGE_DOC_ID_KEY,
   LINEAGE_EPOCH_KEY,
 } from '@inkeep/openknowledge-core';
+import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
@@ -719,6 +720,11 @@ const PAGES_AN_EARLIER_VERSION_WROTE: [string, string, string][] = [
     'Open C:\\\\dir\\\\ please.\n',
     'Open C:\\\\dir\\\\ **now** please.\n',
   ],
+  [
+    'a file right below a callout',
+    '- one\n  > [!NOTE]\n  > abc\n  ![[plan.pdf]]\n',
+    '- one\n\n  > [!NOTE]\n  > abc\n\n  ![[plan.pdf]]\n',
+  ],
 ];
 
 const BELOW = '\nIt has ~250 lines.\n\n-\tLast words\n';
@@ -1094,6 +1100,179 @@ test('two like lines that the page shows with different words follow the file, s
   );
 });
 
+describe('the lines nobody touched stay as the file has them with the first change of a page', () => {
+  const PRICE = 'The new price is $12, the old one was 18$ per month.\n';
+  const words = (text: string): JSONContent => ({ type: 'text', text });
+  const formula = (attrs: JSONContent['attrs']): JSONContent => ({ type: 'mathInline', attrs });
+  const cell = (text: string, attrs?: JSONContent['attrs']): JSONContent => ({
+    type: 'tableCell',
+    attrs,
+    content: [{ type: 'paragraph', content: [words(text)] }],
+  });
+  const PAGES: [string, string, (page: JSONContent) => void, string, string][] = [
+    [
+      'a link waits',
+      'See our site now.\n',
+      ({ content = [] }) => {
+        content[0].content = mdManager.parse(
+          'See [our site](https://example.com/b) now.\n',
+        ).content?.[0].content;
+      },
+      'See [our site](https://example.com/b) now.\n',
+      'href="https://example.com/b"',
+    ],
+    [
+      'a price was read as a formula',
+      PRICE,
+      ({ content = [] }) => {
+        const attrs = { formula: '12, the old one was 18', sourceDelimiter: '$' };
+        content[0].content = [words('The new price is '), formula(attrs), words(' per month.')];
+      },
+      PRICE,
+      PRICE.trim(),
+    ],
+    [
+      'formulas were written as something else',
+      'Say $a*b*c$ and $x$5 now.\n',
+      ({ content = [] }) => {
+        const single = (tex: string) => formula({ formula: tex, sourceDelimiter: '$' });
+        content[0].content = [
+          words('Say '),
+          single('a*b*c'),
+          words(' and '),
+          single('x'),
+          words('5 now.'),
+        ];
+      },
+      'Say $$a*b*c$$ and $$x$$5 now.\n',
+      'formula="a*b*c"',
+    ],
+    [
+      'a formula waits that does not read back as it is',
+      'Say $$x$$\n',
+      ({ content = [] }) => {
+        content[0].content = [
+          { ...words('Say'), marks: [{ type: 'strong' }] },
+          words(' '),
+          formula({ formula: 'x' }),
+        ];
+      },
+      '**Say** $$x$$\n',
+      'formula="x"',
+    ],
+    [
+      'the cells of a table are merged',
+      '| a | b |\n| - | - |\n| c |  |\n| d | e |\n',
+      ({ content = [] }) => {
+        content[0].content?.splice(1, 1, {
+          type: 'tableRow',
+          content: [cell('c', { colspan: 2 })],
+        });
+      },
+      '| a | b |\n| - | - |\n| c |  |\n| d | e |\n',
+      'colspan="2"',
+    ],
+  ];
+  const UNTOUCHED = `
+It has ~250 lines.
+
+请看**[计划](https://example.com/a)**今天
+
+x ~ y * z _ w [ q
+
+<Callout type="note">
+  A tip
+</Callout>
+
+Last words
+`;
+  const writeWord = (text: string) => text.replace('Last words', 'Last words, typed');
+  const FIRST_CHANGES: [string, (document: Y.Doc) => void][] = [
+    ['a letter on the page', () => {}],
+    [
+      'a change in the Markdown view',
+      (document) => {
+        const text = document.getText('source');
+        document.transact(() => text.insert(text.length, '\nMore\n'), 'a person');
+      },
+    ],
+    [
+      'an edit by an agent',
+      (document) => {
+        writeAsAgent(document, (text) => `${text}\nMore\n`);
+      },
+    ],
+  ];
+
+  const PAGE_IN_STEP: (typeof PAGES)[number] = [
+    'page and text are in step',
+    'See it now.\n',
+    () => {},
+    'See it now.\n',
+    'See it now.',
+  ];
+  const LINK_WAITS_BELOW: (typeof PAGES)[number] = [
+    'a link waits below the first line',
+    'About ~9 of them.\n\nSee our site now.\n',
+    ({ content = [] }) => {
+      content[1].content = mdManager.parse(
+        'See [our site](https://example.com/b) now.\n',
+      ).content?.[0].content;
+    },
+    'About ~9 of them.\n\nSee [our site](https://example.com/b) now.\n',
+    'href="https://example.com/b"',
+  ];
+  const FILES: [string, (page: string) => string][] = [
+    ['begins with a blank line', (page) => `\n${page}`],
+    ['begins with a byte-order mark', (page) => `\uFEFF${page}`],
+    ['has two blank lines below its properties', (page) => `---\ntitle: One\n---\n\n\n${page}`],
+    ['ends with blank lines', (page) => `${page}\n\n`],
+  ];
+
+  async function expectOthersToStay(
+    file: string,
+    [, first, misread, mended, shown]: (typeof PAGES)[number],
+    change: (document: Y.Doc) => void,
+  ) {
+    const { document } = await load(
+      file,
+      file,
+      'notes',
+      mdManager,
+      { readTextAuthorship: async () => savedWith(file, file) },
+      (stored) => {
+        const page = mdManager.parse(parsedBodyOf(file));
+        misread(page);
+        writeFragment(stored, schema.nodeFromJSON(page));
+      },
+    );
+
+    expect(document.getXmlFragment('default').toString()).toContain(shown);
+    change(document);
+    const written = document.getText('source').toString();
+    expect(written.replace('\nMore\n', '')).toBe(file);
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toBe(
+      writeWord(written.replace(first, () => mended)),
+    );
+  }
+
+  describe.each(PAGES)('where %s', (...page) => {
+    test.each(FIRST_CHANGES)('after %s', async (_how, change) => {
+      await expectOthersToStay(page[1] + UNTOUCHED, page, change);
+    });
+  });
+
+  describe.each(FILES)('in a file that %s', (_which, asFile) => {
+    describe.each([PAGE_IN_STEP, PAGES[0], LINK_WAITS_BELOW])('where %s', (...page) => {
+      test.each(FIRST_CHANGES)('after %s', async (_how, change) => {
+        await expectOthersToStay(asFile(page[1] + UNTOUCHED), page, change);
+      });
+    });
+  });
+});
+
 describe('a page whose log no longer tells who wrote its text', () => {
   const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
 
@@ -1262,6 +1441,7 @@ test('a link beside a picture and an embed stands', async () => {
 test.each([
   ['doubled words', 'Use Use here.'],
   ['lost signs', 'Use args here.'],
+  ['did not mark the escaped signs', 'Use *args* here.'],
 ])(
   'a callout in which an earlier version %s shows them as its text has them',
   async (_what, misread) => {
@@ -1286,6 +1466,10 @@ test.each([
     expect(tree.toString()).toContain('href="https://example.com/a"');
     expect(yXmlFragmentToProseMirrorRootNode(tree, schema).textContent).toContain(
       'Use *args* here.',
+    );
+    typeBelow(document);
+    expect(document.getText('source').toString()).toBe(
+      `${now}\n${callout}${BELOW}`.replace('Last words', 'Last words, typed'),
     );
   },
 );
