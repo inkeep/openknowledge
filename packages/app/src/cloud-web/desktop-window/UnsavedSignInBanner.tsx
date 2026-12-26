@@ -1,6 +1,6 @@
 import { useLingui } from '@lingui/react/macro';
 import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { createContext, type ReactNode, use, useEffect, useState } from 'react';
 import { HeaderBanner } from '@/components/HeaderBanner';
 import { clients } from '@/lib/data/clients/installed-clients';
 import { DEVICE_ROOT } from '@/lib/data/query-roots';
@@ -21,14 +21,15 @@ function thisComputerAccountReadOptions() {
   });
 }
 
-export function UnsavedSignInBanner() {
-  const { t } = useLingui();
+const DismissUnsavedSignInContext = createContext<(() => void) | null>(null);
+
+export function UnsavedSignInBannerProvider({ children }: { children: ReactNode }) {
   const queries = useQueryClient();
   const account = useQuery(thisComputerAccountReadOptions());
   useEffect(
     () =>
       clients().signals.subscribe((signal) => {
-        if (signal === 'account')
+        if (signal === 'account' || signal === 'resync')
           void readAgain(queries, { queryKey: THIS_COMPUTER_ACCOUNT_KEY, refetchType: 'all' });
       }),
     [queries],
@@ -36,13 +37,19 @@ export function UnsavedSignInBanner() {
   const unsaved = account.data?.kind === 'signed_in' && !account.data.saved;
   const [dismissed, setDismissed] = useState(false);
   if (!unsaved && dismissed) setDismissed(false);
-  if (!unsaved || dismissed) return null;
   return (
-    <HeaderBanner
-      severity="warning"
-      testId="unsaved-sign-in-banner"
-      onDismiss={() => setDismissed(true)}
-    >
+    <DismissUnsavedSignInContext value={unsaved && !dismissed ? () => setDismissed(true) : null}>
+      {children}
+    </DismissUnsavedSignInContext>
+  );
+}
+
+export function UnsavedSignInBanner() {
+  const { t } = useLingui();
+  const dismiss = use(DismissUnsavedSignInContext);
+  if (dismiss === null) return null;
+  return (
+    <HeaderBanner severity="warning" testId="unsaved-sign-in-banner" onDismiss={dismiss}>
       {credentialStoreUnavailableText(windowBridge().platform, t)}
     </HeaderBanner>
   );
