@@ -180,6 +180,7 @@ export async function openPageSocket(
     readonly protocols?: readonly string[];
     readonly headers?: Readonly<Record<string, string | undefined>>;
     readonly onMessage?: (data: WebSocket.RawData, binary: boolean) => void;
+    readonly autoPong?: boolean;
   },
 ): Promise<PageSocket> {
   const socket = await connectPinned(endpoint, 'http/1.1');
@@ -188,7 +189,12 @@ export async function openPageSocket(
     const page = new WebSocket(
       `${endpoint.origin.replace(/^https:/, 'wss:')}${options.path}`,
       [...(options.protocols ?? localEndpointSubprotocols(endpoint.capability))],
-      { createConnection: () => socket, origin, headers: definedHeaders(headers) },
+      {
+        createConnection: () => socket,
+        origin,
+        headers: definedHeaders(headers),
+        autoPong: options.autoPong ?? true,
+      },
     );
     if (options.onMessage !== undefined) page.on('message', options.onMessage);
     page.once('open', () => resolve({ kind: 'open', socket: page }));
