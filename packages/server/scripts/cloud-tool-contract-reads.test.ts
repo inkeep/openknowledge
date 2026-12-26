@@ -36,6 +36,8 @@ type FixtureChild = {
 type FixtureLaunch = {
   readonly args: readonly string[];
   readonly observe?: (child: FixtureChild) => void;
+  readonly scheduleDeadline?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  readonly onOutput?: (output: string) => void;
   readonly onReadinessExpired?: () => void;
 };
 
@@ -193,21 +195,29 @@ async function observeRead(command: string, context: TestContext, launch?: Fixtu
       context,
     );
     setup = repository;
-    const observerExpiry = new Promise<never>((_resolve, reject) => {
-      observerTimer = setTimeout(() => {
-        launch?.onReadinessExpired?.();
-        deadlineSnapshot = snapshot();
-        repository.stop();
-        checker?.stop();
-        reject(
-          new Error(
-            phase === 'checker completion'
-              ? 'checker did not exit before the observer deadline'
-              : 'read fixture setup deadline expired',
-          ),
-        );
-      }, SETUP_ALLOWANCE);
-    });
+    const { promise: observerExpiry, reject } = Promise.withResolvers<never>();
+    let expired = false;
+    const expire = () => {
+      if (expired) return;
+      expired = true;
+      if (observerTimer !== undefined) {
+        clearTimeout(observerTimer);
+        observerTimer = undefined;
+      }
+      launch?.onReadinessExpired?.();
+      deadlineSnapshot = snapshot();
+      repository.stop();
+      checker?.stop();
+      reject(
+        new Error(
+          phase === 'checker completion'
+            ? 'checker did not exit before the observer deadline'
+            : 'read fixture setup deadline expired',
+        ),
+      );
+    };
+    const schedule = launch?.scheduleDeadline ?? setTimeout;
+    observerTimer = schedule(expire, SETUP_ALLOWANCE);
     const prepared = await Promise.race([repository.join(), observerExpiry]);
     expect(prepared.command, prepared.stderr).toEqual({ code: 0, signal: null });
     phase = 'shim preparation';
@@ -248,7 +258,14 @@ async function observeRead(command: string, context: TestContext, launch?: Fixtu
     };
     let readinessSettled = false;
     const polled = expect
-      .poll(() => readinessSettled || ready() || subject.terminal(), { timeout: SETUP_ALLOWANCE })
+      .poll(
+        () => {
+          if (readinessSettled || ready() || subject.terminal()) return true;
+          launch?.onOutput?.(subject.output());
+          return false;
+        },
+        { timeout: SETUP_ALLOWANCE },
+      )
       .toBe(true);
     try {
       await Promise.race([polled, subject.closed, subject.failed, observerExpiry]);
@@ -312,18 +329,38 @@ for (const closes of [true, false]) {
     ].join('\n');
     const started = Promise.withResolvers<FixtureChild>();
     let readinessExpired = false;
+    let forcedExpiry = false;
+    let fireDeadline: (() => void) | undefined;
     let childClosed = false;
     let closedAtExpiry: boolean | undefined;
     let outputAtExpiry: string | undefined;
     let readOutput: (() => string) | undefined;
     const launch: FixtureLaunch = {
       args: ['--input-type=module', '--eval', program],
+      scheduleDeadline: closes
+        ? undefined
+        : (fn, ms) => {
+            expect(ms).toBe(SETUP_ALLOWANCE);
+            const fallback = setTimeout(fn, ms);
+            fireDeadline = () => {
+              clearTimeout(fallback);
+              setTimeout(fn, 0);
+            };
+            return fallback;
+          },
       observe: (child) => {
+        if (!closes) expect(fireDeadline).toBeDefined();
         readOutput = child.output;
         void child.closed.then(() => {
           childClosed = true;
         });
         started.resolve(child);
+      },
+      onOutput: (output) => {
+        if (!fireDeadline || !output.includes(stdout) || !output.includes(stderr)) return;
+        forcedExpiry = true;
+        fireDeadline();
+        fireDeadline = undefined;
       },
       onReadinessExpired: () => {
         readinessExpired = true;
@@ -366,6 +403,7 @@ for (const closes of [true, false]) {
           /(?:["']?(?:code|status)["']?\s*[:=]\s*1\b|exit(?:ed)?(?: with)?(?: code| status)?\s*[:=]?\s*1\b)/,
         );
     } else {
+      expect(forcedExpiry).toBe(true);
       expect(readinessExpired).toBe(true);
       expect(closedAtExpiry).toBe(false);
       expect
