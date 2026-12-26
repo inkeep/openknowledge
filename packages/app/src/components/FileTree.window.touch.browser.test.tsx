@@ -128,16 +128,25 @@ test('swiping through Files opens nothing and leaves no row looking picked', asy
   const scroller = await treeScroller();
   const pane = scroller.getBoundingClientRect();
   const from = { x: pane.left + pane.width / 2, y: pane.bottom - 40 };
-  const scrolled = new Promise((resolve) =>
-    scroller.addEventListener('scrollend', resolve, { once: true }),
+  let scrollEnded = false;
+  scroller.addEventListener(
+    'scrollend',
+    () => {
+      scrollEnded = true;
+    },
+    { once: true },
   );
-  await holdFinger(browserPoint(from.x, from.y), async () => {
-    for (let step = 1; step <= 12; step += 1) {
-      await touch('touchMove', browserPoint(from.x, from.y - (step * pane.height) / 36));
+  const point = (step: number) => browserPoint(from.x, from.y - (step * pane.height) / 36);
+  try {
+    await Promise.all([touch('touchStart', point(0)), touch('touchMove', point(1))]);
+    for (let step = 2; step <= 12; step += 1) {
+      await touch('touchMove', point(step));
       await twoFrames();
     }
-  });
-  await scrolled;
+  } finally {
+    await touch('touchEnd');
+  }
+  await eventually(() => scrollEnded).toBe(true);
   const list = await inTree('[data-file-tree-virtualized-root]');
   await eventually(() => list.hasAttribute('data-is-scrolling')).toBe(false);
   expect(scroller.scrollTop).toBeGreaterThan(0);

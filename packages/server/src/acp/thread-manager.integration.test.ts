@@ -15574,7 +15574,7 @@ describe('AcpThreadManager update hold', () => {
 
   interface HeldRig {
     relaunched: (holding?: 'holding') => Promise<HeldRig>;
-    relaunchedAfterKill: () => Promise<HeldRig>;
+    startNextManager: () => Promise<HeldRig>;
     manager: AcpThreadManager;
     hold: ReturnType<typeof fakeUpdateHold>;
     files: HoldFiles;
@@ -15604,7 +15604,7 @@ describe('AcpThreadManager update hold', () => {
         await manager.destroy();
         return heldRig(extra, 'as-written', dirs, holdingAtStart);
       },
-      relaunchedAfterKill: () => heldRig(extra, 'as-written', dirs),
+      startNextManager: () => heldRig(extra, 'as-written', dirs),
       manager,
       hold,
       files,
@@ -16208,8 +16208,10 @@ describe('AcpThreadManager update hold', () => {
       return { rig, clock, threadId };
     }
 
-    async function expectSteerHeldAfterRelaunch(rig: HeldRig, threadId: string): Promise<void> {
-      const afterRelaunch = await rig.relaunched();
+    async function expectSteerHeldAfterRelaunch(
+      afterRelaunch: HeldRig,
+      threadId: string,
+    ): Promise<void> {
       await internals(afterRelaunch.manager).afterUpdateSettled();
 
       expect(promptsSeen(afterRelaunch.files)).toEqual(['TOOL go']);
@@ -16229,7 +16231,7 @@ describe('AcpThreadManager update hold', () => {
         savedMeta(rig.localDir, threadId).afterUpdate?.messages?.map((m) => m.content),
       ).toEqual(['do this instead']);
 
-      await expectSteerHeldAfterRelaunch(rig, threadId);
+      await expectSteerHeldAfterRelaunch(await rig.relaunched(), threadId);
     }, 60_000);
 
     test('a steer sent just before the hold is held for the user when the app quits before the cancel grace ends', async () => {
@@ -16238,8 +16240,9 @@ describe('AcpThreadManager update hold', () => {
       const stopped = rig.manager.stopForUpdate(0);
       clock.advance(0);
 
-      await expectSteerHeldAfterRelaunch(rig, threadId);
-      await stopped;
+      await Promise.all([rig.manager.destroy(), stopped]);
+
+      await expectSteerHeldAfterRelaunch(await rig.startNextManager(), threadId);
     }, 60_000);
 
     test.each([
@@ -16534,7 +16537,7 @@ describe('AcpThreadManager update hold', () => {
 
     test.each([
       ['quits', (rig: HeldRig) => rig.relaunched()],
-      ['is killed', (rig: HeldRig) => rig.relaunchedAfterKill()],
+      ['is killed', (rig: HeldRig) => rig.startNextManager()],
     ])(
       'a new chat whose agent is still starting when Relaunch now stops the chats keeps its first message when the app %s',
       async (_how, relaunch) => {
