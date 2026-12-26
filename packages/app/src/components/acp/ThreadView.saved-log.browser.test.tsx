@@ -120,3 +120,44 @@ test('a chat continued after an update shows a neutral divider between the cut-o
   expect(divider.compareDocumentPosition(after)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   expect(screen.queryAllByRole('note')).toEqual([]);
 });
+
+test('an agent that started over after a sign-in says so between the old messages and its new answer', async () => {
+  const says = (text: string, ts: number) => ({
+    kind: 'session_update' as const,
+    update: {
+      sessionUpdate: 'agent_message_chunk' as const,
+      content: { type: 'text' as const, text },
+    },
+    ts,
+  });
+  mountThread(echoThread({ archived: true, status: 'exited', lastSeq: 12 }), [
+    { kind: 'user_message', content: 'Translate the first chapter', ts: 1 },
+    { kind: 'turn_started', ts: 2 },
+    says('The first chapter is done', 3),
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 4 },
+    { kind: 'user_message', content: 'Now the same for the second', ts: 5 },
+    { kind: 'turn_started', ts: 6 },
+    { kind: 'turn_ended', stopReason: 'cancelled', ts: 7 },
+    {
+      kind: 'status',
+      status: 'auth_required',
+      failure: { reason: 'auth-required', agentMessage: 'Sign in' },
+      ts: 8,
+    },
+    { kind: 'status', status: 'ready', ts: 9 },
+    { kind: 'agent_started_over', ts: 10 },
+    { kind: 'user_message', content: 'Now the same for the second', resendOfSeq: 4, ts: 11 },
+    { kind: 'turn_started', ts: 12 },
+    says('The same as what?', 13),
+    { kind: 'turn_ended', stopReason: 'end_turn', ts: 14 },
+  ]);
+
+  const line = await screen.findByTestId('agent-thread-divider');
+  expect(line.textContent).toBe("The agent started over and doesn't have the earlier messages");
+  const [before, after] = [
+    await screen.findByText('The first chapter is done'),
+    await screen.findByText('The same as what?'),
+  ];
+  expect(before.compareDocumentPosition(line)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(line.compareDocumentPosition(after)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+});

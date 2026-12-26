@@ -3691,6 +3691,9 @@ msgstr "Cambiando función"
 msgid "Chat history"
 msgstr "Historial de chats"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "No se pudo cargar el historial del chat. Cierra la pestaña de este chat y vuelve a abrir el chat desde Historial de chats."
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "No se pudo cargar el historial del chat. Intenta abrir el chat de nuevo desde Historial de chats."
 
@@ -14940,6 +14943,9 @@ msgstr "Se detuvo al llegar al límite de tamaño."
 msgid "Stopped at the time limit."
 msgstr "Se detuvo al alcanzar el límite de tiempo."
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "Se detuvo porque este chat no estuvo abierto en ninguna ventana durante {minutes, plural, one {# minuto} many {# minutos} other {# minutos}}"
+
 msgid "Stopped for an update, then continued"
 msgstr "Se detuvo por una actualización y luego continuó"
 
@@ -15490,6 +15496,9 @@ msgstr "El agente se quedó sin memoria."
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "El servicio de agentes no se inició. Reinténtalo o reinicia la aplicación."
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "El agente empezó de nuevo y no tiene los mensajes anteriores"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "El agente que pide este comentario no está configurado en este equipo."

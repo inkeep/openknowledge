@@ -426,8 +426,9 @@ export type ThreadEvent =
       ts: number;
     } & ElicitationOutcome)
   | { kind: 'turn_started'; ts: number }
-  | { kind: 'turn_ended'; stopReason: StopReason; ts: number }
+  | { kind: 'turn_ended'; stopReason: StopReason; unwatchedMs?: number; ts: number }
   | { kind: 'continued_after_update'; ts: number }
+  | { kind: 'agent_started_over'; ts: number }
   | {
       kind: 'status';
       status: ThreadStatus;

@@ -1052,11 +1052,10 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
 
   async function archivedChatWithUnreadableHistory(
     caps: string,
-    onSessionEnd?: AcpThreadManagerOptions['onSessionEnd'],
   ): Promise<{ manager: AcpThreadManager; first: string }> {
     const localDir = tmp();
     writeFixtureAgent(localDir, caps);
-    const manager = makeManager(tmp(), localDir, log, { onSessionEnd });
+    const manager = makeManager(tmp(), localDir);
     await manager.init();
     const socket = attachFakeSocket(manager);
     const first = await chatWithAnAnsweredMessage(manager, socket);
@@ -1305,35 +1304,24 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     }
   }
 
-  test('a repeat that arrives while a delete still runs waits for it, and is refused if that delete could not remove the saved files', async ({
-    signal,
-  }) => {
-    const hold = heldDelete(signal);
-    let deleting: Promise<void> = Promise.resolve();
-    let manager: AcpThreadManager;
-    let retry: FakeSocket;
-    try {
-      const archived = await archivedChatWithUnreadableHistory('echo-blocks', hold.onSessionEnd);
-      manager = archived.manager;
-      deleting = tracked(() => manager.deleteThread(archived.first));
-      await Promise.race([hold.reached, deleting]);
-      expect(manager.listThreads()).toEqual([]);
-      retry = attachFakeSocket(manager);
-      retry.emit(createFrame('c2', { submissionId: FIRST_SEND, prompt: 'summarize the notes' }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      expect(hold.held()).toBe(true);
-      expect(repliesTo(retry, 'c2')).toEqual([]);
-    } finally {
-      hold.release();
-      await deleting;
-    }
-
-    expect(await replyTo(retry, 'c2')).toMatchObject({ op: 'error', code: 'unknown-thread' });
+  test('a repeat that arrives while a delete still runs waits for it, and gets the chat if that delete could not remove the saved files', async () => {
+    const { manager, first } = await archivedChatWithUnreadableHistory('echo-blocks');
+    const deleting = manager.deleteThread(first);
     expect(manager.listThreads()).toEqual([]);
+    const retry = attachFakeSocket(manager);
+    retry.emit(createFrame('c2', { submissionId: FIRST_SEND, prompt: 'summarize the notes' }));
+    expect(repliesTo(retry, 'c2')).toEqual([]);
+
+    await expect(deleting).rejects.toMatchObject({ code: 'not-ready' });
+    expect(await replyTo(retry, 'c2')).toMatchObject({
+      op: 'created',
+      info: { threadId: first, archived: true },
+    });
+    expect(manager.listThreads()).toHaveLength(1);
     retry.close();
   }, 75_000);
 
-  test('a repeat that arrives while a delete still runs waits for it, and is refused also if that delete removed the saved files', async ({
+  test('a repeat that arrives while a delete still runs waits for it, and is refused if that delete removed the saved files', async ({
     signal,
   }) => {
     const hold = heldDelete(signal);
@@ -2073,16 +2061,18 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     retry.close();
   }, 75_000);
 
-  test('a repeat is refused, and no second chat starts, after a delete that could not remove the saved files of its chat', async () => {
+  test('a repeat gets the chat, and no second chat starts, after a delete that could not remove its saved files', async () => {
     const { manager, first } = await archivedChatWithUnreadableHistory('echo-blocks');
-    await manager.deleteThread(first);
-    expect(manager.listThreads()).toEqual([]);
+    await expect(manager.deleteThread(first)).rejects.toMatchObject({ code: 'not-ready' });
 
     const retry = attachFakeSocket(manager);
     retry.emit(createFrame('c2', { submissionId: FIRST_SEND, prompt: 'summarize the notes' }));
 
-    expect(await replyTo(retry, 'c2')).toMatchObject({ op: 'error', code: 'unknown-thread' });
-    expect(manager.listThreads()).toEqual([]);
+    expect(await replyTo(retry, 'c2')).toMatchObject({
+      op: 'created',
+      info: { threadId: first, archived: true },
+    });
+    expect(manager.listThreads()).toHaveLength(1);
     retry.close();
   }, 75_000);
 

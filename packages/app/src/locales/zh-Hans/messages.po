@@ -3691,6 +3691,9 @@ msgstr "正在更改角色"
 msgid "Chat history"
 msgstr "聊天记录"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "无法加载聊天记录。请关闭此聊天的标签页，然后从“聊天记录”重新打开此聊天。"
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "无法加载聊天记录。请尝试从“聊天记录”重新打开此聊天。"
 
@@ -14940,6 +14943,9 @@ msgstr "已在大小上限处停止。"
 msgid "Stopped at the time limit."
 msgstr "已达到时长上限，录制已停止。"
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "已停止，因为此聊天已有 {minutes, plural, other {# 分钟}}未在任何窗口中打开"
+
 msgid "Stopped for an update, then continued"
 msgstr "因更新而停止，之后已继续"
 
@@ -15490,6 +15496,9 @@ msgstr "智能体内存不足。"
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "智能体服务未启动。请重试，或重新启动应用。"
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "智能体已重新开始，没有之前的消息"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "这条评论请求的智能体尚未在这台电脑上设置。"

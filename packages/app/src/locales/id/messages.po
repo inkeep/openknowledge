@@ -3691,6 +3691,9 @@ msgstr "Mengubah peran"
 msgid "Chat history"
 msgstr "Riwayat chat"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "Riwayat chat tidak dapat dimuat. Tutup tab chat ini, lalu buka kembali chat dari Riwayat chat."
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Riwayat chat tidak dapat dimuat. Coba buka kembali chat dari Riwayat chat."
 
@@ -14940,6 +14943,9 @@ msgstr "Berhenti pada batas ukuran."
 msgid "Stopped at the time limit."
 msgstr "Berhenti saat batas waktu tercapai."
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "Dihentikan karena chat ini tidak terbuka di jendela mana pun selama {minutes, plural, other {# menit}}"
+
 msgid "Stopped for an update, then continued"
 msgstr "Dihentikan untuk pembaruan, lalu dilanjutkan"
 
@@ -15490,6 +15496,9 @@ msgstr "Agen kehabisan memori."
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "Layanan agen tidak dimulai. Coba lagi, atau mulai ulang aplikasi."
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "Agen memulai dari awal dan tidak memiliki pesan sebelumnya"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "Agen yang diminta komentar ini belum disiapkan di komputer ini."

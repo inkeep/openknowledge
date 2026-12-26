@@ -212,4 +212,46 @@ describe('ThreadView config value hints', () => {
         .textContent,
     ).toBe('Claude iconOpusHigh');
   });
+
+  test.for([
+    [
+      'session modes',
+      {
+        configOptions: null,
+        modes: {
+          currentModeId: '',
+          availableModes: [
+            { id: 'ask', name: 'Ask' },
+            { id: 'plan', name: 'Plan' },
+          ],
+        },
+      },
+    ],
+    [
+      'a config option',
+      {
+        configOptions: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            category: 'mode',
+            type: 'select',
+            currentValue: '',
+            options: [
+              { value: 'ask', name: 'Ask' },
+              { value: 'plan', name: 'Plan' },
+            ],
+          },
+        ],
+      },
+    ],
+  ] satisfies [string, Partial<ThreadInfo>][])(
+    'the button is named Settings while the mode the agent runs in is not known, offered as %s',
+    ([, offered]) => {
+      render(<ThreadView info={{ ...onDefaultModel('default'), ...offered }} />);
+      expect(screen.getByRole('button', { name: /^Agent settings/ }).textContent).toBe(
+        'Claude iconSettings',
+      );
+    },
+  );
 });

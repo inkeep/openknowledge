@@ -3691,6 +3691,9 @@ msgstr "جارٍ تغيير الدور"
 msgid "Chat history"
 msgstr "سجل الدردشة"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "تعذّر تحميل سجل الدردشة. أغلق علامة تبويب هذه الدردشة، ثم افتح الدردشة مجددًا من سجل الدردشة."
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "تعذّر تحميل سجل الدردشة. حاول فتح الدردشة مجددًا من سجل الدردشة."
 
@@ -14940,6 +14943,9 @@ msgstr "توقف عند حد الحجم."
 msgid "Stopped at the time limit."
 msgstr "توقف عند بلوغ الحد الزمني."
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "توقف لأن هذه الدردشة لم تكن مفتوحة في أي نافذة لمدة {minutes, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}"
+
 msgid "Stopped for an update, then continued"
 msgstr "توقف بسبب تحديث، ثم استُكمل"
 
@@ -15490,6 +15496,9 @@ msgstr "نفدت ذاكرة الوكيل."
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "لم تبدأ خدمة الوكيل. أعد المحاولة أو أعد تشغيل التطبيق."
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "بدأ الوكيل من جديد وليست لديه الرسائل السابقة"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "الوكيل الذي يطلبه هذا التعليق غير مُعَدّ على هذا الجهاز."

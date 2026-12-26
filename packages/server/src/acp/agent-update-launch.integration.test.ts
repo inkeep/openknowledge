@@ -1058,6 +1058,39 @@ describe('Windows Claude cache recovery', () => {
   );
 
   test(
+    'Try again reopens the session once the missing runtime is installed, instead of starting over',
+    async () => {
+      await withWindowsClaudeCache(async (f) => {
+        f.setPin(f.older);
+        f.requireSignIn('session/prompt');
+        const chat = await f.open();
+        expect(await f.settled(chat.threadId)).toBe('ready');
+        const id = f.requests().find((row) => row.method === 'session/new')?.sessionId;
+        f.manager.sendPrompt(chat.threadId, 'retain me');
+        await expect
+          .poll(() => f.manager.getInfo(chat.threadId)?.status, READY_WAIT)
+          .toBe('auth_required');
+        f.setPin(f.current);
+        f.omit(true);
+        expect(await f.settled((await f.open()).threadId)).toBe('ready');
+        await agentUpdatesSettled();
+        f.omit(false);
+        const before = f.requests().length;
+        expect((await f.manager.retryThread(chat.threadId)).status).toBe('ready');
+        expect(f.requests().slice(before)).toMatchObject([
+          { method: 'session/resume', sessionId: id, runtime: null },
+          {
+            method: 'session/resume',
+            sessionId: id,
+            runtime: expect.stringContaining(f.pairedEntry),
+          },
+        ]);
+      });
+    },
+    TEST_TIMEOUT_MS,
+  );
+
+  test(
     'consecutive foreground opens and Retry keep reporting omission until the new version starts',
     async () => {
       await withWindowsClaudeCache(async (f) => {

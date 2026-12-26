@@ -265,6 +265,7 @@ import {
   type TurnRequestId,
   type TurnStop,
   turnCancelRequested,
+  turnStoppedUnwatched,
   type UndeliveredSteerHome,
   undeliveredSteerHome,
 } from './thread-turn-machine.ts';
@@ -339,6 +340,8 @@ const CRASH_REPORT_STATUSES: ReadonlySet<ThreadStatus> = new Set([
 const SIGN_IN_OUTPUT_LINES = 6;
 const RESUME_REPLAY_QUIESCENCE_MS = 300;
 const RESUME_REPLAY_MAX_WAIT_MS = 3_000;
+const SESSION_NOT_FOUND = -32_002;
+const STOPPED_BEFORE_SETTINGS = 'the agent stopped before it had its settings back';
 const RESUME_STALL_AFTER_WINDOW_MS = THREAD_REOPEN_OP_TIMEOUT_MS - DEFAULT_RETRY_REPLY_WITHIN_MS;
 const CONCURRENT_OVERWRITE_REFUSED_CODE = -32009;
 type SavedSessionSettings = Pick<ThreadInfo, 'modes' | 'configOptions'>;
@@ -492,6 +495,8 @@ interface LaunchTicket {
   timedOut: boolean;
 }
 
+type SessionStarter = Pick<StartedAgent, 'agent' | 'init'> & Partial<Pick<StartedAgent, 'session'>>;
+
 interface ThreadRecord {
   info: ThreadInfo;
   unclaimed: boolean;
@@ -503,10 +508,7 @@ interface ThreadRecord {
   agent: AgentSession | null;
   terminalAuthBase: TerminalAuthBase | null;
   sessionId: string | null;
-  sessionBeforeRestart: {
-    sessionId: string | null;
-    resumable: ThreadInfo['resumable'];
-  } | null;
+  sessionReopenFailed: boolean;
   agentSessionId: string;
   events: ThreadEvent[];
   baseSeq: number;
@@ -1104,7 +1106,7 @@ export class AcpThreadManager {
   readonly submissionScope = crypto.randomUUID();
   private readonly createSubmissions = new Map<string, CreateSubmission>();
   private readonly closes = new Map<string, Promise<void>>();
-  private readonly deletes = new Map<string, Promise<unknown>>();
+  private readonly deletes = new Map<string, Promise<boolean>>();
   private readonly reapTimer: ReturnType<typeof setInterval>;
   private readonly maxThreads: number;
   private readonly idleReapMs: number;
@@ -1905,7 +1907,10 @@ export class AcpThreadManager {
 
   unsubscribe(threadId: string, sink: Subscriber): void {
     const t = this.threads.get(threadId);
-    if (t === undefined) return;
+    if (t === undefined) {
+      void this.deletes.get(threadId)?.then((gone) => gone || this.unsubscribe(threadId, sink));
+      return;
+    }
     t.subscribers.delete(sink);
     if (t.subscribers.size === 0 && t.unwatchedSince === null) {
       t.unwatchedSince = Date.now();
@@ -1920,9 +1925,9 @@ export class AcpThreadManager {
     const threadId = 'threadId' in known ? known.threadId : (await known.starting).threadId;
     const deleteAtArrival = this.deletes.get(threadId);
     await Promise.allSettled([this.closes.get(threadId)]);
+    if (!this.threads.has(threadId)) await deleteAtArrival;
     const existing = this.threads.get(threadId);
     if (existing !== undefined) return { ...existing.info };
-    await deleteAtArrival;
     throw new ThreadOpError(
       'unknown-thread',
       'the chat this create made is gone: it was closed with no message, or deleted',
@@ -2193,7 +2198,7 @@ export class AcpThreadManager {
         agent: null,
         terminalAuthBase: null,
         sessionId: null,
-        sessionBeforeRestart: null,
+        sessionReopenFailed: false,
         agentSessionId: threadAgentSessionId(threadId),
         events: [],
         baseSeq: 0,
@@ -3517,7 +3522,7 @@ export class AcpThreadManager {
     };
     let handshake = await connect();
     if (handshake === null) return;
-    let opened = await this.openNewSession(
+    let opened = await this.openChatSession(
       record,
       ticket,
       handshake,
@@ -3531,7 +3536,7 @@ export class AcpThreadManager {
       if (!isCurrentLaunch(record, ticket)) return;
       handshake = await connect(opened);
       if (handshake === null) return;
-      opened = await this.openNewSession(record, ticket, handshake, 'park', consentBudgetMs);
+      opened = await this.openChatSession(record, ticket, handshake, 'park', consentBudgetMs);
     }
     const { launch } = handshake;
     if (opened !== true) {
@@ -3673,16 +3678,146 @@ export class AcpThreadManager {
     return { opened: true, outcome: await (result.answer ?? proceed(result.session)) };
   }
 
+  private async openChatSession(
+    record: ThreadRecord,
+    ticket: LaunchTicket,
+    started: SessionStarter,
+    onAuthRequired: 'park' | 'report',
+    consentBudgetMs: number,
+    launch?: ResolvedLaunch,
+  ): Promise<boolean | 'auth-required' | ResolvedLaunch> {
+    const openNew = () =>
+      this.openNewSession(record, ticket, started, onAuthRequired, consentBudgetMs, launch);
+    const startOver = (cause: string, err?: unknown) => {
+      this.opts.log.warn(
+        {
+          threadId: record.info.threadId,
+          agentId: record.info.agent.id,
+          cause,
+          ...(err === undefined || hasSessionAttachments(record) ? {} : { err }),
+        },
+        '[acp-threads] the agent could not reopen the session of this chat; it starts over',
+      );
+      return openNew();
+    };
+    const { sessionId } = record;
+    if (sessionId === null) return openNew();
+    if (record.sessionReopenFailed) return startOver('failed-before');
+    const { agent, init } = started;
+    const saved = record.settingsBeforeResume ?? {
+      modes: record.info.modes,
+      configOptions: record.info.configOptions,
+    };
+    record.settingsBeforeResume = saved;
+    const opening = await this.openAgentSession(
+      record,
+      ticket,
+      agent,
+      init,
+      {
+        kind: 'saved',
+        sessionId,
+        deadline: this.handshakeDeadline(ticket),
+        replayStallMs: RESUME_STALL_AFTER_WINDOW_MS,
+      },
+      consentBudgetMs,
+      async (session): Promise<boolean | SessionOpenFailure> => {
+        if (!isCurrentLaunch(record, ticket)) return false;
+        const realTry = this.settingsTimeLeft(ticket, session) > 0;
+        try {
+          if (!(await this.restoreSession(record, ticket, agent, session, saved))) return false;
+        } catch (err) {
+          this.abandonTimedOutLaunch(record, ticket);
+          return { kind: 'rejected', err, realTry };
+        }
+        record.settingsBeforeResume = null;
+        record.envNotePending = true;
+        this.transition(record, 'session-resumed');
+        return true;
+      },
+      started.session,
+    );
+    if (opening === 'superseded') return false;
+    const failure = opening.opened ? opening.outcome : opening.failure;
+    if (typeof failure === 'boolean') return failure;
+    restoreSettingsBeforeResume(record);
+    if (ownsLaunchFailure(record, ticket)) {
+      if (failure.kind === 'unsupported' && failure.cause === 'no-resume-capability')
+        return startOver(failure.cause);
+      if (failure.kind === 'rejected') {
+        if (isSessionNotFound(failure.err)) return startOver('session-not-found', failure.err);
+        if (failure.realTry === true) record.sessionReopenFailed = true;
+      }
+    }
+    const reported = await this.reportNewSessionFailure(
+      record,
+      ticket,
+      init,
+      failure,
+      onAuthRequired,
+      launch,
+    );
+    if (typeof reported === 'object') record.sessionReopenFailed = false;
+    return reported;
+  }
+
+  private async restoreSession(
+    t: ThreadRecord,
+    ticket: LaunchTicket,
+    agent: AgentSession,
+    session: OpenedSession,
+    saved: SavedSessionSettings,
+  ): Promise<boolean> {
+    t.sessionId = session.sessionId;
+    const { modes, configOptions } = session;
+    if (modes !== null) t.info.modes = modes;
+    if (configOptions !== null) t.info.configOptions = configOptions;
+    const applying = this.applySessionSettings(t, ticket, agent, {
+      configOptions: Object.fromEntries(
+        (saved.configOptions ?? []).map((option) => [option.id, option.currentValue]),
+      ),
+      mode: saved.modes?.currentModeId,
+      defaultModes: t.projectConfig?.kind === 'safe' ? ['default'] : [],
+      stateUnknown: { configOptions: configOptions === null, mode: modes === null },
+    });
+    const applied = await settleWithin(
+      applying,
+      this.settingsTimeLeft(ticket, session),
+      () => new HandshakeWindowSpentError(),
+    );
+    if (applied === 'superseded') return false;
+    if (!hasLiveConnection(t)) throw new Error(STOPPED_BEFORE_SETTINGS);
+    t.sessionReopenFailed = false;
+    const { refusedMode } = applied;
+    if (refusedMode !== undefined) {
+      if (modes === null && t.info.modes?.currentModeId === refusedMode)
+        t.info.modes = { ...t.info.modes, currentModeId: '' };
+      if (configOptions === null)
+        t.info.configOptions = t.info.configOptions?.map((option) =>
+          option.category === 'mode' && option.currentValue === refusedMode
+            ? ({ ...option, currentValue: '' } as SessionConfigOption)
+            : option,
+        );
+      const stale = staleNewChatSettings({ configOptions: {}, mode: refusedMode }, t.info, true);
+      t.info.newChatSettingsStale = stale.length > 0 ? stale : undefined;
+      this.emitInfo(t);
+    }
+    return true;
+  }
+
+  private settingsTimeLeft({ replyBy }: LaunchTicket, session: OpenedSession): number {
+    if (replyBy === null) return this.handshakeTimeoutMs;
+    return session.method === 'session/load' && session.answeredAt >= replyBy
+      ? RESUME_STALL_AFTER_WINDOW_MS
+      : replyBy - performance.now();
+  }
+
   private async openNewSession(
     record: ThreadRecord,
     ticket: LaunchTicket,
-    {
-      agent,
-      init,
-      session: inputs,
-    }: Pick<StartedAgent, 'agent' | 'init'> & Partial<Pick<StartedAgent, 'session'>>,
-    onAuthRequired: 'park' | 'report' = 'park',
-    consentBudgetMs: number = CONSENT_TIMEOUT_MS,
+    { agent, init, session: inputs }: SessionStarter,
+    onAuthRequired: 'park' | 'report',
+    consentBudgetMs: number,
     launch?: ResolvedLaunch,
   ): Promise<boolean | 'auth-required' | ResolvedLaunch> {
     record.info.availableCommands = null;
@@ -3716,7 +3851,17 @@ export class AcpThreadManager {
     session: OpenedSession,
   ): Promise<boolean> {
     if (!isCurrentLaunch(record, ticket)) return false;
+    const startsOver = record.sessionId !== null;
+    if (startsOver) {
+      const { modes, configOptions } = record.info;
+      this.appendEvent(record, { kind: 'agent_started_over', ts: Date.now() });
+      record.settingsBeforeResume = { modes, configOptions };
+      record.newChatSettings = { configOptions: {}, mode: currentModeId(record.info) || undefined };
+      record.info.modes = null;
+      record.info.configOptions = null;
+    }
     record.sessionId = session.sessionId;
+    record.sessionReopenFailed = false;
     record.info.resumable = resumableFromCapabilities(init);
     record.envNotePending = true;
     if (!record.unclaimed) {
@@ -3744,11 +3889,25 @@ export class AcpThreadManager {
     while (toApply) {
       const saved = record.newChatSettings;
       record.newChatSettings = undefined;
-      if (!(await this.applyNewChatSettings(record, agent, saved, ticket))) return false;
+      const applying = this.applyNewChatSettings(record, agent, saved, ticket);
+      if (startsOver) {
+        await settleWithin(
+          applying,
+          Math.max(this.settingsTimeLeft(ticket, session), RESUME_STALL_AFTER_WINDOW_MS),
+          () => new HandshakeWindowSpentError(),
+        ).catch(() => this.sayStaleSettings(record, saved));
+        if (!isCurrentLaunch(record, ticket)) return false;
+      } else if (!(await applying)) return false;
       toApply = record.newChatSettings !== undefined;
     }
 
     endSessionSettings();
+    if (startsOver && !hasLiveConnection(record)) {
+      restoreSettingsBeforeResume(record);
+      await this.failConnection(record, ticket, new Error(STOPPED_BEFORE_SETTINGS));
+      return false;
+    }
+    record.settingsBeforeResume = null;
     this.transition(record, 'session-opened');
     return true;
   }
@@ -3915,27 +4074,8 @@ export class AcpThreadManager {
         t.info.resumable = resumableFromCapabilities(init);
         const resumeWith = async (session: OpenedSession): Promise<void> => {
           if (!isCurrentLaunch(t, ticket)) throw threadClosedDuring('resume');
-          t.sessionId = session.sessionId;
-          const resumedConfig: Record<string, string | boolean> = Object.fromEntries(
-            (savedSettings.configOptions ?? []).map((option) => [option.id, option.currentValue]),
-          );
-          const resumedModeId = savedSettings.modes?.currentModeId;
-          const { modes, configOptions } = session;
-          if (modes !== null) t.info.modes = modes;
-          if (configOptions !== null) t.info.configOptions = configOptions;
-          const replayRanPastWindow =
-            session.method === 'session/load' && session.answeredAt >= replyBy;
           const resumed = await ticket.openTimeline.time('sessionSettings', () =>
-            settleWithin(
-              this.applySessionSettings(t, ticket, agent, {
-                configOptions: resumedConfig,
-                mode: resumedModeId,
-                defaultModes: t.projectConfig?.kind === 'safe' ? ['default'] : [],
-                stateUnknown: { configOptions: configOptions === null, mode: modes === null },
-              }),
-              replayRanPastWindow ? RESUME_STALL_AFTER_WINDOW_MS : replyBy - performance.now(),
-              () => new HandshakeWindowSpentError(),
-            ),
+            this.restoreSession(t, ticket, agent, session, savedSettings),
           );
           if (!resumed) throw threadClosedDuring('resume');
           t.cwdBeforeResume = null;
@@ -4063,15 +4203,11 @@ export class AcpThreadManager {
       prepared.cloudMcp(openTimeline),
       replyBy,
     );
-    t.sessionBeforeRestart = {
-      sessionId: t.sessionId,
-      resumable: t.info.resumable,
-    };
     try {
       this.launches.rereadLoginShellPath();
       this.launches.installs.forget(t.info.agent);
       this.logTurnCancelled(t);
-      await this.teardownFailedAgent(t);
+      await this.stopFailedAgent(t);
       t.info.agent = agentInfo;
       t.stderrTail = [];
       this.endAbandonedTurn(t);
@@ -4095,9 +4231,7 @@ export class AcpThreadManager {
       throw new ThreadOpError('spawn-failed', lastFailureMessage(t) ?? 'the agent failed to start');
     } finally {
       ticket.replyBy = null;
-      const restored = this.threads.has(threadId) && this.endRestart(t);
       this.leaveRestart(t);
-      if (restored) this.emitInfo(t);
     }
   }
 
@@ -4108,10 +4242,7 @@ export class AcpThreadManager {
         restart: t.restart,
         signingIn: t.authInFlight,
         status: t.info.status,
-        session:
-          t.sessionId !== null && hasLiveConnection(t) && t.turn.kind !== 'agent-gone'
-            ? 'open'
-            : 'none',
+        session: hasOpenSession(t) && t.turn.kind !== 'agent-gone' ? 'open' : 'none',
       },
       command,
     );
@@ -4171,7 +4302,7 @@ export class AcpThreadManager {
       }
       if (isThreadClosed(t)) throw threadClosedDuring('sign-in');
       if (connectionOf(t) !== conn) throw threadRestartedDuringSignIn();
-      const opened = await this.openNewSession(
+      const opened = await this.openChatSession(
         t,
         ticket,
         { agent, init },
@@ -4203,9 +4334,9 @@ export class AcpThreadManager {
       }
       if (opened !== true) {
         if (isThreadClosed(t)) throw threadClosedDuring('sign-in');
-        if (!isCurrentLaunch(t, ticket)) throw threadRestartedDuringSignIn();
+        if (!ownsLaunchFailure(t, ticket)) throw threadRestartedDuringSignIn();
         throw new ThreadOpError(
-          'not-ready',
+          'spawn-failed',
           lastFailureMessage(t) ?? `${t.info.agent.name} still couldn't start a conversation`,
         );
       }
@@ -4882,8 +5013,9 @@ export class AcpThreadManager {
 
   private endAbandonedTurn(t: ThreadRecord): void {
     if (t.turn.kind === 'idle') return;
+    const before = t.turn;
     this.stepTurn(t, { kind: 'abandoned' });
-    this.appendEvent(t, { kind: 'turn_ended', stopReason: 'cancelled', ts: Date.now() });
+    this.appendTurnEnd(t, before, 'cancelled');
     this.turnEndedDuringUpdate(t, 'abandoned');
   }
 
@@ -5016,7 +5148,7 @@ export class AcpThreadManager {
       echo: true,
     },
   ): void {
-    if (t.sessionId === null || !hasLiveConnection(t) || t.agent === null) {
+    if (t.sessionId === null || t.agent === null || !hasOpenSession(t)) {
       throw noLiveSession();
     }
     const sessionId = t.sessionId;
@@ -5227,6 +5359,17 @@ export class AcpThreadManager {
     return true;
   }
 
+  private appendTurnEnd(t: ThreadRecord, before: ThreadTurnState, stopReason: StopReason): void {
+    this.appendEvent(t, {
+      kind: 'turn_ended',
+      stopReason,
+      ...(stopReason === 'cancelled' && turnStoppedUnwatched(before)
+        ? { unwatchedMs: this.unwatchedTurnCancelMs }
+        : {}),
+      ts: Date.now(),
+    });
+  }
+
   private finishTurn(
     t: ThreadRecord,
     agent: AgentSession,
@@ -5234,9 +5377,9 @@ export class AcpThreadManager {
     stop: TurnStop,
   ): void {
     const stopReason = stop.kind === 'stopped' ? stop.stopReason : 'cancelled';
-    this.appendEvent(t, { kind: 'turn_ended', stopReason, ts: Date.now() });
+    this.appendTurnEnd(t, before, stopReason);
     this.turnEndedDuringUpdate(t, stopReason === 'cancelled' ? 'cancelled' : 'finished');
-    const live = t.sessionId !== null && hasLiveConnection(t);
+    const live = hasOpenSession(t);
     if (before.kind === 'steering') {
       if (this.heldForUpdate) {
         this.holdAtQueueHead(t, before.steer);
@@ -5381,6 +5524,7 @@ export class AcpThreadManager {
         throw new ThreadOpError('not-ready', `invalid value for ${configId}`);
       }
       return this.saveArchivedChoice(t, (info) => ({
+        modes: modesAfterPick(info, configId, value),
         configOptions: (info.configOptions ?? []).map((o) =>
           o.id === configId ? ({ ...o, currentValue: value } as SessionConfigOption) : o,
         ),
@@ -5396,6 +5540,7 @@ export class AcpThreadManager {
           (option) => option.id === configId && option.currentValue === value,
         );
         if (applied !== undefined) {
+          t.info.modes = modesAfterPick(t.info, configId, value);
           clearStale(t.info, (item) =>
             item.kind === 'mode'
               ? applied.category === 'mode'
@@ -5425,14 +5570,18 @@ export class AcpThreadManager {
       mode: saved?.mode,
       defaultModes: record.defaultModes,
     };
-    if (!(await this.applySessionSettings(record, ticket, agent, settings))) return false;
-    if (saved === undefined) return true;
-    const stale = staleNewChatSettings(saved, record.info, record.info.contextWindow !== undefined);
-    if (stale.length > 0 || record.info.newChatSettingsStale !== undefined) {
-      record.info.newChatSettingsStale = stale.length > 0 ? stale : undefined;
-      this.emitInfo(record);
-    }
+    if ((await this.applySessionSettings(record, ticket, agent, settings)) === 'superseded')
+      return false;
+    this.sayStaleSettings(record, saved);
     return true;
+  }
+
+  private sayStaleSettings(record: ThreadRecord, saved: ResolvedNewChatSettings | undefined): void {
+    if (saved === undefined) return;
+    const stale = staleNewChatSettings(saved, record.info, record.info.contextWindow !== undefined);
+    if (stale.length === 0 && record.info.newChatSettingsStale === undefined) return;
+    record.info.newChatSettingsStale = stale.length > 0 ? stale : undefined;
+    this.emitInfo(record);
   }
 
   private async applySessionSettings(
@@ -5440,27 +5589,34 @@ export class AcpThreadManager {
     ticket: LaunchTicket,
     agent: AgentSession,
     { configOptions, mode, defaultModes = [], stateUnknown }: SessionSettings,
-  ): Promise<boolean> {
+  ): Promise<{ readonly refusedMode?: string } | 'superseded'> {
     if (mode === undefined || !offersMode(record.info, mode)) {
       await this.applyDefaultMode(record, ticket, agent, defaultModes);
-      if (!isCurrentLaunch(record, ticket)) return false;
+      if (!isCurrentLaunch(record, ticket)) return 'superseded';
     }
+    let refusedOption: string | undefined;
     if (Object.keys(configOptions).length > 0) {
-      await this.applyInitialConfig(
+      const rejected = await this.applyInitialConfig(
         record,
         ticket,
         agent,
         configOptions,
         stateUnknown?.configOptions,
       );
-      if (!isCurrentLaunch(record, ticket)) return false;
+      if (!isCurrentLaunch(record, ticket)) return 'superseded';
+      refusedOption = refusedModeOption(record.info, configOptions, rejected);
     }
-    if (mode !== undefined) {
-      const answer = await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
-      if (answer === 'refused' && isCurrentLaunch(record, ticket))
-        await this.applyDefaultMode(record, ticket, agent, defaultModes, stateUnknown?.mode);
-    }
-    return isCurrentLaunch(record, ticket);
+    const answer =
+      mode === undefined
+        ? undefined
+        : await this.applyInitialMode(record, ticket, agent, mode, stateUnknown?.mode);
+    if (answer === 'refused' && isCurrentLaunch(record, ticket))
+      await this.applyDefaultMode(record, ticket, agent, defaultModes, stateUnknown?.mode);
+    if (!isCurrentLaunch(record, ticket)) return 'superseded';
+    if (answer === 'refused') return { refusedMode: mode };
+    return refusedOption === undefined || refusedOption === mode
+      ? {}
+      : { refusedMode: refusedOption };
   }
 
   private async applyDefaultMode(
@@ -5489,7 +5645,7 @@ export class AcpThreadManager {
     agent: AgentSession,
     config: Readonly<Record<string, string | boolean>>,
     sessionStateUnknown = false,
-  ): Promise<void> {
+  ): Promise<ReadonlySet<string>> {
     let applied = false;
     const rejected = new Set<string>();
     const findOption = (id: string) => (record.info.configOptions ?? []).find((o) => o.id === id);
@@ -5506,7 +5662,7 @@ export class AcpThreadManager {
         if (!initialConfigValueValid(option, value)) continue;
         try {
           const response = await agent.setConfigOption(configId, value);
-          if (!isCurrentLaunch(record, ticket)) return;
+          if (!isCurrentLaunch(record, ticket)) return rejected;
           record.info.configOptions = response.configOptions;
           rejected.delete(configId);
           applied = true;
@@ -5518,7 +5674,7 @@ export class AcpThreadManager {
             '[acp-threads] initial config apply attempt failed',
           );
         }
-        if (!isCurrentLaunch(record, ticket)) return;
+        if (!isCurrentLaunch(record, ticket)) return rejected;
       }
       if (!changed) break;
       pending = Object.entries(config).filter(
@@ -5555,6 +5711,7 @@ export class AcpThreadManager {
       );
     }
     if (applied) this.emitInfo(record);
+    return rejected;
   }
 
   private async applyInitialMode(
@@ -5763,12 +5920,19 @@ export class AcpThreadManager {
     const t = this.mustGet(threadId);
     this.admit(t, 'delete');
     this.closes.delete(threadId);
-    const savedFiles = this.removeFromRosterAndDisk(t);
+    const watching = [...t.subscribers];
+    const savedFiles = this.removeFromRosterAndDisk(t).then((savedLog) => {
+      if (savedLog === 'deleted') return;
+      this.threads.set(threadId, t);
+      for (const sink of watching) t.subscribers.add(sink);
+      this.emitInfo(t);
+      throw new ThreadOpError('not-ready', "This chat's saved data could not be removed.");
+    });
     const cleanedUp = savedFiles.then(() => this.opts.onSessionEnd?.(threadId, t.cwd));
     const cleanup = Promise.allSettled([cleanedUp]).then(([outcome]) => outcome);
     const filesRemoved = cleanup.then(() =>
       savedFiles.then(
-        (savedLog) => savedLog === 'deleted',
+        () => true,
         () => false,
       ),
     );
@@ -5806,7 +5970,7 @@ export class AcpThreadManager {
     if (savedLog !== 'deleted') {
       this.opts.log.error(
         { threadId, savedLog },
-        '[acp-threads] the chat is gone from this session but the removal of its saved files was incomplete, so it can return after a restart',
+        '[acp-threads] the saved data of a chat could not be removed',
       );
     }
     return savedLog;
@@ -6458,30 +6622,13 @@ export class AcpThreadManager {
     }
     this.failPendingConsents(record);
     this.transition(record, 'launch-failed', message, failure);
-    if (ownsLaunchFailure(record, ticket)) await this.teardownFailedAgent(record);
-  }
-
-  private async teardownFailedAgent(t: ThreadRecord): Promise<void> {
-    t.sessionId = null;
-    t.info.resumable = false;
-    await this.stopFailedAgent(t);
+    if (ownsLaunchFailure(record, ticket)) await this.stopFailedAgent(record);
   }
 
   private leaveRestart(t: ThreadRecord): void {
     if (t.restart === 'idle') return;
     t.restart = 'idle';
     if (this.threads.has(t.info.threadId)) this.threadsChanged();
-  }
-
-  private endRestart(t: ThreadRecord): boolean {
-    const previous = t.sessionBeforeRestart;
-    t.sessionBeforeRestart = null;
-    if (previous === null || t.sessionId !== null) return false;
-    if (isThreadClosed(t)) {
-      t.sessionId = previous.sessionId;
-      t.info.resumable = previous.resumable;
-    }
-    return true;
   }
 
   private async stopFailedAgent(t: ThreadRecord): Promise<void> {
@@ -6556,17 +6703,14 @@ export class AcpThreadManager {
       savedLog,
       ...info
     } = current;
-    const restarting = t.sessionId === null ? t.sessionBeforeRestart : null;
     const afterUpdate = this.afterUpdateOf(t);
-    const persistedInfo = { ...info, ...t.settingsBeforeResume };
     return {
       ...(savedLog === undefined
         ? {}
         : { savedLogFailure: { reason: savedLog.reason, since: savedLog.since } }),
       version: 1,
-      info:
-        restarting === null ? persistedInfo : { ...persistedInfo, resumable: restarting.resumable },
-      sessionId: t.sessionId ?? restarting?.sessionId ?? null,
+      info: { ...info, ...t.settingsBeforeResume },
+      sessionId: t.sessionId,
       cwd: t.cwdBeforeResume ?? t.cwd,
       ...(this.opts.threadOwner === undefined ? {} : { owner: this.opts.threadOwner }),
       agentRef: t.agentRef,
@@ -6699,6 +6843,7 @@ export class AcpThreadManager {
           { threadId: t.info.threadId, unwatchedFor },
           '[acp-threads] force-closing unwatched turn that ignored cancel',
         );
+        this.stepTurn(t, { kind: 'unwatched' });
         this.closeThread(t.info.threadId).catch((err: unknown) => {
           this.opts.log.error(
             { err, threadId: t.info.threadId },
@@ -6826,7 +6971,7 @@ function rehydratedRecord(meta: PersistedThreadMeta, globalDir: string | null): 
     agent: null,
     terminalAuthBase: null,
     sessionId: meta.sessionId,
-    sessionBeforeRestart: null,
+    sessionReopenFailed: false,
     agentSessionId: threadAgentSessionId(meta.info.threadId),
     events: [],
     baseSeq: meta.info.lastSeq + 1,
@@ -6987,6 +7132,29 @@ function routeFailureNote(failures: readonly RouteFailure[]): string {
 
 function contextFingerprint(context: readonly string[]): string {
   return createHash('sha256').update(JSON.stringify(context)).digest('hex');
+}
+
+function modesAfterPick(
+  info: Pick<ThreadInfo, 'modes' | 'configOptions'>,
+  configId: string,
+  value: string | boolean,
+): ThreadInfo['modes'] {
+  const { modes } = info;
+  const option = (info.configOptions ?? []).find((o) => o.id === configId);
+  const picked = modes?.availableModes.find((mode) => mode.id === value);
+  if (modes == null || option?.category !== 'mode' || picked === undefined) return modes;
+  return { ...modes, currentModeId: picked.id };
+}
+
+function refusedModeOption(
+  info: Pick<ThreadInfo, 'configOptions'>,
+  wanted: SessionSettings['configOptions'],
+  rejected: ReadonlySet<string>,
+): string | undefined {
+  const option = (info.configOptions ?? []).find((o) => o.category === 'mode');
+  if (option === undefined || !rejected.has(option.id)) return undefined;
+  const value = wanted[option.id];
+  return typeof value === 'string' ? value : undefined;
 }
 
 function offersMode(info: Pick<ThreadInfo, 'modes' | 'configOptions'>, modeId: string): boolean {
@@ -7210,9 +7378,17 @@ function connectionOf(t: ThreadRecord): ClientConnection | null {
   return t.agent?.conn ?? null;
 }
 
+function isSessionNotFound(err: unknown): boolean {
+  return err instanceof RequestError && err.code === SESSION_NOT_FOUND;
+}
+
 function hasLiveConnection(t: ThreadRecord): boolean {
   const conn = connectionOf(t);
   return conn !== null && !conn.signal.aborted;
+}
+
+function hasOpenSession(t: ThreadRecord): boolean {
+  return t.agent !== null && t.agent.sessionId !== null && hasLiveConnection(t);
 }
 
 function withCurrentQueue(answer: ThreadInfo, t: ThreadRecord): ThreadInfo {

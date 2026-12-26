@@ -1646,11 +1646,12 @@ describe('ThreadView retry', () => {
     expect(notices[0]?.textContent).not.toContain("couldn't start");
   });
 
-  test('a sign-in cut short by the agent stopping opens no toast, since the crash card explains it', async () => {
+  test.for([
+    ['the agent stopping', 'agent-exited'],
+    ['the chat not starting', 'spawn-failed'],
+  ])('a sign-in cut short by %s opens no toast, since the chat shows it', async ([, code]) => {
     const toastWrites = await observeToastWrites();
-    authenticateResult = Promise.reject(
-      Object.assign(new Error('connection closed'), { code: 'agent-exited' }),
-    );
+    authenticateResult = Promise.reject(Object.assign(new Error('connection closed'), { code }));
     model = makeModel({
       turnActive: false,
       items: [

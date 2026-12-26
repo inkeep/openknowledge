@@ -178,7 +178,7 @@ export class ThreadPersistenceStore {
     event: ThreadSavedLogEvent,
   ): ThreadSavedLogStep {
     const { step, next } = stepThreadSavedLog(entry.state, event);
-    if (step.kind === 'move') {
+    if (step.kind === 'move' || step.kind === 'go-back') {
       const now = Date.now();
       reportAcpTransition(this.log, 'saved_log', {
         threadId,
@@ -539,20 +539,22 @@ export class ThreadPersistenceStore {
     entry: SavedLogEntry,
   ): Promise<ThreadSavedLogStateKind> {
     await entry.tail;
-    const paths = [this.eventsPath(threadId), this.metaPath(threadId)];
-    const results = await Promise.allSettled(paths.map((p) => tracedRm(p, { force: true })));
-    for (const [i, result] of results.entries()) {
-      if (result.status === 'rejected') {
-        this.log.warn(
-          { err: result.reason, threadId, path: paths[i] },
-          '[acp-persist] thread file removal failed',
-        );
-      }
-    }
-    const removed = results.every((result) => result.status === 'fulfilled');
+    const removed =
+      (await this.removeFile(threadId, this.metaPath(threadId))) &&
+      (await this.removeFile(threadId, this.eventsPath(threadId)));
     if (removed) this.homeByThread.delete(threadId);
     this.step(threadId, entry, { kind: removed ? 'removed' : 'remove-failed' });
     return entry.state.kind;
+  }
+
+  private async removeFile(threadId: string, path: string): Promise<boolean> {
+    try {
+      await tracedRm(path, { force: true });
+      return true;
+    } catch (err) {
+      this.log.warn({ err, threadId, path }, '[acp-persist] thread file removal failed');
+      return false;
+    }
   }
 
   private async forEachCompleteLine(

@@ -3693,6 +3693,9 @@ msgstr "Изменение роли"
 msgid "Chat history"
 msgstr "История чатов"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "Не удалось загрузить историю чата. Закройте вкладку этого чата, затем снова откройте чат из раздела «История чатов»."
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Не удалось загрузить историю чата. Попробуйте снова открыть чат из раздела «История чатов»."
 
@@ -14942,6 +14945,9 @@ msgstr "Запись остановлена: достигнут лимит ра�
 msgid "Stopped at the time limit."
 msgstr "Запись остановлена: достигнут лимит времени."
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "Остановлено: этот чат не был открыт ни в одном окне {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}}"
+
 msgid "Stopped for an update, then continued"
 msgstr "Остановлено для обновления, затем продолжено"
 
@@ -15492,6 +15498,9 @@ msgstr "Агенту не хватило памяти."
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "Служба агентов не запустилась. Повторите попытку или перезапустите приложение."
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "Агент начал заново, и предыдущих сообщений у него нет"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "Агент, запрошенный в этом комментарии, не настроен на этом компьютере."

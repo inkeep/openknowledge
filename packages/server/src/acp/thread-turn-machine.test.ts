@@ -19,6 +19,7 @@ import {
   type ThreadTurnStateKind,
   type TurnStop,
   turnCancelRequested,
+  turnStoppedUnwatched,
   type UndeliveredSteerHome,
   undeliveredSteerHome,
 } from './thread-turn-machine.ts';
@@ -35,11 +36,18 @@ const refused = (refusal: ThreadTurnRefusal): Expected => ({ refused: refusal })
 const ends = (stop: TurnStop): Expected => ({ ends: stop });
 
 const live = { startedAt: 1_000, open: new Set([PROMPT]), stop: null };
+const stoppedByPerson = { ...live, stoppedUnwatched: false };
 const joined = { startedAt: 1_000, open: new Set([PROMPT, JOINING]), stop: null };
 const running: ThreadTurnState = { kind: 'running', ...live };
 const cancelling: ThreadTurnState = { kind: 'cancelling', ...live };
+const stopped: ThreadTurnState = { kind: 'cancelling', ...stoppedByPerson };
 const steering: ThreadTurnState = { kind: 'steering', ...live, steer: replacement };
-const unwatched: ThreadTurnState = { kind: 'unwatched-cancel-sent', ...live };
+const unwatched: ThreadTurnState = {
+  kind: 'unwatched-cancel-sent',
+  ...live,
+  stoppedUnwatched: true,
+};
+const unwatchedAfterCancel: ThreadTurnState = { ...unwatched, stoppedUnwatched: false };
 const idle: ThreadTurnState = { kind: 'idle' };
 const agentGone: ThreadTurnState = { kind: 'agent-gone', ...live };
 
@@ -91,12 +99,12 @@ const EXPECTED: Record<ThreadTurnEventKind, Record<ThreadTurnStateKind, Expected
   },
   stop: {
     idle: refused('no-turn'),
-    running: moves(cancelling),
-    stalled: moves(cancelling),
-    cancelling: stays,
-    steering: moves(cancelling),
+    running: moves(stopped),
+    stalled: moves(stopped),
+    cancelling: moves(stopped),
+    steering: moves(stopped),
     'unwatched-cancel-sent': stays,
-    'agent-gone': moves(cancelling),
+    'agent-gone': moves(stopped),
   },
   steer: {
     idle: refused('no-turn'),
@@ -120,8 +128,8 @@ const EXPECTED: Record<ThreadTurnEventKind, Record<ThreadTurnStateKind, Expected
     idle: refused('no-turn'),
     running: moves(unwatched),
     stalled: moves(unwatched),
-    cancelling: moves(unwatched),
-    steering: moves(unwatched),
+    cancelling: moves(unwatchedAfterCancel),
+    steering: moves(unwatchedAfterCancel),
     'unwatched-cancel-sent': stays,
     'agent-gone': moves(unwatched),
   },
@@ -308,6 +316,25 @@ describe('thread turn machine', () => {
       state = stepThreadTurn(state, EVENTS[event]).next;
       expect(state).toMatchObject({ startedAt: 5_000 });
     }
+  });
+
+  test.each<{ path: ThreadTurnEventKind[]; unwatched: boolean }>([
+    { path: ['unwatched'], unwatched: true },
+    { path: ['unwatched', 'watched'], unwatched: true },
+    { path: ['unwatched', 'watched', 'steer'], unwatched: true },
+    { path: ['unwatched', 'watched', 'steer', 'steer-stalled'], unwatched: true },
+    { path: ['unwatched', 'watched', 'stop'], unwatched: false },
+    { path: ['stop'], unwatched: false },
+    { path: ['stop', 'unwatched'], unwatched: false },
+    { path: ['stop', 'unwatched', 'watched'], unwatched: false },
+    { path: ['steer', 'unwatched'], unwatched: false },
+    { path: ['steer', 'steer-stalled', 'unwatched'], unwatched: false },
+  ])('after $path the turn counts as stopped for being unwatched: $unwatched', (row) => {
+    const end = row.path.reduce<ThreadTurnState>(
+      (state, event) => stepThreadTurn(state, EVENTS[event]).next,
+      STATES.running,
+    );
+    expect(turnStoppedUnwatched(end)).toBe(row.unwatched);
   });
 
   test('only a turn the agent was asked to stop counts as cancelled when it ends', () => {

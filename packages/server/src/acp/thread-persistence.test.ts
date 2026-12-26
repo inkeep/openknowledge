@@ -419,18 +419,17 @@ describe('ThreadPersistenceStore saved log lifecycle', () => {
     expect(store.savedLogState(T1)).toEqual({ kind: 'deleted' });
   });
 
-  test('a delete whose files cannot be removed ends delete-failed instead of deleted', async () => {
+  test('a delete whose meta cannot be removed keeps the history and goes on saving', async () => {
     const store = await makeStore();
     store.appendEvents(T1, [ev(0)]);
     await store.whenIdle(T1);
     mkdirSync(store.metaPath(T1));
     writeFileSync(join(store.metaPath(T1), 'blocker'), '');
 
-    expect(await store.delete(T1)).toBe('delete-failed');
-    expect(store.savedLogState(T1)).toEqual({ kind: 'delete-failed' });
+    expect(await store.delete(T1)).toBe('open');
     store.appendEvents(T1, [ev(1)]);
     await store.whenIdle(T1);
-    expect(existsSync(store.eventsPath(T1))).toBe(false);
+    expect((await store.resolveEventLog(T1)).count).toBe(2);
   });
 
   test('a failed append breaks the saved log under a named reason, tells its owner once and stops later appends', async () => {
@@ -695,7 +694,7 @@ describe('ThreadPersistenceStore global dir + legacy fallback', () => {
     expect((await store.resolveEventLog(TL)).count).toBe(0);
   });
 
-  test("a delete retried after its files could not be removed still removes them from the thread's own folder", async () => {
+  test('a delete retried after its meta could not be removed still removes the thread from its own folder', async () => {
     const global = tmp();
     const legacy = tmp();
     const cwd = realpathSync(tmp());
@@ -708,17 +707,16 @@ describe('ThreadPersistenceStore global dir + legacy fallback', () => {
     await store.init();
     expect((await store.scan()).map((m) => m.info.threadId)).toContain(TL);
     const legacyEvents = join(legacy, 'threads', `${TL}.ndjson`);
-    rmSync(legacyEvents);
-    mkdirSync(legacyEvents);
-    writeFileSync(join(legacyEvents, 'blocker'), '');
+    const legacyMeta = join(legacy, 'threads', `${TL}.meta.json`);
+    rmSync(legacyMeta);
+    mkdirSync(legacyMeta);
+    writeFileSync(join(legacyMeta, 'blocker'), '');
 
-    expect(await store.delete(TL)).toBe('delete-failed');
-    rmSync(legacyEvents, { recursive: true });
-    writeFileSync(legacyEvents, '{}\n');
+    expect(await store.delete(TL)).toBe('open');
+    rmSync(legacyMeta, { recursive: true });
 
     expect(await store.delete(TL)).toBe('deleted');
     expect(existsSync(legacyEvents)).toBe(false);
-    expect(existsSync(join(legacy, 'threads', `${TL}.meta.json`))).toBe(false);
   });
 
   test('new threads write to the global primary dir', async () => {

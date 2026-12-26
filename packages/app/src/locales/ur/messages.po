@@ -3691,6 +3691,9 @@ msgstr "کردار تبدیل کیا جا رہا ہے"
 msgid "Chat history"
 msgstr "چیٹ کی سرگزشت"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "چیٹ کی سرگزشت لوڈ نہیں ہو سکی۔ اس چیٹ کا ٹیب بند کریں، پھر چیٹ کی سرگزشت سے چیٹ دوبارہ کھولیں۔"
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "چیٹ کی سرگزشت لوڈ نہیں ہو سکی۔ چیٹ کی سرگزشت سے چیٹ دوبارہ کھولنے کی کوشش کریں۔"
 
@@ -14940,6 +14943,9 @@ msgstr "سائز کی حد پر رک گئی۔"
 msgid "Stopped at the time limit."
 msgstr "وقت کی حد پوری ہونے پر رک گئی۔"
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "روک دیا گیا کیونکہ یہ چیٹ {minutes, plural, one {# منٹ} other {# منٹ}} تک کسی ونڈو میں کھلی نہیں تھی"
+
 msgid "Stopped for an update, then continued"
 msgstr "اپ ڈیٹ کے لیے روکا گیا، پھر جاری رکھا گیا"
 
@@ -15490,6 +15496,9 @@ msgstr "ایجنٹ کی میموری ختم ہو گئی۔"
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "ایجنٹ سروس شروع نہیں ہوئی۔ دوبارہ کوشش کریں، یا ایپ دوبارہ شروع کریں۔"
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "ایجنٹ نے نئے سرے سے آغاز کیا ہے اور اس کے پاس پچھلے پیغامات نہیں ہیں"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "اس تبصرے میں مانگا گیا ایجنٹ اس کمپیوٹر پر سیٹ اپ نہیں ہے۔"

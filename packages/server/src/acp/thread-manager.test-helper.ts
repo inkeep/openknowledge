@@ -323,7 +323,10 @@ process.stdin.on('data', (chunk) => {
       if (msg.params.configId === 'model') modelValue = msg.params.value;
       reply({ configOptions: configOptions() });
     } else if (msg.method === 'session/set_mode') {
-      if (!modeState().availableModes.some((m) => m.id === msg.params.modeId)) {
+      if (
+        msg.params.modeId === process.env.FAKE_REFUSED_MODE ||
+        !modeState().availableModes.some((m) => m.id === msg.params.modeId)
+      ) {
         replyErr(-32602, 'unknown mode');
       } else {
         modeValue = msg.params.modeId;
@@ -401,6 +404,7 @@ const RESUMABLE_AGENT_SWITCHES_OFF: Readonly<Record<string, string>> = {
   FAKE_MODEL_AFTER_OPEN: '',
   FAKE_MODES: '',
   FAKE_PID_FILE: '',
+  FAKE_REFUSED_MODE: '',
   FAKE_RESUME_DELAY_MS: '',
   FAKE_SESSION_ERROR: '',
   FAKE_SESSION_ERROR_METHOD: '',

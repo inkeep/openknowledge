@@ -11,6 +11,7 @@ import {
 
 type Expected =
   | { readonly moves: ThreadSavedLogState }
+  | { readonly goesBackTo: ThreadSavedLogState }
   | { readonly stays: true }
   | { readonly refused: ThreadSavedLogRefusal };
 
@@ -24,42 +25,36 @@ const EXPECTED: Record<ThreadSavedLogEventKind, Record<ThreadSavedLogStateKind, 
     broken: refused('log-broken'),
     deleting: refused('deleting'),
     deleted: refused('deleted'),
-    'delete-failed': refused('delete-failed'),
   },
   'write-meta': {
     open: stays,
     broken: stays,
     deleting: refused('deleting'),
     deleted: refused('deleted'),
-    'delete-failed': refused('delete-failed'),
   },
   'append-failed': {
     open: moves({ kind: 'broken', failure: diskFull }),
     broken: stays,
     deleting: stays,
     deleted: stays,
-    'delete-failed': stays,
   },
   delete: {
-    open: moves({ kind: 'deleting' }),
-    broken: moves({ kind: 'deleting' }),
+    open: moves({ kind: 'deleting', before: STATES.open }),
+    broken: moves({ kind: 'deleting', before: STATES.broken }),
     deleting: stays,
     deleted: stays,
-    'delete-failed': moves({ kind: 'deleting' }),
   },
   removed: {
     open: refused('not-deleting'),
     broken: refused('not-deleting'),
     deleting: moves({ kind: 'deleted' }),
     deleted: refused('not-deleting'),
-    'delete-failed': refused('not-deleting'),
   },
   'remove-failed': {
     open: refused('not-deleting'),
     broken: refused('not-deleting'),
-    deleting: moves({ kind: 'delete-failed' }),
+    deleting: { goesBackTo: STATES.broken },
     deleted: refused('not-deleting'),
-    'delete-failed': refused('not-deleting'),
   },
 };
 
@@ -88,6 +83,9 @@ describe('thread saved log machine', () => {
         } else if ('stays' in expected) {
           expect(step).toEqual({ kind: 'stay' });
           expect(next).toBe(before);
+        } else if ('goesBackTo' in expected) {
+          expect(step).toEqual({ kind: 'go-back' });
+          expect(next).toBe(expected.goesBackTo);
         } else {
           expect(step).toEqual({ kind: 'move', to: expected.moves.kind });
           expect(next).toEqual(expected.moves);

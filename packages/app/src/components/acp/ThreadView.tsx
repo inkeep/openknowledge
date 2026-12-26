@@ -433,8 +433,12 @@ function describeFailure(err: unknown, agentName: string): string {
     : `${threadInstallFailureCopy(installReason, agentName)} ${startFailureExplanation({ reason: 'connect', installReason }) ?? errorText(err)}`;
 }
 
-function isAgentExitedError(err: unknown): boolean {
-  return err instanceof Error && 'code' in err && err.code === 'agent-exited';
+function isSignInFailureShownInThread(err: unknown): boolean {
+  return (
+    err instanceof Error &&
+    'code' in err &&
+    (err.code === 'agent-exited' || err.code === 'spawn-failed')
+  );
 }
 
 function isRetryFailureShownInThread(err: unknown): boolean {
@@ -509,6 +513,9 @@ type ChooseOpen = (itemId: string, part: DisclosurePart, open: boolean) => void;
 
 type ScrollApi = ReturnType<typeof useMessageScroller>;
 
+const hasRoomBelow = (viewport: HTMLDivElement): boolean =>
+  viewport.querySelector('[data-message-scroller-spacer]:not([hidden])') !== null;
+
 const holdStill = (
   viewportRef: RefObject<HTMLDivElement | null>,
   scrollApiRef: RefObject<ScrollApi | null>,
@@ -523,8 +530,7 @@ const holdStill = (
     return;
   }
   const top = keepStill.getBoundingClientRect().top;
-  const spacerShowing =
-    viewport.querySelector('[data-message-scroller-spacer]:not([hidden])') !== null;
+  const spacerShowing = hasRoomBelow(viewport);
   flushSync(change);
   const heldScrollTop = viewport.scrollTop + keepStill.getBoundingClientRect().top - top;
   if (!spacerShowing && heldScrollTop >= viewport.scrollHeight - viewport.clientHeight - 1) {
@@ -1421,6 +1427,23 @@ export function ThreadView({
   const releaseSendFollow = useEffectEvent(() => {
     releaseMessageStartedFollow(threadAgentSessionId(info.threadId));
   });
+
+  const questionSeq = model?.items.findLast(
+    (item) => item.kind === 'message' && item.role === 'user',
+  )?.seq;
+  const liveQuestionSeq =
+    questionSeq !== undefined && questionSeq > (state?.replayThroughSeq ?? Number.POSITIVE_INFINITY)
+      ? questionSeq
+      : null;
+  useEffect(() => {
+    if (liveQuestionSeq === null) return;
+    const frame = requestAnimationFrame(() => {
+      const viewport = transcriptViewport.current;
+      if (viewport === null || viewport.clientHeight === 0 || hasRoomBelow(viewport)) return;
+      scrollApiRef.current?.scrollToEnd();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [liveQuestionSeq]);
 
   useEffect(() => {
     if (turnActive && !prevTurnActiveRef.current) {
@@ -3094,9 +3117,9 @@ function AgentSettingsPopover({
     speed: speedOption,
   } = composerSettingsParts(configOptions);
   const triggerText =
-    primarySelect !== undefined
+    (primarySelect !== undefined
       ? selectOptionHeaderText(info.agent.id, primarySelect)
-      : (legacyModeName ?? t`Settings`);
+      : legacyModeName) || t`Settings`;
   const effortText =
     effortSelect !== undefined && effortSelect.currentValue !== AGENT_DEFAULT_VALUE
       ? selectOptionHeaderText(info.agent.id, effortSelect)
@@ -3505,19 +3528,25 @@ function ThreadItem({
     case 'agent_notice':
       return <AgentNoticeCard item={item} />;
     case 'divider':
-      return <ThreadDivider />;
+      return <ThreadDivider label={item.label} />;
   }
 }
 
-function ThreadDivider(): ReactNode {
+function ThreadDivider({
+  label,
+}: Pick<Extract<RenderedItem, { kind: 'divider' }>, 'label'>): ReactNode {
   const { t } = useLingui();
+  const text = {
+    'continued-after-update': t`Stopped for an update, then continued`,
+    'agent-started-over': t`The agent started over and doesn't have the earlier messages`,
+  } satisfies Record<typeof label, string>;
   return (
     <div
       className="flex items-center gap-3 py-1 text-xs text-muted-foreground"
       data-testid="agent-thread-divider"
     >
       <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
-      <span className="text-center">{t`Stopped for an update, then continued`}</span>
+      <span className="text-center">{text[label]}</span>
       <span aria-hidden="true" className="h-px min-w-6 flex-1 bg-border" />
     </div>
   );
@@ -3754,7 +3783,7 @@ function ThreadAuthPrompt({
     setAuthPending(methodId);
     void onAuthenticate(methodId)
       .catch((err: unknown) => {
-        if (isAgentExitedError(err)) return;
+        if (isSignInFailureShownInThread(err)) return;
         toast.show({ title: t`Sign-in failed: ${describeFailure(err, agentName)}`, tone: 'error' });
       })
       .finally(() => setAuthPending(null));

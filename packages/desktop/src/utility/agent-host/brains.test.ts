@@ -4932,7 +4932,7 @@ describe('Cloud agent host chats across a restart', () => {
       });
       await second.manager.retryThread(earlier);
       await second.ready(earlier);
-      expect(second.where().at(-1)).toBe(started);
+      expect(second.where().at(-1)).toBe(started?.replace('session/new', 'session/resume'));
       second.manager.sendPrompt(earlier, 'where do I work');
       await vi.waitFor(() => expect(second.told().at(-1)).toMatch(/where do I work$/), {
         timeout: 15_000,

@@ -3691,6 +3691,9 @@ msgstr "正在變更角色"
 msgid "Chat history"
 msgstr "聊天記錄"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "無法載入聊天記錄。請關閉此聊天的分頁，然後從「聊天記錄」重新開啟此聊天。"
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "無法載入聊天記錄。請嘗試從「聊天記錄」重新開啟此聊天。"
 
@@ -14940,6 +14943,9 @@ msgstr "已在大小上限時停止。"
 msgid "Stopped at the time limit."
 msgstr "已達時間上限，錄影已停止。"
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "已停止，因為此聊天已有 {minutes, plural, other {# 分鐘}}未在任何視窗中開啟"
+
 msgid "Stopped for an update, then continued"
 msgstr "因更新而停止，之後已繼續"
 
@@ -15490,6 +15496,9 @@ msgstr "智慧代理記憶體不足。"
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "智慧代理服務未啟動。請重試，或重新啟動應用程式。"
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "智慧代理已重新開始，沒有先前的訊息"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "這則註解要求的智慧代理尚未在這台電腦上設定。"

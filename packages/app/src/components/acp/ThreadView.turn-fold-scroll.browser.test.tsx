@@ -81,13 +81,25 @@ function lonePairs(prefix: string, count: number, ts: number): ThreadEvent[] {
   ]).flat();
 }
 
-function liveThread(history: ThreadEvent[]): (events: ThreadEvent[]) => Promise<void> {
+function liveThread(
+  history: ThreadEvent[],
+  panel = CHAT_PANEL,
+): (events: ThreadEvent[]) => Promise<void> {
   const info = echoThread({ status: 'ready' });
   connectThreads([info]);
-  getAgentThreadClient().receiveServerFrame(
+  const client = getAgentThreadClient();
+  client.receiveServerFrame(
+    JSON.stringify({
+      op: 'subscribed',
+      threadId: info.threadId,
+      fromSeq: 0,
+      info: { ...info, lastSeq: history.length - 1 },
+    }),
+  );
+  client.receiveServerFrame(
     JSON.stringify({ op: 'events', threadId: info.threadId, fromSeq: 0, events: history }),
   );
-  renderThread(info.threadId, true, undefined, CHAT_PANEL);
+  renderThread(info.threadId, true, undefined, panel);
   let seq = history.length;
   return async (events) => {
     await receive({ op: 'events', threadId: info.threadId, fromSeq: seq, events });
@@ -799,4 +811,74 @@ test('text selected a little upward and then far down keeps the message it start
   const selected = window.getSelection()?.toString();
   expect(selected).toContain('Question 21');
   expect(selected).toMatch(/^\w*t 20\n/);
+});
+
+function distanceToEnd(): number {
+  const { scrollHeight, scrollTop, clientHeight } = transcript();
+  return scrollHeight - scrollTop - clientHeight;
+}
+
+async function askInPanel(height: number) {
+  const start = NOW - 3_600_000;
+  const deliver = liveThread(
+    finishedTurn('Check every note', lonePairs('first', 3, start + 10), start),
+    { ...CHAT_PANEL, height },
+  );
+  await settle(() => userMessageNamed('Check every note'));
+  const sentAt = start + 600_000;
+  await deliver([
+    userMessage('Now tell me what you found', sentAt),
+    { kind: 'turn_started', ts: sentAt + 1 },
+    { kind: 'status', status: 'running', ts: sentAt + 1 },
+  ]);
+  await settle(() => userMessageNamed('Now tell me what you found'));
+  const answer = async (from: number, to: number) => {
+    for (let line = from; line <= to; line += 1) {
+      await deliver([reply('findings', `Finding ${line} of the review.\n\n`, sentAt + 10 + line)]);
+      await settle(transcript);
+    }
+  };
+  return { answer };
+}
+
+test.for([{ height: 300 }, { height: 720 }])(
+  'an answer longer than a $height px chat stays in sight while it grows',
+  async ({ height }) => {
+    const { answer } = await askInPanel(height);
+    await answer(1, 24);
+    expect(transcript().scrollHeight).toBeGreaterThan(transcript().clientHeight * 1.5);
+    expect(distanceToEnd()).toBeLessThanOrEqual(1);
+    expect(transcript().textContent).toContain('Finding 24 of the review.');
+  },
+);
+
+test('scrolling up in a low chat stops following the answer', async () => {
+  const { answer } = await askInPanel(300);
+  await answer(1, 12);
+  await wheelAndSettle(-200, transcript);
+  const readingAt = transcript().scrollTop;
+  await answer(13, 24);
+  expect(transcript().scrollTop).toBe(readingAt);
+  expect(distanceToEnd()).toBeGreaterThan(200);
+});
+
+test('a question that goes out while its chat is hidden is still at the top when the chat is shown', async () => {
+  const start = NOW - 3_600_000;
+  const deliver = liveThread(
+    finishedTurn('Check every note', lonePairs('first', 3, start + 10), start),
+  );
+  await settle(() => userMessageNamed('Check every note'));
+  const tab = document.querySelector<HTMLElement>('[data-agent-thread-root]')?.parentElement;
+  if (tab == null) throw new Error('no thread view is mounted');
+  tab.style.display = 'none';
+  await deliver([
+    userMessage('Now the queued one', start + 600_000),
+    { kind: 'turn_started', ts: start + 600_001 },
+    ...lonePairs('second', 12, start + 600_010),
+  ]);
+  await nextAnimationFrame();
+  await nextAnimationFrame();
+  tab.style.removeProperty('display');
+  await settle(() => userMessageNamed('Now the queued one'));
+  expectInsideTranscript(userMessageNamed('Now the queued one'), 'once shown');
 });

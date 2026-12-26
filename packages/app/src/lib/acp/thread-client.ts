@@ -151,6 +151,7 @@ const ARCHIVE_TIMEOUT_MS = 15_000;
 const QUEUE_EDIT_TIMEOUT_MS = 10_000;
 const HELD_TAKE_TIMEOUT_MS = 10_000;
 const CONFIGURE_TIMEOUT_MS = 60_000;
+const SUBSCRIBE_REPEAT_DELAY_MS = 1_000;
 
 type ErrorFrame = Extract<ThreadServerFrame, { op: 'error' }>;
 
@@ -501,6 +502,7 @@ export class AgentThreadClient {
   private readonly dismissedDuringCreate = new Set<Set<string>>();
   private readonly subscribedOnSocket = new Set<string>();
   private readonly unansweredSubscribes = new Set<string>();
+  private readonly subscribeRepeats = new Map<string, ReturnType<typeof setTimeout> | 'sent'>();
   private readonly archivedReplayOnSocket = new Set<string>();
   private readonly closedOnSocket = new Set<string>();
   private deletedThreadIds: ReadonlySet<string> = new Set();
@@ -1136,6 +1138,7 @@ export class AgentThreadClient {
     this.sentRename?.lost();
     this.subscribedOnSocket.clear();
     this.unansweredSubscribes.clear();
+    for (const threadId of this.subscribeRepeats.keys()) this.forgetSubscribeRepeat(threadId);
     this.archivedReplayOnSocket.clear();
     this.closedOnSocket.clear();
   }
@@ -1553,6 +1556,39 @@ export class AgentThreadClient {
     return true;
   }
 
+  private forgetSubscribeRepeat(threadId: string): void {
+    const repeat = this.subscribeRepeats.get(threadId);
+    if (repeat !== 'sent') clearTimeout(repeat);
+    this.subscribeRepeats.delete(threadId);
+  }
+
+  private repeatFailedSubscribe(threadId: string): void {
+    const repeat = this.subscribeRepeats.get(threadId);
+    if (repeat === 'sent') {
+      this.subscribeRepeats.delete(threadId);
+      this.sayHistoryUnread(
+        threadId,
+        t`Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history.`,
+      );
+    }
+    if (repeat !== undefined) return;
+    const timer = setTimeout(() => {
+      this.subscribeRepeats.delete(threadId);
+      const state = this.threads.get(threadId);
+      if (
+        state !== undefined &&
+        this.subscribedOnSocket.has(threadId) &&
+        this.send({ op: 'subscribe', threadId, sinceSeq: state.lastSeq + 1 })
+      )
+        this.subscribeRepeats.set(threadId, 'sent');
+    }, SUBSCRIBE_REPEAT_DELAY_MS);
+    this.subscribeRepeats.set(threadId, timer);
+  }
+
+  private sayHistoryUnread(threadId: string, title: string): void {
+    if (this.toastsAbout(threadId)) toast.show({ title, tone: 'error' });
+  }
+
   private keepRefusedDelete(threadId: string): void {
     const refused = this.pendingDeletes.get(threadId);
     if (refused === undefined) return;
@@ -1967,6 +2003,8 @@ export class AgentThreadClient {
     try {
       if (carriesDraft) this.latestSendId = reqId;
       ws.send(raw);
+      if (frame.op === 'subscribe' || frame.op === 'unsubscribe' || frame.op === 'close')
+        this.forgetSubscribeRepeat(frame.threadId);
       if (frame.op === 'subscribe') {
         this.subscribedOnSocket.add(frame.threadId);
         this.unansweredSubscribes.add(frame.threadId);
@@ -2175,6 +2213,8 @@ export class AgentThreadClient {
       }
       case 'subscribed': {
         this.unansweredSubscribes.delete(frame.threadId);
+        if (this.subscribeRepeats.get(frame.threadId) !== 'sent')
+          this.forgetSubscribeRepeat(frame.threadId);
         this.upsertInfo(frame.info);
         const state = this.threads.get(frame.threadId);
         if (frame.info.archived === true) {
@@ -2241,7 +2281,16 @@ export class AgentThreadClient {
         console.warn('[agent-threads] server error frame:', frame.code);
         if (frame.reqId === undefined && frame.threadId !== undefined) {
           if (frame.code === 'internal' || frame.code === 'unknown-thread') {
-            if (this.unansweredSubscribes.delete(frame.threadId)) this.bump();
+            const unanswered = this.unansweredSubscribes.delete(frame.threadId);
+            if (unanswered) this.bump();
+            const state = this.threads.get(frame.threadId);
+            if (
+              frame.code === 'internal' &&
+              state !== undefined &&
+              state.info.archived !== true &&
+              (unanswered || state.lastSeq < state.replayThroughSeq)
+            )
+              this.repeatFailedSubscribe(frame.threadId);
           } else if (this.sentRename?.threadId !== frame.threadId)
             this.keepRefusedDelete(frame.threadId);
         }
@@ -2253,11 +2302,10 @@ export class AgentThreadClient {
           const state = this.threads.get(frame.threadId);
           if (state !== undefined && state.lastSeq < state.replayThroughSeq) {
             this.closeThread(frame.threadId);
-            if (this.toastsAbout(frame.threadId))
-              toast.show({
-                title: t`Chat history could not be loaded. Try opening the chat again from Chat history.`,
-                tone: 'error',
-              });
+            this.sayHistoryUnread(
+              frame.threadId,
+              t`Chat history could not be loaded. Try opening the chat again from Chat history.`,
+            );
             return;
           }
         }
@@ -2293,6 +2341,8 @@ export class AgentThreadClient {
         this.lastStopAt = Math.max(this.lastStopAt, event.ts);
     }
     chatOpenTimings.observe(info);
+    const lastSeq = fromSeq + events.length - 1;
+    if (lastSeq >= state.replayThroughSeq) this.subscribeRepeats.delete(threadId);
     this.threads.set(threadId, {
       ...state,
       info,
@@ -2301,7 +2351,7 @@ export class AgentThreadClient {
         ...(missing > 0 ? (Array(missing).fill(SEQ_GAP_EVENT) as ThreadEvent[]) : []),
         ...fresh,
       ],
-      lastSeq: fromSeq + events.length - 1,
+      lastSeq,
       replayThroughSeq: state.replayThroughSeq,
     });
     if (fresh.every(onlyReportsProgress)) this.writingPace.progressArrived();
