@@ -151,8 +151,9 @@ export function computePublicationLeafSplices(
   const projection = projectToLf(rawBody);
   const { source, hadBom } = splitDocumentHeadBom(projection.text);
   const current = mdManager.parseToEditorMdast(source);
-  const baseline = mdManager.parseToEditorMdast(baselineBody);
-  const fragment = mdManager.parseToEditorMdast(fragmentBody);
+  const baseline = mdManager.parseToEditorMdast(spellLineEndings(baselineBody, '\n'));
+  const print = spellLineEndings(fragmentBody, '\n');
+  const fragment = mdManager.parseToEditorMdast(print);
   const splices: MapDrivenSplice[] = [];
   const shell = (node: Nodes) =>
     JSON.stringify(node, (key, value) =>
@@ -213,7 +214,7 @@ export function computePublicationLeafSplices(
       if (start === undefined || end === undefined || from === undefined || to === undefined)
         return false;
       const before = source.slice(start, end);
-      const after = fragmentBody.slice(from, to);
+      const after = print.slice(from, to);
       if (/[\r\n]/.test(before) || /[\r\n]/.test(after) || !addInlineEdits(start, before, after))
         return false;
       live.children = edited.children;
@@ -245,7 +246,7 @@ export function computePublicationLeafSplices(
   }
   parts.push(rawBody.slice(offset));
   const body = parts.join('');
-  return content(mdManager.parseToEditorMdast(body)) === content(current)
+  return content(mdManager.parseToEditorMdast(spellLineEndings(body, '\n'))) === content(current)
     ? { body, splices }
     : null;
 }
@@ -379,7 +380,7 @@ function toRawSplice(
     ...splice,
     spliceStart: projection.toRawOffset(splice.spliceStart),
     spliceEnd: projection.toRawOffset(splice.spliceEnd),
-    newSlice: spellLineEndings(splice.newSlice, lineEnding),
+    newSlice: splice.newSlice.replaceAll('\n', lineEnding),
   };
 }
 
@@ -396,7 +397,10 @@ function computeLfBodySplice(
   let newChildren: readonly RootContent[];
   try {
     oldChildren = editorMdastChildren(mdManager, oldBody, memo, onMemoHit, tally);
-    newBody = reusableBodyFrom(serializedNewPm, newPmJson) ?? mdManager.serialize(newPmJson);
+    newBody = spellLineEndings(
+      reusableBodyFrom(serializedNewPm, newPmJson) ?? mdManager.serialize(newPmJson),
+      '\n',
+    );
     newChildren = editorMdastChildren(mdManager, newBody, memo, undefined, tally);
   } catch (err) {
     onFallback?.('parse-error', err);

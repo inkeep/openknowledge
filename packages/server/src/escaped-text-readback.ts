@@ -1,4 +1,4 @@
-import type { PmStructuralNode } from '@inkeep/openknowledge-core';
+import { type PmStructuralNode, spellLineEndings } from '@inkeep/openknowledge-core';
 import { Fragment, type Node as PMNode } from '@tiptap/pm/model';
 
 const SPELLING_MARKS = new Set(['escapeMark', 'sourceLiteral']);
@@ -52,9 +52,12 @@ function withoutEscapeMarks(node: PMNode): PMNode {
 
 function escapedOffsets(page: PMNode): Set<number> {
   const offsets = new Set<number>();
+  let dropped = 0;
   page.descendants((node, pos) => {
-    if (!node.type.schema.marks.escapeMark.isInSet(node.marks)) return;
-    for (let at = pos; at < pos + node.nodeSize; at++) offsets.add(at);
+    const size = node.isText ? spellLineEndings(node.text ?? '', '\n').length : node.nodeSize;
+    if (node.type.schema.marks.escapeMark.isInSet(node.marks))
+      for (let at = pos - dropped; at < pos - dropped + size; at++) offsets.add(at);
+    if (node.isText) dropped += node.nodeSize - size;
   });
   return offsets;
 }
@@ -63,9 +66,10 @@ const isPlaceInSource = (value: unknown): boolean =>
   typeof value === 'object' && value !== null && 'start' in value && 'end' in value;
 
 const shownBy = (page: PMNode): string =>
-  JSON.stringify(withoutEscapeMarks(page).content, (key, value) =>
-    key === 'position' && isPlaceInSource(value) ? undefined : value,
-  );
+  JSON.stringify(withoutEscapeMarks(page).content, (key, value) => {
+    if (typeof value === 'string') return spellLineEndings(value, '\n');
+    return key === 'position' && isPlaceInSource(value) ? undefined : value;
+  });
 
 export function readsBackAsPage(read: PMNode, page: PMNode, readPrint: () => PMNode): boolean {
   const [shown, readAs] = [shownBy(page), shownBy(read)];
