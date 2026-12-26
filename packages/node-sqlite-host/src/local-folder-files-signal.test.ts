@@ -94,16 +94,17 @@ async function searchReady(host: LocalFolderHost): Promise<boolean> {
 async function quietFiles(host: LocalFolderHost): Promise<FilesBroadcast[]> {
   await expect.poll(() => searchReady(host), POLL).toBe(true);
   const received = await listenForFiles(host);
-  let seen = -1;
+  let seen = received.length;
+  let quietSince = performance.now();
   await expect
-    .poll(async () => {
-      const before = received.length;
-      await new Promise((resolve) => setTimeout(resolve, QUIET_MS));
-      const quiet = before === received.length && before === seen;
-      seen = received.length;
-      return quiet;
+    .poll(() => {
+      if (seen !== received.length) {
+        seen = received.length;
+        quietSince = performance.now();
+      }
+      return performance.now() - quietSince;
     }, POLL)
-    .toBe(true);
+    .toBeGreaterThanOrEqual(QUIET_MS);
   received.splice(0);
   return received;
 }
@@ -173,6 +174,9 @@ test('a page deleted on disk while the host runs broadcasts files scoped to its 
   });
   const received = await quietFiles(host);
 
+  expect(
+    host.localBrain.storage.docRegistry.idForPath(storedDocumentPath('doomed.md')),
+  ).toBeDefined();
   await rm(join(folder, 'doomed.md'));
 
   await expect

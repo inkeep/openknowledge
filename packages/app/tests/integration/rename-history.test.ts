@@ -266,10 +266,6 @@ function docInodes(server: RestartableServer, folder: string, count: number): nu
   });
 }
 
-async function crossSecondBoundary(): Promise<void> {
-  await wait(1100);
-}
-
 const AGENT = { agentId: 'claude-1', agentName: 'Claude' };
 
 function creditKey({
@@ -735,11 +731,16 @@ describe('Timeline rename-history mitigation — integration', () => {
     });
     const client = await createTestClient(first.port, 'moved-outside-a.md', {
       skipInvariantWatcher: true,
+      resetOnCleanup: false,
     });
     cleanups.push(() => client.cleanup());
     await pollUntil(() => client.ytext.toString().includes('Moved outside v1'), 15_000, 50);
     const documentId = await documentIdOf(first.port, 'moved-outside-a.md');
-    await crossSecondBoundary();
+    await expect
+      .poll(() => readFileSync(join(first.contentDir, 'moved-outside-a.md'), 'utf-8'), {
+        timeout: 5_000,
+      })
+      .toBe('# Moved outside v1\n');
 
     renameSync(
       join(first.contentDir, 'moved-outside-a.md'),
@@ -758,21 +759,21 @@ describe('Timeline rename-history mitigation — integration', () => {
     cleanups.push(() => second.shutdown());
     expect(await documentIdOf(second.port, 'moved-outside-b.md')).toBe(documentId);
     expect([...(await getVersions(second, 'moved-outside-b.md'))]).toContain(written);
+    expect(await getHistoryVersion(second.port, documentId, written)).toMatchObject({
+      status: 200,
+      body: { version: written, content: '# Moved outside v1\n' },
+    });
   }, 90_000);
 
   test('rename followed at once by a graceful restart keeps the document ID and its pre-rename history', async () => {
     const first = await createRestartableServer({});
     cleanups.push(() => first.shutdown());
-    const preRename = new Set([
-      await agentWriteMdAndAwaitWip(first, '# Restart v1\n', {
-        documentPath: 'restart-a.md',
-        position: 'replace',
-        ...AGENT,
-      }),
-    ]);
-    expect(preRename.size).toBeGreaterThan(0);
+    const written = await agentWriteMdAndAwaitWip(first, '# Restart v1\n', {
+      documentPath: 'restart-a.md',
+      position: 'replace',
+      ...AGENT,
+    });
     const documentId = await documentIdOf(first.port, 'restart-a.md');
-    await crossSecondBoundary();
 
     expect(
       (
@@ -789,9 +790,11 @@ describe('Timeline rename-history mitigation — integration', () => {
     cleanups.push(() => second.shutdown());
 
     expect(await documentIdOf(second.port, 'restart-b.md')).toBe(documentId);
-    expect([...(await getVersions(second, 'restart-b.md'))]).toEqual(
-      expect.arrayContaining([...preRename]),
-    );
+    expect([...(await getVersions(second, 'restart-b.md'))]).toContain(written);
+    expect(await getHistoryVersion(second.port, documentId, written)).toMatchObject({
+      status: 200,
+      body: { version: written, content: '# Restart v1\n' },
+    });
   }, 90_000);
 
   test('a version restore right after a rename restores a pre-rename commit under the new name', async () => {
