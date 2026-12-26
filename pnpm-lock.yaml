@@ -202,15 +202,9 @@ importers:
       '@typescript/native':
         specifier: npm:typescript@~7.0.2
         version: typescript@7.0.2
-      husky:
-        specifier: ^9.1.7
-        version: 9.1.7
       knip:
         specifier: ^6.44.2
         version: 6.44.2
-      lint-staged:
-        specifier: 17.5.1
-        version: 17.5.1
       node:
         specifier: runtime:24.24.0
         version: runtime:24.24.0
@@ -556,7 +550,7 @@ importers:
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3)(@tiptap/pm@3.30.5))(@tiptap/pm@3.30.5)(@tiptap/y-tiptap@3.0.7(patch_hash=bcdfb174ed9b523754104b1e71048333877a0f37228e2d5ff2c5a8ad7571a114)(prosemirror-model@1.25.12)(prosemirror-state@1.4.4)(prosemirror-view@1.44.3(patch_hash=88ea8021446fd083220b21e9391c7b8576d3dccc36f6f14f5c6ce04ce29fc5f3))(y-protocols@1.0.7(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360)))(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360)))(yjs@13.6.31(patch_hash=cc62ec3fec6816cd41964dcf069dffc0ff28887f85c330560630230a24442360))
       '@tiptap/extension-drag-handle':
         specifier: 3.30.5
-        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(40c654373b151b63bcb433acaaed6ac0)
+        version: 3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(0653fc941985cb32bd1cea4ed4cb906b)
       '@tiptap/extension-file-handler':
         specifier: 3.30.5
         version: 3.30.5(@tiptap/core@3.30.5(patch_hash=44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3)(@tiptap/pm@3.30.5))(@tiptap/extension-text-style@3.30.5(@tiptap/core@3.30.5(patch_hash=44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3)(@tiptap/pm@3.30.5)))(@tiptap/pm@3.30.5)
@@ -13320,11 +13314,6 @@ packages:
   humps@2.0.1:
     resolution: {integrity: sha512-E0eIbrFWUhwfXJmsbdjRQFQPrl5pTEoKlz163j1mTqqUnU9PgR4AgB8AIITzuB3vLBdxZXyZ9TDIrwB2OASz4g==}
 
-  husky@9.1.7:
-    resolution: {integrity: sha512-5gs5ytaNjBrh5Ow3zrvdUUY+0VxIuWVL4i9irt6friV+BqdCfmV11CQTWMiBYWHbXhco+J1kHfTOUkePhCDvMA==}
-    engines: {node: '>=18'}
-    hasBin: true
-
   iconv-lite@0.6.3:
     resolution: {integrity: sha512-4fCk79wshMdzMp2rH06qWrJE4iolqLhCUH+OiuIgU++RB0+94NlDL81atO7GX55uUKueo0txHNtvEyI6D7WdMw==}
     engines: {node: '>=0.10.0'}
@@ -13997,11 +13986,6 @@ packages:
 
   linkifyjs@4.3.3:
     resolution: {integrity: sha512-P8aEP5U/D1/IlTY2OeYsErdwh9bGuLE30NcXtKEjgdHcahveQoQwM2yZNsioQHsWFz0P7KKudisbrzCgR0sDHg==}
-
-  lint-staged@17.5.1:
-    resolution: {integrity: sha512-7EDuco1xnBMeVpvAbeMq1U5KXwJGLmY8q6l+Ye78r36C4mPc+Vg1Z2SK8gHyRTyvPro90A0q5/FAZ+Au23d6QQ==}
-    engines: {node: '>=22.22.1'}
-    hasBin: true
 
   local-pkg@1.2.1:
     resolution: {integrity: sha512-++gUqRDEvcnN6Zhqrr+y/CkVEHhlrR96vZn3nZZPYzMcBUyBtTKzB9NadClFIsIVSsu+3i9tfk/erqy9kAmt7Q==}
@@ -16506,10 +16490,6 @@ packages:
     peerDependencies:
       react: 19.2.5
       react-dom: 19.2.5
-
-  string-argv@0.3.2:
-    resolution: {integrity: sha512-aqD2Q0144Z+/RqG52NeHEkZauTAUWJO8c6yTftGJKO3Tja5tUgIfmIl6kExvhtxSDP7fXB6DvzkfMpCd/F3G+Q==}
-    engines: {node: '>=0.6.19'}
 
   string-byte-length@3.0.1:
     resolution: {integrity: sha512-yJ8vP0HMwZ54CcA8S8mKoXbkezpZHANFtmafFo8lGxZThCQcAwRHjdFabuSLgOzxj9OFJcmssmiAvmcOK4O2Hw==}
@@ -25341,7 +25321,7 @@ snapshots:
     dependencies:
       '@tiptap/core': 3.30.5(patch_hash=44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3)(@tiptap/pm@3.30.5)
 
-  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(40c654373b151b63bcb433acaaed6ac0)':
+  '@tiptap/extension-drag-handle@3.30.5(patch_hash=b235f5f676d7d2c8c971a38232eaa484221565c7b2260d7fb130523f1704a013)(0653fc941985cb32bd1cea4ed4cb906b)':
     dependencies:
       '@floating-ui/dom': 1.8.0
       '@tiptap/core': 3.30.5(patch_hash=44a82454a3fdb8beb9da04622cce080f35b7f3baa19ce4f0a15d4b2b28b105d3)(@tiptap/pm@3.30.5)
@@ -29871,8 +29851,6 @@ snapshots:
 
   humps@2.0.1: {}
 
-  husky@9.1.7: {}
-
   iconv-lite@0.6.3:
     dependencies:
       safer-buffer: 2.1.2
@@ -30415,14 +30393,6 @@ snapshots:
       uc.micro: 3.0.0
 
   linkifyjs@4.3.3: {}
-
-  lint-staged@17.5.1:
-    dependencies:
-      picomatch: 4.0.7
-      string-argv: 0.3.2
-      tinyexec: 1.3.1
-    optionalDependencies:
-      yaml: 2.9.1
 
   local-pkg@1.2.1:
     dependencies:
@@ -33858,8 +33828,6 @@ snapshots:
       unist-util-visit-parents: 6.1.0(patch_hash=0283373f722f2cccbb985d875b1e60b05c75f6a426a86bdd0a187bae159cbc62)
     transitivePeerDependencies:
       - supports-color
-
-  string-argv@0.3.2: {}
 
   string-byte-length@3.0.1: {}
 

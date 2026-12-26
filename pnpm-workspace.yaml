@@ -155,7 +155,7 @@ overrides:
   # through the project-local `tsc` CLI instead of the JavaScript compiler API
   # that TypeScript 7 no longer ships. A 16.2.x build under TypeScript 7 does not
   # merely fail: it shells out an unsolicited `pnpm add -D typescript` inside the
-  # repo (firing the husky prepare + postinstall hooks) before dying with an
+  # repo (firing its postinstall scripts) before dying with an
   # opaque worker error, and `ignoreBuildErrors` does not suppress it. So this
   # floor moves in lockstep with the compiler, never after it. From here the line
   # is security-only again -- a bare `^16` caret would float to the next minor.

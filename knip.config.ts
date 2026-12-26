@@ -36,8 +36,6 @@ export default {
   ignore: ['plugins/*/skills/*/scripts/**'],
   ignoreDependencies: [
     ...differentialOnlyRootDeps,
-    'lint-staged', // not sure if it's false positive
-    'husky',
     'micromark',
     'tm-grammars',
     'tm-grammars-1.32.22',

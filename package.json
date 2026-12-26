@@ -47,32 +47,11 @@
     "measure:observer-a-drain": "pnpm --dir packages/server run measure:observer-a-drain",
     "report:long-strings": "node scripts/report-long-strings.mjs",
 
-    "prepare": "bash scripts/husky-prepare.sh",
     "changeset": "changeset",
     "version": "changeset version",
     "release": "changeset publish",
     "typecheck:lint-plugins": "tsrs --noEmit -p lint-plugins/ok-rules/tsconfig.json",
     "typecheck:no-net-connect": "tsrs --noEmit -p test-support/tsconfig.no-net-connect.json"
-  },
-  "lint-staged": {
-    "packages/**/*.{ts,tsx,js,jsx,json,md}": [
-      "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --error-on-warnings",
-      "oxlint --max-warnings 0 --no-error-on-unmatched-pattern"
-    ],
-    "docs/**/*.{ts,tsx,js,jsx,json,md}": [
-      "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --error-on-warnings",
-      "oxlint --max-warnings 0 --no-error-on-unmatched-pattern"
-    ],
-    "{package.json,turbo.json,tsconfig.json,biome.jsonc}": [
-      "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --error-on-warnings"
-    ],
-    "{scripts,.github/scripts}/**/*.{mjs,json}": [
-      "biome check --write --no-errors-on-unmatched --files-ignore-unknown=true --error-on-warnings",
-      "oxlint --max-warnings 0 --no-error-on-unmatched-pattern"
-    ],
-    "./*.ts": [
-      "oxlint --max-warnings 0 --no-error-on-unmatched-pattern"
-    ]
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
@@ -81,9 +60,7 @@
     "@tanstack/eslint-plugin-router": "1.162.0",
     "@types/node": "^24.7.0",
     "@typescript/native": "npm:typescript@~7.0.2",
-    "husky": "^9.1.7",
     "knip": "^6.44.2",
-    "lint-staged": "17.5.1",
     "oxlint": "1.99.0",
     "oxlint-plugin-eslint": "^1.99.0",
     "tm-grammars": "1.31.0",
