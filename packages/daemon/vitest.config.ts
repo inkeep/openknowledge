@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config';
 import { durationSequence } from '../../test-support/duration-sequencer.ts';
 import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
 
-// WARN: package.json's test:shard1 to test:shard6 scripts override this cap with --maxWorkers=3, and the CI test-selection planner passes each script's count to its cell's selected-files run, so CI's daemon cells use three forks whole or narrowed; the planner's list of packed suites (SUITES.daemon) gives packed test jobs twelve on a larger machine; this cap of two governs unsharded runs and narrowed-file runs outside those cells.
+// WARN: this cap of two governs every run that names no --maxWorkers. In CI the whole job of this suite, its packed jobs and its selected files pass the planner's number (SUITES.daemon); every other run, such as the platform steps, takes the cap.
 // Spread rather than inlined for the same reason the base does it: the
 // flattened Vitest 4 pool knobs are not on the exported `InlineConfig` type.
 const workerCap = { minWorkers: 1, maxWorkers: 2 };
