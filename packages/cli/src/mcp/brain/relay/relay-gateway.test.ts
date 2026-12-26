@@ -1,7 +1,7 @@
 import { once } from 'node:events';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { readChatGatewayToken } from '@inkeep/openknowledge-core/cloud-token-client';
 import {
   answerGatewayOwnerProof,
@@ -12,6 +12,7 @@ import {
   serveControlSocket,
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, expect, onTestFinished, test } from 'vitest';
+import { createCliBundleLayout } from '../../../../tests/support/cli-bundle-layout.test-helper.ts';
 import {
   createHostHome,
   type HostHome,
@@ -109,6 +110,27 @@ const TOOLS = [
   { name: 'exec', inputSchema: { type: 'object' } },
   { name: 'search', inputSchema: { type: 'object' }, annotations: { readOnlyHint: true } },
 ];
+
+test('an open relay forwards its first folder calls after the CLI bundle is replaced', async () => {
+  const app = await startStandInApp((message, response) =>
+    answerWith(response, 200, { jsonrpc: '2.0', id: message.id, result: {} }),
+  );
+  const { launcher } = createCliBundleLayout(hostHome.home, 'missing');
+  const session = openSession({ ...hostHome, entry: launcher });
+  await session.request('tools/list', { _meta: MODERN });
+  expect(app.received.map((message) => message.method)).toEqual(['tools/list']);
+  renameSync(dirname(launcher), join(hostHome.home, 'retired'));
+
+  for (const kind of ['sync_folder', 'bind_folder', 'create_from_folder']) {
+    const params = {
+      name: 'brains',
+      arguments: { op: { kind, folder: hostHome.home } },
+      _meta: MODERN,
+    };
+    const answer = await session.request('tools/call', params);
+    expect.soft(app.received).toContainEqual(expect.objectContaining({ id: answer.id, params }));
+  }
+}, 60_000);
 
 test('a held call blocks no other, and cancelling reaches the app or stops the call being sent', async () => {
   const held = new Map<unknown, ServerResponse>();

@@ -26,9 +26,9 @@ interface Answer {
   readonly error?: { readonly code: number; readonly data?: Record<string, unknown> };
 }
 
-export function openSession(hostHome: HostHome, ...options: string[]) {
+export function openSession(hostHome: HostHome & { entry?: string }, ...options: string[]) {
   const argv = options.includes('mcp') ? options : [...options, 'mcp'];
-  const child = spawn(process.execPath, [CLI_ENTRY, ...argv], {
+  const child = spawn(process.execPath, [hostHome.entry ?? CLI_ENTRY, ...argv], {
     cwd: hostHome.home,
     env: hostHome.env,
     stdio: ['pipe', 'pipe', 'pipe'],
