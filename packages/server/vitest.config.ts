@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 import { okVitestBase, withSharedWorkers } from '../../test-support/vitest.base.ts';
@@ -24,6 +25,10 @@ export const SERVER_ISOLATED_TEST_FILES: readonly string[] = [
   'src/acp/thread-manager-handshake.integration.test.ts',
   'src/acp/thread-manager-stuck-reopen.integration.test.ts',
   'src/acp/thread-manager.integration.test.ts',
+  'src/bash/index.test.ts',
+  'src/bash/parse-command.test.ts',
+  'src/bash/read-only-contract.test.ts',
+  'src/bash/read-scoped-overlay-fs.test.ts',
   'src/config-file-watcher-readiness.test.ts',
   'src/content-divergence-telemetry.test.ts',
   'src/content-filter.test.ts',
@@ -66,6 +71,7 @@ export default defineConfig(
       ...okVitestBase,
       test: {
         ...okVitestBase.test,
+        ...(process.env.CI === 'true' && availableParallelism() >= 8 && { maxWorkers: 8 }),
         setupFiles: [
           serverAuthorityRegistrySetup,
           ...okVitestBase.test.setupFiles,

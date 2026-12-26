@@ -1,3 +1,4 @@
+import { availableParallelism } from 'node:os';
 import { defineConfig, type ViteUserConfig } from 'vitest/config';
 import { appVitestConfig } from './vitest.config.ts';
 
@@ -9,7 +10,7 @@ export const appIntegrationVitestConfig = {
     exclude: [...appVitestConfig.test.exclude, '**/per-session-um-perf.test.ts'],
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    ...(process.env.CI === 'true' && { maxWorkers: 4 }),
+    ...(process.env.CI === 'true' && { maxWorkers: availableParallelism() >= 8 ? 11 : 4 }),
   },
 } satisfies ViteUserConfig;
 

@@ -348,23 +348,23 @@ describe('each run names its report after the script that ran it and records whe
     async ({ signal }) => {
       const root = fixturePackage('@ok-fixture/provenance', ONE_EXECUTED);
       const run = await runVitest(signal, root, ['run'], {
-        npm_lifecycle_event: 'test:integration:shard1',
+        npm_lifecycle_event: 'test:integration',
         TURBO_HASH: 'f00dfeedcafe0123',
         GITHUB_RUN_ID: '4242',
         GITHUB_RUN_ATTEMPT: '2',
       });
       expect(run.status, run.output).toBe(0);
       expect(reportDirectory(root)).toEqual([
-        'vitest-test-integration-shard1.json',
-        'vitest-test-integration-shard1.provenance.json',
+        'vitest-test-integration.json',
+        'vitest-test-integration.provenance.json',
       ]);
       expect(
-        readJson(join(root, 'test-results', 'vitest-test-integration-shard1.provenance.json')),
+        readJson(join(root, 'test-results', 'vitest-test-integration.provenance.json')),
       ).toEqual({
-        report: 'vitest-test-integration-shard1.json',
+        report: 'vitest-test-integration.json',
         unfiltered: true,
         package: '@ok-fixture/provenance',
-        script: 'test:integration:shard1',
+        script: 'test:integration',
         config: 'vitest.config.mjs',
         split: null,
         turboHash: 'f00dfeedcafe0123',
@@ -372,7 +372,7 @@ describe('each run names its report after the script that ran it and records whe
         runAttempt: '2',
       });
       const report = readJson<VitestJsonReport>(
-        join(root, 'test-results', 'vitest-test-integration-shard1.json'),
+        join(root, 'test-results', 'vitest-test-integration.json'),
       );
       expect(report.testResults.map(({ name }) => basename(name))).toEqual([
         'executed.fixture.test.mjs',

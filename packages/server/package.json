@@ -460,10 +460,6 @@
     "cloud-contract:write": "node --import tsx --conditions=development scripts/cloud-tool-contract.ts",
     "test": "vitest run",
     "test:unit": "vitest run --project shared --project isolated",
-    "test:shard1": "vitest run --shard=1/4",
-    "test:shard2": "vitest run --shard=2/4",
-    "test:shard3": "vitest run --shard=3/4",
-    "test:shard4": "vitest run --shard=4/4",
     "test:network": "vitest run --config vitest.network.config.ts",
     "measure:observer-a-drain": "node --import tsx --conditions=development measure-observer-a-drain.ts"
   },
