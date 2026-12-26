@@ -3,6 +3,7 @@
   "tasks": {
     "build": {
       "env": ["HOME"],
+      "passThroughEnv": ["OK_NATIVE_CONFIG_PREBUILDS"],
       "inputs": [
         "Cargo.toml",
         "Cargo.lock",
@@ -11,6 +12,7 @@
         "src/**/*.rs",
         "package.json",
         "scripts/build.mjs",
+        "scripts/ci-toolchain.json",
         "index.d.ts",
         ".cargo/**",
         "rust-toolchain",
