@@ -155,6 +155,7 @@ export interface ServerRename {
   readonly replicaUpdate: Uint8Array;
   readonly generation: number;
   readonly assertAdmitted?: (relPath: string) => void;
+  readonly beforeMove?: () => void;
 }
 
 export interface RenameSyncConfig {
@@ -263,6 +264,7 @@ export class RenameSync {
 
     assertPathsAdmitted();
     if (landingTaken(fromAbs, toAbs)) return 'occupied';
+    intent.beforeMove?.();
     const incomingRename =
       pathFold(intent.fromRelPath) === pathFold(intent.toRelPath)
         ? undefined

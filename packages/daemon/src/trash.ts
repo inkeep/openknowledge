@@ -40,17 +40,20 @@ export interface TrashConfig {
   readonly boundFolder: string;
   readonly trashDir: string;
   readonly fsAdapter?: TrashFsAdapter;
+  readonly beforeRemoval?: (relPath: string) => void;
 }
 
 export class Trash {
   readonly #boundFolder: string;
   readonly #trashDir: string;
   readonly #fs: TrashFsAdapter;
+  readonly #beforeRemoval: TrashConfig['beforeRemoval'];
 
   constructor(config: TrashConfig) {
     this.#boundFolder = config.boundFolder;
     this.#trashDir = config.trashDir;
     this.#fs = config.fsAdapter ?? defaultTrashFs;
+    this.#beforeRemoval = config.beforeRemoval;
   }
 
   async recover(relPath: string, absPath: string, assertAdmitted?: () => void): Promise<string> {
@@ -60,6 +63,7 @@ export class Trash {
     const dest = join(this.#trashDir, randomUUID(), relPath);
     assertAdmitted?.();
     await this.#fs.mkdir(dirname(dest));
+    this.#beforeRemoval?.(relPath);
     await this.#move(absPath, dest, assertAdmitted);
     return dest;
   }

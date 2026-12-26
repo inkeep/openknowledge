@@ -949,6 +949,7 @@ export interface ContentFilterOptions {
   normalizeIgnorePaths?: boolean;
   liveIgnoreFiles?: boolean;
   skipUnreadableIgnoreFiles?: boolean;
+  retainedIgnoreFile?: (directory: string) => string | undefined;
   projectDir: string;
   contentDir: string;
   isContentScopeExcluded?: (absolutePath: string) => boolean;
@@ -1223,7 +1224,7 @@ function readIgnoreFile(path: string): string | null {
   }
 }
 
-function readFolderIgnoreFile(folder: string): string | null {
+export function readFolderIgnoreFile(folder: string): string | null {
   return readIgnoreFile(localIgnoreFile(folder));
 }
 
@@ -1476,7 +1477,9 @@ function createLiveIgnoreReader(opts: ContentFilterOptions) {
         const git =
           isAbove && canonical === home
             ? null
-            : readFile(join(canonical, IGNORE_FILE), () => readFolderIgnoreFile(canonical));
+            : (readFile(join(canonical, IGNORE_FILE), () => readFolderIgnoreFile(canonical)) ??
+              opts.retainedIgnoreFile?.(canonical) ??
+              null);
         inputs.push(git);
         const cached = layers.get(directory);
         layers.delete(directory);
@@ -2210,6 +2213,12 @@ function trimIgnoreLineEnd(line: string): string {
   let start = end;
   while (line[start - 1] === '\\') start--;
   return line.slice(0, end + ((end - start) % 2));
+}
+
+export function compileIgnoreFile(content: string, directory: string): (path: string) => boolean {
+  const matcher = createIgnoreMatcher(true);
+  matcher.add(parseIgnorePatterns(content), directory);
+  return matcher.ignores;
 }
 
 function parseIgnorePatterns(content: string): string[] {
