@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { serializeError } from './serialize-error.ts';
 
 describe('serializeError', () => {
@@ -7,6 +7,7 @@ describe('serializeError', () => {
     const result = serializeError(err);
     expect(result.name).toBe('Error');
     expect(result.message).toBe('something broke');
+    assert('stack' in result);
     expect(result.stack).toBeDefined();
   });
 
@@ -28,6 +29,7 @@ describe('serializeError', () => {
     const err = new Error('test');
     err.stack = 'Error: test\n    at /Users/carol/dev/app/src/index.ts:10:5';
     const result = serializeError(err);
+    assert('stack' in result);
     expect(result.stack).not.toContain('/Users/carol/');
     expect(result.stack).toContain('~/');
   });
@@ -39,11 +41,12 @@ describe('serializeError', () => {
     const result = serializeError(top);
     expect(result.name).toBe('Error');
     expect(result.message).toBe('top');
-    expect(result.cause).toBeDefined();
-    const midResult = result.cause as { name: string; cause?: unknown };
+    assert('cause' in result);
+    const midResult = result.cause;
+    assert(midResult);
     expect(midResult.name).toBe('Error');
-    const rootResult = midResult.cause as { name: string };
-    expect(rootResult.name).toBe('Error');
+    assert('cause' in midResult);
+    expect(midResult.cause?.name).toBe('Error');
   });
 
   test('truncates cause chain beyond 5 levels', () => {
@@ -54,8 +57,8 @@ describe('serializeError', () => {
     const result = serializeError(err);
     let current = result;
     let depth = 0;
-    while (current.cause && depth < 10) {
-      current = current.cause as typeof result;
+    while ('cause' in current && current.cause && depth < 10) {
+      current = current.cause;
       depth++;
     }
     expect(current.name).toBe('SerializedError.CauseDepthExceeded');
@@ -63,11 +66,11 @@ describe('serializeError', () => {
 
   test('detects cyclic cause references', () => {
     const err = new Error('cyclic');
-    (err as unknown as { cause: Error }).cause = err;
+    err.cause = err;
     const result = serializeError(err);
+    assert('cause' in result);
     expect(result.cause).toBeDefined();
-    const causeResult = result.cause as { name: string };
-    expect(causeResult.name).toBe('SerializedError.CauseCycle');
+    expect(result.cause?.name).toBe('SerializedError.CauseCycle');
   });
 
   test('handles ENOENT with embedded path', () => {
@@ -78,6 +81,7 @@ describe('serializeError', () => {
       },
     );
     const result = serializeError(err);
+    assert('code' in result);
     expect(result.code).toBe('ENOENT');
     expect(result.message).toContain('~/');
     expect(result.message).not.toContain('/Users/dave/');
@@ -103,6 +107,7 @@ describe('serializeError', () => {
   test('preserves error code field', () => {
     const err = Object.assign(new Error('fail'), { code: 'ERR_SOMETHING' });
     const result = serializeError(err);
+    assert('code' in result);
     expect(result.code).toBe('ERR_SOMETHING');
   });
 });

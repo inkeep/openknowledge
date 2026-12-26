@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DocumentListEntry } from '@inkeep/openknowledge-core';
+import type { KnownDocumentListEntry } from '@inkeep/openknowledge-core';
 import { afterAll, expect, test } from 'vitest';
 import { createTempDirFactory } from '../../../test-support/temp-dir.test-helper.ts';
 import { createContentFilter } from './content-filter.ts';
@@ -22,7 +22,7 @@ test('the files listing gives each file the kind its name previews as, drawing B
     writeFileSync(join(dir, name), 'bytes');
   }
   symlinkSync(join(dir, 'icon.bmp'), join(dir, 'linked.bmp'));
-  const documents: DocumentListEntry[] = [];
+  const documents: KnownDocumentListEntry[] = [];
 
   await walkContentDirForShowAll({
     contentDir: dir,
@@ -55,7 +55,7 @@ test('the files listing gives each document the path of its file on disk', async
   writeFileSync(join(dir, 'pair', 'foo.mdx'), '# mdx\n');
   writeFileSync(join(dir, 'solo.md'), '# solo\n');
   symlinkSync(join(dir, 'solo.md'), join(dir, 'alias.md'));
-  const documents: DocumentListEntry[] = [];
+  const documents: KnownDocumentListEntry[] = [];
 
   await walkContentDirForShowAll({
     contentDir: dir,

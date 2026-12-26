@@ -187,7 +187,7 @@ describe('BindingSafetyGate over real custody', () => {
 
     gate = restart(gate, custody);
     expect(gate.bindingId).toBe(bindingId);
-    expect(gate.holds().sort()).toEqual(['branch-mismatch', 'bulk-review-required']);
+    expect(gate.holds().toSorted()).toEqual(['branch-mismatch', 'bulk-review-required']);
     expect(gate.status.holds.find((hold) => hold.kind === 'branch-mismatch')?.detail).toEqual({
       repository: '.',
     });
@@ -350,7 +350,7 @@ describe('BindingSafetyGate over real custody', () => {
       reason: 'root-missing',
     });
     renameSync(`${folder}-away`, folder);
-    expect(gate.holds().sort()).toEqual(['branch-mismatch', 'root-missing']);
+    expect(gate.holds().toSorted()).toEqual(['branch-mismatch', 'root-missing']);
 
     expect(gate.reconnectRoot({ bindingId, generation: gate.generation - 1 })).toMatchObject({
       ok: false,
@@ -382,7 +382,7 @@ describe('BindingSafetyGate over real custody', () => {
 
     const reopened = loadGate();
     reopened.finishChecking();
-    expect(reopened.holds().sort()).toEqual(['branch-mismatch', 'state-repair-needed']);
+    expect(reopened.holds().toSorted()).toEqual(['branch-mismatch', 'state-repair-needed']);
     expect(
       reopened.status.holds.find((hold) => hold.kind === 'state-repair-needed')?.detail,
     ).toEqual({ cause: 'missing' });
@@ -474,7 +474,7 @@ describe('BindingSafetyGate over real custody', () => {
     custody.close();
     open.splice(0);
     gate.raise('branch-mismatch');
-    expect(gate.holds().sort()).toEqual(['branch-mismatch', 'state-repair-needed']);
+    expect(gate.holds().toSorted()).toEqual(['branch-mismatch', 'state-repair-needed']);
     expect(gate.admit('remote-document-send').kind).toBe('refused');
   });
 
@@ -632,7 +632,7 @@ describe('BindingSafetyGate over real custody', () => {
     gate.raise('branch-mismatch');
     gate = restart(gate, custody);
     gate.finishChecking();
-    expect(gate.holds().sort()).toEqual(['binding-disabled', 'branch-mismatch']);
+    expect(gate.holds().toSorted()).toEqual(['binding-disabled', 'branch-mismatch']);
     expect(gate.status.holds.find((hold) => hold.kind === 'binding-disabled')?.detail).toEqual({
       cause: 'turned-off',
     });

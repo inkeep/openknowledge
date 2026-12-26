@@ -10,7 +10,7 @@ import fs, {
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { enumerateClaudePlugins } from './claude-plugins.ts';
 
 let root: string;
@@ -42,10 +42,12 @@ function writeRegistry(value: unknown): void {
   writeFileSync(join(root, 'known_marketplaces.json'), JSON.stringify(value));
 }
 
-function provenanceOf(): Record<string, unknown> {
+function provenanceOf() {
   const bundles = enumerateClaudePlugins(root, 'claude');
   expect(bundles).toHaveLength(1);
-  return (bundles[0]?.skills[0] as { provenance: Record<string, unknown> } | undefined)?.provenance;
+  const skill = bundles[0]?.skills[0];
+  assert(skill);
+  return skill.provenance;
 }
 
 describe('enumerateClaudePlugins — repository URL stamp', () => {

@@ -1,6 +1,7 @@
 import {
   type afterHandleMessagePayload,
   type beforeSyncPayload,
+  Connection,
   Document,
 } from '@hocuspocus/server';
 import { documentSourceBytes } from '@inkeep/openknowledge-core';
@@ -18,13 +19,24 @@ import { MAX_DOCUMENT_STATE_BYTES } from './storage/document-size.ts';
 import * as telemetryApi from './telemetry-api.ts';
 
 function frame(document: Document, payload: Uint8Array): beforeSyncPayload {
+  const context = {};
+  const connection = new Connection(
+    { readyState: 1, send() {}, close() {} },
+    new Request('http://localhost/collab'),
+    document,
+    'test',
+    context,
+  );
+  document.removeConnection(connection);
   return {
+    clientsCount: 0,
+    context,
     documentName: document.name,
     document,
     payload,
     type: 2,
-    connection: { readOnly: false, messageAddress: document.name, send() {} },
-  } as beforeSyncPayload;
+    connection,
+  };
 }
 
 test('a pending frame is checked against the preceding applied update, not its earlier preview', async () => {

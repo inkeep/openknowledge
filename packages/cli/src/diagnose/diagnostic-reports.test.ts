@@ -2,6 +2,8 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  type ReadOptions,
+  type ReadPosition,
   readSync,
   rmSync,
   utimesSync,
@@ -18,13 +20,31 @@ import {
   renderDiagnosticReportsStatus,
 } from './diagnostic-reports.ts';
 
-const fsHolder = vi.hoisted(() => ({
-  realReadSync: null as null | typeof import('node:fs').readSync,
-}));
+const reads = vi.hoisted(() => ({ maxBytes: Infinity }));
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
-  fsHolder.realReadSync = actual.readSync;
-  return { ...actual, readSync: vi.fn(actual.readSync) };
+  return {
+    ...actual,
+    readSync: vi.fn(
+      (
+        fd: number,
+        buffer: NodeJS.ArrayBufferView,
+        offsetOrOptions?: number | ReadOptions,
+        length = buffer.byteLength,
+        position: ReadPosition | null = null,
+      ) => {
+        if (typeof offsetOrOptions === 'number')
+          return actual.readSync(
+            fd,
+            buffer,
+            offsetOrOptions,
+            Math.min(length, reads.maxBytes),
+            position,
+          );
+        return actual.readSync(fd, buffer, offsetOrOptions);
+      },
+    ),
+  };
 });
 const mockedReadSync = vi.mocked(readSync);
 
@@ -37,7 +57,8 @@ function makeTmpDir(): string {
 }
 
 afterEach(() => {
-  mockedReadSync.mockReset();
+  reads.maxBytes = Infinity;
+  mockedReadSync.mockClear();
   for (const d of tmpDirs) {
     if (existsSync(d)) rmSync(d, { recursive: true, force: true });
   }
@@ -435,15 +456,7 @@ describe('collectDiagnosticReports', () => {
     test('reassembles a header delivered in short reads, as a network mount may return it', () => {
       const dir = makeTmpDir();
       writeReport(dir, 'OpenKnowledge-chunked.ips', { name: 'OpenKnowledge' });
-      mockedReadSync.mockImplementation((fd, buffer, offset, length, position) =>
-        (fsHolder.realReadSync as typeof import('node:fs').readSync)(
-          fd,
-          buffer as NodeJS.ArrayBufferView,
-          offset as number,
-          Math.min(length as number, 3),
-          position as number,
-        ),
-      );
+      reads.maxBytes = 3;
 
       const result = collectDiagnosticReports(dir, NOW);
 

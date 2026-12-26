@@ -522,13 +522,9 @@ describe('Telemetry', () => {
     it('keeps the TracerProvider recording when MeterProvider setup throws', async () => {
       const saved = process.env.OTEL_SDK_DISABLED;
       process.env.OTEL_SDK_DISABLED = 'false';
-      const originalSetMeter = metrics.setGlobalMeterProvider.bind(metrics);
-      const patched = metrics as unknown as {
-        setGlobalMeterProvider: (mp: unknown) => boolean;
-      };
-      patched.setGlobalMeterProvider = () => {
+      const registration = vi.spyOn(metrics, 'setGlobalMeterProvider').mockImplementation(() => {
         throw new Error('test: forced MeterProvider registration failure');
-      };
+      });
       try {
         initTelemetry({ localSink: makeLocalSinkOpts(tmp) });
 
@@ -539,7 +535,7 @@ describe('Telemetry', () => {
 
         await expect(shutdownTelemetry()).resolves.toBeUndefined();
       } finally {
-        patched.setGlobalMeterProvider = originalSetMeter;
+        registration.mockRestore();
         if (saved === undefined) delete process.env.OTEL_SDK_DISABLED;
         else process.env.OTEL_SDK_DISABLED = saved;
       }
@@ -548,13 +544,9 @@ describe('Telemetry', () => {
     it('falls back to no-op tracer when the throw beats TracerProvider commit', async () => {
       const saved = process.env.OTEL_SDK_DISABLED;
       process.env.OTEL_SDK_DISABLED = 'false';
-      const originalSetTracer = trace.setGlobalTracerProvider.bind(trace);
-      const patched = trace as unknown as {
-        setGlobalTracerProvider: (tp: unknown) => boolean;
-      };
-      patched.setGlobalTracerProvider = () => {
+      const registration = vi.spyOn(trace, 'setGlobalTracerProvider').mockImplementation(() => {
         throw new Error('test: forced TracerProvider registration failure');
-      };
+      });
       try {
         initTelemetry({ localSink: makeLocalSinkOpts(tmp) });
         const tracer = getTracer();
@@ -562,20 +554,16 @@ describe('Telemetry', () => {
         expect(span.isRecording()).toBe(false);
         span.end();
       } finally {
-        patched.setGlobalTracerProvider = originalSetTracer;
+        registration.mockRestore();
         if (saved === undefined) delete process.env.OTEL_SDK_DISABLED;
         else process.env.OTEL_SDK_DISABLED = saved;
       }
     });
 
     it('keeps the TracerProvider recording when propagator setup throws', async () => {
-      const originalSetPropagator = propagation.setGlobalPropagator.bind(propagation);
-      const patched = propagation as unknown as {
-        setGlobalPropagator: (p: unknown) => boolean;
-      };
-      patched.setGlobalPropagator = () => {
+      const registration = vi.spyOn(propagation, 'setGlobalPropagator').mockImplementation(() => {
         throw new Error('test: forced propagator registration failure');
-      };
+      });
       try {
         initTelemetry({ localSink: makeLocalSinkOpts(tmp) });
 
@@ -586,7 +574,7 @@ describe('Telemetry', () => {
 
         await expect(shutdownTelemetry()).resolves.toBeUndefined();
       } finally {
-        patched.setGlobalPropagator = originalSetPropagator;
+        registration.mockRestore();
       }
     });
   });

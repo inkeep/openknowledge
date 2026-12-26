@@ -36,6 +36,7 @@ test('a federated-tools load failure is logged and nonretryable without starting
   const [target] = await local.list();
   try {
     const result = await local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },

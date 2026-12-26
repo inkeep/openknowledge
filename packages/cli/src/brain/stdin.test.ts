@@ -7,6 +7,7 @@ async function* chunks(values: readonly Uint8Array[]) {
   yield* values;
 }
 const call = (stdin?: string) => ({
+  readOnly: false,
   tool: 'exec',
   arguments: { command: 'wc -c', ...(stdin === undefined ? {} : { stdin }) },
   client: { name: 'cli', version: '1' },

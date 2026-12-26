@@ -7,6 +7,7 @@ import {
 } from '@inkeep/openknowledge-core/cloud-token-client';
 import { folderHeaderValue } from '@inkeep/openknowledge-core/public-api';
 import { type GatewayIdentity, gatewayBearer } from '@inkeep/openknowledge-core/server';
+import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
 import type { CallToolResult } from '@modelcontextprotocol/server';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { memoryStore } from '../../../bash/crdt-fs.test-helper.ts';
@@ -845,7 +846,9 @@ describe('a stdio client that does not mark the brain names', () => {
         },
       }),
     );
-    const read = await brainExec.handler({ command: 'cat img/logo.png' });
+    const read = CallToolResultSchema.parse(
+      await brainExec.handler({ command: 'cat img/logo.png' }),
+    );
     const hint = { skills: [], read: 'Read a skill with exec.' };
     const sent = { ...read.structuredContent, brainSkills: hint };
     const busy = toolError('brain-busy', 'The brain is busy, so nothing ran.', true);

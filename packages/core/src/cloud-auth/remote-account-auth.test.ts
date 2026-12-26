@@ -22,7 +22,14 @@ import {
 } from './remote-account-auth.ts';
 
 const ORIGIN = 'https://worker.example.com';
-const appConnection = (id: number) => ({ id }) as ControlConnection;
+const appConnection = (id: number): ControlConnection => ({
+  id,
+  client: 'app',
+  topics: new Set(),
+  ask: async () => {
+    throw new Error('Unexpected callback to the app');
+  },
+});
 
 function hostWaitingOnBrowser() {
   const seen: AccountAuthOptions[] = [];
@@ -45,16 +52,17 @@ function signInThrough(auth: NativeAccountAuth): AccountSignInStep {
 }
 
 function hostHandler(relayed: RelayedAccountAuthHost): ControlHandler {
-  return (params, connection) =>
+  return (params, connection, progress) =>
     serveMethodRelay(relayed.forConnection(connection.id), RELAYED_ACCOUNT_AUTH_METHODS)(
       params,
       connection,
+      progress,
     );
 }
 
 function overJson(handler: ControlHandler, connection = appConnection(1)) {
   return relayMethod(
-    async (_kind, params) => handler(JSON.parse(JSON.stringify(params)), connection),
+    async (_kind, params) => handler(JSON.parse(JSON.stringify(params)), connection, () => {}),
     'front-door',
   );
 }

@@ -229,7 +229,6 @@ function terminal(at: Computer, brain?: string) {
     cliAuth: {
       token: async () =>
         at.signed.terminal ? { token: TERMINAL_TOKEN, expiresAt: Date.now() + 600_000 } : undefined,
-      pointer: async () => (at.signed.terminal ? POINTER : undefined),
     },
     gateway: async () =>
       createGatewayRoute({

@@ -183,7 +183,7 @@ const line = fc.record({
   onPageOnly: fc.constantFrom('', '', '', ` ${ONLY_ON_PAGE}`, ` ${ONLY_ON_PAGE}${ONLY_ON_PAGE}`),
   item: fc.constantFrom('', '', '', '- [ ] ', '- ', '3. ', '| '),
   joinsNextOnPage: fc.constantFrom(false, false, false, true),
-  emptyLineIn: fc.constantFrom(
+  emptyLineIn: fc.constantFrom<Array<'file' | 'read' | 'shown'>>(
     [],
     [],
     [],
@@ -202,8 +202,8 @@ const PLAIN = {
   item: '',
   joinsNextOnPage: false,
   emptyLineIn: [],
-};
-const LIKE_LINES_SPELLED_IN_ANOTHER_WAY = [
+} satisfies ReturnType<typeof line.generate>['value'];
+const LIKE_LINES_SPELLED_IN_ANOTHER_WAY: ReturnType<typeof line.generate>['value'][] = [
   { ...PLAIN, inFile: '*' },
   PLAIN,
   { ...PLAIN, word: '15', onPage: MARKS[1] },

@@ -1083,7 +1083,10 @@ describe('runUninstall', () => {
             runRemovalDeps: {
               clearToken: async () => ({ touched: [] }),
               clearHostSignIn: async () => ({ removed: 0 }),
-              stopServer: () => ({ stopped: failed.length === 0 ? 1 : 0, failed: [...failed] }),
+              stopServer: async () => ({
+                stopped: failed.length === 0 ? 1 : 0,
+                failed: [...failed],
+              }),
               stopBackgroundHost: async () => backgroundHostStop ?? { kind: 'not-running' },
             },
           },
@@ -1148,7 +1151,7 @@ describe('runUninstall', () => {
           runRemovalDeps: {
             clearToken: async () => ({ touched: ['file'] }),
             clearHostSignIn: async () => ({ removed: 0 }),
-            stopServer: () => ({ stopped: 0, failed: [] }),
+            stopServer: async () => ({ stopped: 0, failed: [] }),
           },
         },
       });

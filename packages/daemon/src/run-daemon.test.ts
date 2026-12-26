@@ -23,7 +23,9 @@ describe('runDaemon', () => {
     for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  function start(overrides: Partial<Parameters<typeof runDaemon>[0]> = {}): Promise<RunningDaemon> {
+  function start(
+    overrides: Partial<Pick<Parameters<typeof runDaemon>[0], 'watch' | 'intake'>> = {},
+  ): Promise<RunningDaemon> {
     return runDaemon({
       folder,
       serverUrl: 'http://127.0.0.1:1',
@@ -104,6 +106,7 @@ describe('runDaemon', () => {
         return null;
       },
       settle: () => undefined,
+      eventsLost: () => undefined,
       overflow: () => undefined,
     });
     await start({ watch: false, intake: intake(signalled.unwatched) });

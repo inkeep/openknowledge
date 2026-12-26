@@ -1,9 +1,13 @@
+import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import {
   CLOUD_FOLDER_ASSET_HOLD_REASONS,
   CLOUD_FOLDER_NOT_SYNCED_REASONS,
+  type CloudFolderSafety,
+  type CloudFolderSafetyHold,
+  type CloudFolderSafetyHoldCause,
   carriedHoldDetail,
 } from '@inkeep/openknowledge-core/desktop-bridge';
 import { ControlError } from '@inkeep/openknowledge-core/server';
@@ -29,17 +33,14 @@ const URL_C = 'https://cloud.example/projects/cccc';
 const FOLDER_A = '/Users/me/Notes';
 const FOLDER_B = '/Users/me/Specs';
 
-interface Hold {
-  readonly kind: string;
-  readonly since: number;
-  readonly detail: Record<string, string | number | boolean | null>;
-}
-
-function hold(kind: string, detail: Hold['detail'] = {}): Hold {
+function hold(kind: string, detail: CloudFolderSafetyHold['detail'] = {}): CloudFolderSafetyHold {
   return { kind, since: 1000, detail };
 }
 
-function safety(holds: readonly Hold[], overrides: Record<string, unknown> = {}) {
+function safety(
+  holds: readonly CloudFolderSafetyHold[],
+  overrides: Partial<CloudFolderSafety> = {},
+): CloudFolderSafety {
   return {
     bindingId: 'binding-1',
     generation: 7,
@@ -375,7 +376,7 @@ describe('folder-sync status', () => {
   ])(
     'a review hold caused by %s says whether files were deleted or edited at once',
     async (cause, bulk) => {
-      const detail = cause === undefined ? {} : { cause };
+      const detail: CloudFolderSafetyHold['detail'] = cause === undefined ? {} : { cause };
       const host = fakeHost({
         answers: {
           safetyStatus: () => ({
@@ -807,15 +808,18 @@ describe('folder-sync branch', () => {
     const result = await syncBranch([], host);
     expect(result.out).toContain('Cancelled.');
     expect(result.out).toContain(
-      switchConfirmText({
-        kind: 'paused',
-        action: 'switch',
-        repositories: [
-          { path: '', lockedBranch: 'trunk', checkedOutBranch: 'main' },
-          { path: 'sub/repo', lockedBranch: null, checkedOutBranch: 'dev' },
-        ],
-        pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'trunk', checkedOutBranch: 'main' }],
-      }),
+      switchConfirmText(
+        {
+          kind: 'paused',
+          action: 'switch',
+          repositories: [
+            { path: '', lockedBranch: 'trunk', checkedOutBranch: 'main' },
+            { path: 'sub/repo', lockedBranch: null, checkedOutBranch: 'dev' },
+          ],
+          pauses: [{ kind: 'mismatch', path: '', lockedBranch: 'trunk', checkedOutBranch: 'main' }],
+        },
+        'switch',
+      ),
     );
   });
 
@@ -1190,7 +1194,7 @@ describe('folder-sync failures', () => {
 });
 
 test('status exposes typed independent causes with true ages and bounded scan diagnostics', async () => {
-  const causes = [
+  const causes: CloudFolderSafetyHoldCause[] = [
     { since: 1000, detail: { cause: 'git-policy-unreadable' } },
     {
       since: 2000,
@@ -1406,7 +1410,10 @@ describe('folder-sync recheck', () => {
   });
 
   test('status sends stopped files a recheck cannot settle to the app, not to recheck', async () => {
-    const stopped = (relPath: string, recovery: Record<string, string>) => ({
+    const stopped = (
+      relPath: string,
+      recovery: Omit<NonNullable<FolderSyncStuckFile['recovery']>, 'lifecycle'>,
+    ): FolderSyncStuckFile => ({
       relPath,
       reason: 'internal',
       detail: null,
@@ -1436,17 +1443,19 @@ describe('folder-sync recheck', () => {
     const text = (await run(['status'], host)).out;
     expect(text).not.toContain('folder-sync recheck');
     expect(text).toContain('Other stopped files are resolved in the folder sync settings');
-    const rows = json((await run(['status', '--json'], host)).out).syncState.stuck;
-    expect(rows).toMatchObject([
-      { path: 'gone.md', retry: 'stopped' },
-      { path: 'deleted.md', retry: 'stopped' },
-      { path: 'unread.md', retry: 'stopped' },
-    ]);
-    expect(rows.map((row: { action?: string }) => row.action)).toEqual([
-      undefined,
-      undefined,
-      undefined,
-    ]);
+    const output = json((await run(['status', '--json'], host)).out);
+    expect(output).toMatchObject({
+      syncState: {
+        stuck: [
+          { path: 'gone.md', retry: 'stopped' },
+          { path: 'deleted.md', retry: 'stopped' },
+          { path: 'unread.md', retry: 'stopped' },
+        ],
+      },
+    });
+    for (const index of [0, 1, 2]) {
+      expect(output).not.toHaveProperty(['syncState', 'stuck', index, 'action']);
+    }
   });
 
   test('status offers a recheck even with zero pending changes', async () => {
@@ -1629,8 +1638,9 @@ async function stuckStatus(folder: string, stuck: readonly FolderSyncStuckFile[]
     answers: { safetyStatus: () => ({ ok: true, status: safety([]) }) },
   });
   const text = (await run(['status'], host)).out;
-  const rows = json((await run(['status', '--json'], host)).out).syncState.stuck;
-  return { text, rows };
+  const { syncState } = json((await run(['status', '--json'], host)).out);
+  assert(syncState !== null && typeof syncState === 'object' && 'stuck' in syncState);
+  return { text, rows: syncState.stuck };
 }
 
 test('status says how far a file is over the upload limit and what to do about it, without sending anyone to the app', async () => {
@@ -1692,27 +1702,28 @@ test.each([
 test.each([
   {
     known: 'a file one byte over the limit',
-    files: { 'demo.mp4': 100 * MIB + 1 },
+    bytes: 100 * MIB + 1,
     limitBytes: 100 * MIB,
     detail: 'This file is just over the 100 MiB upload limit.',
     next: 'Make it 100 MiB or smaller',
   },
   {
     known: 'a file that is gone',
-    files: {},
+    bytes: undefined,
     limitBytes: 100 * MIB,
     detail: 'This file is larger than the 100 MiB upload limit.',
     next: 'Make it 100 MiB or smaller',
   },
   {
     known: 'a background process that sends no limit',
-    files: { 'demo.mp4': 151 * MIB },
+    bytes: 151 * MIB,
     limitBytes: undefined,
     detail: 'This file is 151 MiB, larger than the upload limit.',
     next: 'Make it smaller',
   },
-])('status explains an oversized file for $known', async ({ files, limitBytes, detail, next }) => {
-  const { rows } = await stuckStatus(folderHolding(files), [
+])('status explains an oversized file for $known', async ({ bytes, limitBytes, detail, next }) => {
+  const folder = folderHolding(bytes === undefined ? {} : { 'demo.mp4': bytes });
+  const { rows } = await stuckStatus(folder, [
     { relPath: 'demo.mp4', reason: 'too-large', detail: null, owner: 'user', limitBytes },
   ]);
   expect(rows).toMatchObject([{ detail, next: expect.stringContaining(next), retry: 'needs-you' }]);
@@ -1805,7 +1816,7 @@ test('status says a credentials file stays on this computer instead of saying it
   );
   expect(text).not.toContain('needs you to resolve it');
   expect(text).not.toContain('folder sync settings');
-  expect(output.syncState.stuck).toEqual([
+  expect(output).toHaveProperty('syncState.stuck', [
     {
       path: '.env',
       reason: 'secret-floor',
@@ -1860,7 +1871,7 @@ test('status says in words that a file has been on hold since its brain moved to
     'Resolve files marked "needs you" in the folder sync settings of the OpenKnowledge app.',
   );
   expect(text).not.toContain('waiting-before-move:');
-  expect(output.syncState.stuck).toEqual([
+  expect(output).toHaveProperty('syncState.stuck', [
     {
       path: 'notes/plan.md',
       reason: 'conflict',
@@ -2002,13 +2013,17 @@ test.each(['limit-exceeded', 'watch-limit', 'operation-in-progress'])(
       },
     });
     const result = json((await run(['status', '--format', 'json'], host)).out);
+    expect(result).toHaveProperty('safety.holds.0.kind', 'git-unverified');
     if (cause === 'operation-in-progress')
-      expect(result.safety.holds[0]).not.toHaveProperty('helpUrl');
+      expect(result).not.toHaveProperty('safety.holds.0.helpUrl');
     else
-      expect(result.safety.holds[0]).toMatchObject({
-        helpUrl: 'https://openknowledge.com/docs/app/folder-sync#ignore-rules-and-limits',
-        helpLabel: 'Ignore rules for folder sync',
-      });
+      expect(result).toHaveProperty(
+        'safety.holds.0',
+        expect.objectContaining({
+          helpUrl: 'https://openknowledge.com/docs/app/folder-sync#ignore-rules-and-limits',
+          helpLabel: 'Ignore rules for folder sync',
+        }),
+      );
   },
 );
 
@@ -2023,7 +2038,8 @@ test('JSON includes the ignore guide for a secondary Git cause', async () => {
   const host = fakeHost({
     answers: { safetyStatus: () => ({ ok: true, status: safety([current]) }) },
   });
-  expect(json((await run(['status', '--format', 'json'], host)).out).safety.holds[0].helpUrl).toBe(
+  expect(json((await run(['status', '--format', 'json'], host)).out)).toHaveProperty(
+    'safety.holds.0.helpUrl',
     'https://openknowledge.com/docs/app/folder-sync#ignore-rules-and-limits',
   );
 });
@@ -2069,12 +2085,18 @@ test('a newer-version repair leads CLI text and JSON without hiding the older cu
     "- state-repair-needed: This folder's sync state was written by a newer version",
   );
   expect(text).toContain('Check disk space and folder permissions');
-  const output = json((await run(['status', '--format', 'json'], host)).out).safety.holds[0];
-  expect(output.explanation).toContain('newer version');
-  expect(output.since).toBe(2000);
-  expect(output.detail).toEqual({ cause: 'unsupported-version' });
-  expect(output.diagnosticLines).toEqual(['Cause: unsupported-version']);
-  expect(output.causes.map((cause: { since: number }) => cause.since)).toEqual([2000, 1000]);
+  const output = json((await run(['status', '--format', 'json'], host)).out);
+  expect(output).toHaveProperty(
+    'safety.holds.0.explanation',
+    expect.stringContaining('newer version'),
+  );
+  expect(output).toHaveProperty('safety.holds.0.since', 2000);
+  expect(output).toHaveProperty('safety.holds.0.detail', { cause: 'unsupported-version' });
+  expect(output).toHaveProperty('safety.holds.0.diagnosticLines', ['Cause: unsupported-version']);
+  expect(output).toHaveProperty('safety.holds.0.causes', [
+    expect.objectContaining({ since: 2000 }),
+    expect.objectContaining({ since: 1000 }),
+  ]);
 });
 
 test.each(['cloud-refresh', 'folder-observation', 'settled-plan'])(
@@ -2096,9 +2118,10 @@ test.each(['cloud-refresh', 'folder-observation', 'settled-plan'])(
     });
     const url = 'https://openknowledge.com/docs/app/folder-sync#this-folder-couldnt-be-scanned';
     expect((await run(['status'], host)).out).toContain(`This folder couldn't be scanned: ${url}`);
-    expect(
-      json((await run(['status', '--format', 'json'], host)).out).safety.holds[0].helpUrl,
-    ).toBe(url);
+    expect(json((await run(['status', '--format', 'json'], host)).out)).toHaveProperty(
+      'safety.holds.0.helpUrl',
+      url,
+    );
   },
 );
 
@@ -2119,12 +2142,13 @@ test('a mixed update and scan pause names the scan guide in CLI text and JSON', 
   });
   const url = 'https://openknowledge.com/docs/app/folder-sync#this-folder-couldnt-be-scanned';
   expect((await run(['status'], host)).out).toContain(`This folder couldn't be scanned: ${url}`);
-  expect(json((await run(['status', '--format', 'json'], host)).out).safety.holds[0]).toMatchObject(
-    {
+  expect(json((await run(['status', '--format', 'json'], host)).out)).toHaveProperty(
+    'safety.holds.0',
+    expect.objectContaining({
       helpUrl: url,
       helpLabel: "This folder couldn't be scanned",
       explanation: expect.stringContaining('newer version'),
-    },
+    }),
   );
 });
 
@@ -2328,7 +2352,7 @@ test.each([
 ] as const)(
   'a repository on %s beside a change waiting on an app update does not promise sync resumes on its own',
   async (_case, branch, remedy) => {
-    const status = (holds: readonly Hold[]) =>
+    const status = (holds: readonly CloudFolderSafetyHold[]) =>
       fakeHost({ answers: { safetyStatus: () => ({ ok: true, status: safety(holds) }) } });
     const waiting = status([
       hold('outcome-checking', { cause: 'batch-registration', pending: 1, registrations: 1 }),
@@ -2396,7 +2420,7 @@ test.each([
 ] as const)(
   '%s under an app update does not promise sync resumes on its own',
   async (_case, git, remedies) => {
-    const status = (holds: readonly Hold[]) =>
+    const status = (holds: readonly CloudFolderSafetyHold[]) =>
       fakeHost({ answers: { safetyStatus: () => ({ ok: true, status: safety(holds) }) } });
     const waiting = status([
       hold('outcome-checking', { cause: 'batch-registration', pending: 1, registrations: 1 }),

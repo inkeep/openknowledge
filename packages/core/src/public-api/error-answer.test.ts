@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import type { output } from 'zod';
 import {
   errorAnswer,
   errorAnswerResponse,
@@ -8,13 +9,14 @@ import {
 } from './error-answer.ts';
 import { CAUSES } from './errors/causes/index.ts';
 import { ERROR_NAMES } from './errors/names.ts';
+import type { ImportReceiptSchema } from './import-receipt.ts';
 
 const IMPORT_RECEIPT = {
   formatVersion: 1,
   digest: 'a'.repeat(64),
   counts: { folders: 1, docs: 0, symlinks: 0, updates: 0, events: 0, threads: 0, messages: 0 },
   documents: [],
-} as const;
+} satisfies output<typeof ImportReceiptSchema>;
 
 describe('a cause answered with the /v1 error body', () => {
   test('carries the cause’s status, its summary as the message and its data without a type', () => {

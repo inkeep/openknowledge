@@ -2,7 +2,7 @@ import type {
   CloudFolderState,
   CloudFolderStateEvent,
 } from '@inkeep/openknowledge-core/desktop-bridge';
-import { serveMethodRelay } from '@inkeep/openknowledge-core/server';
+import { type ControlConnection, serveMethodRelay } from '@inkeep/openknowledge-core/server';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import type { DaemonEvent } from '../index.ts';
 import type { CloudFolderBinding } from './folder-bindings.ts';
@@ -12,6 +12,7 @@ import {
   type FolderRelayEvent,
   RELAYED_FOLDER_METHODS,
 } from './remote.ts';
+import { stagingRootFor } from './staging-roots.ts';
 
 const BRAIN = 'https://cloud.example/brains/11111111-1111-4111-8111-111111111111';
 
@@ -25,16 +26,15 @@ function remoteManager(sent: { kind: string; method: unknown; args: unknown }[])
     roots: {
       loadBindings: () => [],
       currentPrincipal: () => null,
-      currentCredential: () => null,
       stagingRoots: {
-        locate: () => '/staging',
+        locate: (brainUrl, principalId) => stagingRootFor('/staging', brainUrl, principalId),
         record: () => {},
         recorded: () => false,
         forget: () => {},
         list: () => [],
       },
       realpath: (folder) => folder,
-      logger: { info: () => {}, warn: () => {}, error: () => {} },
+      logger: { error: () => {} },
     },
   });
 }
@@ -55,12 +55,19 @@ test('a background process resumes a brain asked for as resumeForBrain and refus
     },
     RELAYED_FOLDER_METHODS,
   );
-  const connection = { client: 'app' } as never;
-  await expect(relay({ method: 'resumeForBrain', args: [BRAIN] }, connection)).resolves.toEqual({
+  const connection: ControlConnection = {
+    id: 1,
+    client: 'app',
+    topics: new Set(),
+    ask: async () => null,
+  };
+  await expect(
+    relay({ method: 'resumeForBrain', args: [BRAIN] }, connection, () => {}),
+  ).resolves.toEqual({
     value: null,
   });
   await expect(
-    relay({ method: 'resumeForProject', args: [BRAIN] }, connection),
+    relay({ method: 'resumeForProject', args: [BRAIN] }, connection, () => {}),
   ).rejects.toMatchObject({
     code: 'unsupported',
     message: 'Method resumeForProject is not relayed.',

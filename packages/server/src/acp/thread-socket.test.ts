@@ -1,4 +1,4 @@
-import { once } from 'node:events';
+import { EventEmitter, once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -165,27 +165,23 @@ interface FakeSocket {
 function attachFakeSocket(manager: AcpThreadManager): FakeSocket {
   const frames: ThreadServerFrame[] = [];
   const frameListeners = new Set<(frame: ThreadServerFrame) => void>();
-  const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const events = new EventEmitter<{ message: [unknown]; close: []; error: [Error] }>();
   const ws = {
     send(data: string) {
       frames.push(JSON.parse(data) as ThreadServerFrame);
       for (const listener of frameListeners) listener(frames[frames.length - 1]);
     },
     close() {},
-    on(event: string, listener: (...args: unknown[]) => void) {
-      const list = listeners.get(event) ?? [];
-      list.push(listener);
-      listeners.set(event, list);
-    },
+    on: events.on.bind(events),
   };
   attachAcpThreadSocket(ws, manager, log);
   return {
     frames,
     emit: (raw) => {
-      for (const l of listeners.get('message') ?? []) l(raw);
+      events.emit('message', raw);
     },
     close: () => {
-      for (const l of listeners.get('close') ?? []) l();
+      events.emit('close');
       frameListeners.clear();
     },
     nextFrame: (op, matches) =>
@@ -1690,6 +1686,7 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     { outcome: 'finds no document', text: null },
   ])(
     'a message whose attachment read $outcome after its chat was closed and resumed reaches neither the agent nor the history',
+    { timeout: 75_000 },
     async ({ text }, { signal }) => {
       const localDir = tmp();
       const contentDir = tmp();
@@ -1763,7 +1760,6 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
       ]);
       resumer.close();
     },
-    75_000,
   );
 
   test('an attachment read that finds no document while its closed chat still cleans up adds nothing to the history', async ({
@@ -1810,6 +1806,7 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
     { closed: 'by a listener of its running status', closesAsTheTurnStarts: true },
   ])(
     'a message whose chat was closed $closed adds no second turn end and no failure if its attachment read ends while the reopened chat still starts its agent',
+    { timeout: 75_000 },
     async ({ closesAsTheTurnStarts }, { signal }) => {
       const localDir = tmp();
       const contentDir = tmp();
@@ -1872,7 +1869,6 @@ describe('/collab/thread socket: a create sent again with its submission id', ()
         workspaceReleased.resolve();
       }
     },
-    75_000,
   );
 
   test('a message whose attachment read ends during a retry of its reopened chat adds no second turn end and no second failure', async ({

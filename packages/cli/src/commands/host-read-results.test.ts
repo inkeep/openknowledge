@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
-import { DESKTOP_PRODUCTS } from '@inkeep/openknowledge-core';
+import { DESKTOP_PRODUCTS, escapeRegExp } from '@inkeep/openknowledge-core';
 import {
   backgroundHostPaths,
   ensurePrivateRunDir,
@@ -207,7 +207,7 @@ test.for([
     expect(JSON.parse(result.out)).toMatchObject({
       error: {
         code: 'brains-stop-incomplete',
-        message: expect.stringMatching(new RegExp(`^${RegExp.escape(says + unread)}`)),
+        message: expect.stringMatching(new RegExp(`^${escapeRegExp(says + unread)}`)),
       },
       brains: [],
       left: [],

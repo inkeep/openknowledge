@@ -116,6 +116,7 @@ describe('stored skill text file migration', () => {
     assetId,
     byteLength: 5,
     updatedAt: 1,
+    contentModifiedAt: 1,
   });
   const folderGraph = () => [
     {
@@ -204,6 +205,7 @@ describe('stored text file migration writers', () => {
     storedLeaf: `leaf-${assetId}`,
     byteLength: 5,
     updatedAt: 1,
+    contentModifiedAt: 1,
   });
 
   test('a held edit saves as the person who made it, and the migration’s own conversion as the system', async () => {

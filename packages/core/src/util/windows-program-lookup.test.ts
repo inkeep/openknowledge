@@ -34,11 +34,12 @@ describe('excludeWorkingDirectoryFromProgramLookup', () => {
   });
 
   test('on Windows, a switch the process received stays as it came, whatever its value or spelling', () => {
-    for (const received of [
+    const environments: Record<string, string>[] = [
       { [SWITCH]: '1' },
       { [SWITCH]: '' },
       { NODEFAULTCURRENTDIRECTORYINEXEPATH: '0' },
-    ]) {
+    ];
+    for (const received of environments) {
       expect(startedWith(received, 'win32')).toEqual(received);
     }
   });
@@ -52,12 +53,13 @@ describe('excludeWorkingDirectoryFromProgramLookup', () => {
 
 describe('withReceivedProgramLookup', () => {
   test('gives a child the switch as the first process received it, after each process in the chain set it', () => {
-    for (const received of [
+    const environments: Record<string, string>[] = [
       {},
       { [SWITCH]: '1' },
       { [SWITCH]: '' },
       { NODEFAULTCURRENTDIRECTORYINEXEPATH: '0' },
-    ]) {
+    ];
+    for (const received of environments) {
       const first = { Path: 'C:\\Windows\\System32', ...received };
       const second = startedWith(startedWith(first, 'win32'), 'win32');
       expect(withReceivedProgramLookup(second)).toEqual(first);

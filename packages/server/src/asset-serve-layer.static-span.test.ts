@@ -6,7 +6,7 @@ import {
   InMemorySpanExporter,
   SimpleSpanProcessor,
 } from '@opentelemetry/sdk-trace-base';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import { type AssetByteSource, createStoreServeMiddleware } from './asset-serve-layer.ts';
 import { sourceReturning, withTimeout } from './asset-serve-rig.test-helper.ts';
 import { listenOnLoopback } from './loopback-rig-test-helpers.ts';
@@ -83,12 +83,8 @@ describe('the static mount classifies transfer failures without a caller-supplie
     const response = await fetch(`${baseUrl}/movie.bin`);
     expect(response.status).toBe(200);
     const reader = response.body?.getReader();
-    expect(reader).toBeDefined();
-    await withTimeout(
-      reader?.read() ?? Promise.resolve(),
-      5_000,
-      'no bytes arrived before the source error',
-    );
+    assert(reader);
+    await withTimeout(reader.read(), 5_000, 'no bytes arrived before the source error');
     release();
 
     const classified = await vi.waitFor(() => {

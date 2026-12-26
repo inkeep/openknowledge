@@ -17,6 +17,7 @@ import {
   parseSha256Hex,
   pathFold,
   type RelPath,
+  type StatHints,
   sameStatHints,
   sha256Bytes,
 } from './asset-model.ts';
@@ -243,7 +244,7 @@ describe('sameStatHints', () => {
   });
 
   test('compares inode, size and mtime', () => {
-    const hints = { ino: '1', size: 2, mtimeMs: 3 };
+    const hints: StatHints = { ino: '1', size: 2, mtimeMs: 3 };
 
     expect(sameStatHints(hints, { ...hints })).toBe(true);
     expect(sameStatHints(hints, { ...hints, mtimeMs: 4 })).toBe(false);

@@ -5,7 +5,7 @@ import { expect, test } from 'vitest';
 import { z } from 'zod';
 import { createPublicApiPolicyHandler } from './handler.ts';
 
-const route = (path: string) =>
+const route = (path: `/${string}`) =>
   os
     .meta(openapi({ method: 'POST', path }))
     .input(z.object({ pad: z.string() }))

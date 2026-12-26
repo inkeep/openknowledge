@@ -73,10 +73,17 @@ describe('NoticeRecorder', () => {
       createDaemonLogger('notice-test', { level: 'silent' }),
     );
 
-    const result = recorder.record({ workspaceId: 'ws-1', actor: 'ok-daemon', reason: 'first' });
-    recorder.record({ workspaceId: 'ws-1', actor: 'ok-daemon', reason: 'second' });
+    const result = recorder.record({
+      workspaceId: 'ws-1',
+      actor: 'ok-daemon',
+      reason: 'asset-uploads-waiting',
+    });
+    recorder.record({ workspaceId: 'ws-1', actor: 'ok-daemon', reason: 'asset-uploads-resumed' });
 
     expect(result).toBeUndefined();
-    expect(custody.readNotices('ws-1').map((n) => n.reason)).toEqual(['first', 'second']);
+    expect(custody.readNotices('ws-1').map((n) => n.reason)).toEqual([
+      'asset-uploads-waiting',
+      'asset-uploads-resumed',
+    ]);
   });
 });

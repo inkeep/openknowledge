@@ -193,11 +193,12 @@ describe('a client that leaves before a route answers', () => {
             .flatMap((resource) => resource.scopeMetrics)
             .flatMap((scope) => scope.metrics)
             .filter((metric) => metric.descriptor.name === 'http.server.request.duration')
-            .flatMap((metric) => metric.dataPoints)
-            .map((point) => ({
-              status: point.attributes['http.response.status_code'],
-              routeStatus: point.attributes['ok.route.status_code'],
-            })),
+            .flatMap((metric) =>
+              metric.dataPoints.map((point) => ({
+                status: point.attributes['http.response.status_code'],
+                routeStatus: point.attributes['ok.route.status_code'],
+              })),
+            ),
         ).toEqual([{ status: 499, routeStatus: answer }]);
       } finally {
         server.closeAllConnections();
@@ -341,8 +342,9 @@ describe("a request that the server's requestTimeout ends", () => {
           .flatMap((resource) => resource.scopeMetrics)
           .flatMap((scope) => scope.metrics)
           .filter((metric) => metric.descriptor.name === 'http.server.request.duration')
-          .flatMap((metric) => metric.dataPoints)
-          .map((point) => point.attributes['http.response.status_code']),
+          .flatMap((metric) =>
+            metric.dataPoints.map((point) => point.attributes['http.response.status_code']),
+          ),
       ).toEqual([408]);
     } finally {
       server.closeAllConnections();

@@ -165,7 +165,9 @@ describe('writeUserSkill', () => {
       const bundles = join(home, 'bundles');
       cpSync(join(skillsDir, 'discovery'), join(bundles, 'discovery'), { recursive: true });
       vi.stubEnv('OK_BUNDLED_SKILLS_DIR', bundles);
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       const source = join(bundles, 'discovery', 'SKILL.md');
       chmodSync(source, 0o000);
       const failed = writeUserSkill('claude', home);
@@ -203,7 +205,7 @@ describe('user Skill copies across editions', () => {
       const original = writeUserSkill('claude', home);
       expect(original.action).toBe('written');
       const file = join(skills, dir, 'SKILL.md');
-      const edited = readFileSync(file, 'utf8') + '\nMy local note.\n';
+      const edited = `${readFileSync(file, 'utf8')}\nMy local note.\n`;
       writeFileSync(file, edited);
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', peer);
       const installed = writeUserSkill('claude', home);
@@ -246,7 +248,7 @@ describe('user Skill copies across editions', () => {
   test('Cursor checks its own edited copy before switching a shared Beta copy', () => {
     const own = join(home, '.cursor/skills/openknowledge');
     const shared = join(home, '.agents/skills/openknowledge');
-    const edited = writtenBy('stable') + '\nAlso try openknowledge-beta.\n';
+    const edited = `${writtenBy('stable')}\nAlso try openknowledge-beta.\n`;
     const beta = writtenBy('beta');
     seedSkill(own, edited);
     seedSkill(shared, beta);

@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { ASSET_AGENT_LINK_TTL_MS } from '@inkeep/openknowledge-core/asset-constants';
 import { CLOUD_UPLOAD_AGENT_HOLD_MS } from '@inkeep/openknowledge-core/uploads';
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
+import { z } from 'zod';
 import { INLINE_UPLOAD_MAX_BYTES } from './generated/extras/upload.ts';
 import { requiredGeneratedTool } from './generated/tools/assemble.ts';
 import { READ_FILE_IMAGE_MAX_BYTES } from './generated/tools/registry.ts';
@@ -29,12 +30,21 @@ const MCP_REFERENCE = docsPage('reference/mcp.mdx');
 const UPLOAD_AND_READ = section(MCP_REFERENCE, 'Upload and read files in cloud brains');
 const FILES = section(MCP_REFERENCE, 'Files in cloud brains');
 
-const OPS = uploadToolConfig.inputSchema.shape.op.unwrap().options.map((option) => ({
-  kind: option.shape.kind.value,
-  takes: Object.keys(option.shape)
-    .filter((field) => field !== 'kind')
-    .sort(),
-}));
+const operation = uploadToolConfig.inputSchema.shape.op;
+assert(operation instanceof z.ZodOptional);
+const variants = operation.unwrap();
+assert(variants instanceof z.ZodDiscriminatedUnion);
+const OPS = variants.options.map((option) => {
+  assert(option instanceof z.ZodObject);
+  const kind = option.shape.kind;
+  assert(kind instanceof z.ZodLiteral && typeof kind.value === 'string');
+  return {
+    kind: kind.value,
+    takes: Object.keys(option.shape)
+      .filter((field) => field !== 'kind')
+      .sort(),
+  };
+});
 
 const OP_ROWS = UPLOAD_AND_READ.split('\n')
   .filter((line) => /^\| `[a-z_]+` \|/.test(line))

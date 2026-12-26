@@ -1,7 +1,10 @@
 import { EventEmitter } from 'node:events';
-import { createServer } from 'node:http';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { WebSocket } from 'ws';
+import { createServer, IncomingMessage } from 'node:http';
+import { Socket } from 'node:net';
+import { Duplex } from 'node:stream';
+import { Hocuspocus } from '@hocuspocus/server';
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
+import { WebSocket, WebSocketServer } from 'ws';
 import { createCollaborationHost, parseKeepaliveConnectionId } from './collaboration-host.ts';
 import {
   __resetWarnedForwardedHeaderRefusalForTests,
@@ -9,6 +12,7 @@ import {
   OPAQUE_ORIGIN_REFUSAL_DETAIL,
   PAGE_NOT_ADMITTED_REMEDIATION,
 } from './ingress-policy.ts';
+import { createTestLogger } from './logger.ts';
 import { MCP_SESSION_ID_HEADER } from './mcp/agent-identity.ts';
 import { brainCaller } from './mcp/brain/shared/caller.ts';
 
@@ -44,12 +48,12 @@ test.each(['legacy', 'a'.repeat(64), 'mcp-existing'])(
 );
 
 function createLog() {
-  return {
-    error: vi.fn(),
-    warn: vi.fn(),
-    info: vi.fn(),
-    debug: vi.fn(),
-  } as never;
+  const log = createTestLogger('collaboration-host');
+  vi.spyOn(log, 'error');
+  vi.spyOn(log, 'warn');
+  vi.spyOn(log, 'info');
+  vi.spyOn(log, 'debug');
+  return log;
 }
 
 function createSocket() {
@@ -66,16 +70,49 @@ function request(url: string, host = 'localhost', origin?: string, remoteAddress
   } as never;
 }
 
-function createHocuspocus() {
-  return {
-    handleConnection: vi.fn(() => ({ handleMessage: vi.fn(), handleClose: vi.fn() })),
-    getConnectionsCount: vi.fn(() => 0),
-  } as never;
+function createHocuspocus(handleMessage = vi.fn()) {
+  const hocuspocus = new Hocuspocus({ quiet: true });
+  const connect = hocuspocus.handleConnection.bind(hocuspocus);
+  vi.spyOn(hocuspocus, 'handleConnection').mockImplementation((socket, request) => {
+    const connection = connect(socket, request);
+    clearInterval(connection.pingInterval);
+    vi.spyOn(connection, 'handleMessage').mockImplementation(handleMessage);
+    return connection;
+  });
+  return hocuspocus;
 }
 
-function callbackUpgrade(host: ReturnType<typeof createCollaborationHost>, ws: EventEmitter): void {
-  vi.spyOn(host.wss, 'handleUpgrade').mockImplementation((_req, _socket, _head, callback) => {
-    callback(ws as never);
+function createTestWebSocket() {
+  const server = new WebSocketServer({ noServer: true, clientTracking: false });
+  const transport = new Duplex({
+    read() {},
+    write(_bytes, _encoding, done) {
+      done();
+    },
+  });
+  const request = new IncomingMessage(new Socket());
+  request.method = 'GET';
+  request.headers = {
+    connection: 'Upgrade',
+    upgrade: 'websocket',
+    'sec-websocket-key': 'dGhlIHNhbXBsZSBub25jZQ==',
+    'sec-websocket-version': '13',
+  };
+  const sockets: WebSocket[] = [];
+  server.handleUpgrade(request, transport, Buffer.alloc(0), (opened) => {
+    sockets.push(opened);
+  });
+  const [socket] = sockets;
+  assert(socket);
+  vi.spyOn(socket, 'close').mockImplementation(() => {});
+  vi.spyOn(socket, 'terminate').mockImplementation(() => {});
+  vi.spyOn(socket, 'send').mockImplementation(() => {});
+  return socket;
+}
+
+function callbackUpgrade(host: ReturnType<typeof createCollaborationHost>, ws: WebSocket): void {
+  vi.spyOn(host.wss, 'handleUpgrade').mockImplementation((req, _socket, _head, callback) => {
+    callback(ws, req);
     return host.wss;
   });
 }
@@ -129,14 +166,14 @@ describe('createCollaborationHost', () => {
     );
     expect(thread.destroy).toHaveBeenCalledOnce();
 
-    const keepaliveWs = new EventEmitter();
+    const keepaliveWs = createTestWebSocket();
     callbackUpgrade(host, keepaliveWs);
     const keepalive = createSocket();
     expect(
       host.handleUpgrade(request('/collab/keepalive'), keepalive as never, Buffer.alloc(0)),
     ).toBe(true);
 
-    const bareWs = new EventEmitter();
+    const bareWs = createTestWebSocket();
     callbackUpgrade(host, bareWs);
     const bare = createSocket();
     expect(host.handleUpgrade(request('/collab'), bare as never, Buffer.alloc(0))).toBe(true);
@@ -151,12 +188,7 @@ describe('createCollaborationHost', () => {
       log,
       acpThreadManager: {} as never,
     });
-    const threadWs = new EventEmitter() as EventEmitter & {
-      close: () => void;
-      send: () => void;
-    };
-    threadWs.close = () => {};
-    threadWs.send = () => {};
+    const threadWs = createTestWebSocket();
     callbackUpgrade(host, threadWs);
 
     expect(
@@ -227,7 +259,7 @@ describe('createCollaborationHost', () => {
       hocuspocus,
       log,
     });
-    callbackUpgrade(host, new EventEmitter());
+    callbackUpgrade(host, createTestWebSocket());
 
     const attacker = createSocket();
     expect(
@@ -251,7 +283,7 @@ describe('createCollaborationHost', () => {
     expect(otherPort.destroy).toHaveBeenCalledOnce();
     expect(hocuspocus.handleConnection).not.toHaveBeenCalled();
 
-    const appWs = new EventEmitter();
+    const appWs = createTestWebSocket();
     callbackUpgrade(host, appWs);
     const app = createSocket();
     expect(
@@ -263,7 +295,7 @@ describe('createCollaborationHost', () => {
     ).toBe(true);
     expect(app.destroy).not.toHaveBeenCalled();
 
-    const nativeWs = new EventEmitter();
+    const nativeWs = createTestWebSocket();
     callbackUpgrade(host, nativeWs);
     const native = createSocket();
     expect(
@@ -280,7 +312,7 @@ describe('createCollaborationHost', () => {
       hocuspocus,
       log,
     });
-    callbackUpgrade(host, new EventEmitter());
+    callbackUpgrade(host, createTestWebSocket());
 
     const routes = ['/collab', '/collab/thread', '/collab/keepalive'] as const;
     const refusedOrigins = [
@@ -320,7 +352,7 @@ describe('createCollaborationHost', () => {
       hocuspocus,
       log,
     });
-    callbackUpgrade(host, new EventEmitter());
+    callbackUpgrade(host, createTestWebSocket());
 
     const foreignPage = createSocket();
     host.handleUpgrade(
@@ -486,7 +518,7 @@ describe('createCollaborationHost', () => {
       log,
       agentPresenceBroadcaster: { setPresence, getPresenceMap: () => ({}) } as never,
     });
-    const validWs = new EventEmitter();
+    const validWs = createTestWebSocket();
     callbackUpgrade(host, validWs);
     host.handleUpgrade(
       request(
@@ -495,7 +527,7 @@ describe('createCollaborationHost', () => {
       createSocket() as never,
       Buffer.alloc(0),
     );
-    const invalidWs = new EventEmitter();
+    const invalidWs = createTestWebSocket();
     callbackUpgrade(host, invalidWs);
     host.handleUpgrade(
       request('/collab/keepalive?connectionId=bad%0Aid&displayName=Agent&clientName=Claude'),
@@ -513,17 +545,9 @@ describe('createCollaborationHost', () => {
 
   test('closes an oversized collaboration message with policy code 1009', () => {
     const handleMessage = vi.fn();
-    const hocuspocus = {
-      handleConnection: vi.fn(() => ({ handleMessage, handleClose: vi.fn() })),
-      getConnectionsCount: vi.fn(() => 0),
-    } as never;
+    const hocuspocus = createHocuspocus(handleMessage);
     const host = createCollaborationHost({ hocuspocus, log: createLog() });
-    const ws = new EventEmitter() as EventEmitter & {
-      close: ReturnType<typeof vi.fn>;
-      terminate: ReturnType<typeof vi.fn>;
-    };
-    ws.close = vi.fn();
-    ws.terminate = vi.fn();
+    const ws = createTestWebSocket();
     callbackUpgrade(host, ws);
 
     host.handleUpgrade(request('/collab'), createSocket() as never, Buffer.alloc(0));
@@ -536,10 +560,7 @@ describe('createCollaborationHost', () => {
   test('an unsupported-length WebSocket error is logged as an oversized message and left to the 1009 close ws already started', () => {
     const log = createLog();
     const host = createCollaborationHost({ hocuspocus: createHocuspocus(), log });
-    const ws = new EventEmitter() as EventEmitter & {
-      terminate: ReturnType<typeof vi.fn>;
-    };
-    ws.terminate = vi.fn();
+    const ws = createTestWebSocket();
     callbackUpgrade(host, ws);
     host.handleUpgrade(request('/collab'), createSocket() as never, Buffer.alloc(0));
 
@@ -571,7 +592,7 @@ describe('createCollaborationHost', () => {
         sessionManager: { closeAllForAgent } as never,
         keepaliveGraceMs: 1_000,
       });
-      const firstWs = new EventEmitter();
+      const firstWs = createTestWebSocket();
       callbackUpgrade(host, firstWs);
       host.handleUpgrade(
         request('/collab/keepalive?connectionId=agent1'),
@@ -580,7 +601,7 @@ describe('createCollaborationHost', () => {
       );
       firstWs.emit('close');
 
-      const secondWs = new EventEmitter();
+      const secondWs = createTestWebSocket();
       callbackUpgrade(host, secondWs);
       host.handleUpgrade(
         request('/collab/keepalive?connectionId=agent1'),
@@ -624,7 +645,7 @@ describe('createCollaborationHost', () => {
       sessionManager: { closeAllForAgent } as never,
       keepaliveGraceMs: 0,
     });
-    const keepaliveWs = new EventEmitter();
+    const keepaliveWs = createTestWebSocket();
     callbackUpgrade(host, keepaliveWs);
     const keepaliveRaw = createSocket();
     host.handleUpgrade(
@@ -632,7 +653,7 @@ describe('createCollaborationHost', () => {
       keepaliveRaw as never,
       Buffer.alloc(0),
     );
-    const bareWs = new EventEmitter();
+    const bareWs = createTestWebSocket();
     callbackUpgrade(host, bareWs);
     const bareRaw = createSocket();
     host.handleUpgrade(request('/collab'), bareRaw as never, Buffer.alloc(0));
@@ -664,7 +685,7 @@ describe('createCollaborationHost', () => {
       sessionManager: { closeAllForAgent } as never,
       keepaliveGraceMs: 1_000,
     });
-    const keepaliveWs = new EventEmitter();
+    const keepaliveWs = createTestWebSocket();
     callbackUpgrade(host, keepaliveWs);
     host.handleUpgrade(
       request('/collab/keepalive?connectionId=agent1'),

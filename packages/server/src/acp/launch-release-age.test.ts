@@ -3,7 +3,7 @@ import { existsSync, mkdtempDisposableSync, readFileSync, writeFileSync } from '
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { expect, type TestContext, test } from 'vitest';
+import { assert, expect, type TestContext, test } from 'vitest';
 
 const server = fileURLToPath(new URL('../..', import.meta.url));
 const vitest = join(
@@ -53,6 +53,7 @@ async function replayCatalog(acquisitionFails: boolean, ctx: TestContext) {
   let stdout = '';
   let stderr = '';
   let error: Error | undefined;
+  assert(child.stdout && child.stderr);
   child.stdout.setEncoding('utf8').on('data', (chunk: string) => {
     stdout += chunk;
   });

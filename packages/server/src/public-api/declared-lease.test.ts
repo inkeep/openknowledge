@@ -67,8 +67,11 @@ const BRAIN_WRITES_WITHOUT_A_LEASE: Record<string, string> = {
 describe('the lease a route hands its handler', () => {
   test.each(
     brainProcedures
-      .filter(({ meta }) => meta.permission.requires !== undefined)
-      .filter(({ meta }) => writtenRelation(meta.permission.requires) !== undefined)
+      .filter(
+        ({ meta }) =>
+          meta.permission.requires !== undefined &&
+          writtenRelation(meta.permission.requires) !== undefined,
+      )
       .map((entry) => [entry.path.join('.'), entry] as const),
   )('%s leases the permission its contract states', async (_name, entry) => {
     const { lease, asked } = leaseOf(entry.procedure);

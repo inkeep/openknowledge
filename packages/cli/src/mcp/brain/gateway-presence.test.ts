@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as wait } from 'node:timers/promises';
 import { formatStartErrorMarker } from '@inkeep/openknowledge-core';
-import type { LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
+import type { ImportedLocalBrain, LocalBrainEntry } from '@inkeep/openknowledge-local-brain';
 import {
   acquireServerLock,
   markServerLockDraining,
@@ -126,7 +126,10 @@ test('Cloud-only gateway calls preserve connection identity without opening a lo
       owns: (brain) => brain.id === target.id,
       list: async () => [target],
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => true,
+      settled: () => ({ reach: 'online' }),
+      committed: () => [target],
       outcomeId: () => 0,
       bound: () => undefined,
       call: async (_brain, call) => {
@@ -691,6 +694,7 @@ test('an idle lease never starts a named host after an external stop', async () 
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -747,6 +751,7 @@ test('idle reconnect probes once per tick and release aborts a held readiness re
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -823,6 +828,7 @@ test('wrong-brain reconnect refusal dedupes across probes and release adds no re
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -870,8 +876,8 @@ test('wrong-brain reconnect refusal dedupes across probes and release adds no re
 test('a real child start failure reaches the active lease logger as a bounded cause', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'gateway-start-cause-'));
   const id = 'b9345678-1234-4234-8234-123456789012';
-  const descriptor = {
-    kind: 'imported' as const,
+  const descriptor: ImportedLocalBrain = {
+    kind: 'imported',
     contentRoot: directory,
     projectRoot: directory,
     scope: 'this-device',
@@ -920,6 +926,7 @@ test('a real child start failure reaches the active lease logger as a bounded ca
   const [target] = await local.list();
   const call = () =>
     local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },
@@ -969,8 +976,8 @@ test('a real converted-brain start failure reaches the active lease logger as th
     state: 'converted' as const,
     projectUrl: 'https://cloud.example/brains/handbook',
   };
-  const descriptor = {
-    kind: 'imported' as const,
+  const descriptor: ImportedLocalBrain = {
+    kind: 'imported',
     contentRoot: directory,
     projectRoot: directory,
     scope: 'this-device',
@@ -1027,6 +1034,7 @@ test('a real converted-brain start failure reaches the active lease logger as th
   const [target] = await local.list();
   const call = () =>
     local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },
@@ -1106,6 +1114,7 @@ test('a real wrong-brain host error reaches the active lease logger as bounded r
   const [target] = await local.list();
   const call = () =>
     local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },
@@ -1181,6 +1190,7 @@ test('keepalive constructor warnings retain a safe cause without logging endpoin
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -1238,6 +1248,7 @@ test('a draining live lock cannot admit an idle lease reconnect', async () => {
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -1309,6 +1320,7 @@ test('a same-URL lock replacement during readiness cannot admit the old lease pr
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -1371,6 +1383,7 @@ test('a first answered tool error retains the caller presence lease', async () =
   const [target] = await local.list();
   try {
     const result = await local.call(target, {
+      client: undefined,
       tool: 'missing-tool',
       readOnly: true,
       arguments: {},
@@ -1429,6 +1442,7 @@ test('a live-lock folder lease expires after its last brain tool call', async ()
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -1480,7 +1494,7 @@ test('a new-port folder tool call cancels the prior supervisor pin', async () =>
     lockDir: directory,
   };
   const pins = new Set<ReturnType<typeof setTimeout>>();
-  const cleared = new Set<ReturnType<typeof setTimeout>>();
+  const cleared = new Set<Parameters<typeof clearTimeout>[0]>();
   const schedule = globalThis.setTimeout;
   const cancel = globalThis.clearTimeout;
   const scheduled = vi
@@ -1516,6 +1530,7 @@ test('a new-port folder tool call cancels the prior supervisor pin', async () =>
   const [target] = await local.list();
   const call = () =>
     local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },
@@ -1593,6 +1608,7 @@ test('one aborted first call cannot release a sibling call on the same lease', a
   const [target] = await local.list();
   const call = (connectionId: string, signal = new AbortController().signal) =>
     local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },
@@ -1671,6 +1687,7 @@ test('a failed replacement child preserves a foreground cause after an adopted h
   try {
     expect(
       await local.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'pwd' },
@@ -1687,6 +1704,7 @@ test('a failed replacement child preserves a foreground cause after an adopted h
       .toBeGreaterThanOrEqual(reconnects.scheduled() + 2);
     expect(attempts).toBe(0);
     const result = await local.call(target, {
+      client: undefined,
       tool: 'exec',
       readOnly: true,
       arguments: { command: 'pwd' },

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { dirname } from 'node:path';
 import type { Writable } from 'node:stream';
@@ -23,7 +24,9 @@ function startLauncherOnly(signal: AbortSignal) {
   });
   let stdout = '';
   const waiting = new Set<() => void>();
-  launcher.stdout.on('data', (chunk: Buffer) => {
+  const { stdin, stdout: output } = launcher;
+  assert(stdin && output);
+  output.on('data', (chunk: Buffer) => {
     stdout += chunk.toString();
     for (const check of waiting) check();
   });
@@ -44,7 +47,7 @@ function startLauncherOnly(signal: AbortSignal) {
     (launcher.stdio[3] as Writable).write('1');
     launcher.kill('SIGINT');
   };
-  return { launcher, until, interruptLauncher, exited, output: () => stdout };
+  return { launcher, stdin, until, interruptLauncher, exited, output: () => stdout };
 }
 
 function startWorkerAsLauncher(signal: AbortSignal) {
@@ -150,7 +153,7 @@ test.skipIf(process.platform === 'win32')(
     await run.until('receiver ');
     run.interruptLauncher();
     await run.until('cleanup started');
-    run.launcher.stdin.end('finish\n');
+    run.stdin.end('finish\n');
     expect(await run.exited).toBe(130);
     expect(run.output()).toContain('cleanup finished');
     expect(run.output()).not.toContain('receiver observed interrupt');
@@ -198,7 +201,7 @@ test.skipIf(process.platform === 'win32')(
   async ({ signal }) => {
     const run = startLauncherOnly(signal);
     await run.until('receiver ');
-    run.launcher.stdin.write('release\n');
+    run.stdin.write('release\n');
     await run.until('released');
     run.interruptLauncher();
     expect(await run.exited, run.output()).toBe(130);

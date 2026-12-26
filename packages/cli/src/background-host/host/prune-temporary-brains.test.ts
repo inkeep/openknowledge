@@ -46,7 +46,9 @@ let sockets: WebSocket[];
 
 beforeEach(() => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   hostHome = createHostHome();
   writeFileSync(join(hostHome.home, LOCAL_HOST_SANDBOX_MARKER), '');
   hosts = [];

@@ -17,6 +17,7 @@ import { messageYjsUpdate } from 'y-protocols/sync';
 import * as Y from 'yjs';
 import { DocumentClosingError } from './agent-sessions.ts';
 import { HocuspocusAuthRejection } from './auth-token-schema.ts';
+import { personActor } from './identity/resolve-actor.ts';
 import { getMetrics, resetMetrics } from './metrics.ts';
 import {
   bindResidentDocuments,
@@ -33,7 +34,11 @@ import {
 } from './storage/providers.ts';
 
 const LIFETIME: DocLifetime = { docId: parseDocId(randomUUID()), epoch: randomUUID() };
-const writer = { actor: 'principal-person', session: 'tab-1' };
+const writer = {
+  actor: 'principal-person',
+  session: 'tab-1',
+  writer: { ...personActor('principal-person'), sessionId: 'tab-1' },
+};
 const cleanups: Array<() => unknown> = [];
 
 beforeEach(() => resetMetrics());

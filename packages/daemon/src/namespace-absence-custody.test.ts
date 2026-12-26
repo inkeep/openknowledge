@@ -80,12 +80,9 @@ for (const operation of [
       boundFolder: folder,
       custody: store,
       server: {
-        fetchServerSource: async () => {
-          calls.push('read cloud');
-          return content;
-        },
-        deletePath: async () => {
+        conditionalDelete: async () => {
           calls.push('delete cloud');
+          return { kind: 'deleted' };
         },
       },
       trash: new Trash({ boundFolder: folder, trashDir: join(stateDir, 'trash') }),
@@ -99,9 +96,9 @@ for (const operation of [
       boundFolder: folder,
       custody: store,
       server: {
-        renamePath: async (fromPath, toPath) => {
+        conditionalRename: async () => {
           calls.push('rename cloud');
-          return { renamed: [{ fromPath, toPath }] };
+          return { kind: 'renamed', repairsPending: 0 };
         },
       },
     });

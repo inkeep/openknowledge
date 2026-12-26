@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { resourceIdFromUuid } from '../resource-ids.ts';
-import type { UploadCreateRequest } from '../schemas/api/uploads.ts';
+import type { UploadCreateRequest, UploadDigest } from '../schemas/api/uploads.ts';
 import {
   brainUploadsUrl,
   createUploadClient,
@@ -104,7 +104,7 @@ const refusal = (
   status: number,
   code: string,
   data?: Record<string, unknown>,
-  headers: Record<string, string> = {},
+  headers: HeadersInit = {},
 ) =>
   Response.json(
     { code, message: 'Refused', ...(data === undefined ? {} : { data }) },
@@ -205,9 +205,14 @@ function fakeServer(size: number, options: FakeServerOptions = {}): FakeServer {
           if (!bytes) throw new Error(`part ${i + 1} missing at complete`);
           return createHash('sha256').update(bytes).digest();
         });
-        const digest =
+        const digest: UploadDigest =
           partCount === 1
-            ? { kind: 'sha256', value: hashes[0]?.toString('hex') }
+            ? {
+                kind: 'sha256',
+                value: (hashes[0] ?? expect.unreachable('the uploaded part has a digest')).toString(
+                  'hex',
+                ),
+              }
             : {
                 kind: 'sha256_parts',
                 value:
@@ -676,7 +681,7 @@ describe('runUpload', () => {
 
   test('a quota refusal and a bare 507 are never retryable', () => {
     expect(isRetryableUploadProblem('urn:openknowledge:error:storage-quota-exceeded')).toBe(false);
-    expect(isRetryableUploadFailure({ kind: 'unexpected', status: 507 })).toBe(false);
+    expect(isRetryableUploadFailure({ kind: 'unexpected', status: 507, body: '' })).toBe(false);
   });
 
   test('resends the parts complete reports missing, then completes', async () => {
@@ -1068,7 +1073,7 @@ describe('runUpload while the cloud has no free part slot', () => {
       return waits;
     };
     const faultAlone = await waitsWith([]);
-    const afterSlotWaits = await waitsWith(answers(2, noFreeSlot));
+    const afterSlotWaits = await waitsWith([noFreeSlot(), noFreeSlot()]);
     expect(faultAlone).toHaveLength(1);
     expect(afterSlotWaits).toEqual([2000, 4000, ...faultAlone]);
   });
@@ -1302,8 +1307,7 @@ describe('runUpload while the cloud is too busy to finish or open an upload', ()
   const RATE_LIMITED = 'urn:openknowledge:error:rate-limited';
   const tooBusy = (seconds: string) => () =>
     refusal(429, 'TOO_MANY_REQUESTS', {}, { 'retry-after': seconds });
-  const answers = (count: number, answer: () => Response | Error) =>
-    Array.from({ length: count }, answer);
+  const answers = (count: number, answer: () => Response) => Array.from({ length: count }, answer);
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -1588,7 +1592,13 @@ describe('upload client', () => {
     };
     const { client } = seenBy(() => Response.json(earlier, { status: 201 }));
     const filled = { ...earlier, pageUrl: null };
-    expect(await client.create({ name: 'clip.mp4', size: 3, contentType: 'video/mp4' })).toEqual({
+    expect(
+      await client.create({
+        target: { kind: 'new', name: 'clip.mp4' },
+        size: 3,
+        contentType: 'video/mp4',
+      }),
+    ).toEqual({
       ok: true,
       status: 201,
       value: filled,
@@ -1733,7 +1743,13 @@ describe('upload client', () => {
     'reads $answer from an earlier server that left out the request link',
     async ({ earlier, filledIn }) => {
       const { client } = seenBy(() => Response.json(earlier, { status: 201 }));
-      expect(await client.create({ name: 'clip.mp4', size: 3, contentType: 'video/mp4' })).toEqual({
+      expect(
+        await client.create({
+          target: { kind: 'new', name: 'clip.mp4' },
+          size: 3,
+          contentType: 'video/mp4',
+        }),
+      ).toEqual({
         ok: true,
         status: 201,
         value: { ...earlier, ...filledIn },
@@ -2142,7 +2158,7 @@ describe('upload part and usage requests', () => {
 });
 
 test.each([
-  { code: 'BRAIN_ACTION_SUPERSEDED', status: 403, headers: {}, completed: false },
+  { code: 'BRAIN_ACTION_SUPERSEDED', status: 403, headers: undefined, completed: false },
   { code: 'BRAIN_ACTION_STALE', status: 503, headers: { 'retry-after': '5' }, completed: true },
 ] as const)(
   'upload authority $code has consistent retry behavior',

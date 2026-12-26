@@ -97,6 +97,7 @@ afterEach(async () => {
 const TOKEN = `header.${Buffer.from(JSON.stringify({ sub: 'user-synthetic' })).toString('base64url')}.synthetic-US007-access-secret`;
 const BODY = 'synthetic-US007-private-error-body';
 const call = (args: Record<string, unknown> = {}) => ({
+  readOnly: false,
   tool: 'exec',
   arguments: { command: 'pwd', ...args },
   client: { name: 'routing-test' },
@@ -243,8 +244,8 @@ async function fixture(
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   cleanups.push(
     () =>
-      new Promise<void>((resolve) => {
-        server.close(resolve);
+      new Promise<void>((resolve, reject) => {
+        server.close((error) => (error ? reject(error) : resolve()));
         server.closeAllConnections();
       }),
   );
@@ -481,7 +482,9 @@ for (const kind of [
     const dispatch = createBrainDispatcher(f.options);
     const expected = `cloud-token-${kind}`;
     expect(content(await dispatch(call({ brain: 'acme/notes' }))).error?.code).toBe(expected);
-    expect(content(await dispatch({ ...call(), tool: 'brains' })).error?.code).toBe(expected);
+    expect(content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).error?.code).toBe(
+      expected,
+    );
     expect(f.requests).toEqual([]);
   });
 }
@@ -572,15 +575,19 @@ test('healthy empty listing differs from malformed listing and preserves transpo
   const f = await fixture();
   await f.serveToken();
   const dispatch = createBrainDispatcher(f.options);
-  expect(content(await dispatch({ ...call(), tool: 'brains' }))).toEqual({
+  expect(content(await dispatch({ ...call(), readOnly: true, tool: 'brains' }))).toEqual({
     brains: [],
     complete: true,
     nextCursor: null,
   });
   f.invalidList();
-  expect(content(await dispatch({ ...call(), tool: 'brains' })).error?.code).toBe('api-unreadable');
+  expect(content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).error?.code).toBe(
+    'api-unreadable',
+  );
   f.response(503);
-  expect(content(await dispatch({ ...call(), tool: 'brains' })).error).toMatchObject({
+  expect(
+    content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).error,
+  ).toMatchObject({
     code: 'brain-unavailable',
     retryable: true,
   });
@@ -608,7 +615,9 @@ for (const [status, code] of [
 
 test('Cloud refusing the brain list and a brain call from a too-old app gives the running app’s update command and download page', async () => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   const f = await fixture();
   await f.serveToken();
   const hosted = mcpClientOutdated(
@@ -626,7 +635,9 @@ test('Cloud refusing the brain list and a brain call from a too-old app gives th
       'This OpenKnowledge app (0.80.0-cloud.1) is older than this Cloud brain supports (0.90.0 or newer), so nothing ran. Update the app (run `openknowledge-cloud update`, or download it from https://openknowledge.com/download/cloud)',
     ),
   };
-  expect(content(await dispatch({ ...call(), tool: 'brains' })).error).toMatchObject(refusal);
+  expect(
+    content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).error,
+  ).toMatchObject(refusal);
   expect(content(await dispatch(call({ brain: 'acme/notes' }))).error).toMatchObject(refusal);
   expect(f.requests.map((request) => request.name)).toEqual(['brains', 'exec']);
 });
@@ -813,7 +824,7 @@ test('Cloud ID and synced-folder pins retain their qualified identity and listin
     { folder, projectUrl: 'https://cloud.invalid/projects/cloud-id' },
   ]);
   const dispatch = createBrainDispatcher({ ...f.options, startupCwd: join(folder, 'nested') });
-  expect(content(await dispatch({ ...call(), tool: 'brains' })).brains).toEqual([
+  expect(content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).brains).toEqual([
     {
       id: 'cloud-id',
       name: 'notes',
@@ -956,7 +967,8 @@ test('malformed Cloud brain entries cannot masquerade as a healthy empty account
   await f.serveToken();
   f.projects([{ qualifiedName: 'acme/' }]);
   expect(
-    content(await createBrainDispatcher(f.options)({ ...call(), tool: 'brains' })).error?.code,
+    content(await createBrainDispatcher(f.options)({ ...call(), readOnly: true, tool: 'brains' }))
+      .error?.code,
   ).toBe('api-unreadable');
 });
 
@@ -1137,7 +1149,9 @@ test('a sandbox proxy that refuses the Cloud host is a blocked connection, and n
     retryable: false,
     message: expect.stringContaining('nothing ran'),
   });
-  expect(content(await dispatch({ ...call(), tool: 'brains' })).error).toMatchObject({
+  expect(
+    content(await dispatch({ ...call(), readOnly: true, tool: 'brains' })).error,
+  ).toMatchObject({
     code: 'local-connection-blocked',
     retryable: false,
     message: expect.stringContaining('nothing ran'),
@@ -1170,7 +1184,8 @@ test('an unreachable Cloud is cloud-offline, retryable and nothing is sent', asy
   await f.serveToken();
   const dispatch = createBrainDispatcher({
     ...f.options,
-    fetch: async (request) => {
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
       const closed = createSocketServer();
       await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
       const address = closed.address();
@@ -1871,7 +1886,7 @@ test('a sandbox proxy that refuses the Cloud API host on skill import and the sk
       });
     },
   });
-  await dispatch({ ...call(), tool: 'brains' });
+  await dispatch({ ...call(), readOnly: true, tool: 'brains' });
   blocked = true;
   const imported = await dispatch({
     ...call(),
@@ -1906,7 +1921,7 @@ test('a skill import or registry search that never reached the Cloud API gives t
       });
     },
   });
-  await dispatch({ ...call(), tool: 'brains' });
+  await dispatch({ ...call(), readOnly: true, tool: 'brains' });
   unreachable = true;
   const imported = await dispatch({
     ...call(),
@@ -2063,6 +2078,7 @@ test.for([
     await dispatch({
       ...call({ brain, ...(tool === 'search' ? { query: 'plans' } : {}) }),
       tool,
+      readOnly: tool === 'search',
     });
     expect(sent).toEqual([tool]);
   },
@@ -2207,6 +2223,7 @@ test('read_asset saved with --out and a version writes that version’s bytes, c
   const result = await createBrainDispatcher({ ...f.options, saveTo: file })({
     ...call({ path: 'notes/a.txt', version: 'v1', brain: 'acme/notes' }),
     tool: 'read_asset',
+    readOnly: true,
   });
 
   expect(result.structuredContent, JSON.stringify(result)).toMatchObject({
@@ -2241,6 +2258,7 @@ test('a sign-in that changes deployment while a read_asset download looks up its
   const result = await createBrainDispatcher({ ...f.options, saveTo: file })({
     ...call({ path: 'notes/a.txt', brain: 'acme/notes' }),
     tool: 'read_asset',
+    readOnly: true,
   });
 
   expect(f.requests.map((request) => request.name)).toEqual(['read_asset', 'brains']);

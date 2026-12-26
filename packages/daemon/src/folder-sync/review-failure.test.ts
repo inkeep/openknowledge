@@ -94,7 +94,7 @@ describe('pre-send reviewed failure classification', () => {
   );
 
   test.each([
-    [new DaemonAuthenticationError(401), 'authentication-required'],
+    [new DaemonAuthenticationError(), 'authentication-required'],
     [new AssetAdmissionRefused(), 'admission-changed'],
     [new DocumentAdmissionRefused(), 'admission-changed'],
     [new DocumentAdmissionRefused('held'), 'held'],

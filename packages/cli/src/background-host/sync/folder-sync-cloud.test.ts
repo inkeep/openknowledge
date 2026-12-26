@@ -9,7 +9,7 @@ import { publicApiErrorEnvelope } from '@inkeep/openknowledge-server/public-api-
 import { expect, test, vi } from 'vitest';
 import { folderSyncCloud } from './folder-sync-cloud.ts';
 
-function answering(code: 'TOO_MANY_REQUESTS' | 'BAD_REQUEST' | 'TIMEOUT') {
+function answering(code: 'TOO_MANY_REQUESTS' | 'BAD_REQUEST' | 'GATEWAY_TIMEOUT') {
   return folderSyncCloud({
     origin: 'https://cloud.example',
     token: 'synthetic-token',
@@ -133,7 +133,7 @@ test('a workspace that no longer lists you asks for a workspace, and a missing b
 });
 
 test('a create Cloud timed out may have run, so its key is kept for the retry', async () => {
-  expect(await answering('TIMEOUT').createBrain(CREATE)).toMatchObject({
+  expect(await answering('GATEWAY_TIMEOUT').createBrain(CREATE)).toMatchObject({
     kind: 'refused',
     code: 'cloud-unavailable',
     sent: 'unknown',

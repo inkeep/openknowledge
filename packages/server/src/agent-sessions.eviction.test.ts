@@ -342,7 +342,15 @@ describe('LRU-idle eviction at the session cap', () => {
 
     const session = await manager.getSession('doc-undo.md', 'agent-undo-evict');
     session.dc.document.transact(() => {
-      applyAgentMarkdownWrite(session.dc.document, '# Before eviction\n', 'replace');
+      applyAgentMarkdownWrite(
+        session.dc.document,
+        '# Before eviction\n',
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, session.origin);
     session.um.stopCapturing();
     expect(session.um.undoStack.length).toBeGreaterThan(0);

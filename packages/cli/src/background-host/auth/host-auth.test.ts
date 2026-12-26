@@ -74,14 +74,14 @@ vi.mock('../../native/native-config-static.ts', () => ({
   },
 }));
 
-const record: StoredCloudCredential = {
+const record = {
   clientId: 'client',
   refreshToken: 'refresh',
   session: null,
   accessToken: null,
   accountId: 'usr_test',
   accountEmail: 'me@example.com',
-};
+} satisfies StoredCloudCredential;
 
 let home: string;
 let auth: HostCloudAuth | undefined;
@@ -94,8 +94,12 @@ const store: CloudCredentialStore = {
   list: async () => [],
 };
 
-const connection = (answer: unknown) =>
-  ({ ask: async () => answer }) as unknown as ControlConnection;
+const connection = (answer: unknown, id = 1): ControlConnection => ({
+  id,
+  client: 'app',
+  topics: new Set(),
+  ask: async () => answer,
+});
 
 beforeEach(() => {
   home = realpathSync(mkdtempSync(join(tmpdir(), 'ok-host-auth-')));
@@ -626,11 +630,12 @@ test('the host ends a sign-in an app relayed when that app disconnects', async (
   vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
   try {
     auth = await start();
-    const app = { id: 7 } as ControlConnection;
+    const app = connection(null, 7);
     const signIn = Promise.resolve(
       auth.handlers['front-door']?.(
         { method: 'ensure', args: [auth.trustedOrigin, { interactive: true, cancelId: 'app-7' }] },
         app,
+        () => {},
       ),
     );
     auth.connectionClosed(app);
@@ -647,6 +652,7 @@ test('the host accepts the app cancelling a sign-in it relayed', async () => {
       auth.handlers['front-door']?.(
         { method: 'cancel', args: ['sign-in-that-already-ended'] },
         connection(null),
+        () => {},
       ),
     ),
   ).resolves.toEqual({ value: null });

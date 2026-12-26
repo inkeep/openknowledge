@@ -36,13 +36,13 @@ function staticStore(stored: StoredSettings): SettingsStore {
 describe("a brain's settings on the wire", () => {
   test('the change takes settings to set and to reset, by name', () => {
     expect(
-      accepted(update['~orpc'].inputSchemas[0], {
+      accepted(update['~orpc'].inputSchemas?.[0], {
         brainId: BRAIN,
         set: { 'validation.links': 'off', 'content.attachmentFolderPath': './' },
       }),
     ).toBe(true);
     expect(
-      accepted(update['~orpc'].inputSchemas[0], { brainId: BRAIN, reset: ['validation.links'] }),
+      accepted(update['~orpc'].inputSchemas?.[0], { brainId: BRAIN, reset: ['validation.links'] }),
     ).toBe(true);
   });
 
@@ -56,12 +56,12 @@ describe("a brain's settings on the wire", () => {
     ],
     ['no setting', {}],
   ])('the change refuses a request that names %s', (_case, change) => {
-    expect(accepted(update['~orpc'].inputSchemas[0], { brainId: BRAIN, ...change })).toBe(false);
+    expect(accepted(update['~orpc'].inputSchemas?.[0], { brainId: BRAIN, ...change })).toBe(false);
   });
 
   test('a value the change refuses reads as unusable when a settings file holds it', async () => {
     expect(
-      accepted(update['~orpc'].inputSchemas[0], {
+      accepted(update['~orpc'].inputSchemas?.[0], {
         brainId: BRAIN,
         set: { 'content.attachmentFolderPath': 'files/{{page}}' },
       }),

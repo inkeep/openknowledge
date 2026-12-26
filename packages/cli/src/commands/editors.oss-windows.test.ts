@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_POWERSHELL } from './windows-launcher-history.test-helper.ts';
@@ -32,6 +33,9 @@ const {
   isReclaimableOwnEntry,
   openCodeEntryRunsOwnManagedServer,
 } = await import('./editors.ts');
+
+const openCodeTarget = EDITOR_TARGETS.opencode;
+assert(openCodeTarget.format !== 'file');
 
 const POWERSHELL_SINGLE_QUOTES = new Set(["'", '\u2018', '\u2019', '\u201A', '\u201B']);
 
@@ -113,7 +117,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
   }) => {
     useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
     const entry = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
-    const openCode = EDITOR_TARGETS.opencode.buildEntry('', {});
+    const openCode = openCodeTarget.buildEntry('', {});
 
     expect(openCode).toEqual({
       type: 'local',
@@ -129,7 +133,9 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
 
     const otherWrapper = 'C:\\Other\\OpenKnowledge-OSS\\resources\\cli\\bin\\openknowledge-oss.cmd';
     installed.add(otherWrapper);
-    onTestFinished(() => installed.delete(otherWrapper));
+    onTestFinished(() => {
+      installed.delete(otherWrapper);
+    });
     const otherInstall = {
       command: 'powershell',
       args: [
@@ -184,11 +190,13 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
       "C:\\Users\\Ann O'Brien\\Downloads\\OpenKnowledge-OSS",
     );
     const recorded = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
-    const recordedOpenCode = EDITOR_TARGETS.opencode.buildEntry('', {});
+    const recordedOpenCode = openCodeTarget.buildEntry('', {});
     const currentDir = 'C:\\Program Files\\OpenKnowledge-OSS';
     const current = win32.join(currentDir, 'resources', 'cli', 'bin', 'openknowledge-oss.cmd');
     installed.add(current);
-    onTestFinished(() => installed.delete(current));
+    onTestFinished(() => {
+      installed.delete(current);
+    });
     process.execPath = win32.join(currentDir, 'OpenKnowledge-OSS.exe');
 
     expect.soft(isOwnManagedEntry(recorded)).toBe(false);
@@ -207,10 +215,9 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     expect.soft(isReclaimableOwnEntry(recorded)).toBe(true);
     expect.soft(isReclaimableOwnEntry(recordedOpenCode)).toBe(true);
     expect.soft(isEntryUpToDate(recorded)).toBe(false);
-    expect(
-      readPowerShellCall(String(buildManagedServerEntry({ platformName: 'win32' }).args?.[3]))
-        .literal,
-    ).toBe(current);
+    const { args } = buildManagedServerEntry({ platformName: 'win32' });
+    assert(Array.isArray(args));
+    expect(readPowerShellCall(String(args[3])).literal).toBe(current);
   });
 
   it('reclaims the entry an earlier build wrote with bare powershell for the live wrapper, without trusting it, in both shapes', ({
@@ -219,7 +226,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
     for (const current of [
       buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
-      EDITOR_TARGETS.opencode.buildEntry('', {}),
+      openCodeTarget.buildEntry('', {}),
     ]) {
       const legacy = launchedBy('powershell', current);
       expect.soft(isReclaimableOwnEntry(legacy)).toBe(true);
@@ -240,7 +247,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     useWindowsOss(onTestFinished, "C:\\Users\\Ann O'Brien\\OpenKnowledge-OSS");
     for (const current of [
       buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
-      EDITOR_TARGETS.opencode.buildEntry('', {}),
+      openCodeTarget.buildEntry('', {}),
     ]) {
       const elsewhere = launchedBy(
         'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe',
@@ -267,7 +274,7 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     vi.stubEnv('SystemRoot', 'C:\\WINDOWS');
     const written = [
       buildManagedServerEntry({ mode: 'published', platformName: 'win32' }),
-      EDITOR_TARGETS.opencode.buildEntry('', {}),
+      openCodeTarget.buildEntry('', {}),
     ];
     vi.stubEnv('SystemRoot', 'C:\\Windows');
     for (const entry of written) {
@@ -290,7 +297,9 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
       const currentDir = 'C:\\Program Files\\OpenKnowledge-OSS';
       const current = win32.join(currentDir, 'resources', 'cli', 'bin', 'openknowledge-oss.cmd');
       installed.add(current);
-      onTestFinished(() => installed.delete(current));
+      onTestFinished(() => {
+        installed.delete(current);
+      });
       process.execPath = win32.join(currentDir, 'OpenKnowledge-OSS.exe');
 
       expect.soft(isReclaimableOwnEntry(recorded)).toBe(false);
@@ -311,7 +320,9 @@ describe('the Windows OpenKnowledge-OSS MCP entry', () => {
     const currentDir = 'C:\\Program Files\\OpenKnowledge-OSS';
     const current = win32.join(currentDir, 'resources', 'cli', 'bin', 'openknowledge-oss.cmd');
     installed.add(current);
-    onTestFinished(() => installed.delete(current));
+    onTestFinished(() => {
+      installed.delete(current);
+    });
     process.execPath = win32.join(currentDir, 'OpenKnowledge-OSS.exe');
 
     expect.soft(isReclaimableOwnEntry(recorded)).toBe(false);

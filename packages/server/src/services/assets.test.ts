@@ -70,7 +70,7 @@ describe('asset upload policy over the store contract', () => {
       uploadStagingDir: stagingDir,
       getAssetStore: () => store,
       isPathWithheldFromReads: () => false,
-      getAttachmentFolderPath: () => './',
+      getAttachmentFolderPath: async () => './',
       hostNameRules,
     });
   }
@@ -480,7 +480,7 @@ describe('a generic clipboard name takes a pasted name only from a clipboard pas
       uploadStagingDir,
       getAssetStore: () => assetStore,
       isPathWithheldFromReads: () => false,
-      getAttachmentFolderPath: () => './',
+      getAttachmentFolderPath: async () => './',
       hostNameRules: 'posix',
     }).storeUpload({
       tempPath,
@@ -624,7 +624,7 @@ describe.skipIf(process.platform === 'win32')(
         uploadStagingDir: stagingDir,
         getAssetStore: () => store,
         isPathWithheldFromReads: () => false,
-        getAttachmentFolderPath: () => './',
+        getAttachmentFolderPath: async () => './',
       });
     }
 
@@ -749,6 +749,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
   function duplicatorOver(store: AssetStore = localStore()) {
     return createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => store,
@@ -872,6 +873,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
       symlinkSync(join(contentDir, target), join(contentDir, 'img', 'logo.png'));
       const service = createAssetService({
         contentDir,
+        getAttachmentFolderPath: async () => './',
         documentAt: () => true,
         uploadStagingDir,
         getAssetStore: () => localStore(),
@@ -905,6 +907,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
     writeFileSync(join(contentDir, 'img', 'secret.png'), PNG);
     const service = createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => localStore(),
@@ -945,6 +948,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
     writeFileSync(join(contentDir, 'img', 'secret.png'), PNG);
     const service = createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => localStore(),
@@ -967,6 +971,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
     const indexed: Array<{ relativePath: string; size: number; inode: string }> = [];
     const service = createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => localStore(),
@@ -1000,6 +1005,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
     });
     const service = createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => store,
@@ -1018,6 +1024,7 @@ describe('duplicating an asset writes an independent byte copy', () => {
   test('a copy name the content scope refuses answers invalid-path and writes nothing', async () => {
     const service = createAssetService({
       contentDir,
+      getAttachmentFolderPath: async () => './',
       documentAt: () => true,
       uploadStagingDir,
       getAssetStore: () => localStore(),

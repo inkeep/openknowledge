@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
+  type SingleFileSettleLog,
   settleSingleFileSession,
   singleFileSessionKeepReason,
   singleFileSessionSettled,
@@ -16,9 +17,9 @@ afterEach(() => {
   rmSync(session, { recursive: true, force: true });
 });
 
-let log: { warn: ReturnType<typeof vi.fn> };
+let log: { warn: ReturnType<typeof vi.fn<SingleFileSettleLog['warn']>> };
 beforeEach(() => {
-  log = { warn: vi.fn() };
+  log = { warn: vi.fn<SingleFileSettleLog['warn']>() };
 });
 
 test('a session whose edits reached the file records that and leaves nothing keeping its folder', async () => {

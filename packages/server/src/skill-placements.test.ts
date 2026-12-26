@@ -48,6 +48,7 @@ function canonicalSkill(hash: string): InPlaceSkill {
     conflictHosts: [],
     copyDirs: [],
     contentHash: hash,
+    size: { alwaysOn: 2, onTrigger: 1, onDemand: 0 },
   };
 }
 

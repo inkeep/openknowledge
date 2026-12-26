@@ -28,7 +28,9 @@ beforeEach(() => {
       debug: record('debug'),
     };
   });
-  onTestFinished(() => setRuntimeLoggerFactory(previous));
+  onTestFinished(() => {
+    setRuntimeLoggerFactory(previous);
+  });
 });
 
 const BOUND = {

@@ -12,7 +12,6 @@ import {
   createCloudCredentialStore,
   createNativeAccountAuth,
   type KeyringEntryLike,
-  type NativeAccountAuth,
   type StoredCloudCredential,
   type StoredSignIn,
 } from '@inkeep/openknowledge-core/cloud-auth';
@@ -965,6 +964,7 @@ it('a store clear that removes the CLI sign-in, such as a refused stored refresh
     refreshToken: 'refresh',
     accessToken: null,
     session: null,
+    accountId: 'user-a',
     accountEmail: null,
   };
   let stored: StoredCloudCredential | null = record;
@@ -1016,12 +1016,10 @@ it('a CLI login clears cached brain names, so an account switch on the same Clou
   };
   const auth = createCliCloudAuth(directory, {
     store,
-    createAuth: () =>
-      ({
-        ensure: async () => true,
-        resumePendingRevocations: async () => undefined,
-        close: () => undefined,
-      }) as unknown as NativeAccountAuth,
+    createAuth: (deps) => ({
+      ...createNativeAccountAuth(deps),
+      ensure: async () => true,
+    }),
   });
   refreshDiscoverySkill(
     directory,
@@ -1202,7 +1200,6 @@ it.each([true, false])(
       refreshToken: 'old-refresh',
       accessToken: null,
       session: null,
-      accountEmail: null,
       pendingRevocation: { endpoint: `${issuer}/revoke` },
     };
     const store: CloudCredentialStore = {

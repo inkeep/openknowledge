@@ -13,6 +13,8 @@ function notCalled(): never {
 
 const operations: TrashOperations = {
   listTrash: notCalled,
+  getTrashEntry: notCalled,
+  deleteTrashEntry: notCalled,
   restoreTrashEntry: notCalled,
   emptyTrash: notCalled,
 };

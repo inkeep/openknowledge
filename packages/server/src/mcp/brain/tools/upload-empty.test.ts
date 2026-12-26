@@ -1,7 +1,6 @@
 import { generateResourceId } from '@inkeep/openknowledge-core/resource-ids';
 import { expect, test } from 'vitest';
 import type { ExecCallDeps } from '../../../bash/exec-call.ts';
-import type { HistoryStore } from '../../../storage/providers.ts';
 import { createBrainMcpFetch } from '../server.ts';
 import { brainCaller } from '../shared/caller.ts';
 import type { BrainDocumentImportInput, BrainUploadInput, BrainUploadTools } from './upload.ts';
@@ -72,7 +71,6 @@ async function callUpload(
   const response = await createBrainMcpFetch()(request, body, {
     exec: {} as ExecCallDeps,
     caller: brainCaller('principal-upload-test', {}),
-    history: {} as HistoryStore,
     version: '0.0.0',
     uploads,
   });

@@ -183,10 +183,12 @@ function nestedFolders(length: number): string {
 
 test("folder sync fails a save with the disk's name-too-long error and leaves nothing in the folder when the folder path leaves the disk no room to create its temporary file", async (ctx) => {
   const limit = WHOLE_PATH_LIMIT[process.platform];
-  ctx.skip(
-    limit === undefined,
-    'only macOS and Linux refuse a whole path this short; Windows paths reach 32767 units',
-  );
+  if (limit === undefined) {
+    ctx.skip(
+      'only macOS and Linux refuse a whole path this short; Windows paths reach 32767 units',
+    );
+    return;
+  }
   const folders = nestedFolders(limit - 40 - folder.length - 1);
   mkdirSync(join(folder, folders), { recursive: true });
   const relPath = `${folders}/a.md`;

@@ -126,12 +126,15 @@ test('background gateway views return local brains before Cloud catalog refresh'
       owns: () => false,
       list: () => new Promise(() => undefined),
       notice: () => undefined,
+      signedOutHint: 'Sign in to Cloud.',
       complete: () => false,
       settled: () => undefined,
       outcomeId: () => 0,
       committed: () => [],
       bound: () => undefined,
-      call: async () => undefined,
+      call: async () => {
+        throw new Error('This test does not forward Cloud tool calls');
+      },
     },
   });
   try {
@@ -149,18 +152,21 @@ test('background gateway views return local brains before Cloud catalog refresh'
 
 function cloudCatalog(
   complete: boolean,
-  list: (options: { readonly fresh?: boolean }) => readonly FederatedBrain[] = () => [],
+  list: (options: { readonly fresh?: boolean }) => FederatedBrain[] = () => [],
 ) {
   return {
     owns: () => false,
     list: async (options: { readonly fresh?: boolean }) => list(options),
     notice: () => undefined,
+    signedOutHint: 'Sign in to Cloud.',
     complete: () => complete,
     settled: () => undefined,
     outcomeId: () => 0,
-    committed: () => [],
+    committed: (): readonly FederatedBrain[] => [],
     bound: () => undefined,
-    call: async () => undefined,
+    call: async () => {
+      throw new Error('This test does not forward Cloud tool calls');
+    },
   };
 }
 

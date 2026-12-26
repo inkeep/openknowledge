@@ -1881,7 +1881,9 @@ describe('collectReportBundle — loss events the writer just recorded', () => {
     ['the default product home', undefined, '.openknowledge'],
     ["the Cloud product's home", 'cloud', '.openknowledge-cloud'],
   ] as const)('a detailed report carries them under %s', async (_name, channel, productHomeDir) => {
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const home = makeTmpDir('ok-report-loss-home-');
     vi.stubEnv('HOME', home);
     vi.stubEnv('USERPROFILE', home);

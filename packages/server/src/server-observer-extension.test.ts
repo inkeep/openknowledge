@@ -7,10 +7,11 @@ import {
   LINEAGE_EPOCH_KEY,
 } from '@inkeep/openknowledge-core';
 import { parsedBodyOf } from '@inkeep/openknowledge-core/bridge/doc-boundary-space';
+import type { JSONContent } from '@tiptap/core';
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Transform } from '@tiptap/pm/transform';
 import { updateYFragment, yXmlFragmentToProseMirrorRootNode } from '@tiptap/y-tiptap';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, beforeEach, describe, expect, test, vi } from 'vitest';
 import * as Y from 'yjs';
 import { withDerivedFragment } from './bash/commit-staged.ts';
 import {
@@ -85,7 +86,9 @@ async function load(
   );
   const connection = await hocuspocus.openDirectConnection(name);
   cleanups.push(() => connection.disconnect());
-  return { document: connection.document, updates, hocuspocus };
+  const { document } = connection;
+  assert(document);
+  return { document, updates, hocuspocus };
 }
 
 function rendered(document: Y.Doc): string {
@@ -1961,20 +1964,24 @@ test('a failed observer attachment retries under a fresh admission and only for 
       await notes.disconnect();
       await replaced.disconnect();
     });
-    expect(readBridgeAttachment(notes.document)).toBe('attach-failed');
-    expect(readBridgeAttachment(replaced.document)).toBe('attach-failed');
+    const { document: notesDocument } = notes;
+    const { document: replacedDocument } = replaced;
+    assert(notesDocument);
+    assert(replacedDocument);
+    expect(readBridgeAttachment(notesDocument)).toBe('attach-failed');
+    expect(readBridgeAttachment(replacedDocument)).toBe('attach-failed');
     hocuspocus.documents.set('replaced', new Document('replaced'));
 
     await vi.advanceTimersByTimeAsync(5_000);
     expect(admissions.sort()).toEqual(['notes', 'replaced']);
-    expect(readBridgeAttachment(notes.document)).toBe('attach-failed');
+    expect(readBridgeAttachment(notesDocument)).toBe('attach-failed');
 
     admitted.resolve();
     await vi.waitFor(() => expect(finished).toBe(2));
-    expect(readBridgeAttachment(notes.document)).toBe('attached');
-    expect(readBridgeAttachment(replaced.document)).toBe('attach-failed');
+    expect(readBridgeAttachment(notesDocument)).toBe('attached');
+    expect(readBridgeAttachment(replacedDocument)).toBe('attach-failed');
     expect(exhausted).toEqual([]);
-    hocuspocus.documents.set('replaced', replaced.document);
+    hocuspocus.documents.set('replaced', replacedDocument);
   } finally {
     vi.useRealTimers();
   }
@@ -2014,13 +2021,15 @@ test('an observer attachment retry that admission refuses hands the document to 
     });
     const notes = await hocuspocus.openDirectConnection('notes');
     cleanups.push(() => notes.disconnect());
-    expect(readBridgeAttachment(notes.document)).toBe('attach-failed');
+    const { document } = notes;
+    assert(document);
+    expect(readBridgeAttachment(document)).toBe('attach-failed');
     expect(exhausted).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(5_000);
-    await vi.waitFor(() => expect(exhausted).toEqual([notes.document]));
-    expect(reattachBridgeObservers(notes.document)).toBe(true);
-    expect(readBridgeAttachment(notes.document)).toBe('attached');
+    await vi.waitFor(() => expect(exhausted).toEqual([document]));
+    expect(reattachBridgeObservers(document)).toBe(true);
+    expect(readBridgeAttachment(document)).toBe('attached');
   } finally {
     vi.useRealTimers();
   }
@@ -2057,16 +2066,18 @@ test('an observer attachment that fails again on its retry is reported once, and
     });
     const notes = await hocuspocus.openDirectConnection('notes');
     cleanups.push(() => notes.disconnect());
-    expect(readBridgeAttachment(notes.document)).toBe('attach-failed');
+    const { document } = notes;
+    assert(document);
+    expect(readBridgeAttachment(document)).toBe('attach-failed');
     expect(exhausted).toEqual([]);
 
     await vi.advanceTimersByTimeAsync(5_000);
-    await vi.waitFor(() => expect(exhausted).toEqual([notes.document]));
-    expect(readBridgeAttachment(notes.document)).toBe('attach-failed');
+    await vi.waitFor(() => expect(exhausted).toEqual([document]));
+    expect(readBridgeAttachment(document)).toBe('attach-failed');
 
-    expect(reattachBridgeObservers(notes.document)).toBe(true);
-    expect(readBridgeAttachment(notes.document)).toBe('attached');
-    expect(reattachBridgeObservers(notes.document)).toBe(true);
+    expect(reattachBridgeObservers(document)).toBe(true);
+    expect(readBridgeAttachment(document)).toBe('attached');
+    expect(reattachBridgeObservers(document)).toBe(true);
     expect(exhausted).toHaveLength(1);
   } finally {
     vi.useRealTimers();
@@ -2099,7 +2110,9 @@ async function loadEmptyPage(lineage?: { readonly id: string; readonly epoch: st
   );
   const connection = await hocuspocus.openDirectConnection('notes');
   cleanups.push(() => connection.disconnect());
-  return { document: connection.document, updates };
+  const { document } = connection;
+  assert(document);
+  return { document, updates };
 }
 
 function blocks(document: Y.Doc): unknown[] {

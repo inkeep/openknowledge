@@ -68,9 +68,9 @@ export function watcherNotifications(
     if (args[0] === folder) {
       watcher = this;
       if (fileEvents === 'notified-only') {
-        const emit = this.emit;
+        const emit = this.emit.bind(this);
         this.emit = (...event) =>
-          !notifying && FILE_EVENTS.has(event[0]) ? false : emit.apply(this, event);
+          !notifying && FILE_EVENTS.has(event[0]) ? false : emit(...event);
       }
     }
     return actualWatcherAdd.apply(this, args);

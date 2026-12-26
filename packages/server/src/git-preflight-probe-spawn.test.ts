@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
 const spawnSyncMock = vi.hoisted(() => vi.fn());
-const existsSyncMock = vi.hoisted(() => vi.fn(() => false));
+const existsSyncMock = vi.hoisted(() => vi.fn<typeof import('node:fs')['existsSync']>(() => false));
 
 vi.mock('node:child_process', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:child_process')>();
@@ -66,7 +66,7 @@ describe('detectGit probe reasons with a stubbed spawn', () => {
   test('a timed-out fallback probe is recorded as a timeout, not as a missing git', (ctx) => {
     const [candidate] = fallbackPaths(process.platform);
     ctx.skip(candidate === undefined, 'this platform has no fallback git candidates');
-    existsSyncMock.mockImplementation((path: unknown) => path === candidate);
+    existsSyncMock.mockImplementation((path) => path === candidate);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockReturnValue(timedOut());
     expect(probeOfMissingGit()).toEqual({ path: 'enoent', fallback: 'timeout' });
@@ -80,7 +80,7 @@ describe('detectGit probe reasons with a stubbed spawn', () => {
       first === undefined || second === undefined,
       'this platform has too few fallback candidates',
     );
-    existsSyncMock.mockImplementation((path: unknown) => path === first || path === second);
+    existsSyncMock.mockImplementation((path) => path === first || path === second);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockImplementation((command: string) =>
       command === first ? timedOut() : exited(1, ''),
@@ -91,7 +91,7 @@ describe('detectGit probe reasons with a stubbed spawn', () => {
   test('a failing fallback candidate records its own reason', (ctx) => {
     const [candidate] = fallbackPaths(process.platform);
     ctx.skip(candidate === undefined, 'this platform has no fallback git candidates');
-    existsSyncMock.mockImplementation((path: unknown) => path === candidate);
+    existsSyncMock.mockImplementation((path) => path === candidate);
     vi.stubEnv('PATH', '');
     spawnSyncMock.mockReturnValue(exited(1, ''));
     expect(probeOfMissingGit()).toEqual({ path: 'enoent', fallback: 'nonzero' });

@@ -1228,6 +1228,7 @@ describe('brain skills on federated results', () => {
     throw new Error('skill store offline');
   };
   const offlineCatalog: SkillCatalog = {
+    ...createSkillCatalog(memoryStore({})),
     listServedSkills: catalogUnavailable,
     listServedSkillsWithRevision: catalogUnavailable,
     revision: catalogUnavailable,
@@ -1368,8 +1369,16 @@ describe('federated MCP brain list failures', () => {
     ['brains.update', { brain: 'beer', op: { kind: 'update', name: 'Beer' } }],
   ] as const;
 
-  const unrunError = (name: string, error: { readonly data?: object }) =>
-    name === 'exec' ? { ...error, data: { ...error.data, appliedNothing: true } } : error;
+  const unrunError = (
+    name: string,
+    error: {
+      readonly code: string;
+      readonly message: string;
+      readonly retryable: boolean;
+      readonly status?: number;
+      readonly data?: object;
+    },
+  ) => (name === 'exec' ? { ...error, data: { ...error.data, appliedNothing: true } } : error);
 
   async function listingErrors(thrown: unknown) {
     const errors: Record<string, unknown> = {};

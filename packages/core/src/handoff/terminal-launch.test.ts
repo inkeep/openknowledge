@@ -1,5 +1,8 @@
-import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
-import { spawnSync } from 'node:child_process';
+import {
+  type SpawnOptions,
+  type SpawnSyncOptionsWithStringEncoding,
+  spawnSync,
+} from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1024,31 +1027,32 @@ function runInRealPowerShell(script: string, lines: readonly string[] = []): str
     const scriptPath = join(dir, 'script.ps1');
     writeFileSync(linesPath, asciiJson(lines));
     writeFileSync(scriptPath, script);
+    const options = {
+      detached: true,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      timeout: 20_000,
+      killSignal: 'SIGKILL',
+      encoding: 'utf8',
+      windowsHide: true,
+      env: {
+        ...Object.fromEntries(
+          Object.entries(process.env).filter(
+            ([name]) => name.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath',
+          ),
+        ),
+        HOME: dir,
+        XDG_CACHE_HOME: join(dir, 'cache'),
+        XDG_CONFIG_HOME: join(dir, 'config'),
+        XDG_DATA_HOME: join(dir, 'data'),
+        POWERSHELL_TELEMETRY_OPTOUT: '1',
+        POWERSHELL_UPDATECHECK: 'Off',
+        OK_TEST_POWERSHELL_LINES: linesPath,
+      },
+    } satisfies SpawnSyncOptionsWithStringEncoding & Pick<SpawnOptions, 'detached'>;
     const run = spawnSync(
       POWERSHELL,
       ['-NoLogo', '-NoProfile', '-NonInteractive', '-File', scriptPath],
-      {
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-        timeout: 20_000,
-        killSignal: 'SIGKILL',
-        encoding: 'utf8',
-        windowsHide: true,
-        env: {
-          ...Object.fromEntries(
-            Object.entries(process.env).filter(
-              ([name]) => name.toLowerCase() !== 'nodefaultcurrentdirectoryinexepath',
-            ),
-          ),
-          HOME: dir,
-          XDG_CACHE_HOME: join(dir, 'cache'),
-          XDG_CONFIG_HOME: join(dir, 'config'),
-          XDG_DATA_HOME: join(dir, 'data'),
-          POWERSHELL_TELEMETRY_OPTOUT: '1',
-          POWERSHELL_UPDATECHECK: 'Off',
-          OK_TEST_POWERSHELL_LINES: linesPath,
-        },
-      },
+      options,
     );
     if ((run.error as { code?: unknown } | undefined)?.code === 'ENOENT') {
       expect(
@@ -1979,7 +1983,7 @@ describe('composeWindowsShellLaunchArgs with a launch env', () => {
     ['PowerShell', 'pwsh.exe'],
     ['cmd', 'cmd.exe'],
   ])('%s refuses env names that are not identifiers and values with NUL', (_family, shell) => {
-    for (const env of [
+    const invalidEnvironments: Record<string, string>[] = [
       { 'X; Start-Process calc; $y': '1' },
       { '--split-string': 'evil' },
       { 'A B': '1' },
@@ -1987,7 +1991,8 @@ describe('composeWindowsShellLaunchArgs with a launch env', () => {
       { OK_TERMINAL_LAUNCH_ENV_0: 'reserved for the slot the launch itself uses' },
       { ok_terminal_launch_env_0: 'the same slot on a case-folding shell' },
       { OK: `a${NUL}b` },
-    ]) {
+    ];
+    for (const env of invalidEnvironments) {
       expect(() =>
         composeWindowsShellLaunchArgs(shell, { executable: 'auggie', args: ['login'], env }),
       ).toThrow(WindowsShellLaunchError);

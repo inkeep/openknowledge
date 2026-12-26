@@ -2,11 +2,12 @@ import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { metrics } from '@opentelemetry/api';
 import {
   AggregationTemporality,
+  DataPointType,
   InMemoryMetricExporter,
   MeterProvider,
   PeriodicExportingMetricReader,
 } from '@opentelemetry/sdk-metrics';
-import { afterAll, beforeAll, expect, test, vi } from 'vitest';
+import { afterAll, assert, beforeAll, expect, test, vi } from 'vitest';
 import { computeOrphanHints, type OrphanHintSources } from './orphan-hints.ts';
 import { createWriteAdvisoryGate, WRITE_ADVISORY_DEADLINE_MS } from './write-advisory-gate.ts';
 
@@ -29,16 +30,19 @@ afterAll(async () => {
 async function deferredOrphanHints(): Promise<Record<string, number>> {
   await reader.forceFlush();
   const counts: Record<string, number> = {};
-  for (const point of exporter
+  const samples = exporter
     .getMetrics()
     .slice(-1)
     .flatMap((resource) => resource.scopeMetrics)
     .flatMap((scope) => scope.metrics)
-    .filter((metric) => metric.descriptor.name === 'ok.write_advisory.deferred')
-    .flatMap((metric) => metric.dataPoints)) {
-    if (point.attributes.advisory !== 'orphan-hints') continue;
-    const reason = String(point.attributes.reason);
-    counts[reason] = (counts[reason] ?? 0) + Number(point.value);
+    .filter((metric) => metric.descriptor.name === 'ok.write_advisory.deferred');
+  for (const metric of samples) {
+    assert(metric.dataPointType === DataPointType.SUM);
+    for (const point of metric.dataPoints) {
+      if (point.attributes.advisory !== 'orphan-hints') continue;
+      const reason = String(point.attributes.reason);
+      counts[reason] = (counts[reason] ?? 0) + point.value;
+    }
   }
   return counts;
 }

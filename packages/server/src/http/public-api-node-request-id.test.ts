@@ -18,8 +18,15 @@ function fail(): never {
   throw new Error(SECRET);
 }
 
+const contract = publicApiContract.brains.documents;
 const documents = implement({
-  brains: { documents: publicApiContract.brains.documents },
+  brains: {
+    documents: {
+      get: contract.get,
+      lookup: contract.lookup,
+      content: { get: contract.content.get, lookup: contract.content.lookup },
+    },
+  },
 }).$context<{ request: Request }>();
 const documentsAuthorization = documents.middleware(({ next }) => next());
 const ownedDocuments = documents

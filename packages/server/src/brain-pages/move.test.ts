@@ -6,7 +6,7 @@ import { TEMPLATE_NAME_DETAIL } from '../brain-document-name.ts';
 import type { StoreRenameResult } from '../services/store-file-ops.ts';
 import { HOSTED_READ_ONLY_SKILL_NAMES, INTERNAL_BUNDLE_SKILL_NAMES } from '../skill-bundles.ts';
 import { type DocId, parseDocId } from '../storage/doc-id.ts';
-import type { DocRenameRequest, DocRenameResult, FolderNode } from '../storage/providers.ts';
+import type { DocRenameRequest, FolderNode } from '../storage/providers.ts';
 import type { PageWrite } from './context.ts';
 import { moveBrainPath } from './move.ts';
 
@@ -45,9 +45,13 @@ function page(
   };
 }
 
-function renamed(request: DocRenameRequest, ids: ReadonlyMap<string, DocId>): DocRenameResult {
+function renamed(
+  request: DocRenameRequest,
+  ids: ReadonlyMap<string, DocId>,
+): Extract<StoreRenameResult, { ok: true }> {
   return {
     ok: true,
+    cleanupFailures: [],
     renamed: [
       {
         id: ids.get(request.from) ?? parseDocId(randomUUID()),
@@ -114,7 +118,7 @@ describe('moveBrainPath — bare-path scope against the registry namespace', () 
             path: '',
             childFolders: [],
             docs: [storedDocumentPath('guide.md')],
-            assets: [{ path: 'guide' }],
+            assets: [{ path: 'guide', ext: '', byteLength: 0, updatedAt: 0, contentModifiedAt: 0 }],
           },
         ],
         (request, ids) => {
@@ -319,7 +323,7 @@ describe('moveBrainPath — refusals read as sentences', () => {
     '%s answers with a sentence title',
     async (_label, input, reason, status, type, title) => {
       const refusal = moveBrainPath(
-        page(AMBIGUOUS_GRAPH, () => ({ ok: false, reason }) as DocRenameResult),
+        page(AMBIGUOUS_GRAPH, () => ({ ok: false, reason })),
         input,
       );
       await expect(refusal).rejects.toMatchObject({ problem: { status, type, title } });

@@ -1,5 +1,5 @@
 import { ORPCError } from '@orpc/server';
-import { describe, expect, test, vi } from 'vitest';
+import { assert, describe, expect, test, vi } from 'vitest';
 import {
   changedNothing,
   createDocumentEditIdempotency,
@@ -355,6 +355,7 @@ describe('document edit idempotency', () => {
     const first = await run({ idempotencyKey: KEY }, fail).catch((error: unknown) => error);
     const again = await run({ idempotencyKey: KEY }, fail).catch((error: unknown) => error);
     expect(again).not.toBe(first);
+    assert(first instanceof Error);
     expect(again).toMatchObject({
       code: first instanceof ORPCError ? first.code : 'INTERNAL_SERVER_ERROR',
       message: first.message,
@@ -540,14 +541,11 @@ describe('document edit idempotency', () => {
 
   test('hands a replayed failure to the caller as a detached replay', async () => {
     const replays: unknown[] = [];
-    const failure = Object.assign(
-      new ORPCError('SERVICE_UNAVAILABLE', {
-        message: 'storage failed',
-        data: { reason: 'storage_error', committed: true },
-        cause: new Error('disk full'),
-      }),
-      undefined,
-    );
+    const failure = new ORPCError('SERVICE_UNAVAILABLE', {
+      message: 'storage failed',
+      data: { reason: 'storage_error', committed: true },
+      cause: new Error('disk full'),
+    });
     const marking = {
       ...refusals,
       replayed: (error: unknown) => {

@@ -790,6 +790,7 @@ test('an outside agent that heartbeats and calls a brain adds no row to the menu
 
 test.for(START_NAMING)(
   'an app chat report rebuilds the menu from the brains already discovered; a menu open discovers them again, with brain naming $naming',
+  { timeout: 40_000 },
   async ({ brainCheckBound, settle }) => {
     shortenPushWindows();
     const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
@@ -819,7 +820,6 @@ test.for(START_NAMING)(
     await menu.view(true);
     await vi.waitFor(() => expect(listings()).toBe(runs + 1), { timeout: 10_000 });
   },
-  40_000,
 );
 
 test('a menu read made after a change waits for the listing that covers the change, and then lists the new brain', async ({
@@ -878,6 +878,7 @@ test('a menu read made after a change waits for the listing that covers the chan
 
 test.for(START_NAMING)(
   'a pushed view discovers the local brains again once the last discovery is older than the reuse window, with brain naming $naming',
+  { timeout: 40_000 },
   async ({ brainCheckBound, settle }) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     const started = await startHost({ brainCheckBound: brainCheckBound() });
@@ -893,7 +894,6 @@ test.for(START_NAMING)(
     await menu.view();
     await vi.waitFor(() => expect(listings()).toBe(runs + 1), { timeout: 10_000 });
   },
-  40_000,
 );
 
 test('once the discovery window passes, the host discovers the local brains again by itself, with no request or agent traffic', async () => {

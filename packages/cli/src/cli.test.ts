@@ -953,7 +953,7 @@ describe('Cloud CLI keeps its brain files out of the folder', () => {
       );
       expect(
         traceWait('scan Cloud folder state', () =>
-          state.flatMap((entry) => readdirSync(entry, { recursive: true })),
+          state.flatMap((entry) => readdirSync(entry, { recursive: true, encoding: 'utf8' })),
         ),
       ).not.toContain(join('.openknowledge', 'config.yml'));
       const afterPlan = await runIn(

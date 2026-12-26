@@ -227,7 +227,7 @@ describe('open-knowledge uninstall feedback step', () => {
   const stubbedRemoval = {
     clearToken: async () => ({ touched: [] }),
     clearHostSignIn: async () => ({ removed: 0 }),
-    stopServer: () => ({ stopped: 0, failed: [] }),
+    stopServer: async () => ({ stopped: 0, failed: [] }),
   };
 
   test('asks after the removal report and awaits the send', async () => {
@@ -294,7 +294,7 @@ describe('open-knowledge uninstall feedback step', () => {
           detectInstallMethods: () => [],
           runRemovalDeps: {
             ...stubbedRemoval,
-            stopServer: () => ({ stopped: 0, failed: [{ pid: 99, error: 'EPERM' }] }),
+            stopServer: async () => ({ stopped: 0, failed: [{ pid: 99, error: 'EPERM' }] }),
           },
           feedback: { collect, submit },
         },

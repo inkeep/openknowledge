@@ -68,7 +68,7 @@ function register(pid: number, osStartedAt: number | null = RECORDED_START) {
 function deps(overrides: Partial<UnansweredHostDeps> = {}): UnansweredHostDeps {
   return {
     paths,
-    readStart: () => RECORDED_START,
+    readStart: (): number => RECORDED_START,
     maxGapMs: Number.POSITIVE_INFINITY,
     termGraceMs: 300,
     killWaitMs: 2_000,
@@ -150,29 +150,29 @@ test('silence is continuous only while observations keep coming, so a gap such a
 });
 
 test.each([
-  ['has no registry entry', () => undefined, () => RECORDED_START, 'unregistered'],
+  ['has no registry entry', () => undefined, (): number => RECORDED_START, 'unregistered'],
   [
     'was registered without a start time',
     (pid: number) => register(pid, null),
-    () => RECORDED_START,
+    (): number => RECORDED_START,
     'unregistered',
   ],
   [
     'now has another start time, so its pid was reused',
     (pid: number) => register(pid),
-    () => RECORDED_START + 1_000,
+    (): number => RECORDED_START + 1_000,
     'replaced',
   ],
   [
     'has a start time the OS will not report',
     (pid: number) => register(pid),
-    () => null,
+    (): null => null,
     'start-unreadable',
   ],
   [
     'is missing beside a registry entry that cannot be read',
     () => writeFileSync(join(paths.runDir, 'process-1.json'), '{', { mode: 0o600 }),
-    () => RECORDED_START,
+    (): number => RECORDED_START,
     'registry-unreadable',
   ],
 ] as const)('a silent pid that %s is not signalled', async (_, setUp, readStart, outcome) => {

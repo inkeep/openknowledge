@@ -27,6 +27,7 @@ import {
 } from '@inkeep/openknowledge-core/server';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type WebSocket from 'ws';
+import type { CheckedBrain } from '../../brain-checks/questions.ts';
 import { listedBrains } from './listed-brains.ts';
 import {
   type DeleteThisComputersBrain,
@@ -544,12 +545,14 @@ describe('a request', () => {
         contentRoot: `/fixture/brain-${index}`,
       },
     });
-    const movedToTheCloud = {
+    const movedToTheCloud: CheckedBrain = {
       entry: {
-        kind: 'unavailable' as const,
+        kind: 'unavailable',
         directory: '/state/projects/moved',
         projectId: 'brain-moved',
-        reason: 'converted' as const,
+        reason: 'converted',
+        conversionState: 'converted',
+        projectUrl: 'https://cloud.example/brains/moved',
         message: 'The brain moved to the Cloud.',
       },
     };
@@ -824,7 +827,10 @@ describe('the event stream', () => {
     endpoint.sendEvent(LOCAL_ENDPOINT_EVENT_TYPES.settingsChanged);
 
     for (const { received } of streams)
-      await vi.waitFor(() => expect(received).toContainEqual(...sent('settings')), NOTICE_SEEN);
+      await vi.waitFor(
+        () => expect(received).toEqual(expect.arrayContaining(sent('settings'))),
+        NOTICE_SEEN,
+      );
     const notices = streams
       .flatMap(({ received }) => received)
       .filter(({ message }) => LocalEndpointNoticeSchema.safeParse(message).success);

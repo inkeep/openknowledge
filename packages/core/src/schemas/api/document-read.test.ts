@@ -743,7 +743,8 @@ describe('ForwardLinkAssetSchema', () => {
       ],
     });
     expect(result.success).toBe(true);
-    if (result.success) {
+    expect(result.data?.kind).toBe('missing');
+    if (result.data?.kind === 'missing') {
       expect(result.data.references).toEqual([
         { role: 'link', line: 3, column: 0 },
         { role: 'image', line: 9, column: 2 },

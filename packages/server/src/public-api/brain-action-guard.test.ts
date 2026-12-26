@@ -13,7 +13,11 @@ import {
 } from './brain-action-guard.ts';
 import { brainAuthorization } from './brain-authorization.test-helper.ts';
 
-const CHECKED: BrainActionAccess = { require: async () => ({ assertCurrent() {} }) };
+const CHECKED: BrainActionAccess = {
+  permission: 'can_edit',
+  require: async () => ({ assertCurrent() {} }),
+  requireView: async () => ({ assertCurrent() {} }),
+};
 
 async function refusal(run: Promise<void>) {
   const error = await run.then(

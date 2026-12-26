@@ -4,8 +4,10 @@ import { join } from 'node:path';
 import { WebsiteSkillPolicyError } from '@inkeep/openknowledge-core';
 import * as coreServer from '@inkeep/openknowledge-core/server';
 import { expect, test, vi } from 'vitest';
+import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
 import { createBrainSkillsPublicApi } from '../public-api/skills.ts';
 import { createSkillRegistryApi } from '../skill-registry-api.ts';
+import { createSkillCatalog } from '../skills-served/catalog.ts';
 import type { StudioSkillStore } from '../skills-served/studio-writes.ts';
 
 function refusingWebsiteFetch() {
@@ -79,13 +81,7 @@ test('the Node-composed brain import keeps website policy separate from registry
     throw new Error('Admission must precede any stored skill mutation');
   };
   const store: StudioSkillStore = {
-    catalog: {
-      listServedSkills: async () => [],
-      listServedSkillsWithRevision: async () => ({ skills: [], revision: undefined }),
-      revision: async () => undefined,
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
-    },
+    catalog: createSkillCatalog(memoryStore({})),
     paths: () => [],
     documentPaths: () => [],
     readStoredHead: unexpected,

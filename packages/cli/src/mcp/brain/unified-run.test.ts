@@ -262,6 +262,8 @@ test('fixed-port tool calls name the starting brain and refuse another brain wit
   const run = (command: string) =>
     brains.call(target, {
       tool: 'exec',
+      client: undefined,
+      readOnly: false,
       arguments: { command },
       signal: new AbortController().signal,
     });
@@ -319,11 +321,13 @@ test('a fixed-port call that reaches a different brain is named as that when the
   if (address === null || typeof address === 'string') throw new Error('no port');
   const brains = await fixedPortBrains(address.port);
   cleanups.push(() => brains.close());
-  const [target] = await brains.list();
+  const [target] = await brains.list({ fresh: true });
   if (target === undefined) throw new Error('no brain');
   expect(
     await brains.call(target, {
       tool: 'exec',
+      client: undefined,
+      readOnly: false,
       arguments: { command: 'touch notes.md' },
       signal: new AbortController().signal,
     }),

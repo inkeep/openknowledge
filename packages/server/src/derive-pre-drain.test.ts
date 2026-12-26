@@ -122,7 +122,6 @@ describe('pre-drain paired-vector arms (H15)', () => {
       expect(controller).toBeDefined();
       const verdict = controller?.preDrain({
         kind: 'agent-write',
-        composedBody: 'anything',
         writeKind: 'append',
       });
       expect(verdict?.reason).toBe('skip-no-pending');
@@ -142,7 +141,6 @@ describe('pre-drain paired-vector arms (H15)', () => {
 
       const verdict = getPreDrainController(rig.doc)?.preDrain({
         kind: 'agent-write',
-        composedBody: '## Replaced\n\nBrand new body.\n',
         writeKind: 'replace',
       });
 
@@ -222,7 +220,6 @@ describe('pre-drain frontmatter-ambiguity decline', () => {
 
       const verdict = getPreDrainController(rig.doc)?.preDrain({
         kind: 'agent-write',
-        composedBody: 'anything',
         writeKind: 'append',
       });
       expect(verdict?.preDrain).toBe(false);

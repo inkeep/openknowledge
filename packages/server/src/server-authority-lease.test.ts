@@ -183,7 +183,7 @@ test('failed lease construction preserves its primary error despite cleanup fail
   vi.spyOn(DatabaseSync.prototype, 'exec').mockImplementationOnce(() => {
     throw primary;
   });
-  vi.spyOn(DatabaseSync.prototype, 'close').mockImplementationOnce(function () {
+  vi.spyOn(DatabaseSync.prototype, 'close').mockImplementationOnce(function (this: DatabaseSync) {
     close.call(this);
     throw new Error('Secondary close fault');
   });

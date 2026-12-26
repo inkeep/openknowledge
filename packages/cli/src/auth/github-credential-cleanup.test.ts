@@ -42,11 +42,13 @@ beforeEach(() => {
 });
 
 class MockKeyringEntry {
-  constructor(
-    private readonly service: string,
-    private readonly account: string,
-  ) {
+  private readonly service: string;
+  private readonly account: string;
+
+  constructor(service: string, account: string) {
     if (keyring.failingServices.get(service) === 'open') throw new Error('entry construct failed');
+    this.service = service;
+    this.account = account;
   }
   getPassword(): string | null {
     if (keyring.failingServices.get(this.service) === 'get') throw new Error('read denied');

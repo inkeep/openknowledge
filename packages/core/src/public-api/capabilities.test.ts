@@ -558,11 +558,13 @@ function editBlockedBy(
 }
 
 function brainReply(reasons: Partial<Record<BrainCapabilityAction, string[]>>) {
-  return Object.fromEntries(
-    BRAIN_ACTIONS.map((action) => [
-      action,
-      { allowed: (reasons[action] ?? []).length === 0, reasons: reasons[action] ?? [] },
-    ]),
+  return BrainCapabilitiesSchema.parse(
+    Object.fromEntries(
+      BRAIN_ACTIONS.map((action) => [
+        action,
+        { allowed: (reasons[action] ?? []).length === 0, reasons: reasons[action] ?? [] },
+      ]),
+    ),
   );
 }
 

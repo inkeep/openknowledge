@@ -51,13 +51,8 @@ describe('uploadRefusalOfProblem', () => {
   });
 
   test('a file the project has no room for names the project storage limit, never the file cap', () => {
-    expect(
-      uploadRefusalOfProblem(
-        'backup.zip',
-        { type: QUOTA, limitBytes: 100_000_000_000, usedBytes: 99_000_000_000 },
-        5 * GIB,
-      ),
-    ).toEqual({
+    const rejection = { type: QUOTA, limitBytes: 100_000_000_000, usedBytes: 99_000_000_000 };
+    expect(uploadRefusalOfProblem('backup.zip', rejection, 5 * GIB)).toEqual({
       cause: 'quota',
       fileName: 'backup.zip',
       limitBytes: 100_000_000_000,

@@ -22,7 +22,7 @@ const facts = (
   overrides: Partial<MenuModelFacts> = {},
 ): MenuModelFacts => ({
   product: 'OpenKnowledge Cloud',
-  mcp: { state: 'ready', localUrl: null, port: 24819 },
+  mcp: { state: 'ready', localUrl: null, port: 24819, connections: 0 },
   agents: [],
   local: [],
   cloud: { reach: 'online', projects: [] },
@@ -155,7 +155,9 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
 
   test('a shared MCP port in use and an account-wide sign-out need the person', () => {
     expect(
-      menuSignal(facts(synced(), { mcp: { state: 'port-in-use', localUrl: null, port: 1 } })),
+      menuSignal(
+        facts(synced(), { mcp: { state: 'port-in-use', localUrl: null, port: 1, connections: 0 } }),
+      ),
     ).toEqual({ tone: 'red', needs: [{ kind: 'port-in-use', folder: null }], offline: false });
     expect(
       menuSignal(facts(null, { cloud: { reach: 'signed-out', signedOut: true, projects: [] } })),
@@ -299,7 +301,7 @@ describe('menuSignal: does it fix itself, or does it need the person?', () => {
 
   test('every need is listed once, ranked so the one that unblocks the rest comes first', () => {
     const model = facts(paused('disk-full'), {
-      mcp: { state: 'port-in-use', localUrl: null, port: 1 },
+      mcp: { state: 'port-in-use', localUrl: null, port: 1, connections: 0 },
       cloud: { reach: 'online', signedOut: true, projects: [] },
       folders: [
         ...facts().folders.map((binding) => ({ ...binding, sync: paused('disk-full') })),
@@ -429,7 +431,7 @@ describe('createMenuAttentionClock: each condition keeps its own time', () => {
   const start = 1_000_000;
   const online = { reach: 'online' as const, projects: [] };
   const offline = { reach: 'offline' as const, projects: [] };
-  const portInUse = { state: 'port-in-use' as const, localUrl: null, port: 1 };
+  const portInUse = { state: 'port-in-use' as const, localUrl: null, port: 1, connections: 0 };
 
   const observe = (steps: readonly (readonly [number, MenuModelFacts])[]): MenuAttention[] => {
     const clock = createMenuAttentionClock();

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { inlineSharedComponents } from '../openapi-components.ts';
 import { BRAIN_ID_HEADER } from '../public-api/brain-identity.ts';
 import {
@@ -19,6 +19,7 @@ import {
   refusalCausesDeclaredTwice,
   shareRepeatedComponents,
 } from '../public-api/openapi-document-builders.ts';
+import { isRecord } from '../public-api/openapi-error-lists.ts';
 import { literalsIn } from '../public-api/openapi-response-evolution.ts';
 import { listPublicApiProcedures } from '../public-api/procedures.ts';
 import { KNOWN_REFUSAL_REASONS } from '../public-api/refusal-reasons.ts';
@@ -63,27 +64,31 @@ interface ListedOperation {
 }
 
 describe('local API OpenAPI snapshot', () => {
-  it.each([
+  const settingsRoutes: [path: `/${string}`, name: string][] = [
     [LOCAL_DEVICE_SETTINGS_PATH, 'LocalDeviceSettings'],
     [LOCAL_DEVICE_BRAIN_SETTINGS_PATH, 'LocalDeviceBrainSettings'],
     [LOCAL_ME_SETTINGS_PATH, 'LocalMySettings'],
-  ])('documents read-only settings problems only on GET %s', async (path, name) => {
-    const document = await buildLocalApiDocument();
-    const route = document.paths?.[path];
-    const response = 'responses.200.content.application/json.schema.$ref';
-    expect(route?.get).toHaveProperty(response, `#/components/schemas/${name}`);
-    expect(route?.patch).toHaveProperty(response, `#/components/schemas/Updated${name}`);
-    const read = document.components?.schemas?.[name];
-    const updated = document.components?.schemas?.[`Updated${name}`];
-    expect(read).toHaveProperty('properties.unreadable');
-    expect(updated).toHaveProperty('properties.settings');
-    expect(updated).not.toHaveProperty('properties.unreadable');
-    if (path === LOCAL_ME_SETTINGS_PATH) {
-      expect(read).toHaveProperty('properties.cloudUnreachable');
-      expect(updated).toHaveProperty('properties.savedThemesInUse');
-      expect(updated).not.toHaveProperty('properties.cloudUnreachable');
-    }
-  });
+  ];
+  it.each(settingsRoutes)(
+    'documents read-only settings problems only on GET %s',
+    async (path, name) => {
+      const document = await buildLocalApiDocument();
+      const route = document.paths?.[path];
+      const response = 'responses.200.content.application/json.schema.$ref';
+      expect(route?.get).toHaveProperty(response, `#/components/schemas/${name}`);
+      expect(route?.patch).toHaveProperty(response, `#/components/schemas/Updated${name}`);
+      const read = document.components?.schemas?.[name];
+      const updated = document.components?.schemas?.[`Updated${name}`];
+      expect(read).toHaveProperty('properties.unreadable');
+      expect(updated).toHaveProperty('properties.settings');
+      expect(updated).not.toHaveProperty('properties.unreadable');
+      if (path === LOCAL_ME_SETTINGS_PATH) {
+        expect(read).toHaveProperty('properties.cloudUnreachable');
+        expect(updated).toHaveProperty('properties.savedThemesInUse');
+        expect(updated).not.toHaveProperty('properties.cloudUnreachable');
+      }
+    },
+  );
 
   it('marks a conditional theme replacement idempotent even if a retry returns 412', async () => {
     const document = await buildLocalApiDocument();
@@ -170,10 +175,12 @@ describe('local API OpenAPI snapshot', () => {
       const operation = operations.find((entry) => entry.operationId === route.operationId);
       const folderSync = LOCAL_FOLDER_SYNC_OPERATIONS.has(route.operationId);
       const permission = folderSync ? LOCAL_BRAIN_API_PERMISSION : meta.permission;
-      if (!folderSync)
+      if (!folderSync) {
+        assert(route.description !== undefined);
         expect(operation?.description, route.operationId).toBe(
           renderOperationDescription(route.description, permission, meta.defaultOrder),
         );
+      }
       expect(operation?.['x-stability-level'], route.operationId).toBe(meta.stability);
       expect(['draft', 'alpha', 'beta'], route.operationId).toContain(
         operation?.['x-stability-level'],
@@ -288,12 +295,16 @@ describe('local API OpenAPI snapshot', () => {
       ['local_brains_delete', 'BRAIN_NOT_DELETED'],
     ] as const) {
       const operation = operations.find(({ operationId }) => operationId === id);
-      const unavailable = operation?.responses?.['503'];
+      const responses = operation?.responses;
+      assert(isRecord(responses));
+      const unavailable = responses['503'];
       expect(unavailable, id).toHaveProperty('description');
       expect(unavailable, id).not.toHaveProperty('content');
-      const failed = operation?.responses?.['500'];
-      const schema = failed?.content?.['application/json']?.schema;
-      const branches = schema !== undefined && Array.isArray(schema.anyOf) ? schema.anyOf : [];
+      const failed = responses['500'];
+      assert(isRecord(failed) && isRecord(failed.content));
+      const json = failed.content['application/json'];
+      assert(isRecord(json) && isRecord(json.schema) && Array.isArray(json.schema.anyOf));
+      const branches: readonly unknown[] = json.schema.anyOf;
       expect(
         branches.flatMap((branch) => literalsIn(branch, 'code', schemas) ?? []),
         id,
@@ -341,22 +352,21 @@ describe('local API OpenAPI snapshot', () => {
       expect(operation?.security, route.operationId).toEqual([
         { [LOCAL_ENDPOINT_SECURITY_SCHEME]: [] },
       ]);
-      expect(operation?.responses?.['404'], route.operationId).toHaveProperty(
-        'content.application/json',
-      );
+      const responses = operation?.responses;
+      assert(isRecord(responses));
+      expect(responses['404'], route.operationId).toHaveProperty('content.application/json');
       for (const refusal of ['403', '421'])
-        expect(
-          operation?.responses?.[refusal],
-          `${route.operationId} ${refusal}`,
-        ).not.toHaveProperty('content');
+        expect(responses[refusal], `${route.operationId} ${refusal}`).not.toHaveProperty('content');
     }
     const account = operations.find((entry) => entry.operationId === 'local_account_get');
+    const responses = account?.responses;
+    assert(isRecord(responses));
     expect(
-      Object.keys(account?.responses ?? {})
+      Object.keys(responses)
         .filter((status) => !status.endsWith('XX'))
         .sort(),
     ).toEqual(['200', '403', '404', '412', '421', '503']);
-    expect(account?.responses?.['503']).toMatchObject({
+    expect(responses['503']).toMatchObject({
       headers: { 'openknowledge-local-state': { schema: { const: 'cloud_unreachable' } } },
     });
   });

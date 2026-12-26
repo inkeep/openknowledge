@@ -76,7 +76,7 @@ describe('readWindowsNativeProcessStart', () => {
   );
 
   test.each([
-    ['unavailable', () => null, 'did not load or does not export readProcessStart'],
+    ['unavailable', (): null => null, 'did not load or does not export readProcessStart'],
     [
       'invalid result',
       () => ({ readProcessStart: () => 1.5 }),
@@ -219,13 +219,13 @@ describe('readWindowsNativeProcessStart', () => {
     [
       'query-failed',
       'a thrown query',
-      () => ({
+      (): { readProcessStart: () => number } => ({
         readProcessStart: () => {
           throw new Error('OpenProcess: os error 5');
         },
       }),
     ],
-    ['unavailable', 'an absent addon', () => null],
+    ['unavailable', 'an absent addon', (): null => null],
     ['unavailable', 'a wrong-shaped binding', () => ({ readProcessStart: 'invalid' })],
     ['unavailable', 'an invalid result', () => ({ readProcessStart: () => 1.5 })],
   ] as const)('classifies %s for %s', (kind, _name, requireModule) => {

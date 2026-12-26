@@ -469,7 +469,11 @@ describe('buildPromptBlocks', () => {
 });
 
 describe('buildPromptBlocks — notes on quoted passages', () => {
-  const quoted = (documentPath: string, data: string, note?: string): AttachmentPart => ({
+  const quoted = (
+    documentPath: string,
+    data: string,
+    note?: string,
+  ): Extract<AttachmentPart, { kind: 'blob' }> => ({
     kind: 'blob',
     data,
     textPayload: true,

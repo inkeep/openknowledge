@@ -1,12 +1,13 @@
 import { createHash } from 'node:crypto';
-import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { type DocumentPath, storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
 import { createPublicApiClient } from '@inkeep/openknowledge-core/public-api';
 import { LINK_GRAPH_MAX_NODES } from '@inkeep/openknowledge-core/schemas/api';
-import { expect, test, vi } from 'vitest';
+import { assert, expect, test, vi } from 'vitest';
 import { asCli } from './connection-type.test-helper.ts';
 import type { LinkGraphReads } from './link-graph-reads.ts';
 import { keysetRowsOf } from './link-list-keyset.ts';
 import { createBrainLinkGraphPublicApi } from './public-api/link-graph.ts';
+import { parseDocId } from './storage/doc-id.ts';
 import {
   createStoredLinkGraph,
   type GraphChunk,
@@ -53,6 +54,7 @@ function linkCorpus(
       reads.push({ docs });
       const documentPaths = new Set(docs);
       return {
+        folders: [],
         pages: docs.map((name) => pageFact(name, name.toUpperCase())),
         edges: docs.flatMap((source) =>
           (forward.get(source) ?? []).map((to) => ({ source, target: to, anchor: null })),
@@ -109,15 +111,19 @@ function starCorpus() {
 
 function resolveMarkdownPath(path: string) {
   if (!path.endsWith('.md')) return { ok: false as const, reason: 'not-found' as const };
-  return { ok: true as const, id: docIdOf(path), path: storedDocumentPath(path) };
+  return { ok: true as const, id: parseDocId(docIdOf(path)), path: storedDocumentPath(path) };
 }
 
-const markdownPaths = new Map<string, string>();
+const markdownPaths = new Map<string, DocumentPath>();
 
 const markdownRegistry = {
+  idForPath: (path: DocumentPath) => {
+    const resolved = resolveMarkdownPath(path);
+    return resolved.ok ? resolved.id : undefined;
+  },
   resolvePath: (path: string) => {
     const resolved = resolveMarkdownPath(path);
-    if (resolved.ok) markdownPaths.set(resolved.id, path);
+    if (resolved.ok) markdownPaths.set(resolved.id, resolved.path);
     return resolved;
   },
   pathForId: (id: string) => markdownPaths.get(id),
@@ -191,6 +197,7 @@ function gatedGraphSource() {
     docNeighbors: (docs): NeighborChunk => {
       calls.push(`docNeighbors:${docs.join(',')}`);
       return {
+        folders: [],
         pages: docs.map(page),
         edges: docs.includes('a') ? [{ source: 'a', target: 'b', anchor: 'intro' }] : [],
         externals: [],
@@ -262,7 +269,10 @@ function unserved(): never {
 test('a neighborhood walk stops discovering once it holds one node more than the graph cap and reads the rest in bounded chunks', async () => {
   const corpus = starCorpus();
   const graph = await corpus.links.graph({ documentPath: 'hub.md', degrees: 2 });
-  const keys = graph.nodes.map((node) => node.key);
+  const keys = graph.nodes.map((node) => {
+    assert('key' in node);
+    return node.key;
+  });
   expect(keys.length).toBe(10_001);
   expect(new Set(keys).size).toBe(keys.length);
   expect(keys.filter((key) => key.startsWith('leaf-'))).toEqual([]);
@@ -304,7 +314,12 @@ test('the public API marks a capped neighborhood truncated', async () => {
   });
   expect(graph.truncated).toBe(true);
   expect(graph.nodes).toHaveLength(10_000);
-  const kept = new Set(graph.nodes.map((node) => node.key));
+  const kept = new Set(
+    graph.nodes.map((node) => {
+      assert('key' in node);
+      return node.key;
+    }),
+  );
   expect(graph.links.every((link) => kept.has(link.from) && kept.has(link.to))).toBe(true);
 });
 
@@ -324,7 +339,12 @@ test.each([
     expect(graph.truncated).toBe(true);
     expect(graph.nodes).toHaveLength(LINK_GRAPH_MAX_NODES);
     expect(graph.nodes.some((node) => node.kind === 'external')).toBe(true);
-    const kept = new Set(graph.nodes.map((node) => node.key));
+    const kept = new Set(
+      graph.nodes.map((node) => {
+        assert('key' in node);
+        return node.key;
+      }),
+    );
     expect([center, ...neighbors].filter((name) => !kept.has(name))).toEqual([]);
     expect(graph.links.filter((link) => link.from === center)).toHaveLength(neighbors.length);
   },
@@ -374,7 +394,12 @@ test('the same corpus keeps the same capped neighborhood when storage returns ti
     const graph = await api.brains.links.graph.get({ ...focus, degrees: 3 });
     expect(graph.nodes).toHaveLength(LINK_GRAPH_MAX_NODES);
     expect(graph.truncated).toBe(true);
-    return new Set(graph.nodes.map((node) => node.key));
+    return new Set(
+      graph.nodes.map((node) => {
+        assert('key' in node);
+        return node.key;
+      }),
+    );
   }
 
   const forwardOrder = await keptNodes(siblings);
@@ -402,7 +427,7 @@ test('a truncated neighborhood retains a nearer page named like a URL node', asy
   });
   expect(graph.truncated).toBe(true);
   expect(graph.nodes).toHaveLength(LINK_GRAPH_MAX_NODES);
-  expect(graph.nodes.find(({ key }) => key === page)).toMatchObject({
+  expect(graph.nodes.find((node) => 'key' in node && node.key === page)).toMatchObject({
     kind: 'document',
     target: page,
     path: page,
@@ -433,7 +458,12 @@ test('reordering an earlier frontier across batches keeps the same capped neighb
     });
     expect(graph.truncated).toBe(true);
     expect(graph.nodes).toHaveLength(LINK_GRAPH_MAX_NODES);
-    const kept = new Set(graph.nodes.map(({ key }) => key));
+    const kept = new Set(
+      graph.nodes.map((node) => {
+        assert('key' in node);
+        return node.key;
+      }),
+    );
     expect([center, ...nearer].filter((name) => !kept.has(name))).toEqual([]);
     expect([...leaves.values()].filter((name) => kept.has(name))).toHaveLength(1);
     return kept;
@@ -523,8 +553,17 @@ test('a neighborhood read is not joined to an in-flight whole-graph read', async
 test('a mirrored page that cannot be read refuses forward links with a retryable 503, as the local engine does', async () => {
   const reader: LinkTablesReader = {
     forwardLinks: () => ({
+      folders: [],
       pages: [pageFact('notes.md', 'Notes')],
-      answer: [{ kind: 'doc' as const, target: 'notes.md', anchor: null, snippet: 'See notes.' }],
+      answer: [
+        {
+          kind: 'doc' as const,
+          target: 'notes.md',
+          resolved: true,
+          anchor: null,
+          snippet: 'See notes.',
+        },
+      ],
     }),
     backlinks: unserved,
     backlinkCounts: unserved,

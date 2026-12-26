@@ -23,6 +23,7 @@ import {
   NonRegularIgnoreFileError,
 } from '@inkeep/openknowledge-server';
 import { afterEach, expect, test } from 'vitest';
+import { parseRelPath } from './asset-model.ts';
 import { SafetyRefusedError } from './binding-safety/safety-model.ts';
 import { probeCaseInsensitiveTmp } from './case-insensitive-tmp.test-helper.ts';
 import { locateDocTarget, resolveDocTarget } from './doc-target.ts';
@@ -30,7 +31,7 @@ import { changeAfterBirth } from './file-birth.test-helper.ts';
 import { fileIdOf } from './file-id.ts';
 import { createFolderFailureReporter } from './folder-diagnostics.ts';
 import { createFolderRouter, createFolderScope } from './folder-scope.ts';
-import { walkFolder } from './folder-walk.ts';
+import { type FolderWalk, walkFolder } from './folder-walk.ts';
 import { createDaemonLogger } from './logger.ts';
 import { observeSettled, type SettledInventoryDeps } from './settled-inventory.ts';
 import { type BaselineEntity, buildSettledPlan } from './settled-plan.ts';
@@ -45,6 +46,18 @@ function digest(text: string): string {
 }
 
 const CASE_INSENSITIVE_TMP = probeCaseInsensitiveTmp();
+
+const emptyWalk: FolderWalk = {
+  document: [],
+  asset: [],
+  entryFailures: [],
+  links: [],
+  folders: [],
+  emptyFolders: [],
+  skipped: [],
+  outOfScope: 0,
+  unlisted: [],
+};
 
 function fixture(outcome: 'refused' | 'absent' | 'unknown') {
   const folder = mkdtempSync(join(tmpdir(), 'ok-settled-read-policy-'));
@@ -74,10 +87,8 @@ function fixture(outcome: 'refused' | 'absent' | 'unknown') {
     }),
     lane: () => 'document',
     walk: async () => ({
+      ...emptyWalk,
       document: ['guarded.md', 'healthy.md'],
-      asset: [],
-      outOfScope: 0,
-      unlisted: [],
     }),
     readDocument: async (relPath) => {
       if (relPath !== 'guarded.md' || !changedAfterAdmission) {
@@ -167,6 +178,11 @@ test.each(['leaf', 'parent'] as const)(
     if (mode === 'parent') symlinkSync(outside, join(folder, 'alias'));
     else symlinkSync(join(outside, 'guarded.png'), join(folder, guarded));
     writeFileSync(join(folder, 'healthy.png'), 'healthy bytes');
+    const assets = [guarded, 'healthy.png'].map((path) => {
+      const parsed = parseRelPath(path);
+      if (parsed === null) throw new Error(`invalid fixture path ${path}`);
+      return parsed;
+    });
     const baseline: BaselineEntity[] = [
       {
         lane: 'asset',
@@ -184,10 +200,8 @@ test.each(['leaf', 'parent'] as const)(
         baseline: () => ({ entities: baseline, excluded: [] }),
         lane: () => 'asset',
         walk: async () => ({
-          document: [],
-          asset: [guarded, 'healthy.png'],
-          outOfScope: 0,
-          unlisted: [],
+          ...emptyWalk,
+          asset: assets,
         }),
         readDocument: async () => {
           throw new Error('not a document');
@@ -225,6 +239,11 @@ function guardedAssetObservation(assertAdmitted: (path: string) => void) {
   folders.push(folder);
   writeFileSync(join(folder, 'guarded.png'), 'kept private bytes');
   writeFileSync(join(folder, 'healthy.png'), 'healthy bytes');
+  const assets = ['guarded.png', 'healthy.png'].map((path) => {
+    const parsed = parseRelPath(path);
+    if (parsed === null) throw new Error(`invalid fixture path ${path}`);
+    return parsed;
+  });
   return observeSettled(
     {
       boundFolder: folder,
@@ -244,10 +263,8 @@ function guardedAssetObservation(assertAdmitted: (path: string) => void) {
       }),
       lane: () => 'asset',
       walk: async () => ({
-        document: [],
-        asset: ['guarded.png', 'healthy.png'],
-        outOfScope: 0,
-        unlisted: [],
+        ...emptyWalk,
+        asset: assets,
       }),
       readDocument: async () => {
         throw new Error('unexpected document read');
@@ -294,7 +311,7 @@ test.each([1, 2])(
       reason: 'revoked',
       effect: 'asset-upload-start',
       generation: 2,
-      phase: 'held',
+      phase: 'paused',
       holds: ['branch-mismatch'],
     });
     let checked = 0;
@@ -383,7 +400,7 @@ test.each([
     reason: 'held',
     effect: 'remote-document-send',
     generation: 1,
-    phase: 'held',
+    phase: 'paused',
     holds: ['branch-mismatch'],
   }),
 ])(
@@ -483,7 +500,7 @@ function caseVariantHint(held: 'unbound' | 'entity' | 'excluded') {
       excluded: excluded.filter((relPath) => inScope(relPath)),
     }),
     lane: () => 'document',
-    walk: async () => ({ document: [], asset: [], outOfScope: 0, unlisted: [] }),
+    walk: async () => emptyWalk,
     readDocument: (relPath) => resolveDocTarget(folder, relPath),
   };
   const observe = () =>
@@ -552,7 +569,7 @@ test('a full read reads a page that was reported changed even when its size, tim
       excluded: [],
     }),
     lane: () => 'document',
-    walk: async () => ({ document: pages, asset: [], outOfScope: 0, unlisted: [] }),
+    walk: async () => ({ ...emptyWalk, document: pages }),
     readDocument: (relPath) => resolveDocTarget(folder, relPath),
   };
 
@@ -590,7 +607,7 @@ test("an unmapped document on a deleted document's reused inode carries its own 
       excluded: [],
     }),
     lane: () => 'document',
-    walk: async () => ({ document: ['unrelated.md'], asset: [], outOfScope: 0, unlisted: [] }),
+    walk: async () => ({ ...emptyWalk, document: ['unrelated.md'] }),
     readDocument: (relPath) => resolveDocTarget(folder, relPath),
   };
 
@@ -631,12 +648,15 @@ test.skipIf(process.platform === 'win32').each([
     const { deps } = fixture('absent');
     unlinkSync(join(deps.boundFolder, 'guarded.md'));
     writeFileSync(join(deps.boundFolder, 'plan\\b.md'), '# Edited\n');
+    const assets = (walk.asset ?? []).map((path) => {
+      const parsed = parseRelPath(path);
+      if (parsed === null) throw new Error(`invalid fixture path ${path}`);
+      return parsed;
+    });
     const refusedRename =
-      'unlistedDir' in walk
-        ? `${walk.unlistedDir}/plan\\b.md`
-        : 'asset' in walk
-          ? walk.asset[0]
-          : 'plan\\b.md';
+      walk.unlistedDir === undefined
+        ? (assets[0] ?? 'plan\\b.md')
+        : `${walk.unlistedDir}/plan\\b.md`;
     const observation = await observeSettled(
       {
         ...deps,
@@ -649,11 +669,11 @@ test.skipIf(process.platform === 'win32').each([
           excluded: [],
         }),
         walk: async () => ({
-          document: ['healthy.md', ...('document' in walk ? walk.document : [])],
-          asset: 'asset' in walk ? walk.asset : [],
-          outOfScope: 0,
+          ...emptyWalk,
+          document: ['healthy.md', ...(walk.document ?? [])],
+          asset: assets,
           unlisted:
-            'unlistedDir' in walk
+            walk.unlistedDir !== undefined
               ? [
                   {
                     dir: join(deps.boundFolder, walk.unlistedDir),
@@ -661,7 +681,7 @@ test.skipIf(process.platform === 'win32').each([
                   },
                 ]
               : [],
-          entryFailures: 'entryFailures' in walk ? walk.entryFailures : [],
+          entryFailures: walk.entryFailures ?? [],
         }),
         assertAdmitted: () => {
           if (unreadable) throw Object.assign(new Error('denied'), { code: 'EACCES' });
@@ -784,7 +804,7 @@ test.each([
         assertAdmitted: () => {},
         baseline: () => ({ entities: tracked ? [page] : [], excluded: [] }),
         lane: () => 'document',
-        walk: async () => ({ document: [], asset: [], outOfScope: 0, unlisted: [] }),
+        walk: async () => emptyWalk,
         readDocument: async () => {
           throw new Error('a path through a link is never read');
         },

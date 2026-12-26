@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { fileIdOf } from './file-id.ts';
 import { classifyOutboundPlan } from './outbound-plan.ts';
 import { buildReviewSnapshot, type CloudItemPresence } from './review-snapshot.ts';
 import {
@@ -22,7 +23,7 @@ function doc(
     itemId: documentItemId(name),
     relPath: `${name}.md`,
     digest,
-    inode,
+    inode: inode === null ? null : fileIdOf({ ino: BigInt(inode) }),
     ...(fileBirth === undefined ? {} : { fileBirth }),
   };
 }
@@ -38,7 +39,7 @@ function present(
     lane: 'document',
     relPath,
     digest,
-    inode,
+    inode: inode === null ? null : fileIdOf({ ino: BigInt(inode) }),
     ...(fileBirth === undefined ? {} : { fileBirth }),
   };
 }
@@ -246,7 +247,7 @@ describe('buildSettledPlan', () => {
       lane: 'asset' as const,
       relPath,
       digest: 'h1',
-      inode: 5,
+      inode: fileIdOf({ ino: 5n }),
     });
     const plan = buildSettledPlan({
       baseline: [{ ...image('a.png'), key: 'asset:a', itemId: 'asset:a' }],
@@ -273,7 +274,7 @@ describe('buildSettledPlan', () => {
       lane: 'asset' as const,
       relPath,
       digest,
-      inode,
+      inode: inode === null ? null : fileIdOf({ ino: BigInt(inode) }),
     });
     const plan = buildSettledPlan({
       baseline: [{ ...image('CON.png', 'h1', 5), key: 'asset:a', itemId: 'asset:a' }],

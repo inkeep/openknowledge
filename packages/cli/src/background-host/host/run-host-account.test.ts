@@ -222,6 +222,7 @@ test.for([
   { announced: 'an account at another origin', accountId: 'bob', from: 'https://other.example' },
 ])(
   'a sign-in announced for $announced keeps the saved list',
+  { timeout: 40_000 },
   async ({ accountId, from }) => {
     await startHost();
     await signIn('alice');
@@ -231,7 +232,6 @@ test.for([
 
     expect(savedBrains()).toEqual(['acme/alice-notes']);
   },
-  40_000,
 );
 
 test.for([
@@ -239,6 +239,7 @@ test.for([
   { when: 'after another account signed out', before: ['bob'] },
 ])(
   'an account that signs in $when has its brains listed once, however often it is announced',
+  { timeout: 40_000 },
   async ({ before }) => {
     await startHost();
     for (const earlier of before) {
@@ -256,7 +257,6 @@ test.for([
     await brainsBecome(['acme/alice-notes']);
     expect(cloud.asked).toEqual([...before, 'alice']);
   },
-  40_000,
 );
 
 test('a list still loading for the account before does not become the saved list', async () => {

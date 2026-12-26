@@ -1,4 +1,4 @@
-import type { ChildProcess } from 'node:child_process';
+import { ChildProcess } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
 import {
   mkdirSync,
@@ -894,7 +894,7 @@ function namingStandIns(
   const holding = Promise.withResolvers<void>();
   let expectedHeld = Number.POSITIVE_INFINITY;
   const fork = (): ChildProcess => {
-    const child: EventEmitter & Record<string, unknown> = Object.assign(new EventEmitter(), {
+    const child = Object.assign(new ChildProcess(), {
       pid: 4242,
       exitCode: null,
       signalCode: null,
@@ -913,7 +913,7 @@ function namingStandIns(
         return true;
       },
     });
-    return child as unknown as ChildProcess;
+    return child;
   };
   return {
     fork,

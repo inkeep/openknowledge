@@ -18,7 +18,7 @@ describe('randomUUID', () => {
   test('falls back to getRandomValues when randomUUID is absent (insecure http origin)', () => {
     const real = globalThis.crypto;
     vi.stubGlobal('crypto', {
-      getRandomValues: (a: Uint8Array) => real.getRandomValues(a),
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => real.getRandomValues(a),
     });
     const id = randomUUID();
     expect(id).toMatch(V4);
@@ -28,7 +28,7 @@ describe('randomUUID', () => {
   test('fallback always stamps the version-4 and variant nibbles', () => {
     const real = globalThis.crypto;
     vi.stubGlobal('crypto', {
-      getRandomValues: (a: Uint8Array) => real.getRandomValues(a),
+      getRandomValues: (a: Uint8Array<ArrayBuffer>) => real.getRandomValues(a),
     });
     for (let i = 0; i < 500; i++) {
       const id = randomUUID();

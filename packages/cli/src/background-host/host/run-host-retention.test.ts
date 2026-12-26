@@ -290,8 +290,7 @@ test('a held host refuses the desktop update gate before cleanup and succeeds af
     appBindings: () => [],
     mirrorBindings() {},
     currentPrincipal: () => null,
-    currentCredential: () => null,
-    logger: { info() {}, warn() {}, error() {}, debug() {} },
+    logger: { info() {}, warn() {}, error() {} },
   });
   const blocked = vi.fn();
   const quit = vi.fn();
@@ -418,6 +417,7 @@ test.for([
   { git: 'busy', outcome: 'is refused while a Git operation holds the server' },
 ] as const)(
   'a Windows installation that meets a Quit in progress $outcome',
+  { timeout: 60_000 },
   async ({ git }) => {
     const running = await start();
     const app = windowsApp(running);
@@ -455,7 +455,6 @@ test.for([
       await stopHostAndServers(home.paths);
     }
   },
-  60_000,
 );
 
 test('a stop asked for during a Windows installation goes ahead when a Git operation refuses the installation', async () => {
@@ -507,7 +506,6 @@ test('an accepted update drain waits for gateway ownership release after the soc
     appBindings: () => [],
     mirrorBindings() {},
     currentPrincipal: () => null,
-    currentCredential: () => null,
     logger: { info() {}, warn() {}, error() {} },
   });
   const socketClosed = new Promise<void>((resolve) => running.client.onClose(resolve));
@@ -552,7 +550,6 @@ test('an update drain that times out after the socket closes leaves the app brin
     appBindings: () => [],
     mirrorBindings() {},
     currentPrincipal: () => null,
-    currentCredential: () => null,
     logger: { info() {}, warn() {}, error() {} },
   });
   const published: string[] = [];

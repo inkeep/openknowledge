@@ -1,5 +1,5 @@
 import { metrics } from '@opentelemetry/api';
-import { MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
+import { DataPointType, MeterProvider, MetricReader } from '@opentelemetry/sdk-metrics';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import type { RelPath } from './asset-model.ts';
 import { RouteTally } from './route-tally.ts';
@@ -32,8 +32,12 @@ describe('RouteTally', () => {
     return resourceMetrics.scopeMetrics
       .flatMap((scope) => scope.metrics)
       .filter((metric) => metric.descriptor.name === 'ok.daemon.asset.routed_total')
-      .flatMap((metric) => metric.dataPoints)
-      .reduce((sum, point) => sum + Number(point.value), 0);
+      .flatMap((metric) => {
+        if (metric.dataPointType !== DataPointType.SUM)
+          throw new Error('routed count is not a sum');
+        return metric.dataPoints;
+      })
+      .reduce((sum, point) => sum + point.value, 0);
   }
 
   test('a path counts once however often it is routed, and a file created again after a removal counts again', async () => {

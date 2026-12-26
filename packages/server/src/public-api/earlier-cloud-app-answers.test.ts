@@ -1,8 +1,12 @@
 import { publicApiContract } from '@inkeep/openknowledge-core/public-api';
+import type { MeSchema } from '@inkeep/openknowledge-core/public-api/schemas';
 import { implement } from '@orpc/server';
 import { describe, expect, test } from 'vitest';
+import type { z } from 'zod';
 import { withEarlierCloudAppAnswer } from './earlier-cloud-app-answers.ts';
 import { createPublicApiPolicyHandler } from './handler.ts';
+
+type Account = z.input<typeof MeSchema>;
 
 const ACTIVE_ACCOUNT = {
   id: 'usr_earlier_app',
@@ -17,12 +21,12 @@ const ACTIVE_ACCOUNT = {
 
 const DEACTIVATED_ACCOUNT = { ...ACTIVE_ACCOUNT, deactivatedAt: '2026-12-01T00:00:00.000Z' };
 
-function handlerAnswering(account: typeof ACTIVE_ACCOUNT) {
+function handlerAnswering(account: Account) {
   const os = implement({ me: { get: publicApiContract.me.get } });
   return createPublicApiPolicyHandler(os.router({ me: { get: os.me.get.handler(() => account) } }));
 }
 
-async function meAnswer(account: typeof ACTIVE_ACCOUNT, headers: Record<string, string>) {
+async function meAnswer(account: Account, headers: Record<string, string>) {
   const response = await handlerAnswering(account).handle(
     new Request('http://127.0.0.1/v1/me', { headers }),
     {},

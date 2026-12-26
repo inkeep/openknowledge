@@ -258,32 +258,52 @@ describe('derivePhase', () => {
   });
 
   test('uploads still moving outrank a file held for the user, so progress stays visible', () => {
-    expect(derivePhase({ ...base, pending: 180, stuck: [{ owner: 'user' }] }).phase).toBe(
-      'syncing',
-    );
+    expect(
+      derivePhase({ ...base, pending: 180, stuck: [{ owner: 'user', reason: 'conflict' }] }).phase,
+    ).toBe('syncing');
   });
 
   test('a document that needs the user outranks work it holds itself and an offline cloud', () => {
     expect(
-      derivePhase({ ...base, pending: 1, heldPending: 1, stuck: [{ owner: 'user' }] }).phase,
+      derivePhase({
+        ...base,
+        pending: 1,
+        heldPending: 1,
+        stuck: [{ owner: 'user', reason: 'conflict' }],
+      }).phase,
     ).toBe('needs-attention');
     expect(
-      derivePhase({ ...base, reachable: false, pending: 3, stuck: [{ owner: 'user' }] }).phase,
+      derivePhase({
+        ...base,
+        reachable: false,
+        pending: 3,
+        stuck: [{ owner: 'user', reason: 'conflict' }],
+      }).phase,
     ).toBe('needs-attention');
   });
 
   test('pending work outranks a document the system is repairing', () => {
-    expect(derivePhase({ ...base, pending: 1, stuck: [{ owner: 'system' }] }).phase).toBe(
-      'syncing',
-    );
+    expect(
+      derivePhase({ ...base, pending: 1, stuck: [{ owner: 'system', reason: 'internal' }] }).phase,
+    ).toBe('syncing');
   });
 
   test('a user-owned stuck document is needs-attention; a system-owned one is repairing', () => {
-    expect(derivePhase({ ...base, stuck: [{ owner: 'user' }] }).phase).toBe('needs-attention');
-    expect(derivePhase({ ...base, stuck: [{ owner: 'system' }] }).phase).toBe('repairing');
-    expect(derivePhase({ ...base, stuck: [{ owner: 'system' }, { owner: 'user' }] }).phase).toBe(
+    expect(derivePhase({ ...base, stuck: [{ owner: 'user', reason: 'conflict' }] }).phase).toBe(
       'needs-attention',
     );
+    expect(derivePhase({ ...base, stuck: [{ owner: 'system', reason: 'internal' }] }).phase).toBe(
+      'repairing',
+    );
+    expect(
+      derivePhase({
+        ...base,
+        stuck: [
+          { owner: 'system', reason: 'internal' },
+          { owner: 'user', reason: 'conflict' },
+        ],
+      }).phase,
+    ).toBe('needs-attention');
   });
 
   test('an empty stuck set with nothing pending is up to date', () => {
@@ -302,7 +322,9 @@ describe('derivePhase', () => {
 
   test('a system file whose automatic recovery stopped needs attention, even offline, while one still retrying is repairing', () => {
     for (const lifecycle of ['exhausted', 'blocked'] as const) {
-      const stuck = [{ owner: 'system' as const, recovery: recovery(lifecycle) }];
+      const stuck = [
+        { owner: 'system' as const, reason: 'internal' as const, recovery: recovery(lifecycle) },
+      ];
       expect(derivePhase({ ...base, stuck }).phase).toBe('needs-attention');
       expect(derivePhase({ ...base, reachable: false, stuck }).phase).toBe('needs-attention');
       expect(derivePhase({ ...base, pending: 1, heldPending: 1, stuck }).phase).toBe(
@@ -310,7 +332,9 @@ describe('derivePhase', () => {
       );
     }
     for (const lifecycle of ['scheduled', 'running'] as const) {
-      const stuck = [{ owner: 'system' as const, recovery: recovery(lifecycle) }];
+      const stuck = [
+        { owner: 'system' as const, reason: 'internal' as const, recovery: recovery(lifecycle) },
+      ];
       expect(derivePhase({ ...base, stuck }).phase).toBe('repairing');
     }
   });
@@ -501,7 +525,9 @@ describe('bind admission', () => {
       folder: '/Users/me/Documents/Notes',
     });
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     h.networkUp();
     await vi.advanceTimersByTimeAsync(10 * 60_000);
 
@@ -1195,12 +1221,11 @@ describe('prepared bind admission', () => {
       request: async (_kind, params) =>
         JSON.parse(
           JSON.stringify(
-            await serve(JSON.parse(JSON.stringify(params)), {
-              id: 1,
-              client: 'app',
-              topics: new Set(),
-              ask: async () => null,
-            }),
+            await serve(
+              JSON.parse(JSON.stringify(params)),
+              { id: 1, client: 'app', topics: new Set(), ask: async () => null },
+              () => {},
+            ),
           ),
         ),
     });
@@ -1356,7 +1381,9 @@ describe('prepared bind admission', () => {
 
   test('a prepared bind repeated while the automatic retry is starting the folder answers success', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const forks = unforkable();
     const { h } = preparedHarness(stampFor(), { forkHost: forks.forkHost });
     onTestFinished(async () => {
@@ -2215,11 +2242,11 @@ describe('state folding', () => {
     h.advance(ACTIVITY_COALESCE_WINDOW_MS + 1);
     host.send({
       type: 'event',
-      event: { kind: 'notice', reason: 'suspect-emptying', doc: 'b.md', detail: 'became empty' },
+      event: { kind: 'notice', reason: 'asset-uploads-resumed', doc: 'b.png', detail: null },
     });
 
     const rows = h.manager.getState(URL_A)?.activity ?? [];
-    expect(rows[0]).toMatchObject({ reason: 'suspect-emptying', unseen: false });
+    expect(rows[0]).toMatchObject({ reason: 'asset-uploads-resumed', unseen: false });
     expect(rows[1]).toMatchObject({ ...notice, unseen: true });
     expect(h.manager.getState(URL_A)?.unseen).toBe(1);
   });
@@ -3200,7 +3227,9 @@ describe('pause and failure folding', () => {
 
   test('a retry that arrives after a locked report but before that host exits starts one new host as it exits, without waiting out a backoff', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness();
     await h.manager.bind(URL_A, 'w');
     await vi.advanceTimersByTimeAsync(0);
@@ -3274,7 +3303,9 @@ describe('pause and failure folding', () => {
 
     test('is started again after 1, 2, 4 seconds and so on up to a minute, never sooner, and stays paused on locked meanwhile', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3305,7 +3336,9 @@ describe('pause and failure folding', () => {
 
     test('syncs on its own once the other process lets go, and is not started again after that', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3327,7 +3360,9 @@ describe('pause and failure folding', () => {
 
     test('Restart folder sync starts it at once, and the retry it replaced never fires early', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3356,7 +3391,9 @@ describe('pause and failure folding', () => {
       'Restart folder sync %s starts the backoff over, so a folder still held is tried again after 1 s',
       async (when) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         const h = makeHarness();
         await h.manager.bind(URL_A, 'w');
         await vi.advanceTimersByTimeAsync(0);
@@ -3394,7 +3431,9 @@ describe('pause and failure folding', () => {
 
     test('is not started again once folder sync stops while it waits', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3430,7 +3469,9 @@ describe('pause and failure folding', () => {
       'a start that fails with %s is tried again after 1 s, then 2 s, never sooner, says it is retrying, and recovers',
       async (kind) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         const h = makeHarness();
         await h.manager.bind(URL_A, 'w');
         await vi.advanceTimersByTimeAsync(0);
@@ -3465,7 +3506,9 @@ describe('pause and failure folding', () => {
       'a start that fails with %s needs the person and is not tried again on its own',
       async (kind) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         const h = makeHarness();
         await h.manager.bind(URL_A, 'w');
         await vi.advanceTimersByTimeAsync(0);
@@ -3482,7 +3525,9 @@ describe('pause and failure folding', () => {
 
     test('saving an edit after a failed start preserves its error and retry budget', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3511,7 +3556,9 @@ describe('pause and failure folding', () => {
 
     test('an unclassified failure is tried again ten times, then stops with its error and offers Restart folder sync', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3539,7 +3586,9 @@ describe('pause and failure folding', () => {
 
     test('after the ten tries give up, Restart folder sync gives the next unexpected error ten tries again', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3567,7 +3616,9 @@ describe('pause and failure folding', () => {
 
     test('a resume that arrives after the tenth failure but before that host exits does not keep saying retries stopped', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3598,7 +3649,9 @@ describe('pause and failure folding', () => {
 
     test('a Restart after the ten tries ran out does not keep saying retries stopped when the next start fails for another reason', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       let custody: CustodyState = 'present';
       const h = makeHarness({ custodyState: async () => custody });
       h.bindings.push({
@@ -3628,7 +3681,9 @@ describe('pause and failure folding', () => {
 
     test('a long lock wait does not use up the ten tries an unexpected start error gets', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3649,7 +3704,9 @@ describe('pause and failure folding', () => {
 
     test('a retry that fails because the person must act shows that cause, not the earlier error', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3675,7 +3732,9 @@ describe('pause and failure folding', () => {
 
     test('a full open-documents allowance keeps being tried well past ten retries', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3695,7 +3754,9 @@ describe('pause and failure folding', () => {
       'a %s that keeps failing before the host starts is tried ten times, then stops with Restart folder sync',
       async (step) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         let attempts = 0;
         const h = makeHarness(
           step === 'fork'
@@ -3736,7 +3797,9 @@ describe('pause and failure folding', () => {
 
     test('each wait is spread around its step, so a first retry can come after 0.8 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ random: () => 0 });
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3753,7 +3816,9 @@ describe('pause and failure folding', () => {
 
     test('a state directory that cannot be derived is tried again after 1 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       let calls = 0;
       const h = makeHarness({
         custodyState: async () => 'present',
@@ -3782,7 +3847,9 @@ describe('pause and failure folding', () => {
 
     test('a recovered start gives a later unexpected error its full ten tries', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3813,7 +3880,9 @@ describe('pause and failure folding', () => {
 
     test('Retry now on a waiting folder reports the attempt as starting until the host answers, then no retry', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3842,7 +3911,9 @@ describe('pause and failure folding', () => {
 
     test('Retry now pressed before the failed host exits reports the attempt as starting until the next host answers', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3872,7 +3943,9 @@ describe('pause and failure folding', () => {
 
     test('Retry now on a waiting folder that is still held reports waiting again and tries after 1 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -3899,7 +3972,9 @@ describe('pause and failure folding', () => {
       'Retry now that is refused for a %s before a host is forked reports no retry in progress',
       async (cause) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         let custody: CustodyState = 'present';
         const h = makeHarness({ custodyState: async () => custody });
         h.bindings.push({
@@ -3933,7 +4008,9 @@ describe('pause and failure folding', () => {
       'a retry wait that ends on a %s emits no snapshot that still offers a restart or a retry',
       async (cause) => {
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        onTestFinished(() => vi.useRealTimers());
+        onTestFinished(() => {
+          vi.useRealTimers();
+        });
         let custody: CustodyState = 'present';
         const h = makeHarness({ custodyState: async () => custody });
         h.bindings.push({
@@ -3965,7 +4042,9 @@ describe('pause and failure folding', () => {
 
     test('running out of the ten tries logs one give-up record with the brain, the failure and the tries', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const errors: { context: Record<string, unknown>; message: string }[] = [];
       const h = makeHarness({
         logger: {
@@ -4003,7 +4082,9 @@ describe('pause and failure folding', () => {
 
     test('a folder that stops wanting a host while its retry waits reports no retry, whether stopped or signed out', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       for (const stop of ['stop', 'sign-out'] as const) {
         const h = makeHarness();
         await h.manager.bind(URL_A, 'w');
@@ -4022,7 +4103,9 @@ describe('pause and failure folding', () => {
 
     test('a retryable report whose host exits after the folder was signed out reports no retry', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       await vi.advanceTimersByTimeAsync(0);
@@ -4044,7 +4127,9 @@ describe('pause and failure folding', () => {
 
     test('a host that cannot be forked is forked again after 1 s', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const started: FakeHost[] = [];
       let forks = 0;
       const h = makeHarness({
@@ -4079,7 +4164,9 @@ describe('pause and failure folding', () => {
 
     test('a failed host that exits after Retry now while a turn-off unwants the folder leaves no retry in progress', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       let blockRetire = false;
       const { promise: retireGate, reject: failRetire } = Promise.withResolvers<never>();
       const h = makeHarness({
@@ -4119,7 +4206,9 @@ describe('pause and failure folding', () => {
 
     test('a retry whose timer fires while a failed turn-off briefly unwants the folder is armed again once the folder is wanted again', async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       let blockRetire = false;
       const { promise: retireGate, reject: failRetire } = Promise.withResolvers<never>();
       const h = makeHarness({
@@ -4246,7 +4335,9 @@ describe('pause and failure folding', () => {
     'sync records refused as %s pause the folder with the backup, until sync starts',
     async (kind, pauseReason) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness();
       await h.manager.bind(URL_A, 'w');
       const syncStateBackup = '/home/me/.openknowledge/backups/ws-1/1';
@@ -4665,7 +4756,9 @@ describe('folders belong to the account that bound them', () => {
     'same-account authentication survives a held sign-out, renewed %s',
     async (renewed) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ shutdownTimeoutMs: 100 });
       const host = await bindAndSettle(h);
       try {
@@ -4696,7 +4789,9 @@ describe('folders belong to the account that bound them', () => {
     'account switching after a held stop selects the latest account, %s',
     async (latest) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ shutdownTimeoutMs: 100, custodyState: async () => 'present' });
       const host = await bindAndSettle(h);
       h.bindings.push({
@@ -4734,7 +4829,9 @@ describe('folders belong to the account that bound them', () => {
     'refused duplicate unbind preserves the prior intent, %s',
     async (intent) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ shutdownTimeoutMs: 100 });
       const host = await bindAndSettle(h);
       const outcome = (promise: Promise<void>) =>
@@ -4776,7 +4873,9 @@ describe('folders belong to the account that bound them', () => {
 
   test('a held rejected-credential stop still requests renewal and resumes after recovery', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     try {
@@ -4801,7 +4900,9 @@ describe('folders belong to the account that bound them', () => {
 
   test('a newer Stop cancels an account switch waiting for recovery', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100, custodyState: async () => 'present' });
     const host = await bindAndSettle(h);
     h.bindings.push({ projectUrl: URL_A, folder: '/Users/bob/Notes', principalId: 'principal-b' });
@@ -4832,7 +4933,9 @@ describe('folders belong to the account that bound them', () => {
 
   test('unbind refuses a slow shared stop at the deadline and keeps the binding until retry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     const kill = vi.spyOn(host, 'kill').mockReturnValue(false);
@@ -4860,7 +4963,7 @@ describe('folders belong to the account that bound them', () => {
     const original = h.credential.value;
     h.principal.value = 'principal-b';
     h.credential.value = BOB_CREDENTIAL;
-    h.deps.promptFolder = async () => '/Users/bob/Other';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => '/Users/bob/Other');
     const linking = h.manager.bind(URL_A, 'Other');
     try {
       await vi.waitFor(() =>
@@ -4887,7 +4990,7 @@ describe('folders belong to the account that bound them', () => {
     h.principal.value = 'principal-b';
     h.credential.value = BOB_CREDENTIAL;
     const folder = '/Users/bob/Other';
-    h.deps.promptFolder = async () => folder;
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => folder);
     const linking = h.manager.bind(URL_A, 'Other');
     try {
       await vi.waitFor(() =>
@@ -4946,7 +5049,7 @@ describe('folders belong to the account that bound them', () => {
     h.manager.leaseLinks(URL_A, { relPath: 'picture.png', documentPath: 'draft.md' });
     await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
     h.bindings.pop();
-    h.deps.promptFolder = async () => '/Users/bob/Other';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => '/Users/bob/Other');
     try {
       expect(await h.manager.bind(URL_A, 'Other')).toMatchObject({
         ok: false,
@@ -4965,7 +5068,9 @@ describe('folders belong to the account that bound them', () => {
 
   test('unbind during an account switch still stops the previous account host before forgetting a binding', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100, custodyState: async () => 'present' });
     const host = await bindAndSettle(h);
     h.bindings.push({ projectUrl: URL_A, folder: '/Users/bob/Notes', principalId: 'principal-b' });
@@ -5447,7 +5552,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a sync state check that fails ends in the error phase with the failure logged, never a host', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const errors: { context: Record<string, unknown>; message: string }[] = [];
     const h = makeHarness({
       custodyState: async () => {
@@ -5561,7 +5668,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a credential lost while a retry after a failed start checks the folder pauses on auth, not the earlier error', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { promise: gate, resolve: release } = Promise.withResolvers<void>();
     const { promise: checking, resolve: checkStarted } = Promise.withResolvers<void>();
     let checks = 0;
@@ -5612,7 +5721,9 @@ describe('resume, unbind, open and quit', () => {
     'losing the credential after a failed start shows the sign-in pause (%s)',
     async (trigger) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       let checks = 0;
       const h = makeHarness({
         custodyState: async () => {
@@ -5677,7 +5788,9 @@ describe('resume, unbind, open and quit', () => {
     'signing out %s drops the canceled launch error and retry (%s)',
     async (moment, trigger) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ custodyState: async () => 'present' });
       onTestFinished(() => h.manager.dispose());
       h.bindings.push({
@@ -5740,7 +5853,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a turn-off that cannot be recorded keeps the waiting start retry and runs it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
     const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
     const fork = unforkable();
@@ -5790,7 +5905,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('an explicit sign-out held behind Change folder hides the waiting start retry until sign-in', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
     const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
     const h = makeHarness({
@@ -5843,7 +5960,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a sign-in rejection from the starting host after sign-out does not bring back the retry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
     const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
     const h = makeHarness({
@@ -5900,7 +6019,9 @@ describe('resume, unbind, open and quit', () => {
     'signing back in behind Change folder publishes the retry that is still starting (host pause %s)',
     async (pause) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
       const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
       const h = makeHarness({
@@ -5935,7 +6056,7 @@ describe('resume, unbind, open and quit', () => {
 
       const live = h.hosts[1] as FakeHost;
       if (pause !== null) {
-        live.send({ type: 'event', event: { kind: 'error', message: pause } });
+        live.send({ type: 'event', event: { kind: 'error', message: pause, documentPath: null } });
         expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: pause });
       }
       const beforeSignIn = h.events.length;
@@ -5957,7 +6078,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('an explicit sign-out behind Change folder shows the sign-in pause in place of a starting retry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
     const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
     const h = makeHarness({
@@ -6016,7 +6139,9 @@ describe('resume, unbind, open and quit', () => {
     'signing back in restores the retry (failed stops $stops, host pause $pause)',
     async ({ stops, pause }) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const { promise: picked, resolve: pick } = Promise.withResolvers<string | null>();
       const { promise: pickerOpen, resolve: openPicker } = Promise.withResolvers<void>();
       const h = makeHarness({
@@ -6053,7 +6178,7 @@ describe('resume, unbind, open and quit', () => {
       for (const listener of h.authListeners) listener(authState('idle'));
       await vi.advanceTimersByTimeAsync(0);
       if (pause !== null) {
-        live.send({ type: 'event', event: { kind: 'error', message: pause } });
+        live.send({ type: 'event', event: { kind: 'error', message: pause, documentPath: null } });
         await vi.advanceTimersByTimeAsync(0);
       }
       expect(h.manager.getState(URL_A)).toMatchObject({ pauseReason: pause ?? 'signed-out' });
@@ -6104,7 +6229,9 @@ describe('resume, unbind, open and quit', () => {
     'a failed stop during %s must respect the retry delay when the worker has exited',
     async (interruption, pause) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ custodyState: async () => 'present' });
       onTestFinished(() => h.manager.dispose());
       h.bindings.push({
@@ -6233,7 +6360,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a host retaining unsaved admission state is not killed by the shutdown timeout', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     let completed = false;
@@ -6273,7 +6402,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a turn-off refused by unsaved retention rolls back retirement and can resume the same binding', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     const unbinding = h.manager.unbind(URL_A).then(
@@ -6303,7 +6434,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a host held by unsaved retention that then exits says unsaved edits may be lost and is not restarted', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     const parking = h.manager.pauseForSignOut(URL_A).then(
@@ -6376,7 +6509,12 @@ describe('resume, unbind, open and quit', () => {
     for (let index = 0; index < 80; index += 1) {
       restarted.send({
         type: 'event',
-        event: { kind: 'materialized', documentPath: `doc-${index}`, relPath: `doc-${index}.md` },
+        event: {
+          kind: 'materialized',
+          documentPath: `doc-${index}`,
+          relPath: `doc-${index}.md`,
+          initial: false,
+        },
       });
     }
 
@@ -6413,7 +6551,12 @@ describe('resume, unbind, open and quit', () => {
     for (let index = 0; index < 80; index += 1) {
       restarted.send({
         type: 'event',
-        event: { kind: 'materialized', documentPath: `doc-${index}`, relPath: `doc-${index}.md` },
+        event: {
+          kind: 'materialized',
+          documentPath: `doc-${index}`,
+          relPath: `doc-${index}.md`,
+          initial: false,
+        },
       });
     }
     await h.manager.markSeen(URL_A);
@@ -6445,7 +6588,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a retirement rollback failure preserves the shutdown retention error and live binding', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     h.deps.retiredBindings.forget = () => {
@@ -6469,7 +6614,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('durable retention restores the ordinary shutdown deadline before later cleanup', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100 });
     const host = await bindAndSettle(h);
     const stopping = h.manager.stopAll();
@@ -6488,7 +6635,9 @@ describe('resume, unbind, open and quit', () => {
     'late durable retention restores bounded shutdown after refusal, resume requested: %s',
     async (requestResume) => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-      onTestFinished(() => vi.useRealTimers());
+      onTestFinished(() => {
+        vi.useRealTimers();
+      });
       const h = makeHarness({ shutdownTimeoutMs: 100 });
       const host = await bindAndSettle(h);
       const stopping = h.manager.stopAll().then(
@@ -6506,7 +6655,7 @@ describe('resume, unbind, open and quit', () => {
         });
       host.send({ type: 'shutdown-settled' });
       await vi.advanceTimersByTimeAsync(0);
-      expect(h.manager.getState(URL_A).lastError).toBeNull();
+      expect(h.manager.getState(URL_A)).toMatchObject({ lastError: null });
       await vi.advanceTimersByTimeAsync(99);
       expect(host.killed).toBe(false);
       await vi.advanceTimersByTimeAsync(2);
@@ -6527,10 +6676,10 @@ describe('resume, unbind, open and quit', () => {
     const entered = Promise.withResolvers<void>();
     const lookup = Promise.withResolvers<string>();
     onTestFinished(() => lookup.resolve('/state/synthetic'));
-    h.deps.stateDirFor = async () => {
+    vi.spyOn(h.deps, 'stateDirFor').mockImplementation(async () => {
       entered.resolve();
       return lookup.promise;
-    };
+    });
     const resumed = h.manager.resumeForBrain(URL_A);
     await entered.promise;
     mayStart = false;
@@ -6545,7 +6694,9 @@ describe('resume, unbind, open and quit', () => {
 
   test('a slow shared stop cannot delay the refusal for another folder with an unsaved edit', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 100, custodyState: async () => 'present' });
     const slow = await bindAndSettle(h);
     const second = 'https://cloud.example/projects/22222222-2222-4222-8222-222222222222';
@@ -6593,8 +6744,10 @@ describe('changing the folder', () => {
     const h = makeHarness();
     onTestFinished(() => h.manager.stopAll());
     await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
-    h.deps.forkHost = unforkable().forkHost;
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
+    vi.spyOn(h.deps, 'forkHost').mockImplementation(unforkable().forkHost);
 
     expect(await h.manager.change(URL_A, 'My Project')).toEqual({
       ok: false,
@@ -6615,7 +6768,9 @@ describe('changing the folder', () => {
   test('moves syncing to a new empty folder and leaves the old one alone', async () => {
     const h = makeHarness();
     const first = await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -6636,7 +6791,7 @@ describe('changing the folder', () => {
   test('cancelling the folder picker keeps the current folder syncing', async () => {
     const h = makeHarness();
     const first = await bindAndSettle(h);
-    h.deps.promptFolder = async () => null;
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => null);
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -6653,9 +6808,12 @@ describe('changing the folder', () => {
     const confirmSeedFolder = vi.fn(async () => true);
     const h = makeHarness({ hasCloudDocuments: async () => false, confirmSeedFolder });
     const first = await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
-    h.deps.folderState = (folder) =>
-      folder === '/Users/me/Documents/Elsewhere' ? 'exists-nonempty' : 'exists-empty';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
+    vi.spyOn(h.deps, 'folderState').mockImplementation((folder) =>
+      folder === '/Users/me/Documents/Elsewhere' ? 'exists-nonempty' : 'exists-empty',
+    );
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -6673,9 +6831,12 @@ describe('changing the folder', () => {
     const h = makeHarness({ hasCloudDocuments: async () => false, confirmSeedFolder });
     await bindAndSettle(h);
     h.deps.mkdir(`/state/${encodeURIComponent('/Users/me/Documents/Elsewhere')}`);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
-    h.deps.folderState = (folder) =>
-      folder === '/Users/me/Documents/Elsewhere' ? 'exists-nonempty' : 'exists-empty';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
+    vi.spyOn(h.deps, 'folderState').mockImplementation((folder) =>
+      folder === '/Users/me/Documents/Elsewhere' ? 'exists-nonempty' : 'exists-empty',
+    );
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -6696,10 +6857,10 @@ describe('changing the folder', () => {
   test('an account change while the picker is open refuses the change and keeps the current folder syncing', async () => {
     const h = makeHarness();
     const first = await bindAndSettle(h);
-    h.deps.promptFolder = async () => {
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => {
       h.principal.value = 'principal-b';
       return '/Users/me/Documents/Elsewhere';
-    };
+    });
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -6714,12 +6875,14 @@ describe('changing the folder', () => {
   test('a new folder that cannot be saved after the old one was turned off leaves the old one off rather than syncing it again', async () => {
     const h = makeHarness();
     const first = await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
     const persist = h.deps.persistBinding;
-    h.deps.persistBinding = (binding) => {
+    vi.spyOn(h.deps, 'persistBinding').mockImplementation((binding) => {
       if (binding.folder === '/Users/me/Documents/Elsewhere') throw new Error('disk full');
       persist(binding);
-    };
+    });
 
     await expect(h.manager.change(URL_A, 'My Project')).rejects.toThrow(
       'disk full Folder sync is now off; /Users/me/Documents/Notes keeps its files.',
@@ -6750,11 +6913,13 @@ describe('changing the folder', () => {
   test('a new folder that is refused after the old one was turned off reports the old one as off and starts nothing', async () => {
     const h = makeHarness();
     await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Elsewhere';
-    h.deps.currentPrincipal = () => {
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(
+      async () => '/Users/me/Documents/Elsewhere',
+    );
+    vi.spyOn(h.deps, 'currentPrincipal').mockImplementation(() => {
       const turnedOff = h.retired.length > 0;
       return turnedOff ? 'principal-b' : PRINCIPAL_A;
-    };
+    });
 
     const result = await h.manager.change(URL_A, 'My Project');
 
@@ -8184,7 +8349,9 @@ function signIn(h: Harness, principal: string): void {
 describe('staged files for a brain with no synced folder', () => {
   test('shutdown joins a retiring staging host after another account selects a new root', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const h = makeHarness({ shutdownTimeoutMs: 1_000 });
     try {
       expect(h.manager.ensureStaging(URL_A).ok).toBe(true);
@@ -8316,7 +8483,9 @@ describe('staged files for a brain with no synced folder', () => {
 
   test('a staging daemon that could not be started starts at once on the next drop, without waiting out its retry', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const started: FakeHost[] = [];
     let forks = 0;
     const h = makeHarness({
@@ -10631,14 +10800,14 @@ describe('durable safety holds the daemon reports', () => {
     const h = makeHarness();
     await bindAndSettle(h);
     await h.manager.unbind(URL_A);
-    h.deps.folderState = () => 'exists-nonempty';
-    h.deps.custodyState = async () => 'present';
+    vi.spyOn(h.deps, 'folderState').mockImplementation(() => 'exists-nonempty');
+    vi.spyOn(h.deps, 'custodyState').mockImplementation(async () => 'present');
     let forkedAfterReenable = false;
     const fork = h.deps.forkHost;
-    h.deps.forkHost = (entry, stateDir) => {
+    vi.spyOn(h.deps, 'forkHost').mockImplementation((entry, stateDir) => {
       forkedAfterReenable = h.reenabledCustody.length === 1;
       return fork(entry, stateDir);
-    };
+    });
 
     expect(await h.manager.bind(URL_A, 'My Project')).toEqual({
       ok: true,
@@ -10675,7 +10844,7 @@ describe('durable safety holds the daemon reports', () => {
     const h = makeHarness();
     await bindAndSettle(h);
     await h.manager.unbind(URL_A);
-    h.deps.reenableCustody = reenable;
+    vi.spyOn(h.deps, 'reenableCustody').mockImplementation(reenable);
 
     expect(await h.manager.bind(URL_A, 'My Project')).toMatchObject({ ok: false, reason });
     expect(h.hosts).toHaveLength(1);
@@ -10686,13 +10855,13 @@ describe('durable safety holds the daemon reports', () => {
   test('changing back to a folder that cannot be turned back on keeps the linked folder syncing', async () => {
     const h = makeHarness();
     await bindAndSettle(h);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Second';
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => '/Users/me/Documents/Second');
     expect(await h.manager.change(URL_A, 'My Project')).toMatchObject({ ok: true });
     const second = await startedHost(h, 1);
-    h.deps.promptFolder = async () => '/Users/me/Documents/Notes';
-    h.deps.reenableCustody = async () => {
+    vi.spyOn(h.deps, 'promptFolder').mockImplementation(async () => '/Users/me/Documents/Notes');
+    vi.spyOn(h.deps, 'reenableCustody').mockImplementation(async () => {
       throw new Error('custody is busy');
-    };
+    });
 
     expect(await h.manager.change(URL_A, 'My Project')).toMatchObject({
       ok: false,
@@ -10716,7 +10885,7 @@ describe('durable safety holds the daemon reports', () => {
     await bindAndSettle(h);
     await h.manager.unbind(URL_A);
     h.principal.value = 'principal-b';
-    h.deps.custodyState = async () => 'present';
+    vi.spyOn(h.deps, 'custodyState').mockImplementation(async () => 'present');
 
     expect(await h.manager.bind(URL_A, 'My Project')).toMatchObject({
       ok: false,

@@ -29,7 +29,7 @@ vi.mock('./logger.ts', async (importOriginal) => {
     getLogger: (name: string) => {
       const real = actual.getLogger(name);
       return Object.assign(Object.create(real) as typeof real, {
-        warn: (data: Record<string, unknown>, message?: string) => {
+        warn: (data: Record<string, unknown>, message: string) => {
           warnedPaths.push(data.path);
           real.warn(data, message);
         },

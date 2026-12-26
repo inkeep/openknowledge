@@ -105,7 +105,7 @@ test.each([
   ["outside Codex's network sandbox", { OK_LOOPBACK_VIA_SANDBOX_PROXY: 'codex' }, 'direct'],
 ])('a call to this computer %s', async (_, env, way) => {
   if (process.platform !== 'win32') vi.stubEnv('no_proxy', undefined);
-  vi.stubEnv('NO_PROXY', env.NO_PROXY);
+  vi.stubEnv('NO_PROXY', 'NO_PROXY' in env ? env.NO_PROXY : undefined);
   const answerInTunnel = (_request: unknown, socket: Duplex) => {
     socket.write('HTTP/1.1 200 OK\r\n\r\n');
     proxy.emit('connection', socket);

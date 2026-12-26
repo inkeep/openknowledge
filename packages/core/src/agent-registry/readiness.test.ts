@@ -306,9 +306,10 @@ describe('degraded input', () => {
   it('never throws, whatever the snapshot turns out to be', () => {
     for (const probes of garbage) {
       for (const mode of AGENT_MODES) {
-        expect(() =>
-          assessReadiness({ agentId: 'claude', mode, probes: probes as ProbeSnapshot }),
-        ).not.toThrow();
+        expect(() => {
+          // @ts-expect-error -- these snapshots deliberately include malformed probe fields.
+          assessReadiness({ agentId: 'claude', mode, probes });
+        }).not.toThrow();
       }
     }
   });
@@ -317,7 +318,8 @@ describe('degraded input', () => {
     const assessment = assessReadiness({
       agentId: 'claude',
       mode: 'external',
-      probes: { env: 'desktop', satisfiers: 'nope' } as unknown as ProbeSnapshot,
+      // @ts-expect-error -- malformed wire data has a string where the satisfier map belongs.
+      probes: { env: 'desktop', satisfiers: 'nope' },
     });
     for (const option of requirementFor(assessment, 'mcp').options) {
       expect(option.state).toBe('unprobed');
@@ -331,8 +333,9 @@ describe('degraded input', () => {
       mode: 'external',
       probes: {
         env: 'desktop',
+        // @ts-expect-error -- malformed wire data has a number where the strictness list belongs.
         satisfiers: { [claudeProjectMcp]: { state: 'satisfied', strictness: 7 } },
-      } as unknown as ProbeSnapshot,
+      },
     });
     expect(optionFor(assessment, 'mcp', claudeProjectMcp).state).toBe('satisfied');
     expect(assessment.grantedCapabilities).toEqual([]);

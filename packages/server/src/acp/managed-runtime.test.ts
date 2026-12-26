@@ -198,7 +198,8 @@ describe('ensureManagedRuntime', () => {
     ]);
     if (runtime.kind !== 'node') throw new Error('unreachable');
     expect(runtime.npxBin.startsWith(join(root, 'node', MANAGED_NODE_VERSION))).toBe(true);
-    expect((await findManagedRuntime('node', root))?.npxBin).toBe(runtime.npxBin);
+    const found = await findManagedRuntime('node', root);
+    expect(found?.kind === 'node' && found.npxBin).toBe(runtime.npxBin);
     expect(readFileSync(join(legacyBin, 'npx'), 'utf8')).toBe(legacyLauncher);
   });
 
@@ -216,7 +217,7 @@ describe('ensureManagedRuntime', () => {
     expect(runtime.npxBin.endsWith('npx')).toBe(true);
     expect(existsSync(join(runtime.binDir, 'node'))).toBe(true);
     const found = await findManagedRuntime('node', root);
-    expect(found?.npxBin).toBe(runtime.npxBin);
+    expect(found?.kind === 'node' && found.npxBin).toBe(runtime.npxBin);
   });
 
   test('downloads the runtime archive through the proxy the environment names', async () => {

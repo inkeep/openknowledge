@@ -238,7 +238,9 @@ describe('localCallSemantics', () => {
           principal: { id: 'person', source: 'test' },
         }),
       });
-      const os = implement(localV1Routes.fileActions.contract).$context<BrainRequestContext>();
+      const os = implement({
+        brains: { folders: { create: localV1Routes.fileActions.contract.brains.folders.create } },
+      }).$context<BrainRequestContext>();
       const api = os
         .use(authorized)
         .use(brainOwnership({ projectId: 'local' }, { resource: 'brain' }))

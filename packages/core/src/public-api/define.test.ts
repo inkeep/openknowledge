@@ -240,7 +240,10 @@ test('a procedure declares a local host permission exactly when it serves a /v1/
     procedure({ ...route, path: '/v1/local/thing' }, { ...meta, permission: endpointOnly }),
   ).not.toThrow();
   expect(() =>
-    procedure({ ...route, path: '/v1/local/thing' }, { ...meta, permission: account }),
+    procedure(
+      { ...route, path: '/v1/local/thing' },
+      { ...meta, permission: account, credentials: 'api-client' },
+    ),
   ).toThrow(disagreement);
   expect(() =>
     procedure({ ...route, path: '/v1/thing' }, { ...meta, permission: localOnly }),

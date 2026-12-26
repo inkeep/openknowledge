@@ -352,10 +352,12 @@ describe('removeOwnMcpEntry — JSON', () => {
     const dir = tmp();
     try {
       const configPath = join(dir, 'opencode.json');
-      const ownOpencode = EDITOR_TARGETS.opencode.buildEntry(dir);
+      const target = EDITOR_TARGETS.opencode;
+      if (target.format === 'file') throw new Error('Expected an OpenCode entry');
+      const ownOpencode = target.buildEntry(dir);
       const raw = `${JSON.stringify({ mcp: { other: { type: 'local', command: ['x'] }, [MCP_SERVER_NAME]: ownOpencode } }, null, 2)}\n`;
       writeFileSync(configPath, raw);
-      const outcome = removeOwnMcpEntry(EDITOR_TARGETS.opencode, dir, undefined, configPath);
+      const outcome = removeOwnMcpEntry(target, dir, undefined, configPath);
       expect(outcome.kind).toBe('removed');
       const after = JSON.parse(readFileSync(configPath, 'utf-8'));
       expect(after.mcp[MCP_SERVER_NAME]).toBeUndefined();
@@ -369,10 +371,12 @@ describe('removeOwnMcpEntry — JSON', () => {
     const dir = tmp();
     try {
       const configPath = join(dir, 'openclaw.json');
-      const own = EDITOR_TARGETS.openclaw.buildEntry(dir);
+      const target = EDITOR_TARGETS.openclaw;
+      if (target.format === 'file') throw new Error('Expected an OpenClaw entry');
+      const own = target.buildEntry(dir);
       const raw = `${JSON.stringify({ mcp: { servers: { other: { command: 'x' }, [MCP_SERVER_NAME]: own } } }, null, 2)}\n`;
       writeFileSync(configPath, raw);
-      const outcome = removeOwnMcpEntry(EDITOR_TARGETS.openclaw, dir, undefined, configPath);
+      const outcome = removeOwnMcpEntry(target, dir, undefined, configPath);
       expect(outcome.kind).toBe('removed');
       const after = JSON.parse(readFileSync(configPath, 'utf-8'));
       expect(after.mcp.servers[MCP_SERVER_NAME]).toBeUndefined();
@@ -779,6 +783,7 @@ describe('removeOwnMcpEntry — symlinks', () => {
     'preserves the %s user config symlink chain and edits only its destination',
     (editorId) => {
       const dir = tmp();
+      const previousMask = process.umask(0o022);
       try {
         vi.stubEnv('CODEX_HOME', undefined);
         const target = EDITOR_TARGETS[editorId];
@@ -794,6 +799,7 @@ describe('removeOwnMcpEntry — symlinks', () => {
               ? `# user configuration\nmcp_servers:\n  other:\n    command: node\n  ${MCP_SERVER_NAME}: ${JSON.stringify(ownEntry)}\n`
               : `{\n  // user configuration\n  "mcpServers": {"other": {"command": "node"}, "${MCP_SERVER_NAME}": ${JSON.stringify(ownEntry)}}\n}\n`;
         writeFileSync(targetPath, raw, { mode: 0o640 });
+        expect(statSync(targetPath).mode & 0o777).toBe(0o640);
         symlinkSync('dotfiles-config', join(configDir, 'intermediate'));
         symlinkSync('intermediate', configPath);
 
@@ -809,6 +815,7 @@ describe('removeOwnMcpEntry — symlinks', () => {
         expect(removeOwnMcpEntry(target, '', dir).kind).toBe('not-present');
         expect(readFileSync(targetPath, 'utf8')).toBe(after);
       } finally {
+        process.umask(previousMask);
         rmSync(dir, { recursive: true, force: true });
       }
     },

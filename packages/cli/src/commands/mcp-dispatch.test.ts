@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
-const runBrainMcp = vi.fn(async () => {});
+const runBrainMcp = vi.fn<typeof import('../mcp/brain/run.ts').runBrainMcp>(async () => {});
 
 vi.mock('../mcp/brain/run.ts', () => ({ runBrainMcp }));
 

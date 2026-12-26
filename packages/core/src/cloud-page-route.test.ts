@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
+import { assert, expect, test } from 'vitest';
 import { cloudPageRoute, telemetryUrlRoute } from './cloud-page-route.ts';
+import { isRecord } from './public-api/openapi-error-lists.ts';
 import { publicApiOpenApiDocument } from './public-api-openapi.ts';
 
 test.each([
@@ -57,6 +58,7 @@ test.each([
 });
 
 test('every /v1 route in the public API is labelled by a leading part of its template, at least its root word, with :id for each placeholder it keeps, even when an id looks like a word', () => {
+  assert(isRecord(publicApiOpenApiDocument) && isRecord(publicApiOpenApiDocument.paths));
   const templates = Object.keys(publicApiOpenApiDocument.paths).filter((path) =>
     path.startsWith('/v1/'),
   );

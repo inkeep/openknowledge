@@ -101,6 +101,7 @@ function recorded(stateDir: string, recoveryBindingIds: readonly string[] = []) 
             accountId: 'account',
             bindingId,
             fileIdentity: 'inode-1',
+            fileBirth: null,
           })?.incidentId ?? null,
       ),
     };

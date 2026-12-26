@@ -1,5 +1,7 @@
-import { afterEach, expect, test, vi } from 'vitest';
+import { afterEach, assert, expect, test, vi } from 'vitest';
+import { memoryStore } from '../../../bash/crdt-fs.test-helper.ts';
 import { consoleRuntimeLoggerFactory, setRuntimeLoggerFactory } from '../../../runtime-logger.ts';
+import { createSkillCatalog } from '../../../skills-served/catalog.ts';
 import { brainSkillsSchema } from './schemas.ts';
 import {
   BRAIN_SKILLS_CATALOG_WAIT_MS,
@@ -26,9 +28,8 @@ test('a catalog read that never settles gives up after the bounded wait and keep
     {
       projectId: '66666666-6666-4666-8666-666666666666',
       catalog: {
+        ...createSkillCatalog(memoryStore({})),
         listServedSkills: () => new Promise(() => {}),
-        readServedSkill: async () => undefined,
-        readServedSkillFile: async () => undefined,
       },
     },
   ).then((hinted) => {
@@ -50,12 +51,11 @@ test('a catalog read that timed out is not reused, so the next call starts a fre
   const source = {
     projectId: '88888888-8888-4888-8888-888888888888',
     catalog: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills: () => {
         reads += 1;
         return new Promise<never>(() => {});
       },
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
     },
   };
   const result = { content: [], structuredContent: { stdout: 'x' } };
@@ -85,9 +85,8 @@ test('a catalog that fails and a catalog that is late leave different warnings, 
   const source = (listServedSkills: () => Promise<never>) => ({
     projectId: '66666666-6666-4666-8666-666666666666',
     catalog: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills,
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
     },
   });
   const offline = new Error('skill store offline');
@@ -129,6 +128,7 @@ test('concurrent hinted calls on one brain share one catalog read, and a later c
   let reads = 0;
   let release: () => void = () => {};
   const catalog = {
+    ...createSkillCatalog(memoryStore({})),
     listServedSkills: async () => {
       reads += 1;
       const { promise, resolve } = Promise.withResolvers<void>();
@@ -146,8 +146,6 @@ test('concurrent hinted calls on one brain share one catalog read, and a later c
         },
       ];
     },
-    readServedSkill: async () => undefined,
-    readServedSkillFile: async () => undefined,
   };
   const source = { projectId: '77777777-7777-4777-8777-777777777777', catalog };
   const result = { content: [], structuredContent: { stdout: 'x' } };
@@ -173,12 +171,11 @@ test('an older read that settles late leaves the newer shared read in place for 
   const source = {
     projectId: '99999999-9999-4999-8999-999999999999',
     catalog: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills: () =>
         new Promise<never[]>((resolve) => {
           pending.push(resolve);
         }),
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
     },
   };
   const result = { content: [], structuredContent: { stdout: 'x' } };
@@ -212,6 +209,7 @@ test('an attached hint keeps every image block and refreshes only the JSON mirro
   const source = {
     projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     catalog: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills: async () => [
         {
           name: 'tasting',
@@ -223,8 +221,6 @@ test('an attached hint keeps every image block and refreshes only the JSON mirro
           frontmatter: { name: 'tasting', description: 'Taste.' },
         },
       ],
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
     },
   };
 
@@ -252,6 +248,7 @@ test('an attached hint keeps a read output once, as readable text after the refr
   const source = {
     projectId: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
     catalog: {
+      ...createSkillCatalog(memoryStore({})),
       listServedSkills: async () => [
         {
           name: 'tasting',
@@ -263,8 +260,6 @@ test('an attached hint keeps a read output once, as readable text after the refr
           frontmatter: { name: 'tasting', description: 'Taste.' },
         },
       ],
-      readServedSkill: async () => undefined,
-      readServedSkillFile: async () => undefined,
     },
   };
 
@@ -308,17 +303,21 @@ test('a hint too small for every skill still names each one, within 1 KB', async
     {
       projectId: '99999999-9999-4999-8999-999999999999',
       catalog: {
+        ...createSkillCatalog(memoryStore({})),
         listServedSkills: async () => skills,
-        readServedSkill: async () => undefined,
-        readServedSkillFile: async () => undefined,
       },
     },
   );
-  const hint = hinted.result.structuredContent?.brainSkills as {
-    skills: { name: string }[];
-    more?: string;
-  };
-  expect(Buffer.byteLength(JSON.stringify(hint), 'utf8')).toBeLessThanOrEqual(1024);
+  const { structuredContent } = hinted.result;
+  assert(
+    typeof structuredContent === 'object' &&
+      structuredContent !== null &&
+      'brainSkills' in structuredContent,
+  );
+  const hint = brainSkillsSchema.parse(structuredContent.brainSkills);
+  expect(
+    Buffer.byteLength(JSON.stringify(structuredContent.brainSkills), 'utf8'),
+  ).toBeLessThanOrEqual(1024);
   expect(hint.skills[0]?.name).toBe('openknowledge');
   expect(hint.skills.length).toBeLessThan(names.length);
   for (const name of names)
@@ -350,17 +349,21 @@ test('a hint whose omitted names alone overflow 1 KB falls back to a bare count'
     {
       projectId: '99999999-9999-4999-8999-999999999998',
       catalog: {
+        ...createSkillCatalog(memoryStore({})),
         listServedSkills: async () => skills,
-        readServedSkill: async () => undefined,
-        readServedSkillFile: async () => undefined,
       },
     },
   );
-  const hint = hinted.result.structuredContent?.brainSkills as {
-    skills: { name: string }[];
-    more?: string;
-  };
-  expect(Buffer.byteLength(JSON.stringify(hint), 'utf8')).toBeLessThanOrEqual(1024);
+  const { structuredContent } = hinted.result;
+  assert(
+    typeof structuredContent === 'object' &&
+      structuredContent !== null &&
+      'brainSkills' in structuredContent,
+  );
+  const hint = brainSkillsSchema.parse(structuredContent.brainSkills);
+  expect(
+    Buffer.byteLength(JSON.stringify(structuredContent.brainSkills), 'utf8'),
+  ).toBeLessThanOrEqual(1024);
   expect(hint.skills[0]?.name).toBe('openknowledge');
   expect(hint.more?.startsWith(`+${names.length - hint.skills.length} more: `)).toBe(true);
   expect(hint.more).toContain('`skills` with `op.kind: "list"`');
@@ -368,6 +371,7 @@ test('a hint whose omitted names alone overflow 1 KB falls back to a bare count'
 
 test('an attached skills hint says how to read a skill and leaves using one to the user', async () => {
   const catalog = {
+    ...createSkillCatalog(memoryStore({})),
     listServedSkills: async () => [
       {
         name: 'tasting',
@@ -379,8 +383,6 @@ test('an attached skills hint says how to read a skill and leaves using one to t
         frontmatter: { name: 'tasting', description: 'Taste.' },
       },
     ],
-    readServedSkill: async () => undefined,
-    readServedSkillFile: async () => undefined,
   };
   const source = { projectId: '88888888-8888-4888-8888-888888888888', catalog };
   const result = { content: [], structuredContent: { stdout: 'x' } };
@@ -392,7 +394,13 @@ test('an attached skills hint says how to read a skill and leaves using one to t
   );
 
   expect(hinted.outcome).toBe('attached');
-  const { read } = brainSkillsSchema.parse(hinted.result.structuredContent?.brainSkills);
+  const { structuredContent } = hinted.result;
+  assert(
+    typeof structuredContent === 'object' &&
+      structuredContent !== null &&
+      'brainSkills' in structuredContent,
+  );
+  const { read } = brainSkillsSchema.parse(structuredContent.brainSkills);
   expect(read).toContain('`cat <path>`');
   expect(read).not.toMatch(/\bfollow\b|before acting/i);
 });

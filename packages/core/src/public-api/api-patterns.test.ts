@@ -604,7 +604,7 @@ describe('API pattern rules', () => {
       });
       const sentence = (...fields: string[]) =>
         `Default order: ${fields.map((field) => `\`${field}\` ascending`).join(', then ')}.`;
-      const holds = (reply: unknown, ...fields: string[]) =>
+      const holds = (reply: ReturnType<typeof json>, ...fields: string[]) =>
         orderViolations(ordered(byKeys(...fields), sentence(...fields), reply), schemas);
       const things = pageOf({ $ref: '#/components/schemas/Thing' });
       expect(holds(things, 'count', 'id')).toEqual([]);
@@ -6545,7 +6545,7 @@ describe('the published /v1 documents', () => {
           },
         },
       },
-      { defaultLimit: 50, maxLimit: 100 },
+      { limitDefault: 50, limitMax: 100, exceptions: {} },
     );
     const rules = (name: string) =>
       report.violations.filter((v) => v.rule === name).map((v) => v.location);

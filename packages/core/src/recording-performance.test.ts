@@ -41,7 +41,9 @@ class FakePerformanceObserver {
   static readonly instances: FakePerformanceObserver[] = [];
   observing = false;
   queued: unknown[] = [];
-  constructor(readonly callback: (list: { getEntries(): unknown[] }) => void) {
+  readonly callback: (list: { getEntries(): unknown[] }) => void;
+  constructor(callback: (list: { getEntries(): unknown[] }) => void) {
+    this.callback = callback;
     FakePerformanceObserver.instances.push(this);
   }
   queue(entries: unknown[]) {
@@ -518,7 +520,7 @@ describe('startRecordingPerformance', () => {
   it.each([
     ['blocked', 'the page does not allow profiling'],
     ['missing', 'the browser has no profiler'],
-  ] as const)('records frames without a profile when %s: %s', async (mode) => {
+  ] as const)('records frames without a profile when %s: %s', async (mode, _reason) => {
     profiling.mode = mode;
     if (mode === 'missing') vi.stubGlobal('Profiler', undefined);
     const capture = startRecordingPerformance(options());
@@ -564,10 +566,7 @@ describe('startRecordingPerformance', () => {
   });
 });
 
-function performanceWith(
-  intervals: readonly number[],
-  overrides: Partial<RecordingPerformance> = {},
-): RecordingPerformance {
+function performanceWith(intervals: readonly number[]): RecordingPerformance {
   return {
     format: 'ok-recording-performance/1',
     startedAt: STARTED_AT,
@@ -575,7 +574,6 @@ function performanceWith(
     longAnimationFrames: { measured: true, entries: [], omitted: 0 },
     profiler: 'unsupported',
     profile: null,
-    ...overrides,
   };
 }
 

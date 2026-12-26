@@ -395,7 +395,9 @@ describe.skipIf(!reftable)('a reftable repository read through git', () => {
     const bin = temporary('ok-git-reftable-stale-');
     writeFileSync(join(bin, 'git'), '#!/missing-interpreter-for-git-test\n', { mode: 0o755 });
     vi.stubEnv('PATH', [bin, process.env.PATH].join(delimiter));
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     expect(headOf(root)).toBe('refs/heads/main');
   });
 
@@ -403,7 +405,9 @@ describe.skipIf(!reftable)('a reftable repository read through git', () => {
     const root = unborn();
     const first = fakeGit('exit 128');
     vi.stubEnv('PATH', [dirname(first), process.env.PATH].join(delimiter));
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     expect(storageOf(root)).toEqual({ kind: 'failed', cause: 'git-exit-128' });
   });
 
@@ -414,7 +418,9 @@ describe.skipIf(!reftable)('a reftable repository read through git', () => {
     const expectedDir = selected ?? '/test/Selected Xcode';
     vi.stubEnv('DEVELOPER_DIR', expectedDir);
     vi.stubEnv('OK_GIT_ENV_SENTINEL', 'parent-only');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const recording = fakeGit(
       [
         `printf '%s\\0' "$DEVELOPER_DIR" "\${OK_GIT_ENV_SENTINEL-unset}" "\${NODE_ENV-unset}" >> '${calls}'`,

@@ -14,7 +14,9 @@ describe('preferredRoute', () => {
     'OSS tells %s to use the pinned MCP even with CLI access',
     (id) => {
       vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'oss');
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       expect(preferredRoute({ agentCli: cli(true), agentRef: agent(id) })).toBe('mcp');
     },
   );

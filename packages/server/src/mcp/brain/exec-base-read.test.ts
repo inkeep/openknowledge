@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import { memoryStore } from '../../bash/crdt-fs.test-helper.ts';
 import { MAX_DOCUMENT_STATE_BYTES } from '../../storage/document-size.ts';
 import { type HistoryReadRefusal, QUARANTINED_PAGE_DETAIL } from '../../storage/providers.ts';
+import { execToolConfig } from './definitions/exec.ts';
 import { registeredExec } from './exec-tool.test-helper.ts';
 
 const REWRITE = "printf 'ONE\\ntwo\\n' > plan.md";
@@ -30,7 +31,9 @@ test('reading a quarantined page whose last indexed text is behind is refused as
       message: expect.stringContaining(QUARANTINED_PAGE_DETAIL),
     },
   });
-  expect(result.structuredContent?.error?.message).not.toContain('size limit');
+  expect(execToolConfig.outputSchema.parse(result.structuredContent).error?.message).not.toContain(
+    'size limit',
+  );
 });
 
 describe('exec input limits', () => {
@@ -171,7 +174,7 @@ describe('a rewrite whose base version the store cannot replay', () => {
       },
     },
     ...(['gap', 'digest'] as const).map((cause) => ({
-      refusal: { ok: false, reason: 'version-unreadable', cause },
+      refusal: { ok: false, reason: 'version-unreadable', cause } satisfies HistoryReadRefusal,
       error: {
         code: 'base-unreadable',
         retryable: false,

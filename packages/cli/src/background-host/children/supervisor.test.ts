@@ -297,8 +297,9 @@ describe('brain child supervisor', () => {
   test("on Windows a folder brain's server is launched outside its folder and names the folder it serves", async () => {
     const brain = await folderBrain('notes');
     const platform = process.platform;
-    const restorePlatform = () =>
+    const restorePlatform = () => {
       Object.defineProperty(process, 'platform', { value: platform, configurable: true });
+    };
     onTestFinished(restorePlatform);
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     const launches: { args: readonly string[]; cwd: string }[] = [];
@@ -1303,6 +1304,7 @@ describe('brain child supervisor', () => {
 
   test.for([undefined, 'beta'])(
     'a new brain server records the supervisor channel when the inherited channel is %s',
+    { timeout: 60_000 },
     async (inherited, { signal }) => {
       const brainRoot = join(home, 'notes');
       mkdirSync(brainRoot);
@@ -1321,7 +1323,6 @@ describe('brain child supervisor', () => {
       expect(readServerLock(lockDir)).toMatchObject({ pid: reply.server.pid, channel: 'cloud' });
       expect(await sendServerDiagnostics(lockDir, false, signal, 'cloud')).toBe('applied');
     },
-    60_000,
   );
 
   test('a recording choice is delivered only to the channel serving the folder', async () => {

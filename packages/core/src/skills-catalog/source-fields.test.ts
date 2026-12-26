@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { assert, describe, expect, test } from 'vitest';
 import { parseSkillsShSource } from './acquire/fetch.ts';
 import {
   isLocalSkillSource,
@@ -65,7 +65,9 @@ describe('the skills.sh URL we render is one we can parse back', () => {
     ['larksuite/cli', 'lark-attendance'],
     ['anthropics/skills', 'design'],
   ])('round-trips %s', (source, skill) => {
-    const { listingUrl } = skillsShSkillLinks(source, skill);
+    const links = skillsShSkillLinks(source, skill);
+    assert(links);
+    const { listingUrl } = links;
     expect(parseSkillsShSource(listingUrl)).toEqual({
       owner: source.split('/')[0],
       skill,
@@ -73,7 +75,9 @@ describe('the skills.sh URL we render is one we can parse back', () => {
   });
 
   test('site routes still resolve owner from the hostname segment', () => {
-    const { listingUrl } = skillsShSkillLinks('open.feishu.cn', 'lark-attendance');
+    const links = skillsShSkillLinks('open.feishu.cn', 'lark-attendance');
+    assert(links);
+    const { listingUrl } = links;
     expect(parseSkillsShSource(listingUrl)).toEqual({
       owner: 'open.feishu.cn',
       skill: 'lark-attendance',

@@ -1,6 +1,6 @@
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
 import { CommentTargetSchema } from '../comments/v1-contract.ts';
 import { buildLocalApiDocument } from '../local-api/openapi-document.ts';
 import { FolderSyncGuardResourceSchema } from './families/folder-sync.ts';
@@ -302,8 +302,10 @@ describe.each(DOCUMENTS)(
           }
           checked += 1;
           const validate = compile(schema);
-          for (const answer of [LATER_CAUSE, UNLISTED_ERROR])
-            if (!validate(answer)) refused.push(`${operationId} ${status} ${answer.code}`);
+          for (const answer of [LATER_CAUSE, UNLISTED_ERROR]) {
+            const { code } = answer;
+            if (!validate(answer)) refused.push(`${operationId} ${status} ${code}`);
+          }
         }
       }
       expect(checked).toBeGreaterThan(100);
@@ -740,8 +742,11 @@ describe('the public OpenAPI document after a later release', () => {
   it('accepts in every open reply union a kind a later release adds, and holds a listed kind to its branch', async () => {
     const document = await freshPublicApiDocument();
     const schemas = document.components?.schemas ?? {};
-    expect(schemas.UnknownSearchItem?.required).not.toContain('id');
-    expect(schemas.UnknownBrain?.required).toContain('id');
+    const search = schemas.UnknownSearchItem;
+    const brain = schemas.UnknownBrain;
+    assert(isRecord(search) && isRecord(brain));
+    expect(search.required).not.toContain('id');
+    expect(brain.required).toContain('id');
     const compile = compiler(document);
     const unions = openUnionsIn(document);
     const refused: string[] = [];

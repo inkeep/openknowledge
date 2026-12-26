@@ -127,10 +127,9 @@ function openPage(
   function touchFirstList() {
     const list = fragment.get(0);
     assert.instanceOf(list, Y.XmlElement);
-    writer.transact(
-      () => list.setAttribute('bulletMarker', list.getAttribute('bulletMarker')),
-      origin,
-    );
+    const marker = list.getAttribute('bulletMarker');
+    assert.isDefined(marker);
+    writer.transact(() => list.setAttribute('bulletMarker', marker), origin);
     Y.applyUpdate(server, Y.encodeStateAsUpdate(writer, Y.encodeStateVector(server)), {
       source: 'connection',
     });

@@ -1,4 +1,10 @@
-import { type Document, type Extension, Hocuspocus, MessageType } from '@hocuspocus/server';
+import {
+  type Document,
+  type Extension,
+  Hocuspocus,
+  MessageType,
+  type WebSocketLike,
+} from '@hocuspocus/server';
 import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
@@ -66,7 +72,7 @@ async function connectPeer(hocuspocus: Hocuspocus, lifecycle: Lifecycle, name: s
   const connectedBefore = lifecycle.connected;
   const connection = hocuspocus.handleConnection(
     {
-      send(data) {
+      send(data: Parameters<WebSocketLike['send']>[0]) {
         if (data instanceof Uint8Array) received.push(data);
       },
       close() {},

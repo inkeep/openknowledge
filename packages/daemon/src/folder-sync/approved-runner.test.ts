@@ -2,14 +2,18 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type {
-  FolderSyncOperation,
-  FolderSyncReceipt,
-  FolderSyncSnapshotEntry,
-} from '@inkeep/openknowledge-core/public-api';
+import type { FolderSyncOperation, FolderSyncReceipt } from '@inkeep/openknowledge-core/public-api';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { type AssetId, type RelPath, type Sha256Hex, wholeFileEtag } from '../asset-model.ts';
+import {
+  type AssetId,
+  type CloudEtag,
+  type RelPath,
+  type Sha256Hex,
+  type StatHints,
+  wholeFileEtag,
+} from '../asset-model.ts';
 import { CustodyStore } from '../custody-store.ts';
+import type { FolderSyncSnapshotEntry } from './api.ts';
 import { FolderSyncBatchRunner } from './approved-runner.ts';
 import type { JournalOperation } from './journal.ts';
 import { CustodyLocalPhases, type LocalPhaseHost, type RecoveredAsset } from './local-phases.ts';
@@ -23,7 +27,7 @@ const hex = (text: string) => createHash('sha256').update(text).digest('hex') as
 const SYNCED = hex('synced bytes');
 const APPLIED = hex('applied bytes');
 const COLLABORATOR = hex('collaborator bytes');
-const HINTS = { ino: '7', size: 13, mtimeMs: 1000 };
+const HINTS: StatHints = { ino: '7', size: 13, mtimeMs: 1000 };
 
 let dir: string;
 let custody: CustodyStore;

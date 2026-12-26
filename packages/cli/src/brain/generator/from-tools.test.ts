@@ -1,8 +1,12 @@
+import type { CallToolResult } from '@inkeep/openknowledge-server/brain-forwarding';
 import { expect, test, vi } from 'vitest';
-import { createBrainCommand } from './index.ts';
+import { type BrainCommandOptions, createBrainCommand } from './index.ts';
 
 function readOnlyOf(argv: readonly string[]) {
-  const dispatch = vi.fn(async () => ({ content: [], structuredContent: {} }));
+  const dispatch = vi.fn<BrainCommandOptions['dispatch']>(async () => ({
+    content: [],
+    structuredContent: {},
+  }));
   const cli = createBrainCommand({
     name: 'test-ok',
     version: '1.2.3',
@@ -50,7 +54,10 @@ test.each([
 ])(
   'a tool call names the agent running the CLI ($client) as its client, and a person typing it names none',
   async ({ env, client }) => {
-    const dispatch = vi.fn(async () => ({ content: [], structuredContent: {} }));
+    const dispatch = vi.fn<BrainCommandOptions['dispatch']>(async () => ({
+      content: [],
+      structuredContent: {},
+    }));
     const cli = createBrainCommand({
       name: 'test-ok',
       version: '1.2.3',
@@ -127,7 +134,7 @@ const PARTIAL_COUNT_REFUSAL = {
 
 function consentCli(
   confirm?: (question: string) => Promise<boolean | undefined>,
-  refusal: typeof CONSENT_REFUSAL | typeof PARTIAL_COUNT_REFUSAL = CONSENT_REFUSAL,
+  refusal: CallToolResult = CONSENT_REFUSAL,
 ) {
   const dispatch = vi.fn(async (call: { arguments: Record<string, unknown> }) =>
     (call.arguments.op as { uploadConsent?: boolean }).uploadConsent === true

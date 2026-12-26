@@ -13,7 +13,7 @@ import {
 import { Command } from 'commander';
 import { describe, expect, test, vi } from 'vitest';
 import { z } from 'zod';
-import { addSchemaOptions } from '../schema.ts';
+import { addSchemaOptions, type JsonSchema } from '../schema.ts';
 import { type BrainCommandOptions, CLI_ONLY_TOOLS, createBrainCommand } from './index.ts';
 
 const ASSET_ID = generateResourceId('asset');
@@ -483,18 +483,19 @@ describe('generated nested operations', () => {
       if (typeof branch !== 'object') continue;
       const kind = branch.properties?.kind;
       if (!kind || typeof kind !== 'object' || typeof kind.const !== 'string') continue;
-      test(`${tool.name} ${kind.const} help and branch schema are generated`, async () => {
+      const operation = kind.const;
+      test(`${tool.name} ${operation} help and branch schema are generated`, async () => {
         const h = harness();
-        expect(await h.run([tool.name, kind.const, '--schema'])).toBe(0);
+        expect(await h.run([tool.name, operation, '--schema'])).toBe(0);
         const schema = JSON.parse(h.out.join(''));
         expect(schema.properties.op).toEqual(branch);
         expect(schema.required).toContain('op');
         const output = harness();
-        expect(await output.run([tool.name, kind.const, '--output-schema'])).toBe(0);
+        expect(await output.run([tool.name, operation, '--output-schema'])).toBe(0);
         expect(JSON.parse(output.out.join(''))).toEqual(tool.outputSchema);
         expect(output.dispatch).not.toHaveBeenCalled();
         const help = harness();
-        expect(await help.run([tool.name, kind.const, '--help'])).toBe(0);
+        expect(await help.run([tool.name, operation, '--help'])).toBe(0);
         expect(help.out.join('')).toContain('--args');
         expect(h.dispatch).not.toHaveBeenCalled();
         const text = help.out.join('').replace(/\s+/g, ' ');
@@ -854,7 +855,10 @@ function settingsToolHarness() {
       settingsChangeSchema(BRAIN_SETTINGS).extend({ kind: z.literal('update') }),
     ]),
   });
-  const dispatch = vi.fn(async () => ({ content: [], structuredContent: {} }));
+  const dispatch = vi.fn<BrainCommandOptions['dispatch']>(async () => ({
+    content: [],
+    structuredContent: {},
+  }));
   const out: string[] = [];
   const err: string[] = [];
   const cli = createBrainCommand({
@@ -869,7 +873,7 @@ function settingsToolHarness() {
         config: {
           description: 'Read and change a brain’s settings.',
           inputSchema: input,
-          annotations: {},
+          annotations: { title: 'Settings' },
         },
       },
     ],
@@ -1155,7 +1159,7 @@ test('a const field is filled in when omitted', () => {
       },
     },
     required: ['op'],
-  } as const;
+  } satisfies JsonSchema;
   const flags = new Command('note');
   const readFlags = addSchemaOptions(flags, schema, 'note');
   flags.parse(['--op.text', 'hi'], { from: 'user' });

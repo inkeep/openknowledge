@@ -699,6 +699,7 @@ test('ps names each Home chat by its place, as the menu row does, through the ho
     menuView(
       {
         product: 'Open Knowledge',
+        attention: { tone: 'green' },
         agents: [
           homeChat('Help me migrate', { host: 'device' }),
           homeChat('Draft a plan', workspace, 'Acme'),
@@ -733,6 +734,7 @@ test('ps keeps a folder that retries its start on its own through the host proje
   const projected = menuView(
     {
       product: 'Open Knowledge',
+      attention: { tone: 'green' },
       agents: [],
       local: [],
       cloud: {
@@ -776,6 +778,7 @@ test('ps says Connecting for a folder only waiting to register, through the host
   const projected = menuView(
     {
       product: 'Open Knowledge',
+      attention: { tone: 'green' },
       agents: [],
       local: [],
       cloud: {
@@ -805,7 +808,7 @@ test('ps preserves registration-only waiting through the host projection and JSO
     safety: {
       bindingId: 'binding',
       generation: 1,
-      phase: 'outcome-checking',
+      phase: 'paused',
       rescanRequired: false,
       holds: [
         {
@@ -823,6 +826,7 @@ test('ps preserves registration-only waiting through the host projection and JSO
   const projected = menuView(
     {
       product: 'Open Knowledge',
+      attention: { tone: 'green' },
       agents: [],
       local: [],
       cloud: {
@@ -858,6 +862,7 @@ test('ps lists a local brain whose start failed under its own heading, with its 
   const projected = menuView(
     {
       product: 'Open Knowledge',
+      attention: { tone: 'green' },
       agents: [],
       local: [
         {

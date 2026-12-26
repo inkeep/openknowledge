@@ -3,6 +3,7 @@ import { AdmissionReplicaRetentionError } from '../admission-retention.ts';
 import { FolderSyncBackupError, FolderSyncStateError } from '../custody-preservation.ts';
 import { FolderSyncIdentitySlot } from '../folder-sync/identity.ts';
 import { CustodyTooNewError, type DaemonEvent, ResidentLimitError } from '../index.ts';
+import type { UploadNowHandoff } from '../sync-coordinator.ts';
 import { createAuthenticatedTransport } from '../transport.ts';
 import {
   classifyFolderHostError,
@@ -538,7 +539,9 @@ test('a sign-out withdraws credentials before waiting for active uploads', async
 
 test('a failed start keeps its coordinator until it can save the last edit and release the folder', async () => {
   vi.useFakeTimers();
-  onTestFinished(() => vi.useRealTimers());
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
   const daemon = makeDaemonStub();
   const port = new FakeParentPort();
   const deps = makeDeps(port, daemon, {
@@ -911,7 +914,9 @@ describe('setupFolderHost shutdown', () => {
 
   test('a failed admission retention keeps the host alive and retries shutdown before reporting stopped', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const port = new FakeParentPort();
     const daemon = makeDaemonStub();
     const failure = new AdmissionReplicaRetentionError(
@@ -1031,7 +1036,9 @@ describe('setupFolderHost shutdown', () => {
 
   test('parent monitoring survives retention retries and owner loss waits for durable recovery', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const port = new FakeParentPort();
     const daemon = makeDaemonStub();
     const failure = new AdmissionReplicaRetentionError(
@@ -1134,10 +1141,10 @@ describe('setupFolderHost shutdown', () => {
   test('the parent-death poll shuts the host down when the parent is gone', async () => {
     const port = new FakeParentPort();
     const daemon = makeDaemonStub();
-    let tick: (() => void) | null = null;
+    const poll: { tick: (() => void) | null } = { tick: null };
     const deps = makeDeps(port, daemon, {
       setInterval: (cb) => {
-        tick = cb;
+        poll.tick = cb;
         return { unref: () => {}, clear: () => {} };
       },
       killProbe: () => {
@@ -1148,7 +1155,8 @@ describe('setupFolderHost shutdown', () => {
 
     port.deliver(INIT);
     await handle.readyPromise;
-    tick?.();
+    if (poll.tick === null) throw new Error('parent-death poll was not installed');
+    poll.tick();
     await vi.waitFor(() => expect(deps.exit).toHaveBeenCalledWith(0));
 
     expect(daemon.stop).toHaveBeenCalledTimes(1);
@@ -1290,7 +1298,7 @@ describe('setupFolderHost commands', () => {
       kind: 'refused',
       reason: 'outside-asset-lane',
     });
-    const handoff = {
+    const handoff: UploadNowHandoff = {
       relPath: 'assets/photo.jpg',
       sha256: 'a'.repeat(64),
       size: 2048,

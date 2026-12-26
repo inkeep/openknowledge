@@ -2,9 +2,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FolderSyncOperationRefusalReason } from '@inkeep/openknowledge-core/public-api';
 import { expect, test, vi } from 'vitest';
-import type { AssetId, RelPath } from '../asset-model.ts';
+import type { UploadCreateOutcome } from '../asset-http.ts';
+import { type AssetId, parseSha256Hex, type RelPath } from '../asset-model.ts';
 import type { FolderSyncSnapshotSubject } from './api.ts';
-import { FolderSyncAssets, type UploadCreateOutcome } from './asset-operations.ts';
+import { FolderSyncAssets } from './asset-operations.ts';
 import { FolderSyncDocuments } from './document-operations.ts';
 import type { FolderSyncSession } from './session.ts';
 
@@ -84,6 +85,8 @@ function assetsOf(session: FolderSyncSession): FolderSyncAssets {
 
 async function outcomesOf(reason: FolderSyncOperationRefusalReason) {
   const session = refusingSession(reason);
+  const digest = parseSha256Hex(SHA256);
+  if (digest === null) throw new Error('invalid fixture digest');
   const upload = Promise.withResolvers<UploadCreateOutcome>();
   await assetsOf(session).publishGroup([
     {
@@ -91,7 +94,7 @@ async function outcomesOf(reason: FolderSyncOperationRefusalReason) {
         name: 'new.png',
         size: 1,
         contentType: 'image/png',
-        sha256: SHA256,
+        sha256: digest,
         idempotencyKey: 'upload',
         target: { kind: 'mint', folder: '' },
         localPath: join(tmpdir(), 'new.png'),

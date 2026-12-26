@@ -180,7 +180,11 @@ test('stdin is optional well-formed text in the shared schema and its JSON catal
   const input = schema('exec');
   expect(input.safeParse({ command: 'cat' }).success).toBe(true);
   const json = brainToolJsonSchemas().find((tool) => tool.name === 'exec')?.inputSchema;
-  const pattern = json?.properties?.stdin?.pattern;
+  const stdinProperty = json?.properties?.stdin;
+  const pattern =
+    typeof stdinProperty === 'object' && 'pattern' in stdinProperty
+      ? stdinProperty.pattern
+      : undefined;
   expect(typeof pattern).toBe('string');
   if (typeof pattern !== 'string') throw new Error('Missing stdin pattern');
   for (const stdin of ['', 'é', '😀', `${'a'.repeat(9000)}é`, '\ufefftext', '\r\n']) {

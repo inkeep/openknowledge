@@ -137,9 +137,8 @@ describe('startLoopbackListener issuer validation', () => {
           `&state=st-1&iss=${encodeURIComponent(OTHER_ISSUER)}`,
       );
       expect(response.status).toBe(400);
-      const err = await pending.catch((thrown: unknown) => thrown as Error);
-      expect(err.message).not.toContain('user said no');
-      expect(err.message).toContain(OTHER_ISSUER);
+      await expect(pending).rejects.toThrow(OTHER_ISSUER);
+      await expect(pending).rejects.not.toThrow('user said no');
     } finally {
       listener.close();
     }

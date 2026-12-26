@@ -10,7 +10,11 @@ import type {
 } from '@inkeep/openknowledge-server/storage-runtime';
 import { fileTreeOf } from '@inkeep/openknowledge-server/testing';
 import { describe, expect, test, vi } from 'vitest';
-import { cloudBrainHasDocuments, documentsProbeFailure } from './brain-documents.ts';
+import {
+  type CloudBrainDocumentsProbe,
+  cloudBrainHasDocuments,
+  documentsProbeFailure,
+} from './brain-documents.ts';
 
 const ORIGIN = 'https://worker.example.com';
 const BRAIN_ID = '11111111-2222-4333-8444-555555555555';
@@ -74,7 +78,7 @@ function respond(body: unknown, status = 200) {
   return { requests, fetch: fetchImpl };
 }
 
-function probe(server: Pick<ReturnType<typeof respond>, 'fetch'>, brainUrl = BRAIN_URL) {
+function probe(server: Pick<CloudBrainDocumentsProbe, 'fetch'>, brainUrl = BRAIN_URL) {
   return cloudBrainHasDocuments({
     projectUrl: brainUrl,
     headers: { Cookie: 'ok-session=abc' },
@@ -539,7 +543,7 @@ describe('cloudBrainHasDocuments against the brain documents handler', () => {
           fileById: async () => undefined,
           fileAtPath: async () => undefined,
         },
-        items: { pageExists: () => false },
+        items: {},
       },
       authorize: async (request) => {
         const authorization = request.headers.get('authorization');
@@ -552,6 +556,7 @@ describe('cloudBrainHasDocuments against the brain documents handler', () => {
           : { outcome: 'anonymous' };
       },
     });
+    if (handle === undefined) throw new Error('brain namespace route was not configured');
     let origin = '';
     await onLoopback(
       (message, response) => {

@@ -574,7 +574,14 @@ describe('a watcher event for the content folder itself', () => {
         },
       );
 
-      expect(dispatched.filter((event) => event.path === contentDir)).toEqual([]);
+      expect(
+        dispatched.filter(
+          (event) =>
+            ('path' in event && event.path === contentDir) ||
+            (event.kind === 'rename' &&
+              (event.oldPath === contentDir || event.newPath === contentDir)),
+        ),
+      ).toEqual([]);
       expect(dispatched).toContainEqual(
         expect.objectContaining({
           kind: 'file-create',
@@ -935,7 +942,19 @@ describe('startWatcher file index', () => {
   });
 
   test('file index removes entry on delete event', () => {
-    const index = new Map([['existing.md', { size: 10, modified: new Date().toISOString() }]]);
+    const index = new Map<string, FileIndexEntry>([
+      [
+        'existing.md',
+        {
+          size: 10,
+          modified: new Date().toISOString(),
+          canonicalPath: resolve(contentDir, 'existing.md'),
+          inode: '',
+          aliases: [],
+          kind: 'markdown',
+        },
+      ],
+    ]);
     const event = {
       kind: 'delete' as const,
       path: resolve(contentDir, 'existing.md'),
@@ -947,7 +966,19 @@ describe('startWatcher file index', () => {
 
   test('file index updates size/modified on update event', () => {
     const oldModified = '2020-01-01T00:00:00.000Z';
-    const index = new Map([['doc.md', { size: 5, modified: oldModified }]]);
+    const index = new Map<string, FileIndexEntry>([
+      [
+        'doc.md',
+        {
+          size: 5,
+          modified: oldModified,
+          canonicalPath: resolve(contentDir, 'doc.md'),
+          inode: '',
+          aliases: [],
+          kind: 'markdown',
+        },
+      ],
+    ]);
     const event = {
       kind: 'update' as const,
       path: resolve(contentDir, 'doc.md'),
@@ -962,7 +993,19 @@ describe('startWatcher file index', () => {
   });
 
   test('file index handles rename event', () => {
-    const index = new Map([['old-name.md', { size: 10, modified: new Date().toISOString() }]]);
+    const index = new Map<string, FileIndexEntry>([
+      [
+        'old-name.md',
+        {
+          size: 10,
+          modified: new Date().toISOString(),
+          canonicalPath: resolve(contentDir, 'old-name.md'),
+          inode: '',
+          aliases: [],
+          kind: 'markdown',
+        },
+      ],
+    ]);
     const event = {
       kind: 'rename' as const,
       oldPath: resolve(contentDir, 'old-name.md'),

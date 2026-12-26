@@ -23,7 +23,9 @@ test('a link list over the response budget is cut and says how many entries it l
 
 test('a link list inside the budget and a refusal are returned unchanged', () => {
   const small = toolResult({ items: [orphan(1)] });
-  const refused = toolResult({ error: { code: 'BAD_REQUEST', message: 'No.', retryable: false } });
+  const refused = toolResult({
+    error: { code: 'invalid-request', message: 'No.', retryable: false },
+  });
   expect(withinLinksBudget(small)).toBe(small);
   expect(withinLinksBudget(refused)).toBe(refused);
 });

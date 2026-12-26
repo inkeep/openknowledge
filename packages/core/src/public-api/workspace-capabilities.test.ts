@@ -755,10 +755,11 @@ describe('reading capabilities from a reply', () => {
   ).capabilities;
 
   test('a client reads each action it knows and ignores one it does not', () => {
-    const read = readWorkspaceCapabilities({
+    const reply = {
       ...ownerAtLimit,
       archive: { allowed: false, reasons: ['a_reason_added_later'] },
-    });
+    };
+    const read = readWorkspaceCapabilities(reply);
     expect(can(read, 'update')).toBe(true);
     expect(can(read, 'createBrains')).toBe(false);
     expect(whyNot(read, 'createBrains')).toEqual([PLAN_LIMIT]);

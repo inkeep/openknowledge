@@ -28,7 +28,6 @@ import { basename, dirname, join, relative, sep } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { ASSET_RENAME_REFERENCE_CEILING } from '@inkeep/openknowledge-core';
 import type { FetchLike } from '@inkeep/openknowledge-core/cloud-auth';
-import type { FolderSyncSnapshotEntry } from '@inkeep/openknowledge-core/public-api';
 import { resourceIdFromUuid } from '@inkeep/openknowledge-core/resource-ids';
 import { ATOMIC_TEMP_PATH_RE, statMtimeMs } from '@inkeep/openknowledge-core/server';
 import {
@@ -171,6 +170,15 @@ const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 const PAIR_WINDOW_MS = 200;
 const OVER_QUOTA: Refusal = { kind: 'over-quota', limitBytes: 100_000_000_000 };
 const SILENT: DaemonLogger = { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} };
+const unexpectedUploadMutations = {
+  renamePath: () => {
+    throw new Error('unexpected rename in an upload HTTP scenario');
+  },
+  deletePath: () => {
+    throw new Error('unexpected deletion in an upload HTTP scenario');
+  },
+} satisfies Pick<AssetHttp, 'renamePath' | 'deletePath'>;
+
 const ASSET_ACTION_KINDS = [
   'upload-create',
   'upload-status',
@@ -198,7 +206,7 @@ const ASSET_ACTION_KINDS = [
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-function bytes(seed: number, length: number): Uint8Array {
+function bytes(seed: number, length: number): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(length);
   for (let i = 0; i < length; i++) out[i] = (i * 131 + seed * 17 + 0xfe) & 0xff;
   out.set([0xff, 0xd8, 0xff, 0xe0].slice(0, length));
@@ -1852,7 +1860,9 @@ describe('AssetLane', () => {
       session,
       assertAdmitted: () => {},
       serverUrl: 'http://cloud.test/projects/p1',
-      fetch: rig.cloud.fetch,
+      fetch: async () => {
+        throw new Error('journal admission failed before a request could be sent');
+      },
       logger: SILENT,
     });
     const data = bytes(13, 100);
@@ -3100,7 +3110,11 @@ describe('AssetLane', () => {
   });
 
   test.each([
-    { answer: 'refuses the name', outcome: { kind: 'refused' }, reason: 'name-refused' },
+    {
+      answer: 'refuses the name',
+      outcome: { kind: 'refused', reason: 'invalid-path' },
+      reason: 'name-refused',
+    },
     {
       answer: 'says it clashes with another file',
       outcome: { kind: 'name-clash', clashesWith: rel('poster.png') },
@@ -3156,7 +3170,9 @@ describe('AssetLane', () => {
     const edited = bytes(45, 65);
     await rig.start();
     await rig.settle();
-    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    const renamePath = vi
+      .spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValue({ kind: 'refused', reason: 'invalid-path' });
     renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
     rig.lane.touch([rel('photo.png'), rel('banner.png')]);
     await rig.settle();
@@ -3188,7 +3204,10 @@ describe('AssetLane', () => {
     rig.seedSettled('gone.png', bytes(43, 55));
     await rig.start();
     await rig.settle();
-    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({
+      kind: 'refused',
+      reason: 'invalid-path',
+    });
     renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
     rig.lane.touch([rel('photo.png'), rel('banner.png')]);
     await rig.settle();
@@ -3224,7 +3243,9 @@ describe('AssetLane', () => {
       const record = rig.seedSettled('photo.png', bytes(42, 50));
       await rig.start();
       await rig.settle();
-      const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+      const renamePath = vi
+        .spyOn(rig.cloud, 'renamePath')
+        .mockResolvedValue({ kind: 'refused', reason: 'invalid-path' });
       renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
       rig.lane.touch([rel('photo.png'), rel('banner.png')]);
       await rig.settle();
@@ -3235,7 +3256,7 @@ describe('AssetLane', () => {
         return { kind: 'transient' };
       });
       await rig.lane.retry('asset:banner.png');
-      await rig.schedule(() => rig.lane.tick(rig.cloud.listing()));
+      await rig.schedule(() => rig.lane.tick(rig.cloud.listing(), rig.lane.cloudEpoch));
       await rig.drain();
       expect(rig.cloud.byPath('banner.png')?.assetId).toBe(record.assetId);
       if (next === 'the journal recovers it') {
@@ -3265,7 +3286,9 @@ describe('AssetLane', () => {
     const record = rig.seedSettled('photo.png', kept);
     await rig.start();
     await rig.settle();
-    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    const renamePath = vi
+      .spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValue({ kind: 'refused', reason: 'invalid-path' });
     renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
     rig.lane.touch([rel('photo.png'), rel('banner.png')]);
     await rig.settle();
@@ -3289,7 +3312,10 @@ describe('AssetLane', () => {
       const record = rig.seedSettled('photo.png', bytes(42, 50));
       await rig.start();
       await rig.settle();
-      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+      vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({
+        kind: 'refused',
+        reason: 'invalid-path',
+      });
       renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
       rig.lane.touch([rel('photo.png'), rel('banner.png')]);
       await rig.settle();
@@ -3321,7 +3347,10 @@ describe('AssetLane', () => {
     const record = rig.seedSettled('photo.png', bytes(42, 50));
     await rig.start();
     await rig.settle();
-    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({
+      kind: 'refused',
+      reason: 'invalid-path',
+    });
     renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
     rig.lane.touch([rel('photo.png'), rel('banner.png')]);
     await rig.settle();
@@ -3352,7 +3381,9 @@ describe('AssetLane', () => {
     const record = rig.seedSettled('photo.png', synced);
     await rig.start();
     await rig.settle();
-    const renamePath = vi.spyOn(rig.cloud, 'renamePath').mockResolvedValue({ kind: 'refused' });
+    const renamePath = vi
+      .spyOn(rig.cloud, 'renamePath')
+      .mockResolvedValue({ kind: 'refused', reason: 'invalid-path' });
     renameSync(join(rig.folder, 'photo.png'), join(rig.folder, 'banner.png'));
     rig.lane.touch([rel('photo.png'), rel('banner.png')]);
     await rig.settle();
@@ -6252,18 +6283,19 @@ describe('AssetLane on server-advertised upload limits', () => {
     useFakeClock();
     const rig = createRig();
     rig.cloud.limits = RAISED;
-    let answerOlder: (() => void) | null = null;
+    const pending: { answerOlder: (() => void) | null } = { answerOlder: null };
     rig.cloud.limitsGate = () =>
       new Promise<void>((resolve) => {
-        answerOlder = resolve;
+        pending.answerOlder = resolve;
         rig.cloud.limitsGate = null;
       });
 
     const older = rig.lane.refreshLimits();
-    await yieldUntil(() => answerOlder !== null, 'the lane never asked for its limits');
+    await yieldUntil(() => pending.answerOlder !== null, 'the lane never asked for its limits');
     await rig.lane.refreshLimits();
     rig.cloud.advertisesLimits = false;
-    answerOlder?.();
+    if (pending.answerOlder === null) throw new Error('older limits read never started');
+    pending.answerOlder();
     await older;
 
     const CLIP = bytes(97, BETWEEN_CAPS);
@@ -6540,9 +6572,12 @@ describe('AssetLane on server-advertised upload limits', () => {
       return new Response(null, { status: 500 });
     };
     const rig = createRig({
-      http: createAssetHttp('http://cloud.test/projects/p1', olderServer, SILENT, {
-        channel: 'desktop_daemon',
-      }),
+      http: {
+        ...unexpectedUploadMutations,
+        ...createAssetHttp('http://cloud.test/projects/p1', olderServer, SILENT, {
+          channel: 'desktop_daemon',
+        }),
+      },
     });
     rig.write('clip.mp4', bytes(99, BETWEEN_CAPS));
 
@@ -7381,21 +7416,24 @@ describe('AssetLane per-file upload events', () => {
       const rig = createRig({
         backoffMs: [retryDelayMs],
         widths: { fetch: 8, upload: files.length, path: 4 },
-        http: createAssetHttp(
-          assetBrainUrl,
-          async (input, init) => {
-            const request = new Request(input, init);
-            requests.push({
-              method: request.method,
-              path: new URL(request.url).pathname,
-              body: await request.json(),
-            });
-            await firstRequests.promise;
-            return respond();
-          },
-          SILENT,
-          { channel: 'desktop_daemon' },
-        ),
+        http: {
+          ...unexpectedUploadMutations,
+          ...createAssetHttp(
+            assetBrainUrl,
+            async (input, init) => {
+              const request = new Request(input, init);
+              requests.push({
+                method: request.method,
+                path: new URL(request.url).pathname,
+                body: await request.json(),
+              });
+              await firstRequests.promise;
+              return respond();
+            },
+            SILENT,
+            { channel: 'desktop_daemon' },
+          ),
+        },
       });
 
       await rig.start();
@@ -11441,7 +11479,8 @@ describe('AssetLane link fixes', () => {
     'a drop replaced while the lane was stopped by a file the file system gives the drop’s inode, with %s, is not followed by the restarted lane',
     async (_, size, laterSeconds) => {
       useFakeClock();
-      let reuse: { readonly real: number; readonly dropped: number } | null = null;
+      let reuse: { readonly real: StatHints['ino']; readonly dropped: StatHints['ino'] } | null =
+        null;
       const rig = createRig({
         mode: 'upload-only',
         fs: {
@@ -11518,7 +11557,7 @@ describe('AssetLane link fixes', () => {
     'a drop whose name the lane once saw empty while %s never follows a later file there, even one that reuses its inode',
     async (_, offline) => {
       useFakeClock();
-      let reused: number | null = null;
+      let reused: StatHints['ino'] | null = null;
       const rig = createRig({
         mode: 'upload-only',
         fs: {
@@ -14116,9 +14155,12 @@ describe('AssetLane uploads and the account that started them', () => {
     const rig = createRig({
       mode: 'upload-only',
       principal: () => OWNER,
-      http: createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
-        channel: 'desktop_daemon',
-      }),
+      http: {
+        ...unexpectedUploadMutations,
+        ...createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
+          channel: 'desktop_daemon',
+        }),
+      },
     });
     const uploadId = await openCloudUpload(rig, 'open.png', bytes(67, 78));
     rig.custody.claimUpload(WS, pathFold('open.png'), OWNER);
@@ -14191,9 +14233,12 @@ describe('AssetLane uploads and the account that started them', () => {
       const rig = createRig({
         principal: () => OWNER,
         now: () => now,
-        http: createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
-          channel: 'desktop_daemon',
-        }),
+        http: {
+          ...unexpectedUploadMutations,
+          ...createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
+            channel: 'desktop_daemon',
+          }),
+        },
       });
       for (const uploadId of [FIRST, SECOND]) {
         rig.custody.recordOwedEnd(WS, { uploadId, owner: OWNER, mode: 'discard', recordedMs: now });
@@ -14228,9 +14273,12 @@ describe('AssetLane uploads and the account that started them', () => {
     );
     const rig = createRig({
       principal: () => OWNER,
-      http: createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
-        channel: 'desktop_daemon',
-      }),
+      http: {
+        ...unexpectedUploadMutations,
+        ...createAssetHttp('http://cloud.test/projects/p1', transport.fetch, SILENT, {
+          channel: 'desktop_daemon',
+        }),
+      },
     });
     rig.write('pending.png', bytes(71, 82));
     await rig.start();
@@ -14270,7 +14318,10 @@ describe('AssetLane uploads and the account that started them', () => {
       SILENT,
       { channel: 'desktop_daemon' },
     );
-    const rig = createRig({ principal: () => OWNER, http });
+    const rig = createRig({
+      principal: () => OWNER,
+      http: { ...unexpectedUploadMutations, ...http },
+    });
     rig.write('refused.jpg', bytes(70, 81));
     await rig.start();
     await rig.settle({ until: () => rig.custody.holds(WS).length > 0 });
@@ -16660,12 +16711,15 @@ describe('asset effects under a binding safety hold', () => {
     useFakeClock();
     let listingRequests = 0;
     const { rig, gate } = createGatedRig({
-      http: createAssetHttp(
-        'http://cloud.test/projects/p1',
-        () => Promise.reject(new TypeError('fetch failed')),
-        SILENT,
-        { channel: 'desktop_daemon' },
-      ),
+      http: {
+        ...unexpectedUploadMutations,
+        ...createAssetHttp(
+          'http://cloud.test/projects/p1',
+          () => Promise.reject(new TypeError('fetch failed')),
+          SILENT,
+          { channel: 'desktop_daemon' },
+        ),
+      },
       requestListing: () => {
         listingRequests += 1;
       },
@@ -17659,7 +17713,7 @@ describe('AssetLane settlement of a recovered automatic folder sync upload', () 
           path: appliedPath,
           parent: { kind: 'root' },
           pathVersion: `path-absent-${appliedPath}`,
-        } as FolderSyncSnapshotEntry,
+        },
       ]),
     );
     const content = {

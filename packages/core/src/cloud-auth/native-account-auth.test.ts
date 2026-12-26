@@ -485,10 +485,10 @@ it('retains discoverable pending logout across restart when only secret reads ar
       listAccounts: async () => [...vault.keys()],
       loadKeyring: async () => ({
         AsyncEntry: class {
-          constructor(
-            _service: string,
-            private readonly account: string,
-          ) {}
+          private readonly account: string;
+          constructor(_service: string, account: string) {
+            this.account = account;
+          }
           async getPassword() {
             if (locked) throw new Error('secret unavailable');
             return vault.get(this.account) ?? null;
@@ -1175,10 +1175,13 @@ describe.each(['cli', 'desktop'] as const)('%s move to the first-party client', 
 
   it('resumes a pending logout of an old grant with that grant client', async () => {
     const h = nativeHarness();
-    h.records.set(
-      `${ISSUER}|${RESOURCE}`,
-      dcrGrant({ pendingRevocation: { endpoint: `${ISSUER}/revoke` } }),
-    );
+    h.records.set(`${ISSUER}|${RESOURCE}`, {
+      clientId: `dcr-${clientKind}-old`,
+      refreshToken: 'rt-old',
+      session: null,
+      accessToken: null,
+      pendingRevocation: { endpoint: `${ISSUER}/revoke` },
+    });
     await h.auth.resumePendingRevocations();
     expect(h.clientRequests).toEqual([{ endpoint: 'revoke', clientId: `dcr-${clientKind}-old` }]);
     expect(h.revoked).toEqual(['rt-old']);

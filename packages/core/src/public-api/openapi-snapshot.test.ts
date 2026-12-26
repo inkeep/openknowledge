@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { toPublicSchemaIssue } from '@orpc/contract';
-import { getOpenAPIMeta } from '@orpc/openapi';
+import { getOpenAPIMeta, type OpenAPIV3_1 } from '@orpc/openapi';
 import Ajv2020 from 'ajv/dist/2020.js';
 import addFormats from 'ajv-formats';
-import { describe, expect, it } from 'vitest';
+import { assert, describe, expect, it } from 'vitest';
+import * as z from 'zod';
 import { CLIENT_VERSION_HEADER } from '../client-version.ts';
 import {
   CLOUD_RENDERER_REQUEST_HEADERS,
@@ -52,6 +53,7 @@ import {
   refusalCausesDeclaredTwice,
   shareRepeatedComponents,
 } from './openapi-document-builders.ts';
+import { isRecord } from './openapi-error-lists.ts';
 import { PUBLIC_API_OPERATION_EXAMPLES } from './openapi-examples.ts';
 import {
   ACTION_PATH_EXAMPLES,
@@ -200,7 +202,7 @@ function tagSlug(name: string): string {
   return name.toLowerCase().replaceAll(/[ _]/g, '-');
 }
 
-function operationTags(document: { readonly paths?: Record<string, unknown> }): Set<string> {
+function operationTags(document: PublicApiDocument): Set<string> {
   return new Set(
     Object.values(document.paths ?? {}).flatMap((item) =>
       Object.values(item ?? {}).flatMap((value) =>
@@ -322,14 +324,13 @@ describe('public API OpenAPI snapshot', () => {
       components: { schemas: {} },
     };
     const namesOf = (paths: typeof document.paths) => {
-      const shared = shareRepeatedComponents({ ...structuredClone(document), paths }) as {
-        components: { responses: Record<string, { description: string }> };
-      };
+      const { components } = shareRepeatedComponents({ ...structuredClone(document), paths });
+      assert('responses' in components && isRecord(components.responses));
       return Object.fromEntries(
-        Object.entries(shared.components.responses).map(([name, { description }]) => [
-          name,
-          description,
-        ]),
+        Object.entries(components.responses).map(([name, response]) => {
+          assert(isRecord(response));
+          return [name, response.description];
+        }),
       );
     };
     const expected = {
@@ -513,7 +514,8 @@ describe('public API OpenAPI snapshot', () => {
     const refused: string[] = [];
     for (const { route, procedure } of listPublicApiProcedures(publicApiContract))
       for (const [code, config] of Object.entries(procedure['~orpc'].errorMap)) {
-        if (isCauseCode(code) || config?.data === undefined) continue;
+        if (isCauseCode(code) || !isRecord(config) || config.data === undefined) continue;
+        assert(config.data instanceof z.ZodType);
         const read = config.data['~standard'].validate({
           type: 'urn:openknowledge:error:not-found',
         });
@@ -747,6 +749,7 @@ describe('public API OpenAPI snapshot', () => {
     for (const { route, meta } of procedures) {
       const operation = operations.find((entry) => entry.operationId === route.operationId);
       expect(operation, route.operationId).toBeDefined();
+      assert(route.description !== undefined);
       expect(operation?.description, route.operationId).toBe(
         canonicalizeOperationNames(
           renderOperationDescription(route.description, meta.permission, meta.defaultOrder),
@@ -888,8 +891,15 @@ describe('public API OpenAPI snapshot', () => {
     const partUpload = FILE_TRANSFER_ROUTES.find(
       ({ operationId }) => operationId === 'brains_uploads_parts_upload',
     );
-    for (const path of Object.keys(fileTransferOpenApi.paths)) {
-      for (const operation of Object.values(document.paths?.[path] ?? {})) {
+    expect(Object.keys(document.paths ?? {})).toEqual(
+      expect.arrayContaining([
+        ...Object.keys(fileTransferOpenApi.paths),
+        ...Object.keys(assetDownloadOpenApi.paths),
+      ]),
+    );
+    for (const [path, item] of Object.entries(document.paths ?? {})) {
+      if (!Object.hasOwn(fileTransferOpenApi.paths, path)) continue;
+      for (const operation of Object.values(item ?? {})) {
         if (typeof operation !== 'object' || operation === null || !('operationId' in operation))
           continue;
         expect((operation as { security?: object[] }).security, path).toEqual(
@@ -899,8 +909,9 @@ describe('public API OpenAPI snapshot', () => {
         );
       }
     }
-    for (const path of Object.keys(assetDownloadOpenApi.paths)) {
-      for (const operation of Object.values(document.paths?.[path] ?? {})) {
+    for (const [path, item] of Object.entries(document.paths ?? {})) {
+      if (!Object.hasOwn(assetDownloadOpenApi.paths, path)) continue;
+      for (const operation of Object.values(item ?? {})) {
         if (typeof operation !== 'object' || operation === null || !('operationId' in operation))
           continue;
         expect((operation as { security?: object[] }).security, path).toEqual([
@@ -1052,7 +1063,7 @@ describe('public API OpenAPI snapshot', () => {
 
   it('requires a body naming at least one change on the partial updates, and refuses unknown settings', async () => {
     const document = await freshPublicApiDocument();
-    const body = (path: string, method: 'patch' | 'post') => {
+    const body = (path: `/${string}`, method: 'patch' | 'post') => {
       const requestBody = document.paths?.[path]?.[method]?.requestBody as
         | { required?: boolean; content: Record<string, { schema: JsonSchema }> }
         | undefined;
@@ -1146,10 +1157,10 @@ describe('public API OpenAPI snapshot', () => {
       expect(document.paths?.[`${flat}/${suffix}`]).toBeUndefined();
     const recipient = document.paths?.['/v1/invitations/{invitationId}']?.get;
     const token = recipient?.parameters?.find(
-      (parameter) => parameter.in === 'query' && parameter.name === 'token',
+      (parameter) => 'name' in parameter && parameter.in === 'query' && parameter.name === 'token',
     );
-    expect(token).toBeDefined();
-    expect(token?.required).not.toBe(true);
+    assert(token && 'name' in token);
+    expect(token.required).not.toBe(true);
   });
 
   it.each([
@@ -1157,9 +1168,12 @@ describe('public API OpenAPI snapshot', () => {
     ['/v1/me/settings', 'editor.wordWrap', false],
   ] as const)('publishes the accepted settings changes at %s', async (path, name, value) => {
     const document = await freshPublicApiDocument();
-    const schema =
-      document.paths?.[path]?.patch?.requestBody?.content?.['application/json']?.schema;
-    const validate = new Ajv2020({ strict: false }).compile(schema ?? {});
+    const body = document.paths?.[path]?.patch?.requestBody;
+    assert(body && 'content' in body);
+    const media = body.content['application/json'];
+    assert(media && 'schema' in media && media.schema);
+    const schema = media.schema;
+    const validate = new Ajv2020({ strict: false }).compile(schema);
     expect(validate({ set: {}, reset: [name] })).toBe(true);
     expect(validate({ set: { [name]: value }, reset: [] })).toBe(true);
     expect(validate({})).toBe(false);
@@ -1180,9 +1194,12 @@ describe('public API OpenAPI snapshot', () => {
         ),
       );
     const base = '/v1/workspaces/{workspaceId}/invitations';
-    const create = compile(
-      document.paths?.[base]?.post?.requestBody?.content?.['application/json']?.schema,
-    );
+    const body = document.paths?.[base]?.post?.requestBody;
+    assert(body && 'content' in body);
+    const media = body.content['application/json'];
+    assert(media && 'schema' in media && media.schema);
+    const schema = media.schema;
+    const create = compile(schema);
     const documentId = '00000000-0000-4000-8000-000000000001';
     const file = {
       kind: 'document',
@@ -1459,21 +1476,14 @@ describe('public API OpenAPI snapshot', () => {
     const admitted: Record<string, unknown> = {};
     const refused: Record<string, unknown> = {};
     const checked = new Set<string>();
-    for (const [path, item] of Object.entries(document.paths ?? {})) {
-      for (const [method, value] of Object.entries(item ?? {})) {
+    for (const item of Object.values(document.paths ?? {})) {
+      for (const value of Object.values(item ?? {})) {
         if (typeof value !== 'object' || value === null || !('operationId' in value)) continue;
         const operation = value as {
           operationId: string;
           responses: Record<string, { content?: Record<string, { schema: unknown }> }>;
         };
-        if (
-          !GUARD_REFUSALS['brain-not-found'].appliesTo({
-            operationId: operation.operationId,
-            method: method.toUpperCase(),
-            path,
-            effect: undefined,
-          })
-        )
+        if (!GUARD_REFUSALS['brain-not-found'].appliesTo({ operationId: operation.operationId }))
           continue;
         checked.add(operation.operationId);
         const schema = operation.responses['404']?.content?.['application/json']?.schema;
@@ -1610,7 +1620,10 @@ describe('public API OpenAPI snapshot', () => {
     expect(discovery?.operationId).toBe('brains_list');
     expect(
       discovery?.parameters
-        ?.filter((parameter) => parameter.in === 'query')
+        ?.filter(
+          (parameter): parameter is OpenAPIV3_1.ParameterObject =>
+            'in' in parameter && parameter.in === 'query',
+        )
         .map((parameter) => parameter.name)
         .sort(),
     ).toEqual([
@@ -1626,20 +1639,17 @@ describe('public API OpenAPI snapshot', () => {
 
   it('publishes a Cloud brain as one CloudBrain record, and the reads and renames both hosts answer as the Brain union', async () => {
     const document = await freshPublicApiDocument();
-    const paths = document.paths ?? {};
+    const operations = documentOperations(document);
     const reply = (operationId: string) => {
-      for (const item of Object.values(paths))
-        for (const operation of Object.values(item ?? {}))
-          if (
-            typeof operation === 'object' &&
-            operation !== null &&
-            'operationId' in operation &&
-            operation.operationId === operationId
-          )
-            return (operation.responses?.['200'] ?? operation.responses?.['201'])?.content?.[
-              'application/json'
-            ]?.schema;
-      return undefined;
+      const responses = operations.find(
+        (operation) => operation.operationId === operationId,
+      )?.responses;
+      assert(isRecord(responses));
+      const response = responses['200'] ?? responses['201'];
+      assert(isRecord(response) && isRecord(response.content));
+      const json = response.content['application/json'];
+      assert(isRecord(json));
+      return json.schema;
     };
     const cloud = { $ref: '#/components/schemas/CloudBrain' };
     const either = { $ref: '#/components/schemas/Brain' };
@@ -1658,8 +1668,13 @@ describe('public API OpenAPI snapshot', () => {
 
   it('answers a file read by path in the same record, named by id, as a file read by its ID', async () => {
     const paths = (await freshPublicApiDocument()).paths ?? {};
-    const reply = (path: string) =>
-      paths[path]?.get?.responses?.['200']?.content?.['application/json']?.schema;
+    const reply = (path: `/${string}`) => {
+      const response = paths[path]?.get?.responses?.['200'];
+      assert(response && 'content' in response);
+      const json = response.content?.['application/json'];
+      assert(json && 'schema' in json);
+      return json.schema;
+    };
     expect(reply('/v1/brains/{brainId}/assets/lookup')).toEqual({
       $ref: '#/components/schemas/Asset',
     });

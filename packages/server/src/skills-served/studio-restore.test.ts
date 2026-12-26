@@ -1,12 +1,14 @@
+import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
+import { isDocumentName } from '@inkeep/openknowledge-core/route-admit';
 import { Bash, InMemoryFs } from 'just-bash/browser';
-import { describe, expect, test } from 'vitest';
-import type { ExecCallOutcome } from '../bash/exec-call.ts';
+import { assert, describe, expect, test } from 'vitest';
+import { memoryStore, successfulExec } from '../bash/crdt-fs.test-helper.ts';
 import {
-  type BrainOperationError,
+  BrainOperationError,
   CommittedChangeError,
   operationProblem,
 } from '../brain-operation-error.ts';
-import type { ServedSkill, SkillCatalog } from './catalog.ts';
+import { createSkillCatalog, type ServedSkill, type SkillCatalog } from './catalog.ts';
 import { revertStudioSkill, type StudioSkillStore } from './studio-writes.ts';
 
 const FOLDER = '.agents/skills/trip-log';
@@ -39,6 +41,7 @@ async function storeOver(
     })),
   };
   const catalog: SkillCatalog = {
+    ...createSkillCatalog(memoryStore({})),
     listServedSkills: async () => [skill],
     listServedSkillsWithRevision: async () => ({ skills: [skill], revision: undefined }),
     revision: async () => undefined,
@@ -57,11 +60,11 @@ async function storeOver(
   const store: StudioSkillStore = {
     catalog,
     paths,
-    documentPaths: paths,
+    documentPaths: () => paths().filter(isDocumentName).map(storedDocumentPath),
     readStoredHead: async () => ({ ok: false, reason: 'not-found' }),
     run: async (command, summary) => {
       summaries.push(summary);
-      return { kind: 'ran', run: await bash.exec(command) } as ExecCallOutcome;
+      return { ...successfulExec, run: { ...successfulExec.run, ...(await bash.exec(command)) } };
     },
     documents: {
       renameFolder: async () => undefined,
@@ -157,7 +160,8 @@ describe('reverting a brain skill to its install version', () => {
       summary: 'skill-revert: trip-log @ a.1',
     }).catch((error) => error);
 
-    expect((refusal as BrainOperationError).problem).toMatchObject({
+    assert(refusal instanceof BrainOperationError);
+    expect(refusal.problem).toMatchObject({
       status: 501,
       type: 'urn:openknowledge:error:not-implemented',
       title:

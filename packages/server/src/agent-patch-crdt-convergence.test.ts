@@ -1,20 +1,7 @@
-import type { Document } from '@hocuspocus/server';
+import { Document } from '@hocuspocus/server';
 import { assert, describe, expect, test } from 'vitest';
 import * as Y from 'yjs';
 import { AGENT_WRITE_ORIGIN, applyAgentMarkdownWrite } from './agent-sessions.ts';
-
-function asDocument(ydoc: Y.Doc, name = 'doc.md'): Document {
-  return {
-    name,
-    awareness: undefined,
-    getText: (n: string) => ydoc.getText(n),
-    getMap: (n: string) => ydoc.getMap(n),
-    getXmlFragment: (n: string) => ydoc.getXmlFragment(n),
-    transact: (fn: () => void, origin?: unknown) => ydoc.transact(fn, origin),
-    on: ydoc.on.bind(ydoc),
-    off: ydoc.off.bind(ydoc),
-  } as unknown as Document;
-}
 
 function exchangeUpdates(a: Y.Doc, b: Y.Doc): void {
   const aState = Y.encodeStateVector(a);
@@ -35,9 +22,17 @@ const INITIAL = '# Doc\n\nIntro with the OLDWORD token.\n\nSecond para the peer 
 
 describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_document item-preservation)', () => {
   test('single-writer convergence: peer synced before patch, converged Y.Text equals patched body', () => {
-    const server = new Y.Doc();
+    const server = new Document('doc.md');
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), INITIAL, 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        INITIAL,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
 
     const peer = new Y.Doc();
@@ -46,7 +41,7 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
 
     const patched = patchBody(INITIAL, 'OLDWORD', 'NEWWORD');
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), patched, 'patch');
+      applyAgentMarkdownWrite(server, patched, 'patch', undefined, undefined, undefined, undefined);
     }, AGENT_WRITE_ORIGIN);
     expect(server.getText('source').toString()).toBe(patched);
 
@@ -56,11 +51,19 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
   });
 
   test('concurrent peer edit outside the patched span survives item-preserved (woven in place)', () => {
-    const server = new Y.Doc();
+    const server = new Document('doc.md');
     const peer = new Y.Doc();
 
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), INITIAL, 'replace');
+      applyAgentMarkdownWrite(
+        server,
+        INITIAL,
+        'replace',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+      );
     }, AGENT_WRITE_ORIGIN);
     Y.applyUpdate(peer, Y.encodeStateAsUpdate(server));
     expect(peer.getText('source').toString()).toBe(INITIAL);
@@ -75,7 +78,7 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
 
     const patched = patchBody(INITIAL, 'OLDWORD', 'NEWWORD');
     server.transact(() => {
-      applyAgentMarkdownWrite(asDocument(server), patched, 'patch');
+      applyAgentMarkdownWrite(server, patched, 'patch', undefined, undefined, undefined, undefined);
     }, AGENT_WRITE_ORIGIN);
     expect(server.getText('source').toString()).toBe(patched);
 
@@ -96,10 +99,18 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
   ] as const)(
     'what a peer is typing in the visual editor, its last space included, stays when an agent %s',
     (_what, position, markdown, written) => {
-      const server = new Y.Doc();
+      const server = new Document('doc.md');
       const peer = new Y.Doc();
       server.transact(() => {
-        applyAgentMarkdownWrite(asDocument(server), INITIAL, 'replace');
+        applyAgentMarkdownWrite(
+          server,
+          INITIAL,
+          'replace',
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+        );
       }, AGENT_WRITE_ORIGIN);
       exchangeUpdates(server, peer);
       const typingIn = () => {
@@ -112,7 +123,15 @@ describe('applyAgentMarkdownWrite(patch) — CRDT-level convergence (edit_docume
       exchangeUpdates(server, peer);
 
       server.transact(() => {
-        applyAgentMarkdownWrite(asDocument(server), markdown, position);
+        applyAgentMarkdownWrite(
+          server,
+          markdown,
+          position,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+        );
       }, AGENT_WRITE_ORIGIN);
       typingIn().insert(typingIn().length, 'and more');
       exchangeUpdates(server, peer);

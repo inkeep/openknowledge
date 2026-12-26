@@ -32,7 +32,6 @@ describe('pre-drain already-converged gate', () => {
 
       const verdict = getPreDrainController(rig.doc)?.preDrain({
         kind: 'agent-write',
-        composedBody: `${bytesBefore}\nAgent appended paragraph.\n`,
         writeKind: 'append',
       });
 
@@ -61,7 +60,6 @@ describe('pre-drain already-converged gate', () => {
 
       const verdict = getPreDrainController(rig.doc)?.preDrain({
         kind: 'agent-write',
-        composedBody: `${rig.ytext.toString()}\nAgent appended paragraph.\n`,
         writeKind: 'append',
       });
 

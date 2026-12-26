@@ -1,6 +1,7 @@
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DocumentPathSchema } from '@inkeep/openknowledge-core/document-path';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { startLocalFolderHost } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { afterEach, beforeEach, expect, test } from 'vitest';
@@ -83,7 +84,11 @@ async function expectSiteRefused(server: Awaited<ReturnType<typeof bootFolderHos
   const problem = (await call.json()) as { type: string; detail: string };
   expect(problem.type).toBe('urn:openknowledge:error:invalid-origin');
   expect(problem.detail).toContain(BRAIN_MCP_RULE);
-  expect(await server.runtime.application.documentReadService.readDoc('from-site')).toMatchObject({
+  expect(
+    await server.runtime.application.documentReadService.readDoc(
+      DocumentPathSchema.parse('from-site'),
+    ),
+  ).toMatchObject({
     ok: false,
   });
 }

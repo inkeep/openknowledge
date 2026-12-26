@@ -13,7 +13,7 @@ const PUSHED = { menuOpen: false };
 
 const BRAIN = {
   backendId: 'b-1',
-  project: { id: 'cloud:acme/handbook', scope: 'acme', name: 'handbook' },
+  brain: { id: 'cloud:acme/handbook', scope: 'acme', name: 'handbook' },
 };
 
 function harness(initial: { listed: CloudSnapshot; account: CloudAccountStatus }) {

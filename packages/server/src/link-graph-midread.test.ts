@@ -83,6 +83,7 @@ function loggedSource(pause: () => Promise<void>) {
   };
   const reader: LinkTablesReader = {
     backlinks: unserved,
+    backlinksPage: unserved,
     backlinkCounts: unserved,
     unindexedDocuments: unserved,
     forwardLinks: unserved,
@@ -98,8 +99,11 @@ function loggedSource(pause: () => Promise<void>) {
     deadLinkChunk: unserved,
     hubs: unserved,
     orphans: unserved,
+    orphansPage: unserved,
     tags: unserved,
+    tagsPage: unserved,
     taggedDocuments: unserved,
+    taggedDocumentsPage: unserved,
   };
   const source: StoredLinkReads = { read: async (read) => read(reader), pause };
   return { log, reads: createStoredLinkGraph(source) };

@@ -4,7 +4,7 @@ import * as Y from 'yjs';
 import { parseDocId } from '../storage/doc-id.ts';
 import type {
   DocMutationAttribution,
-  ExecCatalogPlan,
+  ExecCatalogRefusal,
   ExecCatalogRequest,
   FolderNode,
   StagedWritesCommit,
@@ -46,7 +46,7 @@ function textOf(update: Uint8Array): string {
 function harness(
   store: FakeStore,
   overrides: {
-    planRefusal?: Extract<ExecCatalogPlan, { ok: false }>['reason'];
+    planRefusal?: ExecCatalogRefusal;
     commitDuplicate?: boolean;
     maxDocBytes?: number;
     maxDocs?: number;
@@ -66,7 +66,7 @@ function harness(
   const deps: StoreDuplicateDeps = {
     registry: {
       idForPath: (path) =>
-        store.docs.has(path) ? (overrides.idOf?.get(path) ?? `id-${path}`) : undefined,
+        store.docs.has(path) ? parseDocId(overrides.idOf?.get(path) ?? `id-${path}`) : undefined,
       resolvePath: (path) =>
         store.docs.has(path)
           ? { ok: true, id: parseDocId(`id-${path}`), path: storedDocumentPath(path) }
@@ -96,6 +96,7 @@ function harness(
                     ext: entry.ext,
                     byteLength: entry.byteLength,
                     updatedAt: 1_700_000_000_000,
+                    contentModifiedAt: 1_700_000_000_000,
                   })),
                 }),
           };
@@ -106,8 +107,13 @@ function harness(
           return commit({ ok: false, reason: overrides.planRefusal, subject: 'subject' });
         return commit({
           ok: true,
+          createdPaths: new Map(catalog.createdDocs.map((path) => [path, path])),
+          executableChanges: [],
           docIds: new Map(
-            catalog.createdDocs.map((path) => [path, { id: `id-${path}`, epoch: 'e1' }]),
+            catalog.createdDocs.map((path) => [
+              path,
+              { id: parseDocId(`id-${path}`), epoch: 'e1' },
+            ]),
           ),
           sql: () => {},
           settle: () => ({
@@ -133,7 +139,7 @@ function harness(
         if (overrides.commitDuplicate)
           return {
             kind: 'duplicate',
-            duplicateOf: { committedAt: 0, command: commit.command, documentNames: [] },
+            duplicateOf: { committedAt: 0, command: commit.command, documentNames: [], files: 0 },
           };
         for (const write of commit.writes) store.docs.set(write.documentName, textOf(write.update));
         return { kind: 'committed', committed: [], unsettled: [] };
@@ -313,6 +319,7 @@ describe('store-backed duplicate', () => {
         closeUnboundDestinations: async () => {},
         deleteDerivedDocumentsBestEffort: async () => {},
         signalFiles,
+        signalComments: () => {},
         signalContent,
       },
     );
@@ -367,13 +374,14 @@ describe('store-backed duplicate', () => {
     );
     const signalFiles = vi.fn();
     const fileOps = createStoreFileOps(
-      {},
+      { pathForId: () => undefined, idForPath: () => undefined },
       {
         recentlyRemovedDocs: undefined,
         captureAndCloseDocuments: async () => {},
         closeUnboundDestinations: async () => {},
         deleteDerivedDocumentsBestEffort: async () => {},
         signalFiles,
+        signalComments: () => {},
         signalContent: () => {},
       },
     );

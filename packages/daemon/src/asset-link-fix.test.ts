@@ -11,6 +11,7 @@ import {
   type PathAdmission,
   pathFold,
   type RelPath,
+  type StatHints,
   sha256Bytes,
 } from './asset-model.ts';
 import { CustodyStore } from './custody-store.ts';
@@ -63,7 +64,7 @@ test.each(['before-rewrite', 'after-rewrite'] as const)(
   'saved drop settlement %s retires its completed link using the followed file identity',
   async (order) => {
     const rig = createRig();
-    const hints = { ino: '17', size: 4, mtimeMs: 23 };
+    const hints: StatHints = { ino: '17', size: 4, mtimeMs: 23 };
     const savedSha = sha256Bytes(new Uint8Array([4, 5, 6, 7]));
     const reserved = 'reserved.png' as RelPath;
     const link = rig.custody.recordLink(WS, {
@@ -102,7 +103,7 @@ test.each(['missing', 'different'] as const)(
   'a %s followed-file identity cannot retire a link merely because another hash settled',
   async (identity) => {
     const rig = createRig();
-    const hints = { ino: '17', size: 4, mtimeMs: 23 };
+    const hints: StatHints = { ino: '17', size: 4, mtimeMs: 23 };
     const reserved = 'reserved.png' as RelPath;
     rig.custody.recordLink(WS, {
       relPath: PATH,
@@ -398,7 +399,7 @@ test.each(['fix', 'remove'] as const)(
 
 test('a new drop recorded again on the same page with identical bytes survives retirement of the old file', () => {
   const rig = createRig();
-  const drop = (ino: string) =>
+  const drop = (ino: StatHints['ino']) =>
     rig.custody.recordLink(WS, {
       relPath: PATH,
       documentPath: 'page',

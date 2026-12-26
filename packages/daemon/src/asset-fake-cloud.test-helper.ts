@@ -61,6 +61,7 @@ export type Refusal =
   | { readonly kind: 'too-large' }
   | { readonly kind: 'unsupported' }
   | { readonly kind: 'name-refused' }
+  | { readonly kind: 'name-clash'; readonly clashesWith: RelPath }
   | { readonly kind: 'storage-full' }
   | { readonly kind: 'over-quota'; readonly limitBytes: number | null }
   | { readonly kind: 'storage-limit' }
@@ -105,7 +106,7 @@ const FAKE_IDLE_EXPIRY_MS = 24 * 60 * 60 * 1000;
 
 export type UploadsFamilyCall = 'create' | 'status' | 'complete' | 'end';
 
-const OLDER_WORKER: AssetHttp = createAssetHttp(
+const OLDER_WORKER = createAssetHttp(
   'http://cloud.test/projects/p1',
   async () => new Response('Not found', { status: 404 }),
   createDaemonLogger('asset-fake-cloud', { level: 'silent' }),

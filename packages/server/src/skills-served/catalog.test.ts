@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { estimateSkillCost, SKILL_COMPANION_TEXT_MAX_BYTES } from '@inkeep/openknowledge-core';
-import { describe, expect, onTestFinished, test } from 'vitest';
+import { assert, describe, expect, onTestFinished, test } from 'vitest';
 import { memoryStore } from '../bash/crdt-fs.test-helper.ts';
 import { consoleRuntimeLoggerFactory, setRuntimeLoggerFactory } from '../runtime-logger.ts';
 import type { AssetGetResult } from '../storage/providers.ts';
@@ -187,6 +187,7 @@ describe('storage skill catalog', () => {
                 ext: '.png',
                 byteLength: 4,
                 updatedAt: 0,
+                contentModifiedAt: 0,
               },
             ],
           },
@@ -224,6 +225,7 @@ describe('storage skill catalog', () => {
               ext: '.py',
               byteLength: bytes,
               updatedAt: 0,
+              contentModifiedAt: 0,
               sha256: digest,
             })),
           },
@@ -693,7 +695,9 @@ describe('storage skill catalog', () => {
       { path: guide, text: edited },
     ]);
     expect((await createSkillCatalog(store).readServedSkillFile(guide))?.text).toBe(edited);
-    const bytes = await createSkillCatalog(store).readServedSkillBytes(guide);
+    const { readServedSkillBytes } = createSkillCatalog(store);
+    assert(readServedSkillBytes);
+    const bytes = await readServedSkillBytes(guide);
     expect(bytes && new TextDecoder().decode(bytes)).toBe(edited);
   });
 
@@ -731,7 +735,9 @@ describe('storage skill catalog', () => {
       { path: guide, text: edited },
     ]);
     expect((await unstated().readServedSkillFile(guide))?.text).toBe(edited);
-    const bytes = await unstated().readServedSkillBytes(guide);
+    const { readServedSkillBytes } = unstated();
+    assert(readServedSkillBytes);
+    const bytes = await readServedSkillBytes(guide);
     expect(bytes && new TextDecoder().decode(bytes)).toBe(edited);
     expect(warned).toContainEqual(expect.objectContaining({ outcome: 'stored-head-stat-failed' }));
   });

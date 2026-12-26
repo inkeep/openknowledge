@@ -266,7 +266,15 @@ describe('a folder the system has not let this app into yet', () => {
         return 'exists-empty';
       },
       custodyState: async () => 'present',
-      readImportStamp: async () => ({ attemptId: 'attempt-1', workspaceId: 'ws-1', folder: NOTES }),
+      readImportStamp: async () => ({
+        version: 1,
+        attemptId: 'attempt-1',
+        workspaceId: 'ws-1',
+        folder: NOTES,
+        seededAt: '2026-01-01T00:00:00.000Z',
+        documents: 1,
+        assets: 0,
+      }),
     });
     return { h, asked, looked, answer: answer.resolve, looking: looking.promise };
   }

@@ -64,6 +64,7 @@ import {
 import { HeldConflicts } from './held-conflicts.ts';
 import { FolderSyncIdentitySlot, identityHeaderValue } from './identity.ts';
 import { countOutcomes } from './journal.ts';
+import type { ApprovedLocalState } from './local-phases.ts';
 import { createRetiredBindingRecovery } from './retired-recovery.ts';
 import { serverItemKey } from './review-cloud.ts';
 import { reviewCheckFailureCode } from './review-failure.ts';
@@ -327,7 +328,8 @@ class FakeCloud {
         receipt: {
           item: { kind: 'document' as const, itemId: randomUUID() },
           result: {
-            state: 'tombstone' as const,
+            state:
+              operation.kind === 'document_create' ? ('present' as const) : ('tombstone' as const),
             path: 'toPath' in operation ? operation.toPath : operation.path,
             version: 'ofs1.t1',
           },
@@ -1150,7 +1152,7 @@ describe('the folder sync session on the final wire contract', () => {
               ? join(base, 'private.png')
               : '../private.png';
       const journal = custody.folderSyncJournalFor(WORKSPACE);
-      const operation = deleteOperation();
+      const operation = deleteOperation(0);
       const registered = await session.executor.register(
         {
           origin: 'automatic',
@@ -1348,7 +1350,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   async function refuseNegotiationThreeTimes(refuse: () => Response): Promise<void> {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     cloud.overrides.push((seen) => (atCapabilities(seen.path, seen.method) ? refuse() : undefined));
     for (let i = 0; i < 3; i++)
       await expect(session.ready()).rejects.toThrow(FolderSyncNotReadyError);
@@ -1434,7 +1438,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('folder work stops resending a failing acknowledgement after three recovery attempts until the pause ends, then the batch acknowledges', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const acknowledgements = () =>
       cloud.requests((seen) => seen.method === 'POST' && seen.path.endsWith('/acknowledge')).length;
     cloud.overrides.push((seen) => {
@@ -1461,7 +1467,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('repeated local settlement errors during recovery keep the fast retry and never start the Cloud pause', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const operation = deleteOperation(1);
     const registered = await session.executor.register(
       {
@@ -1507,7 +1515,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('a reconnect inside the Retry-After of the third refused negotiation keeps its early check until the Retry-After ends', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     let refusals = 0;
     cloud.overrides.push((seen) => {
       if (!atCapabilities(seen.path, seen.method)) return undefined;
@@ -1531,7 +1541,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('a reconnect whose recovery Cloud answers ends the pause even when local settlement still fails', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const acknowledgements = () =>
       cloud.requests((seen) => seen.method === 'POST' && seen.path.endsWith('/acknowledge')).length;
     let acknowledgementsFail = true;
@@ -1591,7 +1603,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('folder work stops resending a failing staged-upload discard after three recovery attempts until the pause ends', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     expect(await session.ready()).toEqual(FIRST);
     const batch = session.journal.createBatch({
       origin: 'automatic',
@@ -1632,7 +1646,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('a retry waiting behind folder work whose recovery starts the pause sends nothing once it runs', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const acknowledgements = () =>
       cloud.requests((seen) => seen.method === 'POST' && seen.path.endsWith('/acknowledge')).length;
     let held: PromiseWithResolvers<void> | null = null;
@@ -1687,7 +1703,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('a reconnect inside a batch Retry-After during the pause runs its early check when the Retry-After ends', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const acknowledgements = await pauseBehindBusyRegistration();
 
     session.reconnected();
@@ -1699,7 +1717,9 @@ describe('the folder sync session on the final wire contract', () => {
 
   test('a reconnect whose negotiation Cloud answers ends the pause even when a batch Retry-After holds recovery back', async () => {
     vi.useFakeTimers();
-    onTestFinished(() => vi.useRealTimers());
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
     const digest = crypto.subtle.digest.bind(crypto.subtle);
     const digests: Promise<ArrayBuffer>[] = [];
     const digesting = vi.spyOn(crypto.subtle, 'digest').mockImplementation((algorithm, data) => {
@@ -1739,7 +1759,9 @@ describe('the folder sync session on the final wire contract', () => {
       expect(identity.current).toBeNull();
       expect(gate.status.holds.map((hold) => hold.kind)).toEqual(['access-unavailable']);
       expect(
-        gate.status.holds.flatMap((hold) => hold.causes.map((cause) => cause.detail.cause)).sort(),
+        gate.status.holds
+          .flatMap((hold) => (hold.causes ?? []).map((cause) => cause.detail.cause))
+          .sort(),
       ).toEqual(['folder-sync-forbidden', 'folder-sync-unregistered']);
     },
   );
@@ -1788,7 +1810,7 @@ describe('the folder sync session on the final wire contract', () => {
       expect(identity.current).toBeNull();
       expect(
         gate.status.holds.flatMap((hold) =>
-          hold.causes.map((cause) => `${hold.kind} ${String(cause.detail.cause)}`),
+          (hold.causes ?? []).map((cause) => `${hold.kind} ${String(cause.detail.cause)}`),
         ),
       ).toEqual(['access-unavailable folder-sync-unregistered']);
 
@@ -1889,6 +1911,9 @@ describe('the folder sync session on the final wire contract', () => {
         readCloudDoc: async () => null,
         freeCopyPath: async () => null,
         preserveDisplaced: async () => {},
+        moveToTrash: async () => {
+          throw new Error('a kept-local choice must not trash a file');
+        },
         retirePublication,
         noteOwnLanding: () => {},
         noteOwnRemoval: () => {},
@@ -1966,7 +1991,10 @@ describe('the folder sync session on the final wire contract', () => {
         documentBase: () => null,
         assetBase: () => null,
         assetCreateApplied: () => {},
-        settle: async () => 'not-required' as const,
+        settle: async () => 'not-required',
+        settleAutomatic: async () => {
+          throw new Error('unexpected automatic settlement during review');
+        },
       },
       conflicts: () => held,
     });
@@ -3552,7 +3580,9 @@ describe('the folder sync session on the final wire contract', () => {
       if (base.kind !== 'applied' || operation.kind !== 'document_create') return base;
       if (operation.path !== 'named.md') return base;
       const { receipt } = base;
-      const result = { ...receipt.result, state: 'present' as const, documentVersion };
+      if (receipt.result.state !== 'present')
+        throw new Error('a document create receipt must be present');
+      const result = { ...receipt.result, documentVersion };
       return { ...base, receipt: { ...receipt, result } };
     });
 
@@ -3805,7 +3835,10 @@ describe('the folder sync session on the final wire contract', () => {
             item: { kind: 'document' as const, itemId: randomUUID() },
             path: 'links.md',
             version: 'ofs1.links',
-            current: { digest: sha256Of(`[moved](${fromPath})\n`) },
+            current: {
+              digest: sha256Of(`[moved](${fromPath})\n`),
+              length: Buffer.byteLength(`[moved](${fromPath})\n`),
+            },
             rewritten: {
               source: rewritten,
               digest: sha256Of(rewritten),
@@ -4843,7 +4876,10 @@ describe('the folder sync session on the final wire contract', () => {
       assetBase: () => null,
       assetCreateApplied: (path: string) =>
         custody.assets.forgetPageDemotion(WORKSPACE, pathFold(path)),
-      settle: vi.fn(async () => 'not-required' as const),
+      settle: vi.fn<ApprovedLocalState['settle']>(async () => 'not-required'),
+      settleAutomatic: async () => {
+        throw new Error('unexpected standalone document settlement');
+      },
     };
     const runner = new FolderSyncBatchRunner({
       channel: 'desktop_daemon',
@@ -5047,7 +5083,7 @@ describe('the folder sync session on the final wire contract', () => {
       session.journal.markTerminal(batchKey, `sha256:${'c'.repeat(64)}`);
       vi.mocked(session.api.snapshot).mockImplementation(async () => {
         if (reply === 'unreachable') throw new TypeError('the lookup connection was lost');
-        if (reply === 'auth') throw new DaemonAuthenticationError(401);
+        if (reply === 'auth') throw new DaemonAuthenticationError();
         return {
           entries:
             reply === 'missing'
@@ -5143,7 +5179,9 @@ describe('the folder sync session on the final wire contract', () => {
     });
     const { open } = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
     const originalOpen = vi.mocked(filesystem.open).getMockImplementation();
-    onTestFinished(() => vi.mocked(filesystem.open).mockImplementation(originalOpen ?? open));
+    onTestFinished(() => {
+      vi.mocked(filesystem.open).mockImplementation(originalOpen ?? open);
+    });
     vi.mocked(filesystem.open).mockImplementation(async (...args) => {
       const handle = await open(...args);
       const stat = handle.stat.bind(handle);
@@ -5592,7 +5630,7 @@ describe('the folder sync session on the final wire contract', () => {
           Object.assign(new Error('synthetic local permission failure'), { code: 'EACCES' }),
         );
       else if (failureCode === 'authentication-required')
-        vi.mocked(session.api.snapshot).mockRejectedValueOnce(new DaemonAuthenticationError(401));
+        vi.mocked(session.api.snapshot).mockRejectedValueOnce(new DaemonAuthenticationError());
       else {
         vi.mocked(session.api.snapshot).mockRestore();
         cloud.overrides.push((seen) => {

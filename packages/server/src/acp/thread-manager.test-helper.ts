@@ -81,6 +81,7 @@ export function makeManager(
     projectSkillSourceDir?: string | null;
     agentCli?: AcpThreadManagerOptions['agentCli'];
     checkProjectConfig?: AcpThreadManagerOptions['checkProjectConfig'];
+    getMcpHttp?: AcpThreadManagerOptions['getMcpHttp'];
     resolveCloudMcp?: AcpThreadManagerOptions['resolveCloudMcp'];
     threadIdEnv?: boolean;
     terminalAuthAvailable?: boolean;

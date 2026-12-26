@@ -316,7 +316,7 @@ test('a brain Cloud cannot subscribe is retried without holding back the others'
   await once(server, 'listening');
   const address = server.address();
   if (!address || typeof address === 'string') throw new Error('No loopback port');
-  const answers = new Map(
+  const answers = new Map<string, string>(
     ['subscribed', 'denied', 'full', 'unavailable'].map((outcome) => [randomUUID(), outcome]),
   );
   const requests = acknowledge(server, (brainId) => answers.get(brainId));

@@ -315,7 +315,7 @@ describe('recovering the staging copies an earlier run left in the bound folder'
   test('a copy another process removes between the check and the removal drops its record without a warning', async () => {
     const copy = leftBehind(staged('raced.png'), 'the first bytes of a download');
     const removedByAnother = {
-      lstat,
+      lstat: (path: string) => lstat(path, { bigint: true }),
       unlink: async (absPath: string) => {
         await unlink(absPath);
         await unlink(absPath);

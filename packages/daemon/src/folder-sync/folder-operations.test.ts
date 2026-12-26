@@ -77,7 +77,7 @@ test('a folder replaced in the cloud after it was listed is not deleted', async 
 
 test('a new folder whose parent name a cloud file holds is refused, not dropped', async () => {
   const { folders } = foldersOver([
-    { ...at('a'), kind: 'symlink', item: { kind: 'symlink', itemId: 'link' }, target: 'b' },
+    { ...at('a'), kind: 'symlink', target: 'b' },
     { ...at('a/b'), kind: 'absent' },
   ]);
   expect(await folders.create(['a/b'])).toEqual(

@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, utimes, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -799,6 +800,7 @@ test.each([
     },
   });
   const answer = await cloud.callAccount?.({
+    client: undefined,
     tool: 'brains',
     arguments: {
       op: { kind: 'create', workspaceId: 'wsp_01jcx3r7m8e9fq2v5w6yz0abcd', name: 'n', alias: 'n' },
@@ -855,6 +857,7 @@ test('a Cloud brain create whose sign-in was read for the previous account sends
     },
   });
   const created = cloud.callAccount?.({
+    client: undefined,
     tool: 'brains',
     arguments: {
       op: { kind: 'create', workspaceId: 'wsp_01jcx3r7m8e9fq2v5w6yz0abcd', name: 'n', alias: 'n' },
@@ -1147,6 +1150,7 @@ test('when a local brain cannot start, the bridge still serves cloud brains', as
   const [notes] = await brains.list({ fresh: false });
   if (!notes) throw new Error('Expected the local brain to be listed');
   const refused = await brains.call(notes, {
+    readOnly: false,
     tool: 'exec',
     arguments: { command: 'ls' },
     client: undefined,
@@ -1727,7 +1731,9 @@ test.each([['acme/wine'], ['wine']])(
   'a brain list refused for the app version reports client-outdated for %s, not an outage',
   async (selector) => {
     vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const root = await mkdtemp(join(tmpdir(), 'ok-cloud-list-outdated-'));
     cleanups.push(() => rm(root, { recursive: true, force: true }));
     writeFederatedMcpPointer(root, {
@@ -1812,6 +1818,8 @@ test('a folder that is not a brain yet is pointed at create_local with its field
     startingPlace: { ask: async (cwd) => ({ cwd, unimported: folder }), generation: () => 'one' },
   });
   cleanups.push(() => brains.close());
+  assert(brains.current);
+  assert(brains.notices);
   await brains.current();
   expect(brains.notices()).toContain(
     `${folder} is not one of your brains yet. To make it one when the user asks, call \`brains\` with \`op.kind\` \`create_local\`, \`op.source\` \`existing\` and this folder as \`op.folder\`.`,
@@ -1915,6 +1923,7 @@ const wine = {
   displayName: 'wine',
 };
 const exec = () => ({
+  readOnly: false,
   tool: 'exec',
   arguments: { command: 'ls' },
   client: undefined,
@@ -2030,7 +2039,7 @@ test.each([
     expect(cloud.notice()).toContain(`(cloud-offline): ${says}`);
     const answers = [
       await cloud.call(wine, exec()),
-      await cloud.callAccount?.({ ...exec(), tool: 'brains', arguments: {} }),
+      await cloud.callAccount?.({ ...exec(), readOnly: true, tool: 'brains', arguments: {} }),
     ];
     for (const answer of answers)
       expect(answer?.structuredContent).toMatchObject({
@@ -2533,6 +2542,7 @@ test.each([
           displayName: 'wine',
         },
         {
+          readOnly: false,
           tool: 'exec',
           arguments: { command: 'ls' },
           client: undefined,
@@ -2827,7 +2837,7 @@ test('a list that was running when the account signed out does not bring its bra
 });
 
 test.each([
-  ['answers with the earlier sign-in', async () => 'tok'],
+  ['answers with the earlier sign-in', async (): Promise<string> => 'tok'],
   [
     'cannot reach the Cloud',
     async (): Promise<string> => {
@@ -3556,8 +3566,8 @@ test.each(OLDER_LABELS)(
 );
 
 test.each([
-  ['reads a token', async () => cloudTestToken('app-user', 'older')],
-  ['finds no sign-in', async () => undefined],
+  ['reads a token', async (): Promise<string> => cloudTestToken('app-user', 'older')],
+  ['finds no sign-in', async (): Promise<undefined> => undefined],
   [
     'cannot read the sign-in',
     async (): Promise<string> => {

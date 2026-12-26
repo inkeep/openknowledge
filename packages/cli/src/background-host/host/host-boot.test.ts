@@ -80,6 +80,7 @@ async function openAppPage(host: HostProcess) {
   const app = await connectControlSocket(hostHome.paths.controlSocketPath, {
     client: 'app',
     version: 'test',
+    unprovenForTest: true,
   });
   const page = await openPageSession(
     LocalEndpointReplySchema.parse(await app.request(LOCAL_ENDPOINT_REQUEST, {})),

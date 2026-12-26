@@ -52,7 +52,7 @@ vi.mock('../children/supervisor.ts', async (importOriginal) => {
         stop: async (lockDir: string) => {
           if (owned.stop === null || !owned.serving.includes(lockDir)) return created.stop(lockDir);
           await owned.stop(lockDir);
-          return { kind: 'stopped' } as Awaited<ReturnType<typeof created.stop>>;
+          return { kind: 'retired', clean: true, phaseErrors: [] };
         },
         processes: () => [...created.processes(), ...owned.reported],
       };
@@ -215,7 +215,8 @@ test('stop all keeps the brains it stopped and tells the ones it never asked fro
   );
   const outcome = await control.stopAll();
   host = undefined;
-  if (!('stopped' in outcome)) throw new Error(`stop all did not answer: ${String(outcome)}`);
+  if (typeof outcome !== 'object' || !('stopped' in outcome))
+    throw new Error(`stop all did not answer: ${String(outcome)}`);
   expect(outcome.stopped).toEqual([{ brain: 'notes', forced: false }]);
   expect(outcome.left.map((entry) => entry.brain)).toEqual(['docs', 'wiki']);
   expect(outcome.left[0]?.reason).not.toBe(outcome.left[1]?.reason);

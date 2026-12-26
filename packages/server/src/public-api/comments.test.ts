@@ -636,9 +636,10 @@ describe('brain comments public API', () => {
       nextCursor: null,
     }));
     const { client } = fixture(true, { list }, undefined, {
+      pathForId: (id) => (id === 'doc-plan' ? storedDocumentPath('notes/plan.md') : undefined),
       resolvePath: (path) =>
         path === 'notes/plan.md'
-          ? { ok: true, id: 'doc-plan', path: storedDocumentPath('notes/plan.md') }
+          ? { ok: true, id: parseDocId('doc-plan'), path: storedDocumentPath('notes/plan.md') }
           : { ok: false, reason: 'not-found' },
     });
     await client.brains.comments.list({ brainId: 'local', path: 'notes/plan.md' });
@@ -659,7 +660,11 @@ describe('brain comments public API', () => {
     const { client } = fixture(true, { list }, undefined, {
       resolvePath: (path) =>
         path === 'notes/unshared.md'
-          ? { ok: true, id: 'doc-unshared', path: storedDocumentPath('notes/unshared.md') }
+          ? {
+              ok: true,
+              id: parseDocId('doc-unshared'),
+              path: storedDocumentPath('notes/unshared.md'),
+            }
           : { ok: false, reason: 'not-found' },
       pathForId: () => undefined,
     });
@@ -769,7 +774,11 @@ describe('brain comments public API', () => {
   });
 
   test('rejects unknown list filters and a create body that names its workspace or author', async () => {
-    const list = vi.fn(async () => ({ ok: true as const, threads: [] }));
+    const list = vi.fn<CommentsApiProviders['list']>(async () => ({
+      ok: true,
+      threads: [],
+      nextCursor: null,
+    }));
     const { handler, applyOperation } = fixture(true, { list });
     const filtered = await handler(
       new Request(
@@ -1226,7 +1235,7 @@ describe('agent attribution and document paths on comment writes', () => {
       path === 'notes/plan.md'
         ? {
             ok: true,
-            id: 'doc_01m7p56r9wf3jtg6dpvx1etd73',
+            id: parseDocId('doc_01m7p56r9wf3jtg6dpvx1etd73'),
             path: storedDocumentPath('notes/plan.md'),
           }
         : { ok: false, reason: 'not-found' },
@@ -1893,7 +1902,12 @@ describe('not-found answers for callers without brain access', () => {
     };
     const malformedCursor = { cursor: 'not-a-cursor' };
 
-    for (const query of [{}, malformedCursor, { includeTotalCount: 'true' }]) {
+    const queries: readonly Record<string, string>[] = [
+      {},
+      malformedCursor,
+      { includeTotalCount: 'true' },
+    ];
+    for (const query of queries) {
       const missing = await list(guest, 'missing.md', query);
       expect(missing, JSON.stringify(query)).toMatchObject({
         status: 404,

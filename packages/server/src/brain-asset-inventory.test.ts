@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { createBrainAssetInventory } from './brain-asset-inventory.ts';
 import type { FolderAssetNode, FolderNode } from './storage/providers.ts';
 
-function stored(path: string, byteLength = 1): FolderAssetNode {
+function stored(path: string, byteLength = 1) {
   return {
     path,
     ext: path.slice(path.lastIndexOf('.')),

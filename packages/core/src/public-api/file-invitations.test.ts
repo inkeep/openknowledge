@@ -1,5 +1,5 @@
 import { ZodToJsonSchemaConverter } from '@orpc/zod';
-import { expect, it } from 'vitest';
+import { assert, expect, it } from 'vitest';
 import * as z from 'zod';
 import { publicApiContract } from './contract.ts';
 import { getPublicApiMeta } from './define.ts';
@@ -100,30 +100,52 @@ it('returns the sender view with delivery details only when issuing a link', () 
   expect(SentInvitationSchema.safeParse({ ...sent, kind: 'workspace' }).success).toBe(false);
 });
 
-it('requires a workspace for sender reads, resends and cancellations and accepts the email token only on the public read', () => {
+it('requires a workspace for sender reads, resends and cancellations and accepts the email token only on the public read', async () => {
   const { get, resend, delete: cancel } = publicApiContract.workspaces.invitations;
   for (const action of [get, resend, cancel]) {
-    const input = action['~orpc'].inputSchemas[0];
-    expect(input.safeParse({ invitationId }).success).toBe(false);
-    expect(input.safeParse({ invitationId, workspaceId: 'workspace' }).success).toBe(true);
+    const input = action['~orpc'].inputSchemas?.[0];
+    assert(input);
+    expect((await input['~standard'].validate({ invitationId })).issues === undefined).toBe(false);
     expect(
-      input.safeParse({ invitationId, workspaceId: 'workspace', kind: 'workspace' }).success,
+      (await input['~standard'].validate({ invitationId, workspaceId: 'workspace' })).issues ===
+        undefined,
+    ).toBe(true);
+    expect(
+      (
+        await input['~standard'].validate({
+          invitationId,
+          workspaceId: 'workspace',
+          kind: 'workspace',
+        })
+      ).issues === undefined,
     ).toBe(false);
   }
   const read = publicApiContract.invitations.get;
-  const input = read['~orpc'].inputSchemas[0];
+  const input = read['~orpc'].inputSchemas?.[0];
+  assert(input);
   expect(getPublicApiMeta(read)?.credentials).toBe('none');
-  expect(input.safeParse({ invitationId }).success).toBe(true);
-  expect(input.safeParse({ invitationId, token: 'short' }).success).toBe(false);
-  expect(input.safeParse({ invitationId, token: 'x'.repeat(32) }).success).toBe(true);
+  expect((await input['~standard'].validate({ invitationId })).issues === undefined).toBe(true);
+  expect(
+    (await input['~standard'].validate({ invitationId, token: 'short' })).issues === undefined,
+  ).toBe(false);
+  expect(
+    (await input['~standard'].validate({ invitationId, token: 'x'.repeat(32) })).issues ===
+      undefined,
+  ).toBe(true);
 });
 
-it('takes only an invitation ID for each signed-in recipient action', () => {
+it('takes only an invitation ID for each signed-in recipient action', async () => {
   const { get, accept, decline } = publicApiContract.me.invitations;
   for (const operation of [get, accept, decline]) {
-    const input = operation['~orpc'].inputSchemas[0];
-    expect(input.parse({ invitationId })).toEqual({ invitationId });
-    expect(input.safeParse({ invitationId, token: 'x'.repeat(32) }).success).toBe(false);
+    const input = operation['~orpc'].inputSchemas?.[0];
+    assert(input);
+    expect(await input['~standard'].validate({ invitationId })).toEqual({
+      value: { invitationId },
+    });
+    expect(
+      (await input['~standard'].validate({ invitationId, token: 'x'.repeat(32) })).issues ===
+        undefined,
+    ).toBe(false);
   }
   for (const operation of [get, decline]) {
     expect(getPublicApiMeta(operation)?.permission.requires).toEqual({
@@ -242,7 +264,8 @@ it('declares the workspace invitation list permission by sender, admitting a bra
 });
 
 it('rejects document filters whose effective invitation kind cannot contain files', async () => {
-  const workspace = publicApiContract.workspaces.invitations.list['~orpc'].inputSchemas[0];
+  const workspace = publicApiContract.workspaces.invitations.list['~orpc'].inputSchemas?.[0];
+  assert(workspace);
   for (const kind of ['workspace', 'brain']) {
     expect(
       (await workspace['~standard'].validate({ workspaceId: 'workspace', documentId, kind }))

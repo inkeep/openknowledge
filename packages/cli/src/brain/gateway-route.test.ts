@@ -11,7 +11,6 @@ import {
   isProcessAlive,
   QUIT_REQUEST,
 } from '@inkeep/openknowledge-core/server';
-import type { ImportedLocalBrain } from '@inkeep/openknowledge-local-brain';
 import type { ForwardedToolCall } from '@inkeep/openknowledge-server/brain-forwarding';
 import { deviceSettingsTool } from '@inkeep/openknowledge-server/brain-mcp-device-settings';
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from 'vitest';
@@ -44,7 +43,7 @@ const { runBrainCliProcess } = brainCliSubprocesses();
 let hostHome: HostHome;
 let hosts: HostProcess[];
 let port: number;
-let notes: ImportedLocalBrain;
+let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
 
 function startHost() {
   const host = startHostProcess(hostHome, ['--port', String(port)]);
@@ -212,7 +211,10 @@ test.skipIf(process.platform === 'win32')(
       writeFileSync(join(bin, opener), `#!/bin/sh\necho "$@" >> '${opened}'\n`, { mode: 0o755 });
     const openedUrls = () =>
       existsSync(opened) ? readFileSync(opened, 'utf8').split('\n').filter(Boolean) : [];
-    const env = { ...hostHome.env, PATH: `${bin}${delimiter}${hostHome.env.PATH ?? ''}` };
+    const env: NodeJS.ProcessEnv = {
+      ...hostHome.env,
+      PATH: `${bin}${delimiter}${hostHome.env.PATH ?? ''}`,
+    };
     const host = startHostProcess({ ...hostHome, env }, ['--port', String(port)]);
     hosts.push(host);
     (await host.confirmed()).control.close();
@@ -283,6 +285,7 @@ function stubDispatch(options: {
         startupCwd: '/tmp',
         clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
         brainHeader: GATEWAY_BRAIN_HEADER,
+        callerHeaders: { 'openknowledge-connection-type': 'cli' },
         fetch: async () => {
           throw options.errors[sends++] ?? options.errors.at(-1);
         },
@@ -439,7 +442,9 @@ test('the route the open-knowledge-cloud command loads words a lost device answe
 }, 120_000);
 
 test('every failed start on the command line route names the product it starts when the calling process names no channel', async () => {
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   for (const [name, value] of Object.entries({
     HOME: hostHome.home,
     USERPROFILE: hostHome.home,
@@ -625,7 +630,7 @@ test('a brain pinned by the environment reaches the background app when no brain
 
 test('an earlier OK_PROJECT pin alone is refused before the background app is reached, and a brain name or pin still routes', async () => {
   const routed: (string | undefined)[] = [];
-  const pinned = (env: Record<string, string>, project?: string) =>
+  const pinned = (env: NodeJS.ProcessEnv, project?: string) =>
     createBrainDispatcher({
       startupCwd: hostHome.home,
       home: hostHome.home,
@@ -725,8 +730,9 @@ test('the gateway route sends a pinned brain id to the background app under the 
     clientCwdHeader: GATEWAY_CLIENT_CWD_HEADER,
     brainHeader: GATEWAY_BRAIN_HEADER,
     brainIdHeader,
-    fetch: async (input) => {
-      const { headers } = input as Request;
+    callerHeaders: { 'openknowledge-connection-type': 'cli' },
+    fetch: async (input, init) => {
+      const { headers } = new Request(input, init);
       sent.push([headers.get('openknowledge-pinned-brain-id'), headers.get('x-ok-project-id')]);
       return new Response(JSON.stringify({ jsonrpc: '2.0', id: 1, result: { content: [] } }), {
         headers: { 'content-type': 'application/json' },

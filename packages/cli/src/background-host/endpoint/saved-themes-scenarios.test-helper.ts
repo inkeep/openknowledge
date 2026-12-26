@@ -1,3 +1,4 @@
+import { SavedThemeSchemeSchema } from '@inkeep/openknowledge-core';
 import {
   LOCAL_ENDPOINT_STATE_HEADER,
   LOCAL_ME_SETTINGS_THEMES_PATH,
@@ -63,16 +64,17 @@ export function heldOnThisComputer({
   return theme;
 }
 
-export const themeScheme = (name: string) => ({
-  name,
-  variant: 'dark',
-  palette: Object.fromEntries(
-    Array.from({ length: 16 }, (_, index) => [
-      `base${index.toString(16).padStart(2, '0').toUpperCase()}`,
-      '#112233',
-    ]),
-  ),
-});
+export const themeScheme = (name: string) =>
+  SavedThemeSchemeSchema.parse({
+    name,
+    variant: 'dark',
+    palette: Object.fromEntries(
+      Array.from({ length: 16 }, (_, index) => [
+        `base${index.toString(16).padStart(2, '0').toUpperCase()}`,
+        '#112233',
+      ]),
+    ),
+  });
 
 export const themeInput = (name: string) => ({
   schemaVersion: 1,

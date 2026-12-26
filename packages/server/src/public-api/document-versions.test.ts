@@ -129,6 +129,12 @@ function documentsApi(options: {
       idForPath: (name) => (name === 'alpha.md' ? parseDocId(ALPHA_ID) : undefined),
       pathForId: (id) => (id === ALPHA_ID ? storedDocumentPath('alpha.md') : undefined),
       folderGraph: () => [],
+      recordedTimes: () => ({
+        folders: new Map(),
+        documents: new Map(),
+        files: new Map(),
+        links: new Map(),
+      }),
     },
     documentItem: async (name) =>
       name === 'alpha.md'

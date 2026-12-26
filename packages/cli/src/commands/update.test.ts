@@ -64,6 +64,7 @@ test.each([
 ])('with the app closed, update %j says to open the app and run it again', async (args, again) => {
   const err: string[] = [];
   const command = cloudUpdateCommand({
+    version: '1.2.3',
     home: '/nowhere',
     out: () => undefined,
     err: (text) => err.push(text),
@@ -101,6 +102,7 @@ test.each([[[]], [['--check']]])(
       const out: string[] = [];
       const err: string[] = [];
       const command = cloudUpdateCommand({
+        version: '1.2.3',
         home: '/nowhere',
         out: (text) => out.push(text),
         err: (text) => err.push(text),
@@ -130,6 +132,7 @@ test('an app that did not answer in time keeps its own JSON code and says it may
   expect(text.err).toContain('openknowledge update --check');
   const out: string[] = [];
   const json = cloudUpdateCommand({
+    version: '1.2.3',
     home: '/nowhere',
     out: (line) => out.push(line),
     err: () => undefined,
@@ -155,6 +158,7 @@ test.each([
     expect(result.err).not.toMatch(/did not answer|Check for Updates/);
     const out: string[] = [];
     const json = cloudUpdateCommand({
+      version: '1.2.3',
       home: '/nowhere',
       out: (text) => out.push(text),
       err: () => undefined,
@@ -198,6 +202,7 @@ async function runSequence(
   const err: string[] = [];
   let requested = 0;
   const command = cloudUpdateCommand({
+    version: '1.2.3',
     home: '/nowhere',
     out: (text) => out.push(text),
     err: (text) => err.push(text),
@@ -287,7 +292,7 @@ test.each([
         exit: 69,
         requested: 0,
         out: '',
-        err: message + '\n',
+        err: `${message}\n`,
       });
     }
   },

@@ -91,7 +91,7 @@ function makeManager(
   checkProjectConfig: AcpThreadManagerOptions['checkProjectConfig'],
   agentId = 'claude-acp',
   version = '1.0.0',
-  extra: Partial<AcpThreadManagerOptions> = {},
+  extra: Pick<AcpThreadManagerOptions, 'trustAgentCwd'> = {},
 ): { manager: AcpThreadManager; record: string } {
   const localDir = tmp();
   const record = join(tmp(), 'agent-stdin.ndjson');

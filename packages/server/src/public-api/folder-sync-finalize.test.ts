@@ -5,7 +5,7 @@ import {
   FOLDER_SYNC_LIMITS,
   type FolderSyncOperation,
 } from '@inkeep/openknowledge-core/public-api';
-import { expect, onTestFinished, test, vi } from 'vitest';
+import { assert, expect, onTestFinished, test, vi } from 'vitest';
 import type { BrainActionAuthority } from '../brain-action-authority.ts';
 import { canonicalJson } from '../folder-sync/digest.ts';
 import {
@@ -38,7 +38,7 @@ function rootCreate(
   operationId: string,
   path: string,
   destinationPath: string = path,
-): FolderSyncOperation {
+): Extract<FolderSyncOperation, { kind: 'document_create' }> {
   return {
     operationId,
     kind: 'document_create',
@@ -396,7 +396,7 @@ test('concurrent finalizes of one staged batch share a single read of its pages 
   );
 });
 
-function worstCaseOperations(): FolderSyncOperation[] {
+function worstCaseOperations() {
   const path = `${'\u6587'.repeat(FOLDER_SYNC_LIMITS.pathLength - 3)}.md`;
   return Array.from({ length: FOLDER_SYNC_LIMITS.manifestProblems / 2 + 1 }, (_, index) =>
     rootCreate(
@@ -412,8 +412,9 @@ test('a refusal listing the most problems with the longest paths is remembered a
   expect(prepared.ok).toBe(false);
   if (prepared.ok) return;
   expect(prepared.problems).toHaveLength(FOLDER_SYNC_LIMITS.manifestProblems);
-  const path = operations[0]?.path ?? '';
-  expect(prepared.problems.every(({ detail }) => detail.includes(path))).toBe(true);
+  const firstOperation = operations[0];
+  assert(firstOperation);
+  expect(prepared.problems.every(({ detail }) => detail.includes(firstOperation.path))).toBe(true);
   const batch = stagedBatch(operations, { manifestHash: WRONG_HASH, pageSize: 10 });
   const { store, pageReads } = stagedStore([batch]);
   const finalize = finalizeRoute(store);
@@ -462,11 +463,13 @@ test.for([
   const finalize = finalizeRoute(store);
   const refused = await finalize(batch, batch.manifestHash);
   expect(refused.status).toBe(400);
-  if ('transition' in scenario) batch.state = scenario.transition;
-  const request = 'request' in scenario ? scenario.request : {};
+  if (scenario.transition !== undefined) batch.state = scenario.transition;
+  const request = scenario.request ?? {};
   const answer = await finalize(
     batch,
-    'manifestHash' in request ? request.manifestHash : batch.manifestHash,
+    'manifestHash' in request && typeof request.manifestHash === 'string'
+      ? request.manifestHash
+      : batch.manifestHash,
     request,
   );
   expect({ status: answer.status, code: JSON.parse(answer.text).code }).toEqual(scenario.expected);

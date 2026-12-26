@@ -1,6 +1,6 @@
 import type { SessionUpdate } from '@agentclientprotocol/sdk';
 import * as fc from 'fast-check';
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, assert, describe, expect, test, vi } from 'vitest';
 import fixture from '../../../../test-support/fixtures/codex-legacy-warning-envelopes.json' with {
   type: 'json',
 };
@@ -11,19 +11,62 @@ import {
 
 const PBT_NUM_RUNS = 200;
 
-const CODEX: CodexLegacyAgentIdentity = fixture.agents.codexRegistry;
+function agentNamed(name = 'codexRegistry'): CodexLegacyAgentIdentity {
+  const agent = Object.entries(fixture.agents).find(([key]) => key === name)?.[1];
+  assert(agent?.source === 'registry' || agent?.source === 'custom');
+  return { ...agent, source: agent.source };
+}
 
-const asUpdate = (value: unknown) => value as SessionUpdate;
+const CODEX = agentNamed();
 
-const agentNamed = (name: string | undefined): CodexLegacyAgentIdentity =>
-  name === undefined ? CODEX : (fixture.agents as Record<string, CodexLegacyAgentIdentity>)[name];
+type RecordedUpdate =
+  | (typeof fixture.candidates)[number]['update']
+  | (typeof fixture.negatives)[number]['update']
+  | (typeof fixture.neighbors)[keyof typeof fixture.neighbors]['update']
+  | (typeof fixture.ordinaryAnswer)['update']
+  | (typeof fixture.atomicity.multiParagraphWarning)['update'];
+
+function recordedUpdate(update: RecordedUpdate): SessionUpdate {
+  const { sessionUpdate } = update;
+  if (sessionUpdate === 'usage_update') {
+    assert('used' in update && typeof update.used === 'number' && typeof update.size === 'number');
+    return { ...update, sessionUpdate, used: update.used, size: update.size };
+  }
+
+  assert(
+    sessionUpdate === 'agent_message_chunk' ||
+      sessionUpdate === 'agent_thought_chunk' ||
+      sessionUpdate === 'user_message_chunk',
+  );
+  const content = update.content;
+  if (content?.type === 'image') {
+    assert(
+      'mimeType' in content &&
+        typeof content.mimeType === 'string' &&
+        typeof content.data === 'string',
+    );
+    return {
+      ...update,
+      sessionUpdate,
+      content: { ...content, type: content.type, mimeType: content.mimeType, data: content.data },
+    };
+  }
+  assert(content?.type === 'text' && typeof content.text === 'string');
+  return {
+    ...update,
+    sessionUpdate,
+    content: { ...content, type: content.type, text: content.text },
+  };
+}
 
 const WARNING_PREFIX = 'Warning: ';
 const CONFIG_WARNING_PREFIX = 'Config warning: ';
 const TERMINATOR = '\n\n';
 
-const candidateFrom = (text: string): SessionUpdate =>
-  asUpdate({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
+const candidateFrom = (text: string): SessionUpdate => ({
+  sessionUpdate: 'agent_message_chunk',
+  content: { type: 'text', text },
+});
 
 const HEADS = [
   CONFIG_WARNING_PREFIX,
@@ -42,16 +85,17 @@ describe('isCodexLegacyWarningUpdate — recorded producer envelopes', () => {
   test.each(fixture.candidates.map((c) => [c.name, c] as const))(
     'accepts %s',
     (_name, candidate) => {
-      expect(isCodexLegacyWarningUpdate(asUpdate(candidate.update), CODEX)).toBe(true);
+      expect(isCodexLegacyWarningUpdate(recordedUpdate(candidate.update), CODEX)).toBe(true);
     },
   );
 
   test('a config warning with internal detail paragraphs matches as ONE candidate', () => {
     const configWarning = fixture.candidates.find((c) => c.name === 'config-warning-with-details');
-    const text = configWarning?.update.content?.text ?? '';
+    assert(configWarning);
+    const text = configWarning.update.content.text;
 
     expect(text).toContain(`${TERMINATOR}-`);
-    expect(isCodexLegacyWarningUpdate(asUpdate(configWarning?.update), CODEX)).toBe(true);
+    expect(isCodexLegacyWarningUpdate(recordedUpdate(configWarning.update), CODEX)).toBe(true);
   });
 
   test('an internal blank line never turns a near miss into a match', () => {
@@ -71,23 +115,25 @@ describe('isCodexLegacyWarningUpdate — recorded producer envelopes', () => {
     const text = update.content.text;
 
     expect(text.split(TERMINATOR).length).toBeGreaterThan(2);
-    expect(isCodexLegacyWarningUpdate(asUpdate(update), CODEX)).toBe(expectCandidate);
+    expect(isCodexLegacyWarningUpdate(recordedUpdate(update), CODEX)).toBe(expectCandidate);
   });
 });
 
 describe('isCodexLegacyWarningUpdate — fails closed', () => {
   test.each(fixture.negatives.map((n) => [n.name, n] as const))('rejects %s', (_name, negative) => {
-    expect(isCodexLegacyWarningUpdate(asUpdate(negative.update), agentNamed(negative.agent))).toBe(
-      false,
-    );
+    expect(
+      isCodexLegacyWarningUpdate(recordedUpdate(negative.update), agentNamed(negative.agent)),
+    ).toBe(false);
   });
 
   test.each(Object.entries(fixture.neighbors))('rejects the %s neighbour event', (_name, event) => {
-    expect(isCodexLegacyWarningUpdate(asUpdate(event.update), CODEX)).toBe(false);
+    expect(isCodexLegacyWarningUpdate(recordedUpdate(event.update), CODEX)).toBe(false);
   });
 
   test('rejects an ordinary answer carrying an item id', () => {
-    expect(isCodexLegacyWarningUpdate(asUpdate(fixture.ordinaryAnswer.update), CODEX)).toBe(false);
+    expect(isCodexLegacyWarningUpdate(recordedUpdate(fixture.ordinaryAnswer.update), CODEX)).toBe(
+      false,
+    );
   });
 
   test.each([
@@ -102,11 +148,12 @@ describe('isCodexLegacyWarningUpdate — fails closed', () => {
     ['an array', ['msg_1']],
     ['NaN', Number.NaN],
   ])('rejects an otherwise exact envelope whose messageId is %s', (_label, messageId) => {
-    const update = asUpdate({
+    const update: SessionUpdate = {
       sessionUpdate: 'agent_message_chunk',
+      // @ts-expect-error -- the table deliberately sends non-string message IDs besides valid IDs.
       messageId,
       content: { type: 'text', text: `${WARNING_PREFIX}budget exceeded${TERMINATOR}` },
-    });
+    };
 
     expect(isCodexLegacyWarningUpdate(update, CODEX)).toBe(false);
   });
@@ -117,11 +164,11 @@ describe('isCodexLegacyWarningUpdate — fails closed', () => {
     expect(isCodexLegacyWarningUpdate(candidateFrom(text), CODEX)).toBe(true);
     expect(
       isCodexLegacyWarningUpdate(
-        asUpdate({
+        {
           sessionUpdate: 'agent_message_chunk',
           messageId: undefined,
           content: { type: 'text', text },
-        }),
+        },
         CODEX,
       ),
     ).toBe(true);
@@ -129,7 +176,7 @@ describe('isCodexLegacyWarningUpdate — fails closed', () => {
 
   test('rejects every candidate once the agent identity is missing', () => {
     for (const candidate of fixture.candidates) {
-      const update = asUpdate(candidate.update);
+      const update = recordedUpdate(candidate.update);
       expect(isCodexLegacyWarningUpdate(update, null)).toBe(false);
       expect(isCodexLegacyWarningUpdate(update, undefined)).toBe(false);
     }
@@ -153,17 +200,17 @@ describe('isCodexLegacyWarningUpdate — fails closed', () => {
     ).toBe(false);
     expect(
       isCodexLegacyWarningUpdate(
-        asUpdate({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: good } }),
+        { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: good } },
         CODEX,
       ),
     ).toBe(false);
     expect(
       isCodexLegacyWarningUpdate(
-        asUpdate({
+        {
           sessionUpdate: 'agent_message_chunk',
           messageId: 'msg_1',
           content: { type: 'text', text: good },
-        }),
+        },
         CODEX,
       ),
     ).toBe(false);
@@ -176,10 +223,8 @@ describe('isCodexLegacyWarningUpdate — properties', () => {
   test('is total over arbitrary inputs', () => {
     fc.assert(
       fc.property(fc.anything(), fc.anything(), (update, agent) => {
-        const verdict = isCodexLegacyWarningUpdate(
-          update as SessionUpdate,
-          agent as CodexLegacyAgentIdentity,
-        );
+        // @ts-expect-error -- arbitrary generated values exercise the predicate outside the wire types.
+        const verdict = isCodexLegacyWarningUpdate(update, agent);
         expect(typeof verdict).toBe('boolean');
       }),
       { numRuns: PBT_NUM_RUNS },
@@ -299,10 +344,10 @@ describe('isCodexLegacyWarningUpdate — no observability surface', () => {
     );
 
     for (const candidate of fixture.candidates) {
-      isCodexLegacyWarningUpdate(asUpdate(candidate.update), CODEX);
+      isCodexLegacyWarningUpdate(recordedUpdate(candidate.update), CODEX);
     }
     for (const negative of fixture.negatives) {
-      isCodexLegacyWarningUpdate(asUpdate(negative.update), agentNamed(negative.agent));
+      isCodexLegacyWarningUpdate(recordedUpdate(negative.update), agentNamed(negative.agent));
     }
 
     expect(fetchSpy).not.toHaveBeenCalled();

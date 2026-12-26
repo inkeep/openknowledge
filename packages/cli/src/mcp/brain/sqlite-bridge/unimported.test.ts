@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -114,7 +115,7 @@ test('a folder that is not a brain yet is never listed or started, and the agent
     brains: [],
     notices: expect.arrayContaining([notice('brains')]),
   });
-  expect(bridge.projects.notices()).toContain(notice('brains'));
+  expect(bridge.projects.notices?.()).toContain(notice('brains'));
   expect((await bridge.exec('ls')).isError).toBe(true);
   const named = await bridge.client.callTool({
     name: 'exec',
@@ -136,8 +137,9 @@ test('an existing unreadable locator is not offered as a new folder to import', 
   const f = await fixture();
   await writeFile(join(f.folder, '.openknowledge/local/project.json'), '{broken');
   const bridge = await f.connect();
+  assert(bridge.projects.current);
   expect(await bridge.projects.current()).toBeUndefined();
-  expect(await bridge.projects.list()).toEqual([]);
+  expect(await bridge.projects.list({ fresh: true })).toEqual([]);
   expect((await bridge.exec('ls')).isError).toBe(true);
   expect(f.starts).toHaveLength(0);
 });

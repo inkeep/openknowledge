@@ -1,3 +1,4 @@
+import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
   chmodSync,
@@ -155,12 +156,14 @@ const SHARED_KEPT =
   '~/.openknowledge/machine-id, ~/.openknowledge/skills-lock.json, ~/.openknowledge/local/installed-skills.json, ~/.openknowledge/local/skill-placements.json, ~/.openknowledge/local/skill-move-retained.json, ~/.openknowledge/local/server-authority.sqlite, ~/.openknowledge/local/server-authority.sqlite-journal, ~/.openknowledge/local/server-authority-leases, ~/.openknowledge/folders, shared by every channel';
 
 function stubDeps(over: Partial<RunRemovalDeps> = {}): RunRemovalDeps {
-  return {
+  const { scanProcesses, stopServer, ...shared } = over;
+  const deps: Omit<RunRemovalDeps, 'scanProcesses' | 'stopServer'> = {
     clearToken: async () => ({ touched: ['keychain', 'file'] }),
     clearHostSignIn: async () => ({ removed: 0 }),
-    stopServer: () => ({ stopped: 0, failed: [] }),
-    ...over,
+    ...shared,
   };
+  if (scanProcesses) return { ...deps, scanProcesses };
+  return { ...deps, stopServer: stopServer ?? (async () => ({ stopped: 0, failed: [] })) };
 }
 
 const SHIPPED_DISCOVERY_SKILL = readFileSync(
@@ -342,7 +345,7 @@ describe('buildUninstallPlan ordering', () => {
     expect(human).toContain('Remove ~/.cache/openknowledge/node-compile-cache');
 
     const json = removalPlanToJson(plan);
-    expect(json.mode).toBe('dry-run');
+    assert(json.mode === 'dry-run');
     expect(json.planned.map((item) => item.label)).toEqual(
       expect.arrayContaining([
         'Remove ~/.config/OpenKnowledge',
@@ -807,7 +810,9 @@ describe('runRemoval — uninstall end to end', () => {
     expect(outcome.failed).toEqual([]);
     expect(existsSync(log)).toBe(false);
     for (const path of kept) expect(readFileSync(path, 'utf8')).toBe(path);
-    expect(plan.ops.find((op) => op.path === root)?.label).toContain('~/.openknowledge-oss/brains');
+    expect(plan.ops.find((op) => 'path' in op && op.path === root)?.label).toContain(
+      '~/.openknowledge-oss/brains',
+    );
   });
 
   test('names the projects store an earlier version made as the one it keeps', () => {
@@ -817,9 +822,9 @@ describe('runRemoval — uninstall end to end', () => {
 
       const plan = buildUninstallPlan(baseInput(home));
 
-      expect(plan.ops.find((op) => op.path === join(home, '.openknowledge'))?.label).toContain(
-        'keeping ~/.openknowledge/skills and ~/.openknowledge/projects;',
-      );
+      expect(
+        plan.ops.find((op) => 'path' in op && op.path === join(home, '.openknowledge'))?.label,
+      ).toContain('keeping ~/.openknowledge/skills and ~/.openknowledge/projects;');
     } finally {
       rmSync(home, { recursive: true, force: true });
     }
@@ -834,7 +839,9 @@ describe('runRemoval — uninstall end to end', () => {
       write(backup, 'before the rebuild\n');
 
       const plan = buildUninstallPlan(baseInput(home));
-      expect(plan.ops.find((op) => op.path === join(home, '.openknowledge'))?.label).toContain(
+      expect(
+        plan.ops.find((op) => 'path' in op && op.path === join(home, '.openknowledge'))?.label,
+      ).toContain(
         'keeping ~/.openknowledge/skills, ~/.openknowledge/brains and ~/.openknowledge/backups;',
       );
       const outcome = await runRemoval(plan, stubDeps());
@@ -1412,7 +1419,7 @@ describe('runRemoval — uninstall end to end', () => {
       const outcome = await runRemoval(
         plan,
         stubDeps({
-          stopServer: () => ({ stopped: 0, failed: [{ pid: 4242, error: 'EPERM' }] }),
+          stopServer: async () => ({ stopped: 0, failed: [{ pid: 4242, error: 'EPERM' }] }),
         }),
       );
       const stop = outcome.results.find((r) => r.op.kind === 'stop-server');
@@ -1603,8 +1610,10 @@ describe('shadow repository cleanup', () => {
     expect.soft(outcome.failed).toEqual([]);
     expect.soft(result?.status).toBe('skipped');
     expect.soft(result?.detail).toBeTruthy();
+    const json = removalOutcomeToJson(outcome);
+    assert(json.mode === 'applied');
     expect
-      .soft(removalOutcomeToJson(outcome).skipped)
+      .soft(json.skipped)
       .toContainEqual(expect.objectContaining({ label: kept?.label, detail: result?.detail }));
     expect.soft(formatRemovalOutcome(outcome)).toContain(`Left in place: ${kept?.label}`);
     expect(existsSync(join(movedShadow, 'config'))).toBe(true);
@@ -1646,7 +1655,9 @@ describe('shadow repository cleanup', () => {
       const broken = join(home, 'broken-bin');
       mkdirSync(broken);
       writeFileSync(join(broken, 'git'), '#!/nonexistent/ok-test-interpreter\n', { mode: 0o755 });
-      onTestFinished(() => vi.unstubAllEnvs());
+      onTestFinished(() => {
+        vi.unstubAllEnvs();
+      });
       vi.stubEnv('PATH', `${broken}${delimiter}${process.env.PATH ?? ''}`);
 
       const ops = folderCleanupOps(brain, home);
@@ -2765,7 +2776,7 @@ describe('pi trust revocation surfaces through the removal plan', () => {
       const { results } = await runRemoval({ ops: [piOp(cwd, home)] }, stubDeps());
       expect(results[0]).toMatchObject({ status: 'removed' });
       expect(results[0]?.detail).toBeUndefined();
-      expect(probePiBridgeState(cwd, home).trust).toBe('untrusted');
+      expect(probePiBridgeState(cwd, home)).toHaveProperty('trust', 'untrusted');
     } finally {
       rmSync(cwd, { recursive: true, force: true });
       rmSync(home, { recursive: true, force: true });
@@ -2783,7 +2794,7 @@ describe('pi trust revocation surfaces through the removal plan', () => {
       expect(outcome.results[0]?.detail).toContain('folder trust');
       expect(outcome.results[0]?.detail).toContain(join(cwd, '.pi', 'extensions', 'theirs.ts'));
       expect(outcome.results[0]?.detail).toContain('will not revoke it on later cleanup runs');
-      expect(probePiBridgeState(cwd, home).trust).toBe('trusted');
+      expect(probePiBridgeState(cwd, home)).toHaveProperty('trust', 'trusted');
       expect(formatRemovalOutcome(outcome)).toContain('folder trust');
       const json = removalOutcomeToJson(outcome);
       expect(json.mode === 'applied' && json.removed[0]?.detail).toContain('folder trust');
@@ -3061,7 +3072,7 @@ describe('pi trust revocation surfaces through the removal plan', () => {
         writeFileSync(op.configPath, bridge);
         const retry = await runRemoval({ ops: folderCleanupOps(cwd, home) }, stubDeps());
         expect(retry.failed).toHaveLength(0);
-        expect(probePiBridgeState(cwd, home).trust).toBe('untrusted');
+        expect(probePiBridgeState(cwd, home)).toHaveProperty('trust', 'untrusted');
         expect(existsSync(op.configPath)).toBe(false);
         expect(existsSync(join(cwd, '.openknowledge'))).toBe(false);
       } finally {
@@ -3137,7 +3148,7 @@ describe('pi trust revocation surfaces through the removal plan', () => {
         const retry = await runRemoval({ ops: [op] }, stubDeps());
         expect(retry.failed).toHaveLength(0);
         expect(existsSync(op.configPath)).toBe(false);
-        expect(probePiBridgeState(cwd, home).trust).toBe('untrusted');
+        expect(probePiBridgeState(cwd, home)).toHaveProperty('trust', 'untrusted');
       } finally {
         chmodSync(extensions, 0o755);
         rmSync(cwd, { recursive: true, force: true });
@@ -3357,6 +3368,7 @@ describe('configuration repair guidance', () => {
         upsertEntry: (text) => ({ text, existed: false }),
         removeEntry: (text) => ({ text, existed: false }),
         removeEntryKey: (text) => ({ text, existed: false }),
+        renameEntry: (text) => ({ text, existed: false }),
       });
       const plan = { ops: [mcpOp(dir, 'codex', configPath)] };
       const outcome = await runRemoval(plan, stubDeps());
@@ -4424,7 +4436,7 @@ describe('uninstall owns only its own channel', () => {
     onTestFinished(() => rmSync(home, { recursive: true, force: true }));
     const keychain = fakeKeychain();
     const hostSignIn = keychain.store(currentDesktopProduct().hostSignInKeyringService);
-    let savedWhileStopping: unknown[] = [];
+    let savedWhileStopping: Awaited<ReturnType<typeof hostSignIn.list>> = [];
 
     const outcome = await runRemoval(
       buildUninstallPlan(baseInput(home, { markers: [], env: {} })),

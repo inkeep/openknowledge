@@ -5,7 +5,6 @@ import {
   FILE_SORT_FIELDS,
   publicApiContract,
 } from '@inkeep/openknowledge-core/public-api';
-import type { FileEntry } from '@inkeep/openknowledge-core/schemas/api';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { walkEverySort } from '../../../test-support/sort-walk.test-helper.ts';
 import {
@@ -14,6 +13,7 @@ import {
   createListingRevisionReader,
   type DownloadLink,
   type FileItemOptions,
+  type FileListItem,
   type FileListing,
   type FileListingAnswer,
   type FileListingOptions,
@@ -201,7 +201,7 @@ async function listPage(listing: FileListing, query: Partial<FileListingQuery> =
 }
 
 async function listAll(listing: FileListing, query: Partial<FileListingQuery> = {}) {
-  const items: FileEntry[] = [];
+  const items: FileListItem[] = [];
   let cursor: string | undefined;
   do {
     const answered = await listPage(listing, { ...query, cursor });
@@ -211,9 +211,9 @@ async function listAll(listing: FileListing, query: Partial<FileListingQuery> = 
   return items;
 }
 
-const pathsOf = (items: readonly FileEntry[]) => items.map((item) => item.path);
+const pathsOf = (items: readonly FileListItem[]) => items.map((item) => item.path);
 
-function itemAt(items: readonly FileEntry[], path: string): FileEntry {
+function itemAt(items: readonly FileListItem[], path: string): FileListItem {
   const found = items.find((item) => item.path === path);
   if (found === undefined) throw new Error(`nothing listed at ${path}`);
   return found;
@@ -412,7 +412,7 @@ describe('fileItemsOf', () => {
 
   test('a folder says whether it has children, and a link names what it reaches or null when broken', async () => {
     const items = await fileItemsOf(
-      { pageExists: () => false },
+      {},
       [
         folder('guides', true),
         folder('empty'),
@@ -447,7 +447,7 @@ describe('fileItemsOf', () => {
 
   test('items built for replies other than the file list leave out historyBytes even when the stored row has it', async () => {
     const items = await fileItemsOf(
-      { pageExists: () => false },
+      {},
       [page('notes.md', false, 40), asset('logo.png', { historyBytes: 7 })],
       false,
     );
@@ -461,17 +461,9 @@ describe('fileItemsOf', () => {
   test('download links fill link and expiresAt for complete assets only, null when none was made', async () => {
     const rows = [asset('logo.png'), asset('refused.png'), upload('going.png', 'uploading')];
 
-    const withLinks = await fileItemsOf(
-      { pageExists: () => false, downloadLinks: mintingLinks() },
-      rows,
-      true,
-    );
-    const withoutMinter = await fileItemsOf({ pageExists: () => false }, rows, true);
-    const notAsked = await fileItemsOf(
-      { pageExists: () => false, downloadLinks: mintingLinks() },
-      rows,
-      false,
-    );
+    const withLinks = await fileItemsOf({ downloadLinks: mintingLinks() }, rows, true);
+    const withoutMinter = await fileItemsOf({}, rows, true);
+    const notAsked = await fileItemsOf({ downloadLinks: mintingLinks() }, rows, false);
 
     expect(withLinks).toEqual([
       expect.objectContaining({
@@ -909,7 +901,6 @@ describe('createFileListing ETag', () => {
     const delayed = Promise.withResolvers<StoredFileTree>();
     let revision = 'old';
     const listing = createFileListing({
-      pageExists: () => false,
       revision: createListingRevisionReader(() => revision),
       namespace: {
         ...namespace,
@@ -1086,7 +1077,7 @@ describe('createFileListing whole listings on a host without a revision', () => 
     );
     return { paths, lags, asked, store, listing };
   }
-  const detailsOf = (items: readonly FileEntry[]) =>
+  const detailsOf = (items: readonly FileListItem[]) =>
     items.map((item) =>
       item.kind === 'document' ? [item.path, item.title, item.size, item.version] : item.kind,
     );
@@ -1368,7 +1359,6 @@ test('a folder chosen by path is listed as the folder its path resolved to, for 
     B: [asset('b')],
   };
   const listing = createFileListing({
-    pageExists: () => false,
     revision: createListingRevisionReader(() => 'one'),
     namespace: {
       resolveDirectory: async () => ({ folderId: 'A' }),

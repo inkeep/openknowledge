@@ -8,7 +8,7 @@ import {
 
 const operationId = '11111111-2222-4333-8444-555555555555';
 const payload = {
-  docId: 'doc',
+  documentId: 'doc_01jcx3r7m8e9fq2v5w6yz0abcd',
   target: { kind: 'document' },
   visibility: 'shared',
   body: 'hello',
@@ -19,7 +19,6 @@ describe('commentOperationTarget', () => {
     const target = commentOperationTarget({
       kind: 'create',
       operationId,
-      clientCreatedAt: 1,
       payload,
     });
     expect(isResourceId('commentThread', target.threadId)).toBe(true);
@@ -32,7 +31,6 @@ describe('commentOperationTarget', () => {
     const target = commentOperationTarget({
       kind: 'reply',
       operationId,
-      clientCreatedAt: 1,
       threadId: 'thread',
       payload: { body: 'b' },
     });
@@ -45,7 +43,6 @@ describe('commentOperationTarget', () => {
     const operation: CommentOperation = {
       kind: 'edit',
       operationId,
-      clientCreatedAt: 1,
       threadId: 'thread',
       messageId: 'message',
       payload: { body: 'b' },

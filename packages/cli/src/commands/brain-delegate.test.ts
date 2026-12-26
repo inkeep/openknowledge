@@ -354,7 +354,9 @@ describe('command ownership across CLI entry points', () => {
 
   test('the MCP launcher the app writes into AI tools invokes the main MCP command', async () => {
     vi.stubEnv(OK_CHANNEL_ENV, 'cloud');
-    onTestFinished(() => vi.unstubAllEnvs());
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const launchers = (['darwin', 'linux', 'win32'] as const)
       .map((platformName) => buildManagedServerEntry({ platformName }).args)
       .map((args) => String((args as unknown[]).at(-1)));

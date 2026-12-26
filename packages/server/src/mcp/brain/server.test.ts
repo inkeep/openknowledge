@@ -9,7 +9,6 @@ import type { ExecCallDeps, ExecCallOutcome, ExecQueue } from '../../bash/exec-c
 import { type OperationTracing, withOperationTracing } from '../../operation-tracing.ts';
 import { contentPathAdmission, snapshotServerContentScope } from '../../server-content-policy.ts';
 import { createSkillCatalog } from '../../skills-served/catalog.ts';
-import type { HistoryStore } from '../../storage/providers.ts';
 import { diskLinkFinder } from '../../symlink-finder.ts';
 import { generatedToolProcedures } from './generated/binding/brain-host.ts';
 import type { FederatedApiCall } from './generated/binding/types.ts';
@@ -84,7 +83,6 @@ test('cancelling the response stream aborts the command still running behind it'
   const response = await serve(request, body, {
     exec: deps,
     caller: brainCaller('principal-abort-test', {}),
-    history: {} as HistoryStore,
     version: '0.0.0',
   });
 
@@ -122,7 +120,6 @@ test('a brain tool call opens an mcp.tool span carrying the tool category', asyn
     serve(request, body, {
       exec: deps,
       caller: brainCaller('principal-tool-span-test', {}),
-      history: {} as HistoryStore,
       version: '0.0.0',
     }),
   );
@@ -180,7 +177,6 @@ test('skill and resource methods trace under their own rpc category', async () =
         {
           exec: { store } as unknown as ExecCallDeps,
           caller: brainCaller('principal-rpc-span-test', {}),
-          history: {} as HistoryStore,
           version: '0.0.0',
           skills: {
             projectId: '12345678-1234-4234-8234-123456789012',
@@ -237,7 +233,6 @@ async function callTool(
     exec,
     caller: brainCaller('principal-selector-test', {}),
     project,
-    history: {} as HistoryStore,
     version: '0.0.0',
   });
   return { text: await response.text(), ran: () => entered };
@@ -311,7 +306,6 @@ test.each([
     const response = await createBrainMcpFetch()(request, body, {
       exec: deps,
       caller: brainCaller('principal-trash-call', {}),
-      history: {} as HistoryStore,
       version: '0.0.0',
       v1: {
         projectId: 'project',
@@ -349,7 +343,6 @@ test('every brain tool, search included, carries the one shared brain selector',
   const response = await createBrainMcpFetch()(request, body, {
     exec: deps,
     caller: brainCaller('principal-selector-list', {}),
-    history: {} as HistoryStore,
     version: '0.0.0',
     v1: {
       projectId: 'project',
@@ -827,7 +820,7 @@ test.each([
   });
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', channel);
   const served = new Set(generatedToolProcedures());
-  for (const cloudIdentity of [true, false]) {
+  for (const cloudIdentity of [true, undefined] as const) {
     const { json } = await servedMcp(served, initialize, { cloudIdentity });
     expect(json).toMatchObject({ result: { serverInfo: { name } } });
   }

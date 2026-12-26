@@ -176,7 +176,9 @@ let releases: (() => void)[];
 beforeEach(() => {
   hostHome = createHostHome();
   writeFileSync(join(hostHome.home, LOCAL_HOST_SANDBOX_MARKER), '');
-  onTestFinished(() => vi.unstubAllEnvs());
+  onTestFinished(() => {
+    vi.unstubAllEnvs();
+  });
   vi.stubEnv('HOME', hostHome.home);
   vi.stubEnv('USERPROFILE', hostHome.home);
   vi.stubEnv(OK_CHANNEL_ENV, 'cloud');
@@ -379,7 +381,7 @@ function initializedFolder(name: string, notes: number): string {
 
 function importRecordOf(folder: string): LocalImportProgressRecord | null {
   const brain = discoverLocalBrains({ stateRoot: hostHome.paths.stateRoot }).find(
-    (entry) => entry.kind !== 'named' && entry.contentRoot === folder,
+    (entry) => entry.contentRoot === folder,
   );
   if (!brain) return null;
   const path = importProgressPath(brain.directory);
@@ -1106,6 +1108,7 @@ test.for([
   { description: 'a database-busy', alias: 'named', databaseBusy: true, namingReads: false },
 ] as const)(
   'startup holds at most one helper on the locator of $description imported folder',
+  { timeout: STARTUP_LOCATOR_TEST_MS },
   async ({ alias, databaseBusy, namingReads }, { task, signal }) => {
     const remaining = startupLocatorDeadline(signal);
     const wiki = await folderBrain('wiki', alias);
@@ -1302,7 +1305,6 @@ test.for([
         1,
       );
   },
-  STARTUP_LOCATOR_TEST_MS,
 );
 
 test('startup shows the stored brain name in the first menu after an unnamed imported folder returns', async () => {

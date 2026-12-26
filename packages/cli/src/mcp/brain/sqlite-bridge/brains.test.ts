@@ -97,7 +97,9 @@ test.each(['brains', 'projects'])(
     cleanups.push(() => rm(home, { recursive: true, force: true }));
     vi.stubEnv('HOME', home);
     vi.stubEnv(OK_TEST_STATE_ROOT_ENV, '');
-    cleanups.push(async () => vi.unstubAllEnvs());
+    cleanups.push(async () => {
+      vi.unstubAllEnvs();
+    });
     const stateRoot = openKnowledgeUserHomeDir();
     const alpha = await createLocalFolderBrain('alpha', { stateRoot, files: {} });
     if (store === 'projects') await rename(join(stateRoot, 'brains'), join(stateRoot, 'projects'));
@@ -144,7 +146,9 @@ test('a bridge started before the store moved opens a local brain from brains', 
   cleanups.push(() => rm(home, { recursive: true, force: true }));
   vi.stubEnv('HOME', home);
   vi.stubEnv(OK_TEST_STATE_ROOT_ENV, '');
-  cleanups.push(async () => vi.unstubAllEnvs());
+  cleanups.push(async () => {
+    vi.unstubAllEnvs();
+  });
   const stateRoot = openKnowledgeUserHomeDir();
   const alpha = await createLocalFolderBrain('alpha', { stateRoot, files: {} });
   await rename(join(stateRoot, 'brains'), join(stateRoot, 'projects'));
@@ -258,6 +262,7 @@ async function brainsIn(options: {
       return folder === undefined ? wine : { ...wine, folder };
     },
     notice: () => undefined,
+    signedOutHint: 'Sign in to Cloud.',
     complete: () => listed,
     settled: () => (listed ? { reach: 'online' } : undefined),
     committed: () => (listed ? [wine] : []),
@@ -333,7 +338,9 @@ test('the default stdio fallback carries the retired channel through the first e
   vi.stubEnv('USERPROFILE', home);
   vi.stubEnv(OK_TEST_STATE_ROOT_ENV, '');
   vi.stubEnv('OK_CHANNEL', 'beta');
-  cleanups.push(async () => vi.unstubAllEnvs());
+  cleanups.push(async () => {
+    vi.unstubAllEnvs();
+  });
   const brains = createSqliteBrains({ startupCwd: home });
   cleanups.push(() => brains.close());
   expect(await brains.list({ fresh: true })).toEqual([]);

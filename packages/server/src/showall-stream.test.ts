@@ -1,7 +1,7 @@
 import { chmodSync, mkdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { ASSET_EXTENSIONS, type DocumentListEntry } from '@inkeep/openknowledge-core';
-import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
+import { ASSET_EXTENSIONS, type KnownDocumentListEntry } from '@inkeep/openknowledge-core';
+import { afterAll, afterEach, assert, describe, expect, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../test-support/temp-dir.test-helper.ts';
 import { createContentFilter, createContentFilterAsync } from './content-filter.ts';
 import { getLogger } from './logger.ts';
@@ -44,9 +44,9 @@ function streamOptsFor(dir: string, maxEntries: number): StreamShowAllOpts {
 }
 
 async function drain(
-  gen: AsyncGenerator<DocumentListEntry, { truncated: boolean }, void>,
-): Promise<{ entries: DocumentListEntry[]; truncated: boolean }> {
-  const entries: DocumentListEntry[] = [];
+  gen: AsyncGenerator<KnownDocumentListEntry, { truncated: boolean }, void>,
+): Promise<{ entries: KnownDocumentListEntry[]; truncated: boolean }> {
+  const entries: KnownDocumentListEntry[] = [];
   let next = await gen.next();
   while (!next.done) {
     entries.push(next.value);
@@ -62,7 +62,7 @@ describe('streamShowAllEntries — buffered-walk equivalence (PRD-6856)', () => 
     const dir = makeNestedFixture();
     const CAP = 50_000;
 
-    const buffered: DocumentListEntry[] = [];
+    const buffered: KnownDocumentListEntry[] = [];
     await walkContentDirForShowAll({ ...streamOptsFor(dir, CAP), documents: buffered });
 
     const streamed = await drain(streamShowAllEntries(streamOptsFor(dir, CAP)));
@@ -149,8 +149,10 @@ describe('streamShowAllEntries — abort + laziness', () => {
   });
 });
 
-function entryPath(e: DocumentListEntry): string {
-  return e.kind === 'document' ? e.documentPath : e.path;
+function entryPath(e: KnownDocumentListEntry): string {
+  if (e.kind !== 'document') return e.path;
+  assert(e.documentPath !== undefined);
+  return e.documentPath;
 }
 
 describe('streamShowAllEntries — ignore rules', () => {
@@ -289,7 +291,7 @@ describe('streamShowAllEntries — level-order emission (PRD-6858)', () => {
     const docs = entries.filter((e) => e.kind === 'document');
     expect(
       docs
-        .map((doc) => ({ documentPath: doc.documentPath, docExt: doc.docExt, size: doc.size }))
+        .map((doc) => ({ documentPath: entryPath(doc), docExt: doc.docExt, size: doc.size }))
         .toSorted((a, b) => a.documentPath.localeCompare(b.documentPath)),
     ).toEqual([
       { documentPath: 'bar.mdx', docExt: '.mdx', size: Buffer.byteLength('# Bar\n') },
@@ -317,7 +319,7 @@ describe('streamShowAllEntries — level-order emission (PRD-6858)', () => {
     expect(truncated).toBe(false);
 
     const docs = entries.filter((e) => e.kind === 'document');
-    expect(docs.map((doc) => ({ documentPath: doc.documentPath, docExt: doc.docExt }))).toEqual([
+    expect(docs.map((doc) => ({ documentPath: entryPath(doc), docExt: doc.docExt }))).toEqual([
       { documentPath: 'foo.md', docExt: '.md' },
     ]);
   });
@@ -437,7 +439,7 @@ describe('streamShowAllEntries — symlinked directories', () => {
     return dir;
   }
 
-  function pathsOf(entries: DocumentListEntry[]): string[] {
+  function pathsOf(entries: KnownDocumentListEntry[]): string[] {
     return entries.map((e) =>
       e.kind === 'folder' ? (e.path ?? '') : (e.documentPath ?? e.path ?? ''),
     );

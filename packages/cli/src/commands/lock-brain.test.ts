@@ -88,7 +88,7 @@ test("skills import names the lock's brain and a different server refuses the im
   await skillsCommand().parseAsync(args, { from: 'user' });
   expect(process.exitCode, stderr.mock.calls.map(([line]) => line).join('')).toBe(0);
   expect(stdout.mock.calls.map(([line]) => line).join('')).toContain('Imported');
-  assert.isString(importedPath);
+  assert(typeof importedPath === 'string');
   expect(await own.host.settleProjection(5000)).toBe(true);
   expect(readFileSync(join(own.folder, importedPath), 'utf8')).toBe(skill);
   expect(existsSync(join(other.folder, importedPath))).toBe(false);
@@ -163,6 +163,7 @@ test('the gateway probe names the selected brain even when the lock names anothe
     try {
       const [target] = await brains.list();
       return await brains.call(target, {
+        client: undefined,
         tool: 'exec',
         readOnly: true,
         arguments: { command: 'cat hello.md' },
