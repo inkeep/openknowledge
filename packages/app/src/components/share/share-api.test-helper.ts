@@ -518,7 +518,7 @@ export function fakeShareApi({
               userId: member.userId,
               authority,
               recordedRoles: [],
-              seated: true,
+              standing: 'seated',
               membershipChangeUnsettled: false,
             });
             return {

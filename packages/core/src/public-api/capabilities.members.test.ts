@@ -73,7 +73,7 @@ function workspaceAnswer(
     userId,
     authority,
     recordedRoles: [],
-    seated,
+    standing: seated ? 'seated' : 'departed',
     membershipChangeUnsettled,
   });
 }
@@ -193,7 +193,7 @@ describe('what a workspace owner or administrator can do to each person in the m
       userId: 'gone',
       authority: ADMIN_AUTHORITY,
       recordedRoles: ['owner'],
-      seated: false,
+      standing: 'departed',
       membershipChangeUnsettled: false,
     });
     expect(decision(removedOwner.capabilities).capabilityReasons).toEqual({
@@ -472,7 +472,7 @@ describe('the refusals each member route publishes are the ones its rules can gi
     for (const roster of [TWO_OWNERS, ONE_OWNER, ADMIN_CALLER])
       for (const authority of [OWNER_AUTHORITY, ADMIN_AUTHORITY, NO_AUTHORITY])
         for (const userId of ['me', 'partner', 'olu', 'ada', 'mo', 'gone', 'newcomer'])
-          for (const seated of [true, false])
+          for (const standing of ['seated', 'account_deactivated', 'departed'] as const)
             for (const recordedRoles of [[], ['owner']] as const)
               for (const change of workspaceChanges) {
                 const denial = workspaceMemberChangeDenial(
@@ -482,7 +482,7 @@ describe('the refusals each member route publishes are the ones its rules can gi
                     userId,
                     authority,
                     recordedRoles,
-                    seated,
+                    standing,
                     membershipChangeUnsettled: false,
                   },
                   change,

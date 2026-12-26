@@ -304,7 +304,7 @@ test('a person removed in Workspace settings is no longer offered for mentions i
       workspaceId: 'workspace',
     }),
   );
-  await removal.mutate({ userId: shelby.userId, name: shelby.displayName });
+  await removal.mutate({ userId: shelby.userId, name: shelby.displayName, removedAt: null });
 
   showBrain();
   expect(await loadMentionPeople()).toEqual([ada]);

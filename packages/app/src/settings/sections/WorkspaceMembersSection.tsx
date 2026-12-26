@@ -649,11 +649,7 @@ function MembersTable({
             />
           ))}
           {shownDeactivated.map((member) => (
-            <DeactivatedMemberRow
-              key={member.user.id}
-              member={member}
-              inviteAgain={controls.inviteAgain}
-            />
+            <DeactivatedMemberRow key={member.user.id} member={member} controls={controls} />
           ))}
         </TableBody>
       </SettingsMembersTable>
@@ -663,12 +659,14 @@ function MembersTable({
 
 function DeactivatedMemberRow({
   member,
-  inviteAgain,
+  controls,
 }: {
   readonly member: WorkspaceMember;
-  readonly inviteAgain: MemberControls['inviteAgain'];
+  readonly controls: MemberControls;
 }) {
   const trigger = useRef<HTMLButtonElement>(null);
+  const canRemove = can(readMemberCapabilities(member.capabilities), 'remove');
+  const { inviteAgain } = controls;
   return (
     <TableRow noHover>
       <SettingsMembersTablePerson member={member.user} deactivated />
@@ -677,9 +675,11 @@ function DeactivatedMemberRow({
         <MemberActions
           name={member.user.name || member.user.email}
           trigger={trigger}
-          remove={null}
+          remove={canRemove ? () => controls.remove(member, trigger.current) : null}
           leave={null}
-          inviteAgain={inviteAgain === null ? null : () => inviteAgain(member, trigger.current)}
+          inviteAgain={
+            canRemove || inviteAgain === null ? null : () => inviteAgain(member, trigger.current)
+          }
         />
       </TableCell>
     </TableRow>
@@ -1330,7 +1330,13 @@ function MemberRemovalConfirmation({
           pendingAction={t`Removing`}
           destructive
           failure={failure()}
-          onConfirm={() => removal.mutate({ userId: request.target.user.id, name })}
+          onConfirm={() =>
+            removal.mutate({
+              userId: request.target.user.id,
+              name,
+              removedAt: request.target.removedAt,
+            })
+          }
           finalFocus={finalFocus}
         />
       ) : (

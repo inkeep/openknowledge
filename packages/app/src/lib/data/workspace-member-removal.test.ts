@@ -23,16 +23,18 @@ const SCOPE = { layer: 'workspace', accountId: 'usr_owner', workspaceId: 'acme' 
 const neverArrives: Answer = () => {
   throw new TypeError('fetch failed');
 };
+const DEACTIVATED_AT = '2026-11-01T09:00:00.000Z';
+const REMOVED_AT = '2026-11-02T09:00:00.000Z';
 const readBackAs =
-  (status: 'active' | 'removed'): Answer =>
+  (status: 'active' | 'removed', removedAt = status === 'active' ? null : REMOVED_AT): Answer =>
   () =>
-    Response.json({ status });
+    Response.json({ status, removedAt });
 const notFound =
   (message: string, resource?: 'member' | 'workspace'): Answer =>
   () =>
     publicApiError(404, 'NOT_FOUND', message, resource === undefined ? undefined : { resource });
 
-async function endOfRemoval(remove: Answer, readBack: Answer) {
+async function endOfRemoval(remove: Answer, readBack: Answer, removedAt: string | null) {
   const methods: string[] = [];
   const api = createPublicApiClient({
     connection: { connectionType: 'browser' },
@@ -48,7 +50,7 @@ async function endOfRemoval(remove: Answer, readBack: Answer) {
     new QueryClient(),
     workspaceActionOptions({ accountApi: api, brainApi: () => api }, memberRemoval, SCOPE),
   );
-  const end = await removal.mutate({ userId: 'user_priya', name: 'Priya Rao' }).then(
+  const end = await removal.mutate({ userId: 'user_priya', name: 'Priya Rao', removedAt }).then(
     () => 'removed',
     (error: unknown) => {
       if (error instanceof WorkspaceActionError) return error.failure.kind;
@@ -58,7 +60,14 @@ async function endOfRemoval(remove: Answer, readBack: Answer) {
   return { end, methods };
 }
 
-test.each([
+test.each<{
+  readonly when: string;
+  readonly removedAt?: string;
+  readonly remove: Answer;
+  readonly readBack: Answer;
+  readonly end: string;
+  readonly methods: readonly string[];
+}>([
   {
     when: 'its answer never arrived and the person reads back as removed',
     remove: neverArrives,
@@ -69,6 +78,22 @@ test.each([
   {
     when: 'it was answered 503 under a code this build does not know and the person reads back as removed',
     remove: () => publicApiError(503, 'A_CODE_THIS_BUILD_DOES_NOT_KNOW', 'Try again later.'),
+    readBack: readBackAs('removed'),
+    end: 'removed',
+    methods: ['DELETE', 'GET'],
+  },
+  {
+    when: 'its answer never arrived and someone deactivated before reads back as they were',
+    removedAt: DEACTIVATED_AT,
+    remove: neverArrives,
+    readBack: readBackAs('removed', DEACTIVATED_AT),
+    end: 'unanswered',
+    methods: ['DELETE', 'GET'],
+  },
+  {
+    when: 'its answer never arrived and someone deactivated before reads back as removed since',
+    removedAt: DEACTIVATED_AT,
+    remove: neverArrives,
     readBack: readBackAs('removed'),
     end: 'removed',
     methods: ['DELETE', 'GET'],
@@ -108,6 +133,6 @@ test.each([
     end: 'failed',
     methods: ['DELETE'],
   },
-])('a removal ends $end when $when', async ({ remove, readBack, end, methods }) => {
-  expect(await endOfRemoval(remove, readBack)).toEqual({ end, methods });
+])('a removal ends $end when $when', async ({ removedAt, remove, readBack, end, methods }) => {
+  expect(await endOfRemoval(remove, readBack, removedAt ?? null)).toEqual({ end, methods });
 });

@@ -161,7 +161,17 @@ type SettingsApiMemberSeed = Omit<
     readonly updatedAt?: string | null;
     readonly decisions?: MemberRowDecisions;
     readonly ownsAlone?: readonly SoleOwnedBrain[];
+    readonly holdsSeat?: boolean;
   };
+
+function memberStanding({
+  status,
+  holdsSeat,
+}: Pick<SettingsApiMemberSeed, 'status' | 'holdsSeat'>) {
+  if (status === 'active') return 'seated';
+  return holdsSeat ? 'account_deactivated' : 'departed';
+}
+
 type WorkspaceInvitation = Extract<
   PublicApiOutputs['workspaces']['invitations']['list']['items'][number],
   { readonly kind: 'workspace' }
@@ -1468,7 +1478,7 @@ function workspaceRoster(
   callerRole: string,
 ): WorkspaceRosterEntry[] {
   const listed = members.flatMap((person) =>
-    person.status === 'active'
+    memberStanding(person) !== 'departed'
       ? rolesOf(person.role).map((role) => ({ userId: person.userId, role }))
       : [],
   );
@@ -1502,7 +1512,7 @@ function memberRows(
         userId: person.userId,
         authority,
         recordedRoles: rolesOf(person.role),
-        seated: person.status === 'active',
+        standing: memberStanding(person),
         membershipChangeUnsettled,
       });
       return {
@@ -2520,7 +2530,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
               ...caller,
               userId,
               recordedRoles: rolesOf(person.role),
-              seated: person.status === 'active',
+              standing: memberStanding(person),
             },
             change,
           );
@@ -3465,7 +3475,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
         );
         if (person === undefined)
           return refusal(operation, 'NOT_FOUND', 'Workspace member not found');
-        if (person.status === 'removed')
+        if (memberStanding(person) === 'departed')
           return ok({ ...memberRowOf(workspace, person.userId), takenOverBrains: [] });
         const takeOver = decideSoleOwnedBrains({
           soleOwned: person.ownsAlone ?? [],
@@ -3482,6 +3492,7 @@ export function installSettingsApi(options: SettingsApiOptions = {}): SettingsAp
           ...current,
           status: 'removed',
           removedAt: new Date().toISOString(),
+          holdsSeat: false,
           ownsAlone: [],
         }));
         fake.invitations.set(

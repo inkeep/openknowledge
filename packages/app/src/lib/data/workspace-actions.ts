@@ -410,6 +410,7 @@ export const invitationRevocation: WorkspaceActionDefinition<
 export interface MemberTarget {
   readonly userId: string;
   readonly name: string;
+  readonly removedAt: string | null;
 }
 
 export type TakenOverBrains =
@@ -422,10 +423,13 @@ class WorkspaceMemberGoneError extends Error {
 async function readRemovalTarget(
   host: SettingsWriteClients,
   target: { readonly workspaceId: string; readonly userId: string },
+  removedAtBefore: string | null,
 ): Promise<'removed' | 'present' | 'absent' | 'unread'> {
   try {
     const person = await host.accountApi.workspaces.members.get(target);
-    return person.status === 'removed' ? 'removed' : 'present';
+    return person.status === 'removed' && person.removedAt !== removedAtBefore
+      ? 'removed'
+      : 'present';
   } catch (error) {
     return scopeNotFoundResource(error) === 'member' ? 'absent' : 'unread';
   }
@@ -438,14 +442,14 @@ export const memberRemoval: WorkspaceActionDefinition<
 > = {
   action: 'workspaces.members.remove',
   staleReads: (scope) => [membersRead(scope), rosterRead(scope), invitationsRead(scope)],
-  send: async (host, scope, { userId }) => {
+  send: async (host, scope, { userId, removedAt }) => {
     const target = { workspaceId: scope.workspaceId, userId };
     try {
       const result = await host.accountApi.workspaces.members.remove(target);
       return result.takenOverBrains;
     } catch (error) {
       if (publicApiChangeMayHaveApplied(classifyPublicApiError(error))) {
-        if ((await readRemovalTarget(host, target)) === 'removed') return [];
+        if ((await readRemovalTarget(host, target, removedAt)) === 'removed') return [];
         throw error;
       }
       const resource = scopeNotFoundResource(error);
@@ -453,7 +457,7 @@ export const memberRemoval: WorkspaceActionDefinition<
         resource === 'member' ||
         (resource === undefined &&
           isPublicApiResourceMissing(error) &&
-          (await readRemovalTarget(host, target)) === 'absent')
+          (await readRemovalTarget(host, target, removedAt)) === 'absent')
       )
         throw new WorkspaceMemberGoneError('The person has no membership in this workspace.', {
           cause: error,
@@ -469,6 +473,11 @@ export const memberRemoval: WorkspaceActionDefinition<
 
 type WorkspaceMemberPage = PublicApiOutputs['workspaces']['members']['list'];
 
+const REMOVED_MEMBER_CAPABILITIES: WorkspaceMemberPage['items'][number]['capabilities'] = {
+  changeRole: { allowed: false, reasons: ['member_removed'], assignableRoles: [] },
+  remove: { allowed: false, reasons: ['member_removed'] },
+};
+
 async function listRemovedMember(
   client: QueryClient,
   scope: WorkspaceScope,
@@ -482,8 +491,14 @@ async function listRemovedMember(
   await patchCachedReads<WorkspaceMemberPage>(client, rosterRead(scope), (listed) => ({
     ...listed,
     items: listed.items.map((person) =>
-      person.user.id === userId && person.status === 'active'
-        ? { ...person, status: 'removed' as const, removedAt, updatedAt: removedAt }
+      person.user.id === userId
+        ? {
+            ...person,
+            status: 'removed' as const,
+            removedAt,
+            updatedAt: removedAt,
+            capabilities: REMOVED_MEMBER_CAPABILITIES,
+          }
         : person,
     ),
   }));
