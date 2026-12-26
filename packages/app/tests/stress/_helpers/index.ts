@@ -24,7 +24,6 @@ export {
   waitForPmCaretAt,
   waitForPmSelectionInNode,
 } from './editor-state.ts';
-export { filterCriticalErrors, type LogEntry } from './error-filters.ts';
 export { answerExampleSite } from './example-site.ts';
 export {
   type ExternalLinkCue,
