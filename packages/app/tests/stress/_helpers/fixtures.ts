@@ -7,7 +7,6 @@ import { uploadOverV1, type V1UploadTarget } from '../../../../server/src/v1-upl
 import { listedDocumentNames, readBrainListing } from '../../brain-listing.test-helper.ts';
 import { writeDocumentAt } from '../../write-document.test-helper.ts';
 import { resetContentToFixtureBaseline } from './content-reset.ts';
-import { coverageFixture, type E2eCoverage } from './e2e-coverage/e2e-coverage.ts';
 import { gotoWhileLoadProgresses, requireDeadlineAt } from './load-progress.ts';
 import {
   type ProductionShellStartup,
@@ -185,7 +184,6 @@ type WorkerFixtures = {
 type TestFixtures = {
   api: ApiHelpers;
   workerContent: Pick<ReturnType<typeof observeWorkerContentRequests>, 'watchRequestContext'>;
-  e2eCoverage: E2eCoverage;
 };
 
 export { WORKER_SERVER_BUDGET_RESERVES, WORKER_SERVER_BUDGET_TOTAL_MS };
@@ -496,9 +494,8 @@ export interface StartedWorkerServer {
 
 export const test = base.extend<TestFixtures, WorkerFixtures>({
   workerServerEnv: [{}, { scope: 'worker', option: true }],
-  e2eCoverage: [coverageFixture, { auto: true }],
   workerContent: [
-    async ({ workerServer, browser, e2eCoverage: _coverage }, use) => {
+    async ({ workerServer, browser }, use) => {
       const tracker = trackWorkerContent(workerServer.contentDir);
       if (workerServer.port === 0) {
         await use({ watchRequestContext: () => {} });
@@ -551,12 +548,6 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   request: async ({ request, workerContent }, use) => {
     workerContent.watchRequestContext(request);
     await use(request);
-  },
-  page: async ({ page, e2eCoverage }, use) => {
-    e2eCoverage.watchContext(page.context());
-    await e2eCoverage.watchPage(page);
-    await use(page);
-    await e2eCoverage.collectPage(page);
   },
   workerServer: [
     async ({ workerServerEnv, browser }, use, workerInfo) => {

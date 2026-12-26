@@ -26,7 +26,7 @@
     "i18n:compile": "node scripts/compile-i18n-catalogs.ts",
     "lint": "biome check .",
     "format": "biome check --write .",
-    "test": "vitest run --config vitest.config.ts src/ tests/free-port.test.ts tests/temp-dir.test.ts tests/with-cleanup.test.ts tests/disk-content.test.ts tests/perf/fixtures/ tests/perf/lib/ tests/perf/probes/ tests/perf/profile.test.ts tests/stress/oracle-e-expectations.test.ts tests/stress/_helpers/e2e-coverage/",
+    "test": "vitest run --config vitest.config.ts src/ tests/free-port.test.ts tests/temp-dir.test.ts tests/with-cleanup.test.ts tests/disk-content.test.ts tests/perf/fixtures/ tests/perf/lib/ tests/perf/probes/ tests/perf/profile.test.ts tests/stress/oracle-e-expectations.test.ts",
     "test:browser": "vitest run --config vitest.browser.config.ts",
     "test:browser:share": "vitest run --config vitest.browser.config.ts --shard=$OK_TEST_SHARE ${OK_TEST_WORKERS:+--maxWorkers=$OK_TEST_WORKERS}",
     "test:node": "vitest run --config vitest.node.config.ts",

@@ -15,8 +15,6 @@ import svgr from 'vite-plugin-svgr';
 import { z } from 'zod';
 import { injectAppVersionEnv } from './src/build/app-version';
 import { chromeTokensVitePlugin } from './src/build/chrome-tokens-vite-plugin';
-import { e2eCoverageDir } from './src/build/e2e-coverage-contract';
-import { e2eCoveragePlugin } from './src/build/e2e-coverage-plugin';
 import { excalidrawSubsetWorkerPlugin } from './src/build/excalidraw-subset-worker-plugin';
 import { mermaidLayoutPlugin } from './src/build/mermaid-layout-plugin.ts';
 import { prepaintScriptPlugin } from './src/build/prepaint-script-plugin';
@@ -113,14 +111,7 @@ const baseConfig = (rendererPlugins: PluginOption[]): UserConfig => ({
     ...rendererPlugins,
     startupChunkSizePlugin({ limitKb: 1500 }),
     excalidrawSubsetWorkerPlugin(),
-    ...(startupRequest === undefined
-      ? []
-      : [
-          testServerStartupPlugin(startupRequest),
-          ...(e2eCoverageDir(process.env) === undefined
-            ? []
-            : [e2eCoveragePlugin(join(import.meta.dirname, '../..'))]),
-        ]),
+    ...(startupRequest === undefined ? [] : [testServerStartupPlugin(startupRequest)]),
   ],
   worker: {
     plugins: () => [workerDomFreeParserPlugin()],
