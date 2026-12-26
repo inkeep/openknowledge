@@ -116,10 +116,14 @@ test('what a person types in both editors, blank lines and a half-written compon
   await test.step('typing beside and inside the component in the visual editor', async () => {
     await showVisual(page);
     await expect.poll(() => blankParagraphs(page)).toBe(9);
-    const component = await visualEditor(page).locator('.cm-editor').elementHandle();
+    const component = visualEditor(page).locator('[data-jsx-component]:has(.cm-editor)');
+    const original = await component.elementHandle();
     await placeCaretAtEndOfText(page, 'Below.');
-    await page.keyboard.type(' Typed beside it.');
-    expect(await component?.evaluate((drawn) => drawn.isConnected)).toBe(true);
+    for (const letter of ' Typed beside it.') {
+      await page.keyboard.type(letter);
+      const kept = await component.evaluateAll(([block], before) => block === before, original);
+      expect(kept).toBe(true);
+    }
     await visualEditor(page).locator('.cm-line', { hasText: 'Step body.' }).click();
     await page.keyboard.press('End');
     await page.keyboard.type(' Typed in it.');
