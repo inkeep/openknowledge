@@ -88,6 +88,14 @@ def main():
         sys.stdout.flush()
 `;
 
+function artifact<T>(build: () => T) {
+  let bytes: T | undefined;
+  return () => {
+    bytes ??= build();
+    return bytes;
+  };
+}
+
 function tarball(root: string, label: string, files: Record<string, string>, top: string): Buffer {
   const tree = join(root, label);
   for (const [path, body] of Object.entries(files)) {
@@ -165,31 +173,37 @@ export async function withHeldInstallRegistry(
       bin: { [AGENT_NAME]: 'agent.js' },
       dependencies: { [DEPENDENCY_NAME]: VERSION },
     };
-    const agentTarball = tarball(
-      sources,
-      'npm-agent',
-      {
-        'package.json': JSON.stringify({ name: AGENT_NAME, version: VERSION, ...agentManifest }),
-        'agent.js': `#!/usr/bin/env node\n${NODE_ACP_AGENT}`,
-      },
-      'package',
+    const agentTarball = artifact(() =>
+      tarball(
+        sources,
+        'npm-agent',
+        {
+          'package.json': JSON.stringify({ name: AGENT_NAME, version: VERSION, ...agentManifest }),
+          'agent.js': `#!/usr/bin/env node\n${NODE_ACP_AGENT}`,
+        },
+        'package',
+      ),
     );
-    const dependencyTarball = tarball(
-      sources,
-      'npm-dependency',
-      {
-        'package.json': JSON.stringify({ name: DEPENDENCY_NAME, version: VERSION }),
-        'index.js': 'module.exports = 1;\n',
-      },
-      'package',
+    const dependencyTarball = artifact(() =>
+      tarball(
+        sources,
+        'npm-dependency',
+        {
+          'package.json': JSON.stringify({ name: DEPENDENCY_NAME, version: VERSION }),
+          'index.js': 'module.exports = 1;\n',
+        },
+        'package',
+      ),
     );
-    const binaryArchive = tarball(
-      sources,
-      'binary',
-      { 'bin/agent': `#!/usr/bin/env node\n${NODE_ACP_AGENT}` },
-      'agent',
+    const binaryArchive = artifact(() =>
+      tarball(
+        sources,
+        'binary',
+        { 'bin/agent': `#!/usr/bin/env node\n${NODE_ACP_AGENT}` },
+        'agent',
+      ),
     );
-    const wheelBytes = await wheel();
+    const wheelBytes = artifact(wheel);
 
     const openers: Array<() => void> = [];
     const gate = (): { open: () => void; opened: Promise<void> } => {
@@ -233,7 +247,7 @@ export async function withHeldInstallRegistry(
     };
     release('npm-package');
 
-    const server = createServer((req, res) => {
+    const server = createServer(async (req, res) => {
       const path = decodeURIComponent(req.url ?? '/');
       const host = req.headers.host ?? '127.0.0.1';
       const send = (bytes: Buffer, contentType: string): void => {
@@ -267,7 +281,7 @@ export async function withHeldInstallRegistry(
       };
       if (path === `/${AGENT_NAME}`) {
         send(
-          Buffer.from(packument(host, AGENT_NAME, agentTarball, agentManifest, PUBLISHED)),
+          Buffer.from(packument(host, AGENT_NAME, agentTarball(), agentManifest, PUBLISHED)),
           'application/json',
         );
       } else if (path === `/${DEPENDENCY_NAME}`) {
@@ -276,7 +290,7 @@ export async function withHeldInstallRegistry(
             packument(
               host,
               DEPENDENCY_NAME,
-              dependencyTarball,
+              dependencyTarball(),
               dependencyDeprecated === undefined ? {} : { deprecated: dependencyDeprecated },
               dependencyPublished,
             ),
@@ -284,10 +298,11 @@ export async function withHeldInstallRegistry(
           'application/json',
         );
       } else if (path === `/${AGENT_NAME}/-/${AGENT_NAME}-${VERSION}.tgz`) {
-        sendHeld('npm-package', agentTarball, 'application/octet-stream');
+        sendHeld('npm-package', agentTarball(), 'application/octet-stream');
       } else if (path === `/${DEPENDENCY_NAME}/-/${DEPENDENCY_NAME}-${VERSION}.tgz`) {
-        sendHeld('npm-dependency', dependencyTarball, 'application/octet-stream');
+        sendHeld('npm-dependency', dependencyTarball(), 'application/octet-stream');
       } else if (path === `/simple/${AGENT_NAME}/`) {
+        const bytes = await wheelBytes();
         send(
           Buffer.from(
             JSON.stringify({
@@ -298,9 +313,9 @@ export async function withHeldInstallRegistry(
                 {
                   filename: WHEEL_FILE,
                   url: `/files/${WHEEL_FILE}`,
-                  hashes: { sha256: createHash('sha256').update(wheelBytes).digest('hex') },
+                  hashes: { sha256: createHash('sha256').update(bytes).digest('hex') },
                   'upload-time': PUBLISHED,
-                  size: wheelBytes.length,
+                  size: bytes.length,
                 },
               ],
             }),
@@ -308,9 +323,9 @@ export async function withHeldInstallRegistry(
           'application/vnd.pypi.simple.v1+json',
         );
       } else if (path === `/files/${WHEEL_FILE}`) {
-        sendHeld('wheel', wheelBytes, 'application/octet-stream');
+        sendHeld('wheel', await wheelBytes(), 'application/octet-stream');
       } else if (path === '/binary/agent.tgz') {
-        sendHeld('binary-archive', binaryArchive, 'application/gzip');
+        sendHeld('binary-archive', binaryArchive(), 'application/gzip');
       } else {
         res.writeHead(404);
         res.end();
@@ -332,10 +347,12 @@ export async function withHeldInstallRegistry(
         home,
         npmPackage: `${AGENT_NAME}@${VERSION}`,
         uvxPackage: `${AGENT_NAME}==${VERSION}`,
-        binaryTarget: {
-          archive: `${origin}/binary/agent.tgz`,
-          sha256: createHash('sha256').update(binaryArchive).digest('hex'),
-          cmd: './agent/bin/agent',
+        get binaryTarget() {
+          return {
+            archive: `${origin}/binary/agent.tgz`,
+            sha256: createHash('sha256').update(binaryArchive()).digest('hex'),
+            cmd: './agent/bin/agent',
+          };
         },
         requested: (artifact) => heldEntry(artifact).count,
         sendPart: (artifact) => heldEntry(artifact).sendPart(),

@@ -12,7 +12,6 @@ import { dirname, join } from 'node:path';
 import { planProbes } from '@inkeep/openknowledge-core';
 import { parse as parseJsonc } from 'jsonc-parser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { reconcileTrackedMcpConfig } from '../../../server/src/mcp-config-reconciler.ts';
 import { buildPiExtensionSource } from '../integrations/pi-extension.ts';
 import { createCliProbeResolver } from '../integrations/registry-probes.ts';
 import {
@@ -267,6 +266,41 @@ describe('surgical-text-splice counterfactual guard', () => {
     expect(parsed.mcp_servers.linear).toEqual({ command: 'linear-cmd' });
   });
 
+  it('updates a Codex launcher while keeping sibling servers and unknown entry fields', () => {
+    const configPath = tempFile('config.toml');
+    writeFileSync(
+      configPath,
+      `# keep top comment
+model = "gpt-5"
+
+[mcp_servers.other]
+command = "other"
+
+[mcp_servers.openknowledge]
+command = "/bin/sh"
+args = ["-l", "-c", "# ok-mcp-v1\\nexit 127"]
+startup_timeout_ms = 9000
+
+[mcp_servers.openknowledge.env]
+KEEP = "incoming"
+`,
+    );
+    expect(write('codex', configPath).action).toBe('overwritten');
+    const after = readFileSync(configPath, 'utf-8');
+    expect(after).toContain('# keep top comment');
+    expect(parseFor('codex', after)).toEqual({
+      model: 'gpt-5',
+      mcp_servers: {
+        other: { command: 'other' },
+        openknowledge: {
+          ...PUBLISHED_CHAIN_ENTRY,
+          startup_timeout_ms: 9000,
+          env: { KEEP: 'incoming' },
+        },
+      },
+    });
+  });
+
   it('dotted-key form: inserts our entry without deleting sibling servers or root keys', () => {
     const configPath = tempFile('config.toml');
     const original = [
@@ -385,39 +419,15 @@ describe('pi file-drop write path (whole-file sibling of the entry upserts)', ()
   });
 });
 
-describe('server reconciliation of a tracked Windows launcher', () => {
-  it('moves the bare-powershell revision a teammate committed to the absolute-path revision', () => {
-    vi.stubEnv('SystemRoot', 'C:\\Windows');
-    try {
-      const json = (entry: unknown) =>
-        `${JSON.stringify({ mcpServers: { openknowledge: entry, other: { command: 'other' } } }, null, 2)}\n`;
-      const v6 = json(LEGACY_WIN_V6_ENTRY);
-      const v7 = json(buildManagedServerEntry({ mode: 'published', platformName: 'win32' }));
-      for (const layers of [
-        { base: v6, head: v6, index: v6, worktree: v6, incoming: v7 },
-        { base: v6, head: v7, index: v7, worktree: v7, incoming: v6 },
-      ]) {
-        const plan = reconcileTrackedMcpConfig({ target: '.mcp.json', layers });
-        expect(plan.kind).toBe('resolved');
-        if (plan.kind !== 'resolved') return;
-        expect(JSON.parse(plan.raw).mcpServers).toEqual({
-          openknowledge: { command: SYSTEM_POWERSHELL, args: expect.any(Array) },
-          other: { command: 'other' },
-        });
-        expect(plan.raw).toContain('# ok-mcp-win-v7');
-      }
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-});
-
-describe('a Windows launcher a teammate committed on a machine whose Windows lives in another folder', () => {
+describe('Windows launchers checked out from another machine', () => {
   const ELSEWHERE = 'D:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
   const json = (entry: unknown) =>
     `${JSON.stringify({ mcpServers: { openknowledge: entry, other: { command: 'other' } } }, null, 2)}\n`;
 
-  function checkOutTeammateCommit(onTestFinished: (cleanup: () => void) => void) {
+  function checkOutTeammateCommit(
+    onTestFinished: (cleanup: () => void) => void,
+    launcher: 'legacy' | 'elsewhere',
+  ) {
     vi.stubEnv('SystemRoot', 'C:\\Windows');
     const cwd = mkdtempSync(join(tmpdir(), 'ok-acceptance-elsewhere-'));
     onTestFinished(() => {
@@ -425,21 +435,9 @@ describe('a Windows launcher a teammate committed on a machine whose Windows liv
       rmSync(cwd, { recursive: true, force: true });
     });
     const current = buildManagedServerEntry({ mode: 'published', platformName: 'win32' });
-    const v6 = json(LEGACY_WIN_V6_ENTRY);
-    const plan = reconcileTrackedMcpConfig({
-      target: '.mcp.json',
-      layers: {
-        base: v6,
-        head: v6,
-        index: v6,
-        worktree: v6,
-        incoming: json({ ...current, command: ELSEWHERE }),
-      },
-    });
-    if (plan.kind !== 'resolved')
-      throw new Error(`reconciliation declined: ${JSON.stringify(plan)}`);
     const projectConfig = join(cwd, '.mcp.json');
-    writeFileSync(projectConfig, plan.raw);
+    const entry = launcher === 'legacy' ? LEGACY_WIN_V6_ENTRY : { ...current, command: ELSEWHERE };
+    writeFileSync(projectConfig, json(entry));
     return { cwd, projectConfig, current };
   }
 
@@ -451,10 +449,28 @@ describe('a Windows launcher a teammate committed on a machine whose Windows liv
     return await createCliProbeResolver({ cwd, home: cwd })(item);
   }
 
+  it('updates the bare PowerShell launcher to the absolute path without replacing its neighbour', ({
+    onTestFinished,
+  }) => {
+    const { cwd, projectConfig } = checkOutTeammateCommit(onTestFinished, 'legacy');
+    const result = writeEditorMcpConfig(targetForFile('claude', projectConfig), cwd, {
+      mode: 'published',
+      platformName: 'win32',
+      skipAvailabilityCheck: true,
+    });
+    expect(result.action).toBe('overwritten');
+    const after = readFileSync(projectConfig, 'utf-8');
+    expect(JSON.parse(after).mcpServers).toEqual({
+      openknowledge: { command: SYSTEM_POWERSHELL, args: expect.any(Array) },
+      other: { command: 'other' },
+    });
+    expect(after).toContain('# ok-mcp-win-v7');
+  });
+
   it('reads as outdated and never pre-approved until Update rewrites it for this machine', async ({
     onTestFinished,
   }) => {
-    const { cwd, projectConfig, current } = checkOutTeammateCommit(onTestFinished);
+    const { cwd, projectConfig, current } = checkOutTeammateCommit(onTestFinished, 'elsewhere');
     expect(JSON.parse(readFileSync(projectConfig, 'utf-8')).mcpServers.openknowledge.command).toBe(
       ELSEWHERE,
     );
@@ -478,49 +494,12 @@ describe('a Windows launcher a teammate committed on a machine whose Windows liv
   });
 
   it('is removed on uninstall, leaving its neighbour', ({ onTestFinished }) => {
-    const { cwd, projectConfig } = checkOutTeammateCommit(onTestFinished);
+    const { cwd, projectConfig } = checkOutTeammateCommit(onTestFinished, 'elsewhere');
     expect(removeOwnMcpEntry(EDITOR_TARGETS.claude, cwd, undefined, projectConfig).kind).toBe(
       'removed',
     );
     expect(JSON.parse(readFileSync(projectConfig, 'utf-8')).mcpServers).toEqual({
       other: { command: 'other' },
     });
-  });
-});
-
-describe('server reconciliation with the CLI native TOML composition seam', () => {
-  it('selects v2 while preserving Codex siblings and unknown entry fields', () => {
-    const engine = createTomlConfigEngine();
-    if (engine.backend !== 'native') {
-      throw new Error('native toml_edit addon must be built for the reconciliation gate');
-    }
-    const toml = (marker: string, keep = 'yes') => `# keep top comment
-model = "gpt-5"
-
-[mcp_servers.other]
-command = "other"
-
-[mcp_servers.openknowledge]
-command = "/bin/sh"
-args = ["-l", "-c", "${marker}\\nexit 127"]
-startup_timeout_ms = 9000
-
-[mcp_servers.openknowledge.env]
-KEEP = "${keep}"
-`;
-    const v1 = toml('# ok-mcp-v1');
-    const v2 = toml('# ok-mcp-v2', 'incoming');
-    const plan = reconcileTrackedMcpConfig({
-      target: '.codex/config.toml',
-      layers: { base: v1, head: v1, index: v1, worktree: v1, incoming: v2 },
-      tomlEditor: engine,
-    });
-    expect(plan.kind).toBe('resolved');
-    if (plan.kind !== 'resolved') return;
-    expect(plan.raw).toContain('# keep top comment');
-    expect(plan.raw).toContain('[mcp_servers.other]');
-    expect(plan.raw).toContain('startup_timeout_ms = 9000');
-    expect(plan.raw).toContain('KEEP = "incoming"');
-    expect(plan.raw).toContain('# ok-mcp-v2');
   });
 });

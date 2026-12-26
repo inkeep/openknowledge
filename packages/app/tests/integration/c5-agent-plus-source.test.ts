@@ -230,5 +230,30 @@ describe('C5: agent write + concurrent source mode', () => {
     }
   });
 
-  test.todo('an agent markdown prepend reaches the fragment in the right order');
+  test('an agent markdown prepend reaches the fragment in the right order', async () => {
+    const documentPath = `c5-prepend-${crypto.randomUUID()}.md`;
+    const client = await createTestClient(server.port, documentPath, {
+      skipInvariantWatcher: true,
+    });
+    try {
+      client.doc.transact(() => client.ytext.insert(0, 'Original paragraph.'));
+      await pollUntil(
+        () => serializeFragment(client.fragment).includes('Original paragraph.'),
+        5000,
+      );
+      await awaitConvergedServerText(server, client);
+
+      await agentWriteMd(server.port, 'First paragraph.\n\n', {
+        documentPath,
+        position: 'prepend',
+      });
+
+      await assertConverged([client], ['First paragraph.', 'Original paragraph.']);
+      for (const text of [client.ytext.toString(), serializeFragment(client.fragment)]) {
+        expect(text.trim()).toBe('First paragraph.\n\nOriginal paragraph.');
+      }
+    } finally {
+      await client.cleanup();
+    }
+  });
 });
