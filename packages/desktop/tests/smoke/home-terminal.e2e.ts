@@ -68,6 +68,7 @@ function writeRecordingClaude(bin: string, calls: string): void {
     [
       '#!/bin/sh',
       'if [ "$1" = "--version" ]; then echo "claude 0.0.0-fake"; exit 0; fi',
+      "printf '\\033]0;Claude Code\\007'",
       'launch_text=',
       'for arg in "$@"; do launch_text=$arg; done',
       `calls='${calls}'`,
