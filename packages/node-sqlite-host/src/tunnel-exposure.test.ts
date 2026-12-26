@@ -177,11 +177,23 @@ describe('the forwarding-header tripwire', () => {
 describe('/brain-mcp refuses a foreign browser Origin', () => {
   test('a foreign browser Origin is refused on /brain-mcp', async () => {
     const rig = await bootRig();
-    const res = await raw(rig.port, {
-      method: 'POST',
-      path: '/brain-mcp',
-      headers: { host: `127.0.0.1:${rig.port}`, origin: 'https://evil.example.com' },
-    });
-    expect(res.status).toBe(403);
+    for (const origin of [
+      'http://notes.example.com',
+      'https://docs.example.com',
+      'https://evil.example.com',
+    ]) {
+      const res = await raw(rig.port, {
+        method: 'POST',
+        path: '/brain-mcp',
+        headers: { host: `127.0.0.1:${rig.port}`, origin },
+      });
+      expect(res.status, origin).toBe(403);
+      expect(JSON.parse(res.body), origin).toMatchObject({
+        type: 'urn:openknowledge:error:invalid-origin',
+        title: 'Origin not allowed.',
+        detail:
+          "The brain MCP endpoint (/brain-mcp, which runs commands over the brain's files) admits only the pages the local server serves itself and the OpenKnowledge app.",
+      });
+    }
   });
 });

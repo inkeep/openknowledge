@@ -1,66 +1,67 @@
 import { storedDocumentPath } from '@inkeep/openknowledge-core/document-path';
-import { describe, expect, test, vi } from 'vitest';
-import type { ExecCallDeps } from '../../../bash/exec-call.ts';
+import { describe, expect, test } from 'vitest';
+import type { AgentSessionIdentity } from '../../../agent-sessions.ts';
+import { memoryStore } from '../../../bash/crdt-fs.test-helper.ts';
+import { testExecDeps } from '../exec-tool.test-helper.ts';
 import { runCallerCommand } from './commit.ts';
 
-const runExecCall = vi.hoisted(() => vi.fn(async () => ({ kind: 'busy' }) as const));
-
-vi.mock('../../../bash/exec-call.ts', () => ({ runExecCall }));
-
 describe('runCallerCommand', () => {
-  test('forwards the heads the command expects to the exec call', async () => {
-    const version = { epoch: 'e', seq: 3 };
+  const caller = () => ({ session: 'session', actor: 'agent' });
 
-    await runCallerCommand(
-      {
-        exec: {} as ExecCallDeps,
-        caller: () => ({ session: 'session', actor: 'agent' }),
-      },
-      undefined,
-      { command: 'true', expectedHeads: [{ name: storedDocumentPath('notes/a.md'), version }] },
-    );
+  test('reads the expected head instead of an outdated mirror', async () => {
+    const name = storedDocumentPath('notes/a.md');
+    const store = memoryStore({ [name]: 'one\n' });
+    store.editAfterMirror(name, (text) => text.insert(text.length, 'two\n'));
+    const version = { epoch: 'e1', seq: 2 };
+    const result = await runCallerCommand({ exec: testExecDeps(store), caller }, undefined, {
+      command: 'cat notes/a.md',
+      expectedHeads: [{ name, version }],
+    });
 
-    expect(runExecCall).toHaveBeenCalledWith(
-      {},
-      expect.objectContaining({ expectedHeads: [{ name: 'notes/a.md', version }] }),
-    );
+    expect(result).toMatchObject({
+      kind: 'ran',
+      run: { exitCode: 0, stdout: 'one\ntwo\n', reads: [{ documentPath: name, version }] },
+    });
   });
 
-  test('passes the connected writer identity without looking up a storage provider', async () => {
-    await runCallerCommand(
+  test('passes the connected writer identity to the edited page', async () => {
+    const writers = new Map<string, AgentSessionIdentity | undefined>();
+    const exec = testExecDeps();
+    const result = await runCallerCommand(
       {
-        exec: {} as ExecCallDeps,
+        exec: {
+          ...exec,
+          commit: {
+            ...exec.commit,
+            shellSessions: {
+              bindStagedWriter: (path, _epoch, _agent, identity) => {
+                writers.set(path, identity);
+                return undefined;
+              },
+              markUncapturedWrite: () => {},
+              reserveStagedPublications: async () => () => {},
+            },
+          },
+        },
         caller: () => ({ session: 'mcp-editor', connectionId: 'mcp-editor', actor: 'agent-mcp' }),
         clientName: () => 'codex-mcp-client',
       },
       undefined,
-      { command: 'true' },
+      { command: 'echo added >> notes.md' },
     );
 
-    expect(runExecCall).toHaveBeenLastCalledWith(
-      {},
-      expect.objectContaining({
-        writerIdentity: expect.objectContaining({
-          displayName: 'Codex',
-          clientName: 'codex-mcp-client',
-        }),
-      }),
-    );
+    expect(result).toMatchObject({ kind: 'ran', run: { exitCode: 0 } });
+    expect(writers.get('notes.md')).toMatchObject({
+      displayName: 'Codex',
+      clientName: 'codex-mcp-client',
+    });
   });
 
-  test('asks the exec call to refuse a command that writes too many files', async () => {
-    await runCallerCommand(
-      {
-        exec: {} as ExecCallDeps,
-        caller: () => ({ session: 'session', actor: 'agent' }),
-      },
-      undefined,
-      { command: 'true' },
-    );
+  test('refuses a command that writes too many files', async () => {
+    const result = await runCallerCommand({ exec: testExecDeps(), caller }, undefined, {
+      command: 'for i in $(seq 1 101); do echo x > "p$i.md"; done',
+    });
 
-    expect(runExecCall).toHaveBeenLastCalledWith(
-      {},
-      expect.objectContaining({ limitWrittenFiles: true }),
-    );
+    expect(result).toMatchObject({ kind: 'refused', run: { refusal: { code: 'too-many-files' } } });
   });
 });

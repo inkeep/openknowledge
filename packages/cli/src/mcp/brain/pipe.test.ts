@@ -23,7 +23,7 @@ import {
   serveControlSocket,
   writeFederatedMcpPointer,
 } from '@inkeep/openknowledge-core/server';
-import { RUNTIME_VERSION } from '@inkeep/openknowledge-server';
+import { RUNTIME_VERSION, readServerLock } from '@inkeep/openknowledge-server';
 import {
   type FederatedBrains,
   loadFederatedMcpFetch,
@@ -60,7 +60,7 @@ let hostHome: HostHome;
 let hosts: HostProcess[];
 let port: number;
 let pipes: CloudPipe[];
-let notes: Awaited<ReturnType<typeof createLocalFolderBrain>>;
+let lockDirs: string[];
 let fallbackHosts: { close(): Promise<void> }[];
 let inProcessHosts: { close(): Promise<void> }[];
 
@@ -175,6 +175,7 @@ function text(result: unknown): string {
 }
 
 beforeEach(async () => {
+  vi.stubEnv('OK_CLOUD_SIGN_IN_FILE', undefined);
   hostHome = createHostHome();
   hosts = [];
   pipes = [];
@@ -183,8 +184,14 @@ beforeEach(async () => {
   port = await freePort();
   vi.stubEnv('HOME', hostHome.home);
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'cloud');
-  notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  lockDirs = [];
 });
+
+async function createNotes() {
+  const notes = await createLocalFolderBrain('notes', { stateRoot: hostHome.paths.stateRoot });
+  lockDirs.push(notes.lockDir);
+  return notes;
+}
 
 afterEach(async () => {
   vi.unstubAllEnvs();
@@ -197,11 +204,12 @@ afterEach(async () => {
     host.sigkill();
     await host.exited;
   }
-  await stopHostAndServers(hostHome.paths, [notes.lockDir]);
+  await stopHostAndServers(hostHome.paths, lockDirs);
   hostHome.remove();
 }, STOP_HOST_AND_SERVERS_HOOK_MS);
 
 test('a tool call is relayed to the live gateway, which runs the brain as its own child', async () => {
+  await createNotes();
   const host = startHost();
   const { control } = await host.confirmed();
   const { pipe: created, fallbacks } = pipe();
@@ -216,6 +224,7 @@ test('a tool call is relayed to the live gateway, which runs the brain as its ow
 }, 120_000);
 
 test('a pipe started by a session relay forwards calls under that session, not one of its own', async () => {
+  await createNotes();
   await startHost().confirmed();
   relaySession.connectionId = 'relay-session';
   onTestFinished(() => {
@@ -229,6 +238,7 @@ test('a pipe started by a session relay forwards calls under that session, not o
 }, 120_000);
 
 test('with no gateway, a call the table sends to the process starts the host once, waits for it and relays the call', async () => {
+  await createNotes();
   let launches = 0;
   const { pipe: created } = pipe({
     appSignedIn: () => true,
@@ -285,6 +295,7 @@ test('a call cancelled before the background process starts launches nothing and
 });
 
 test('a call cancelled while the background process starts is not forwarded to it', async () => {
+  await createNotes();
   const controller = new AbortController();
   const methods: string[] = [];
   const { pipe: created } = pipe({
@@ -327,6 +338,7 @@ test('a call cancelled while the background process fails to start says nothing 
 });
 
 test('a tool call that launches the process is answered by it when it takes longer to come up than finding one that already runs', async () => {
+  await createNotes();
   let now = Date.now();
   const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
   onTestFinished(() => clock.mockRestore());
@@ -373,6 +385,7 @@ test('when no gateway appears in time, a call the table sends to the process is 
 });
 
 test('with no gateway, a call to a local brain is answered in-process and starts nothing', async () => {
+  await createNotes();
   let launches = 0;
   const { pipe: created } = pipe({
     launch: () => {
@@ -575,6 +588,7 @@ test('create_local whose background process launch was refused is not retryable'
 });
 
 test('a fallback session hands later calls to the gateway and closes its in-process hosts', async () => {
+  await createNotes();
   const { pipe: created, fallbacks } = pipe();
   expect(await created.relay.call(call('brains'))).toBeUndefined();
   expect(created.mode()).toBe('fallback');
@@ -588,6 +602,7 @@ test('a fallback session hands later calls to the gateway and closes its in-proc
 }, 120_000);
 
 test('gateway handover drains a fallback write before closing its brain connection', async () => {
+  await createNotes();
   await loadFederatedTools();
   const starting = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
@@ -669,6 +684,7 @@ test('gateway handover drains a fallback write before closing its brain connecti
 }, 120_000);
 
 test('gateway handover keeps one fallback through brain resolution and the append', async () => {
+  await createNotes();
   const resolved = Promise.withResolvers<void>();
   const resume = Promise.withResolvers<void>();
   const retired = Promise.withResolvers<void>();
@@ -856,6 +872,7 @@ test('gateway handover times out without forwarding or closing pending fallback 
 }, 120_000);
 
 test('a gateway on another version switches the tool list and announces the change', async () => {
+  await createNotes();
   await startHost().confirmed();
   const { pipe: created } = pipe({ version: '0.0.0-older-pipe' });
   let announced = 0;
@@ -874,6 +891,7 @@ test('a gateway on another version switches the tool list and announces the chan
 }, 120_000);
 
 test('once the gateway that switched the tool list is gone, a tool-list request sends its token nowhere', async () => {
+  await createNotes();
   const host = startHost();
   await host.confirmed();
   const sent: string[] = [];
@@ -900,6 +918,7 @@ test('once the gateway that switched the tool list is gone, a tool-list request 
 }, 120_000);
 
 test('once the host stops, the agent heartbeat sends its token nowhere', async () => {
+  await createNotes();
   const host = startHost();
   await host.confirmed();
   const sent: { url: string; authorized: boolean }[] = [];
@@ -928,6 +947,7 @@ test('once the host stops, the agent heartbeat sends its token nowhere', async (
 test.skipIf(process.platform === 'win32')(
   "a chat's relay reaches the background process with a token naming the chat's account",
   async () => {
+    await createNotes();
     const host = startHost();
     await host.confirmed();
     const signInFile = join(hostHome.home, 'chat-sign-in.json');
@@ -963,6 +983,7 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test('the host refuses an agent heartbeat from a web page even when it carries the token', async () => {
+  await createNotes();
   const host = startHost();
   const { discovery } = await host.confirmed();
   const response = await fetch(`${discovery.url}/_ok/agent`, {
@@ -982,7 +1003,7 @@ test('the host refuses an agent heartbeat from a web page even when it carries t
 }, 120_000);
 
 test('every tool-list request the gateway cannot answer is noted with its cause and the bundled list is kept', async () => {
-  await startHost().confirmed();
+  await serveHostInProcess();
   const noted: string[] = [];
   const unreadableBody = () =>
     new Response(
@@ -1003,13 +1024,16 @@ test('every tool-list request the gateway cannot answer is noted with its cause 
     [unreadableBody, /tool list could not be read \(body stream broke\)$/],
     [() => new Response('not json'), /tool list could not be parsed$/],
   ];
-  let answer: (() => Response) | undefined;
+  let answer: () => Response = () => {
+    throw new Error('unexpected tool list request');
+  };
   const { pipe: created } = pipe({
     version: '0.0.0-older-pipe',
     log: (message) => noted.push(message),
     fetch: async (input, init) => {
-      if (answer && new Headers(init?.headers).get('mcp-method') === 'tools/list') return answer();
-      return fetch(input, init);
+      const request = new Request(input, init);
+      if (request.headers.get('mcp-method') === 'tools/list') return answer();
+      return Response.json({ jsonrpc: '2.0', id: 1, result: { content: [] } });
     },
   });
   await created.relay.call(call('brains'));
@@ -1026,6 +1050,7 @@ const ranInNotes = (result: unknown) =>
   expect(text(result), 'the call ran without a brain').not.toContain('"isError":true');
 
 test('D11: the pipe forwards the client working directory, so a call with no brain runs in the brain it started in', async () => {
+  const notes = await createNotes();
   await startHost().confirmed();
   const outside = pipe().pipe;
   expect(text(await outside.relay.call(bareExec()))).toContain('"isError":true');
@@ -1036,16 +1061,19 @@ test('D11: the pipe forwards the client working directory, so a call with no bra
 }, 120_000);
 
 test('D11: a pipe pinned to a brain path sends every call to that brain', async () => {
+  await createNotes();
   await startHost().confirmed();
   ranInNotes(await pipe({ pinned: 'projects/notes' }).pipe.relay.call(bareExec()));
 }, 120_000);
 
 test('D11: a pipe pinned to a brain id sends every call to that brain', async () => {
+  const notes = await createNotes();
   await startHost().confirmed();
   ranInNotes(await pipe({ pinnedId: notes.projectId }).pipe.relay.call(bareExec()));
 }, 120_000);
 
 test('a pipe pinned to an id with letters no request header can carry gets the answer for an unknown brain', async () => {
+  await createNotes();
   await startHost().confirmed();
   expect(text(await pipe({ pinnedId: '山' }).pipe.relay.call(bareExec()))).toContain(
     'brain-required',
@@ -1062,6 +1090,7 @@ test.each([
 ])(
   'a tool call relayed to the gateway names its connection type, session and agent (%j)',
   async (env, expected) => {
+    await createNotes();
     await startHost().confirmed();
     const sent: { type: string | null; id: string | null; name: string | null }[] = [];
     const { pipe: created } = pipe({
@@ -1092,6 +1121,7 @@ test.each([
 );
 
 test('a gateway on the same version keeps the bundled tool list', async () => {
+  await createNotes();
   await startHost().confirmed();
   const { pipe: created } = pipe({ version: RUNTIME_VERSION });
   let announced = 0;
@@ -1102,6 +1132,7 @@ test('a gateway on the same version keeps the bundled tool list', async () => {
 }, 120_000);
 
 test('a refused connection re-resolves the gateway and retries the call', async () => {
+  await createNotes();
   await startHost().confirmed();
   let refusals = 1;
   const { pipe: created } = pipe({
@@ -1117,6 +1148,7 @@ test('a refused connection re-resolves the gateway and retries the call', async 
 }, 120_000);
 
 test('a call refused because the process is ending is sent again through the next gateway', async () => {
+  await createNotes();
   await startHost().confirmed();
   let refusals = 1;
   const { pipe: created } = pipe({
@@ -1186,8 +1218,10 @@ test('any other mid-request failure of a write reports that the call may have ru
 }, 120_000);
 
 test('the stdio pipe relays tool calls to the running host and adds no row to the menu', async () => {
+  const notes = await createNotes();
   const host = startHost();
-  await host.confirmed();
+  const { control } = await host.confirmed();
+  onTestFinished(() => control.close());
   const child = spawn(process.execPath, [CLI_ENTRY, 'mcp'], {
     cwd: hostHome.home,
     env: hostHome.env,
@@ -1236,13 +1270,19 @@ test('the stdio pipe relays tool calls to the running host and adds no row to th
       method: 'tools/call',
       params: { name: 'exec', arguments: { brain: 'projects/notes', command: 'ls' } },
     });
-    expect(JSON.stringify(await answer(3))).not.toContain('"isError":true');
+    const reply = await answer(3);
+    expect(reply).not.toHaveProperty('error');
+    expect(reply).toMatchObject({
+      result: { structuredContent: { exitCode: 0, stdout: 'note.md\n' } },
+    });
+    expect(JSON.stringify(reply)).not.toContain('"isError":true');
     expect(await menuAgents(host)).toEqual([]);
-    const lockDir = join(hostHome.home, DESKTOP_PRODUCTS.cloud.userHomeDirName, 'brains', 'notes');
-    const lock = existsSync(join(lockDir, 'server.lock'))
-      ? (JSON.parse(readFileSync(join(lockDir, 'server.lock'), 'utf8')) as { pid: number })
-      : null;
-    expect(lock?.pid).not.toBe(child.pid);
+    const lock = readServerLock(notes.lockDir);
+    assert(lock);
+    expect(lock.pid).not.toBe(child.pid);
+    expect(await control.request('status')).toMatchObject({
+      children: [{ alias: 'notes', owner: 'spawned', pid: lock.pid }],
+    });
   } finally {
     child.kill('SIGKILL');
   }
@@ -1443,6 +1483,7 @@ function initialize(created: CloudPipe, name: string) {
 }
 
 test('initialized agent sessions call brains through the host before and after a restart, and add no row to the menu', async () => {
+  await createNotes();
   const first = startHost();
   await first.confirmed();
   const beats: string[] = [];
@@ -1483,6 +1524,7 @@ test('initialized agent sessions call brains through the host before and after a
 }, 90_000);
 
 test('a direct-URL client’s brain call runs and adds no row to the menu', async () => {
+  await createNotes();
   const host = startHost();
   const { discovery } = await host.confirmed();
   const response = await fetch(`${discovery.url}/mcp`, {
@@ -1566,6 +1608,7 @@ test('a launch whose working directory is missing answers a tool call already wa
 }, 60_000);
 
 test('a different explicit OSS origin blocks both a direct local fallback and a launch', async () => {
+  await createNotes();
   const resources = join(hostHome.home, 'oss', 'resources');
   const cliEntry = join(resources, 'cli/dist/cli.mjs');
   mkdirSync(join(resources, 'cli/dist'), { recursive: true });

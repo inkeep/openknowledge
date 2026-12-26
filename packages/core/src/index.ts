@@ -609,7 +609,6 @@ export {
   type McpLauncherCapability,
   type McpLauncherClassification,
   type McpLauncherDeclineReason,
-  type McpLauncherDescriptor,
   type McpLauncherEnvelope,
   type McpLauncherFamily,
   type McpLauncherRevisionCatalog,
