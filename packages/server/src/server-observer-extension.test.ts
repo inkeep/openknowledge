@@ -1273,6 +1273,35 @@ Last words
   });
 });
 
+test.each([
+  ['has Windows line ends', (text: string) => text.replaceAll('\n', '\r\n')],
+  ['begins with a blank line', (text: string) => `\n${text}`],
+  ['begins with a byte-order mark', (text: string) => `\uFEFF${text}`],
+  ['has a line in its own spelling', (text: string) => `About ~250 people.\n\n${text}`],
+])(
+  'letters typed in a callout stay when another line changes, on a page that no text gives back, in a file that %s',
+  async (_what, inFile) => {
+    const lists = (between: string) => `- one\n- two\n\n${between}- three\n- four\n`;
+    const before = `> [!NOTE]\n> Remember it.\n\n${lists('Between\n\n')}\nLast words\n`;
+    const file = inFile(`> [!NOTE]\n>\n> RememXXber it.\n\n${lists('')}\nLast words\n`);
+    const { document } = await load(file, inFile(before), 'notes', mdManager, {}, (stored) => {
+      const page = stored.getXmlFragment('default');
+      xmlTextContaining(page, 'Remember it.').insert(5, 'XX');
+      page.delete(
+        page.toArray().findIndex((block) => block.toString().includes('Between')),
+        1,
+      );
+    });
+    expect(document.getText('source').toString()).toBe(file);
+
+    typeBelow(document);
+
+    expect(document.getText('source').toString()).toBe(
+      file.replace('Last words', 'Last words, typed'),
+    );
+  },
+);
+
 describe('a page whose log no longer tells who wrote its text', () => {
   const [[, earlier, now]] = PAGES_AN_EARLIER_VERSION_WROTE;
 
