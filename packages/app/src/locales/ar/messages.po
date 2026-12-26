@@ -19413,9 +19413,6 @@ msgstr "سيتم تسجيل خروجك من كل مكان: الويب وتطبي
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "سيتم تسجيل خروجك من كل مكان: الويب وتطبيق سطح المكتب وCLI والوكلاء المتصلين. اختر من يتولى ما تملكه وحدك."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "سيتم تسجيل خروجك بعد اكتمال الرفع."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "ستفقد الوصول إلى كل شيء في مساحة العمل هذه."
 

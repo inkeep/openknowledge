@@ -13,6 +13,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { answerUnsentCommentsQuestion } from '@/cloud-web/sign-out-question.test-helper';
+import { ShellSignOutQuestions } from '@/cloud-web/use-shell-sign-out';
 import {
   listCommentDrafts,
   openCommentDraftSession,
@@ -34,7 +35,11 @@ import { AccountSessionsSection } from './AccountSessionsSection';
 
 function mountCurrentSession() {
   const routeTree = createRootRoute({
-    component: () => <AccountSessionsSection accountId={SETTINGS_API_ACCOUNT.id} />,
+    component: () => (
+      <ShellSignOutQuestions>
+        <AccountSessionsSection accountId={SETTINGS_API_ACCOUNT.id} />
+      </ShellSignOutQuestions>
+    ),
   });
   const router = createRouter({
     routeTree,
@@ -177,9 +182,9 @@ test('asks before signing out with unacknowledged writing, allows staying, then 
   expect(requests).toEqual([]);
   await userEvent.click(action);
   const confirmed = await screen.findByRole('alertdialog');
+  const leaving = nextPageNavigation();
   await userEvent.click(within(confirmed).getByRole('button', { name: 'Sign out' }));
-  await waitFor(() =>
-    expect(navigations.map(({ url }) => url)).toEqual([new URL('/', location.origin).href]),
-  );
+  await leaving;
+  expect(navigations.map(({ url }) => url)).toEqual([new URL('/', location.origin).href]);
   expect(requests).toHaveLength(1);
 });

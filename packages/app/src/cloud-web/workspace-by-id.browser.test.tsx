@@ -42,7 +42,7 @@ import { readShellQuery, shellAccountApi, shellQueries } from './shell-data';
 import { answerUnsentCommentsQuestion } from './sign-out-question.test-helper';
 
 const { signOutBrowser, beginCommentDraftSignOut } = vi.hoisted(() => ({
-  signOutBrowser: vi.fn<() => Promise<string | null>>(),
+  signOutBrowser: vi.fn<(signedOut?: () => Promise<void>) => Promise<string | null>>(),
   beginCommentDraftSignOut: vi.fn(),
 }));
 
@@ -600,7 +600,10 @@ describe('a workspace opened by its id', () => {
       );
     }
     installed = installSettingsApi({ workspaces: [ACME] });
-    signOutBrowser.mockResolvedValue('/');
+    signOutBrowser.mockImplementation(async (signedOut) => {
+      await signedOut?.();
+      return '/';
+    });
     const navigations = recordDocumentNavigations();
     openAddress('/~/workspaces/ws_elsewhere/settings/members');
     await screen.findByRole('heading', { name: "This page isn't available" });

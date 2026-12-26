@@ -19413,9 +19413,6 @@ msgstr "آپ ہر جگہ سے سائن آؤٹ ہو جائیں گے: ویب، ڈ�
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "آپ ہر جگہ سے سائن آؤٹ ہو جائیں گے: ویب، ڈیسک ٹاپ ایپ، CLI اور منسلک ایجنٹس۔ چنیں کہ جن چیزوں کے مالک صرف آپ ہیں انہیں کون سنبھالے گا۔"
 
-msgid "You'll be signed out once uploads finish."
-msgstr "اپ لوڈ مکمل ہوتے ہی آپ کو سائن آؤٹ کر دیا جائے گا۔"
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "آپ اس ورک اسپیس میں موجود ہر چیز تک رسائی کھو دیں گے۔"
 

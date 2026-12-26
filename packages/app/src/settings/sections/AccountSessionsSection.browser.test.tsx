@@ -9,6 +9,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ShellRouterContext } from '@/cloud-web/router-context';
+import { ShellSignOutQuestions } from '@/cloud-web/use-shell-sign-out';
 import { retryReadsAtOnce } from '@/lib/data/retry-reads-at-once.test-helper';
 import type { AccountSession } from '@/lib/data/session-actions';
 import { SETTINGS_API_ACCOUNT, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
@@ -66,7 +67,11 @@ type SessionRouteContext = Pick<ShellRouterContext, 'windowKind'>;
 
 function mountSessions(items: AccountSession[] = [APP], context: SessionRouteContext = {}) {
   const routeTree = createRootRouteWithContext<SessionRouteContext>()({
-    component: () => <AccountSessionsSection accountId={SETTINGS_API_ACCOUNT.id} />,
+    component: () => (
+      <ShellSignOutQuestions>
+        <AccountSessionsSection accountId={SETTINGS_API_ACCOUNT.id} />
+      </ShellSignOutQuestions>
+    ),
   });
   const router = createRouter({
     routeTree,

@@ -294,7 +294,6 @@ describe('framed Cloud brain height', () => {
         value={{
           brainName: null,
           slots: null,
-          onAccountSignOutChange: () => {},
           actions: null,
           joinAction: null,
           actionsUnread: 0,

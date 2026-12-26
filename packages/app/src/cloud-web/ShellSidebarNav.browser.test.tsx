@@ -35,6 +35,7 @@ import { ShellSidebarNav } from './ShellSidebarNav';
 import { sidebarBrainMenuButton, sidebarBrainRowLocator } from './shell-brain-tree.test-helper';
 import { shellQueries } from './shell-data';
 import { THIS_COMPUTER_HOME_PATH } from './this-computer-paths';
+import { ShellSignOutQuestions } from './use-shell-sign-out';
 
 beforeEach(async () => {
   await page.viewport(1280, 800);
@@ -93,10 +94,12 @@ function renderSidebarAt(
   beforeRender(fake);
   const rootRoute = createRootRouteWithContext<Pick<ShellRouterContext, 'windowKind'>>()({
     component: () => (
-      <ShellSidebarProvider defaultOpen>
-        <ShellSidebarNav brainSignOut={null} settingsReturn={null} />
-        <Outlet />
-      </ShellSidebarProvider>
+      <ShellSignOutQuestions>
+        <ShellSidebarProvider defaultOpen>
+          <ShellSidebarNav settingsReturn={null} />
+          <Outlet />
+        </ShellSidebarProvider>
+      </ShellSignOutQuestions>
     ),
   });
   const page = (title: string) => () => <h1>{title}</h1>;

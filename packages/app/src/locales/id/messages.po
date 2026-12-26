@@ -19413,9 +19413,6 @@ msgstr "Anda akan dikeluarkan di mana saja: web, aplikasi desktop, CLI, dan agen
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "Anda akan dikeluarkan di mana saja: web, aplikasi desktop, CLI, dan agen yang terhubung. Pilih siapa yang mengambil alih yang hanya Anda miliki."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "Anda akan keluar setelah unggahan selesai."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "Anda akan kehilangan akses ke semua yang ada di ruang kerja ini."
 

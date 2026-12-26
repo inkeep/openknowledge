@@ -119,6 +119,7 @@ const outboxSchema = z.object({
     .optional(),
   claim: z.object({ holder: z.string().min(1), until: z.number().int().nonnegative() }).optional(),
   attemptMarkers: z.literal(true).optional(),
+  serverAnswered: z.literal(true).optional(),
   attempts: z.number().int().nonnegative(),
   nextAttemptAt: z.number().int().nonnegative(),
   lastStatus: z.number().int().nullable(),

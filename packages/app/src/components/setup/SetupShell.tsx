@@ -5,6 +5,7 @@ import { PageHelpMenu } from '@/components/PageHelpMenu';
 import { ElectronDragStrip } from '@/components/ui/electron-drag-strip';
 import { Spinner } from '@/components/ui/spinner';
 import { isOkDesktopHost } from '@/lib/ok-desktop-host';
+import { isAlertDialogOpen } from '@/lib/overlay-layers';
 import { cn } from '@/lib/utils';
 
 export function noArrival(): boolean {
@@ -37,7 +38,7 @@ export function SetupShell({
   const ownHeading = useRef<HTMLHeadingElement>(null);
   const heading = headingRef ?? ownHeading;
   useEffect(() => {
-    if (takeArrival() || focusTitle) heading.current?.focus();
+    if ((takeArrival() || focusTitle) && !isAlertDialogOpen()) heading.current?.focus();
   }, [focusTitle, takeArrival, heading]);
   const Frame = embedded ? 'div' : 'main';
   return (

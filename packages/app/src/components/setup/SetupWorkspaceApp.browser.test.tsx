@@ -28,6 +28,7 @@ import {
   answerUnsentCommentsQuestion,
   unsentCommentsQuestion,
 } from '@/cloud-web/sign-out-question.test-helper';
+import { ShellSignOutQuestions } from '@/cloud-web/use-shell-sign-out';
 import { BRAIN_INVITATION, NORTHWIND_SHARED_FILE } from '@/cloud-web/workspace-join.test-helper';
 import {
   leaveUnfinishedComment,
@@ -37,6 +38,7 @@ import {
 import { BaseToaster } from '@/components/ui/base-toast';
 import { noticeTitlesUntilNow } from '@/components/ui/base-toast.test-helper';
 import { subscribeAccountSignOut } from '@/lib/account-sign-out';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { createDesktopClients } from '@/lib/data/clients/desktop-clients';
 import { installClients } from '@/lib/data/clients/installed-clients';
 import { createLocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
@@ -573,15 +575,17 @@ function renderSetup() {
 function renderDesktopWindowSetup() {
   return renderWithI18n(
     <QueryClientProvider client={queryClient}>
-      <SetupWorkspaceApp
-        desktopWindow
-        stepNavigation={{
-          step: parseSetupStep(null),
-          go: () => {},
-          replace: () => {},
-          back: () => {},
-        }}
-      />
+      <ShellSignOutQuestions>
+        <SetupWorkspaceApp
+          desktopWindow
+          stepNavigation={{
+            step: parseSetupStep(null),
+            go: () => {},
+            replace: () => {},
+            back: () => {},
+          }}
+        />
+      </ShellSignOutQuestions>
     </QueryClientProvider>,
   );
 }
@@ -651,6 +655,7 @@ afterEach(() => {
   cleanup();
   queryClient.clear();
   resetPageAccountForTests();
+  switchBrainScope({ brainPath: null });
 });
 
 describe('SetupWorkspaceApp', () => {

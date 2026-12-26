@@ -1,4 +1,5 @@
 import { type ComponentProps, useEffect, useRef } from 'react';
+import { isAlertDialogOpen } from '@/lib/overlay-layers';
 import { type Arrival, noteArrival, takeArrivalFocus } from './brain-switch';
 import { focusLeftOnShellPage } from './ShellPage';
 import { useShellLeaving } from './use-shell-location';
@@ -22,6 +23,7 @@ export function ArrivalHeading({
   useEffect(() => {
     if (leaving) return;
     const focus = takeArrivalFocus(brainPath);
+    if (isAlertDialogOpen()) return;
     if (focus === 'heading' || (focus === 'kept' && unopened && focusLeftOnShellPage()))
       heading.current?.focus({ preventScroll: true });
   }, [brainPath, leaving, unopened]);

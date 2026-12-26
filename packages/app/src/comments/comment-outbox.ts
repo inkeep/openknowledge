@@ -559,6 +559,7 @@ export function startCommentOutbox(scope: CommentDraftScope): () => void {
         );
       });
       if (claimed === null) continue;
+      let serverAnswered = claimed.lastStatus !== null;
       const recordAnswer = async (
         event: OutboxRecordEvent,
       ): Promise<{ readonly mine: boolean; readonly stored: CommentOutboxRecord | null }> => {
@@ -566,7 +567,9 @@ export function startCommentOutbox(scope: CommentDraftScope): () => void {
         const stored = await updateCommentOutbox(session, id, (record) => {
           if (record.claim?.holder !== holder) return undefined;
           claim.held = true;
-          return movedRecord(stepOutboxRecord(record, event));
+          return movedRecord(
+            stepOutboxRecord(serverAnswered ? { ...record, serverAnswered: true } : record, event),
+          );
         });
         if (claim.held) report(id, stored, event.kind);
         return { mine: claim.held, stored };
@@ -588,6 +591,11 @@ export function startCommentOutbox(scope: CommentDraftScope): () => void {
         prior === 'read-back'
           ? await settle(item.operation)
           : await send(item.operation, requestScope);
+      serverAnswered ||=
+        answer.state !== 'failed' ||
+        answer.failure.source === 'api' ||
+        answer.failure.source === 'gateway' ||
+        answer.failure.source === 'response';
       enterStage('record-answer');
       if (answer.state !== 'applied' && requestScope.signal.aborted) {
         const unconfirmed =

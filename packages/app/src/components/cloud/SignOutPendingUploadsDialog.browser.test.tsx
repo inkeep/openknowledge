@@ -400,8 +400,8 @@ describe('the sign-out warning over time', () => {
     renderWithI18n(<ChoiceHarness query={count.query} proceed={() => {}} />);
 
     await waitingOver(count);
-    expect(screen.getByRole('alertdialog').textContent).toContain(
-      "You'll be signed out once uploads finish.",
+    expect(screen.getByRole('alertdialog')).toHaveAccessibleDescription(
+      '2 files are still uploading.',
     );
     await count.answer({ pending: 2, uploading: 2, online: false });
 

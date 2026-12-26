@@ -126,7 +126,7 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
       : (groups.find((group) => group.key === request.target.key) ?? request.target);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const focusList = () => listHeading.current?.focus();
-  const { busy, signingOut, requestSignOut, dialogs } = useShellSignOut(accountId, null);
+  const { busy, signingOut, requestSignOut } = useShellSignOut(accountId);
   const end = useMutation({
     ...endAccountSessionsOptions(clients, accountId),
     onSuccess: () => {
@@ -226,7 +226,6 @@ export function AccountSessionsSection({ accountId }: { readonly accountId: stri
           )}
         </>
       )}
-      {dialogs}
       {request === null || target === null ? null : (
         <ConfirmationDialog
           open={request.open}

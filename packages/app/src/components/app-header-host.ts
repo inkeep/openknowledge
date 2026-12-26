@@ -14,7 +14,6 @@ export interface AppHeaderSlots {
 export interface AppHeaderHost {
   readonly slots: AppHeaderSlots | null;
   readonly brainName: string | null;
-  readonly onAccountSignOutChange: (signOut: (() => void) | null) => void;
   readonly joinAction: ReactNode;
   readonly actions: ReactNode;
   readonly actionsUnread: number;

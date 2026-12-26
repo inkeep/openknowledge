@@ -19413,9 +19413,6 @@ msgstr "You will be signed out everywhere: web, desktop app, CLI and connected a
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "You'll be signed out once uploads finish."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "You'll lose access to everything in this workspace."
 

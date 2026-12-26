@@ -34,6 +34,9 @@ function openMainWindow(saved: () => boolean) {
     configurable: true,
     value: { platform: 'darwin' },
   });
+  onTestFinished(() => {
+    Reflect.deleteProperty(window, 'okDesktop');
+  });
   const endpoint = createLocalEndpointStandIn();
   installClients(createDesktopClients({ cloudServer: CLOUD_SERVER, ...endpoint.inputs }));
   endpoint.answerLocal('account.get', async () => {
@@ -69,10 +72,7 @@ function openMainWindow(saved: () => boolean) {
   };
 }
 
-afterEach(async () => {
-  await closeBannerToasts();
-  Reflect.deleteProperty(window, 'okDesktop');
-});
+afterEach(closeBannerToasts);
 
 test('a sign-in this computer could not save shows the Keychain notice as a warning toast that stays until it is closed', async () => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });

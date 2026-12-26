@@ -1,10 +1,18 @@
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+  RouterProvider,
+} from '@tanstack/react-router';
 import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
-import { useDesktopSignOut } from '@/cloud-web/desktop-window/desktop-sign-out';
+import { page } from 'vitest/browser';
+import { ShellSignOutQuestions, useShellSignOut } from '@/cloud-web/use-shell-sign-out';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
-import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { catchPageNavigations, nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import { COLOR_THEME_PAIR_STORAGE_KEY } from '@/lib/use-apply-config-color-theme';
 import { LANGUAGE_CACHE_STORAGE_KEY } from '@/lib/use-apply-config-language';
+import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { useSignOut } from './use-sign-out';
 
 const storedAppearance = {
@@ -47,21 +55,42 @@ test('browser sign-out removes the three first-paint values before loading the s
   expect(localStorage.getItem('unrelated-browser-value')).toBe('keep');
 });
 
+function SignOutButton() {
+  const { requestSignOut } = useShellSignOut('account-a');
+  return (
+    <button type="button" onClick={requestSignOut}>
+      Sign out
+    </button>
+  );
+}
+
 test('desktop sign-out leaves all three first-paint values unchanged', async () => {
   const navigations = catchPageNavigations();
   const bridge = installDesktopBridgeStandIn({
     windowKind: 'main',
     answers: {
+      signOutPending: () => ({ pending: 1, uploading: 1, online: true }),
       signOut: () => ({ kind: 'signed-out', serverConfirmed: true, uploadsKept: false }),
     },
   });
-  const { result } = renderHook(() => useDesktopSignOut(async () => {}));
-
-  await act(async () => {
-    expect(await result.current.signOut('discard')).toBe('leaving');
+  const router = createRouter({
+    routeTree: createRootRoute({
+      component: () => (
+        <ShellSignOutQuestions>
+          <SignOutButton />
+        </ShellSignOutQuestions>
+      ),
+    }),
+    history: createMemoryHistory({ initialEntries: ['/'] }),
+    context: { windowKind: 'main' },
   });
+  renderWithI18n(<RouterProvider router={router} />);
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
+  const leaving = nextPageNavigation();
+  await page.getByRole('button', { name: 'Discard files' }).click();
 
-  await expect.poll(() => navigations.length).toBe(1);
+  await leaving;
+  expect(navigations).toHaveLength(1);
   expect(bridge.requests.signOut).toEqual([{ pending: 'discard' }]);
   for (const [name, value] of Object.entries(storedAppearance)) {
     expect(localStorage.getItem(name)).toBe(value);

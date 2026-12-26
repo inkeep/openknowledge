@@ -19413,9 +19413,6 @@ msgstr "Você será desconectado em todos os lugares: web, aplicativo para deskt
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "Você será desconectado em todos os lugares: web, aplicativo para desktop, CLI e agentes conectados. Escolha quem assume o que só você possui."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "Você vai sair assim que os envios terminarem."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "Você perderá acesso a tudo neste espaço de trabalho."
 

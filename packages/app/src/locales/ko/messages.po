@@ -19413,9 +19413,6 @@ msgstr "웹, 데스크톱 앱, CLI, 연결된 에이전트 등 모든 곳에서 
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "웹, 데스크톱 앱, CLI, 연결된 에이전트 등 모든 곳에서 로그아웃됩니다. 나만 소유한 것을 누가 넘겨받을지 고르세요."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "업로드가 완료되면 로그아웃됩니다."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "이 워크스페이스의 모든 항목에 대한 액세스 권한을 잃게 됩니다."
 

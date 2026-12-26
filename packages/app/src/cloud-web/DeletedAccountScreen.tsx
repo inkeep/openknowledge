@@ -14,7 +14,7 @@ import { type AccountReactivationFailure, reactivateSignedInAccount } from './ac
 import { ShellCachedLanguage } from './ShellCachedLanguage';
 import { ShellDirection } from './ShellDirection';
 import { type SignedInAccount, useSignedInAccount } from './shell-data';
-import { useShellSignOut } from './use-shell-sign-out';
+import { ShellSignOutQuestions, useShellSignOut } from './use-shell-sign-out';
 
 type ReactivationState =
   | { readonly kind: 'idle' }
@@ -24,7 +24,11 @@ type ReactivationState =
 export function DeletedAccountGate({ children }: { children: ReactNode }) {
   const account = useSignedInAccount().data;
   if (account === undefined || account.deactivatedAt === null) return children;
-  return <DeletedAccountScreen account={account} deactivatedAt={account.deactivatedAt} />;
+  return (
+    <ShellSignOutQuestions>
+      <DeletedAccountScreen account={account} deactivatedAt={account.deactivatedAt} />
+    </ShellSignOutQuestions>
+  );
 }
 
 function DeletedAccountScreen({
@@ -37,7 +41,7 @@ function DeletedAccountScreen({
   const { t, i18n } = useLingui();
   const router = useRouter({ warn: false }) as ReturnType<typeof useRouter> | null;
   const [reactivation, setReactivation] = useState<ReactivationState>({ kind: 'idle' });
-  const { busy: signingOut, requestSignOut, dialogs } = useShellSignOut(account.id, null);
+  const { busy: signingOut, requestSignOut } = useShellSignOut(account.id);
   useEffect(() => {
     toast.clearAccountNotices();
   }, []);
@@ -156,7 +160,6 @@ function DeletedAccountScreen({
           </Button>
         </div>
       </SetupShell>
-      {dialogs}
     </ShellDirection>
   );
 }

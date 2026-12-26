@@ -19415,9 +19415,6 @@ msgstr "Вы выйдете из аккаунта везде: в веб-верс
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "Вы выйдете из аккаунта везде: в веб-версии, настольном приложении, CLI и подключённых агентах. Выберите, кому передать то, чем владеете только вы."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "Вы выйдете из аккаунта, когда загрузка завершится."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "Вы потеряете доступ ко всему в этом рабочем пространстве."
 

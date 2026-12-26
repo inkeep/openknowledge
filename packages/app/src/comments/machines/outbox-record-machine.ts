@@ -92,6 +92,7 @@ export function classifyOutboxRecord(record: CommentOutboxRecord): OutboxRecordS
 export function neverSent(record: CommentOutboxRecord): boolean {
   return (
     record.status !== 'attempting' &&
+    !record.serverAnswered &&
     record.attempts === 0 &&
     record.lastStatus === null &&
     record.unconfirmed === undefined

@@ -1,6 +1,5 @@
 import { Trans, useLingui } from '@lingui/react/macro';
 import { ExternalLink, LogOut } from 'lucide-react';
-import { useEffect, useLayoutEffect, useRef } from 'react';
 import { PersonAvatar } from '@/components/PersonAvatar';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -20,37 +19,12 @@ import { dispatchExternalLinkClick } from '@/lib/external-link';
 import { hasDistinctPersonDetail } from '@/lib/person-detail';
 import { useCloudWindowSignOut } from './settings/useCloudWindowSignOut';
 
-function useAccountSignOut() {
+export function AccountMenu() {
+  const { t } = useLingui();
   const controlPlane = useControlPlane();
   const links = controlPlane.kind === 'cloud' ? controlPlane.links : null;
   const { principal } = useDocumentContext();
   const signOut = useCloudWindowSignOut(principal);
-  return { links, principal, signOut };
-}
-
-export function AccountSignOutHandoff({
-  onSignOutChange,
-}: {
-  onSignOutChange: (signOut: (() => void) | null) => void;
-}) {
-  const { links, principal, signOut } = useAccountSignOut();
-  const run = links && principal ? signOut : null;
-  const latest = useRef(run);
-  useLayoutEffect(() => {
-    latest.current = run;
-  });
-  const available = run !== null;
-  useEffect(() => {
-    if (!available) return;
-    onSignOutChange(() => latest.current?.());
-    return () => onSignOutChange(null);
-  }, [available, onSignOutChange]);
-  return null;
-}
-
-export function AccountMenu() {
-  const { t } = useLingui();
-  const { links, principal, signOut } = useAccountSignOut();
   if (!links || !principal || signOut === null) return null;
 
   const displayName = principal.displayName || principal.displayEmail;

@@ -18,6 +18,8 @@ import {
 } from '@/components/ui/base-alert-dialog';
 import { signedInAccountUnacknowledgedWritingNames } from '@/lib/pending-brain-record';
 
+export type SignOutConsent = 'none' | 'writing' | 'comments';
+
 interface SignOutQuestion {
   readonly writingBrains: readonly string[];
   readonly comments: UnsentComments;
@@ -30,20 +32,27 @@ export function useSignOutWritingConfirmation() {
   const [question, setQuestion] = useState<SignOutQuestion | null>(null);
   const [checking, setChecking] = useState(false);
   const checkInFlight = useRef(false);
-  const confirmSignOut = async (accountId: string, signOut: () => void) => {
-    if (checkInFlight.current) return;
+  const canSignOut = async (
+    accountId: string,
+    consent: SignOutConsent,
+    answered: (consent: SignOutConsent) => void,
+  ) => {
+    if (checkInFlight.current) return false;
+    if (consent === 'comments') return true;
     checkInFlight.current = true;
     setChecking(true);
     const comments = await unsentCommentsOf(accountId);
     checkInFlight.current = false;
     setChecking(false);
     const writingBrains = signedInAccountUnacknowledgedWritingNames();
-    if (writingBrains.length === 0 && comments === 'none') {
-      signOut();
-      return;
-    }
-    setQuestion({ writingBrains, comments, signOut });
+    if ((consent === 'writing' || writingBrains.length === 0) && comments === 'none') return true;
+    setQuestion({
+      writingBrains,
+      comments,
+      signOut: () => answered(comments === 'none' ? 'writing' : 'comments'),
+    });
     setOpen(true);
+    return false;
   };
   const comments = question?.comments ?? 'none';
   const brains = renderEntityNameList(question?.writingBrains ?? [], i18n.locale);
@@ -54,9 +63,13 @@ export function useSignOutWritingConfirmation() {
       : renderEntityNameList(onPages, i18n.locale);
   return {
     checking,
-    confirmSignOut,
+    canSignOut,
     dialog: (
-      <AlertDialog open={open} onOpenChange={setOpen}>
+      <AlertDialog
+        key={comments === 'none' ? 'writing' : 'comments'}
+        open={open}
+        onOpenChange={setOpen}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle multiline>

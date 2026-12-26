@@ -1,7 +1,6 @@
 import { Trans } from '@lingui/react/macro';
 import { useRouteContext, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
-import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Button } from '@/components/ui/base-button';
 import { Spinner } from '@/components/ui/spinner';
 import { welcomeHref } from '@/components/welcome/welcome';
@@ -18,76 +17,38 @@ export function SwitchAccountActions({ workspaceAlias }: { workspaceAlias: strin
   const home = <GoToHome workspaceAlias={workspaceAlias} homeFallback="setup" />;
   if (account.data === undefined)
     return <div className="flex flex-wrap justify-center gap-2">{home}</div>;
-  const Offer = desktopWindow ? SignOutOffer : SwitchAccountOffer;
-  return <Offer accountId={account.data.id} email={account.data.email} home={home} />;
-}
-
-interface OfferProps {
-  readonly accountId: string;
-  readonly email: string;
-  readonly home: ReactNode;
-}
-
-function SwitchAccountOffer({ accountId, email, home }: OfferProps) {
-  const here = useRouterState({ select: (state) => state.location.href });
-  const {
-    busy: switching,
-    failed,
-    switchAccount,
-    dialog,
-  } = useSwitchAccount(() => {
-    window.location.assign(welcomeHref({ mode: 'login', next: here }, { switchAccount: true }));
-  });
   return (
     <AccountOffer
-      email={email}
+      accountId={account.data.id}
+      email={account.data.email}
       home={home}
-      busy={switching}
-      onPress={() => switchAccount(accountId)}
-      action={<Trans>Switch account</Trans>}
-      after={
-        <>
-          {failed ? (
-            <p role="alert" className="text-destructive">
-              <Trans>Sign-out did not finish. Try again.</Trans>
-            </p>
-          ) : null}
-          {dialog}
-        </>
-      }
-    />
-  );
-}
-
-function SignOutOffer({ accountId, email, home }: OfferProps) {
-  const { busy, requestSignOut, dialogs } = useShellSignOut(accountId, null);
-  return (
-    <AccountOffer
-      email={email}
-      home={home}
-      busy={busy}
-      onPress={requestSignOut}
-      action={<Trans>Sign out</Trans>}
-      after={dialogs}
+      desktopWindow={desktopWindow}
     />
   );
 }
 
 function AccountOffer({
+  accountId,
   email,
   home,
-  busy,
-  onPress,
-  action,
-  after,
+  desktopWindow,
 }: {
+  accountId: string;
   email: string;
   home: ReactNode;
-  busy: boolean;
-  onPress: () => void;
-  action: ReactNode;
-  after: ReactNode;
+  desktopWindow: boolean;
 }) {
+  const here = useRouterState({ select: (state) => state.location.href });
+  const { busy, failed, requestSignOut } = useShellSignOut(
+    accountId,
+    desktopWindow
+      ? undefined
+      : () => {
+          window.location.assign(
+            welcomeHref({ mode: 'login', next: here }, { switchAccount: true }),
+          );
+        },
+  );
   return (
     <>
       <p className="text-muted-foreground">
@@ -97,13 +58,17 @@ function AccountOffer({
         </Trans>
       </p>
       <div className="flex flex-wrap justify-center gap-2">
-        <Button onClick={onPress} disabled={busy} focusableWhenDisabled aria-busy={busy}>
+        <Button onClick={requestSignOut} disabled={busy} focusableWhenDisabled aria-busy={busy}>
           {busy ? <Spinner data-icon="inline-start" /> : null}
-          {action}
+          <span>{desktopWindow ? <Trans>Sign out</Trans> : <Trans>Switch account</Trans>}</span>
         </Button>
         {home}
       </div>
-      {after}
+      {failed ? (
+        <p role="alert" className="text-destructive">
+          <Trans>Sign-out did not finish. Try again.</Trans>
+        </p>
+      ) : null}
     </>
   );
 }
