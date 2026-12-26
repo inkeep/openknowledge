@@ -113,6 +113,7 @@ describe('the email step', () => {
 
   test.each([
     ['invalid-email', { status: 'invalid-email' }, { kind: 'invalid-email' }],
+    ['sign-up-failed', { status: 'sign-up-failed' }, { kind: 'sign-up-failed' }],
     [
       'too-many-codes',
       { status: 'too-many-codes', retryAt: RETRY_AT },
@@ -128,8 +129,24 @@ describe('the email step', () => {
     expect(emailCodeProblem(refused)).toEqual(problem);
     expect(run(refused, { kind: 'email-edited', email: ADA })).toEqual({
       ...enteringEmail,
-      problem: problem.kind === 'invalid-email' ? null : problem,
+      problem:
+        problem.kind === 'invalid-email' || problem.kind === 'sign-up-failed' ? null : problem,
       focus: null,
+    });
+  });
+
+  test('drops a stale sign-up-failed refusal when the address was edited while sending', () => {
+    expect(
+      run(
+        sending,
+        { kind: 'email-edited', email: 'bea@example.test' },
+        { kind: 'code-sent', result: { status: 'sign-up-failed' } },
+      ),
+    ).toEqual({
+      kind: 'entering-email',
+      email: 'bea@example.test',
+      problem: null,
+      focus: { target: 'email-address' },
     });
   });
 });
@@ -395,6 +412,21 @@ describe('sending a new code', () => {
     expect(
       run(complete, { kind: 'code-requested', address: ADA }, { kind: 'code-sent', result }),
     ).toEqual({ ...complete, notice: { kind: 'problem', problem }, focus: FIRST_BOX });
+  });
+
+  test('returns to the email step when a resend answers sign-up-failed', () => {
+    expect(
+      run(
+        complete,
+        { kind: 'code-requested', address: ADA },
+        { kind: 'code-sent', result: { status: 'sign-up-failed' } },
+      ),
+    ).toEqual({
+      kind: 'entering-email',
+      email: ADA,
+      problem: { kind: 'sign-up-failed' },
+      focus: { target: 'problem' },
+    });
   });
 
   test.each([

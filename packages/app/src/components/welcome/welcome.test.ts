@@ -53,6 +53,15 @@ describe('a code send past the per-address limit', () => {
   );
 });
 
+test('maps SIGN_UP_FAILED from a code send', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => Response.json({ code: 'SIGN_UP_FAILED' }, { status: 403 })),
+  );
+
+  await expect(sendEmailCode('ada@example.test')).resolves.toEqual({ status: 'sign-up-failed' });
+});
+
 describe.each([
   {
     path: '/auth/email-otp/send-verification-otp',

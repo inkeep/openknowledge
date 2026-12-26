@@ -60,6 +60,7 @@ export interface WelcomeQuery {
 export type EmailCodeSendResult =
   | { readonly status: 'sent' }
   | { readonly status: 'invalid-email' }
+  | { readonly status: 'sign-up-failed' }
   | { readonly status: 'too-many-codes'; readonly retryAt: number }
   | { readonly status: 'rate-limited' }
   | { readonly status: 'not-sent' }
@@ -364,6 +365,7 @@ export async function sendEmailCode(
     };
   if (answer?.status === 429) return { status: 'rate-limited' };
   if (answer?.code === CLOUD_EMAIL_CODE_NOT_SENT) return { status: 'not-sent' };
+  if (answer?.code === CLOUD_SIGN_UP_FAILED) return { status: 'sign-up-failed' };
   if (answer?.code === 'INVALID_EMAIL') return { status: 'invalid-email' };
   if (answer) console.warn('[welcome] email code send refused', answer);
   return { status: 'failed' };

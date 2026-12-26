@@ -193,6 +193,8 @@ function sendProblem(result: Exclude<EmailCodeSendResult, { status: 'sent' }>): 
   switch (result.status) {
     case 'invalid-email':
       return { kind: 'invalid-email' };
+    case 'sign-up-failed':
+      return { kind: 'sign-up-failed' };
     case 'too-many-codes':
       return { kind: 'too-many-codes', retryAt: result.retryAt };
     case 'rate-limited':
@@ -315,10 +317,20 @@ function answeredSend(state: EmailCodeState, result: EmailCodeSendResult): Email
         : {
             kind: 'entering-email',
             email: state.email,
-            problem: sendProblem(result),
+            problem:
+              result.status === 'sign-up-failed' && parseEmailAddress(state.email) !== state.address
+                ? null
+                : sendProblem(result),
             focus: { target: 'email-address' },
           };
     case 'resending-code':
+      if (result.status === 'sign-up-failed')
+        return {
+          kind: 'entering-email',
+          email: state.email,
+          problem: { kind: 'sign-up-failed' },
+          focus: { target: 'problem' },
+        };
       return result.status === 'sent'
         ? {
             kind: 'entering-code',
