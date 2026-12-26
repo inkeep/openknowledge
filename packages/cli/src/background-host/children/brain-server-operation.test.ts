@@ -73,6 +73,12 @@ import {
   startIdleProcess,
 } from '../testing/answering-holder.test-helper.ts';
 import {
+  holdImport,
+  IMPORT_BATCH,
+  withImportHolds,
+  writeImportNotes,
+} from '../testing/held-import.test-helper.ts';
+import {
   createLocalFolderBrain,
   startFolderBrainHost,
 } from '../testing/local-folder-brain.test-helper.ts';
@@ -227,11 +233,7 @@ async function newFolder(name: string) {
 async function folderOfNotes(name: string, notes: number) {
   const folder = join(home, name);
   mkdirSync(folder);
-  for (let index = 0; index < notes; index++)
-    writeFileSync(
-      join(folder, `note-${index}.md`),
-      `# Note ${index}\n\nA line of note ${index}.\n`,
-    );
+  writeImportNotes(folder, notes);
   await initFolder(folder);
   return folder;
 }
@@ -948,7 +950,10 @@ describe('the start-brain-server operation', () => {
   test("a folder whose brain database is gone answers project-database-missing from the server's own output", async () => {
     const folder = await newFolder('notes');
     const target = { kind: 'folder', folder } as const;
-    const { start, supervisor, operation, spawned } = harness();
+    using batch = holdImport(folder);
+    const { start, supervisor, operation, spawned } = harness({
+      env: withImportHolds(childEnv(), batch),
+    });
     readyServer(await start(target));
     const locator = join(resolveLockDir(folder), 'brain.json');
     await expect.poll(() => existsSync(locator), { timeout: 30_000 }).toBe(true);
@@ -966,20 +971,24 @@ describe('the start-brain-server operation', () => {
         message: expect.stringContaining(databasePath),
       },
     });
-    for (let index = 0; index < 2000; index++)
-      writeFileSync(join(folder, `page-${index}.md`), '# A page to import again\n');
+    writeImportNotes(folder, IMPORT_BATCH + 1);
     const frames: StartBrainServerProgress[] = [];
-    const reimported = await operation.start(
+    const starting = operation.start(
       { ...startRequest('again', target), mode: 'reimport' },
       APP,
       (frame) => frames.push(frame),
     );
+    await expect
+      .poll(() => batch.held() && frames.at(-1), { timeout: 30_000 })
+      .toMatchObject({ phase: 'importing', done: IMPORT_BATCH });
+    const attempt = batch.attempt();
+    expect(spawned.at(-1)?.spawnargs).toContain(`--import-attempt-file=${attempt.path}`);
+    batch.release();
+    const reimported = await starting;
     if (reimported.kind !== 'ready') throw new Error(JSON.stringify(reimported));
     expect(reimported.projectId).toBe(await reportedBrainId(reimported.server.apiOrigin));
+    expect(reimported.projectId).toBe(attempt.id);
     expect(reimported.projectId).not.toBe(brainId);
-    expect(spawned.at(-1)?.spawnargs.some((arg) => arg.startsWith('--import-attempt-file='))).toBe(
-      true,
-    );
     expect(
       supervisor.status().find((entry) => entry.lockDir === reimported.lockDir)?.projectId,
     ).toBe(reimported.projectId);
@@ -1783,58 +1792,53 @@ describe('the start-brain-server operation', () => {
   test.skipIf(process.platform === 'win32')(
     "a window that joins a start while its first import is paused hears that import's latest snapshot at once, each window hears the import on its own, and a window whose connection closed hears no more",
     async () => {
-      const notes = 2000;
+      const notes = 2 * IMPORT_BATCH + 1;
       const folder = await folderOfNotes('notes', notes);
       const target = { kind: 'folder', folder } as const;
-      const { operation, spawned } = harness();
+      using firstBatch = holdImport(folder);
+      using secondBatch = holdImport(folder, 2 * IMPORT_BATCH);
+      const { operation, spawned } = harness({
+        env: withImportHolds(childEnv(), firstBatch, secondBatch),
+      });
       const heard = {
         a: [] as StartBrainServerProgress[],
         b: [] as StartBrainServerProgress[],
       };
-      let pausedServer: ChildProcess | undefined;
-      const first = operation.start(
-        startRequest('window-a', target),
-        { id: 1, client: 'app' },
-        (progress) => {
-          heard.a.push(progress);
-          if (pausedServer !== undefined || progress.phase !== 'importing') return;
-          pausedServer = spawned[0];
-          pausedServer?.kill('SIGSTOP');
-        },
+      const first = operation.start(startRequest('window-a', target), APP, (progress) =>
+        heard.a.push(progress),
       );
       await expect
-        .poll(() => heard.a.map(({ phase }) => phase), {
-          timeout: 60_000,
-          message: "window A hears the first import's importing phase",
-        })
-        .toContain('importing');
-      const server = pausedServer;
-      if (server === undefined) throw new Error('the start spawned no server');
-      const { second, heardByA, attemptFile, id } = await resumingAfter(server, async () => {
-        const attemptFile = server.spawnargs
-          .find((arg) => arg.startsWith('--import-attempt-file='))
-          ?.slice('--import-attempt-file='.length);
-        if (attemptFile === undefined) throw new Error('no identity file on the launched attempt');
-        const id = readFileSync(attemptFile, 'utf8');
-        const paused = recordedImport(id);
-        expect(existsSync(join(resolveLockDir(folder), LOCAL_IMPORT_PROGRESS_FILE))).toBe(false);
-        expect(paused).toMatchObject({ phase: 'importing' });
-        expect(paused?.done).toBeLessThan(notes);
-        await expect.poll(() => heard.a.at(-1)).toEqual(paused);
-        const second = operation.start(
-          startRequest('window-b', target),
-          { id: 2, client: 'app' },
-          (progress) => heard.b.push(progress),
-        );
-        await expect.poll(() => heard.b).toEqual([paused]);
-        operation.connectionClosed({ id: 1 });
-        expect(await first).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
-        return { second, heardByA: heard.a.length, attemptFile, id };
+        .poll(() => firstBatch.held() && heard.a.at(-1), { timeout: 60_000 })
+        .toMatchObject({ phase: 'importing', done: IMPORT_BATCH, total: notes });
+      const { path: attemptFile, id } = firstBatch.attempt();
+      expect(spawned[0]?.spawnargs).toContain(`--import-attempt-file=${attemptFile}`);
+      const paused = recordedImport(id);
+      expect(existsSync(join(resolveLockDir(folder), LOCAL_IMPORT_PROGRESS_FILE))).toBe(false);
+      expect(paused).toEqual({
+        projectId: id,
+        phase: 'importing',
+        done: IMPORT_BATCH,
+        total: notes,
       });
-      await expect.poll(() => heard.b.length, { timeout: 60_000 }).toBeGreaterThan(1);
-      expect(heard.a).toHaveLength(heardByA);
-      expect(await second).toMatchObject({ kind: 'ready', outcome: 'started' });
+      expect(heard.a.at(-1)).toEqual(paused);
+
+      const second = operation.start(
+        startRequest('window-b', target),
+        { id: 2, client: 'app' },
+        (progress) => heard.b.push(progress),
+      );
+      await expect.poll(() => heard.b, { timeout: 10_000 }).toEqual([paused]);
+      operation.connectionClosed({ id: 1 });
+      expect(await first).toMatchObject({ kind: 'failed', failure: { kind: 'canceled' } });
+      const heardByA = heard.a.length;
+      firstBatch.release();
+      await expect
+        .poll(() => secondBatch.held() && heard.b.at(-1), { timeout: 60_000 })
+        .toMatchObject({ phase: 'importing', done: 2 * IMPORT_BATCH, total: notes });
+      secondBatch.release();
       const settled = await second;
+      expect(settled).toMatchObject({ kind: 'ready', outcome: 'started' });
+      expect(heard.a).toHaveLength(heardByA);
       const listed = discover().find(
         (item) => item.kind === 'imported' && item.contentRoot === folder,
       );
@@ -1851,38 +1855,45 @@ describe('the start-brain-server operation', () => {
   );
 
   test('a folder start resumes its interrupted import by the same brain id', async () => {
-    const folder = await folderOfNotes('interrupted', 2000);
+    const notes = 2 * IMPORT_BATCH + 1;
+    const folder = await folderOfNotes('interrupted', notes);
     const target = { kind: 'folder', folder } as const;
-    const first = harness();
-    let published: { file: string; id: string } | undefined;
-    const stopped = await first.operation.start(startRequest('first', target), APP, (frame) => {
-      if (published !== undefined || frame.phase !== 'importing') return;
-      const child = first.spawned[0];
-      const token = child?.spawnargs.find((arg) => arg.startsWith('--import-attempt-file='));
-      if (!child || !token) return;
-      const file = token.slice('--import-attempt-file='.length);
-      published = { file, id: readFileSync(file, 'utf8') };
-      child.kill('SIGKILL');
-    });
-    expect(stopped.kind).toBe('failed');
-    if (!published) throw new Error('the first import was never interrupted');
-    expect(existsSync(published.file)).toBe(false);
+    using batch = holdImport(folder);
+    const first = harness({ env: withImportHolds(childEnv(), batch) });
+    const before: StartBrainServerProgress[] = [];
+    const starting = first.operation.start(startRequest('first', target), APP, (frame) =>
+      before.push(frame),
+    );
+    await expect
+      .poll(() => batch.held() && before.at(-1), { timeout: 60_000 })
+      .toMatchObject({ phase: 'importing', done: IMPORT_BATCH, total: notes });
+    const child = first.spawned[0];
+    assert(child);
+    const { path, id } = batch.attempt();
+    expect(child.spawnargs).toContain(`--import-attempt-file=${path}`);
+    expect(before.at(-1)?.projectId).toBe(id);
+    expect(child.kill('SIGKILL')).toBe(true);
+    expect((await starting).kind).toBe('failed');
+    expect(existsSync(path)).toBe(false);
     expect(first.supervisor.status()).toEqual([
       expect.objectContaining({
-        projectId: published.id,
+        projectId: id,
         startFailure: expect.objectContaining({ kind: 'start-timeout' }),
       }),
     ]);
 
-    const next = harness();
+    using remaining = holdImport(folder, 2 * IMPORT_BATCH);
+    const next = harness({ env: withImportHolds(childEnv(), remaining) });
     const frames: StartBrainServerProgress[] = [];
-    const ready = await next.operation.start(startRequest('resume', target), APP, (frame) =>
+    const resuming = next.operation.start(startRequest('resume', target), APP, (frame) =>
       frames.push(frame),
     );
-    expect(ready).toMatchObject({ kind: 'ready', projectId: published.id });
-    expect(frames.length).toBeGreaterThan(0);
-    const publishedId = published.id;
-    expect(frames.every((frame) => frame.projectId === publishedId)).toBe(true);
+    await expect
+      .poll(() => remaining.held() && frames.at(-1), { timeout: 60_000 })
+      .toMatchObject({ projectId: id, phase: 'importing', done: IMPORT_BATCH, total: notes });
+    remaining.release();
+    expect(await resuming).toMatchObject({ kind: 'ready', projectId: id });
+    for (const frame of frames) expect(frame.projectId).toBe(id);
     expect(next.spawned[0]?.spawnargs.some((arg) => arg.startsWith('--import-attempt-file='))).toBe(
       false,
     );
@@ -2077,11 +2088,13 @@ describe('the start-brain-server operation', () => {
     async () => {
       const jumpClocks = fakeEveryClock();
       const readyTimeoutMs = 30_000;
-      const folder = await folderOfNotes('notes', 2000);
+      const folder = await folderOfNotes('notes', IMPORT_BATCH + 1);
+      using batch = holdImport(folder);
       let asleep = false;
       let readsAfterWaking = 0;
       const logged: string[] = [];
       const { operation, spawned, supervisor } = harness({
+        env: withImportHolds(childEnv(), batch),
         readyTimeoutMs,
         now: () => Date.now(),
         log: (message) => logged.push(message),
@@ -2090,31 +2103,24 @@ describe('the start-brain-server operation', () => {
           return sleep(ms);
         },
       });
-      const { promise: froze, resolve: freeze } = Promise.withResolvers<ChildProcess>();
-      let frozen = false;
+      const heard: StartBrainServerProgress[] = [];
       let settled = false;
       const reply = operation
-        .start(startRequest('window-1', { kind: 'folder', folder }), APP, (progress) => {
-          const importing = spawned[0];
-          if (frozen || progress.phase !== 'importing' || importing === undefined) return;
-          frozen = true;
-          importing.kill('SIGSTOP');
-          freeze(importing);
-        })
+        .start(startRequest('window-1', { kind: 'folder', folder }), APP, (progress) =>
+          heard.push(progress),
+        )
         .finally(() => {
           settled = true;
         });
-      const server = await Promise.race([
-        froze,
-        reply.then((answer) => {
-          throw new Error(
-            `the start answered before its first import reached its importing phase: ${JSON.stringify(answer)}`,
-          );
-        }),
-      ]);
-      onTestFinished(() => {
-        server.kill('SIGCONT');
-      });
+      await expect
+        .poll(() => batch.held() && heard.at(-1), { timeout: readyTimeoutMs })
+        .toMatchObject({ phase: 'importing', done: IMPORT_BATCH });
+      const server = spawned[0];
+      assert(server);
+      const { id, path } = batch.attempt();
+      expect(server.spawnargs).toContain(`--import-attempt-file=${path}`);
+      expect(heard.at(-1)?.projectId).toBe(id);
+      expect(server.kill('SIGSTOP')).toBe(true);
       const held = () => supervisor.processes().some(({ pid }) => pid === server.pid);
       const whileAsleep = await resumingAfter(server, async () => {
         jumpClocks(readyTimeoutMs + LOCAL_IMPORT_PROGRESS_STALE_MS + 1);
@@ -2127,6 +2133,7 @@ describe('the start-brain-server operation', () => {
           .toBe(true);
         return { held: held(), settled, serving: supervisor.status()[0]?.serving };
       });
+      batch.release();
       expect(whileAsleep, logged.join('\n')).toEqual({
         held: true,
         settled: false,

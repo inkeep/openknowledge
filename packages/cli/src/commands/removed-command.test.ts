@@ -1,35 +1,80 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, expect, test } from 'vitest';
+import { OK_CHANNEL_ENV } from '@inkeep/openknowledge-core/constants/product';
+import { afterAll, assert, beforeAll, expect, test, vi } from 'vitest';
+import { testHomeEnvironment } from '../../../../test-support/test-home-environment.test-helper.ts';
+import { createCliProgram, parseCli } from '../cli-program.ts';
+import { handsToBrainCli } from './brain-delegate.ts';
 
 const directory = mkdtempSync(join(tmpdir(), 'ok-removed-command-'));
 mkdirSync(join(directory, '.openknowledge'), { recursive: true });
 mkdirSync(join(directory, '.git'));
 writeFileSync(join(directory, '.openknowledge', 'config.yml'), '');
 writeFileSync(join(directory, 'history'), '# A note named history\n');
-afterAll(() => rmSync(directory, { recursive: true, force: true }));
+beforeAll(() => {
+  vi.stubEnv(OK_CHANNEL_ENV, 'stable');
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+  rmSync(directory, { recursive: true, force: true });
+});
 
 const entry = join(import.meta.dirname, '../../dist/cli.mjs');
-const env = {
-  ...process.env,
-  HOME: directory,
-  USERPROFILE: directory,
-  OPEN_KNOWLEDGE_CONTENT_DIR: '/nonexistent/removed-command',
-};
+const brainEntry = join(import.meta.dirname, '../../project/openknowledge.mjs');
+const watchConnections =
+  'data:text/javascript,import {subscribe} from "node:diagnostics_channel";subscribe("net.client.socket",()=>process.stderr.write("Unexpected server connection"))';
 
-function runCli(channel: 'stable' | 'beta', argv: readonly string[], signal: AbortSignal) {
-  return new Promise<{ status: number | null; stdout: string; stderr: string }>((resolve) => {
+interface CliResult {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+async function runCli(channel: 'stable' | 'beta', argv: readonly string[], signal: AbortSignal) {
+  const home = mkdtempSync(join(directory, 'home-'));
+  const gitTrace = join(home, 'git-trace');
+  writeFileSync(gitTrace, '');
+  const { PATH, SystemRoot } = process.env;
+  const env = {
+    ...testHomeEnvironment({ home, environment: { PATH, SystemRoot } }),
+    OPEN_KNOWLEDGE_CONTENT_DIR: '/nonexistent/removed-command',
+    OPENKNOWLEDGE_CHANNEL: channel,
+    GIT_TRACE2_EVENT: gitTrace,
+  };
+  const result = await new Promise<CliResult>((resolve, reject) => {
     const child = execFile(
       process.execPath,
-      [entry, ...argv],
-      { cwd: directory, env: { ...env, OPENKNOWLEDGE_CHANNEL: channel } },
-      (_error, stdout, stderr) => resolve({ status: child.exitCode, stdout, stderr }),
+      ['--import', watchConnections, entry, ...argv],
+      { cwd: directory, env, signal, killSignal: 'SIGKILL' },
+      (error, stdout, stderr) => {
+        if (error && (error.code !== child.exitCode || error.killed || error.signal)) reject(error);
+        else resolve({ status: child.exitCode, stdout, stderr });
+      },
     );
     child.stdin?.end();
-    signal.addEventListener('abort', () => child.kill('SIGKILL'), { once: true });
   });
+  assert.strictEqual(readFileSync(gitTrace, 'utf8'), '');
+  return result;
+}
+
+async function parse(argv: readonly string[]) {
+  const stdout: string[] = [];
+  const stderr: string[] = [];
+  const output = {
+    stdout: { write: (text: string) => stdout.push(text) },
+    stderr: { write: (text: string) => stderr.push(text) },
+    exitCode: 0,
+  };
+  assert.isFalse(handsToBrainCli(argv, brainEntry));
+  const program = createCliProgram(output, () => {
+    throw new Error(`Unexpected command execution for ${argv.join(' ')}`);
+  });
+  for (const command of [program, ...program.commands]) command.exitOverride();
+  const file = await parseCli(program, [process.execPath, entry, ...argv], directory);
+  assert.isNull(file);
+  return { status: output.exitCode, stdout: stdout.join(''), stderr: stderr.join('') };
 }
 
 const gitSync = {
@@ -37,7 +82,7 @@ const gitSync = {
   detail: 'Use git pull and git push directly in your repository.',
 };
 
-test.for([
+test.concurrent.for([
   { command: 'sync', argv: ['sync'], ...gitSync },
   { command: 'pull', argv: ['pull'], ...gitSync },
   { command: 'push', argv: ['push'], ...gitSync },
@@ -154,20 +199,31 @@ test.for([
     message: '`openknowledge ui` was removed — the editor UI is served by the brain server.',
     detail: 'Run `openknowledge start` instead.',
   },
-])('$command refuses legacy invocations', async ({ argv, message, detail }, { signal }) => {
-  const [text, json] = await Promise.all([
-    runCli('stable', [...argv, '--legacy-option'], signal),
-    runCli('stable', [...argv, '--legacy-option', '--json'], signal),
-  ]);
+])('$command refuses legacy invocations', async ({ argv, message, detail }, { expect, signal }) => {
+  const args = [...argv, '--legacy-option'];
+  const jsonArgs = [...args, '--json'];
+  const text = await parse(args);
+  const json = await parse(jsonArgs);
   expect(text.status).toBe(1);
   expect(text.stderr).toContain(`${message} ${detail}`);
   expect(json.status).toBe(1);
   expect(JSON.parse(json.stdout)).toEqual({ type: 'error', message, detail });
+  if (['sync', 'pull', 'push', 'history'].includes(argv[0])) {
+    expect(await runCli('stable', args, signal)).toEqual(text);
+    expect(await runCli('stable', jsonArgs, signal)).toEqual(json);
+  }
+  if (argv[0] === 'history') {
+    expect(await runCli('stable', ['history'], signal)).toEqual(text);
+    expect(await runCli('stable', ['history', '--json'], signal)).toEqual(json);
+  }
 });
 
 test('seed derives the CLI command name from the active channel', async ({ signal }) => {
-  const result = await runCli('beta', ['seed', '--json'], signal);
+  const args = ['seed', '--json'];
+  assert.isFalse(handsToBrainCli(args, brainEntry));
+  const result = await runCli('beta', args, signal);
   expect(result.status).toBe(1);
+  expect(result.stderr).toBe('');
   expect(JSON.parse(result.stdout)).toEqual({
     type: 'error',
     message: 'seed was removed in v1.',
@@ -177,8 +233,11 @@ test('seed derives the CLI command name from the active channel', async ({ signa
 });
 
 test('init names the Beta app and command on Beta', async ({ signal }) => {
-  const result = await runCli('beta', ['init', '--json'], signal);
+  const args = ['init', '--json'];
+  assert.isFalse(handsToBrainCli(args, brainEntry));
+  const result = await runCli('beta', args, signal);
   expect(result.status).toBe(1);
+  expect(result.stderr).toBe('');
   expect(JSON.parse(result.stdout)).toEqual({
     type: 'error',
     message: 'init was removed in v1.',

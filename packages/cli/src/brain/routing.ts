@@ -72,7 +72,6 @@ export interface BrainRoutingOptions {
   readonly fetch?: typeof fetch;
   readonly tokenTimeoutMs?: number;
   readonly cliAuth?: Parameters<typeof createAppCloudBrains>[0]['cliAuth'];
-  readonly prepareForward?: (call: ForwardedToolCall) => Promise<ForwardedToolCall>;
   readonly beforeForward?: (call: ForwardedToolCall) => void;
   readonly startFolder?: LocalBrainsOptions['startFolder'];
   readonly spawnFolderHost?: LocalBrainsOptions['spawnFolderHost'];
@@ -347,8 +346,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       const resolved = await brains.defaultProject?.();
       return resolved?.ok ? resolved.project : undefined;
     },
-    async call(target, requested) {
-      const call = options.prepareForward ? await options.prepareForward(requested) : requested;
+    async call(target, call) {
       options.beforeForward?.(call);
       if (cloud?.owns(target)) return cloud.call(target, call);
       if (isCloudApiCall(call.tool, call.arguments))
@@ -373,8 +371,7 @@ export function createBrainRouting(options: BrainRoutingOptions): FederatedBrain
       return brain.folder === undefined ? undefined : { target: brain.folder };
     },
     isCloudBrain: (brain: FederatedBrain) => cloud?.owns(brain) ?? false,
-    async callAccount(requested: ForwardedToolCall) {
-      const call = options.prepareForward ? await options.prepareForward(requested) : requested;
+    async callAccount(call: ForwardedToolCall) {
       options.beforeForward?.(call);
       if (!cloud) return toolError('cloud-unavailable', DEVICE_ADVICE, false);
       const result = await cloud.call(undefined, call);
@@ -662,10 +659,8 @@ export function createBrainDispatcher(
     let forwarded: ForwardedToolCall | undefined;
     const send = async (gateway: LiveGateway) => {
       if (forwarded === undefined) {
-        let prepared: ForwardedToolCall = { ...call, identity, readOnly: call.readOnly ?? false };
-        if (options.prepareForward) prepared = await options.prepareForward(prepared);
-        options.beforeForward?.(prepared);
-        forwarded = prepared;
+        forwarded = { ...call, identity, readOnly: call.readOnly ?? false };
+        options.beforeForward?.(forwarded);
       }
       const sent = await route.send(gateway, forwarded, pinnedBrain, pinnedBrainId);
       if (sent.kind === 'not-sent') return undefined;

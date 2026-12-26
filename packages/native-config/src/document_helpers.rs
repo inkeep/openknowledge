@@ -57,34 +57,8 @@ pub fn ensure_table_for_write(item: &mut Item) -> Option<&mut Table> {
 
 /// Copy the formatting (whitespace + comments) of an existing node onto its
 /// replacement so an only-additive edit preserves the user's surrounding decor.
-/// Recurses into tables key-by-key, matching Codex's `preserve_decor`.
 pub fn preserve_decor(existing: &Item, replacement: &mut Item) {
-    match (existing, replacement) {
-        (Item::Table(existing_table), Item::Table(replacement_table)) => {
-            replacement_table
-                .decor_mut()
-                .clone_from(existing_table.decor());
-            for (key, existing_item) in existing_table.iter() {
-                if let (Some(existing_key), Some(mut replacement_key)) =
-                    (existing_table.key(key), replacement_table.key_mut(key))
-                {
-                    replacement_key
-                        .leaf_decor_mut()
-                        .clone_from(existing_key.leaf_decor());
-                    replacement_key
-                        .dotted_decor_mut()
-                        .clone_from(existing_key.dotted_decor());
-                }
-                if let Some(replacement_item) = replacement_table.get_mut(key) {
-                    preserve_decor(existing_item, replacement_item);
-                }
-            }
-        }
-        (Item::Value(existing_value), Item::Value(replacement_value)) => {
-            replacement_value
-                .decor_mut()
-                .clone_from(existing_value.decor());
-        }
-        _ => {}
+    if let (Item::Value(from), Item::Value(to)) = (existing, replacement) {
+        to.decor_mut().clone_from(from.decor());
     }
 }

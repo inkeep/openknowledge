@@ -160,29 +160,46 @@ test('named stop distinguishes a missing alias from an unreadable catalog', asyn
   expect(await stop()).toBe('brain-not-running');
 });
 
-test('rotate-token replaces the gateway token and prints the new one, so the old one is refused and the new one admitted', async () => {
+async function listGatewayTools(url: string, token: string | null, signal: AbortSignal) {
+  assert(token !== null);
+  const response = await fetch(`${url}/mcp`, {
+    signal,
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  return { status: response.status, text: await response.text() };
+}
+
+function expectToolsListed({ status, text }: { status: number; text: string }) {
+  expect(status).toBe(200);
+  const json = /^data: *(.+)$/m.exec(text)?.[1] ?? text;
+  expect(JSON.parse(json)).toMatchObject({
+    jsonrpc: '2.0',
+    id: 1,
+    result: { tools: expect.arrayContaining([expect.objectContaining({ name: 'brains' })]) },
+  });
+}
+
+test('rotate-token replaces the gateway token and prints the new one, so the old one is refused and the new one admitted', async ({
+  signal,
+}) => {
   const host = startHostProcess(hostHome, ['--port', String(await freePort())]);
   hosts.push(host);
   const { control, discovery } = await host.confirmed();
   control.close();
   const before = readGatewayToken(hostHome.paths.tokenPath);
-  const call = (token: string | null) =>
-    fetch(`${discovery.url}/mcp`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${token}`,
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-    });
   const rotated = await cli(['rotate-token', '--format', 'json']);
   expect(rotated.code, rotated.err).toBe(0);
   const after = readGatewayToken(hostHome.paths.tokenPath);
   expect(after).not.toBe(before);
   expect(JSON.parse(rotated.out)).toEqual({ rotated: true, token: after });
-  expect((await call(before)).status).toBe(401);
-  expect((await call(after)).status).not.toBe(401);
+  expect((await listGatewayTools(discovery.url, before, signal)).status).toBe(401);
+  expectToolsListed(await listGatewayTools(discovery.url, after, signal));
   const text = await cli(['rotate-token']);
   expect(text.code, text.err).toBe(0);
   expect(text.out).toBe(
@@ -211,7 +228,9 @@ test('a background process whose app request was withdrawn exits, says why and l
   expect(existsSync(hostHome.paths.logPath)).toBe(false);
 }, 60_000);
 
-test('rotate-token with nothing running starts the background process and answers with the token it holds', async () => {
+test('rotate-token with nothing running starts the background process and answers with the token it holds', async ({
+  signal,
+}) => {
   mkdirSync(join(hostHome.paths.stateRoot, 'brains', '.aliases'), { recursive: true });
   expect(readGatewayDiscovery(hostHome.paths)).toBeNull();
   const rotated = await cli(['rotate-token', '--format', 'json'], {
@@ -221,19 +240,10 @@ test('rotate-token with nothing running starts the background process and answer
   });
   expect(rotated.code, rotated.err).toBe(0);
   const discovery = readGatewayDiscovery(hostHome.paths);
-  expect(discovery).not.toBeNull();
+  assert(discovery !== null);
   const token = readGatewayToken(hostHome.paths.tokenPath);
   expect(JSON.parse(rotated.out)).toEqual({ rotated: true, token });
-  const answered = await fetch(`${discovery?.url}/mcp`, {
-    method: 'POST',
-    headers: {
-      authorization: `Bearer ${token}`,
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream',
-    },
-    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
-  });
-  expect(answered.status).not.toBe(401);
+  expectToolsListed(await listGatewayTools(discovery.url, token, signal));
   const startupLog = hostLogLines();
   const serving = startupLog.findIndex((line) => line.phase === 'gateway-serving');
   expect(serving).toBeGreaterThanOrEqual(0);
