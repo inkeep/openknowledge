@@ -1028,12 +1028,13 @@ test('an open source view follows brain permission changes', async () => {
   await nextFrame();
   expect(document.getText('source').toString()).not.toContain('refused');
   window.document.getSelection()?.selectAllChildren(content);
-  await nextFrame();
-  const cut = new DataTransfer();
-  content.dispatchEvent(
-    new ClipboardEvent('cut', { clipboardData: cut, bubbles: true, cancelable: true }),
-  );
-  expect(cut.getData('text/plain')).toContain(BODY);
+  await waitFor(() => {
+    const cut = new DataTransfer();
+    content.dispatchEvent(
+      new ClipboardEvent('cut', { clipboardData: cut, bubbles: true, cancelable: true }),
+    );
+    expect(cut.getData('text/plain')).toContain(BODY);
+  });
   const pasted = new DataTransfer();
   pasted.setData('text/html', '<p>refused <b>paste</b></p>');
   content.dispatchEvent(pasteEvent(pasted));

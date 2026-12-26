@@ -754,11 +754,10 @@ describe('the key to the end of a page longer than two screens', () => {
 
     await userEvent.keyboard(key);
     await expect.poll(isLastBlockDrawn).toBe(true);
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 
-    const { bottom } = editor.view.coordsAtPos(editor.state.selection.head);
+    const caretBottom = () => editor.view.coordsAtPos(editor.state.selection.head).bottom;
     const paneBottom = pane?.getBoundingClientRect().bottom ?? 0;
-    expect(bottom).toBeGreaterThan(0);
-    expect(bottom).toBeLessThan(paneBottom - composerHeight + 1);
+    await expect.poll(caretBottom).toBeLessThan(paneBottom - composerHeight + 1);
+    expect(caretBottom()).toBeGreaterThan(0);
   });
 });

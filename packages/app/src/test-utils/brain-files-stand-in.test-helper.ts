@@ -53,6 +53,11 @@ function nameTaken(): Response {
   return publicApiError(409, 'DOCUMENT_ALREADY_EXISTS', 'File already exists.');
 }
 
+function movedTo(item: StoredItem, path: string): StoredItem {
+  if (item.kind !== 'document') return { ...item, path };
+  return { ...item, path, documentType: documentItem(path).documentType };
+}
+
 export type BrainFilesStandIn = ReturnType<typeof brainFilesStandIn>;
 
 export function brainFilesStandIn(
@@ -135,7 +140,7 @@ export function brainFilesStandIn(
     const from = item.path;
     const moving = heldBy(item);
     items = items.filter((other) => !moving.includes(other));
-    for (const held of moving) put({ ...held, path: path + held.path.slice(from.length) });
+    for (const held of moving) put(movedTo(held, path + held.path.slice(from.length)));
     const moved = items.find((other) => other.id === item.id) ?? item;
     return Response.json({
       [item.kind]: shown(moved),
