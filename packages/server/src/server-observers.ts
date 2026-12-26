@@ -722,6 +722,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
   const textEdits = new WeakMap<Y.Transaction, NonNullable<ReturnType<typeof paragraphTextEdit>>>();
   let lastSyncedCanonicalMd = '';
   let lastSyncedYTextBytes = '';
+  let textsBesideStandingPage: readonly string[] = [];
   let headWitness: HeadWitness | undefined;
   const mdastMemo = createEditorMdastMemo();
   const serializeBlockMemo = createSerializeBlockMemo(
@@ -771,6 +772,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
 
   const recordSettledBaselines = (canonicalMd: string): void => {
     lastSyncedCanonicalMd = canonicalMd;
+    textsBesideStandingPage = [];
     refreshYTextWitness();
     canonicalWitnessCoherent = canonicalMd !== '';
     if (fixedPointBackstopEnabled && canonicalMd !== '' && lastSyncedYTextBytes === canonicalMd) {
@@ -913,6 +915,7 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       recordSettledBaselines(canonicalInit);
     } else {
       recordDivergedAttachBaselines(canonicalInit);
+      textsBesideStandingPage = [ytext.toString(), restingSource];
     }
     lastConvergedFragmentMd = canonicalInit;
   } catch (err) {
@@ -1013,13 +1016,14 @@ export function setupServerObservers(opts: SetupServerObserversOpts): () => void
       const rawWitnessCoherent = ytext.toString() === lastSyncedYTextBytes;
       const ytextQuiescent = Date.now() - lastExternalYtextChangeMs >= FRESHNESS_QUIESCENCE_MS;
       const freshnessSafe = rawWitnessCoherent && ytextQuiescent;
+      const isTextAsOpened = textsBesideStandingPage.includes(ytext.toString());
       const serializedNewPm = serializeEditorBody(
         mdManager,
         json as JSONContent,
         beforePublication
           ? undefined
           : {
-              skipFreshnessDerive: !freshnessSafe,
+              skipFreshnessDerive: !freshnessSafe && !isTextAsOpened,
               blockMemo: serializeBlockMemo,
             },
       );
