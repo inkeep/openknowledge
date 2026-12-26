@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   linkSync,
@@ -160,16 +160,14 @@ describe('nested brain exclusions', () => {
   }
 
   function isIgnored(repository: string, path: string): boolean {
-    try {
-      execFileSync('git', ['check-ignore', '-q', '--stdin'], {
-        cwd: repository,
-        input: `${path}\n`,
-        stdio: ['pipe', 'ignore', 'ignore'],
-      });
-      return true;
-    } catch {
-      return false;
-    }
+    const result = spawnSync('git', ['check-ignore', '-q', '--stdin'], {
+      cwd: repository,
+      input: `${path}\n`,
+      encoding: 'utf8',
+    });
+    if (result.error) throw result.error;
+    expect([0, 1], result.stderr).toContain(result.status);
+    return result.status === 0;
   }
 
   const escapedFolders: Record<string, string> = {
