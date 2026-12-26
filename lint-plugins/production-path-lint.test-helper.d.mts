@@ -1,8 +1,6 @@
 export function lintAtProductionPaths(
   fixtures: Record<string, string>,
   options?: {
-    monorepoFiles?: string[];
-    monorepoFixtures?: Record<string, string>;
     lintInputs?: Record<string, string>;
     env?: NodeJS.ProcessEnv;
   },

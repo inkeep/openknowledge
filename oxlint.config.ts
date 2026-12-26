@@ -1,4 +1,4 @@
-import { defineConfig, type OxlintOverride } from 'oxlint';
+import { defineConfig } from 'oxlint';
 import { docsUrl } from './lint-plugins/ok-rules/docs.mjs';
 import { CLOUD_WEB_UI_FOLDERS } from './lint-plugins/ok-rules/scope.mjs';
 import { TEST_ONLY_SOURCE_SUFFIXES } from './test-support/test-only-source-file.mjs';
@@ -380,9 +380,6 @@ const noInnerHelperImports = {
   ],
 };
 
-export const UNMIRRORED_PACKAGE_SCOPES: string[] = [];
-const unmirroredPackageImportOverrides: OxlintOverride[] = [];
-
 const NO_COMMENTS_PLUGIN = './lint-plugins/no-comments/plugin.mjs';
 const OK_RULES_PLUGIN = './lint-plugins/ok-rules/index.mjs';
 const NO_COMMENTS_RULE = 'no-comments/no-comments';
@@ -755,7 +752,6 @@ export default defineConfig({
         ],
       },
     },
-    ...unmirroredPackageImportOverrides,
     {
       files: ['packages/desktop/src/main/**'],
       excludeFiles: TEST_ONLY_SOURCE_SUFFIXES.map(
