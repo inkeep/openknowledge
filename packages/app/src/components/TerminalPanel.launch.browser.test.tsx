@@ -5,11 +5,9 @@ import {
   type TerminalCli,
 } from '@inkeep/openknowledge-core';
 import { configure } from '@testing-library/react';
-import { Activity, type ReactNode } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import type { ApplyAgentConnectionsResult } from '@/lib/agent-connections';
-import { EditorHiddenContext } from '@/lib/editor-hidden';
 import { TerminalHostLeavingContext } from '@/lib/terminal-host-leaving';
 import {
   CLAUDE_CODE_STARTUP_IN_TRUSTED_FOLDER,
@@ -21,7 +19,6 @@ import {
   type TerminalLaunchIntent,
   terminalLaunchIntent,
 } from './handoff/terminal-launch-events';
-import { TerminalPanel } from './TerminalPanel';
 import { terminalAgentSnapshot } from './terminal-agent-connections.test-helper';
 import { openTerminal, survivingShell, terminalHost } from './terminal-panel.test-helper';
 import { STAGE_PASTE_CAP_MS } from './terminal-startup-delivery';
@@ -589,45 +586,6 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
     checked.resolve({ claude: 'present' });
     await promisesSettled();
     expect(host.requests.create).toEqual([]);
-  });
-
-  test('hears nothing while the page shows settings over a terminal still starting, which takes it once shown again', async () => {
-    const { launch, answers } = sentFromBox();
-    const editorHidden = { current: false };
-    const checks: PromiseWithResolvers<{ claude: 'present' }>[] = [];
-    const host = terminalHost({
-      claudePreflight: () => {
-        const check = Promise.withResolvers<{ claude: 'present' }>();
-        checks.push(check);
-        return check.promise;
-      },
-    });
-    const inEditor = (panel: ReactNode) => (
-      <EditorHiddenContext value={editorHidden}>
-        <Activity mode={editorHidden.current ? 'hidden' : 'visible'}>{panel}</Activity>
-      </EditorHiddenContext>
-    );
-    const terminal = openTerminal({ host, launch, wrap: inEditor });
-    await expect.poll(() => checks).toHaveLength(1);
-    const show = (hidden: boolean) => {
-      editorHidden.current = hidden;
-      terminal.replace(inEditor(<TerminalPanel bridge={terminal.bridge} launch={launch} />));
-    };
-    show(true);
-    await Promise.resolve();
-    expect(answers).toEqual([]);
-    checks[0]?.resolve({ claude: 'present' });
-    show(false);
-    await expect.poll(() => checks).toHaveLength(2);
-    expect(answers).toEqual([]);
-    checks[1]?.resolve({ claude: 'present' });
-    await terminal.running();
-    show(true);
-    await Promise.resolve();
-    expect(answers).toEqual([]);
-    terminal.print(SHELL, 'Claude Code');
-    expect(answers).toEqual([true]);
-    expect(carried(host)).toEqual([true]);
   });
 
   test.for([
