@@ -14,7 +14,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { ErrorBoundary } from 'react-error-boundary';
-import { AccountMenu, AccountSignOutHandoff } from '@/components/AccountMenu';
+import { AccountMenu } from '@/components/AccountMenu';
 import { AppHeaderHostContext, type AppHeaderSlots } from '@/components/app-header-host';
 import { shouldShowAppMenubar } from '@/components/app-menubar-gate';
 import { CloudFolderBadge } from '@/components/CloudFolderBadge';
@@ -174,25 +174,22 @@ export function AppHeader({ onOpenSearch, onSearchIntent }: AppHeaderProps) {
   const { slots } = host;
   if (slots === null) return null;
   return (
-    <>
-      <RegionErrorBoundary
-        bar
-        title={failureTitle}
-        frame={(fallback) => createPortal(fallback, slots.centreSlot)}
-      >
-        <AppHeaderBar
-          onOpenSearch={onOpenSearch}
-          onSearchIntent={onSearchIntent}
-          slots={slots}
-          hostBrainName={host.brainName}
-          hostJoinAction={host.joinAction}
-          hostActions={host.actions}
-          hostActionsUnread={host.actionsUnread}
-        />
-        <HostActionsClaim claim={host.claimActions} />
-      </RegionErrorBoundary>
-      <AccountSignOutHandoff onSignOutChange={host.onAccountSignOutChange} />
-    </>
+    <RegionErrorBoundary
+      bar
+      title={failureTitle}
+      frame={(fallback) => createPortal(fallback, slots.centreSlot)}
+    >
+      <AppHeaderBar
+        onOpenSearch={onOpenSearch}
+        onSearchIntent={onSearchIntent}
+        slots={slots}
+        hostBrainName={host.brainName}
+        hostJoinAction={host.joinAction}
+        hostActions={host.actions}
+        hostActionsUnread={host.actionsUnread}
+      />
+      <HostActionsClaim claim={host.claimActions} />
+    </RegionErrorBoundary>
   );
 }
 

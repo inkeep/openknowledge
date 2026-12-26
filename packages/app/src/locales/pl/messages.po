@@ -19413,9 +19413,6 @@ msgstr "Zostaniesz wylogowany wszędzie: w przeglądarce, aplikacji na komputer,
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "Zostaniesz wylogowany wszędzie: w przeglądarce, aplikacji na komputer, CLI i połączonych agentach. Wybierz, kto przejmie to, czego jesteś jedynym właścicielem."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "Zostaniesz wylogowany po zakończeniu przesyłania."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "Utracisz dostęp do wszystkiego w tym obszarze roboczym."
 

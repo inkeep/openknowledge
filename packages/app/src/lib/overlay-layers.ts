@@ -31,6 +31,10 @@ export function openLayerAround(element: Element | null): Element | null {
   return element?.closest(OPEN_OVERLAY_LAYER_SELECTOR) ?? null;
 }
 
+export function isAlertDialogOpen(): boolean {
+  return document.querySelector('[role="alertdialog"][data-open]') !== null;
+}
+
 export function isTooltipOpen(): boolean {
   return document.querySelector(OPEN_TOOLTIP_SELECTOR) !== null;
 }

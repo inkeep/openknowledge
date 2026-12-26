@@ -15,7 +15,7 @@ import {
 import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, describe, expect, onTestFinished, test, vi } from 'vitest';
-import { page } from 'vitest/browser';
+import { userEvent as browserUser, page } from 'vitest/browser';
 import { installShellClients } from '@/cloud-web/shell-data';
 import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import { openCommentDraftSession, saveCommentDraft } from '@/comments/comment-draft-repository';
@@ -29,6 +29,7 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import { invalidatePageListCache, setPageListCache } from '@/editor/page-list-cache';
+import { switchBrainScope } from '@/lib/brain-scope';
 import { createQueryClient } from '@/lib/data/query-client';
 import {
   installSettingsApi,
@@ -45,11 +46,13 @@ import {
 } from '@/lib/pending-brain-record';
 import { toast } from '@/lib/toast';
 import chineseCatalog from '@/locales/zh-Hans/messages.json';
+import { preferMotion } from '../../tests/foundation/preferred-motion.test-helper';
 import { ShellAccountMenu } from './ShellAccountMenu';
 import {
   answerUnsentCommentsQuestion,
   unsentCommentsQuestion,
 } from './sign-out-question.test-helper';
+import { ShellSignOutQuestions } from './use-shell-sign-out';
 
 let installed: SettingsApiFake | undefined;
 let client: QueryClient | undefined;
@@ -63,6 +66,7 @@ afterEach(async () => {
     await waitForToastRemovals();
   } finally {
     cleanup();
+    switchBrainScope({ brainPath: null });
     toast.clearAll();
     vi.unstubAllGlobals();
     client?.clear();
@@ -79,13 +83,14 @@ async function openMenu(accountId = ACCOUNT) {
   client = createQueryClient();
   const root = createRootRoute({
     component: () => (
-      <ShellSidebarProvider>
-        <ShellAccountMenu
-          accountId={accountId}
-          account={{ name: 'Ada Lovelace', email: 'ada@example.com', image: null }}
-          brainSignOut={null}
-        />
-      </ShellSidebarProvider>
+      <ShellSignOutQuestions>
+        <ShellSidebarProvider>
+          <ShellAccountMenu
+            accountId={accountId}
+            account={{ name: 'Ada Lovelace', email: 'ada@example.com', image: null }}
+          />
+        </ShellSidebarProvider>
+      </ShellSignOutQuestions>
     ),
   });
   const router = createRouter({
@@ -170,11 +175,11 @@ describe('signing out while writing in a brain being set up has not reached it',
     const confirm = await screen.findByRole('alertdialog', {
       name: 'Sign out before your writing reaches Field notes?',
     });
+    const leaving = nextPageNavigation();
     await userEvent.click(within(confirm).getByRole('button', { name: 'Sign out' }));
 
-    await waitFor(() =>
-      expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['push']),
-    );
+    await leaving;
+    expect(navigations.map(({ navigationType }) => navigationType)).toEqual(['push']);
   });
 
   test('signs out without asking when no writing is waiting', async () => {
@@ -241,6 +246,40 @@ describe('signing out with comments that have not been sent', () => {
     await answerUnsentCommentsQuestion('Sign out');
     await leaving;
     expect(await unfinishedComments(ACCOUNT)).toEqual([]);
+  });
+
+  test('asks before deleting a comment saved in another tab during the writing question', async () => {
+    await preferMotion('no-preference');
+    holdUnacknowledgedWriting(ACCOUNT);
+    listPages(new Map([['doc-roadmap', 'plans/Roadmap.md']]));
+    const navigations = catchPageNavigations();
+    await openMenu();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ success: true })),
+    );
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    const writing = await screen.findByRole('alertdialog', {
+      name: 'Sign out before your writing reaches Field notes?',
+    });
+
+    await leaveUnfinishedComment(ACCOUNT, { docId: 'doc-roadmap' });
+    onTestFinished(() => purgeSignedOutCommentDrafts(ACCOUNT));
+    await userEvent.click(within(writing).getByRole('button', { name: 'Sign out' }));
+
+    await expect
+      .element(unsentCommentsQuestion())
+      .toHaveAccessibleDescription(
+        `${DELETED} This includes comments on Roadmap. ${KEPT} Page edits that haven't reached a brain yet stay on this device, and are added the next time you sign in here and open the brain you wrote them in.`,
+      );
+    await expect
+      .element(unsentCommentsQuestion().getByRole('button', { name: 'Stay signed in' }))
+      .toHaveFocus();
+    expect(await unfinishedComments(ACCOUNT)).toHaveLength(1);
+    await browserUser.keyboard('{Enter}');
+    await expect.element(unsentCommentsQuestion()).not.toBeInTheDocument();
+    expect(navigations).toEqual([]);
+    expect(await unfinishedComments(ACCOUNT)).toHaveLength(1);
   });
 
   test('says in the same question that writing which has not reached a brain stays', async () => {

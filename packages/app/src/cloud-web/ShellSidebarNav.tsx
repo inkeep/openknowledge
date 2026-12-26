@@ -66,13 +66,7 @@ import { usePresentedRoute, useShellListLocation } from './use-shell-location';
 import { type WorkspaceSettingsEntry, WorkspaceSwitcher } from './WorkspaceSwitcher';
 import { useWorkspaceListGuidance } from './workspace-list-guidance';
 
-export function ShellSidebarNav({
-  brainSignOut,
-  settingsReturn,
-}: {
-  brainSignOut: (() => void) | null;
-  settingsReturn: string | null;
-}) {
+export function ShellSidebarNav({ settingsReturn }: { settingsReturn: string | null }) {
   const { t } = useLingui();
   const account = useSignedInAccount();
   const accountLoad = deriveShellListLoad(account);
@@ -104,7 +98,6 @@ export function ShellSidebarNav({
         <SignedInSidebar
           accountId={accountLoad.data.id}
           account={accountLoad.data}
-          brainSignOut={brainSignOut}
           settingsReturn={settingsReturn}
           thisComputer={thisComputer}
         />
@@ -215,13 +208,11 @@ function preserveSidebarFocusOnResize(layout: HTMLDivElement, content: HTMLDivEl
 function SignedInSidebar({
   accountId,
   account,
-  brainSignOut,
   settingsReturn,
   thisComputer,
 }: {
   accountId: string;
   account: ShellAccount;
-  brainSignOut: (() => void) | null;
   settingsReturn: string | null;
   thisComputer: ThisComputerPlace | undefined;
 }) {
@@ -497,7 +488,7 @@ function SignedInSidebar({
           <ReportBugSidebarItem />
           {current === null ? null : <ShellPlanCard workspace={current} />}
           <SidebarMenuItem>
-            <ShellAccountMenu accountId={accountId} account={account} brainSignOut={brainSignOut} />
+            <ShellAccountMenu accountId={accountId} account={account} />
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>

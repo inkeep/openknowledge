@@ -9,7 +9,7 @@ import { TEST_CLOUD_BRAIN_ID } from '@/editor/stored-names.test-helper';
 import type { LocalEndpointStandIn } from '@/lib/data/clients/local-endpoint-stand-in.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { SETTINGS_API_ACCOUNT } from '@/lib/data/settings-api.test-helper';
-import { catchPageNavigations } from '@/lib/page-navigation.test-helper';
+import { catchPageNavigations, nextPageNavigation } from '@/lib/page-navigation.test-helper';
 import { accountStorageScope, cloudAccountRef, cloudBrainStorageScope } from '@/lib/storage-scope';
 import { answerDesktopAccount, openDesktopWindow } from './desktop-window.test-helper';
 
@@ -79,12 +79,15 @@ const PAGES: ReadonlyArray<readonly [string, Page]> = [
   ],
 ];
 
-test.each(PAGES)(
-  'on %s, a desktop window signs out through the app and leaves for the start page',
-  async (_name, { startAddress, signOut }) => {
+test.each([
+  ...PAGES.map(([name, page]) => [name, 'main', page] as const),
+  ...PAGES.map(([name, page]) => [name, 'note', page] as const),
+])(
+  'on %s, a %s window signs out through the app and leaves for the start page',
+  async (_name, windowKind, { startAddress, signOut }) => {
     const confirmed = Promise.withResolvers<SignOutAnswer>();
     const desktop = await openDesktopWindow({
-      windowKind: 'main',
+      windowKind,
       startAddress,
       prepare: signedInWithNoWorkspace,
       answers: { signOutPending: NOTHING_PENDING, signOut: () => confirmed.promise },
@@ -96,9 +99,11 @@ test.each(PAGES)(
     await waitFor(() => expect(desktop.bridge.requests.signOut).toEqual([{ pending: 'keep' }]));
     expect(navigations).toEqual([]);
 
+    const leaving = nextPageNavigation();
     confirmed.resolve({ kind: 'signed-out', serverConfirmed: true, uploadsKept: false });
 
-    await waitFor(() => expect(navigations.map(({ url }) => new URL(url).pathname)).toEqual(['/']));
+    await leaving;
+    expect(navigations.map(({ url }) => new URL(url).pathname)).toEqual(['/']);
     expect(pageRequests).toEqual([]);
   },
 );

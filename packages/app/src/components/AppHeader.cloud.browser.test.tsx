@@ -490,7 +490,6 @@ function renderHeaderInShell(shell: ShellSlots, { width = 1_200 } = {}) {
           trailingSlot,
           paneSlot,
         },
-        onAccountSignOutChange: () => {},
         claimActions: () => () => {},
         ...current,
       }}

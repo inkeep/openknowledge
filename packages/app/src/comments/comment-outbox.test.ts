@@ -1084,12 +1084,22 @@ describe('a comment that cannot be sent from here yet', () => {
     expect(server.bodies()).toEqual(['The root', 'hello']);
   });
 
-  test.each<[string, (() => unknown) | null]>([
+  test.each<[string, (() => unknown) | null, ('current' | 'legacy')?]>([
     ['deletes a comment that never left this device', null],
     ['keeps a comment that was turned away for now', () => server.next('reply', unavailable)],
+    [
+      'keeps a refused comment after two disconnected retries',
+      () => server.next('reply', unavailable),
+      'current',
+    ],
+    [
+      'keeps a refusal saved by an older app after two disconnected retries',
+      () => server.next('reply', unavailable),
+      'legacy',
+    ],
     ['keeps a comment whose answer was lost', () => server.next('reply', lost)],
     ['keeps a comment that is still on its way', () => server.hold('reply')],
-  ])('a sign-out %s', async (_what, sendOnReturn) => {
+  ])('a sign-out %s', async (_what, sendOnReturn, retryFrom) => {
     const cloudServer =
       parseCloudServer(`https://${crypto.randomUUID()}.example.com`) ??
       expect.unreachable('the server parses');
@@ -1106,6 +1116,23 @@ describe('a comment that cannot be sent from here yet', () => {
     await focus();
     expect(await recordOf(operationId)).toMatchObject({ attempts: 0 });
     expect(server.writes()).toEqual(sendOnReturn === null ? [] : ['reply']);
+    if (retryFrom) {
+      const refused = (await recordOf(operationId)) ?? expect.unreachable();
+      expect(refused).toMatchObject({ lastStatus: 503, serverAnswered: true });
+      if (retryFrom === 'legacy') {
+        await changeStoredComment(operationId, ({ serverAnswered: _missing, ...older }) => older);
+      }
+      tab.away();
+      let nextAttempt = refused.nextAttemptAt;
+      for (let retry = 0; retry < 2; retry++) {
+        await elapse(nextAttempt - Date.now());
+        const offline = (await recordOf(operationId)) ?? expect.unreachable();
+        expect(offline).toMatchObject({ attempts: 0, lastStatus: null, serverAnswered: true });
+        expect(offline.nextAttemptAt).toBeGreaterThan(nextAttempt);
+        nextAttempt = offline.nextAttemptAt;
+      }
+      expect(server.writes()).toEqual(['reply']);
+    }
     leave();
     const asked = await listUnsentCommentPages(account);
 

@@ -12,16 +12,22 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { userEvent as browserUser, commands, page } from 'vitest/browser';
+import { registerCommentDraftFlush } from '@/comments/comment-draft-lifecycle';
 import {
   listCommentDrafts,
   openCommentDraftSession,
   saveCommentDraft,
 } from '@/comments/comment-draft-repository';
-import { unsentCommentsOf } from '@/comments/comment-draft-sign-out';
+import { purgeSignedOutCommentDrafts } from '@/comments/comment-draft-sign-out';
+import {
+  leaveUnfinishedComment,
+  unfinishedComments,
+} from '@/comments/stored-comment-draft.test-helper';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { waitForToastRemovals } from '@/components/ui/base-toast.test-helper';
 import { ShellSidebarProvider } from '@/components/ui/shell-sidebar';
 import { switchBrainScope } from '@/lib/brain-scope';
+import { registerBrainSessionRecovery } from '@/lib/brain-session-ended';
 import { createQueryClient, queryClient } from '@/lib/data/query-client';
 import { installSettingsApi, type SettingsApiFake } from '@/lib/data/settings-api.test-helper';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
@@ -34,9 +40,11 @@ import {
 } from './desktop-window/desktop-window.test-helper';
 import type { ShellRouterContext, ShellWindowKind } from './router-context';
 import { ShellAccountMenu } from './ShellAccountMenu';
-import { answerUnsentCommentsQuestion } from './sign-out-question.test-helper';
-
-vi.mock('@/comments/comment-draft-sign-out', { spy: true });
+import {
+  answerUnsentCommentsQuestion,
+  unsentCommentsQuestion,
+} from './sign-out-question.test-helper';
+import { ShellSignOutQuestions } from './use-shell-sign-out';
 
 let installed: SettingsApiFake | undefined;
 let client: QueryClient | undefined;
@@ -68,18 +76,19 @@ async function openMenu(
     <ShellAccountMenu
       accountId={accountId}
       account={{ name, email: 'ada@example.com', image: null }}
-      brainSignOut={null}
     />
   );
   const root = createRootRouteWithContext<Pick<ShellRouterContext, 'windowKind'>>()({
     component: () => (
-      <ShellSidebarProvider>
-        {placement === 'drawer-foot' ? (
-          <div className="fixed start-2 bottom-2 w-56">{menu}</div>
-        ) : (
-          menu
-        )}
-      </ShellSidebarProvider>
+      <ShellSignOutQuestions>
+        <ShellSidebarProvider>
+          {placement === 'drawer-foot' ? (
+            <div className="fixed start-2 bottom-2 w-56">{menu}</div>
+          ) : (
+            menu
+          )}
+        </ShellSidebarProvider>
+      </ShellSignOutQuestions>
     ),
   });
   const router = createRouter({
@@ -235,9 +244,11 @@ describe('signing out from the account menu', () => {
     await waitFor(() => expect(screen.queryByRole('menu')).toBeNull());
 
     expect(screen.getByRole('button', { name: 'Try again' })).toBe(earlierTryAgain);
+    const looksForComments = vi.fn(async () => {});
+    const stopWatching = registerCommentDraftFlush(looksForComments);
     await userEvent.click(earlierTryAgain);
-    expect(unsentCommentsOf).toHaveBeenCalledTimes(3);
-    await vi.mocked(unsentCommentsOf).mock.results[2]?.value;
+    expect(looksForComments).not.toHaveBeenCalled();
+    stopWatching();
     expect(signOutRequests).toBe(2);
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull());
 
@@ -288,7 +299,189 @@ describe('signing out from the account menu', () => {
   });
 });
 
+test.each(['the browser', 'a desktop window'])(
+  'signing out from %s deletes the unsent comments though the rest of the clean-up never ends',
+  async (from) => {
+    const windowKind = from === 'the browser' ? undefined : 'main';
+    if (windowKind !== undefined)
+      installDesktopBridgeStandIn({
+        windowKind,
+        answers: {
+          signOutPending: () => ({ pending: 0, uploading: 0, online: true }),
+          signOut: () => ({ kind: 'signed-out', serverConfirmed: true, uploadsKept: false }),
+        },
+      });
+    const offline = vi.spyOn(window.caches, 'delete').mockReturnValue(new Promise(() => {}));
+    onTestFinished(() => offline.mockRestore());
+    const navigations = catchPageNavigations();
+    await openMenu('account-ada', windowKind);
+    const routed = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/auth/sign-out')
+        ? Promise.resolve(Response.json({ success: true }))
+        : routed(input, init),
+    );
+    await leaveUnfinishedComment('account-ada');
+    onTestFinished(() => purgeSignedOutCommentDrafts('account-ada'));
+    await browserUser.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await answerUnsentCommentsQuestion('Sign out');
+
+    await vi.waitFor(async () => {
+      expect(await unfinishedComments('account-ada')).toEqual([]);
+    });
+    expect(navigations).toEqual([]);
+  },
+);
+
 describe('signing out from a desktop window', () => {
+  test.each([
+    { meanwhile: 'stays open', leave: () => {} },
+    {
+      meanwhile: 'is left with Back',
+      leave: () => {
+        switchBrainScope({ brainPath: null });
+      },
+    },
+  ])(
+    'a comment saved while a brain that $meanwhile is saving still needs confirmation',
+    async ({ leave }) => {
+      const save = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const standIn = installDesktopBridgeStandIn({
+        windowKind: 'main',
+        answers: {
+          signOutPending: () => ({ pending: 0, uploading: 0, online: true }),
+          signOut: () => ({ kind: 'signed-out', serverConfirmed: true, uploadsKept: false }),
+        },
+      });
+      catchPageNavigations();
+      await openMenu('account-ada', 'main');
+      switchBrainScope({ brainPath: '/team/project' });
+      onTestFinished(
+        registerBrainSessionRecovery({
+          save: () => {
+            started.resolve();
+            return save.promise;
+          },
+          resume: () => {},
+        }),
+      );
+      await browserUser.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+      await started.promise;
+      await leaveUnfinishedComment('account-ada');
+      onTestFinished(() => purgeSignedOutCommentDrafts('account-ada'));
+      leave();
+      save.resolve();
+      await answerUnsentCommentsQuestion('Stay signed in');
+      expect(standIn.requests.signOut).toEqual([]);
+      expect(await unfinishedComments('account-ada')).toHaveLength(1);
+    },
+  );
+
+  test('an earlier Try again asks nothing while a newer sign-out looks for comments', async () => {
+    const signOutPending = vi.fn(() => ({ pending: 1, uploading: 1, online: true }));
+    const standIn = installDesktopBridgeStandIn({
+      windowKind: 'main',
+      answers: {
+        signOutPending,
+        signOut: vi
+          .fn()
+          .mockRejectedValueOnce(new Error('The app could not sign out.'))
+          .mockResolvedValue({ kind: 'signed-out', serverConfirmed: true, uploadsKept: true }),
+      },
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => warn.mockRestore());
+    catchPageNavigations();
+    const keep = page.getByRole('button', { name: 'Keep for next time' });
+    const trigger = await openMenu('account-ada', 'main');
+    await browserUser.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await keep.click();
+    const earlierTryAgain = page.getByRole('button', { name: 'Try again' });
+    await expect.element(earlierTryAgain).toBeVisible();
+    await expect.element(page.getByRole('menu')).not.toBeInTheDocument();
+    await browserUser.click(trigger);
+    await page.getByRole('menuitem', { name: 'Sign out' }).click();
+    const checking = Promise.withResolvers<void>();
+    const checked = Promise.withResolvers<void>();
+    onTestFinished(
+      registerCommentDraftFlush(() => {
+        checking.resolve();
+        return checked.promise;
+      }),
+    );
+    const leaving = nextPageNavigation();
+    await keep.click();
+    await checking.promise;
+
+    await earlierTryAgain.click();
+
+    expect(signOutPending).toHaveBeenCalledTimes(2);
+    checked.resolve();
+    await leaving;
+    expect(standIn.requests.signOut).toEqual([{ pending: 'keep' }, { pending: 'keep' }]);
+  });
+
+  test('a comment saved while waiting for uploads gets its own question and can stop sign-out', async () => {
+    const finished = Promise.withResolvers<void>();
+    const standIn = installDesktopBridgeStandIn({
+      windowKind: 'main',
+      answers: {
+        signOutPending: vi
+          .fn()
+          .mockReturnValueOnce({ pending: 1, uploading: 1, online: true })
+          .mockImplementation(async () => {
+            await finished.promise;
+            return { pending: 0, uploading: 0, online: true };
+          }),
+      },
+    });
+    await openMenu('account-ada', 'main');
+    await browserUser.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    await page.getByRole('button', { name: 'Wait for uploads' }).click();
+    await expect
+      .element(page.getByRole('alertdialog', { name: 'Waiting for uploads to finish' }))
+      .toBeVisible();
+    await leaveUnfinishedComment('account-ada');
+    onTestFinished(() => purgeSignedOutCommentDrafts('account-ada'));
+    finished.resolve();
+    await answerUnsentCommentsQuestion('Stay signed in');
+    await expect.element(unsentCommentsQuestion()).not.toBeInTheDocument();
+    expect(standIn.requests.signOut).toEqual([]);
+    expect(await unfinishedComments('account-ada')).toHaveLength(1);
+  });
+
+  test('Discard files asks about uploads again if a comment question intervenes', async () => {
+    let pending = 1;
+    const standIn = installDesktopBridgeStandIn({
+      windowKind: 'main',
+      answers: {
+        signOutPending: () => ({ pending, uploading: pending, online: true }),
+        signOut: () => ({ kind: 'signed-out', serverConfirmed: true, uploadsKept: false }),
+      },
+    });
+    catchPageNavigations();
+    await openMenu('account-ada', 'main');
+    await browserUser.click(screen.getByRole('menuitem', { name: 'Sign out' }));
+    const discard = page.getByRole('button', { name: 'Discard files' });
+    await expect.element(discard).toBeVisible();
+    await leaveUnfinishedComment('account-ada');
+    onTestFinished(() => purgeSignedOutCommentDrafts('account-ada'));
+    await discard.click();
+    await expect.element(unsentCommentsQuestion()).toBeVisible();
+    pending++;
+    await answerUnsentCommentsQuestion('Sign out');
+    await expect
+      .element(page.getByRole('alertdialog', { name: "Some files haven't finished uploading" }))
+      .toHaveAccessibleDescription(/2 files/);
+    expect(standIn.requests.signOut).toEqual([]);
+    const leaving = nextPageNavigation();
+    await page.getByRole('button', { name: 'Keep for next time' }).click();
+    await leaving;
+    expect(standIn.requests.signOut).toEqual([{ pending: 'keep' }]);
+    expect(await unfinishedComments('account-ada')).toEqual([]);
+  });
+
   test("with files still uploading, today's choice is offered on main's count, and the person's choice reaches main before the window leaves", async () => {
     const standIn = installDesktopBridgeStandIn({
       windowKind: 'main',

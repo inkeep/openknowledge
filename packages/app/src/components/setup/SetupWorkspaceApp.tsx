@@ -13,9 +13,8 @@ import {
   useRef,
   useState,
 } from 'react';
-import { useShellSignOut } from '@/cloud-web/use-shell-sign-out';
+import { ShellSignOutQuestions, useShellSignOut } from '@/cloud-web/use-shell-sign-out';
 import { renderEntityName } from '@/components/entity-name';
-import { useSwitchAccount } from '@/components/launcher/use-switch-account';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/base-button';
 import {
@@ -161,7 +160,11 @@ function useDocumentSetupStep(): SetupStepNavigation {
 export function LauncherSetupWorkspaceApp() {
   const stepNavigation = useDocumentSetupStep();
   const [requestedJoin] = useState(() => readSetupJoin(window.location.search));
-  return <SetupWorkspaceApp stepNavigation={stepNavigation} requestedJoin={requestedJoin} />;
+  return (
+    <ShellSignOutQuestions>
+      <SetupWorkspaceApp stepNavigation={stepNavigation} requestedJoin={requestedJoin} />
+    </ShellSignOutQuestions>
+  );
 }
 
 export function SetupWorkspaceApp({
@@ -799,79 +802,13 @@ function AccountMenu({
   account: SignedInSetupAccount;
   desktopWindow: boolean;
 }) {
-  return desktopWindow ? (
-    <SignOutAccountMenu account={account} />
-  ) : (
-    <SwitchAccountMenu account={account} />
-  );
-}
-
-function SwitchAccountMenu({ account }: { account: SignedInSetupAccount }) {
   const { t } = useLingui();
-  const {
-    busy: signingOut,
-    failed: signOutFailed,
-    switchAccount,
-    dialog,
-  } = useSwitchAccount(() => navigate(welcomeHref({ mode: 'login' }, { switchAccount: true })));
-
-  return (
-    <AccountMenuFrame
-      email={account.email}
-      busy={signingOut}
-      item={
-        <DropdownMenuItem
-          onClick={() => switchAccount(account.userId)}
-          data-testid="setup-switch-account"
-        >
-          <Trans>Switch account</Trans>
-        </DropdownMenuItem>
-      }
-      after={
-        <>
-          {signOutFailed ? (
-            <p
-              role="alert"
-              className="text-destructive text-sm"
-              data-testid="setup-sign-out-failed"
-            >
-              {t`You could not be signed out. Check your connection and try again.`}
-            </p>
-          ) : null}
-          {dialog}
-        </>
-      }
-    />
+  const { busy, failed, requestSignOut } = useShellSignOut(
+    account.userId,
+    desktopWindow
+      ? undefined
+      : () => navigate(welcomeHref({ mode: 'login' }, { switchAccount: true })),
   );
-}
-
-function SignOutAccountMenu({ account }: { account: SignedInSetupAccount }) {
-  const { busy, requestSignOut, dialogs } = useShellSignOut(account.userId, null);
-  return (
-    <AccountMenuFrame
-      email={account.email}
-      busy={busy}
-      item={
-        <DropdownMenuItem onClick={requestSignOut}>
-          <Trans>Sign out</Trans>
-        </DropdownMenuItem>
-      }
-      after={dialogs}
-    />
-  );
-}
-
-function AccountMenuFrame({
-  email,
-  busy,
-  item,
-  after,
-}: {
-  email: string;
-  busy: boolean;
-  item: ReactNode;
-  after: ReactNode;
-}) {
   return (
     <div className="flex flex-col gap-1">
       <div className="flex flex-wrap items-center gap-1 text-muted-foreground text-sm">
@@ -893,13 +830,25 @@ function AccountMenuFrame({
             }
           >
             {busy ? <Spinner data-icon="inline-start" /> : null}
-            {email}
+            {account.email}
             <ChevronDown aria-hidden="true" className="size-3.5" />
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">{item}</DropdownMenuContent>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem
+              disabled={busy}
+              onClick={requestSignOut}
+              data-testid={desktopWindow ? undefined : 'setup-switch-account'}
+            >
+              {desktopWindow ? <Trans>Sign out</Trans> : <Trans>Switch account</Trans>}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
         </DropdownMenu>
       </div>
-      {after}
+      {failed ? (
+        <p role="alert" className="text-destructive text-sm" data-testid="setup-sign-out-failed">
+          {t`You could not be signed out. Check your connection and try again.`}
+        </p>
+      ) : null}
     </div>
   );
 }

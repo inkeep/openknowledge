@@ -487,15 +487,15 @@ async function creationOutcome(
   }
 }
 
-export async function signOutBrowser(): Promise<string | null> {
+export async function signOutBrowser(signedOut?: () => Promise<void>): Promise<string | null> {
   const began = beginBrainSessionSignOut();
   broadcastAccountSignOut();
-  const href = await requestBrowserSignOut();
+  const href = await requestBrowserSignOut(signedOut);
   if (href === null && began) cancelBrainSessionSignOut();
   return href;
 }
 
-async function requestBrowserSignOut(): Promise<string | null> {
+async function requestBrowserSignOut(signedOut?: () => Promise<void>): Promise<string | null> {
   const response = await fetch('/auth/sign-out', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -508,10 +508,10 @@ async function requestBrowserSignOut(): Promise<string | null> {
   });
   if (response !== null && response.status !== 401 && !response.ok)
     console.warn('[launcher] sign-out failed', response.status);
-  const signedOut = await signOutSucceeded(response);
-  broadcastAccountSignOutSettled(signedOut);
-  if (!signedOut) return null;
-  await endAccountSession();
+  const succeeded = await signOutSucceeded(response);
+  broadcastAccountSignOutSettled(succeeded);
+  if (!succeeded) return null;
+  await Promise.all([signedOut?.(), endAccountSession()]);
   if (window.okDesktop === undefined) clearBrowserAppearance();
   return launcherAfterSignOut();
 }

@@ -9,6 +9,7 @@ import { ShellAccountSettings } from '@/cloud-web/ShellAccountSettings';
 import { ShellFrame } from '@/cloud-web/ShellFrame';
 
 import { usePresentedRoute } from '@/cloud-web/use-shell-location';
+import { ShellSignOutQuestions } from '@/cloud-web/use-shell-sign-out';
 import { SlidevPluginAutoInstall } from '@/components/slidev-plugin';
 import { BrowserDeviceSettingsHost, DeviceSettingsHost } from '@/settings/root/DeviceSettingsHost';
 
@@ -59,7 +60,9 @@ function ShellTopLayout() {
           {windowKind === 'note' && <BrainNoteSlidevInstall />}
           <DesktopWindowThemeReport />
           <ShellAccountSettings>
-            <BrainScopeOutlet />
+            <ShellSignOutQuestions>
+              <BrainScopeOutlet />
+            </ShellSignOutQuestions>
           </ShellAccountSettings>
         </DeviceSettingsHost>
       );

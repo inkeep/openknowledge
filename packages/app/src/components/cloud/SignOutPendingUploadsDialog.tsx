@@ -164,12 +164,7 @@ function SignOutPendingUploadsDialog({
       case 'waiting':
         return {
           title: t`Waiting for uploads to finish`,
-          description: (
-            <>
-              {stillUploading}{' '}
-              {online ? t`You'll be signed out once uploads finish.` : offlineWhileWaiting}
-            </>
-          ),
+          description: online ? stillUploading : `${stillUploading} ${offlineWhileWaiting}`,
           actions: 'sign-out-now',
           announced: online ? stillUploading : `${stillUploading} ${offlineWhileWaiting}`,
         };

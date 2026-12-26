@@ -19413,9 +19413,6 @@ msgstr "你将在所有地方退出登录：网页、桌面应用、CLI 和已�
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "你将在所有地方退出登录：网页、桌面应用、CLI 和已连接的代理。请选择由谁接手仅你拥有的内容。"
 
-msgid "You'll be signed out once uploads finish."
-msgstr "上传完成后将退出登录。"
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "你将失去对此工作区中所有内容的访问权限。"
 

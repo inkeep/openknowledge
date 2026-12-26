@@ -19413,9 +19413,6 @@ msgstr "Se cerrará tu sesión en todas partes: web, aplicación de escritorio, 
 msgid "You will be signed out everywhere: web, desktop app, CLI and connected agents. Pick who takes over what only you own."
 msgstr "Se cerrará tu sesión en todas partes: web, aplicación de escritorio, CLI y agentes conectados. Elige quién se queda con lo que solo tú posees."
 
-msgid "You'll be signed out once uploads finish."
-msgstr "Se cerrará la sesión cuando terminen de subirse."
-
 msgid "You'll lose access to everything in this workspace."
 msgstr "Perderás el acceso a todo lo que hay en este espacio de trabajo."
 

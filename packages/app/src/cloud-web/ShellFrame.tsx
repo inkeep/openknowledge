@@ -103,6 +103,7 @@ import {
   useShellLocation,
   useShellLocationResolved,
 } from './use-shell-location';
+import { ShellSignOutQuestions } from './use-shell-sign-out';
 
 const PaletteSettings = lazyWithPreload(
   () => import('./palette-settings').then((module) => ({ default: module.PaletteSettings })),
@@ -221,14 +222,14 @@ export function ShellFrame({ desktopWindow = false }: { desktopWindow?: boolean 
       <ShellLayout desktopWindow={desktopWindow} />
     );
   return (
-    <>
+    <ShellSignOutQuestions>
       <PendingSetupFollowUps />
       {desktopWindow && window.okDesktop?.config?.cloudServer !== null ? (
         <UnsavedSignInBannerProvider>{layout}</UnsavedSignInBannerProvider>
       ) : (
         layout
       )}
-    </>
+    </ShellSignOutQuestions>
   );
 }
 
@@ -295,10 +296,6 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
   const [trailing, setTrailing] = useState<HTMLElement | null>(null);
   const [trailingSlot, setTrailingSlot] = useState<HTMLElement | null>(null);
   const [paneSlot, setPaneSlot] = useState<HTMLElement | null>(null);
-  const [brainSignOut, setBrainSignOut] = useState<(() => void) | null>(null);
-  const [onAccountSignOutChange] = useState(
-    () => (next: (() => void) | null) => setBrainSignOut(() => next),
-  );
   const [actionClaims, setActionClaims] = useState(0);
   const [actionHolds, setActionHolds] = useState(0);
   const [actionsInPage, setActionsInPage] = useState(false);
@@ -353,7 +350,6 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
         ? { header, leading, leadingSlot, centre, centreSlot, trailing, trailingSlot, paneSlot }
         : null,
     brainName: brainName,
-    onAccountSignOutChange,
     joinAction: actionsInPage && joinOffered ? <ShellJoinWorkspaceButton /> : null,
     actions: actionsInPage ? <ShellTopBarActions /> : null,
     actionsUnread: bell?.unread ?? 0,
@@ -426,10 +422,7 @@ function ShellLayout({ desktopWindow }: { desktopWindow: boolean }) {
           <SettingsSearchProvider active={inSettings}>
             {inSettings ? <SettingsSearchShortcut /> : null}
             <div className="flex min-h-0 w-full flex-1">
-              <ShellSidebarNav
-                brainSignOut={brainSignOut}
-                settingsReturn={inSettings ? settingsReturn : null}
-              />
+              <ShellSidebarNav settingsReturn={inSettings ? settingsReturn : null} />
               <ShellSidebarInset
                 ref={content}
                 tabIndex={-1}
