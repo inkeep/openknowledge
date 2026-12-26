@@ -28,14 +28,17 @@ export function readShareTimes({ OK_TEST_SHARE: share, OK_TEST_TIMES: path }) {
 }
 
 export function readRecordedTimes({ OK_RECORDED_TIMES: path }) {
-  const { problem = null, suites = {} } = path
-    ? JSON.parse(readFileSync(path, 'utf8'))
-    : { problem: 'this run fetched none' };
+  const {
+    problem = null,
+    suites = {},
+    ranNothing = [],
+  } = path ? JSON.parse(readFileSync(path, 'utf8')) : { problem: 'this run fetched none' };
   return {
     problem,
     suites: new Map(
       Object.entries(suites).map(([config, files]) => [config, new Map(Object.entries(files))]),
     ),
+    ranNothing: new Set(ranNothing),
   };
 }
 

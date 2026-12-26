@@ -10,6 +10,7 @@ export function readShareTimes(env: NodeJS.ProcessEnv): {
 export function readRecordedTimes(env: NodeJS.ProcessEnv): {
   problem: string | null;
   suites: Map<string, Map<string, number>>;
+  ranNothing: Set<string>;
 };
 
 export function tenthsAsSeconds(tenths: number): string;

@@ -264,10 +264,12 @@ describe('the times a share divides its suite by', () => {
 describe('the recorded times a plan reads', () => {
   test('come by the config of each suite', () => {
     const suites = { 'packages/a/vitest.config.ts': { 'src/a.test.ts': 1.5 } };
-    const dir = directoryWith({ 'times.json': JSON.stringify({ suites }) });
+    const ranNothing = ['packages/b/src/macos-only.test.ts'];
+    const dir = directoryWith({ 'times.json': JSON.stringify({ suites, ranNothing }) });
     expect(readRecordedTimes({ OK_RECORDED_TIMES: join(dir, 'times.json') })).toEqual({
       problem: null,
       suites: new Map([['packages/a/vitest.config.ts', new Map([['src/a.test.ts', 1.5]])]]),
+      ranNothing: new Set(ranNothing),
     });
   });
 
@@ -276,10 +278,12 @@ describe('the recorded times a plan reads', () => {
     expect(readRecordedTimes({ OK_RECORDED_TIMES: join(dir, 'times.json') })).toEqual({
       problem: 'no table',
       suites: new Map(),
+      ranNothing: new Set(),
     });
     expect(readRecordedTimes({})).toEqual({
       problem: 'this run fetched none',
       suites: new Map(),
+      ranNothing: new Set(),
     });
   });
 });
