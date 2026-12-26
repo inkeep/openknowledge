@@ -6,28 +6,16 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import { watchLauncher } from '../support/launcher-stderr.test-helper.ts';
 
-import {
-  nodeRuntimeFixture,
-  posixFixtureCommand,
-  posixFixtureEnv,
-  posixFixturePath,
-} from '../support/posix-wrapper.test-helper.ts';
-
-const WINDOWS_HAS_NO_EXEC_PROCESS_REPLACEMENT = process.platform === 'win32';
-const WINDOWS_HAS_NO_PROCESS_GROUP_SIGNALS = process.platform === 'win32';
+import { nodeRuntimeFixture } from '../support/posix-wrapper.test-helper.ts';
 
 const makeTempDir = createTempDirFactory(afterAll);
-const launcherScratch = makeTempDir('ok-wrapper-launcher-');
 
 const WRAPPER = join(import.meta.dirname, '..', '..', 'resources', 'cli', 'bin', 'ok.sh');
 
-describe('ok.sh wrapper', () => {
+describe.skipIf(process.platform === 'win32')('ok.sh wrapper', () => {
   test('missing bundle emits two-line stderr and exits 69', () => {
-    const result = spawnSync(...posixFixtureCommand(WRAPPER, []), {
-      env: posixFixtureEnv(
-        { ...process.env, APP_BUNDLE_DIR: '/nonexistent/fake.app', OPENKNOWLEDGE_CHANNEL: '' },
-        launcherScratch,
-      ),
+    const result = spawnSync(WRAPPER, [], {
+      env: { ...process.env, APP_BUNDLE_DIR: '/nonexistent/fake.app', OPENKNOWLEDGE_CHANNEL: '' },
       encoding: 'utf8',
     });
     expect(result.status).toBe(69);
@@ -48,8 +36,8 @@ describe('ok.sh wrapper', () => {
     mkdirSync(join(appRoot, 'Contents', 'Resources', 'cli', 'dist'), { recursive: true });
     writeFileSync(join(appRoot, 'Contents', 'Resources', 'cli', 'dist', 'cli.mjs'), '// stub');
 
-    const result = spawnSync(...posixFixtureCommand(WRAPPER, []), {
-      env: posixFixtureEnv({ ...process.env, APP_BUNDLE_DIR: appRoot }, launcherScratch),
+    const result = spawnSync(WRAPPER, [], {
+      env: { ...process.env, APP_BUNDLE_DIR: appRoot },
       encoding: 'utf8',
     });
     expect(result.status).toBe(69);
@@ -63,8 +51,8 @@ describe('ok.sh wrapper', () => {
     copyFileSync(WRAPPER, wrapperCopy);
     chmodSync(wrapperCopy, 0o755);
 
-    const result = spawnSync(...posixFixtureCommand(wrapperCopy, []), {
-      env: posixFixtureEnv({ ...process.env, APP_BUNDLE_DIR: '' }, launcherScratch),
+    const result = spawnSync(wrapperCopy, [], {
+      env: { ...process.env, APP_BUNDLE_DIR: '' },
       encoding: 'utf8',
     });
     expect(result.status).toBe(69);
@@ -76,7 +64,7 @@ describe('ok.sh wrapper', () => {
     const parsed = JSON.parse(lines[1] ?? '');
     expect(parsed.error).toBe('ok-wrapper-resolution-failed');
     expect(parsed.hint).toContain('could not resolve its enclosing .app bundle');
-    expect(parsed.source).toBe(posixFixturePath(wrapperCopy));
+    expect(parsed.source).toBe(wrapperCopy);
   });
 
   const TRUST_LINE = 'ERROR: failed to copy trust settings of system certificate-25291';
@@ -108,10 +96,10 @@ describe('ok.sh wrapper', () => {
         'exit 3',
       ].join('\n'),
     );
-    const result = spawnSync(...posixFixtureCommand(WRAPPER, ['search', 'notes']), {
+    const result = spawnSync(WRAPPER, ['search', 'notes'], {
       encoding: 'utf8',
       input: 'piped stdin\n',
-      env: posixFixtureEnv(fixture.env, launcherScratch),
+      env: fixture.env,
     });
     expect(result.status).toBe(3);
     expect(result.stdout).toBe(`${TRUST_LINE}\npiped stdin\n`);
@@ -122,43 +110,34 @@ describe('ok.sh wrapper', () => {
 
   test("the caller's Perl settings do not reach the filter", () => {
     const fixture = bundle("printf 'error: unknown option\\n' >&2\nexit 1");
-    const result = spawnSync(...posixFixtureCommand(WRAPPER, ['--bogus']), {
+    const result = spawnSync(WRAPPER, ['--bogus'], {
       encoding: 'utf8',
-      env: posixFixtureEnv(
-        { ...fixture.env, PERL5OPT: '-CS', PERL_UNICODE: 'SDA', PERLIO: ':utf8' },
-        launcherScratch,
-      ),
+      env: { ...fixture.env, PERL5OPT: '-CS', PERL_UNICODE: 'SDA', PERLIO: ':utf8' },
     });
     expect(result.status).toBe(1);
     expect(result.stderr).toBe('error: unknown option\n');
   });
 
-  test.skipIf(WINDOWS_HAS_NO_EXEC_PROCESS_REPLACEMENT)(
-    'the runtime replaces the wrapper process and receives its arguments',
-    () => {
-      const fixture = bundle('printf \'%s\\n\' "$$" "$ELECTRON_RUN_AS_NODE" "$@"');
-      const result = spawnSync(...posixFixtureCommand(WRAPPER, ['exec', 'ls -la']), {
-        encoding: 'utf8',
-        env: posixFixtureEnv(fixture.env, launcherScratch),
-      });
-      expect(result.status).toBe(0);
-      expect(result.stdout).toBe(`${result.pid}\n1\n${fixture.cli}\nexec\nls -la\n`);
-      expect(result.stderr).toBe('');
-    },
-  );
+  test('the runtime replaces the wrapper process and receives its arguments', () => {
+    const fixture = bundle('printf \'%s\\n\' "$$" "$ELECTRON_RUN_AS_NODE" "$@"');
+    const result = spawnSync(WRAPPER, ['exec', 'ls -la'], {
+      encoding: 'utf8',
+      env: fixture.env,
+    });
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe(`${result.pid}\n1\n${fixture.cli}\nexec\nls -la\n`);
+    expect(result.stderr).toBe('');
+  });
 
   test.each([
     ['stdin', '<&-'],
     ['stderr', '2>&-'],
   ])('a closed %s still reaches the runtime', (_label, redirect) => {
     const fixture = bundle("printf 'ran\\n'\nexit 5");
-    const result = spawnSync(
-      ...posixFixtureCommand('/bin/sh', ['-c', `"$0" list ${redirect}`, posixFixturePath(WRAPPER)]),
-      {
-        encoding: 'utf8',
-        env: posixFixtureEnv(fixture.env, launcherScratch),
-      },
-    );
+    const result = spawnSync('/bin/sh', ['-c', `"$0" list ${redirect}`, WRAPPER], {
+      encoding: 'utf8',
+      env: fixture.env,
+    });
     expect(result.status).toBe(5);
     expect(result.stdout).toBe('ran\n');
     expect(result.stderr).toBe('');
@@ -170,8 +149,8 @@ describe('ok.sh wrapper', () => {
       const fixture = bundle(
         `printf '%s' '${prompt}' >&2\nread -r answer\nprintf 'answered %s; no newline' "$answer" >&2`,
       );
-      const child = spawn(...posixFixtureCommand(WRAPPER, ['init']), {
-        env: posixFixtureEnv(fixture.env, launcherScratch),
+      const child = spawn(WRAPPER, ['init'], {
+        env: fixture.env,
       });
       const launcher = watchLauncher(child);
       await launcher.until((stderr) => stderr.endsWith(prompt));
@@ -182,7 +161,7 @@ describe('ok.sh wrapper', () => {
     },
   );
 
-  test.skipIf(WINDOWS_HAS_NO_PROCESS_GROUP_SIGNALS).each(['SIGTERM', 'SIGHUP'] as const)(
+  test.each(['SIGTERM', 'SIGHUP'] as const)(
     "a %s to the caller's process group reaches the runtime once and its cleanup output still arrives",
     async (signal) => {
       const fixture = bundle('');
@@ -203,9 +182,9 @@ describe('ok.sh wrapper', () => {
       writeFileSync(fixture.runtime, nodeRuntimeFixture(), {
         mode: 0o755,
       });
-      const child = spawn(...posixFixtureCommand(WRAPPER, ['mcp']), {
+      const child = spawn(WRAPPER, ['mcp'], {
         detached: true,
-        env: posixFixtureEnv(fixture.env, launcherScratch),
+        env: fixture.env,
       });
       const launcher = watchLauncher(child, { group: true });
       await launcher.until((stderr) => stderr.includes('listening\n'));
@@ -217,7 +196,7 @@ describe('ok.sh wrapper', () => {
   );
 });
 
-describe('ok-linux.sh wrapper', () => {
+describe.skipIf(process.platform === 'win32')('ok-linux.sh wrapper', () => {
   const LINUX_WRAPPER = join(
     import.meta.dirname,
     '..',
@@ -229,8 +208,8 @@ describe('ok-linux.sh wrapper', () => {
   );
 
   test('missing install emits two-line stderr and exits 69', () => {
-    const result = spawnSync(...posixFixtureCommand(LINUX_WRAPPER, []), {
-      env: posixFixtureEnv({ ...process.env, OPENKNOWLEDGE_CHANNEL: '' }, launcherScratch),
+    const result = spawnSync(LINUX_WRAPPER, [], {
+      env: { ...process.env, OPENKNOWLEDGE_CHANNEL: '' },
       encoding: 'utf8',
     });
     expect(result.status).toBe(69);
@@ -256,8 +235,8 @@ describe('ok-linux.sh wrapper', () => {
     mkdirSync(dirname(wrapper), { recursive: true });
     copyFileSync(LINUX_WRAPPER, wrapper);
     writeFileSync(join(root, executable), '#!/bin/sh\nprintf "%s\\n" "$@"\n', { mode: 0o755 });
-    return spawnSync(...posixFixtureCommand(wrapper, args), {
-      env: posixFixtureEnv(process.env, launcherScratch),
+    return spawnSync(wrapper, args, {
+      env: process.env,
       encoding: 'utf8',
     });
   }
@@ -292,24 +271,26 @@ describe('ok-linux.sh wrapper', () => {
   );
 });
 
-describe.each(['oss-mac.sh', 'oss-linux.sh'])('%s wrapper', (name) => {
-  const incomplete = 'The OpenKnowledge-OSS installation is incomplete. Rebuild it from source.';
+describe.skipIf(process.platform === 'win32')('OSS wrappers', () => {
+  describe.each(['oss-mac.sh', 'oss-linux.sh'])('%s wrapper', (name) => {
+    const incomplete = 'The OpenKnowledge-OSS installation is incomplete. Rebuild it from source.';
 
-  test('missing install emits two-line stderr and exits 69', () => {
-    const root = makeTempDir('oss-wrapper-');
-    const wrapper = join(root, 'Contents', 'Resources', 'cli', 'bin', name);
-    mkdirSync(dirname(wrapper), { recursive: true });
-    copyFileSync(join(import.meta.dirname, '..', '..', 'resources', 'cli', 'bin', name), wrapper);
+    test('missing install emits two-line stderr and exits 69', () => {
+      const root = makeTempDir('oss-wrapper-');
+      const wrapper = join(root, 'Contents', 'Resources', 'cli', 'bin', name);
+      mkdirSync(dirname(wrapper), { recursive: true });
+      copyFileSync(join(import.meta.dirname, '..', '..', 'resources', 'cli', 'bin', name), wrapper);
 
-    const result = spawnSync(...posixFixtureCommand(wrapper, []), {
-      env: posixFixtureEnv(process.env, launcherScratch),
-      encoding: 'utf8',
+      const result = spawnSync(wrapper, [], {
+        env: process.env,
+        encoding: 'utf8',
+      });
+
+      expect(result.status).toBe(69);
+      const lines = result.stderr.trimEnd().split('\n');
+      expect(lines).toHaveLength(2);
+      expect(lines[0]).toBe(incomplete);
+      expect(JSON.parse(lines[1] ?? '')).toEqual({ error: 'ok-bundle-missing', hint: incomplete });
     });
-
-    expect(result.status).toBe(69);
-    const lines = result.stderr.trimEnd().split('\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[0]).toBe(incomplete);
-    expect(JSON.parse(lines[1] ?? '')).toEqual({ error: 'ok-bundle-missing', hint: incomplete });
   });
 });
