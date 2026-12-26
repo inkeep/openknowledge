@@ -22,7 +22,7 @@ node scripts/verify-native-config-in-packaged-dmg.mjs packages/cli/dist
 # Expect: "verify-native-config: OK — backend=native nativeDir=.../dist/native durationMs=N" and exit 0
 ```
 
-`verify-native-config-driver.test.mjs` runs the same load when `packages/cli/dist/native/index.js` exists and skips that case when the loader is absent. Run the built-CLI smoke above to check presence and loadability together.
+`verify-native-config-driver.test.mjs` runs the same load and fails if `packages/cli/dist/native/index.js` is missing. Run the built-CLI smoke above to check presence and loadability together.
 
 The driver exits with one of these codes.
 

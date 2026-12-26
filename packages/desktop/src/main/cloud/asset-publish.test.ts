@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto';
 import {
-  copyFileSync,
   existsSync,
   linkSync,
   mkdirSync,
@@ -471,30 +470,31 @@ describe('createAssetPublisher', () => {
     }
   });
 
-  test('a crash between staging and publish leaves only a copy named by the shared atomic temp rule', async () => {
-    const snapshot = join(root, 'staged-snapshot');
-    let stagedAt: string | null = null;
-    const crashed = createAssetPublisher({
-      link: (existingPath) => {
-        stagedAt = existingPath;
-        copyFileSync(existingPath, snapshot);
-        throw new Error('simulated crash before publish');
+  test('between staging and publish only the complete atomic temp exists, and a failed link leaves nothing', async () => {
+    const dir = join(folder, 'img');
+    const staged: { name: string; files: string[]; bytes: Buffer }[] = [];
+    const publisher = createAssetPublisher({
+      link: (path) => {
+        staged.push({ name: basename(path), files: readdirSync(dir), bytes: readFileSync(path) });
+        throw Object.assign(new Error('link failed'), { code: 'EIO' });
       },
     });
 
-    await crashed.publish({
+    const result = await publisher.publish({
       folder,
       relPath: 'img/photo.png',
       source: { kind: 'bytes', bytes: PNG },
       exactName: 'photo.png',
     });
-    if (stagedAt === null) throw new Error('the publisher never reached the publish step');
-    copyFileSync(snapshot, stagedAt);
 
-    const left = readdirSync(join(folder, 'img'));
-    expect(left).toEqual([basename(stagedAt)]);
-    expect(ATOMIC_TEMP_PATH_RE.test(left[0] as string)).toBe(true);
-    expect(readFileSync(stagedAt)).toEqual(PNG);
+    expect(staged).toHaveLength(1);
+    for (const { name, files, bytes } of staged) {
+      expect(files).toEqual([name]);
+      expect(name).toMatch(ATOMIC_TEMP_PATH_RE);
+      expect(bytes).toEqual(PNG);
+    }
+    expect(result).toEqual({ kind: 'refused', reason: 'disk', code: 'EIO' });
+    expect(readdirSync(dir)).toEqual([]);
   });
 
   test.each([

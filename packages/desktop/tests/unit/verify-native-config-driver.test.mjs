@@ -1,7 +1,9 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { mkdir, mkdtempDisposable, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, test, vi } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import {
   classifyInputPath,
   loadAndRoundTrip,
@@ -155,30 +157,53 @@ describe('runDriver (full orchestration)', () => {
     expect(probed).toContain(join('Contents', 'Resources', 'cli', 'dist', 'native', 'index.js'));
   });
 
-  test('.dmg input mounts, copies the .app, and detaches', async () => {
-    const runCommand = vi.fn(async () => {});
-    const cpMock = vi.fn(async () => {});
+  test.each(['OpenKnowledge.app', null])('.dmg input detaches with %s', async (app) => {
+    const root = await mkdtempDisposable(join(tmpdir(), 'ok-dmg-'));
+    onTestFinished(() => root.remove());
+    const mount = join(root.path, 'mount');
+    const copy = join(root.path, 'copy');
+    const dmg = join(root.path, 'build.dmg');
+    const native = join('Contents', 'Resources', 'cli', 'dist', 'native');
+    const runCommand = vi.fn(async (_command, [action]) => {
+      if (action === 'attach' && app) {
+        const dir = join(mount, app, native);
+        await mkdir(dir, { recursive: true });
+        await writeFile(join(dir, 'index.js'), 'loader');
+      }
+    });
+    const loaders = [];
     const deps = fakeDeps({
       runCommand,
-      cp: cpMock,
-      mkdtemp: vi.fn(async () => '/tmp/ok-nc-fake'),
-      rm: vi.fn(async () => {}),
-      listAppsInMount: vi.fn(async () => ['OpenKnowledge.app']),
-      existsSync: () => true,
+      mkdtemp: async (prefix) => {
+        const dir = prefix.endsWith('mount-') ? mount : copy;
+        await mkdir(dir);
+        return dir;
+      },
+      existsSync,
+      loadAndRoundTrip: (dir) => {
+        loaders.push([dir, readFileSync(join(dir, 'index.js'), 'utf8')]);
+        return { ok: true, backend: 'native', nativeDir: dir };
+      },
     });
-    expect(await runDriver(['node', 'script', '/tmp/build.dmg'], deps)).toBe(0);
-    const cmds = runCommand.mock.calls.map((c) => c[0]);
-    expect(cmds.filter((c) => c === 'hdiutil').length).toBeGreaterThanOrEqual(2);
-    expect(cpMock).toHaveBeenCalled();
+    const status = await runDriver(['node', 'script', dmg], deps);
+    expect(status, deps.messages.stderr.join('')).toBe(app ? 0 : 1);
+    expect(loaders).toEqual(app ? [[join(copy, app, native), 'loader']] : []);
+    if (!app) expect(deps.messages.stderr.join('')).toContain('No .app bundle found');
+    expect(runCommand.mock.calls).toEqual([
+      ['hdiutil', ['attach', '-nobrowse', '-readonly', '-mountpoint', mount, dmg]],
+      ['hdiutil', ['detach', '-quiet', mount]],
+    ]);
+    expect(existsSync(copy)).toBe(false);
+    expect(existsSync(mount)).toBe(false);
   });
 });
 
 describe('real bundle (end-to-end, requires a built CLI)', () => {
-  test('loads + round-trips the actual packages/cli/dist/native bundle', async (ctx) => {
-    ctx.skip(
-      !existsSync(resolve(cliDist, 'native', 'index.js')),
-      'packages/cli/dist/native not built. Run `pnpm run build` (the gate builds it upstream of this tier).',
-    );
+  test('loads + round-trips the actual packages/cli/dist/native bundle', async () => {
+    expect(
+      existsSync(resolve(cliDist, 'native', 'index.js')),
+      'Build the CLI first with pnpm exec turbo run build --filter=@inkeep/openknowledge',
+    ).toBe(true);
     const messages = [];
     const code = await runDriver(['node', 'script', cliDist], {
       writeStream: (s) => messages.push(s),
