@@ -1,4 +1,13 @@
+import { statSync } from 'node:fs';
 import { chmod, rm, stat, writeFile } from 'node:fs/promises';
+import { homedir, tmpdir } from 'node:os';
+
+export function hasBirthTimeSample(): boolean {
+  return [homedir(), tmpdir(), '/'].some((path) => {
+    const { birthtimeNs, ctimeNs } = statSync(path, { bigint: true });
+    return birthtimeNs > 0n && birthtimeNs < ctimeNs;
+  });
+}
 
 export async function changeAfterBirth(path: string): Promise<void> {
   const deadline = Date.now() + 5_000;

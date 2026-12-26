@@ -2,6 +2,7 @@ import { fileURLToPath } from 'node:url';
 import { parseDocId } from '@inkeep/openknowledge-server/storage-runtime';
 import { readMigrationFiles } from 'drizzle-orm/migrator';
 import { writeHeadMirrorTransaction } from '../persistence/head-mirror.ts';
+import { readMarkdownHead } from '../persistence/payloads.ts';
 import type { BrainTransaction } from './contract.ts';
 import {
   type BrainMigration,
@@ -119,6 +120,21 @@ async function seedBrain(db: NodeBrainDb, suffix: string): Promise<void> {
 
 async function behaviorProblems(db: NodeBrainDb, position: number): Promise<string[]> {
   const problems: string[] = [];
+  const seed = `seed-${position}`;
+  const head = await db.transaction((tx) => readMarkdownHead(tx, seed));
+  if (head?.mdText !== `# Seeded\n\nseedbody${position} text.\n`)
+    problems.push(`position ${position}: the seeded document changed or disappeared`);
+  for (const [table, match] of [
+    ['search_fts', `seedbody${position}`],
+    ['search_trigram', '"edb" AND "dbo" AND "bod"'],
+  ] as const) {
+    const hits = await db.query<{ doc_id: string }>(
+      `SELECT doc_id FROM doc_md_chunks JOIN ${table} ON chunk_id = ${table}.rowid WHERE ${table} MATCH ?`,
+      [match],
+    );
+    if (hits.rowCount !== 1 || hits.rows[0].doc_id !== seed)
+      problems.push(`position ${position}: ${table} failed to find the seeded document`);
+  }
   const docId = `later-${position}`;
   await db.query(
     "INSERT INTO docs(doc_id,brain_id,parent_folder_id,name,current_epoch) VALUES(?,'p','f','telemetry','e')",

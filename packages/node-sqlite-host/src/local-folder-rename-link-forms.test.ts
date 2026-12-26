@@ -129,13 +129,27 @@ test('an accented, spaced file renamed twice keeps every link in every spelling'
       }
       await settled(host);
       const content = await readFile(join(folder, 'photos/trip.md'), 'utf8');
-      expect(content).toContain(`cover: photos/${names[2]}\nbanner: photos/${names[2]}\n`);
-      for (const stale of names.slice(0, 2)) {
-        for (const spelling of [stale, stale.normalize('NFD')]) {
-          expect(content).not.toContain(spelling);
-          expect(content).not.toContain(encodeURIComponent(spelling));
-        }
-      }
+      const finalName = names[2];
+      const encoded = encodeURIComponent(finalName);
+      const rewritten = [
+        `![raw](<${encoded}>)`,
+        `![encoded](${encoded})`,
+        `<img src="${encoded}" />`,
+        `![[${finalName}]]`,
+        `<WikiEmbedFile src="${encoded}" target="${finalName}" />`,
+      ];
+      expect(content).toBe(
+        [
+          '---',
+          `cover: photos/${finalName}`,
+          `banner: photos/${finalName}`,
+          '---',
+          '',
+          ...rewritten,
+          ...rewritten,
+          '',
+        ].join('\n'),
+      );
     },
   );
 }, 60000);

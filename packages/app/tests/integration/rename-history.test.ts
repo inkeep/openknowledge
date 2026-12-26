@@ -19,6 +19,7 @@ import {
   cliFetch,
   createRestartableServer,
   createTestClient,
+  createTestServer,
   documentIdOf,
   fetchDocumentVersionById,
   fetchDocumentVersions,
@@ -29,6 +30,7 @@ import {
   pollUntil,
   type RestartableServer,
   restoreVersionRequest,
+  type TestServer,
   testTimeoutForPhases,
   wait,
 } from './test-harness';
@@ -66,9 +68,11 @@ afterEach(async () => {
   }
 });
 
-async function bootServer(): Promise<RestartableServer> {
-  const server = await createRestartableServer({});
-  cleanups.push(() => server.shutdown());
+type HistoryServer = Pick<TestServer, 'port'>;
+
+async function bootServer(): Promise<TestServer> {
+  const server = await createTestServer();
+  cleanups.push(server.cleanup);
   return server;
 }
 
@@ -148,14 +152,11 @@ async function emptyTrash(port: number): Promise<void> {
   expect(res.status).toBe(200);
 }
 
-async function getVersions(server: RestartableServer, documentPath: string): Promise<Set<string>> {
+async function getVersions(server: HistoryServer, documentPath: string): Promise<Set<string>> {
   return getVersionsById(server, await documentIdOf(server.port, documentPath));
 }
 
-async function getVersionsById(
-  server: RestartableServer,
-  documentId: string,
-): Promise<Set<string>> {
+async function getVersionsById(server: HistoryServer, documentId: string): Promise<Set<string>> {
   const res = await fetchDocumentVersionsById(server.port, documentId);
   expect(res.status).toBe(200);
   const history = (await res.json()) as TimelineResponse;
@@ -163,13 +164,13 @@ async function getVersionsById(
 }
 
 async function documentIdIfLive(
-  server: RestartableServer,
+  server: HistoryServer,
   documentPath: string,
 ): Promise<string | undefined> {
   return documentIdOf(server.port, documentPath).catch(() => undefined);
 }
 
-async function getWipShas(server: RestartableServer, documentPath: string): Promise<Set<string>> {
+async function getWipShas(server: HistoryServer, documentPath: string): Promise<Set<string>> {
   const documentId = await documentIdIfLive(server, documentPath);
   if (documentId === undefined) return new Set();
   const res = await fetchDocumentVersionsById(server.port, documentId);
@@ -178,7 +179,7 @@ async function getWipShas(server: RestartableServer, documentPath: string): Prom
 }
 
 async function awaitWipCommit(
-  server: RestartableServer,
+  server: HistoryServer,
   documentPath: string,
   beforeShas: Set<string>,
   timeoutMs = 20_000,
@@ -200,7 +201,7 @@ async function awaitWipCommit(
 }
 
 async function agentWriteMdAndAwaitWip(
-  server: RestartableServer,
+  server: HistoryServer,
   markdown: string,
   opts: NonNullable<Parameters<typeof agentWriteMd>[2]> & { documentPath: string },
 ): Promise<string> {
@@ -214,7 +215,7 @@ function renameEntries(history: TimelineResponse): TimelineResponse['items'] {
 }
 
 async function awaitRenameEntries(
-  server: RestartableServer,
+  server: HistoryServer,
   documentPath: string,
   count: number,
 ): Promise<TimelineResponse['items']> {
@@ -296,7 +297,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       ...AGENT,
     });
     const documentId = await documentIdOf(server.port, aDoc);
-    await crossSecondBoundary();
 
     const renameRes = await renamePath(server.port, {
       kind: 'file',
@@ -355,7 +355,6 @@ describe('Timeline rename-history mitigation — integration', () => {
         documentId: await documentIdOf(server.port, `chapters/${leaf}.md`),
       });
     }
-    await crossSecondBoundary();
 
     const renameRes = await renamePath(server.port, {
       kind: 'folder',
@@ -389,7 +388,6 @@ describe('Timeline rename-history mitigation — integration', () => {
     expect(aWipSha).toBeDefined();
     if (!aWipSha) throw new Error('aWipSha unset');
     const documentId = await documentIdOf(server.port, 'a.md');
-    await crossSecondBoundary();
 
     expect(
       (await renamePath(server.port, { kind: 'file', fromPath: 'a.md', toPath: 'b.md', ...AGENT }))
@@ -400,7 +398,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       position: 'append',
       ...AGENT,
     });
-    await crossSecondBoundary();
 
     expect(
       (await renamePath(server.port, { kind: 'file', fromPath: 'b.md', toPath: 'c.md', ...AGENT }))
@@ -430,7 +427,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       ...AGENT,
     });
     const oldDocumentId = await documentIdOf(server.port, 'a.md');
-    await crossSecondBoundary();
 
     expect(
       (await renamePath(server.port, { kind: 'file', fromPath: 'a.md', toPath: 'b.md', ...AGENT }))
@@ -445,7 +441,6 @@ describe('Timeline rename-history mitigation — integration', () => {
     expect((await deletePath(server.port, { kind: 'file', path: 'b.md', ...AGENT })).status).toBe(
       200,
     );
-    await crossSecondBoundary();
 
     await agentWriteMdAndAwaitWip(server, '# A NEW (unrelated)\n', {
       documentPath: 'a.md',
@@ -470,7 +465,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       ...AGENT,
     });
     const documentId = await documentIdOf(server.port, 'gone-a.md');
-    await crossSecondBoundary();
     expect(
       (
         await renamePath(server.port, {
@@ -508,7 +502,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       ...AGENT,
     });
     const documentId = await documentIdOf(server.port, 'retired/one.md');
-    await crossSecondBoundary();
     expect(
       (await deletePath(server.port, { kind: 'folder', path: 'retired', ...AGENT })).status,
     ).toBe(200);
@@ -530,7 +523,6 @@ describe('Timeline rename-history mitigation — integration', () => {
     const preRename = await getHistory(server.port, 'a.md');
     const preWipSha = preRename.items.find((e) => e.rename === null)?.version;
     expect(preWipSha).toBeDefined();
-    await crossSecondBoundary();
 
     expect(
       (await renamePath(server.port, { kind: 'file', fromPath: 'a.md', toPath: 'b.md', ...AGENT }))
@@ -715,7 +707,6 @@ describe('Timeline rename-history mitigation — integration', () => {
     const preRenameSha = wipAtHaiku?.version ?? '';
     const documentId = await documentIdOf(server.port, 'haiku.md');
 
-    await crossSecondBoundary();
     expect(
       (
         await renamePath(server.port, {
@@ -818,7 +809,6 @@ describe('Timeline rename-history mitigation — integration', () => {
       position: 'append',
       ...AGENT,
     });
-    await crossSecondBoundary();
 
     expect(
       (
