@@ -29,6 +29,10 @@ const RECORDED: Record<string, number> = {
 };
 const UNRECORDED = 'src/added-since.test.ts';
 const FILES = [...Object.keys(RECORDED).filter((path) => !path.includes('removed')), UNRECORDED];
+const PROJECTS = {
+  earlier: ['src/medium-a.test.ts', 'src/small-a.test.ts'],
+  later: ['src/huge.test.ts', 'src/large.test.ts'],
+};
 
 function fixturePackage(): string {
   const root = mkdtempSync(join(tmpdir(), 'ok-duration-sequencer-'));
@@ -71,13 +75,21 @@ function packageVitest(root: string, shard?: string, projects?: Record<string, s
   });
 }
 
-async function shareOf(root: string, share: string): Promise<string[]> {
+async function shareOf(
+  root: string,
+  share: string,
+  projects?: Record<string, string[]>,
+): Promise<string[]> {
   runAsShare(root, share);
-  return slice(root, share);
+  return slice(root, share, projects);
 }
 
-async function slice(root: string, shard: string): Promise<string[]> {
-  const vitest = await packageVitest(root, shard);
+async function slice(
+  root: string,
+  shard: string,
+  projects?: Record<string, string[]>,
+): Promise<string[]> {
+  const vitest = await packageVitest(root, shard, projects);
   try {
     const Sequencer = vitest.config.sequence.sequencer;
     const sequencer = new Sequencer(vitest);
@@ -115,6 +127,16 @@ describe('the shares of a suite follow the test times of their plan', () => {
         'src/small-c.test.ts',
         'src/small-d.test.ts',
       ],
+    ]);
+  });
+
+  test('a share starts with its longest file, then takes the projects in the order Vitest gives them', async () => {
+    const root = fixturePackage();
+    expect(await shareOf(root, '1/1', PROJECTS)).toEqual([
+      'src/huge.test.ts',
+      'src/medium-a.test.ts',
+      'src/small-a.test.ts',
+      'src/large.test.ts',
     ]);
   });
 
@@ -190,18 +212,14 @@ describe('a run that is no share of a plan', () => {
     expect(ordered).toEqual(named);
   });
 
-  test('keeps the files of each project together, whatever order it names them in', async () => {
-    const projects = {
-      earlier: ['src/large.test.ts', 'src/small-a.test.ts'],
-      later: ['src/huge.test.ts', 'src/medium-a.test.ts'],
-    };
+  test('starts with the first file it names, then takes the projects in the order Vitest gives them', async () => {
     const { ordered } = await orderOf(
-      ['src/medium-a.test.ts', 'src/small-a.test.ts', 'src/huge.test.ts', 'src/large.test.ts'],
-      projects,
+      ['src/large.test.ts', 'src/huge.test.ts', 'src/small-a.test.ts', 'src/medium-a.test.ts'],
+      PROJECTS,
     );
     expect(ordered).toEqual([
-      'src/small-a.test.ts',
       'src/large.test.ts',
+      'src/small-a.test.ts',
       'src/medium-a.test.ts',
       'src/huge.test.ts',
     ]);
