@@ -36,7 +36,7 @@ const SUT_MODE = process.env.OK_E2E_SUT === 'workspace' ? 'workspace' : 'packed'
 const E2E_HOME = mkdtempSync(join(tmpdir(), 'ok-e2e-home-'));
 const LOCKED_PACKED_INSTALL =
   SUT_MODE === 'packed' && (process.env.OK_CLI_E2E_INSTALL_MODE ?? 'locked') === 'locked';
-const HERMETIC_ENV = { HOME: E2E_HOME, USERPROFILE: E2E_HOME } as const;
+const HERMETIC_ENV = { HOME: E2E_HOME, USERPROFILE: E2E_HOME, NODE_PATH: undefined } as const;
 const START_PORT = Number(process.env.OK_E2E_PORT ?? 13581);
 
 type Acquisition = Awaited<ReturnType<typeof installPackedCli>>['acquisition'];
