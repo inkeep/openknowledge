@@ -1,17 +1,16 @@
+import { globSync } from 'node:fs';
 import { dirname, join, relative, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { Project } from 'ts-morph';
+import { Project, ts } from 'ts-morph';
 import { describe, expect, test } from 'vitest';
+import { NOT_SCANNED, SCANNED } from './no-runtime-import-cycle.reads';
 
-const HERE = dirname(fileURLToPath(import.meta.url));
-const APP_SRC = dirname(HERE);
+const APP_SRC = dirname(import.meta.dirname);
 const APP_DIR = dirname(APP_SRC);
+const OK_ROOT = join(APP_DIR, '..', '..');
 const LIB_DIR = join(APP_SRC, 'lib') + sep;
 const EDITOR_DIR = join(APP_SRC, 'editor') + sep;
 const DOCUMENT_CONTEXT = join(APP_SRC, 'editor', 'DocumentContext.tsx');
 const COLLABORATION_SESSION = join(APP_SRC, 'lib', 'collaboration-session.ts');
-
-const isTestLike = (p: string) => /\.(test|test-helper)\.[cm]?tsx?$/.test(p) || p.endsWith('.d.ts');
 
 interface ValueEdge {
   from: string;
@@ -22,14 +21,22 @@ interface ValueEdge {
 
 const project = new Project({
   tsConfigFilePath: join(APP_DIR, 'tsconfig.json'),
-  skipAddingFilesFromTsConfig: false,
+  skipAddingFilesFromTsConfig: true,
+  skipFileDependencyResolution: true,
 });
 
-const files = project.getSourceFiles().filter((sf) => {
-  const p = sf.getFilePath();
-  return p.startsWith(APP_SRC + sep) && !isTestLike(p);
-});
+const files = globSync(SCANNED, { cwd: OK_ROOT, exclude: NOT_SCANNED }).map((path) =>
+  project.addSourceFileAtPath(join(OK_ROOT, path)),
+);
 const fileSet = new Set<string>(files.map((sf) => sf.getFilePath()));
+
+const compilerOptions = project.getCompilerOptions();
+const appModuleOf = (from: string, spec: string): string | null => {
+  if (!/^(\.{1,2}|@)\//.test(spec)) return null;
+  const to = ts.resolveModuleName(spec, from, compilerOptions, ts.sys).resolvedModule
+    ?.resolvedFileName;
+  return to !== undefined && to !== from && fileSet.has(to) ? to : null;
+};
 
 const adjacency = new Map<string, Set<string>>();
 const edges: ValueEdge[] = [];
@@ -48,27 +55,19 @@ for (const sf of files) {
 
   for (const imp of sf.getImportDeclarations()) {
     if (imp.isTypeOnly()) continue;
-    const target = imp.getModuleSpecifierSourceFile();
-    if (!target) continue;
-    const to = target.getFilePath();
-    if (to === from || !fileSet.has(to)) continue;
+    const to = appModuleOf(from, imp.getModuleSpecifierValue());
+    if (to === null) continue;
     linkOf(from).add(to);
     edges.push({ from, to, line: imp.getStartLineNumber(), spec: imp.getModuleSpecifierValue() });
   }
 
   for (const exp of sf.getExportDeclarations()) {
-    if (!exp.getModuleSpecifier() || exp.isTypeOnly()) continue;
-    const target = exp.getModuleSpecifierSourceFile();
-    if (!target) continue;
-    const to = target.getFilePath();
-    if (to === from || !fileSet.has(to)) continue;
+    const spec = exp.getModuleSpecifierValue();
+    if (spec === undefined || exp.isTypeOnly()) continue;
+    const to = appModuleOf(from, spec);
+    if (to === null) continue;
     linkOf(from).add(to);
-    edges.push({
-      from,
-      to,
-      line: exp.getStartLineNumber(),
-      spec: exp.getModuleSpecifierValue() ?? '',
-    });
+    edges.push({ from, to, line: exp.getStartLineNumber(), spec });
   }
 }
 
@@ -172,6 +171,11 @@ describe('editor module graph layering', () => {
     expect([...fileSet].filter((p) => p.startsWith(LIB_DIR)).length).toBeGreaterThan(10);
     expect(adjacency.get(DOCUMENT_CONTEXT)?.size ?? 0).toBeGreaterThan(0);
     expect(adjacency.get(COLLABORATION_SESSION)?.size ?? 0).toBeGreaterThan(0);
+    for (const form of ['@/', './', '../'])
+      expect(
+        edges.some(({ spec }) => spec.startsWith(form)),
+        `imports that start with ${form}`,
+      ).toBe(true);
   });
 
   test('no runtime (value-import) cycle crosses the lib/ ↔ editor/ boundary', () => {
