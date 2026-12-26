@@ -131,6 +131,17 @@ export interface JsHeapFacts {
   readonly limit: number;
 }
 
+export interface RenderLoopComponent {
+  readonly name: string;
+  readonly source: string;
+  readonly element?: ElementFacts;
+  readonly instances: number;
+  readonly updates: number;
+  readonly stateHooks: readonly number[];
+  readonly effects: number;
+  readonly mounts: number;
+}
+
 export type LocalDiagnosticEntry =
   | {
       readonly at: number;
@@ -267,7 +278,14 @@ export type LocalDiagnosticEntry =
       readonly kind: 'mdx-fallback';
       readonly doc?: DiagnosticDocumentId;
     } & MdxFallbackFacts)
-  | ({ readonly at: number; readonly kind: 'agent-send' } & AgentSendFacts);
+  | ({ readonly at: number; readonly kind: 'agent-send' } & AgentSendFacts)
+  | {
+      readonly at: number;
+      readonly kind: 'render-loop';
+      readonly commits: number;
+      readonly duration: number;
+      readonly components: readonly RenderLoopComponent[];
+    };
 
 export type ScrollTarget =
   | { readonly kind: 'editor'; readonly doc?: DiagnosticDocumentId }
@@ -329,6 +347,7 @@ const RETENTION_TIER = {
   'remote-change': 'standard',
   'mdx-fallback': 'standard',
   'agent-send': 'standard',
+  'render-loop': 'standard',
 } as const satisfies Record<LocalDiagnosticEntry['kind'], RetentionTier>;
 
 export function isHighVolumeEntry(entry: LocalDiagnosticEntry): boolean {

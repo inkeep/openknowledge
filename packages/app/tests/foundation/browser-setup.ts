@@ -1,3 +1,4 @@
+import '@/lib/react-commit-hook';
 import './react-owner-stacks';
 import './browser-lazy-preload';
 import '@fontsource-variable/inter';
