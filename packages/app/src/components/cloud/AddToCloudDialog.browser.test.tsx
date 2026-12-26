@@ -403,13 +403,17 @@ test('a deleted destination with pending folder cleanup offers Close and no hand
   expect(cloud.convertDismiss).toHaveBeenCalledExactlyOnceWith('attempt-1');
 });
 
+function fromAnotherProcess<T>(answer: T): Promise<T> {
+  return new Promise((resolve) => setTimeout(resolve, 0, answer));
+}
+
 function terminalBridge(convertStatus: () => Promise<CloudConvertStatus | null>) {
   return {
     cloud: {
       convertAliasPreview: vi.fn(async () => ({ ok: true as const, alias: 'team-notes' })),
       convertPreview: vi
         .fn<OkDesktopBridge['cloud']['convertPreview']>()
-        .mockResolvedValue(READY_PREVIEW),
+        .mockImplementation(() => fromAnotherProcess(READY_PREVIEW)),
       convertStart: vi.fn(async () => ({ ok: true as const, attemptId: 'attempt-2' })),
       convertStatus: vi.fn(convertStatus),
       convertStop: vi.fn(async () => {}),
@@ -494,7 +498,8 @@ test('reopening after a sign-in was abandoned asks for nothing the last opening 
 
 function signInBridge() {
   const convertPreview = vi.fn(
-    async (_input: { interactive: boolean }): Promise<CloudConvertPreview> => READY_PREVIEW,
+    (_input: { interactive: boolean }): Promise<CloudConvertPreview> =>
+      fromAnotherProcess(READY_PREVIEW),
   );
   convertPreview.mockResolvedValueOnce({ ok: false, reason: 'sign-in-required' });
   return {
@@ -1408,11 +1413,10 @@ test('a preview held by a first open while the window reads the brain as open ke
   expect(screen.queryByText(STILL_OPENING)).toBeNull();
   const retry = screen.getByTestId('add-to-cloud-preview-retry');
 
-  convertPreview.mockResolvedValue(READY_PREVIEW);
+  convertPreview.mockImplementation(() => fromAnotherProcess(READY_PREVIEW));
   await userEvent.click(retry);
-  await waitFor(() => {
-    expect(screen.queryByTestId('add-to-cloud-preview-state')).toBeNull();
-  });
+  await waitForDestination();
+  expect(screen.queryByTestId('add-to-cloud-preview-state')).toBeNull();
 });
 
 const OVERLONG_NAME = `notes/${'n'.repeat(256)}.txt`;
