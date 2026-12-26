@@ -26,9 +26,15 @@ interface StopRig {
 const test = baseTest.extend('rig', ({ onTestFinished }): StopRig => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'ok-stop-timing-')));
   const children: ChildProcess[] = [];
-  onTestFinished(() => {
-    for (const child of children)
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+  onTestFinished(async () => {
+    await Promise.all(
+      children.map(async (child) => {
+        if (child.exitCode !== null || child.signalCode !== null) return;
+        const exited = once(child, 'exit');
+        child.kill('SIGKILL');
+        await exited;
+      }),
+    );
     rmSync(root, { recursive: true, force: true });
   });
   return { root, pids: [], children };
@@ -54,10 +60,16 @@ beforeAll(async () => {
 
 afterAll(() => rmSync(cliHome, { recursive: true, force: true }));
 
+const EXIT_WITH_WORKER = `
+if (!process.connected) process.exit(0);
+process.once('disconnect', process.exit.bind(process, 0));
+`;
+
 const STUBBORN_SERVER = `
+${EXIT_WITH_WORKER}
 const { createServer } = require('node:http');
 const { createHash } = require('node:crypto');
-const { readFileSync, renameSync, writeFileSync } = require('node:fs');
+const { readFileSync, renameSync, unlinkSync, writeFileSync } = require('node:fs');
 const { join } = require('node:path');
 const [lockDir, marker, mode, brainId, machineId] = process.argv.slice(1);
 process.on('SIGTERM', () => {
@@ -70,19 +82,17 @@ process.on('SIGTERM', () => {
     renameSync(lockPath + '.next', lockPath);
   }
 });
-if (mode === 'hang' || mode === 'busy') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
-if (mode === 'drain') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
-if (mode === 'linger') writeFileSync(join(lockDir, 'retire.secret'), 'secret');
+if (['hang', 'busy', 'drain', 'linger'].includes(mode)) writeFileSync(join(lockDir, 'retire.secret'), 'secret');
 const server = createServer((request, response) => {
-  if (mode === 'linger' && request.method === 'POST') {
+  if (request.method === 'POST') writeFileSync(marker + '.requested', '');
+  if ((mode === 'drain' || mode === 'linger') && request.method === 'POST') {
     response.setHeader('content-type', 'application/json');
     response.end('{"accepted":true}');
-    return;
-  }
-  if (mode === 'drain' && request.method === 'POST') {
-    response.setHeader('content-type', 'application/json');
-    response.end('{"accepted":true}');
-    setTimeout(() => process.exit(0), 8000);
+    if (mode === 'drain') setTimeout(() => {
+      writeFileSync(join(lockDir, 'shutdown-receipt.json'), '{"clean":true,"phaseErrors":[]}');
+      unlinkSync(join(lockDir, 'server.lock'));
+      process.exit(0);
+    }, 8000);
     return;
   }
   if (mode === 'busy' && request.method === 'POST') return;
@@ -159,7 +169,7 @@ function stubbornSupervisor(
       const child = spawn(
         file,
         ['-e', STUBBORN_SERVER, brain.lockDir, marker, mode, brain.projectId, getMachineId()],
-        options,
+        { ...options, stdio: ['ignore', 'ignore', 'inherit', 'ipc'] },
       );
       rig.children.push(child);
       if (child.pid) rig.pids.push(child.pid);
@@ -168,23 +178,62 @@ function stubbornSupervisor(
   });
 }
 
+test.concurrent('stopping the server that holds a brain ends one that hangs and opens the brain', async ({
+  rig,
+  expect,
+}) => {
+  const { result, holder, marker } = await openOverHolder(rig, 'hang');
+  expect(existsSync(marker)).toBe(true);
+  expect(result).toMatchObject({ kind: 'ready', outcome: 'started' });
+  expect(isProcessAlive(holder)).toBe(false);
+}, 60_000);
+
+test.concurrent.for([
+  { mode: 'linger', when: 'accepted the stop request', signalled: false },
+  { mode: 'busy', when: 'did not answer but shuts down once signalled', signalled: true },
+] as const)(
+  'stopping the server that holds a brain never kills one that $when, however long it takes',
+  { timeout: 60_000 },
+  async ({ mode, signalled }, { rig, expect }) => {
+    const { result, holder, marker } = await openOverHolder(rig, mode);
+    expect(result).toMatchObject({
+      kind: 'failed',
+      failure: {
+        kind: 'holder-stop-refused',
+        failure: 'still-stopping',
+        message: `The server holding notes (pid ${holder}) was told to stop and is still running. Wait a moment, then open the brain again.`,
+      },
+    });
+    expect(existsSync(marker)).toBe(signalled);
+    expect(isProcessAlive(holder)).toBe(true);
+  },
+);
+
 test.concurrent('a brain server that refuses retire and ignores SIGTERM is killed 10 s after SIGTERM, and stop waits for it', async ({
   rig,
   expect,
 }) => {
   const brain = folderBrain(rig);
   const marker = join(rig.root, 'sigterm');
-  const supervisor = stubbornSupervisor(rig, brain, marker);
+  const logged: string[] = [];
+  const supervisor = stubbornSupervisor(rig, brain, marker, 'answer', (message) =>
+    logged.push(message),
+  );
   await supervisor.startFolder(brain);
   const [pid] = rig.pids;
   const started = Date.now();
   const outcome = await supervisor.stop(brain.projectId);
   const elapsed = Date.now() - started;
-  expect(outcome.kind).toBe('refused');
+  expect(outcome).toMatchObject({ kind: 'refused', reason: 'not-asked', signalled: true });
+  expect(rig.children[0]?.signalCode).toBe('SIGKILL');
   expect(existsSync(marker)).toBe(true);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
   expect(elapsed).toBeGreaterThanOrEqual(10_000);
   expect(elapsed).toBeLessThan(13_000);
+  expect(logged.filter((line) => line.startsWith('sent '))).toEqual([
+    `sent SIGTERM to notes's server (pid ${pid}) because the stop request ended refused (not-asked)`,
+    `sent SIGKILL to notes's server (pid ${pid}) because the stop request ended refused (not-asked) and it had not exited ${SERVER_STOP_GRACE_MS} ms after SIGTERM`,
+  ]);
   expect(supervisor.status()[0]).toMatchObject({ serving: 'stopped', owner: null });
 }, 60_000);
 
@@ -278,16 +327,16 @@ test.concurrent('a forced stop logs each signal it sends, with the pid and why',
     rig,
     brain,
     join(rig.root, 'sigterm'),
-    'answer',
+    'exit-on-term',
     (message) => logged.push(message),
   );
   await supervisor.startFolder(brain);
   const [pid] = rig.pids;
-  await supervisor.stopAll();
+  await supervisor.stop(brain.lockDir);
+  expect(rig.children[0]?.exitCode).toBe(0);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
   expect(logged.filter((line) => line.startsWith('sent '))).toEqual([
     `sent SIGTERM to notes's server (pid ${pid}) because the stop request ended refused (not-asked)`,
-    `sent SIGKILL to notes's server (pid ${pid}) because the stop request ended refused (not-asked) and it had not exited ${SERVER_STOP_GRACE_MS} ms after SIGTERM`,
   ]);
 }, 60_000);
 
@@ -306,7 +355,10 @@ test.concurrent('a start that times out logs the signal it sends to end the serv
     protocolVersion: PROTOCOL_VERSION,
     readyTimeoutMs: 200,
     spawn: (file, _args, options) => {
-      const child = spawn(file, ['-e', 'setInterval(() => undefined, 60_000)'], options);
+      const child = spawn(file, ['-e', EXIT_WITH_WORKER], {
+        ...options,
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
       rig.children.push(child);
       if (child.pid) rig.pids.push(child.pid);
       return child;
@@ -334,8 +386,11 @@ test.concurrent('a brain server that accepts the stop request but never answers 
   await supervisor.startFolder(brain);
   const [pid] = rig.pids;
   const started = Date.now();
-  await supervisor.stop(brain.projectId);
+  const outcome = await supervisor.stop(brain.projectId);
   expect(Date.now() - started).toBeLessThan(18_000);
+  expect(existsSync(`${marker}.requested`)).toBe(true);
+  expect(outcome).toMatchObject({ kind: 'refused', reason: 'no-answer', signalled: true });
+  expect(rig.children[0]?.signalCode).toBe('SIGKILL');
   expect(existsSync(marker)).toBe(true);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }, 40_000);
@@ -349,7 +404,11 @@ test.concurrent('a brain server still draining its head batch after accepting th
   const supervisor = stubbornSupervisor(rig, brain, marker, 'drain');
   await supervisor.startFolder(brain);
   const [pid] = rig.pids;
-  await supervisor.stop(brain.projectId);
+  const outcome = await supervisor.stop(brain.projectId);
+  expect(existsSync(`${marker}.requested`)).toBe(true);
+  expect(outcome).toMatchObject({ kind: 'retired', clean: true, targetPid: pid });
+  expect(outcome).not.toHaveProperty('signalled');
+  expect(rig.children[0]?.exitCode).toBe(0);
   expect(existsSync(marker)).toBe(false);
   expect(pid !== undefined && isProcessAlive(pid)).toBe(false);
 }, 40_000);
@@ -371,37 +430,6 @@ async function openOverHolder(rig: StopRig, mode: 'hang' | 'linger' | 'busy') {
   });
   return { result, holder, marker };
 }
-
-test.concurrent('stopping the server that holds a brain ends one that hangs and opens the brain', async ({
-  rig,
-  expect,
-}) => {
-  const { result, holder, marker } = await openOverHolder(rig, 'hang');
-  expect(existsSync(marker)).toBe(true);
-  expect(result).toMatchObject({ kind: 'ready', outcome: 'started' });
-  expect(isProcessAlive(holder)).toBe(false);
-}, 60_000);
-
-test.concurrent.for([
-  { mode: 'linger', when: 'accepted the stop request', signalled: false },
-  { mode: 'busy', when: 'did not answer but shuts down once signalled', signalled: true },
-] as const)(
-  'stopping the server that holds a brain never kills one that $when, however long it takes',
-  { timeout: 60_000 },
-  async ({ mode, signalled }, { rig, expect }) => {
-    const { result, holder, marker } = await openOverHolder(rig, mode);
-    expect(result).toMatchObject({
-      kind: 'failed',
-      failure: {
-        kind: 'holder-stop-refused',
-        failure: 'still-stopping',
-        message: `The server holding notes (pid ${holder}) was told to stop and is still running. Wait a moment, then open the brain again.`,
-      },
-    });
-    expect(existsSync(marker)).toBe(signalled);
-    expect(isProcessAlive(holder)).toBe(true);
-  },
-);
 
 test.concurrent('stopping everything also stops a brain server that is still starting', async ({
   rig,
@@ -484,6 +512,7 @@ test.concurrent('a retired owned child that never exits is still ended within th
     stopHolder: createHolderStop(() => undefined),
     spawn: (file, args, options) => {
       const script = `
+        ${EXIT_WITH_WORKER}
         let exited = false;
         process.exit = (code = 0) => {
           if (!exited) {
@@ -495,7 +524,10 @@ test.concurrent('a retired owned child that never exits is still ended within th
         process.argv = ${JSON.stringify([process.execPath, ...args.slice(1)])};
         await import(${JSON.stringify(pathToFileURL(CLI_ENTRY).href)});
       `;
-      child = spawn(file, ['--input-type=module', '-e', script], options);
+      child = spawn(file, ['--input-type=module', '-e', script], {
+        ...options,
+        stdio: ['ignore', 'ignore', 'inherit', 'ipc'],
+      });
       return child;
     },
   });

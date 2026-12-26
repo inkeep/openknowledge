@@ -100,6 +100,12 @@ import { endRegisteredProcesses } from '../registry/end-registered.ts';
 import * as brainWatch from '../status/brain-watch.ts';
 import { filesHolding } from '../testing/files-holding.test-helper.ts';
 import {
+  holdImport,
+  IMPORT_BATCH,
+  withImportHolds,
+  writeImportNotes,
+} from '../testing/held-import.test-helper.ts';
+import {
   CLI_ENTRY,
   createHostHome,
   freePort,
@@ -369,11 +375,7 @@ async function folderBrain(
 function initializedFolder(name: string, notes: number): string {
   const folder = join(hostHome.home, name);
   mkdirSync(folder);
-  for (let index = 0; index < notes; index++)
-    writeFileSync(
-      join(folder, `note-${index}.md`),
-      `# Note ${index}\n\nA line of note ${index}.\n`,
-    );
+  writeImportNotes(folder, notes);
   const init = initFolderInChild(folder, { env: serverEnv() });
   expect(init.status, init.stderr).toBe(0);
   return realpathSync.native(folder);
@@ -752,26 +754,23 @@ test.skipIf(process.platform === 'win32')(
   'a first import another program runs is listed as setting up while it reads the folder, and as setup incomplete once that program is gone',
   async () => {
     const value = await readEndpoint(await connect(await startAppHost()));
-    const notes = 2000;
+    const notes = IMPORT_BATCH + 1;
     const folder = initializedFolder('notes', notes);
+    using batch = holdImport(folder);
     const log = openSync(join(hostHome.home, 'server.log'), 'w');
     const server = spawn(process.execPath, [CLI_ENTRY, 'start', '--no-open-browser'], {
       cwd: folder,
-      env: serverEnv(),
+      env: withImportHolds(serverEnv(), batch),
       stdio: ['ignore', log, log],
     });
     closeSync(log);
     servers.push(server);
     await expect
-      .poll(() => importRecordOf(folder), {
+      .poll(() => batch.held() && importRecordOf(folder), {
         timeout: 60_000,
         message: 'the server records that it reads the folder',
       })
-      .toMatchObject({ pid: server.pid, phase: 'importing' });
-    server.kill('SIGSTOP');
-    const paused = importRecordOf(folder);
-    expect(paused).toMatchObject({ pid: server.pid, phase: 'importing' });
-    expect(paused?.done).toBeLessThan(notes);
+      .toMatchObject({ pid: server.pid, phase: 'importing', done: IMPORT_BATCH, total: notes });
 
     const reading = await thisComputersBrains(value);
     expect(reading).toEqual([
@@ -907,9 +906,10 @@ test.skipIf(process.platform === 'win32')(
 );
 
 test('during a first import the background process starts, the reads made on `brains` follow the order of a first import’s states and end at available', async () => {
-  const app = await connect(await startAppHost());
+  const folder = initializedFolder('notes', IMPORT_BATCH + 1);
+  using batch = holdImport(folder);
+  const app = await connect(await startAppHost({ env: withImportHolds(serverEnv(), batch) }));
   const value = await readEndpoint(app);
-  const folder = initializedFolder('notes', 2000);
   const opened = await openPageSocket(value, { path: LOCAL_ENDPOINT_EVENTS_PATH });
   if (opened.kind !== 'open') throw new Error(`the event stream was refused (${opened.status})`);
   streams.push(opened.socket);
@@ -923,18 +923,26 @@ test('during a first import the background process starts, the reads made on `br
   });
 
   const frames: StartBrainServerProgress[] = [];
-  const reply = readStartBrainServerReply(
-    await app.request(
-      START_BRAIN_SERVER_REQUEST,
-      {
-        mode: 'start-or-reuse',
-        waiterId: 'window-1',
-        target: { kind: 'folder', folder },
-        serverOptions: SERVER_OPTIONS,
-      },
-      { onProgress: (frame) => frames.push(StartBrainServerProgressSchema.parse(frame)) },
-    ),
+  const starting = app.request(
+    START_BRAIN_SERVER_REQUEST,
+    {
+      mode: 'start-or-reuse',
+      waiterId: 'window-1',
+      target: { kind: 'folder', folder },
+      serverOptions: SERVER_OPTIONS,
+    },
+    { onProgress: (frame) => frames.push(StartBrainServerProgressSchema.parse(frame)) },
   );
+  await expect
+    .poll(() => batch.held() && frames.at(-1), { timeout: 60_000 })
+    .toMatchObject({ phase: 'importing', done: IMPORT_BATCH, total: IMPORT_BATCH + 1 });
+  const { id } = batch.attempt();
+  const brain = { brainId: id, folder };
+  await expect
+    .poll(() => reads.at(-1), { timeout: 30_000 })
+    .toEqual([listedFolder(brain, { kind: 'setting_up' })]);
+  batch.release();
+  const reply = readStartBrainServerReply(await starting);
   if (reply.kind !== 'ready') throw new Error(`expected ready, got ${JSON.stringify(reply)}`);
   const config = (await (
     await fetch(`${reply.server.apiOrigin}/v1/brains/local/bootstrap`, {
@@ -951,7 +959,7 @@ test('during a first import the background process starts, the reads made on `br
   );
   for (const frame of frames) expect(frame.projectId).toBe(config.projectId);
   expect(reply.projectId).toBe(config.projectId);
-  const brain = { brainId: config.projectId, folder };
+  expect(config.projectId).toBe(id);
 
   await vi.waitFor(
     () => expect(reads.at(-1)).toEqual([listedFolder(brain, { kind: 'available' })]),

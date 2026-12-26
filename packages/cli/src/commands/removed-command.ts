@@ -8,9 +8,9 @@ import { Command } from 'commander';
 import { type OutputFormatOptions, outputFormat } from '../output-format.ts';
 
 interface RemovedCommandNotice {
-  name: string;
-  message: string;
-  detail: string;
+  readonly name: string;
+  readonly message: string;
+  readonly detail: string;
 }
 
 const GIT_SYNC_NOTICE = {
@@ -22,13 +22,19 @@ const CONFIG_SHARING_DETAIL = `To keep OpenKnowledge files out of Git, list them
 
 const LINT_AUDIT_DETAIL = `Find broken links in the editor's Links tab or through the MCP links tool: ${OPEN_KNOWLEDGE_DOCS_URL}/reference/local-host-upgrade#agents-and-the-cli`;
 
-const cli = currentCliCommandName();
+export interface RemovedCommandOutput {
+  readonly stdout: { write(text: string): void };
+  readonly stderr: { write(text: string): void };
+  exitCode: NodeJS.Process['exitCode'];
+}
 
 export const REMOVED_TOP_LEVEL_COMMANDS: readonly RemovedCommandNotice[] = [
   {
     name: 'deinit',
     message: 'deinit was removed. No files were changed.',
-    detail: `Use \`${cli} uninstall\` only to remove OpenKnowledge from this computer. It affects the whole installation, even when you select a folder.`,
+    get detail() {
+      return `Use \`${currentCliCommandName()} uninstall\` only to remove OpenKnowledge from this computer. It affects the whole installation, even when you select a folder.`;
+    },
   },
   { name: 'sync', ...GIT_SYNC_NOTICE },
   { name: 'pull', ...GIT_SYNC_NOTICE },
@@ -36,7 +42,9 @@ export const REMOVED_TOP_LEVEL_COMMANDS: readonly RemovedCommandNotice[] = [
   {
     name: 'init',
     message: 'init was removed in v1.',
-    detail: `To make a folder a brain, ${currentSetUpRoutes()}.`,
+    get detail() {
+      return `To make a folder a brain, ${currentSetUpRoutes()}.`;
+    },
   },
   {
     name: 'config-sharing',
@@ -46,7 +54,9 @@ export const REMOVED_TOP_LEVEL_COMMANDS: readonly RemovedCommandNotice[] = [
   {
     name: 'config',
     message: 'config was removed in v1.',
-    detail: `A setting that can't be used is reported in Settings, when a command runs in the brain's folder, and by \`${cli} diagnose health\`: ${OPEN_KNOWLEDGE_DOCS_URL}/reference/configuration`,
+    get detail() {
+      return `A setting that can't be used is reported in Settings, when a command runs in the brain's folder, and by \`${currentCliCommandName()} diagnose health\`: ${OPEN_KNOWLEDGE_DOCS_URL}/reference/configuration`;
+    },
   },
   {
     name: 'cowork',
@@ -86,7 +96,9 @@ export const REMOVED_TOP_LEVEL_COMMANDS: readonly RemovedCommandNotice[] = [
   {
     name: 'repair-skills',
     message: 'repair-skills was removed in v1.',
-    detail: `Add or repair OpenKnowledge's skill in your AI tools from Settings > Agent connections in ${currentDesktopProduct().productName}.`,
+    get detail() {
+      return `Add or repair OpenKnowledge's skill in your AI tools from Settings > Agent connections in ${currentDesktopProduct().productName}.`;
+    },
   },
   {
     name: 'clean',
@@ -102,7 +114,9 @@ export const REMOVED_TOP_LEVEL_COMMANDS: readonly RemovedCommandNotice[] = [
   {
     name: 'seed',
     message: 'seed was removed in v1.',
-    detail: `To make a folder a brain, ${currentSetUpRoutes()}. Run \`${cli} skills import <source>\` to import skills; \`seed --pack\` has no direct v1 replacement: ${OPEN_KNOWLEDGE_DOCS_URL}/reference/local-host-upgrade#agents-and-the-cli`,
+    get detail() {
+      return `To make a folder a brain, ${currentSetUpRoutes()}. Run \`${currentCliCommandName()} skills import <source>\` to import skills; \`seed --pack\` has no direct v1 replacement: ${OPEN_KNOWLEDGE_DOCS_URL}/reference/local-host-upgrade#agents-and-the-cli`;
+    },
   },
 ];
 
@@ -112,7 +126,10 @@ export function isRemovedCommand(command: Command): boolean {
   return removedCommands.has(command);
 }
 
-export function removedCommand({ name, message, detail }: RemovedCommandNotice): Command {
+export function removedCommand(
+  { name, message, detail }: RemovedCommandNotice,
+  output: RemovedCommandOutput,
+): Command {
   const command = new Command(name)
     .description(message)
     .option('--json', 'Output a JSON error')
@@ -120,11 +137,11 @@ export function removedCommand({ name, message, detail }: RemovedCommandNotice):
     .allowExcessArguments()
     .action((opts: OutputFormatOptions) => {
       if (outputFormat(opts) === 'json') {
-        process.stdout.write(`${JSON.stringify({ type: 'error', message, detail })}\n`);
+        output.stdout.write(`${JSON.stringify({ type: 'error', message, detail })}\n`);
       } else {
-        process.stderr.write(`${message} ${detail}\n`);
+        output.stderr.write(`${message} ${detail}\n`);
       }
-      process.exitCode = 1;
+      output.exitCode = 1;
     });
   if (name === 'deinit') command.helpOption(false);
   removedCommands.add(command);

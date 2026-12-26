@@ -49,7 +49,7 @@ import {
 } from './mcp-config-write.ts';
 import { classifyExistingMcpEntry } from './mcp-entry-classification.ts';
 
-const NATIVE_TOML_AVAILABLE = createTomlConfigEngine().backend === 'native';
+const hostTomlBackend = createTomlConfigEngine().backend;
 
 beforeEach(() => {
   vi.stubEnv('OPENKNOWLEDGE_CHANNEL', 'stable');
@@ -845,21 +845,19 @@ describe('classifyExistingMcpEntry', () => {
     });
   });
 
-  it.skipIf(!NATIVE_TOML_AVAILABLE)(
-    'no-entry (not decline) on a valid Codex config with a 2^53+ integer',
-    () => {
-      const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
-      mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(
-        path,
-        '# keep my comments\nmodel = "gpt-5"\n[mcp_servers.other]\ncommand = "node"\nstartup_timeout_ms = 9223372036854775807\n',
-        'utf-8',
-      );
-      expect(classifyExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual({
-        kind: 'no-entry',
-      });
-    },
-  );
+  it('no-entry (not decline) on a valid Codex config with a 2^53+ integer', () => {
+    expect(hostTomlBackend, 'Build the native-config addon to check Codex TOML').toBe('native');
+    const path = resolveCodexConfigPath({ home: fakeHome, env: {} });
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(
+      path,
+      '# keep my comments\nmodel = "gpt-5"\n[mcp_servers.other]\ncommand = "node"\nstartup_timeout_ms = 9223372036854775807\n',
+      'utf-8',
+    );
+    expect(classifyExistingMcpEntry(EDITOR_TARGETS.codex, '', fakeHome)).toEqual({
+      kind: 'no-entry',
+    });
+  });
 
   it('present on a valid Codex config with a microsecond datetime and OK entry', () => {
     const path = resolveCodexConfigPath({ home: fakeHome, env: {} });

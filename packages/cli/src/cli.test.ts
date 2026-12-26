@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { type ChildProcessByStdio, spawn } from 'node:child_process';
 import { once } from 'node:events';
 import {
@@ -18,11 +19,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import {
   afterAll,
   afterEach,
+  aroundEach,
   beforeAll,
   beforeEach,
   describe,
   expect,
   onTestFinished,
+  type TestContext,
   test,
   vi,
 } from 'vitest';
@@ -37,16 +40,20 @@ const OUTPUT_TAIL_CHARACTERS = 2_000;
 
 type CliChild = ChildProcessByStdio<null, Readable, Readable>;
 
-let caseBudget: { timeoutMs: number; endsAt: number } | undefined;
+const cases = new AsyncLocalStorage<{ context: TestContext; endsAt: number }>();
 
-function startCaseBudget(timeoutMs: number) {
-  caseBudget = { timeoutMs, endsAt: performance.now() + timeoutMs };
+aroundEach((run, context) =>
+  cases.run({ context, endsAt: performance.now() + context.task.timeout }, run),
+);
+
+function currentCase() {
+  const active = cases.getStore();
+  if (!active) throw new Error('no case budget is recorded');
+  return active;
 }
 
-beforeEach(({ task }) => startCaseBudget(task.timeout));
-
 function traceLabel(wait: string) {
-  const caseName = expect.getState().currentTestName;
+  const caseName = currentCase().context.task.fullName;
   return `[cli.test.ts] worker=${process.pid} case=${JSON.stringify(caseName)} wait=${JSON.stringify(wait)}`;
 }
 
@@ -105,8 +112,8 @@ async function traceCliSpawn(
   },
 ) {
   const label = traceLabel(`${site}: spawn (${command})`);
-  if (caseBudget === undefined) throw new Error(`${label}: no case budget is recorded`);
-  const { timeoutMs, endsAt } = caseBudget;
+  const { context, endsAt } = currentCase();
+  const timeoutMs = context.task.timeout;
   const reserveMs = timeoutMs / REPORT_SHARE_OF_CASE_BUDGET;
   const boundMs = Math.floor(
     Math.min(options.timeout ?? Number.POSITIVE_INFINITY, endsAt - reserveMs - performance.now()),
@@ -330,7 +337,7 @@ describe('a CLI child that does not complete', () => {
     inPlace: (child: CliChild) => Promise<unknown>,
     run: (spawned: (child: CliChild) => void) => Promise<unknown>,
   ) {
-    if (caseBudget === undefined) throw new Error('no case budget is recorded');
+    const caseBudget = currentCase();
     vi.useFakeTimers({
       toFake: ['performance', 'setTimeout', 'clearTimeout'],
       fakeNodeBuiltins: true,
@@ -338,7 +345,7 @@ describe('a CLI child that does not complete', () => {
     onTestFinished(() => {
       vi.useRealTimers();
     });
-    startCaseBudget(caseBudget.timeoutMs);
+    caseBudget.endsAt = performance.now() + caseBudget.context.task.timeout;
     const started = Promise.withResolvers<CliChild>();
     const failure = failureOf(() => run(started.resolve));
     const child = await started.promise;
@@ -459,7 +466,7 @@ function runMainCli(args: readonly string[], channel: 'stable' | 'beta' | 'cloud
 }
 
 describe('a word that is no command', () => {
-  test.each([
+  test.concurrent.each([
     [['serch'], 'serch'],
     [['serch', '--json'], 'serch'],
     [['--brain', 'x', 'serch'], 'serch'],
@@ -468,11 +475,11 @@ describe('a word that is no command', () => {
   ])(
     '%j is refused by its name',
     async (args, word) => {
+      const message = `error: unknown command '${word}'\nRun \`openknowledge-beta --help\` to see the commands.\n`;
+      const { expect } = currentCase().context;
       const result = await runMainCli(args, 'beta');
       expect(result.exitCode).toBe(1);
-      expect(result.stderr.toString()).toContain(
-        `error: unknown command '${word}'\nRun \`openknowledge-beta --help\` to see the commands.\n`,
-      );
+      expect(result.stderr.toString()).toContain(message);
     },
     30_000,
   );
@@ -485,7 +492,7 @@ describe('a word that is no command', () => {
 });
 
 describe('opening a file beside an option the file launcher does not know', () => {
-  test.each([
+  test.concurrent.each([
     [['notes.md', '--project', '/work/wiki'], '--project'],
     [['notes.md', '--project=/work/wiki'], '--project=/work/wiki'],
     [['--project', 'draft.md', 'notes.md'], '--project'],
@@ -493,9 +500,11 @@ describe('opening a file beside an option the file launcher does not know', () =
   ])(
     '%j opens nothing and reports the unknown option',
     async (args, flag) => {
+      const message = `error: unknown option '${flag}'`;
+      const { expect } = currentCase().context;
       const result = await runMainCli(args, 'stable');
       expect(result.exitCode).toBe(1);
-      expect(result.stderr.toString()).toContain(`error: unknown option '${flag}'`);
+      expect(result.stderr.toString()).toContain(message);
     },
     30_000,
   );

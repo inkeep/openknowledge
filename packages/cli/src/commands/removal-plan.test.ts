@@ -915,7 +915,9 @@ describe('runRemoval — uninstall end to end', () => {
         false,
       );
 
-      expect(existsSync(join(home, '.local', 'bin', 'ok'))).toBe(false);
+      expect(
+        lstatSync(join(home, '.local', 'bin', 'ok'), { throwIfNoEntry: false }),
+      ).toBeUndefined();
     } finally {
       rmSync(home, { recursive: true, force: true });
     }

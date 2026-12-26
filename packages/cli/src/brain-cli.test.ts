@@ -11,7 +11,11 @@ import {
   MACHINE_ID_FILENAME,
   OPENKNOWLEDGE_DIR,
 } from '@inkeep/openknowledge-core/brain-discovery';
-import { makeLocalEndpointCertificate } from '@inkeep/openknowledge-core/server';
+import {
+  makeLocalEndpointCertificate,
+  serveCloudTokens,
+  writeFederatedMcpPointer,
+} from '@inkeep/openknowledge-core/server';
 import { DEFAULT_DIAGNOSTICS_RECORD } from '@inkeep/openknowledge-core/settings';
 import { startLocalFolderHost } from '@inkeep/openknowledge-node-sqlite-host/local-folder';
 import { markServerLockDraining } from '@inkeep/openknowledge-server';
@@ -22,6 +26,7 @@ import {
   createLocalFolderBrain,
   startFolderBrainHost,
 } from './background-host/testing/local-folder-brain.test-helper.ts';
+import { listingCloudBrains } from './brain/brain-server.test-helper.ts';
 import { ossInstall } from './brain/oss-install.test-helper.ts';
 import { DEVICE_ADVICE } from './brain/running-product.ts';
 import { brainCliSubprocesses } from './brain/subprocess.test-helper.ts';
@@ -43,21 +48,13 @@ async function fixture() {
   await mkdir(join(home, OPENKNOWLEDGE_DIR), { recursive: true });
   await writeFile(join(home, OPENKNOWLEDGE_DIR, MACHINE_ID_FILENAME), 'us008-fixture-machine\n');
   const stateRoot = join(home, CLI_IDENTITIES.stable.stateDirectory);
-  const alpha = await createLocalFolderBrain('alpha', {
-    stateRoot,
-    channel: 'stable',
-    files: {},
-  });
-  const beta = await createLocalFolderBrain('beta', {
-    stateRoot,
-    channel: 'stable',
-    files: {},
-  });
-  for (const brain of [alpha, beta]) {
+  const startBrain = async (name: string) => {
+    const brain = await createLocalFolderBrain(name, { stateRoot, channel: 'stable', files: {} });
     const host = await startFolderBrainHost(brain, { stateRoot });
     cleanups.push(() => host.close());
-  }
-  return { home, alpha, beta };
+    return brain;
+  };
+  return { home, alpha: await startBrain('alpha'), startBrain };
 }
 
 test('a reader that closes early ends the CLI with no stack', async () => {
@@ -154,7 +151,8 @@ test('spawned production entry refuses the whole write when one path is blocked'
 });
 
 test('spawned explicit and app pins beat cwd and remote workdir never changes invocation context', async () => {
-  const { home, alpha, beta } = await fixture();
+  const { home, alpha, startBrain } = await fixture();
+  const beta = await startBrain('beta');
   const seeded = await Promise.all(
     ['alpha', 'beta'].map((name) =>
       run(home, [
@@ -511,27 +509,28 @@ test('spawned brain errors and a draining host retain distinct exit statuses', a
   expect(busy.err).toContain('brain-busy');
 });
 
+async function runInProcess(home: string, argv: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = await runBrainCli(argv, {
+    cwd: home,
+    home,
+    env: {},
+    io: { out: (text) => out.push(text), err: (text) => err.push(text) },
+  });
+  return { code, out: out.join(''), err: err.join('') };
+}
+
 test('open uses the root parser wiring and root --brain', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'ok-o-')));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
-  const inProcess = async (argv: string[]) => {
-    const out: string[] = [];
-    const err: string[] = [];
-    const code = await runBrainCli(argv, {
-      cwd: home,
-      home,
-      env: {},
-      io: { out: (text) => out.push(text), err: (text) => err.push(text) },
-    });
-    return { code, out: out.join(''), err: err.join('') };
-  };
-  const bogus = await inProcess(['open', '--bogus']);
+  const bogus = await runInProcess(home, ['open', '--bogus']);
   expect(bogus.code).toBe(64);
   expect(bogus.err).toContain("unknown option '--bogus'");
-  expect((await inProcess(['open', 'a', 'b'])).code).toBe(64);
-  const unpinned = await inProcess(['open', 'notes/plan.md', '--json']);
+  expect((await runInProcess(home, ['open', 'a', 'b'])).code).toBe(64);
+  const unpinned = await runInProcess(home, ['open', 'notes/plan.md', '--json']);
   expect(JSON.parse(unpinned.out).error.code).toBe('brain-required');
-  const selected = await inProcess(['--brain', 'x', 'open', '--json']);
+  const selected = await runInProcess(home, ['--brain', 'x', 'open', '--json']);
   expect(selected.code).toBe(64);
   expect(JSON.parse(selected.out).error.code).not.toBe('brain-required');
 });
@@ -539,13 +538,7 @@ test('open uses the root parser wiring and root --brain', async () => {
 test('upload --help prints every upload option', async () => {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'ok-up-help-')));
   cleanups.push(() => rm(home, { recursive: true, force: true }));
-  const out: string[] = [];
-  const code = await runBrainCli(['upload', '--help'], {
-    cwd: home,
-    home,
-    env: {},
-    io: { out: (text) => out.push(text), err: () => {} },
-  });
+  const { code, out } = await runInProcess(home, ['upload', '--help']);
   expect(code).toBe(0);
   for (const option of [
     '--brain',
@@ -555,29 +548,49 @@ test('upload --help prints every upload option', async () => {
     '--replace',
     '--if-match',
   ])
-    expect(out.join('')).toContain(option);
+    expect(out).toContain(option);
 });
 
 test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
   'an upload takes --brain before upload as well as after it',
-  async () => {
+  async ({ onTestFinished }) => {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'ok-up-')));
     cleanups.push(() => rm(home, { recursive: true, force: true }));
     const file = join(home, 'locked.png');
     await writeFile(file, 'png');
     await chmod(file, 0o000);
     cleanups.push(() => chmod(file, 0o600));
-    const err: string[] = [];
-    const code = await runBrainCli(['--brain', 'acme/wiki', 'upload', file], {
-      cwd: home,
-      home,
-      env: {},
-      io: { out: () => {}, err: (text) => err.push(text) },
-    });
-    expect({ code, err: err.join('') }).toEqual({
+    const before = ['--brain', 'acme/wiki', 'upload', file];
+    expect(await runInProcess(home, before)).toEqual({
       code: 69,
+      out: '',
       err: `error: EACCES: permission denied, open '${file}'\n`,
     });
+
+    await chmod(file, 0o600);
+    vi.stubEnv('OK_CLOUD_SIGN_IN_FILE', undefined);
+    writeFederatedMcpPointer(home, {
+      resource: 'https://cloud.invalid/mcp',
+      issuer: 'https://cloud.invalid/auth',
+      keyringService: 'test',
+    });
+    const tokens = await serveCloudTokens(home, async () => ({
+      token: 'test',
+      expiresAt: Date.now() + 600_000,
+    }));
+    cleanups.push(() => new Promise((closed) => tokens.close(closed)));
+    vi.stubGlobal('fetch', listingCloudBrains(fetch, []));
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    for (const argv of [before, ['upload', file, '--brain', 'acme/wiki']]) {
+      const selected = await runInProcess(home, [...argv, '--json']);
+      expect(selected.code, selected.err).toBe(64);
+      expect(JSON.parse(selected.out).error).toMatchObject({
+        code: 'unknown-brain',
+        message: expect.stringContaining('acme/wiki'),
+      });
+    }
   },
 );
 
@@ -632,15 +645,9 @@ test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
     await writeFile(file, 'png');
     await chmod(file, 0o000);
     cleanups.push(() => chmod(file, 0o600));
-    const err: string[] = [];
-    const code = await runBrainCli(['upload', file, '--brain', 'acme/wiki'], {
-      cwd: home,
-      home,
-      env: {},
-      io: { out: () => {}, err: (text) => err.push(text) },
-    });
-    expect({ code, err: err.join('') }).toEqual({
+    expect(await runInProcess(home, ['upload', file, '--brain', 'acme/wiki'])).toEqual({
       code: 69,
+      out: '',
       err: `error: EACCES: permission denied, open '${file}'\n`,
     });
   },
