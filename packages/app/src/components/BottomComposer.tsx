@@ -615,10 +615,15 @@ export function BottomComposer({
           entryPoint: 'composer',
           sentFrom,
           filesLost: () => filesLost(attachedBefore),
-          parking: sentDraft.parking(() => {
-            ownTurn = false;
-            resolve('held');
-          }),
+          parking: sentDraft.parking(
+            () => {
+              ownTurn = false;
+              resolve('held');
+            },
+            () => {
+              if (sequence === launchSequence.current) setLaunchError(null);
+            },
+          ),
           onSettled: (started, message) => {
             const newerIsPending = !ownTurn && submissionPending.current;
             ownTurn = false;
@@ -640,12 +645,22 @@ export function BottomComposer({
       setLaunchError(null);
       return new Promise<AgentSendOutcome>((resolve) => {
         try {
-          terminalLaunch.launchInTerminal(input, selectedCli, (started) => {
-            if (started) delivered();
-            resolve(started ? 'sent' : 'not-sent');
-            if (!started && sequence === launchSequence.current)
-              setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
-          });
+          terminalLaunch.launchInTerminal(
+            input,
+            selectedCli,
+            (started) => {
+              if (started) delivered();
+              else sentDraft.failed();
+              resolve(started ? 'sent' : 'not-sent');
+              if (!started && sequence === launchSequence.current)
+                setLaunchError(t`Message not sent. Your draft was kept. Try again.`);
+            },
+            () => {
+              if (sequence !== launchSequence.current || !sentDraft.resume()) return false;
+              setLaunchError(null);
+              return true;
+            },
+          );
         } catch {
           toast.show({ title: t`Couldn't open the terminal — please try again.`, tone: 'error' });
           resolve('not-sent');
@@ -662,6 +677,7 @@ export function BottomComposer({
     return dispatch(resolvedTarget.id, input, {
       installState: states[resolvedTarget.id],
       checkInstalled: refreshInstalledAgents,
+      draft: sentDraft,
       onRetryOpened: () => delivered(),
     }).then((outcome): AgentSendOutcome => {
       if (!outcome.ok) return 'not-sent';

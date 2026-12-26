@@ -20,7 +20,9 @@ export const CURSOR_BUNDLE_PATHS_BY_PLATFORM: Partial<
   ],
 };
 
-export async function resolveCursorBinaryDefault(timeoutMs: number): Promise<string | null> {
+type CursorLookup = string | null | { readonly reason: 'timeout' };
+
+export async function resolveCursorBinaryDefault(timeoutMs: number): Promise<CursorLookup> {
   const candidates = CURSOR_BUNDLE_PATHS_BY_PLATFORM[process.platform];
   if (candidates && candidates.length > 0) {
     const home = homedir();
@@ -68,17 +70,17 @@ async function firstFileWithin(
   candidates: readonly string[],
   timeoutMs: number,
   checkFile: CheckFile,
-): Promise<string | null> {
+): Promise<CursorLookup> {
   let expired = false;
   let timer: NodeJS.Timeout | undefined;
-  const deadline = new Promise<null>((resolve) => {
+  const deadline = new Promise<CursorLookup>((resolve) => {
     timer = setTimeout(() => {
       expired = true;
       getLogger('cursor-launch').warn(
         { timeoutMs },
         'Cursor command lookup gave up at its time limit',
       );
-      resolve(null);
+      resolve({ reason: 'timeout' });
     }, timeoutMs);
   });
   const search = (async () => {
@@ -100,7 +102,7 @@ export async function findCursorCommand(
   platform: NodeJS.Platform = process.platform,
   env: NodeJS.ProcessEnv = process.env,
   checkFile: CheckFile = isFile,
-): Promise<string | null> {
+): Promise<CursorLookup> {
   if (platform === 'win32') {
     const candidates = windowsCommandCandidates('cursor', env.PATH).filter((candidate) =>
       pathWin32.isAbsolute(candidate),
@@ -114,7 +116,7 @@ export async function findCursorCommand(
       withHiddenWindowsConsole({ timeout: timeoutMs, encoding: 'utf-8', env }),
       (err, stdout) => {
         if (err) {
-          resolve(null);
+          resolve(err.killed ? { reason: 'timeout' } : null);
           return;
         }
         const first = stdout.split(/\r?\n/)[0]?.trim();

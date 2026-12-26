@@ -202,6 +202,8 @@ export function createLocalAgentsApi(deps: LocalAgentsApiDeps, semantics: LocalC
             throw errors.FORBIDDEN({ message: 'Path escapes the content directory.' });
           case 'not-installed':
             throw errors.NOT_FOUND({ message: result.message, data: { target: result.target } });
+          case 'search-timeout':
+            throw errors.SERVICE_UNAVAILABLE({ message: result.message });
           case 'timeout':
           case 'spawn-error':
             throw withoutRetryAfter(errors.SERVICE_UNAVAILABLE({ message: result.message }));

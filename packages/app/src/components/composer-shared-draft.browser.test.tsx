@@ -1,5 +1,6 @@
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { act } from '@testing-library/react';
+import type { JSONContent } from '@tiptap/core';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -297,6 +298,35 @@ describe('a prompt that waits for its chat to begin', () => {
       expect(getComposerDraft().doc === null).toBe(left === '');
     },
   );
+
+  test('leaves a page that was picked in place of its typed name since', async () => {
+    const paragraph = (...content: JSONContent[]) => ({
+      type: 'doc',
+      content: [{ type: 'paragraph', content }],
+    });
+    setComposerDraftDoc(paragraph({ type: 'text', text: 'review @plan.md today' }));
+    const { serve, started } = realLaunches();
+    const first = show(<CreatePromptComposer scenario="new-project" />);
+    await newTab.click();
+    await userEvent.keyboard('{Enter}');
+    await expect.element(newTabSend).toHaveAttribute('aria-busy', 'true');
+    first.unmount();
+    const picked = paragraph(
+      { type: 'text', text: 'review ' },
+      { type: 'composerMention', attrs: { path: 'plan.md', label: 'The plan' } },
+      { type: 'text', text: ' today' },
+    );
+    setComposerDraftDoc(picked);
+    show(<BottomComposer documentPath="notes.md" />);
+    await expect.element(bar).toMatchTextContent('The plan');
+
+    act(serve);
+    act(() => started[0]?.settle());
+
+    await expect.element(barSend).not.toHaveAttribute('aria-busy');
+    await expect.element(bar).toMatchTextContent('The plan');
+    expect(getComposerDraft().doc).toEqual(picked);
+  });
 
   test('goes out once though Send is pressed in another box with another agent picked', async () => {
     const folderIsKnown = readBrainFolder();

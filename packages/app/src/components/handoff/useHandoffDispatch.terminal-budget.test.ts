@@ -16,6 +16,7 @@ import {
 } from './thread-launch-events';
 import {
   buildComposerHandoffInput,
+  composeTerminalLaunchPrompt,
   type HandoffDispatchInput,
   startAgentThreadForInput,
 } from './useHandoffDispatch';
@@ -150,6 +151,20 @@ describe('a request longer than a command line can carry', () => {
     projectDir: '',
     docPath: '',
   };
+  test('fits the quoted Home request and its references for the terminal only', () => {
+    const description = "林's ".repeat(30_000).trimEnd();
+    const input = { ...fromHome, createDescription: description, createMentions: ['notes.md'] };
+    const prompt = composeTerminalLaunchPrompt(input, 'claude');
+    const launched: AgentThreadLaunchDetail[] = [];
+    onTestFinished(subscribeToAgentThreadLaunchRequests((detail) => launched.push(detail)));
+    startAgentThreadForInput(input);
+    expect(launched[0]?.prompt).toBe(`${description}\n\nAlso reference:\n\n@notes.md`);
+    const sent = new TextEncoder().encode(shellSingleQuote(prompt)).length;
+    expect(sent).toBeLessThanOrEqual(TERMINAL_INLINE_PROMPT_BUDGET);
+    expect(sent).toBeGreaterThan(TERMINAL_INLINE_PROMPT_BUDGET / 2);
+    expect(prompt.endsWith(`${TRUNCATION_MARKER}\n\nAlso reference:\n\n@notes.md`)).toBe(true);
+  });
+
   test.each([
     {
       what: 'one that was cut',
@@ -180,7 +195,13 @@ describe('a request longer than a command line can carry', () => {
       taken: true,
       says: [],
     },
-    { what: 'one from Home, sent as typed', input: fromHome, taken: true, says: [] },
+    { what: 'one from Home that was cut', input: fromHome, taken: true, says: [said(longRequest)] },
+    {
+      what: 'one from Home that fits',
+      input: { ...fromHome, createDescription: TASK },
+      taken: true,
+      says: [],
+    },
     {
       what: 'one that no terminal took, which stays in the box',
       input: askAiAbout(longRequest),

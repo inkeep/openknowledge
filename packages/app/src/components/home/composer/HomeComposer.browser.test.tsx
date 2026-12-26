@@ -28,6 +28,7 @@ import {
 import {
   __resetComposerDraftForTests,
   getComposerDraft,
+  sentComposerDraft,
   setComposerDraftAgent,
   setComposerDraftDoc,
 } from '@/components/composer-draft-store';
@@ -1104,6 +1105,47 @@ describe('Home composer', () => {
     });
   });
 
+  async function returnFromBrainStillSending(
+    whileThere = async (_sends: readonly AgentThreadLaunchDetail[]) => {},
+  ) {
+    installDesktopWithCodex();
+    const sends: AgentThreadLaunchDetail[] = [];
+    stopListening();
+    stopListening = subscribeToAgentThreadLaunchRequests((detail) => sends.push(detail));
+    const brain = { id: 'gamma', name: 'open-brain', path: window.location.pathname };
+    const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
+    renderComposer([brain], onOpen);
+    await chooseBrain('Choose a brain', 'open-brain');
+    await askBox().fill('Draft the launch post');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => onOpen.mock.calls.length).toBe(1);
+    cleanup();
+    enterBrain({ brain: DEVICE_BRAIN, server: 'http://127.0.0.1:4999' });
+    onTestFinished(() => switchBrainScope({ brainPath: null }));
+    setComposerDraftDoc({
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ask about lunch' }] }],
+    });
+    setComposerDraftAgent('cursor');
+    queueHomeArrival();
+    render(
+      <I18nProvider i18n={i18n}>
+        <QueryClientProvider client={query}>
+          <ExternalHandoffGateProvider>
+            <CreatePromptComposer scenario="existing-repo" />
+          </ExternalHandoffGateProvider>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+    await expect.poll(() => sends.length).toBe(1);
+
+    await whileThere(sends);
+    cleanup();
+    switchBrainScope({ brainPath: null });
+    renderComposer([brain], onOpen);
+    return { sends, onOpen };
+  }
+
   test.each([
     { ending: 'started', started: true, deleted: false, left: '' },
     { ending: 'could not start', started: false, deleted: false, left: 'Draft the launch post' },
@@ -1116,40 +1158,7 @@ describe('Home composer', () => {
   ])(
     'an ask its brain is still sending is shown on Home as being sent, and not sent again; once its chat $ending the box holds "$left"',
     async ({ started, deleted, left }) => {
-      installDesktopWithCodex();
-      const sends: AgentThreadLaunchDetail[] = [];
-      stopListening();
-      stopListening = subscribeToAgentThreadLaunchRequests((detail) => sends.push(detail));
-      const brain = { id: 'gamma', name: 'open-brain', path: window.location.pathname };
-      const onOpen = vi.fn<(brain: HomeComposerBrain) => void>();
-      renderComposer([brain], onOpen);
-      await chooseBrain('Choose a brain', 'open-brain');
-      await askBox().fill('Draft the launch post');
-      await userEvent.keyboard('{Enter}');
-      await expect.poll(() => onOpen.mock.calls.length).toBe(1);
-      cleanup();
-      enterBrain({ brain: DEVICE_BRAIN, server: 'http://127.0.0.1:4999' });
-      onTestFinished(() => switchBrainScope({ brainPath: null }));
-      setComposerDraftDoc({
-        type: 'doc',
-        content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Ask about lunch' }] }],
-      });
-      setComposerDraftAgent('cursor');
-      queueHomeArrival();
-      render(
-        <I18nProvider i18n={i18n}>
-          <QueryClientProvider client={query}>
-            <ExternalHandoffGateProvider>
-              <CreatePromptComposer scenario="existing-repo" />
-            </ExternalHandoffGateProvider>
-          </QueryClientProvider>
-        </I18nProvider>,
-      );
-      await expect.poll(() => sends.length).toBe(1);
-
-      cleanup();
-      switchBrainScope({ brainPath: null });
-      renderComposer([brain], onOpen);
+      const { sends, onOpen } = await returnFromBrainStillSending();
       await expect.element(askBox()).toHaveTextContent('Draft the launch post');
       await askBox().click();
       await userEvent.keyboard('{Enter}');
@@ -1168,6 +1177,104 @@ describe('Home composer', () => {
       expect(sends).toHaveLength(1);
     },
   );
+
+  const askLines = () => [...askBox().element().querySelectorAll('p')].map((p) => p.textContent);
+
+  test.for([
+    { typedOnHome: '', changed: 'Draft the launch mail' },
+    { typedOnHome: ' today', changed: 'Draft the launch mail today' },
+  ])(
+    'an ask changed in its brain to "$changed" has the failed original above it on Home, now and on the next visit',
+    async ({ typedOnHome, changed }) => {
+      const { sends, onOpen } = await returnFromBrainStillSending(() =>
+        askBox().fill('Draft the launch mail'),
+      );
+      await expect.element(askBox()).toHaveTextContent('Draft the launch mail');
+      await askBox().click();
+      await userEvent.keyboard(`{End}${typedOnHome}`);
+
+      await act(async () => sends[0]?.onSettled?.(false));
+
+      await expect.poll(askLines).toEqual(['Draft the launch post', changed]);
+      cleanup();
+      renderComposer(BRAINS, onOpen);
+      await expect.poll(askLines).toEqual(['Draft the launch post', changed]);
+    },
+  );
+
+  test.for([
+    { original: 'goes out', failsFirst: false },
+    { original: 'goes out at a second try', failsFirst: true },
+  ])(
+    'an ask changed in its brain stays on Home, and only there, when the original $original meanwhile',
+    async ({ failsFirst }) => {
+      const { sends, onOpen } = await returnFromBrainStillSending(async (tried) => {
+        await askBox().fill('Draft the launch mail');
+        if (!failsFirst) return;
+        await act(async () => tried[0]?.onSettled?.(false));
+        act(() => tried[0]?.parking?.retry?.());
+      });
+      if (failsFirst) {
+        await expect.poll(askLines).toEqual(['Draft the launch post', 'Draft the launch mail']);
+        await expect.element(sendButton()).toHaveAttribute('aria-busy', 'true');
+      }
+
+      await act(async () => sends[0]?.onSettled?.(true));
+
+      await expect.poll(askLines).toEqual(['Draft the launch mail']);
+      await expect.element(sendButton()).not.toHaveAttribute('aria-busy');
+      cleanup();
+      renderComposer(BRAINS, onOpen);
+      await expect.poll(askLines).toEqual(['Draft the launch mail']);
+      enterBrain({ brain: DEVICE_BRAIN, server: 'http://127.0.0.1:4999' });
+      expect(getComposerDraft().doc).toEqual(composerDocOf('Ask about lunch'));
+    },
+  );
+
+  test.for([
+    { migration: 'text that an empty Home offers', opened: false, left: 'Sort my downloads' },
+    { migration: 'the person opened', opened: true, left: MIGRATION_PROMPT },
+  ])(
+    'a prompt that could not be sent meets the migration $migration, and the box holds one of them',
+    async ({ opened, left }) => {
+      installDesktopWithMigrationOffer();
+      const unsent = sentComposerDraft(composerDocOf('Sort my downloads'), {
+        words: 'Sort my downloads',
+      });
+      const home = renderThisMacHome(thisMacHomeInputs());
+      home.container.style.height = '100vh';
+      if (opened) {
+        home.update({ brains: [localBrain('3f2504e0-4f89-41d3-9a0c-0305e82c3301', 'Notes')] });
+        await expect.element(page.getByRole('button', { name: 'Choose a brain' })).toBeVisible();
+        const arrival = { kind: 'migrate-projects' } as const;
+        home.update({ arrival, dismissArrival: () => home.update({ arrival: null }) });
+      }
+      await expect.element(askBox()).toHaveTextContent(MIGRATION_PROMPT);
+
+      act(() => unsent.failed());
+
+      expect(askBox().element().textContent).toBe(left);
+    },
+  );
+
+  test('a prompt that could not be sent comes back above a recovered ask that Home shows', async () => {
+    installDesktopWithCodex();
+    const unsent = sentComposerDraft(composerDocOf('Sort my downloads'), {
+      words: 'Sort my downloads',
+    });
+    rememberHomeAsk({
+      brainPath: '/acme/launch-plan/',
+      prompt: 'Draft the launch post',
+      agent: 'registry:codex-acp',
+      agentName: 'Codex',
+    });
+    renderComposer(BRAINS, vi.fn());
+    await expect.element(askBox()).toHaveTextContent('Draft the launch post');
+
+    act(() => unsent.failed());
+
+    await expect.poll(askLines).toEqual(['Sort my downloads', 'Draft the launch post']);
+  });
 
   test('a recovered ask edited on Home keeps its words on the next visit, and asks for its files until they are attached again', async () => {
     installDesktopWithCodex();

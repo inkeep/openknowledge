@@ -129,7 +129,7 @@ const dispatchHandoff = procedure(
     operationId: 'local_agents_handOff',
     summary: 'Open a task in an agent app',
     description:
-      'Opens `url` in the selected app and starts it if necessary. Cursor requires a `workspacePath` inside the content directory. Also available in single-file previews.\n\n- `400` The URL scheme does not match `target`.\n- `403` The workspace is outside the content directory.\n- `404` The app is not installed.\n- `503` The app did not start in time.',
+      'Opens `url` in the selected app and starts it if necessary. Cursor requires a `workspacePath` inside the content directory. Also available in single-file previews.\n\n- `400` The URL scheme does not match `target`.\n- `403` The workspace is outside the content directory.\n- `404` The app is not installed.\n- `503` The app did not start in time. With `Retry-After`, the search for Cursor took too long and nothing was started.',
     tags: ['Agents'],
   },
   { permission: localServer('ingress'), stability: 'beta', effect: 'action' },

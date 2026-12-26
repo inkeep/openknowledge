@@ -357,6 +357,7 @@ export interface TerminalCliInfo {
     readonly marker: string;
     readonly answered: string;
     readonly cliRunning: RegExp;
+    readonly cliRunningUnasked?: RegExp;
     readonly exited?: string;
     readonly deliverOnlyWhenRunning?: true;
   };
@@ -423,11 +424,9 @@ const WINDOWS_STARTUP_INJECTION: NonNullable<TerminalCliInfo['startupInjection']
   capMs: WINDOWS_INJECT_CAP_MS,
 };
 
+const CLAUDE_CODE_TITLE = String.raw`\u001b\][02];(?:\S )?Claude Code(?:\u0007|\u001b\\)`;
 const CLAUDE_CODE_RUNNING = new RegExp(
-  [
-    String.raw`\u001b\[\?2004h\u001b\[\?2031h\u001b\[\?1004h`,
-    String.raw`\u001b\][02];(?:\S )?Claude Code(?:\u0007|\u001b\\)`,
-  ].join('|'),
+  [String.raw`\u001b\[\?2004h\u001b\[\?2031h\u001b\[\?1004h`, CLAUDE_CODE_TITLE].join('|'),
   'u',
 );
 
@@ -445,6 +444,7 @@ export const TERMINAL_CLIS = {
       marker: 'trust this folder',
       answered: BRACKETED_PASTE_DISABLE_MARKER,
       cliRunning: CLAUDE_CODE_RUNNING,
+      cliRunningUnasked: new RegExp(CLAUDE_CODE_TITLE, 'u'),
     },
   },
   codex: {

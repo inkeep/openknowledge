@@ -19,6 +19,7 @@ export interface AgentThreadLaunchDetail {
   readonly entryPoint?: ChatEntryPoint;
   readonly filesLost?: () => boolean;
   readonly parking?: {
+    readonly retry?: () => boolean;
     readonly parked: () => void;
     readonly resume: () => boolean;
   };

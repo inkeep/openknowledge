@@ -19,6 +19,7 @@ export interface ThreadLaunchIntent {
   readonly entryPoint?: AgentThreadLaunchDetail['entryPoint'];
   readonly filesLost?: AgentThreadLaunchDetail['filesLost'];
   readonly onSettled?: AgentThreadLaunchDetail['onSettled'];
+  readonly retry?: () => boolean;
   readonly begin?: () => boolean;
   readonly park?: () => void;
   readonly nonce: number;
@@ -84,6 +85,7 @@ export function createThreadLaunchQueue(
         settingsPending: false,
         ...settings,
         nonce,
+        retry: detail.parking?.retry,
         begin: () => {
           if (parked.has(nonce) && detail.parking?.resume() === false) {
             leaveQueue();

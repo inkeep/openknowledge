@@ -64,9 +64,13 @@ interface LoadedDraft {
 // precedent #project-scope-as-one-unit app-wide: mirrors the stored Ask AI draft of whichever brain is shown, re-read when the brain changes.
 let loaded: LoadedDraft | null = null;
 type DraftChange =
-  | { readonly kind: 'sent'; readonly words: string }
+  | { readonly kind: 'sent'; readonly isAllOf: (left: JSONContent | null) => boolean }
   | { readonly kind: 'given-back'; readonly doc: JSONContent; readonly above: JSONContent | null }
-  | { readonly kind: 'taken-out'; readonly before: JSONContent; readonly left: JSONContent | null };
+  | {
+      readonly kind: 'rewritten';
+      readonly before: JSONContent | null;
+      readonly left: JSONContent;
+    };
 type SentBox = 'cleared' | 'holds-newer-draft' | 'newer-send-pending';
 type DraftListener = (change?: DraftChange) => void;
 const listeners = new Set<DraftListener>();
@@ -74,6 +78,12 @@ const listeners = new Set<DraftListener>();
 interface SentPrompt {
   readonly owner: string | undefined;
   readonly words: string;
+  unsent?: 'stayed' | 'returned';
+}
+
+interface OtherPlace {
+  readonly read: () => { readonly doc: JSONContent | null; readonly isOpen: boolean } | null;
+  readonly write: (doc: JSONContent) => boolean;
 }
 
 interface UnsentPrompt {
@@ -81,7 +91,7 @@ interface UnsentPrompt {
   readonly from: DraftPlace | null;
   readonly doc: JSONContent;
   readonly agent: string | null;
-  readonly onGivenBack: () => void;
+  readonly elsewhere: OtherPlace | undefined;
 }
 
 // precedent #project-scope-as-one-unit app-wide: the prompts this window is sending, each under the draft place it was written in, so a box of that place knows its words were sent.
@@ -190,21 +200,27 @@ export function sentComposerDraft(
     writtenOn = 'shown',
     agent = getComposerDraft().agent,
     standsElsewhere = () => false,
-    unchangedElsewhere = standsElsewhere,
+    elsewhere,
   }: {
     words?: string;
     writtenOn?: DraftBox;
     agent?: string | null;
     standsElsewhere?: (left: JSONContent | null) => boolean;
-    unchangedElsewhere?: (left: JSONContent | null) => boolean;
+    elsewhere?: OtherPlace;
   } = {},
 ): {
+  readonly retry: () => boolean;
+  readonly resume: () => boolean;
   readonly unedited: () => boolean;
   readonly delivered: (clearBox?: () => SentBox) => void;
   readonly failed: () => void;
   readonly release: () => void;
-  readonly parking: (onParked: () => void) => {
+  readonly parking: (
+    onParked: () => void,
+    onRetry: () => void,
+  ) => {
     readonly parked: () => void;
+    readonly retry: () => boolean;
     readonly resume: () => boolean;
   };
 } {
@@ -212,55 +228,81 @@ export function sentComposerDraft(
   const { doc: before } = getComposerDraft();
   const doc = composerDocHasContent(sent) ? sent : null;
   const prompt: SentPrompt = { owner: from?.owner, words };
-  let givenBack = false;
   const mark = () => {
-    if (words === '') return;
     onTheirWay.add(prompt);
     notify();
   };
   const release = () => releasePrompt(prompt);
+  const sentContent = JSON.stringify(readComposerDoc(doc));
+  const isAllOf = (left: JSONContent | null) => {
+    const content = readComposerDoc(left);
+    return doc === null ? content.instruction === words : JSON.stringify(content) === sentContent;
+  };
   const clearWords = () => {
-    const { place, state } = ensureLoaded();
-    if (place?.owner !== from?.owner) {
-      emptyStored(from, doc);
+    const left = draftAt(from).doc;
+    const isWhole = sameDoc(left, doc) || isAllOf(left);
+    if (draftPlace()?.owner !== from?.owner) {
+      emptyStored(from, isWhole ? left : doc);
       return;
     }
-    if (sameDoc(state.doc, doc)) clearComposerDraft();
-    notify({ kind: 'sent', words });
+    if (isWhole) clearComposerDraft();
+    notify({ kind: 'sent', isAllOf });
+  };
+  const retry = () => {
+    const sharesWords = [...onTheirWay].some(
+      (other) =>
+        other.owner === prompt.owner &&
+        (other.words === words || holdsWords(other.words, words) || holdsWords(words, other.words)),
+    );
+    if (sharesWords) return false;
+    mark();
+    return true;
+  };
+  const standsAlone = () => {
+    const left = draftAt(from).doc;
+    return standsElsewhere(left) || isAllOf(left);
+  };
+  const standsWithOtherText = () =>
+    doc !== null &&
+    [draftAt(from).doc, elsewhere?.read()?.doc ?? null].some(
+      (left) => placeOf(prompt, left, doc) !== -1,
+    );
+  const resume = () => {
+    waitingForAgent.delete(prompt);
+    return (standsAlone() || standsWithOtherText()) && retry();
   };
   mark();
   return {
+    retry,
+    resume,
     unedited: () => getComposerDraft().doc === before,
     delivered(clearBox) {
       owedBack = owedBack.filter((unsent) => unsent.prompt !== prompt);
+      if (doc !== null && prompt.unsent !== undefined) takeOut(prompt, from, doc, elsewhere);
       const box = clearBox?.() ?? 'cleared';
       if (box === 'cleared') clearWords();
-      if (doc !== null && givenBack && box !== 'newer-send-pending') takeOut(from, doc);
       release();
     },
     failed() {
-      const onGivenBack = () => {
-        givenBack = true;
-      };
-      if (doc !== null && onTheirWay.has(prompt) && !standsElsewhere(draftAt(from).doc))
-        owedBack = [...owedBack, { prompt, from, doc, agent, onGivenBack }];
+      if (!onTheirWay.has(prompt)) return;
+      prompt.unsent ??= 'stayed';
+      if (doc !== null && !standsElsewhere(draftAt(from).doc))
+        owedBack = [...owedBack, { prompt, from, doc, agent, elsewhere }];
       release();
     },
     release,
-    parking: (onParked) => ({
+    parking: (onParked, onRetry) => ({
+      retry() {
+        if (!retry()) return false;
+        onRetry();
+        return true;
+      },
       parked() {
         if (words !== '') waitingForAgent.add(prompt);
         release();
         onParked();
       },
-      resume() {
-        waitingForAgent.delete(prompt);
-        const left = draftAt(from).doc;
-        const unchanged = unchangedElsewhere(left) || readComposerDoc(left).instruction === words;
-        if (!unchanged || isOnItsWay(from, words)) return false;
-        mark();
-        return true;
-      },
+      resume,
     }),
   };
 }
@@ -276,37 +318,103 @@ function releasePrompt(prompt: SentPrompt): void {
     const isDue = ({ from }: UnsentPrompt) => from?.owner === prompt.owner;
     const due = owedBack.filter(isDue);
     owedBack = owedBack.filter((unsent) => !isDue(unsent));
-    for (const unsent of due.toReversed()) giveBack(unsent);
+    for (const unsent of due.toReversed()) if (giveBack(unsent)) unsent.prompt.unsent = 'returned';
   }
   notify();
 }
 
-function placeIn(left: JSONContent | null, { content: unsent = [] }: JSONContent): number {
-  const standing = left?.content ?? [];
+function linesOf(doc: JSONContent | null): JSONContent[] {
+  return (doc?.content ?? []).flatMap(({ content = [], ...paragraph }) => {
+    const lines: JSONContent[][] = [[]];
+    for (const node of content) {
+      if (node.type === 'hardBreak') lines.push([]);
+      else lines.at(-1)?.push(node);
+    }
+    return lines.map((line) => (line.length === 0 ? paragraph : { ...paragraph, content: line }));
+  });
+}
+
+function promptLines(doc: JSONContent): JSONContent[] {
+  const lines = linesOf(doc);
+  return lines.slice(0, lines.findLastIndex(({ content }) => content !== undefined) + 1);
+}
+
+function placeIn(left: JSONContent | null, prompt: JSONContent): number {
+  const standing = linesOf(left);
+  const unsent = promptLines(prompt);
   return standing.findIndex((_, at) =>
     sameDoc({ content: standing.slice(at, at + unsent.length) }, { content: unsent }),
   );
 }
 
-function giveBack({ from, doc, agent, onGivenBack }: UnsentPrompt): void {
-  const left = draftAt(from);
-  if (placeIn(left.doc, doc) !== -1) return;
-  const draft = {
-    doc: { ...doc, content: [...(doc.content ?? []), ...(left.doc?.content ?? [])] },
-    agent: left.agent ?? agent,
-  };
-  rewriteDraft(from, left.doc, draft, { kind: 'given-back', doc, above: left.doc });
-  onGivenBack();
+function placeOf({ unsent }: SentPrompt, left: JSONContent | null, doc: JSONContent): number {
+  const at = placeIn(left, doc);
+  return unsent === 'returned' || (unsent === 'stayed' && at === 0) ? at : -1;
 }
 
-function takeOut(from: DraftPlace | null, doc: JSONContent): void {
+function above(prompt: JSONContent, left: JSONContent | null): JSONContent {
+  return { ...prompt, content: [...(prompt.content ?? []), ...(left?.content ?? [])] };
+}
+
+function giveBack({ from, doc, agent, elsewhere }: UnsentPrompt): boolean {
+  const left = draftAt(from);
+  const other = elsewhere?.read() ?? null;
+  if (other !== null && (other.isOpen || left.doc === null)) {
+    if (placeIn(other.doc, doc) !== -1) return false;
+    if (elsewhere?.write(above(doc, other.doc)) === true) {
+      if (draftPlace()?.owner === from?.owner)
+        notify({ kind: 'given-back', doc, above: other.doc });
+      return true;
+    }
+  }
+  if (placeIn(left.doc, doc) !== -1) return false;
+  const draft = { doc: above(doc, left.doc), agent: left.agent ?? agent };
+  rewriteDraft(from, left.doc, draft, { kind: 'given-back', doc, above: left.doc });
+  return true;
+}
+
+function withoutPrompt(
+  prompt: SentPrompt,
+  left: JSONContent | null,
+  doc: JSONContent,
+): JSONContent | null {
+  const at = placeOf(prompt, left, doc);
+  if (left === null || at === -1) return null;
+  const content = linesOf(left).toSpliced(at, promptLines(doc).length);
+  return composerDocHasContent({ content }) ? { ...left, content } : null;
+}
+
+function takeOut(
+  prompt: SentPrompt,
+  from: DraftPlace | null,
+  doc: JSONContent,
+  elsewhere: OtherPlace | undefined,
+): void {
+  const recorded = elsewhere?.read()?.doc ?? null;
+  const other = withoutPrompt(prompt, recorded, doc);
+  if (other !== null && elsewhere?.write(other) && draftPlace()?.owner === from?.owner)
+    notify({ kind: 'rewritten', before: recorded, left: other });
   const { doc: before, agent } = draftAt(from);
-  const at = placeIn(before, doc);
-  if (before === null || at === -1) return;
-  const content = (before.content ?? []).toSpliced(at, doc.content?.length ?? 0);
-  const left = composerDocHasContent({ ...before, content }) ? { ...before, content } : null;
-  const draft = { doc: left, agent: left === null ? null : agent };
-  rewriteDraft(from, before, draft, { kind: 'taken-out', before, left });
+  const left = withoutPrompt(prompt, before, doc);
+  if (left !== null)
+    rewriteDraft(from, before, { doc: left, agent }, { kind: 'rewritten', before, left });
+}
+
+export function keepArrivalEditHere() {
+  const from = draftPlace();
+  return (edit: JSONContent, agent: string | null) => {
+    const home = draftPlace('home');
+    const onHome = draftAt(home).doc;
+    if (placeIn(onHome, edit) !== -1) return;
+    const isShownOnHome =
+      draftPlace()?.owner === home?.owner &&
+      [...openBoxes].some((box) => holdsInstruction(box, readComposerDoc(edit).instruction));
+    const place = onHome === null && isShownOnHome ? home : from;
+    const { doc: before, agent: chosen } = draftAt(place);
+    const left = { ...edit, content: [...(before?.content ?? []), ...(edit.content ?? [])] };
+    const draft = { doc: left, agent: agent ?? chosen };
+    rewriteDraft(place, before, draft, { kind: 'rewritten', before, left });
+  };
 }
 
 function rewriteDraft(
@@ -323,24 +431,28 @@ function rewriteDraft(
   notify(change);
 }
 
-function includesPrompt(
-  prompts: ReadonlySet<SentPrompt>,
-  place: DraftPlace | null,
-  words: string,
-): boolean {
-  return [...prompts].some((prompt) => prompt.owner === place?.owner && prompt.words === words);
-}
-
-function isOnItsWay(place: DraftPlace | null, words: string): boolean {
-  return includesPrompt(onTheirWay, place, words);
+function holdsWords(text: string, words: string): boolean {
+  const lines = (from: string) => `\n${from.split(/\s*\n\s*/).join('\n')}\n`;
+  return words !== '' && lines(text).includes(lines(words));
 }
 
 export function promptWaitsForAgent(words: string): boolean {
-  return includesPrompt(waitingForAgent, draftPlace(), words);
+  const owner = draftPlace()?.owner;
+  return [...waitingForAgent].some((prompt) => prompt.owner === owner && prompt.words === words);
 }
 
-export function promptIsOnItsWay(words: string): boolean {
-  return onTheirWay.size > 0 && isOnItsWay(draftPlace(), words);
+export function promptIsOnItsWay(words: string, box: DraftBox = 'shown'): boolean {
+  if (onTheirWay.size === 0) return false;
+  const owner = draftPlace(box)?.owner;
+  return [...onTheirWay].some(
+    (prompt) =>
+      prompt.owner === owner &&
+      (prompt.words === words || (prompt.unsent !== undefined && holdsWords(words, prompt.words))),
+  );
+}
+
+export function wordsChangedOutsideDraft(): void {
+  notify();
 }
 
 export function subscribeComposerDraft(listener: DraftListener): () => void {
@@ -364,31 +476,48 @@ type DraftInput = RefObject<Pick<
   'getContent' | 'getDoc' | 'setDoc' | 'prependDoc' | 'clear'
 > | null>;
 
-export function useDraftSettlement(inputRef: DraftInput): void {
+// precedent #project-scope-as-one-unit app-wide: the prompt boxes this window shows, so an edit that one of them holds is not stored a second time.
+const openBoxes = new Set<DraftInput>();
+
+function holdsInstruction(box: DraftInput, words: string): boolean {
+  return box.current?.getContent().instruction === words;
+}
+
+export function useDraftSettlement(
+  inputRef: DraftInput,
+  untouchedSeed?: RefObject<string | null>,
+  isOwnSeed = false,
+): void {
+  useEffect(() => {
+    openBoxes.add(inputRef);
+    return () => {
+      openBoxes.delete(inputRef);
+    };
+  }, [inputRef]);
   useEffect(
     () =>
       subscribeComposerDraft((change) => {
         const input = inputRef.current;
         if (change === undefined || input === null) return;
         if (change.kind === 'sent') {
-          if (input.getContent().instruction === change.words) input.clear();
+          if (change.isAllOf(input.getDoc())) input.clear();
           return;
         }
-        const inBox = input.getDoc();
-        const before = change.kind === 'taken-out' ? change.before : change.above;
-        if (!sameDoc(composerDocHasContent(inBox) ? inBox : null, before)) return;
-        if (change.kind === 'taken-out') {
-          if (change.left === null) input.clear();
-          else input.setDoc(change.left);
-        } else if (before === null) input.setDoc(change.doc);
+        const doc = input.getDoc();
+        const inBox = composerDocHasContent(doc) ? doc : null;
+        const stood = change.kind === 'given-back' ? change.above : change.before;
+        const holdsSeed = typeof untouchedSeed?.current === 'string';
+        if (!sameDoc(inBox, stood) && !holdsSeed) return;
+        if (change.kind === 'rewritten') input.setDoc(change.left);
+        else if (inBox === null || (holdsSeed && !isOwnSeed)) input.setDoc(change.doc);
         else input.prependDoc(change.doc);
       }),
-    [inputRef],
+    [inputRef, untouchedSeed, isOwnSeed],
   );
 }
 
-export function useHoldsPromptOnItsWay(inputRef: DraftInput): boolean {
+export function useHoldsPromptOnItsWay(inputRef: DraftInput, box: DraftBox = 'shown'): boolean {
   return useSyncExternalStore(subscribeComposerDraft, () =>
-    promptIsOnItsWay(inputRef.current?.getContent().instruction ?? ''),
+    promptIsOnItsWay(inputRef.current?.getContent().instruction ?? '', box),
   );
 }

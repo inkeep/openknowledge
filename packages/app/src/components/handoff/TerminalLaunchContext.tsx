@@ -7,6 +7,7 @@ export interface TerminalLaunchContextValue {
     input: HandoffDispatchInput,
     cli: TerminalCli,
     onSettled?: (started: boolean) => void,
+    resume?: () => boolean,
   ) => void;
   readonly installedClis: Partial<Record<TerminalCli, boolean>>;
 }

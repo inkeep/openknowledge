@@ -1,4 +1,5 @@
 import type { OkDesktopBridge } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { HandoffOutcome } from '@inkeep/openknowledge-core/handoff';
 import { parseDeviceBrainId } from '@inkeep/openknowledge-core/names';
 import { i18n } from '@lingui/core';
 import { I18nProvider } from '@lingui/react';
@@ -24,6 +25,7 @@ import { type DocNavigationTarget, docNavigationTarget } from '@/components/navi
 import { Button } from '@/components/ui/base-button';
 import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNotices } from '@/components/ui/base-toast.test-helper';
+import { composerDocOf } from '@/editor/composer-mention/composer-doc';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
 import type { Brain } from '@/lib/brain-paths';
 import { enterBrain, switchBrainScope } from '@/lib/brain-scope';
@@ -68,7 +70,11 @@ vi.mock('@/components/PageListContext', () => ({
   useOptionalPageList: () => null,
 }));
 const { openApp } = vi.hoisted(() => ({
-  openApp: vi.fn(async (_payload: { target: string; projectDir: string }) => ({ ok: true })),
+  openApp: vi.fn(
+    async (_payload: { target: string; projectDir: string }): Promise<HandoffOutcome> => ({
+      ok: true,
+    }),
+  ),
 }));
 vi.mock('@/lib/handoff/dispatch', () => ({ dispatchHandoff: openApp }));
 
@@ -171,7 +177,7 @@ beforeEach(() => {
   i18n.activate('en');
   query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   vi.spyOn(console, 'warn').mockImplementation(() => {});
-  openApp.mockClear();
+  openApp.mockReset();
   openExternal.mockClear();
   showItemInFolder.mockClear();
   writeText.mockClear();
@@ -192,6 +198,7 @@ afterEach(() => {
   delete window.okDesktop;
   switchBrainScope({ brainPath: null });
   setComposerDraftDoc(null);
+  __resetComposerDraftForTests();
   localStorage.clear();
   reloadRegisteredAgentsFromStorage();
 });
@@ -217,6 +224,74 @@ describe.each(BOXES)('a prompt sent from "$box" while installed apps are checked
     await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
     expect(openedApps()).toEqual(['cursor']);
     await expect.element(page.getByRole('textbox', { name: box })).toHaveTextContent('');
+  });
+
+  test('marks the same prompt as sending while Try again opens an outside app', async () => {
+    openOnDesktop();
+    saveStickyAgent('cursor');
+    setComposerDraftDoc(PROMPT);
+    const opening = Promise.withResolvers<HandoffOutcome>();
+    openApp
+      .mockResolvedValueOnce({ ok: false, reason: 'dispatch-error' })
+      .mockReturnValueOnce(opening.promise);
+    render(
+      editor(
+        <>
+          {composer}
+          <BaseToaster />
+        </>,
+      ),
+    );
+    answerCheck(true);
+    await pressSend(box);
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect.poll(openedApps).toEqual(['cursor', 'cursor']);
+    await expect.element(sendingStatus()).toHaveTextContent('Sending');
+    await pressSend(box);
+    expect(openedApps()).toEqual(['cursor', 'cursor']);
+    await act(async () => opening.resolve({ ok: false, reason: 'dispatch-error' }));
+    expect(page.getByRole('textbox', { name: box }).element().textContent).toBe(
+      'Draft the launch post',
+    );
+    await page.getByRole('button', { name: 'Try one more time' }).click();
+    await expect.element(page.getByRole('textbox', { name: box })).toHaveTextContent('');
+    await expect.element(sendingStatus()).toHaveTextContent('');
+    expect(openedApps()).toEqual(['cursor', 'cursor', 'cursor']);
+  });
+
+  test('sends a prompt that is back above newer words only once while Try again opens an outside app, and leaves the newer words', async () => {
+    openOnDesktop();
+    saveStickyAgent('cursor');
+    setComposerDraftDoc(composerDocOf('Draft the launch post '));
+    const first = Promise.withResolvers<HandoffOutcome>();
+    const second = Promise.withResolvers<HandoffOutcome>();
+    openApp.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    render(
+      editor(
+        <>
+          {composer}
+          <BaseToaster />
+        </>,
+      ),
+    );
+    answerCheck(true);
+    await pressSend(box);
+    await expect.poll(openedApps).toEqual(['cursor']);
+    const input = page.getByRole('textbox', { name: box });
+    const lines = () => [...input.element().querySelectorAll('p')].map((line) => line.textContent);
+    await input.fill('Plan the party');
+    await act(async () => first.resolve({ ok: false, reason: 'dispatch-error' }));
+    expect(lines()).toEqual(['Draft the launch post ', 'Plan the party']);
+
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+    await expect.poll(openedApps).toEqual(['cursor', 'cursor']);
+    await expect.element(sendingStatus()).toHaveTextContent('Sending');
+    await pressSend(box);
+    expect(openedApps()).toEqual(['cursor', 'cursor']);
+    await act(async () => second.resolve({ ok: true }));
+
+    await expect.poll(lines).toEqual(['Plan the party']);
+    await expect.element(sendingStatus()).toHaveTextContent('');
   });
 
   test('stays in the box and opens the download page when the app is not there', async () => {
@@ -396,6 +471,32 @@ describe('an app that was chosen and whose check has failed', () => {
     await page.getByRole('button', { name: 'Choose agent' }).click();
     await expect.element(page.getByRole('menuitem', { name: 'Claude' })).toBeVisible();
     expect(page.getByRole('menuitem', { name: 'Cursor Desktop' }).query()).toBeNull();
+  });
+
+  test('says the Home prompt was not sent when Cursor is installed but its command is missing', async () => {
+    openOnDesktop();
+    saveStickyAgent('cursor');
+    openApp.mockResolvedValueOnce({ ok: false, reason: 'not-installed' });
+    answerCheck(true);
+    onTestFinished(() => {
+      const kept = peekHomeAsk();
+      if (kept !== null) settleHomeAsk(kept.id);
+    });
+    rememberHomeAsk({
+      brainPath: window.location.pathname,
+      prompt: 'List the open questions',
+      agent: 'cursor',
+      agentName: 'Cursor Desktop',
+    });
+    queueHomeArrival();
+    render(editor(<CreatePromptComposer scenario="existing-repo" />));
+    await expect.poll(openedApps).toEqual(['cursor']);
+    await expect.element(sendingStatus()).not.toHaveTextContent('Sending');
+    expect(peekHomeAsk()?.prompt).toBe('List the open questions');
+    expect(openExternal).not.toHaveBeenCalled();
+    await expect
+      .element(page.getByRole('alert'))
+      .toHaveTextContent("Not sent: Cursor didn't open. Send again when you're ready.");
   });
 
   test.each([

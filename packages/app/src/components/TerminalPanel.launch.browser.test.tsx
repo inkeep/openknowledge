@@ -13,6 +13,7 @@ import {
   CLAUDE_CODE_STARTUP_IN_TRUSTED_FOLDER,
   CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER,
 } from './claude-code-startup-output.test-helper';
+import { COPILOT_STARTUP_IN_FRESH_FOLDER_ON_FIRST_LAUNCH } from './copilot-cli-startup-output.test-helper';
 import {
   requestTerminalLaunch,
   subscribeToTerminalLaunchRequests,
@@ -21,7 +22,7 @@ import {
 } from './handoff/terminal-launch-events';
 import { terminalAgentSnapshot } from './terminal-agent-connections.test-helper';
 import { openTerminal, survivingShell, terminalHost } from './terminal-panel.test-helper';
-import { STAGE_PASTE_CAP_MS } from './terminal-startup-delivery';
+import { RUNNING_SIGNATURE_WAIT_MS, STAGE_PASTE_CAP_MS } from './terminal-startup-delivery';
 
 const { applyConnections } = vi.hoisted(() => ({
   applyConnections: vi.fn<() => Promise<ApplyAgentConnectionsResult>>(),
@@ -34,6 +35,7 @@ const STAGED = 'work on @notes.md\u0003\n\n';
 const LABELED =
   'work on @notes.md<control-0003>\n\nControl characters in the text above are shown as <control-NNNN> labels; the source document holds the raw characters.\n\n';
 const PROMPT = 'Read the plan';
+const CLAUDE_CODE_TITLE = '\x1b]0;Claude Code\x07';
 const NOTE = { note: 'The brain is "Wine". Read it with a command.' };
 const promisesSettled = () => new Promise((resolve) => setTimeout(resolve));
 const readiness = page.getByTestId('terminal-readiness-banner');
@@ -162,6 +164,25 @@ describe('an agent CLI asked for in a new terminal', () => {
       await expect.element(terminal.input).toHaveFocus();
     },
   );
+
+  test('does not paste into a late Copilot folder question', async () => {
+    useFakeStartupClock();
+    const terminal = openTerminal({
+      launch: { prompt: null, cli: 'copilot', nonce: 1, stagePaste: PROMPT },
+    });
+    await terminal.running();
+    const { beforeTrustPrompt, trustPrompt, afterTrustAnswered } =
+      COPILOT_STARTUP_IN_FRESH_FOLDER_ON_FIRST_LAUNCH;
+    const sent = () => terminal.typed().filter((bytes) => bytes.includes(PROMPT));
+    for (const chunk of beforeTrustPrompt) terminal.print(SHELL, chunk);
+    await vi.advanceTimersByTimeAsync(6_000);
+    for (const chunk of trustPrompt) terminal.print(SHELL, chunk);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sent()).toEqual([]);
+    for (const chunk of afterTrustAnswered) terminal.print(SHELL, chunk);
+    await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+    expect(sent()).toHaveLength(1);
+  });
 
   test.for([
     { answer: 'trusts', outcome: 'gives it the text once', output: [] },
@@ -450,14 +471,14 @@ describe('Restart terminal after the shell of an agent CLI has ended', () => {
 });
 
 describe('a prompt sent from a box that waits to hear whether an agent CLI got it', () => {
-  function sentFromBox(cli: TerminalCli = 'claude') {
+  function sentFromBox(cli: TerminalCli = 'claude', resume?: () => boolean) {
     const answers: boolean[] = [];
     const sent: TerminalLaunchIntent[] = [];
     const target = new EventTarget();
     subscribeToTerminalLaunchRequests((request) => {
       sent.push(terminalLaunchIntent(request, 1));
     }, target);
-    requestTerminalLaunch(PROMPT, cli, { onSettled: (got) => answers.push(got) }, target);
+    requestTerminalLaunch(PROMPT, cli, { resume, onSettled: (got) => answers.push(got) }, target);
     const [launch] = sent;
     if (launch === undefined) throw new Error('nothing was asked of the terminal');
     return { launch, answers };
@@ -486,7 +507,7 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
     expect(checks).toHaveBeenCalledTimes(2);
     await terminal.running();
     expect(answers).toEqual([]);
-    terminal.print(SHELL, 'Claude Code');
+    terminal.print(SHELL, CLAUDE_CODE_TITLE);
     expect(answers).toEqual([true]);
     terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
     await expect.poll(terminal.status).toBe('exited');
@@ -507,16 +528,27 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
   });
 
   test.for([
-    { how: 'never started', exit: { neverStarted: true, error: 'posix_spawnp failed' } },
-    { how: 'ended without a word', exit: { exitCode: 1, signal: null } },
+    {
+      how: 'never started',
+      prints: [],
+      exit: { neverStarted: true, error: 'posix_spawnp failed' },
+    },
+    { how: 'ended without a word', prints: [], exit: { exitCode: 1, signal: null } },
+    {
+      how: 'greeted and ended before the agent ran',
+      prints: ['Welcome\r\n'],
+      exit: { exitCode: 1, signal: null },
+    },
     {
       how: 'went down with its host before a word',
+      prints: [],
       exit: { exitCode: 1, signal: null, hostExited: true },
     },
-  ] as const)('keeps it when the shell $how', async ({ exit }) => {
+  ] as const)('keeps it when the shell $how', async ({ prints, exit }) => {
     const { launch, answers } = sentFromBox();
     const terminal = openTerminal({ launch });
     await terminal.running();
+    for (const chunk of prints) terminal.print(SHELL, chunk);
     terminal.exit({ ptyId: SHELL, ...exit });
     await expect.poll(terminal.status).toBe('exited');
     expect(answers).toEqual([false]);
@@ -533,6 +565,51 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
   });
 
   const { trustPrompt, afterTrustAnswered } = CLAUDE_CODE_STARTUP_IN_UNTRUSTED_FOLDER;
+  test.for(['linux', 'darwin', 'win32'] as const)(
+    'returns the prompt after declining folder trust on %s and carries it on Restart terminal',
+    async (platform) => {
+      useFakeStartupClock();
+      const { launch, answers } = sentFromBox();
+      const terminal = openTerminal({ launch, platform });
+      await terminal.running();
+      terminal.print(SHELL, 'Welcome\r\n');
+      if (platform !== 'win32') await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+      for (const chunk of trustPrompt) terminal.print(SHELL, chunk);
+      await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+      expect(answers).toEqual([]);
+      const [answered, ...running] = afterTrustAnswered;
+      terminal.print(SHELL, answered);
+      terminal.print(SHELL, '$ ');
+      await vi.advanceTimersByTimeAsync(RUNNING_SIGNATURE_WAIT_MS);
+      expect(answers).toEqual([false]);
+      terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
+      await page.getByRole('button', { name: 'Restart terminal' }).click();
+      await expect.poll(() => terminal.requests.start).toEqual([SHELL, 'live-terminal-2']);
+      const inCommand = platform !== 'win32';
+      expect(carried(terminal.host)).toEqual([inCommand, inCommand]);
+      for (const chunk of [...trustPrompt, answered]) terminal.print('live-terminal-2', chunk);
+      if (inCommand) await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS + 1_000);
+      for (const chunk of running) terminal.print('live-terminal-2', chunk);
+      await vi.advanceTimersByTimeAsync(STAGE_PASTE_CAP_MS);
+      expect(answers).toEqual([false, true]);
+      expect(terminal.typed().filter((data) => data.includes(PROMPT))).toEqual(
+        inCommand ? [] : [`\x1b[200~${PROMPT}\x1b[201~`],
+      );
+    },
+  );
+
+  test('stays out of Restart terminal when its box has other words by then', async () => {
+    useFakeStartupClock();
+    const { launch, answers } = sentFromBox('claude', () => false);
+    const terminal = openTerminal({ launch });
+    await terminal.running();
+    for (const chunk of trustPrompt) terminal.print(SHELL, chunk);
+    terminal.exit({ ptyId: SHELL, exitCode: 0, signal: null });
+    await page.getByRole('button', { name: 'Restart terminal' }).click();
+    await expect.poll(() => carried(terminal.host)).toEqual([true, false]);
+    expect(answers).toEqual([false]);
+  });
+
   test.for([
     {
       how: 'typed it',
@@ -617,7 +694,7 @@ describe('a prompt sent from a box that waits to hear whether an agent CLI got i
       started.resolve();
       await promisesSettled();
       expect(answers).toEqual(got ? [] : [false]);
-      terminal.print(SHELL, 'ready');
+      terminal.print(SHELL, CLAUDE_CODE_TITLE);
       expect(answers).toEqual([got]);
       expect(host.requests.kill).toEqual([]);
     },

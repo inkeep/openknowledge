@@ -9,6 +9,7 @@ import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
 
 export const STAGE_PASTE_SETTLE_MS = 500;
 export const STAGE_PASTE_CAP_MS = 4000;
+export const RUNNING_SIGNATURE_WAIT_MS = 12_000;
 const STARTUP_OUTPUT_SCAN_CHARS = 8192;
 
 export type PendingDelivery =
@@ -23,12 +24,19 @@ export type PendingDelivery =
 export interface StartupDelivery {
   readonly read: (output: string) => void;
   readonly cancel: () => void;
+  readonly sawDialog: () => boolean;
 }
 
+type StartupRequest =
+  | Pick<PendingDelivery, 'kind' | 'cli'>
+  | { readonly kind: 'command'; readonly cli: TerminalCli };
+
 function deliveryTiming(
-  { kind, cli }: Pick<PendingDelivery, 'kind' | 'cli'>,
+  { kind, cli }: StartupRequest,
   platform: OkDesktopBridge['platform'],
 ): { readonly marker: string | undefined; readonly settleMs: number; readonly capMs: number } {
+  if (kind === 'command')
+    return { marker: undefined, settleMs: 0, capMs: RUNNING_SIGNATURE_WAIT_MS };
   if (kind === 'stage')
     return {
       marker: BRACKETED_PASTE_ENABLE_MARKER,
@@ -47,7 +55,7 @@ export function armStartupDelivery({
   outputSeen,
   onSettled,
 }: {
-  readonly pending: Pick<PendingDelivery, 'kind' | 'cli'>;
+  readonly pending: StartupRequest;
   readonly platform: OkDesktopBridge['platform'];
   readonly ptyId: string | null;
   readonly outputSeen: boolean;
@@ -57,7 +65,7 @@ export function armStartupDelivery({
   const { marker, settleMs, capMs } = deliveryTiming(pending, platform);
   const dialog = startupDialogFor(cli);
   const dialogKey = dialog?.marker.replace(/\s+/g, '');
-  const readyOnlyWhenRunning = dialog?.deliverOnlyWhenRunning === true;
+  const readyOnlyWhenRunning = kind === 'command' || dialog?.deliverOnlyWhenRunning === true;
   let settleTimer: ReturnType<typeof setTimeout> | undefined;
   let capTimer: ReturnType<typeof setTimeout> | undefined;
   let settled = false;
@@ -102,13 +110,16 @@ export function armStartupDelivery({
   const armFallbacks = (): void => {
     if (fallbacksArmed) return;
     fallbacksArmed = true;
-    capTimer = setTimeout(deliver, capMs);
+    capTimer = setTimeout(deliver, readyOnlyWhenRunning ? RUNNING_SIGNATURE_WAIT_MS : capMs);
     if (marker === undefined && !readyOnlyWhenRunning) settleTimer = setTimeout(deliver, settleMs);
   };
-  const showsReady = (text: string): boolean =>
-    dialogSeen || readyOnlyWhenRunning
+  const showsReady = (text: string): boolean => {
+    if (kind === 'command' && !dialogSeen)
+      return (dialog?.cliRunningUnasked ?? dialog?.cliRunning)?.test(text) === true;
+    return dialogSeen || readyOnlyWhenRunning
       ? dialog?.cliRunning.test(text) === true
       : marker !== undefined && text.includes(marker);
+  };
 
   if (outputSeen) armFallbacks();
 
@@ -143,6 +154,10 @@ export function armStartupDelivery({
           continue;
         }
         if (!readySeen && showsReady(seen)) {
+          if (kind === 'command') {
+            deliver();
+            return;
+          }
           readySeen = true;
           if (dialogSeen || readyOnlyWhenRunning) clearTimers();
           if (settleTimer === undefined) settleTimer = setTimeout(deliver, settleMs);
@@ -151,6 +166,7 @@ export function armStartupDelivery({
       }
       seen = seen.slice(-STARTUP_OUTPUT_SCAN_CHARS);
     },
+    sawDialog: () => dialogSeen,
     cancel() {
       settled = true;
       clearTimers();

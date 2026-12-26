@@ -12,10 +12,11 @@ export function desktopTerminalLaunch(
   installedClis: Partial<Record<TerminalCli, boolean>>,
 ): TerminalLaunchContextValue {
   return {
-    launchInTerminal: (input, cli, onSettled) => {
+    launchInTerminal: (input, cli, onSettled, resume) => {
       const command = bridge.cliCommandName;
       const prompt = composeTerminalLaunchPrompt(input, cli);
       requestTerminalLaunch(prompt, cli, {
+        resume,
         ...(command === null
           ? {}
           : {

@@ -24,14 +24,21 @@ import {
   getComposerDraft,
   setComposerDraftDoc,
 } from '@/components/composer-draft-store';
+import { desktopTerminalLaunch } from '@/components/handoff/DesktopTerminalLaunchProvider';
 import { TerminalLaunchProvider } from '@/components/handoff/TerminalLaunchContext';
+import {
+  type LaunchReceipt,
+  subscribeToTerminalLaunchRequests,
+} from '@/components/handoff/terminal-launch-events';
 import {
   type AgentThreadLaunchDetail,
   subscribeToAgentThreadLaunchRequests,
 } from '@/components/handoff/thread-launch-events';
+import type { HandoffDispatchOptions } from '@/components/handoff/useHandoffDispatch';
 import { SettingsPageOpenerContext } from '@/components/settings/settings-page-opener';
 import { Button } from '@/components/ui/base-button';
 import { stagingBridge } from '@/editor/composer-drop.test-helper';
+import { readComposerDoc } from '@/editor/composer-mention/composer-doc';
 import { recheckInstalledClis } from '@/hooks/use-installed-clis.test-helper';
 import { inAppEnabledKey } from '@/lib/acp/enabled-agents';
 import { registerAgent, reloadRegisteredAgentsFromStorage } from '@/lib/acp/registered-agents';
@@ -102,7 +109,13 @@ vi.mock('@/lib/local-brain-folder', async () => ({
   readShownLocalBrainFolder: readFolder,
 }));
 const { dispatch } = vi.hoisted(() => ({
-  dispatch: vi.fn(async (..._args: unknown[]): Promise<HandoffOutcome> => ({ ok: true })),
+  dispatch: vi.fn(
+    async (
+      _target: string,
+      _input: unknown,
+      _options: HandoffDispatchOptions,
+    ): Promise<HandoffOutcome> => ({ ok: true }),
+  ),
 }));
 vi.mock('@/components/handoff/useHandoffDispatch', async () => ({
   ...(await vi.importActual('@/components/handoff/useHandoffDispatch')),
@@ -572,6 +585,7 @@ describe('a prompt sent from Home', () => {
         expect.objectContaining({ createDescription: prompt }),
         'codex',
         expect.any(Function),
+        expect.any(Function),
       );
     } else {
       expect(await screen.findByRole('alert')).toHaveTextContent(
@@ -733,6 +747,7 @@ describe('a prompt sent from Home', () => {
     expect(launchInTerminal).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ createDescription: prompt }),
       'codex',
+      expect.any(Function),
       expect.any(Function),
     );
     await expect.poll(() => peekHomeAsk()).toBeNull();
@@ -1015,6 +1030,7 @@ describe('a prompt sent from Home', () => {
     const send = page.getByTestId('create-with-agent');
     await expect.element(send).toHaveAttribute('aria-busy', 'true');
 
+    dispatch.mock.calls[0]?.[2].onDownloadOffered?.();
     handoff.resolve({ ok: false, reason: 'not-installed' });
 
     await expect.element(send).not.toHaveAttribute('aria-busy');
@@ -1217,6 +1233,48 @@ describe('a prompt sent from Home', () => {
     );
   });
 
+  test.for([
+    { typed: '', before: 'Review the agenda', left: '' },
+    {
+      typed: 'Book the room',
+      before: 'Review the agenda\nBook the room',
+      left: 'Book the room',
+    },
+  ])(
+    'a returned terminal prompt stays in the box above "$typed" until its restart succeeds',
+    async ({ typed, before, left }) => {
+      installDesktopAppDetection();
+      saveStickyAgent(terminalCliId('claude'));
+      const receipts: LaunchReceipt[] = [];
+      onTestFinished(
+        subscribeToTerminalLaunchRequests((request) => {
+          if (request.kind === 'cli' && request.receipt) receipts.push(request.receipt);
+        }),
+      );
+      renderComposer(desktopTerminalLaunch(issued(window.okDesktop), { claude: true }));
+      const box = page.getByRole('textbox', { name: 'Ask an agent' });
+      await box.fill('Review the agenda');
+      await userEvent.click(screen.getByTestId('create-with-agent'));
+      await expect.poll(() => receipts.length).toBe(1);
+      const receipt = issued(receipts[0]);
+      const lines = () =>
+        [...box.element().querySelectorAll('p')].map((line) => line.textContent).join('\n');
+      if (typed !== '') await box.fill(typed);
+      act(() => receipt.settle(false));
+      await expect.poll(lines).toBe(before);
+      await expect
+        .element(page.getByRole('alert'))
+        .toHaveTextContent('Message not sent. Your draft was kept. Try again.');
+      act(() => receipt.restart?.());
+      expect(receipt.returned()).toBe(false);
+      await expect
+        .element(page.getByTestId('composer-submission-status'))
+        .toHaveTextContent('Sending');
+      act(() => receipt.settle(true));
+      await expect.poll(lines).toBe(left);
+    },
+  );
+
   test('sends a terminal prompt once when it is submitted again before the main window answers', async () => {
     saveStickyAgent(terminalCliId('claude'));
     const { launchInTerminal, reply } = heldTerminalLaunch();
@@ -1370,6 +1428,182 @@ describe('a prompt sent from Home', () => {
     expect(launches).toEqual([]);
     expect(storedDraft()).toEqual(SAVED_DRAFT);
     expect(peekHomeAsk()).toMatchObject({ prompt: 'Summarize these notes', files: [notes] });
+
+    await userEvent.click(screen.getByText('Summarize these notes'));
+    await userEvent.keyboard('{End} by topic');
+    cleanup();
+    expect(peekHomeAsk()).toMatchObject({
+      prompt: 'Summarize these notes by topic',
+      files: [notes],
+    });
+    queueHomeArrival();
+    renderComposer();
+    expect(await screen.findByText('Summarize these notes by topic')).toBeVisible();
+    expect(storedDraft()).toEqual(SAVED_DRAFT);
+
+    await page.getByRole('textbox', { name: 'Ask an agent' }).fill('');
+    cleanup();
+    expect(peekHomeAsk()).toBeNull();
+  });
+
+  test.for([
+    { typed: 'Prepare the agenda', back: 'Summarize this week\nPrepare the agenda' },
+    {
+      typed: 'Summarize this week by topic',
+      back: 'Summarize this week\nSummarize this week by topic',
+    },
+    { typed: '', back: 'Summarize this week' },
+  ])(
+    'a prompt from Home that could not be sent is back above "$typed", in the brain and after leaving it',
+    async ({ typed, back }) => {
+      enterCloudBrainOnDesktop();
+      arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+      renderComposer();
+      await expect.poll(() => launches.length).toBe(1);
+      await page.getByRole('textbox', { name: 'Ask an agent' }).fill(typed);
+
+      act(() => launches[0]?.onSettled?.(false));
+
+      const lines = back.split('\n');
+      const box = page.getByRole('textbox', { name: 'Ask an agent' });
+      const shown = () => [...box.element().querySelectorAll('p')].map((line) => line.textContent);
+      await expect.poll(shown).toEqual(lines);
+      cleanup();
+      switchBrainScope({ brainPath: null });
+      expect(peekHomeAsk()?.prompt).toBe(back);
+    },
+  );
+
+  test('a prompt from Home shows as being sent during a second try, until its words change', async () => {
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => launches.length).toBe(1);
+    const status = page.getByTestId('composer-submission-status');
+    act(() => launches[0]?.onSettled?.(false));
+    await expect.element(status).toHaveTextContent('');
+
+    act(() => launches[0]?.parking?.retry?.());
+    await expect.element(status).toHaveTextContent('Sending');
+    await userEvent.click(screen.getByText('Summarize this week'));
+    await userEvent.keyboard('{End} by topic');
+
+    await expect.element(status).toHaveTextContent('');
+  });
+
+  test.for([
+    { box: 'stays open', leaves: false },
+    { box: 'has closed', leaves: true },
+  ])(
+    'a prompt from Home that is back above newer words leaves them alone there once a second try has sent it, when its box $box',
+    async ({ leaves }) => {
+      enterCloudBrainOnDesktop();
+      arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+      renderComposer();
+      await expect.poll(() => launches.length).toBe(1);
+      const box = page.getByRole('textbox', { name: 'Ask an agent' });
+      const lines = () => [...box.element().querySelectorAll('p')].map((line) => line.textContent);
+      await box.fill('Prepare the agenda');
+      act(() => launches[0]?.onSettled?.(false));
+      await expect.poll(lines).toEqual(['Summarize this week', 'Prepare the agenda']);
+      if (leaves) cleanup();
+
+      act(() => launches[0]?.parking?.retry?.());
+      if (!leaves) {
+        await expect
+          .element(page.getByTestId('composer-submission-status'))
+          .toHaveTextContent('Sending');
+        await box.click();
+        await userEvent.keyboard('{Enter}');
+      }
+      expect(launches).toHaveLength(1);
+      act(() => launches[0]?.onSettled?.(true));
+
+      if (leaves) renderComposer();
+      await expect.poll(lines).toEqual(['Prepare the agenda']);
+      expect(peekHomeAsk()).toBeNull();
+      expect(readComposerDoc(getComposerDraft().doc).instruction).toBe('Prepare the agenda');
+    },
+  );
+
+  test('a prompt from Home that is back above newer words is sent with them, and neither stays behind', async () => {
+    enterCloudBrainOnDesktop();
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => launches.length).toBe(1);
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await box.fill('Prepare the agenda');
+    act(() => launches[0]?.onSettled?.(false));
+    await box.click();
+    await userEvent.keyboard('{Enter}');
+    await expect
+      .poll(() => launches.map(({ prompt }) => prompt))
+      .toEqual(['Summarize this week', 'Summarize this week\nPrepare the agenda']);
+
+    act(() => launches[1]?.onSettled?.(true));
+
+    await expect.element(box).toHaveTextContent('');
+    expect(peekHomeAsk()).toBeNull();
+    expect(getComposerDraft().doc).toBeNull();
+  });
+
+  test('a prompt from Home that fails again leaves a newer one on its way alone, and is back on Home after it', async () => {
+    enterCloudBrainOnDesktop();
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => launches.length).toBe(1);
+    act(() => launches[0]?.onSettled?.(false));
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await box.fill('Prepare the agenda');
+    await userEvent.keyboard('{Enter}');
+    await expect.poll(() => launches.length).toBe(2);
+
+    act(() => launches[0]?.parking?.retry?.());
+    act(() => launches[0]?.onSettled?.(false));
+    await expect.element(box).toHaveTextContent('Prepare the agenda');
+
+    act(() => launches[1]?.onSettled?.(true));
+    await expect.element(box).toHaveTextContent('');
+    cleanup();
+    switchBrainScope({ brainPath: null });
+    expect(readComposerDoc(getComposerDraft().doc).instruction).toBe('Summarize this week');
+  });
+
+  test('returns a failed Home prompt above the words that replaced it after leaving', async () => {
+    enterCloudBrainOnDesktop();
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => launches.length).toBe(1);
+    await page.getByRole('textbox', { name: 'Ask an agent' }).fill('Prepare the agenda');
+    cleanup();
+    switchBrainScope({ brainPath: null });
+
+    act(() => launches[0]?.onSettled?.(false));
+
+    expect(peekHomeAsk()?.prompt).toBe('Summarize this week\nPrepare the agenda');
+  });
+
+  test('keeps edits in the original brain when the chat starts after leaving for Home', async () => {
+    enterCloudBrainOnDesktop();
+    setComposerDraftDoc(SAVED_DRAFT);
+    arriveFromHome({ prompt: 'Summarize this week', agent: CODEX, agentName: 'Codex' });
+    renderComposer();
+    await expect.poll(() => launches.length).toBe(1);
+    await userEvent.click(screen.getByText('Summarize this week'));
+    await userEvent.keyboard('{End} by topic');
+    cleanup();
+    switchBrainScope({ brainPath: null });
+
+    expect(launches[0]?.prompt).toBe('Summarize this week');
+    act(() => launches[0]?.onSettled?.(true));
+
+    expect(getComposerDraft().doc).toBeNull();
+    enterCloudBrainOnDesktop();
+    expect(peekHomeAsk()).toBeNull();
+    renderComposer();
+    const box = page.getByRole('textbox', { name: 'Ask an agent' });
+    await expect
+      .poll(() => [...box.element().querySelectorAll('p')].map((line) => line.textContent))
+      .toEqual(['Finish the onboarding notes', 'Summarize this week by topic']);
   });
 
   test('stays unsent with a reason when files picked on Home did not come through', async () => {

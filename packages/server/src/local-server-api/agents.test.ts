@@ -11,6 +11,7 @@ import { SESSION_ID_HEADER, SESSION_NAME_HEADER } from '@inkeep/openknowledge-co
 import { afterAll, afterEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { createTempDirFactory } from '../../../../test-support/temp-dir.test-helper.ts';
 import { AcpRegistry } from '../acp/registry.ts';
+import { findCursorCommand } from '../cursor-launch.ts';
 import type { HandoffDispatchDeps, SpawnOutcome } from '../handoff-dispatch-api.ts';
 import { loggerFactory } from '../logger.ts';
 import type { LocalPrincipal } from '../principal.ts';
@@ -750,6 +751,32 @@ describe('local_agents_handOff', () => {
       data: { target, type: 'urn:openknowledge:error:not-found' },
     });
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'answers 503 if the Cursor command search times out',
+    async () => {
+      const contentDir = makeTempDir('ok-agents-slow-cursor-');
+      writeFileSync(join(contentDir, 'which'), '#!/bin/sh\nexec /bin/sleep 60\n', { mode: 0o755 });
+      const api = buildProcedureRig({
+        contentDir,
+        agents: {
+          handoff: handoffDeps({
+            resolveCursorBinary: (ms) =>
+              findCursorCommand(ms, process.platform, { PATH: contentDir }),
+          }),
+        },
+      });
+      const res = await callProcedure(api, HANDOFF_PATH, {
+        body: { target: 'cursor', url: CURSOR_URL, workspacePath: contentDir },
+      });
+      expect(res.status).toBe(503);
+      expect(res.headers.get('retry-after')).toBe('2');
+      expect(res.body).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        message: 'The search for the Cursor CLI did not finish in time.',
+      });
+    },
+  );
 
   test('answers 404 naming cursor when its command line tool is missing', async () => {
     const contentDir = makeTempDir('ok-agents-handoff-no-cursor-');
