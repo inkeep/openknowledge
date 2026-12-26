@@ -1966,6 +1966,40 @@ describe('WorkspaceMembersSection: confirmations', () => {
     expect(h.fake.violations).toEqual([]);
   });
 
+  test('someone deactivated who still holds a seat can be removed, and only then invited again', async () => {
+    const h = mountMembers({
+      ...DIRECTORY,
+      members: DIRECTORY.members?.map((member) =>
+        member.userId === 'user_gone' ? { ...member, holdsSeat: true } : member,
+      ),
+    });
+    const actions = async () => {
+      await h.user.click(
+        await screen.findByRole('button', { name: 'More actions for Gone Person' }),
+      );
+      const menu = await screen.findByRole('menu');
+      return within(menu)
+        .getAllByRole('menuitem')
+        .map((item) => item.textContent);
+    };
+
+    expect(await actions()).toEqual(['Remove from workspace']);
+    await h.user.click(screen.getByRole('menuitem', { name: 'Remove from workspace' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Remove Gone Person from Acme?',
+    });
+    const reread = h.fake.hold('workspaces.members.list', { phase: 'request' });
+    onTestFinished(() => reread.release());
+    await h.user.click(within(dialog).getByRole('button', { name: 'Remove' }));
+
+    expect(await screen.findByRole('dialog', { name: 'Gone Person removed' })).toBeTruthy();
+    await reread.reached;
+    await vi.waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(await actions()).toEqual(['Invite again']);
+    expect(within(memberRow('Gone Person')).getByText('Deactivated')).toBeTruthy();
+    expect(h.fake.violations).toEqual([]);
+  });
+
   test('removing someone the workspace has no record of says they are no longer in it and drops their row', async () => {
     const h = mountMembers(DIRECTORY);
 

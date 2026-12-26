@@ -689,7 +689,7 @@ export interface WorkspaceMemberCapabilityFacts {
   readonly userId: string;
   readonly authority: WorkspaceMemberAuthority;
   readonly recordedRoles: readonly WorkspaceRole[];
-  readonly seated: boolean;
+  readonly standing: 'seated' | 'account_deactivated' | 'departed' | 'none';
   readonly membershipChangeUnsettled: boolean;
 }
 
@@ -823,7 +823,7 @@ const WORKSPACE_MEMBER_STANDING_RULES: {
     heldWorkspaceRoles(facts).includes('owner') && !facts.authority.canRemoveOwners
       ? MISSING_OWNER_AUTHORITY
       : undefined,
-  removed: (facts) => (facts.seated ? undefined : { reason: MEMBER_REMOVED }),
+  removed: (facts) => (facts.standing === 'seated' ? undefined : { reason: MEMBER_REMOVED }),
   pendingAddition: (facts) =>
     facts.roster.some((entry) => entry.userId === facts.userId)
       ? undefined
@@ -850,6 +850,10 @@ const WORKSPACE_MEMBER_RULES: {
   },
   remove: {
     ...WORKSPACE_MEMBER_STANDING_RULES,
+    removed: (facts) =>
+      facts.standing === 'seated' || facts.standing === 'account_deactivated'
+        ? undefined
+        : { reason: MEMBER_REMOVED },
     self: (facts) => (facts.actorUserId === facts.userId ? { reason: SELF } : undefined),
   },
 };
