@@ -12,10 +12,15 @@ export function createSameFrameRepaint(
     term.refresh(0, term.rows - 1);
     const debouncer = (
       term as unknown as {
-        _core?: { _renderService?: { _renderDebouncer?: { _innerRefresh?: () => void } } };
+        _core?: {
+          _renderService?: {
+            _renderDebouncer?: { _animationFrame?: number; _innerRefresh?: () => void };
+          };
+        };
       }
     )._core?._renderService?._renderDebouncer;
     if (typeof debouncer?._innerRefresh === 'function') {
+      if (debouncer._animationFrame !== undefined) cancelAnimationFrame(debouncer._animationFrame);
       debouncer._innerRefresh();
     } else if (!warnedMissingRenderFlush) {
       warnedMissingRenderFlush = true;
