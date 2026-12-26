@@ -16364,6 +16364,9 @@ msgstr "يجري التفكير…"
 msgid "Third-party notices"
 msgstr "إشعارات الجهات الخارجية"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "لا يمكن استخدام هذا الحساب حاليًا. تواصل مع support@openknowledge.com."
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "لا يمكن لهذا الحساب إجراء تغييرات في هذا الدماغ. سجّل الدخول مرة أخرى، أو اطلب صلاحية التعديل من مالك الدماغ أو محرره."
 

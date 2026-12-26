@@ -16364,6 +16364,9 @@ msgstr "ভাবা হচ্ছে…"
 msgid "Third-party notices"
 msgstr "তৃতীয় পক্ষের নোটিশ"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "এই অ্যাকাউন্টটি এখন ব্যবহার করা যাচ্ছে না। support@openknowledge.com-এ যোগাযোগ করুন।"
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "এই অ্যাকাউন্টটি এই ব্রেইনে কোনো পরিবর্তন করতে পারে না। আবার সাইন ইন করুন, অথবা ব্রেইনের মালিক বা সম্পাদকের কাছে সম্পাদনার অনুমতি চান।"
 

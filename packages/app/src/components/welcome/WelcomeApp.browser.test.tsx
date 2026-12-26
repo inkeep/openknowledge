@@ -534,6 +534,10 @@ describe('WelcomeApp', () => {
       'New accounts are paused right now. Please try again later.',
     ],
     [
+      '?error=ACCOUNT_UNAVAILABLE&provider=github',
+      "This account can't be used right now. Contact support@openknowledge.com.",
+    ],
+    [
       '?error=account_not_linked&provider=github',
       'Your GitHub account has no verified primary email',
     ],
@@ -1750,7 +1754,11 @@ describe('WelcomeApp email code', () => {
   test.each([
     ['SIGN_UP_FAILED', "We couldn't create your account."],
     ['SIGN_UP_CLOSED', 'New accounts are paused right now. Please try again later.'],
-  ])('explains the refused new account of %s and clears the used code', async (code, message) => {
+    [
+      'ACCOUNT_UNAVAILABLE',
+      "This account can't be used right now. Contact support@openknowledge.com.",
+    ],
+  ])('explains the refused sign-in of %s and clears the used code', async (code, message) => {
     emailCodeServer({ verify: () => Response.json({ code }, { status: 403 }) });
     visit('?method=email');
     renderWelcome();

@@ -16364,6 +16364,9 @@ msgstr "सोचा जा रहा है…"
 msgid "Third-party notices"
 msgstr "तृतीय-पक्ष सूचनाएँ"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "अभी इस खाते का उपयोग नहीं किया जा सकता। support@openknowledge.com से संपर्क करें।"
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "यह खाता इस ब्रेन में बदलाव नहीं कर सकता। फिर से साइन इन करें, या ब्रेन के मालिक या संपादक से संपादन की अनुमति माँगें।"
 

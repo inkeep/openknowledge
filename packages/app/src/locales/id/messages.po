@@ -16364,6 +16364,9 @@ msgstr "Berpikir…"
 msgid "Third-party notices"
 msgstr "Pemberitahuan pihak ketiga"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "Akun ini tidak dapat digunakan saat ini. Hubungi support@openknowledge.com."
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "Akun ini tidak bisa membuat perubahan di otak ini. Masuk lagi, atau minta akses edit kepada pemilik atau editor otak."
 

@@ -392,6 +392,8 @@ export function WelcomeApp() {
         return t`We couldn't create your account.`;
       case 'sign-up-closed':
         return t`New accounts are paused right now. Please try again later.`;
+      case 'account-unavailable':
+        return t`This account can't be used right now. Contact support@openknowledge.com.`;
       case 'provider-unavailable':
         return name === null
           ? t`Sign-in is unavailable right now. Try again in a moment.`

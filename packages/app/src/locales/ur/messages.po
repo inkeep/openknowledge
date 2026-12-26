@@ -16364,6 +16364,9 @@ msgstr "سوچا جا رہا ہے…"
 msgid "Third-party notices"
 msgstr "تیسرے فریق کے نوٹس"
 
+msgid "This account can't be used right now. Contact support@openknowledge.com."
+msgstr "یہ اکاؤنٹ فی الحال استعمال نہیں کیا جا سکتا۔ support@openknowledge.com سے رابطہ کریں۔"
+
 msgid "This account can't make changes in this brain. Sign in again, or ask a brain Owner or Editor for edit access."
 msgstr "یہ اکاؤنٹ اس دماغ میں تبدیلیاں نہیں کر سکتا۔ دوبارہ سائن اِن کریں، یا دماغ کے مالک یا ایڈیٹر سے ترمیم کی اجازت مانگیں۔"
 
