@@ -42,6 +42,28 @@ test('growth of a linear scan reads near its size step when the thread clock adv
   expect(growth).toBeLessThanOrEqual(step ** 1.5);
 });
 
+test('a slow first read cannot hide quadratic growth on a coarse thread clock', () => {
+  let micros = 0;
+  const wholeTicks = threadClockInWholeTicks(() => ({ user: ++micros, system: 0 }), 64);
+  const clock = vi.spyOn(process, 'threadCpuUsage').mockImplementation(wholeTicks);
+  onTestFinished(() => clock.mockRestore());
+
+  let setupCost = 4000;
+  const scan = (size: number) => {
+    micros += setupCost + size * size;
+    setupCost = 0;
+  };
+  const step = 8;
+  const growth = cpuTimeGrowth(
+    () => scan(1),
+    () => scan(step),
+    step,
+  );
+
+  expect(Number.isFinite(growth)).toBe(true);
+  expect(growth).toBeGreaterThan(step ** 1.5);
+});
+
 test('visited elements count each list search and set insertion, then stop when the read ends', async () => {
   const labels = ['a', 'b', 'c'];
   const { includes } = Array.prototype;

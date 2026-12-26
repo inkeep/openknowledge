@@ -39,9 +39,9 @@ function cpuMicrosOver(read: () => unknown, reads: number): number {
 }
 
 function medianCpuMicros(read: () => unknown): number {
-  read();
   const shortestSample = threadClockStepMicros() * clockStepsPerSample;
   for (let reads = 1; ; reads *= 2) {
+    if (cpuMicrosOver(read, reads) < shortestSample) continue;
     const samples = Array.from({ length: 5 }, () => cpuMicrosOver(read, reads)).sort(
       (a, b) => a - b,
     );
