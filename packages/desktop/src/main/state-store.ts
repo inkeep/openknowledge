@@ -218,6 +218,7 @@ export interface AppState {
   attemptedInstallDeferredBoots: number;
   lastSeenVersion: string | null;
   lastSuccessfulCheckAt: string | null;
+  lastUpdateCheckAt: string | null;
   stuckHintShown: boolean;
   dismissedRepairForBundle: string | null;
   projectWindowBounds: Record<string, PersistedWindowBounds>;
@@ -279,6 +280,7 @@ export function emptyState(): AppState {
     attemptedInstallDeferredBoots: 0,
     lastSeenVersion: null,
     lastSuccessfulCheckAt: null,
+    lastUpdateCheckAt: null,
     stuckHintShown: false,
     dismissedRepairForBundle: null,
     projectWindowBounds: {},
@@ -1111,6 +1113,7 @@ export function parseAppState(raw: unknown): AppState | null {
     attemptedInstallDeferredBoots,
     lastSeenVersion,
     lastSuccessfulCheckAt,
+    lastUpdateCheckAt: typeof obj.lastUpdateCheckAt === 'string' ? obj.lastUpdateCheckAt : null,
     stuckHintShown,
     dismissedRepairForBundle,
     projectWindowBounds: {},

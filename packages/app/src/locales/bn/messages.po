@@ -8955,6 +8955,9 @@ msgstr "সবচেয়ে বড় আইটেম"
 msgid "Last activity {lastActivity}"
 msgstr "শেষ কার্যকলাপ: {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "শেষবার পরীক্ষা করা হয়েছে: {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "সর্বশেষ নিশ্চিত করা প্রস্তুত পছন্দ: {stagedLabel}।"
 
@@ -10661,6 +10664,9 @@ msgstr "উপলব্ধ নয়"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "অফলাইনে উপলব্ধ নয়। আবার সংযুক্ত হলে এটি লোড হবে।"
+
+msgid "Not checked yet"
+msgstr "এখনও পরীক্ষা করা হয়নি"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "নিশ্চিত হয়নি: এই ঠিকানাকে আবার আমন্ত্রণ জানানোর আগে আপনার ওয়ার্কস্পেস সেটিংসে “সদস্যরা” দেখুন।"
@@ -13239,6 +13245,9 @@ msgstr "টার্মিনাল পুনরায় চালু করু
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "নতুন ইনস্টল করা OpenKnowledge টুল ব্যবহার করতে এই টার্মিনাল সেশনটি পুনরায় চালু করুন।"
+
+msgid "Restart to update"
+msgstr "আপডেট করতে আবার চালু করুন"
 
 msgid "Restart with this app's version"
 msgstr "এই অ্যাপের সংস্করণ দিয়ে পুনরায় চালু করুন"
@@ -18577,6 +18586,9 @@ msgstr "এই ফোল্ডারটি ব্যবহার করা হ�
 msgid "Using your sign-in picture"
 msgstr "আপনার সাইন-ইন প্রোফাইল ছবি ব্যবহার করা হচ্ছে"
 
+msgid "v{0} is ready to install"
+msgstr "v{0} ইনস্টল করার জন্য প্রস্তুত"
+
 msgid "Value is required"
 msgstr "মান আবশ্যক"
 
@@ -19502,6 +19514,9 @@ msgstr "আপনি {0}-এর একমাত্র মালিক। আগ�
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "আপনি {brainName}-এর একমাত্র মালিক। আগে অন্য কাউকে মালিক করুন, তারপর ছাড়ুন।"
+
+msgid "You’re up to date"
+msgstr "আপনি সর্বশেষ সংস্করণ ব্যবহার করছেন"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "আপনি যতগুলো ওয়ার্কস্পেসের মালিক হতে পারেন, সেই সীমায় পৌঁছে গেছেন। আগে একটি ছাড়ুন বা মুছুন।"

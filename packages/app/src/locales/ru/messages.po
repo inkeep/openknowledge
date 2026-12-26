@@ -8957,6 +8957,9 @@ msgstr "Самые большие элементы"
 msgid "Last activity {lastActivity}"
 msgstr "Последняя активность: {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Последняя проверка: {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Последний подтверждённый выбор: {stagedLabel}."
 
@@ -10663,6 +10666,9 @@ msgstr "Недоступно"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Недоступно без подключения. Загрузится после восстановления подключения."
+
+msgid "Not checked yet"
+msgstr "Проверок ещё не было"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Не подтверждено: проверьте раздел «Участники» в настройках рабочего пространства, прежде чем приглашать этот адрес снова."
@@ -13241,6 +13247,9 @@ msgstr "Перезапустить терминал"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Перезапустите этот сеанс терминала, чтобы использовать только что установленные инструменты OpenKnowledge."
+
+msgid "Restart to update"
+msgstr "Перезапустить для обновления"
 
 msgid "Restart with this app's version"
 msgstr "Перезапустить с версией этого приложения"
@@ -18579,6 +18588,9 @@ msgstr "Использование этой папки"
 msgid "Using your sign-in picture"
 msgstr "Используется фото профиля из аккаунта для входа"
 
+msgid "v{0} is ready to install"
+msgstr "Версия {0} готова к установке"
+
 msgid "Value is required"
 msgstr "Укажите значение"
 
@@ -19504,6 +19516,9 @@ msgstr "Вы единственный владелец рабочего прос
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Вы единственный владелец мозга {brainName}. Сначала сделайте владельцем кого-то ещё, а затем покиньте мозг."
+
+msgid "You’re up to date"
+msgstr "У вас последняя версия"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Вы достигли лимита рабочих пространств, которыми можете владеть. Сначала покиньте или удалите одно из них."

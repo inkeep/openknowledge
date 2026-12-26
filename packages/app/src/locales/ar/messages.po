@@ -8955,6 +8955,9 @@ msgstr "أكبر العناصر"
 msgid "Last activity {lastActivity}"
 msgstr "آخر نشاط: {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "آخر تحقّق: {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "آخر اختيار مُجهّز تم تأكيده: {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "غير متاح"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "غير متاح دون اتصال. سيتم تحميله عند إعادة الاتصال."
+
+msgid "Not checked yet"
+msgstr "لم يتم التحقّق بعد"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "لم تُؤكَّد: تحقّق من «الأعضاء» في إعدادات مساحة العمل قبل دعوة هذا العنوان مرة أخرى."
@@ -13239,6 +13245,9 @@ msgstr "إعادة تشغيل الطرفية"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "أعد تشغيل جلسة الطرفية هذه لاستخدام أدوات OpenKnowledge المثبّتة حديثًا."
+
+msgid "Restart to update"
+msgstr "إعادة التشغيل للتحديث"
 
 msgid "Restart with this app's version"
 msgstr "أعد التشغيل بنسخة هذا التطبيق"
@@ -18577,6 +18586,9 @@ msgstr "جارٍ استخدام هذا المجلد"
 msgid "Using your sign-in picture"
 msgstr "يتم استخدام صورة الملف الشخصي من تسجيل الدخول"
 
+msgid "v{0} is ready to install"
+msgstr "الإصدار {0} جاهز للتثبيت"
+
 msgid "Value is required"
 msgstr "القيمة مطلوبة"
 
@@ -19502,6 +19514,9 @@ msgstr "أنت المالك الوحيد لـ {0}. عيّن شخصًا آخر م
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "أنت المالك الوحيد لـ {brainName}. عيّن شخصًا آخر مالكًا أولًا، ثم غادر."
+
+msgid "You’re up to date"
+msgstr "لديك أحدث إصدار"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "بلغت الحد الأقصى لعدد مساحات العمل التي يمكنك امتلاكها. غادر إحداها أو احذفها أولًا."

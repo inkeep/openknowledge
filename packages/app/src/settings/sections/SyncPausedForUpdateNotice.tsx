@@ -9,6 +9,7 @@ import {
   gettingLatestBody,
   relaunchingBody,
   relaunchingDescription,
+  stoppingAgentsBody,
   toastABody,
 } from '@/components/UpdateNotices.shared';
 import { Alert, AlertButton } from '@/components/ui/alert';
@@ -114,6 +115,12 @@ function PausedTitle({ brains }: { readonly brains: readonly string[] }) {
 
 export function UpdateStepText({ step }: { readonly step: SyncPausedUpdateStep }) {
   switch (step.kind) {
+    case 'waiting-for-agents': {
+      const { version } = step;
+      return <Trans>OpenKnowledge {version} installs when your agents finish.</Trans>;
+    }
+    case 'stopping-agents':
+      return renderLocalizedMessage(stoppingAgentsBody);
     case 'relaunch':
     case 'ready':
       return renderLocalizedMessage(toastABody(step.version));

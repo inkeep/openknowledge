@@ -5750,7 +5750,7 @@ async function registerIpcHandlers() {
     getAppVersion: () => app.getVersion(),
     variant: DESKTOP_VARIANT,
     updateEligibility: UPDATE_ELIGIBILITY,
-    isUpdaterRunning: () => autoUpdaterHandle != null,
+    getUpdateStatus: () => autoUpdaterHandle?.getUpdateStatus(),
     brainsPausedForUpdate: readBrainsPausedForUpdate,
   });
   handle('ok:state:reset-incompatible', async () => applyResetIncompatible(updateStateDeps()));
@@ -6939,6 +6939,7 @@ function bootPrimaryInstance(): void {
 
         autoUpdaterHandle = await bootAutoUpdater(() => import('electron-updater'), {
           personalSettings,
+          onUpdateStatusChanged: announceAboutChanged,
           agentHold: createAgentHold({
             host: agentHost,
             defer: (fn, ms) => {

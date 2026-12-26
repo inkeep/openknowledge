@@ -8955,6 +8955,9 @@ msgstr "Item terbesar"
 msgid "Last activity {lastActivity}"
 msgstr "Aktivitas terakhir: {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Terakhir diperiksa {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Pilihan yang disiapkan terakhir dikonfirmasi: {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "Tidak tersedia"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Tidak tersedia saat offline. Ini akan dimuat saat Anda terhubung kembali."
+
+msgid "Not checked yet"
+msgstr "Belum pernah diperiksa"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Belum terkonfirmasi: periksa Anggota di pengaturan ruang kerja Anda sebelum mengundang alamat ini lagi."
@@ -13239,6 +13245,9 @@ msgstr "Mulai ulang terminal"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Mulai ulang sesi terminal ini untuk menggunakan alat OpenKnowledge yang baru diinstal."
+
+msgid "Restart to update"
+msgstr "Mulai ulang untuk memperbarui"
 
 msgid "Restart with this app's version"
 msgstr "Mulai ulang dengan versi aplikasi ini"
@@ -18577,6 +18586,9 @@ msgstr "Menggunakan folder ini"
 msgid "Using your sign-in picture"
 msgstr "Menggunakan foto profil dari akun masuk Anda"
 
+msgid "v{0} is ready to install"
+msgstr "v{0} siap diinstal"
+
 msgid "Value is required"
 msgstr "Nilai wajib diisi"
 
@@ -19502,6 +19514,9 @@ msgstr "Anda satu-satunya Pemilik {0}. Jadikan orang lain sebagai Pemilik terleb
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Anda satu-satunya Pemilik {brainName}. Jadikan orang lain sebagai Pemilik terlebih dahulu, lalu keluar."
+
+msgid "You’re up to date"
+msgstr "Anda menggunakan versi terbaru"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Anda telah mencapai batas jumlah ruang kerja yang dapat Anda miliki. Keluar dari salah satunya atau hapus satu terlebih dahulu."

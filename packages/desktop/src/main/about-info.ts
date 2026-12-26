@@ -1,18 +1,18 @@
 import { CLIENT_RUNTIME_VERSION_FALLBACK } from '@inkeep/openknowledge-core/client-version';
-import type { OkAboutInfo } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkAboutInfo, OkUpdateStatus } from '@inkeep/openknowledge-core/desktop-bridge';
 import { PUBLIC_RELEASES_URL, releaseUrlFor } from '../shared/release-links.ts';
 
 export function buildAboutInfo({
   version,
   variant,
-  updateChecksAvailable,
+  updateStatus,
   updateEligibility,
   syncPausedForUpdate,
 }: {
   version: string;
   variant: { readonly productName: string };
   updateEligibility?: 'vendor' | 'self-managed' | undefined;
-  updateChecksAvailable: boolean;
+  updateStatus: OkUpdateStatus | undefined;
   syncPausedForUpdate: readonly string[];
 }): OkAboutInfo {
   const base = {
@@ -25,7 +25,7 @@ export function buildAboutInfo({
     syncPausedForUpdate,
   };
   if (updateEligibility === 'self-managed') return { ...base, updateChecks: 'not-applicable' };
-  return updateChecksAvailable
-    ? { ...base, updateChecks: 'available' }
+  return updateStatus
+    ? { ...base, updateChecks: 'available', updateStatus }
     : { ...base, updateChecks: 'unavailable' };
 }

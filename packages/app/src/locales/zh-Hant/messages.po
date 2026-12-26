@@ -8955,6 +8955,9 @@ msgstr "最大的項目"
 msgid "Last activity {lastActivity}"
 msgstr "最近活動：{lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "上次檢查：{when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "上次確認的暫存選擇：{stagedLabel}。"
 
@@ -10661,6 +10664,9 @@ msgstr "無法使用"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "離線時無法使用。重新連線後會自動載入。"
+
+msgid "Not checked yet"
+msgstr "尚未檢查"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "未確認：再次邀請此地址前，請先查看工作區設定中的「成員」。"
@@ -13239,6 +13245,9 @@ msgstr "重新啟動終端機"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "請重新啟動此終端工作階段，以使用新安裝的 OpenKnowledge 工具。"
+
+msgid "Restart to update"
+msgstr "重新啟動以更新"
 
 msgid "Restart with this app's version"
 msgstr "用這個應用程式的版本重新啟動"
@@ -18577,6 +18586,9 @@ msgstr "正在使用這個資料夾"
 msgid "Using your sign-in picture"
 msgstr "正在使用你的登入頭像"
 
+msgid "v{0} is ready to install"
+msgstr "v{0} 已準備好安裝"
+
 msgid "Value is required"
 msgstr "這一項必填"
 
@@ -19502,6 +19514,9 @@ msgstr "你是 {0} 的唯一擁有者。請先將其他人設為擁有者，然�
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "你是 {brainName} 的唯一擁有者。請先將其他人設為擁有者，然後再退出。"
+
+msgid "You’re up to date"
+msgstr "已是最新版本"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "你已達可擁有的工作區數量上限。請先退出或刪除一個。"

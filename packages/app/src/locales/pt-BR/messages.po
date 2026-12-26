@@ -8955,6 +8955,9 @@ msgstr "Maiores itens"
 msgid "Last activity {lastActivity}"
 msgstr "Última atividade: {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Última verificação: {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Última escolha preparada confirmada: {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "Não disponível"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Não está disponível offline. Será carregado quando você se reconectar."
+
+msgid "Not checked yet"
+msgstr "Nenhuma verificação ainda"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Não confirmado: confira Membros nas configurações do seu espaço de trabalho antes de convidar este endereço de novo."
@@ -13239,6 +13245,9 @@ msgstr "Reiniciar o terminal"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Reinicie esta sessão do terminal para usar as ferramentas do OpenKnowledge recém-instaladas."
+
+msgid "Restart to update"
+msgstr "Reiniciar para atualizar"
 
 msgid "Restart with this app's version"
 msgstr "Reiniciar com a versão deste app"
@@ -18577,6 +18586,9 @@ msgstr "Usando esta pasta"
 msgid "Using your sign-in picture"
 msgstr "Usando sua foto de perfil do login"
 
+msgid "v{0} is ready to install"
+msgstr "A versão {0} está pronta para instalar"
+
 msgid "Value is required"
 msgstr "O valor é obrigatório"
 
@@ -19502,6 +19514,9 @@ msgstr "Você é o único proprietário de {0}. Primeiro, torne outra pessoa pro
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Você é o único proprietário de {brainName}. Primeiro, torne outra pessoa proprietária e depois saia."
+
+msgid "You’re up to date"
+msgstr "Você está usando a versão mais recente"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Você atingiu o limite de espaços de trabalho que pode possuir. Primeiro, saia de um deles ou exclua-o."

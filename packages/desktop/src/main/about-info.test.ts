@@ -9,7 +9,7 @@ describe('buildAboutInfo', () => {
         version: '1.0.0',
         variant: DESKTOP_VARIANTS.stable,
         updateEligibility: 'self-managed',
-        updateChecksAvailable: false,
+        updateStatus: undefined,
         syncPausedForUpdate: [],
       }).updateChecks,
     ).toBe('not-applicable');
@@ -23,7 +23,7 @@ describe('buildAboutInfo', () => {
       version,
       variant: DESKTOP_VARIANTS.stable,
       updateEligibility,
-      updateChecksAvailable: false,
+      updateStatus: undefined,
       syncPausedForUpdate: [],
     });
     expect(info.releaseNotesUrl).toBe('https://github.com/inkeep/openknowledge/releases');
@@ -34,7 +34,10 @@ describe('buildAboutInfo', () => {
       buildAboutInfo({
         version: '0.83.0-beta.8',
         variant: DESKTOP_VARIANTS.beta,
-        updateChecksAvailable: true,
+        updateStatus: {
+          lastSuccessfulCheckAt: null,
+          outcome: { kind: 'ready', version: '0.84.0-beta.1' },
+        },
         syncPausedForUpdate: ['Product Roadmap'],
       }),
     ).toEqual({
@@ -42,6 +45,10 @@ describe('buildAboutInfo', () => {
       version: '0.83.0-beta.8',
       releaseNotesUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v0.83.0-beta.8',
       updateChecks: 'available',
+      updateStatus: {
+        lastSuccessfulCheckAt: null,
+        outcome: { kind: 'ready', version: '0.84.0-beta.1' },
+      },
       syncPausedForUpdate: ['Product Roadmap'],
     });
   });
@@ -50,7 +57,7 @@ describe('buildAboutInfo', () => {
     const info = buildAboutInfo({
       version: '0.82.3',
       variant: DESKTOP_VARIANTS.stable,
-      updateChecksAvailable: false,
+      updateStatus: undefined,
       syncPausedForUpdate: [],
     });
     expect(info.productName).toBe('OpenKnowledge');
@@ -61,7 +68,7 @@ describe('buildAboutInfo', () => {
     const info = buildAboutInfo({
       version: '0.81.5-cloud.1343',
       variant: DESKTOP_VARIANTS.cloud,
-      updateChecksAvailable: true,
+      updateStatus: { lastSuccessfulCheckAt: null, outcome: null },
       syncPausedForUpdate: [],
     });
     expect(info.releaseNotesUrl).toBe(

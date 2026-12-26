@@ -13,7 +13,7 @@ let notices: UpdateNotice[] = [];
 const listeners = new Set<() => void>();
 let attached = false;
 // precedent #project-scope-as-one-unit app-wide: stops listening to the app's own updater, which belongs to the app, not to the open project.
-let detach: () => void = () => {};
+let controller: ReturnType<typeof attachUpdateSubscribers> | null = null;
 // precedent #project-scope-as-one-unit app-wide: the update this app has downloaded belongs to the app, not to the open project.
 let readyUpdate: ReadyUpdate | null = null;
 // precedent #project-scope-as-one-unit app-wide: the app's own update download belongs to the app, not to the open project.
@@ -98,12 +98,21 @@ function readRelaunchableUpdate(): ReadyUpdate | null {
   return updateNoticeToastHosts.hosted(null) ? readyUpdate : null;
 }
 
-export function useReadyUpdate(): ReadyUpdate | null {
-  return useSyncExternalStore(
+function readController() {
+  return updateNoticeToastHosts.hosted(null) ? controller : null;
+}
+
+export function useReadyUpdate(stagedVersion?: string | null): ReadyUpdate | null {
+  const notices = useSyncExternalStore(subscribeToReadyUpdate, readController, readController);
+  const ready = useSyncExternalStore(
     subscribeToReadyUpdate,
     readRelaunchableUpdate,
     readRelaunchableUpdate,
   );
+  if (stagedVersion === undefined) return ready;
+  if (!stagedVersion || !notices) return null;
+  if (ready?.version === stagedVersion) return ready;
+  return { version: stagedVersion, relaunch: () => notices.requestRelaunch(stagedVersion) };
 }
 
 export function installUpdateNoticesBridge(): void {
@@ -113,7 +122,7 @@ export function installUpdateNoticesBridge(): void {
   if (!bridge) return;
   attached = true;
   if (bridge.config?.updateEligibility !== 'self-managed') {
-    const detachNotices = attachUpdateSubscribers(
+    const notices = attachUpdateSubscribers(
       bridge,
       addNotice,
       dismissNotice,
@@ -122,10 +131,14 @@ export function installUpdateNoticesBridge(): void {
       setDownloadProgress,
     );
     const stopWatching = watchUpdateActivity(bridge);
-    detach = () => {
-      detachNotices();
-      stopWatching();
+    controller = {
+      requestRelaunch: notices.requestRelaunch,
+      detach() {
+        notices.detach();
+        stopWatching();
+      },
     };
+    notify();
   }
   bridge.state.query().then(
     (snapshot) => {
@@ -145,8 +158,8 @@ export function installUpdateNoticesBridge(): void {
 }
 
 export function resetUpdateNoticesForTests(): void {
-  detach();
-  detach = () => {};
+  controller?.detach();
+  controller = null;
   attached = false;
   updateCheckAnswered();
   notices = [];

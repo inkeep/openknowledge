@@ -356,7 +356,7 @@ test('About shows each step of the update once, from the check to the restart, a
   expect(page.getByText(/^Relaunching to update…/).elements()).toHaveLength(1);
 });
 
-test('with no brain paused, the Updates row offers Relaunch and leaves its progress to the toast', async () => {
+test('with no brain paused, the Updates row offers Restart and leaves its progress to the toast', async () => {
   onTestFinished(resetUpdateNoticesForTests);
   const opened = await openToViewUpdate({
     startTarget: VIEW_UPDATE,
@@ -372,15 +372,17 @@ test('with no brain paused, the Updates row offers Relaunch and leaves its progr
   installUpdateNoticesBridge();
   await expect.poll(() => opened.bridge.requests.checkNowReports).toEqual(['page']);
   act(() => opened.bridge.updateEvents.downloaded({ version: '1.4.0' }));
-  await expect.element(page.getByRole('main').getByText('Version 1.4.0 is ready')).toBeVisible();
+  await expect
+    .element(page.getByRole('main').getByText('v1.4.0 is ready to install'))
+    .toBeVisible();
 
   act(() => opened.bridge.updateEvents.fetchingLatest({ version: '1.4.0' }));
   const progress = page.getByText('Getting the latest version…');
   await expect.element(progress).toBeVisible();
   expect(progress.elements()).toHaveLength(1);
-  expect(page.getByRole('main').getByRole('button', { name: 'Relaunch' }).elements()).toHaveLength(
-    0,
-  );
+  expect(
+    page.getByRole('main').getByRole('button', { name: 'Restart to update' }).elements(),
+  ).toHaveLength(0);
 });
 
 test('a desktop window on /~/account/profile goes Home when its account leaves', async () => {

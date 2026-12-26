@@ -7,13 +7,16 @@ import { BaseToaster } from '@/components/ui/base-toast';
 import { shownNoticeCards } from '@/components/ui/base-toast.test-helper';
 import { queryClient } from '@/lib/data/query-client';
 import { installDesktopBridgeStandIn } from '@/lib/desktop-bridge-stand-in.test-helper';
-import type { OkDesktopBridge } from '@/lib/desktop-bridge-types';
+import type { OkAboutInfo, OkDesktopBridge } from '@/lib/desktop-bridge-types';
 import { requestUpdateCheck, takeUpdateCheckRequest } from '@/lib/update-check-request';
 import { installUpdateNoticesBridge, resetUpdateNoticesForTests } from '@/lib/update-notices-store';
 import { renderWithI18n } from '../../../tests/foundation/render-with-i18n.test-helper';
 import { AboutUpdatesSection } from './AboutUpdatesSection';
 
-function startApp(pausedBrains: () => readonly string[] = () => ['Product Roadmap']) {
+function startApp(
+  pausedBrains: () => readonly string[] = () => ['Product Roadmap'],
+  status?: () => NonNullable<OkAboutInfo['updateStatus']>,
+) {
   const bridge = installDesktopBridgeStandIn({
     windowKind: 'main',
     answers: {
@@ -25,6 +28,7 @@ function startApp(pausedBrains: () => readonly string[] = () => ['Product Roadma
           releasesUrl: 'https://example.test/releases',
           releaseNotesUrl: 'https://example.test/notes',
           updateChecks: 'available',
+          ...(status ? { updateStatus: status() } : {}),
           syncPausedForUpdate: pausedBrains(),
         },
       }),
@@ -138,9 +142,8 @@ test('a downloaded update waits for the person to choose Relaunch, and stays off
     window.dispatchEvent(new Event('focus'));
   });
   await waitFor(() => expect(screen.queryByText(/Sync paused/)).toBeNull());
-  const updates = screen.getByRole('button', { name: 'Check for updates' }).parentElement;
-  if (updates === null) throw new Error('The Updates row has no actions.');
-  await userEvent.click(within(updates).getByRole('button', { name: 'Relaunch' }));
+  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
+  await userEvent.click(screen.getByRole('button', { name: 'Restart to update' }));
   expect(bridge.requests.relaunchNow).toBe(2);
 });
 
@@ -271,7 +274,127 @@ function Settings({ about, open }: { about: OkDesktopBridge; open: boolean }) {
   );
 }
 
-test('a check from Settings goes from asking to Relaunch in its row with no toast, and leaving hands the update to one', async () => {
+test('About shows the background result on open and follows the download without asking for a check', async () => {
+  const lastSuccessfulCheckAt = new Date(Date.now() - 8.5 * 60_000).toISOString();
+  let outcome: NonNullable<OkAboutInfo['updateStatus']>['outcome'] = { kind: 'none-newer' };
+  const bridge = startApp(
+    () => [],
+    () => ({ lastSuccessfulCheckAt, outcome }),
+  );
+  const about = window.okDesktop;
+  if (!about) throw new Error('The stand-in installed no bridge.');
+  renderWithI18n(<Settings about={about} open />);
+  expect(await screen.findByText('You’re up to date')).toBeVisible();
+  expect(await screen.findByText('Last checked 8 minutes ago')).toBeVisible();
+  const button = screen.getByRole('button', { name: 'Check for updates' });
+  button.focus();
+  outcome = { kind: 'downloading', version: '1.4.0', percent: 64 };
+  act(() => bridge.sendAboutChanged());
+  expect(await screen.findByText('Downloading version 1.4.0')).toBeVisible();
+  expect(screen.getByText('64%')).toBeVisible();
+  act(() => bridge.updateEvents.downloadProgress({ version: '1.4.0', percent: 82 }));
+  expect(screen.getByText('82%')).toBeVisible();
+  expect(button).toHaveAttribute('aria-disabled', 'true');
+  outcome = { kind: 'ready', version: '1.4.0' };
+  act(() => bridge.sendAboutChanged());
+  const restart = await screen.findByRole('button', { name: 'Restart to update' });
+  expect(restart).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Check for updates' })).toBeNull();
+  expect(screen.getByRole('status')).toHaveTextContent('v1.4.0 is ready to install');
+  expect(bridge.requests.checkNow).toBe(0);
+  expect(bridge.requests.relaunchNow).toBe(0);
+  act(() => bridge.updateEvents.manualCheck({ phase: 'started' }));
+  expect(restart).toHaveAttribute('aria-disabled', 'true');
+  act(() => restart.click());
+  expect(bridge.requests.relaunchNow).toBe(0);
+  act(() => bridge.updateEvents.manualCheck({ phase: 'settled' }));
+  await userEvent.click(restart);
+  expect(bridge.requests.relaunchNowOptions).toEqual([undefined]);
+  outcome = { kind: 'waiting-for-agents', version: '1.4.0' };
+  act(() => bridge.sendAboutChanged());
+  expect(
+    await screen.findByText('OpenKnowledge 1.4.0 installs when your agents finish.'),
+  ).toBeVisible();
+  expect(screen.queryByRole('link', { name: 'Download' })).toBeNull();
+  expect(restart).toHaveAttribute('aria-disabled', 'true');
+  expect(restart).toHaveAccessibleName('Restart to update');
+  outcome = { kind: 'ready', version: '1.4.0' };
+  act(() => bridge.sendAboutChanged());
+  await waitFor(() => expect(restart).not.toHaveAttribute('aria-disabled'));
+  expect(bridge.requests.relaunchNow).toBe(1);
+});
+
+test.each([false, true])(
+  'the paused notice follows queued installs and recovery with a retained offer: %s',
+  async (retained) => {
+    let outcome: NonNullable<OkAboutInfo['updateStatus']>['outcome'] = {
+      kind: 'waiting-for-agents',
+      version: '1.4.0',
+    };
+    const bridge = startApp(
+      () => ['Product Roadmap'],
+      () => ({ lastSuccessfulCheckAt: null, outcome }),
+    );
+    if (retained) bridge.updateEvents.downloaded({ version: '1.4.0' });
+    const { notice, step } = await openAbout();
+    expect(step).toHaveTextContent('OpenKnowledge 1.4.0 installs when your agents finish.');
+    expect(within(notice).queryByRole('button')).toBeNull();
+    outcome = { kind: 'stopping-agents' };
+    act(() => bridge.sendAboutChanged());
+    expect(await within(notice).findByText('Stopping agents…')).toBeVisible();
+    expect(within(notice).queryByRole('button')).toBeNull();
+    outcome = { kind: 'ready', version: '1.4.0' };
+    act(() =>
+      bridge.updateEvents.relaunchFailed({
+        version: '1.4.0',
+        message: 'could not save the update state',
+      }),
+    );
+    expect(await within(notice).findByRole('button', { name: 'Relaunch' })).toBeEnabled();
+    expect(bridge.requests.relaunchNow).toBe(0);
+  },
+);
+
+test('a replayed notification cannot overrule a snapshot without a staged installer', async () => {
+  const bridge = startApp(
+    () => [],
+    () => ({ lastSuccessfulCheckAt: null, outcome: null }),
+  );
+  const about = window.okDesktop;
+  if (!about) throw new Error('The stand-in installed no bridge.');
+  bridge.updateEvents.downloaded({ version: '1.4.0' });
+  renderWithI18n(<Settings about={about} open />);
+  expect(await screen.findByRole('button', { name: 'Check for updates' })).toBeEnabled();
+  expect(screen.queryByRole('button', { name: 'Restart to update' })).toBeNull();
+});
+
+test('withdrawal discards a restart offered by the snapshot alone', async () => {
+  let outcome: NonNullable<OkAboutInfo['updateStatus']>['outcome'] = {
+    kind: 'ready',
+    version: '1.4.0',
+  };
+  const bridge = startApp(
+    () => [],
+    () => ({ lastSuccessfulCheckAt: null, outcome }),
+  );
+  const about = window.okDesktop;
+  if (!about) throw new Error('The stand-in installed no bridge.');
+  renderWithI18n(<Settings about={about} open />);
+  const restart = await screen.findByRole('button', { name: 'Restart to update' });
+  restart.focus();
+  outcome = null;
+  act(() =>
+    bridge.updateEvents.relaunchFailed({
+      version: '1.4.0',
+      dismissPending: true,
+    }),
+  );
+  const section = within(screen.getByRole('region', { name: 'About & updates' }));
+  expect(await section.findByRole('button', { name: 'Check for updates' })).toHaveFocus();
+  expect(screen.queryByRole('button', { name: 'Restart to update' })).toBeNull();
+});
+
+test('a check from Settings goes from asking to Restart in its row with no toast, and leaving hands the update to one', async () => {
   const bridge = startApp(() => []);
   const about = window.okDesktop;
   if (about === undefined) throw new Error('The stand-in installed no bridge.');
@@ -303,8 +426,8 @@ test('a check from Settings goes from asking to Relaunch in its row with no toas
     });
     bridge.updateEvents.downloaded({ version: '1.4.0' });
   });
-  expect(screen.getByRole('status')).toHaveTextContent('Version 1.4.0 is ready');
-  expect(screen.getByRole('button', { name: 'Relaunch' })).toBeVisible();
+  expect(screen.getByRole('status')).toHaveTextContent('v1.4.0 is ready to install');
+  expect(screen.getByRole('button', { name: 'Restart to update' })).toHaveFocus();
   await act(async () => {});
   expect(toasts()).toEqual([]);
 
@@ -333,9 +456,9 @@ test('Settings alone says a check failed, and Relaunch hands the focus on when a
   expect(toasts()).toEqual([]);
 
   act(() => bridge.updateEvents.downloaded({ version: '1.4.0' }));
-  screen.getByRole('button', { name: 'Relaunch' }).focus();
+  screen.getByRole('button', { name: 'Restart to update' }).focus();
   act(() => bridge.updateEvents.relaunching({ version: '1.4.0' }));
-  expect(screen.queryByRole('button', { name: 'Relaunch' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Restart to update' })).toBeNull();
   expect(check).toHaveFocus();
   await vi.waitFor(() => expect(toasts()).toEqual([expect.stringContaining('Relaunching')]));
 });

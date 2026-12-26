@@ -164,7 +164,7 @@ describe('Cloud update recovery notices', () => {
   test('a refused relaunch remains retryable without recommending a manual restart', async () => {
     const bridge = makeFakeBridge();
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -197,7 +197,7 @@ describe('Cloud update recovery notices', () => {
     async (route) => {
       const bridge = makeFakeBridge();
       const notices = new Map<string, UpdateNotice>();
-      const detach = attachUpdateSubscribers(
+      const { detach } = attachUpdateSubscribers(
         castBridge(bridge),
         (notice) => notices.set(notice.id, notice),
         (id) => notices.delete(id),
@@ -237,7 +237,7 @@ describe('Cloud update recovery notices', () => {
   test('an incomplete drain event uses a stable explanation and omits raw error detail', () => {
     const bridge = makeFakeBridge();
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(castBridge(bridge), (notice) =>
+    const { detach } = attachUpdateSubscribers(castBridge(bridge), (notice) =>
       notices.set(notice.id, notice),
     );
     try {
@@ -270,7 +270,7 @@ describe('attachUpdateSubscribers — registration', () => {
   test('returns a single unsubscribe closure that detaches all eight listeners', () => {
     const bridge = makeFakeBridge();
     const addNotice = vi.fn<(notice: UpdateNotice) => void>(() => {});
-    const unsubscribe = attachUpdateSubscribers(castBridge(bridge), addNotice);
+    const { detach: unsubscribe } = attachUpdateSubscribers(castBridge(bridge), addNotice);
     unsubscribe();
     expect(bridge._downloadedUnsub).toHaveBeenCalledTimes(1);
     expect(bridge._relaunchingUnsub).toHaveBeenCalledTimes(1);
@@ -297,7 +297,12 @@ describe('Notice F — ok:update:manual-check', () => {
     const bridge = makeFakeBridge();
     const addNotice = vi.fn<(notice: UpdateNotice) => void>(() => {});
     const dismissNotice = vi.fn<(id: string) => void>(() => {});
-    const unsubscribe = attachUpdateSubscribers(castBridge(bridge), addNotice, dismissNotice, 15);
+    const { detach: unsubscribe } = attachUpdateSubscribers(
+      castBridge(bridge),
+      addNotice,
+      dismissNotice,
+      15,
+    );
     try {
       bridge._manualCheck?.({ phase: 'started' });
       bridge._manualCheck?.({ phase: 'started' });
@@ -323,7 +328,12 @@ describe('Notice F — ok:update:manual-check', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const bridge = makeFakeBridge();
     const dismissNotice = vi.fn<(id: string) => void>(() => {});
-    const unsubscribe = attachUpdateSubscribers(castBridge(bridge), () => {}, dismissNotice, 15);
+    const { detach: unsubscribe } = attachUpdateSubscribers(
+      castBridge(bridge),
+      () => {},
+      dismissNotice,
+      15,
+    );
     try {
       bridge._manualCheck?.({ phase: 'started' });
       unsubscribe();
@@ -341,7 +351,12 @@ describe('Notice F — ok:update:manual-check', () => {
     const bridge = makeFakeBridge();
     const addNotice = vi.fn<(notice: UpdateNotice) => void>(() => {});
     const dismissNotice = vi.fn<(id: string) => void>(() => {});
-    const unsubscribe = attachUpdateSubscribers(castBridge(bridge), addNotice, dismissNotice, 15);
+    const { detach: unsubscribe } = attachUpdateSubscribers(
+      castBridge(bridge),
+      addNotice,
+      dismissNotice,
+      15,
+    );
     try {
       bridge._manualCheck?.({ phase: 'started' });
       bridge._manualCheck?.({ phase: 'settled' });
@@ -677,7 +692,7 @@ describe('pickActiveNotice', () => {
   test('of several notices at once the more urgent shows first, down to what is new, and then none', () => {
     const bridge = makeFakeBridge();
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -786,7 +801,7 @@ test('the window that asked for a relaunch shows the same as another window thro
   const openWindow = () => {
     const bridge = makeFakeBridge();
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -842,7 +857,7 @@ test('a postponed update retry shows active progress and ignores retained duplic
   const notices = new Map<string, UpdateNotice>();
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -882,7 +897,7 @@ test.each(['refusal', 'rejection'] as const)(
     else
       bridge.update.relaunchNow.mockRejectedValue(new Error('SYNTHETIC-PRIVATE /private/update'));
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -917,7 +932,7 @@ test.each(['refusal', 'rejection'] as const)(
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue({ ok: true, status: 'installing' });
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -952,7 +967,7 @@ test('a withdrawn downloaded update is not restored after relaunch refusal', asy
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -976,7 +991,7 @@ test('a terminal update broadcast supersedes its older request result and leaves
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -1009,7 +1024,7 @@ test.each(['event-first', 'reply-first'] as const)(
       .mockReturnValueOnce(pending.promise)
       .mockReturnValueOnce(retry.promise);
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -1057,7 +1072,7 @@ test('a reply-first not-pending outcome withdraws ready and manual recovery befo
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -1099,7 +1114,7 @@ test('a newer-version retry clears the older manual card during progress and res
   const second = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -1141,7 +1156,7 @@ test.each(['event-first', 'rejection-first'] as const)(
     const pending = Promise.withResolvers<unknown>();
     bridge.update.relaunchNow.mockReturnValue(pending.promise);
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -1180,7 +1195,7 @@ test.each([
   (progress, order) => {
     const bridge = makeFakeBridge();
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -1214,7 +1229,7 @@ test.each(['refusal', 'rejection'] as const)(
       .mockReturnValueOnce(first.promise)
       .mockReturnValueOnce(second.promise);
     const notices = new Map<string, UpdateNotice>();
-    const detach = attachUpdateSubscribers(
+    const { detach } = attachUpdateSubscribers(
       castBridge(bridge),
       (notice) => notices.set(notice.id, notice),
       (id) => notices.delete(id),
@@ -1246,7 +1261,7 @@ test('an installing acknowledgment retains manual recovery for a later generic w
   const reply = Promise.withResolvers<OkUpdateRelaunchResult>();
   bridge.update.relaunchNow.mockReturnValueOnce(reply.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -1273,7 +1288,7 @@ test('explicit withdrawal prevents a late rejection from restoring manual recove
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),
@@ -1299,7 +1314,7 @@ test('a manual install outcome restores recovery and the latest announced offer'
   const pending = Promise.withResolvers<unknown>();
   bridge.update.relaunchNow.mockReturnValue(pending.promise);
   const notices = new Map<string, UpdateNotice>();
-  const detach = attachUpdateSubscribers(
+  const { detach } = attachUpdateSubscribers(
     castBridge(bridge),
     (notice) => notices.set(notice.id, notice),
     (id) => notices.delete(id),

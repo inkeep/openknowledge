@@ -3073,11 +3073,23 @@ export interface OkUpdateCheckNowOptions {
   readonly report?: 'page';
 }
 
+export interface OkUpdateStatus {
+  readonly lastSuccessfulCheckAt: string | null;
+  readonly outcome:
+    | OkUpdateCheckOutcome
+    | { readonly kind: 'waiting-for-agents'; readonly version: string }
+    | { readonly kind: 'stopping-agents' }
+    | { readonly kind: 'getting-latest' }
+    | { readonly kind: 'relaunching' }
+    | null;
+}
+
 export interface OkAboutInfo {
   readonly productName: string;
   readonly version: string;
   readonly releaseNotesUrl: string;
   readonly updateChecks: 'available' | 'unavailable' | 'not-applicable';
+  readonly updateStatus?: OkUpdateStatus;
   readonly syncPausedForUpdate: readonly string[];
 }
 

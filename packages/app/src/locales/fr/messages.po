@@ -8955,6 +8955,9 @@ msgstr "Éléments les plus volumineux"
 msgid "Last activity {lastActivity}"
 msgstr "Dernière activité : {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Dernière vérification : {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Dernier choix préparé confirmé : {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "Indisponible"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Indisponible hors ligne. Le chargement reprendra quand vous vous reconnecterez."
+
+msgid "Not checked yet"
+msgstr "Aucune vérification pour le moment"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Non confirmée : consultez Membres dans les paramètres de votre espace de travail avant d’inviter de nouveau cette adresse."
@@ -13239,6 +13245,9 @@ msgstr "Redémarrer le terminal"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Redémarrez cette session de terminal pour utiliser les outils OpenKnowledge nouvellement installés."
+
+msgid "Restart to update"
+msgstr "Redémarrer pour mettre à jour"
 
 msgid "Restart with this app's version"
 msgstr "Redémarrer avec la version de cette application"
@@ -18577,6 +18586,9 @@ msgstr "Utilisation de ce dossier"
 msgid "Using your sign-in picture"
 msgstr "Votre photo de profil de connexion est utilisée"
 
+msgid "v{0} is ready to install"
+msgstr "La version {0} est prête à être installée"
+
 msgid "Value is required"
 msgstr "Une valeur est obligatoire"
 
@@ -19502,6 +19514,9 @@ msgstr "Vous êtes le seul propriétaire de {0}. Désignez d’abord une autre p
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Vous êtes le seul propriétaire de {brainName}. Désignez d’abord une autre personne comme propriétaire, puis quittez."
+
+msgid "You’re up to date"
+msgstr "Vous avez la dernière version"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Vous avez atteint la limite d’espaces de travail que vous pouvez posséder. Quittez-en ou supprimez-en un d’abord."

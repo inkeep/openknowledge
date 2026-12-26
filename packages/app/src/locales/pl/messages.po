@@ -8955,6 +8955,9 @@ msgstr "Największe elementy"
 msgid "Last activity {lastActivity}"
 msgstr "Ostatnia aktywność {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Ostatnio sprawdzono: {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Ostatni potwierdzony przygotowany wybór: {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "Niedostępne"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Niedostępne w trybie offline. Wczyta się po ponownym połączeniu."
+
+msgid "Not checked yet"
+msgstr "Jeszcze nie sprawdzono"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Nie potwierdzono: sprawdź sekcję „Członkowie” w ustawieniach obszaru roboczego, zanim ponownie zaprosisz ten adres."
@@ -13239,6 +13245,9 @@ msgstr "Uruchom ponownie terminal"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Uruchom ponownie tę sesję terminala, aby korzystać z nowo zainstalowanych narzędzi OpenKnowledge."
+
+msgid "Restart to update"
+msgstr "Uruchom ponownie, aby zaktualizować"
 
 msgid "Restart with this app's version"
 msgstr "Uruchom ponownie z wersją tej aplikacji"
@@ -18577,6 +18586,9 @@ msgstr "Używanie tego folderu"
 msgid "Using your sign-in picture"
 msgstr "Używane jest zdjęcie profilowe z logowania"
 
+msgid "v{0} is ready to install"
+msgstr "Wersja {0} jest gotowa do instalacji"
+
 msgid "Value is required"
 msgstr "Wartość jest wymagana"
 
@@ -19502,6 +19514,9 @@ msgstr "Jesteś jedynym właścicielem {0}. Najpierw nadaj komuś innemu rolę w
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "Jesteś jedynym właścicielem {brainName}. Najpierw nadaj komuś innemu rolę właściciela, a potem wyjdź."
+
+msgid "You’re up to date"
+msgstr "Masz najnowszą wersję"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "Masz już maksymalną liczbę obszarów roboczych na własność. Najpierw opuść lub usuń jeden z nich."

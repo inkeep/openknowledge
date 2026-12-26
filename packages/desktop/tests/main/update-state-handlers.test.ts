@@ -54,7 +54,10 @@ function makeRig(overrides?: {
     },
     getAppVersion: () => '0.83.0-beta.8',
     variant: DESKTOP_VARIANTS.beta,
-    isUpdaterRunning: () => rig.updaterRunning,
+    getUpdateStatus: () =>
+      rig.updaterRunning
+        ? { lastSuccessfulCheckAt: rig.state.lastSuccessfulCheckAt, outcome: null }
+        : undefined,
     brainsPausedForUpdate: () => rig.pausedBrains,
   };
   return rig;
@@ -114,12 +117,18 @@ describe('applyStateQuery', () => {
 
 describe('applyStateQuery about info', () => {
   test('describes the installed build with its variant product name and release notes', async () => {
-    const snapshot = await applyStateQuery(makeRig().deps);
+    const { deps } = makeRig();
+    const updateStatus = {
+      lastSuccessfulCheckAt: '2026-12-26T16:00:00.000Z',
+      outcome: { kind: 'ready', version: '0.83.0-beta.9' },
+    } as const;
+    const snapshot = await applyStateQuery({ ...deps, getUpdateStatus: () => updateStatus });
     expect(snapshot.about).toEqual({
       productName: 'OpenKnowledge Beta',
       version: '0.83.0-beta.8',
       releaseNotesUrl: 'https://github.com/inkeep/openknowledge/releases/tag/v0.83.0-beta.8',
       updateChecks: 'available',
+      updateStatus,
       syncPausedForUpdate: [],
     });
   });

@@ -161,7 +161,11 @@ updates:
   mode: manual
 ```
 
-**Check for updates** still works in manual mode. A download in progress finishes, and macOS can still install an update already handed to the installer. Turning updates back on checks immediately.
+Opening **About & updates** doesn't start a check. It shows when the last successful check ran, if known. After a restart or two hours without a fresh check, you may see only the time, not an up-to-date message.
+
+Choose **Check for updates** to check now. In manual mode, choose **Download** if a newer version is available. When an installer is ready, the row shows its version and **Restart to update** instead. If sync is paused for an update, choose **Relaunch** in the notice.
+
+Switching to manual mode lets a download in progress finish, and macOS can still install an update already handed to the installer. Turning updates back on checks immediately.
 
 Automatic updates pause if the settings file is unreadable. Installation waits if sync can't stop safely. See [Quit postponed](../app/folder-sync.mdx#quit-postponed).
 

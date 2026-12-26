@@ -1,4 +1,4 @@
-import type { OkStateSnapshot } from '@inkeep/openknowledge-core/desktop-bridge';
+import type { OkStateSnapshot, OkUpdateStatus } from '@inkeep/openknowledge-core/desktop-bridge';
 import { buildAboutInfo } from './about-info.ts';
 import { type AppState, emptyState, type SchemaIncompatibilityDiagnostic } from './state-store.ts';
 
@@ -11,7 +11,7 @@ export interface UpdateStateHandlerDeps {
   getAppVersion: () => string;
   variant: { readonly productName: string };
   updateEligibility?: 'vendor' | 'self-managed';
-  isUpdaterRunning: () => boolean;
+  getUpdateStatus: () => OkUpdateStatus | undefined;
   brainsPausedForUpdate: () => readonly string[];
 }
 
@@ -37,7 +37,7 @@ export async function applyStateQuery(
       version: deps.getAppVersion(),
       variant: deps.variant,
       updateEligibility: deps.updateEligibility,
-      updateChecksAvailable: deps.updateEligibility !== 'self-managed' && deps.isUpdaterRunning(),
+      updateStatus: deps.updateEligibility === 'self-managed' ? undefined : deps.getUpdateStatus(),
       syncPausedForUpdate: deps.brainsPausedForUpdate(),
     }),
   };

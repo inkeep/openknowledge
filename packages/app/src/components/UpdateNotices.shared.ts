@@ -84,6 +84,8 @@ export function checkAnswerBody(answer: UpdateCheckAnswer): MessageDescriptor {
 
 export const gettingLatestBody = msg`Getting the latest version…`;
 
+export const stoppingAgentsBody = msg`Stopping agents…`;
+
 export const relaunchingBody = msg`Relaunching to update…`;
 
 export const relaunchingDescription = msg`This can take a minute or two.`;
@@ -205,7 +207,7 @@ export function attachUpdateSubscribers(
   manualCheckAutoDismissMs: number = MANUAL_CHECK_AUTO_DISMISS_MS,
   onReadyUpdate: (ready: ReadyUpdate | null) => void = () => {},
   onDownloadProgress: (progress: DownloadProgress | null) => void = () => {},
-): () => void {
+): { detach: () => void; requestRelaunch: (version: string) => void } {
   const unsubscribers: Array<() => void> = [];
   let relaunchPending: { recovery: InstallFailureRecovery | undefined } | null = null;
   let downloadedVersion: string | null | undefined;
@@ -354,7 +356,7 @@ export function attachUpdateSubscribers(
       forgetClosedWait();
       addNotice({
         id: waitingNoticeId,
-        body: msg`Stopping agents…`,
+        body: stoppingAgentsBody,
         priority: PRIORITY_WAITING_FOR_AGENTS,
         dismissible: false,
       });
@@ -777,12 +779,13 @@ export function attachUpdateSubscribers(
     }),
   );
 
-  return () => {
+  const detach = () => {
     relaunchPending = null;
     manualRecovery = undefined;
     for (const off of unsubscribers) off();
     if (manualCheckAutoDismissTimer !== null) clearTimeout(manualCheckAutoDismissTimer);
   };
+  return { detach, requestRelaunch };
 }
 
 type SchemaIncompatibilityDiagnostic = NonNullable<

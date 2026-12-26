@@ -37,7 +37,10 @@ export function requiredUpdateDesktop(
           version: installation.version,
           variant,
           updateEligibility: edition === 'oss' ? 'self-managed' : 'vendor',
-          updateChecksAvailable: updateChecks === 'available',
+          updateStatus:
+            updateChecks === 'available'
+              ? { lastSuccessfulCheckAt: null, outcome: null }
+              : undefined,
           syncPausedForUpdate: [],
         }),
       }),

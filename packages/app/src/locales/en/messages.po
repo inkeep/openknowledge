@@ -8955,6 +8955,9 @@ msgstr "Largest items"
 msgid "Last activity {lastActivity}"
 msgstr "Last activity {lastActivity}"
 
+msgid "Last checked {when}"
+msgstr "Last checked {when}"
+
 msgid "Last confirmed staged choice: {stagedLabel}."
 msgstr "Last confirmed staged choice: {stagedLabel}."
 
@@ -10661,6 +10664,9 @@ msgstr "Not available"
 
 msgid "Not available offline. This will load when you reconnect."
 msgstr "Not available offline. This will load when you reconnect."
+
+msgid "Not checked yet"
+msgstr "Not checked yet"
 
 msgid "Not confirmed: check Members in your workspace settings before you invite this address again."
 msgstr "Not confirmed: check Members in your workspace settings before you invite this address again."
@@ -13239,6 +13245,9 @@ msgstr "Restart terminal"
 
 msgid "Restart this terminal session to use the newly installed OpenKnowledge tools."
 msgstr "Restart this terminal session to use the newly installed OpenKnowledge tools."
+
+msgid "Restart to update"
+msgstr "Restart to update"
 
 msgid "Restart with this app's version"
 msgstr "Restart with this app's version"
@@ -18577,6 +18586,9 @@ msgstr "Using this folder"
 msgid "Using your sign-in picture"
 msgstr "Using your sign-in picture"
 
+msgid "v{0} is ready to install"
+msgstr "v{0} is ready to install"
+
 msgid "Value is required"
 msgstr "Value is required"
 
@@ -19502,6 +19514,9 @@ msgstr "You're the only Owner of {0}. Make someone else an Owner first, then lea
 
 msgid "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
 msgstr "You're the only Owner of {brainName}. Make someone else an Owner first, then leave."
+
+msgid "You’re up to date"
+msgstr "You’re up to date"
 
 msgid "You've reached the limit for workspaces you can own. Leave or delete one first."
 msgstr "You've reached the limit for workspaces you can own. Leave or delete one first."

@@ -63,6 +63,7 @@ import {
   emptyState,
   evaluateSchemaCompatibility,
   MAX_SUPPORTED_SCHEMA_VERSION,
+  parseAppState,
   type UpdateChannel,
 } from '../../src/main/state-store.ts';
 import { AGENT_HOLD_FIRST_REPORT_MS, createAgentHold } from '../../src/main/update-agent-hold.ts';
@@ -121,10 +122,17 @@ async function followDeviceSettings(
       endpointChanged();
     },
     async setMode(value: 'automatic' | 'manual') {
-      await client.device.settings.update({ set: { 'updates.mode': value } });
-      await expect
-        .poll(() => device.settings.read('updates.mode').answeredEntry?.value)
-        .toBe(value);
+      const received = Promise.withResolvers<void>();
+      const stop = device.settings.subscribe('updates.mode', (reading) => {
+        if (reading.answeredEntry?.value === value) received.resolve();
+      });
+      try {
+        await client.device.settings.update({ set: { 'updates.mode': value } });
+        if (device.settings.read('updates.mode').answeredEntry?.value !== value)
+          await received.promise;
+      } finally {
+        stop();
+      }
     },
   };
 }
@@ -301,6 +309,7 @@ function makeRig(
     quit?: Parameters<typeof startAutoUpdater>[0]['quit'];
     random?: () => number;
     nowAt?: Date;
+    onUpdateStatusChanged?: () => void;
     stagedInSession?: string;
     agentHost?: FakeAgentHost;
     hasMcpEntry?: () => boolean;
@@ -337,6 +346,7 @@ function makeRig(
     quit,
     random = () => 0,
     nowAt,
+    onUpdateStatusChanged,
     stagedInSession,
     agentHost,
     hasMcpEntry,
@@ -411,6 +421,7 @@ function makeRig(
     nativeUpdater: rig.native,
     clock: rig.clock,
     now: () => rig.now,
+    ...(onUpdateStatusChanged && { onUpdateStatusChanged }),
     random,
     ...(agentHost === undefined
       ? {}
@@ -1872,16 +1883,41 @@ describe('error routing (AC3, D5)', () => {
 });
 
 describe('stuck-hint logic (AC17, D12)', () => {
-  test('update-not-available updates lastSuccessfulCheckAt', () => {
-    const { rig } = makeRig();
+  test('About distinguishes a previous check from a live result, and a failure keeps the last successful time', async () => {
+    const prior = '2026-01-01T00:00:00.000Z';
+    const onUpdateStatusChanged = vi.fn();
+    const { rig, handle } = makeRig({ lastSuccessfulCheckAt: prior, onUpdateStatusChanged });
+    expect(handle.getUpdateStatus()).toEqual({ lastSuccessfulCheckAt: prior, outcome: null });
     rig.updater.emit('update-not-available', { version: '0.3.1' });
     expect(rig.state.lastSuccessfulCheckAt).toBe(rig.now.toISOString());
+    expect(handle.getUpdateStatus()).toEqual({
+      lastSuccessfulCheckAt: rig.now.toISOString(),
+      outcome: { kind: 'none-newer' },
+    });
+    rig.updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'));
+    await Promise.resolve();
+    expect(onUpdateStatusChanged).toHaveBeenCalledTimes(2);
+    expect(handle.getUpdateStatus()).toEqual({
+      lastSuccessfulCheckAt: rig.now.toISOString(),
+      outcome: { kind: 'failed', reason: 'offline' },
+    });
   });
 
-  test('update-available also counts as a successful check', () => {
-    const { rig } = makeRig();
+  test('About reports the offered version without promising a restart until staging finishes', async () => {
+    const onUpdateStatusChanged = vi.fn();
+    const { rig, handle } = makeRig({ onUpdateStatusChanged });
     rig.updater.emit('update-available', { version: '0.3.2' });
+    await Promise.resolve();
+    expect(onUpdateStatusChanged).toHaveBeenCalledTimes(1);
     expect(rig.state.lastSuccessfulCheckAt).toBe(rig.now.toISOString());
+    expect(handle.getUpdateStatus().outcome).toMatchObject({
+      kind: 'downloading',
+      version: '0.3.2',
+    });
+    rig.updater.emit('update-downloaded', { version: '0.3.2' });
+    await Promise.resolve();
+    expect(onUpdateStatusChanged).toHaveBeenCalledTimes(2);
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
   });
 
   test('error does NOT update lastSuccessfulCheckAt', () => {
@@ -4635,6 +4671,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
         showCheckNowResult,
       });
       await Promise.resolve();
+      rig.updater.emit('update-not-available', { version: '0.4.0' });
       rig.updater.checkForUpdates.mockClear();
       const retry = Promise.withResolvers<undefined>();
       const proxyError = Object.assign(new Error('proxy channel missing'), {
@@ -4737,6 +4774,7 @@ describe('check-now → showCheckNowResult feedback dispatch', () => {
         });
       }
       if (outcome === 'reject') {
+        expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'failed', reason: 'other' });
         expect(rig.logger.warn).toHaveBeenCalledWith('post-fallback checkForUpdates rejected', {
           code: retryError.code,
           err: retryError,
@@ -5311,9 +5349,33 @@ describe('a download that fails after the menu check said "available"', () => {
     expect(showCheckNowResult.mock.calls).toEqual([[offered], [downloadFailed]]);
   });
 
-  test('a launch or periodic download failure stays log-only', async () => {
+  test('an overlapping feed failure does not end a running download', async () => {
+    const { rig, handle } = makeRig();
+    await settleLaunchCheck();
+    const download = Promise.withResolvers<string[]>();
+    rig.updater.downloadUpdate.mockReturnValue(download.promise);
+    rig.updater.emit('update-available', { version: '0.3.2' });
+    const check = Promise.withResolvers<unknown>();
+    rig.updater.checkForUpdates.mockReturnValue(check.promise);
+    const checking = handle.checkForUpdatesNow();
+    const error = new Error('net::ERR_INTERNET_DISCONNECTED');
+    rig.updater.emit('error', error);
+    check.reject(error);
+    await expect(checking).rejects.toBe(error);
+    rig.updater.emit('download-progress', { percent: 67 });
+    expect(handle.getUpdateStatus().outcome).toEqual({
+      kind: 'downloading',
+      version: '0.3.2',
+      percent: 67,
+    });
+    rig.updater.emit('update-downloaded', { version: '0.3.2' });
+    download.resolve(['installer']);
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
+  });
+
+  test('a background download failure stays out of dialogs but remains visible in About', async () => {
     const showCheckNowResult = vi.fn<CheckNowObserver>();
-    const { rig } = makeRig({
+    const { rig, handle } = makeRig({
       appVersion: '0.4.0',
       proxyFeed: { base: PROXY_BASE, channels: new Set(['latest']) },
       showCheckNowResult,
@@ -5325,6 +5387,7 @@ describe('a download that fails after the menu check said "available"', () => {
     rig.updater.emit('update-available', { version: '0.5.0' });
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(rig.updater.downloadUpdate).toHaveBeenCalledTimes(1);
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'failed', reason: 'download-failed' });
     expect(showCheckNowResult).not.toHaveBeenCalled();
     expect(rig.dispatches).not.toContain('check-now-download-failed-shown');
   });
@@ -5556,15 +5619,17 @@ describe('a manual check whose result goes to the page that asked', () => {
   });
 
   test('the page hears that an updater stuck on an earlier check needs a restart', () => {
-    const { rig, dialog } = pageRig({
+    const { rig, handle, dialog } = pageRig({
       updaterSetup: (updater) => {
         updater.checkForUpdates = vi.fn(() => new Promise(() => {}));
       },
     });
     rig.now = new Date(rig.now.getTime() + UPDATE_CHECK_DEADLINE_MS);
     fireTimerFor(rig.clock, UPDATE_CHECK_DEADLINE_MS);
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'failed', reason: 'timed-out' });
     rig.ipc.invoke('ok:update:dispatch', CHECK_FOR_PAGE);
     expect(settledOutcomes(rig)).toEqual([{ kind: 'failed', reason: 'restart-needed' }]);
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'failed', reason: 'restart-needed' });
     expect(dialog).not.toHaveBeenCalled();
   });
 
@@ -7862,6 +7927,17 @@ describe('click-gated freshness check', () => {
     expect(rig.updater.quitAndInstall).toHaveBeenCalledTimes(1);
   });
 
+  test('darwin: a saved version in manual mode is not ready until this session stages it', () => {
+    const { rig, handle } = makeRig({
+      platform: 'darwin',
+      versionPendingInstall: '0.3.2',
+      deviceFile: 'updates: {mode: manual}',
+    });
+    expect(handle.getUpdateStatus().outcome).toBeNull();
+    rig.updater.emit('update-downloaded', { version: '0.3.2' });
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
+  });
+
   test('darwin: a pending build this session never staged is dropped, not handed to quitAndInstall', async () => {
     const { rig } = makeRig({
       versionPendingInstall: '0.78.0-cloud.3',
@@ -8076,6 +8152,7 @@ describe('post-update quiet window', () => {
     expect(rig.dispatches).toContain('toast-a-deferred-post-update-quiet' as DispatchKind);
     expect(rig.state.versionPendingInstall).toBe('0.3.2');
     expect(handle.getPendingUpdate()).toBeNull();
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'ready', version: '0.3.2' });
 
     fireTimerFor(rig.clock, POST_UPDATE_QUIET_MS);
 
@@ -9070,7 +9147,12 @@ describe('device update setting', () => {
     await expect
       .poll(() => rig.device.settings.read('updates.mode').answeredEntry?.value)
       .toBe('manual');
-    expect(rig.state).toEqual({ ...history, lastSuccessfulCheckAt: null, stuckHintShown: false });
+    expect(rig.state).toEqual({
+      ...history,
+      lastUpdateCheckAt: history.lastSuccessfulCheckAt,
+      lastSuccessfulCheckAt: null,
+      stuckHintShown: false,
+    });
     for (const win of rig.windows) {
       expect(downloadedSends(win)).toEqual([{ version: '0.3.2' }, { version: null }]);
     }
@@ -9330,11 +9412,33 @@ describe('device update setting', () => {
     expect(rig.dispatches).toContain('skipped-updates-off' as DispatchKind);
   });
 
-  test('a check that succeeds after the switch to off records no check time', async () => {
+  test('a manual check survives restart without arming a stuck warning when automatic checks resume', async () => {
     const { rig } = makeRig({ deviceFile: 'updates: {mode: manual}' });
     await rig.ipc.invoke('ok:update:dispatch', { kind: 'check-now' });
     rig.updater.emit('update-not-available', { version: '0.3.1' });
     expect(rig.state.lastSuccessfulCheckAt).toBeNull();
+    const restarted = makeRig({
+      ...parseAppState(rig.state),
+      deviceFile: 'updates: {mode: manual}',
+      nowAt: new Date(rig.now.getTime() + STUCK_HINT_THRESHOLD_MS + 1),
+    });
+    expect(restarted.handle.getUpdateStatus()).toEqual({
+      lastSuccessfulCheckAt: rig.now.toISOString(),
+      outcome: null,
+    });
+    await restarted.rig.changeMode('automatic');
+    restarted.rig.updater.emit('error', new Error('net::ERR_INTERNET_DISCONNECTED'));
+    expect(restarted.rig.state.stuckHintShown).toBe(false);
+    restarted.rig.updater.emit('update-not-available', { version: '0.3.1' });
+    await restarted.rig.changeMode('manual');
+    const reopened = makeRig({
+      ...parseAppState(restarted.rig.state),
+      deviceFile: 'updates: {mode: manual}',
+    });
+    expect(reopened.handle.getUpdateStatus().lastSuccessfulCheckAt).toBe(
+      restarted.rig.now.toISOString(),
+    );
+    expect(reopened.rig.state.lastSuccessfulCheckAt).toBeNull();
   });
 
   test('darwin: a build downloaded while off is offered as soon as updates come back on', async () => {
@@ -9956,7 +10060,7 @@ describe('relaunch waits for working agent chats', () => {
   test('a manual check while the relaunch waits on a working chat says it is waiting for agents, not restarting', async () => {
     const showCheckNowResult = vi.fn<CheckNowObserver>();
     const host = fakeAgentHost();
-    const { rig } = makeRig({
+    const { rig, handle } = makeRig({
       appVersion: '0.3.1',
       versionPendingInstall: null,
       showCheckNowResult,
@@ -9975,6 +10079,10 @@ describe('relaunch waits for working agent chats', () => {
       currentVersion: '0.3.1',
       stagedVersion: '0.3.2',
       relaunch: 'waiting-for-agents',
+    });
+    expect(handle.getUpdateStatus().outcome).toEqual({
+      kind: 'waiting-for-agents',
+      version: '0.3.2',
     });
     expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
   });
@@ -10010,12 +10118,18 @@ describe('relaunch waits for working agent chats', () => {
 
   test('cancel returns to the ready card, opens the gate and never installs', async () => {
     const host = fakeAgentHost();
+    const changed = vi.fn();
     const { rig, handle } = makeRig({
+      onUpdateStatusChanged: changed,
       versionPendingInstall: '0.3.2',
       stagedInSession: '0.3.2',
       agentHost: host,
     });
+    await settleLaunchCheck();
+    changed.mockImplementation(() => handle.getUpdateStatus().outcome?.kind);
     await waitingFor(rig, host);
+    expect(changed).toHaveReturnedWith('waiting-for-agents');
+    changed.mockClear();
     rig.captured.length = 0;
     await expect(
       rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' }),
@@ -10023,6 +10137,7 @@ describe('relaunch waits for working agent chats', () => {
     expect(host.requests).toEqual(['wait', 'release']);
     await expect.poll(() => downloadedSends(rig.captured)).toEqual([{ version: '0.3.2' }]);
     expect(waitingSends(rig.captured)).toEqual([{ version: '0.3.2', phase: 'ended', chats: [] }]);
+    expect(changed).toHaveReturnedWith('ready');
     expect(handle.getWaitingForAgents()).toBeNull();
     expect(handle.getPendingUpdate()).toEqual({ version: '0.3.2' });
     host.reply({ kind: 'ready' });
@@ -10038,7 +10153,7 @@ describe('relaunch waits for working agent chats', () => {
 
   test('Relaunch now while waiting stops the chats, shows the stopping phase and installs once they stopped', async () => {
     const host = fakeAgentHost();
-    const { rig } = makeRig({
+    const { rig, handle } = makeRig({
       versionPendingInstall: '0.3.2',
       stagedInSession: '0.3.2',
       agentHost: host,
@@ -10052,6 +10167,7 @@ describe('relaunch waits for working agent chats', () => {
     await expect
       .poll(() => waitingSends(rig.captured).at(-1))
       .toEqual({ version: '0.3.2', phase: 'stopping', chats: [] });
+    expect(handle.getUpdateStatus().outcome).toEqual({ kind: 'stopping-agents' });
     expect(rig.updater.quitAndInstall).not.toHaveBeenCalled();
     await expect(
       rig.ipc.invoke('ok:update:dispatch', { kind: 'relaunch-cancel' }),
@@ -10072,6 +10188,10 @@ describe('relaunch waits for working agent chats', () => {
     await waitingFor(rig, host);
     host.reply({ kind: 'ready' });
     await expect.poll(() => rig.dispatches).toContain('relaunch-awaited-in-flight-staging');
+    expect(handle.getUpdateStatus().outcome).toMatchObject({
+      kind: 'downloading',
+      version: '0.3.3',
+    });
     const channels = rig.captured.map((c) => c.channel);
     expect(waitingSends(rig.captured).at(-1)).toEqual({
       version: '0.3.2',

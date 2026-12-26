@@ -53,6 +53,7 @@ export function watchDesktopAbout(bridge: OkDesktopBridge, watch: DesktopAboutWa
     read();
   });
   const unsubscribeAboutChanged = bridge.onAboutChanged(read);
+  const unsubscribeRelaunch = watch.onManualCheck && bridge.onUpdateRelaunchFailed(read);
   return () => {
     cancelled = true;
     clearTimeout(timer);
@@ -60,6 +61,7 @@ export function watchDesktopAbout(bridge: OkDesktopBridge, watch: DesktopAboutWa
     document.removeEventListener('visibilitychange', readWhenVisible);
     unsubscribeManualCheck();
     unsubscribeAboutChanged();
+    unsubscribeRelaunch?.();
   };
 }
 
