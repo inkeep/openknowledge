@@ -6,8 +6,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const FLOOR = { GLIBC: '2.31', GLIBCXX: '3.4.28' };
-const MANYLINUX_ARCH = { x64: 'x86_64', arm64: 'aarch64' };
-const NODE_ARCH = { x64: 'x64', arm64: 'arm64' };
+const FLOOR_IMAGES = {
+  x64: 'quay.io/pypa/manylinux_2_28_x86_64:2026.12.24-1@sha256:bebc4d849e2a03ded5255f6ab2bc20accf34e892eb2f2e5d9d8341acf8836058',
+  arm64:
+    'quay.io/pypa/manylinux_2_28_aarch64:2026.12.24-1@sha256:d2196af56918e44fe6bac0940fd5b8eeb5ca320fa0e451b1eb314780f7516ace',
+};
 
 if (process.platform !== 'linux') {
   throw new Error('The glibc-floor SQLite build only applies to Linux packaging hosts');
@@ -25,15 +28,10 @@ const runtime = JSON.parse(
   }),
 );
 const arch = process.arch;
-const manylinuxArch = MANYLINUX_ARCH[arch];
-const nodeArch = NODE_ARCH[arch];
-if (manylinuxArch === undefined || nodeArch === undefined) {
+const floorImage = FLOOR_IMAGES[arch];
+if (floorImage === undefined) {
   throw new Error(`No glibc-floor build image for linux-${arch}`);
 }
-const FLOOR_IMAGE =
-  process.env.OK_SQLITE_FLOOR_IMAGE ?? `quay.io/pypa/manylinux_2_28_${manylinuxArch}`;
-const nodeVersion = readFileSync(join(workspaceRoot, '.node-version'), 'utf8').trim();
-const nodeDist = `node-v${nodeVersion}-linux-${nodeArch}`;
 const destination = join(storageRoot, 'native', `linux-${arch}-electron-${runtime.modules}`);
 
 const docker = spawnSync('docker', ['version', '--format', '{{.Server.Version}}'], {
@@ -48,13 +46,11 @@ if (docker.status !== 0) {
 const { uid, gid } = userInfo();
 const script = [
   'set -eu',
-  `curl -fsSL https://nodejs.org/dist/v${nodeVersion}/${nodeDist}.tar.xz | tar -xJ -C /opt`,
-  `export PATH=/opt/${nodeDist}/bin:$PATH`,
   `node scripts/build-native.mjs --runtime=electron --target=${runtime.electron} --abi=${runtime.modules} --arch=${arch}`,
   `chown -R ${uid}:${gid} native`,
 ].join(' && ');
 console.log(
-  `[sqlite-floor] building linux-${arch} Electron ${runtime.electron} binding in ${FLOOR_IMAGE}`,
+  `[sqlite-floor] building linux-${arch} Electron ${runtime.electron} binding in ${floorImage}`,
 );
 execFileSync(
   'docker',
@@ -63,9 +59,11 @@ execFileSync(
     '--rm',
     '-v',
     `${workspaceRoot}:/workspace`,
+    '-v',
+    `${process.execPath}:/usr/local/bin/node:ro`,
     '-w',
     '/workspace/packages/sqlite-storage',
-    FLOOR_IMAGE,
+    floorImage,
     'sh',
     '-c',
     script,
@@ -90,7 +88,7 @@ for (const [family, ceiling] of Object.entries(FLOOR)) {
   const seen = required.get(family);
   if (seen !== undefined && compareVersions(seen, ceiling) > 0) {
     throw new Error(
-      `${binary} requires ${family}_${seen}, above the ${family}_${ceiling} floor; ${FLOOR_IMAGE} no longer matches the packaged app's floor`,
+      `${binary} requires ${family}_${seen}, above the ${family}_${ceiling} floor; ${floorImage} no longer matches the packaged app's floor`,
     );
   }
 }
