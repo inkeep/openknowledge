@@ -41,6 +41,7 @@
     },
     "@inkeep/openknowledge-core#generate:openapi-modules": {
       "cache": false,
+      "outputs": ["src/public-api-openapi.generated.ts", "src/local-api-openapi.generated.ts"],
       "inputs": [
         "package.json",
         "scripts/generate-openapi-modules.ts",
@@ -325,6 +326,7 @@
       ]
     },
     "@inkeep/openknowledge-core#check:dts": {
+      "command": ["pnpm", "run", "check:dts:prepared"],
       "dependsOn": ["build"],
       "inputs": ["tsconfig.json", "tsconfig.check.json", "tests/contract/subpath-types/consumer.ts"]
     },
@@ -367,15 +369,48 @@
         "NEXT_PRIVATE_OUTPUT_TRACE_ROOT"
       ]
     },
+    "test-inputs": {
+      "dependsOn": ["^test-inputs"]
+    },
+    "@inkeep/openknowledge-core#test-inputs": {
+      "dependsOn": ["generate:openapi-modules"]
+    },
+    "prepare-tests": {
+      "dependsOn": ["^test-inputs"]
+    },
+    "@inkeep/openknowledge-app#prepare-tests": {
+      "dependsOn": ["^test-inputs", "@inkeep/openknowledge-native-config#build"]
+    },
+    "@inkeep/openknowledge-node-sqlite-host#prepare-tests": {
+      "dependsOn": ["^test-inputs", "@inkeep/openknowledge-native-config#build"]
+    },
+    "@inkeep/openknowledge-local-brain#prepare-tests": {
+      "dependsOn": ["^build"]
+    },
+    "@inkeep/openknowledge-daemon#prepare-tests": {
+      "dependsOn": ["^test-inputs", "@inkeep/openknowledge-native-config#build"]
+    },
+    "@inkeep/openknowledge-core#prepare-tests": {
+      "dependsOn": ["generate:openapi-modules"]
+    },
+    "@inkeep/openknowledge-native-config#prepare-tests": {
+      "dependsOn": ["build"]
+    },
+    "@inkeep/openknowledge#prepare-tests": {
+      "dependsOn": ["build"]
+    },
+    "@inkeep/open-knowledge-desktop#prepare-tests": {
+      "dependsOn": ["@inkeep/openknowledge#build"]
+    },
     "test": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/test-support/**"],
       "outputs": ["test-results/vitest-test.json", "test-results/vitest-test.provenance.json"]
     },
     "@inkeep/openknowledge-docs#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build", "build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -394,7 +429,7 @@
     },
     "@inkeep/openknowledge-server#test": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -414,7 +449,7 @@
     },
     "@inkeep/openknowledge-server#test:shard1": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -437,7 +472,7 @@
     },
     "@inkeep/openknowledge-server#test:shard2": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -460,7 +495,7 @@
     },
     "@inkeep/openknowledge-server#test:shard3": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -483,7 +518,7 @@
     },
     "@inkeep/openknowledge-server#test:shard4": {
       "passThroughEnv": ["OK_TEST_WATCHDOG_FILE_EVENTS"],
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
@@ -726,7 +761,7 @@
       ]
     },
     "test:conversion": {
-      "dependsOn": ["^build"],
+      "dependsOn": ["prepare-tests"],
       "cache": true,
       "inputs": [
         "$TURBO_DEFAULT$",
