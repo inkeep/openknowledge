@@ -1,8 +1,19 @@
 #!/usr/bin/env node
 
 import { AssertionError } from 'node:assert';
-import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { hash } from 'node:crypto';
+import {
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -25,21 +36,103 @@ export function resolveBuildArgs({ platform, arch, release }) {
   return args;
 }
 
+const root = fileURLToPath(new URL('../', import.meta.url));
+const outputs = ['index.js', 'native-config.linux-x64-gnu.node'];
+
+function buildKey(args, cliManifest) {
+  const { version } = JSON.parse(readFileSync(cliManifest, 'utf8'));
+  const { inputs } = JSON.parse(readFileSync(join(root, 'turbo.json'), 'utf8')).tasks.build;
+  const files = [];
+  function collect(path) {
+    const entry = statSync(join(root, path), { throwIfNoEntry: false });
+    if (!entry) return;
+    if (entry.isDirectory()) {
+      for (const name of readdirSync(join(root, path)).sort()) collect(join(path, name));
+    } else {
+      files.push([path, hash('sha256', readFileSync(join(root, path)))]);
+    }
+  }
+  for (const input of ['turbo.json', ...inputs]) {
+    const path = input.replace(/^\$TURBO_ROOT\$\//, '../../').replace(/\/\*\*(?:\/\*\.rs)?$/, '');
+    if (!/^[a-zA-Z0-9._/-]+$/.test(path))
+      throw new Error(`Unsupported native build input: ${input}`);
+    collect(path);
+  }
+  return hash('sha256', JSON.stringify([args, version, process.env.HOME, files]));
+}
+
+function checksum(directory, key) {
+  const digests = outputs.map((file) => hash('sha256', readFileSync(join(directory, file))));
+  return hash('sha256', JSON.stringify([key, ...digests]));
+}
+
+function probe(directory) {
+  execFileSync(
+    process.execPath,
+    [
+      '-e',
+      "if (JSON.parse(require('./index.js').parseTomlToJson('probe = 1')).probe !== 1) throw Error('TOML probe failed')",
+    ],
+    { cwd: directory, env: {}, timeout: 10_000, killSignal: 'SIGKILL' },
+  );
+}
+
+function copyPrebuild(directory, key, output) {
+  for (const file of outputs) copyFileSync(join(directory, key, file), join(output, file));
+  if (checksum(output, key) !== readFileSync(join(directory, key, 'sha256'), 'utf8')) {
+    throw new Error('checksum mismatch');
+  }
+  probe(output);
+  for (const file of outputs) renameSync(join(output, file), join(root, file));
+}
+
 function run() {
-  const root = fileURLToPath(new URL('../', import.meta.url));
   const require = createRequire(import.meta.url);
-  const cliPath = join(dirname(require.resolve('@napi-rs/cli/package.json')), 'dist', 'cli.js');
+  const cliManifest = require.resolve('@napi-rs/cli/package.json');
+  const cliPath = join(dirname(cliManifest), 'dist', 'cli.js');
   const args = resolveBuildArgs({
     platform: process.platform,
     arch: process.arch,
     release: process.argv.includes('--release'),
   });
-  mkdirSync(join(root, 'target'), { recursive: true });
-  const output = mkdtempSync(join(root, 'target', 'declarations-'));
+  const directory = process.env.OK_NATIVE_CONFIG_PREBUILDS;
+  const save = process.argv.includes('--save-prebuild');
+  const copyOnly = process.argv.includes('--copy-only');
+  const writeTypes = process.argv.includes('--write-types');
+  const eligible =
+    directory && process.platform === 'linux' && process.arch === 'x64' && !writeTypes;
+  const key = eligible && buildKey(args, cliManifest);
+  if (save && !key)
+    throw new Error('Saving a prebuild requires a Linux x64 build and OK_NATIVE_CONFIG_PREBUILDS');
+  const parent = save ? directory : join(root, 'target');
+  mkdirSync(parent, { recursive: true });
+  const output = mkdtempSync(join(parent, 'build-'));
   try {
+    if (key && !save) {
+      try {
+        copyPrebuild(directory, key, output);
+        process.stdout.write(`native-config: copied prebuild ${key}\n`);
+        return;
+      } catch (error) {
+        if (!copyOnly) {
+          const reason = error.code === 'ENOENT' ? 'missing' : error.message.split('\n')[0];
+          process.stdout.write(`native-config: compiling, no usable prebuild ${key} (${reason})\n`);
+        }
+      }
+    }
+    if (copyOnly) {
+      if (!directory) {
+        process.stdout.write('native-config: compiling, no prebuild directory on this runner\n');
+      }
+      process.exitCode = 1;
+      return;
+    }
     const generatedPath = join(output, 'index.d.ts');
-    args.push('--dts', relative(root, generatedPath));
-    const result = spawnSync(process.execPath, [cliPath, ...args], { cwd: root, stdio: 'inherit' });
+    const destination = save ? ['--output-dir', output] : ['--dts', relative(root, generatedPath)];
+    const result = spawnSync(process.execPath, [cliPath, ...args, ...destination], {
+      cwd: root,
+      stdio: 'inherit',
+    });
     if (result.error != null) throw result.error;
     if (result.signal != null) throw new Error(`napi build terminated by ${result.signal}`);
     process.exitCode = result.status ?? 1;
@@ -51,7 +144,7 @@ function run() {
       process.exitCode = 77;
       return;
     }
-    if (process.argv.includes('--write-types')) {
+    if (writeTypes) {
       renameSync(generatedPath, join(root, 'index.d.ts'));
       process.stdout.write(`Generated index.d.ts (${generated.length} bytes).\n`);
       return;
@@ -73,6 +166,14 @@ function run() {
       );
       process.exitCode = 1;
     } else {
+      if (save) {
+        if (buildKey(args, cliManifest) !== key) throw new Error('Build inputs changed');
+        rmSync(generatedPath);
+        writeFileSync(join(output, 'sha256'), checksum(output, key));
+        probe(output);
+        renameSync(output, join(directory, key));
+        process.stdout.write(`native-config: saved prebuild ${key}\n`);
+      }
       process.stdout.write(
         `index.d.ts matches the generated declarations (${generated.length} bytes).\n`,
       );
