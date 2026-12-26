@@ -4,6 +4,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -14,6 +15,7 @@ import { join } from 'node:path';
 import { DESKTOP_PRODUCTS, openKnowledgeSkillTextFor } from '@inkeep/openknowledge-core';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { discoverySkillBaseHash, refreshDiscoverySkillIndex } from './discovery-skill-index.ts';
+import { replaceBundleDir } from './replace-bundle-dir.ts';
 import { removeUserSkill, writeUserSkill } from './write-user-skill.ts';
 
 function renderedCopy(text: string): string {
@@ -193,6 +195,59 @@ describe('user Skill copies across editions', () => {
     rmSync(home, { recursive: true, force: true });
   });
 
+  test.for(['first install', 'update'])(
+    '%s leaves the skills folder intact when rendering fails',
+    (operation) => {
+      const skills = join(home, '.claude', 'skills');
+      mkdirSync(skills, { recursive: true });
+      const installed = join(skills, DISCOVERY_DIR);
+      const original = renderedCopy(writtenBy('stable'));
+      if (operation === 'update') {
+        seedSkill(installed, original);
+        writeFileSync(join(installed, '_changelog.md'), 'Previous release');
+      }
+      const bundles = join(home, 'bundles');
+      seedSkill(join(bundles, 'discovery'), 'Missing frontmatter');
+      vi.stubEnv('OK_BUNDLED_SKILLS_DIR', bundles);
+
+      expect(writeUserSkill('claude', home)).toMatchObject({
+        action: 'failed',
+        error: expect.stringContaining('description or metadata'),
+      });
+      expect(readdirSync(skills)).toEqual(operation === 'update' ? [DISCOVERY_DIR] : []);
+      if (operation === 'update') {
+        expect(readFileSync(join(installed, 'SKILL.md'), 'utf8')).toBe(original);
+        expect(readFileSync(join(installed, '_changelog.md'), 'utf8')).toBe('Previous release');
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+    'puts the installed skill back when the prepared update cannot be moved into place',
+    () => {
+      const skills = join(home, '.claude', 'skills');
+      const installed = join(skills, DISCOVERY_DIR);
+      seedSkill(installed, 'Installed skill');
+      const update = join(home, 'update');
+      seedSkill(update, 'Updated skill');
+      let prepared = '';
+
+      try {
+        expect(() =>
+          replaceBundleDir(update, join(installed, 'SKILL.md'), (text) => {
+            const staging = readdirSync(skills).filter((name) => name !== DISCOVERY_DIR);
+            prepared = join(skills, ...staging, 'new');
+            chmodSync(prepared, 0o555);
+            return text;
+          }),
+        ).toThrow(/^EACCES: permission denied, rename '.*new' -> /);
+      } finally {
+        chmodSync(prepared, 0o755);
+      }
+      expect(readFileSync(join(installed, 'SKILL.md'), 'utf8')).toBe('Installed skill');
+    },
+  );
+
   test.for([
     { owner: 'stable', peer: 'oss', dir: 'openknowledge' },
     { owner: 'oss', peer: 'stable', dir: 'openknowledge-oss' },
@@ -241,6 +296,7 @@ describe('user Skill copies across editions', () => {
       expect(readFileSync(join(skills, DISCOVERY_DIR, 'SKILL.md'), 'utf8')).toBe(
         renderedCopy(writtenBy('stable')),
       );
+      expect(readdirSync(skills)).toEqual([DISCOVERY_DIR]);
       expect(writes).toHaveBeenCalledTimes(1);
     },
   );
