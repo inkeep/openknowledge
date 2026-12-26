@@ -1,7 +1,7 @@
 import type { ThreadEvent } from '@inkeep/openknowledge-core/acp/thread-protocol';
 import { screen, within } from '@testing-library/react';
 import { afterEach, expect, onTestFinished, test, vi } from 'vitest';
-import { commands, userEvent } from 'vitest/browser';
+import { commands, page, userEvent } from 'vitest/browser';
 import { getAgentThreadClient } from '@/lib/acp/thread-client';
 import {
   connectThreads,
@@ -834,7 +834,9 @@ async function askInPanel(height: number) {
   await settle(() => userMessageNamed('Now tell me what you found'));
   const answer = async (from: number, to: number) => {
     for (let line = from; line <= to; line += 1) {
-      await deliver([reply('findings', `Finding ${line} of the review.\n\n`, sentAt + 10 + line)]);
+      const finding = `Finding ${line} of the review.`;
+      await deliver([reply('findings', `${finding}\n\n`, sentAt + 10 + line)]);
+      await expect.element(page.getByText(finding)).toBeInTheDocument();
       await settle(transcript);
     }
   };
