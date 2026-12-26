@@ -9,119 +9,30 @@ import {
 import { Hono } from 'hono';
 import {
   afterAll,
-  afterEach,
   assert,
   beforeAll,
   beforeEach,
   describe,
   expect,
+  onTestFinished,
   test,
   vi,
 } from 'vitest';
-import { honoPath } from '../api-contract.ts';
+import { closeTestHttpServer } from '../http-server.test-helper.ts';
 import {
   HOST_NOT_ADMITTED_REMEDIATION,
   OPAQUE_ORIGIN_REFUSAL_DETAIL,
   PAGE_NOT_ADMITTED_REMEDIATION,
 } from '../ingress-policy.ts';
+import { createTestLogger } from '../logger.ts';
 import { listenOnLoopback } from '../loopback-rig-test-helpers.ts';
-import { BRAIN_MCP_PATH } from '../mcp/brain/shared/contract.ts';
 import { localBrainAuthorizer } from '../public-api/brain-authorization.ts';
 import { honoRouteLabel, UNMATCHED_PUBLIC_API_ROUTE } from '../public-api/host.ts';
 import { createBrainNamespacePublicApi } from '../public-api/namespace.ts';
 import * as runtimeLogger from '../runtime-logger.ts';
 import { type RawResponse, rawRequest } from '../synthetic-http.test-helper.ts';
 import { _resetApiErrorCounterForTest } from './api-problem.ts';
-import { PROTOCOL_PATHS } from './api-surface.ts';
-import { createContentDispatch } from './content-dispatch.ts';
-import {
-  assertSingleRouterOwnership,
-  type CreateHttpAppOptions,
-  createHttpApp,
-  HEALTH_PROBE_PATH,
-} from './http-app.ts';
 import { createPublicApiNodeHandler } from './public-api-node.ts';
-
-const fakeLog = {
-  error: () => {},
-  warn: () => {},
-  info: () => {},
-  debug: () => {},
-  child: () => fakeLog,
-} as never;
-
-async function serveWith(legacyDispatch: CreateHttpAppOptions['legacyDispatch']) {
-  const { requestListener } = createHttpApp({
-    legacyDispatch,
-    contentDispatch: createContentDispatch({ log: fakeLog }),
-    log: fakeLog,
-  });
-  const server = createServer(requestListener);
-  const { baseUrl } = await listenOnLoopback(server);
-  return {
-    baseUrl,
-    port: Number(new URL(baseUrl).port),
-    close: () =>
-      new Promise<void>((resolvePromise, reject) => {
-        server.close((err) => (err ? reject(err) : resolvePromise()));
-      }),
-  };
-}
-
-describe('createHttpApp adapter boundary', () => {
-  test('mounting and serving leaves globalThis.Request/Response untouched', async () => {
-    const RequestBefore = globalThis.Request;
-    const ResponseBefore = globalThis.Response;
-    const rig = await serveWith((_req, res) => {
-      res.writeHead(204);
-      res.end();
-    });
-    try {
-      const res = await fetch(`${rig.baseUrl}/api/anything`);
-      expect(res.status).toBe(204);
-      expect(globalThis.Request).toBe(RequestBefore);
-      expect(globalThis.Response).toBe(ResponseBefore);
-    } finally {
-      await rig.close();
-    }
-  });
-
-  test('the catch-all leaves the request body for the legacy dispatch to consume', async () => {
-    const rig = await serveWith((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on('data', (chunk) => chunks.push(Buffer.from(chunk)));
-      req.on('end', () => {
-        const body = Buffer.concat(chunks);
-        res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
-        res.end(body);
-      });
-    });
-    try {
-      const payload = 'x'.repeat(64 * 1024);
-      const res = await fetch(`${rig.baseUrl}/api/echo`, { method: 'POST', body: payload });
-      expect(res.status).toBe(200);
-      expect(await res.text()).toBe(payload);
-    } finally {
-      await rig.close();
-    }
-  });
-
-  test('a handler throw after headers are sent finalizes the response instead of hanging', async () => {
-    const rig = await serveWith((_req, res) => {
-      res.writeHead(200, { 'Content-Type': 'text/plain' });
-      throw new Error('post-head boom');
-    });
-    try {
-      const res = await fetch(`${rig.baseUrl}/api/partial`, {
-        signal: AbortSignal.timeout(5_000),
-      });
-      expect(res.status).toBe(200);
-      expect(await res.text()).toBe('');
-    } finally {
-      await rig.close();
-    }
-  });
-});
 
 const filesOperations = createBrainNamespacePublicApi({
   projectId: 'local',
@@ -137,72 +48,43 @@ async function serveBrainApi(opts: { peer?: string; respond?: () => Promise<Resp
   const calls: string[] = [];
   const forwardedRequestIds: Array<string | null> = [];
   const access: Array<{ requestId: unknown; status: unknown }> = [];
-  const log = {
-    error: () => {},
-    warn: () => {},
-    debug: () => {},
-    info: (fields: { event?: string; requestId?: unknown; status?: unknown }) => {
-      if (fields?.event === 'api.access') {
-        access.push({ requestId: fields.requestId, status: fields.status });
-      }
-    },
-    child: () => log,
-  } as never;
+  const log = createTestLogger();
+  log.info = (fields: { event?: string; requestId?: unknown; status?: unknown }) => {
+    if (fields?.event === 'api.access') {
+      access.push({ requestId: fields.requestId, status: fields.status });
+    }
+  };
   assert(filesOperations);
-  const { requestListener } = createHttpApp({
-    legacyDispatch: (_req, res) => {
-      res.writeHead(404);
-      res.end();
-    },
-    contentDispatch: (_req, res) => {
-      res.writeHead(404);
-      res.end();
-    },
-    nativeApi: {
-      paths: ['/v1/*'],
-      endpoints: [],
-      dispatch: createPublicApiNodeHandler(
-        { app: settingsApi, routeLabel: honoRouteLabel(settingsApi) },
+  const handle = createPublicApiNodeHandler(
+    { app: settingsApi, routeLabel: honoRouteLabel(settingsApi) },
+    {
+      log,
+      projectPublicApi: Object.assign(
+        async (request: Request) => {
+          const path = new URL(request.url).pathname;
+          if (path.endsWith('/settings')) return null;
+          calls.push(`${request.method} ${path}`);
+          forwardedRequestIds.push(request.headers.get('x-request-id'));
+          return opts.respond === undefined ? Response.json({ items: [] }) : opts.respond();
+        },
         {
-          log,
-          projectPublicApi: Object.assign(
-            async (request: Request) => {
-              const path = new URL(request.url).pathname;
-              if (path.endsWith('/settings')) return null;
-              calls.push(`${request.method} ${path}`);
-              forwardedRequestIds.push(request.headers.get('x-request-id'));
-              return opts.respond === undefined ? Response.json({ items: [] }) : opts.respond();
-            },
-            {
-              routeLabel: async (method: string, path: string) =>
-                path.endsWith('/settings')
-                  ? undefined
-                  : ((await filesOperations.routeLabel(method, path)) ??
-                    UNMATCHED_PUBLIC_API_ROUTE),
-            },
-          ),
+          routeLabel: async (method: string, path: string) =>
+            path.endsWith('/settings')
+              ? undefined
+              : ((await filesOperations.routeLabel(method, path)) ?? UNMATCHED_PUBLIC_API_ROUTE),
         },
       ),
     },
-    log,
-  });
+  );
   const server = createServer((req, res) => {
     if (opts.peer !== undefined) {
       Object.defineProperty(req.socket, 'remoteAddress', { value: opts.peer });
     }
-    requestListener(req, res);
+    void handle(req, res);
   });
-  const { port } = await listenOnLoopback(server);
-  return {
-    port,
-    calls,
-    forwardedRequestIds,
-    access,
-    close: () =>
-      new Promise<void>((resolvePromise, reject) => {
-        server.close((err) => (err ? reject(err) : resolvePromise()));
-      }),
-  };
+  onTestFinished(() => closeTestHttpServer(server));
+  const { port, baseUrl } = await listenOnLoopback(server);
+  return { port, baseUrl, calls, forwardedRequestIds, access };
 }
 
 const filesPath = '/v1/brains/local/files';
@@ -239,111 +121,97 @@ function forbidden(message: string, type: string) {
   };
 }
 
-describe('createHttpApp /v1/brains/* admission on a default local server', () => {
+test('mounting and serving leaves globalThis.Request/Response untouched', async () => {
+  const RequestBefore = globalThis.Request;
+  const ResponseBefore = globalThis.Response;
+  const rig = await serveBrainApi({ respond: async () => new Response(null, { status: 204 }) });
+  const res = await fetch(`${rig.baseUrl}${filesPath}`);
+  expect(res.status).toBe(204);
+  expect(globalThis.Request).toBe(RequestBefore);
+  expect(globalThis.Response).toBe(ResponseBefore);
+});
+
+describe('createPublicApiNodeHandler /v1/brains/* admission', () => {
   test('refuses a non-loopback Host on a document read and a comment write', async () => {
     const rig = await serveBrainApi();
-    try {
-      const read = await rawRequest(rig.port, filesPath, {
-        headers: { host: 'rebind.example:4000' },
-      });
-      expect(refusal(read)).toEqual(
-        forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
-      );
-      const write = await rawRequest(rig.port, commentsPath, {
-        method: 'POST',
-        headers: { host: 'rebind.example:4000', 'content-type': 'application/json' },
-        body: '{}',
-      });
-      expect(refusal(write)).toEqual(
-        forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
-      );
-      expect(rig.calls).toEqual([]);
-    } finally {
-      await rig.close();
-    }
+    const read = await rawRequest(rig.port, filesPath, {
+      headers: { host: 'rebind.example:4000' },
+    });
+    expect(refusal(read)).toEqual(
+      forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
+    );
+    const write = await rawRequest(rig.port, commentsPath, {
+      method: 'POST',
+      headers: { host: 'rebind.example:4000', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(refusal(write)).toEqual(
+      forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
+    );
+    expect(rig.calls).toEqual([]);
   });
 
   test('refuses a foreign Origin even when the Host is loopback', async () => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, commentsPath, {
-        method: 'POST',
-        headers: { origin: 'http://rebind.example:4000', 'content-type': 'application/json' },
-        body: '{}',
-      });
-      expect(refusal(res)).toEqual(
-        forbidden(ORIGIN_REFUSAL, 'urn:openknowledge:error:invalid-origin'),
-      );
-      expect(rig.calls).toEqual([]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, commentsPath, {
+      method: 'POST',
+      headers: { origin: 'http://rebind.example:4000', 'content-type': 'application/json' },
+      body: '{}',
+    });
+    expect(refusal(res)).toEqual(
+      forbidden(ORIGIN_REFUSAL, 'urn:openknowledge:error:invalid-origin'),
+    );
+    expect(rig.calls).toEqual([]);
   });
 
   test('refuses a non-loopback peer', async () => {
     const rig = await serveBrainApi({ peer: '203.0.113.9' });
-    try {
-      const res = await rawRequest(rig.port, filesPath);
-      expect(refusal(res)).toEqual(
-        forbidden(PEER_REFUSAL, 'urn:openknowledge:error:loopback-required'),
-      );
-      expect(rig.calls).toEqual([]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, filesPath);
+    expect(refusal(res)).toEqual(
+      forbidden(PEER_REFUSAL, 'urn:openknowledge:error:loopback-required'),
+    );
+    expect(rig.calls).toEqual([]);
   });
 
   test('refuses a page on another loopback port', async () => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, filesPath, {
-        headers: { host: 'localhost:4000', origin: 'http://localhost:5173' },
-      });
-      expect(refusal(res)).toEqual(
-        forbidden(ORIGIN_REFUSAL, 'urn:openknowledge:error:invalid-origin'),
-      );
-      expect(rig.calls).toEqual([]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, filesPath, {
+      headers: { host: 'localhost:4000', origin: 'http://localhost:5173' },
+    });
+    expect(refusal(res)).toEqual(
+      forbidden(ORIGIN_REFUSAL, 'urn:openknowledge:error:invalid-origin'),
+    );
+    expect(rig.calls).toEqual([]);
   });
 
   test('admits loopback callers with no Origin, its own page, or the app', async () => {
     const rig = await serveBrainApi();
-    try {
-      for (const headers of [
-        {},
-        { host: 'localhost:4000', origin: 'http://localhost:4000' },
-        { host: 'localhost:4000', origin: 'ok-app://localhost' },
-      ]) {
-        const res = await rawRequest(rig.port, filesPath, { headers });
-        expect(res.status).toBe(200);
-      }
-      expect(rig.calls).toHaveLength(3);
-    } finally {
-      await rig.close();
+    for (const headers of [
+      {},
+      { host: 'localhost:4000', origin: 'http://localhost:4000' },
+      { host: 'localhost:4000', origin: 'ok-app://localhost' },
+    ]) {
+      const res = await rawRequest(rig.port, filesPath, { headers });
+      expect(res.status).toBe(200);
     }
+    expect(rig.calls).toHaveLength(3);
   });
 
   test.each(['null', 'file://'])('refuses a %s Origin like every other surface', async (origin) => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, filesPath, { headers: { origin } });
-      expect(refusal(res)).toEqual(
-        forbidden(
-          `Origin not allowed. ${OPAQUE_ORIGIN_REFUSAL_DETAIL}`,
-          'urn:openknowledge:error:invalid-origin',
-        ),
-      );
-      expect(res.headers['access-control-allow-origin']).toBeUndefined();
-      expect(rig.calls).toHaveLength(0);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, filesPath, { headers: { origin } });
+    expect(refusal(res)).toEqual(
+      forbidden(
+        `Origin not allowed. ${OPAQUE_ORIGIN_REFUSAL_DETAIL}`,
+        'urn:openknowledge:error:invalid-origin',
+      ),
+    );
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    expect(rig.calls).toHaveLength(0);
   });
 });
 
-describe('createHttpApp /v1/brains/* request stamping', () => {
+describe('createPublicApiNodeHandler /v1/brains/* request stamping', () => {
   let spanExporter: InMemorySpanExporter;
   let tracerProvider: BasicTracerProvider;
 
@@ -353,11 +221,10 @@ describe('createHttpApp /v1/brains/* request stamping', () => {
       spanProcessors: [new SimpleSpanProcessor(spanExporter)],
     });
     trace.setGlobalTracerProvider(tracerProvider);
-  });
-
-  afterEach(async () => {
-    await tracerProvider.shutdown();
-    trace.disable();
+    onTestFinished(async () => {
+      await tracerProvider.shutdown();
+      trace.disable();
+    });
   });
 
   function finishedSpans() {
@@ -370,20 +237,16 @@ describe('createHttpApp /v1/brains/* request stamping', () => {
 
   test('an admitted brain API read carries the echoed request ID downstream under one span', async () => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, filesPath);
-      expect(res.status).toBe(200);
-      const echoed = res.headers['x-request-id'];
-      expect(echoed).toMatch(/^[0-9a-f-]{36}$/);
-      expect(rig.forwardedRequestIds).toEqual([echoed]);
-      await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
-      expect(rig.access).toEqual([{ requestId: echoed, status: 200 }]);
-      expect(finishedSpans()).toEqual([
-        { name: 'HTTP GET /v1/brains/{brainId}/files', requestId: echoed, status: 200 },
-      ]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, filesPath);
+    expect(res.status).toBe(200);
+    const echoed = res.headers['x-request-id'];
+    expect(echoed).toMatch(/^[0-9a-f-]{36}$/);
+    expect(rig.forwardedRequestIds).toEqual([echoed]);
+    await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
+    expect(rig.access).toEqual([{ requestId: echoed, status: 200 }]);
+    expect(finishedSpans()).toEqual([
+      { name: 'HTTP GET /v1/brains/{brainId}/files', requestId: echoed, status: 200 },
+    ]);
   });
 
   test.each([
@@ -411,56 +274,44 @@ describe('createHttpApp /v1/brains/* request stamping', () => {
     '$outcome is recorded at its status on the brain API span',
     async ({ respond, status, error }) => {
       const rig = await serveBrainApi({ respond });
-      try {
-        const res = await rawRequest(rig.port, filesPath);
-        expect(res.status).toBe(status);
-        expect(
-          spanExporter.getFinishedSpans().map((span) => ({
-            status: span.attributes['http.response.status_code'],
-            error: span.status.code === SpanStatusCode.ERROR,
-          })),
-        ).toEqual([{ status, error }]);
-      } finally {
-        await rig.close();
-      }
+      const res = await rawRequest(rig.port, filesPath);
+      expect(res.status).toBe(status);
+      expect(
+        spanExporter.getFinishedSpans().map((span) => ({
+          status: span.attributes['http.response.status_code'],
+          error: span.status.code === SpanStatusCode.ERROR,
+        })),
+      ).toEqual([{ status, error }]);
     },
   );
 
   test('an ingress refusal echoes the request ID, logs one access line and grants no cross-origin read', async () => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, settingsPath, {
-        headers: { host: 'rebind.example:4000', 'x-request-id': 'refused-1' },
-      });
-      expect(refusal(res)).toEqual(
-        forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
-      );
-      expect(res.headers['x-request-id']).toBe('refused-1');
-      expect(res.headers['access-control-allow-origin']).toBeUndefined();
-      await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
-      expect(rig.access).toEqual([{ requestId: 'refused-1', status: 403 }]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, settingsPath, {
+      headers: { host: 'rebind.example:4000', 'x-request-id': 'refused-1' },
+    });
+    expect(refusal(res)).toEqual(
+      forbidden(HOST_REFUSAL, 'urn:openknowledge:error:host-not-allowed'),
+    );
+    expect(res.headers['x-request-id']).toBe('refused-1');
+    expect(res.headers['access-control-allow-origin']).toBeUndefined();
+    await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
+    expect(rig.access).toEqual([{ requestId: 'refused-1', status: 403 }]);
   });
 
   test('a brain settings read beside the brain handler logs one access line and one span', async () => {
     const rig = await serveBrainApi();
-    try {
-      const res = await rawRequest(rig.port, settingsPath, {
-        headers: { 'x-request-id': 'settings-1' },
-      });
-      expect(res.status).toBe(200);
-      expect(JSON.parse(res.body)).toEqual({ revision: 'r1' });
-      expect(res.headers['x-request-id']).toBe('settings-1');
-      await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
-      expect(rig.access).toEqual([{ requestId: 'settings-1', status: 200 }]);
-      expect(finishedSpans()).toEqual([
-        { name: 'HTTP GET /v1/brains/{brainId}/settings', requestId: 'settings-1', status: 200 },
-      ]);
-    } finally {
-      await rig.close();
-    }
+    const res = await rawRequest(rig.port, settingsPath, {
+      headers: { 'x-request-id': 'settings-1' },
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({ revision: 'r1' });
+    expect(res.headers['x-request-id']).toBe('settings-1');
+    await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
+    expect(rig.access).toEqual([{ requestId: 'settings-1', status: 200 }]);
+    expect(finishedSpans()).toEqual([
+      { name: 'HTTP GET /v1/brains/{brainId}/settings', requestId: 'settings-1', status: 200 },
+    ]);
   });
 });
 
@@ -469,7 +320,7 @@ class CollectingReader extends MetricReader {
   protected async onShutdown(): Promise<void> {}
 }
 
-describe('createHttpApp /v1/brains/* refusal accounting', () => {
+describe('createPublicApiNodeHandler /v1/brains/* refusal accounting', () => {
   const reader = new CollectingReader();
   const provider = new MeterProvider({ readers: [reader] });
   const problems: Array<Record<string, unknown>> = [];
@@ -538,91 +389,18 @@ describe('createHttpApp /v1/brains/* refusal accounting', () => {
     '$cause is refused once, with one access line and one refusal count',
     async ({ peer, headers, message, type, handler }) => {
       const rig = await serveBrainApi({ peer });
-      try {
-        problems.length = 0;
-        const countBefore = await refusalCount();
-        const res = await rawRequest(rig.port, filesPath, { headers });
-        expect(refusal(res)).toEqual(forbidden(message, type));
-        const requestId = res.headers['x-request-id'];
-        await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
-        expect(rig.access).toEqual([{ requestId, status: 403 }]);
-        expect(problems).toEqual([
-          expect.objectContaining({ requestId, type, handler, status: 403 }),
-        ]);
-        expect((await refusalCount()) - countBefore).toBe(1);
-        expect(rig.calls).toEqual([]);
-      } finally {
-        await rig.close();
-      }
+      problems.length = 0;
+      const countBefore = await refusalCount();
+      const res = await rawRequest(rig.port, filesPath, { headers });
+      expect(refusal(res)).toEqual(forbidden(message, type));
+      const requestId = res.headers['x-request-id'];
+      await vi.waitFor(() => expect(rig.access).not.toHaveLength(0));
+      expect(rig.access).toEqual([{ requestId, status: 403 }]);
+      expect(problems).toEqual([
+        expect.objectContaining({ requestId, type, handler, status: 403 }),
+      ]);
+      expect((await refusalCount()) - countBefore).toBe(1);
+      expect(rig.calls).toEqual([]);
     },
   );
-});
-
-describe('assertSingleRouterOwnership', () => {
-  test('throws when a native path also exists in the legacy record', () => {
-    expect(() =>
-      assertSingleRouterOwnership(['/api/comments', '/api/local-op/*'], {
-        '/api/comments': async () => {},
-      }),
-    ).toThrow(
-      'route(s) present in both the legacy dispatch record and a native route group: /api/comments',
-    );
-  });
-
-  test('throws when a legacy record key falls under a native wildcard namespace', () => {
-    expect(() =>
-      assertSingleRouterOwnership(['/api/local-op/*'], {
-        '/api/local-op/special': async () => {},
-      }),
-    ).toThrow('/api/local-op/special (under a native wildcard)');
-  });
-
-  test('passes for disjoint sets, including a legacy key at the wildcard base', () => {
-    expect(() =>
-      assertSingleRouterOwnership(['/api/comments', '/api/local-op/*'], {
-        '/api/config': async () => {},
-        '/api/local-op': async () => {},
-      }),
-    ).not.toThrow();
-  });
-
-  test('throws when two native groups claim the same path', () => {
-    expect(() =>
-      assertSingleRouterOwnership(['/api/comments', '/api/metrics/x', '/api/comments'], {}),
-    ).toThrow('route(s) claimed by more than one native route group: /api/comments');
-  });
-
-  test("throws when one native group's wildcard covers another native path", () => {
-    expect(() =>
-      assertSingleRouterOwnership(['/api/local-op/*', '/api/local-op/special'], {}),
-    ).toThrow('/api/local-op/special (under a native wildcard)');
-  });
-
-  test('passes for disjoint native groups concatenated, wildcard base included', () => {
-    expect(() =>
-      assertSingleRouterOwnership(
-        ['/api/comments', '/api/local-op/*', '/api/config', '/api/local-op'],
-        {},
-      ),
-    ).not.toThrow();
-  });
-});
-
-describe('createHttpApp mounted paths', () => {
-  test('every path it mounts is a native mount, a protocol path or the catch-all', () => {
-    const nativePaths = ['/api/pages', '/api/local-op/*', '/v1/*'];
-    const options: Required<CreateHttpAppOptions> = {
-      legacyDispatch: () => {},
-      contentDispatch: () => {},
-      nativeApi: { paths: nativePaths, endpoints: [], dispatch: async () => false },
-      projectMcpDispatch: () => {},
-      log: fakeLog,
-    };
-    const { mountedPaths } = createHttpApp(options);
-    const accounted = new Set([...nativePaths.map(honoPath), ...PROTOCOL_PATHS, '/*']);
-    expect(mountedPaths.filter((path) => !accounted.has(path))).toEqual([]);
-    expect(mountedPaths).toEqual(
-      expect.arrayContaining([HEALTH_PROBE_PATH, BRAIN_MCP_PATH, ...nativePaths, '/*']),
-    );
-  });
 });

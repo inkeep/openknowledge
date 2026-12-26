@@ -37,7 +37,3 @@ export function recordAnswerAfterClose(response: ServerResponse, routeStatus: nu
   response.statusCode = routeStatus;
   return true;
 }
-
-export function isUnanswered(response: ServerResponse): boolean {
-  return !response.headersSent && !response.writableEnded && !answeredAfterClose.has(response);
-}

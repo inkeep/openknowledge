@@ -26,24 +26,33 @@ import {
   PAGE_NOT_ADMITTED_REMEDIATION,
   SCHEME_NOT_ADMITTED_REMEDIATION,
 } from '../ingress-policy.ts';
-import type { PinoLogger } from '../logger.ts';
+import { createTestLogger } from '../logger.ts';
 import { listenOnLoopback } from '../loopback-rig-test-helpers.ts';
 import { makeCaptureRes, makeSyntheticReq, parseProblem } from '../synthetic-http.test-helper.ts';
 import { shutdownHooks } from '../telemetry-api.ts';
 import { applyApiRequestBoundary } from './api-boundary.ts';
 import { fetchRequestId } from './fetch-request-id.ts';
-import { createHttpApp } from './http-app.ts';
 import { createBrainMcpDispatch } from './mcp-route.ts';
 import { createPublicApiNodeHandler } from './public-api-node.ts';
 import { MAX_BODY_BYTES } from './request-body-policy.ts';
 
-const fakeLog = {
-  error: () => {},
-  warn: () => {},
-  info: () => {},
-  debug: () => {},
-  child: () => fakeLog,
-} as never;
+const log = createTestLogger();
+
+function captureAccess() {
+  const access: Record<string, unknown>[] = [];
+  const log = createTestLogger();
+  log.info = (fields) => {
+    if (
+      typeof fields === 'object' &&
+      fields !== null &&
+      'event' in fields &&
+      fields.event === 'api.access'
+    ) {
+      access.push(fields);
+    }
+  };
+  return { access, log };
+}
 
 const GUARD_CODES: Readonly<Record<string, string>> = {
   'urn:openknowledge:error:invalid-origin': 'INVALID_ORIGIN',
@@ -57,8 +66,6 @@ function refusalBody(message: string, type: string) {
 }
 
 describe('a client that leaves before a route answers', () => {
-  type Listener = (request: IncomingMessage, response: ServerResponse) => Promise<unknown>;
-
   type LateAnswer = 201 | 500;
 
   function lateAnswerApp(
@@ -79,60 +86,11 @@ describe('a client that leaves before a route answers', () => {
     });
   }
 
-  const surfaces: Array<{
-    surface: string;
-    path: string;
-    route: string;
-    listener: (
-      log: PinoLogger,
-      arrived: PromiseWithResolvers<void>,
-      answered: PromiseWithResolvers<void>,
-      answer: LateAnswer,
-    ) => Listener;
-  }> = [
-    {
-      surface: 'the /v1 handler',
-      path: '/v1/late-answer',
-      route: '/v1/*',
-      listener: (log, arrived, answered, answer) =>
-        createPublicApiNodeHandler(
-          {
-            app: lateAnswerApp('/v1/late-answer', answered, arrived, answer),
-            routeLabel: async () => undefined,
-          },
-          { log },
-        ),
-    },
-    {
-      surface: 'the app mounted /v1 route',
-      path: '/v1/mounted-test',
-      route: '/v1/*',
-      listener: (log, arrived, answered, answer) => {
-        const { requestListener } = createHttpApp({
-          nativeApi: nativeFetchApp(
-            lateAnswerApp('/v1/mounted-test', answered, arrived, answer),
-            log,
-          ),
-          legacyDispatch: (_req, res) => {
-            res.writeHead(404);
-            res.end();
-          },
-          contentDispatch: (_req, res) => {
-            res.writeHead(404);
-            res.end();
-          },
-          log,
-        });
-        return async (request, response) => requestListener(request, response);
-      },
-    },
-  ];
-
-  test.each(
-    surfaces.flatMap((surface) => ([201, 500] as const).map((answer) => ({ ...surface, answer }))),
-  )(
-    '$surface records 499 on the access line, span and duration sample, and the $answer it answers afterwards on the span and sample',
-    async ({ path, route, listener, answer }) => {
+  test.each([201, 500] as const)(
+    'the /v1 handler records 499 on the access line, span and duration sample, and the %i it answers afterwards on the span and sample',
+    async (answer) => {
+      const path = '/v1/late-answer';
+      const route = '/v1/*';
       const spans = new InMemorySpanExporter();
       const tracerProvider = new BasicTracerProvider({
         spanProcessors: [new SimpleSpanProcessor(spans)],
@@ -147,19 +105,13 @@ describe('a client that leaves before a route answers', () => {
       metrics.disable();
       metrics.setGlobalMeterProvider(meterProvider);
       for (const hook of shutdownHooks) hook();
-      const access: Record<string, unknown>[] = [];
-      const log = {
-        error: () => {},
-        warn: () => {},
-        info: (fields: Record<string, unknown>) => {
-          if (fields?.event === 'api.access') access.push(fields);
-        },
-        debug: () => {},
-        child: () => log,
-      };
+      const { access, log } = captureAccess();
       const arrived = Promise.withResolvers<void>();
       const answered = Promise.withResolvers<void>();
-      const handle = listener(log as never, arrived, answered, answer);
+      const handle = createPublicApiNodeHandler(
+        { app: lateAnswerApp(path, answered, arrived, answer), routeLabel: async () => undefined },
+        { log },
+      );
       const server = createServer((request, response) => {
         void handle(request, response);
       });
@@ -214,16 +166,7 @@ describe('a client that leaves before a route answers', () => {
 
 describe('a route that has not settled when its client leaves', () => {
   test('gets its access line when the connection closes', async () => {
-    const access: Record<string, unknown>[] = [];
-    const log = {
-      error: () => {},
-      warn: () => {},
-      info: (fields: Record<string, unknown>) => {
-        if (fields?.event === 'api.access') access.push(fields);
-      },
-      debug: () => {},
-      child: () => log,
-    };
+    const { access, log } = captureAccess();
     const arrived = Promise.withResolvers<void>();
     const closed = Promise.withResolvers<void>();
     const handle = createPublicApiNodeHandler(
@@ -234,7 +177,7 @@ describe('a route that has not settled when its client leaves', () => {
         }),
         routeLabel: async () => undefined,
       },
-      { log: log as never },
+      { log },
     );
     const server = createServer((request, response) => {
       response.once('close', () => closed.resolve());
@@ -276,16 +219,7 @@ describe("a request that the server's requestTimeout ends", () => {
     metrics.disable();
     metrics.setGlobalMeterProvider(meterProvider);
     for (const hook of shutdownHooks) hook();
-    const access: Record<string, unknown>[] = [];
-    const log = {
-      error: () => {},
-      warn: () => {},
-      info: (fields: Record<string, unknown>) => {
-        if (fields?.event === 'api.access') access.push(fields);
-      },
-      debug: () => {},
-      child: () => log,
-    };
+    const { access, log } = captureAccess();
     const handle = createPublicApiNodeHandler(
       {
         app: new Hono().post(
@@ -299,7 +233,7 @@ describe("a request that the server's requestTimeout ends", () => {
         ),
         routeLabel: async () => undefined,
       },
-      { log: log as never },
+      { log },
     );
     const server = createServer(
       { requestTimeout: 300, headersTimeout: 200, connectionsCheckingInterval: 50 },
@@ -367,7 +301,7 @@ describe('boundary refusals answer in the shape of the surface they guard', () =
   ) {
     const { res, captured } = makeCaptureRes();
     const result = applyApiRequestBoundary(makeSyntheticReq({ url, ...request }), res, {
-      log: fakeLog,
+      log,
       routeTemplate: url,
       isApiRequest: true,
       isMutating: request.method === 'POST',
@@ -545,58 +479,24 @@ describe('a body refused before it is read whole', () => {
     });
   }
 
-  const notFound = (_req: IncomingMessage, res: ServerResponse) => {
-    res.writeHead(404);
-    res.end();
-  };
-
-  const adapters: Array<{
-    adapter: string;
-    path: string;
-    unread: number;
-    listener: () => (request: IncomingMessage, response: ServerResponse) => unknown;
-  }> = [
+  const adapters = [
     {
       adapter: 'the /v1 handler',
       path: '/v1/refused',
-      unread: 2 * 1024 * 1024,
       listener: () =>
         createPublicApiNodeHandler(
           { app: readsUntilRefused('/v1/refused'), routeLabel: async () => undefined },
-          { log: fakeLog },
-        ),
-    },
-    {
-      adapter: 'the bootstrap handler',
-      path: '/v1/mounted-test',
-      unread: 2 * 1024 * 1024,
-      listener: () =>
-        createPublicApiNodeHandler(
-          { app: readsUntilRefused('/v1/mounted-test'), routeLabel: async () => undefined },
-          { log: fakeLog },
+          { log },
         ),
     },
     {
       adapter: 'the folder project MCP',
       path: '/brain-mcp',
-      unread: 2 * 1024 * 1024,
       listener: () =>
         createBrainMcpDispatch(
           async (request) => readsUntilRefused('/brain-mcp').fetch(request),
-          fakeLog,
+          log,
         ),
-    },
-    {
-      adapter: 'the app bootstrap route',
-      path: '/v1/mounted-test',
-      unread: 2 * 1024 * 1024,
-      listener: () =>
-        createHttpApp({
-          nativeApi: nativeFetchApp(readsUntilRefused('/v1/mounted-test'), fakeLog),
-          legacyDispatch: notFound,
-          contentDispatch: notFound,
-          log: fakeLog,
-        }).requestListener,
     },
   ];
 
@@ -644,7 +544,8 @@ describe('a body refused before it is read whole', () => {
 
   test.each(adapters)(
     'on $adapter, the server drains the rest of the body or closes the connection, and the next request is answered or closed',
-    async ({ path, unread, listener }) => {
+    async ({ path, listener }) => {
+      const unread = 2 * 1024 * 1024;
       const handle = listener();
       const observed: Promise<string>[] = [];
       const server = createServer((request, response) => {
@@ -680,69 +581,34 @@ describe('the request id a mounted Fetch app sees', () => {
     });
   }
 
-  test.each([
-    {
-      adapter: 'the bootstrap handler',
-      path: '/v1/mounted-test',
-      listener: (log: PinoLogger) =>
-        createPublicApiNodeHandler(
-          { app: echoesItsRequestId('/v1/mounted-test'), routeLabel: async () => undefined },
-          { log },
-        ),
-    },
-    {
-      adapter: 'the /v1 handler',
-      path: '/v1/echo',
-      listener: (log: PinoLogger) =>
-        createPublicApiNodeHandler(
-          { app: echoesItsRequestId('/v1/echo'), routeLabel: async () => undefined },
-          { log },
-        ),
-    },
-  ])(
-    'on $adapter, is the id of its access line and its response, with or without one sent',
-    async ({ path, listener }) => {
-      const access: Record<string, unknown>[] = [];
-      const log = {
-        error: () => {},
-        warn: () => {},
-        info: (fields: Record<string, unknown>) => {
-          if (fields?.event === 'api.access') access.push(fields);
-        },
-        debug: () => {},
-        child: () => log,
-      };
-      const handle = listener(log as never);
-      const server = createServer((request, response) => {
-        void handle(request, response);
+  test('on the /v1 handler, is the id of its access line and its response, with or without one sent', async () => {
+    const path = '/v1/echo';
+    const { access, log } = captureAccess();
+    const handle = createPublicApiNodeHandler(
+      { app: echoesItsRequestId(path), routeLabel: async () => undefined },
+      { log },
+    );
+    const server = createServer((request, response) => {
+      void handle(request, response);
+    });
+    const { baseUrl } = await listenOnLoopback(server);
+    try {
+      const minted = await fetch(`${baseUrl}${path}`);
+      const sent = await fetch(`${baseUrl}${path}`, {
+        headers: { 'x-request-id': 'client-chosen.7' },
       });
-      const { baseUrl } = await listenOnLoopback(server);
-      try {
-        const minted = await fetch(`${baseUrl}${path}`);
-        const sent = await fetch(`${baseUrl}${path}`, {
-          headers: { 'x-request-id': 'client-chosen.7' },
-        });
-        const answers = [
-          { header: minted.headers.get('x-request-id'), body: await minted.json() },
-          { header: sent.headers.get('x-request-id'), body: await sent.json() },
-        ];
-        await expect.poll(() => access.length).toBe(2);
-        expect(answers).toEqual(
-          access.map(({ requestId }) => ({ header: requestId, body: { seen: requestId } })),
-        );
-        expect(access[1]?.requestId).toBe('client-chosen.7');
-      } finally {
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
-    },
-  );
+      const answers = [
+        { header: minted.headers.get('x-request-id'), body: await minted.json() },
+        { header: sent.headers.get('x-request-id'), body: await sent.json() },
+      ];
+      await expect.poll(() => access.length).toBe(2);
+      expect(answers).toEqual(
+        access.map(({ requestId }) => ({ header: requestId, body: { seen: requestId } })),
+      );
+      expect(access[1]?.requestId).toBe('client-chosen.7');
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
 });
-
-function nativeFetchApp(app: Hono, log: PinoLogger) {
-  return {
-    paths: ['/v1/*'],
-    endpoints: [],
-    dispatch: createPublicApiNodeHandler({ app, routeLabel: async () => undefined }, { log }),
-  };
-}
