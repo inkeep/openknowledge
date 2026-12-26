@@ -387,7 +387,7 @@ dmg:
   # because we only ship arm64 today; an x64 / universal build would need
   # a parallel artifactName.
   # The docs site derives its Stable asset names from this pattern in
-  # docs/src/lib/download-targets.ts, and its Beta and Cloud names in
+  # docs/src/lib/download-targets.ts, and its Beta names in
   # docs/src/lib/download-links.ts.
   artifactName: ${productName}-${arch}.${ext}
   title: ${productName}
