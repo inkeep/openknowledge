@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
+import type { EditorView } from '@codemirror/view';
 import type { CDPSession, Page } from '@playwright/test';
 import { expectKnownBug } from '../../../../test-support/known-bug.test-helper';
 import type { ApiHelpers } from './_helpers';
-import { expect, settleFrames, test } from './_helpers';
+import { expect, selectAllAndWaitForSelection, settleFrames, test } from './_helpers';
 
 interface FallbackNode {
   type: { name: string };
@@ -54,31 +55,40 @@ async function readEditorText(page: Page): Promise<string> {
   return page.evaluate(() => window.__activeEditor?.state.doc.textContent ?? '');
 }
 
+async function readBox(page: Page): Promise<{ shown: string; stored: string }> {
+  return page.evaluate(() => {
+    const shown =
+      document.querySelector('.raw-mdx-fallback-wrapper .cm-content')?.textContent ?? '';
+    let stored = '';
+    window.__activeEditor?.state.doc.descendants((n: FallbackNode) => {
+      if (n.type.name === 'rawMdxFallback') stored += n.textContent;
+    });
+    return { shown, stored: stored.replaceAll('\n', '') };
+  });
+}
+
 function occurrences(haystack: string, needle: string): number {
   return haystack.split(needle).length - 1;
 }
 
 async function focusCmAtEnd(page: Page): Promise<void> {
-  await page.evaluate(() => {
-    const cm = document.querySelector(
-      '.raw-mdx-fallback-wrapper .cm-content',
-    ) as HTMLElement | null;
-    if (!cm) throw new Error('.raw-mdx-fallback-wrapper .cm-content not found');
-    cm.focus();
-    const range = document.createRange();
-    range.selectNodeContents(cm);
-    range.collapse(false);
-    const sel = window.getSelection();
-    sel?.removeAllRanges();
-    sel?.addRange(range);
-  });
+  const selector = '.raw-mdx-fallback-wrapper .cm-content';
+  const content = page.locator(selector);
+  await content.click();
+  await selectAllAndWaitForSelection(page, selector);
+  await page.keyboard.press('ArrowRight');
   await expect
     .poll(() =>
-      page.evaluate(() =>
-        Boolean(document.activeElement?.closest('.raw-mdx-fallback-wrapper .cm-content')),
-      ),
+      content.evaluate((node) => {
+        const view = (node as Element & { cmTile?: { root: { view: EditorView } } }).cmTile?.root
+          .view;
+        if (!view) return null;
+        const { anchor, head } = view.state.selection.main;
+        const end = view.state.doc.length;
+        return { focused: view.hasFocus, anchorFromEnd: anchor - end, headFromEnd: head - end };
+      }),
     )
-    .toBe(true);
+    .toEqual({ focused: true, anchorFromEnd: 0, headFromEnd: 0 });
 }
 
 async function installCompositionProbe(page: Page): Promise<void> {
@@ -147,6 +157,18 @@ test.describe('with another edit that arrives before the commit', () => {
       expect(await composing(page)).toBe(true);
 
       await commitComposition(cdp);
+      await expect
+        .poll(
+          async () => {
+            const { shown, stored } = await readBox(page);
+            return shown === stored || { shown, stored };
+          },
+          { message: 'the commit reaches the editor before another key is pressed' },
+        )
+        .toBe(true);
+      await page.keyboard.press('!');
+      await expect.poll(() => readYtext(page)).toContain('!');
+      await expect.poll(() => readEditorText(page)).toContain('!');
 
       await expect.poll(() => readYtext(page)).toContain(GLYPH);
       await expect

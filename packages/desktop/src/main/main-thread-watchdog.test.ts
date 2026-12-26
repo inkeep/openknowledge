@@ -151,14 +151,14 @@ function withoutRealStalls(warnings: Record<string, unknown>[]): Record<string, 
   });
 }
 
-async function waitForRecovery(watchdog: MainThreadWatchdog): Promise<void> {
+async function waitForRecovery(watchdog: MainThreadWatchdog, timeoutMs?: number): Promise<void> {
   const ticks = witnessedPings(watchdog)?.mainTicksObserved ?? 0;
   const recovered = await pollFor(() => {
     const record = witnessedPings(watchdog);
     if (record === null || record.mainTicksObserved <= ticks) return null;
     const silentForMs = record.blockedForMs + Date.now() - Date.parse(record.writtenAt);
     return silentForMs < stallThresholdMs(record) ? record : null;
-  });
+  }, timeoutMs);
   expect(recovered, 'no new ping was persisted from a main thread that runs').not.toBeNull();
 }
 
@@ -973,7 +973,9 @@ describe('the worker witness', () => {
     const warnings: Record<string, unknown>[] = [];
     const blockClocks: Array<{ point: string; monotonicMs: number; wallMs: number }> = [];
     const markBlock = (point: string) => {
-      blockClocks.push({ point, monotonicMs: performance.now(), wallMs: Date.now() });
+      const mark = { point, monotonicMs: performance.now(), wallMs: Date.now() };
+      blockClocks.push(mark);
+      return mark.wallMs;
     };
     const watchdog = createMainThreadWatchdog({
       path: join(dir, 'watchdog.json'),
@@ -997,33 +999,44 @@ describe('the worker witness', () => {
           ' ',
         ),
       ).slice(0, 32_768)}`;
-    const waitForOwnCapture = async (after?: string) => {
-      const own = await pollFor(() => captureOfOwnBlock(capturedStall(watchdog, after)));
-      if (own === null) {
-        throw new Error(`no captured stall names the blocking function. ${captureContext()}`);
+    const stallsBegunBeforeBlock = new Set<string>();
+    const captureBlock = async (phase: 'first' | 'second', after?: string) => {
+      await waitForRecovery(watchdog);
+      const blockMs = 1_500;
+      const deadline = Date.now() + blockMs + 10_000;
+      while (deadline - Date.now() > blockMs) {
+        const blockStartedAt = markBlock(`${phase}-begin`);
+        blockMainThreadFor(blockMs);
+        markBlock(`${phase}-end`);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
+        const capture = await pollFor(() => capturedStall(watchdog, after), remaining);
+        if (capture === null) break;
+        if (Date.parse(capture.requestedAt) >= blockStartedAt) {
+          const own = captureOfOwnBlock(capture);
+          if (own !== null) return own;
+          break;
+        }
+        stallsBegunBeforeBlock.add(capture.stallStartedAt);
+        after = capture.stallStartedAt;
+        const recoveryMs = deadline - Date.now() - blockMs;
+        if (recoveryMs <= 0) break;
+        await waitForRecovery(watchdog, recoveryMs);
       }
-      return own;
+      throw new Error(`no captured stall names the blocking function. ${captureContext()}`);
     };
     expect(watchdog.readPreviousStall()).toEqual({ kind: 'absent' });
 
     const handle = watchdog.start('boot-stall');
     handles.push(handle);
-    await waitForRecovery(watchdog);
-    markBlock('first-begin');
-    blockMainThreadFor(1_500);
-    markBlock('first-end');
-    const first = await waitForOwnCapture();
+    const first = await captureBlock('first');
 
     expect(first.bootId).toBe('boot-stall');
     expect(first.frames[0]?.url).toContain('main-thread-watchdog.test');
     expect(first.frames[0]?.line).toBeGreaterThan(0);
     expect(first.blockedForMsAtRequest).toBeGreaterThanOrEqual(20 * STALL_THRESHOLD_TICKS);
 
-    await waitForRecovery(watchdog);
-    markBlock('second-begin');
-    blockMainThreadFor(1_500);
-    markBlock('second-end');
-    const second = await waitForOwnCapture(first.stallStartedAt);
+    const second = await captureBlock('second', first.stallStartedAt);
     await waitForRecovery(watchdog);
     await handle.stop();
 
@@ -1032,8 +1045,10 @@ describe('the worker witness', () => {
     );
     expect(failedWitnessWrites.length).toBeLessThanOrEqual(1);
     const reports = warnings.filter((w) => w.event !== 'main-thread-watchdog.write-failed');
-    const isOwnBlock = (report: Record<string, unknown>) =>
-      captureOfOwnBlock(report.snapshot as StallSnapshot | undefined) !== null;
+    const isOwnBlock = (report: Record<string, unknown>) => {
+      const own = captureOfOwnBlock(report.snapshot as StallSnapshot | undefined);
+      return own !== null && !stallsBegunBeforeBlock.has(own.stallStartedAt);
+    };
     expect(reports.filter(isOwnBlock)).toStrictEqual([
       { event: 'main-thread-watchdog.stall-captured', snapshot: first, persistFailure: null },
       { event: 'main-thread-watchdog.stall-captured', snapshot: second, persistFailure: null },
