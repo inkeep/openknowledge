@@ -6330,8 +6330,7 @@ describe('the published /v1 documents', () => {
       rule: 'list-limit-values',
       location: 'public things_list',
     });
-    const message =
-      'The list-limit-values text, which API.md repeats, names each limit constant after its value';
+    const message = 'The list-limit-values text names each limit constant after its value';
     expect(printed, message).toContain(`${PAGE_LIMIT_DEFAULT} (\`PAGE_LIMIT_DEFAULT\`)`);
     expect(printed, message).toContain(`${PAGE_LIMIT_MAX} (\`PAGE_LIMIT_MAX\`)`);
   });

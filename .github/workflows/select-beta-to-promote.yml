@@ -143,9 +143,8 @@ env:
   # premise is "the tier is armed and reaching nothing", which is only a real
   # finding when the tier is in fact armed. Two literals would drift and the
   # alarm would page about a tier that is switched off.
-  # Armed 2026-07-31 by owner decision after the prerequisites in the "Soak
-  # tiers" section of RELEASES.md were met (per-refusal Slack paging;
-  # point-release revert lane proven).
+  # Armed 2026-07-31 by owner decision. What has to work while it is armed:
+  # RELEASES.md "Soak tiers".
   # Disarming is flipping this back to "false" in a reviewed PR.
   FAST_TIER_ARMED: "true"
 

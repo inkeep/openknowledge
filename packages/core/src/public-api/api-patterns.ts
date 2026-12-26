@@ -1581,7 +1581,7 @@ export type ApiPatternRule = PatternRule['name'];
 
 export const API_PATTERN_RULES: readonly ApiPatternRule[] = RULES.map(({ name }) => name);
 
-export const API_PATTERN_RULE_EXPECTATIONS: readonly {
+const API_PATTERN_RULE_EXPECTATIONS: readonly {
   readonly name: ApiPatternRule;
   readonly expects: string;
 }[] = RULES.map(({ name, subject, expects }) => ({

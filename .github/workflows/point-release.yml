@@ -216,9 +216,9 @@ jobs:
         # Writes the plan as JSON to stdout and dry_run / point_release_tag /
         # point_release_version / latest_stable_tag / synthetic_sha / resolved_paths /
         # rederived_paths / kept_test_paths / added_ids to GITHUB_OUTPUT. Exit 2 is a guard refusing
-        # (a named precondition said no); exit 1 is an infra failure. Either way
-        # nothing remote has been touched — every mutation happens after the
-        # last guard. Logic + tests: .github/scripts/point-release-plan.{mjs,test.mjs}.
+        # (a named precondition said no) before anything remote is touched. Exit 1
+        # can also follow the tag push: look for HALF-SHIPPED before a retry.
+        # Logic + tests: .github/scripts/point-release-plan.{mjs,test.mjs}.
         run: node .github/scripts/point-release-plan.mjs
 
       - name: Summarize
