@@ -55,7 +55,10 @@ import {
   useBackgroundProcessNeedsYou,
 } from './desktop-window/background-process-message';
 import { TerminalAccountNotice } from './desktop-window/terminal-account-notice';
-import { UnsavedSignInBanner } from './desktop-window/UnsavedSignInBanner';
+import {
+  UnsavedSignInBanner,
+  UnsavedSignInBannerProvider,
+} from './desktop-window/UnsavedSignInBanner';
 import { windowBridge } from './desktop-window/window-bridge';
 import { setLeavingKeyGate } from './leaving-key-gate';
 import { PendingBrainFollowers } from './PendingBrainFollowers';
@@ -211,13 +214,19 @@ export function ShellFrame({ desktopWindow = false }: { desktopWindow?: boolean 
     brainOpen: isBrainPlace(place),
     cardsCanShow: cardsCanShowAt(place),
   });
+  const layout =
+    place.kind === 'frameless' ? (
+      <FramelessLayout desktopWindow={desktopWindow} />
+    ) : (
+      <ShellLayout desktopWindow={desktopWindow} />
+    );
   return (
     <>
       <PendingSetupFollowUps />
-      {place.kind === 'frameless' ? (
-        <FramelessLayout desktopWindow={desktopWindow} />
+      {desktopWindow && window.okDesktop?.config?.cloudServer !== null ? (
+        <UnsavedSignInBannerProvider>{layout}</UnsavedSignInBannerProvider>
       ) : (
-        <ShellLayout desktopWindow={desktopWindow} />
+        layout
       )}
     </>
   );
