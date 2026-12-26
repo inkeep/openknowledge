@@ -175,7 +175,7 @@ export type SessionUnsupportedCause = 'additional-directories' | 'no-resume-capa
 export type SessionOpenFailure =
   | { readonly kind: 'unsupported'; readonly cause: SessionUnsupportedCause }
   | { readonly kind: 'auth-required'; readonly err: unknown }
-  | { readonly kind: 'rejected'; readonly err: unknown };
+  | { readonly kind: 'rejected'; readonly err: unknown; readonly realTry?: boolean };
 
 export interface OpenedSession {
   readonly method: SessionOpenMethod;
@@ -410,6 +410,7 @@ export class AgentSession {
     if (method === null) return unsupported('no-resume-capability');
     if (method === 'session/load') params.replayStarting();
     if (target.kind === 'saved') params.timingStarted(method);
+    let reopenSent = false;
     let sessionId: string;
     let response: {
       modes?: SessionModeState | null;
@@ -462,6 +463,7 @@ export class AgentSession {
         const { deadline: reopenDeadline, replayStallMs } = target;
         const limitMs = reopenDeadline.remainingMs();
         if (limitMs <= 0) throw reopenDeadline.onTimeout();
+        reopenSent = !conn.signal.aborted;
         response = await (method === 'session/load'
           ? settleWhileProgressing(
               reopen(),
@@ -475,7 +477,9 @@ export class AgentSession {
     } catch (err) {
       return {
         ok: false,
-        failure: { kind: isAuthRequiredError(err) ? 'auth-required' : 'rejected', err },
+        failure: isAuthRequiredError(err)
+          ? { kind: 'auth-required', err }
+          : { kind: 'rejected', err, realTry: reopenSent },
       };
     }
     this.openSessionId = sessionId;

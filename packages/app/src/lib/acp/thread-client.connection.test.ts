@@ -205,6 +205,132 @@ describe('a chat closed in another window', () => {
       expect(client.getThread(threadId)?.events).toEqual(events);
     },
   );
+
+  const resumedElsewhere = () => {
+    vi.useFakeTimers();
+    const shown = vi.spyOn(toast, 'show').mockImplementation(() => toastId('unread-history'));
+    onTestFinished(() => shown.mockRestore());
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const { client, socket } = connectedClient();
+    bindAgentThreadAddress(client, 'ws://project-a/collab/thread');
+    socket.receive({ op: 'subscribed', threadId, fromSeq: 0, info });
+    socket.receive(eventsFrom(0, 6));
+    socket.receive({ op: 'info', info: closed });
+    socket.sent.length = 0;
+    const resumed: ThreadInfo = { ...info, status: 'running', lastSeq: 7 };
+    socket.receive({ op: 'info', info: resumed });
+    const failToRead = (moment: string, sinceSeq = 0) => {
+      expect(socket.sent.at(-1)).toEqual({ op: 'subscribe', threadId, sinceSeq });
+      if (moment === 'after the answer')
+        socket.receive({ op: 'subscribed', threadId, fromSeq: sinceSeq, info: resumed });
+      socket.receive({ op: 'error', code: 'internal', message: 'internal error', threadId });
+    };
+    return { client, socket, shown, resumed, failToRead };
+  };
+
+  test.for(['before the answer', 'after the answer'])(
+    'and resumed there is asked for once more when reading its history fails %s',
+    async (moment) => {
+      const { client, socket, shown, resumed, failToRead } = resumedElsewhere();
+      failToRead(moment);
+      expect(socket.sent).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(socket.sent).toHaveLength(2);
+      answerSubscribe(socket, 0, resumed);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(client.getThread(threadId)?.events).toEqual(events);
+      expect(socket.sent).toHaveLength(2);
+
+      socket.receive({ op: 'info', info: closed });
+      socket.receive({ op: 'info', info: resumed });
+      failToRead(moment);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(socket.sent).toHaveLength(4);
+      answerSubscribe(socket, 0, resumed);
+      expect(client.getThread(threadId)?.events).toEqual(events);
+      expect(shown).not.toHaveBeenCalled();
+    },
+  );
+
+  test.for(['before the answer', 'after the answer'])(
+    'and resumed there says so when reading its history fails twice %s, and is not asked for again',
+    async (moment) => {
+      const { socket, shown, failToRead } = resumedElsewhere();
+      failToRead(moment);
+      await vi.advanceTimersByTimeAsync(5_000);
+      failToRead(moment);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(socket.sent).toHaveLength(2);
+      expect(shown).toHaveBeenCalledTimes(1);
+      expect(shown).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title:
+            "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history.",
+        }),
+      );
+    },
+  );
+
+  test('and resumed there is asked for once more in a later read that fails, after a repeat that read nothing', async () => {
+    const { client, socket, shown, resumed, failToRead } = resumedElsewhere();
+    failToRead('before the answer');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(socket.sent).toHaveLength(2);
+    socket.receive({
+      op: 'subscribed',
+      threadId,
+      fromSeq: 0,
+      info: { ...resumed, lastSeq: -1 },
+    });
+
+    socket.receive({ op: 'info', info: closed });
+    socket.receive({ op: 'info', info: resumed });
+    expect(socket.sent).toHaveLength(3);
+    failToRead('after the answer');
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(socket.sent).toHaveLength(4);
+    answerSubscribe(socket, 0, resumed);
+    expect(client.getThread(threadId)?.events).toEqual(events);
+    expect(shown).not.toHaveBeenCalled();
+  });
+
+  test('and one read to its end is asked for once more only when the read after a reconnect fails', async () => {
+    vi.useFakeTimers();
+    const logged = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    onTestFinished(() => logged.mockRestore());
+    const running: ThreadInfo = { ...info, lastSeq: 7 };
+    const { client, socket } = connectedClient();
+    socket.receive({ op: 'subscribed', threadId, fromSeq: 0, info: running });
+    socket.receive(eventsFrom(0));
+    const subscribes = (of: FakeSocket) => of.sent.filter((frame) => frame.op === 'subscribe');
+    const asked = subscribes(socket).length;
+    const failure = { op: 'error', code: 'internal', message: 'internal error', threadId } as const;
+    socket.receive(failure);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(subscribes(socket)).toHaveLength(asked);
+
+    socket.drop();
+    await vi.advanceTimersByTimeAsync(RECONNECT_MAX_MS);
+    const back = latestSocket();
+    back.open();
+    back.receive({ op: 'threads', threads: [running] });
+    expect(subscribes(back)).toEqual([{ op: 'subscribe', threadId, sinceSeq: 8 }]);
+    back.receive(failure);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(subscribes(back)).toHaveLength(2);
+    expect(client.getThread(threadId)?.events).toEqual(events);
+  });
+
+  test('and resumed there is not asked for again when an error beside its answer was not about it', async () => {
+    const { client, socket, shown, resumed, failToRead } = resumedElsewhere();
+    failToRead('before the answer');
+    answerSubscribe(socket, 0, resumed);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(socket.sent).toHaveLength(1);
+    expect(client.getThread(threadId)?.events).toEqual(events);
+    expect(shown).not.toHaveBeenCalled();
+  });
 });
 
 test('deleting a saved chat during host replacement keeps its history and unsent message', () => {

@@ -3691,6 +3691,9 @@ msgstr "Modification du rôle"
 msgid "Chat history"
 msgstr "Historique des discussions"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "Impossible de charger l’historique de la discussion. Fermez l’onglet de cette discussion, puis rouvrez-la depuis Historique des discussions."
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "Impossible de charger l’historique de la discussion. Essayez de rouvrir la discussion depuis Historique des discussions."
 
@@ -14940,6 +14943,9 @@ msgstr "Arrêté à la limite de taille."
 msgid "Stopped at the time limit."
 msgstr "Arrêté une fois la durée maximale atteinte."
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "Interrompu, car cette discussion n’a été ouverte dans aucune fenêtre pendant {minutes, plural, one {# minute} many {# minutes} other {# minutes}}"
+
 msgid "Stopped for an update, then continued"
 msgstr "Interrompu pour une mise à jour, puis repris"
 
@@ -15490,6 +15496,9 @@ msgstr "L'agent a manqué de mémoire."
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "Le service d'agents n'a pas démarré. Réessayez ou redémarrez l'application."
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "L’agent a recommencé à zéro et n’a pas les messages précédents"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "L’agent demandé dans ce commentaire n’est pas configuré sur cet ordinateur."

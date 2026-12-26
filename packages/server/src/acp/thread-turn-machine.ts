@@ -11,6 +11,7 @@ interface LiveTurn {
   readonly startedAt: number;
   readonly open: ReadonlySet<TurnRequestId>;
   readonly stop: TurnStop | null;
+  readonly stoppedUnwatched?: boolean;
 }
 
 export type ThreadTurnState =
@@ -125,7 +126,7 @@ export const THREAD_TURN_TRANSITIONS: Readonly<
     idle: noTurn,
     running: move('cancelling'),
     stalled: move('cancelling'),
-    cancelling: stay,
+    cancelling: move('cancelling'),
     steering: move('cancelling'),
     'unwatched-cancel-sent': stay,
     'agent-gone': move('cancelling'),
@@ -193,7 +194,8 @@ function enter(state: ThreadTurnState, event: ThreadTurnEvent): ThreadTurnState 
     return { kind: 'running', startedAt: event.at, open: new Set([event.request]), stop: null };
   }
   if (state.kind === 'idle') return state;
-  const live: LiveTurn = { startedAt: state.startedAt, open: state.open, stop: state.stop };
+  const { startedAt, open, stop, stoppedUnwatched } = state;
+  const live: LiveTurn = { startedAt, open, stop, stoppedUnwatched };
   switch (event.kind) {
     case 'joined':
       return { ...state, open: new Set([...state.open, event.request]) };
@@ -202,13 +204,18 @@ function enter(state: ThreadTurnState, event: ThreadTurnEvent): ThreadTurnState 
     case 'silent':
       return { kind: 'stalled', ...live, silentSince: event.since };
     case 'stop':
+      return { kind: 'cancelling', ...live, stoppedUnwatched: false };
     case 'steer-stalled':
     case 'watched':
       return { kind: 'cancelling', ...live };
     case 'steer':
       return { kind: 'steering', ...live, steer: event.steer };
     case 'unwatched':
-      return { kind: 'unwatched-cancel-sent', ...live };
+      return {
+        kind: 'unwatched-cancel-sent',
+        ...live,
+        stoppedUnwatched: stoppedUnwatched ?? !turnCancelRequested(state),
+      };
     case 'agent-lost':
       return state.kind === 'steering'
         ? { kind: 'cancelling', ...live }
@@ -256,6 +263,10 @@ export function turnCancelRequested(state: ThreadTurnState): boolean {
     state.kind === 'steering' ||
     state.kind === 'unwatched-cancel-sent'
   );
+}
+
+export function turnStoppedUnwatched(state: ThreadTurnState): boolean {
+  return state.kind !== 'idle' && state.stoppedUnwatched === true;
 }
 
 export type UndeliveredSteerHome = 'queue-head' | 'queue-head-held' | 'transcript';

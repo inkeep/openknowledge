@@ -3691,6 +3691,9 @@ msgstr "ভূমিকা বদলানো হচ্ছে"
 msgid "Chat history"
 msgstr "চ্যাটের ইতিহাস"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "চ্যাটের ইতিহাস লোড করা যায়নি। এই চ্যাটের ট্যাব বন্ধ করুন, তারপর চ্যাটের ইতিহাস থেকে চ্যাটটি আবার খুলুন।"
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "চ্যাটের ইতিহাস লোড করা যায়নি। চ্যাটের ইতিহাস থেকে চ্যাটটি আবার খোলার চেষ্টা করুন।"
 
@@ -14940,6 +14943,9 @@ msgstr "আকারের সীমায় থেমে গেছে।"
 msgid "Stopped at the time limit."
 msgstr "সময়সীমায় পৌঁছে থেমে গেছে।"
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "থামানো হয়েছে, কারণ {minutes, plural, one {# মিনিট} other {# মিনিট}} ধরে এই চ্যাটটি কোনো উইন্ডোতে খোলা ছিল না"
+
 msgid "Stopped for an update, then continued"
 msgstr "হালনাগাদের জন্য থামানো হয়েছিল, তারপর চালিয়ে যাওয়া হয়েছে"
 
@@ -15490,6 +15496,9 @@ msgstr "এজেন্টের মেমরি ফুরিয়ে গেছ
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "এজেন্ট সেবা চালু হয়নি। আবার চেষ্টা করুন, অথবা অ্যাপটি পুনরায় চালু করুন।"
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "এজেন্ট নতুন করে শুরু করেছে এবং তার কাছে আগের বার্তাগুলো নেই"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "এই মন্তব্যে চাওয়া এজেন্টটি এই কম্পিউটারে সেট আপ করা নেই।"

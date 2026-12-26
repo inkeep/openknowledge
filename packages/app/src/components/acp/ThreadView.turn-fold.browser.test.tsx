@@ -215,6 +215,20 @@ test.for([
     line: 'Interrupted after 10s',
   },
   {
+    turn: 'a turn stopped because no window showed the chat',
+    status: 'ready',
+    ending: [
+      {
+        kind: 'turn_ended',
+        stopReason: 'cancelled',
+        unwatchedMs: 10 * 60_000,
+        ts: NOW - 50_000,
+      },
+      { kind: 'status', status: 'ready', ts: NOW - 50_000 },
+    ] satisfies ThreadEvent[],
+    line: "Stopped because this chat wasn't open in any window for 10 minutes",
+  },
+  {
     turn: 'a failed turn',
     status: 'error',
     ending: [
@@ -469,6 +483,58 @@ describe('failed calls on the end line', () => {
     expect(right(failures)).toBeLessThanOrEqual(right(pane) + 0.5);
     expect(right(digit)).toBeLessThanOrEqual(right(count.parentElement) + 0.5);
   });
+
+  test.for([
+    ['en', 'completed'],
+    ['en', 'failed'],
+    ['ru', 'completed'],
+    ['ru', 'failed'],
+  ] as const)(
+    'in %s at the narrowest split pane, the reason for an unwatched stop wraps and is whole, beside a step that %s',
+    async ([locale, step]) => {
+      onTestFinished(() => dynamicActivate('en'));
+      await dynamicActivate(locale);
+      const info = echoThread({ status: 'ready' });
+      connectThreads([info]);
+      getAgentThreadClient().receiveServerFrame(
+        JSON.stringify({
+          op: 'events',
+          threadId: info.threadId,
+          fromSeq: 0,
+          events: [
+            ...turnStarted('Tidy the grid scripts', NOW - 60_000),
+            toolCall('grid', 'execute', 'bash ./scripts/run-grid.sh', step, NOW - 58_000),
+            {
+              kind: 'turn_ended',
+              stopReason: 'cancelled',
+              unwatchedMs: 10 * 60_000,
+              ts: NOW - 50_000,
+            },
+            { kind: 'status', status: 'ready', ts: NOW - 50_000 },
+          ],
+        }),
+      );
+      renderThread(info.threadId, true, undefined, { height: 640, width: MIN_SPLIT_PANE_WIDTH });
+
+      const line = endLine();
+      const title = line.querySelector<HTMLElement>('[data-slot="trace-title"]');
+      const chevron = line.querySelector<HTMLElement>('[data-slot="trace-icon"]');
+      if (title === null || chevron === null) throw new Error('Expected a title and a chevron');
+      const text = document.createRange();
+      text.selectNodeContents(title);
+      const shown = title.getBoundingClientRect();
+      const needed = text.getBoundingClientRect();
+      const pane = screen.getByTestId('agent-thread-frame').getBoundingClientRect();
+      expect(text.getClientRects().length).toBeGreaterThan(1);
+      expect(needed.right).toBeLessThanOrEqual(shown.right + 0.5);
+      expect(needed.bottom).toBeLessThanOrEqual(shown.bottom + 0.5);
+      expect(chevron.getBoundingClientRect().left).toBeGreaterThanOrEqual(shown.right);
+      expect(chevron.getBoundingClientRect().right).toBeLessThanOrEqual(pane.right + 0.5);
+      const failures = within(line).queryByTestId('agent-thread-turn-end-failed');
+      expect(failures === null).toBe(step === 'completed');
+      if (failures !== null) expect(failures.getBoundingClientRect().width).toBeGreaterThan(40);
+    },
+  );
 });
 
 test('each turn folds on its own, and a reopened chat shows every ended turn folded', async () => {

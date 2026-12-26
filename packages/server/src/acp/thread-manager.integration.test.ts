@@ -625,6 +625,13 @@ describe('AcpThreadManager (real subprocess)', () => {
       'thread force-closed',
     );
     expect(manager.listThreads().filter((t) => t.archived !== true)).toEqual([]);
+    const events: ThreadEvent[] = [];
+    await manager.subscribe(info.threadId, 0, (frame) => {
+      if (frame.op === 'events') events.push(...frame.events);
+    });
+    expect(events.filter((event) => event.kind === 'turn_ended')).toEqual([
+      expect.objectContaining({ stopReason: 'cancelled', unwatchedMs: 1 }),
+    ]);
   }, 45_000);
 
   test('unknown agents and capacity are refused cleanly', async () => {
@@ -3096,6 +3103,44 @@ describe('AcpThreadManager persistence + resume', () => {
     45_000,
   );
 
+  test.for([
+    { reported: 'its modes', onResume: {}, current: 'ask', notice: { nowUsing: /^ask/i } },
+    {
+      reported: 'no modes',
+      onResume: { FAKE_CONFIG_ON_RESUME: '0' },
+      current: '',
+      notice: { nowUsing: undefined },
+    },
+  ])(
+    'a reopened chat whose agent refuses its mode and reports $reported says so and does not show that mode',
+    async ({ onResume, current, notice }) => {
+      const localDir = tmp();
+      const agent = { FAKE_CAPS: 'resume', FAKE_MODES: 'ask,plan' };
+      writeResumableAgentEntry(localDir, 'fake-resume', agent);
+      const manager = makeManager(tmp(), localDir);
+      await manager.init();
+      const threadId = await runOneTurn(manager, 'fake-resume', 'first message');
+      await manager.setMode(threadId, 'plan');
+      await manager.closeThread(threadId);
+
+      writeResumableAgentEntry(localDir, 'fake-resume', {
+        ...agent,
+        ...onResume,
+        FAKE_REFUSED_MODE: 'plan',
+      });
+      const reopened = await manager.resumeThread(threadId);
+      expect(reopened.modes?.currentModeId).toBe(current);
+      expect(reopened.modes?.availableModes.map(({ id }) => id)).toEqual(['ask', 'plan']);
+      const [stale, ...others] = reopened.newChatSettingsStale ?? [];
+      expect(others).toEqual([]);
+      expect(stale).toMatchObject({ kind: 'mode', saved: 'plan' });
+      const nowUsing = stale?.kind === 'mode' ? stale.nowUsing : undefined;
+      if (notice.nowUsing === undefined) expect(nowUsing).toBeUndefined();
+      else expect(nowUsing).toMatch(notice.nowUsing);
+    },
+    45_000,
+  );
+
   test('a mode pick on an archived thread is kept and applied by the resume', async () => {
     const contentDir = tmp();
     const localDir = tmp();
@@ -4138,28 +4183,87 @@ describe('AcpThreadManager persistence + resume', () => {
     expect(after.listThreads()).toEqual([]);
   }, 45_000);
 
-  test('a delete whose saved files cannot be removed is recorded as left behind, not as deleted', async () => {
-    const contentDir = tmp();
-    const localDir = tmp();
-    writeResumableAgentEntry(localDir, 'fake-resume', { FAKE_CAPS: 'resume' });
-    const lines: { obj: Record<string, unknown>; msg: string }[] = [];
-    const manager = makeManager(contentDir, localDir, { log: capturingLog(lines) });
+  async function archivedChatOf(localDir: string, contentDir: string): Promise<string> {
+    const manager = makeManager(contentDir, localDir);
     await manager.init();
     const threadId = await runOneTurn(manager, 'fake-resume', 'keep me');
     await manager.closeThread(threadId);
-    const metaPath = join(localDir, 'threads', `${threadId}.meta.json`);
-    rmSync(metaPath);
-    mkdirSync(metaPath);
-    writeFileSync(join(metaPath, 'blocker'), '');
+    await manager.destroy();
+    return threadId;
+  }
 
-    await manager.deleteThread(threadId);
+  test.for(['meta.json', 'ndjson'] as const)(
+    'a chat whose .%s file cannot be removed is not deleted: it stays listed whole and can be deleted later',
+    async (stuck) => {
+      const contentDir = tmp();
+      const localDir = tmp();
+      writeResumableAgentEntry(localDir, 'fake-resume', { FAKE_CAPS: 'resume' });
+      const threadId = await archivedChatOf(localDir, contentDir);
+      const manager = makeManager(contentDir, localDir);
+      await manager.init();
+      const fileOf = (kind: 'meta.json' | 'ndjson') =>
+        join(localDir, 'threads', `${threadId}.${kind}`);
+      const saved = readFileSync(fileOf(stuck), 'utf8');
+      rmSync(fileOf(stuck));
+      mkdirSync(fileOf(stuck));
+      writeFileSync(join(fileOf(stuck), 'blocker'), '');
 
-    const outcomes = lines.filter((line) => line.obj.threadId === threadId).map((line) => line.msg);
-    expect(outcomes).toContain(
-      '[acp-threads] the chat is gone from this session but the removal of its saved files was incomplete, so it can return after a restart',
-    );
-    expect(outcomes).not.toContain('[acp-threads] thread deleted');
-    expect(manager.listThreads()).toEqual([]);
+      await expect(manager.deleteThread(threadId)).rejects.toMatchObject({ code: 'not-ready' });
+      expect(manager.listThreads().map((info) => info.threadId)).toEqual([threadId]);
+      await internals(manager).persisted(threadId);
+      expect(existsSync(fileOf('meta.json')) && existsSync(fileOf('ndjson'))).toBe(true);
+
+      rmSync(fileOf(stuck), { recursive: true });
+      writeFileSync(fileOf(stuck), saved);
+      const events: Collected = [];
+      await manager.subscribe(threadId, 0, collector(events));
+      expect(agentChunks(events).join('')).toContain('keep me');
+      expect((await manager.resumeThread(threadId)).status).toBe('ready');
+      manager.sendPrompt(threadId, 'and one more');
+      await waitUntil(
+        () => agentChunks(events).join('').includes('and one more'),
+        10_000,
+        'the next answer',
+      );
+      await waitUntil(() => manager.getInfo(threadId)?.status === 'ready', 10_000, 'the turn end');
+      await manager.closeThread(threadId);
+      const history = readFileSync(fileOf('ndjson'), 'utf8');
+      expect(history).toContain('keep me');
+      expect(history).toContain('and one more');
+      await manager.deleteThread(threadId);
+      expect(manager.listThreads()).toEqual([]);
+      expect(existsSync(fileOf('meta.json')) || existsSync(fileOf('ndjson'))).toBe(false);
+    },
+    45_000,
+  );
+
+  test('a window that closes during a delete that fails is not brought back as a viewer', async () => {
+    const contentDir = tmp();
+    const localDir = tmp();
+    writeResumableAgentEntry(localDir, 'fake-resume', { FAKE_CAPS: 'resume' });
+    const threadId = await archivedChatOf(localDir, contentDir);
+    const manager = makeManager(contentDir, localDir);
+    await manager.init();
+    const eventsPath = join(localDir, 'threads', `${threadId}.ndjson`);
+    const stays: Collected = [];
+    const leaves: Collected = [];
+    const leaving = collector(leaves);
+    await manager.subscribe(threadId, 0, collector(stays));
+    await manager.subscribe(threadId, 0, leaving);
+    const saved = readFileSync(eventsPath, 'utf8');
+    rmSync(eventsPath);
+    mkdirSync(eventsPath);
+    writeFileSync(join(eventsPath, 'blocker'), '');
+
+    const deleting = manager.deleteThread(threadId);
+    manager.unsubscribe(threadId, leaving);
+    await expect(deleting).rejects.toMatchObject({ code: 'not-ready' });
+    rmSync(eventsPath, { recursive: true });
+    writeFileSync(eventsPath, saved);
+    const [stayed, left] = [stays.length, leaves.length];
+    await manager.resumeThread(threadId);
+    await waitUntil(() => stays.length > stayed, 10_000, 'the window that stayed to be told');
+    expect(leaves).toHaveLength(left);
   }, 45_000);
 
   test('a saved log that stops taking writes is named on the chat, keeps its transcript whole and reads as incomplete after a restart', async () => {
@@ -6383,7 +6487,8 @@ function writeCodexModeAgent(
   localDir: string,
   offered: readonly string[] = ['read-only', 'workspace-write', 'agent'],
   refused: readonly string[] = [],
-  modesAs: 'session modes' | 'a config option' = 'session modes',
+  modesAs: 'session modes' | 'a config option' | 'both' = 'session modes',
+  reopens: 'with its modes' | 'without its modes' = 'with its modes',
 ): void {
   const agentPath = join(localDir, 'codex-mode-agent.mjs');
   writeFileSync(
@@ -6395,6 +6500,10 @@ const configOptions = () => [
   { id: 'mode', name: 'Mode', category: 'mode', type: 'select', currentValue: modes.currentModeId,
     options: modes.availableModes.map(({ id, name }) => ({ value: id, name })) },
 ];
+const offeredModes = () => ({
+  ...(${modesAs !== 'a config option'} ? { modes } : {}),
+  ...(${modesAs !== 'session modes'} ? { configOptions: configOptions() } : {}),
+});
 let buffer = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk) => {
@@ -6409,9 +6518,14 @@ process.stdin.on('data', (chunk) => {
     const reply = (result) =>
       process.stdout.write(JSON.stringify({ jsonrpc: '2.0', id: msg.id, result }) + '\\n');
     if (msg.method === 'initialize') {
-      reply({ protocolVersion: 1, agentCapabilities: {} });
+      reply({ protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} } } });
     } else if (msg.method === 'session/new') {
-      reply({ sessionId: 's1', ...(${modesAs === 'session modes'} ? { modes } : { configOptions: configOptions() }) });
+      reply({ sessionId: 's1', ...offeredModes() });
+    } else if (msg.method === 'session/resume') {
+      modes.currentModeId = 'agent';
+      reply(${reopens === 'without its modes'} ? {} : offeredModes());
+    } else if (msg.method === 'session/prompt') {
+      reply({ stopReason: 'end_turn' });
     } else if (msg.method === 'session/set_mode' || msg.method === 'session/set_config_option') {
       const wanted = msg.params.modeId ?? msg.params.value;
       appendFileSync(${JSON.stringify(codexModeRequestLog(localDir))}, wanted + '\\n');
@@ -6451,6 +6565,63 @@ const brainCli = {
 };
 
 describe('AcpThreadManager initial mode apply', () => {
+  test.for(['the closed chat', 'the open chat'] as const)(
+    'a chat reopens in the mode picked in %s, for an agent that offers its modes in both forms',
+    async (pickedIn) => {
+      const localDir = tmp();
+      writeCodexModeAgent(localDir, undefined, [], 'both');
+      const manager = makeManager(tmp(), localDir);
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'codex-acp' },
+      });
+      const ready = () => manager.getInfo(threadId)?.status === 'ready';
+      await waitUntil(ready, 15_000, 'ready');
+      manager.sendPrompt(threadId, 'hello');
+      await waitUntil(ready, 15_000, 'the answer');
+      if (pickedIn === 'the open chat')
+        await manager.setConfigOption(threadId, 'mode', 'read-only');
+      await manager.closeThread(threadId);
+      if (pickedIn === 'the closed chat')
+        await manager.setConfigOption(threadId, 'mode', 'read-only');
+      const reopened = await manager.resumeThread(threadId);
+      expect(codexModeRequests(localDir).at(-1)).toBe('read-only');
+      expect(reopened.modes?.currentModeId).toBe('read-only');
+      expect(reopened.configOptions?.[0]?.currentValue).toBe('read-only');
+    },
+    45_000,
+  );
+
+  test.for([
+    { reopens: 'with its modes', current: 'agent', nowUsing: { nowUsing: 'agent' } },
+    { reopens: 'without its modes', current: '', nowUsing: {} },
+  ] as const)(
+    'a chat reopened $reopens, a config option, says that its mode was refused and does not show it',
+    async ({ reopens, current, nowUsing }) => {
+      const localDir = tmp();
+      writeCodexModeAgent(localDir, undefined, [], 'a config option');
+      const manager = makeManager(tmp(), localDir);
+      await manager.init();
+      const { threadId } = await manager.createThread({
+        agent: { source: 'custom', id: 'codex-acp' },
+      });
+      const ready = () => manager.getInfo(threadId)?.status === 'ready';
+      await waitUntil(ready, 15_000, 'ready');
+      manager.sendPrompt(threadId, 'hello');
+      await waitUntil(ready, 15_000, 'the answer');
+      await manager.setConfigOption(threadId, 'mode', 'read-only');
+      await manager.closeThread(threadId);
+
+      writeCodexModeAgent(localDir, undefined, ['read-only'], 'a config option', reopens);
+      const reopened = await manager.resumeThread(threadId);
+      expect(reopened.configOptions?.[0]?.currentValue).toBe(current);
+      expect(reopened.newChatSettingsStale).toEqual([
+        { kind: 'mode', saved: 'read-only', ...nowUsing },
+      ]);
+    },
+    45_000,
+  );
+
   test('the missing-default-mode warning lists modes offered as config options', async () => {
     const contentDir = tmp();
     const localDir = tmp();
@@ -7020,7 +7191,7 @@ describe('AcpThreadManager prompt queueing', () => {
     expect(manager2.getInfo(info.threadId)?.steer).toBeUndefined();
   }, 40_000);
 
-  test('the unwatched backstop cancels every turn left running unwatched, not only the first', async () => {
+  test('the unwatched backstop cancels every turn left running unwatched, and the chat keeps why', async () => {
     const localDir = tmp();
     writeCancelHonoringGateAgent(localDir, join(localDir, 'release-turn'));
     const warn = vi.spyOn(log, 'warn');
@@ -7048,6 +7219,22 @@ describe('AcpThreadManager prompt queueing', () => {
       await waitUntil(() => !turnActive(info.threadId), 10_000, `${prompt} turn cancelled`);
     }
     expect(manager.getInfo(info.threadId)?.status).toBe('ready');
+
+    manager.sendPrompt(info.threadId, 'WAIT for the person');
+    await waitUntil(() => turnActive(info.threadId), 5_000, 'the third turn active');
+    manager.cancel(info.threadId);
+    await waitUntil(() => !turnActive(info.threadId), 10_000, 'the third turn stopped');
+    const events: Collected = [];
+    await manager.subscribe(info.threadId, 0, collect(events));
+    expect(
+      events.flatMap(({ event }) =>
+        event.kind === 'turn_ended' ? [[event.stopReason, event.unwatchedMs]] : [],
+      ),
+    ).toEqual([
+      ['cancelled', 0],
+      ['cancelled', 0],
+      ['cancelled', undefined],
+    ]);
   }, 40_000);
 
   test('a steer stops the run, goes first, and lets the queue drain behind it', async () => {
@@ -8889,7 +9076,7 @@ describe('AcpThreadManager retry', () => {
     }
   }, 40_000);
 
-  test('a failed retry on an open thread leaves no session a restarted server can resume', async () => {
+  test('a failed retry on an open thread keeps the session a restarted server resumes', async () => {
     const contentDir = tmp();
     const localDir = tmp();
     writeResumableAgentEntry(localDir, 'codex-acp', { FAKE_CAPS: 'resume', FAIL_PROMPT: '1' });
@@ -8910,7 +9097,7 @@ describe('AcpThreadManager retry', () => {
     await internals(manager).persisted(info.threadId);
     const metaPath = join(localDir, 'threads', `${info.threadId}.meta.json`);
     const meta = JSON.parse(readFileSync(metaPath, 'utf8')) as { sessionId: string | null };
-    expect(meta.sessionId).toBeNull();
+    expect(meta.sessionId).toBe('sess-fixed');
 
     await manager.closeThread(info.threadId);
     await internals(manager).persisted(info.threadId);
@@ -8919,7 +9106,7 @@ describe('AcpThreadManager retry', () => {
     const restarted = makeManager(contentDir, localDir);
     try {
       await restarted.init();
-      expect(restarted.getInfo(info.threadId)?.resumable).toBe(false);
+      expect(restarted.getInfo(info.threadId)?.resumable).toBe(true);
     } finally {
       await restarted.destroy();
     }
@@ -9160,6 +9347,164 @@ process.stdin.on('data', (chunk) => {
   writeFileSync(
     join(localDir, 'acp-agents.json'),
     JSON.stringify([{ id, name: 'Gated Reauth Agent', command: 'node', args: [agentPath] }]),
+  );
+}
+
+type AgentFault =
+  | 'none'
+  | 'sees-the-sign-in-after-a-relaunch'
+  | 'dies-on-reopen'
+  | 'fails-to-reopen'
+  | 'never-answers-the-first-reopen'
+  | 'replays-for-long'
+  | 'has-no-time-for-modes-at-first'
+  | 'ignores-modes-on-reopen'
+  | 'dies-on-a-mode-after-a-reopen'
+  | 'ignores-modes-after-a-sign-in'
+  | 'ignores-modes-after-a-relaunch'
+  | 'refuses-modes-after-a-relaunch'
+  | 'reports-no-modes-after-a-relaunch'
+  | 'dies-on-a-mode-after-a-relaunch'
+  | 'dies-once-after-a-relaunch';
+
+const LONG_REPLAY_MS = 4_000;
+
+function writeRememberingAgentEntry(
+  localDir: string,
+  id: string,
+  files: { readonly memory: string; readonly signedOut: string; readonly heard: string },
+  capabilities: Readonly<Record<string, unknown>>,
+  fault: AgentFault = 'none',
+): void {
+  const agentPath = join(localDir, `${id}.mjs`);
+  writeFileSync(
+    agentPath,
+    `
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+const MEMORY = ${JSON.stringify(files.memory)};
+const SIGNED_OUT = ${JSON.stringify(files.signedOut)};
+const HEARD = ${JSON.stringify(files.heard)};
+const FAULT = ${JSON.stringify(fault)};
+const RELAUNCHED = existsSync(MEMORY);
+const heard = () => (existsSync(HEARD) ? readFileSync(HEARD, 'utf8') : '');
+const LAUNCHES = heard().split('initialize').length;
+let reopened = false;
+let repliesToModes = true;
+let signedInHere = false;
+let refusesSessions = existsSync(SIGNED_OUT);
+const recall = () => (existsSync(MEMORY) ? JSON.parse(readFileSync(MEMORY, 'utf8')) : {});
+const remember = (sessions) => writeFileSync(MEMORY, JSON.stringify(sessions));
+const write = (msg) => process.stdout.write(JSON.stringify(msg) + '\\n');
+const MODES = {
+  currentModeId: 'ask',
+  availableModes: [{ id: 'ask', name: 'Ask' }, { id: 'plan', name: 'Plan' }],
+};
+const open = new Set();
+let buffer = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  buffer += chunk;
+  let idx = buffer.indexOf('\\n');
+  while (idx !== -1) {
+    const line = buffer.slice(0, idx);
+    buffer = buffer.slice(idx + 1);
+    idx = buffer.indexOf('\\n');
+    if (line.trim() === '') continue;
+    const msg = JSON.parse(line);
+    const reply = (result) => write({ jsonrpc: '2.0', id: msg.id, result });
+    const fail = (code, message) => write({ jsonrpc: '2.0', id: msg.id, error: { code, message } });
+    const say = (sessionUpdate, text) =>
+      write({
+        jsonrpc: '2.0',
+        method: 'session/update',
+        params: { sessionId: msg.params.sessionId, update: { sessionUpdate, content: { type: 'text', text } } },
+      });
+    const sessions = recall();
+    const firstReopen = !/session\\/(resume|load)/.test(heard());
+    if (msg.method === 'session/set_mode') appendFileSync(HEARD, 'mode ' + msg.params.modeId + '\\n');
+    else if (msg.method !== 'session/prompt') appendFileSync(HEARD, msg.method + '\\n');
+    if (msg.method === 'initialize') {
+      reply({
+        protocolVersion: 1,
+        agentCapabilities: ${JSON.stringify(capabilities)},
+        authMethods: [{ id: 'test_login', name: 'Test Login' }],
+      });
+      if (LAUNCHES === 2 && FAULT === 'dies-once-after-a-relaunch') process.stdout.write('', () => process.exit(1));
+    } else if (msg.method === 'authenticate') {
+      rmSync(SIGNED_OUT, { force: true });
+      refusesSessions = FAULT === 'sees-the-sign-in-after-a-relaunch';
+      signedInHere = true;
+      reply({});
+    } else if (['session/new', 'session/load', 'session/resume'].includes(msg.method)) {
+      reopened = msg.method !== 'session/new';
+      if (reopened && FAULT === 'dies-on-reopen') process.exit(1);
+      if (reopened && firstReopen && FAULT === 'never-answers-the-first-reopen') continue;
+      const sessionId = msg.params.sessionId ?? 'session-' + (Object.keys(sessions).length + 1);
+      if (refusesSessions) {
+        fail(-32000, 'Authentication required');
+      } else if (msg.method !== 'session/new' && sessions[sessionId] === undefined) {
+        fail(-32002, 'unknown session');
+      } else if (reopened && FAULT === 'fails-to-reopen') {
+        fail(-32603, 'the saved history is locked');
+      } else if (reopened && FAULT === 'replays-for-long') {
+        const endsAt = Date.now() + ${LONG_REPLAY_MS};
+        const replaying = setInterval(() => {
+          say('user_message_chunk', '.');
+          if (Date.now() < endsAt) return;
+          clearInterval(replaying);
+          open.add(sessionId);
+          reply({ modes: MODES });
+        }, 100);
+      } else {
+        if (msg.method === 'session/new') remember({ ...sessions, [sessionId]: [] });
+        if (msg.method === 'session/load') for (const text of sessions[sessionId]) say('user_message_chunk', text);
+        open.add(sessionId);
+        const offered = RELAUNCHED && FAULT === 'reports-no-modes-after-a-relaunch' ? {} : { modes: MODES };
+        reply(msg.method === 'session/new' ? { sessionId, ...offered } : offered);
+        if (reopened && firstReopen && FAULT === 'has-no-time-for-modes-at-first') {
+          repliesToModes = false;
+          setInterval(() => say('user_message_chunk', '.'), 100);
+        }
+      }
+    } else if (msg.method === 'session/set_mode' && !repliesToModes) {
+      continue;
+    } else if (msg.method === 'session/set_mode' && reopened && FAULT.endsWith('-on-reopen')) {
+      continue;
+    } else if (msg.method === 'session/set_mode' && reopened && FAULT === 'dies-on-a-mode-after-a-reopen') {
+      process.exit(1);
+    } else if (msg.method === 'session/set_mode' && RELAUNCHED && FAULT === 'dies-on-a-mode-after-a-relaunch') {
+      process.exit(1);
+    } else if (msg.method === 'session/set_mode' && signedInHere && FAULT === 'ignores-modes-after-a-sign-in') {
+      continue;
+    } else if (msg.method === 'session/set_mode' && RELAUNCHED && FAULT === 'ignores-modes-after-a-relaunch') {
+      continue;
+    } else if (msg.method === 'session/set_mode' && RELAUNCHED && FAULT === 'refuses-modes-after-a-relaunch') {
+      fail(-32602, 'unknown mode');
+    } else if (msg.method === 'session/prompt') {
+      const { sessionId } = msg.params;
+      const text = msg.params.prompt.map((block) => block.text ?? '').join('').split('\\n').at(-1);
+      appendFileSync(HEARD, 'prompt ' + text + '\\n');
+      if (existsSync(SIGNED_OUT)) {
+        refusesSessions = true;
+        fail(-32000, 'Authentication required');
+      } else if (!open.has(sessionId)) {
+        fail(-32002, 'session is not open');
+      } else {
+        const told = [...sessions[sessionId], text];
+        remember({ ...sessions, [sessionId]: told });
+        say('agent_message_chunk', 'heard: ' + told.join(' | '));
+        reply({ stopReason: 'end_turn' });
+      }
+    } else if (msg.id !== undefined) {
+      reply({});
+    }
+  }
+});
+`,
+  );
+  writeFileSync(
+    join(localDir, 'acp-agents.json'),
+    JSON.stringify([{ id, name: 'Remembering Agent', command: 'node', args: [agentPath] }]),
   );
 }
 
@@ -9645,7 +9990,7 @@ describe('AcpThreadManager auth classification', () => {
         'the sign-in call to settle after authenticate and session/new',
       );
       expect(settled.outcome).toMatchObject({
-        error: { code: 'not-ready', message: 'session setup failed: workspace is not usable' },
+        error: { code: 'spawn-failed', message: 'session setup failed: workspace is not usable' },
       });
       await waitUntil(
         () => withStatus(statuses, 'error') !== undefined,
@@ -10430,6 +10775,430 @@ describe('AcpThreadManager auth classification', () => {
   }, 30_000);
 });
 
+describe('a chat whose sign-in ended in the middle', () => {
+  const CAN_RESUME = { sessionCapabilities: { resume: {} } };
+  const CAN_LOAD = { loadSession: true };
+
+  async function signedOutInTheMiddle(
+    capabilities: Readonly<Record<string, unknown>>,
+    fault?: AgentFault,
+    options: Parameters<typeof makeManager>[2] = {},
+    before: { readonly mode?: string; readonly queued?: string } = {},
+  ) {
+    const localDir = tmp();
+    const files = {
+      memory: join(localDir, 'memory.json'),
+      signedOut: join(localDir, 'signed-out'),
+      heard: join(localDir, 'heard'),
+    };
+    writeRememberingAgentEntry(localDir, 'rememberer', files, capabilities, fault);
+    const manager = makeManager(tmp(), localDir, options);
+    const { threadId } = await manager.createThread({
+      agent: { source: 'custom', id: 'rememberer' },
+    });
+    const events: ThreadEvent[] = [];
+    await manager.subscribe(threadId, 0, (frame) => {
+      if (frame.op === 'events') events.push(...frame.events);
+    });
+    const settles = (status: ThreadInfo['status'], what: string) =>
+      waitUntil(
+        () =>
+          manager.getInfo(threadId)?.status === status &&
+          !internals(manager).turnActive(threadId) &&
+          (manager.getInfo(threadId)?.queue?.length ?? 0) === (before.queued === undefined ? 0 : 1),
+        15_000,
+        what,
+      );
+    const isReady = () =>
+      manager.getInfo(threadId)?.status === 'ready' && !internals(manager).turnActive(threadId);
+    const ask = async (content: string): Promise<string> => {
+      const before = (manager.getInfo(threadId)?.lastSeq ?? -1) + 1;
+      manager.sendPrompt(threadId, content);
+      await waitUntil(
+        () => events.slice(before).some((event) => event.kind === 'turn_ended'),
+        15_000,
+        `the answer to ${content}`,
+      );
+      return events
+        .slice(before)
+        .flatMap((event) =>
+          event.kind === 'session_update' &&
+          event.update.sessionUpdate === 'agent_message_chunk' &&
+          event.update.content.type === 'text'
+            ? [event.update.content.text]
+            : [],
+        )
+        .join('');
+    };
+    await waitUntil(isReady, 15_000, 'the first start');
+    expect(await ask('the first chapter')).toBe('heard: the first chapter');
+    await waitUntil(isReady, 15_000, 'the first answer');
+    if (before.mode !== undefined) await manager.setMode(threadId, before.mode);
+    writeFileSync(files.signedOut, '');
+    manager.sendPrompt(threadId, 'now the second');
+    if (before.queued !== undefined) manager.sendPrompt(threadId, before.queued);
+    await settles('auth_required', 'the sign-in to be asked for');
+    return {
+      manager,
+      threadId,
+      events,
+      ask,
+      signInElsewhere: () => rmSync(files.signedOut, { force: true }),
+      forgetSessions: () => writeFileSync(files.memory, '{}'),
+      heard: () => readFileSync(files.heard, 'utf8').trim().split('\n'),
+      startedOver: () => events.filter((event) => event.kind === 'agent_started_over').length,
+    };
+  }
+
+  test.for([
+    ['resume', CAN_RESUME, 'none'],
+    ['load', CAN_LOAD, 'none'],
+    ['resume after a relaunch', CAN_RESUME, 'sees-the-sign-in-after-a-relaunch'],
+  ] as const)(
+    'goes on in its session after Sign in: %s',
+    async ([, capabilities, fault]) => {
+      const chat = await signedOutInTheMiddle(capabilities, fault);
+      expect((await chat.manager.authenticateThread(chat.threadId, 'test_login')).status).toBe(
+        'ready',
+      );
+      expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+      expect(chat.startedOver()).toBe(0);
+    },
+    60_000,
+  );
+
+  test.for([
+    ['resume', CAN_RESUME],
+    ['load', CAN_LOAD],
+  ] as const)(
+    'goes on in its session after Try again: %s',
+    async ([, capabilities]) => {
+      const chat = await signedOutInTheMiddle(capabilities);
+      chat.signInElsewhere();
+      expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
+      expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+      expect(chat.startedOver()).toBe(0);
+    },
+    60_000,
+  );
+
+  test('keeps its session when Try again comes before the sign-in', async () => {
+    const chat = await signedOutInTheMiddle(CAN_RESUME);
+    await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow();
+    expect(chat.manager.getInfo(chat.threadId)?.status).toBe('auth_required');
+    expect(() => chat.manager.sendPrompt(chat.threadId, 'too early')).toThrow(/no live agent/);
+
+    await chat.manager.authenticateThread(chat.threadId, 'test_login');
+    expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test('goes on in the mode it was in', async () => {
+    const chat = await signedOutInTheMiddle(CAN_RESUME);
+    await chat.manager.setMode(chat.threadId, 'plan');
+    await chat.manager.authenticateThread(chat.threadId, 'test_login');
+    expect(chat.manager.getInfo(chat.threadId)?.modes?.currentModeId).toBe('plan');
+  }, 60_000);
+
+  test.for([
+    ['ends its agent', 'dies-on-reopen', /./],
+    ['is answered with an error', 'fails-to-reopen', /the saved history is locked/],
+    ['ends its agent at the mode', 'dies-on-a-mode-after-a-reopen', /stopped before it had its/],
+    ['leaves the mode unanswered', 'ignores-modes-on-reopen', /didn't answer/],
+  ] as const)(
+    'keeps the session after the first Try again and starts over at the second, in the same mode, when reopening %s',
+    async ([, fault, shown]) => {
+      const lines: { obj: Record<string, unknown>; msg: string }[] = [];
+      const chat = await signedOutInTheMiddle(
+        CAN_RESUME,
+        fault,
+        { retryReplyWithinMs: 6_000, log: capturingLog(lines) },
+        { mode: 'plan' },
+      );
+      chat.signInElsewhere();
+      await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow(shown);
+      const failed = chat.manager.getInfo(chat.threadId);
+      expect(failed?.status).toBe('error');
+      expect(failed?.modes?.currentModeId).toBe('plan');
+      expect(failed?.newChatSettingsStale).toBeUndefined();
+      expect(internals(chat.manager).sessionId(chat.threadId)).toBe('session-1');
+      expect(chat.heard().slice(-2)).toEqual(
+        fault === 'dies-on-reopen' || fault === 'fails-to-reopen'
+          ? ['initialize', 'session/resume']
+          : ['session/resume', 'mode plan'],
+      );
+      expect(lines).toContainEqual({
+        obj: expect.objectContaining({ status: 'error', detail: expect.stringMatching(shown) }),
+        msg: '[acp-threads] thread failure status',
+      });
+      expect(chat.startedOver()).toBe(0);
+
+      const restarted = await chat.manager.retryThread(chat.threadId);
+      expect(restarted.status).toBe('ready');
+      expect(restarted.modes?.currentModeId).toBe('plan');
+      expect(await chat.ask('now the second')).toBe('heard: now the second');
+      expect(chat.startedOver()).toBe(1);
+    },
+    60_000,
+  );
+
+  test('says after Sign in that the agent never took the mode back, and Try again then works', async () => {
+    const chat = await signedOutInTheMiddle(
+      CAN_RESUME,
+      'ignores-modes-on-reopen',
+      { handshakeTimeoutMs: 4_000 },
+      { mode: 'plan' },
+    );
+    const failure = await chat.manager.authenticateThread(chat.threadId, 'test_login').then(
+      () => null,
+      (err: unknown) => err,
+    );
+    expect(chat.heard().at(-1)).toBe('mode plan');
+    expect(failure).toMatchObject({
+      code: 'spawn-failed',
+      message: expect.stringMatching(/didn't answer/),
+    });
+    expect(chat.manager.getInfo(chat.threadId)?.status).toBe('error');
+    expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
+    expect(await chat.ask('now the second')).toBe('heard: now the second');
+    expect(chat.startedOver()).toBe(1);
+  }, 60_000);
+
+  test.for(['Sign in', 'Try again'] as const)(
+    'starts over at once when the agent no longer knows the session, and logs its answer: %s',
+    async (way) => {
+      const lines: { obj: Record<string, unknown>; msg: string }[] = [];
+      const chat = await signedOutInTheMiddle(CAN_RESUME, 'none', { log: capturingLog(lines) });
+      chat.forgetSessions();
+      if (way === 'Sign in') {
+        await chat.manager.authenticateThread(chat.threadId, 'test_login');
+      } else {
+        chat.signInElsewhere();
+        await chat.manager.retryThread(chat.threadId);
+      }
+      expect(await chat.ask('now the second')).toBe('heard: now the second');
+      expect(chat.startedOver()).toBe(1);
+      expect(lines).toContainEqual({
+        obj: expect.objectContaining({
+          cause: 'session-not-found',
+          err: expect.objectContaining({ message: 'unknown session' }),
+        }),
+        msg: expect.stringContaining('it starts over'),
+      });
+    },
+    60_000,
+  );
+
+  test('keeps its session when Try again replaces a sign-in whose reopening is not answered', async () => {
+    const chat = await signedOutInTheMiddle(CAN_RESUME, 'never-answers-the-first-reopen');
+    const signIn = chat.manager.authenticateThread(chat.threadId, 'test_login').then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await waitUntil(
+      () => chat.heard().at(-1) === 'session/resume',
+      15_000,
+      'the reopening to reach the agent',
+    );
+    expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
+    expect(await signIn).toMatchObject({ reason: 'restarted-during-sign-in' });
+    expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test('keeps the picked mode when Try again replaces a sign-in that is starting over', async () => {
+    const chat = await signedOutInTheMiddle(
+      CAN_RESUME,
+      'ignores-modes-after-a-sign-in',
+      {},
+      { mode: 'plan' },
+    );
+    chat.forgetSessions();
+    const signIn = chat.manager.authenticateThread(chat.threadId, 'test_login').then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await waitUntil(
+      () => chat.heard().slice(-2).join() === 'session/new,mode plan',
+      15_000,
+      'the new session to be asked for the mode',
+    );
+    const reopened = await chat.manager.retryThread(chat.threadId);
+    expect(reopened.modes?.currentModeId).toBe('plan');
+    expect(chat.heard().slice(-2)).toEqual(['session/resume', 'mode plan']);
+    expect(await signIn).toMatchObject({ reason: 'restarted-during-sign-in' });
+    expect(await chat.ask('now the second')).toBe('heard: now the second');
+    expect(chat.startedOver()).toBe(1);
+  }, 60_000);
+
+  test('keeps its session when a Try again runs out of time before the agent is asked to reopen it', async () => {
+    const held = Promise.withResolvers<null>();
+    let holds = false;
+    const chat = await signedOutInTheMiddle(
+      { ...CAN_RESUME, mcpCapabilities: { http: true } },
+      'none',
+      { retryReplyWithinMs: 3_000, getMcpHttp: async () => (holds ? held.promise : null) },
+    );
+    chat.signInElsewhere();
+    holds = true;
+    await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow(
+      /ran out of time while preparing the session/,
+    );
+    expect(chat.heard().at(-1)).toBe('initialize');
+    holds = false;
+    held.resolve(null);
+    expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
+    expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test('keeps its session when the agent ends before a Try again could ask it to reopen it', async () => {
+    const held = Promise.withResolvers<null>();
+    let holds = false;
+    const chat = await signedOutInTheMiddle(
+      { ...CAN_RESUME, mcpCapabilities: { http: true } },
+      'dies-once-after-a-relaunch',
+      { getMcpHttp: async () => (holds ? held.promise : null) },
+    );
+    chat.signInElsewhere();
+    holds = true;
+    const first = chat.manager.retryThread(chat.threadId).then(
+      () => null,
+      (err: unknown) => err,
+    );
+    await waitUntil(
+      () => chat.manager.getInfo(chat.threadId)?.status === 'exited',
+      15_000,
+      'the relaunched agent to end',
+    );
+    holds = false;
+    held.resolve(null);
+    expect(await first).toBeInstanceOf(Error);
+    expect(chat.heard().at(-1)).toBe('initialize');
+
+    expect((await chat.manager.retryThread(chat.threadId)).status).toBe('ready');
+    expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test('goes on in its mode when the agent replays a history for longer than the time for Try again', async () => {
+    const chat = await signedOutInTheMiddle(
+      CAN_LOAD,
+      'replays-for-long',
+      { retryReplyWithinMs: LONG_REPLAY_MS - 1_000 },
+      { mode: 'plan' },
+    );
+    chat.signInElsewhere();
+    const reopened = await chat.manager.retryThread(chat.threadId);
+    expect(reopened.modes?.currentModeId).toBe('plan');
+    expect(chat.heard().slice(-2)).toEqual(['session/load', 'mode plan']);
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test('keeps its session when a history that goes on after the answer leaves a Try again no time for the settings', async () => {
+    const chat = await signedOutInTheMiddle(
+      CAN_LOAD,
+      'has-no-time-for-modes-at-first',
+      { retryReplyWithinMs: LONG_REPLAY_MS - 1_000 },
+      { mode: 'plan' },
+    );
+    chat.signInElsewhere();
+    await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow(/ran out of time/);
+
+    const reopened = await chat.manager.retryThread(chat.threadId);
+    expect(reopened.modes?.currentModeId).toBe('plan');
+    expect(chat.heard().slice(-2)).toEqual(['session/load', 'mode plan']);
+    expect(await chat.ask('now the second')).toBe('heard: the first chapter | now the second');
+    expect(chat.startedOver()).toBe(0);
+  }, 60_000);
+
+  test.for([
+    ['takes it', 'none', 'plan', undefined],
+    [
+      'refuses it',
+      'refuses-modes-after-a-relaunch',
+      'ask',
+      [{ kind: 'mode', saved: 'plan', nowUsing: 'Ask' }],
+    ],
+    [
+      'never answers it',
+      'ignores-modes-after-a-relaunch',
+      'ask',
+      [{ kind: 'mode', saved: 'plan', nowUsing: 'Ask' }],
+    ],
+  ] as const)(
+    'asks for the picked mode after starting over, before a queued message goes out, when the agent %s',
+    async ([, fault, current, stale]) => {
+      const chat = await signedOutInTheMiddle(
+        {},
+        fault,
+        { retryReplyWithinMs: 6_000 },
+        { mode: 'plan', queued: 'the queued one' },
+      );
+      chat.signInElsewhere();
+      await chat.manager.retryThread(chat.threadId);
+      await waitUntil(
+        () => chat.heard().at(-1) === 'prompt the queued one',
+        15_000,
+        'the queued message to reach the agent',
+      );
+      expect(chat.heard().slice(-3)).toEqual(['session/new', 'mode plan', 'prompt the queued one']);
+      const info = chat.manager.getInfo(chat.threadId);
+      expect(info?.modes?.currentModeId).toBe(current);
+      expect(info?.newChatSettingsStale).toEqual(stale);
+      expect(chat.startedOver()).toBe(1);
+    },
+    60_000,
+  );
+
+  test('says that the picked mode is gone when the agent reports no modes after starting over', async () => {
+    const chat = await signedOutInTheMiddle(
+      {},
+      'reports-no-modes-after-a-relaunch',
+      {},
+      { mode: 'plan' },
+    );
+    chat.signInElsewhere();
+    const reopened = await chat.manager.retryThread(chat.threadId);
+    expect(reopened.modes).toBeNull();
+    expect(reopened.newChatSettingsStale).toEqual([{ kind: 'mode', saved: 'plan' }]);
+    expect(chat.heard().at(-1)).toBe('session/new');
+  }, 60_000);
+
+  test('says so when the agent ends while it is asked for the picked mode after starting over, and keeps that mode', async () => {
+    const chat = await signedOutInTheMiddle(
+      {},
+      'dies-on-a-mode-after-a-relaunch',
+      {},
+      { mode: 'plan' },
+    );
+    chat.signInElsewhere();
+    await expect(chat.manager.retryThread(chat.threadId)).rejects.toThrow(
+      /stopped before it had its/,
+    );
+    expect(chat.heard().at(-1)).toBe('mode plan');
+    const failed = chat.manager.getInfo(chat.threadId);
+    expect(failed?.status).toBe('error');
+    expect(failed?.modes?.currentModeId).toBe('plan');
+  }, 60_000);
+
+  test.for(['Sign in', 'Try again'] as const)(
+    'says that the agent started over when it cannot open the session again: %s',
+    async (way) => {
+      const chat = await signedOutInTheMiddle({});
+      if (way === 'Sign in') {
+        await chat.manager.authenticateThread(chat.threadId, 'test_login');
+      } else {
+        chat.signInElsewhere();
+        await chat.manager.retryThread(chat.threadId);
+      }
+      expect(await chat.ask('now the second')).toBe('heard: now the second');
+      expect(chat.startedOver()).toBe(1);
+    },
+    60_000,
+  );
+});
+
 describe('AcpThreadManager resumability signal', () => {
   test('a thread parked on sign-in never opened a session, and says so', async () => {
     const contentDir = tmp();
@@ -10520,10 +11289,12 @@ describe('AcpThreadManager resumability signal', () => {
     expect(rehydrated?.resumable).toBe(true);
   }, 45_000);
 
-  test('a failed retry discards the session, so the thread stops offering resume', async () => {
+  test('a chat whose prompt failed goes on in its session, also after a retry that fails', async () => {
     const contentDir = tmp();
     const localDir = tmp();
-    writeResumableAgentEntry(localDir, 'resume-agent', { FAKE_CAPS: 'resume', FAIL_PROMPT: '1' });
+    const sessionLog = join(tmp(), 'sessions');
+    const agent = { FAKE_CAPS: 'resume', FAKE_SESSION_LOG: sessionLog };
+    writeResumableAgentEntry(localDir, 'resume-agent', { ...agent, FAIL_PROMPT: '1' });
     const manager = makeManager(contentDir, localDir);
     await manager.init();
     const info = await manager.createThread({ agent: { source: 'custom', id: 'resume-agent' } });
@@ -10534,19 +11305,19 @@ describe('AcpThreadManager resumability signal', () => {
       5000,
       'prompt failure',
     );
-    expect(manager.getInfo(info.threadId)?.resumable).toBe(true);
 
     writeMarkerGatedAgentEntry(localDir, 'resume-agent', join(tmp(), 'never-written'));
     await expect(manager.retryThread(info.threadId)).rejects.toThrow(/harness not installed/);
-    expect(internals(manager).sessionId(info.threadId)).toBeNull();
-    expect(manager.getInfo(info.threadId)?.resumable).toBe(false);
+    expect(manager.getInfo(info.threadId)?.resumable).toBe(true);
 
-    await manager.closeThread(info.threadId);
-    expect(manager.getInfo(info.threadId)?.archived).toBe(true);
-    expect(manager.getInfo(info.threadId)?.resumable).toBe(false);
-    await expect(manager.resumeThread(info.threadId)).rejects.toMatchObject({
-      code: 'resume-unsupported',
-    });
+    writeResumableAgentEntry(localDir, 'resume-agent', agent);
+    expect((await manager.retryThread(info.threadId)).status).toBe('ready');
+    expect(
+      readFileSync(sessionLog, 'utf8')
+        .trim()
+        .split('\n')
+        .map((line) => (JSON.parse(line) as { method: string }).method),
+    ).toEqual(['session/new', 'session/resume']);
   }, 45_000);
 
   test('an agent that only loads sessions counts as resumable too', async () => {

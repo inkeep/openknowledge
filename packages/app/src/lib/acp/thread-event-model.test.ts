@@ -2016,6 +2016,76 @@ describe('continued_after_update', () => {
   });
 });
 
+describe('agent_started_over', () => {
+  const said = (text: string, ts: number): ThreadEvent =>
+    ev({
+      kind: 'session_update',
+      update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } },
+      ts,
+    });
+  const signInEnds = (ts: number): ThreadEvent[] => [
+    ev({ kind: 'user_message', content: 'now the second', ts }),
+    ev({ kind: 'turn_started', ts }),
+    ev({ kind: 'turn_ended', stopReason: 'cancelled', ts }),
+    ev({
+      kind: 'status',
+      status: 'auth_required',
+      failure: { reason: 'auth-required', agentMessage: 'Sign in' },
+      ts,
+    }),
+    ev({ kind: 'agent_started_over', ts }),
+    ev({ kind: 'status', status: 'ready', ts }),
+  ];
+  const lines = (events: ThreadEvent[]) =>
+    buildThreadRenderModel(events, null).items.filter((item) => item.kind === 'divider');
+
+  const updated = (update: Record<string, unknown>): ThreadEvent =>
+    ev({ kind: 'session_update', update, ts: 2 } as ThreadEvent);
+
+  test.for([
+    ['answered', said('Done', 2)],
+    [
+      'only thought',
+      updated({
+        sessionUpdate: 'agent_thought_chunk',
+        content: { type: 'text', text: 'Start with the title' },
+      }),
+    ],
+    [
+      'only used a tool',
+      updated({
+        sessionUpdate: 'tool_call',
+        toolCallId: 'read-1',
+        title: 'Read chapter-1.md',
+        kind: 'read',
+        status: 'completed',
+      }),
+    ],
+    [
+      'only asked a question',
+      ev({
+        kind: 'elicitation_request',
+        requestId: 'question-1',
+        message: 'Which language?',
+        fields: [],
+        ts: 2,
+      }),
+    ],
+  ] as const)('says so in a chat the agent has %s in', ([, work]) => {
+    expect(
+      lines([
+        ev({ kind: 'user_message', content: 'the first chapter', ts: 1 }),
+        work,
+        ...signInEnds(3),
+      ]),
+    ).toEqual([{ kind: 'divider', label: 'agent-started-over' }]);
+  });
+
+  test('adds no line where the agent had done nothing yet', () => {
+    expect(lines(signInEnds(1))).toEqual([]);
+  });
+});
+
 describe('turn timing', () => {
   const ask = (content: string, ts: number): ThreadEvent =>
     ev({ kind: 'user_message', content, ts });

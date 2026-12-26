@@ -3691,6 +3691,9 @@ msgstr "भूमिका बदली जा रही है"
 msgid "Chat history"
 msgstr "चैट का इतिहास"
 
+msgid "Chat history could not be loaded. Close this chat's tab, then open the chat again from Chat history."
+msgstr "चैट का इतिहास लोड नहीं हो सका। इस चैट का टैब बंद करें, फिर “चैट का इतिहास” से चैट दोबारा खोलें।"
+
 msgid "Chat history could not be loaded. Try opening the chat again from Chat history."
 msgstr "चैट का इतिहास लोड नहीं हो सका। “चैट का इतिहास” से चैट फिर से खोलने की कोशिश करें।"
 
@@ -14940,6 +14943,9 @@ msgstr "आकार की सीमा पर रुक गई।"
 msgid "Stopped at the time limit."
 msgstr "समय सीमा पूरी होने पर रुक गया।"
 
+msgid "Stopped because this chat wasn't open in any window for {minutes, plural, one {# minute} other {# minutes}}"
+msgstr "रोका गया, क्योंकि यह चैट {minutes, plural, one {# मिनट} other {# मिनट}} तक किसी विंडो में खुली नहीं थी"
+
 msgid "Stopped for an update, then continued"
 msgstr "अपडेट के लिए रोका गया, फिर जारी रखा गया"
 
@@ -15490,6 +15496,9 @@ msgstr "एजेंट की मेमोरी खत्म हो गई।"
 
 msgid "The agent service didn't start. Retry, or restart the app."
 msgstr "एजेंट सेवा शुरू नहीं हुई। फिर से कोशिश करें, या ऐप को रीस्टार्ट करें।"
+
+msgid "The agent started over and doesn't have the earlier messages"
+msgstr "एजेंट ने नए सिरे से शुरुआत की है और उसके पास पहले के संदेश नहीं हैं"
 
 msgid "The agent this comment asks for isn’t set up on this computer."
 msgstr "इस टिप्पणी में माँगा गया एजेंट इस कंप्यूटर पर सेट अप नहीं है।"

@@ -9,13 +9,15 @@ import type {
 export const earlierFailure: ThreadSavedLogFailure = { reason: 'not-writable', since: 1_000 };
 export const diskFull: ThreadSavedLogFailure = { reason: 'disk-full', since: 2_000 };
 
-export const STATES: Record<ThreadSavedLogStateKind, ThreadSavedLogState> = {
-  open: { kind: 'open' },
-  broken: { kind: 'broken', failure: earlierFailure },
-  deleting: { kind: 'deleting' },
+const open = { kind: 'open' } as const;
+const broken = { kind: 'broken', failure: earlierFailure } as const;
+
+export const STATES = {
+  open,
+  broken,
+  deleting: { kind: 'deleting', before: broken },
   deleted: { kind: 'deleted' },
-  'delete-failed': { kind: 'delete-failed' },
-};
+} as const satisfies Record<ThreadSavedLogStateKind, ThreadSavedLogState>;
 
 export const EVENTS: Record<ThreadSavedLogEventKind, ThreadSavedLogEvent> = {
   append: { kind: 'append' },

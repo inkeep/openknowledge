@@ -1,3 +1,4 @@
+import { plural } from '@lingui/core/macro';
 import { useLingui } from '@lingui/react/macro';
 import type { ReactNode, Ref } from 'react';
 import { Badge } from '@/components/ui/base-badge';
@@ -12,6 +13,7 @@ import {
 import { turnFailures } from '@/lib/acp/step-run-copy';
 import type { EndedTurn, TurnOutcome } from '@/lib/acp/thread-event-model';
 import { formatDuration } from '@/lib/time-display';
+import { cn } from '@/lib/utils';
 
 function useTurnEndText(turn: EndedTurn): string {
   const { t, i18n } = useLingui();
@@ -21,6 +23,10 @@ function useTurnEndText(turn: EndedTurn): string {
     stopped: t`Interrupted after ${duration}`,
     failed: t`Failed after ${duration}`,
   } satisfies Record<TurnOutcome, string>;
+  if (turn.outcome === 'stopped' && turn.unwatchedMs !== undefined) {
+    const minutes = Math.round(turn.unwatchedMs / 60_000);
+    return t`Stopped because this chat wasn't open in any window for ${plural(minutes, { one: '# minute', other: '# minutes' })}`;
+  }
   return text[turn.outcome];
 }
 
@@ -59,6 +65,7 @@ export function TurnFold({
   children: ReactNode;
 }) {
   const text = useTurnEndText(turn);
+  const wraps = turn.unwatchedMs !== undefined;
   return (
     <Trace>
       <TraceCollapsible open={open} onOpenChange={onToggle}>
@@ -67,13 +74,16 @@ export function TurnFold({
           className="text-xs tabular-nums"
           data-testid="agent-thread-turn-end"
         >
-          <TraceLine className="shrink-0 text-xs">
-            <TraceTitle>{text}</TraceTitle>
+          <TraceLine className={cn('text-xs', !wraps && 'shrink-0')}>
+            <TraceTitle className={cn(wraps && 'whitespace-normal')}>{text}</TraceTitle>
           </TraceLine>
           {failed > 0 ? (
             <Badge
               variant="destructive"
-              className="min-w-0 shrink px-1.5 py-0 text-[10px]"
+              className={cn(
+                'px-1.5 py-0 text-[10px]',
+                wraps ? 'max-w-1/2 shrink-0' : 'min-w-0 shrink',
+              )}
               data-testid="agent-thread-turn-end-failed"
             >
               <span className="truncate">{turnFailures(failed)}</span>

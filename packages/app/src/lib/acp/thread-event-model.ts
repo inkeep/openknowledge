@@ -94,7 +94,7 @@ interface RenderedNotice {
 
 interface RenderedDivider {
   kind: 'divider';
-  label: 'continued-after-update';
+  label: 'continued-after-update' | 'agent-started-over';
 }
 
 interface RenderedAgentNotice {
@@ -232,6 +232,7 @@ export type RenderedTurn =
       outcome: TurnOutcome;
       itemsBefore: number;
       noticeIndex?: number;
+      unwatchedMs?: number;
     };
 
 export type EndedTurn = Extract<RenderedTurn, { outcome: TurnOutcome }>;
@@ -242,6 +243,7 @@ type CurrentTurn =
       phase: 'cancelled';
       startedAt: number;
       endedAt: number;
+      unwatchedMs?: number;
       openedBy: number | null;
       itemsBefore: number | null;
     }
@@ -257,6 +259,7 @@ type CurrentTurn =
       startedAt: number;
       endedAt: number;
       outcome: 'failed' | 'stopped';
+      unwatchedMs?: number;
       openedBy: number | null;
       itemsBefore: number | null;
     }
@@ -323,6 +326,11 @@ function endsThinking(event: ThreadEvent): boolean {
   return (
     event.kind === 'turn_ended' || event.kind === 'turn_started' || event.kind === 'user_message'
   );
+}
+
+function isAgentWork(item: RenderedItem): boolean {
+  if (item.kind === 'message') return item.role !== 'user';
+  return item.kind === 'tool_call' || item.kind === 'permission' || item.kind === 'elicitation';
 }
 
 function decidesEndedTurn(event: Extract<ThreadEvent, { kind: 'status' }>): boolean {
@@ -597,13 +605,17 @@ export class ThreadRenderModelBuilder {
         break;
       case 'turn_ended':
         if (event.stopReason !== 'cancelled') this.repliedAtSeq = seq;
-        this.endRunningTurn(event.ts, event.stopReason === 'cancelled');
+        this.endRunningTurn(event);
         this.messageIndex.clear();
         this.stopUnfinishedToolCalls();
         break;
       case 'continued_after_update':
         this.items.push({ kind: 'divider', label: 'continued-after-update' });
         this.shownUserMessageSeq = null;
+        break;
+      case 'agent_started_over':
+        if (this.items.some(isAgentWork))
+          this.items.push({ kind: 'divider', label: 'agent-started-over' });
         break;
       case 'status': {
         this.closePendingBinaryConsents();
@@ -965,12 +977,23 @@ export class ThreadRenderModelBuilder {
     );
   }
 
-  private endRunningTurn(endedAt: number, cancelled: boolean): void {
+  private endRunningTurn({
+    stopReason,
+    unwatchedMs,
+    ts: endedAt,
+  }: Extract<ThreadEvent, { kind: 'turn_ended' }>): void {
     const turn = this.currentTurn;
     if (turn?.phase !== 'running') return;
-    this.currentTurn = cancelled
-      ? { ...turn, phase: 'cancelled', endedAt, itemsBefore: null }
-      : { ...turn, phase: 'ended', endedAt, outcome: 'completed' };
+    this.currentTurn =
+      stopReason === 'cancelled'
+        ? {
+            ...turn,
+            phase: 'cancelled',
+            endedAt,
+            itemsBefore: null,
+            ...(unwatchedMs === undefined ? {} : { unwatchedMs }),
+          }
+        : { ...turn, phase: 'ended', endedAt, outcome: 'completed' };
   }
 
   private exitTurn(exitedAt: number): void {
@@ -1000,6 +1023,9 @@ export class ThreadRenderModelBuilder {
         endedAt: turn.endedAt,
         outcome: failed && shown === 'stopped' ? 'failed' : shown,
         itemsBefore: heldAt ?? this.items.length,
+        ...(turn.phase !== 'ended' && turn.unwatchedMs !== undefined
+          ? { unwatchedMs: turn.unwatchedMs }
+          : {}),
         ...(noticeIndex === null ? {} : { noticeIndex }),
       },
       openedBy: turn.openedBy,
