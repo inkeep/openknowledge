@@ -59,13 +59,21 @@ function escapedOffsets(page: PMNode): Set<number> {
   return offsets;
 }
 
+const isPlaceInSource = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && 'start' in value && 'end' in value;
+
+const shownBy = (page: PMNode): string =>
+  JSON.stringify(withoutEscapeMarks(page).content, (key, value) =>
+    key === 'position' && isPlaceInSource(value) ? undefined : value,
+  );
+
 export function readsBackAsPage(read: PMNode, page: PMNode, readPrint: () => PMNode): boolean {
-  const shown = withoutEscapeMarks(page).content;
-  if (!withoutEscapeMarks(read).content.eq(shown)) return false;
+  const [shown, readAs] = [shownBy(page), shownBy(read)];
+  if (readAs !== shown) return readAs === shownBy(readPrint());
   const written = escapedOffsets(read);
   const unwritten = [...escapedOffsets(page)].filter((at) => !written.has(at));
   if (unwritten.length === 0) return true;
   const print = readPrint();
   const printed = escapedOffsets(print);
-  return withoutEscapeMarks(print).content.eq(shown) && !unwritten.some((at) => printed.has(at));
+  return shownBy(print) === shown && !unwritten.some((at) => printed.has(at));
 }

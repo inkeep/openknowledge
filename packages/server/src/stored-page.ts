@@ -2,6 +2,7 @@ import type { MarkdownManager } from '@inkeep/openknowledge-core';
 import type { JSONContent } from '@tiptap/core';
 import { diffChars } from 'diff';
 import type { AcceptsLines } from './changed-lines.ts';
+import { placesOfComponents } from './component-places.ts';
 import type { TextAuthorship } from './storage/providers.ts';
 import { type Hand, type Hands, whoDeletedBefore, writerOf } from './written-text.ts';
 
@@ -123,25 +124,17 @@ function showsAllOf(mdManager: MarkdownManager, lines: string, now: string): boo
   );
 }
 
-function misreadComponents(mdManager: MarkdownManager, node: JSONContent): string[] {
+function componentsAsWritten(node: JSONContent): string[] {
   const { sourceDirty, sourceRaw } = node.attrs ?? {};
-  if (node.content && sourceDirty === false && typeof sourceRaw === 'string' && sourceRaw) {
-    const read = whatIsShown(mdManager.parseWithFallback(sourceRaw));
-    return showSameSigns(read, whatIsShown(node)) ? [] : [sourceRaw];
-  }
-  return (node.content ?? []).flatMap((child) => misreadComponents(mdManager, child));
+  if (node.content && sourceDirty === false && typeof sourceRaw === 'string' && sourceRaw)
+    return [sourceRaw];
+  return (node.content ?? []).flatMap(componentsAsWritten);
 }
 
-function placesOfComponent(text: string, source: string): { from: number; to: number }[] {
-  const component = source.split('\n').map((line) => line.trim());
-  const lines = text.split('\n');
-  const starts = [0];
-  for (const line of lines) starts.push((starts.at(-1) ?? 0) + line.length + 1);
-  return lines.flatMap((_line, first) =>
-    component.every((line, at) => lines[first + at]?.trim() === line)
-      ? [{ from: starts[first], to: starts[first + component.length] }]
-      : [],
-  );
+function lengthOfSameStart(lines: string, now: string): number {
+  let length = 0;
+  while (length < lines.length && lines[length] === now[length]) length += 1;
+  return length;
 }
 
 export function takesFromPage(
@@ -149,11 +142,9 @@ export function takesFromPage(
   { textInStep, hands, holdsWholePast }: TextAuthorship,
   page: JSONContent,
 ): AcceptsLines {
-  const misread = misreadComponents(mdManager, page).flatMap((source) =>
-    placesOfComponent(textInStep, source),
-  );
+  const isInComponent = placesOfComponents(textInStep, componentsAsWritten(page));
   return (at, lines, now) =>
-    !misread.some(({ from, to }) => from < at + lines.length && at < to) &&
+    !isInComponent(at + lengthOfSameStart(lines, now), at + lines.length) &&
     (serverWroteWhatDiffers(hands.slice(at, at + lines.length + 1), lines, now) ||
       (!holdsWholePast && showsAllOf(mdManager, lines, now)));
 }

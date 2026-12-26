@@ -1,12 +1,14 @@
 import type { Extension } from '@hocuspocus/server';
 import {
   composeWithDerivedBody,
+  composeWithSourceHead,
   extensionOf,
   IMAGE_EXTENSIONS,
   isParseEquivalentBridge,
   type MarkdownManager,
   normalizeBridge,
   parsedBodyOf,
+  splitDocumentHeadBom,
   stripFrontmatter,
 } from '@inkeep/openknowledge-core';
 import { createRegistry } from '@inkeep/openknowledge-core/registry';
@@ -405,7 +407,7 @@ function waitWithStoredPage(
   { fragmentBody, canonicalSource }: AttachedFragment,
 ): boolean {
   const { textInStep } = authorship;
-  const { frontmatter, body } = stripFrontmatter(textInStep);
+  const { body } = stripFrontmatter(textInStep);
   const readBody =
     canonicalSource?.body === body
       ? canonicalSource.canonical
@@ -415,7 +417,8 @@ function waitWithStoredPage(
             resolveEmbed ? { resolveEmbed, resolveSize, sourcePath: documentName } : undefined,
           ),
         );
-  const written = (printed: string) => composeWithDerivedBody(frontmatter, printed).md;
+  const written = (printed: string) =>
+    composeWithSourceHead(textInStep, splitDocumentHeadBom(printed).source).md;
   const { forms, holdsAll } = newFormsFor(
     textInStep,
     written(readBody),
