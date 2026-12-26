@@ -167,6 +167,7 @@ export function EmailCodeSignIn({
     const result = await sendEmailCode(address, verification.token, signal);
     if (signal.aborted) return;
     if (result.status === 'sent') rememberPendingEmailCode({ address, sentAt });
+    else if (result.status === 'sign-up-failed') forgetPendingEmailCode();
     dispatch({ kind: 'code-sent', result });
   };
 
